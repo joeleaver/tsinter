@@ -19,7 +19,10 @@ export function memberChecked(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
   const checked: CheckedNarrowing = { ref: node.getText(), assumed: L.checker.typeToString(to.narrowed) };
   // The tag comes first, and exactly: the plain cast compares layouts, and
   // two arms' records can have one layout under other names.
-  if (e.kind === "unionNarrow") e = { ...e, checked: e.checked ?? checked };
+  if (e.kind === "unionNarrow") {
+    if (to.tagOnly && e.checked === undefined && takesAnyMember(node)) return e.value;
+    e = { ...e, checked: e.checked ?? checked };
+  }
   if (to.tagOnly) return e;
   const held = L.declareHiddenLocal("%member", e.type);
   const value: IrExpr = { kind: "varRef", localId: held.id, type: e.type, loc };
@@ -47,6 +50,15 @@ export function memberChecked(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     type: e.type,
     loc,
   };
+}
+
+/** Is this use, one that takes the whole union, lowered by the value's own
+ * type? Then the union value itself is what it takes, whatever its member.
+ * A copy, in contrast, has a variable of the narrowed type. */
+function takesAnyMember(node: ts.Node): boolean {
+  let n = node;
+  while (ts.isParenthesizedExpression(n.parent)) n = n.parent;
+  return ts.isReturnStatement(n.parent) || (ts.isCallExpression(n.parent) && n.parent.expression !== n);
 }
 
 /** Is `value`, a local's read, one of the members `to` kept? Through a union
