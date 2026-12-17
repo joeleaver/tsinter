@@ -3929,6 +3929,8 @@ const TIER_FLOOR: string[] = [
   "3212-parse-int-any.ts",
   "3213-parse-int-any-bigint.ts",
   "3214-parse-int-js-conversions.js",
+  // GH #665: Object.is where an operand is undefined or null only at run time.
+  "3263-object-is-runtime-undefined.ts",
   "3260-conversion-fn-own-properties.ts",
   "3261-conversion-fn-prototype-object.ts",
   "3262-conversion-fn-in-a-union-list.ts",
