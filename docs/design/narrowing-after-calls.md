@@ -275,7 +275,8 @@ read's whole access chain, `!` and optional links included, and a shorthand `{ x
 **What then needs the narrowing.** If the overlay has an error the original did not (outside the inserted
 text), or lowering refuses or fences something it did not before, the stale read behind it is **put back** to
 its narrowed form: the read in the failing expression; else the initializer of the binding that expression
-names; else every stale read of that variable in the function; else of the program. Repeat. Each round puts at
+names; else every stale read of that variable in the function; else of the program. (N4c refines the choice: "Reads that
+lose their narrowing to a widened one", below.) Repeat. Each round puts at
 least one read back, so it ends; if everything is put back, the result is main's typing with checks.
 **Soundness never depends on this step**: whatever is put back is checked. A bad choice of what to put back
 costs a stop, and the generator's gate (§7) finds it.
@@ -291,6 +292,70 @@ Probed hazards, and what is done:
   rewritten: their type *is* their assignments. Stale reads of them are checked.
 - Order of checker queries affects type ids. The overlay is checked in one fixed order, and only its program
   is asked, so builds stay deterministic (#223).
+
+#### Reads that lose their narrowing to a widened one (N4c)
+
+The inserted assignment forgets the narrowing for every read after it, which is right for those that work on the
+declared type. One that needs the narrowing is an error, and it is often not widened itself:
+
+```ts
+if (x.k === "a") { toB(); const c = x; console.log(c.k, c.n); toA(); console.log(x.a); }   // Node: b 2, 3
+```
+
+`x.a` is put back first, and is still an error: `const c = x`, widened, comes before it. N3 then put back every
+read of `x`, so the copy was checked against `R1` and stopped. Instead the read gets its own narrowing again and
+the copy stays widened. The overlay writes it as an assertion of the type `N` the original program gives it:
+
+```ts
+const c = ((x = x as any), x); … (x as R1).a
+```
+
+**Which reads.** A read `r` is *lost* when all of this holds: TypeScript narrows it in the original; the analysis
+does not prove it; it is not widened; and the overlay gives it another type than the original does. For an error (or a
+lowering's refusal) the choice is, in this order:
+
+1. climbing from the error to its statement, at the smallest expression that has either: its widened reads are put
+   back; if it has none, its lost reads are asserted;
+2. the same two, in the initializers of the bindings the statement names;
+3. else as before: every widened read of the variables the statement names (in the outermost function, then
+   anywhere), else every widened read. The assertions of those variables (else all) are dropped for good.
+
+Each round puts a read back, asserts one, or drops an assertion for good, so the rounds end. At the latest no read is
+widened; then there is no overlay and no assertion, and the typing is main's, with checks.
+
+**An asserted read is checked, exactly.** It is lowered only as a bridge with the checked mark, whose test decides
+`N` and nothing less:
+
+- a class: `N` is a class of no type parameters, tested by its id interval;
+- one arm of a union: `N` is whole members of the declared union, and no member outside `N` has the same arm (the
+  same tag).
+
+The member-directed check (§5.3) is not used for it: an arm that has `k` at the same representation would answer
+`x.k` with `"b"`, where TypeScript derives from `"a"`. `null` and `undefined` where a member is read stay Node's
+`TypeError`. If the lowering of reachable code asked for the read's type and did not build that bridge for it, the
+assertion is dropped and the program lowered again, with the choice of 3. So these keep N3's put-back: a narrowing to
+a literal or a boolean, to part of a union (`R1 | R2` of `R1 | R2 | null`), to a record whose layout another member
+shares, of `unknown`, by a user's predicate to a type that is no arm, an element access (`a[0]`), and every use
+whose lowering skips the read. And these are never asserted: a link inside an optional chain, what `rewritableWhy`
+leaves alone, and reads in JavaScript files.
+
+**Why every read left widened is safe.** The overlay's types come from four places only: declared types; tests the
+program runs; reads that keep their own narrowing (put back, or proven); asserted reads.
+
+- A widened read has its declared type, true of any value the variable can hold. Whatever TypeScript derives from it
+  (a copy, a comparison, an aliased condition, a discriminant, a generic, a closure) is derived from that in the
+  overlay, before and after the change. Leaving it widened needs no check.
+- An asserted read has type `N`, and its value has passed a test that decides `N`: what is derived from it is true.
+- The assertion narrows that one read. TypeScript does not see `x` through `as`, so nothing later is narrowed by it,
+  nor by a test made on it: later reads of `x` stay declared, and one that needs more is an error of its own.
+- A proven read is never asserted, as it would be unchecked. "Proven" is the analysis' verdict on the original, and
+  no part of the overlay changes it. Every read after a stale one is after-stale until TypeScript reads the variable
+  without a narrowing, so the read in question does have the verdict that checks it.
+- The reads that keep their own narrowing are a subset of N3's, with N3's checks and limits.
+
+Putting back too little therefore costs a check or a stop at the read itself, never an unchecked type. The inserted
+assignment also reaches backwards through a loop and into closures. Those reads are lost in the same way, and asserted
+or, when proven, left to 3.
 
 ### 5.3 The checked residual
 
