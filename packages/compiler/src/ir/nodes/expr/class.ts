@@ -188,7 +188,13 @@ export type IrExprClass =
    * may throw), but nothing is stored — the emitter releases the result
    * with the statement frame. Any value type is legal here, void included
    * (an awaited Promise<void>). */
-  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true }[]; type: IrType; loc: SrcLoc }
+  /** `spreadKeys` marks a literal with spread members (its fields are in
+   * evaluation order, a spread's in its source shape's canonical order):
+   * the own-key order Node creates, or null when that is a runtime fact
+   * (exprs/object-literal-key-order.ts). A fresh literal built as Node's
+   * object (island-views/view-of.ts) reads it; a static record renders its
+   * shape's order instead. */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true }[]; spreadKeys?: string[] | null; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
    * out retained (+1). */
   | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; type: IrType; loc: SrcLoc }

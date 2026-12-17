@@ -9330,6 +9330,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3211-conversion-fn-through-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3211-conversion-fn-through-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3212-parse-int-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3212-parse-int-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3213-parse-int-any-bigint.ts": {
+   "order": [
+    "<repo>/tests/corpus/3213-parse-int-any-bigint.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3214-parse-int-js-conversions.js": {
+   "order": [
+    "<repo>/tests/corpus/3214-parse-int-js-conversions.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
    "order": [
     "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"
@@ -9405,6 +9429,24 @@
   "<repo>/tests/corpus/3206-dyn-number-hint-symbol-bigint.ts": {
    "order": [
     "<repo>/tests/corpus/3206-dyn-number-hint-symbol-bigint.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3207-any-literal-symbols.ts": {
+   "order": [
+    "<repo>/tests/corpus/3207-any-literal-symbols.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3208-join-dynamic-separator.ts": {
+   "order": [
+    "<repo>/tests/corpus/3208-join-dynamic-separator.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3213-spread-literal-any-places.ts": {
+   "order": [
+    "<repo>/tests/corpus/3213-spread-literal-any-places.ts"
    ],
    "diags": []
   },
