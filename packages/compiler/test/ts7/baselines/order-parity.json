@@ -9431,6 +9431,18 @@
     "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3226-union-null-arm-parsed.ts": {
+   "order": [
+    "<repo>/tests/corpus/3226-union-null-arm-parsed.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3227-union-arm-field-join.ts": {
+   "order": [
+    "<repo>/tests/corpus/3227-union-arm-field-join.ts"
+   ],
+   "diags": []
   }
  }
 }
