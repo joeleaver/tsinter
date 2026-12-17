@@ -80,6 +80,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import ts5 from "typescript";
 import { compile } from "@tsinter/compiler";
 import { shardSelect, shardSuffix } from "./shard.js";
+import { CLAIM_FLOOR } from "./wasmnative-claim-floor.js";
+import { translateForNativeRunner } from "../../packages/compiler/src/backend/wasm-native.js";
 import { makeHostFacts, type HostFactSnapshot } from "./host-facts.js";
 import { HAS_IPV6, LOCALHOST_DUAL, NO_IPV6, NO_LOCALHOST_DUAL } from "./env-caps.js";
 // #227: the `fetch` import's host half over Node's own fetch, shared with
@@ -6936,6 +6938,23 @@ const claimed: string[] = [];
 const refusalKinds = new Map<string, number>();
 const refusalPrograms = new Map<string, string[]>();
 const surveyKinds = new Map<string, number>();
+// What the wasm-native lane would claim: the claimed programs whose module
+// wasm2c translates.
+const nativeClaimed: string[] = [];
+
+/** Whether the wasm-native lane takes this module: wasm2c translates it.
+ * driver/compile.ts turns any Error this throws into the lane's SC3001
+ * (`host:<import>`, `wasm2c:<what>`), so this counts any Error as a
+ * refusal too; only a thrown non-Error escapes, as it does there. */
+function nativeTranslates(bytes: Uint8Array): boolean {
+  try {
+    translateForNativeRunner(bytes);
+    return true;
+  } catch (err) {
+    if (!(err instanceof Error)) throw err;
+    return false;
+  }
+}
 
 describe(`wasm differential corpus (${files.length} programs${shardSuffix()})`, () => {
   test.for(files.map((f) => [f.slice(corpusDir.length + 1), f] as const))(
@@ -6966,6 +6985,11 @@ describe(`wasm differential corpus (${files.length} programs${shardSuffix()})`, 
       // The module IS the artifact: no program TU beside it, no link.
       expect(res.binaryPath.endsWith(".wasm")).toBe(true);
       expect(res.cPath).toBe(res.binaryPath);
+      // The wasm-native lane builds exactly the modules wasm2c translates
+      // (driver/compile.ts): translating this one says whether that lane
+      // claims the program, without linking or running it, for the
+      // "wasm-native claim floor" check below.
+      if (!narrowingAssert && nativeTranslates(readFileSync(res.binaryPath))) nativeClaimed.push(rel);
 
       // The claimed half of the contract: the module's output against the
       // Node oracle, byte for byte.
@@ -7012,6 +7036,30 @@ describe(`wasm differential corpus (${files.length} programs${shardSuffix()})`, 
       { missingFromClaimed, missingFromFloor },
       missingFromClaimed.length || missingFromFloor.length
         ? `TIER_FLOOR and the claimed set disagree — pinned-but-not-claimed (regressions): ${JSON.stringify(missingFromClaimed)}; claimed-but-not-pinned (unpinned new claims): ${JSON.stringify(missingFromFloor)}`
+        : undefined,
+    ).toEqual({ missingFromClaimed: [], missingFromFloor: [] });
+  });
+
+  // Not under SCRIPTC_NARROWING_ASSERT=1 (an on-demand mode, in no tier):
+  // there the census builds modules with narrowing assertions in them,
+  // which the wasm-native lane never builds, so their translation says
+  // nothing about that lane's claim.
+  test.skipIf(narrowingAssert)("wasm-native claim floor: EXACTLY the programs wasm2c translates, both directions", () => {
+    // The wasm-native lane claims a program when the wasm lane emits its
+    // module and wasm2c translates it; CLAIM_FLOOR pins that set exactly.
+    // wasmnative-differential.test.ts checks the same floor while it runs
+    // every native executable, which only the landing tier does. This
+    // check makes the floor's drift a PR-tier failure (GH #631: #609 grew
+    // the wasm lane's set and left CLAIM_FLOOR behind, and only develop's
+    // landing run saw it). Same shard key as the corpus split above.
+    const floorHere = new Set(shardSelect(CLAIM_FLOOR, (n) => n));
+    const claimedHere = new Set(nativeClaimed);
+    const missingFromClaimed = [...floorHere].filter((n) => !claimedHere.has(n)).sort();
+    const missingFromFloor = [...claimedHere].filter((n) => !floorHere.has(n)).sort();
+    expect(
+      { missingFromClaimed, missingFromFloor },
+      missingFromClaimed.length || missingFromFloor.length
+        ? `CLAIM_FLOOR (wasmnative-claim-floor.ts) and the programs wasm-native would claim disagree — pinned-but-not-claimed (regressions): ${JSON.stringify(missingFromClaimed)}; claimed-but-not-pinned (unpinned new claims): ${JSON.stringify(missingFromFloor)}`
         : undefined,
     ).toEqual({ missingFromClaimed: [], missingFromFloor: [] });
   });

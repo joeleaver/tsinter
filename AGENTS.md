@@ -198,7 +198,7 @@ nobody waits on them.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
-| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the order-parity baseline keys (`packages/compiler/test/ts7/order-parity-keys.test.ts`: every corpus program and fixture `order-parity.test.ts` knows has a recorded baseline); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs); every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`, `packages/compiler/src/frontend/lowering/lowerer.ts` or `lowererb/`, or `packages/compiler/src/partial-class/` |
+| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the order-parity baseline keys (`packages/compiler/test/ts7/order-parity-keys.test.ts`: every corpus program and fixture `order-parity.test.ts` knows has a recorded baseline); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs), which also checks the wasm-native `CLAIM_FLOOR` (`tests/harness/wasmnative-claim-floor.ts`) by translating every module the wasm lane claims; every test file the PR adds or modifies, whole; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`, `packages/compiler/src/frontend/lowering/lowerer.ts` or `lowererb/`, or `packages/compiler/src/partial-class/` |
 | **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
 | **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, a `--backend wasm` build run under Node, and the flagless native build's named SC3001 `wasm-native:target` refusal). No macOS jobs: see below |
 
@@ -210,6 +210,13 @@ never edits them: #452 reached `develop` that way. A change to source, a
 corpus program or a test helper with no test file of its own is covered by
 the census (wasm lane) and then by the landing tier (everything). If you want the full suite before opening the PR, run it
 on nico.
+
+The census's wasm-native claim floor is the same `CLAIM_FLOOR` that
+`wasmnative-differential.test.ts` checks on landing (GH #631: #609 added
+claims to the wasm lane and not to it, and only `develop`'s landing run saw
+it). The wasm-native lane claims exactly the programs whose module wasm2c
+translates, so translating each claimed module in the census decides that
+set without linking or running anything.
 
 If a tier goes red on your PR, first compare the failing tests with the last
 run of the same tier on `develop`: a failure that is already red there is not
