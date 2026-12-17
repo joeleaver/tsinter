@@ -1,4 +1,4 @@
-/* The builtin conversion functions as values in JavaScript sources:
+/* The builtin conversion functions as values. In JavaScript sources:
  * String, Number and Boolean read as a VALUE where no builtin-token use
  * covers the site are the conversion function itself — on the WasmGC
  * lanes, the ONE interned function the tier answers for a primitive's
@@ -15,7 +15,10 @@
  * one-string-argument call is exact and other arities refuse by name.
  * `new` through the value refuses by name (Node builds a wrapper object). picocolors
  * returns `String` itself as its no-color formatter (`() => String`). Rows
- * run under Node and on both WasmGC lanes. */
+ * run under Node and on both WasmGC lanes.
+ * A TypeScript source's value is the typed closure; boxed into an `any` it
+ * is the same one conversion function, and it unboxes to the closure again
+ * (GH #623, CONV-07 on). */
 import { describe, test } from "vitest";
 import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -69,6 +72,29 @@ let num = () => Number;
 console.log(num()("  4 "), num()("x"));`,
     },
   },
+  {
+    id: "CONV-07 String called through an any variable (GH #623)",
+    files: {
+      "main.ts": `const S: any = String;
+console.log(S(Symbol("desc")), S(Symbol()), S(), S(12, 3), S(null), S({ toString() { return "custom"; } }), S("x"));
+console.log(S.name, S.length, S === String);`,
+    },
+  },
+  {
+    id: "CONV-08 the typed closure boxed from a binding, a field and a parameter, and unboxed",
+    files: {
+      "main.ts": `const t = String;
+const viaTyped: any = t;
+const rec = { type: Number };
+const viaField: any = rec;
+const call = (f: any, v: any): any => f(v);
+console.log(viaTyped(1), typeof viaField.type("2"), call(Boolean, 0));
+const back: (s: string) => string = viaTyped;
+console.log(back === String, viaField.type === Number, viaTyped === viaField.type);
+const user: any = (s: string): string => s + "!";
+console.log(user("x"), user === String);`,
+    },
+  },
 ];
 
 describe("builtin conversion functions as values (wasm lane vs Node)", () => {
@@ -95,6 +121,13 @@ describe("conversion-function shapes that stop by name", () => {
     const row: Row = {
       id: "CONV-06",
       files: { "main.js": `const h = JSON.parse("{}");\nh.S = String;\nconsole.log("before");\nconsole.log(typeof new h.S("x"));` },
+    };
+    await checkFenced(scratch, row, "wasm-native", "before\n", "constructing a builtin read as a function value");
+  }, 600_000);
+  test("CONV-09 new through an any variable of a TypeScript source", async () => {
+    const row: Row = {
+      id: "CONV-09",
+      files: { "main.ts": `const S: any = String;\nconsole.log("before");\nconsole.log(typeof new S("x"));` },
     };
     await checkFenced(scratch, row, "wasm-native", "before\n", "constructing a builtin read as a function value");
   }, 600_000);
