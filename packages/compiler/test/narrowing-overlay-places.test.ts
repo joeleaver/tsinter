@@ -42,14 +42,16 @@ function widenable(sf: ad.SourceFile, checker: ad.TypeChecker, name?: string): a
 }
 
 /** The overlay text with each rewrite of `x` (whose copy is `C`) written
- * `<C>`, and each statement that widens it `[x]`. */
+ * `<C>`, or `{C}` in an object literal, and each statement that widens it
+ * `[x]`. */
 const brief = (text: string): string => {
   let t = text.replaceAll("x = /** @type {any} */ (x);", "[x]").replaceAll("x = x as any;", "[x]");
-  for (const head of ["((x = x as any), ", "((x = /** @type {any} */ (x)), "]) {
+  for (const [head, open, tail, close] of [["{v:((x = x as any), ", "{", ")}.v", "}"], ["((x = x as any), ", "<", ")", ">"], ["((x = /** @type {any} */ (x)), ", "<", ")", ">"]] as const) {
     for (let i = t.lastIndexOf(head); i >= 0; i = t.lastIndexOf(head)) {
       let end = i + head.length;
       for (let depth = 0; depth > 0 || t[end] !== ")"; end++) depth += t[end] === "(" ? 1 : t[end] === ")" ? -1 : 0;
-      t = `${t.slice(0, i)}<${t.slice(i + head.length, end)}>${t.slice(end + 1)}`;
+      if (!t.startsWith(tail, end)) throw new Error(`no ${tail} at ${end} of ${t}`);
+      t = `${t.slice(0, i)}${open}${t.slice(i + head.length, end)}${close}${t.slice(end + tail.length)}`;
     }
   }
   return t;

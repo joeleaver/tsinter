@@ -1,5 +1,5 @@
 /* The check a read is owed that the overlay could not place, or put back
- * after it had widened more than the read (overlay/placing.ts,
+ * because of code it widened besides the read (overlay/placing.ts,
  * docs/design/narrowing-after-calls.md §5.2, "Where the assignment goes").
  * Such a read keeps its narrowing, and TypeScript derives from all of it: a
  * literal decides a key, a class a member. So the value is tested against

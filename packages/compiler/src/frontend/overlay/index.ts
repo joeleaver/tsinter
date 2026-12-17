@@ -21,7 +21,7 @@ import type * as ts from "../ts7/adapter.js";
 import { installDtsBridge } from "../dts-bridge.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import { OverlayChecker } from "./checker.js";
-import { errorKeys, newErrors, putBackFor } from "./put-back.js";
+import { addPutBack, errorKeys, newErrors, putBackFor, putBackForRefusals, type PutBack } from "./put-back.js";
 import { Placing } from "./placing.js";
 import { readsOver, rewritableWhy, rewriteFile, type FileOverlay } from "./rewrite.js";
 import { NodeTranslation, ShapeMismatch } from "./translate.js";
@@ -52,11 +52,8 @@ export interface OverlayStats {
 export interface BuiltOverlay {
   readonly overlay: Overlay | null;
   readonly stats: OverlayStats;
-  /** The reads that had a place before their own, or none (placing.ts), in
-   * this build or an earlier one. */
-  readonly wide: ReadonlySet<ts.Node>;
-  /** Those of them that are not widened: each keeps its narrowing, and is
-   * owed a check of all of it. */
+  /** The reads left narrowed that are owed a check of their whole type
+   * (placing.ts). */
   readonly owed: ReadonlySet<ts.Node>;
 }
 
@@ -66,12 +63,8 @@ export interface Overlay {
   readonly program: ts.Program;
   /** Is this read widened in the overlay (no narrowing to check)? */
   isWidened(node: ts.Node): boolean;
-  /** The reads widened in the overlay, by position (put-back by the
-   * lowering's refusals picks from them). */
-  readonly widened: readonly ts.Node[];
-  /** Of those, the ones that widen what stands at a place only because
-   * their assignment is written before it. */
-  wideningAt(file: ts.SourceFile, pos: number): readonly ts.Node[];
+  /** The widened reads to put back for the lowering's `refusals`. */
+  putBackFor(refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[]): PutBack;
   readonly stats: OverlayStats;
   /** Releases the overlay program and gives the original back its own
    * declared-surface bridge. */
@@ -81,12 +74,11 @@ export interface Overlay {
 /** The overlay of `program` for the facts' stale narrowed reads, or null
  * when there are none to widen. `kept` are reads an earlier build put back
  * because the lowering refused their widening (lowerToIr): they keep
- * their narrowing from the first round; `wide` is that build's. */
+ * their narrowing from the first round. */
 export function buildOverlay(
   program: ts.Program,
   facts: NarrowingFacts,
-  keptByLowering: ReadonlySet<ts.Node> = new Set(),
-  wide: ReadonlySet<ts.Node> = new Set(),
+  keptByLowering: PutBack = new Map(),
 ): BuiltOverlay {
   const checker = program.getTypeChecker();
   const stale = facts.staleNarrowedReads();
@@ -99,17 +91,18 @@ export function buildOverlay(
   }
   const remaining = new Set(candidates);
   const stats: OverlayStats = { stale: stale.length, widened: 0, putBack: 0, putBackByLowering: 0, kept, rounds: 0 };
-  for (const r of keptByLowering) {
+  const owed = new Set<ts.Node>();
+  for (const [r, owes] of keptByLowering) {
+    if (owes) owed.add(r);
     if (remaining.delete(r)) {
       stats.putBack++;
       stats.putBackByLowering++;
     }
   }
-  const placing = new Placing(program, wide);
+  const placing = new Placing(program);
   const stillStale = new Set(candidates);
   let widened = toWiden(remaining);
-  const none = (): BuiltOverlay => ({ overlay: null, stats, wide: placing.wide, owed: new Set([...placing.wide].filter((r) => !widened.has(r))) });
-  if (widened.size === 0) return none();
+  if (widened.size === 0) return { overlay: null, stats, owed };
 
   const baseline = errorKeys(program);
   let current: { q: ts.Program; overlays: Map<string, FileOverlay>; nodes: NodeTranslation } | null = null;
@@ -118,7 +111,10 @@ export function buildOverlay(
     widened = toWiden(remaining);
     const unplaced = placing.without(widened);
     if (unplaced.length > 0) {
-      for (const r of unplaced) remaining.delete(r);
+      for (const r of unplaced) {
+        remaining.delete(r);
+        owed.add(r);
+      }
       kept[NO_PLACE] = (kept[NO_PLACE] ?? 0) + unplaced.length;
       continue;
     }
@@ -146,10 +142,12 @@ export function buildOverlay(
         held = true;
         break;
       }
-      for (const site of errors) {
-        const early = placing.wideningAt(site.file, site.pos, widened);
-        if (early.length === 0) for (const r of putBackFor(site, widened, checker)) putBack(r);
-        else for (const r of early) if (!placing.narrow(r)) putBack(r);
+      const back = new Map<ts.Node, boolean>();
+      for (const site of errors) addPutBack(back, putBackFor(site, widened, checker, placing));
+      for (const [r, owes] of back) {
+        remaining.delete(r);
+        stats.putBack++;
+        if (owes) owed.add(r);
       }
     } finally {
       if (!held) q.dispose();
@@ -157,7 +155,7 @@ export function buildOverlay(
   }
   stats.widened = widened.size;
   if (remaining.size > widened.size) kept["on a widened read's chain"] = remaining.size - widened.size;
-  if (current === null) return none();
+  if (current === null) return { overlay: null, stats, owed };
 
   const { q, nodes } = current;
   let translated: ts.Program;
@@ -172,12 +170,12 @@ export function buildOverlay(
     throw e;
   }
   return {
-    ...none(),
+    stats,
+    owed,
     overlay: {
       program: translated,
       isWidened: (n) => widened.has(n),
-      widened: [...widened],
-      wideningAt: (file, pos) => placing.wideningAt(file, pos, widened),
+      putBackFor: (refusals) => putBackForRefusals(refusals, program, widened, checker, placing),
       stats,
       dispose: () => {
         q.dispose();
@@ -185,10 +183,6 @@ export function buildOverlay(
       },
     },
   };
-
-  function putBack(r: ts.Node): void {
-    if (remaining.delete(r)) stats.putBack++;
-  }
 }
 
 /** The reads of `remaining` to widen: none inside another. Of the reads on

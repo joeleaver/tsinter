@@ -305,8 +305,8 @@ keep that from mattering: rules that choose a place where it cannot happen, and 
 | place | without care | what is done |
 |---|---|---|
 | a statement whose predecessor ends without `;` | `put()⏎x?.m()` becomes the call `put()((x = …))` | the predecessor gets its `;` |
-| after an operator ending in `>` (`>`, `>>`, `>>>`), with a `<` somewhere before it | `f(a < b, c > x)` and `f(a < b, a < b >> x)` become the generic calls `a<b, c>(…)` and `a<b, a<b>>(…)` | the copy takes the operation: `((x = x as any), c > x)`. Not in JavaScript, which has no type arguments |
-| in JavaScript, a statement with a JSDoc comment | the comment types the statement (`@type`, `@param`, `@returns`, `@this`, `@template`); in front of a `(` it is a cast, or lost | the assignment is a statement of its own before it: `x = /** @type {any} */ (x);`. The statement stays as it is |
+| the right operand of an operator ending in `>` (`>`, `>>`, `>>>`) | `f(a < b, c > x)` and `f(a < b, a < b >> x)` become the generic calls `a<b, c>(…)` and `a<b, a<b>>(…)` | the copy stands in an object literal and takes the operand: `c > {v:((x = x as any), x.k)}.v`. Before a `{` TypeScript decides as before the name that stood there; the copy widens nothing before the read, and the literal is never a call's `this`. Not in JavaScript, which has no type arguments |
+| in JavaScript, a statement with a JSDoc comment | the comment types the statement (`@type`, `@param`, `@returns`, `@this`, `@template`); in front of a `(` it is a cast, or lost | the assignment is a statement of its own before it: `x = /** @type {any} */ (x);`. The statement stays as it is, and only its comment stands between the two |
 | in JavaScript, elsewhere after one | `/** @type {T} */ (…)` becomes a cast | an empty `/** */` goes in between |
 
 The `;` goes at the *end of the previous statement*, not before the read. That is the semicolon the parser itself
@@ -326,25 +326,24 @@ part by trying halves of them, and moves only those, each to its next place whos
 2. an assignment in a statement of its own before the one the read is in, when that is in a list and no function
    or property initializer lies between.
 
-Such a place widens the variable *earlier* than the read, and something in between can narrow it again
+Each normal place widens nothing but the read. The net's places widen the variable *earlier* than the read, and something in between can narrow it again
 (`isA(x) && (put(), use(x))`, a loop's condition). So the overlay's checker is asked for the type at the read, and
 at the stale reads on its chain left to it. Unless each has its declared type, the read moves on. The reads between
-the place and the read are widened too; where that is a type error, only the reads that caused it give way: first to
-their own chain, if that was not tried, and else they are put back.
+the place and the read are widened too; where that is a type error, the reads whose place widens it are put back.
 
-A read left with no place, or put back after it had such a place, keeps its narrowing and is **owed a check of all
-of it** (`lowering/narrowing-owed.ts`), because TypeScript derives from all of it: literals by their value, members
-of a union by their tag, a class by the class test, a dynamic value by its
-kind. A value of another type stops the program (SC1100, S122).
+A read put back keeps its narrowing. Nobody has asked what its use needs when it has no place left, or was put back
+because of code its place widens besides it, or when that is not sure: an error at the read's own chain, with nothing
+else named there or in the expression the chain starts, and the variable not named in what is widened before it, is
+the read's own use, and anything else is not. Such a read is **owed a check of all of its narrowed type**
+(`lowering/narrowing-owed.ts`), because TypeScript derives from all of it: literals by their value, members of a union
+by their tag, a class by the class test, a dynamic value by its kind. A value of another type stops the program
+(SC1100, S122). One put back for its own use is put back as any other.
 
-**One kind of program is refused** (SC1090, at the read): code that runs has an owed read whose narrowing cannot be
-tested. That is a narrowing to some of several members a union gives one tag (object types of one layout, told
-apart only by a property; type arguments), to an object type that is no plain class, or of a value that is
-dynamic to anything but a whole primitive type. With the rules it takes a `<`, an operator ending in `>` whose
-right side is the stale read, and on that operator's left both a use that needs the same variable narrowed and
-something that then replaces it, in an expression that reads as a type: `f(a < b, o[p.key] > p.v)`, with `key` a
-getter that replaces `p`. Such a program can be right with the overlay off. A test of a union's members by their
-properties would lift the refusal.
+**Only the net can refuse a program** (SC1090, at the read): code that runs has an owed read whose narrowing cannot
+be tested. That is a narrowing to some of several members a union gives one tag (object types of one layout, told
+apart only by a property; type arguments), to an object type that is no plain class, or of a value that is dynamic to
+anything but a whole primitive type. A normal place owes nothing, so a program reaches this only where the rules miss a
+way the text parses; none is known. A test of a union's members by their properties would lift the refusal.
 
 `await x` at the top of a script file (no import or export) parses as two statements once it is `await (…)`; the
 original is refused already (SC0001).

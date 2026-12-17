@@ -11,15 +11,22 @@
  * overlay's checker is asked for the type at each read that has such a place
  * (narrowedAgain), and one that is not its declared type moves on.
  *
- * A read with no place left keeps its narrowing. It, and any other that had
- * such a place and is put back, is owed a check of its whole narrowed type
- * (lowering/narrowing-owed.ts): it was not the checker's answer that put it
- * back, so that nothing needs the check is not known. */
+ * A read with no place left keeps its narrowing, and nobody has asked what
+ * its use needs: it is owed a check of its whole narrowed type
+ * (lowering/narrowing-owed.ts). So is one put back from such a place, unless
+ * its own use is sure to be what needs the narrowing (ownUse): then the
+ * checker, or the lowering, did answer for the read, as for any other that is
+ * put back. Every normal place is the read's own, so without the net nothing
+ * is owed.
+ *
+ * Finding the reads takes about four parses of the file for each that breaks
+ * it (2,400 for 600 of them, 15 s). place.ts is what keeps them rare. */
 import * as ts from "../ts7/adapter.js";
 import { hasDeclaredType } from "../narrowing/reads.js";
+import { isReferenceRead } from "../narrowing/stale-reads.js";
 import { valueSymbolAt } from "../narrowing/syntax.js";
-import { readsOver } from "./chain.js";
-import { placeOf, widensFrom, widerPlaces, type Place } from "./place.js";
+import { copyTarget, readsOver } from "./chain.js";
+import { outermostAt, placeOf, widensFrom, widerPlaces, type Place } from "./place.js";
 import { rewriteFile } from "./rewrite.js";
 import { NodeTranslation, ShapeMismatch } from "./translate.js";
 
@@ -32,17 +39,8 @@ interface Choice {
 
 export class Placing {
   private readonly choices = new Map<ts.Node, Choice>();
-  /** The reads that had a place that begins before their chain, or have none
-   * left. */
-  readonly wide: Set<ts.Node>;
 
-  /** `wide`: those of an earlier overlay of the program. */
-  constructor(
-    private readonly program: ts.Program,
-    wide: ReadonlySet<ts.Node>,
-  ) {
-    this.wide = new Set(wide);
-  }
+  constructor(private readonly program: ts.Program) {}
 
   private choiceOf(read: ts.Node): Choice {
     let c = this.choices.get(read);
@@ -61,7 +59,6 @@ export class Placing {
     return new Map(
       reads.map((r) => {
         const { places, at } = this.choiceOf(r);
-        if (this.from(r) !== null) this.wide.add(r);
         return [r, places[at]!];
       }),
     );
@@ -69,12 +66,10 @@ export class Placing {
 
   /** Those of `reads` with no place left. */
   without(reads: Iterable<ts.Node>): ts.Node[] {
-    const out = [...reads].filter((r) => this.choiceOf(r).at >= this.choiceOf(r).places.length);
-    for (const r of out) this.wide.add(r);
-    return out;
+    return [...reads].filter((r) => this.choiceOf(r).at >= this.choiceOf(r).places.length);
   }
 
-  /** Where `read`'s place begins, when that is before its chain. */
+  /** Where the code `read`'s place widens begins, when that is before it. */
   private from(read: ts.Node): number | null {
     const { places, at } = this.choiceOf(read);
     return at < places.length ? widensFrom(places[at]!, read, read.getSourceFile()) : null;
@@ -138,18 +133,6 @@ export class Placing {
     return moved;
   }
 
-  /** `read`'s place widens something before it that needs its narrowing:
-   * moves it to its own chain, if that is a place not tried yet (place.ts
-   * can take more than it has to). Answers whether it did. */
-  narrow(read: ts.Node): boolean {
-    const c = this.choiceOf(read);
-    const file = read.getSourceFile();
-    const own = c.places.findIndex((p, i) => i > c.at && widensFrom(p, read, file) === null);
-    if (own < 0) return false;
-    c.at = own;
-    return true;
-  }
-
   /** The reads of `widened` that widen what stands at `pos` of `file` only
    * because their place begins before it. */
   wideningAt(file: ts.SourceFile, pos: number, widened: ReadonlySet<ts.Node>): ts.Node[] {
@@ -159,4 +142,47 @@ export class Placing {
       return from !== null && from <= pos;
     });
   }
+
+  /** Is it sure that an error at `pos`, which no place widens from further
+   * back (wideningAt), comes from the use of `read` itself? Always, for a read
+   * whose place is its own. For another, the code its place widens besides can
+   * have changed what stands at the read, too: the error is the read's own
+   * when it is in the read's chain, nothing else is named there or in what the
+   * chain starts, and what is widened before it does not name the variable. */
+  ownUse(read: ts.Node, pos: number): boolean {
+    const from = this.from(read);
+    if (from === null) return true;
+    const file = read.getSourceFile();
+    const start = read.getStart(file);
+    const chain = copyTarget(read);
+    if (pos < start || pos >= chain.end) return false;
+    const root = rootOf(read);
+    const others = names(outermostAt(chain, start, file)).filter((n) => n !== root);
+    const before = names(nodeFrom(read, from, file)).filter((n) => n.getStart(file) < start);
+    return others.length === 0 && before.every((n) => n.kind !== root.kind || n.getText(file) !== root.getText(file));
+  }
+}
+
+/** The variable (or `this`) the reference `read` starts at. */
+function rootOf(read: ts.Node): ts.Node {
+  let n = read;
+  while (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n)) n = n.expression;
+  return n;
+}
+
+/** Each variable and `this` named in `n`. */
+function names(n: ts.Node): ts.Node[] {
+  const out: ts.Node[] = [];
+  ts.walkPreorder(n, (c) => {
+    if (c.kind === ts.SyntaxKind.ThisKeyword || (ts.isIdentifier(c) && isReferenceRead(c))) out.push(c);
+    return undefined;
+  });
+  return out;
+}
+
+/** The smallest node around `n` that starts at `from` or before. */
+function nodeFrom(n: ts.Node, from: number, file: ts.SourceFile): ts.Node {
+  let a = n;
+  while (a.parent !== undefined && a.getStart(file) > from) a = a.parent;
+  return a;
 }

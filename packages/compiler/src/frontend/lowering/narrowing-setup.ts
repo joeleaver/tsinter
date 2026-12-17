@@ -25,7 +25,7 @@ import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { locOf7 } from "../program/module-forms.js";
 import { analyzeNarrowing, type NarrowingFacts } from "../narrowing/index.js";
 import { buildOverlay, type OverlayStats } from "../overlay/index.js";
-import { putBackForRefusals } from "../overlay/put-back.js";
+import { addPutBack, type PutBack } from "../overlay/put-back.js";
 
 export interface NarrowingSetup {
   /** The program every pass lowers: the overlay's translated one, or the
@@ -41,10 +41,10 @@ export interface NarrowingSetup {
   readonly owed: ReadonlySet<ts.Node>;
   /** The widened reads to put back for the lowering's `refusals` (empty
    * when nothing is widened: the lowering's answer is final). */
-  putBackFor(refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[]): ts.Node[];
+  putBackFor(refusals: readonly { readonly loc: { readonly file: string; readonly start: number } }[]): PutBack;
   /** The set-up again, with `reads` (from putBackFor) put back as well;
    * call after dispose. */
-  next(reads: readonly ts.Node[]): NarrowingSetup;
+  next(reads: PutBack): NarrowingSetup;
   dispose(): void;
 }
 
@@ -53,13 +53,13 @@ type Switches = { narrowingAssert?: boolean; narrowingOverlay?: boolean };
 export function setUpNarrowing(program: ts.Program, options: Switches): NarrowingSetup {
   const assert = options.narrowingAssert === true;
   const overlay = options.narrowingOverlay === true;
-  const none = (): ts.Node[] => [];
+  const none = (): PutBack => new Map();
   if (!assert && !overlay) {
     return { program, facts: null, marks: false, overlayStats: undefined, owed: new Set(), putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
   }
   const facts = analyzeNarrowing(program.getTypeChecker(), program.getSourceFiles());
   if (!overlay) return { program, facts, marks: true, overlayStats: undefined, owed: new Set(), putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
-  return withOverlay(program, facts, assert, new Set());
+  return withOverlay(program, facts, assert, new Map());
 }
 
 /** The refusal of a read whose narrowing has to be checked and cannot be
@@ -68,8 +68,8 @@ export function uncheckedRead(at: ts.Node): ScrDiagnostic {
   return unsupportedDiag("SC1090", locOf7(at), "checking a narrowed variable again, after a call that may have replaced it, in this statement", "read the variable into a new 'const' after the call, in a statement of its own");
 }
 
-function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean, kept: ReadonlySet<ts.Node>, wide: ReadonlySet<ts.Node> = new Set()): NarrowingSetup {
-  const built = buildOverlay(program, facts, kept, wide);
+function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean, kept: PutBack): NarrowingSetup {
+  const built = buildOverlay(program, facts, kept);
   const o = built.overlay;
   return {
     program: o === null ? program : o.program,
@@ -77,9 +77,12 @@ function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean
     marks: assert,
     overlayStats: built.stats,
     owed: built.owed,
-    putBackFor: (refusals) =>
-      o === null || refusals.length === 0 ? [] : putBackForRefusals(refusals, program, new Set(o.widened), program.getTypeChecker(), o.wideningAt),
-    next: (reads) => withOverlay(program, facts, assert, new Set([...kept, ...reads]), built.wide),
+    putBackFor: (refusals) => (o === null || refusals.length === 0 ? new Map() : o.putBackFor(refusals)),
+    next: (reads) => {
+      const all = new Map(kept);
+      addPutBack(all, reads);
+      return withOverlay(program, facts, assert, all);
+    },
     dispose: () => o?.dispose(),
   };
 }

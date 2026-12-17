@@ -3,8 +3,8 @@
  * tree; the overlay's checker answers. Each original node has exactly one
  * counterpart: the overlay's node of the same kind at the same place in the
  * same shape, and for a widened read's rewritten node the trailing copy of
- * `((x = x as any), x.k)` (rewrite.ts). The inserted text's nodes have
- * none.
+ * `((x = x as any), x.k)` (rewrite.ts) or of that in an object literal.
+ * The inserted text's nodes have none.
  *
  * A widened shorthand `{ x }` is a property assignment in the overlay,
  * `{ x: ((x = x as any), x) }`. The two are counterparts, and so are their
@@ -143,8 +143,13 @@ function children(n: ts.Node): ts.Node[] {
 /** Puts the JSDoc of two counterparts on the stack. A comment right before
  * a rewrite belongs to the rewrite's `(` in the overlay, whatever it
  * belongs to in the original (the statement the read starts, its own
- * parenthesis): those comments have no counterpart. Nothing asks the
- * checker about a comment, and originalOf and overlayOf throw for one. */
+ * parenthesis): those comments have no counterpart, and two lists of
+ * another length are not paired. That hides no lost type: what a comment
+ * types in JavaScript (`@type`, `@param`, `@returns`, `@this`, `@template`)
+ * the parser writes into the tree as nodes of its own, which are paired, so
+ * a comment that types something else in the overlay parts the trees there
+ * (the JavaScript rows of wasm-narrowing-overlay-net.test.ts). Nothing asks
+ * the checker about a comment, and originalOf and overlayOf throw for one. */
 function pairDocs(a: ts.Node, b: ts.Node, stack: [ts.Node, ts.Node][]): void {
   const da = (a as { jsDoc?: readonly ts.Node[] }).jsDoc ?? [];
   const db = (b as { jsDoc?: readonly ts.Node[] }).jsDoc ?? [];
@@ -152,10 +157,12 @@ function pairDocs(a: ts.Node, b: ts.Node, stack: [ts.Node, ts.Node][]): void {
 }
 
 /** The trailing copy of a rewritten node's overlay text,
- * `((x = x as any), x.k)`. */
+ * `((x = x as any), x.k)` or `{v:((x = x as any), x.k)}.v`. */
 function trailingCopy(v: ts.Node): ts.Node | null {
-  if (!ts.isParenthesizedExpression(v)) return null;
-  const b = v.expression;
+  const p = ts.isPropertyAccessExpression(v) && ts.isObjectLiteralExpression(v.expression) ? v.expression.properties[0] : undefined;
+  const w = p !== undefined && ts.isPropertyAssignment(p) ? p.initializer : v;
+  if (!ts.isParenthesizedExpression(w)) return null;
+  const b = w.expression;
   if (!ts.isBinaryExpression(b) || b.operatorToken.kind !== ts.SyntaxKind.CommaToken) return null;
   return b.right;
 }

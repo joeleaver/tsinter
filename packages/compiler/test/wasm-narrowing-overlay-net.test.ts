@@ -9,6 +9,8 @@
  *   places       every program of the places suite, with its answer
  *   again        programs that narrow the variable again between a wider
  *                place and the read
+ *   own use      a read put back from a wider place: owed a check of its
+ *                whole type unless its own use is sure to need the narrowing
  *   last resort  the wider places off as well: a read keeps its narrowing,
  *                and a replaced value of another type stops */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -30,6 +32,7 @@ vi.mock("../src/frontend/overlay/place.js", async (original) => {
     placeOf: (read: never) => ({ kind: "copy", node: real.isWidenedShorthand(read) ? read : copyTarget(read) }),
     widerPlaces: (...a: Parameters<typeof real.widerPlaces>) => (rules.wider ? real.widerPlaces(...a) : []),
     unendedBefore: () => null,
+    operandAfterAngle: () => null,
     castBefore: () => false,
   };
 });
@@ -124,6 +127,43 @@ const STOPS: Row[] = [
   { id: "unreached", src: `if (s === "b") {\n  put()\n  s.length === 1 && log(lo)\n}\nlog("done")` },
 ];
 
+/** Each read's plain rewrite breaks the parse (`a < b, c > (…` is a generic
+ * call), so it is widened from a copy of the comparison, and is then put
+ * back. */
+const OWN_DECLS = `type Mode = "view" | "edit" | 7
+let mode: Mode = "view" as Mode
+const toggle = (): void => { mode = "edit" }
+const xs = [1, 2, 3]
+const lo = 1, hi = 3
+const f = (a: boolean, b: boolean): void => { console.log(a, b) }`;
+const OWN: Row[] = [
+  // The error is at the read's own chain, and nothing else in the
+  // comparison names anything: an ordinary put-back, and Node's answer.
+  { id: "own-member", src: `${OWN_DECLS}
+if (mode === "view") { toggle(); f(lo < hi, xs.length > mode.length) }` },
+  { id: "own-unknown", src: `let v: unknown = [1]
+const note = (): void => { v = [1, 2, 3, 4] }
+const xs = [1, 2, 3]
+const lo = 1, hi = 3
+const f = (a: boolean, b: boolean): void => { console.log(a, b) }
+if (Array.isArray(v)) { note(); f(lo < hi, xs.length > v.length) }` },
+  // The same error, but the expression the read starts names more than it:
+  // what is widened with it may be what needs the narrowing. So the whole
+  // type is checked, and "edit" is not the "view" it was narrowed to.
+  { id: "named-beside", src: `${OWN_DECLS}
+let n = 0
+console.log("before")
+if (mode === "view") { toggle(); f(lo < hi, xs.length > mode.length + n) }`, fence: { stdout: "before\n", text: /'mode' was narrowed to '"view"'/ } },
+  // The checker reports the operator's error at its left operand, which the
+  // copy widens: checked whole, too, and 2 is not the 1 it was narrowed to.
+  { id: "operator", src: `let k: 1 | 2 | string = 1 as 1 | 2 | string
+const put = (): void => { k = 2 }
+const xs = [1, 2, 3, 4]
+const lo = 1, hi = 3
+const f = (a: boolean, b: boolean): void => { console.log(a, b) }
+if (k === 1) { put(); console.log("before"); f(lo < hi, xs.length > k) }`, fence: { stdout: "before\n", text: /'k' was narrowed to '1'/ } },
+];
+
 const dir = mkdtempSync(join(tmpdir(), "overlay-net-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -152,6 +192,9 @@ for (const backend of ["wasm", "wasm-native"] as const) {
   });
   describe(`narrowed again before the read (${backend})`, () => {
     for (const [id, body] of AGAIN) test(id, () => check({ id, src: `${DECLS}\n${body}`, ...on }, backend), 120_000);
+  });
+  describe(`put back from a wider place (${backend})`, () => {
+    for (const row of OWN) test(row.id, () => check({ ...row, ...on }, backend), 120_000);
   });
   describe(`no place left (${backend})`, () => {
     for (const row of STOPS) {

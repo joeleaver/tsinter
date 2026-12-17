@@ -5,8 +5,8 @@
  * putBackForRefusals). The read behind it is put back, in this order of
  * preference:
  *
- *   0. (the caller's) the reads whose assignment, written before them,
- *      widens the place of the error (placing.ts wideningAt);
+ *   0. the reads whose assignment, written before them, widens the place of
+ *      the error (placing.ts wideningAt);
  *   1. the widened reads in the failing expression (the smallest
  *      expression around the error, within its statement, that has some);
  *   2. else those in the initializer of a binding the statement names;
@@ -20,14 +20,17 @@
  * back keeps its narrowing and is checked at run time where a class or a
  * union's tag tells its types apart (§5.3): there a poor choice costs a
  * check, or a stop. One narrowed to a literal has no such check, so a poor
- * choice of it can answer wrongly if the value was replaced. Only the reads
- * of 0 are checked by value, too (lowering/narrowing-owed.ts).
+ * choice of it can answer wrongly if the value was replaced. Only a read
+ * whose assignment is written before it, with code in between, is owed a check
+ * of its whole type (lowering/narrowing-owed.ts), and only when that code is
+ * or may be what needs the narrowing (placing.ts ownUse).
  *
  * Errors that mean only that fewer paths are impossible now (2366: not all
  * paths return; 7027: unreachable code; 7030: not all paths return a
  * value) are not the code needing a narrowing, and are ignored. */
 import * as ts from "../ts7/adapter.js";
 import { valueSymbolAt } from "../narrowing/syntax.js";
+import type { Placing } from "./placing.js";
 import { toOriginalPos, type FileOverlay } from "./rewrite.js";
 
 const IGNORED = new Set([2366, 7027, 7030]);
@@ -38,6 +41,15 @@ export interface ErrorSite {
   readonly file: ts.SourceFile;
   readonly pos: number;
   readonly code: number;
+}
+
+/** The reads to put back, each with whether it is owed a check of its whole
+ * narrowed type. */
+export type PutBack = ReadonlyMap<ts.Node, boolean>;
+
+/** Adds what `more` puts back to `to`: owed a check if either says so. */
+export function addPutBack(to: Map<ts.Node, boolean>, more: PutBack): void {
+  for (const [r, owed] of more) to.set(r, owed || to.get(r) === true);
 }
 
 /** The errors of `program`'s code files, as `code@path:pos` keys. */
@@ -92,21 +104,28 @@ export function putBackForRefusals(
   program: ts.Program,
   widened: ReadonlySet<ts.Node>,
   checker: ts.TypeChecker,
-  wideningAt: (file: ts.SourceFile, pos: number) => readonly ts.Node[],
-): ts.Node[] {
-  const out = new Set<ts.Node>();
+  placing: Placing,
+): PutBack {
+  const out = new Map<ts.Node, boolean>();
   for (const d of refusals) {
     const file = program.getSourceFile(d.loc.file);
-    const early = file === undefined ? [] : wideningAt(file, d.loc.start);
-    const reads = file === undefined ? [...widened] : early.length > 0 ? early : putBackFor({ file, pos: d.loc.start, code: 0 }, widened, checker);
-    for (const r of reads) out.add(r);
+    const site = file === undefined ? null : { file, pos: d.loc.start, code: 0 };
+    // (No position is any read's own use.)
+    addPutBack(out, site === null ? new Map([...widened].map((r) => [r, !placing.ownUse(r, -1)])) : putBackFor(site, widened, checker, placing));
   }
-  return [...out];
+  return out;
 }
 
 /** The widened reads to put back for one error (never empty while any
  * read is widened), asked of the original program's checker. */
-export function putBackFor(
+export function putBackFor(site: ErrorSite, widened: ReadonlySet<ts.Node>, checker: ts.TypeChecker, placing: Placing): PutBack {
+  const early = placing.wideningAt(site.file, site.pos, widened);
+  if (early.length > 0) return new Map(early.map((r) => [r, true]));
+  return new Map(readsBehind(site, widened, checker).map((r) => [r, !placing.ownUse(r, site.pos)]));
+}
+
+/** Rules 1 to 4. */
+function readsBehind(
   site: ErrorSite,
   widened: ReadonlySet<ts.Node>,
   checker: ts.TypeChecker,

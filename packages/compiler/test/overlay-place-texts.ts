@@ -1,5 +1,6 @@
 /* Statements with a read of `x` in every place its rewrite may stand, and
- * their overlay text in short: `<C>` for `((x = x as any), C)`, `[x]` for
+ * their overlay text in short: `<C>` for `((x = x as any), C)`, `{C}` for
+ * `{v:((x = x as any), C)}.v`, `[x]` for
  * `x = x as any;` (narrowing-overlay-places.test.ts; the places alone, with
  * the rules for them off: wasm-narrowing-overlay-net.test.ts). */
 import * as ad from "../src/frontend/ts7/adapter.js";
@@ -26,10 +27,10 @@ export const TS_TEXTS: [name: string, src: string, want: string][] = [
   ["each list, its first statement aside", "{\nx.n\nx.n\n}\nswitch (1) {\ncase 1:\nx.n\nx.n\ndefault:\nx.n\nx.n\n}\nnamespace N {\nx.n\nx.n\n}\nclass C { static {\nx.n\nx.n\n} }\nfunction g() {\nx.n\nx.n\nreturn\nx.n\n}", "{\n<x.n>;\n<x.n>\n}\nswitch (1) {\ncase 1:\n<x.n>;\n<x.n>\ndefault:\n<x.n>;\n<x.n>\n}\nnamespace N {\n<x.n>;\n<x.n>\n}\nclass C { static {\n<x.n>;\n<x.n>\n} }\nfunction g() {\n<x.n>;\n<x.n>\nreturn;\n<x.n>\n}"],
   ["after a directive", "function g() {\n'use strict'\nx.n\ndebugger\nx.n\n}", "function g() {\n'use strict';\n<x.n>\ndebugger;\n<x.n>\n}"],
   ["inside another statement's copy", "f()\nx.m(() => {\nf()\nx.n\n})\nx.n", "f();\n<x.m>(() => {\nf();\n<x.n>\n});\n<x.n>"],
-  ["a comparison that closes an angle", "f(1 < 2, f > x.n)\nf < 2 > x\nf([f < 2, f > x.m()])\nf(1 < 2 | f > x)\nf(1 < 2, (f > x))\nf(1 < 2, () => { f > x })", "f(1 < 2, <f > x.n>);\n<f < 2 > x>\nf([f < 2, <f > x.m()>])\nf(1 < 2 | <f > x>)\nf(1 < 2, (<f > x>))\nf(1 < 2, () => { <f > x> })"],
-  ["no other comparison", "f(f > x)\nf(x < 2, f >= x)\nf(f > x, 1 < 2)", "f(f > <x>)\nf(<x> < 2, f >= <x>)\nf(f > <x>, 1 < 2)"],
-  ["a shift that closes two", "f(1 < 2, 1 < f >> x.n)\nf(1 < 2, 1 < (f >> x))\nf([1 < 2, 1 < f >>> x])\nf(1 < f, 1 < f, f < 2 >>> x)\nf(1 < 2, f > 1 >> x)\nf(f >> x, f >>> x)", "f(1 < 2, 1 < <f >> x.n>)\nf(1 < 2, 1 < (<f >> x>))\nf([1 < 2, 1 < <f >>> x>])\nf(1 < f, 1 < f, f < <2 >>> x>)\nf(1 < 2, <f > 1 >> x>)\nf(f >> <x>, f >>> <x>)"],
-  ["two rewrites at one start", "f()\nx.l(v => v < 3).n > x.n ? f() : f()\nx < 1 > x\nx.l < 1 > x > x", "f();\n<<x.l>(v => v < 3).n > x.n> ? f() : f();\n<<x> < 1 > x>;\n<<<x.l> < 1 > x> > x>"],
+  ["a comparison that closes an angle", "f(1 < 2, f > x.n)\nf < 2 > x\nf([f < 2, f > x.m()])\nf(1 < 2 | f > x)\nf(1 < 2, (f > x))\nf(1 < 2, () => { f > x })", "f(1 < 2, f > {x.n})\nf < 2 > {x}\nf([f < 2, f > {x.m()}])\nf(1 < 2 | f > {x})\nf(1 < 2, (f > {x}))\nf(1 < 2, () => { f > {x} })"],
+  ["after a `>` with no `<`", "f(f > x)\nf(x < 2, f >= x)\nf(f > x, 1 < 2)", "f(f > {x})\nf(<x> < 2, f >= <x>)\nf(f > {x}, 1 < 2)"],
+  ["a shift that closes two", "f(1 < 2, 1 < f >> x.n)\nf(1 < 2, 1 < (f >> x))\nf([1 < 2, 1 < f >>> x])\nf(1 < f, 1 < f, f < 2 >>> x)\nf(1 < 2, f > 1 >> x)\nf(f >> x, f >>> x)", "f(1 < 2, 1 < f >> {x.n})\nf(1 < 2, 1 < (f >> {x}))\nf([1 < 2, 1 < f >>> {x}])\nf(1 < f, 1 < f, f < 2 >>> {x})\nf(1 < 2, f > 1 >> {x})\nf(f >> {x}, f >>> {x})"],
+  ["two rewrites at one start", "f()\nx.l(v => v < 3).n > x.n ? f() : f()\nx < 1 > x\nx.l < 1 > x > x", "f();\n<x.l>(v => v < 3).n > {x.n} ? f() : f();\n<x> < 1 > {x};\n<x.l> < 1 > {x} > {x}"],
 ];
 /** In JavaScript. */
 export const JS_TEXTS: [name: string, src: string, want: string][] = [

@@ -12,6 +12,11 @@
  * (`if (x.k === "a")`) past the assignment; inside the copy, `x.k` is read
  * after it, and is its declared type (probed on 7.0.2).
  *
+ * The right operand of `>`, `>>` and `>>>` is written
+ * `{v:((x = x as any), x.k)}.v` in TypeScript: a `(` there can make type
+ * arguments of the code before it (place.ts operandAfterAngle). Only the
+ * checker sees the object literal, and nothing asks it about one.
+ *
  * An optional chain goes into the copy whole, `((x = x as any), x?.n.m())`:
  * parentheses around a part of it would end the chain there, and its tail
  * would no longer be skipped with the rest. Another widened read inside any
@@ -49,7 +54,7 @@
 import * as ts from "../ts7/adapter.js";
 import { isWriteTarget, valueSymbolAt } from "../narrowing/syntax.js";
 import { chainEnd, inAssignmentPattern } from "./chain.js";
-import { castBefore, isJsFile, isWidenedShorthand, placeOf, unendedBefore, type Place } from "./place.js";
+import { castBefore, isJsFile, isWidenedShorthand, operandAfterAngle, placeOf, unendedBefore, type Place } from "./place.js";
 
 export { copyTarget, readsOver } from "./chain.js";
 
@@ -240,15 +245,15 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], plac
         for (let i = 0; i < r.length; i++) anchors.set(out + i, start + i);
         insert(`${r}: `);
       }
-      anchors.set(out, start);
-      anchors.set(out + 1, start);
-      insert(`((${widening(read, r, js)}), `);
+      const [open, close] = !js && !shorthand && operandAfterAngle(node, file) !== null ? ["{v:((", ")}.v"] : ["((", ")"];
+      for (let i = 0; i < open.length; i++) anchors.set(out + i, start);
+      insert(`${open}${widening(read, r, js)}), `);
       const copyStart = out;
       const index = edits.length;
       edits.push({ read, node, start, end, overlayStart, copyStart, copyEnd: copyStart });
       write(start, end);
       edits[index] = { ...edits[index]!, copyEnd: out };
-      insert(")");
+      insert(close);
       at = end;
     }
     keepGaps(at, to, to === text.length);
@@ -280,9 +285,9 @@ export function toOverlayPos(fo: FileOverlay, pos: number): number {
 }
 
 /** The original position of an overlay position, or null when it lies in
- * inserted text (inside an edit's prefix, or the `)` closing it). The
- * rewritten expression's start, and its comma expression's one character
- * in, stand for the whole read: an error there (an argument the callee
+ * inserted text (inside an edit's prefix, or what closes it). The
+ * rewritten expression's start, up to its comma expression's, stands for
+ * the whole read: an error there (an argument the callee
  * cannot take, which the checker places at the comma expression, inside
  * the parentheses) is the read's. So does the property's name a rewritten
  * shorthand gets, where the checker places a value the property cannot

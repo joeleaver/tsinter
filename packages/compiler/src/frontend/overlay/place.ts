@@ -5,17 +5,17 @@
  * read's first token, and a `(` can mean more there than that token did:
  *
  *   after a statement without its `;`    `put()⏎x?.m()`: `put()((…` is a call
- *   after `a < b, c >`                   `a<b, c>(…` is a generic call
+ *   after the `>` of `a < b, c >`        `a<b, c>(…` is a generic call
  *   after a JSDoc comment, in JavaScript `/** @type {T} *\/ (…)` is a cast,
  *                                        and the comment is the `(`'s, not the
  *                                        statement's
  *
- * placeOf knows these and picks a place they cannot happen at: the previous
- * statement gets its `;` (unendedBefore); the copy takes the operation whose
- * operator the `(` would follow; the assignment becomes a statement before
- * the commented one. It need not know every such case. placing.ts compares
- * the trees, and moves a read whose text changes them to the next of
- * widerPlaces. */
+ * Each is avoided without widening anything before the read: the previous
+ * statement gets its `;` (unendedBefore); after a `>` the assignment stands
+ * in an object literal, `{v:((x = x as any), x)}.v` (operandAfterAngle); the
+ * assignment becomes a statement before the commented one. That need not be
+ * every such case. placing.ts compares the trees, and moves a read whose text
+ * changes them to the next of widerPlaces. */
 import * as ts from "../ts7/adapter.js";
 import { isWriteTarget } from "../narrowing/syntax.js";
 import { chainEnd, copyTarget, inAssignmentPattern } from "./chain.js";
@@ -28,13 +28,13 @@ export type Place =
   /** `x = x as any;` at `at`, the end of the statement before the one the
    * read is in (which gets its `;` when `semicolon`), or the start of their
    * list. Between two `;` it can join neither neighbor. */
-  | { readonly kind: "before"; readonly at: number; readonly semicolon: boolean };
+  | { readonly kind: "before"; readonly at: number; readonly semicolon: boolean; readonly statement: ts.Statement };
 
-/** The normal place of `read`. */
+/** The normal place of `read`. Nothing runs between it and the read. */
 export function placeOf(read: ts.Node, file: ts.SourceFile): Place {
   if (isWidenedShorthand(read)) return { kind: "copy", node: read };
   const chain = copyTarget(read);
-  if (!isJsFile(file)) return { kind: "copy", node: clearOfAngles(chain, file) };
+  if (!isJsFile(file)) return { kind: "copy", node: operandAfterAngle(chain, file) ?? chain };
   // A commented statement keeps its comment, and what it types.
   const start = chain.getStart(file);
   const s = outermostAt(chain, start, file);
@@ -43,8 +43,8 @@ export function placeOf(read: ts.Node, file: ts.SourceFile): Place {
 
 /** The other places of `read`, nearest first: a copy of each expression
  * around it, up to its statement or function, then a statement before the
- * one it is in. Each widens `x` earlier than the read, so a read there has
- * to be asked whether something narrowed it again (placing.ts). After a `,`,
+ * one it is in. Most widen `x` earlier than the read (widensFrom), so a read
+ * there has to be asked whether something narrowed it again (placing.ts). After a `,`,
  * a `(`, a `=>`, an `&&` or a `?`, a `(` starts an expression and nothing
  * else, so an expression that begins behind one parses in a copy whatever
  * is inside it. */
@@ -62,12 +62,13 @@ export function widerPlaces(read: ts.Node, file: ts.SourceFile): Place[] {
   return out;
 }
 
-/** Where the region `place` widens begins, when that is before `read`'s own
- * chain: the reads from there on are widened with it. Null otherwise. */
+/** Where the code `place` widens begins, when that is before `read`: what
+ * stands between the two is widened with it. Null when nothing does (a
+ * statement's place right before the read that starts the statement has only
+ * comments after it). */
 export function widensFrom(place: Place, read: ts.Node, file: ts.SourceFile): number | null {
-  if (place.kind === "before") return place.at;
-  if (isWidenedShorthand(read)) return place.node === read ? null : place.node.getStart(file);
-  return place.node === copyTarget(read) ? null : place.node.getStart(file);
+  const from = (place.kind === "before" ? place.statement : place.node).getStart(file);
+  return from < copyTarget(read).getStart(file) ? from : null;
 }
 
 /** A property's initializer runs apart from the code around its class. */
@@ -90,10 +91,10 @@ function beforeStatement(s: ts.Statement, file: ts.SourceFile): Place | null {
   const list = listOf(s);
   if (list === null) return null;
   const before = statementBefore(s);
-  if (before !== null) return { kind: "before", at: before.end, semicolon: lacksSemicolon(before, file) };
+  if (before !== null) return { kind: "before", at: before.end, semicolon: lacksSemicolon(before, file), statement: s };
   // Not in front of a script's `#!` line.
   const at = s.pos === 0 && file.text.startsWith("#!") ? s.getStart(file) : s.pos;
-  return { kind: "before", at, semicolon: false };
+  return { kind: "before", at, semicolon: false, statement: s };
 }
 
 /** Is `read` the name of a shorthand property? */
@@ -105,39 +106,24 @@ export function isJsFile(file: ts.SourceFile): boolean {
   return /\.(c|m)?jsx?$/.test(file.fileName);
 }
 
-/** `n`, or the operation around it whose operator ends in a `>` right before
- * `n`, when a `<` in front of that could open type arguments the `>` closes:
- * TypeScript takes `f(a < b, c > (…))` and `f(a < b, a < b >> (…))` for
- * generic calls. (JavaScript has no type arguments.)
+/** The right operand that starts where `n` does, when its operator ends in a
+ * `>` (`>`, `>>`, `>>>`), or null. A `(` after that `>` can make type
+ * arguments of what is before it: TypeScript takes `f(a < b, c > (…))` and
+ * `f(a < b, a < b >> (…))` for generic calls. Before a `{` it decides as
+ * before the name that stood there, so a copy is written in an object literal
+ * there (rewrite.ts).
  *
- * Any `<` counts that precedes in an expression around it: the parser reads
- * on past what is no type before it gives up, brackets included
- * (`f(a < b, (c > (…)))`). One too many only copies more. */
-function clearOfAngles(n: ts.Node, file: ts.SourceFile): ts.Node {
-  let node = n;
-  for (;;) {
-    const right = outermostAt(node, node.getStart(file), file);
-    const b = right.parent;
-    if (b === undefined || !ts.isBinaryExpression(b) || b.right !== right || file.text[b.operatorToken.end - 1] !== ">") break;
-    node = b;
-  }
-  return node !== n && followsAngle(node, n, file) ? node : n;
-}
-
-/** Is there a `<` before `n`, in `node` or in an expression around it? */
-function followsAngle(node: ts.Node, n: ts.Node, file: ts.SourceFile): boolean {
-  const angle = (from: ts.Node, to: number): boolean => file.text.slice(from.getStart(file), to).includes("<");
-  if (angle(node, n.getStart(file))) return true;
-  for (let a = node; a.parent !== undefined; a = a.parent) {
-    // (Not the statements before the one it is in.)
-    if (listOf(a) === null && angle(a.parent, a.getStart(file))) return true;
-  }
-  return false;
+ * The copy takes the whole operand, so that the object literal is never the
+ * `this` of a call in it. (JavaScript has no type arguments.) */
+export function operandAfterAngle(n: ts.Node, file: ts.SourceFile): ts.Expression | null {
+  const right = outermostAt(n, n.getStart(file), file);
+  const b = right.parent;
+  return b !== undefined && ts.isBinaryExpression(b) && b.right === right && file.text[b.operatorToken.end - 1] === ">" ? b.right : null;
 }
 
 /** The outermost node starting at `start` from `n` up, below (or, when it
  * starts there, at) the statement `n` is in. */
-function outermostAt(n: ts.Node, start: number, file: ts.SourceFile): ts.Node {
+export function outermostAt(n: ts.Node, start: number, file: ts.SourceFile): ts.Node {
   let a = n;
   while (!ts.isStatement(a) && a.parent !== undefined && a.parent.getStart(file) === start) a = a.parent;
   return a;
