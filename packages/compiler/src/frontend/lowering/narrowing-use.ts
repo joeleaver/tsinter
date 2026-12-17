@@ -16,6 +16,9 @@ import { isWriteTarget } from "../narrowing/syntax.js";
 /** How many copies (`const c = x`) a use is followed through. */
 const MAX_COPIES = 4;
 
+/** How deep a field's type is looked into for a literal. */
+const MAX_DEPTH = 4;
+
 export class WideUses {
   constructor(private readonly checker: ts.TypeChecker) {}
 
@@ -61,16 +64,56 @@ export class WideUses {
       if (!ts.isStringLiteral(k) && !ts.isNoSubstitutionTemplateLiteral(k) && !ts.isNumericLiteral(k)) return false;
       name = k.text;
     }
-    const member = this.checker.getPropertyOfType(this.checker.getNonNullableType(wide), name);
-    if (member === undefined) return false;
-    const type = this.checker.getTypeOfSymbol(member);
-    // A written member keeps no type of the object it is written to.
-    if (isWriteTarget(access)) return this.accepts(this.checker.getTypeAtLocation(access), type);
+    const types = this.memberTypes(wide, name);
     const at = this.checker.getTypeAtLocation(access);
-    if (type === at || this.accepts(at, type)) return true;
-    // A method's own parameters and result are the narrowed member's.
-    if (ts.isCallExpression(access.parent) && access.parent.expression === access) return false;
-    return this.isWide(access, type, copies);
+    return types.length > 0 && types.every((type) => {
+      // A written member keeps no type of the object it is written to.
+      if (isWriteTarget(access)) return this.accepts(at, type);
+      if (type === at || this.accepts(at, type)) return true;
+      // A method's own parameters and result are the narrowed member's.
+      if (ts.isCallExpression(access.parent) && access.parent.expression === access) return false;
+      return this.isWide(access, type, copies);
+    });
+  }
+
+  /** The types `name` has in the values of `wide` that have it; none where
+   * they are not known. A value without it keeps its own tag or class,
+   * which the read's bridge tests, so it stops there.
+   *
+   * Where a member lacks `name`, though, a record of that member is also
+   * held as another one when it has that one's fields besides its own
+   * (`{ k: 'c', n: 9 }` as a `{ k: 'c' }`), and then its `n` is any value
+   * the field can store: a literal counts as its string, number or boolean,
+   * and a type with a literal inside is not known. An instance is only ever
+   * held as its own class. */
+  private memberTypes(wide: ts.Type, name: string): readonly ts.Type[] {
+    const object = this.checker.getNonNullableType(wide);
+    const everywhere = this.checker.getPropertyOfType(object, name);
+    if (everywhere !== undefined) return [this.checker.getTypeOfSymbol(everywhere)];
+    const members = object.isUnionType() ? object.getTypes() : [object];
+    const having = members.flatMap((m) => {
+      const own = this.checker.getPropertyOfType(m, name);
+      return own === undefined ? [] : [this.checker.getTypeOfSymbol(own)];
+    });
+    if (members.every(isInstance)) return having;
+    const types = having.map((t) => this.checker.getBaseTypeOfLiteralType(t));
+    return types.every((t) => this.holdsNoLiteral(t)) ? types : [];
+  }
+
+  /** Does `t` say no more than what a value stored as it is made of: no
+   * literal in it, at any depth? */
+  private holdsNoLiteral(t: ts.Type, depth = 0): boolean {
+    const value = this.checker.getNonNullableType(t);
+    if (value === this.checker.getStringType() || value === this.checker.getNumberType() || (value.flags & ts.TypeFlags.Boolean) !== 0 || isInstance(value)) return true;
+    if (depth >= MAX_DEPTH || (value.flags & ts.TypeFlags.Object) === 0) return false;
+    if (this.checker.isArrayType(value)) return this.checker.getTypeArguments(value as ts.TypeReference).every((e) => this.holdsNoLiteral(e, depth + 1));
+    const fields = this.checker.getPropertiesOfType(value);
+    return (
+      fields.length > 0 &&
+      this.checker.getCallSignatures(value).length === 0 &&
+      this.checker.getConstructSignatures(value).length === 0 &&
+      fields.every((f) => !this.checker.declarationsOf(f).some((d) => d.getSourceFile().isDeclarationFile) && this.holdsNoLiteral(this.checker.getTypeOfSymbol(f), depth + 1))
+    );
   }
 
   /** `table[x.k]`: every key `x.k` may be has an entry, of one type. Only
@@ -122,11 +165,10 @@ export class WideUses {
         if (e.dotDotDotToken !== undefined || e.initializer !== undefined || e.name === undefined || !ts.isIdentifier(e.name)) return false;
         const key = e.propertyName ?? e.name;
         if (!ts.isIdentifier(key) && !ts.isStringLiteral(key)) return false;
-        const member = this.checker.getPropertyOfType(this.checker.getNonNullableType(wide), key.text);
-        if (member === undefined) return false;
-        const type = this.checker.getTypeOfSymbol(member);
-        const symbol = this.checker.getSymbolAtLocation(e.name);
-        return symbol !== undefined && (this.accepts(this.checker.getTypeOfSymbol(symbol), type) || this.copyIsWide(d, e.name, symbol, type, copies));
+        const name = e.name;
+        const symbol = this.checker.getSymbolAtLocation(name);
+        const types = this.memberTypes(wide, key.text);
+        return symbol !== undefined && types.length > 0 && types.every((type) => this.accepts(this.checker.getTypeOfSymbol(symbol), type) || this.copyIsWide(d, name, symbol, type, copies));
       });
     }
     if (!ts.isIdentifier(d.name)) return false;
@@ -231,3 +273,6 @@ export class WideUses {
 
 const isAsync = (f: ts.Node): boolean =>
   (f as ts.FunctionDeclaration).modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true;
+
+/** The type of a class's instances. */
+const isInstance = (t: ts.Type): boolean => ((t.getSymbol()?.flags ?? 0) & ts.SymbolFlags.Class) !== 0;

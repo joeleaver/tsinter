@@ -86,6 +86,35 @@ export const LAYOUTS: Readonly<Record<string, Layout>> = {
     first: "{ k: 'a', n: 1, q: 1 }",
     second: "{ k: 'b', n: 2, z: '' }",
   },
+  // A third member lacks the field the use reads: replaced by one that has it, …
+  lacks: {
+    decl: "type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number } | { k: 'c'; z: string };",
+    first: "{ k: 'a', n: 1 }",
+    second: "{ k: 'b', n: 2 }",
+  },
+  // … by itself, whose `z` is where A's `n` is, …
+  "lacks-slot": {
+    decl: "type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number } | { k: 'c'; z: number };",
+    first: "{ k: 'a', n: 1 }",
+    second: "{ k: 'c', z: 7 }",
+  },
+  // … and by itself with an `n` of its own, so stored with A's layout.
+  "lacks-wider": {
+    decl: "type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number } | { k: 'c' }; const V = { k: 'c' as const, n: 9 };",
+    first: "{ k: 'a', n: 1 }",
+    second: "V",
+  },
+  // The field the use reads is optional, and the third member's `z` is where it would be.
+  "lacks-optional": {
+    decl: "type A = { k: 'a'; n?: number }; type B = { k: 'b'; n?: number } | { k: 'c'; z?: number };",
+    first: "{ k: 'a', n: 1 }",
+    second: "{ k: 'c', z: 7 }",
+  },
+  "optional-n": {
+    decl: "type A = { k: 'a'; n?: number }; type B = { k: 'b'; n?: number };",
+    first: "{ k: 'a', n: 1 }",
+    second: "{ k: 'b' }",
+  },
   class: {
     decl: "class A { readonly k = 'a' as const; n = 1; } class B { readonly k = 'b' as const; n = 2; }",
     first: "new A()",

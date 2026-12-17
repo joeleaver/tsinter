@@ -351,7 +351,10 @@ above decides the member itself, on the default path as well as with the overlay
 - **Which reads** (`lowering/narrowing-member.ts`). A narrowed reference read the analysis does not prove,
   where a member the narrowing left out may be held as a kept one, and where the use derives something from
   the narrowed type (`narrowing-use.ts`; a use it does not name counts as one). A use that takes any member
-  needs no test and gets the union's value. The analysis runs only once such a read is met.
+  needs no test and gets the union's value. A field some member lacks is asked of the members that have it: a
+  value without it stops at its tag, and one that has it without its member saying so can hold any value of
+  the field's type, so there a literal counts as its string or number. The analysis runs only once such a
+  read is met.
 - **The test** (`lowering/member-test.ts`). The exact tag, then fields that tell the left-out members from
   the kept: literals that don't overlap, nested and optional ones included, or a field only a kept member
   promises. An absent or unknown discriminant is not the narrowed member. The value is held once and only its

@@ -14,6 +14,10 @@
  *   kept       several members kept: each its own value, the left-out stops;
  *   nested     a discriminant inside a record the value holds, and one that
  *              may be missing;
+ *   lacks      a member without the field the use reads takes nothing from
+ *              the ones that have it; itself it stops, whether its own
+ *              field is in that place (slot, optional) or it holds another
+ *              literal there (literal);
  *   getter     a getter is read once, and the test reads no accessor.
  *
  * Where no field tells the members apart: narrowing-kept.test.ts.
@@ -95,6 +99,29 @@ const ROWS: (Row & { overlayRuns?: true })[] = [
     id: "nested",
     src: `${M}\ntype A = { j: 1; i: { k?: 'a' }; n: number }; type B = { j: 1; i: { k: 'b' }; n: number };\nlet s: A | B = { j: 1, i: { k: 'a' }, n: 1 } as A | B;\nfunction go(v: A | B): void {\n  const put = (): void => { s = v; };\n  s = { j: 1, i: { k: 'a' }, n: 1 } as A | B;\n  const isA = (o: A | B): o is A => o.i.k !== 'b';\n  if (isA(s)) { put(); const c = s; const t = c.i.k ?? 'a'; console.log(m[t], c.n); }\n}\ngo({ j: 1, i: {}, n: 2 } as A); go({ j: 1, i: { k: 'b' }, n: 3 });`,
     fence: { text: replaced("s", "A", 8), stdout: "1 2\n" },
+  },
+  {
+    id: "lacks",
+    src: `type R1 = { k: 'a'; n: number }; type R2 = { k: 'b'; n: number }; type R3 = { k: 'c' };\nlet s: R1 | R2 | R3 = { k: 'a', n: 1 } as R1 | R2 | R3;\nconst go = (v: R1 | R2 | R3): void => {\n  const put = (): void => { s = v; };\n  s = { k: 'a', n: 1 } as R1 | R2 | R3;\n  if (s.k === 'a') { put(); console.log(s.n); const { n } = s; console.log(n + 1); }\n};\nconst v = { k: 'c' as const, n: 9 };\ngo({ k: 'a', n: 3 }); go({ k: 'b', n: 2 }); go(v);`,
+  },
+  {
+    id: "lacks-nested",
+    src: `type R1 = { k: 'a'; l: string[]; i: { v: number } }; type R2 = { k: 'b'; l: string[]; i: { v: number } }; type R3 = { k: 'c'; z: boolean };\nlet s: R1 | R2 | R3 = { k: 'a', l: ['p'], i: { v: 1 } } as R1 | R2 | R3;\nconst go = (v: R1 | R2 | R3): void => {\n  const put = (): void => { s = v; };\n  s = { k: 'a', l: ['p'], i: { v: 1 } } as R1 | R2 | R3;\n  if (s.k === 'a') { put(); console.log(s.l.length, s.l[0], s.i.v); }\n};\ngo({ k: 'b', l: ['q', 'r'], i: { v: 2 } });`,
+  },
+  {
+    id: "lacks-slot",
+    src: `type R1 = { k: 'a'; n: number }; type R2 = { k: 'b'; n: number }; type R3 = { k: 'c'; z: number };\nlet s: R1 | R2 | R3 = { k: 'a', n: 1 } as R1 | R2 | R3;\nconst go = (v: R1 | R2 | R3): void => {\n  const put = (): void => { s = v; };\n  s = { k: 'a', n: 1 } as R1 | R2 | R3;\n  if (s.k === 'a') { put(); console.log(s.n); }\n};\ngo({ k: 'b', n: 2 }); go({ k: 'c', z: 7 });`,
+    fence: { text: replaced("s", "R1", 6), stdout: "2\n" },
+  },
+  {
+    id: "lacks-optional",
+    src: `type R1 = { k: 'a'; n?: number }; type R2 = { k: 'b'; n?: number }; type R3 = { k: 'c'; z?: number };\nlet s: R1 | R2 | R3 = { k: 'a', n: 1 } as R1 | R2 | R3;\nconst go = (v: R1 | R2 | R3): void => {\n  const put = (): void => { s = v; };\n  s = { k: 'a', n: 1 } as R1 | R2 | R3;\n  if (s.k === 'a') { put(); console.log(s.n); }\n};\ngo({ k: 'b', n: 2 }); go({ k: 'c', z: 7 });`,
+    fence: { text: replaced("s", "R1", 6), stdout: "2\n" },
+  },
+  {
+    id: "lacks-literal",
+    src: `const m = { 1: 'one' };\ntype R1 = { k: 'a'; n: 1 }; type R2 = { k: 'b'; n: 1 }; type R3 = { k: 'c' };\nlet s: R1 | R2 | R3 = { k: 'a', n: 1 } as R1 | R2 | R3;\nconst go = (v: R1 | R2 | R3): void => {\n  const put = (): void => { s = v; };\n  s = { k: 'a', n: 1 } as R1 | R2 | R3;\n  if (s.k === 'a') { put(); const t = s.n; console.log(t, m[t]); }\n};\nconst v = { k: 'c' as const, n: 2 };\ngo({ k: 'a', n: 1 }); go(v);`,
+    fence: { text: replaced("s", "R1", 7), stdout: "1 one\n" },
   },
   {
     id: "getter",
