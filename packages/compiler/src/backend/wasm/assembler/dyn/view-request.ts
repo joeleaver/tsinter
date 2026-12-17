@@ -26,8 +26,11 @@
  * dynamic caller (a builtin may store anything in a copy, where a write of
  * another type into a view stops with S115). A call the callee makes
  * itself, an ambient call included, starts after the take: it posts its
- * own request or none. Errors are pending values, not unwinding, so the
- * clear after the invocation always runs.
+ * own request or none. Errors are pending values, not unwinding, so a
+ * throw returns through the clear after the invocation. A trap does not
+ * return at all, but it ends the program, so no later call can see the
+ * stale request. If traps ever become catchable, the clear must move into
+ * a finally around the invocation.
  *
  * Programs without IrModule.viewResults emit none of this.
  *
