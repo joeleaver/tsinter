@@ -415,23 +415,19 @@ export function lowerYieldStarArray(L: Lowerer, expr: ts.YieldExpression, delega
   }
 }
 
-/** V8's wording for a `yield*` operand that is not iterable, by the
- * operand's form: "" for the value's own description ("number 5 is not
- * iterable (cannot read property Symbol(Symbol.iterator))"), which a plain
- * name or literal gets. A member read, call or `new` records its own source
- * position, so V8 names the delegation instead. Null for the other forms,
- * where V8's choice depends on the bytecode of the operand. */
-function delegateSpelling(operand: ts.Expression): string | null {
+/** Whether V8 names a `yield*` operand that is not iterable by its value
+ * ("number 5 is not iterable (cannot read property
+ * Symbol(Symbol.iterator))"): a plain name or a literal, whatever follows it.
+ * For any other form the text depends on the bytecode around the delegation.
+ * A member, element, call or `new` reads "yield* (intermediate value)", with
+ * "(intermediate value)" repeated by the code after it in the generator. */
+function delegateNamesValue(operand: ts.Expression): boolean {
   let e = operand;
   while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
-  if (
+  return (
     ts.isIdentifier(e) || ts.isNumericLiteral(e) || e.kind === ts.SyntaxKind.ThisKeyword || e.kind === ts.SyntaxKind.NullKeyword ||
     e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword
-  ) {
-    return "";
-  }
-  const positioned = ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) || ts.isCallExpression(e) || ts.isNewExpression(e);
-  return positioned && (e.flags & ts.NodeFlags.OptionalChain) === 0 ? "yield* (intermediate value) is not iterable" : null;
+  );
 }
 
 /** Statement-position `yield* <dynamic value>` (GH #613): lowerYieldStarArray's
@@ -439,13 +435,13 @@ function delegateSpelling(operand: ts.Expression): string | null {
  * (dynWalk). An array reads its length and elements live, a hole as
  * undefined; a string steps by code point; an untyped Map answers its live
  * entries. None of their iterators has a return() or throw(), so each step
- * is the array's. A value that is not iterable throws V8's TypeError; any
- * other object stops by name at run time (dyn.delegateSrc). */
+ * is the array's. A value that is not iterable throws V8's TypeError where its
+ * text is known (delegateNamesValue) and stops by name otherwise, as any
+ * other object does (dyn.delegateSrc). */
 export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate: IrExpr): IrStmt | null {
   const gen = L.ctx.generator;
   if (!gen || (delegate.type.kind !== "dyn" && delegate.type.kind !== "jsval")) return null;
   const loc = locOf(expr);
-  const spelling = delegateSpelling(expr.expression!);
   const line = ts.getLineAndCharacterOfPosition(expr.getSourceFile(), expr.getStart()).line + 1;
   L.scopes.push(new Map());
   try {
@@ -458,7 +454,7 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
     const srcRef: IrExpr = { kind: "varRef", localId: src.id, type: DYN, loc };
     const rawRef: IrExpr = { kind: "varRef", localId: raw.id, type: DYN, loc };
     const value = gen.yieldT.kind === "dyn" ? rawRef : L.coerceInto(expr.expression!, rawRef, gen.yieldT);
-    const unspelled: IrStmt[] = spelling !== null ? [] : (["nullish", "number", "boolean", "function"] as const).map((test) => ({
+    const unspelled: IrStmt[] = delegateNamesValue(expr.expression!) ? [] : (["nullish", "number", "boolean", "function"] as const).map((test) => ({
       kind: "if",
       cond: { kind: "dynTest", test, value: srcRef, type: BOOL, loc },
       then: [
@@ -479,7 +475,7 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
         ...unspelled,
         ...dynWalk(
           { pack: pack.id, idx: idx.id, raw: raw.id },
-          { kind: "libCall", fn: "dyn.delegateSrc", args: [srcRef, { kind: "strLit", value: spelling ?? "", type: STRING, loc }], type: DYN, loc },
+          { kind: "libCall", fn: "dyn.delegateSrc", args: [srcRef, { kind: "strLit", value: "", type: STRING, loc }], type: DYN, loc },
           delegatedYield(gen.nextT, v.id, gen.yieldT, value, loc),
           loc,
         ),

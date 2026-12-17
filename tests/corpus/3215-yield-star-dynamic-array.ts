@@ -104,17 +104,14 @@ class Bag {
 }
 for (const v of new Bag()) console.log(v);
 
-// A value that is not iterable. Node names the value for a plain name and
-// the delegation for a member, a call or an element.
-const o: any = { p: 5, q: null };
+// A value that is not iterable: Node names the value of a plain name,
+// whatever follows the delegation.
 const five: any = 5;
 const undef: any = undefined;
 const nul: any = null;
 const yes: any = true;
 const fn: any = () => 1;
 const negZero: any = -0;
-const els: any[] = [7];
-function num(): any { return 5; }
 const bad: [string, () => Generator<any>][] = [
   ["number", function* () { yield* five; }],
   ["undefined", function* () { yield* undef; }],
@@ -124,11 +121,8 @@ const bad: [string, () => Generator<any>][] = [
   ["-0", function* () { yield* negZero; }],
   ["cast", function* () { yield* (five as any); }],
   ["literal", function* () { yield* 5 as any; }],
-  ["member", function* () { yield* o.p; }],
-  ["null member", function* () { yield* o.q; }],
-  ["element", function* () { yield* els[0]; }],
-  ["call", function* () { yield* num(); }],
-  ["JSON.parse", function* () { yield* JSON.parse("5"); }],
+  ["followed", function* () { yield* five; yield* q; yield 1; }],
+  ["in a finally", function* () { try { yield* undef; } finally { console.log("cleanup"); } yield 2; }],
 ];
 for (const [name, make] of bad) {
   try {

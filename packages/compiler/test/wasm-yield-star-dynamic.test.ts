@@ -32,6 +32,7 @@ console.log(r.return());
 };
 
 const OBJECT = "'yield*' over an object held in a dynamic value is not supported yet";
+const TEXT = "the TypeError of a 'yield*' over this expression when its value is not iterable is not supported yet";
 const over = (decl: string, value: string): string => `${decl}
 function* g(v: any): Generator<any> { yield "before"; yield* v; }
 try { for (const v of g(${value})) console.log(v); } catch (e: any) { console.log(e.message); }
@@ -59,8 +60,30 @@ for (const v of g(true)) console.log(v);
 try { for (const v of g(false)) console.log(v); } catch (e: any) { console.log(e.message); }
 `,
     before: "1\n",
-    fence: "the TypeError of a 'yield*' over this expression when its value is not iterable is not supported yet",
+    fence: TEXT,
   },
+  ...(
+    [
+      ["R4 a member", "o.p"],
+      ["R5 an element", "els[0]"],
+      ["R6 a call", "num()"],
+      ["R7 a null member", "o.q"],
+    ] as const
+  ).map(([id, operand]) => ({
+    // V8 repeats "(intermediate value)" by what follows the delegation:
+    // here Node's text has it more than once.
+    id: `YSD-${id} that is not iterable stops by name, never a guess at V8's text`,
+    main: `const o: any = { p: 5, q: null };
+const els: any[] = [7];
+function num(): any { return 5; }
+const list: any = [1];
+function* g(): Generator<any> { yield* list; yield* ${operand}; yield* list; }
+try { for (const v of g()) console.log(v); } catch (e: any) { console.log(e.message); }
+console.log(o.p, o.q, els[0], num());
+`,
+    before: "1\n",
+    fence: TEXT,
+  })),
 ];
 
 describe("yield* over a dynamic value (GH #613)", () => {
