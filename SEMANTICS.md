@@ -8217,7 +8217,18 @@ in an async function (through a `finally` too), a `then`, `catch` or `finally` c
 and a variable that held it (`const r = f(); await r`). So does this tier: in a module where such a function
 can return something to adopt, the result travels beside the call (`thenables/void-results.ts`), whether the
 function is passed along, a method, or one from dynamic code. A void function that returned a promise
-nobody adopts is unaffected. (Corpus 3230-3233.)
+nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
+in Node, not when it returned: `const r = f(); o.then = …; await r` calls the `then`, and so does a
+variable `r` was copied to, a `void | PromiseLike<void>` variable or parameter, and a dynamic object. A
+promise of such an object is adopted as the promise, and the value it fulfils with is asked in turn.
+Elsewhere the object reads as undefined (`console.log(r)`, `r === undefined` of a typed union), as it
+did. Not covered: a result that reaches a promise other than directly or through such a variable
+(`await (c && f())`, `await o.r` of `{ r: f() }`, an array element) settles with undefined, without
+asking. The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
+(`(v: PromiseLike<void>) => void`, `forEach`, an event listener, dynamic code): it settles its promise
+with the argument as Node does, waiting for a promise or thenable, and rejects with Node's TypeError
+when given its own promise; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
+`wasm-thenable-stops.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable
@@ -8277,9 +8288,12 @@ where `await`, an async `return`, a promise's `resolve` or a callback's result w
 by name at compile time where its static type shows the `then`, and by a named stop at run time where its
 static type hides it: an instance of a subclass with a `then`, held as its base class; an object returned
 through a `() => void`; a `then` that may hold a function, such as an index signature's, and does; and an
-object held in a record or class slot without `then`, which is a copy here (S125). Such a copy carries a
-hidden mark that its original had a `then` to call, through further copies, nested fields and elements; an
-object of the same type that lost nothing settles as itself. The mark is one i32 in each object of a type
+object held in a record or class slot without `then`, which is a copy here (S125). Such a copy points
+at its original, through further copies, nested fields and elements, and a promise resolved with it
+asks the original as it is at that moment: a `then` assigned after the copy was made is called, and one
+deleted or set to undefined is not. A getter named `then` runs once, when the promise is resolved, and
+its throw, which rejects in Node, stops the program by name. An object of the same type that is no copy
+settles as itself. The pointer is two slots (8 bytes: a number and the original) in each object of a type
 some such copy has, only in programs where a promise is resolved with that type, and shows nowhere: what
 would list the copy's keys S125 refuses, except a rest pattern that takes every declared field, whose empty
 result has no mark (GH #312). A host handle held in an `any` (a net, http, tls,
