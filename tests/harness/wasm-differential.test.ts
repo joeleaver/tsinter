@@ -3888,6 +3888,12 @@ const TIER_FLOOR: string[] = [
   "3204-symbol-string-call.ts",
   "3205-dyn-add-toprimitive-symbol-bigint.ts",
   "3206-dyn-number-hint-symbol-bigint.ts",
+  // GH #627: a fresh literal's symbols lift into an `any` slot by
+  // reference; GH #623: join's `any` separator is ToString'd at run time.
+  "3207-any-literal-symbols.ts",
+  "3208-join-dynamic-separator.ts",
+  // GH #627: spread literals into `any` from every place a literal stands.
+  "3238-spread-literal-any-places.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
@@ -3907,6 +3913,13 @@ const TIER_FLOOR: string[] = [
   // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
+  // GH #623: String / Number / Boolean through an `any` are the conversion
+  // functions; parseInt converts a text or radix that is not statically a
+  // string or number as the global does.
+  "3211-conversion-fn-through-any.ts",
+  "3212-parse-int-any.ts",
+  "3213-parse-int-any-bigint.ts",
+  "3214-parse-int-js-conversions.js",
   // `instanceof` and `in` over interfaces, records and their unions with
   // classes (the Playweft sweep, S157's data interfaces).
   "3220-instanceof-interface-values.ts",

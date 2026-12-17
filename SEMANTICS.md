@@ -1019,7 +1019,8 @@ each called with `this` = the object and no arguments:
   `toString` / `String()` element by element and its separator, a
   computed property key `m[o]`, the default `sort()` order, a relational
   operand after its own ToPrimitive, `String(e)` / `` `${e}` `` of a
-  thrown dynamic value, `toLocaleString`, and util.format's `%s`
+  thrown dynamic value, the text of `parseInt` (its radix takes the
+  number hint; GH #623), `toLocaleString`, and util.format's `%s`
   SPECIFIER, which String()s an object whose `toString` is a function and
   inspects every other object, as Node's hasBuiltInToString decides — a
   bare console argument and a format string's rest arguments always
@@ -1169,6 +1170,15 @@ object) is not supported yet", and so does `new` through any other
 constructor read from a dynamic value. A binding the checker types as the constructor itself
 keeps the typed coercion closure's one signature `(value: string) =>
 primitive` (types.ts), so a call with no argument refuses by name there.
+That closure boxed into an `any` (a TypeScript source's `const S: any =
+String`, GH #623) is the one conversion function too, and cast back to its
+own signature it is the closure again, so identity holds in both
+directions; `new S(x)` stops at the fence above.
+Held either way, a key Node's function does not have reads undefined
+(`S.displayName`, a promise's `then` probe, `instanceof`'s
+Symbol.hasInstance); a member it has beyond `name` and `length` (a static
+such as `Number.MAX_SAFE_INTEGER`, `prototype`, an inherited method) stops
+by name, read or called.
 **Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`.
 
 **Amendment (commander batch 1, wasm and wasm-native): a promise's
