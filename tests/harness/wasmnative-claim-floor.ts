@@ -1327,4 +1327,11 @@ export const CLAIM_FLOOR: readonly string[] = [
   // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
+  // GH #623: String / Number / Boolean through an `any` are the conversion
+  // functions; parseInt converts a text or radix that is not statically a
+  // string or number as the global does.
+  "3211-conversion-fn-through-any.ts",
+  "3212-parse-int-any.ts",
+  "3213-parse-int-any-bigint.ts",
+  "3214-parse-int-js-conversions.js",
 ];
