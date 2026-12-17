@@ -14841,3 +14841,83 @@ inherited keys, setPrototypeOf on frozen, sealed and non-extensible
 records, two literals sharing a layout, each run-time stop); and
 `tests/diagnostics/proto-literal-fences.ts`
 (each build-time refusal).
+
+## S162 — A key's type is not its value: an access by a key that may not hold the literal its type names reads the key, and stops by name only where Node's answer has no place *(wasm and wasm-native)*
+
+TypeScript types `k` as `'a'` from what it saw; by the time `m[k]` runs, a
+write through a looser alias, a call that replaced a variable or a cast may
+have left another string there. Before this entry the tier compiled such an
+access as if the key were its type's literal (`m[k]` as `m.a`), which
+printed a wrong answer silently (GH #694, #695).
+
+A key is taken as its literal only where the program **text** proves it
+(`constantValueOf` in `exprs/literal-key.ts`): a literal, a template or
+`+` of proven parts, an enum member, a `const` whose initializer is proven,
+and those through parentheses, `!`, `as` and `satisfies` (the operand's
+value counts, never the type a cast claims). These compile to the same code
+and bytes as before. Not proven: a `let`, a parameter (a type parameter
+bound to a literal included: one instance serves every argument of that
+type), a property, an array element and a call.
+
+Every other such key is evaluated once, in Node's order (the receiver, then
+the key, then a written value), and compared with the literal. On a match
+the access is the direct one; otherwise the key the program really holds
+decides, as in Node:
+
+- **reads** (`m[k]`, `m?.[k]`, keyed calls, `k in m`, a union of literal
+  keys, a tuple index of a union of literals, a computed key of a
+  destructuring pattern, a template key) answer the field the key names,
+  `undefined` (`false` for `in`) where the record has no such key, and an
+  index signature's entry where it has one;
+- **writes** (`m[k] = v`, a union-typed key's write) store into the field
+  the key names when the value fits its type; a record with only an index
+  signature takes the key as it is;
+- **computed property names** of an object literal set the field the key
+  names when it is another optional field of the same type that the
+  literal does not set otherwise and that sits at the same place among the
+  literal's keys; an index-signature literal takes the key as it is;
+- dynamic values (patterns over `any`, `in` on `unknown`) use the key as
+  it is.
+
+The program stops by name instead (SC1090, "… (the key's type names one
+value, but the program holds another — SEMANTICS.md S162) [SC1090 at
+<file>:<line>]", exit 1) only where the key really differs from the literal
+and the tier cannot give Node's answer:
+
+1. a read whose key names a field whose type does not fit the read's type
+   (`m[k]` typed `number` where `k` names a `string` field), or an accessor
+   slot;
+2. a read or `in` whose key names an `Object.prototype` member the record
+   does not own (S015);
+3. a read or `in` of a key the record may have lost in a copy (S125): a
+   value copied into a narrower record type keeps only that type's fields,
+   so a key it had in Node may be gone. Every way a copy into the shape is
+   made counts: the lowering's copy helpers, spreads and rests of records
+   that had already lost keys, a rest or copy of a class instance that may
+   be a subclass's (the subclasses' own fields are lost), records the
+   runtime or a dynamic value makes, prototype literals and literals that
+   left a member out; where the lost names are not known, any other key stops;
+4. a write whose key names no field the value fits, or a write to another
+   field of a record that takes part in such a copy (the copy would not see
+   it);
+5. a computed property name the literal's type has no place for (the
+   field rule above);
+6. a computed class member name, a computed key of a pattern with a rest
+   element (the rest is built around the literal), of a pattern over a
+   tuple, class instance, string, array or built-in, and a key of an
+   expando function member, each when the key is not the literal: the
+   class's members, the rest's keys and the function's members are fixed
+   at that name;
+7. `in` with a key that is not the literal, on a receiver that is not a
+   plain record, an index-signature record or a dynamic value.
+
+Before this entry each of these printed an answer computed for the
+literal's field. A key that holds its literal never stops.
+
+**Tested by:** corpus `3243` (reads) and `3244` (writes, computed names,
+class member names) on both lanes against Node, and
+`packages/compiler/test/wasm-s162-literal-keys.test.ts` (GH #694, #695, #716, the
+review's group 2 and #660 programs, the programs develop already got right,
+evaluation order and single evaluation, each stop above, and proven keys
+compiling to the plain field read's bytes), on both lanes with the
+narrowing overlay off and on.

@@ -10,7 +10,8 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrStmt, STRING, type SrcLoc } from "../../../ir/nodes.js";
-import { pureReemittable } from "./operands.js";
+import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
+import { droppableStatic, pureReemittable } from "./operands.js";
 import { undefinedAsText } from "./undef-values.js";
 
 /** The property-name spelling of a constant (ToPropertyKey). */
@@ -101,18 +102,39 @@ export function lowerKeyValue(L: Lowerer, node: ts.Expression): IrExpr {
   return key.type.kind === "f64" || key.type.kind === "string" ? key : L.ensureString(key, node);
 }
 
+/** Does `node` name a binding that keeps one value (a `const`, or a `let`
+ * or parameter nothing writes)? Reading it again later is the same read. */
+function fixedBinding(L: Lowerer, node: ts.Expression): boolean {
+  while (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)) node = node.expression;
+  if (!ts.isIdentifier(node)) return false;
+  const sym = L.resolveValueSymbol(node);
+  const decls = sym ? L.checker.declarationsOf(sym) : [];
+  const decl = decls.length === 1 ? decls[0]! : null;
+  if (!sym || !decl) return false;
+  const scoped = ts.isParameter(decl) ||
+    (ts.isVariableDeclaration(decl) && ts.isVariableDeclarationList(decl.parent) && (decl.parent.flags & ts.NodeFlags.BlockScoped) !== 0);
+  return scoped && bindingNeverReassigned(L, sym, decl);
+}
+
+/** May the receiver `node` (lowered: `obj`) be read in place, after what
+ * `later` evaluates? Only then does the access need no local for it. The
+ * S125 pass counts a local as one more holder of the record, and would
+ * refuse copies it accepts for the plain access. */
+export const readableAfter = (L: Lowerer, node: ts.Expression, obj: IrExpr, later: readonly IrExpr[]): boolean =>
+  pureReemittable(obj) && ((obj.kind === "varRef" && fixedBinding(L, node)) || later.every((e) => pureReemittable(e) || droppableStatic(e)));
+
 /** `f` over the receiver and the key, each evaluated once, the receiver
  * first: one the key's evaluation could change is read into a local. */
-export function receiverThenKey(L: Lowerer, obj: IrExpr, key: IrExpr, loc: SrcLoc, f: (o: IrExpr, k: IrExpr) => IrExpr): IrExpr {
+export function receiverThenKey(L: Lowerer, at: ts.ElementAccessExpression, obj: IrExpr, key: IrExpr, f: (o: IrExpr, k: IrExpr) => IrExpr): IrExpr {
+  const loc = locOf(at);
   const stmts: IrStmt[] = [];
   const bind = (label: string, e: IrExpr): IrExpr => {
     const t = L.declareHiddenLocal(label, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
   };
-  const pureKey = pureReemittable(key);
-  const o = pureKey && pureReemittable(obj) ? obj : bind("%rko", obj);
-  const k = pureKey ? key : bind("%rkk", key);
+  const o = readableAfter(L, at.expression, obj, [key]) ? obj : bind("%rko", obj);
+  const k = pureReemittable(key) ? key : bind("%rkk", key);
   const result = f(o, k);
   return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
 }

@@ -1,0 +1,308 @@
+/* A key's TYPE is not its value (SEMANTICS.md S162, exprs/literal-key.ts).
+ * TypeScript types `k` as 'a' from what it saw; by the time `m[k]` runs the
+ * value may be another one. Each row, on both WasmGC lanes with the
+ * narrowing overlay off and on:
+ *
+ *   right   equals Node: the real key is read, once, in Node's order, and
+ *           answers for the field it names (or undefined), and the programs
+ *           develop already got right stay right;
+ *   stop    stops by name where Node's answer has no place, after Node's
+ *           prefix;
+ *   bytes   a key the program text proves keeps develop's code: the same
+ *           binary as the plain field read, and an unproven one does not. */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+/** `stale(v)` answers v while its type says 'a': a write through a looser
+ * alias of the array the value comes from. */
+const STALE = `const set = <T>(o: T[], v: T): void => { o[0] = v; }; const sl: 'a'[] = ['a'];
+const stale = (v: string): 'a' => { set<string>(sl, v); return sl[0]!; };`;
+
+const RIGHT: { id: string; src: string; overlayOnly?: true }[] = [
+  // #694: a stale array element used as a key (`m[t]`, t read from `o.l[0]` after a call rewrote it)
+  { id: "694", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] };
+const m = { a: 1 };
+const isA = (o: A | B): o is A => (o.l[0] as string) === 'a';
+const use = (o: A): void => { const t = o.l[0]!; console.log(t, m[t]); };
+const change = (o: string[]): void => { o[0] = 'b'; };
+const h = (x: A | B): void => { if (isA(x)) { change(x.l); use(x); } };
+h({ n: 1, l: ['a'] });` },
+  // #695: the key read after a type-guard argument replaced the value
+  { id: "695", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] }; type T = A | B;
+const m = { a: 1 };
+let g: T = { n: 1, l: ['a'] } as T;
+const put = (): void => { g = { n: 2, l: ['b'] }; };
+const test = (o: T, _: unknown): o is A => (o.l[0] as string) === 'a';
+const use = (o: A): void => { const t = o.l[0]!; console.log(t, m[t]); };
+if (test(g, (put(), g.n))) use(g);` },
+  // PR f's case: `f(v: 'a')` reading `o[v]`, called with a value a call changed to 'b'
+  { id: "f", src: `type K = 'a' | 'b';
+const o = { a: 1, b: 2 };
+const f = (v: 'a'): void => { console.log(o[v]); };
+const main = (): void => {
+  const box: { k: K } = { k: 'a' };
+  const flip = (): void => { box.k = 'b'; };
+  if (box.k === 'a') { flip(); f(box.k); }
+};
+main();` },
+  // review group 2, 2a-assign
+  { id: "2a-assign", src: `type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number }; type T = A | B;
+const m = { a: 1 };
+const use = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+const a = (): T => ({ k: 'a', n: 1 }); const b = (): T => ({ k: 'b', n: 2 }); const mb = (): T => ({ k: 'b', n: 3 });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+let x: T = a(); if (g.k === 'a') { put(); const c = g; x = c; use(x); }` },
+  // review group 2, 2a-copy
+  { id: "2a-copy", src: `type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number }; type T = A | B;
+const m = { a: 1 };
+const use = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+const a = (): T => ({ k: 'a', n: 1 }); const b = (): T => ({ k: 'b', n: 2 }); const mb = (): T => ({ k: 'b', n: 3 });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+if (g.k === 'a') { put(); const c = g; const x: T = c; use(x); }` },
+  // review group 2, 2a-last
+  { id: "2a-last", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] }; type T = A | B;
+const m = { a: 1 }; const isA = (o: T): o is A => (o.l[0] as string) === 'a';
+const use = (o: A): void => { const t = o.l[0]!; console.log(t, m[t]); };
+const a = (): T => ({ n: 1, l: ['a'] }) as T; const b = (): T => ({ n: 2, l: ['b'] }) as T; const mk = (): A => ({ n: 5, l: ['a'] });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+class C { last: T = a(); go(): void { if (isA(g)) { put(); const c = g; this.last = c; use(this.last); } } } new C().go();` },
+  // review group 2, 2b
+  { id: "2b", src: `type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number }; type T = A | B;
+const m = { a: 1 };
+const use = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+const a = (): T => ({ k: 'a', n: 1 }); const b = (): T => ({ k: 'b', n: 2 }); const mb = (): T => ({ k: 'b', n: 3 });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+const h: T = mb(); if (g.k === 'a') { put(); const kk = g.k; if (h.k === kk) use(h); }` },
+  // review group 2, 2c-gen
+  { id: "2c-gen", src: `type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number }; type T = A | B;
+const m = { a: 1 };
+const use = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+const a = (): T => ({ k: 'a', n: 1 }); const b = (): T => ({ k: 'b', n: 2 }); const mb = (): T => ({ k: 'b', n: 3 });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+function* f(): Generator<number> { if (g.k === 'a') { yield 1; use(g); } } const it = f(); it.next(); g = { k: 'b', n: 2 }; it.next();` },
+  // review group 2, 2c-tla
+  { id: "2c-tla", src: `type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number }; type T = A | B;
+const m = { a: 1 };
+const use = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+const a = (): T => ({ k: 'a', n: 1 }); const b = (): T => ({ k: 'b', n: 2 }); const mb = (): T => ({ k: 'b', n: 3 });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+const f = async (): Promise<void> => { if (g.k === 'a') { await null; use(g); } }; void f(); g = { k: 'b', n: 2 }; await null;
+export {};` },
+  // review group 2, 2d
+  { id: "2d", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] }; type T = A | B;
+const m = { a: 1 }; const isA = (o: T): o is A => (o.l[0] as string) === 'a';
+const use = (o: A): void => { const t = o.l[0]!; console.log(t, m[t]); };
+const a = (): T => ({ n: 1, l: ['a'] }) as T; const b = (): T => ({ n: 2, l: ['b'] }) as T; const mk = (): A => ({ n: 5, l: ['a'] });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+const va = a(); const vb = b(); const sw = (v: T): void => { g = v; }; g = vb; const q = (): void => { console.log(g.l.length); sw(va); (() => { if (!isA(g)) throw 0; })(); sw(vb); use(g as A); }; q();` },
+  // review group 2, 2e
+  { id: "2e", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] }; type T = A | B;
+const m = { a: 1 }; const isA = (o: T): o is A => (o.l[0] as string) === 'a';
+const use = (o: A): void => { const t = o.l[0]!; console.log(t, m[t]); };
+const a = (): T => ({ n: 1, l: ['a'] }) as T; const b = (): T => ({ n: 2, l: ['b'] }) as T; const mk = (): A => ({ n: 5, l: ['a'] });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+if (isA(g)) { put(); const o: { t: A } | { t: B } = { t: g }; use(o.t); }` },
+  // review group 2, 2f
+  { id: "2f", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] }; type T = A | B;
+const m = { a: 1 }; const isA = (o: T): o is A => (o.l[0] as string) === 'a';
+const use = (o: A): void => { const t = o.l[0]!; console.log(t, m[t]); };
+const a = (): T => ({ n: 1, l: ['a'] }) as T; const b = (): T => ({ n: 2, l: ['b'] }) as T; const mk = (): A => ({ n: 5, l: ['a'] });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+const pm = (): void => { g.l = ['b']; }; if (isA(g)) { pm(); use(g); }` },
+  // review group 2, 2f-W
+  { id: "2f-W", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] }; type T = A | B;
+const m = { a: 1 }; const isA = (o: T): o is A => (o.l[0] as string) === 'a';
+const use = (o: A): void => { const t = o.l[0]!; console.log(t, m[t]); };
+const a = (): T => ({ n: 1, l: ['a'] }) as T; const b = (): T => ({ n: 2, l: ['b'] }) as T; const mk = (): A => ({ n: 5, l: ['a'] });
+let g: T = a(); const put = (): void => { g = b(); }; const no = (): void => { if (Date.now() < 1) put(); };
+type W = { s: A } | { s: B }; const o: W = { s: a() as A }; const pw = (): void => { (o as { s: T }).s = b(); }; const isW = (w: W): w is { s: A } => isA(w.s); if (isW(o)) { pw(); use(o.s); }` },
+  // review group 2, #660 660-json
+  { id: "660-json", src: `const m = { a: 1 };
+type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number; q: number };
+let s: A | B = { k: 'a', n: 1 } as A | B;
+const toV = (): void => { s = JSON.parse('{"k":"b","n":2,"q":3}') as A | B; };
+const take = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+if (s.k === 'a') { toV(); take(s); }` },
+  // a type parameter bound to literals: one instance per K, the key read (develop printed 1 1)
+  { id: "generic", src: `${STALE}\nconst get = <K extends 'a' | 'b'>(m: { a: number; b: number }, k: K): number => m[k];\nconst m = { a: 1, b: 2 };\nconsole.log(get(m, stale('b')), get(m, 'b'));` },
+  // GH #716: a rest of a class instance that may be a subclass's
+  { id: "716-rest", src: `${STALE}\nclass B { n = 1; s = "bs"; t = "bt"; }\nclass D extends B { d = 2; }\nconst b: B = new D();\nconst { n, ...r } = b;\nconst j = (): string => "s";\nconst k = j() as "s";\nconsole.log(n, r[k]);` },
+  // review group 2, #660 member (overlay on only: with it off, the stale
+  // union narrowing stops by name first, S122, as on develop)
+  { id: "660-member", overlayOnly: true, src: `const m = { a: 1 };
+type A = { k: 'a'; n: number; q: number }; type B = { k: 'b'; n: number; z: string };
+let s: A | B = { k: 'a', n: 1, q: 1 } as A | B;
+const toV = (): void => { s = { k: 'b', n: 1, z: '' }; };
+if (s.k === 'a') { toV(); const t = s.k; console.log(t, m[t]); }` },
+  // review group 2, #660 660-optional
+  { id: "660-optional", src: `const m = { a: 1 };
+type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number; m?: string };
+let s: A | B = { k: 'a', n: 1 } as A | B;
+const v: { k: 'b'; n: number } = { k: 'b', n: 2 };
+const toV = (): void => { s = v; };
+const take = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+if (s.k === 'a') { toV(); take(s); }` },
+  // review group 2, #660 660-shared
+  { id: "660-shared", src: `const m = { a: 1 };
+type A = { k: 'a'; n: number }; type B = { k: 'b'; n: number };
+let s: A | B = { k: 'a', n: 1 } as A | B;
+const toV = (): void => { s = { k: 'b', n: 2 }; };
+const take = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+if (s.k === 'a') { toV(); take(s); }` },
+  // review group 2, #660 660-wider
+  { id: "660-wider", src: `const m = { a: 1 };
+type A = { k: 'a'; n: number; q: number }; type B = { k: 'b'; n: number };
+let s: A | B = { k: 'a', n: 1, q: 1 } as A | B;
+const v = { k: 'b' as const, n: 2, q: 3 };
+const toV = (): void => { s = v; };
+const take = (o: A): void => { const t = o.k; console.log(t, m[t]); };
+if (s.k === 'a') { toV(); take(s); }` },
+  // right on develop: `(m: {a: number}, k: 'a') => m[k]` given `{a: 1, b: 2}`
+  { id: "widthOk", src: `const full = { a: 1, b: 2 };
+const f = (m: { a: number }, k: 'a'): void => { const r = m[k]; console.log(r); };
+f(full, 'a');` },
+  // right on develop: the other field has another type
+  { id: "mixedOk", src: `const f = (m: { a: number; b: string }, k: 'a'): void => { const r = m[k]; console.log(r + 1); };
+f({ a: 1, b: 'x' }, 'a');` },
+  // receiver, then key, each once, in Node's order (a getter key counts its reads)
+  { id: "order", src: `const set = <T>(o: T[], v: T): void => { o[0] = v; }; const sl: 'a'[] = ['a']; set<string>(sl, 'b'); const k = sl[0]!; let n = 0; const rec = (): { a: number; b: number } => { console.log('rec'); return { a: 1, b: 2 }; }; const q = { get k(): 'a' { n++; return k; } }; console.log(rec()[q.k], n); export {};` },
+  // a key the record lacks reads undefined, and its uses see undefined
+  { id: "missUse", src: `const set = <T>(o: T[], v: T): void => { o[0] = v; }; const sl: 'a'[] = ['a']; set<string>(sl, 'b'); const k = sl[0]!; const m = { a: 1 }; const r = m[k]; console.log(r, r === undefined, r + 1, typeof r); const s: number = m[k]; console.log([s], JSON.stringify({ s })); export {};` },
+  // a computed key sets the field it really names, once, before the value; index-signature literals take the run-time key
+  { id: "lit", src: `${STALE}
+type O = { a?: number; b?: number; c: number };
+let n = 0; const f = (): number => { n++; return 5; };
+const k = stale('b'); const o: O = { [k]: f(), c: 2 }; console.log(o, n, Object.keys(o), JSON.stringify(o));
+const k2 = stale('a'); const o2: O = { [k2]: f(), c: 2 }; console.log(o2, n);
+const r: Record<string, number> = { [k]: 1, x: 2 }; console.log(r);
+const r2: Record<string, number> = { ...r, [stale('q')]: 3 }; console.log(r2);` },
+  // a template key: never a constant unless its parts are
+  { id: "tpl", src: `${STALE}
+const m = { 'x-a': 1, 'x-b': 2 }; const k = stale('b'); console.log(m[\`x-\${k}\`], m[\`x-\${k}\` as 'x-a']);` },
+  // a union key's last arm is tested too; another key reads its own field or undefined
+  { id: "union", src: `${STALE}
+const m = { a: 1, b: 2, c: 3 }; const ab = (v: 'a' | 'b'): number => m[v]; console.log(ab('a'), ab(stale('c')), ab(stale('zz')));
+const wr = (v: 'a' | 'b'): void => { m[v] = 8; }; wr(stale('c')); wr('b'); console.log(m);
+const ni = (v: string): void => { (nx as number[])[0] = v.length; }; const nx: (0 | 1)[] = [0]; const t: [number, number, number] = [5, 6, 7]; ni('xx'); console.log(t[nx[0]!]);` },
+  // keyed calls, plain and optional
+  { id: "call", src: `${STALE}
+const m = { a: (): number => 1, b: (): number => 2, s: 'x' }; const k = stale('b'); console.log(m[k](), m[stale('a')]()); const o: typeof m | undefined = m; console.log(o?.[k]());` },
+  // 'in' with the real key, on records, index signatures and dynamic values
+  { id: "in", src: `${STALE}
+const k = stale('b'), k3 = stale('a'), k4 = stale('zz'); const m: { a: number; b?: number } = { a: 1, b: 2 }; const n: { a: number; b?: number } = { a: 1 };
+console.log(k in m, k in n, k3 in n, k4 in m);
+const d: Record<string, number> = { b: 2 }; console.log(k in d, k3 in d);
+const j: unknown = JSON.parse('{"b":1}'); if (typeof j === 'object' && j !== null) console.log(k in j, k3 in j);` },
+  // destructuring with a computed key: declarations, assignments, parameters, for-of
+  { id: "destr", src: `${STALE}
+const m = { a: 1, b: 2, s: 'x' }; const k = stale('b'), k3 = stale('a'), k4 = stale('zz');
+const { [k]: x } = m; const { [k3]: y } = m; console.log(x, y);
+const { [k4]: z = 7 } = m; console.log(z);
+let w = 0; ({ [k]: w } = m); console.log(w); const q = { v: 0 }; ({ [k]: q.v } = m); console.log(q);
+const fn = ({ [k]: p }: { a: number; b: number }): number => p; console.log(fn(m));
+const r: Record<string, number> = { b: 9 }; const { [k]: e } = r; console.log(e);
+for (const { [k]: g } of [m]) console.log(g);` },
+  // a keyed write stores into the field the key names; receiver, key, value in order
+  { id: "write", src: `${STALE}
+const m = { a: 1, b: 2, s: 'x' }; const k = stale('b'); m[k] = 5; console.log(m);
+const key = (): 'a' => { console.log('key'); return stale('b'); }; const rec = (): typeof m => { console.log('rec'); return m; }; const val = (): number => { console.log('val'); return 9; };
+rec()[key()] = val(); console.log(m); console.log(m, rec()[key()]);
+const r: Record<string, number> = {}; r[k] = 1; console.log(r);` },
+  // a proven computed method name
+  { id: "cls", src: `const k = 'a' as const; class C { [k](): number { return 1; } } console.log(new C().a());` },
+  // computed class member names that hold their constant, in every position
+  { id: "cls2", src: `${STALE}
+const q = stale('a');
+const C = class { [q](): number { return 3; } }; console.log(new C().a());
+const arr = [class { [q](): number { return 4; } }]; console.log(arr.length);
+class E extends class { [q](): number { return 5; } } {} console.log(new E().a());` },
+  // a key that is not an identifier, on a width copy, right on develop
+  { id: "arrkey", src: `const full = { a: 1, b: 2 }; const m: { a: number } = full; const ks: 'a'[] = ['a']; console.log(m[ks[0]!]);` },
+  // the same with the read in an initializer
+  { id: "arrkey2", src: `const full = { a: 1, b: 2 }; const m: { a: number } = full; const ks: 'a'[] = ['a']; const x = m[ks[0]!]; console.log(x);` },
+  // a receiver that may be reassigned, and receivers that are not variables
+  { id: "arrkey4", src: `${STALE}
+const full = { a: 1, b: 2 }; let m: { a: number } = full; if (full.b > 5) m = { a: 3 }; const k = (): 'a' => stale('a'); console.log(m[k()]);
+const h: { m: { a: number } } = { m: full }; console.log(h.m[k()], h.m[stale('a')]); const hs = [h.m]; console.log(hs[0]![k()]); const kk = stale('a'); console.log(hs[0]![kk]);` },
+  // writes through receivers that are not variables
+  { id: "wrkey", src: `${STALE}
+const m: { a: number; b: number } = { a: 1, b: 2 }; const h = { m }; const k = stale('b'); const v = (): number => 4; h.m[k] = v(); console.log(m); m[k] = v(); h.m[k] = 3; console.log(m);` },
+  // a write to another field of a record a dynamic value shares
+  { id: "writecopy", src: `${STALE}
+const m = { a: 1, b: 2 }; const j: unknown = m; const k = stale('b'); m[k] = 5; console.log(m, j, JSON.stringify(m));` },
+  // a write to the field the key names, seen through dynamic aliases
+  { id: "dynlit", src: `${STALE}
+const m = { a: 1, b: 2 }; const j: unknown = m; const u: any = m; const k = stale('a'); m[k] = 5; console.log(m, j, u.b, JSON.stringify(m)); const arr: unknown[] = [m]; console.log(arr);` },
+];
+
+const stop = (what: RegExp): RegExp => new RegExp(`^tsinter: unsupported: ${what.source} \\(the key's type names one value, but the program holds another — SEMANTICS\\.md S162\\) \\[SC1090 at .*main\\.ts:\\d+\\]$`);
+
+const STOPS: { id: string; src: string; stdout: string; what: RegExp }[] = [
+  // the field the key names does not fit the read's type
+  { id: "unfit", src: `${STALE}\nconst m = { a: 1, s: 'x' }; console.log(m[stale('a')]); console.log(m[stale('s')]);`, stdout: "1\n", what: /a keyed read with a key naming the field 's', which does not fit the type of the read/ },
+  // a copy into a narrower type left the key behind
+  { id: "width", src: `${STALE}\nconst full = { a: 1, b: 2 }; const m: { a: number } = full; console.log(m[stale('a')]); console.log(m[stale('b')]);`, stdout: "1\n", what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
+  { id: "width-arg", src: `${STALE}\nconst full = { a: 1, b: 2 }; const k = stale('b'); const f = (m: { a: number }): void => { console.log(m[k]); }; f(full);`, stdout: "", what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
+  // a name on Object.prototype the record does not own
+  { id: "proto", src: `${STALE}\nconst m = { a: 1 }; console.log(typeof m[stale('toString')]);`, stdout: "", what: /a keyed read with a key naming an Object.prototype member the record does not own/ },
+  // a write whose key names no field the value fits
+  { id: "write", src: `${STALE}\nconst m = { a: 1, s: 'x' }; m[stale('a')] = 2; console.log(m); m[stale('s')] = 5; console.log(m);`, stdout: "{ a: 2, s: 'x' }\n", what: /a keyed write with a key that names no field of the record the value fits/ },
+  // a computed key the literal's type has no place for
+  { id: "literal", src: `${STALE}\nconst k = stale('a'), q = stale('b'); console.log({ [k]: 1 }); console.log({ [q]: 1 });`, stdout: "{ a: 1 }\n", what: /a computed property name whose value is not 'a'/ },
+  // a rest pattern built around the constant
+  { id: "rest", src: `${STALE}\nconst m = { a: 1, b: 2 }; const k = stale('a'), q = stale('b'); { const { [k]: x, ...rest } = m; console.log(x, rest); } const { [q]: x, ...rest } = m; console.log(x, rest);`, stdout: "1 { b: 2 }\n", what: /a computed key of a destructuring pattern whose value is not 'a'/ },
+  // a class built around the member's name
+  { id: "716-rest", src: `${STALE}\nclass B { n = 1; s = "bs"; t = "bt"; }\nclass D extends B { d = 2; }\nconst b: B = new D();\nconst { n, ...r } = b;\nconst j = (): string => "d";\nconst k = j() as "s";\nconsole.log(n);\nconsole.log(r[k]);`, stdout: "1\n", what: /a keyed read with a key this record may have lost in a copy/ },
+  { id: "class", src: `${STALE}\nconst q = stale('b'); class D { [q](): number { return 2; } } console.log(typeof new D());`, stdout: "", what: /a computed class member name whose value is not 'a'/ },
+];
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  for (const overlay of [false, true]) {
+    const on = (r: Row): Row => (overlay ? { ...r, narrowingOverlay: true } : r);
+    describe(`S162 keys (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
+      for (const r of RIGHT) if (overlay || !r.overlayOnly) test(`right: ${r.id}`, () => check(on({ id: r.id, src: r.src }), backend), 120_000);
+      for (const r of STOPS) {
+        test(`stop: ${r.id}`, () => check(on({ id: `stop-${r.id}`, src: r.src, fence: { text: stop(r.what), stdout: r.stdout } }), backend), 120_000);
+      }
+    });
+  }
+}
+
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-s162-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+async function binary(id: string, src: string, backend: "wasm" | "wasm-native"): Promise<Buffer> {
+  const entry = join(scratch, `${id}-${backend}.ts`);
+  writeFileSync(entry, src + "\n");
+  const res = await compile(entry, { outPath: join(scratch, `${id}-${backend}.out`), outDir: scratch, backend });
+  if (!res.ok) throw new Error(`${id}: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
+  return readFileSync(res.binaryPath!);
+}
+
+/** Keys the text proves, beside the same program reading the field. */
+const DECLS = "const m = { a: 1, b: 2 }; enum E { A = 'a' } const k = 'a'; const kk = k; const t = `${k}`; let w: 'a' = 'a'; w = 'a';";
+const PROVEN = [
+  ["a literal, a const, a const of a const, an enum member, a template of a const", "m['a'], m[k], m[kk], m[E.A], m[t], m[`a`]", "m.a, m.a, m.a, m.a, m.a, m.a"],
+  ["a cast and parentheses answer their operand", "m[(k as 'a')], m[k!]", "m.a, m.a"],
+] as const;
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`S162 proven keys keep their bytes (${backend})`, () => {
+    PROVEN.forEach(([what, keyed, plain], i) => {
+      test(what, async () => {
+        const a = await binary(`p${i}`, `${DECLS}\nconsole.log(${keyed}, w);`, backend);
+        const b = await binary(`q${i}`, `${DECLS}\nconsole.log(${plain}, w);`, backend);
+        expect(a.equals(b)).toBe(true);
+      }, 120_000);
+    });
+    test("a `let` is not proven: its read is compared", async () => {
+      const a = await binary("u", `${DECLS}\nconsole.log(m[w], w);`, backend);
+      const b = await binary("v", `${DECLS}\nconsole.log(m.a, w);`, backend);
+      expect(a.equals(b)).toBe(false);
+    }, 120_000);
+  });
+}

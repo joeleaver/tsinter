@@ -9462,6 +9462,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3243-literal-key-stale-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/3243-literal-key-stale-reads.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3244-literal-key-stale-writes.ts": {
+   "order": [
+    "<repo>/tests/corpus/3244-literal-key-stale-writes.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

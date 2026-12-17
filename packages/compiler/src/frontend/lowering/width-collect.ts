@@ -73,7 +73,6 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     let part: IrType | null = null;
     for (;;) {
       const [anc, key] = cx.stack[j]!;
-      const ak = anc["kind"];
       const read = readsPart(cx, anc, key);
       if (!read) break;
       part = anc["type"] as IrType;

@@ -68,7 +68,7 @@ function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExp
   return chain;
 }
 
-function internOther(L: Lowerer, key: string, shape: IrRecordShape, type: IrType, loc: SrcLoc,
+function internOther(L: Lowerer, key: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
   fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr, what: string): string {
   const hit = L.otherKeyHelpers.get(key);
   if (hit !== undefined) return hit;
@@ -78,7 +78,7 @@ function internOther(L: Lowerer, key: string, shape: IrRecordShape, type: IrType
   const r: IrExpr = { kind: "varRef", localId: "r.0", type: recT, loc };
   const k: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
   const body: IrStmt[] = [];
-  for (const f of shape.fields) {
+  for (const f of [...shape.fields].sort((x, y) => Number(y.name === first) - Number(x.name === first))) {
     const accessor = accessorSlotProp(f.name)?.prop ?? null;
     if (isInternalField(shape, f.name) && accessor === null) continue;
     body.push(when(strIs(k, accessor ?? f.name, loc), accessor !== null ? accessorAnswer(f.name)
@@ -124,11 +124,12 @@ function present(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
   return isUndefExpr(v, true, loc);
 }
 
-/** `r[k]` at type `t`, for a key that is not the one its type named. */
-export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, t: IrType, loc: SrcLoc): IrExpr {
+/** `r[k]` at type `t`, for a key that is not the one its type named, or
+ * may still be it (`first`, tested before the others). */
+export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, t: IrType, loc: SrcLoc, first = ""): IrExpr {
   const what = "a keyed read with";
   const unfit = (name: string): IrStmt => literalKeyFence(`${what} a key naming the field '${name}', which does not fit the type of the read`, loc);
-  const callee = internOther(L, `get:${shape.id}:${typeKey(t)}`, shape, t, loc,
+  const callee = internOther(L, `get:${shape.id}:${first}:${typeKey(t)}`, shape, first, t, loc,
     (read) => surfaced(L, read, t, loc, (v) => [ret(v, loc)], unfit(read.kind === "recordGet" ? read.field : "of the index signature")),
     (slot) => [unfit(slot)],
     undefinedIn(L, t, loc), what);
@@ -138,7 +139,7 @@ export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key:
 /** `k in r`, for a key that is not the one its type named. `has` answers
  * for a declared field's read. */
 export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, has: (read: IrExpr) => IrExpr, loc: SrcLoc): IrExpr {
-  const callee = internOther(L, `in:${shape.id}`, shape, BOOL, loc,
+  const callee = internOther(L, `in:${shape.id}`, shape, "", BOOL, loc,
     (read) => [ret(has(read), loc)],
     () => [ret({ kind: "boolLit", value: true, type: BOOL, loc }, loc)],
     { kind: "boolLit", value: false, type: BOOL, loc }, "'in' with");
@@ -258,13 +259,40 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
     }
   };
   /** The shapes a field's value is read out of under the field's own name
-   * (a spread, a rest): what those had lost, the new record lacks too. */
-  const sources = (n: unknown, field: string, out: Set<string>): void => {
+   * (a spread, a rest): what those had lost, the new record lacks too. A
+   * class instance read the same way (a rest of an instance) may be a
+   * subclass's: its own fields are left behind (`classes`). */
+  const sources = (n: unknown, field: string, out: Set<string>, classes: Set<string>): void => {
     if (n === null || typeof n !== "object") return;
-    if (Array.isArray(n)) return n.forEach((x) => sources(x, field, out));
+    if (Array.isArray(n)) return n.forEach((x) => sources(x, field, out, classes));
     const r = n as Record<string, unknown>;
     if (r["kind"] === "recordGet" && r["field"] === field) out.add(r["shapeId"] as string);
-    for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") sources(r[key], field, out);
+    if (r["kind"] === "fieldGet" && r["field"] === field) classes.add(r["className"] as string);
+    for (const key of Object.keys(r)) if (key !== "type" && key !== "loc") sources(r[key], field, out, classes);
+  };
+  /** The own fields an instance typed as `name` may have beyond the
+   * class's: its subclasses' ("any" for a runtime class). */
+  const subclassFields = (name: string): Names => {
+    const defs = [...L.classes.values()].map((c) => c.def);
+    if (defs.find((d) => d.name === name)?.runtime) return "any";
+    const mine = new Set(defs.find((d) => d.name === name)?.fields.map((f) => f.name));
+    const out = new Set<string>();
+    const below = (base: string): void => {
+      for (const d of defs) {
+        if (d.base !== base) continue;
+        for (const f of d.fields) if (!mine.has(f.name)) out.add(accessorSlotProp(f.name)?.prop ?? f.name);
+        below(d.name);
+      }
+    };
+    below(name);
+    return out;
+  };
+  const leaves = (to: string, names: Names): void => {
+    const have = lost.get(to);
+    if (have === "any") return;
+    if (names === "any") return void lost.set(to, "any");
+    if (names.size === 0) return;
+    lost.set(to, new Set([...(have ?? []), ...names]));
   };
   let params: IrType[] | null = null; // of the lowering helper being walked
   const built = (to: string): void => {
@@ -293,8 +321,10 @@ function keysLeftBehind(L: Lowerer, functions: readonly IrFunction[]): {
       built(to);
       for (const f of r["fields"] as { name: string; value: IrExpr }[]) {
         const from = new Set<string>();
-        sources(f.value, f.name, from);
+        const classes = new Set<string>();
+        sources(f.value, f.name, from, classes);
         for (const id of from) flow(id, to, false);
+        for (const c of classes) leaves(to, subclassFields(c));
       }
     } else if (kind === "recordSet") built(r["shapeId"] as string);
     const type = r["type"] as IrType | undefined;

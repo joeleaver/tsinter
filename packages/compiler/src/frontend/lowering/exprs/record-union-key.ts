@@ -77,7 +77,7 @@ export function lowerRecordUnionRead(L: Lowerer, expr: ts.ElementAccessExpressio
   const loc = locOf(expr);
   const resultT = L.irTypeOf(expr);
   const key = lowerKey(L, expr.argumentExpression, keys);
-  return receiverThenKey(L, obj, key, loc, (o, k) => {
+  return receiverThenKey(L, expr, obj, key, (o, k) => {
     const field = (j: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === keys.names[j])!;
       return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, resultT);

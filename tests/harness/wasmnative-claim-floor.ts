@@ -1157,6 +1157,10 @@ export const CLAIM_FLOOR: readonly string[] = [
   "3216-flatmap-dynamic-result.ts",
   // GH #613: a statement yield* over a dynamic value walks it live.
   "3235-yield-star-dynamic-array.ts",
+  // S162: a key's type is not its value; reads, writes, computed names
+  // and class member names use the key the program really holds.
+  "3243-literal-key-stale-reads.ts",
+  "3244-literal-key-stale-writes.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

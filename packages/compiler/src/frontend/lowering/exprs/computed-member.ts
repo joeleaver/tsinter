@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { BOOL, type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc, UNDEFINED_T, accessorSlotProp, isInternalField, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, type IrExpr, type IrRecordShape, type IrStmt, UNDEFINED_T, accessorSlotProp, isInternalField, typeEquals } from "../../../ir/nodes.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
 import { foldedStringKeyOf, literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { elseStop, keyIs, lowerKeyValue, unprovenName } from "./literal-key.js";

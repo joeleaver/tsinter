@@ -17,7 +17,7 @@ import {
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isJsSourceFileName } from "../../shared.js";
-import { keyIs, keyText, lowerKeyValue, provenKey, receiverThenKey } from "./literal-key.js";
+import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead } from "./other-key.js";
 import { undefinedAsText } from "./undef-values.js";
 import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
@@ -72,8 +72,18 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
       return L.maybeNarrow(checkedDynKeyGet(L, { kind: "dynKeyGet", key: dk, value: obj, type: DYN, loc }), expr);
     }
     if (litKey !== null) {
+      // A record with no declared field reads the run-time key it is.
+      if (!proven && shape.fields.length === 0 && shape.indexValue) return L.maybeNarrow(runtimeKeyRead(L, expr, obj, shape, keyText(L, lowerKeyValue(L, keyNode), keyNode, loc), false), expr);
       if (proven || obj.type.kind !== "record" || obj.type.shapeId !== shapeId) return L.maybeNarrow(literalKeyRead(L, expr, obj, shape, litKey), expr);
-      const read = receiverThenKey(L, obj, lowerKeyValue(L, keyNode), loc, (o, k): IrExpr => {
+      const key = lowerKeyValue(L, keyNode);
+      // The receiver would need a local of its own (literal-key.ts
+      // readableAfter): the call's arguments evaluate it instead, and the
+      // function tests this key first.
+      if (!readableAfter(L, expr.expression, obj, [key])) {
+        const { type } = literalKeyRead(L, expr, obj, shape, litKey);
+        return L.maybeNarrow(otherKeyRead(L, obj, shape, keyText(L, key, keyNode, loc), type, loc, litKey), expr);
+      }
+      const read = receiverThenKey(L, expr, obj, key, (o, k): IrExpr => {
         const then = literalKeyRead(L, expr, o, shape, litKey);
         const else_ = otherKeyRead(L, o, shape, keyText(L, k, keyNode, loc), then.type, loc);
         return { kind: "ternary", cond: keyIs(k, litKey, loc), then, else_, type: then.type, loc };

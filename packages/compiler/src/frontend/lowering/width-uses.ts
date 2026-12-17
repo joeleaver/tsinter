@@ -421,7 +421,6 @@ export function holderAt(cx: WidthCx, i: number): { key: string; list: unknown[]
   i = forwardFrom(cx, i);
   for (;;) {
     const [anc, key] = cx.stack[i]!;
-    const ak = anc["kind"];
     const read = readsPart(cx, anc, key);
     if (!read || i === 0) break;
     i = forwardFrom(cx, i - 1);
@@ -464,7 +463,6 @@ export function consumedAt(cx: WidthCx, i: number, t: IrType): boolean {
   let part = t;
   for (;;) {
     const [anc, key] = cx.stack[i]!;
-    const ak = anc["kind"];
     const read = readsPart(cx, anc, key);
     if (!read) break;
     part = anc["type"] as IrType;

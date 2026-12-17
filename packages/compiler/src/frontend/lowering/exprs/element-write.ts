@@ -26,7 +26,7 @@ import { dynKeyWrite } from "../dyn-key-write.js";
 import { tupleLiteralIndex } from "./element-access.js";
 import { symbolFieldTarget } from "./field-target.js";
 import { recordKeyLiteralText, recordKeyTypeLiteralText } from "./keyed-reads.js";
-import { keyIs, keyText, lowerKeyValue, provenKey } from "./literal-key.js";
+import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter } from "./literal-key.js";
 import { otherKeyWrite } from "./other-key.js";
 import { pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
@@ -255,8 +255,11 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         // a keyof-constrained type parameter bound to a literal inside a
         // generic instance — `set(o, "a", v)`'s body writing `o[k] = v`)
         // is the same static field write.
-        const litKey = recordKeyLiteralText(target.argumentExpression) ??
+        const typedKey = recordKeyLiteralText(target.argumentExpression) ??
           recordKeyTypeLiteralText(L, target.argumentExpression);
+        // On a record with no declared field, a key that may not hold its
+        // type's literal is the run-time key it is: nothing to collide with.
+        const litKey = typedKey !== null && shape.fields.length === 0 && !provenKey(L, target.argumentExpression, typedKey) ? null : typedKey;
         if (litKey !== null) {
           const field = shape.fields.find((f) => f.name === litKey);
           if (field) {
@@ -265,7 +268,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
             const write = (o: IrExpr, name: string, value: IrExpr): IrStmt =>
               orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, false);
             if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type));
-            return unprovenKeyWrite(L, keySetReceiver(L, obj, receiverIr, target), shape, target.argumentExpression, litKey, loc,
+            return unprovenKeyWrite(L, target.expression, keySetReceiver(L, obj, receiverIr, target), shape, target.argumentExpression, litKey, loc,
               () => L.lowerExprExpecting(expr.right, field.type), (o, v) => write(o, litKey, v), write);
           }
         }
@@ -364,7 +367,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         const indexValue = shape.indexValue;
         if (litKey !== null && !provenKey(L, target.argumentExpression, litKey)) {
           const loc = locOf(expr);
-          return unprovenKeyWrite(L, obj, shape, target.argumentExpression, litKey, loc,
+          return unprovenKeyWrite(L, target.expression, obj, shape, target.argumentExpression, litKey, loc,
             () => L.intoIndexValueSlot(L.lowerExpr(expr.right), indexValue, expr.right),
             (o, v) => ({ kind: "recordKeySet", obj: o, shapeId: shape.id, key, value: v, overflowOnly: true, loc }),
             (o, name, v) => orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field: name, value: v, loc }, false));
@@ -442,7 +445,7 @@ export function keySetReceiver(L: Lowerer, obj: IrExpr, receiverIr: IrType, at: 
  * evaluate once each, in that order; `same` stores where the key is
  * `name`, and `store` writes the field another key names. */
 function unprovenKeyWrite(
-  L: Lowerer, obj: IrExpr, shape: IrRecordShape, keyNode: ts.Expression, name: string, loc: SrcLoc,
+  L: Lowerer, recvNode: ts.Expression, obj: IrExpr, shape: IrRecordShape, keyNode: ts.Expression, name: string, loc: SrcLoc,
   lowerValue: () => IrExpr, same: (o: IrExpr, v: IrExpr) => IrStmt, store: (o: IrExpr, field: string, v: IrExpr) => IrStmt,
 ): IrStmt {
   const body: IrStmt[] = [];
@@ -451,9 +454,11 @@ function unprovenKeyWrite(
     body.push({ kind: "varDecl", localId: t.id, init, loc });
     return { kind: "varRef", localId: t.id, type: init.type, loc };
   };
-  const o = bind("%rko", obj);
-  const k = bind("%rkk", lowerKeyValue(L, keyNode));
-  const v = bind("%rkv", lowerValue());
+  const key = lowerKeyValue(L, keyNode);
+  const value = lowerValue();
+  const o = readableAfter(L, recvNode, obj, [key, value]) ? obj : bind("%rko", obj);
+  const k = bind("%rkk", key);
+  const v = bind("%rkv", value);
   const other = otherKeyWrite(L, o, shape, keyText(L, k, keyNode, loc), v, [name], loc, (field, value) => store(o, field, value));
   body.push({ kind: "if", cond: keyIs(k, name, loc), then: [same(o, v)], else_: [other], loc });
   return { kind: "block", body, loc };

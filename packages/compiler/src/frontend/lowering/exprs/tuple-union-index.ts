@@ -37,7 +37,7 @@ export function lowerTupleUnionRead(L: Lowerer, expr: ts.ElementAccessExpression
   const resultT = L.irTypeOf(expr);
   const index = L.lowerExpr(expr.argumentExpression);
   if (index.type.kind !== "f64") L.badType(expr.argumentExpression, L.typeOf(expr.argumentExpression));
-  return receiverThenKey(L, obj, index, loc, (o, i) => {
+  return receiverThenKey(L, expr, obj, index, (o, i) => {
     const elem = (n: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === String(n))!;
       return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, resultT);
