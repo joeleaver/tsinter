@@ -20,6 +20,7 @@ import { lowerLooseNullCompare } from "./comparisons.js";
 import { evaluateArgsFirst, afterArgs } from "./operands.js";
 import { ensureConcatString } from "./to-string.js";
 import { undefPlusGuard } from "./undef-values.js";
+import { lowerUnionEquality } from "./union-equality.js";
 
 // `==` / `!=`: the loose null compare, then same-kind loose equality
 // (which IS strict equality); mixed kinds refuse.
@@ -147,11 +148,14 @@ export function lowerStaticBinary(
         // JS strict equality of the ARM values, per union tag (a
         // per-union helper): equal tags compare payloads (f64 ==, string
         // bytes, bool ==, ref-arm POINTER identity), different tags are
-        // never equal. Two shapes lower: same union on both sides, and
+        // never equal. Two shapes lower so: same union on both sides, and
         // union vs plain arm value (`u === "text"` where the checker
         // didn't narrow) — the plain side wraps into the union, which
-        // preserves payload identity. Different unions (tsc admits
-        // partially-overlapping ones) still need narrowing first.
+        // preserves payload identity. Everything else (different unions,
+        // a value that can sit under two arms) goes arm by arm
+        // (union-equality.ts), or needs narrowing first.
+        const byArms = lowerUnionEquality(L, left, right, negated, loc);
+        if (byArms !== null) return byArms;
         const ut = left.type.kind === "union" ? left.type : (right.type as IrType & { kind: "union" });
         const bothUnion = left.type.kind === "union" && right.type.kind === "union";
         const sameUnion = bothUnion && typeEquals(left.type, right.type);

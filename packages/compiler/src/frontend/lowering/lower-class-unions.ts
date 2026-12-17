@@ -28,7 +28,7 @@ export const PRIMITIVE_ARMS = new Set<IrType["kind"]>(["undefinedT", "nullT", "s
 
 /** Arm kinds whose values are the builtins' own objects: no instances of a
  * program class that extends nothing but program classes. */
-const BUILTIN_ARMS = new Set<IrType["kind"]>(["array", "func", "map", "set", "promise", "regex", "bytes", "arraybuffer"]);
+export const BUILTIN_ARMS = new Set<IrType["kind"]>(["array", "func", "map", "set", "promise", "regex", "bytes", "arraybuffer"]);
 
 /** The class chain is the program's own: no builtin at its root. */
 function programRooted(target: ClassInfo): boolean {

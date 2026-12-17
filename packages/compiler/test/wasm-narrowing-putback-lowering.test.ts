@@ -13,9 +13,9 @@
  *               both put back;
  *   kept        a widened read the lowering takes stays widened beside
  *               one put back;
- *   unrelated   a refusal no widened read causes (comparing a
- *               record union with `===`) still refuses, with its own code, once every
- *               widened read is put back;
+ *   unrelated   a refusal no widened read causes (comparing two record
+ *               unions with `==`) still refuses, with its own code, once
+ *               every widened read is put back;
  *   dynamic     a --dynamic build's refused import() cycle (SC1016, minted
  *               once, as the subgraph joins the module order) refuses in
  *               every lowering round, the last included. */
@@ -58,8 +58,8 @@ const ROWS: Row[] = [
   },
   {
     id: "unrelated",
-    src: `class C { c = 3; } class D { d = 4; }\nlet z: C | D = new C();\nconst put = (): void => { z = new D(); };\nput(); console.log(z instanceof D);\ntype R1 = { k: 'a'; n: number }; type R2 = { k: 'b'; n: number; m: string };\nconst pr = (i: number): R1 | R2 => (i > 0 ? { k: 'a', n: 1 } : { k: 'b', n: 2, m: 'z' });\nconst opt = (Date.now() > 0 ? undefined : pr(1)) as R1 | R2 | undefined;\nconsole.log((pr(1) || opt) === opt);`,
-    refuses: /^SC1090$/,
+    src: `class C { c = 3; } class D { d = 4; }\nlet z: C | D = new C();\nconst put = (): void => { z = new D(); };\nput(); console.log(z instanceof D);\ntype R1 = { k: 'a'; n: number }; type R2 = { k: 'b'; n: number; m: string };\nconst pr = (i: number): R1 | R2 => (i > 0 ? { k: 'a', n: 1 } : { k: 'b', n: 2, m: 'z' });\nconsole.log(pr(1) == pr(0));`,
+    refuses: /^SC1040$/,
   },
 ].map((r) => ({ ...r, narrowingOverlay: true as const }));
 

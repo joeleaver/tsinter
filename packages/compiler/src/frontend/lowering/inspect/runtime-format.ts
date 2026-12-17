@@ -108,7 +108,7 @@ function formatArgHelper(L: Lowerer, arg: RuntimeFormatArg, surface: "console" |
  * the string when it holds one and "" otherwise (an empty format makes
  * Node's scan a no-op — exactly its non-string-first path). Null when the
  * type can never hold a string (no formatting is possible). */
-function runtimeFormatString(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr | null {
+export function runtimeFormatString(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr | null {
   const t = v.type;
   if (t.kind === "string") return v;
   if (t.kind === "dyn") {

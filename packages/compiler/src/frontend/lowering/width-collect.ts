@@ -2,9 +2,15 @@
  * every function body records the copy sites, dynamic crossings, writes,
  * identity tests, escapes and binding uses into the pass state. */
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
-import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
+import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT, UNION_SAME } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+
+/** Values of type `t` are compared by identity, whichever arm they hold. */
+function noteIdentity(cx: WidthCx, t: IrType): void {
+  cx.identity.add(tkey(t));
+  if (t.kind === "union") for (const a of cx.L.unions.get(t.unionId)?.arms ?? []) cx.identity.add(tkey(a));
+}
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
@@ -139,6 +145,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       const callee = r["callee"] as string;
       const args = r["args"] as IrExpr[];
       if (isCopyHelper(callee)) cx.sites.push({ callee, arg: args[0], loc: r["loc"] as SrcLoc, where: cx.curFn, top: cx.curTop, dest: destOf(cx, parent, pkey, r) });
+      if (UNION_SAME.test(callee)) for (const a of args) noteIdentity(cx, a.type);
       if (ARG_MUTATOR.test(callee) && args[0]) {
         noteWrite(cx, tkey(args[0].type));
         kids = ["args"];
@@ -159,10 +166,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       if (seed !== undefined && seed.type.kind === "array" && !isComposite(seed.type.elem)) rest = "r";
       const ct = r["type"] as IrType;
       const kt = ct.kind === "map" ? ct.key : ct.kind === "set" ? ct.elem : undefined;
-      if (kt !== undefined && isComposite(kt)) {
-        cx.identity.add(tkey(kt));
-        if (kt.kind === "union") for (const a of cx.L.unions.get(kt.unionId)?.arms ?? []) cx.identity.add(tkey(a));
-      }
+      if (kt !== undefined && isComposite(kt)) noteIdentity(cx, kt);
       break;
     }
     case "mapIntrinsic":
@@ -175,10 +179,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       // compared by identity — a copy would be a different key.
       const ct = (r["receiver"] as IrExpr).type;
       const kt = ct.kind === "map" ? ct.key : ct.kind === "set" ? ct.elem : undefined;
-      if (kt !== undefined && isComposite(kt)) {
-        cx.identity.add(tkey(kt));
-        if (kt.kind === "union") for (const a of cx.L.unions.get(kt.unionId)?.arms ?? []) cx.identity.add(tkey(a));
-      }
+      if (kt !== undefined && isComposite(kt)) noteIdentity(cx, kt);
       kids = ["receiver", "args"];
       break;
     }
@@ -248,9 +249,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
           e.type.kind === "undefinedT" || e.type.kind === "nullT" || e.kind === "unitLit";
         if (!unit(l) && !unit(rt)) {
           for (const side of [l, rt]) {
-            if (!isComposite(side.type)) continue;
-            cx.identity.add(tkey(side.type));
-            if (side.type.kind === "union") for (const a of cx.L.unions.get(side.type.unionId)?.arms ?? []) cx.identity.add(tkey(a));
+            if (isComposite(side.type)) noteIdentity(cx, side.type);
           }
         }
         kids = ["left", "right"];
@@ -483,10 +482,7 @@ function noteDynNode(cx: WidthCx, r: Record<string, unknown>, parent: Record<str
         // JavaScript's one object compares equal (U1a).
         for (const a of args) {
           const viewed = a.kind === "call" && /^%view\.\d+$/.test(a.callee) ? a.args[0] : a.kind === "jsMarshal" ? a.value : undefined;
-          if (viewed !== undefined && isComposite(viewed.type)) {
-            cx.identity.add(tkey(viewed.type));
-            if (viewed.type.kind === "union") for (const arm of cx.L.unions.get(viewed.type.unionId)?.arms ?? []) cx.identity.add(tkey(arm));
-          }
+          if (viewed !== undefined && isComposite(viewed.type)) noteIdentity(cx, viewed.type);
         }
       }
       return;
