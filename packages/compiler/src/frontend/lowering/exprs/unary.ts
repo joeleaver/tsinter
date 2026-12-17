@@ -6,6 +6,7 @@ import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, RUNTIME_ERROR_CLASSES } 
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigLitOf, lowerBigIncDec, lowerBigUnary, lowerBigUnaryPlus } from "../lower-bigint.js";
 import { symbolFieldTarget } from "./field-target.js";
+import { beforeAssertion } from "./non-null.js";
 import { undefRecvGuard } from "./undef-guards.js";
 import { toNumberCanon } from "./undef-values.js";
 
@@ -66,7 +67,7 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
       }
       case ts.SyntaxKind.ExclamationToken: {
         // `!x` is ToBoolean-then-negate: f64/string operands go through toBool.
-        const operand = L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
+        const operand = L.ensureBool(beforeAssertion(L, L.lowerExpr(expr.operand)), expr.operand);
         return { kind: "unary", op: "!", operand, type: BOOL, loc };
       }
       case ts.SyntaxKind.TildeToken: {

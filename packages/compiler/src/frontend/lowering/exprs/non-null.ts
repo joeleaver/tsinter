@@ -5,7 +5,10 @@
  * un-asserted value beside the narrowed one, and the ways into a slot ask
  * for it: the coercions (coerceInto, coerceToExpected, intoIndexValueSlot,
  * jsvalIn) through `unasserted`, and the places that take any value whole
- * (jsvalLiftExpr, console's arguments) through `beforeAssertion`. */
+ * (jsvalLiftExpr, console's arguments, JSON.stringify) through
+ * `beforeAssertionBoxed`. `===`, `!` and a condition only look at the value
+ * (`beforeAssertion`), and `??` and `||` look at their left operand before
+ * it lands anywhere (`assertedOperand`). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { NULL_T, typeEquals, type IrExpr, type IrType, type SrcLoc, BOOL } from "../../../ir/nodes.js";
@@ -40,10 +43,26 @@ function strippedOfNull(L: Lowerer, e: IrExpr): IrExpr | null {
 }
 
 /** `e` as it was before its assertion, where that may be null; `e` itself
- * otherwise, and for a function or bytes value: those take their name, or
- * their being a Buffer, from the asserted expression. */
+ * otherwise. */
 export function beforeAssertion(L: Lowerer, e: IrExpr): IrExpr {
-  return e.type.kind === "func" || e.type.kind === "bytes" ? e : (strippedOfNull(L, e) ?? e);
+  return strippedOfNull(L, e) ?? e;
+}
+
+/** The same for a value on its way to be printed or boxed, where a function
+ * or bytes value stays asserted: those take their name, or their being a
+ * Buffer, from the asserted expression. */
+export function beforeAssertionBoxed(L: Lowerer, e: IrExpr): IrExpr {
+  return e.type.kind === "func" || e.type.kind === "bytes" ? e : beforeAssertion(L, e);
+}
+
+/** `left`, the left operand of `??` or `||`, as it was before its assertion
+ * (`x! ?? d` is d for a null x), where the whole expression has the asserted
+ * type: `d` then lands in that type's slot. */
+export function assertedOperand(L: Lowerer, left: IrExpr, whole: ts.Expression): IrExpr {
+  const raw = beforeAssertion(L, left);
+  if (raw === left) return left;
+  const type = L.mapTypeOf(L.typeOf(whole));
+  return type !== null && typeEquals(type, left.type) ? raw : left;
 }
 
 /** `e` on its way into a slot of type `expected`: when `e` is a non-null

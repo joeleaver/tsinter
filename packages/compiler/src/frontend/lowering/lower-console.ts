@@ -3,7 +3,7 @@
  * program that could put its own console on globalThis gets the call that
  * chooses between the two at run time (console-swap.ts, SEMANTICS.md S155). */
 import * as ts from "../ts7/adapter.js";
-import { beforeAssertion } from "./exprs/non-null.js";
+import { beforeAssertionBoxed } from "./exprs/non-null.js";
 import type { Lowerer } from "./lowerer.js";
 import { jsFuncNameOf } from "./fn-names.js";
 import { DYN, F64, STRING, VOID, canBoxFuncIntoDyn, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
@@ -67,7 +67,7 @@ export function lowerConsoleBuiltin(L: Lowerer, expr: ts.CallExpression, console
   // A value prints as it was before an assertion (`console.log(x!)`); one a
   // runtime format string may convert (`%d`) keeps its asserted type.
   const scanned = asserted.length > 1 && !ts.isStringLiteralLike(expr.arguments[0]!) && runtimeFormatString(L, asserted[0]!, loc) !== null;
-  const raw = scanned ? asserted : asserted.map((v) => beforeAssertion(L, v));
+  const raw = scanned ? asserted : asserted.map((v) => beforeAssertionBoxed(L, v));
   const first = expr.arguments.some(ts.isSpreadElement) ? { stmts: [], values: raw } : evaluateArgsFirst(L, raw, loc);
   const values: RuntimeFormatArg[] = expr.arguments.map((a, i) => {
     const lowered = first.values[i]!;

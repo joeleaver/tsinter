@@ -17,6 +17,7 @@ import { boolArmOnlyFalse } from "./conditional.js";
 import { bindOnce } from "./operands.js";
 import { andOfUnion } from "./logical-union.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { assertedOperand } from "./non-null.js";
 
 // `&&` / `||` in VALUE position: JS value semantics, the result an
 // operand value.
@@ -30,7 +31,8 @@ export function lowerLogicalAndOr(
   // an operand value, so both operands must share one IR kind (which is
   // also what tsc's type says, modulo literal-union collapsing that
   // mapType already handles). Mixed kinds (`n && s`) stay rejected.
-  const left = L.lowerExpr(expr.left);
+  const asserted = L.lowerExpr(expr.left);
+  const left = op === ts.SyntaxKind.BarBarToken ? assertedOperand(L, asserted, expr) : asserted;
   // An OBJECT left operand (an array, record, class instance, map, ...
   // — REF_TRUTHY_KINDS). An object is always truthy, but a plain-typed
   // READ can still hold undefined at run time (S119: `m["x"]`, `arr[5]`,

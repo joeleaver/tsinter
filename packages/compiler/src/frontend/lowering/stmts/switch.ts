@@ -6,6 +6,8 @@ import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { pureReemittable } from "../exprs/operands.js";
+import { lowerUnionEquality } from "../exprs/union-equality.js";
+import { NARROW_FIRST } from "../surfaces/syntax.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
    * bodies, lazy source-order test evaluation, fall-through. tsc has already
@@ -387,8 +389,8 @@ import { pureReemittable } from "../exprs/operands.js";
 
 /** Switch on a UNION-typed discriminant (`switch (m.type)` over
    * `string | undefined`): desugared to an if/else-if chain of per-union
-   * strict-equality tests (unionEq — the case value wraps into the union,
-   * exactly `disc === test`), because the backend switch compares plain
+   * strict-equality tests (exprs/union-equality.ts, exactly
+   * `disc === test`), because the backend switch compares plain
    * primitives only. The desugar is JS-exact for the shape it accepts and
    * fences everything it cannot reproduce:
    * - the discriminant rides every test, so it must be a plain
@@ -500,19 +502,12 @@ import { pureReemittable } from "../exprs/operands.js";
             test.kind === "unitLit"
               ? L.lowerUnitComparison(disc, test, false, locOf(clause.expression))
               : null;
+          const matches = unitTest ?? lowerUnionEquality(L, [stmt.expression, disc], [clause.expression, test], false, locOf(clause.expression));
+          if (matches === null) {
+            L.unsupported("SC1090", clause.expression, `comparisons of union-typed values (${NARROW_FIRST})`);
+          }
           testSlots[i] = { tests: pendingTests, at: pendingTests.length };
-          pendingTests.push(
-            unitTest ?? {
-              kind: "unionEq",
-              unionId: unionType.unionId,
-              negated: false,
-              sameValue: false,
-              left: disc,
-              right: L.coerceInto(clause.expression, test, unionType),
-              type: BOOL,
-              loc: locOf(clause.expression),
-            },
-          );
+          pendingTests.push(matches);
         }
         const isDefault = ts.isDefaultClause(clause);
         if (clause.statements.length === 0 && !isDefault && i < clauses.length - 1) {

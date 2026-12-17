@@ -1,30 +1,57 @@
-/* `===` / `!==` over union-typed operands whose arms don't line up: two
- * different unions (`(x ?? opt) === opt`), a union beside a plain value it
- * has no arm for, and a union listing a class beside its own ancestor.
+/* `===` / `!==` (and `case`) with a union-typed operand.
  *
- * One value can sit under different arms of the two sides (a `D` instance
- * in `B | string` and in `D | undefined`), so equality is asked arm by arm:
- * an interned helper takes both operands, finds the arm each holds, and
- * compares the payloads of every pair of arms that can hold the same
- * JavaScript value. The call evaluates each operand once, left to right.
+ * A union value is a tag (its arm) and a payload. `unionEq` compares tags
+ * first, so it is right only where no object can sit under two of the arms
+ * in play. Elsewhere one value can: a `D` instance in `B | string` and in
+ * `D | undefined`, or under either arm of `B | D`. Then equality is asked
+ * arm by arm: an interned helper takes both operands, finds the arm each
+ * holds, and compares the payloads of every pair of arms that can hold the
+ * same JavaScript value. The call evaluates each operand once, left to right.
  *
- * armPair decides each pair. "never" is an answer only where no value can
- * be held by both arms at once. Two record shapes, or an array of records
- * and one of wider records, can: the second is then a COPY of the first
- * (SEMANTICS.md S125). The width-copy pass reads the helper's name and takes
- * every arm of both operands as compared by identity, so a program that
- * makes such a copy refuses to build rather than answering false here. */
-import * as ts from "../../ts7/adapter.js";
+ * Can two arms of different types hold one object? A value changes its
+ * static type only where a coercion (lowererb/coerce.ts) lets it: some keep
+ * the object, some copy it, and the rest refuse the build or stop the run,
+ * so that neither program gets as far as comparing.
+ *
+ *   arms                                  one object?  why
+ *   two primitives, or one beside any     no           values of two kinds
+ *   null or undefined beside another      no           a unit is its own kind
+ *   two classes, one above the other      YES          an upcast
+ *   two other classes, two instantiations no           refused; through `any`, stopped
+ *     of one generic class included
+ *   two class values (`typeof A`)         YES          an upcast
+ *   two function types                    YES          an arity drop or an adapter, both with
+ *                                                      the function's own identity
+ *   two promise types                     YES          `Promise<void>` takes any promise
+ *   two records, a record and an array    no (copy)    width and tuple copies
+ *   two arrays                            no (copy)    width copies; see `any[]` below
+ *   a record and a class instance         no (copy)    either way round
+ *   two Maps, two Sets, two typed arrays  no           refused
+ *   an error beside another class         as classes   the builtin errors are classes here
+ *   any other two kinds (handles, URL,    no           refused
+ *     RegExp, ArrayBuffer, ... included)
+ *   a class value and a record its        UNKNOWN      a projection of the statics, which
+ *     statics could fill                               no pass judges
+ *   a function and a callable record      UNKNOWN      the record holds the function
+ *   an `any[]` beside another array       UNKNOWN      it shares with the dynamic world
+ *   `any`, `unknown` beside anything      UNKNOWN      could hold (a view of) either
+ *
+ * "no (copy)": JavaScript has one object there and this build two. The
+ * width-copy pass (SEMANTICS.md S125) reads the helper's name and takes
+ * every arm of both operands as compared by identity, as it does for
+ * `unionEq`, so a program that makes such a copy refuses to build rather
+ * than answering false. UNKNOWN refuses the comparison itself (SC1090). */
 import type { Lowerer } from "../lowerer.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { BOOL, DYN_HANDLE_KINDS, isUnitType, typeEquals, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
-import { BUILTIN_ARMS, isOrBelow } from "../lower-class-unions.js";
+import { BOOL, DYN_HANDLE_KINDS, isUnitType, typeEquals, typeKey, VOID, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { isOrBelow } from "../lower-class-unions.js";
+import type * as ts from "../../ts7/adapter.js";
+import { findStaticOn } from "../classes/hierarchy.js";
 import { isUndefExpr } from "./undef-values.js";
 
-type Pair = "never" | "same";
-
-/** Immutable values: equal only to a value of their own kind. */
-const PRIMITIVES = new Set<IrType["kind"]>(["f64", "string", "bool", "bigint", "symbol"]);
+/** Can values at two arms be one JavaScript value? "same": compare the
+ * payloads; "never": they cannot; "unknown": nothing here can tell. */
+type Pair = "never" | "same" | "unknown";
 
 /** Kinds no static equality answers for (the dynamic world's, and void). */
 const DYNAMIC = new Set<IrType["kind"]>(["dyn", "jsval", "caught", "void"]);
@@ -33,61 +60,32 @@ const DYNAMIC = new Set<IrType["kind"]>(["dyn", "jsval", "caught", "void"]);
  * types: the rest go through `unionEq`. */
 const BIN_KINDS = new Set<IrType["kind"]>(["f64", "bool", "array", "map", "set", "record", "symbol", "bytes", "arraybuffer", "regex", "promise"]);
 
-/** A class and its ancestors, as far as the lowering knows them; null when
- * some ancestor is not modelled (its values could then be anything). */
-function classChain(L: Lowerer, className: string): ClassInfo[] | null {
-  const chain: ClassInfo[] = [];
-  for (let c = L.classes.get(className) ?? null; c; c = c.base) {
-    const declaresBase = c.decl?.heritageClauses?.some((h) => h.token === ts.SyntaxKind.ExtendsKeyword) ?? false;
-    if (declaresBase && c.base === null) return null;
-    chain.push(c);
-  }
-  return chain.length === 0 ? null : chain;
+/** Could the static side of `className`, or of a class below it, become a
+ * record of this shape (lowererb/width-helpers.ts classStaticsProjection)? */
+function staticsCouldFill(L: Lowerer, className: string, shapeId: string): boolean {
+  const shape = L.shapes.get(shapeId);
+  const top = L.classes.get(className);
+  if (!shape || !top) return true;
+  if (shape.indexValue || shape.tuple) return false;
+  const fills = (info: ClassInfo): boolean =>
+    shape.fields.every((f) => f.type.kind === "union" || findStaticOn(L, info, f.name) !== null) || info.subclasses.some(fills);
+  return fills(top);
 }
 
-const related = (L: Lowerer, a: string, b: string): boolean => isOrBelow(L, a, b) || isOrBelow(L, b, a);
-
-function classPair(L: Lowerer, a: string, b: string): Pair | null {
-  if (related(L, a, b)) return "same";
-  const ca = classChain(L, a);
-  const cb = classChain(L, b);
-  if (ca === null || cb === null) return null;
-  // Two instantiations of one generic class are one class in JavaScript.
-  const families = new Set(ca.flatMap((c) => (c.genericInstance ? [c.genericInstance.family] : [])));
-  return cb.some((c) => c.genericInstance !== undefined && families.has(c.genericInstance.family)) ? null : "never";
-}
-
-/** Can a value of type `a` and one of type `b` (neither a unit) be `===`?
- * "same": compare the payloads; "never": they cannot; null: the
- * representations don't answer it. */
-function armPair(L: Lowerer, a: IrType, b: IrType): Pair | null {
-  if (DYNAMIC.has(a.kind) || DYNAMIC.has(b.kind)) return null;
-  if (a.kind === "object" && b.kind === "object") return classPair(L, a.className, b.className);
+/** The module's table, for two arms neither of which is a unit. */
+function armPair(L: Lowerer, a: IrType, b: IrType): Pair {
+  if (DYNAMIC.has(a.kind) || DYNAMIC.has(b.kind)) return "unknown";
   if (typeEquals(a, b)) return "same";
-  if (PRIMITIVES.has(a.kind) || PRIMITIVES.has(b.kind)) return "never";
-  if (a.kind === b.kind) {
-    switch (a.kind) {
-      // One closure whatever the static signature, one object per class.
-      case "func":
-      case "classval":
-        return "same";
-      case "record":
-      case "bytes":
-        return "never";
-      // (`any[]` shares its elements with the dynamic world.)
-      case "array":
-        return DYNAMIC.has(a.elem.kind) || DYNAMIC.has((b as typeof a).elem.kind) ? null : "never";
-      default:
-        return null;
-    }
+  if (a.kind === "object" && b.kind === "object") {
+    return isOrBelow(L, a.className, b.className) || isOrBelow(L, b.className, a.className) ? "same" : "never";
   }
-  if (BUILTIN_ARMS.has(a.kind) && BUILTIN_ARMS.has(b.kind)) return "never";
-  const [x, y] = a.kind === "object" || (a.kind === "record" && b.kind !== "object") ? [a, b] : [b, a];
-  if (x.kind === "object") {
-    return (y.kind === "record" || BUILTIN_ARMS.has(y.kind)) && classChain(L, x.className) !== null ? "never" : null;
-  }
-  // A record beside an array: a tuple, copied into one (S125).
-  return x.kind === "record" && y.kind === "array" ? "never" : null;
+  if (a.kind === "array" && b.kind === "array") return DYNAMIC.has(a.elem.kind) || DYNAMIC.has(b.elem.kind) ? "unknown" : "never";
+  if (a.kind === b.kind) return a.kind === "func" || a.kind === "classval" || a.kind === "promise" ? "same" : "never";
+  const [record, other] = a.kind === "record" ? [a, b] : [b, a];
+  if (record.kind !== "record") return "never";
+  if (other.kind === "classval") return staticsCouldFill(L, other.className, record.shapeId) ? "unknown" : "never";
+  if (other.kind === "func") return L.shapes.get(record.shapeId)?.fields.some((f) => f.name === "%call") ? "unknown" : "never";
+  return "never";
 }
 
 /** An operand as the arms it may hold: a plain value is its one arm. */
@@ -95,14 +93,19 @@ function armsOf(L: Lowerer, t: IrType): readonly IrType[] {
   return t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t];
 }
 
-/** `value === value` of one type, or of two classes one of which is the
- * other's ancestor, or of two functions or class values. */
+/** `value === value` for a "same" pair: of one type, or of two that differ
+ * in the static type alone. */
 function samePayload(L: Lowerer, left: IrExpr, right: IrExpr, union: IrType & { kind: "union" }, loc: SrcLoc): IrExpr {
   const t = left.type;
   if (t.kind === "string") return { kind: "strEq", negated: false, left, right, type: BOOL, loc };
   if (t.kind === "object" && right.type.kind === "object") {
     const up = isOrBelow(L, t.className, right.type.className) ? right.type.className : t.className;
     return { kind: "bin", op: "===", left: L.upcastTo(left, up), right: L.upcastTo(right, up), type: BOOL, loc };
+  }
+  if (t.kind === "promise" && !typeEquals(t, right.type)) {
+    const type: IrType = { kind: "promise", inner: VOID };
+    const widen = (value: IrExpr): IrExpr => (typeEquals(value.type, type) ? value : { kind: "promiseVoidWiden", value, type, loc });
+    return { kind: "bin", op: "===", left: widen(left), right: widen(right), type: BOOL, loc };
   }
   if (BIN_KINDS.has(t.kind) || DYN_HANDLE_KINDS.has(t.kind) || t.kind === "func" || t.kind === "classval") {
     return { kind: "bin", op: "===", left, right, type: BOOL, loc };
@@ -118,7 +121,7 @@ function samePayload(L: Lowerer, left: IrExpr, right: IrExpr, union: IrType & { 
  *   if (l holds arm i) { if (r holds arm j) return l.i === r.j; … return false; }   // per arm of l
  *   return false;
  *
- * Null when some pair of arms has no sound answer. */
+ * Null when some pair of arms is "unknown". */
 function sameHelper(L: Lowerer, lt: IrType, rt: IrType, loc: SrcLoc): string | null {
   const key = `same:${typeKey(lt)}:${typeKey(rt)}`;
   const existing = L.retagHelpers.get(key);
@@ -151,7 +154,7 @@ function sameHelper(L: Lowerer, lt: IrType, rt: IrType, loc: SrcLoc): string | n
         continue;
       }
       const pair = armPair(L, a, b);
-      if (pair === null) return null;
+      if (pair === "unknown") return null;
       if (pair === "same") hits.push(...atArm(r, j, [answer(samePayload(L, payload(l, i, a), payload(r, j, b), union, loc))]));
     }
     if (hits.length === 0) continue;
@@ -171,28 +174,44 @@ function sameHelper(L: Lowerer, lt: IrType, rt: IrType, loc: SrcLoc): string | n
   return name;
 }
 
-/** Does equality over the one union `t` (beside `plain`, or beside itself)
- * leave `unionEq`, which holds one tag per value? It does where `plain` has
- * no arm of its own, and where an instance can sit under two arms, a class
- * beside its ancestor. */
-function tagsMiss(L: Lowerer, t: IrType, plain: IrType | null): boolean {
-  const arms = armsOf(L, t);
-  const classes = arms.flatMap((a) => (a.kind === "object" ? [a.className] : []));
-  if (plain?.kind === "object") {
-    const near = classes.filter((c) => related(L, c, plain.className));
-    return near.length !== 1 || !isOrBelow(L, plain.className, near[0]!);
-  }
-  if (plain !== null) return !isUnitType(plain) && plain.kind !== "void" && !arms.some((a) => typeEquals(a, plain));
-  return classes.some((c, i) => classes.some((d, j) => i < j && related(L, c, d)));
+/** Does `unionEq` over the one union `t` answer for `t` beside itself
+ * (`plain` null), or beside `plain`, entered into it? Only where no value
+ * can sit under two of the arms in play. */
+function tagsAnswer(L: Lowerer, t: IrType, plain: IrType | null): boolean {
+  const arms = armsOf(L, t).filter((a) => !isUnitType(a));
+  if (plain === null) return !arms.some((a, i) => arms.some((b, j) => i < j && armPair(L, a, b) !== "never"));
+  if (isUnitType(plain) || plain.kind === "void") return true;
+  const near = arms.filter((a) => armPair(L, a, plain) !== "never");
+  if (near.length !== 1) return false;
+  const [arm] = near as [IrType];
+  return typeEquals(arm, plain) || (arm.kind === "object" && plain.kind === "object" && isOrBelow(L, plain.className, arm.className));
 }
 
-/** `left === right` (`!==` when `negated`), at least one of them a union,
- * where the arms don't line up one to one; null where they do (the caller's
- * `unionEq`), or where some pair of arms has no sound answer. */
-export function lowerUnionEquality(L: Lowerer, left: IrExpr, right: IrExpr, negated: boolean, loc: SrcLoc): IrExpr | null {
+/** `left === right` (`!==` when `negated`), at least one of them a union;
+ * the nodes are the operands'. Null where nothing sound answers it: the
+ * caller refuses the comparison. */
+export function lowerUnionEquality(
+  L: Lowerer,
+  [leftNode, left]: readonly [ts.Node, IrExpr],
+  [rightNode, right]: readonly [ts.Node, IrExpr],
+  negated: boolean,
+  loc: SrcLoc,
+): IrExpr | null {
   const both = left.type.kind === "union" && right.type.kind === "union";
-  const [union, other] = left.type.kind === "union" ? [left.type, right.type] : [right.type, left.type];
-  if (both ? typeEquals(left.type, right.type) && !tagsMiss(L, union, null) : !tagsMiss(L, union, other)) return null;
+  const [union, other] = left.type.kind === "union" ? [left.type, right.type] : [right.type as IrType & { kind: "union" }, left.type];
+  if (!L.eqComparableUnion(union.unionId)) return null;
+  if (both ? typeEquals(union, other) && tagsAnswer(L, union, null) : tagsAnswer(L, union, other)) {
+    return {
+      kind: "unionEq",
+      unionId: union.unionId,
+      negated,
+      sameValue: false,
+      left: L.coerceInto(leftNode, left, union),
+      right: L.coerceInto(rightNode, right, union),
+      type: BOOL,
+      loc,
+    };
+  }
   const helper = sameHelper(L, left.type, right.type, loc);
   if (helper === null) return null;
   const same: IrExpr = { kind: "call", callee: helper, args: [left, right], type: BOOL, loc };

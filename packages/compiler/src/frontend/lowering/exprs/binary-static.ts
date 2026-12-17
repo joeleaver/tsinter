@@ -9,7 +9,6 @@ import {
   F64,
   IrExpr,
   IrStmt,
-  IrType,
   STRING,
   SrcLoc,
   typeEquals,
@@ -145,32 +144,10 @@ export function lowerStaticBinary(
       const unitTest = L.lowerUnitComparison(left, right, negated, loc);
       if (unitTest) return unitTest;
       if (left.type.kind === "union" || right.type.kind === "union") {
-        // JS strict equality of the ARM values, per union tag (a
-        // per-union helper): equal tags compare payloads (f64 ==, string
-        // bytes, bool ==, ref-arm POINTER identity), different tags are
-        // never equal. Two shapes lower so: same union on both sides, and
-        // union vs plain arm value (`u === "text"` where the checker
-        // didn't narrow) — the plain side wraps into the union, which
-        // preserves payload identity. Everything else (different unions,
-        // a value that can sit under two arms) goes arm by arm
-        // (union-equality.ts), or needs narrowing first.
-        const byArms = lowerUnionEquality(L, left, right, negated, loc);
-        if (byArms !== null) return byArms;
-        const ut = left.type.kind === "union" ? left.type : (right.type as IrType & { kind: "union" });
-        const bothUnion = left.type.kind === "union" && right.type.kind === "union";
-        const sameUnion = bothUnion && typeEquals(left.type, right.type);
-        if ((sameUnion || !bothUnion) && L.eqComparableUnion(ut.unionId)) {
-          return {
-            kind: "unionEq",
-            unionId: ut.unionId,
-            negated,
-            sameValue: false,
-            left: L.coerceInto(expr.left, left, ut),
-            right: L.coerceInto(expr.right, right, ut),
-            type: BOOL,
-            loc,
-          };
-        }
+        // JS strict equality of the ARM values: by tag where no value can
+        // sit under two arms, arm by arm where one can (union-equality.ts).
+        const equal = lowerUnionEquality(L, [expr.left, left], [expr.right, right], negated, loc);
+        if (equal !== null) return equal;
         L.unsupported(
           "SC1090",
           expr,

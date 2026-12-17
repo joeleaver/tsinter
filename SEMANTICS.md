@@ -11049,8 +11049,14 @@ own error path where Node runs on:
   a lying cast's value has no arm; `!` and `as` let undefined through on
   the wasm and wasm-native lanes, S119; `x!` lets null through too into a
   slot that takes it — a union with a null member, a dynamic value, an
-  argument `console` prints (a function or bytes argument, and one a
-  run-time format string may convert, still stop); and `e!.m` / `e![0]` throw Node's
+  argument `console` prints — and where an operator only looks at the value:
+  `===`, `!==`, `!`, a condition, `JSON.stringify`, and the left of `??` and
+  `||` where the whole expression has the asserted type. It still stops in a
+  plain slot, under any other operator, as a function or bytes argument of
+  `console`, and as an argument a format string converts, literal or not:
+  `console.log("%d", x!)`. A read the checker narrowed by the store stops too,
+  as a narrowed value holding another member, below: `y = x!; console.log(y)`.
+  `e!.m` / `e![0]` throw Node's
   `Cannot read properties of null (reading 'm')` themselves), an
   empty-array reshape whose source is not empty, and a call through a function-typed slot the checker
   admitted but this build cannot lower (`… the call has no exact lowering`);

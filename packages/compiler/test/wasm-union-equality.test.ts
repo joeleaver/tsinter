@@ -6,10 +6,11 @@
  *
  * EQUALITY rows: the two failing shapes of the sweep (`(x || opt) === opt`),
  * one object under different arms (a class beside its ancestor), values by
- * kind, undefined in slots without an arm for it, evaluation order, and the
- * builds that must refuse: a record copied between the two unions would
- * answer false where Node answers true.
- * ASSERTION rows: every slot that takes null, and the ones that do not. */
+ * kind, undefined in slots without an arm for it, evaluation order, `case`,
+ * and the builds that must refuse: a record copied between the two unions
+ * would answer false where Node answers true.
+ * ASSERTION rows: every slot that takes null, the operators that only look
+ * at the value, and the slots that do not take it. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -128,28 +129,108 @@ let n = 0; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) if (o(i) === 
 console.log(n);`,
   },
   {
+    id: "two-tags-one-class-union",
+    src: `${CLASSES} class G<T> { constructor(public v: T) {} }
+const d = new D(1); const b: B = d; const s = new G<string>("x"); const n = new G<number>(1);
+const u = (i: number): B | D | typeof B => (i === 0 ? d : i === 1 ? b : B);
+console.log(u(0) === u(1), u(1) === d, u(0) === b, u(2) === B, u(2) === u(0), u(1) !== u(0));
+const w = (i: number): B | D | G<string> | G<number> => (i === 0 ? d : i === 1 ? b : i === 2 ? s : n);
+console.log(w(0) === w(1), w(1) === d, w(0) === b, w(2) === w(3), w(2) === s, w(3) !== n, w(0) === w(2));
+const r = (i: number): B | D | { n: number } | string[] | ((x: number) => number) | null => (i === 0 ? d : i === 1 ? b : null);
+console.log(r(0) === r(1), r(0) === d, r(1) === d, r(2) === d);
+class E1 extends Error { c = 1; } const e1 = new E1("x"); const eb: Error = e1; const q = (i: number): Error | E1 | G<string> | string => (i === 0 ? e1 : i === 1 ? eb : i === 2 ? s : "s");
+console.log(q(0) === q(1), q(0) === q(2), q(2) === s, q(1) === e1, q(3) === "s");`,
+  },
+  {
+    id: "two-tags-one-function",
+    src: `const f = (n: number): number => n; const h = (n: number): number => n + 1; const p: (n: number) => number = f; const q: (a: number, b: string) => void = f;
+const v = (i: number): ((n: number) => number) | ((a: number, b: string) => void) | null => (i === 0 ? p : i === 1 ? q : i === 2 ? h : null);
+console.log(v(0) === v(1), v(0) !== v(1), v(1) === v(2), v(1) === f, q === v(0), v(3) === v(0), v(3) === v(3));
+class B { constructor(public n: number) {} } class D extends B { m = 2; }
+const A: typeof B = D; const c = (i: number): typeof B | typeof D | null => (i === 0 ? A : i === 1 ? D : i === 2 ? B : null);
+console.log(c(0) === c(1), c(1) === A, c(0) === D, c(0) === c(2), c(2) === B, c(3) === c(0));`,
+  },
+  {
+    id: "promises",
+    src: `const a: Promise<number> = Promise.resolve(1); const keep: Promise<void>[] = []; keep.push(a as Promise<any>); keep.push(Promise.resolve());
+const v = (i: number): Promise<void> | null => (i < 2 ? keep[i]! : null); const u = (i: number): Promise<number> | undefined => (i === 0 ? a : undefined);
+console.log((u(0) as Promise<any> | undefined) === v(0), (u(1) as Promise<any> | undefined) === v(2), (u(0) as Promise<any> | undefined) === v(1), v(0) === (a as Promise<any>), v(1) === (a as Promise<any>), v(0) === v(1), v(0) !== v(0));`,
+  },
+  {
+    id: "switch-cases",
+    src: `${CLASSES}
+const d = new D(1); const b: B = d; const f = (n: number): number => n; const q: (a: number, b: string) => void = f;
+const v = (i: number): B | D | string | number | null => (i === 0 ? d : i === 1 ? b : i === 2 ? "s" : i === 3 ? 4 : null); const o = (i: number): D | string | undefined => (i === 0 ? d : i === 1 ? "s" : undefined);
+const y = o(0); const z = o(1); const none = o(2);
+for (let i = 0; i < 5; i++) { const x = v(i); switch (x) { case none: console.log("none"); break; case null: console.log("null"); break; case z: console.log("z"); break; case y: console.log("y"); break; case 4: console.log(4); break; default: console.log("no"); } }
+for (let i = 0; i < 3; i++) { const x = v(i); switch (x) { case "s": console.log("s"); break; case b: console.log("b"); break; default: console.log("no"); } }
+const g = (i: number): ((n: number) => number) | ((a: number, b: string) => void) | null => (i === 0 ? f : i === 1 ? q : null);
+for (let i = 0; i < 3; i++) { const x = g(i); switch (x) { case f: console.log("f"); break; default: console.log("other"); } }`,
+  },
+  {
+    id: "handles-and-records",
+    src: `class C { z = 1; } type X = { a: number; b: string }; type Y = { a: number; c?: string };
+const x: X = { a: 1, b: "q" }; const y: Y = { a: 2 }; const c = new C(); const at = new URL("http://a/");
+const u = (i: number): X | Y | string[] | null => (i === 0 ? x : i === 1 ? y : null); console.log(u(0) === u(1), u(0) === x, u(1) === y, u(2) === x);
+const w = (i: number): typeof C | C | string[] | X | null => (i === 0 ? C : i === 1 ? c : i === 2 ? x : null); console.log(w(0) === w(1), w(0) === C, w(1) === c, w(2) === x, w(2) === w(0));
+const a1 = (i: number): URL | string => (i === 0 ? at : "x"); const a2 = (i: number): URL | null => (i === 0 ? at : null); console.log(a1(0) === a2(0), a1(1) === a2(0), a1(0) === at);`,
+  },
+  {
     id: "record-copy",
-    src: `type W = { a: number; b: string }; type N = { a: number };
-const w: W = { a: 1, b: "x" }; const n: N = w;
-const u = (i: number): W | string => (i === 0 ? w : "s"); const v = (i: number): N | undefined => (i === 0 ? n : undefined);
+    src: `type X = { a: number; b: string }; type Y = { a: number };
+const x: X = { a: 1, b: "q" };
+const u = (i: number): X | string => (i === 0 ? x : "s"); const v = (i: number): Y | undefined => (i === 0 ? x : undefined);
 console.log(u(0) === v(0));`,
     refuses: /^SC1090( SC1090)*$/,
+    refusesText: /compares values of these types by identity/,
   },
   {
     id: "array-copy",
     src: `type W = { a: number; b: string }; type N = { a: number };
-const w: W[] = [{ a: 1, b: "x" }]; const n: readonly N[] = w;
-const u = (i: number): W[] | string => (i === 0 ? w : "s"); const v = (i: number): readonly N[] | undefined => (i === 0 ? n : undefined);
+const w: W[] = [{ a: 1, b: "x" }];
+const u = (i: number): W[] | string => (i === 0 ? w : "s"); const v = (i: number): readonly N[] | undefined => (i === 0 ? w : undefined);
 console.log(u(0) === v(0));`,
     refuses: /^SC1090( SC1090)*$/,
+    refusesText: /compares values of these types by identity/,
   },
   {
-    id: "dynamic-arm",
+    id: "instance-copy",
+    src: `class P { p = 1; } const p = new P();
+const u = (i: number): P | string => (i === 0 ? p : "s"); const v = (i: number): { p: number } | undefined => (i === 0 ? p : undefined);
+console.log(u(0) === v(0));`,
+    refuses: /^SC1090( SC1090)*$/,
+    refusesText: /a 'P' value where '\{ p: number \}' is expected: the slot would hold a COPY/,
+  },
+  {
+    id: "generic-instances",
     src: `class G<T> { constructor(public v: T) {} }
 const s = new G<string>("x"); const n = new G<number>(1);
 const u = (i: number): G<string> | string => (i === 0 ? s : "s"); const v = (i: number): G<number> | undefined => (i === 0 ? n : undefined);
 console.log((u(0) as unknown as G<number> | string) === (v(0) as G<number> | undefined), (u(0) as G<string> | G<number>) === (v(0) as G<number> | undefined));`,
-    refuses: /^SC/,
+  },
+  {
+    id: "statics-record-two-unions",
+    src: `class C { static x = 1; n = 1; } const r: { x: number } = C;
+const u = (i: number): typeof C | string => (i === 0 ? C : "s"); const v = (i: number): { x: number } | null => (i === 0 ? r : null);
+console.log(u(0) === v(0));`,
+    refuses: /^SC1090$/,
+    refusesText: /^comparisons of union-typed values \(narrow first/,
+  },
+  {
+    id: "statics-record",
+    src: `class C { static x = 1; n = 1; } const r: { x: number } = C;
+const u = (i: number): typeof C | { x: number } | null => (i === 0 ? C : i === 1 ? r : null);
+console.log(u(0) === u(1));`,
+    refuses: /^SC1090$/,
+    refusesText: /^comparisons of union-typed values \(narrow first/,
+  },
+  {
+    id: "statics-record-case",
+    src: `class C { static x = 1; n = 1; } const r: { x: number } = C;
+const u = (i: number): typeof C | { x: number } | null => (i === 0 ? C : i === 1 ? r : null);
+const a = u(0); const b = u(1); switch (a) { case b: console.log("same"); break; default: console.log("no"); }`,
+    refuses: /^SC1090$/,
+    refusesText: /^comparisons of union-typed values \(narrow first/,
   },
 ];
 
@@ -221,6 +302,33 @@ const T = (x: N | null): void => console.log(x === null ? "null" : x.a); T(mk(0)
   {
     id: "member",
     src: `${NULLS}\nconst T = (x: number | null): void => console.log(x); T(g(0)!.n); try { T(g(1)!.n); } catch (e) { console.log(String(e)); }`,
+  },
+  {
+    id: "operands",
+    src: `${NULLS}
+const und = (i: number): number | undefined => (i === 0 ? 7 : undefined); const tri = (i: number): number | null | undefined => (i === 0 ? 7 : i === 1 ? null : undefined);
+const st = (i: number): string | null => (i === 0 ? "" : null); const rec = (i: number): { a: number } | null => (i === 0 ? { a: 1 } : null); const bg = (i: number): bigint | null => (i === 0 ? 5n : null);
+const fx = (): number => { console.log("fx"); return 2; };
+for (let i = 0; i < 3; i++) {
+  console.log(num(i)! ?? 3, num(i)! || 4, tri(i)! ?? 5, tri(i)! || 6, (st(i)!) ?? "d", st(i)! || "e", (g(i)! ?? new B(9)).n, (g(i)! || new B(8)).n, (rec(i)! || { a: 5 }).a, num(i)! ?? fx(), num(i)! || fx());
+  for (let j = 0; j < 3; j++) console.log(num(i)! === und(j), und(j) !== num(i)!, num(i)! === num(j)!, tri(i)! === tri(j)!, tri(i)! === num(j), num(i)! === 7, num(i)! === null, tri(i)! === undefined, bg(i)! === 5n, bg(i)! === bg(j)!);
+  if (num(i)!) console.log("t"); else console.log("f");
+  console.log(!num(i)!, g(i)! ? 1 : 2, !g(i)!, !!tri(i)!, (num(i)! && true) ? 1 : 2, g(i)! && st(0) === "" ? 1 : 2);
+}
+const b = new B(1); const h = (i: number): B | null => (i === 0 ? b : null); console.log(h(0)! === b, h(1)! === b, h(1)! === h(1)!, h(0)! !== h(0)!, made); const uk: unknown = null; console.log(num(1)! === uk, num(0)! === uk);
+console.log(JSON.stringify(num(1)!), JSON.stringify(num(0)!), JSON.stringify(rec(0)!), JSON.stringify(rec(1)!), JSON.stringify(st(1)!, null, 2), JSON.stringify(tri(0)!), JSON.stringify(tri(1)!), JSON.stringify(tri(2)!));
+const one = (): number => 1; const f = (i: number): (() => number) | null => (i === 0 ? one : null); console.log(f(0)! === one, f(1)! === one, (f(1)! ?? (() => 4))(), (f(0)! || (() => 4))(), f(1)! === null, !f(1)!);
+const bf = (i: number): Buffer | null => (i === 0 ? Buffer.from("ab") : null); console.log(bf(1)! === null, (bf(1)! ?? Buffer.from("q")).length, !bf(1)!, bf(0)! ? 1 : 2);`,
+  },
+  {
+    id: "narrowed-after-store-stops",
+    src: `${NULLS}\nlet y: number | null; y = num(0)!; console.log(y); y = num(1)!; console.log(y);`,
+    fence: { text: /narrowed to one member of a union holds another member/, stdout: "7\n" },
+  },
+  {
+    id: "format-argument-stops",
+    src: `${NULLS}\nconsole.log("%d", num(0)!); console.log("%d", num(1)!);`,
+    fence: { text: /null is not representable/, stdout: "7\n" },
   },
   {
     id: "plain-slot-stops",

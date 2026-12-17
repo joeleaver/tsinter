@@ -8,6 +8,7 @@ import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
+import { beforeAssertion } from "./non-null.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -322,7 +323,7 @@ import { aliasTypeofNarrows } from "./typeof.js";
         };
       }
     }
-    return L.ensureBool(L.lowerExpr(expr), expr);
+    return L.ensureBool(beforeAssertion(L, L.lowerExpr(expr)), expr);
   }
 
 /** JS ToBoolean: bool passes through; f64/string get a `toBool` wrapper

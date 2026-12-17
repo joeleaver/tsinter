@@ -17,6 +17,7 @@ import { lowerAssignmentExpr } from "./binary-assign.js";
 import { lowerDynBinary, lowerJsvalBinary } from "./binary-dynamic.js";
 import { lowerLogicalAndOr } from "./binary-logical.js";
 import { lowerLooseEquality, lowerStaticBinary } from "./binary-static.js";
+import { beforeAssertion } from "./non-null.js";
 
 export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     const loc = locOf(expr);
@@ -103,6 +104,11 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     // An island ('any') operand: the engine computes (binary-dynamic.ts).
     if (left.type.kind === "jsval" || right.type.kind === "jsval") {
       return lowerJsvalBinary(L, expr, op, loc, left, right);
+    }
+    // `x! === y` compares x as it is: the assertion does nothing at run time.
+    if (op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken) {
+      left = beforeAssertion(L, left);
+      right = beforeAssertion(L, right);
     }
     if (left.type.kind === "bigint" || right.type.kind === "bigint") {
       const big = lowerBigBinary(L, expr, left, right);

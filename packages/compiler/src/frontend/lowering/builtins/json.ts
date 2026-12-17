@@ -8,6 +8,7 @@ import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { slotUndefOf, undefElse, undefinedAsText } from "../exprs/undef-values.js";
 import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes.js";
+import { beforeAssertionBoxed } from "../exprs/non-null.js";
 
 /** `JSON.parse(text)` / `JSON.stringify(value)`.
    * - parse → a may-throw `libCall` producing a dyn value (the runtime JSON
@@ -70,7 +71,7 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
       }
       const indent = stringifySpaceIndent(L, call);
       const argNode = call.arguments[0]!;
-      const value0 = L.lowerExpr(argNode);
+      const value0 = beforeAssertionBoxed(L, L.lowerExpr(argNode));
       // One world (U1a): an island value is the \$dyn value the dyn ROOT
       // arm below serializes — with S119's undefined result for a dropped
       // root (GH #102), where the engine arm answers the text.
