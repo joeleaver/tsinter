@@ -15,14 +15,15 @@
  *                               operands enter the union of all their arms,
  *                               each under its own arm, and compare there.
  *
- * Every other comparison is the plain `unionEq`, whose gaps are GH #659 and
- * GH #676 (one function or promise under two arms).
+ * Every other comparison is the plain `unionEq`. Its known gaps: one function
+ * under two function types (GH #697), a class value beside the record of its
+ * statics (GH #670).
  *
  * Different unions were refused (SC1090) before this, so they compare only
  * where the answer is sure: arms that are primitives, class instances and
  * records. The rest is still refused, because an object of another kind can
  * have two representations that nothing judges: a function adapted through
- * `any` (GH #649), a callable record (GH #676), a class value copied into a
+ * `any` (GH #649), a callable record (GH #698), a class value copied into a
  * record (GH #670). For records and instances the width-copy pass
  * (SEMANTICS.md S125) judges the copies: the `across` mark makes it take
  * every arm as compared by identity. It doesn't judge a record built of a

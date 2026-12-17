@@ -11057,16 +11057,14 @@ own error path where Node runs on:
   undefined (`null is not representable in a '…' slot`, `a 'number' value
   is not representable in the target union`: a plain slot has no null, and
   a lying cast's value has no arm; `!` and `as` let undefined through on
-  the wasm and wasm-native lanes, S119; `x!` lets null through too into a
-  slot that takes it — a union with a null member, a dynamic value, an
-  argument `console` or `util.format` prints or a format string
-  converts — and where an operator only looks at the value:
-  `===`, `!==`, `!`, a condition, `JSON.stringify`, and the left of `??` and
-  `||` where the whole expression has the asserted type. It still stops in a
-  plain slot, under any other operator, and as a function or bytes argument of
-  `console` with no format string to convert it. A read the checker narrowed by the store stops too,
-  as a narrowed value holding another member, below: `y = x!; console.log(y)`.
-  `e!.m` / `e![0]` throw Node's
+  the wasm and wasm-native lanes, S119; `x!` lets null through too, into a
+  slot whose type is a union with a null member (an argument, a variable, a
+  field, an element, a return, the other side of `===`), and stops in every
+  other use: a plain, `unknown` or `any` slot, `console.log(x!)`,
+  `JSON.stringify(x!)`, a condition, `!`, `??`, `||`, an arm of a
+  conditional whose arms are all of the plain type. A read the checker
+  narrowed by the store stops too, as a narrowed value holding another
+  member, below: `y = x!; console.log(y)`. `e!.m` / `e![0]` throw Node's
   `Cannot read properties of null (reading 'm')` themselves), an
   empty-array reshape whose source is not empty, and a call through a function-typed slot the checker
   admitted but this build cannot lower (`… the call has no exact lowering`);
@@ -11408,9 +11406,10 @@ holding an earlier copy would not see the push; the refusal is pinned in the
 test file below).
 
 A class value in a record slot (`const r: { x: number } = C`) is a copy
-too: a record built of the class's statics. It refuses where a comparison of
-unions (`===`, `case`) could meet the record and the class value; its other
-observers are not judged yet (GH #670).
+too, a record built of the class's statics, and this pass does not judge it
+(GH #670): `r === C` and a write to either side can give a wrong answer. One
+use refuses: `===` between two different union types that both list records,
+in a program that builds such a record anywhere.
 
 Spreads, `Object.assign` and `structuredClone` copy in JavaScript too and
 are not affected. **Rationale:** sharing needs one representation for both
