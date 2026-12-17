@@ -23,8 +23,17 @@ export const dynFnPropsPart = {
       { storage: dynRef, mutable: false },
       { storage: dynRef, mutable: false },
       { storage: { kind: "ref", nullable: true, typeIndex: self }, mutable: false },
+      // the built-in own keys the program deleted (builtin-ctor-keys.ts)
+      ...(this.objModelLive ? [{ storage: this.objRef(), mutable: true }] : []),
     ]);
     return this.fnPropsType;
+  },
+
+  /** Builds the bodies that wait for the module's constructor boxes
+   * (`boxes`: each built-in's name with its box's helper). */
+  finishCtorFns(boxes: ReadonlyMap<string, number>): void {
+    for (let i = 0; i < this.lateCtorFns.length; i++) this.lateCtorFns[i]!(boxes);
+    this.lateCtorFns.length = 0;
   },
 
   fnPropsHead(): number {
@@ -163,6 +172,7 @@ export const dynFnPropsPart = {
         this.boxObj(c, (x) => x.localGet(ENUM_T));
         this.boxObj(c, (x) => x.localGet(HID_T));
         c.globalGet(head);
+        if (this.objModelLive) c.refNull(this.objT());
         c.structNew(entryT);
         c.globalSet(head);
         c.globalGet(head);
@@ -504,6 +514,7 @@ export const dynFnPropsPart = {
 declare module "../dyn.js" {
   interface DynBuilder {
     fnPropsT: (typeof dynFnPropsPart)["fnPropsT"];
+    finishCtorFns: (typeof dynFnPropsPart)["finishCtorFns"];
     fnPropsHead: (typeof dynFnPropsPart)["fnPropsHead"];
     inheritsFromObjectProto: (typeof dynFnPropsPart)["inheritsFromObjectProto"];
     fnOwnGet: (typeof dynFnPropsPart)["fnOwnGet"];

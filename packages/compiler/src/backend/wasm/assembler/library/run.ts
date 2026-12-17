@@ -280,6 +280,7 @@ export const libRunPart = {
     }
     for (let i = 0; i < this.lateBuilds.length; i++) this.lateBuilds[i]!();
     this.lateBuildsDone = true;
+    this.dynField?.finishCtorFns(this.builtinCtorBoxes);
     this.finalizeListenerUnwrap();
     this.libBuildWrite();
     this.libBuildTrap(lib);

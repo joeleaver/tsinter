@@ -87,3 +87,24 @@ const num: (s: string) => number = schema.type;
 console.log(num("9") + 1, (num as any) === Number, (num as any)("a"), (num as any)());
 z1.me = z2;
 console.log(ownAny);
+
+// A program's own wrapper that captures only a function is its own function,
+// never the one inside it, held in an any or typed.
+const calls: string[] = [];
+const size = (s: string): number => s.length;
+const asUnion: ((s: string) => string | number)[] = [size];
+const asAny: ((s: string) => any)[] = [size];
+const asUnknown: ((s: string) => unknown)[] = [size];
+const asLonger: ((s: string, k: number) => string | number)[] = [size];
+const logged = (g: (s: string) => number): ((s: string) => string | number) => (s) => { calls.push("union"); return g(s) * 100; };
+const loggedAny = (g: (s: string) => number): ((s: string) => any) => (s) => { calls.push("any"); return g(s); };
+const loggedUnknown = (g: (s: string) => any): ((s: string) => unknown) => (s) => { calls.push("unknown"); return g(s); };
+const loggedLonger = (g: (s: string) => number): ((s: string, k: number) => string | number) => (s, k) => { calls.push("longer"); return g(s) + k; };
+for (const inner of [size, Number, (s: any) => s.length] as any[]) {
+  const held: any = { u: logged(inner), a: loggedAny(inner), k: loggedUnknown(inner), l: loggedLonger(inner) };
+  for (const name of Object.keys(held)) console.log(name, held[name] === inner, held[name]("12", 1), calls.splice(0));
+}
+const wrapped = logged(size);
+console.log(wrapped === asUnion[0], asUnion.includes(wrapped), asUnion.indexOf(wrapped), new Set([asUnion[0], wrapped]).size);
+console.log(new Map<unknown, number>([[asUnion[0], 1], [wrapped, 2]]).size, [wrapped].includes(asUnion[0]));
+console.log(asUnion[0] === size, (asAny[0] as any) === size, (asUnknown[0] as any) === size, (asLonger[0] as any) === size);

@@ -1185,8 +1185,10 @@ GH #647: its other members are Node's. `in`, `Object.hasOwn`,
 know every own and inherited property, Number's constants read, and
 `instanceof Function` and `instanceof Object` are true. `name`, `length`,
 `prototype` and the constants refuse a write or a delete as Node does (a
-TypeError in strict code, ignored in sloppy code), while a static method can
-be replaced and new properties added. `S.prototype` is one object per
+TypeError in strict code, ignored in sloppy code; deleting `name` or
+`length`, which Node allows, stops by name), while a static method can be
+replaced or deleted and new properties added, and every one of these
+operations answers for the function as it then is. `S.prototype` is one object per
 constructor, the same one `String.prototype` read as a value and
 `Object.getPrototypeOf` of a primitive give; its identity, `typeof`,
 `constructor`, its own prototype and how `console.log` prints it answer as
@@ -1196,13 +1198,22 @@ A list such as `[String, Number]`, or `const f: (s: string) => any =
 Number`, holds these same functions once it is an `any`. A function value
 taken from an `any` into any function type, and from there into an `any`
 again, is the same function (`===`, `includes`, a Map or Set key, its name
-and its properties): one of these three or the program's own. A call through
+and its properties): one of these three or the program's own. A program's
+own wrapper, also one that captures nothing but a function, is always its
+own function: only an adapter the compiler made is looked through
+(`fnAdapterBase`, a struct type nothing else can have). A call through
 the typed value still checks its arguments and result against that type. A
 static method's property descriptor holds a function with Node's name,
 length and text, and so does the property once `Object.defineProperty` has
 changed its attributes; a call to that function stops by name.
-`in`, `Object.hasOwn` and `hasOwnProperty` also know every key of Array, the
-native errors and DOMException read from a dynamic value.
+The same operations know every key of Array, the native errors and
+DOMException read from a dynamic value (`[].constructor`), what the program
+deleted, replaced or added included, and `in` finds on `TypeError` and its
+siblings what Error has at that moment. Their descriptors are Node's for a
+static method; those of `Error.stackTraceLimit` and DOMException's constants
+stop by name. So does listing, spreading or printing Error or DOMException
+while such an enumerable property is there, for-in over an error class that
+inherits one, and reading or calling a static method.
 **Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`,
 corpus 3260, 3261 and 3262.
 

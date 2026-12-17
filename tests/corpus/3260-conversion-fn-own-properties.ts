@@ -70,3 +70,19 @@ console.log(N.isInteger(5), N.propertyIsEnumerable("isInteger"), Object.keys(N))
 console.log(Object.keys(S), Object.keys(B), Object.entries(B));
 console.log(S, N, B);
 console.log(JSON.stringify(S), S("still"), N("7") + 1, B(""));
+
+// A deleted static is gone for every operation, and what the program puts
+// there afterwards is an ordinary property.
+function dropAndAdd(c: any, k: string): void {
+  const asked = () => [k in c, Object.hasOwn(c, k), c.hasOwnProperty(k), c.propertyIsEnumerable(k), Object.getOwnPropertyNames(c).includes(k), Object.keys(c).includes(k)].map(Number).join("");
+  console.log(k, asked());
+  console.log(delete c[k], asked(), Object.getOwnPropertyDescriptor(c, k));
+  c[k] = 5;
+  console.log(c[k], asked(), JSON.stringify(Object.getOwnPropertyDescriptor(c, k)), { ...c }, Object.assign({}, c));
+  console.log(delete c[k], asked());
+}
+dropAndAdd(N, "isNaN");
+dropAndAdd(S, "raw");
+dropAndAdd(N, "isInteger");
+attempt("delete MAX_VALUE", () => { delete N.MAX_VALUE; });
+attempt("delete prototype", () => { delete S.prototype; });

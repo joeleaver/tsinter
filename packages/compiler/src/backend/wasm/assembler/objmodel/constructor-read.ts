@@ -240,6 +240,7 @@ export const objmodelConstructorReadPart = {
     });
     const idx = this.mb.declareFunc(this.mb.funcType([], [dynRef]), `%w.dyn.ctorValue:${key}`);
     this.ctorPlaceholderFns.set(key, idx);
+    if (!isClass) this.builtinCtorBoxes.set(name, idx);
     const w = this.newWalker(0);
     const c = w.c;
     const nameLocal = this.wlocal(w, this.strRef);

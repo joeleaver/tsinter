@@ -213,6 +213,7 @@ export const moduleRunPart = {
     this.lateBuildsDone = true;
     // Board #75's universal unwrap: every body is built, so every adapter
     // type is known (fields/host.ts, DEFERRED FINALIZATION).
+    this.dynField?.finishCtorFns(this.builtinCtorBoxes);
     this.finalizeListenerUnwrap();
     this.emitStatus();
     this.mb.exportMemory(EXPORT_MEMORY);

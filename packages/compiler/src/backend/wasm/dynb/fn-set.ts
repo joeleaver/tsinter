@@ -10,7 +10,7 @@ import { I32 } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
 import { F_HID, F_RO } from "../om/layout.js";
 import { TYPED_CTOR_SIG } from "../dyn-typed-ctor.js";
-import { CONV_CONSTANT, CONV_METHOD, pushConvFnKeyIs } from "./conv-fn-members.js";
+import { KEY_CONSTANT, KEY_GETTER, KEY_LIMIT, KEY_METHOD, KEY_SHOWN, pushBuiltinKeyIs } from "./builtin-ctor-keys.js";
 import { ENTRY_VALUE, FN_CLOS, FN_SIG } from "./layout.js";
 
 /** The FN_SIG values of the built-in constructors' boxes: their
@@ -156,10 +156,14 @@ export function fnSet(d: DynBuilder): number {
 
     // What Node's function owns and its table here does not record.
     keyIs("name", "length");
-    pushConvFnKeyIs(d, c, CONV_CONSTANT);
+    pushBuiltinKeyIs(d, c, KEY_CONSTANT, KEY_SHOWN);
     c.i32Or();
     c.ifVoid();
     readOnly();
+    c.end();
+    pushBuiltinKeyIs(d, c, KEY_GETTER);
+    c.ifVoid();
+    reject("Cannot set property ", " of ", " which has only a getter");
     c.end();
     keyIs(...INHERITED_ACCESSORS);
     c.ifVoid();
@@ -179,7 +183,7 @@ export function fnSet(d: DynBuilder): number {
     c.localSet(FP);
     // A replaced static method stays non-enumerable; a new key is an
     // ordinary enumerable property.
-    pushConvFnKeyIs(d, c, CONV_METHOD);
+    pushBuiltinKeyIs(d, c, KEY_METHOD);
     c.ifVoid();
     if (om) {
       pushTable(1);
@@ -206,21 +210,24 @@ export function fnSet(d: DynBuilder): number {
 }
 
 /** `%w.dyn.fnOwnEnumerable(fn, key) → i32`: does the function own `key`
- * as an enumerable property? Everything Node creates on a function is
- * non-enumerable, so only its table can say yes. */
+ * as an enumerable property? Its table says, or else what Node created:
+ * of that, Error.stackTraceLimit and DOMException's constants are. */
 export function fnOwnEnumerable(d: DynBuilder): number {
   return d.cached("fnOwnEnumerable", [d.dynRef(), d.deps.strRef()], [I32], (idx) => {
     const c = new Code();
     const FP = 2;
     const E = 3;
+    const answerBuiltin = (): void => {
+      pushBuiltinKeyIs(d, c, KEY_SHOWN, KEY_LIMIT);
+      c.return_();
+    };
     d.fnPayload(c, (x) => x.localGet(0));
     c.structGet(d.fnT(), FN_CLOS);
     c.call(d.fnPropsFind());
     c.localTee(FP);
     c.refIsNull();
     c.ifVoid();
-    c.i32Const(0);
-    c.return_();
+    answerBuiltin();
     c.end();
     d.objPayload(c, (x) => {
       x.localGet(FP);
@@ -232,8 +239,7 @@ export function fnOwnEnumerable(d: DynBuilder): number {
       c.localTee(E);
       c.refIsNull();
       c.ifVoid();
-      c.i32Const(0);
-      c.return_();
+      answerBuiltin();
       c.end();
       c.localGet(E);
       d.om.entryFlags(c);
@@ -244,6 +250,8 @@ export function fnOwnEnumerable(d: DynBuilder): number {
       c.call(d.objGet());
       c.refIsNull();
       c.i32Eqz();
+      pushBuiltinKeyIs(d, c, KEY_SHOWN, KEY_LIMIT);
+      c.i32Or();
     }
     d.mb.setBody(idx, [{ kind: "ref", nullable: true, typeIndex: d.fnPropsT() }, d.entryRef()], c.bytes());
   });

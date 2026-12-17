@@ -3,7 +3,8 @@ import { F64 } from "../../module.js";
 import { TYPED_CTOR_SIG } from "../../dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR } from "../../../../ir/nodes.js";
 import { DK, FN_CLOS, FN_SIG, FN_NAME, FN_ARITY, FN_PROTO, FN_PROTO_MEMBERS } from "../layout.js";
-import { CONV_ABSENT, CONV_CONSTANT, pushConvFnConstant, pushConvFnKeyIs, pushKeyIn } from "../conv-fn-members.js";
+import { KEY_ABSENT, KEY_CONSTANT } from "../builtin-ctor-keys.js";
+import { pushConvFnConstant, pushConvFnKeyIs, pushKeyIn } from "../conv-fn-members.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { KeyGetFrame } from "./frame.js";
 
@@ -211,11 +212,11 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     c.i32Eq();
     c.i32Or();
     c.ifVoid();
-    pushConvFnKeyIs(this, c, CONV_CONSTANT);
+    pushConvFnKeyIs(this, c, KEY_CONSTANT);
     c.ifVoid();
     pushConvFnConstant(this, c);
     c.end();
-    pushConvFnKeyIs(this, c, CONV_ABSENT);
+    pushConvFnKeyIs(this, c, KEY_ABSENT);
     pushKeyIn(this, c, FN_PROTO_MEMBERS);
     c.i32Eqz();
     c.i32And();

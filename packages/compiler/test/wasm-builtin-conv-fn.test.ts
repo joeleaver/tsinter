@@ -256,6 +256,31 @@ const own: any = (a: string): any => a; own.x = 1; const w: (a: string) => any =
 { const { x, ...r } = wa; console.log(x, r, { ...wa }); }`,
     },
   },
+  {
+    id: "CONV-35 the own keys of Array and Error follow deletes, writes and additions",
+    files: {
+      "main.js": `const h = JSON.parse("{}");
+h.a = JSON.parse("[]"); h.e = new Error("b"); h.t = new TypeError("t");
+const A = h.a.constructor, E = h.e.constructor, T = h.t.constructor;
+const asked = (c, k) => [k in c, Object.hasOwn(c, k), c.hasOwnProperty(k), c.propertyIsEnumerable(k)].map(Number).join("");
+console.log(asked(A, "from"), asked(E, "captureStackTrace"), asked(T, "captureStackTrace"), asked(E, "stackTraceLimit"));
+const d = Object.getOwnPropertyDescriptor(A, "from");
+console.log(d.writable, d.enumerable, d.configurable, d.value.name, d.value.length, Object.getOwnPropertyDescriptor(A, "nope"));
+A.isArray = 1;
+console.log(asked(A, "isArray"), Object.keys(A), JSON.stringify(Object.getOwnPropertyDescriptor(A, "isArray")));
+console.log(delete A.from, asked(A, "from"), Object.getOwnPropertyDescriptor(A, "from"), delete A.isArray, asked(A, "isArray"));
+A.from = 2;
+console.log(asked(A, "from"), Object.keys(A), { ...A }, Object.assign({}, A));
+E.mine = 1;
+console.log(asked(T, "mine"), delete E.mine, asked(T, "mine"));
+console.log(delete E.captureStackTrace, asked(E, "captureStackTrace"), asked(T, "captureStackTrace"));
+T.isError = 3;
+console.log(asked(T, "isError"), Object.keys(T), delete T.isError, asked(T, "isError"));
+console.log(delete E.stackTraceLimit, Object.keys(E), asked(E, "stackTraceLimit"));
+E.z = 1;
+console.log(Object.keys(E), { ...E });`,
+    },
+  },
 ];
 
 describe("builtin conversion functions as values (wasm lane vs Node)", () => {
@@ -305,6 +330,18 @@ describe("conversion-function shapes that stop by name", () => {
     ["CONV-33 a static method off its descriptor called", "(Object.getOwnPropertyDescriptor(S, \"isNaN\") as any).value(5)", "calling 'Number.isNaN' through a dynamic value"],
   ] as const)("%s", async ([id, expr, fence]) => {
     const row: Row = { id, files: { "main.ts": `const S: any = Number;\nconsole.log("before");\nconsole.log(${expr});` } };
+    await checkFenced(scratch, row, "wasm-native", "before\n", fence);
+  }, 600_000);
+  test.for([
+    ["CONV-36 Error's enumerable stackTraceLimit listed", "Object.keys(h.e.constructor)", "listing the enumerable properties of the Error constructor"],
+    ["CONV-37 for-in over an error subclass", "(() => { const ks = []; for (const k in h.t.constructor) ks.push(k); return ks; })()", "for-in over an error constructor"],
+    ["CONV-38 the descriptor of stackTraceLimit", `Object.getOwnPropertyDescriptor(h.e.constructor, "stackTraceLimit")`, "the descriptor of 'stackTraceLimit' on a constructor"],
+    ["CONV-39 a static method called after its delete", "(delete h.a.constructor.from, h.a.constructor.from([1]))", "reading 'from' of a constructor read from a dynamic value"],
+  ] as const)("%s", async ([id, expr, fence]) => {
+    const row: Row = {
+      id,
+      files: { "main.js": `const h = JSON.parse("{}");\nh.a = JSON.parse("[]"); h.e = new Error("b"); h.t = new TypeError("t");\nconsole.log("before");\nconsole.log(${expr});` },
+    };
     await checkFenced(scratch, row, "wasm-native", "before\n", fence);
   }, 600_000);
   test("CONV-16 a static of a user error class named Number", async () => {

@@ -14,7 +14,7 @@
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
-import { CTOR_KEY_INHERITED, builtinCtorKey } from "./builtin-ctor-keys.js";
+import { KEY_ABSENT, KEY_CONSTANT, KEY_METHOD, KEY_NOT, KEY_PROTOTYPE, emitGoneIsAbsent, inheritsStatic } from "./builtin-ctor-keys.js";
 import type { DynBuilder } from "../dyn.js";
 import { SYM_HAS_INSTANCE } from "../om/layout.js";
 import { FN_NAME, FN_PROTO_MEMBERS, FN_SIG } from "./layout.js";
@@ -50,14 +50,6 @@ const NUMBER_CONSTANTS: readonly (readonly [string, number])[] = [
   ["EPSILON", Number.EPSILON],
 ];
 
-/** convFnKey's answers: the function is no conversion function, or what
- * `key` is on it as Node creates it (before any write). */
-export const CONV_NOT = -1;
-export const CONV_ABSENT = 0;
-export const CONV_METHOD = 1;
-export const CONV_PROTOTYPE = 2;
-export const CONV_CONSTANT = 3;
-
 /** `%w.dyn.convFnOf(fn) → i32`: which conversion function a FUNC box is
  * (an index into CONV_FNS), or -1. */
 export function convFnOf(d: DynBuilder): number {
@@ -84,9 +76,9 @@ export function convFnOf(d: DynBuilder): number {
   });
 }
 
-/** `%w.dyn.convFnKey(fn, key) → i32`: CONV_NOT, or what `key` is on the
- * conversion function (beyond `name` and `length`, which every function
- * box answers itself). */
+/** `%w.dyn.convFnKey(fn, key) → i32`: KEY_NOT, or what `key` is on the
+ * conversion function (builtinKey's answers for these three, which every
+ * module can read members of). */
 export function convFnKey(d: DynBuilder): number {
   return d.cached("convFnKey", [d.dynRef(), d.deps.strRef()], [I32], (idx) => {
     const c = new Code();
@@ -111,21 +103,22 @@ export function convFnKey(d: DynBuilder): number {
     c.i32Const(-1);
     c.i32Eq();
     c.ifVoid();
-    c.i32Const(CONV_NOT);
+    c.i32Const(KEY_NOT);
     c.return_();
     c.end();
-    answerIf(["prototype"], CONV_PROTOTYPE);
+    emitGoneIsAbsent(d, c);
+    answerIf(["prototype"], KEY_PROTOTYPE);
     CONV_FNS.forEach((name, i) => {
       if (STATIC_METHODS[name].length === 0) return;
       c.localGet(WHICH);
       c.i32Const(i);
       c.i32Eq();
       c.ifVoid();
-      answerIf(STATIC_METHODS[name], CONV_METHOD);
-      if (name === "Number") answerIf(NUMBER_CONSTANTS.map(([key]) => key), CONV_CONSTANT);
+      answerIf(STATIC_METHODS[name], KEY_METHOD);
+      if (name === "Number") answerIf(NUMBER_CONSTANTS.map(([key]) => key), KEY_CONSTANT);
       c.end();
     });
-    c.i32Const(CONV_ABSENT);
+    c.i32Const(KEY_ABSENT);
     d.mb.setBody(idx, [I32], c.bytes());
   });
 }
@@ -168,7 +161,7 @@ export function pushKeyIn(d: DynBuilder, c: Code, keys: readonly string[]): void
 }
 
 /** Pushes the constant the key in local 1 names, as a dynamic value (the
- * caller checked CONV_CONSTANT). */
+ * caller checked KEY_CONSTANT). */
 export function pushConvFnConstant(d: DynBuilder, c: Code): void {
   for (const [key, value] of NUMBER_CONSTANTS) {
     c.localGet(1);
@@ -211,19 +204,16 @@ export function fnHas(d: DynBuilder): number {
     c.localGet(0);
     c.localGet(1);
     c.call(d.hasOwn());
-    // TypeError and its siblings inherit Error's statics.
     c.localGet(0);
     c.localGet(1);
-    c.call(builtinCtorKey(d));
-    c.i32Const(CTOR_KEY_INHERITED);
-    c.i32Eq();
+    c.call(inheritsStatic(d));
     c.i32Or();
     d.mb.setBody(idx, [], c.bytes());
   });
 }
 
 /** `%w.dyn.convStaticFn(fn, key) → $dyn`: the static method `key` of the
- * conversion function `fn` (the caller checked CONV_METHOD) as a function
+ * built-in constructor `fn` (the caller checked KEY_METHOD) as a function
  * value with Node's name, length and native-code text; calling it stops by
  * name. A new box each time: the caller stores it as the property. */
 export function convStaticFn(d: DynBuilder): number {
@@ -257,12 +247,19 @@ export function convStaticFn(d: DynBuilder): number {
       -1,
       (x) => x.localGet(1),
       (x) => {
-        // parseInt(string, radix); every other one takes one argument.
+        // Array.of declares none; these three take two arguments, every
+        // other one takes one.
         x.i32Const(1);
+        ["parseInt", "captureStackTrace", "prepareStackTrace"].forEach((two) => {
+          x.localGet(1);
+          d.deps.lit(x, two);
+          x.call(d.deps.strEq());
+          x.i32Add();
+        });
         x.localGet(1);
-        d.deps.lit(x, "parseInt");
+        d.deps.lit(x, "of");
         x.call(d.deps.strEq());
-        x.i32Add();
+        x.i32Sub();
       },
       (x) => {
         d.deps.lit(x, "function ");

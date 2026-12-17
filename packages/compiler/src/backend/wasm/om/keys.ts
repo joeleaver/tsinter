@@ -6,7 +6,8 @@ import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, FN_PROTO, OBJ_ENTRIES, OBJ_L
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { MARK_SHIFT } from "./layout.js";
-import { CONV_ABSENT, CONV_FNS, convFnKey, convFnOf, convFnOwnNames } from "../dynb/conv-fn-members.js";
+import { KEY_ABSENT, forInGuard } from "../dynb/builtin-ctor-keys.js";
+import { CONV_FNS, convFnKey, convFnOf, convFnOwnNames } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -198,7 +199,20 @@ export const omKeysPart = {
             c.i32Const(i);
             c.i32Eq();
             c.ifVoid();
-            pushNames(convFnOwnNames(name));
+            for (const nm of convFnOwnNames(name)) {
+              const fixed = nm === "length" || nm === "name";
+              if (!fixed) {
+                // (a deleted one is gone)
+                c.localGet(0);
+                this.lit(c, nm);
+                c.call(convFnKey(this.d));
+                c.i32Const(KEY_ABSENT);
+                c.i32GtS();
+                c.ifVoid();
+              }
+              pushNames([nm]);
+              if (!fixed) c.end();
+            }
             c.end();
           });
           c.localGet(0);
@@ -250,7 +264,7 @@ export const omKeysPart = {
             c.structGet(dynT, DYN_REF);
             emitFlatCast(c, this.k.deps.strType());
             c.call(convFnKey(this.d));
-            c.i32Const(CONV_ABSENT);
+            c.i32Const(KEY_ABSENT);
             c.i32GtS();
             c.i32Or();
             c.i32Eqz();
@@ -333,6 +347,13 @@ export const omKeysPart = {
         this.d.boxArr(c, (x) => this.d.pushNewArr(x));
         c.return_();
         c.end();
+        this.k.arm(c, K, [DK.FUNC], () => {
+          c.localGet(0);
+          c.call(forInGuard(this.d));
+          c.localGet(0);
+          c.i32Const(0);
+          c.call(this.d.objWalk());
+        });
         c.localGet(0);
         c.i32Const(0);
         c.call(this.d.objWalk());

@@ -306,6 +306,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
   nativeMethodPlaceholderFns = new Map<string, number>();
   ctorGetFns = new Map<string, number>();
   ctorPlaceholderFns = new Map<string, number>();
+  /** The built-in constructors among them (SIG -2), by name. */
+  builtinCtorBoxes = new Map<string, number>();
   convThunks = new Map<string, number>();
   readIc: ReadIc | null = null;
   callIcInst: CallIc | null = null;

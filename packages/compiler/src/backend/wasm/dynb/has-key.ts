@@ -5,10 +5,10 @@
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
-import { DK, DYN_KIND, DYN_REF, FN_CLOS, FN_PROTO, FN_SIG } from "./layout.js";
+import { DK, DYN_KIND, DYN_REF, FN_CLOS, FN_PROTO } from "./layout.js";
 import { fnSet } from "./fn-set.js";
-import { CONV_CONSTANT, CONV_METHOD, CONV_PROTOTYPE, convFnOf, fnHas, pushConvFnKeyIs } from "./conv-fn-members.js";
-import { CTOR_KEY_OWN, CTOR_KEY_UNKNOWN, builtinCtorKey } from "./builtin-ctor-keys.js";
+import { fnHas } from "./conv-fn-members.js";
+import { KEY_ABSENT, KEY_UNKNOWN, builtinKey } from "./builtin-ctor-keys.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -229,38 +229,32 @@ export const dynHasKeyPart = {
         c.i32Const(0);
         c.end();
         c.i32Or();
-        // GH #647: what String, Number and Boolean own (conv-fn-members.ts)
-        pushConvFnKeyIs(this, c, CONV_METHOD, CONV_PROTOTYPE, CONV_CONSTANT);
-        c.i32Or();
-        // Another built-in constructor read from a dynamic value
-        // (`[].constructor`): Node's own keys (builtin-ctor-keys.ts).
-        c.localTee(R);
-        c.i32Eqz();
-        this.fnPayload(c, (x) => x.localGet(0));
-        c.structGet(this.fnT(), FN_SIG);
-        c.i32Const(-2);
-        c.i32Eq();
-        c.i32And();
-        c.localGet(0);
-        c.call(convFnOf(this));
-        c.i32Const(-1);
-        c.i32Eq();
-        c.i32And();
-        c.ifVoid();
+        // GH #647: what else a built-in constructor read from a dynamic
+        // value owns now (builtin-ctor-keys.ts).
+        c.localSet(R);
         c.localGet(0);
         c.localGet(1);
-        c.call(builtinCtorKey(this));
-        c.localTee(R);
-        c.i32Const(CTOR_KEY_UNKNOWN);
+        c.call(builtinKey(this));
+        c.localTee(IDX);
+        c.i32Const(KEY_ABSENT);
+        c.i32GeS();
+        c.ifVoid();
+        c.localGet(R);
+        c.localGet(IDX);
+        c.i32Const(KEY_ABSENT);
+        c.i32GtS();
+        c.i32Or();
+        c.return_();
+        c.end();
+        c.localGet(R);
+        c.i32Eqz();
+        c.localGet(IDX);
+        c.i32Const(KEY_UNKNOWN);
         c.i32Eq();
+        c.i32And();
         c.ifVoid();
         this.deps.fence(c, (x) =>
           this.deps.lit(x, "'in' or Object.hasOwn on a constructor read from a dynamic value (`x.constructor`) is not supported yet"));
-        c.end();
-        c.localGet(R);
-        c.i32Const(CTOR_KEY_OWN);
-        c.i32Eq();
-        c.return_();
         c.end();
         c.localGet(R);
         // GH #86 review: Node's ordinary functions OWN `prototype` and

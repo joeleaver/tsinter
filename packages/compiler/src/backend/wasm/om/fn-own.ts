@@ -4,7 +4,8 @@
  * and, for String, Number and Boolean, `prototype` and Number's constants
  * itself until one of them asks. */
 import { DK, DYN_KIND, FN_CLOS } from "../dynb/layout.js";
-import { CONV_CONSTANT, CONV_METHOD, CONV_PROTOTYPE, convStaticFn, pushConvFnKeyIs } from "../dynb/conv-fn-members.js";
+import { KEY_CONSTANT, KEY_GETTER, KEY_LIMIT, KEY_METHOD, KEY_PROTOTYPE, KEY_SHOWN, KEY_UNKNOWN, pushBuiltinKeyIs } from "../dynb/builtin-ctor-keys.js";
+import { convStaticFn } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import { F_HID, F_NC, F_RO } from "./layout.js";
 
@@ -58,8 +59,19 @@ export function fnSeed(om: ObjModel): number {
         if (i > 0) c.i32Or();
       });
     }, F_HID | F_RO);
-    seedIf(() => pushConvFnKeyIs(d, c, CONV_PROTOTYPE, CONV_CONSTANT), F_HID | F_RO | F_NC);
-    seedIf(() => pushConvFnKeyIs(d, c, CONV_METHOD), F_HID, () => {
+    pushBuiltinKeyIs(d, c, KEY_SHOWN, KEY_LIMIT, KEY_GETTER, KEY_UNKNOWN);
+    c.ifVoid();
+    d.deps.fence(c, (x) => {
+      om.lit(x, "the descriptor of '");
+      x.localGet(1);
+      d.keyText(x);
+      om.concat(x);
+      om.lit(x, "' on a constructor read from a dynamic value is not supported yet");
+      om.concat(x);
+    });
+    c.end();
+    seedIf(() => pushBuiltinKeyIs(d, c, KEY_PROTOTYPE, KEY_CONSTANT), F_HID | F_RO | F_NC);
+    seedIf(() => pushBuiltinKeyIs(d, c, KEY_METHOD), F_HID, () => {
       c.localGet(0);
       c.localGet(1);
       c.call(convStaticFn(d));

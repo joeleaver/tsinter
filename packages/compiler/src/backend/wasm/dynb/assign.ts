@@ -7,6 +7,7 @@ import { assignArr } from "../dyn-arr-assign.js";
 import { emitObjMemberWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt } from "../dyn-assign-walk.js";
 import { I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, OBJ_PROTO, OBJ_PROTO_PLAIN } from "./layout.js";
+import { shownGuard } from "./builtin-ctor-keys.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -228,6 +229,23 @@ export const dynAssignPart = {
         });
         c.localGet(0);
       });
+      // A function's enumerable own properties are its table's, as spread
+      // reads them; one without a table answers itself and copies nothing.
+      this.arm(c, K, [DK.FUNC], () => {
+        c.localGet(1);
+        c.call(this.spreadSource());
+        c.localTee(P);
+        c.structGet(dynT, DYN_KIND);
+        c.i32Const(DK.OBJ);
+        c.i32Eq();
+        c.ifVoid();
+        c.localGet(0);
+        c.localGet(P);
+        c.call(idx);
+        c.return_();
+        c.end();
+        c.localGet(0);
+      });
       // The index-keyed sources go through their own ENTRIES walk, which
       // is what makes the copied keys agree with Object.keys by
       // construction. (BYTES belongs here in C too; its own objWalk arm
@@ -375,6 +393,8 @@ export const dynAssignPart = {
       c.i32Const(DK.FUNC);
       c.i32Eq();
       c.ifVoid();
+      c.localGet(0);
+      c.call(shownGuard(this));
       this.fnPayload(c, (x) => x.localGet(0));
       c.structGet(this.fnT(), FN_CLOS);
       c.call(this.fnPropsFind());
