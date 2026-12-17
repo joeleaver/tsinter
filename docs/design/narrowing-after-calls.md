@@ -478,11 +478,9 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
   same type there is dropped in its round (`holds`). `lowering/narrowing-exact.ts` decides whether a bridge's test
   proves `N`, and after each lowering lists the assertions the module has code for and does not check; those are
   dropped and the program is lowered again. Code the module does not have is owed nothing.
-- **Put-back** is by the checker's errors only (not by lowering's refusals): a new error, outside the
-  ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). It
-  puts back the widened read inside the failing expression; else those in the initializers of the bindings
-  its statement declares; else that variable's widened reads in the outermost function; else anywhere; else
-  every read. A round then runs again. A round with no new error is kept.
+- **Put-back** is by the checker's errors, and since N4 by the lowering's refusals: a new error, outside the
+  ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). Which reads
+  it puts back, or asserts, is the list in §5.2 (N4c). A round then runs again. A round with no new error is kept.
 - **tsgo.** A disposed newest snapshot makes the next `updateSnapshot` report no change, and the server keeps
   serving the old text; `Ts7Host` therefore holds the last overlay's snapshot until the next update.
 - **Determinism.** Files by path, reads by position, one fixed round order; pinned by a stale-read build in
