@@ -47,8 +47,9 @@ export class Summaries {
   private readonly owner = new Map<number, Unit | null>();
   /** Writes of variables by units that do not own them. */
   private readonly foreign = new Set<number>();
-  /** Each resumable unit's writes of its own variables. */
-  private readonly resumableOwn = new Map<Unit, Set<number>>();
+  /** Each unit's writes of its own variables, a `let` or `const`'s
+   * declaration aside: it makes a variable no closure has seen yet. */
+  private readonly ownWrites = new Map<Unit, Set<number>>();
 
   constructor(
     private readonly ix: ProgramIndex,
@@ -65,10 +66,6 @@ export class Summaries {
         if (this.ownerOf(v) !== u) {
           own.vars.add(v);
           this.foreign.add(v);
-        } else if (u.resumable) {
-          let s = this.resumableOwn.get(u);
-          if (s === undefined) this.resumableOwn.set(u, (s = new Set()));
-          s.add(v);
         }
       }
       for (const n of u.local.names) own.names.add(n);
@@ -78,6 +75,13 @@ export class Summaries {
     }
     for (const u of units) for (const t of u.local.targets) this.nodes[u.id]!.edges.push(this.nodeOf(t));
     this.close();
+  }
+
+  private noteOwn(u: Unit, v: number): void {
+    if (this.ownerOf(v) !== u) return;
+    let s = this.ownWrites.get(u);
+    if (s === undefined) this.ownWrites.set(u, (s = new Set()));
+    s.add(v);
   }
 
   /** Pass 1: a unit's own effect, every node of its code in any order. */
@@ -103,7 +107,9 @@ export class Summaries {
           u.unknownWhy = ts.SyntaxKind[n.kind];
           return "stop";
         }
-        add(this.local.effect(n));
+        const effect = this.local.effect(n);
+        add(effect);
+        if (!isBlockDeclaration(n)) for (const v of effect.vars) this.noteOwn(u, v);
         return undefined;
       });
       if (u.unknown) return;
@@ -277,11 +283,13 @@ export class Summaries {
   }
 
   /** The variables anything may write while `u` runs: every variable a
-   * unit writes that it does not own, and the own variables of resumable
-   * units other than `u` (another activation of `u` has its own). */
+   * unit writes that it does not own, and the own variables of the other
+   * units that can go on meanwhile (another activation of `u` has its own):
+   * resumable ones, and, where `u` can be suspended, every one. A function
+   * that started `u` runs on from `u`'s first `await`. */
   allVars(u: Unit): Set<number> {
     const out = new Set(this.foreign);
-    for (const [r, vs] of this.resumableOwn) if (r !== u) for (const v of vs) out.add(v);
+    for (const [r, vs] of this.ownWrites) if (r !== u && (u.resumable || r.resumable)) for (const v of vs) out.add(v);
     return out;
   }
 
@@ -291,3 +299,9 @@ export class Summaries {
   }
 }
 
+/** `let x = v`, `const { x } = v`, with the binding elements in them. */
+function isBlockDeclaration(n: ts.Node): boolean {
+  let d = n;
+  while (ts.isBindingElement(d) || ts.isObjectBindingPattern(d) || ts.isArrayBindingPattern(d)) d = d.parent;
+  return ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) && (d.parent.flags & ts.NodeFlags.BlockScoped) !== 0;
+}

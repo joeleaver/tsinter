@@ -46,7 +46,8 @@ export function lowerAssignmentExpr(
       L.rejectUnresolved(expr.left, `assignment to '${expr.left.text}' (not a writable local or module global)`);
     }
     const value = L.lowerExprExpecting(expr.right, target.type);
-    return { kind: "assignExpr", localId: target.id, value, type: target.type, loc };
+    const stored = L.memberNarrowings?.kept.stored(L, expr.left, value) ?? value;
+    return { kind: "assignExpr", localId: target.id, value: stored, type: target.type, loc };
   }
   // `events.defaultMaxListeners = v` — the module-property write
   // Node validates (validateNumber(n, 'defaultMaxListeners', 0)):

@@ -161,6 +161,9 @@ function lowerSetUp(
       // reaches its members only through the slot's class view (S125
       // amendment (K)). Those bodies join the reachable set, from a fresh
       // discovery seeded with them, and the pass lowers again.
+      // A use no field of the value decides asks whether the value was
+      // replaced (narrowing-kept.ts): lower again, remembering it.
+      if (memberNarrowings.kept.settle()) continue;
       if (l.missedEdges.size > 0) {
         reachRoots.push(...l.missedEdges);
         reachable = discovery().discover(reachRoots);

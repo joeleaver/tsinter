@@ -11,8 +11,11 @@ import type { MemberNarrowing } from "./narrowing-member.js";
 import type { Lowerer } from "./lowerer.js";
 
 export function memberChecked(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
-  if (L.memberNarrowings === null || L.narrowingAssert?.isRaw(node) === true) return e;
+  if (L.memberNarrowings === null) return e;
   if (isUnitType(e.type) || e.type.kind === "void") return e;
+  // The value as it is stored, before its bridge: what is remembered.
+  e = e.kind === "unionNarrow" ? { ...e, value: L.memberNarrowings.kept.read(L, node, e.value) } : L.memberNarrowings.kept.read(L, node, e);
+  if (L.narrowingAssert?.isRaw(node) === true) return e;
   const to = L.memberNarrowings.at(L, node);
   if (to === null) return e;
   const loc = e.loc;
@@ -26,9 +29,10 @@ export function memberChecked(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
   if (to.tagOnly) return e;
   const held = L.declareHiddenLocal("%member", e.type);
   const value: IrExpr = { kind: "varRef", localId: held.id, type: e.type, loc };
-  const test = testOf(L, to, value);
-  if (test === "holds") return e;
-  const stop = (test === "undecided" ? undecidedMember : replacedMember)(checked);
+  const byFields = testOf(L, to, value);
+  const test = byFields === "undecided" ? L.memberNarrowings.kept.test(L, node, loc) : byFields === "holds" ? "same" : byFields;
+  if (test === "same") return e;
+  const stop = (byFields === "undecided" ? undecidedMember : replacedMember)(checked);
   const sf = node.getSourceFile();
   const line = ts.getLineAndCharacterOfPosition(sf, node.getStart(sf)).line + 1;
   // An expression holds no fence statement: the stop is a function of its own.
@@ -46,7 +50,7 @@ export function memberChecked(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
   return {
     kind: "seqExpr",
     stmts: [{ kind: "varDecl", localId: held.id, init: e, loc }],
-    result: test === "undecided" ? stopped : { kind: "ternary", cond: test, then: value, else_: stopped, type: e.type, loc },
+    result: test === null ? stopped : { kind: "ternary", cond: test, then: value, else_: stopped, type: e.type, loc },
     type: e.type,
     loc,
   };

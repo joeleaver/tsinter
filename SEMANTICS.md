@@ -11076,10 +11076,25 @@ own error path where Node runs on:
   representation, whether or not Node's answer would have needed it: Node
   prints the new value for that read, answers a field both members have,
   gives `undefined` for a field only the old one has, and throws a
-  catchable TypeError for a field of `null`, which this stop is not. It is
-  not every replaced value that stops: two members of the same layout are
-  read through each other (`x.a` prints `b`'s number where Node gives
-  `undefined`), a test the checker decided is folded (`h === null` is
+  catchable TypeError for a field of `null`, which this stop is not. Two
+  members of one layout are told apart too (GH #660): a read TypeScript
+  derives types from (a copy, a key, an argument of the narrowed type)
+  tests the value's fields, a literal one first (`k: 'a'`; a missing
+  `k`, or a text no member has, is another member), and stops with the
+  text the overlay's checked reads have, below, when it is not the
+  narrowed one. Where no field tells them apart the use asks whether the
+  value is still the one that was narrowed, and reads on as Node does if
+  it is. If it was replaced, or nothing can say (the test was held in a
+  constant, or the type came from another variable that was itself
+  replaced), it stops with `'x' was narrowed to 'A', a write the checker
+  did not track (such as one inside a called function) may have replaced
+  it since, and no field tells 'A' from the other members of its union at
+  run time`, code SC1100, where Node reads on. A use that takes any member
+  (printing, a parameter of the whole union) runs as in Node for a
+  replaced value. It is
+  not every replaced value that stops: an object changed in place through
+  a name of a looser type is read as the member it was narrowed to, a
+  test the checker decided is folded (`h === null` is
   `false` after a call cleared `h`), and a class narrowed by `instanceof`
   with no union, now holding a subclass of another layout, traps bare
   (`illegal cast`), while one of the same layout is read as the old class

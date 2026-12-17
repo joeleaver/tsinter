@@ -14,8 +14,9 @@
  *   kept       several members kept: each its own value, the left-out stops;
  *   nested     a discriminant inside a record the value holds, and one that
  *              may be missing;
- *   getter     a getter is read once, and the test reads no accessor;
- *   undecided  where no field tells the members apart, the read stops.
+ *   getter     a getter is read once, and the test reads no accessor.
+ *
+ * Where no field tells the members apart: narrowing-kept.test.ts.
  *
  * Every row equals Node (spawned at test time), or stops after printing
  * Node's prefix, on both WasmGC lanes, with the overlay off and on. */
@@ -35,9 +36,6 @@ const stopped = (ref: string, assumed: string, why: string, line: number): RegEx
   new RegExp(`^tsinter: unsupported: '${escape(ref)}' was narrowed to '${escape(assumed)}', ${why} \\(SEMANTICS\\.md S122\\) \\[SC1100 at [^\\]]*main\\.ts:${line}\\]$`);
 const replaced = (ref: string, assumed: string, line: number): RegExp =>
   stopped(ref, assumed, `and a write the checker did not track \\(such as one inside a called function\\) replaced it with a value this use cannot read as '${escape(assumed)}'`, line);
-const undecided = (ref: string, assumed: string, line: number): RegExp =>
-  stopped(ref, assumed, `a write the checker did not track \\(such as one inside a called function\\) may have replaced it since, and no field tells '${escape(assumed)}' from the other members of its union at run time`, line);
-
 /** `overlayRuns`: with the overlay on, Node's answer instead of the stop. */
 const ROWS: (Row & { overlayRuns?: true })[] = [
   {
@@ -102,11 +100,6 @@ const ROWS: (Row & { overlayRuns?: true })[] = [
     id: "getter",
     src: `${M}\n${SHARED}\nlet reads = 0;\nclass H { v: A | B = { k: 'a', n: 1 }; get s(): A | B { reads++; return this.v; } put(v: A | B): void { this.v = v; } }\nconst h = new H();\nif (h.s.k === 'a') { h.put({ k: 'a', n: 2 }); const c = h.s; const t = c.k; console.log(m[t], c.n, reads); }\nif (h.s.k === 'a') { h.put({ k: 'b', n: 2 }); const c = h.s; const t = c.k; console.log(m[t]); }`,
     fence: { text: replaced("h.s", "A", 7), stdout: "1 2 2\n" },
-  },
-  {
-    id: "undecided",
-    src: `${M}\ntype A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] };\nconst isA = (o: A | B): o is A => (o.l[0] as string) === 'a';\nlet s: A | B = { n: 1, l: ['a'] } as A | B;\nconst put = (): void => { s = { n: 2, l: ['b'] }; };\nconst take = (o: A): void => { const t = o.l[0]!; console.log(m[t]); };\nif (isA(s)) { take(s); put(); take(s); }`,
-    fence: { text: undecided("s", "A", 7), stdout: "1\n" },
   },
 ];
 

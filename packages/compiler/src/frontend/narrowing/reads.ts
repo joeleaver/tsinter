@@ -111,6 +111,18 @@ export function isUnnarrowed(cx: Cx, node: ts.Node): boolean {
   return declared !== undefined && declared === at;
 }
 
+/** The same for an element read by a key that names no property: is its
+ * type the array's element type, or the index signature's? */
+export function isUnnarrowedElement(cx: Cx, node: ts.Node): boolean {
+  const n = skipParens(node);
+  if (!ts.isElementAccessExpression(n) || literalKey(n.argumentExpression) !== null) return false;
+  const { checker } = cx;
+  const receiver = checker.getTypeAtLocation(n.expression);
+  const infos = checker.getIndexInfosOfType(receiver);
+  const declared = checker.isArrayType(receiver) ? checker.getTypeArguments(receiver as ts.TypeReference)[0] : infos.length === 1 ? infos[0]!.valueType : undefined;
+  return declared !== undefined && declared === checker.getTypeAtLocation(n);
+}
+
 export function skipParens(n: ts.Node): ts.Node {
   while (ts.isParenthesizedExpression(n)) n = n.expression;
   return n;

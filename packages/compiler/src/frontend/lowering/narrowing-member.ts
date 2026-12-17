@@ -23,6 +23,7 @@ import type { NarrowingFacts } from "../narrowing/index.js";
 import { skipParens } from "../narrowing/reads.js";
 import { WideUses } from "./narrowing-use.js";
 import type { Lowerer } from "./lowerer.js";
+import { KeptValues } from "./narrowing-kept.js";
 
 /** What a tested read was narrowed to, out of what. */
 export interface MemberNarrowing {
@@ -35,6 +36,8 @@ export interface MemberNarrowing {
 
 export class MemberNarrowings {
   readonly uses: WideUses;
+  /** The narrowed values remembered for the uses no field decides. */
+  readonly kept: KeptValues;
   private readonly answers = new Map<ts.Node, MemberNarrowing | null>();
 
   constructor(
@@ -43,6 +46,7 @@ export class MemberNarrowings {
     private readonly facts: () => NarrowingFacts,
   ) {
     this.uses = new WideUses(checker);
+    this.kept = new KeptValues(checker, facts, this.uses);
   }
 
   /** The narrowing to test at the read `node`, or null when its value needs
