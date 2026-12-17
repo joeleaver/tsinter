@@ -1153,6 +1153,10 @@ export const CLAIM_FLOOR: readonly string[] = [
   "3216-flatmap-dynamic-result.ts",
   // GH #613: a statement yield* over a dynamic value walks it live.
   "3235-yield-star-dynamic-array.ts",
+  // GH #655: an instance of a class with [Symbol.iterator]() held in a
+  // dynamic value iterates wherever dynamic code walks it.
+  "3264-iterable-class-in-any.ts",
+  "3265-iterable-class-in-any-walks.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
