@@ -3,7 +3,7 @@
  * (both lanes) and YSD-01 here (an untyped Map, JavaScript only); the rows
  * below them pin the run-time refusals: an object, which may carry an
  * iterator the dynamic value does not show, and the TypeError of an operand
- * form whose V8 wording is not known. */
+ * or a position whose V8 wording is not known. */
 import { describe, test } from "vitest";
 import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -82,6 +82,23 @@ try { for (const v of g()) console.log(v); } catch (e: any) { console.log(e.mess
 console.log(o.p, o.q, els[0], num());
 `,
     before: "1\n",
+    fence: TEXT,
+  })),
+  ...(
+    [
+      ["R8 a conditional's arm", "c ? (yield* v) : none();"],
+      ["R9 a conditional's arm under void", "void (c ? (yield* v) : none());"],
+    ] as const
+  ).map(([id, stmt]) => ({
+    // A plain name, but not a statement of its own: V8 names the delegation.
+    id: `YSD-${id} stops by name over a non-iterable; an array there delegates`,
+    main: `function none(): void {}
+function* g(c: boolean, v: any): Generator<any> { ${stmt} yield "after"; }
+for (const v of g(true, [1])) console.log(v);
+for (const v of g(false, 5)) console.log(v);
+try { for (const v of g(true, 5)) console.log(v); } catch (e: any) { console.log(e.message); }
+`,
+    before: "1\nafter\nafter\n",
     fence: TEXT,
   })),
 ];

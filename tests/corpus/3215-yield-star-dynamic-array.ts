@@ -121,6 +121,8 @@ const bad: [string, () => Generator<any>][] = [
   ["-0", function* () { yield* negZero; }],
   ["cast", function* () { yield* (five as any); }],
   ["literal", function* () { yield* 5 as any; }],
+  ["parenthesized", function* () { (yield* five); yield 1; }],
+  ["void", function* () { void (yield* five); yield 1; }],
   ["followed", function* () { yield* five; yield* q; yield 1; }],
   ["in a finally", function* () { try { yield* undef; } finally { console.log("cleanup"); } yield 2; }],
 ];

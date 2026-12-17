@@ -417,12 +417,18 @@ export function lowerYieldStarArray(L: Lowerer, expr: ts.YieldExpression, delega
 
 /** Whether V8 names a `yield*` operand that is not iterable by its value
  * ("number 5 is not iterable (cannot read property
- * Symbol(Symbol.iterator))"): a plain name or a literal, whatever follows it.
- * For any other form the text depends on the bytecode around the delegation.
- * A member, element, call or `new` reads "yield* (intermediate value)", with
- * "(intermediate value)" repeated by the code after it in the generator. */
-function delegateNamesValue(operand: ts.Expression): boolean {
-  let e = operand;
+ * Symbol(Symbol.iterator))"). It does for a plain name or a literal, whatever
+ * surrounds the statement, when the `yield*` is a whole expression statement
+ * (parentheses and `void` aside). Anywhere else the text depends on the
+ * bytecode around the delegation: a member, element, call or `new` operand,
+ * or a `yield*` in an arm of `c ? (yield* x) : f();`, reads
+ * "yield* (intermediate value)", with "(intermediate value)" repeated by the
+ * code after it in the generator. */
+function delegateNamesValue(expr: ts.YieldExpression): boolean {
+  let whole: ts.Node = expr.parent;
+  while (ts.isParenthesizedExpression(whole) || ts.isVoidExpression(whole)) whole = whole.parent;
+  if (!ts.isExpressionStatement(whole)) return false;
+  let e = expr.expression!;
   while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
   return (
     ts.isIdentifier(e) || ts.isNumericLiteral(e) || e.kind === ts.SyntaxKind.ThisKeyword || e.kind === ts.SyntaxKind.NullKeyword ||
@@ -454,14 +460,14 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
     const srcRef: IrExpr = { kind: "varRef", localId: src.id, type: DYN, loc };
     const rawRef: IrExpr = { kind: "varRef", localId: raw.id, type: DYN, loc };
     const value = gen.yieldT.kind === "dyn" ? rawRef : L.coerceInto(expr.expression!, rawRef, gen.yieldT);
-    const unspelled: IrStmt[] = delegateNamesValue(expr.expression!) ? [] : (["nullish", "number", "boolean", "function"] as const).map((test) => ({
+    const unspelled: IrStmt[] = delegateNamesValue(expr) ? [] : (["nullish", "number", "boolean", "function"] as const).map((test) => ({
       kind: "if",
       cond: { kind: "dynTest", test, value: srcRef, type: BOOL, loc },
       then: [
         {
           kind: "runtimeFence",
           code: "SC1071",
-          message: `the TypeError of a 'yield*' over this expression when its value is not iterable is not supported yet (bind the value to a const first) [SC1071 at ${loc.file}:${line}]`,
+          message: `the TypeError of a 'yield*' over this expression when its value is not iterable is not supported yet (bind the value to a const and make the 'yield*' its own statement) [SC1071 at ${loc.file}:${line}]`,
           loc,
         },
       ],
