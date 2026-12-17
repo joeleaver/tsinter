@@ -6,6 +6,7 @@ import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING } from "../../../ir/nodes.js";
 import { bindArmName } from "../dyn-arm.js";
 import { locOf } from "../../program.js";
+import { nullishPatternText, renderDestrSource } from "./destructure-nullish.js";
 import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
 
 /** The JS source text for a pattern default the ENGINE can evaluate —
@@ -454,13 +455,19 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
       }
     }
     if (patterns.length === 0) return null;
-    // A single pattern over a PLAIN-VARIABLE island source takes the
-    // general assignment lowering below, whose island arm throws V8's
-    // exact destructure TypeErrors — the spelling embeds the source
-    // text, which only a plain variable survives (corpus 2074). Chains
-    // and non-variable sources ride the engine here (corpus 2054); the
-    // general path fences those with SC1031.
-    if (patterns.length === 1 && ts.isIdentifier(strip(node))) return null;
+    // Two cases take the general assignment lowering (destructuring-assign.ts),
+    // whose island arm throws V8's own TypeError text: a single pattern over a
+    // plain variable (corpus 2074), and, where `any` is the checked-dynamic
+    // value, object patterns whose text is known for this source (a call, a
+    // member, a chain of patterns). The synthesized pattern's error would name
+    // its parameter `v`. The rest ride the engine here (corpus 2054).
+    const source0 = strip(node);
+    if (patterns.length === 1 && ts.isIdentifier(source0)) return null;
+    const inner = patterns[patterns.length - 1]!;
+    if (
+      L.sharedDynamic && !L.engine && patterns.every((p) => ts.isObjectLiteralExpression(p)) &&
+      nullishPatternText(inner as ts.ObjectLiteralExpression, renderDestrSource(source0)) !== null
+    ) return null;
     const shapes: NonNullable<ReturnType<typeof islandRunnablePattern>>[] = [];
     for (const p of patterns) {
       const s = islandRunnablePattern(L, p);

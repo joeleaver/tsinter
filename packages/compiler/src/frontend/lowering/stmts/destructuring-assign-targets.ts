@@ -344,10 +344,10 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
           if (read.type.kind === "dyn" || read.type.kind === "jsval") {
             const elemTmp = L.declareHiddenLocal("%destrElem", read.type);
             out.push({ kind: "varDecl", localId: elemTmp.id, init: read, loc: locOf(el) });
-            read = undefArmDefault(L, el, defaultNode, { kind: "varRef", localId: elemTmp.id, type: read.type, loc: locOf(el) }, read.type);
+            read = undefArmDefault(L, el, defaultNode, { kind: "varRef", localId: elemTmp.id, type: read.type, loc: locOf(el) }, read.type, out);
           } else if (targetT !== null) {
             read = isTuple
-              ? undefArmDefault(L, el, defaultNode, read, targetT)
+              ? undefArmDefault(L, el, defaultNode, read, targetT, out)
               : arrayPositionDefaultValue(
                   L,
                   el,

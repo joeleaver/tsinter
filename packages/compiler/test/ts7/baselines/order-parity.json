@@ -9384,6 +9384,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3219-destructuring-default-positions.ts": {
+   "order": [
+    "<repo>/tests/corpus/3219-destructuring-default-positions.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3204-symbol-string-call.ts": {
    "order": [
     "<repo>/tests/corpus/3204-symbol-string-call.ts"

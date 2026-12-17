@@ -34,7 +34,7 @@ import { ITERATOR_SLOT, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSl
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
-import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-common.js";
+import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-nullish.js";
 import { forOfVarTarget } from "./stmts/hoisting.js";
 import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
 

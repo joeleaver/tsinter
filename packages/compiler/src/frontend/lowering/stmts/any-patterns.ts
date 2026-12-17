@@ -43,7 +43,7 @@ function lowerObjectElements(
   out: IrStmt[],
 ): void {
   const hasRest = pattern.elements.some((el) => el.dotDotDotToken !== undefined);
-  /** The names a rest element leaves out, each a string on the dynamic tier. */
+  /** The property keys a rest element leaves out, on the dynamic tier. */
   const consumed: IrExpr[] = [];
   for (const el of pattern.elements) {
     if (el.name === undefined) continue;
@@ -67,24 +67,21 @@ function lowerObjectElements(
       if (hasRest) consumed.push({ kind: "dynFrom", value: { kind: "strLit", value: folded, type: STRING, loc }, type: DYN, loc });
     } else {
       if (!ts.isComputedPropertyName(prop)) L.unsupported("SC1031", el, "destructuring with keys that are no property name");
-      let key = L.lowerExpr(prop.expression);
+      let key = L.jsvalIn(L.lowerExpr(prop.expression), prop.expression);
       if (hasRest) {
-        // The rest leaves this key out by its name: one ToPropertyKey, kept.
-        if (key.type.kind === "f64") key = { kind: "toString", operand: key, type: STRING, loc };
-        if (key.type.kind !== "string") {
-          L.unsupported("SC1090", el, `a rest binding beside a computed key of type '${L.fmt(key.type)}' (only string and number keys)`);
-        }
-        const kept = L.declareHiddenLocal("%dkey", STRING);
-        out.push({ kind: "varDecl", localId: kept.id, init: key, loc });
-        key = { kind: "varRef", localId: kept.id, type: STRING, loc };
-        consumed.push({ kind: "dynFrom", value: key, type: DYN, loc });
+        // The rest leaves this key out too: one ToPropertyKey, kept.
+        const kept = L.declareHiddenLocal("%dkey", DYN);
+        out.push({ kind: "varDecl", localId: kept.id, init: { kind: "libCall", fn: "dyn.propKey", args: [asDynOperand(key)], type: DYN, loc }, loc });
+        const keyRef: IrExpr = { kind: "varRef", localId: kept.id, type: DYN, loc };
+        consumed.push(keyRef);
+        key = L.coerceInto(el, keyRef, JSVAL);
       }
-      read = { kind: "jsOp", op: "getIdx", args: [srcRef(), L.jsvalIn(key, prop.expression)], type: JSVAL, loc };
+      read = { kind: "jsOp", op: "getIdx", args: [srcRef(), key], type: JSVAL, loc };
     }
     if (el.initializer) {
       const got = L.declareHiddenLocal("%dget", JSVAL);
       out.push({ kind: "varDecl", localId: got.id, init: read, loc });
-      read = applyBindingDefault(L, el, { kind: "varRef", localId: got.id, type: JSVAL, loc });
+      read = applyBindingDefault(L, el, { kind: "varRef", localId: got.id, type: JSVAL, loc }, out);
     }
     bindRead(L, el.name, read, isLet, out);
   }

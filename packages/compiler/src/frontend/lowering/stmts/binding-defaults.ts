@@ -20,7 +20,7 @@ import { patternBindingType } from "./destructure-common.js";
    * triggers a default). The binding's own type receives the value —
    * identifier bindings and nested patterns alike (the caller's
    * bindPatternTarget recurses through the latter). */
-  export function applyBindingDefault(L: Lowerer, el: ts.BindingElement, value: IrExpr): IrExpr {
+  export function applyBindingDefault(L: Lowerer, el: ts.BindingElement, value: IrExpr, out: IrStmt[]): IrExpr {
     const name = el.name!; // callers skip nameless elisions
     const how = undefinedIn(L, value);
     if (how === "never") return value; // dead default
@@ -28,11 +28,11 @@ import { patternBindingType } from "./destructure-common.js";
     // pattern's implied type is no storage for it); a dynamic value keeps
     // its tier.
     if (how === "dynamic" || (how === "slot" && !ts.isIdentifier(name))) {
-      return undefArmDefault(L, el, el.initializer!, value, value.type);
+      return undefArmDefault(L, el, el.initializer!, value, value.type, out);
     }
     const bodyT = patternBindingType(L, name);
     if (!bodyT || bodyT.kind === "void") L.badType(name, L.typeOf(name));
-    return undefArmDefault(L, el, el.initializer!, value, bodyT);
+    return undefArmDefault(L, el, el.initializer!, value, bodyT, out);
   }
 
 /** How a value of this static type can be undefined at run time — the one
@@ -59,8 +59,40 @@ import { patternBindingType } from "./destructure-common.js";
    * value stays on its tier: the caller's coercion takes it on). Shared by
    * pattern elements, destructuring assignment, and the array-position
    * bounds machinery. `value` is read twice, so a read with an effect
-   * reaches here through a temp. */
-  export function undefArmDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, bodyT: IrType): IrExpr {
+   * reaches here through a temp. `out` is the statement list the pattern
+   * lowers into (a default that suspends runs there). */
+  export function undefArmDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, bodyT: IrType, out: IrStmt[]): IrExpr {
+    return settleDefault(L, init, undefArmValue(L, blame, init, value, bodyT), out);
+  }
+
+/** A default's conditional as the pattern uses it. A default that awaits
+   * or yields cannot suspend inside a conditional expression (the state
+   * machine linearizes statements), so the choice moves ahead of the
+   * element's binding as an `if` filling a hidden local. */
+  function settleDefault(L: Lowerer, init: ts.Expression, picked: IrExpr, out: IrStmt[]): IrExpr {
+    if (picked.kind !== "ternary" || !suspends(init)) return picked;
+    const { loc, type } = picked;
+    const local = L.declareHiddenMutableLocal("%dflt", type);
+    const set = (value: IrExpr): IrStmt => ({ kind: "assign", localId: local.id, value, loc });
+    out.push({ kind: "varDecl", localId: local.id, init: null, loc });
+    out.push({ kind: "if", cond: picked.cond, then: [set(picked.then)], else_: [set(picked.else_)], loc });
+    return { kind: "varRef", localId: local.id, type, loc };
+  }
+
+/** Does evaluating this expression await or yield in the function holding
+   * it? */
+  function suspends(e: ts.Expression): boolean {
+    let found = false;
+    ts.walkPreorder(e, (n) => {
+      if (ts.isFunctionLike(n)) return "skip";
+      if (!ts.isAwaitExpression(n) && !ts.isYieldExpression(n)) return undefined;
+      found = true;
+      return "stop";
+    });
+    return found;
+  }
+
+  function undefArmValue(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, bodyT: IrType): IrExpr {
     const fieldType = value.type;
     const loc = value.loc;
     const how = undefinedIn(L, value);
@@ -188,7 +220,7 @@ import { patternBindingType } from "./destructure-common.js";
         init: { kind: "ternary", cond: inRange, then: read, else_: wrapped, type: elemT, loc },
         loc,
       });
-      return undefArmDefault(L, blame, init, { kind: "varRef", localId: tmp.id, type: elemT, loc }, bodyT);
+      return undefArmDefault(L, blame, init, { kind: "varRef", localId: tmp.id, type: elemT, loc }, bodyT, out);
     }
     // An `unknown`/`any` element: in bounds it may hold undefined, past the
     // end it reads undefined, and the default fires for both (GH #644).
@@ -196,7 +228,7 @@ import { patternBindingType } from "./destructure-common.js";
       const tmp = L.declareHiddenLocal("%delem", elemT);
       const absent: IrExpr = elemT.kind === "dyn" ? dynUndefinedExpr(loc) : { kind: "jsOp", op: "undefLit", args: [], type: elemT, loc };
       out.push({ kind: "varDecl", localId: tmp.id, init: { kind: "ternary", cond: inRange, then: read, else_: absent, type: elemT, loc }, loc });
-      return undefArmDefault(L, blame, init, { kind: "varRef", localId: tmp.id, type: elemT, loc }, bodyT);
+      return undefArmDefault(L, blame, init, { kind: "varRef", localId: tmp.id, type: elemT, loc }, bodyT, out);
     }
     // Unit U (SEMANTICS.md S119): on the WasmGC lanes an in-bounds
     // plain-typed element can still hold undefined (a regex row's
@@ -211,24 +243,24 @@ import { patternBindingType } from "./destructure-common.js";
         loc,
       });
       const v: IrExpr = { kind: "varRef", localId: tmp.id, type: elemT, loc };
-      return {
+      return settleDefault(L, init, {
         kind: "ternary",
         cond: { kind: "isUndef", operand: v, type: BOOL, loc },
         then: L.lowerExprExpecting(init, bodyT),
         else_: L.coerceInto(blame, v, bodyT),
         type: bodyT,
         loc,
-      };
+      }, out);
     }
     // No undefined arm in bounds: the default fires exactly past the end.
-    return {
+    return settleDefault(L, init, {
       kind: "ternary",
       cond: inRange,
       then: L.coerceInto(blame, read, bodyT),
       else_: L.lowerExprExpecting(init, bodyT),
       type: bodyT,
       loc,
-    };
+    }, out);
   }
 
 /** The fresh tail for `[head, ...rest]` over a TUPLE source, packed under

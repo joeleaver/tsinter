@@ -3885,6 +3885,7 @@ const TIER_FLOOR: string[] = [
   // GH #644: a destructuring default on an `unknown` or `any` slot.
   "3217-destructuring-default-unknown.ts",
   "3218-destructuring-default-any.ts",
+  "3219-destructuring-default-positions.ts",
   // GH #600 / #616: one ToPrimitive for every conversion — String(sym)
   // is its text, every other ToString of a symbol its TypeError; `+` and
   // the number hint take a symbol or BigInt answer as a primitive.

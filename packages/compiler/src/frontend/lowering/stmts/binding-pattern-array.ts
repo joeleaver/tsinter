@@ -149,7 +149,7 @@ function lowerTuplePositions(
     // when the position holds the undefined arm (JS's rule — null
     // never triggers it); on positions with no undefined arm the
     // default is dead code and never evaluates, exactly JS.
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   });
 }
@@ -305,7 +305,7 @@ function lowerDynPositions(
       // its value converting into the checked-dynamic tree like any dyn-slot value.
       const rl = L.declareHiddenLocal("%delem", DYN);
       out.push({ kind: "varDecl", localId: rl.id, init: value, loc: elLoc });
-      value = applyBindingDefault(L, el, { kind: "varRef", localId: rl.id, type: DYN, loc: elLoc });
+      value = applyBindingDefault(L, el, { kind: "varRef", localId: rl.id, type: DYN, loc: elLoc }, out);
     }
     // In a TypeScript source an object pattern reads its members off the
     // `any` value (the checked-dynamic arm is a JavaScript file's).

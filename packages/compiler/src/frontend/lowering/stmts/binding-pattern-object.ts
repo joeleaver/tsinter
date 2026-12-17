@@ -163,7 +163,7 @@ function lowerDynMembersInJs(
       // lazily (the ternary arm), like a defaulted dyn parameter.
       const readTmp = L.declareHiddenLocal("%destr", DYN);
       out.push({ kind: "varDecl", localId: readTmp.id, init: value, loc });
-      value = applyBindingDefault(L, el, { kind: "varRef", localId: readTmp.id, type: DYN, loc });
+      value = applyBindingDefault(L, el, { kind: "varRef", localId: readTmp.id, type: DYN, loc }, out);
     }
     L.bindPatternTarget(el.name, value, isLet, out);
   }
@@ -262,7 +262,7 @@ function lowerClassInstanceMembers(
           : `destructuring the property '${propName}' the class '${info.def.jsName ?? info.def.name}' does not declare`,
       );
     }
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -314,7 +314,7 @@ function lowerStringMembers(
       );
     }
     let value: IrExpr = { kind: "strIntrinsic", method: "length", receiver: srcRef(), args: [], type: F64, loc };
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -356,7 +356,7 @@ function lowerArrayMembers(
       );
     }
     let value: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: srcRef(), args: [], type: F64, loc: locOf(el) };
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -420,7 +420,7 @@ function lowerRecordMembers(
       if (el.initializer) {
         const got = L.declareHiddenLocal("%dget", accessorValue.type);
         out.push({ kind: "varDecl", localId: got.id, init: accessorValue, loc });
-        accessorValue = applyBindingDefault(L, el, { kind: "varRef", localId: got.id, type: accessorValue.type, loc });
+        accessorValue = applyBindingDefault(L, el, { kind: "varRef", localId: got.id, type: accessorValue.type, loc }, out);
       }
       L.bindPatternTarget(el.name, accessorValue, isLet, out);
       continue;
@@ -444,7 +444,7 @@ function lowerRecordMembers(
         type: shape.indexValue,
         loc,
       };
-      if (el.initializer) value = applyBindingDefault(L, el, value);
+      if (el.initializer) value = applyBindingDefault(L, el, value, out);
       L.bindPatternTarget(el.name, value, isLet, out);
       continue;
     }
@@ -488,7 +488,7 @@ function lowerRecordMembers(
     // no undefined arm is dead code and never evaluates, exactly JS.
     // Nested-pattern targets take the same defaulted value and
     // destructure it (bindPatternTarget recurses).
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -531,7 +531,7 @@ function lowerRecordUnionMembers(
   }
   for (const { el, field, type } of reads) {
     let value: IrExpr = { kind: "unionDisc", unionId: srcType.unionId, field, value: srcRef(), type, loc: locOf(el) };
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name!, value, isLet, out);
   }
   return true;

@@ -17,7 +17,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { ParamShape, isThisParameter } from "../calls/params.js";
-import { paramPatternGuards } from "../stmts/destructure-common.js";
+import { DEFAULTED_PARAM_SOURCE, PARAM_SOURCE, paramPatternGuards } from "../stmts/destructure-nullish.js";
 import { predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar } from "../stmts/hoisting.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { THIS_BINDING, type FnCtx } from "../fn-ctx.js";
@@ -143,7 +143,7 @@ export const lwScopingPart = {
             const pickedT = abi;
             srcType = pickedT;
             srcRef = () => ({ kind: "varRef", localId: src.id, type: pickedT, loc });
-            if (ts.isObjectBindingPattern(decl.name)) paramPatternGuards(decl.name, srcRef, srcType, prologue);
+            if (ts.isObjectBindingPattern(decl.name)) paramPatternGuards(decl.name, srcRef, srcType, prologue, DEFAULTED_PARAM_SOURCE);
             this.lowerBindingPattern(decl.name, srcRef, srcType, true, prologue);
             return;
           }
@@ -179,7 +179,7 @@ export const lwScopingPart = {
           srcType = pickedT;
           srcRef = () => ({ kind: "varRef", localId: src.id, type: pickedT, loc });
         } else if (ts.isObjectBindingPattern(decl.name)) {
-          paramPatternGuards(decl.name, srcRef, srcType, prologue);
+          paramPatternGuards(decl.name, srcRef, srcType, prologue, PARAM_SOURCE);
         }
         jsRetype();
         this.lowerBindingPattern(decl.name, srcRef, srcType, true, prologue);

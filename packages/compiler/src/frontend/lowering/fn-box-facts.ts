@@ -5,6 +5,7 @@
 import { isJsSourceFileName } from "../shared.js";
 import * as ts from "../ts7/adapter.js";
 import { FN_PROTO_ASYNC, FN_PROTO_GENERATOR } from "../../ir/nodes.js";
+import { nameHomeOf, objLitKeyName } from "./fn-names.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** Unit U4: FN_PROTO's prototype bits for a function value read by name
@@ -222,11 +223,8 @@ export function boxFactsOf(L: Lowerer, node: ts.Node, opts?: { objectWritesOk?: 
   const own = (f as { name?: ts.Node }).name;
   if (own !== undefined && (ts.isIdentifier(own) || ts.isStringLiteral(own))) name = own.text;
   else {
-    let p = f.parent;
-    while (p !== undefined && ts.isParenthesizedExpression(p)) p = p.parent;
-    if (p !== undefined && ts.isVariableDeclaration(p) && ts.isIdentifier(p.name)) name = p.name.text;
-    else if (p !== undefined && ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) name = p.name.text;
-    else if (p !== undefined && ts.isExportAssignment(p)) name = "default";
+    const home = nameHomeOf(f);
+    if (home !== null) name = "name" in home ? home.name : (objLitKeyName(home.key) ?? undefined);
     else if (ts.isFunctionDeclaration(f) && (ts.getModifiers(f) ?? []).some((m) => m.kind === ts.SyntaxKind.DefaultKeyword)) name = "default";
   }
   const sf = f.getSourceFile();
