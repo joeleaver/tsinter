@@ -14,33 +14,49 @@ function stripTsWrappers(node: ts.Node): ts.Node {
   return n;
 }
 
+/** Where an anonymous function (or class) written at `node` takes its name
+ * from — the positions ECMA-262 evaluates by NamedEvaluation, looked for
+ * through parentheses and the TypeScript-only wrappers Node never sees
+ * (`let counter = function () {} as Counter`): the initializer of a
+ * variable, a parameter or a destructuring element (`{ a: x = fn }` names
+ * x, an assignment pattern's target too), an assignment to a plain
+ * identifier, an object literal's member (its key), a default export. Null
+ * anywhere else: an argument, a comma's or a conditional's operand, a
+ * member's or a parenthesized target's assignment. */
+export function nameHomeOf(node: ts.Node): { name: string } | { key: ts.PropertyName } | null {
+  let child: ts.Node = node;
+  let p: ts.Node | undefined = node.parent;
+  while (p && (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isTypeAssertion(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p))) {
+    child = p;
+    p = p.parent;
+  }
+  if (p === undefined) return null;
+  if (ts.isVariableDeclaration(p) || ts.isBindingElement(p) || ts.isParameter(p)) {
+    return p.initializer === child && p.name !== undefined && ts.isIdentifier(p.name) ? { name: p.name.text } : null;
+  }
+  if (ts.isShorthandPropertyAssignment(p)) return p.objectAssignmentInitializer === child ? { name: (p.name as ts.Identifier).text } : null;
+  if (ts.isBinaryExpression(p)) return p.right === child && ts.isIdentifier(p.left) && isValueAssignment(p.operatorToken.kind) ? { name: p.left.text } : null;
+  if (ts.isPropertyAssignment(p)) return p.initializer === child ? { key: p.name } : null;
+  if (ts.isExportAssignment(p)) return p.expression === child ? { name: "default" } : null;
+  return null;
+}
+
 /** The best-effort JS `Function.prototype.name` of an expression flowing
  * into a dyn slot (the boxed function kind's inspect/error name):
  * identifier and property reads answer the referenced NAME (a
  * REFERENCE-SITE approximation of JS's creation-site naming — an aliased
  * binding reports the alias; SEMANTICS.md), named function expressions
  * their own name, anonymous function/arrow expressions their
- * NamedEvaluation home (a variable initializer or property assignment).
- * Null when nothing names the value (the box stays anonymous). */
+ * NamedEvaluation home (nameHomeOf). Null when nothing names the value
+ * (the box stays anonymous). */
 export function jsFuncNameOf(node: ts.Node): string | null {
   const n: ts.Node = stripTsWrappers(node);
   if (ts.isIdentifier(n)) return n.text;
   if (ts.isPropertyAccessExpression(n)) return n.name.text;
   if ((ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) && n.name) return n.name.text;
   if (ts.isFunctionExpression(n) || ts.isArrowFunction(n)) {
-    // NamedEvaluation looks through parentheses: `f: (function () {})`,
-    // and through the TypeScript-only wrappers Node never sees
-    // (`let counter = function () {} as Counter`).
-    let p: ts.Node | undefined = n.parent;
-    let child: ts.Node = n;
-    while (p && (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isTypeAssertion(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p))) {
-      child = p;
-      p = p.parent;
-    }
-    if (p && ts.isVariableDeclaration(p) && p.initializer === child && ts.isIdentifier(p.name)) {
-      return p.name.text;
-    }
-    if (p && ts.isPropertyAssignment(p) && p.initializer === child) return objLitKeyName(p.name);
+    const home = nameHomeOf(n);
+    if (home !== null) return "name" in home ? home.name : objLitKeyName(home.key);
   }
   // GH #140: an object-literal member names its function by its KEY (ES
   // SetFunctionName): a method (`{ m() {} }`, async and generator ones
@@ -54,12 +70,11 @@ export function jsFuncNameOf(node: ts.Node): string | null {
 
 /** GH #246: the `name` Node gives the function a definition creates,
  * where the syntax alone fixes it: a declaration's or a function
- * expression's own name; an anonymous function or arrow initializing a
- * variable or an object-literal member (through parentheses and
- * TypeScript-only wrappers), by that binding or key (a computed key only
- * where `foldKey` folds it to one string); an object literal's method by
- * its key. Null elsewhere (an unfolded computed key, an argument, a class
- * member, a default parameter...), where the box keeps its site's rule. */
+ * expression's own name; an anonymous function or arrow by its
+ * NamedEvaluation home (nameHomeOf: a computed key only where `foldKey`
+ * folds it to one string); an object literal's method by its key. Null
+ * elsewhere (an unfolded computed key, an argument, a class member...),
+ * where the box keeps its site's rule. */
 export function syntacticFnName(n: ts.Node, foldKey?: (e: ts.Expression) => string | null): string | null {
   // a computed key Node evaluates to one string the lowering folds too
   const keyName = (k: ts.PropertyName): string | null =>
@@ -67,27 +82,15 @@ export function syntacticFnName(n: ts.Node, foldKey?: (e: ts.Expression) => stri
   if ((ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) && n.name) return n.name.text;
   if (ts.isMethodDeclaration(n)) return n.parent && ts.isObjectLiteralExpression(n.parent) ? keyName(n.name) : null;
   if (!ts.isFunctionExpression(n) && !ts.isArrowFunction(n)) return null;
-  let p: ts.Node | undefined = n.parent;
-  let child: ts.Node = n;
-  while (p && (ts.isParenthesizedExpression(p) || ts.isAsExpression(p) || ts.isTypeAssertion(p) || ts.isSatisfiesExpression(p) || ts.isNonNullExpression(p))) {
-    child = p;
-    p = p.parent;
-  }
-  if (p && ts.isVariableDeclaration(p) && p.initializer === child && ts.isIdentifier(p.name)) return p.name.text;
-  if (p && ts.isPropertyAssignment(p) && p.initializer === child) return keyName(p.name);
-  // an assignment to a plain identifier (`late = () => 1`, `x ||= function () {}`)
-  if (
-    p && ts.isBinaryExpression(p) && p.right === child && ts.isIdentifier(p.left) &&
-    (p.operatorToken.kind === ts.SyntaxKind.EqualsToken || p.operatorToken.kind === ts.SyntaxKind.BarBarEqualsToken ||
-      p.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandEqualsToken || p.operatorToken.kind === ts.SyntaxKind.QuestionQuestionEqualsToken)
-  ) return p.left.text;
-  return null;
+  const home = nameHomeOf(n);
+  if (home === null) return null;
+  return "name" in home ? home.name : keyName(home.key);
 }
 
 /** An object-literal key's string where the source spells it: an
  * identifier, a string literal, or a plain decimal number (its canonical
  * ToString); null for a computed key or another numeric spelling. */
-function objLitKeyName(name: ts.PropertyName): string | null {
+export function objLitKeyName(name: ts.PropertyName): string | null {
   if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNoSubstitutionTemplateLiteral(name)) return name.text;
   if (ts.isNumericLiteral(name) && /^(0|[1-9][0-9]*)$/.test(name.text)) return String(Number(name.text));
   return null;

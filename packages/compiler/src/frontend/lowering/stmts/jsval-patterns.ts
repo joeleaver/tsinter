@@ -6,6 +6,7 @@ import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING } from "../../../ir/nodes.js";
 import { bindArmName } from "../dyn-arm.js";
 import { locOf } from "../../program.js";
+import { nullishPatternText, renderDestrSource } from "./destructure-nullish.js";
 import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
 
 /** The JS source text for a pattern default the ENGINE can evaluate —
@@ -200,6 +201,41 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
     return text === null ? null : { text, binds, extras };
   }
 
+/** Binds one declared name to an `any` value read by a pattern: a name
+   * whose declared type is a primitive exits to it, a module global or a
+   * hoisted `var` is assigned, and a block-scoped name declares its local. */
+  export function bindJsvalName(L: Lowerer, name: ts.Identifier, read: IrExpr, isLet: boolean, out: IrStmt[]): void {
+    const bindLoc = locOf(name);
+    // The island property-read stance: a name the checker declares as a
+    // primitive exits eagerly to the static type; everything else stays
+    // a handle.
+    const declared = L.mapTypeOf(L.typeOf(name));
+    const primitive =
+      declared &&
+      (declared.kind === "f64" || declared.kind === "bool" || declared.kind === "string");
+    const value: IrExpr = primitive
+      ? { kind: "jsExit", value: read, type: declared, loc: bindLoc }
+      : read;
+    const symbol = L.checker.getSymbolAtLocation(name);
+    const g = symbol ? L.globalsBySymbol.get(symbol) : undefined;
+    if (g) {
+      out.push({ kind: "assign", localId: g.id, value: L.coerceInto(name, value, g.type), loc: bindLoc });
+      return;
+    }
+    if (symbol && hostIsVar(name)) {
+      const hoisted = hoistVarBinding(L, symbol, name);
+      out.push({ kind: "assign", localId: hoisted.id, value: L.coerceInto(name, value, hoisted.type), loc: bindLoc });
+      return;
+    }
+    // A block-scoped name on the dynamic arm (bindArmName) is the handle;
+    // any other holds its declared type as the hoisted slot above does: a
+    // handle under a record type would reach typed reads.
+    if (bindArmName(L, name, value, isLet, out)) return;
+    const type = varBindingType(L, name) ?? L.badType(name, L.typeOf(name));
+    const local = L.declareLocal(name, name.text, type, isLet);
+    out.push({ kind: "varDecl", localId: local.id, init: L.coerceInto(name, value, type), loc: bindLoc });
+  }
+
 /** Declaration-position destructuring over an ISLAND source: the ENGINE
    * runs the real pattern — a synthesized strict-mode
    * `new Function("v", ...)` exactly like the assignment chain's
@@ -258,34 +294,7 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
         type: JSVAL,
         loc: bindLoc,
       };
-      // The island property-read stance: a name the checker declares as a
-      // primitive exits eagerly to the static type; everything else stays
-      // a handle.
-      const declared = L.mapTypeOf(L.typeOf(name));
-      const primitive =
-        declared &&
-        (declared.kind === "f64" || declared.kind === "bool" || declared.kind === "string");
-      const value: IrExpr = primitive
-        ? { kind: "jsExit", value: read, type: declared, loc: bindLoc }
-        : read;
-      const symbol = L.checker.getSymbolAtLocation(name);
-      const g = symbol ? L.globalsBySymbol.get(symbol) : undefined;
-      if (g) {
-        out.push({ kind: "assign", localId: g.id, value: L.coerceInto(name, value, g.type), loc: bindLoc });
-        return;
-      }
-      if (symbol && hostIsVar(name)) {
-        const hoisted = hoistVarBinding(L, symbol, name);
-        out.push({ kind: "assign", localId: hoisted.id, value: L.coerceInto(name, value, hoisted.type), loc: bindLoc });
-        return;
-      }
-      // A block-scoped name on the dynamic arm (bindArmName) is the handle;
-      // any other holds its declared type as the hoisted slot above does: a
-      // handle under a record type would reach typed reads.
-      if (bindArmName(L, name, value, isLet, out)) return;
-      const type = varBindingType(L, name) ?? L.badType(name, L.typeOf(name));
-      const local = L.declareLocal(name, name.text, type, isLet);
-      out.push({ kind: "varDecl", localId: local.id, init: L.coerceInto(name, value, type), loc: bindLoc });
+      bindJsvalName(L, name, read, isLet, out);
     });
     return true;
   }
@@ -446,13 +455,19 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
       }
     }
     if (patterns.length === 0) return null;
-    // A single pattern over a PLAIN-VARIABLE island source takes the
-    // general assignment lowering below, whose island arm throws V8's
-    // exact destructure TypeErrors — the spelling embeds the source
-    // text, which only a plain variable survives (corpus 2074). Chains
-    // and non-variable sources ride the engine here (corpus 2054); the
-    // general path fences those with SC1031.
-    if (patterns.length === 1 && ts.isIdentifier(strip(node))) return null;
+    // Two cases take the general assignment lowering (destructuring-assign.ts),
+    // whose island arm throws V8's own TypeError text: a single pattern over a
+    // plain variable (corpus 2074), and, where `any` is the checked-dynamic
+    // value, object patterns whose text is known for this source (a call, a
+    // member, a chain of patterns). The synthesized pattern's error would name
+    // its parameter `v`. The rest ride the engine here (corpus 2054).
+    const source0 = strip(node);
+    if (patterns.length === 1 && ts.isIdentifier(source0)) return null;
+    const inner = patterns[patterns.length - 1]!;
+    if (
+      L.sharedDynamic && !L.engine && patterns.every((p) => ts.isObjectLiteralExpression(p)) &&
+      nullishPatternText(inner as ts.ObjectLiteralExpression, renderDestrSource(source0)) !== null
+    ) return null;
     const shapes: NonNullable<ReturnType<typeof islandRunnablePattern>>[] = [];
     for (const p of patterns) {
       const s = islandRunnablePattern(L, p);
