@@ -359,9 +359,8 @@ export const exprDynOpsPart = {
       }
 
       /* RequireObjectCoercible with V8's destructuring TypeError. Both
-       * halves of the message are compile-time (the SOURCE spelling of
-       * the receiver, and the pattern's first property when there is
-       * one); only the "undefined."/"null." tail is a runtime choice, so
+       * halves of the message are compile-time (`head` and `tail`); only
+       * the "undefined"/"null" between them is a runtime choice, so
        * the two whole strings intern as literals and the kind picks. The
        * value passes through unchanged. */
       case "dynDestrCheck": {
@@ -375,10 +374,6 @@ export const exprDynOpsPart = {
         // source IS already a dyn box — validate.ts:1785 admits it and
         // requires e.type to match e.value.type, so the kind-tag test +
         // V8 message build below (already dyn-generic) applies verbatim.
-        const head =
-          e.firstProp === undefined
-            ? `Cannot destructure '${e.spelling}' as it is `
-            : `Cannot destructure property '${e.firstProp}' of '${e.spelling}' as it is `;
         const d = this.acquireScratch(this.dyn.dynRef());
         this.walkExpr(e.value);
         code.localTee(d);
@@ -396,9 +391,9 @@ export const exprDynOpsPart = {
         code.i32Const(DK.UNDEF);
         code.i32Eq();
         this.openIfResult(this.strRef);
-        this.pushStrLit(`${head}undefined.`);
+        this.pushStrLit(`${e.head}undefined${e.tail}`);
         code.else_();
-        this.pushStrLit(`${head}null.`);
+        this.pushStrLit(`${e.head}null${e.tail}`);
         this.close();
         const msg = this.acquireScratch(this.strRef);
         code.localSet(msg);

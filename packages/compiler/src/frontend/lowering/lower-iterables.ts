@@ -35,7 +35,7 @@ import { BOOL, DYN, F64, ITERATOR_SLOT, IrExpr, IrStmt, IrType, STRING, SrcLoc, 
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
-import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-common.js";
+import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-nullish.js";
 import { forOfVarTarget } from "./stmts/hoisting.js";
 import { dynWalk } from "./stmts/for-of-dynamic.js";
 import { asDynOperand } from "./exprs/unary.js";
