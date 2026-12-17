@@ -14,7 +14,8 @@
  *   own     a replacement between an asserted read and the use of its value
  *           changes nothing; the next read has its own check;
  *   kept    a narrowing with no exact check (a literal, a boolean, records
- *           of one layout) is put back, and answers as Node does.
+ *           of one layout) is put back, and answers as Node does, or stops
+ *           at the copy.
  *
  * Without the overlay the copy itself stops, where its type has a check. */
 import { describe, test } from "vitest";
@@ -186,6 +187,29 @@ const take = (v: L1): void => { const t: 'a' = v.k; console.log(t, v.n); };
 if (s.k === 'a') { toB(); const c = s; console.log(c.k, c.n); take(s); }`,
     overlay: { asserted: 0 },
     off: null,
+  },
+  {
+    // Every arm has the member: the stop comes before its value, as the code
+    // was checked for "a".
+    id: "tag-stop",
+    src: go("const t: 'a' = x.k; console.log(t, t === 'a');"),
+    overlay: { asserted: 1 },
+    stops: { text: stop("x", "R1", AT), stdout: "b 2\n" },
+    off: "",
+  },
+  {
+    // A tag two members share does not decide between them: no assertion, so
+    // the copy keeps its narrowing and stops.
+    id: "shared-tag",
+    src: `type L1 = { k: 'a'; n: number }; type L2 = { k: 'b'; n: number };
+let s: L1 | L2 | string | null = { k: 'a', n: 1 } as L1 | L2 | string | null;
+const toB = (): void => { s = { k: 'b', n: 2 }; }; const toS = (): void => { s = 'str'; };
+const take = (v: L1): void => { const t: 'a' = v.k; console.log(t, v.n); };
+if (s !== null && typeof s !== 'string' && s.k === 'a') { console.log('in'); toS();
+const c = s; console.log(typeof c); toB(); take(s); }`,
+    overlay: { asserted: 0 },
+    stops: { text: stop("s", "L1", 6), stdout: "in\n" },
+    off: "in\n",
   },
   {
     // Generated program 0169: an error at `this.f` put `y` back.
