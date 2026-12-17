@@ -428,7 +428,7 @@ a loop body is one check.
 #### N3 as built
 
 `CompileOptions.narrowingOverlay` (internal until N4; the WasmGC lanes only, SC3001 elsewhere) turns it on.
-The code is `frontend/overlay/` (rewrite, translate, checker, put-back) and `lowering/narrowing-setup.ts`.
+The code is `frontend/overlay/` (rewrite, translate, checker, put-back, lost-reads) and `lowering/narrowing-setup.ts`.
 With the switch off nothing here runs, and the build is main's, byte for byte.
 
 - **What is widened.** The analysis' *stale* reads only (`NarrowingFacts.staleNarrowedReads`). A read after
@@ -472,6 +472,12 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
   nothing (asking for it throws). An unchanged file pairs with itself, or, when the client serves it as
   another object, by the same walk, done when first asked. A shape mismatch puts back the reads under it. `OverlayChecker` implements every public `CheckerFacade` method on translated nodes; the pins
   classify the facade's methods so a new one fails until it is placed.
+- **Lost reads (N4c).** The rule is §5.2's. `LostReads` compares the two programs' types of a read by their text,
+  a union's members in any order. `(x as N)` pairs with the read through `NodeTranslation.assertionOf`: the checker
+  facade answers the type from the assertion, the symbol from the `x` in it. An assertion whose `N` does not mean the
+  same type there is dropped in its round (`holds`). `lowering/narrowing-exact.ts` decides whether a bridge's test
+  proves `N`, and after each lowering lists the assertions the module has code for and does not check; those are
+  dropped and the program is lowered again. Code the module does not have is owed nothing.
 - **Put-back** is by the checker's errors only (not by lowering's refusals): a new error, outside the
   ignored codes, maps to the original by position (the comma's error sits one past the inserted paren). It
   puts back the widened read inside the failing expression; else those in the initializers of the bindings
