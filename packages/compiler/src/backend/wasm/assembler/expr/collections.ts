@@ -138,13 +138,11 @@ export const exprCollectionsPart = {
         code.call(this.vecs.newLen(info));
         // Board #174 (INC-27 U4): newLen leaves every slot at the element's
         // wasm default — a null ref for a union element — where JS reads
-        // `undefined` from a mapper-less `Array.from<T | undefined>({
-        // length })`. A union element with an undefined arm is filled with
-        // that arm's interned unit instance, and an `any[]` with the undefined
-        // box (a null dyn slot is a hole, GH #214), so every read is Node's.
-        const elem = e.type.elem;
-        const undefTag = elem.kind === "union" ? this.undefinedArmTag(elem.unionId) : -1;
-        if (undefTag >= 0 || dynElemHooks(() => this.dyn).owns(info)) {
+        // `undefined` from a mapper-less `Array.from<T>({ length })`. A union
+        // element is filled with the unions' undefined instance, and an
+        // `any[]` with the undefined box (a null dyn slot is a hole,
+        // GH #214), so every read is Node's.
+        if (e.type.elem.kind === "union" || dynElemHooks(() => this.dyn).owns(info)) {
           const vref = this.vecs.vecRef(info);
           const v = this.acquireScratch(vref);
           const i = this.acquireScratch(I32);
@@ -161,8 +159,7 @@ export const exprCollectionsPart = {
           code.localGet(v);
           code.structGet(info.struct, BUF);
           code.localGet(i);
-          if (undefTag >= 0) code.globalGet(this.unions.unitGlobal(undefTag));
-          else this.vecs.emitUndef(code, info);
+          this.vecs.emitUndef(code, info);
           code.arraySet(info.bufType);
           code.localGet(i);
           code.i32Const(1);
@@ -212,7 +209,6 @@ export const exprCollectionsPart = {
             }
           }
           code.call(this.vecs.getOrUndefI32(info));
-          this.emitOwnUndefArm(at.elem, e.loc);
           return;
         }
         this.walkExpr(e.arr);
@@ -243,10 +239,8 @@ export const exprCollectionsPart = {
         }
         if (this.undefSlots) {
           // Unit U (SEMANTICS.md S119): an index naming no element reads
-          // undefined. A union vector's absent slot (null) is mapped to
-          // the union's own undefined instance here.
+          // undefined.
           code.call(this.vecs.getOrUndef(info));
-          this.emitOwnUndefArm(at.elem, e.loc);
           return;
         }
         code.call(this.vecs.get(info));

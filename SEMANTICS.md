@@ -10673,8 +10673,11 @@ boolean binding used to start at 0 / false), `Array.from({ length })`'s unassign
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
 ordinary `NaN`), a bool holds 2, a string and every other reference kind
-hold null, and a union holds its undefined arm or, lacking one, a reserved
-tag no arm has. The observers listed here answer Node's answer (the filed
+hold null, and every union holds the same one box, under a reserved tag that
+is never an arm's number, whether or not the union has an `undefined` arm: a
+missing element of a `(A | B)[]` moves into an `A | B | undefined` (`Map.get`'s
+answer, a binding, an argument) with no conversion, and a plain slot's undefined
+becomes that box when it is wrapped into a union. The observers listed here answer Node's answer (the filed
 exceptions follow this paragraph): printing and
 `String`/templates (a lone `${u}` too)/concatenation and
 a key (`r[u]` is the key `"undefined"`) (`undefined`, never

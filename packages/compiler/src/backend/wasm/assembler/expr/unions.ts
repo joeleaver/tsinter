@@ -7,6 +7,7 @@ import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing, isClassUnion } from "../../../../ir/class-unions.js";
 import { UNDEF_BOOL } from "../../undef.js";
+import { boxTag } from "../../unions.js";
 import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ } from "../consts/layout.js";
@@ -265,14 +266,14 @@ export const exprUnionsPart = {
           // No payload and no evaluation: a unit-typed value is a pure
           // unitLit (the frontend's slot contract) — every wrap yields
           // THE interned immortal instance for the tag.
-          code.globalGet(this.unions.unitGlobal(e.tag));
+          code.globalGet(this.unions.unitGlobal(this.unionDef(e.unionId).arms, e.tag));
           return;
         }
         if (vt.kind === "void") {
           // A void call flowing into an undefined arm: effects first,
           // then the interned instance.
           this.walkExpr(e.value);
-          code.globalGet(this.unions.unitGlobal(e.tag));
+          code.globalGet(this.unions.unitGlobal(this.unionDef(e.unionId).arms, e.tag));
           return;
         }
         const st = this.unionArmStruct(e.unionId, e.tag, e.loc);
@@ -393,7 +394,7 @@ export const exprUnionsPart = {
       case "unionIsTag": {
         this.walkExpr(e.value);
         code.structGet(this.unions.base(), 0);
-        code.i32Const(e.tag);
+        code.i32Const(boxTag(this.unionDef(e.unionId).arms, e.tag));
         if (e.negated) code.i32Ne();
         else code.i32Eq();
         return;
@@ -511,7 +512,7 @@ export const exprUnionsPart = {
             if (resultUnionId === null) throw new Error("unionKeyGet unit arm without a union result");
             const utag = this.undefinedArmTag(resultUnionId);
             if (utag < 0) throw new Error("unionKeyGet unit arm without an undefined result arm");
-            plan.push({ kind: "unit", global: this.unions.unitGlobal(utag) });
+            plan.push({ kind: "unit", global: this.unions.undefGlobal() });
             continue;
           }
           if (armT.kind === "array") {
@@ -592,12 +593,11 @@ export const exprUnionsPart = {
           if (p.kind === "unit") {
             code.globalGet(p.global);
           } else if (p.kind === "read") {
-            if (p.wrap !== null) code.i32Const(p.wrap.tag);
             code.localGet(u);
             code.refCast(p.struct);
             code.structGet(p.struct, 1);
             code.structGet(p.rec, p.field);
-            if (p.wrap !== null) this.emitArmBox(code, resultUnionId!, this.unionDef(resultUnionId!).arms, p.wrap.tag, p.wrap.struct);
+            if (p.wrap !== null) this.emitSlotBox(code, resultUnionId!, this.unionDef(resultUnionId!).arms, p.wrap.tag, p.wrap.struct);
           } else {
             code.localGet(u);
             code.refCast(p.struct);

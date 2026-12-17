@@ -6,6 +6,7 @@
 import { type IrExpr, type IrType, type SrcLoc, isUnitType, typeEquals, typeKey } from "../../../../ir/nodes.js";
 import { PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
+import { boxTag } from "../../unions.js";
 import type { ValType } from "../../module.js";
 import { EXC_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
@@ -54,18 +55,17 @@ export const promiseRacePart = {
         return null;
       }
       if (isUnitType(from)) {
-        const g = this.unions.unitGlobal(tag);
+        const g = this.unions.unitGlobal(this.unionDef(to.unionId).arms, tag);
         adapt = (c) => c.globalGet(g);
       } else {
         const arm = this.unionArmStruct(to.unionId, tag, loc);
         if (arm === null) return null;
         adapt = (c, src) => {
-          c.i32Const(tag);
           if (!this.emitSettledPayload(c, from, () => c.localGet(src), "intrinsic:promise.race:adapt", loc)) {
             c.unreachable();
             return;
           }
-          this.emitArmBox(c, to.unionId, this.unionDef(to.unionId).arms, tag, arm);
+          this.emitSlotBox(c, to.unionId, this.unionDef(to.unionId).arms, tag, arm);
         };
       }
     }
@@ -143,7 +143,7 @@ export const promiseRacePart = {
         return null;
       }
       if (isUnitType(arm)) {
-        plan.push({ tag: i, outTag, inArm: null, outArm: null });
+        plan.push({ tag: boxTag(this.unionDef(fromId).arms, i), outTag, inArm: null, outArm: null });
         continue;
       }
       const inArm = this.unionArmStruct(fromId, i, loc);
@@ -176,7 +176,7 @@ export const promiseRacePart = {
       c.i32Eq();
       c.ifResult(baseRef);
       if (arm.inArm === null || arm.outArm === null) {
-        c.globalGet(this.unions.unitGlobal(arm.outTag));
+        c.globalGet(this.unions.unitGlobal(this.unionDef(toId).arms, arm.outTag));
       } else {
         c.i32Const(arm.outTag);
         read();
@@ -186,7 +186,9 @@ export const promiseRacePart = {
       }
       c.else_();
     }
-    c.unreachable();
+    // No arm: undefined in a union with no arm for it (S119), the one box
+    // that is the same in the result union.
+    read();
     for (let i = 0; i < plan.length; i++) c.end();
   },
 
