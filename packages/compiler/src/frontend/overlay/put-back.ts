@@ -22,6 +22,7 @@
  * paths return; 7027: unreachable code; 7030: not all paths return a
  * value) are not the code needing a narrowing, and are ignored. */
 import * as ts from "../ts7/adapter.js";
+import { valueSymbolAt } from "../narrowing/syntax.js";
 import { toOriginalPos, type FileOverlay } from "./rewrite.js";
 
 const IGNORED = new Set([2366, 7027, 7030]);
@@ -126,7 +127,7 @@ export function putBackFor(
   const roots = new Set(named);
   const ofRoots = (r: ts.Node): boolean => {
     const id = rootIdentifier(r);
-    const s = id === null ? undefined : checker.getSymbolAtLocation(id);
+    const s = id === null ? undefined : valueSymbolAt(checker, id);
     return s !== undefined && roots.has(s);
   };
   const outer = outermostFunction(at);
@@ -184,7 +185,7 @@ function namedSymbols(stmt: ts.Node, checker: ts.TypeChecker): ts.Symbol[] {
   const seen = new Set<ts.Symbol>();
   ts.walkPreorder(stmt, (n) => {
     if (!ts.isIdentifier(n)) return undefined;
-    const s = checker.getSymbolAtLocation(n);
+    const s = valueSymbolAt(checker, n);
     if (s !== undefined && !seen.has(s)) {
       seen.add(s);
       out.push(s);

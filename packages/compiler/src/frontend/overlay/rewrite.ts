@@ -12,6 +12,20 @@
  * (`if (x.k === "a")`) past the assignment; inside the copy, `x.k` is read
  * after it, and is its declared type (probed on 7.0.2).
  *
+ * An optional chain goes into the copy whole, `((x = x as any), x?.n.m())`:
+ * parentheses around a part of it would end the chain there, and its tail
+ * would no longer be skipped with the rest. Another widened read inside it
+ * (an argument, an index) is rewritten within the copy. A read that is an
+ * optional chain itself is written `((a?.b = a?.b as any), a?.b)`: no legal
+ * assignment (2779), and TypeScript forgets the narrowing all the same
+ * (probed).
+ *
+ * A shorthand `{ x }` has no place for an expression, so it is written
+ * `{ x: ((x = x as any), x) }`: the one rewrite that changes a node's kind.
+ * translate.ts pairs the shorthand with the property assignment, its name
+ * with the property's name (the checker answers both for the property), and
+ * checker.ts asks the copy for the symbol of the value.
+ *
  * Assigning `any` is how TypeScript itself forgets a narrowing: the copy
  * after the comma has the reference's declared type, and whatever the
  * checker derived from the read (a copy, a comparison, an inferred
@@ -27,7 +41,7 @@
  * other stale read keeps its narrowing and is checked at run time (the
  * checked residual, §5.3). */
 import * as ts from "../ts7/adapter.js";
-import { isWriteTarget } from "../narrowing/syntax.js";
+import { isWriteTarget, valueSymbolAt } from "../narrowing/syntax.js";
 
 /** One widened read in a file. */
 export interface Edit {
@@ -42,8 +56,17 @@ export interface Edit {
   readonly end: number;
   /** Where the inserted prefix starts in the overlay text. */
   readonly overlayStart: number;
-  /** Where the trailing copy (the node's counterpart) starts there. */
+  /** Where the trailing copy (the node's counterpart) starts there, and
+   * ends: it is longer than the node when it holds another edit. */
   readonly copyStart: number;
+  readonly copyEnd: number;
+}
+
+/** A run of original text in the overlay text, unchanged. */
+interface Verbatim {
+  readonly original: number;
+  readonly overlay: number;
+  readonly length: number;
 }
 
 /** A file's overlay text and the edits that made it, in text order. */
@@ -51,18 +74,23 @@ export interface FileOverlay {
   readonly file: ts.SourceFile;
   readonly text: string;
   readonly edits: readonly Edit[];
+  /** The original's text in the overlay's, in order: together the whole
+   * original, the last one (perhaps empty) ending both texts. */
+  readonly verbatim: readonly Verbatim[];
+  /** Positions of inserted text that stand for an original one
+   * (toOriginalPos). */
+  readonly anchors: ReadonlyMap<number, number>;
 }
 
 /** Why `read` cannot be widened in place, or null when it can. */
 export function rewritableWhy(read: ts.Node, checker: ts.TypeChecker): string | null {
   const p = read.parent;
   if (p === undefined) return "no parent";
-  if ((read.flags & ts.NodeFlags.OptionalChain) !== 0) return "an optional chain";
-  // `a?.b.c`: parentheses around the chain's head would end the chain.
-  if ((p.flags & ts.NodeFlags.OptionalChain) !== 0 && (p as { expression?: ts.Node }).expression === read) return "inside an optional chain";
   if (isWriteTarget(read)) return "a write target";
+  // `delete x?.a`: the chain is a target, and cannot go into the copy.
+  if (isWriteTarget(chainEnd(read))) return "inside a deleted optional chain";
   if (inAssignmentPattern(read)) return "a destructuring target";
-  if (ts.isShorthandPropertyAssignment(p)) return "a shorthand property";
+  if (ts.isShorthandPropertyAssignment(p) && p.name === read && isCommonJsExport(p)) return "a CommonJS export";
   if (ts.isExpressionWithTypeArguments(p) || ts.isHeritageClause(p)) return "a heritage clause";
   if (ts.isJsxOpeningElement(p) || ts.isJsxSelfClosingElement(p) || ts.isJsxClosingElement(p)) return "a JSX tag name";
   for (let a: ts.Node | undefined = p; a !== undefined; a = a.parent) {
@@ -76,14 +104,30 @@ export function rewritableWhy(read: ts.Node, checker: ts.TypeChecker): string | 
   return null;
 }
 
-/** `[x] = …`, `({ a: x } = …)`, `for (x of …)`: an assignment pattern's
- * target. */
+/** A property of a JavaScript file's `module.exports = { … }`: TypeScript
+ * exports a shorthand there as an alias of the variable, and a property
+ * assignment as a property, so the rewrite would change the export. */
+function isCommonJsExport(prop: ts.ShorthandPropertyAssignment): boolean {
+  if (!isJsFile(prop.getSourceFile())) return false;
+  let n: ts.Node = prop.parent;
+  while (ts.isParenthesizedExpression(n.parent)) n = n.parent;
+  const b = n.parent;
+  return ts.isBinaryExpression(b) && b.operatorToken.kind === ts.SyntaxKind.EqualsToken && b.right === n && /^(module\s*\.\s*)?exports$/.test(b.left.getText());
+}
+
+/** `[x] = …`, `({ a: x } = …)`, `({ x } = …)`, `for (x of …)`: an
+ * assignment pattern's target. (A shorthand's default, `({ v = x } = …)`,
+ * is an ordinary read.) */
 function inAssignmentPattern(n: ts.Node): boolean {
   let child = n;
   for (let p = n.parent; p !== undefined; child = p, p = p.parent) {
     if (ts.isParenthesizedExpression(p) || ts.isArrayLiteralExpression(p) || ts.isObjectLiteralExpression(p) || ts.isSpreadElement(p) || ts.isSpreadAssignment(p)) continue;
     if (ts.isPropertyAssignment(p)) {
       if (p.initializer !== child) return false;
+      continue;
+    }
+    if (ts.isShorthandPropertyAssignment(p)) {
+      if (p.name !== child) return false;
       continue;
     }
     if (ts.isBinaryExpression(p)) {
@@ -107,7 +151,7 @@ function isPatternOperand(b: ts.BinaryExpression): boolean {
  * TypeScript types such a variable by its assignments, and an assignment
  * of `any` would make it `any` from there on, not its declared type. */
 function evolvingVariable(id: ts.Identifier, checker: ts.TypeChecker): boolean {
-  const s = checker.getSymbolAtLocation(id);
+  const s = valueSymbolAt(checker, id);
   if (s === undefined) return false;
   for (const d of checker.declarationsOf(s)) {
     if (!ts.isVariableDeclaration(d) || d.type !== undefined) continue;
@@ -118,89 +162,152 @@ function evolvingVariable(id: ts.Identifier, checker: ts.TypeChecker): boolean {
   return false;
 }
 
+/** The outermost node of the optional chain `n` heads or is a link of, or
+ * `n` when there is none. `a?.b!.c` is one chain: a `!` between links
+ * belongs to it, one after the last does not. */
+function chainEnd(n: ts.Node): ts.Node {
+  let end = n;
+  for (let c = n, p = n.parent; p !== undefined && (p as { expression?: ts.Node }).expression === c; c = p, p = p.parent) {
+    if ((p.flags & ts.NodeFlags.OptionalChain) !== 0) end = p;
+    else if (!ts.isNonNullExpression(p)) break;
+  }
+  return end;
+}
+
 /** The node a widened read's rewrite replaces: the read, and the access
  * chain over it that TypeScript would still match as a reference outside
- * the rewrite — member and element accesses of it, `!`, parentheses. The
- * chain stops below a write (`x.k = 1`,
- * `delete x.k`, a destructuring target: none of them can be a comma),
- * below an optional chain's link (parentheses would end the chain), and
- * below a node holding another widened read, which is rewritten itself. */
-export function copyTarget(read: ts.Node, others: ReadonlySet<ts.Node>): ts.Node {
+ * the rewrite — member and element accesses of it, `!`, parentheses, and
+ * an optional chain whole, its calls included. The chain stops below a
+ * write (`x.k = 1`, `delete x.k`, a destructuring target: none of them can
+ * be a comma). */
+export function copyTarget(read: ts.Node): ts.Node {
   let n = read;
-  for (let p = n.parent; p !== undefined; n = p, p = p.parent) {
-    const link =
-      ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n) ||
-      ts.isNonNullExpression(p) ||
-      ts.isParenthesizedExpression(p);
-    if (!link) break;
-    if ((p.flags & ts.NodeFlags.OptionalChain) !== 0) break;
-    if (isWriteTarget(p) || inAssignmentPattern(p)) break;
-    if (holdsAnother(p, n, others)) break;
-  }
+  for (let up = linkOver(n); up !== null; up = linkOver(n)) n = up;
   return n;
 }
 
-/** Does `p` hold a node of `others` outside its child `n`? */
-function holdsAnother(p: ts.Node, n: ts.Node, others: ReadonlySet<ts.Node>): boolean {
-  let found = false;
-  p.forEachChild((c) => {
-    if (c === n || found) return;
-    ts.walkPreorder(c, (d) => {
-      if (others.has(d)) found = true;
-      return found ? "skip" : undefined;
-    });
-  });
-  return found;
+/** The next node copyTarget takes over `n`, or null where it stops. */
+function linkOver(n: ts.Node): ts.Node | null {
+  const end = chainEnd(n);
+  if (end !== n) return isWriteTarget(end) ? null : end;
+  const p = n.parent;
+  if (p === undefined) return null;
+  const link =
+    ((ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n) ||
+    ts.isNonNullExpression(p) ||
+    ts.isParenthesizedExpression(p);
+  return link && !isWriteTarget(p) && !inAssignmentPattern(p) ? p : null;
+}
+
+/** The nodes over `read` whose own narrowing widening `read` forgets.
+ * Assigning `x` forgets `x.s.t`'s, but not past a `!` or parentheses
+ * between two accesses: TypeScript does not see `x` in `x.s!.t` (probed on
+ * 7.0.2; `x!.s` it sees). And an element access whose index is rewritten
+ * (`a[x]`) is no reference, nor is anything over it. */
+export function readsOver(read: ts.Node): ts.Node[] {
+  const out: ts.Node[] = [];
+  let reference = true;
+  let accessed = false;
+  let wrapped = false;
+  let n = read;
+  for (;;) {
+    for (const top = copyTarget(n); n !== top; ) {
+      n = n.parent;
+      if (ts.isNonNullExpression(n) || ts.isParenthesizedExpression(n)) {
+        wrapped = accessed;
+        continue;
+      }
+      if (reference && wrapped) return out;
+      accessed = true;
+      out.push(n);
+    }
+    const p = n.parent;
+    if (p === undefined || !ts.isElementAccessExpression(p) || p.argumentExpression !== n) return out;
+    reference = false;
+    out.push((n = p));
+  }
 }
 
 /** The overlay text of `file` with `reads` (disjoint, none inside another)
  * widened. */
 export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): FileOverlay {
   const js = isJsFile(file);
-  const all = new Set(reads);
-  const spans = reads
+  // An edit inside another's copy comes after it.
+  const todo = reads
     .map((read) => {
-      const node = copyTarget(read, all);
+      const node = copyTarget(read);
       return { read, node, start: node.getStart(file), end: node.end };
     })
-    .sort((a, b) => a.start - b.start);
+    .sort((a, b) => a.start - b.start || b.end - a.end);
   const text = file.text;
   const parts: string[] = [];
   const edits: Edit[] = [];
-  let at = 0;
+  const verbatim: Verbatim[] = [];
+  const anchors = new Map<number, number>();
+  let next = 0;
   let out = 0;
-  for (const { read, node, start, end } of spans) {
-    if (start < at) throw new Error(`narrowing overlay: overlapping widened reads in ${file.fileName} at ${start}`);
-    const before = text.slice(at, start);
-    parts.push(before);
-    out += before.length;
-    const r = text.slice(read.getStart(file), read.end);
-    const t = text.slice(start, end);
-    const prefix = js ? `((${r} = /** @type {any} */ (${r})), ` : `((${r} = ${r} as any), `;
-    edits.push({ read, node, start, end, overlayStart: out, copyStart: out + prefix.length });
-    parts.push(prefix, t, ")");
-    out += prefix.length + t.length + 1;
-    at = end;
-  }
-  parts.push(text.slice(at));
-  return { file, text: parts.join(""), edits };
+  const insert = (s: string): void => {
+    parts.push(s);
+    out += s.length;
+  };
+  const keep = (from: number, to: number): void => {
+    verbatim.push({ original: from, overlay: out, length: to - from });
+    insert(text.slice(from, to));
+  };
+  /** Writes the original's [from, to) with the edits in it. */
+  const write = (from: number, to: number): void => {
+    let at = from;
+    while (next < todo.length && todo[next]!.start < to) {
+      const { read, node, start, end } = todo[next]!;
+      const after = todo[++next];
+      if (start < at || end > to || (after !== undefined && after.start < read.end)) {
+        throw new Error(`narrowing overlay: overlapping widened reads in ${file.fileName} at ${start}`);
+      }
+      if (start > at) keep(at, start);
+      const overlayStart = out;
+      const r = text.slice(read.getStart(file), read.end);
+      if (ts.isShorthandPropertyAssignment(read.parent) && read.parent.name === read) {
+        for (let i = 0; i < r.length; i++) anchors.set(out + i, start + i);
+        insert(`${r}: `);
+      }
+      anchors.set(out, start);
+      anchors.set(out + 1, start);
+      insert(js ? `((${r} = /** @type {any} */ (${r})), ` : `((${r} = ${r} as any), `);
+      const copyStart = out;
+      const index = edits.length;
+      edits.push({ read, node, start, end, overlayStart, copyStart, copyEnd: copyStart });
+      write(start, end);
+      edits[index] = { ...edits[index]!, copyEnd: out };
+      insert(")");
+      at = end;
+    }
+    if (to > at || to === text.length) keep(at, to);
+  };
+  write(0, text.length);
+  return { file, text: parts.join(""), edits, verbatim, anchors };
 }
 
 export function isJsFile(file: ts.SourceFile): boolean {
   return /\.(c|m)?jsx?$/.test(file.fileName);
 }
 
-/** The overlay position of an original position outside every edit's
- * inserted text: shifted past the edits before it, and into an edit's
- * trailing copy when it lies in the read. */
-export function toOverlayPos(fo: FileOverlay, pos: number): number {
-  let shift = 0;
-  for (const e of fo.edits) {
-    if (pos < e.start) break;
-    if (pos < e.end) return e.copyStart + (pos - e.start);
-    shift = e.copyStart + (e.end - e.start) + 1 - e.end;
+/** The last run starting at or before `pos` in `side`'s text. */
+function runAt(fo: FileOverlay, side: "original" | "overlay", pos: number): Verbatim {
+  let lo = 0;
+  let hi = fo.verbatim.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (fo.verbatim[mid]![side] <= pos) lo = mid;
+    else hi = mid - 1;
   }
-  return pos + shift;
+  return fo.verbatim[lo]!;
+}
+
+/** The overlay position of an original position: in an edit's trailing
+ * copy when it lies in the node the edit replaces. */
+export function toOverlayPos(fo: FileOverlay, pos: number): number {
+  const run = runAt(fo, "original", pos);
+  return run.overlay + (pos - run.original);
 }
 
 /** The original position of an overlay position, or null when it lies in
@@ -208,17 +315,14 @@ export function toOverlayPos(fo: FileOverlay, pos: number): number {
  * rewritten expression's start, and its comma expression's one character
  * in, stand for the whole read: an error there (an argument the callee
  * cannot take, which the checker places at the comma expression, inside
- * the parentheses) is the read's. */
+ * the parentheses) is the read's. So does the property's name a rewritten
+ * shorthand gets, where the checker places a value the property cannot
+ * take. */
 export function toOriginalPos(fo: FileOverlay, pos: number): number | null {
-  let shift = 0;
-  for (const e of fo.edits) {
-    if (pos < e.overlayStart) break;
-    if (pos === e.overlayStart || pos === e.overlayStart + 1) return e.start;
-    if (pos < e.copyStart) return null;
-    const copyEnd = e.copyStart + (e.end - e.start);
-    if (pos < copyEnd) return e.start + (pos - e.copyStart);
-    if (pos === copyEnd) return null;
-    shift = copyEnd + 1 - e.end;
-  }
-  return pos - shift;
+  const anchor = fo.anchors.get(pos);
+  if (anchor !== undefined) return anchor;
+  const run = runAt(fo, "overlay", pos);
+  const within = pos - run.overlay;
+  const last = run === fo.verbatim[fo.verbatim.length - 1];
+  return within >= 0 && (within < run.length || (last && within === run.length)) ? run.original + within : null;
 }

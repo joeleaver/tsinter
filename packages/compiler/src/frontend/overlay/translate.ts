@@ -6,6 +6,13 @@
  * `((x = x as any), x.k)` (rewrite.ts). The inserted text's nodes have
  * none.
  *
+ * A widened shorthand `{ x }` is a property assignment in the overlay,
+ * `{ x: ((x = x as any), x) }`. The two are counterparts, and so are their
+ * names: the checker answers a shorthand's name, like a property's, for the
+ * property (its symbol, its type, which is the value's, its contextual
+ * type). What a shorthand has besides is its value's symbol, which the copy
+ * answers (shorthandValueOf).
+ *
  * A file the overlay did not change is normally the same client object in
  * both programs (the client's source-file cache shares unchanged content),
  * and its nodes are their own counterparts. Any other pair of files is
@@ -36,6 +43,9 @@ interface PathPair {
 export class NodeTranslation {
   private readonly toOverlay = new Map<ts.Node, ts.Node>();
   private readonly toOriginal = new Map<ts.Node, ts.Node>();
+  /** The trailing copy of each widened shorthand, by the original
+   * shorthand. */
+  private readonly shorthandValues = new Map<ts.Node, ts.Node>();
   /** Changed files' overlays, by path. */
   private readonly overlays = new Map<string, FileOverlay>();
   private readonly paired = new Map<string, PathPair>();
@@ -79,6 +89,14 @@ export class NodeTranslation {
     return o as N;
   }
 
+  /** The overlay node reading the value of a widened shorthand (an
+   * original node), or undefined: any other shorthand is one in the
+   * overlay, too. */
+  shorthandValueOf(node: ts.Node): ts.Node | undefined {
+    this.pairPath(node.getSourceFile().fileName);
+    return this.shorthandValues.get(node);
+  }
+
   /** The overlay's file at a path the original program holds. */
   overlayFile(path: string): ts.SourceFile | undefined {
     return this.pairPath(path)?.overlay;
@@ -98,9 +116,15 @@ export class NodeTranslation {
     const pp = { original, overlay };
     if (original !== overlay) {
       const widened = new Set(fo?.edits.map((e) => e.node) ?? []);
-      pairTrees(original, overlay, widened, (o, v) => {
-        this.toOverlay.set(o, v);
-        this.toOriginal.set(v, o);
+      pairTrees(original, overlay, widened, {
+        pair: (o, v) => {
+          this.toOverlay.set(o, v);
+          this.toOriginal.set(v, o);
+        },
+        shorthandValue: (o, v) => {
+          this.shorthandValues.set(o, v);
+          this.toOriginal.set(v, o.name);
+        },
       });
     }
     this.paired.set(path, pp);
@@ -129,15 +153,26 @@ function trailingCopy(v: ts.Node): ts.Node | null {
   return b.right;
 }
 
-/** Walks `o` and `v` in step (iteratively: trees can be deep), calling
- * `pair` for each counterpart. `widened`: the original nodes the rewrite
+/** What pairTrees finds: each counterpart, and the trailing copy of each
+ * widened shorthand. */
+export interface Pairing {
+  pair(o: ts.Node, v: ts.Node): void;
+  shorthandValue(o: ts.ShorthandPropertyAssignment, v: ts.Node): void;
+}
+
+/** Walks `o` and `v` in step (iteratively: trees can be deep), telling
+ * `to` each counterpart. `widened`: the original nodes the rewrite
  * replaced. */
-export function pairTrees(o: ts.Node, v: ts.Node, widened: ReadonlySet<ts.Node>, pair: (o: ts.Node, v: ts.Node) => void): void {
+export function pairTrees(o: ts.Node, v: ts.Node, widened: ReadonlySet<ts.Node>, to: Pairing): void {
   const stack: [ts.Node, ts.Node][] = [[o, v]];
   while (stack.length > 0) {
     const [a, b] = stack.pop()!;
+    if (ts.isShorthandPropertyAssignment(a) && widened.has(a.name)) {
+      pairShorthand(a, b, stack, to);
+      continue;
+    }
     if (a.kind !== b.kind) throw new ShapeMismatch(a, `${ts.SyntaxKind[a.kind]} against ${ts.SyntaxKind[b.kind]}`);
-    pair(a, b);
+    to.pair(a, b);
     const ca = children(a);
     const cb = children(b);
     if (ca.length !== cb.length) throw new ShapeMismatch(a, `${ca.length} children against ${cb.length}`);
@@ -152,4 +187,17 @@ export function pairTrees(o: ts.Node, v: ts.Node, widened: ReadonlySet<ts.Node>,
       stack.push([x, y]);
     }
   }
+}
+
+/** A widened shorthand and its rewrite: the same children (JSDoc, the
+ * name), then the rewrite's value. */
+function pairShorthand(a: ts.ShorthandPropertyAssignment, b: ts.Node, stack: [ts.Node, ts.Node][], to: Pairing): void {
+  const ca = children(a);
+  const cb = children(b);
+  const value = cb.pop();
+  const copy = ts.isPropertyAssignment(b) && value === b.initializer ? trailingCopy(value) : null;
+  if (copy === null || copy.kind !== a.name.kind || ca.length !== cb.length) throw new ShapeMismatch(a, "a widened shorthand without its rewrite");
+  to.pair(a, b);
+  to.shorthandValue(a, copy);
+  for (let i = 0; i < ca.length; i++) stack.push([ca[i]!, cb[i]!]);
 }

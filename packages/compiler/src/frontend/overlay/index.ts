@@ -19,7 +19,7 @@ import { installDtsBridge } from "../dts-bridge.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import { OverlayChecker } from "./checker.js";
 import { errorKeys, newErrors, putBackFor } from "./put-back.js";
-import { rewritableWhy, rewriteFile, type FileOverlay } from "./rewrite.js";
+import { readsOver, rewritableWhy, rewriteFile, type FileOverlay } from "./rewrite.js";
 import { NodeTranslation, ShapeMismatch } from "./translate.js";
 
 /** What the overlay did, for the build's report and the put-back audit
@@ -73,33 +73,23 @@ export function buildOverlay(
     if (why === null) candidates.push(r);
     else kept[why] = (kept[why] ?? 0) + 1;
   }
-  // Only the outermost of nested reads (`o.a` inside `o.a.s`) is widened:
-  // the inner one is copied with it, and keeps its narrowing.
-  const outer = new Set(candidates);
-  let nested = 0;
-  for (const r of candidates) {
-    for (let a = r.parent; a !== undefined; a = a.parent) {
-      if (outer.has(a)) {
-        outer.delete(r);
-        nested++;
-        break;
-      }
-    }
-  }
-  if (nested > 0) kept["inside a widened read"] = nested;
+  const remaining = new Set(candidates);
   const stats: OverlayStats = { stale: stale.length, widened: 0, putBack: 0, putBackByLowering: 0, kept, rounds: 0 };
   for (const r of keptByLowering) {
-    if (outer.delete(r)) {
+    if (remaining.delete(r)) {
       stats.putBack++;
       stats.putBackByLowering++;
     }
   }
-  if (outer.size === 0) return { overlay: null, stats };
+  let widened = toWiden(remaining);
+  if (widened.size === 0) return { overlay: null, stats };
 
-  const widened = new Set(outer);
   const baseline = errorKeys(program);
   let current: { q: ts.Program; overlays: Map<string, FileOverlay>; nodes: NodeTranslation } | null = null;
-  while (widened.size > 0) {
+  for (;;) {
+    // A read left out for one put back has its turn now.
+    widened = toWiden(remaining);
+    if (widened.size === 0) break;
     const overlays = rewriteAll(widened);
     const q = program.overlay(new Map([...overlays].map(([path, fo]) => [path, fo.text])));
     stats.rounds++;
@@ -130,6 +120,7 @@ export function buildOverlay(
     }
   }
   stats.widened = widened.size;
+  if (remaining.size > widened.size) kept["on a widened read's chain"] = remaining.size - widened.size;
   if (current === null) return { overlay: null, stats };
 
   const { q, nodes } = current;
@@ -159,8 +150,24 @@ export function buildOverlay(
   };
 
   function putBack(r: ts.Node): void {
-    if (widened.delete(r)) stats.putBack++;
+    if (remaining.delete(r)) stats.putBack++;
   }
+}
+
+/** The reads of `remaining` to widen: none inside another. Of the reads on
+ * one access chain (`x` and `x.s`, `x` and `x?.n`), the one nearest the
+ * root: assigning it forgets the narrowings of everything under it, and its
+ * copy takes the chain, where widening `x.s` would leave `x` narrowed. So
+ * for an index (`a[x]` and `x`): TypeScript matches an access by its key's
+ * name, which the rewrite of `x` is not. Any other read inside a read to
+ * widen is left out: the rewrite copies it as it is. */
+function toWiden(remaining: ReadonlySet<ts.Node>): Set<ts.Node> {
+  const out = new Set(remaining);
+  for (const r of remaining) for (const over of readsOver(r)) out.delete(over);
+  for (const r of [...out]) {
+    for (let a = r.parent; a !== undefined; a = a.parent) if (out.has(a)) out.delete(r);
+  }
+  return out;
 }
 
 /** Every changed file's overlay, by path. */

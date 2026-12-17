@@ -76,7 +76,8 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 
   /** True when `expr` is the tail of an optional chain the STATIC chain
    * machinery should short-circuit whole: an unhandled deeper `?.` whose
-   * guarded receiver lowers as a unit-armed union. Dyn ('unknown') and
+   * guarded receiver lowers as a union, or as a plain value that can hold
+   * its slot's undefined. Dyn ('unknown') and
    * island ('any') receivers answer their tails through their own
    * undefined-propagating reads and stay out; never-nullish receivers fold
    * at the token's own entry. */
@@ -88,9 +89,8 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     // slot's undefined, and the whole tail short-circuits with it.
     if (recvT !== null && recvT !== undefined &&
         (recvT.kind === "string" || recvT.kind === "array" || recvT.kind === "record" || recvT.kind === "object" || recvT.kind === "f64" || recvT.kind === "bool")) return true;
-    if (recvT?.kind !== "union") return false;
-    const def = L.unions.get(recvT.unionId);
-    return !!def && def.arms.some(isUnitType);
+    // So can a union's, with or without a null or undefined arm.
+    return recvT?.kind === "union";
   }
 
   /** True when an EARLIER step of this access chain carries `?.` — JS
