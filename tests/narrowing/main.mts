@@ -4,7 +4,7 @@ import { parseArgs } from "node:util";
 
 // Dynamic, so this module and the CommonJS-resolved .ts modules next to it load under tsx alike.
 const { BUILT_COMPILER, judgeAll } = (await import("./pool.js")) as typeof import("./pool.js");
-const { SWEEP_NAMES, digest, programsOf } = (await import("./sweeps.js")) as typeof import("./sweeps.js");
+const { SWEEP_NAMES, digest, programsOf, seededPrograms } = (await import("./sweeps.js")) as typeof import("./sweeps.js");
 const { compare, readTable, tally, writeTable } = (await import("./table.js")) as typeof import("./table.js");
 const { CLASSES, UNRECORDABLE } = (await import("./classify.js")) as typeof import("./classify.js");
 const { sourceDigest, staleBuild } = (await import("./build.js")) as typeof import("./build.js");
@@ -12,13 +12,14 @@ type Sweep = import("./sweeps.js").Sweep;
 type Verdict = import("./classify.js").Verdict;
 type Class = import("./classify.js").Class;
 
-const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--compiler module] [--overlay]
+const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--compiler module] [--overlay] [--seeds from-to]
   check         build and run the programs and compare with the tables: exit 1 on any difference
   gate          the same, but only a regression fails: something right became anything else, anything became wrong,
                 a trap, a crash or a timeout, or a program or row is missing, new or changed. With --overlay a right
                 program that now stops or refuses by name is LOST: printed and counted, not failed (unit N3's measure:
                 nothing right becomes wrong or a trap)
-  run           print the results, without comparing
+  run           print the results, without comparing; with --seeds 1000-5999, of the random programs of those seeds,
+                which no table holds
   record <log>  write the tables from the output of a whole run or check
   assert        build in narrowing assert mode (unit N1) and run: exit 1 if any check fires (a read the analysis
                 proved fresh was not what it was narrowed to: a write the analysis
@@ -31,7 +32,7 @@ Sweeps: ${SWEEP_NAMES.join(", ")}. Needs a build (pnpm -r build) of these source
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { sweep: { type: "string" }, filter: { type: "string" }, compiler: { type: "string" }, overlay: { type: "boolean" } },
+  options: { sweep: { type: "string" }, filter: { type: "string" }, compiler: { type: "string" }, seeds: { type: "string" }, overlay: { type: "boolean" } },
 });
 const [command = "help", argument] = positionals;
 const sweeps = values.sweep === undefined ? SWEEP_NAMES : (values.sweep.split(",") as Sweep[]);
@@ -42,6 +43,8 @@ function fail(message: string): never {
   process.exit(2);
 }
 if (unknown !== undefined) fail(`no sweep is named ${unknown}\n${HELP}`);
+const seeds = values.seeds === undefined ? null : /^(\d+)-(\d+)$/.exec(values.seeds);
+if (values.seeds !== undefined && (seeds === null || command !== "run" || (values.sweep ?? "random") !== "random")) fail(`--seeds from-to is for run, of the random sweep\n${HELP}`);
 
 async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number> {
   const started = Date.now();
@@ -57,8 +60,8 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
   let failures = 0;
   let lost = 0;
   let total = 0;
-  for (const name of sweeps) {
-    const all = programsOf(name);
+  for (const name of seeds === null ? sweeps : (["random"] as const)) {
+    const all = seeds === null ? programsOf(name) : seededPrograms(Number(seeds[1]), Number(seeds[2]));
     const filter = values.filter === undefined ? null : new RegExp(values.filter);
     const programs = filter === null ? all : new Map([...all].filter(([n]) => filter.test(n)));
     if (programs.size === 0) continue;

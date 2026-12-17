@@ -19,6 +19,7 @@
 import type * as ts from "../ts7/adapter.js";
 import type { IrExpr, NarrowingAssertMark } from "../../ir/nodes.js";
 import type { NarrowingFacts, Verdict } from "../narrowing/index.js";
+import { ExactChecks } from "./narrowing-exact.js";
 import type { CheckedReads } from "./narrowing-checked.js";
 
 /** What assert mode saw, counted by source read (a generic body lowered
@@ -52,13 +53,19 @@ export class NarrowingAssert implements CheckedReads {
   private readonly verdicts = new Map<ts.Node, Verdict>();
   private readonly validated = new Set<ts.Node>();
   private readonly raw = new Set<ts.Node>();
+  /** The asserted reads' checks. */
+  readonly exact: ExactChecks;
 
   constructor(
     private readonly facts: NarrowingFacts,
     /** Mark each bridge with its verdict (assert mode); off, the bridge is
      * left as built and only the checked residual is checked. */
     private readonly marks = true,
-  ) {}
+    /** The reads the overlay asserts (N4c). */
+    asserted: ReadonlySet<ts.Node> = new Set(),
+  ) {
+    this.exact = new ExactChecks(asserted);
+  }
 
   /** Assert mode's instance: its bridges carry the verdict. */
   get marksBridges(): boolean {

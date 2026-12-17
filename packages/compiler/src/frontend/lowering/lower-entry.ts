@@ -7,6 +7,7 @@ import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
+import type { Change } from "../overlay/put-back.js";
 import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
@@ -61,8 +62,10 @@ export function lowerToIr(
   // pass below lowers the overlay's program. A lowering that refuses what
   // the widened reads made of the code lowers again with the reads behind
   // its refusals put back (unit N4, §5.2 of
-  // docs/design/narrowing-after-calls.md): each round puts back at least
-  // one read, so the rounds end, at the latest with every read put back.
+  // docs/design/narrowing-after-calls.md), and so does one without the exact
+  // check an asserted read is owed (N4c), with that assertion dropped: each
+  // round puts back, asserts or drops at least one read, so the rounds end,
+  // at the latest with every read put back.
   let narrowing = setUpNarrowing(program, options);
   // --dynamic: modules reachable only through dynamic import() of the
   // program's own files join the compiled graph here, ONCE, before any
@@ -89,15 +92,15 @@ export function lowerToIr(
     }
   }
   for (;;) {
-    let back: ts.Node[] = [];
+    let change: Change | null;
     try {
-      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
-      if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
-      if (back.length === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
+      const { result: r, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
+      change = r.module === null ? narrowing.changeFor(r.diagnostics) : unchecked.length > 0 ? { back: [], assert: [], drop: unchecked } : null;
+      if (change === null) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
       narrowing.dispose();
     }
-    narrowing = narrowing.next(back);
+    narrowing = narrowing.next(change);
   }
 }
 
@@ -107,7 +110,7 @@ function lowerSetUp(
   moduleOrder: ts.SourceFile[],
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
-): LowerResult {
+): { result: LowerResult; unchecked: ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
   // The one dynamic world (units U1a/U1b): `any`, `unknown` and `object`
@@ -144,6 +147,7 @@ function lowerSetUp(
         keyedLive,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
+        narrowingAsserted: narrowing.asserted,
         sharedDynamic,
         startupCrash,
         dynArmSites,
@@ -195,7 +199,9 @@ function lowerSetUp(
     }
   };
   const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
-  if (options.coverage !== true) return result;
+  // Before the remainder, which asks about code the module does not have.
+  const unchecked = result.module === null ? [] : narrowing.unchecked(result.module, emit.narrowingAssert);
+  if (options.coverage !== true || unchecked.length > 0) return { result, unchecked };
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
     remainder: true,
@@ -214,5 +220,5 @@ function lowerSetUp(
     [emit.runtimeFences, remainder.runtimeFences],
     [...result.diagnostics, ...rem.diagnostics],
   );
-  return { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } };
+  return { unchecked, result: { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } } };
 }

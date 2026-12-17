@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { naturalPrograms, replacedPrograms, writerPrograms, type Program } from "./cross.js";
-import { randomPrograms } from "./random.js";
+import { randomProgram, randomPrograms } from "./random.js";
 import { slotPrograms } from "./slots.js";
 import { writerNodePrograms } from "./writer-nodes.js";
 
@@ -37,6 +37,16 @@ export function programsOf(sweep: Sweep): Map<string, Program> {
   const programs = new Map<string, Program>();
   for (const p of SWEEPS[sweep]()) {
     if (programs.has(p.name)) throw new Error(`${sweep}: two programs are named ${p.name}`);
+    programs.set(p.name, p);
+  }
+  return programs;
+}
+
+/** The random programs of the seeds `from` to `to`: the sweep's, and any past it. */
+export function seededPrograms(from: number, to: number): Map<string, Program> {
+  const programs = new Map<string, Program>();
+  for (let seed = from; seed <= to; seed++) {
+    const p = randomProgram(seed);
     programs.set(p.name, p);
   }
   return programs;

@@ -36,6 +36,10 @@
  * a `const`, an import or a `readonly` member is not assignable, and is
  * widened all the same (probed: 2588, 2632, 2540).
  *
+ * A read that lost its narrowing to a widened one before it (lost-reads.ts)
+ * is written with the type the original gives it, `(x as N)`, and a
+ * shorthand of it `{ x: (x as N) }`.
+ *
  * A read is widened only where the rewrite keeps the tree's shape and the
  * assignment is one TypeScript reads as forgetting (rewritableWhy); every
  * other stale read keeps its narrowing and is checked at run time (the
@@ -74,6 +78,8 @@ export interface FileOverlay {
   readonly file: ts.SourceFile;
   readonly text: string;
   readonly edits: readonly Edit[];
+  /** The reads written as an assertion, `(x as N)`. */
+  readonly asserted: ReadonlySet<ts.Node>;
   /** The original's text in the overlay's, in order: together the whole
    * original, the last one (perhaps empty) ending both texts. */
   readonly verbatim: readonly Verbatim[];
@@ -162,6 +168,14 @@ function evolvingVariable(id: ts.Identifier, checker: ts.TypeChecker): boolean {
   return false;
 }
 
+/** Can `read` be written `(x as N)` in place? Not where it cannot be
+ * widened, not in a JavaScript file (no `as`), and not for a link inside an
+ * optional chain, which the parentheses would end. */
+export function assertable(read: ts.Node, checker: ts.TypeChecker): boolean {
+  if (isJsFile(read.getSourceFile()) || rewritableWhy(read, checker) !== null) return false;
+  return (read.flags & ts.NodeFlags.OptionalChain) === 0 || chainEnd(read) === read;
+}
+
 /** The outermost node of the optional chain `n` heads or is a link of, or
  * `n` when there is none. `a?.b!.c` is one chain: a `!` between links
  * belongs to it, one after the last does not. */
@@ -229,16 +243,18 @@ export function readsOver(read: ts.Node): ts.Node[] {
 }
 
 /** The overlay text of `file` with `reads` (disjoint, none inside another)
- * widened. */
-export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): FileOverlay {
+ * widened, and each read of `asserted` (none of them in `reads`) asserted
+ * to the type of its text. */
+export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], asserted: ReadonlyMap<ts.Node, string> = new Map()): FileOverlay {
   const js = isJsFile(file);
-  // An edit inside another's copy comes after it.
-  const todo = reads
-    .map((read) => {
-      const node = copyTarget(read);
-      return { read, node, start: node.getStart(file), end: node.end };
-    })
-    .sort((a, b) => a.start - b.start || b.end - a.end);
+  // An edit inside another's copy comes after it; an assertion of the very
+  // node a copy takes is inside that copy.
+  const todo = [
+    ...reads.map((read) => ({ read, node: copyTarget(read), as: null as string | null })),
+    ...[...asserted].map(([read, as]) => ({ read, node: read, as: as as string | null })),
+  ]
+    .map((e) => ({ ...e, start: e.node.getStart(file), end: e.node.end }))
+    .sort((a, b) => a.start - b.start || b.end - a.end || Number(a.as !== null) - Number(b.as !== null));
   const text = file.text;
   const parts: string[] = [];
   const edits: Edit[] = [];
@@ -258,9 +274,9 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): Fil
   const write = (from: number, to: number): void => {
     let at = from;
     while (next < todo.length && todo[next]!.start < to) {
-      const { read, node, start, end } = todo[next]!;
-      const after = todo[++next];
-      if (start < at || end > to || (after !== undefined && after.start < read.end)) {
+      const { read, node, as, start, end } = todo[next++]!;
+      const inside = (e: (typeof todo)[number]): boolean => e.as === null && e.start < read.end;
+      if (start < at || end > to || (as === null && todo.slice(next).some(inside))) {
         throw new Error(`narrowing overlay: overlapping widened reads in ${file.fileName} at ${start}`);
       }
       if (start > at) keep(at, start);
@@ -271,6 +287,13 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): Fil
         insert(`${r}: `);
       }
       anchors.set(out, start);
+      if (as !== null) {
+        insert("(");
+        write(start, end);
+        insert(` as ${as})`);
+        at = end;
+        continue;
+      }
       anchors.set(out + 1, start);
       insert(js ? `((${r} = /** @type {any} */ (${r})), ` : `((${r} = ${r} as any), `);
       const copyStart = out;
@@ -284,7 +307,7 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[]): Fil
     if (to > at || to === text.length) keep(at, to);
   };
   write(0, text.length);
-  return { file, text: parts.join(""), edits, verbatim, anchors };
+  return { file, text: parts.join(""), edits, asserted: new Set(asserted.keys()), verbatim, anchors };
 }
 
 export function isJsFile(file: ts.SourceFile): boolean {

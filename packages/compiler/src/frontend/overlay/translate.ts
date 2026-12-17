@@ -13,6 +13,9 @@
  * type). What a shorthand has besides is its value's symbol, which the copy
  * answers (shorthandValueOf).
  *
+ * An asserted read, `(x as N)`, pairs with the `x` inside, and its type is
+ * asked of the whole (assertionOf).
+ *
  * A file the overlay did not change is normally the same client object in
  * both programs (the client's source-file cache shares unchanged content),
  * and its nodes are their own counterparts. Any other pair of files is
@@ -46,6 +49,9 @@ export class NodeTranslation {
   /** The trailing copy of each widened shorthand, by the original
    * shorthand. */
   private readonly shorthandValues = new Map<ts.Node, ts.Node>();
+  /** The assertion around each asserted read's counterpart, by the original
+   * read, and by its name where it is a member access. */
+  private readonly assertions = new Map<ts.Node, ts.Node>();
   /** Changed files' overlays, by path. */
   private readonly overlays = new Map<string, FileOverlay>();
   private readonly paired = new Map<string, PathPair>();
@@ -97,6 +103,13 @@ export class NodeTranslation {
     return this.shorthandValues.get(node);
   }
 
+  /** The overlay's `(x as N)` of an asserted read (an original node, or the
+   * name of one), or undefined. */
+  assertionOf(node: ts.Node): ts.Node | undefined {
+    this.pairPath(node.getSourceFile().fileName);
+    return this.assertions.get(node);
+  }
+
   /** The overlay's file at a path the original program holds. */
   overlayFile(path: string): ts.SourceFile | undefined {
     return this.pairPath(path)?.overlay;
@@ -116,7 +129,7 @@ export class NodeTranslation {
     const pp = { original, overlay };
     if (original !== overlay) {
       const widened = new Set(fo?.edits.map((e) => e.node) ?? []);
-      pairTrees(original, overlay, widened, {
+      pairTrees(original, overlay, { widened, asserted: fo?.asserted ?? new Set() }, {
         pair: (o, v) => {
           this.toOverlay.set(o, v);
           this.toOriginal.set(v, o);
@@ -124,6 +137,10 @@ export class NodeTranslation {
         shorthandValue: (o, v) => {
           this.shorthandValues.set(o, v);
           this.toOriginal.set(v, o.name);
+        },
+        assertion: (o, v) => {
+          this.assertions.set(o, v);
+          if (ts.isPropertyAccessExpression(o)) this.assertions.set(o.name, v);
         },
       });
     }
@@ -153,22 +170,35 @@ function trailingCopy(v: ts.Node): ts.Node | null {
   return b.right;
 }
 
-/** What pairTrees finds: each counterpart, and the trailing copy of each
- * widened shorthand. */
+/** The read in an asserted read's overlay text, `(x as N)`. */
+function assertedRead(v: ts.Node): ts.Node | null {
+  return ts.isParenthesizedExpression(v) && ts.isAsExpression(v.expression) ? v.expression.expression : null;
+}
+
+/** The original nodes the rewrite replaced: those with a widened read's
+ * copy, and the asserted reads. */
+export interface Rewritten {
+  readonly widened: ReadonlySet<ts.Node>;
+  readonly asserted: ReadonlySet<ts.Node>;
+}
+
+/** What pairTrees finds: each counterpart, the read in each rewritten
+ * shorthand's value, and the assertion around each asserted read. */
 export interface Pairing {
   pair(o: ts.Node, v: ts.Node): void;
   shorthandValue(o: ts.ShorthandPropertyAssignment, v: ts.Node): void;
+  assertion(o: ts.Node, v: ts.Node): void;
 }
 
 /** Walks `o` and `v` in step (iteratively: trees can be deep), telling
- * `to` each counterpart. `widened`: the original nodes the rewrite
- * replaced. */
-export function pairTrees(o: ts.Node, v: ts.Node, widened: ReadonlySet<ts.Node>, to: Pairing): void {
+ * `to` each counterpart. */
+export function pairTrees(o: ts.Node, v: ts.Node, rewritten: Rewritten, to: Pairing): void {
+  const { widened, asserted } = rewritten;
   const stack: [ts.Node, ts.Node][] = [[o, v]];
   while (stack.length > 0) {
     const [a, b] = stack.pop()!;
-    if (ts.isShorthandPropertyAssignment(a) && widened.has(a.name)) {
-      pairShorthand(a, b, stack, to);
+    if (ts.isShorthandPropertyAssignment(a) && (widened.has(a.name) || asserted.has(a.name))) {
+      pairShorthand(a, b, asserted.has(a.name), stack, to);
       continue;
     }
     if (a.kind !== b.kind) throw new ShapeMismatch(a, `${ts.SyntaxKind[a.kind]} against ${ts.SyntaxKind[b.kind]}`);
@@ -184,19 +214,26 @@ export function pairTrees(o: ts.Node, v: ts.Node, widened: ReadonlySet<ts.Node>,
         if (copy === null) throw new ShapeMismatch(x, "a widened read without its rewrite");
         y = copy;
       }
+      if (asserted.has(x)) {
+        const read = assertedRead(y);
+        if (read === null) throw new ShapeMismatch(x, "an asserted read without its assertion");
+        to.assertion(x, y);
+        y = read;
+      }
       stack.push([x, y]);
     }
   }
 }
 
-/** A widened shorthand and its rewrite: the same children (JSDoc, the
+/** A widened or asserted shorthand and its rewrite: the same children (JSDoc, the
  * name), then the rewrite's value. */
-function pairShorthand(a: ts.ShorthandPropertyAssignment, b: ts.Node, stack: [ts.Node, ts.Node][], to: Pairing): void {
+function pairShorthand(a: ts.ShorthandPropertyAssignment, b: ts.Node, asserted: boolean, stack: [ts.Node, ts.Node][], to: Pairing): void {
   const ca = children(a);
   const cb = children(b);
   const value = cb.pop();
-  const copy = ts.isPropertyAssignment(b) && value === b.initializer ? trailingCopy(value) : null;
-  if (copy === null || copy.kind !== a.name.kind || ca.length !== cb.length) throw new ShapeMismatch(a, "a widened shorthand without its rewrite");
+  const copy = ts.isPropertyAssignment(b) && value === b.initializer ? (asserted ? assertedRead(value) : trailingCopy(value)) : null;
+  if (copy === null || copy.kind !== a.name.kind || ca.length !== cb.length) throw new ShapeMismatch(a, "a rewritten shorthand without its rewrite");
+  if (asserted) to.assertion(a.name, value!);
   to.pair(a, b);
   to.shorthandValue(a, copy);
   for (let i = 0; i < ca.length; i++) stack.push([ca[i]!, cb[i]!]);
