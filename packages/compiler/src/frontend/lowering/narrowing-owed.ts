@@ -194,8 +194,10 @@ export function uncheckedReads(L: Lowerer, module: IrModule): ts.Node[] {
   if (open.length === 0) return [];
   const has = new Set<string>();
   const there = new Set<ts.Node>();
+  const seen = new Set<object>();
   const visit = (v: unknown): void => {
-    if (v === null || typeof v !== "object") return;
+    if (v === null || typeof v !== "object" || seen.has(v)) return;
+    seen.add(v);
     if (Array.isArray(v)) return v.forEach(visit);
     const n = v as { kind?: string; loc?: SrcLoc; callee?: unknown; checked?: unknown };
     const loc = n.loc;

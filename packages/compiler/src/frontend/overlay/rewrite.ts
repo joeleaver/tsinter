@@ -145,6 +145,14 @@ function evolvingVariable(id: ts.Identifier, checker: ts.TypeChecker): boolean {
   return false;
 }
 
+/** The assignment that widens `read` (its text: `r`). In JavaScript an
+ * assignment to a member can declare it (`this.x = …`, `F.x = …`), and the
+ * member would be `any` as well. One in a pattern never does. */
+function widening(read: ts.Node, r: string, js: boolean): string {
+  if (!js) return `${r} = ${r} as any`;
+  return ts.isIdentifier(read) ? `${r} = /** @type {any} */ (${r})` : `[${r}] = /** @type {any} */ (${r})`;
+}
+
 /** The overlay text of `file` with `reads` (disjoint, none inside another)
  * widened, each at its normal place (placeOf) unless `places` has another.
  *
@@ -172,7 +180,7 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], plac
       const g = gap(place.at);
       g.semicolon ||= place.semicolon;
       const r = textOf(read);
-      g.statements.push(js ? `${r} = /** @type {any} */ (${r});` : `${r} = ${r} as any;`);
+      g.statements.push(`${widening(read, r, js)};`);
       continue;
     }
     const start = place.node.getStart(file);
@@ -234,7 +242,7 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], plac
       }
       anchors.set(out, start);
       anchors.set(out + 1, start);
-      insert(js ? `((${r} = /** @type {any} */ (${r})), ` : `((${r} = ${r} as any), `);
+      insert(`((${widening(read, r, js)}), `);
       const copyStart = out;
       const index = edits.length;
       edits.push({ read, node, start, end, overlayStart, copyStart, copyEnd: copyStart });

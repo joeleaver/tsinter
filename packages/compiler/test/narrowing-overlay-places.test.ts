@@ -31,9 +31,9 @@ function rooted(n: ad.Node): boolean {
 function widenable(sf: ad.SourceFile, checker: ad.TypeChecker, name?: string): ad.Node[] {
   const out: ad.Node[] = [];
   ad.walkPreorder(sf, (n) => {
+    // What a comment declares is not in the text (what it casts is).
+    if (!ad.isExpression(n) && (n.flags & ad.NodeFlags.Reparsed) !== 0) return "skip";
     if (n === sf || !isReferenceRead(n) || !rooted(n) || rewritableWhy(n, checker) !== null) return undefined;
-    // What the parser made of a comment is not in the text.
-    if ((n.flags & ad.NodeFlags.Reparsed) !== 0) return undefined;
     if (name !== undefined && !(ad.isIdentifier(n) && n.text === name)) return undefined;
     out.push(n);
     return "skip";

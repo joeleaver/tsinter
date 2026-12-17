@@ -41,6 +41,9 @@ export interface Place {
   id: string;
   /** The reads that must keep their narrowing: the operator needs it. */
   putBack?: number;
+  /** Wrong with the switch off, whatever its last line: it trusts a stale
+   * class narrowing there. */
+  overlayOnly?: true;
   src(last: string): string;
 }
 
@@ -144,4 +147,28 @@ export const JS_PLACES: Place[] = [
   { id: "js-body", src: jsWithin("put()\n  if (s)\n    /** @param {number} a the number */\n    x.add = (a) => a + 1\n  console.log(x.n, x.add(4))") },
   { id: "js-angles", src: jsWithin("put()\n  console.log(1 < 2, /** @type {number} */ (3) > x.n)\n  const c = 3\n  console.log(1 < 2, c > x.n, /** @type {number} */ (c) >> x.n)") },
   { id: "js-same-start", src: jsWithin("put()\n  x.l.filter((v) => v < 3).length > x.n ? console.log(1) : console.log(2)") },
+  // An assignment to a member can declare it: the rewrite's must not.
+  { id: "js-member", overlayOnly: true, src: (last) => `class B { n = 1 }
+class D1 extends B { a = 1 }
+class D2 extends B { constructor() { super(); this.n = 2 } }
+class H {
+  constructor() {
+    /** @type {B} */
+    this.x = new D1()
+    /** @type {"a" | "b"} */
+    this.s = "a"
+  }
+  put() { this.x = new D2(); this.s = "b" }
+  go() {
+    if (this.x instanceof D1 && this.s === "a") {
+      this.put()
+      /** Set it. */
+      this.x.n = this.x.n + 1
+      const x = this.x, s = this.s
+      ${last}
+      console.log(x.n)
+    }
+  }
+}
+new H().go()` },
 ];

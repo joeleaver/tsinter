@@ -117,7 +117,7 @@ const STOPS: Row[] = [
   { id: "record", src: `if (u.t === "a") { put(); log("before"); log(lo < hi, hi > u.n) }`, fence: { stdout: "before\n", text: /'u' was narrowed to/ } },
   { id: "dynamic-boolean", src: `let v: unknown = true\nconst f = (w: unknown): void => { v = w }\nif (typeof v === "boolean") {\n  f(false)\n  log(lo)\n  v ? log(1) : log(2)\n  f("x")\n  log(hi)\n  v ? log(1) : log(2)\n}`, fence: { stdout: "1\n2\n3\n", text: /'v' was narrowed to 'boolean'/ } },
   // Nothing tells the members of P apart but a property's value.
-  { id: "one-layout", src: `type P = { k: "a"; v: number } | { k: "b"; v: number }\nlet p = { k: "a", v: 1 } as P\nconst f = (): void => { p = { k: "b", v: 2 } }\nif (p.k === "a") { f(); log(lo < hi, hi > p.v) }`, refuses: /^SC1090$/ },
+  { id: "one-layout", src: `type P = { k: "a"; v: number } | { k: "b"; v: number }\nlet p = { k: "a", v: 1 } as P\nconst f = (): void => { p = { k: "b", v: 2 } }\nif (p.k === "a") { f(); log(lo < hi, hi > p.v) }`, refuses: /^SC1090$/, refusesWith: /^checking a narrowed variable again/ },
   { id: "one-layout-uncalled", src: `type P = { k: "a"; v: number } | { k: "b"; v: number }\nlet p = { k: "a", v: 1 } as P\nconst f = (): void => { p = { k: "b", v: 2 } }\nfunction never(): void { if (p.k === "a") { f(); log(lo < hi, hi > p.v) } }\nlog("done")` },
   // Not replaced, or by a value of the same type: right.
   { id: "same", src: `const again = (): void => { x = new D1(); s = "a" }\nif (x instanceof D1 && s === "a") { \n  again()\n  s.length === 1 && log(lo < hi, hi > x.n)\n  log(x.n, o[s])\n}` },

@@ -267,7 +267,8 @@ discriminant test or `switch` narrows again. Probed on tsgo for locals, paramete
 
 Lowering still walks the **original** tree. `CheckerFacade` translates a node to its counterpart (same shape,
 shifted positions) and answers from the second program only, so no type is ever mixed between the two, and
-positions, stack traces, `fn.toString()` and names are the original's. JS files use `/** @type {any} */(x)`;
+positions, stack traces, `fn.toString()` and names are the original's. JS files use `/** @type {any} */(x)`,
+and `[this.x] = …` for a member, which a plain assignment would declare as `any` there;
 a compound assignment's target (`x += 1`) is not rewritten, and is residual. (As built, the copy takes the
 read's whole access chain, `!` and optional links included, and a shorthand `{ x }` is written out as a property:
 "N3 as built" in §5.3.)
@@ -340,9 +341,10 @@ kind. A value of another type stops the program (SC1100, S122).
 tested. That is a narrowing to some of several members a union gives one tag (object types of one layout, told
 apart only by a property; type arguments), to an object type that is no plain class, or of a value that is
 dynamic to anything but a whole primitive type. With the rules it takes a `<`, an operator ending in `>` whose
-right side is the stale read, and between the two a use that needs the same variable narrowed:
-`f(a < b, o[p.k] > p.v)`, where `o` has a property for only some members of `p`'s union. A test of a union's members by their
-properties would lift it.
+right side is the stale read, and on that operator's left both a use that needs the same variable narrowed and
+something that then replaces it, in an expression that reads as a type: `f(a < b, o[p.key] > p.v)`, with `key` a
+getter that replaces `p`. Such a program can be right with the overlay off. A test of a union's members by their
+properties would lift the refusal.
 
 `await x` at the top of a script file (no import or export) parses as two statements once it is `await (…)`; the
 original is refused already (SC0001).

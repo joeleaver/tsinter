@@ -55,14 +55,32 @@ if (p.k === "a") {
   put()
   ${use}
 }`;
+const BOXES = `class Box<K extends "a" | "b"> {
+  k: K
+  v: number
+  constructor(k: K, v: number) { this.k = k; this.v = v }
+  get key(): K { put(); return this.k }
+}
+let p = new Box("a", 1) as Box<"a"> | Box<"b">
+function put(): void { p = new Box("b", 2) }
+const only = { a: 5 }
+const lo = 1, hi = 3
+const f = (a: boolean, b: boolean): void => { console.log(a, b) }
+if (p.k === "a") f(lo < hi, only[p.key] > p.v)`;
 const EARLY: Row[] = [
   // No `>` closes the `<` (a call is no type): the read's own chain will do.
   { id: "early-own-chain", src: early("f(lo < hi, one(p) > p.v)"), narrowingOverlay: true },
-  // It does, and nothing tells the members of P apart once it is compiled.
-  { id: "early-unchecked", src: early("f(lo < hi, only[p.k] > p.v)"), narrowingOverlay: true, refuses: /^SC1090$/ },
+  // It does, but nothing replaced p since it was read there: p.v is no
+  // stale read of its own.
+  { id: "early-fresh", src: early("f(lo < hi, only[p.k] > p.v)"), narrowingOverlay: true },
+  // It does, and the getter replaces p in between. Each place that parses
+  // widens the key, which needs the narrowing, and nothing tells the two
+  // kinds of Box apart once they are compiled: the end of the chain.
+  { id: "early-refused", src: BOXES, narrowingOverlay: true, refuses: /^SC1090$/, refusesWith: /^checking a narrowed variable again/ },
+  { id: "early-refused, switch off", src: BOXES },
 ];
 
-const OFF: Row[] = [...PLACES.map((p) => ({ id: p.id, src: p.src(USE_X) })), ...JS_PLACES.map((p) => ({ id: p.id, src: p.src(USE_X), entry: "main.mjs" }))];
+const OFF: Row[] = [...PLACES.map((p) => ({ id: p.id, src: p.src(USE_X) })), ...JS_PLACES.filter((p) => p.overlayOnly !== true).map((p) => ({ id: p.id, src: p.src(USE_X), entry: "main.mjs" }))];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`places of the overlay's text (${backend})`, () => {
