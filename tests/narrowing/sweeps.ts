@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { naturalPrograms, replacedPrograms, writerPrograms, type Program } from "./cross.js";
+import { memberPrograms } from "./members.js";
 import { randomPrograms } from "./random.js";
 import { slotPrograms } from "./slots.js";
 import { writerNodePrograms } from "./writer-nodes.js";
@@ -26,6 +27,7 @@ export const SWEEPS = {
   writers: writerPrograms,
   slots: slotPrograms,
   "writer-nodes": writerNodePrograms,
+  members: memberPrograms,
   random: randomPrograms,
 } as const;
 

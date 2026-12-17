@@ -341,6 +341,41 @@ a loop body is one check.
 - **Pins.** `packages/compiler/test/wasm-narrowing-checked.test.ts`, both lanes, one row per property. Each
   property was mutated once to confirm its rows turn red.
 
+#### The member, not the layout (GH #660)
+
+A tag records which layout a value was stored in, not which member it is. Two members can share a layout (and
+then there is no union at run time at all), and a value of one can be stored in the other's by width, by an
+optional field or from a dynamic value. So a passed tag doesn't make `t: 'a'` or `m[t]` true, and the check
+above decides the member itself, on the default path as well as with the overlay.
+
+- **Which reads** (`lowering/narrowing-member.ts`). A narrowed reference read the analysis does not prove,
+  where a member the narrowing left out may be held as a kept one, and where the use derives something from
+  the narrowed type (`narrowing-use.ts`; a use it does not name counts as one). A use that takes any member
+  needs no test and gets the union's value. A field some member lacks is asked of the members that have it: a
+  value without it stops at its tag, and one that has it without its member saying so can hold any value of
+  the field's type, so there a literal counts as its string or number. The analysis runs only once such a
+  read is met.
+- **The test** (`lowering/member-test.ts`). The exact tag, then fields that tell the left-out members from
+  the kept: literals that don't overlap, nested and optional ones included, or a field only a kept member
+  promises. An absent or unknown discriminant is not the narrowed member. The value is held once and only its
+  stored fields are read, so no getter runs and nothing is evaluated twice.
+- **No field tells** (`lowering/narrowing-kept.ts`). The use asks whether the value was replaced. Each
+  activation remembers the value the tests were of: a read of the declared type remembers what it read, a
+  narrower read that finds another value gives it up, an assignment remembers what it stored. While the value
+  is relied on, every test on the path was of it, so the type is true of it. The program is lowered again
+  when it has such a use. A variable with no later write needs nothing remembered.
+- **Where a remembered value can't be relied on**, the use stops: a test held in a constant (`const is =
+  isA(this.s)`), a type taken from another reference that may have been replaced (`x === y`, `x = y`), a
+  write with no store of its own (destructuring, `for (x of …)`, `??=`), and a reference read again or written
+  inside its own test.
+- **Limits.** An object changed in place through a looser alias (`l: 'a'[]` passed as `string[]`) is the same
+  value, and is read as the member it was. A value stored under another member's tag stops at its first
+  narrowed read, replaced or not: the choice of arm at the store decides that.
+- **The analysis.** An `await` or `yield` now lets every other function's own writes happen, not only other
+  suspendable ones': the function that started an async closure runs on while it is suspended.
+- **Pins.** `packages/compiler/test/narrowing-member.test.ts`, `narrowing-kept.test.ts` (both lanes, overlay
+  off and on) and `member-test.test.ts`; the `members` sweep in `tests/narrowing`.
+
 #### N3 as built
 
 `CompileOptions.narrowingOverlay` (internal until N4; the WasmGC lanes only, SC3001 elsewhere) turns it on.

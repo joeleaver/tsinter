@@ -35,6 +35,7 @@ import { lowerJsvalBindingPattern, bindPatternTarget } from "../stmts/jsval-patt
 import { lowerVarDecl } from "../stmts/var-decl.js";
 import { isProtoLiteralDecl } from "../proto-literal/methods.js";
 import { lowerSwitch } from "../stmts/switch.js";
+import { rememberDeclared, rememberStored } from "../narrowing-kept-stores.js";
 import { lowerExprStatement } from "../stmts/expr-statement.js";
 import { lowerForOf } from "../stmts/for-of.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -154,7 +155,7 @@ export const lwStatementsPart = {
   },
 
   lowerVarStatement(stmt: ts.VariableStatement): IrStmt[] {
-    return lowerVarStatement(this, stmt);
+    return rememberDeclared(this, stmt.declarationList, lowerVarStatement(this, stmt));
   },
 
   lowerDestructuringDecl(decl: ts.VariableDeclaration, isLet: boolean): IrStmt[] {
@@ -480,7 +481,7 @@ export const lwStatementsPart = {
   },
 
   lowerExprStatement(expr: ts.Expression): IrStmt {
-    return lowerExprStatement(this, expr);
+    return rememberStored(this, expr, lowerExprStatement(this, expr));
   },
 
   lowerForOf(stmt: ts.ForOfStatement): IrStmt {

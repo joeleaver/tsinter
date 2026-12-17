@@ -2,7 +2,8 @@
  * (docs/design/narrowing-after-calls.md), decided once per build before any
  * pass constructs:
  *
- *   neither switch  no analysis; the lowering is main's.
+ *   neither switch  no analysis, unless a read needs its member tested
+ *                   (narrowing-member.ts); every other read lowers as main's.
  *   narrowingAssert the analysis' facts; every narrowing bridge is marked
  *                   for a run-time check (narrowing-assert.ts, unit N1).
  *   narrowingOverlay the analysis' facts and the overlay (frontend/overlay,
@@ -30,6 +31,9 @@ export interface NarrowingSetup {
   readonly program: ts.Program;
   /** The analysis' facts, or null when neither switch is on. */
   readonly facts: NarrowingFacts | null;
+  /** The analysis' facts whatever the switches, run when first asked: the
+   * member tests' (narrowing-member.ts). */
+  memberFacts(): NarrowingFacts;
   /** Mark every bridge for assert mode's check (narrowingAssert). */
   readonly marks: boolean;
   /** narrowingOverlay only: what the overlay did. */
@@ -50,10 +54,12 @@ export function setUpNarrowing(program: ts.Program, options: Switches): Narrowin
   const overlay = options.narrowingOverlay === true;
   const none = (): ts.Node[] => [];
   if (!assert && !overlay) {
-    return { program, facts: null, marks: false, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
+    let memo: NarrowingFacts | null = null;
+    const memberFacts = (): NarrowingFacts => (memo ??= analyzeNarrowing(program.getTypeChecker(), program.getSourceFiles()));
+    return { program, facts: null, memberFacts, marks: false, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
   }
   const facts = analyzeNarrowing(program.getTypeChecker(), program.getSourceFiles());
-  if (!overlay) return { program, facts, marks: true, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
+  if (!overlay) return { program, facts, memberFacts: () => facts, marks: true, overlayStats: undefined, putBackFor: none, next: () => setUpNarrowing(program, options), dispose: () => {} };
   return withOverlay(program, facts, assert, new Set());
 }
 
@@ -63,6 +69,7 @@ function withOverlay(program: ts.Program, facts: NarrowingFacts, assert: boolean
   return {
     program: o === null ? program : o.program,
     facts,
+    memberFacts: () => facts,
     marks: assert,
     overlayStats: built.stats,
     putBackFor: (refusals) =>

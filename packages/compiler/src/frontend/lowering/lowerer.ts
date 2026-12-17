@@ -18,6 +18,7 @@ import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
+import type { MemberNarrowings } from "./narrowing-member.js";
 import type {
   IrLocal,
   IrType,
@@ -135,6 +136,8 @@ export class Lowerer extends LowererTypeState {
   readonly keyedLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
+  /** LowererMode.memberNarrowings: the reads whose member is tested. */
+  readonly memberNarrowings: MemberNarrowings | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
    * `unknown`, `object` and JS residue are the shared island value. */
   readonly sharedDynamic: boolean;
@@ -170,6 +173,7 @@ export class Lowerer extends LowererTypeState {
     this.extrasLive = mode.extrasLive ?? new Set();
     this.keyedLive = mode.keyedLive ?? new Set();
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
+    this.memberNarrowings = mode.memberNarrowings ?? null;
     this.startupCrash = mode.startupCrash ?? null;
     this.dynArmSites = mode.dynArmSites ?? new Set();
     this.noSpec = mode.noSpec ?? new Set();

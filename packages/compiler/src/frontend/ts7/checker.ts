@@ -646,6 +646,15 @@ export class CheckerFacade {
     return this.raw.getTypeOfSymbolAtLocation(symbol, location);
   }
 
+  isTypeAssignableTo(source: Type, target: Type): boolean {
+    // Two-key query, asked only of stale narrowed reads: no memo.
+    return this.raw.isTypeAssignableTo(source, target);
+  }
+
+  getNeverType(): Type {
+    return this.raw.getNeverType();
+  }
+
   getUnknownType(): Type {
     this.unknownType ??= this.raw.getUnknownType();
     return this.unknownType;

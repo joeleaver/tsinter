@@ -117,6 +117,14 @@ function f(xs: number[]) {
     ).toEqual(["stale"]);
   });
 
+  test("a function runs on while the async closure it started is suspended", () => {
+    const body = (after: string): string => `
+const h = (x0: A | B): void => { let x = x0; const f = async () => { if (x instanceof A) { await 0; chk(x); } }; void f(); ${after} };`;
+    expect(verdicts(body("x = new B();"))).toEqual(["stale"]);
+    // Nothing but its declaration writes it.
+    expect(verdicts(body(""))).toEqual(["proven"]);
+  });
+
   test("await lets anything run", () => {
     expect(
       verdicts(`

@@ -11,7 +11,8 @@
  *   `D` the test narrowed to), so a method call dispatches virtually from
  *   there (memberClassType, the typeOf hook). Through a union narrowing,
  *   the arms that have the member at the same type each answer it, by tag
- *   (perArmMember); one such arm is the bridge's exact test. A member read
+ *   (perArmMember). Both only where nothing depends on which member it is
+ *   (narrowing-use.ts): the same IR type can be another literal. One arm is the bridge's exact test. A member read
  *   or call on the union's null or undefined throws Node's own TypeError
  *   (`Cannot read properties of null (reading 'n')`);
  * - any other use tests the narrowed type exactly: the tag, the run-time
@@ -131,6 +132,16 @@ function memberClass(L: Lowerer, narrowed: ClassInfo, name: string): ClassInfo {
   return need;
 }
 
+/** Is what TypeScript derived from the member this checked read is used for
+ * true of any member of its declared type? Two members can have `t` as one
+ * IR type and mean `'a'` by one and `'b'` by the other (GH #660): then the
+ * exact test of the narrowed member stands. */
+function memberIsWide(L: Lowerer, node: ts.Node): boolean {
+  const uses = L.memberNarrowings?.uses;
+  const declared = uses?.declaredType(node) ?? null;
+  return uses === undefined || (declared !== null && uses.isWide(node, declared));
+}
+
 /** Lowerer.typeOf's hook: the checker type a checked read `node` answers
  * when its use is a member of a class narrowing — the class the member
  * needs (memberClass), so the member's lowering (field slot, accessor,
@@ -146,7 +157,7 @@ export function memberClassType(L: Lowerer, reads: CheckedReads, node: ts.Node):
   // Only a narrowing: a read the checker types as declared lowers as a
   // normal build lowers it (devirtualized at its own class).
   if (narrowed?.kind !== "object" || narrowed.className === declared.className || !L.isSubclassOf(narrowed.className, declared.className)) return null;
-  if (!reads.isChecked(node)) return null;
+  if (!reads.isChecked(node) || !memberIsWide(L, node)) return null;
   const info = L.classes.get(narrowed.className);
   if (info === undefined || !programClass(info)) return null;
   const need = memberClass(L, info, use.name);
@@ -205,7 +216,7 @@ export function perArmMember(L: Lowerer, reads: CheckedReads, expr: ts.Expressio
   const narrowedT = L.mapTypeOf(L.checker.getTypeAtLocation(node));
   if (narrowedT === null || narrowedT.kind === "union") return null;
   const tag = L.armTag(declared.unionId, narrowedT);
-  if (tag < 0 || !reads.isChecked(node)) return null;
+  if (tag < 0 || !reads.isChecked(node) || !memberIsWide(L, node)) return null;
   const name = access.name.text;
   const tags = sameMemberArms(L, declared.unionId, tag, name);
   if (tags.length < 2) return null;

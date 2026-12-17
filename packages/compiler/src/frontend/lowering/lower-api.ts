@@ -6,6 +6,7 @@ import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
+import type { MemberNarrowings } from "./narrowing-member.js";
 import type { OverlayStats } from "../overlay/index.js";
 import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
@@ -193,4 +194,7 @@ export interface LowererMode {
    * (narrowingAssert); without, only the checked residual is checked
    * (narrowingOverlay alone). */
   narrowingMarks?: boolean;
+  /** The narrowed reads whose member is tested (narrowing-member.ts), for
+   * the emit passes only. */
+  memberNarrowings?: MemberNarrowings;
 }

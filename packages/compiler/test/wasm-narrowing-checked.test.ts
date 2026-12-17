@@ -76,6 +76,26 @@ const ROWS: Row[] = [
     src: `${RECORDS}\nfunction go(): void { if (x.k === 'a') { put(); console.log(x.n); console.log(x.a); } }\ngo();`,
     fence: { text: stop("x", "R1", 6), stdout: "2\n" },
   },
+  // ...a third member without `n` whose own field is in its place: no arm
+  // of those that answer, so it stops (R3 in the rows above has another
+  // layout, and takes nothing from the two that have `n`).
+  {
+    id: "member-union-lacks",
+    src: `type R1 = { k: 'a'; n: number };\ntype R2 = { k: 'b'; n: number };\ntype R3 = { k: 'c'; z: number };\nlet x: R1 | R2 | R3 = { k: 'a', n: 1 };\nfunction go(v: R1 | R2 | R3): void { const put = (): void => { x = v; }; x = { k: 'a', n: 1 } as R1 | R2 | R3; if (x.k === 'a') { put(); console.log(x.n); } }\ngo({ k: 'b', n: 2 }); go({ k: 'c', z: 7 });`,
+    fence: { text: stop("x", "R1", 5), stdout: "2\n" },
+  },
+  // ...nor does a member of another literal type answer where the literal
+  // is what the use goes by: the member test's own stop (GH #660).
+  {
+    id: "member-union-literal",
+    src: `const m = { p: 1 };\ntype R1 = { k: 'a'; n: 'p' };\ntype R2 = { k: 'b'; n: 'q' };\ntype R3 = { k: 'c'; z: number };\nlet x: R1 | R2 | R3 = { k: 'a', n: 'p' };\nconst put = (): void => { x = { k: 'b', n: 'q' }; };\nfunction go(): void { if (x.k === 'a') { put(); console.log(x.n); const t = x.n; console.log(m[t]); } }\ngo();`,
+    fence: { text: new RegExp(stop("x", "R1", 7).source.replace("SC9004", "SC1100")), stdout: "q\n" },
+  },
+  // ...and a class without the method leaves the others' calls alone.
+  {
+    id: "dispatch-union-lacks",
+    src: `${ARMS.replace("let x: A | X =", "class Z { z = 1; }\nlet x: A | X | Z =")}\nfunction go(): void { if (x instanceof X) { put(); console.log(x.m(), x.n); } }\ngo();`,
+  },
   // dispatch: from B, which declares m; and per arm, from A.
   { id: "dispatch-class", src: `${CLASSES}\nif (x instanceof D1) { put(); console.log(x.m()); }` },
   { id: "dispatch-union", src: `${ARMS}\nfunction go(): void { if (x instanceof X) { put(); console.log(x.m(), x.n); } }\ngo();` },

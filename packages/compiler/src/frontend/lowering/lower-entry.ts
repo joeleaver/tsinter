@@ -7,6 +7,7 @@ import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
+import { MemberNarrowings } from "./narrowing-member.js";
 import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
@@ -120,6 +121,7 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
+  const memberNarrowings = new MemberNarrowings(program.getTypeChecker(), () => narrowing.memberFacts());
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
   });
@@ -144,6 +146,7 @@ function lowerSetUp(
         keyedLive,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
+        memberNarrowings,
         sharedDynamic,
         startupCrash,
         dynArmSites,
@@ -158,6 +161,9 @@ function lowerSetUp(
       // reaches its members only through the slot's class view (S125
       // amendment (K)). Those bodies join the reachable set, from a fresh
       // discovery seeded with them, and the pass lowers again.
+      // A use no field of the value decides asks whether the value was
+      // replaced (narrowing-kept.ts): lower again, remembering it.
+      if (memberNarrowings.kept.settle()) continue;
       if (l.missedEdges.size > 0) {
         reachRoots.push(...l.missedEdges);
         reachable = discovery().discover(reachRoots);
