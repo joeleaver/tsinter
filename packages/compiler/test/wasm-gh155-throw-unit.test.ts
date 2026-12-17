@@ -226,6 +226,33 @@ try { throw h; } catch (e) { console.log(typeof e); console.log(String(e)); }`,
     stdout: "object\n",
     stop: "reading a caught value that has no dynamic form (a thrown '{ m: Map<string, number>; n: number }')",
   },
+  /* Node prints 2, 2 2 [ 'a', 'z' ] and 2 2 true. Develop printed 2 for the
+   * first only by chance (its catch saw a detached copy) and was silently
+   * wrong for the other two (2 undefined [ 'z' ], 2 undefined false). The
+   * stop matches the S115 stop an any binding of a C gives outside a catch.
+   * GH #738: lifting S115 for class instances turns these into Node rows. */
+  {
+    id: "GH683-14 adding a property to a caught class instance through an any stops (S115)",
+    src: `class C { a = 1; }
+try { throw new C(); } catch (e) { const d: any = e; d.z = 2; console.log(d.z); }`,
+    stdout: "",
+    stop: "Cannot add a property to a 'C' instance shared from typed code",
+  },
+  {
+    id: "GH683-15 adding a property to a caught class instance, read again through a second any, stops (S115)",
+    src: `class C { a = 1; }
+try { throw new C(); } catch (e) { const d: any = e; d.z = 2; const d2: any = e; console.log(d.z, d2.z, Object.keys(d)); }`,
+    stdout: "",
+    stop: "Cannot add a property to a 'C' instance shared from typed code",
+  },
+  {
+    id: "GH683-16 adding a property to a caught class instance also held in an any stops (S115)",
+    src: `class C { a = 1; }
+const k = new C();
+try { throw k; } catch (e) { const d: any = e; d.z = 2; const o: any = k; console.log(d.z, o.z, d === o); }`,
+    stdout: "",
+    stop: "Cannot add a property to a 'C' instance shared from typed code",
+  },
 ];
 
 function write(row: Pick<Row, "id" | "src" | "entry">, backend: string): string {
