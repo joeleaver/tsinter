@@ -579,6 +579,7 @@ export const dynCheckPart = {
         c.refCast(pair.clos);
         c.return_();
         c.end();
+        this.emitPrimitiveCtorUnbox(c, t);
         c.refFunc(adapter.fn);
         c.localGet(0);
         c.structNew(adapter.env);

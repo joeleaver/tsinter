@@ -67,6 +67,13 @@ export type IrLibFnIslandDyn =
    * reads it live by index), any other kind dyn.iterPack's drain. Same
    * arguments, refusals and may-throw status as dyn.iterPack. */
   | "dyn.iterLive"
+  /** The source of a `yield*` over a dynamic value: dyn.iterLive's answer
+   * for an array, a string or an untyped Map, and its TypeError for a
+   * nullish value, number, boolean or function. Any other object stops by
+   * name: it may carry its own iterator (a class instance's
+   * `[Symbol.iterator]()`), which the dynamic value does not show. Same
+   * arguments and may-throw status as dyn.iterLive. */
+  | "dyn.delegateSrc"
   /** The for-of-over-dyn pack accessors — the emitted index loop drives
    * them over a dyn.iterPack result (ARR by construction). arrLen: the
    * ARR length as f64 (0 for non-ARR kinds; arg borrowed). arrAt: the

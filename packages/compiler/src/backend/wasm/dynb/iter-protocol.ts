@@ -423,6 +423,42 @@ export const dynIterProtocolPart = {
       this.mb.setBody(idx, [this.dynRef()], c.bytes());
     });
   },
+
+  /** %w.dyn.delegateSrc(d, msg) → the source of a `yield*` over a dynamic
+   * value: iterLive's, whose array, string and Map walks are exactly
+   * Node's delegation (none of those iterators has a return() or throw()
+   * to forward to). Any other object stops by name: a class instance keeps
+   * its own `[Symbol.iterator]()` out of the dynamic value, so "not
+   * iterable" could be false here. */
+  delegateSrc(): number {
+    return this.cached("delegateSrc", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
+      const c = new Code();
+      const K = 2;
+      c.localGet(0);
+      c.structGet(this.dynT(), DYN_KIND);
+      c.localSet(K);
+      this.arm(c, K, [DK.OBJ, DK.PROMISE, DK.HANDLE], () => {
+        if (this.builtinObjsLive) {
+          c.localGet(0);
+          c.call(this.builtinOf());
+          c.i32Const(OBJ_PROTO_MAP);
+          c.i32Eq();
+          c.ifVoid();
+          c.localGet(0);
+          c.localGet(1);
+          c.call(this.iterLive());
+          c.return_();
+          c.end();
+        }
+        this.deps.fence(c, (x) => this.deps.lit(x, "'yield*' over an object held in a dynamic value is not supported yet (only arrays, strings and untyped Maps delegate)"));
+        c.refNull(this.dynT());
+      });
+      c.localGet(0);
+      c.localGet(1);
+      c.call(this.iterLive());
+      this.mb.setBody(idx, [I32], c.bytes());
+    });
+  },
 } satisfies ThisType<DynBuilder> & PartMethods;
 
 declare module "../dyn.js" {
@@ -436,5 +472,6 @@ declare module "../dyn.js" {
     iterN: (typeof dynIterProtocolPart)["iterN"];
     iterPack: (typeof dynIterProtocolPart)["iterPack"];
     iterLive: (typeof dynIterProtocolPart)["iterLive"];
+    delegateSrc: (typeof dynIterProtocolPart)["delegateSrc"];
   }
 }

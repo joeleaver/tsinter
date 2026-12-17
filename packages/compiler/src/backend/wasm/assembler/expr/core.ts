@@ -111,14 +111,7 @@ export const exprCorePart = {
         if (e.captures.length === 0) {
           // Interned: `f === f` is true for a top-level function value.
           const pair = this.fnClosPair(callee);
-          let g = this.closInternGlobals.get(e.fnName);
-          if (g === undefined) {
-            g = this.mb.addGlobal({ kind: "ref", nullable: true, typeIndex: pair.clos }, true, (w) => {
-              w.u8(0xd0);
-              w.sleb(pair.clos);
-            });
-            this.closInternGlobals.set(e.fnName, g);
-          }
+          const g = this.closInternGlobal(e.fnName, pair.clos);
           code.globalGet(g);
           code.refIsNull();
           this.openIf();
