@@ -135,8 +135,10 @@ export class Lowerer extends LowererTypeState {
   readonly testedInterfaces: TestedInterfaces;
   /** This lowering answered a class question of a record, a data interface
    * or a mixed union, where develop refused (lower-class-unions.ts,
-   * exprs/private-in.ts, exprs/in-class-arm.ts, exprs/narrowing.ts):
-   * lowerToIr then lowers it with subclassChecks. */
+   * exprs/private-in.ts, exprs/in-class-arm.ts, exprs/narrowing.ts; an
+   * interface stored as its class for a question is the other way, read
+   * from the sole-class index): lowerToIr then lowers it with
+   * subclassChecks. */
   answeredClassQuestion = false;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
   readonly extrasLive: ReadonlySet<string>;

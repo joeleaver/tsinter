@@ -210,7 +210,10 @@ function lowerSetUp(
       const lowered = r.module;
       // The marks add class-union constructs, never take one away: a
       // program checked already stays checked.
-      if (!subclassChecks && lowered !== null && l.answeredClassQuestion) {
+      // An interface stored as its class for a question answers it too: a
+      // subclass narrowed out of it is a downcast of that class.
+      const answered = l.answeredClassQuestion || (l.typeCtx.soleClass?.storedByTest.size ?? 0) > 0;
+      if (!subclassChecks && lowered !== null && answered) {
         subclassChecks = true;
         classUnionChecks ||= checksClassUnions(lowered);
         continue;
