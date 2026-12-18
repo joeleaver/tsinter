@@ -5,9 +5,9 @@ import { parseArgs } from "node:util";
 // Dynamic, so this module and the CommonJS-resolved .ts modules next to it load under tsx alike.
 const { BUILT_COMPILER, judgeAll } = (await import("./pool.js")) as typeof import("./pool.js");
 const { SWEEP_NAMES, digest, programsOf } = (await import("./sweeps.js")) as typeof import("./sweeps.js");
-const { compare, readTable, tally, writeTable } = (await import("./table.js")) as typeof import("./table.js");
+const { compare, readTable, readTableIfAny, tally, writeTable } = (await import("./table.js")) as typeof import("./table.js");
 const { UNRECORDABLE } = (await import("./classify.js")) as typeof import("./classify.js");
-const { RecordError, parseLog, recordSweep, sweepsToRecord } = (await import("./record.js")) as typeof import("./record.js");
+const { RecordError, hasGoneRows, parseLog, recordSweep, selectPrograms, sweepsToRecord } = (await import("./record.js")) as typeof import("./record.js");
 const { sourceDigest, staleBuild } = (await import("./build.js")) as typeof import("./build.js");
 type Sweep = import("./sweeps.js").Sweep;
 type Program = import("./cross.js").Program;
@@ -26,7 +26,7 @@ const HELP = `pnpm narrowing <command> [--sweep name,…] [--filter regexp] [--n
                 missed, or a narrowing that never held); prints what each program checked, never compares or records
   list          print each table's counts
   show <name>   print a program
---filter, --name, --changed select programs: those whose name matches the regexp, those named (exactly; repeatable),
+--filter, --name, --changed select programs: those whose name matches the regexp, those named (each --name one exact name, `|` and all),
   those with no row or whose text is not what their row was recorded from (a generator change). Given together, a
   program must pass each
 --overlay: check, gate and run build with the narrowing overlay (unit N3), against the tables of builds without it;
@@ -75,15 +75,7 @@ if (names !== null) {
 function selected(name: Sweep): Map<string, Program> {
   const all = generated(name);
   if (!selecting) return all;
-  const table = values.changed === true ? readTable(name) : null;
-  return new Map(
-    [...all].filter(
-      ([n, p]) =>
-        (filter === null || filter.test(n)) &&
-        (names === null || names.has(n)) &&
-        (table === null || table.get(n)?.digest !== digest(p.source)),
-    ),
-  );
+  return selectPrograms(all, { filter, names, table: values.changed === true ? readTableIfAny(name) : null });
 }
 
 async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number> {
@@ -107,7 +99,7 @@ async function sweep(compareTables: boolean, failOnAny: boolean): Promise<number
     if (programs.size === 0) {
       // --changed: a sweep whose only change is programs the generator no longer makes still goes in the log, with
       // nothing run, so that `record` drops their rows.
-      if (values.changed === true && [...readTable(name).keys()].some((n) => !generated(name).has(n))) {
+      if (values.changed === true && hasGoneRows(generated(name), readTableIfAny(name))) {
         console.log(["SELECT", name, 0].join("\t"));
         dropOnly++;
       }
@@ -145,7 +137,7 @@ function record(log: string): void {
   try {
     const parsed = parseLog(readFileSync(log, "utf8"));
     const recorded = sweepsToRecord(parsed, `built ${sourceDigest()}`, sweeps, log).map(
-      (name) => [name, recordSweep(name, parsed, generated(name), parsed.selected ? readTable(name) : new Map())] as const,
+      (name) => [name, recordSweep(name, parsed, generated(name), parsed.selected ? readTableIfAny(name) : new Map())] as const,
     );
     for (const [name, r] of recorded) {
       writeTable(name, r.table);

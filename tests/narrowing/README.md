@@ -20,7 +20,7 @@ compiler of the sources checked out.
     pnpm narrowing run > run.log     # results only, for a change that moves rows on purpose …
     pnpm narrowing record run.log    # … whose tables are then written from that log, never by hand
     pnpm narrowing run --changed > run.log          # only the programs whose text has no row or another digest
-    pnpm narrowing run --name 'repro|B1-local' > run.log   # only these programs (exact names, repeatable)
+    pnpm narrowing run --name 'repro|B1-local' > run.log   # only this program: an exact name (| is part of it); one --name each
     pnpm narrowing list              # the tables' counts
     pnpm narrowing show <name>       # one program's text
     pnpm narrowing assert            # narrowing assert mode (unit N1): exit 1 if a check fires
@@ -49,7 +49,7 @@ programs it ran, and its log says so (`SELECTION some`, then one `SELECT <sweep>
 
 - a log that did not complete: no `END` line, or a sweep with fewer `ROW` lines than its `SELECT` count;
 - a row that is a timeout, oracle-timeout or mute (never recorded), or a new crash (a crash is recorded only over a
-  crash already in the table: a process that died is not a result to write);
+  crash the table already holds for the same text: a process that died is not a result to write);
 - a kept row whose program is not in the table with the same text (its digest differs): run that program too, which
   `--changed` does.
 

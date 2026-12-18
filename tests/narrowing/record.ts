@@ -6,7 +6,7 @@
  * row as the table has it. Either way the log must have ended (its END line) and be of the built compiler of these
  * sources, every row must be of a program the generator makes now with the same text, and no row may be a run that
  * gave no result (UNRECORDABLE). A selected log is refused also for a sweep with fewer rows than it selected, and
- * for a crash the table does not already hold: a compiler process that died on a machine short of memory is a
+ * for a crash the table does not already hold for the same text: a compiler process that died on a machine short of memory is a
  * crash too, and only a whole sweep tells the two apart. */
 import { CLASSES, UNRECORDABLE, type Class, type Verdict } from "./classify.js";
 import type { Program } from "./cross.js";
@@ -109,7 +109,8 @@ export function recordSweep(sweep: Sweep, log: RunLog, programs: ReadonlyMap<str
     if (p === undefined || digest(p.source) !== row.digest) fail(`${sweep}: ${program} is not the program that ran`);
     const cls = row.verdict.class;
     if (UNRECORDABLE.has(cls)) fail(`${sweep}: ${program} is a ${cls}, which is not a result`);
-    if (log.selected && cls === "crash" && old.get(program)?.class !== "crash") {
+    const before = old.get(program);
+    if (log.selected && cls === "crash" && (before?.class !== "crash" || before.digest !== row.digest)) {
       fail(`${sweep}: ${program} crashed (${row.verdict.detail}); a selected run records no new crash, a whole sweep does`);
     }
   }
@@ -129,3 +130,24 @@ export function recordSweep(sweep: Sweep, log: RunLog, programs: ReadonlyMap<str
   const dropped = log.selected ? [...old.keys()].filter((n) => !programs.has(n)) : [];
   return { table, updated: rows.size, dropped };
 }
+
+/** What a run takes of a sweep's programs (`all`, in the generator's order): with no selection all of them, else
+ * those that pass each of `filter` (the name matches), `names` (named exactly) and, when `table` is given
+ * (--changed), having no row there or a row of other text. */
+export function selectPrograms(
+  all: ReadonlyMap<string, Program>,
+  { filter, names, table }: { filter: RegExp | null; names: ReadonlySet<string> | null; table: Table | null },
+): Map<string, Program> {
+  return new Map(
+    [...all].filter(
+      ([n, p]) =>
+        (filter === null || filter.test(n)) &&
+        (names === null || names.has(n)) &&
+        (table === null || table.get(n)?.digest !== digest(p.source)),
+    ),
+  );
+}
+
+/** Whether `table` has rows of programs the generator no longer makes (`all`): --changed then lists the sweep, with
+ * nothing run, so that `record` drops them. */
+export const hasGoneRows = (all: ReadonlyMap<string, Program>, table: Table): boolean => [...table.keys()].some((n) => !all.has(n));

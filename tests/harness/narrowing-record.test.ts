@@ -2,7 +2,7 @@
  * program is built or run, and no table file is touched. */
 import { describe, expect, test } from "vitest";
 import type { Program } from "../narrowing/cross.js";
-import { parseLog, RecordError, recordSweep, sweepsToRecord, type RunLog } from "../narrowing/record.js";
+import { hasGoneRows, parseLog, RecordError, recordSweep, selectPrograms, sweepsToRecord, type RunLog } from "../narrowing/record.js";
 import { digest } from "../narrowing/sweeps.js";
 import { formatTable, parseTable, type Table } from "../narrowing/table.js";
 
@@ -91,6 +91,9 @@ describe("a selected run's log", () => {
     // The table's own crash, crashing again, is that result.
     const old = tableOf([["a", "crash"], ["b", "wrong"], ["c", "stop"]]);
     expect(recorded(sel([row("a", "crash")]), old).text).toBe(formatTable("repros", old));
+    // A crash of other text is new: the program changed since its row was recorded.
+    const otherText = tableOf([["a", "crash", "00000000"], ["b", "wrong"], ["c", "stop"]]);
+    refused(() => recorded(sel([row("a", "crash")]), otherText), /a crashed \(d\); a selected run records no new crash/);
   });
   test("refuses a row of a program that is not the one that ran, and a kept row of other text or none", () => {
     refused(() => recorded(sel([row("a", "right", "repros", "00000000")]), OLD), /a is not the program that ran/);
@@ -126,5 +129,25 @@ describe("any log", () => {
   });
   test("a table never holds a row that is not a result", () => {
     expect(() => formatTable("repros", new Map([["a", { class: "timeout", digest: "0" }]]))).toThrow(/a is a timeout, which is not a result/);
+  });
+});
+
+describe("what a run selects", () => {
+  const names = (m: Map<string, Program>): string[] => [...m.keys()];
+  const none = { filter: null, names: null, table: null };
+  test("--filter, --name and --changed each narrow it, and together a program must pass each", () => {
+    expect(names(selectPrograms(programs, none))).toEqual(["a", "b", "c"]);
+    expect(names(selectPrograms(programs, { ...none, filter: /^[ab]$/ }))).toEqual(["a", "b"]);
+    expect(names(selectPrograms(programs, { ...none, names: new Set(["c", "a"]) }))).toEqual(["a", "c"]);
+    // --changed: no row (c), or a row of other text (b); a is as recorded.
+    const table = tableOf([["a", "right"], ["b", "wrong", "00000000"]]);
+    expect(names(selectPrograms(programs, { ...none, table }))).toEqual(["b", "c"]);
+    expect(names(selectPrograms(programs, { filter: /^[ab]$/, names: new Set(["b", "c"]), table }))).toEqual(["b"]);
+    expect(names(selectPrograms(programs, { ...none, table: OLD }))).toEqual([]);
+  });
+  test("a table with rows of programs the generator no longer makes is listed", () => {
+    expect(hasGoneRows(programs, OLD)).toBe(false);
+    expect(hasGoneRows(programs, tableOf([["a", "right"], ["gone", "wrong"]]))).toBe(true);
+    expect(hasGoneRows(programs, new Map())).toBe(false);
   });
 });

@@ -1,5 +1,5 @@
 /* The checked-in results: one row per program, `name<TAB>class<TAB>digest of the program's text`. */
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLASSES, UNRECORDABLE, type Class, type Verdict } from "./classify.js";
 import type { Program } from "./cross.js";
@@ -26,6 +26,9 @@ export function parseTable(text: string): Table {
 }
 
 export const readTable = (sweep: Sweep): Table => parseTable(readFileSync(pathOf(sweep), "utf8"));
+
+/** The sweep's table, or none for a sweep not recorded yet (--changed then selects all its programs). */
+export const readTableIfAny = (sweep: Sweep): Table => (existsSync(pathOf(sweep)) ? readTable(sweep) : new Map());
 
 /** The text of a table: its rows in the order given. Refuses a row of a class that is never a result. */
 export function formatTable(sweep: Sweep, table: Table): string {
