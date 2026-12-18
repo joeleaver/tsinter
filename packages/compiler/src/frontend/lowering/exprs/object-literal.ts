@@ -5,6 +5,7 @@
  * object-literal-index-merge.ts (the pure index-signature merge),
  * object-literal-spread.ts and object-literal-spread-arms.ts (spread members) and
  * object-literal-build.ts (accessor and data members, and the loop's shared state). */
+import { provenComputedKey } from "./computed-member.js";
 import { dualLiteralAbsent } from "../dual-shape.js";
 import { checkedExecEncodingLiteral } from "../child-options/encoding.js";
 import * as ts from "../../ts7/adapter.js";
@@ -26,6 +27,7 @@ import { isIndexSignatureShape, lowerIndexSignatureMergeLiteral } from "./object
 import { lowerSpreadMember } from "./object-literal-spread.js";
 import { spreadLiteralKeyOrder } from "./object-literal-key-order.js";
 import { resolveObjectLiteralTarget } from "./object-literal-target.js";
+import { lowerThenMember, thenMemberSlot } from "../thenables/literal.js";
 
 export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
   return checkedExecEncodingLiteral(L, expr, lowerObjectLiteralCore);
@@ -194,6 +196,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         );
         type = { kind: "record", shapeId: narrowedId };
         shape = L.shapes.get(narrowedId)!;
+      L.keysLeftOut.add(narrowedId);
       }
     }
     const fieldTypes = new Map(shape.fields.map((f) => [f.name, f.type]));
@@ -220,7 +223,10 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       isIndexSignatureShape(shape) &&
       shape.fields.length === 0 &&
       !shape.tuple &&
-      (expr.properties.some((p) => ts.isSpreadAssignment(p)) || expr.properties.some(isRuntimeComputedKey))
+      // (a key its type names but the program does not prove is a run-time
+      // key here: the index signature holds whatever it is)
+      expr.properties.some((p) => ts.isSpreadAssignment(p) || isRuntimeComputedKey(p) ||
+        (ts.isPropertyAssignment(p) && ts.isComputedPropertyName(p.name) && !isIteratorLiteralMember(L, p) && !provenComputedKey(L, p.name)))
     ) {
       const merged = lowerIndexSignatureMergeLiteral(L, expr, type, shape, loc);
       if (merged !== undefined) return merged;
@@ -306,6 +312,14 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         lowerIteratorLiteralMember(L, prop as ts.MethodDeclaration | ts.PropertyAssignment, fieldTypes.get(ITERATOR_SLOT), type, fields);
         continue;
       }
+      const thenable = thenMemberSlot(L, prop, type);
+      if (thenable !== null) {
+        const at = fields.findIndex((f) => f.name === "then");
+        const entry = { name: "then", value: lowerThenMember(L, prop, tsType, thenable) };
+        if (at >= 0) fields[at] = entry;
+        else fields.push(entry);
+        continue;
+      }
       lowerPlainMember(L, cx, prop);
     }
     // Optional fields (undefined-armed union slots) may be omitted: the
@@ -324,6 +338,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       );
       type = { kind: "record", shapeId: narrowedId };
       shape = L.shapes.get(narrowedId)!;
+      L.keysLeftOut.add(narrowedId);
     }
     // (a dropped entry — GH #132's spread order snapshot — is no field)
     if (fields.filter((f) => !f.overflow && f.drop !== true).length !== shape.fields.length) {

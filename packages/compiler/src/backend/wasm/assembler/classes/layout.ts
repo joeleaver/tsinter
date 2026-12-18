@@ -237,6 +237,10 @@ export const classesLayoutPart = {
     if (info.idh !== undefined) c.i32Const(0); // the identity-hash slot (object keys)
     if (info.level !== undefined) c.i32Const(0); // S156: the integrity level (extensible)
     for (let n = info.spill ?? 0; n > 0; n--) c.i32Const(0); // S156: its spill words (nothing present)
+    if (info.copyOrigin !== undefined) {
+      c.i32Const(0); // S083: no copy yet
+      c.refNull(EQ_HEAP);
+    }
     if (this.classes.emitterRooted(className)) {
       // The ScrEmitter prefix past `vt` (nodes.ts:945-957): the registry
       // starts absent (lazily allocated on first .on()/setMaxListeners()

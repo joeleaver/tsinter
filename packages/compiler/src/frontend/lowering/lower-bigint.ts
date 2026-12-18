@@ -89,9 +89,9 @@ export function bigArith(op: CompoundOp | string, left: IrExpr, right: IrExpr, l
 
 /** A binary operator with a bigint operand, already lowered (left first).
  * Null when the pair has no lowering here (the caller's fence names it). */
-export function lowerBigBinary(L: Lowerer, expr: ts.BinaryExpression, left: IrExpr, right: IrExpr): IrExpr | null {
+export function lowerBigBinary(L: Lowerer, expr: ts.BinaryExpression, left: IrExpr, right: IrExpr, opKind: ts.SyntaxKind = expr.operatorToken.kind): IrExpr | null {
   const loc = locOf(expr);
-  const op = OP_TEXT[expr.operatorToken.kind];
+  const op = OP_TEXT[opKind];
   if (op === undefined) return null;
   const lb = left.type.kind === "bigint";
   const rb = right.type.kind === "bigint";

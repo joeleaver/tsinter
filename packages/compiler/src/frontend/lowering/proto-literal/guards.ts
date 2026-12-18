@@ -72,7 +72,7 @@ export function protoCheckedCallee(
       type: sig.returnType,
       loc,
     };
-    return sig.returnType.kind === "void" ? { kind: "exprStmt", expr: e, loc } : { kind: "return", value: e, loc };
+    return sig.returnType.kind === "void" ? { kind: "exprStmt", expr: e, gives: true, loc } : { kind: "return", value: e, loc };
   };
   const method = sig.name.slice(sig.name.lastIndexOf(".") + 1);
   const stop = (what: string): IrStmt => {

@@ -145,6 +145,8 @@ export class FunctionLowering {
    * sequentially (probe-gen-cell.ts's case C), never concurrently, so
    * there is only ever one pending completion in flight at a time. */
   pendingFieldsAdded = false;
+  /** The type of `%pending.delegate`, once a return parked one. */
+  pendingDelegateType: IrType | null = null;
 
   constructor(
     readonly mod: IrModule,

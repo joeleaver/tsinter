@@ -43,3 +43,17 @@ unions.ts:102:10 - error SC1090: '?.' on 'number | string | undefined' (the guar
   102 |   return x?.valueOf === undefined ? 0 : 1;
       |          ^~~~~~~~~~
   103 | }
+
+unions.ts:119:13 - error SC1090: reading 'rows' on a union-typed value (every arm must be an object/record with a same-typed field 'rows'; narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) is not supported yet
+
+  118 | }
+  119 | console.log(mkRows(true).rows === null);
+      |             ^~~~~~~~~~~~~~~~~
+  120 | function mkNullArm(b: boolean): { rows: number[] } | { rows: null } {
+
+unions.ts:123:7 - error SC1031: object destructuring of non-record values (the source is union-typed) are not supported yet
+
+  122 | }
+  123 | const { rows: joined } = mkNullArm(true);
+      |       ^~~~~~~~~~~~~~~~
+  124 | 

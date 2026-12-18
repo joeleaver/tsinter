@@ -3,12 +3,18 @@
  * counts skipped declarations.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { settleOtherKeys } from "../exprs/other-key.js";
 import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
+import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
+import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
+import { lateGivenPass } from "../thenables/late-given.js";
+import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
+import { voidResultsPass } from "../thenables/void-results.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -145,6 +151,14 @@ export const lwLowerProgramPart = {
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
+    // S083: what a `() => void` function really returned, where a promise
+    // adopts it. (Before the view pass, which then sees its crossings.)
+    findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    const dynamicResolve = droppedArgumentsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    lateGivenPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    // GH #713: after the S083 passes, so that it sees the closures they add.
     const viewResults = buildViewResults(this, [...functions, ...this.implicitFns, ...this.liftedFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
@@ -182,12 +196,21 @@ export const lwLowerProgramPart = {
     // GH #109 (SEMANTICS.md S125): a width copy the program could tell
     // from the shared object refuses by name.
     {
+      settleOtherKeys(this, functions);
       const liftedBefore = this.liftedFns.length;
       completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
+    // S083: a copy a promise may have to ask points at its original (after
+    // S125 judged the copies as they are made).
+    if (settleChecks !== null) {
+      const liftedBefore = this.liftedFns.length;
+      noteSettledTypes(this, functions, settleChecks);
+      functions.push(...this.liftedFns.slice(liftedBefore));
+    }
+    linkCopies(this, functions);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no
@@ -312,6 +335,9 @@ export const lwLowerProgramPart = {
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),
+            ...(dynamicGiven !== null ? { dynamicGiven } : {}),
+            ...(dynamicResolve !== null ? { dynamicResolve } : {}),
+            ...(settleChecks !== null ? { settleChecks } : {}),
             ...(viewResults !== null ? { viewResults } : {}),
           };
     return {

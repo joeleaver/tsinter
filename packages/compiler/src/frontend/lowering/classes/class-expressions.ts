@@ -9,7 +9,7 @@ import { isJsSourceFile } from "../../program.js";
 import { nsUndefRead } from "../namespaces/ambient-reads.js";
 import type { ClassInfo } from "./class-info.js";
 import { refuseLegacyDecorators, decoratorNodesOf, guaranteedDecorationThrow } from "./decorators.js";
-import { classValueRef } from "./statics.js";
+import { classValueRef, memberNameGuards } from "./statics.js";
 
 /** NamedEvaluation's answer for a class expression's `.name`: its own
    * declared name, else the binding name when the expression is the
@@ -92,27 +92,8 @@ import { classValueRef } from "./statics.js";
     // drains it), which is JS's order for whole-initializer positions.
     // Anything subtler (multi-declarator statements, arguments evaluated
     // after other side effects) is a named fence, never a reordering.
-    if (info.staticFields.length > 0 || (info.staticBlocks?.length ?? 0) > 0) {
-      let holder: ts.Node = expr.parent;
-      while (
-        ts.isParenthesizedExpression(holder) || ts.isClassExpression(holder) ||
-        ts.isHeritageClause(holder) || ts.isExpressionWithTypeArguments(holder)
-      ) {
-        holder = holder.parent;
-      }
-      const wholeInit =
-        (ts.isVariableDeclaration(holder) &&
-          holder.initializer !== undefined &&
-          ts.isVariableDeclarationList(holder.parent) &&
-          holder.parent.declarations.length === 1 &&
-          ts.isVariableStatement(holder.parent.parent) &&
-          ts.isSourceFile(holder.parent.parent.parent)) ||
-        (ts.isBinaryExpression(holder) &&
-          holder.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-          ts.isExpressionStatement(holder.parent) &&
-          ts.isSourceFile(holder.parent.parent)) ||
-        (ts.isExpressionStatement(holder) && ts.isSourceFile(holder.parent));
-      if (!wholeInit) {
+    if (hasStatics(info)) {
+      if (!inWholeInitializer(expr)) {
         L.unsupported(
           "SC1090",
           expr,
@@ -120,8 +101,38 @@ import { classValueRef } from "./statics.js";
         );
       }
       L.pendingClassExprInits.push(...L.lowerStaticFieldInits(info));
+    } else if (inWholeInitializer(expr)) {
+      L.pendingClassExprInits.push(...memberNameGuards(L, info)); // elsewhere lowerClassExpression evaluates them in place
     }
     return info;
+  }
+
+const hasStatics = (info: ClassInfo): boolean => info.staticFields.length > 0 || (info.staticBlocks?.length ?? 0) > 0;
+
+/** Is the expression a whole top-level initializer, assignment or
+   * statement (through parentheses and an enclosing class's `extends`)?
+   * There, evaluating it right before its statement is JS's order. */
+  function inWholeInitializer(expr: ts.ClassExpression): boolean {
+    let holder: ts.Node = expr.parent;
+    while (
+      ts.isParenthesizedExpression(holder) || ts.isClassExpression(holder) ||
+      ts.isHeritageClause(holder) || ts.isExpressionWithTypeArguments(holder)
+    ) {
+      holder = holder.parent;
+    }
+    return (
+      (ts.isVariableDeclaration(holder) &&
+        holder.initializer !== undefined &&
+        ts.isVariableDeclarationList(holder.parent) &&
+        holder.parent.declarations.length === 1 &&
+        ts.isVariableStatement(holder.parent.parent) &&
+        ts.isSourceFile(holder.parent.parent.parent)) ||
+      (ts.isBinaryExpression(holder) &&
+        holder.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        ts.isExpressionStatement(holder.parent) &&
+        ts.isSourceFile(holder.parent.parent)) ||
+      (ts.isExpressionStatement(holder) && ts.isSourceFile(holder.parent))
+    );
   }
 
 /** `class {…}` in expression position: a class definition bound to no
@@ -148,7 +159,10 @@ import { classValueRef } from "./statics.js";
         }
       }
     }
-    return classValueRef(L, lowerClassExpressionInfo(L, expr), expr);
+    const info = lowerClassExpressionInfo(L, expr);
+    const value = classValueRef(L, info, expr);
+    const guards = hasStatics(info) || inWholeInitializer(expr) ? [] : memberNameGuards(L, info);
+    return guards.length === 0 ? value : { kind: "seqExpr", stmts: guards, result: value, type: value.type, loc: value.loc };
   }
 
 /** The class a PROPERTY-ASSIGNMENT binding pins — the salsa/CJS

@@ -14,6 +14,8 @@ import { locOf } from "../../program.js";
 import { nsWritableTarget } from "../namespaces/references.js";
 import { expandoWritableTarget } from "../lower-expando.js";
 import { lowerMemberAssignValue } from "./assign-capture.js";
+import { elementUpdateTarget, lowerElementUpdateValue } from "./element-update.js";
+import { symbolFieldInfo } from "./field-target.js";
 import { probeLower } from "./probes.js";
 import { lowerDynPrivateAssign } from "./private-dyn.js";
 
@@ -222,6 +224,13 @@ export function lowerAssignmentExpr(
         loc,
       };
     }
+  }
+  // GH #726: `a[i] op= v`, `a[i] &&= v` … in value position — the update
+  // lowering (element-update.ts); a symbol-keyed class field keeps the
+  // refusal below.
+  if (op !== ts.SyntaxKind.EqualsToken) {
+    const el = elementUpdateTarget(expr);
+    if (el !== null && !symbolFieldInfo(L, el)) return lowerElementUpdateValue(L, expr);
   }
   L.unsupported(
     "SC1090",

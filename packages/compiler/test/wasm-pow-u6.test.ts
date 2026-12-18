@@ -15,7 +15,7 @@
  *   - the any/dyn route, the literal fold against the same operands at run
  *     time, the static shapes (`**`, `**=`, a generic, a method), the
  *     lockstep of the two transcriptions (pow.ts's TypeScript core, powb/'s
- *     WebAssembly emitters), and what stays refused.
+ *     WebAssembly emitters), and the lifted Math.pow and element `**=` rows.
  *
  * Every expected output below is an INLINED literal: the stdout of a Node v24
  * run (`node --experimental-transform-types`) of the SAME source, byte for
@@ -67,15 +67,6 @@ async function runRow(id: string, src: string): Promise<{ stdout: string; stderr
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   const run = await runWasm(res.binaryPath);
   return { stdout: String(run.stdout), stderr: String(run.stderr), exitCode: run.exitCode, module: readFileSync(res.binaryPath) };
-}
-
-async function refuseRow(id: string, src: string): Promise<{ diagnostics: string[]; survey: string[] }> {
-  const { entry, res } = await build(id, src);
-  if (res.ok) throw new Error(`${id} compiled but was expected to refuse`);
-  return {
-    diagnostics: [...new Set(res.diagnostics.map((d) => `${d.code}: ${d.message}`.split(entry).join("<ROW>")))].sort(),
-    survey: [...(res.wasmSurvey ?? [])].sort(),
-  };
 }
 
 async function runCorpusRow(id: string, relPath: string): Promise<{ stdout: string; stderr: string; exitCode: number }> {
@@ -549,7 +540,7 @@ test("S02 STATIC: ** in a generic function, a class method and a loop", async ()
 });
 
 // ----------------------------------------------------------------------
-// N — Math.pow (lifted) and what stays refused, by name
+// N — Math.pow and the compound element `**=` (all lifted)
 
 test("N01 LIFTED (SEMANTICS.md S100): Math.pow in a plain build computes through %w.jsPow -- the bits of `**`", async () => {
   const src = "const buf = Buffer.alloc(8);\nfunction bits(v: number): string {\n  buf.writeDoubleBE(v, 0);\n  return buf.toString(\"hex\");\n}\nfunction out(r: number): string {\n  return (r !== r ? \"NaN\" : bits(r)) + (Object.is(r, -0) ? \" IS-NEG-ZERO\" : \"\");\n}\nfunction mp(a: number, b: number): number {\n  return Math.pow(a, b);\n}\nconst pairs: number[][] = [[2, 0.5], [1.1, 3.7], [-8, 1 / 3], [10, -2], [-0, -3], [0.9999999, 1e10], [3, 2], [1.0000001, -1]];\nfor (const [a, b] of pairs) {\n  const m = mp(a!, b!);\n  console.log(\"N01 \" + out(m) + \" \" + (out(m) === out(a! ** b!) ? \"same\" : \"DIFFERENT\"));\n}\n";
@@ -567,9 +558,10 @@ test("N02 LIFTED (the Math unit, SEMANTICS.md S100): Math.pow under --dynamic co
   expect(exitCode).toBe(0);
 });
 
-test("N03 NOT-LIFTED: a compound array-element **= stays refused (SC1090, every compound element op) — a named refusal", async () => {
-  const src = "const arr: number[] = [2, 3];\narr[0] **= 0.5;\nconsole.log(String(arr[0]));\n";
-  const { diagnostics, survey } = await refuseRow("n03", src);
-  expect(diagnostics).toEqual(["SC1090: compound array-element assignment (a[i] += v) is not supported yet"]);
-  expect(survey).toEqual([]);
+test("N03 LIFTED (GH #726): a compound array-element **= computes through the same %w.jsPow as `a ** b`", async () => {
+  const src = "const arr: number[] = [2, 3];\narr[0] **= 0.5;\nconst b: number[] = [1.1, -8];\nb[0] **= 3.7;\nb[1] **= 1 / 3;\nconsole.log(String(arr[0]), String(b[0]), String(b[1]), arr[0] === 2 ** 0.5, b[0] === 1.1 ** 3.7);\n";
+  const { stdout, stderr, exitCode } = await runRow("n03", src);
+  expect(stdout).toBe("1.4142135623730951 1.4228297427836396 NaN true true\n");
+  expect(stderr).toBe("");
+  expect(exitCode).toBe(0);
 });

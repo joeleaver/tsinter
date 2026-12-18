@@ -210,14 +210,14 @@ stdlib-fence.ts:60:16 - error SC2020: 'JSON.stringify with replacer/space parame
 
   hint: the serializer is type-directed — shape the value before stringifying
 
-stdlib-fence.ts:66:16 - error SC2020: 'then with 2 arguments' is part of the standard library types but has no tsinter lowering yet
+stdlib-fence.ts:66:16 - error SC2020: 'then with two callbacks, or on a PromiseLike, whose result is not void' is part of the standard library types but has no tsinter lowering yet
 
   65 | }
   66 | const thened = work().then((v) => v + 1, () => 0);
      |                ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   67 | const caught = work().catch(() => 0);
 
-  hint: the supported form takes exactly one fulfillment handler — chain .catch(...) for the rejection half
+  hint: await the value and use it, or chain .then(...) and .catch(...) on a Promise
 
 stdlib-fence.ts:73:15 - error SC2020: 'Object.is over a dynamic operand' is part of the standard library types but has no tsinter lowering yet
 

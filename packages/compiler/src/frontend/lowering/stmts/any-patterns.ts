@@ -4,6 +4,7 @@
  * pattern with only literal defaults keeps the synthesized pattern
  * (jsval-patterns.ts), which would evaluate a binding read before the
  * pattern starts (GH #644: `{ a = f(), b = y }` where f writes y). */
+import { unprovenName } from "../exprs/literal-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrStmt, JSVAL, STRING } from "../../../ir/nodes.js";
@@ -60,7 +61,8 @@ function lowerObjectElements(
       continue;
     }
     const prop = el.propertyName ?? (el.name as ts.Identifier);
-    const folded = patternKeyNameOf(L, prop);
+    const name = patternKeyNameOf(L, prop);
+    const folded = name !== null && unprovenName(L, prop, name) ? null : name; // a run-time key
     let read: IrExpr;
     if (folded !== null) {
       read = { kind: "jsOp", op: "getProp", name: folded, args: [srcRef()], type: JSVAL, loc };

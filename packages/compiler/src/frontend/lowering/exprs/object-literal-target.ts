@@ -5,6 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrType } from "../../../ir/nodes.js";
 import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
+import { thenableLiteralType } from "../thenables/literal.js";
 import { literalUnionArmOf } from "./object-literal-members.js";
 
 /** What resolveObjectLiteralTarget answers. */
@@ -44,14 +45,16 @@ export function resolveObjectLiteralTarget(
     }
   }
   // An async function's return position types the literal
-  // `T | PromiseLike<T>` (the lib's await-unwrapping contract). The
-  // PromiseLike arm never maps, and the record the return slot actually
+  // `T | PromiseLike<T>` (the lib's await-unwrapping contract). A literal
+  // with a `then` is the PromiseLike arm; any other is T, and the record the return slot actually
   // holds is exactly the checker's awaited type — strip to it BEFORE the
   // own-type fallback below: the awaited contextual type carries the
   // slot's field types (`lanIp: string | null`), which the literal's own
   // type narrows away (a field written as `lanIp: null` types as bare
   // `null`, which maps to nothing on its own).
-  if (tsType.isUnionType() && tsType.getTypes().some((t) => t.getSymbol()?.name === "PromiseLike")) {
+  const thenable = thenableLiteralType(L, expr, tsType);
+  if (thenable !== null) tsType = thenable;
+  else if (tsType.isUnionType() && tsType.getTypes().some((t) => t.getSymbol()?.name === "PromiseLike")) {
     tsType = L.checker.getAwaitedType(tsType) ?? tsType;
   }
   let mapped = L.mapTypeOf(tsType);

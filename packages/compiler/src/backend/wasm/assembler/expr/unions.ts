@@ -600,7 +600,7 @@ export const exprUnionsPart = {
           code.i32Eq();
           this.openIfResult(rt);
           if (p.kind === "null") {
-            this.emitNullRead(literal ?? { local: keyLocal });
+            this.emitNullishReadThrow(literal ?? { local: keyLocal }, "null");
           } else if (p.kind === "read") {
             code.localGet(u);
             code.refCast(p.struct);
@@ -616,9 +616,12 @@ export const exprUnionsPart = {
           }
           code.else_();
         }
-        // No arm: the slot's undefined (S119), Node's TypeError. A run-time
-        // key always has a "keyed" arm, so its value is in the scratch.
-        this.emitNoArmRead(e.value as WExpr, literal ?? { local: keyLocal });
+        // No record and not null: undefined (the union's arm or the slot's,
+        // one tag: S119), Node's TypeError. A run-time key always has a
+        // "keyed" arm, so its value is in the scratch.
+        const key = literal ?? { local: keyLocal };
+        if (def.arms.some((a) => a.kind === "undefinedT")) this.emitNullishReadThrow(key, "undefined");
+        else this.emitNoArmRead(e.value as WExpr, key);
         for (let i = 0; i < plan.length; i++) this.close();
         this.releaseScratch(I32, t);
         this.releaseScratch(this.unions.baseRef(), u);

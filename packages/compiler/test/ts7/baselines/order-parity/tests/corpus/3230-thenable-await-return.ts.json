@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3230-thenable-await-return.ts"
+ ],
+ "diags": []
+}

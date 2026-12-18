@@ -13,6 +13,7 @@ import {
 import { dynSubsumableUnionArm, isStdlibBufferPart } from "./blockers.js";
 import { isUninhabitedRecordArm } from "./generic-forms.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
+import { thenableSlotOf, thenableUnionArms } from "./thenable-slot.js";
 import { contextResolutions, bumpMapRecordBackRefs, mapType } from "./map-type.js";
 
 /** Unions: deduplicated arms, tagged and named recursive unions (a
@@ -110,9 +111,23 @@ export function mapUnionType(
           for (const arm of unions.get(mapped.unionId)?.arms ?? []) byKey.set(typeKey(arm), arm);
           continue;
         }
+        // `void | PromiseLike<void>`, what a then callback gives: the
+        // thenable's arms join this union's (thenable-slot.ts). Beside any
+        // other sibling a PromiseLike part has no home.
+        if (mapped.kind === "union" && part.getSymbol()?.name === "PromiseLike") {
+          const slot = thenableSlotOf(ctx, mapped);
+          if (slot === null) return null;
+          for (const arm of [slot.promise, slot.record]) byKey.set(typeKey(arm), arm);
+          continue;
+        }
         byKey.set(typeKey(mapped), mapped);
       }
       const arms = [...byKey.values()];
+      const thenable = thenableUnionArms(ctx, arms);
+      if (thenable !== undefined) {
+        if (thenable === null || unions.recursivePending(widened)) return null;
+        return { kind: "union", unionId: unions.intern(thenable) };
+      }
       // A single surviving UNIT arm cannot stand alone (degenerate — the
       // checker collapsed everything else away); anything else single is
       // just that type. A single arm UNDER A MINTED PLACEHOLDER cannot

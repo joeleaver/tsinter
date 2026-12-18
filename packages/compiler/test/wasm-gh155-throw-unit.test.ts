@@ -174,6 +174,14 @@ outer();
 const m = new Map<string, number>([["a", 1]]);
 try { throw m; } catch (e) { console.log(JSON.stringify(e)); }`,
   },
+  {
+    id: "GH683-04 (#308, #307) a thrown object rest prints its keys, a subclass's extra field included",
+    src: `class A { a = 1; b = 2; }
+class B extends A { c = 3; }
+function f(x: A): never { const { a, ...r } = x; throw r; }
+try { f(new A()); } catch (e) { console.log(e); }
+try { f(new B()); } catch (e) { console.log(e); }`,
+  },
   /* GH #683: converting a class instance holding a Map to a string reads
    * only its member names — the conversion never reads the Map, so it
    * must not stop for it (a conversion once snapshotted every field). */
@@ -264,16 +272,6 @@ try { throw m; } catch (e) { const x: any = e; console.log(x.size); }`,
 try { throw new P(); } catch (e) { const a: any = e; console.log(a.x); console.log(e); }`,
     stdout: "1\n",
     stop: "printing a 'P' instance shared with dynamic code",
-  },
-  {
-    id: "GH683-04 (#308) a thrown object rest shows its keys, so a subclass's extra field stops",
-    src: `class A { a = 1; b = 2; }
-class B extends A { c = 3; }
-function f(x: A): never { const { a, ...r } = x; throw r; }
-try { f(new A()); } catch (e) { console.log(e); }
-try { f(new B()); } catch (e) { console.log(e); }`,
-    stdout: "{ b: 2 }\n",
-    stop: "an object rest of a 'A' that is a 'B' is not supported",
   },
   {
     id: "GH683-10 String() of a thrown function stops: its source text is not kept",

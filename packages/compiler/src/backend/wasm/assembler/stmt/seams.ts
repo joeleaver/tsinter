@@ -111,10 +111,19 @@ export const stmtSeamsPart = {
         // an `any`) may be a promise to adopt — settle's prologue does it.
         if (s.value !== null && (s.value.type.kind === "jsval" || s.value.type.kind === "dyn")) this.needSettleAdopt();
         this.walkExpr(s.promise);
-        this.emitPayload(s.value, "settle", s.loc);
+        this.emitPayload(this.settled(s.value, s.loc), "settle", s.loc);
         code.i32Const(1);
         code.call(this.proms.settle());
         return;
+
+      case "%async.delegate": {
+        const own = this.acquireScratch(this.proms.promRef());
+        this.walkExpr(s.promise);
+        code.localSet(own);
+        this.emitExecutorCall(own, s.executor, "expr:asyncDelegate", s.loc);
+        this.releaseScratch(this.proms.promRef(), own);
+        return;
+      }
 
       /** Reject my own promise with a caught snapshot: the three slots
        * move over unread — a rejection payload IS a thrown payload. */

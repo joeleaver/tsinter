@@ -2,13 +2,13 @@
  * hoisted out of top-level blocks), and JavaScript collection failures
  * deferred to runtime fences. */
 import * as ts from "../../ts7/adapter.js";
+import { voidVarType } from "../thenables/void-vars.js";
 import type { Lowerer } from "../lowerer.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { isJsSourceFile } from "../../program.js";
 import { DYN, IrGlobal } from "../../../ir/nodes.js";
 import { PoisonError } from "../lower-errors.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
-import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { untypedContainerNew } from "./global-initializers.js";
 
 /** Registers every DIRECT top-level `const`/`let` of a file as a module
@@ -102,9 +102,7 @@ export function deferJsCollectionDiags(L: Lowerer, sf: ts.SourceFile, diagsBefor
             let type = container ? DYN : L.irTypeOf(nameNode);
             // Nested-var unit-only bindings take the unit-only union too
             // (the top-level registration's rule).
-            if (type.kind === "void" && isUnitOnlyTsType(L.typeOf(nameNode))) {
-              type = unitOnlyUnion(L.unions);
-            }
+            type = voidVarType(L, nameNode, type);
             if (type.kind === "void") L.badType(nameNode, L.typeOf(nameNode));
             if (type.kind === "record" && isJsSourceFile(sf)) {
               const shape = L.shapes.get(type.shapeId);
