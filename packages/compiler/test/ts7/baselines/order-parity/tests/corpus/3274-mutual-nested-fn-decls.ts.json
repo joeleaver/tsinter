@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3274-mutual-nested-fn-decls.ts"
+ ],
+ "diags": []
+}

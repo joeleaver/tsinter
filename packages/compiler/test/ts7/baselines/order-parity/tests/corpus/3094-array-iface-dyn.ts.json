@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3094-array-iface-dyn.ts"
+ ],
+ "diags": []
+}

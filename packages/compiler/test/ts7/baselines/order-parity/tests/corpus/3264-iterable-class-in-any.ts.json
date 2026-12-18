@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3264-iterable-class-in-any.ts"
+ ],
+ "diags": []
+}

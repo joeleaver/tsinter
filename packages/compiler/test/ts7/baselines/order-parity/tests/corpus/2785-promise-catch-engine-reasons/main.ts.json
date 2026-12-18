@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2785-promise-catch-engine-reasons/main.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2908-json-import-shared/tweak.ts",
+  "<repo>/tests/corpus/2908-json-import-shared/report.ts",
+  "<repo>/tests/corpus/2908-json-import-shared/main.ts"
+ ],
+ "diags": []
+}

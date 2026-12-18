@@ -1,0 +1,27 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/esm-scope-nested-require/main.js"
+ ],
+ "diags": [
+  {
+   "code": "SC1013",
+   "message": "require() in an ES module (Node throws ReferenceError — use import) is not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/esm-scope-nested-require/main.js",
+    "start": 361,
+    "end": 381
+   },
+   "milestone": "later"
+  },
+  {
+   "code": "SC1013",
+   "message": "require() in an ES module (Node throws ReferenceError — use import) is not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/esm-scope-nested-require/main.js",
+    "start": 502,
+    "end": 520
+   },
+   "milestone": "later"
+  }
+ ]
+}

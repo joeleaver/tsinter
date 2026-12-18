@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2687-arity-widen-identity.ts"
+ ],
+ "diags": []
+}
