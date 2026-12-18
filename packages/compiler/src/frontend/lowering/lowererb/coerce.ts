@@ -39,9 +39,9 @@ export const lwCoercePart = {
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;
     // SEMANTICS.md S157: another implementation of a class-represented interface refuses here, by name.
     soleClassCoerceCheck(this, expr.type, expected, expr.loc);
-    // GH #656: a typed value entering dynamic code may carry a match
-    // (regex/match-crossing.ts).
-    if ((expected.kind === "dyn" || expected.kind === "jsval") && expr.type.kind !== "dyn" && expr.type.kind !== "jsval") noteDynCrossing(this, expr.type);
+    // GH #656: a typed value entering dynamic code, for a pass that
+    // refuses (regex/match-crossing.ts).
+    if ((expected.kind === "dyn" || expected.kind === "jsval") && expr.type.kind !== "dyn" && expr.type.kind !== "jsval") noteDynCrossing(this);
     // `await Promise.all([p, q])` / `await Promise.allSettled([p, q])` over
     // a uniform literal: the combinator builds a fresh ARRAY of the one
     // element type (lowerPromiseStaticCall), where the checker types the

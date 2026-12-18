@@ -52,7 +52,7 @@ export const lwExpectingPart = {
     // A match result or matchAll's iterator shared with dynamic code
     // (GH #656, regex/match-crossing.ts): a printed one does not count.
     let e = (expected.kind === "jsval" || expected.kind === "dyn") && ts.isExpression(node)
-      ? matchCrossing(this, node, expr.type, () => this.coerceToExpected(expr, expected))
+      ? matchCrossing(this, node, expr, () => this.coerceToExpected(expr, expected))
       : this.coerceToExpected(expr, expected);
     // Unit H (SEMANTICS.md S115): an island value leaving into typed
     // storage is a COPY — allowed only when the value is FRESH (built right

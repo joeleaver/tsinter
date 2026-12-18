@@ -2,25 +2,32 @@
  * code.
  *
  * In typed code a match is a plain string[] row and matchAll an eager
- * drain, a string[][]. Neither type says where a value came from: a match
- * stored in a `string[]`, an inferred object or class field, a generic
- * wrapper, an array literal or another module's return value is the same
- * string[] there. So the trigger is a flow-free over-approximation: a
- * program that makes a match (noteMatchProducer, every producer goes
- * through match-extras.ts's withMatchExtras) and lets any value whose IR
- * type can hold a string[] enter dynamic code (noteDynCrossing, from
- * coerceToExpected: every typed value entering an `any`/`unknown` slot)
- * is lowered again in matchRows mode (lower-entry.ts). There every row
- * carries its `index`, `input` and `groups` (match-extras.ts) and every
- * drain is the one-shot iterator (match-iterator.ts), decided by the
- * value at run time, so no path can hand dynamic code a match without
- * them.
+ * drain, a string[][]. Neither type says where a value came from, and the
+ * ways a value reaches dynamic code are many: an `any` or `unknown` slot,
+ * a member of a literal built as a dynamic object, an element of an
+ * any[], a spread, a closure's or a function's result, a Map value, a
+ * thrown value, a promise's result. So the trigger asks nothing of any
+ * value or crossing site. A program that makes a match (noteMatchProducer:
+ * every producer goes through match-extras.ts's withMatchExtras) and
+ * holds any dynamic value at all (an IR node, local or parameter typed
+ * `jsval`, `dyn` or `caught`: whatever reaches dynamic code is one of
+ * those where it gets there) is lowered again in matchRows mode
+ * (lower-entry.ts). There every row carries its `index`, `input` and
+ * `groups` from the moment it is made (match-extras.ts), and every drain
+ * is the one-shot iterator (match-iterator.ts), so no path can hand
+ * dynamic code a match without them. A program with no dynamic value has
+ * no dynamic code for a match to reach, and keeps its size: the extras
+ * pull in the dynamic runtime.
  *
- * A value only handed to console.log or util.inspect does not count
- * (printedOnly): printing a match shows only its elements (SEMANTICS.md
- * S116 (c)), so a program that only prints its matches keeps its size.
- * An iterator printed is the iterator, never its matches: a printed value
- * whose checker type holds RegExpStringIterator counts. */
+ * A value only handed to console.log, util.inspect or util.format is not
+ * a dynamic value (matchCrossing's print lifts): printing a match shows
+ * only its elements (SEMANTICS.md S116 (c)), so a program that only
+ * prints its matches keeps its size. An iterator printed is the iterator,
+ * never its matches: a printed value whose checker type holds
+ * RegExpStringIterator selects the mode. A pass that refused (no module
+ * to look at) selects it once any typed value enters a dynamic slot other
+ * than a print's: the mode may be what lowers the program (its producers
+ * count as fresh for S125's judge). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { consoleCallMember } from "../builtins/timers-console.js";
@@ -29,29 +36,43 @@ import type { IrModule, IrType } from "../../../ir/nodes.js";
 const iteratorNoted = new WeakSet<object>();
 const producers = new WeakSet<object>();
 const crossings = new WeakSet<object>();
+/** A print argument's lift into a dynamic slot (made for the printer
+ * alone) to the typed value it lifts (the program's own code). */
+const printLifts = new WeakMap<object, object>();
 /** coerceInto's crossings of printed values in progress (nested lifts of
  * a printed record's parts are printed too). */
 let printing = 0;
 
-/** Did the pass `L` share a match with dynamic code, as far as types can
- * tell? `lowered`: its module, whose checked-dynamic copies (dynFrom,
- * made by sites that do not go through coerceToExpected) count too. */
+const DYNAMIC_KINDS: ReadonlySet<string> = new Set(["jsval", "dyn", "caught"]);
+
+/** Did the pass `L` make a match in a program that may share one with
+ * dynamic code? `lowered`: its module, null when the pass refused. */
 export function matchRowsNoted(L: Lowerer, lowered: IrModule | null): boolean {
   if (iteratorNoted.has(L)) return true;
-  if (!producers.has(L)) return false;
-  if (crossings.has(L)) return true;
-  if (lowered === null || !L.sharedDynamic) return false;
+  if (!producers.has(L) || !L.sharedDynamic) return false;
+  if (lowered === null) return crossings.has(L);
+  return holdsDynamicValue(lowered);
+}
+
+/** Does `m` hold a dynamic value: an expression, local or parameter
+ * whose own type is jsval, dyn or caught, print lifts aside? Every
+ * function the pass lowered (lifted helpers included) and every global
+ * is looked at; no type is walked into. */
+function holdsDynamicValue(m: IrModule): boolean {
   const seen = new Set<object>();
   const scan = (node: unknown): boolean => {
     if (node === null || typeof node !== "object" || seen.has(node)) return false;
     seen.add(node);
     if (Array.isArray(node)) return node.some(scan);
+    const lifted = printLifts.get(node);
+    if (lifted !== undefined) return scan(lifted);
     const rec = node as Record<string, unknown>;
-    if (rec["kind"] === "dynFrom" && mayHoldRow(L, (rec["value"] as { type: IrType }).type, new Set())) return true;
+    const t = rec["type"];
+    if (t !== null && typeof t === "object" && DYNAMIC_KINDS.has(String((t as { kind?: unknown }).kind))) return true;
     for (const [k, v] of Object.entries(rec)) if (k !== "type" && k !== "loc" && scan(v)) return true;
     return false;
   };
-  return scan(lowered.functions) || scan(lowered.globals);
+  return scan(m.functions) || scan(m.globals);
 }
 
 /** The pass `L` makes a match (exec, match, matchAll). */
@@ -59,17 +80,19 @@ export function noteMatchProducer(L: object): void {
   producers.add(L);
 }
 
-/** A typed value of IR type `t` enters dynamic code (coerceToExpected,
- * into a jsval or dyn slot). */
-export function noteDynCrossing(L: Lowerer, t: IrType): void {
-  if (printing > 0 || !L.sharedDynamic || crossings.has(L)) return;
-  if (mayHoldRow(L, t, new Set())) crossings.add(L);
+/** A typed value enters dynamic code (coerceToExpected, into a jsval or
+ * dyn slot): consulted only when the pass refused. */
+export function noteDynCrossing(L: Lowerer): void {
+  if (printing > 0 || !L.sharedDynamic) return;
+  crossings.add(L);
 }
 
 /** Can a value of IR type `t` hold a string[] (a match row, or a drain's
  * row) anywhere: an element, a field, a union arm, a collection's member,
  * a promise's or a function's result, a class instance's field (of the
- * class or any class extending it)? Complete and cycle-safe. */
+ * class or any class extending it)? Complete and cycle-safe. In matchRows
+ * mode such a value enters a checked-dynamic slot as its view, not as a
+ * copy (coerce.ts, expecting.ts): the copy has no named members. */
 export function mayHoldRow(L: Lowerer, t: IrType, seen: Set<string>): boolean {
   const k = JSON.stringify(t);
   if (seen.has(k)) return false;
@@ -148,15 +171,17 @@ function printedOnly(L: Lowerer, node: ts.Expression): boolean {
   return ts.isPropertyAccessExpression(callee) && (callee.name.text === "inspect" || callee.name.text === "format") && L.isStdlibMember(callee);
 }
 
-/** coerceInto's crossing of the typed value of `node` into a dynamic
- * slot, made by `cross`: a printed value's crossing does not count
- * (unless it holds matchAll's iterator). */
-export function matchCrossing<T>(L: Lowerer, node: ts.Expression, t: IrType, cross: () => T): T {
-  if (!L.sharedDynamic || !printedOnly(L, node) || !mayHoldRow(L, t, new Set())) return cross();
+/** coerceInto's crossing of the typed value of `node` (lowered as `expr`)
+ * into a dynamic slot, made by `cross`: a printed value's lift is not a
+ * dynamic value of the program (unless it holds matchAll's iterator). */
+export function matchCrossing<T extends object>(L: Lowerer, node: ts.Expression, expr: object, cross: () => T): T {
+  if (!L.sharedDynamic || !printedOnly(L, node)) return cross();
   if (iteratorTypeIn(L, L.typeOf(node), new Set())) iteratorNoted.add(L);
   printing++;
   try {
-    return cross();
+    const lift = cross();
+    if (lift !== expr) printLifts.set(lift, expr);
+    return lift;
   } finally {
     printing--;
   }
