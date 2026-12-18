@@ -1,6 +1,0 @@
-{
- "order": [
-  "<repo>/tests/diagnostics/tuple-copy-getter-args.ts"
- ],
- "diags": []
-}

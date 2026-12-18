@@ -36,24 +36,36 @@ import { lowerArrayHofCall } from "./hof.js";
 import { lowerArrayAtCall } from "./indexed-reads.js";
 import { lowerArraySortCall } from "./sort.js";
 import { lowerUnionSearch } from "./union-search.js";
-import { tupleArrayElem, tupleCopyUnobservable } from "./tuple-receivers.js";
+import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-receivers.js";
 
   export function lowerArrayMethodCall(L: Lowerer, call: ts.CallExpression,
+    access: ts.PropertyAccessExpression,): IrExpr | null {
+    const x = lowerArrayMethodCallOn(L, call, access);
+    if (x === null) {
+      L.tupleRecvCopies.delete(access);
+      return null;
+    }
+    // A tuple receiver's array copy is read after the arguments run.
+    return deferTupleRecvCopy(L, access, x);
+  }
+
+  function lowerArrayMethodCallOn(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
     if (L.chainBlocked(access, call)) return null;
     const name = access.name.text;
     if (!ARRAY_METHODS.has(name) && name !== "sort" && name !== "shift" && name !== "splice") return null;
     let receiverIr = L.mapTypeOf(L.typeOf(access.expression));
     if (receiverIr?.kind === "record" && !call.questionDotToken && !access.questionDotToken) {
-      const elem = tupleArrayElem(L, call, access, name);
+      const elem = tupleArrayElem(L, access, name);
       if (elem !== null) {
         receiverIr = arrayOf(elem);
         L.tupleArrayRecv.add(access);
       }
-    } else if (receiverIr?.kind === "array" && tupleCopyUnobservable(L, call, name)) {
+    } else if (receiverIr?.kind === "array" && tupleCopyMethod(name)) {
       // An array-typed receiver whose VALUE may still be a tuple (`(S as
       // readonly string[]).includes(s)` — the cast converts nothing):
-      // lowerMemberRecv copies a tuple value into the expected array.
+      // lowerMemberRecv copies a tuple value into the expected array,
+      // after the arguments run (GH #766).
       L.tupleArrayRecv.add(access);
     }
     // A checker-`any[]` receiver (the readonly-array Array.isArray quirk)

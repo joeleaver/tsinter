@@ -1,10 +1,7 @@
 // GH #712: the plain array methods on a tuple (includes, indexOf, at,
-// join, concat) may read a copy of its positions only when
-// no program code runs between the copy and the reads. That holds for
-// readonly and mutable tuples alike once a mutable alias has written the
-// tuple: the copy is taken at the call, after every earlier write, and its
-// arguments are literals, bindings or record fields. slice reads after its
-// arguments run.
+// join, concat, slice) read its positions as they are when the method
+// runs, after its arguments, for readonly and mutable tuples alike: a
+// write made earlier through a mutable alias is seen.
 const m: [number, number, number] = [1, 2, 3];
 const r: readonly [number, number, number] = m;
 m[1] = 7;
@@ -15,7 +12,7 @@ const view: readonly [string, string] = words;
 words[0] = "z";
 console.log(view.join(), view.includes("z"), view.indexOf("a"), view.at(0));
 
-// Arguments read off records: a record field read runs no program code.
+// Arguments read off records.
 const SOURCES = ["timer", "assignment", "on_demand"] as const;
 type Source = (typeof SOURCES)[number];
 const opts: { source: string; at: number } = { source: "assignment", at: 1 };

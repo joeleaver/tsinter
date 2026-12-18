@@ -105,6 +105,9 @@ export interface FnState {
 export type RecordInfo = PlainRecordInfo | TupleRecordInfo;
 
 interface RecordInfoCommon {
+  /** The struct type. A tuple keeps it for its ref type, casts and its
+   * header slots (idh, level, extras); its ELEMENT slots go through
+   * `elems` only, never `structGet(struct, n)`. */
   struct: number;
   /** Object keys (docs/design/object-keys.md): the identity-hash slot,
    * the struct's last field, in a module with identity-keyed containers

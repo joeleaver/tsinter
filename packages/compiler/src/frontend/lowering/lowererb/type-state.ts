@@ -66,9 +66,14 @@ export class LowererTypeState extends LowererClassFnState {
    * (from, to) shape pair — see widthCoerce. */
   readonly widthHelpers = new Map<string, string>();
   /** Method-call receivers that are TUPLES read as arrays (tupleArrayElem
-   * in containers/tuple-receivers.ts): lowerMemberRecv answers the tuple's fresh
-   * array copy for these. */
+   * in containers/tuple-receivers.ts), or array-typed receivers of a plain
+   * reader whose value may be a tuple: lowerMemberRecv answers the tuple's
+   * fresh array copy for these. */
   readonly tupleArrayRecv = new WeakSet<ts.Node>();
+  /** The bound receiver copy lowerMemberRecv made for a tupleArrayRecv
+   * access (tupleRecvCopy), until the method's lowering moves the copy
+   * after the call's arguments (deferTupleRecvCopy). */
+  readonly tupleRecvCopies = new WeakMap<ts.Node, IrExpr>();
   /** (fromShape, toShape) pairs whose width plan is being computed — the
    * cycle guard for RECURSIVE shapes (a self-referential record narrowing
    * into a self-referential subset). Re-entering an in-progress pair
