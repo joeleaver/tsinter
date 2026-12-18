@@ -1,0 +1,9 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3006-export-star-as-erased/a.ts",
+  "<repo>/tests/corpus/3006-export-star-as-erased/mid.ts",
+  "<repo>/tests/corpus/3006-export-star-as-erased/outer.ts",
+  "<repo>/tests/corpus/3006-export-star-as-erased/main.ts"
+ ],
+ "diags": []
+}

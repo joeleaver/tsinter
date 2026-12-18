@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2998-stripped-local-export-side-effect/a.ts",
+  "<repo>/tests/corpus/2998-stripped-local-export-side-effect/main.ts"
+ ],
+ "diags": []
+}

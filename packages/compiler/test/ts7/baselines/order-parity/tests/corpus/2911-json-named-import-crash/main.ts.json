@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2911-json-named-import-crash/dep.ts",
+  "<repo>/tests/corpus/2911-json-named-import-crash/main.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3170-ambient-call-receiver.ts"
+ ],
+ "diags": []
+}
