@@ -338,6 +338,12 @@ console.log("s2", m[K.A], m[K.A] + 1);` },
   { id: "rv2-shorthand-cast", src: `const m = { a: 1, b: 2 };
 const K8 = { A: "a" as "a" }; const o8 = { K8 }; (o8.K8 as { A: string }).A = "b";
 console.log("8", m[K8.A]);` },
+  // the shorthand `{ K }` is the only other mention of K: the write through Object.values must still count
+  { id: "rv3-shorthand-only", src: `const m = { a: 1, b: 2 };
+const K = { A: "a" as "a" };
+const o = { K };
+for (const v of Object.values(o)) (v as { A: string }).A = "b";
+console.log("s", m[K.A]);` },
   // an answer that would enter `unknown` as a copy is no reason to refuse the program: the key never reaches it (blocker 2)
   { id: "rv2-tuple-unknown-param", src: `type M = { t: [number, string]; u?: unknown }; const m: M = { t: [1, "x"], u: 5 }; function get(m: M, k: "u") { return m[k]; } const o: unknown = {}; console.log("f1", get(m, "u"), o === o, m.t[1]);` },
   { id: "rv2-tuple-unknown-let", src: `type M = { t: [number, string]; u?: unknown }; const m: M = { t: [1, "x"], u: 5 }; let k: "u" = "u"; const o: unknown = {}; console.log("f2", m[k], o === o, m.t[1]);` },
