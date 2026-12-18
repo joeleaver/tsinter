@@ -97,6 +97,9 @@ export const dynMatchPart = {
             // A dyn ('unknown') field matches ANY value, present or
             // missing — no test to emit at all.
             if (f.type.kind === "dyn") continue;
+            // An added key (GH #307) is not part of the type: the check
+            // takes its value only when it fits.
+            if (f.added === true) continue;
             const inner = this.dynMatchHelper(f.type, loc);
             if (inner === null) return false;
             c.localGet(o);

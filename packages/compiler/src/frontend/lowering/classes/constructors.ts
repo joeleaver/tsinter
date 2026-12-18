@@ -60,8 +60,7 @@ import { superBaseOf } from "./hierarchy.js";
           // of construction, the parameter-property assignments open the
           // constructor body (probed — a field initializer reading a
           // parameter property sees undefined).
-          body.push(...L.fieldInitStmts(info, thisLocal));
-          body.push(...paramPropInitStmts(L, info, thisLocal));
+          body.push(...instanceInitStmts(L, info, thisLocal, body));
           if (info.ctor.body) body.push(...L.lowerStmts(info.ctor.body.statements));
         } else if (info.ctor.body) {
           body.push(...L.lowerDerivedCtorBody(info, thisLocal));
@@ -88,7 +87,7 @@ import { superBaseOf } from "./hierarchy.js";
             if (!(e instanceof PoisonError)) throw e;
           }
         }
-        body.push(...L.fieldInitStmts(info, thisLocal));
+        body.push(...instanceInitStmts(L, info, thisLocal, body));
       }
       return {
         name: `%${className}.constructor`,
@@ -103,6 +102,16 @@ import { superBaseOf } from "./hierarchy.js";
       L.currentClass = prevClass;
     }
   }
+
+/** What gives the instance the class's own fields: the field initializers,
+ * then the parameter-property assignments. They follow `before`, whose last
+ * statement is a derived class's super() call. Their place in the body is
+ * kept for class-construction.ts. */
+function instanceInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, before: readonly IrStmt[]): IrStmt[] {
+  const inits = [...L.fieldInitStmts(info, thisLocal), ...paramPropInitStmts(L, info, thisLocal)];
+  L.ctorInits.set(info.def.name, { thisId: thisLocal.id, after: before.at(-1) ?? null, inits });
+  return inits;
+}
 
 /** The class's OWN field initializers as fieldSet statements (declaration
    * order) — a base constructor's prologue, a derived constructor's
@@ -253,8 +262,7 @@ export function inheritsField(info: ClassInfo, name: string): boolean {
           // super(options?) into a runtime stream base: the stream spoke
           // parses the options and binds overridden underscore methods.
           out.push(...lowerStreamSuperCall(L, info, base, superCall.arguments, thisLocal, locOf(stmt), stmt));
-          out.push(...L.fieldInitStmts(info, thisLocal));
-          out.push(...paramPropInitStmts(L, info, thisLocal));
+          out.push(...instanceInitStmts(L, info, thisLocal, out));
           for (const op of trailing) out.push(L.lowerExprStatement(op));
           continue;
         }
@@ -268,8 +276,7 @@ export function inheritsField(info: ClassInfo, name: string): boolean {
         out.push(L.superCallStmt(info, thisLocal, args, locOf(stmt)));
         // super() returns → field initializers → parameter-property
         // assignments (Node's order, probed) → the rest of the body.
-        out.push(...L.fieldInitStmts(info, thisLocal));
-        out.push(...paramPropInitStmts(L, info, thisLocal));
+        out.push(...instanceInitStmts(L, info, thisLocal, out));
         for (const op of trailing) out.push(L.lowerExprStatement(op));
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;

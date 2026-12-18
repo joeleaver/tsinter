@@ -196,6 +196,20 @@ export const dynCheckPart = {
             if (inner === null) return false;
             c.localGet(m);
             c.refIsNull();
+            if (f.added === true) {
+              // An added key (GH #307) is not part of the type: a value that
+              // does not fit its slot is dropped with the source's other
+              // undeclared keys, never a failure.
+              const fits = this.dynMatchHelper(f.type, loc);
+              if (fits === null) return false;
+              c.ifResult(I32);
+              c.i32Const(1);
+              c.else_();
+              c.localGet(m);
+              c.call(fits);
+              c.i32Eqz();
+              c.end();
+            }
             c.ifVoid();
             if (utag >= 0) {
               // Optional-flavored field: the ABSENT key builds the
