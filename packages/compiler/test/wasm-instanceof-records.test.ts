@@ -65,6 +65,8 @@ class B2 extends A { c = 8; override m(): string { return "B2"; } }
 interface R { r: string }
 type V = A | R | string | null;
 `;
+/** A subclass narrowed out of a plain class slot, then replaced. */
+const PLAIN = `function h(x: A): string { let w = x; const put = (n: A): void => { w = n; }; if (w instanceof B) { put(new A()); return "b" + w.b; } return "-"; }\n`;
 const CLASS_STOP = /a value narrowed or asserted to class 'B' is an instance of another class.*S122/s;
 const ARM_STOP = /a value narrowed to one member of a union holds another member.*S122/s;
 
@@ -166,6 +168,11 @@ const ROWS: Row[] = [
   { id: "n04-null-folded", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { put(null); return w === null ? "null" : "b" + w.b; } return "-"; }\nconsole.log(f(null));\nconsole.log(f(new B()));` },
   { id: "n07-null-read", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { put(null); return "b" + w?.b; } return "-"; }\nconsole.log(f(null));\nconsole.log(f(new B()));`, fence: { stdout: "-\n", text: ARM_STOP } },
   { id: "n05-data-interface", src: `${STALE}interface Part { readonly name: string }\nabstract class P implements Part { name = "p"; }\nclass B3 extends P { b = 1; }\nclass B4 extends P { c = 2; }\nfunction f(v: Part): string { let w = v; const put = (n: Part): void => { w = n; }; if (w instanceof B3) { put(new B4()); return "b" + w.b; } return "-"; }\nconsole.log(f(new B4()));\nconsole.log(f(new B3()));`, fence: { stdout: "-\n", text: /asserted to class 'B3'.*S122/s } },
+  // A plain class slot (GH #301) is checked too where the only question
+  // is a lying guard's arm-less subclass (p01) or a mixed union's class
+  // (p02).
+  { id: "p01-plain-slot-guard", src: `${STALE}${PLAIN}function isB(v: A | R): v is B { return true; }\nfunction g(v: A | R): string { return isB(v) ? v.m() : "-"; }\nconsole.log(g(new B()));\nconsole.log(h(new A()));\nconsole.log(h(new B()));`, fence: { stdout: "B\n-\n", text: CLASS_STOP } },
+  { id: "p02-plain-slot-union", src: `${STALE}${PLAIN}function u(v: A | R): string { return v instanceof A ? v.name : v.r; }\nconsole.log(u(new A()), u({ r: "r" }));\nconsole.log(h(new A()));\nconsole.log(h(new B()));`, fence: { stdout: "a r\n-\n", text: CLASS_STOP } },
   { id: "n06-same-class", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { const n = new B(); n.b = 9; put(n); return w.m() + w.b; } return "-"; }\nconsole.log(f(new A()), f(new B()));` },
   // Still refused: the class's own Symbol.hasInstance decides (GH #68,
   // #230), and a class that extends a builtin.

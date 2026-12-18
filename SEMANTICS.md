@@ -14580,7 +14580,8 @@ corpus `3220`–`3222` and
 every refused or stopped copy, on both lanes; its `b` rows are programs
 that built before the amendment, one per way a value enters the interface,
 its `l` rows type guards that lie, its `c` rows the interface stored as
-its class and the record kept after all),
+its class and the record kept after all, its `n` and `p` rows the checked
+subclass narrowings),
 and `packages/compiler/test/class-questions.test.ts` (which errors a
 program asking a question reports, and when the interface is lowered again
 as its record).
