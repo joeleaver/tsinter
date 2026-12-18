@@ -21,7 +21,7 @@ import { PoisonError } from "../lower-errors.js";
 import { lowerGlobalObjectAssign } from "../global-object-assign.js";
 import { lowerTaggedTemplate } from "../calls/tagged-template.js";
 import { GLOBAL_REFLECT_STATICS, parenIsWriteReceiver } from "./dispatch.js";
-import { assertedRecvGuard } from "./narrowing.js";
+import { lowerNonNull } from "./non-null.js";
 import { evaluateArgsFirst, afterArgs } from "./operands.js";
 import { templateRawTextOf } from "./to-string.js";
 import { undefinedAsText } from "./undef-values.js";
@@ -169,29 +169,8 @@ export function lowerLiteralOrWrapper(L: Lowerer, expr: ts.Expression, loc: SrcL
   // compiles to a runtime validation (see lowerAsExpression). A cast
   // between non-dyn IR types can't change representation (the inner
   // expression's own lowering/mapType already rejects what doesn't map).
-  // `x!` erases the TYPE but must NARROW the VALUE: tsc types the
-  // assertion as the non-nullish type, so a union-typed inner bridges to
-  // the asserted arm (`groups.get(k)!.push(v)` — the Map get-or-init
-  // idiom). Unlike checker-PROVEN narrowing, `!` is an unchecked
-  // assertion, so the extraction is CHECKED: a lying `!` (the value
-  // still held undefined/null, or another arm) throws the catchable
-  // TypeError — divergence 38's stance, matching the widening-site
-  // traps. Sub-union assertions and non-union inners keep their
-  // historic erasure (the widening sites re-tag with traps already).
-  if (ts.isNonNullExpression(expr)) {
-    const inner = L.lowerExpr(expr.expression);
-    if (inner.type.kind === "union") {
-      const target = L.mapTypeOf(L.typeOf(expr));
-      if (target && target.kind !== "union" && !typeEquals(target, inner.type)) {
-        const helper = L.narrowedArmHelper(inner.type.unionId, target, loc);
-        if (helper) {
-          return { kind: "call", callee: helper, args: [assertedRecvGuard(L, expr, inner, loc)], type: target, loc };
-        }
-      }
-      return inner;
-    }
-    return L.maybeNarrow(inner, expr);
-  }
+  // `x!` erases the TYPE but must NARROW the VALUE (non-null.ts).
+  if (ts.isNonNullExpression(expr)) return lowerNonNull(L, expr, loc);
   if (ts.isSatisfiesExpression(expr)) {
     return L.lowerExpr(expr.expression);
   }

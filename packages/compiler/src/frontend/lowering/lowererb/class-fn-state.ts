@@ -111,6 +111,10 @@ export class LowererClassFnState extends LowererModuleState {
    * → its source (class-rest.ts), and whether there is any. */
   readonly classRests = new WeakMap<object, ClassRest>();
   classRestNoted = false;
+  /** The record literals the program wrote (exprs/object-literal.ts): new
+   * objects in JavaScript too. A `recordLit` missing here is one the
+   * lowering made, perhaps a copy (across-records.ts). */
+  readonly writtenRecords = new WeakSet<IrExpr>();
   /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
    * its source (class-rest.ts noteRecordRest) → that record's type. */
   readonly recordRests = new WeakMap<object, IrType>();
