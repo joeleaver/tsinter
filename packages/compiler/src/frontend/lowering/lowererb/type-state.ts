@@ -197,4 +197,7 @@ export class LowererTypeState extends LowererClassFnState {
    * views (unit H). */
   readonly shallowHostMarshals = new WeakSet<object>();
   lastHostShallow = false;
+  /** GH #713: the typed composites calls through ambient globals take back
+   * by reference, by typeKey (island-views/view-results.ts). */
+  readonly viewResultTypes = new Set<string>();
 }
