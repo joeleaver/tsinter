@@ -20,7 +20,9 @@
  * ("'arguments' in functions with declared parameters"), and one without
  * declared parameters has the rest ABI, which no padding touches. A typed
  * rest parameter (GH #725) is its own value convention too: the value's
- * last parameter is the rest array, which every call through it packs. */
+ * last parameter is the rest array, which every call through it packs.
+ * Its LENGTH would observe the difference, so a typed rest refuses a slot
+ * whose packed parameter a caller may omit (rest-pack-adapter.ts). */
 import { DYN, type IrExpr, type IrType, type SrcLoc, canBoxFuncIntoDyn, canMarshalTypedFuncIntoIsland, typeEquals } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
@@ -169,6 +171,15 @@ export function admitFunctionValue(L: Lowerer, blame: ts.Node,
     mappedFn = L.mapTypeOf(L.typeOf(contextual));
   }
   if (mappedFn && typeEquals(mappedFn, funcType)) return;
+  // A REST-typed slot (GH #725: `(...xs: T[]) => R`, or a builtin's own
+  // `(substring: string, ...args: any[]) => string` replacer): its
+  // callers pass any number of arguments, which is JS's arity rule for
+  // the value's omittable parameters itself. No completed-signature
+  // judgment applies here: a builtin that takes the callback calls it by
+  // its own completed signature (String.prototype.replace), and any other
+  // flow into the slot coerces there, where a fixed-arity function into a
+  // rest-typed slot refuses by name.
+  if (mappedFn?.kind === "func" && mappedFn.rest === true) return;
   if (mappedFn?.kind === "func" && funcType.kind === "func") {
     // A slot the general adapter bridges cleanly: the slot's callers pass
     // its parameters, the adapter converts them and passes `undefined`

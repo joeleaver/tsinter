@@ -29,6 +29,7 @@ import { boundaryIntoIslandMsg, boundaryOutOfIslandMsg } from "../surfaces/islan
 import { PoisonError } from "../lower-errors.js";
 import { neverTaintedJsType, neverResidueTsBinding, jsMixedObjectUnion, dynFallbackType } from "../binding-types.js";
 import { esFuncNameOf } from "../fn-names.js";
+import { omittablePackedParam } from "../rest-pack-adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -173,6 +174,18 @@ export const lwBoundaryPart = {
     if (expected.kind === "jsval") {
       flushUnviewableClasses(this, actual);
       this.unsupported("SC1090", node, boundaryIntoIslandMsg(this.fmt(actual)));
+    }
+    // A typed rest into a slot whose packed parameter a caller may omit
+    // (GH #725): the pointed story before the union one.
+    if (actual.kind === "func" && expected.kind === "func") {
+      const omittable = omittablePackedParam(this, actual, expected);
+      if (omittable !== null) {
+        this.unsupported(
+          "SC1090",
+          node,
+          `a '${this.fmt(actual)}' function in a '${this.fmt(expected)}' slot whose parameter ${omittable + 1} may be omitted (its rest array would gather that argument, and an omitted argument reaches the function as 'undefined', where Node's rest array leaves it out — declare the slot's parameter required, or call the function directly)`,
+        );
+      }
     }
     // Class-value mismatches: the pointed stories — a widening whose
     // constructor ABIs differ (construction through the slot would

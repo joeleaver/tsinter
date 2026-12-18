@@ -44,7 +44,7 @@ import { restPackAdapter } from "../rest-pack-adapter.js";
     // rest array by reference (restPackAdapter) — no dynamic crossing, so
     // no copy to vet; arguments its elements cannot take refuse by name.
     if (fnArg.type.restAbi === "array") {
-      const packed = restPackAdapter(L, fnArg.type, fullT, locOf(argNode));
+      const packed = restPackAdapter(L, fnArg.type, fullT, locOf(argNode), true);
       if (packed === null) {
         L.unsupported(
           "SC1090",

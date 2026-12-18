@@ -5,23 +5,57 @@
  * function exactly as a direct call with those arguments would: leading
  * parameters bind positionally (an omitted optional one takes its absent
  * value), and every slot parameter past them is packed into one fresh rest
- * array, each element converted as a direct call's argument would be. */
+ * array, each element converted as a direct call's argument would be.
+ *
+ * The rest array's LENGTH is observable, and a func-typed slot spells one
+ * completed signature (fn-value-arity.ts): a caller that omits a trailing
+ * optional argument passes the absent value, exactly what a caller passing
+ * `undefined` explicitly passes. For a packed position the two differ in
+ * Node (`cb("hi")` packs one element, `cb("hi", undefined)` two), and the
+ * adapter cannot tell them apart. So a packed slot parameter that can take
+ * the absent value (an optional or undefined-armed one, or a dynamic one)
+ * refuses — unless the caller is a builtin that always passes every
+ * parameter (`allPassed`, containers/hof.ts). Leading parameters bind
+ * positionally, where omitted and `undefined` are the same in JS too. */
 import { type IrExpr, type IrStmt, type IrType, type SrcLoc, typeEquals, typeKey } from "../../ir/nodes.js";
 import { absentArg, slotTakesAbsent } from "./fn-value-arity.js";
 import type { Lowerer } from "./lowerer.js";
 
 type FuncT = IrType & { kind: "func" };
 
+/** The index of the first slot parameter that a typed-rest `fromT` would
+ * pack into its rest array and that a caller may omit (it takes the
+ * absent value), or null when there is none. Such a slot cannot pack
+ * exactly: see the file comment. */
+export function omittablePackedParam(L: Lowerer, fromT: FuncT, toT: FuncT): number | null {
+  if (fromT.restAbi !== "array" || toT.rest === true) return null;
+  for (let i = fromT.params.length - 1; i < toT.params.length; i++) {
+    if (slotTakesAbsent(L, toT.params[i]!)) return i;
+  }
+  return null;
+}
+
 /** Interned `%fn.adapt.<n>(f)` for a typed-rest `fromT` into the non-rest
  * `toT`; null when a piece cannot convert exactly (the caller's fence
- * stands): a slot parameter that does not coerce into its position, a
+ * stands): a packed slot parameter that a caller may omit (unless
+ * `allPassed`: every call passes all of `toT`'s parameters), a slot
+ * parameter that does not coerce into its position, a
  * missing leading parameter that cannot take the absent value, a tuple
  * rest whose arity the slot does not supply, or a result that does not
  * convert back. */
-export function restPackAdapter(L: Lowerer, fromT: FuncT, toT: FuncT, loc: SrcLoc): string | null {
+export function restPackAdapter(
+  L: Lowerer,
+  fromT: FuncT,
+  toT: FuncT,
+  loc: SrcLoc,
+  allPassed: boolean,
+): string | null {
   if (fromT.restAbi !== "array" || toT.rest === true) return null;
   const lead = fromT.params.length - 1;
   const restT = fromT.params[lead]!;
+  // Before the intern lookup: a builtin's (allPassed) adapter of the same
+  // two types must not serve a slot whose callers may omit arguments.
+  if (!allPassed && omittablePackedParam(L, fromT, toT) !== null) return null;
   const key = `fnpack:${typeKey(fromT)}:${typeKey(toT)}`;
   const existing = L.retagHelpers.get(key);
   if (existing) return existing;

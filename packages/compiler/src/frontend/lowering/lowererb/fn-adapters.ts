@@ -200,7 +200,7 @@ export const lwFnAdaptersPart = {
   funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc): string | null {
     // A TYPED rest (restAbi "array", GH #725) packs the slot's surplus
     // parameters into its own rest array: no dynamic crossing.
-    if (fromT.restAbi === "array" && toT.rest !== true) return restPackAdapter(this, fromT, toT, loc);
+    if (fromT.restAbi === "array" && toT.rest !== true) return restPackAdapter(this, fromT, toT, loc, false);
     if (hidesRest(fromT) && toT.rest !== true) {
       // Only all-primitive slots adapt here: a composite argument crosses
       // into the rest array as a COPY (S014), and with no view of the

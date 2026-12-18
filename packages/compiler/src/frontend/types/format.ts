@@ -70,10 +70,15 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
     case "set":
       return `${t.weak === true ? "WeakSet" : "Set"}<${formatIrType(t.elem, shapes, unions, seen)}>`;
     case "func":
-      // A typed rest (restAbi "array", GH #725) prints its last parameter
-      // as the rest it is.
+      // A spelled rest (restAbi, types.ts) prints its last parameter as
+      // the rest it is: a typed rest's array or tuple (GH #725), or the
+      // island rest's engine array (`unknown[]`/`any[]`, and a tuple rest
+      // whose elements only the engine holds).
       return `(${t.params
-        .map((p, i) => (t.restAbi === "array" && i === t.params.length - 1 ? "..." : "") + formatIrType(p, shapes, unions, seen))
+        .map((p, i) => {
+          if (t.restAbi === undefined || i !== t.params.length - 1) return formatIrType(p, shapes, unions, seen);
+          return t.restAbi === "jsval" ? "...any[]" : `...${formatIrType(p, shapes, unions, seen)}`;
+        })
         .join(", ")}) => ${formatIrType(t.ret, shapes, unions, seen)}`;
     case "object":
       // Runtime-provided error classes carry '%'-prefixed IR names

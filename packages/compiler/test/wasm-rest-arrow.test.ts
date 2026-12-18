@@ -42,6 +42,8 @@ interface Row {
   uncaught?: { exit: number; contains: string };
 }
 
+const OMITTED_REFUSAL = "slot whose parameter 2 may be omitted";
+
 const ROWS: Row[] = [
   {
     id: "RA-01 paperclip's shape: a called-only rest arrow over a module function, called from map callbacks inside an object literal, with one, two and three arguments",
@@ -174,6 +176,90 @@ const box: any = pts;
 const a = [1];
 console.log(box(a), a.length);`,
     refusedMsg: "its rest parameter 'ps' with elements typed 'number[]'",
+  },  // GH #725 review: a func-typed slot passes `undefined` for an omitted
+  // optional argument, which a rest array cannot tell from an explicit
+  // `undefined` (Node's rest length differs), so a typed rest refuses any
+  // slot whose packed parameter may be omitted.
+  {
+    id: "RA-15 a typed rest in a slot with one optional parameter refuses by name: a binding and an argument (Node packs only the arguments passed)",
+    src: `type Cb = (msg: string, extra?: string) => void;
+const log = (...parts: (string | undefined)[]): void => console.log(parts.length, parts.join("/"));
+const cb: Cb = log;
+cb("hi");
+function useCb(f: Cb) { f("from-useCb"); }
+useCb(log);`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-16 a typed rest in a slot with two optional parameters refuses by name",
+    src: `type Cb2 = (a: string, b?: string, c?: string) => void;
+const log = (...parts: (string | undefined)[]): void => console.log(parts.length);
+const two: Cb2 = log;
+two("x");`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-17 a typed rest in a slot typed from a function with a default parameter refuses by name",
+    src: `function withDef(a: string, b: number = 1): void { console.log(a, b); }
+withDef("w");
+const count = (...xs: (string | number | undefined)[]): void => console.log(xs.length);
+const d: typeof withDef = count;
+d("q");`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-18 a leading parameter and a rest of a union with undefined, in a slot whose second parameter is optional, refuses by name",
+    src: `type HOpt = (a: string, b?: number) => string;
+function uRest(a: string, ...xs: (number | undefined)[]): string { return a + xs.length; }
+const ho: HOpt = uRest;
+console.log(ho("o"), ho("o", undefined));`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-19 a typed rest stored in a record field, a class field and a Map whose slot has an optional parameter refuses by name",
+    src: `type Cb = (msg: string, extra?: string) => void;
+const log = (...parts: (string | undefined)[]): void => console.log(parts.length);
+const rec: { f: Cb } = { f: log };
+rec.f("r");
+class H { f: Cb; constructor(f: Cb) { this.f = f; } }
+new H(log).f("c");
+const m = new Map<string, Cb>();
+m.set("k", log);
+m.get("k")!("m");`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-20 omitted versus explicit undefined through the value itself and from dynamic code; slots whose packed parameters are all required; builtin callbacks (forEach, map, filter, some, every, sort, find) over elements that may be undefined; a record field, a class field and a Record entry",
+    src: `const log = (...parts: (string | undefined)[]): string => parts.length + ":" + parts.join("/");
+console.log(log("hi"), log("hi", undefined), log());
+const lv = log;
+console.log(lv("hi"), lv("hi", undefined), lv(undefined, undefined, "z"));
+const sh = (...xs: (number | string)[]): string => xs.length + ":" + xs.join("/");
+const sa: any = sh;
+console.log(sa(1), sa(1, undefined), sa());
+type Two = (a: string, b: string) => string;
+const t2: Two = log;
+console.log(t2("p", "q"));
+function uRest(a: string, ...xs: (number | undefined)[]): string { return a + xs.length + "[" + xs.join(",") + "]"; }
+type H2 = (a: string, b: number, c: number) => string;
+const h2: H2 = uRest;
+console.log(h2("o", 1, 2));
+const words: (string | undefined)[] = ["a", undefined, "c"];
+const seen: string[] = [];
+words.forEach((...xs: (string | undefined | number | (string | undefined)[])[]) => { seen.push(String(xs.length) + (xs[0] === undefined ? "u" : "s")); });
+console.log(seen.join(","));
+console.log(words.map((...xs: unknown[]) => xs.length).join());
+console.log([1, 2, 3].map((...xs: (number | number[])[]) => xs.length + "@" + String(xs[1])).join());
+console.log([1, 2, 3].filter((...xs: (number | number[])[]) => xs.length === 3 && xs[1] !== 1).join());
+console.log([1, 2, 3].some((...xs: (number | number[])[]) => xs.length !== 3), [1, 2].every((...xs: (number | number[])[]) => xs.length === 3));
+console.log([3, 1, 2].sort((...xs: number[]) => xs.length === 2 ? xs[0]! - xs[1]! : 99).join());
+console.log([1, 2, 3].find((...xs: (number | number[])[]) => xs.length === 3 && xs[0] === 2));
+const r: { f: Two } = { f: log };
+console.log(r.f("r1", "r2"));
+class Holder { cb: H2; constructor(cb: H2) { this.cb = cb; } run(): string { return this.cb("k", 7, 8); } }
+console.log(new Holder(uRest).run());
+const recs: Record<string, Two> = { a: log };
+console.log(recs["a"]!("x", "y"));`,
   },
 ];
 
