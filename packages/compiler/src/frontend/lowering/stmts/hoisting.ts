@@ -166,7 +166,12 @@ import { isJsSourceFile, locOf } from "../../program.js";
    * mutable because the IR now writes it once after an empty declaration
    * (a function declaration's binding is an ordinary writable one in JS).
    * Programs with no such capture keep the single initializing `varDecl`.
-   * Returns true when the box was minted ahead. */
+   * Returns true when the box was minted ahead.
+   *
+   * The capture check recognizes only closures whose IR kind is
+   * `"closure"`. A future closure-like IR kind that captures bindings must
+   * be added to `capturesLocal`, or this would silently skip the early
+   * variable and leave the null box. */
   export function mintFnBoxAhead(out: IrStmt[], mark: number, local: IrLocal, loc: SrcLoc): boolean {
     if (!out.slice(mark).some((s) => capturesLocal(s, local.id))) return false;
     out.splice(mark, 0, { kind: "varDecl", localId: local.id, init: null, loc });
