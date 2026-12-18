@@ -31,6 +31,7 @@ import { mixinFnOfCallee } from "../lower-mixins.js";
 import { builtinConvFnValue, requireBuiltinTokenUse } from "./builtin-tokens.js";
 import { primitiveCtorClosure } from "./dispatch.js";
 import { cjsExportAccessorRead, realSourcePath } from "./module-reads.js";
+import { funcTypeOfShapes } from "../calls/params.js";
 
 /** An identifier read of a binding the program holds: locals, module globals,
  * `undefined`, the CommonJS module globals, top-level and generic function
@@ -132,16 +133,8 @@ export function lowerIdentBindingRead(L: Lowerer, expr: ts.Identifier, loc: SrcL
     // optional/default/rest declarations pass the value fence first.
     L.noteEdge(sig.name);
     // dynRest slots stay out of the VALUE type's param list (fn.length
-    // semantics); the rest marker carries the trailing dyn-array ABI.
-    const funcType: IrType = {
-      kind: "func",
-      params: sig.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
-      ret: sig.returnType,
-      ...(sig.params.some((p) => p.mode === "dynRest" || p.mode === "islandRest") ? { rest: true as const } : {}),
-      // An island rest (`...args: any[]`): the last declared slot IS the
-      // rest array — a boxed call packs the surplus into it (U1b).
-      ...(sig.params.some((p) => p.mode === "islandRest") ? { restAbi: "jsval" as const } : {}),
-    };
+    // semantics); the rest marker carries the rest ABI (funcTypeOfShapes).
+    const funcType: IrType = funcTypeOfShapes(sig.params, sig.returnType);
     L.admitFunctionValue(expr, expr, sig.params, funcType);
     return { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc };
   }

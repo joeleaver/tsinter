@@ -19,7 +19,9 @@ import {
   typeEquals,
   UNDEFINED_T,
   typeKey,
+  hidesRest,
 } from "../../../ir/nodes.js";
+import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
@@ -196,7 +198,10 @@ export const lwFnAdaptersPart = {
    * (===, refEqFn, deepStrictEqual, EventEmitter's off() family) answers
    * for the wrapped function, without altering calling behavior. */
   funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc): string | null {
-    if (fromT.rest === true && fromT.restAbi !== "jsval" && toT.rest !== true) {
+    // A TYPED rest (restAbi "array", GH #725) packs the slot's surplus
+    // parameters into its own rest array: no dynamic crossing.
+    if (fromT.restAbi === "array" && toT.rest !== true) return restPackAdapter(this, fromT, toT, loc, false);
+    if (hidesRest(fromT) && toT.rest !== true) {
       // Only all-primitive slots adapt here: a composite argument crosses
       // into the rest array as a COPY (S014), and with no view of the
       // callback's body nothing proves the copy is never observed

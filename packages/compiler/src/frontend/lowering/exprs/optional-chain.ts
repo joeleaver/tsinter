@@ -5,6 +5,7 @@ import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, type
 import { locOf } from "../../program.js";
 import { v8CallSpelling } from "../calls/v8-spelling.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { valueCallArgs } from "../calls/call-value.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -150,9 +151,8 @@ function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: S
     return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [callee, ...args], type: JSVAL, loc };
   }
   if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-  const { params, ret } = callee.type;
-  const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-  return { kind: "callValue", callee, args, type: ret, loc };
+  const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
+  return { kind: "callValue", callee, args, type: callee.type.ret, loc };
 }
 
 /** The optional call `expr` as a step of the chain tail being lowered
