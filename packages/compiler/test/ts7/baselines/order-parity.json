@@ -9498,6 +9498,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/diagnostics/thenable-fences.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/thenable-fences.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3180-class-view-method-composite-param.ts": {
    "order": [
     "<repo>/tests/corpus/3180-class-view-method-composite-param.ts"
@@ -9531,6 +9537,36 @@
   "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts": {
    "order": [
     "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3230-thenable-await-return.ts": {
+   "order": [
+    "<repo>/tests/corpus/3230-thenable-await-return.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3231-promiselike-slots.ts": {
+   "order": [
+    "<repo>/tests/corpus/3231-promiselike-slots.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3232-promiselike-hooks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3232-promiselike-hooks.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3233-promiselike-global.ts": {
+   "order": [
+    "<repo>/tests/corpus/3233-promiselike-global.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3234-thenable-task-wait.ts": {
+   "order": [
+    "<repo>/tests/corpus/3234-thenable-task-wait.ts"
    ],
    "diags": []
   },

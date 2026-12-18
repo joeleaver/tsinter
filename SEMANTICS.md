@@ -8211,9 +8211,7 @@ in Node, not when it returned: `const r = f(); o.then = …; await r` calls the 
 variable `r` was copied to, a `void | PromiseLike<void>` variable or parameter, and a dynamic object. A
 promise of such an object is adopted as the promise, and the value it fulfils with is asked in turn.
 Elsewhere the object reads as undefined (`console.log(r)`, `r === undefined` of a typed union), as it
-did. Not covered: a result that reaches a promise other than directly or through such a variable
-(`await (c && f())`, `await o.r` of `{ r: f() }`, an array element) settles with undefined, without
-asking. The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
+did. The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
 (`(v: PromiseLike<void>) => void`, `forEach`, an event listener, dynamic code): it settles its promise
 with the argument as Node does, waiting for a promise or thenable, and rejects with Node's TypeError
 when given its own promise; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
