@@ -23,6 +23,8 @@ import { noteExtrasCore } from "../array-extras/live.js";
 import { isUndefExpr } from "../exprs/undef-values.js";
 import { BOOL, DYN, F64, JSVAL, REGEX, STRING, VOID, arrayOf, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { NUMS, bin, helperName, num, ref, strLit } from "./ir-helpers.js";
+import { markIterator } from "./match-iterator.js";
+import { noteMatchProducer } from "./match-crossing.js";
 
 const ROW = arrayOf(STRING);
 const ROWS = arrayOf(ROW);
@@ -121,8 +123,11 @@ const groupNamesOf = (re: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "regexIntrins
 
 /** The producer `e` (a regexIntrinsic exec/execInto/match/matchInto/
  * matchAll/matchAllInto) whose rows carry their tables, or `e` itself
- * outside matchRows mode. */
-export function withMatchExtras(L: Lowerer, e: IrExpr): IrExpr {
+ * outside matchRows mode. A matchAll drain is also marked as the
+ * iterator (match-iterator.ts) unless `mark` is false: the drain of a
+ * for-of over the call itself, which nothing else can reach. */
+export function withMatchExtras(L: Lowerer, e: IrExpr, mark = true): IrExpr {
+  if (e.kind === "regexIntrinsic") noteMatchProducer(L);
   if (!L.matchRows || !L.sharedDynamic || e.kind !== "regexIntrinsic") return e;
   const loc = e.loc;
   noteExtrasCore(L, ROW);
@@ -167,7 +172,8 @@ export function withMatchExtras(L: Lowerer, e: IrExpr): IrExpr {
           loc,
         };
       });
-      return { kind: "call", callee: fn, args: [e.receiver, e.args[0]!, idx], type: ROWS, loc };
+      const drain: IrExpr = { kind: "call", callee: fn, args: [e.receiver, e.args[0]!, idx], type: ROWS, loc };
+      return mark ? markIterator(L, drain, loc) : drain;
     }
     default:
       return e;

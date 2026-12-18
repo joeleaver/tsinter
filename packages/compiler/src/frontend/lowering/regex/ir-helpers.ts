@@ -8,6 +8,13 @@ import { BOOL, F64, IrExpr, IrFunction, IrType, STRING, SrcLoc, arrayOf } from "
 
 export const NUMS = arrayOf(F64);
 
+/** GH #656: the lifted match producers of matchRows mode
+ * (match-extras.ts), each a call that builds the match it answers, as the
+ * regexIntrinsic it wraps does: `%regex.mexec.N`, `%regex.mmatch.N`,
+ * `%regex.mall.N`, and `%regex.miter.N` marking a new drain as the
+ * iterator (match-iterator.ts). */
+export const MATCH_PRODUCER = /^%regex\.(mexec|mmatch|mall|miter)\.\d+$/;
+
 export function unparen(e: ts.Expression): ts.Expression {
   while (ts.isParenthesizedExpression(e)) e = e.expression;
   return e;

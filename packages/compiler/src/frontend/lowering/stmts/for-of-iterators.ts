@@ -1,5 +1,6 @@
 /* for-of over specific iterables: bytes, stored numeric iterators,
  * matchAll, class iterators and strings. */
+import { typedWalkEnd, typedWalkStart } from "../regex/match-iterator.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { protocolForOfHead } from "../lower-iterables.js";
@@ -294,7 +295,7 @@ import { withMatchExtras } from "../regex/match-extras.js";
         args: [re, { kind: "varRef", localId: idxs.id, type: idxsT, loc }],
         type: rowsT,
         loc,
-      });
+      }, false);
     } else {
       rowsInit = stored!.rows;
       idxsLocalId = stored!.idxsLocalId;
@@ -336,7 +337,12 @@ import { withMatchExtras } from "../regex/match-extras.js";
         body: [
           ...prelude,
           { kind: "varDecl", localId: rows.id, init: rowsInit, loc },
-          { kind: "varDecl", localId: i.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
+          {
+            kind: "varDecl",
+            localId: i.id,
+            init: stored !== null && L.matchRows && L.sharedDynamic ? typedWalkStart(L, rowsRef(), loc) : { kind: "numLit", value: 0, type: F64, loc },
+            loc,
+          },
           {
             kind: "while",
             cond: {
@@ -350,6 +356,9 @@ import { withMatchExtras } from "../regex/match-extras.js";
             body: [...head, ...body],
             loc,
           },
+          // (matchRows mode: a stored drain shared with dynamic code as
+          // the iterator stands where this walk left it.)
+          ...(stored !== null && L.matchRows && L.sharedDynamic ? [typedWalkEnd(L, rowsRef(), iRef(), loc)] : []),
         ],
         loc,
       };

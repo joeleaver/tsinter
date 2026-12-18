@@ -157,7 +157,11 @@ export type IrExprLibIsland =
       /** A CLASS slot (type is object:C): the view's token must be an
        * instance of C or a subclass (a class-instance view, class-views.ts),
        * not a view of exactly typeKey. */
-      classTest?: true }
+      classTest?: true;
+      /** Any other value answers the slot's null instead of throwing: a
+       * test that never throws (GH #656's matchAll iterator, kept as an
+       * extras table, regex/match-iterator.ts). */
+      orNull?: true }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
    * dynamic side of `v instanceof C` for a program class C (class-views.ts). */

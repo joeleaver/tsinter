@@ -179,7 +179,7 @@ function lowerSetUp(
       if (sharedDynamic) {
         // A match shared with dynamic code (regex/match-extras.ts): every
         // match row then carries its named members.
-        if (!matchRows && matchRowsNoted(l)) {
+        if (!matchRows && matchRowsNoted(l, lowered)) {
           matchRows = true;
           continue;
         }

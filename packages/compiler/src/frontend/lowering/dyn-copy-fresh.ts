@@ -7,6 +7,7 @@ import { fresh } from "./width-copy-fresh.js";
 import { DYN_FRESH_LIB, isDynType, isIslandLit, PASS_THROUGH, tkey } from "./width-copy-tables.js";
 import type { DynJudgeCx } from "./width-cx.js";
 import { bkey, hasRef, programFn, refsOf } from "./width-uses.js";
+import { MATCH_PRODUCER } from "./regex/ir-helpers.js";
 
 export function unwrap(cx: DynJudgeCx, e: IrExpr | undefined): IrExpr | undefined {
   // (jsMarshal of a dynamic value is the same value retyped — one world.)
@@ -94,6 +95,9 @@ export function dynDeepFresh(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, 
       // (process.argv and the like answer one shared value.)
       return !/^(dyn|process|global|emitter|stdin)\./.test(e.fn);
     case "call":
+      // GH #656: matchRows mode's match producers build what they answer,
+      // as the regex intrinsics they wrap do.
+      if (MATCH_PRODUCER.test(e.callee)) return true;
       // A map whose callback returns values it built (paperclip's
       // `names.map((n) => [n, one(n)])`): a fresh spine of owned values.
       if (/^%arr\.map\.\d+$/.test(e.callee) && e.args.length === 2) {

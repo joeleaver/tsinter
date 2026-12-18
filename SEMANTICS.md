@@ -9726,18 +9726,23 @@ its own fix — the row has no slot for the properties, so the fix is a
 representation question (the companions are per binding, not per
 value).
 
-*GH #656 amendment (narrows (c)).* A program that shares a match with
-dynamic code (an exec/match result or a matchAll row entering an `any` or
-`unknown` slot, or the `matchAll()` call itself, which crosses as Node's
-one-shot RegExp String Iterator) gives every match row its own `index`,
-`input` and `groups` (the array-extras table,
-`frontend/lowering/regex/match-extras.ts`): there, dynamic code sees
-Node's match arrays and printing one, typed or dynamic, is Node's. A
-program whose matches only stay typed (or are only printed) keeps (c),
-and its size.
+*GH #656 amendment (narrows (c)).* A program that may share a match with
+dynamic code (it makes a match, and some value whose type can hold a
+`string[]` enters an `any` or `unknown` slot other than as a print
+argument: types cannot tell a match stored in a `string[]`, a field or
+another module's return value from any other array,
+`frontend/lowering/regex/match-crossing.ts`) gives every match row its
+own `index`, `input` and `groups` (the array-extras table,
+`frontend/lowering/regex/match-extras.ts`), and every `matchAll()` result
+is Node's one-shot RegExp String Iterator wherever dynamic code meets it,
+typed walks sharing its position (`match-iterator.ts`): there, dynamic
+code sees Node's match arrays and printing one, typed or dynamic, is
+Node's. A program whose matches only stay typed (or are only printed)
+keeps (c), and its size.
 
 **Tested by:** (a) the companion reads are exercised by corpus 2795 and
-the regex state fuzz; the GH #656 amendment by corpus 3272 and 3273;
+the regex state fuzz; the GH #656 amendment by corpus 3272 and 3273 and
+packages/compiler/test/wasm-matchall-dynamic.test.ts;
 the global-match throw and (b)'s
 throw were measured by hand on wasm, c and llvm (the crossing:
 `const re = /a/g; re.lastIndex = 3; f(re)` with an untyped JS `f` —
