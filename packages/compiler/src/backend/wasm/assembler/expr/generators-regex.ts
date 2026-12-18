@@ -168,7 +168,7 @@ export const exprGeneratorsRegexPart = {
        * tail, the same as GENRET needed none. */
       case "genResume": {
         if (e.type.kind !== "record") throw new Error("genResume with a non-record type");
-        const recInfo = this.recordInfo(e.type.shapeId, e.loc, false);
+        const recInfo = this.plainRecordInfo(e.type.shapeId, e.loc, false);
         if (recInfo === null) {
           code.unreachable();
           return;

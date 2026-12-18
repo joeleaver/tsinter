@@ -8,7 +8,7 @@ import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
 import { EXC_OBJ, ANY_HEAP } from "../consts/layout.js";
 import { OPEN_FLAG_CODES } from "../consts/surfaces.js";
-import type { RecordInfo } from "../state.js";
+import type { PlainRecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -138,10 +138,10 @@ export const fsPromisesPart = {
     if (syscall === undefined) throw new Error(`emitter bug: ${e.fn}`);
     if (e.fn === "fh.sync" && e.args[1]?.kind === "numLit" && e.args[1].value === 1) syscall = "fdatasync";
     let resultType: ValType | null = null;
-    let rec: RecordInfo | null = null;
+    let rec: PlainRecordInfo | null = null;
     if (e.fn === "fh.read" || e.fn === "fh.write" || e.fn === "fh.writeStr") {
       if (e.type.kind !== "promise" || e.type.inner.kind !== "record") throw new Error(`emitter bug: ${e.fn} result`);
-      rec = this.recordInfo(e.type.inner.shapeId, e.loc, false);
+      rec = this.plainRecordInfo(e.type.inner.shapeId, e.loc, false);
       if (rec === null) {
         code.unreachable();
         return;

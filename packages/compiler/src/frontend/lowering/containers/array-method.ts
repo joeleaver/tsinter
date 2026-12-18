@@ -50,7 +50,7 @@ import { tupleArrayElem, tupleCopyUnobservable } from "./tuple-receivers.js";
         receiverIr = arrayOf(elem);
         L.tupleArrayRecv.add(access);
       }
-    } else if (receiverIr?.kind === "array" && tupleCopyUnobservable(call, name, false)) {
+    } else if (receiverIr?.kind === "array" && tupleCopyUnobservable(L, call, name)) {
       // An array-typed receiver whose VALUE may still be a tuple (`(S as
       // readonly string[]).includes(s)` — the cast converts nothing):
       // lowerMemberRecv copies a tuple value into the expected array.

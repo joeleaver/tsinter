@@ -98,7 +98,7 @@ export const dynCheckPart = {
         const shape = this.recordShapes.get(t.shapeId);
         const info = this.recordInfo(t.shapeId, loc, false);
         if (shape === undefined || info === null) return false;
-        if (shape.tuple) {
+        if (info.tuple) {
           const fields = this.tupleFieldOrder(shape);
           kindGuard(DK.ARR);
           const a = this.wlocal(w, dyn.arrRef());
@@ -119,18 +119,17 @@ export const dynCheckPart = {
           );
           c.end();
           const r = this.wlocal(w, val);
-          c.structNewDefault(info.struct);
+          info.elems.allocDefault(c);
           c.localSet(r);
           for (let i = 0; i < fields.length; i++) {
             const f = fields[i]!;
             const inner = this.dynCheckHelper(f.type, loc);
-            const slot = info.fieldIndex.get(f.name);
-            if (inner === null || slot === undefined) return false;
+            if (inner === null || !info.elems.has(f.name)) return false;
             c.localGet(r);
             dyn.arrGet(c, (x) => x.localGet(a), (x) => x.i32Const(i));
             dyn.pushPathIndex(c, (x) => x.localGet(1), (x) => x.i32Const(i));
             c.call(inner);
-            c.structSet(info.struct, slot);
+            info.elems.set(c, f.name);
             this.emitWalkerPending(c, val);
           }
           c.localGet(r);
