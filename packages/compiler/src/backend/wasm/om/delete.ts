@@ -5,6 +5,8 @@ import { DK, DYN_KIND, FN_CLOS } from "../dynb/layout.js";
 import { emitDeleteElement } from "../dyn-array.js";
 import { I32 } from "../module.js";
 import { F_NC } from "./layout.js";
+import { KEY_ABSENT, KEY_CONSTANT, KEY_PROTOTYPE, KEY_SHOWN, builtinKey, markGone, pushBuiltinKeyIs } from "../dynb/builtin-ctor-keys.js";
+import { pushKeyIn } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -29,7 +31,7 @@ export const omDeletePart = {
         const IDX = 4;
         const FP = 5;
         const IX = 6;
-        const delFrom = (pushOf: (x: typeof c) => void): void => {
+        const delFrom = (pushOf: (x: typeof c) => void, onDelete: () => void = () => {}): void => {
           c.localGet(O);
           c.localGet(1);
           c.call(this.ownIdx());
@@ -58,6 +60,7 @@ export const omDeletePart = {
           c.localGet(O);
           c.localGet(IDX);
           c.call(this.removeAt());
+          onDelete();
           c.i32Const(1);
           c.return_();
           c.end();
@@ -136,6 +139,32 @@ export const omDeletePart = {
           c.i32Const(1);
         });
         this.k.arm(c, K, [DK.FUNC], () => {
+          // A function's `name` and `length` go for good in Node: the box
+          // would answer them again, so the delete stops by name. What else
+          // Node created on a built-in constructor is recorded as deleted
+          // (markGone), replaced or not.
+          pushKeyIn(this.d, c, ["name", "length"]);
+          c.ifVoid();
+          this.k.deps.fence(c, (x) => {
+            this.lit(x, "deleting a function's '");
+            x.localGet(1);
+            this.concat(x);
+            this.lit(x, "' is not supported yet");
+            this.concat(x);
+          });
+          c.end();
+          const recordGone = (): void => {
+            c.localGet(0);
+            c.localGet(1);
+            c.call(builtinKey(this.d));
+            c.i32Const(KEY_ABSENT);
+            c.i32GtS();
+            c.ifVoid();
+            c.localGet(0);
+            c.localGet(1);
+            c.call(markGone(this.d));
+            c.end();
+          };
           this.d.fnPayload(c, (x) => x.localGet(0));
           c.structGet(this.d.fnT(), FN_CLOS);
           c.call(this.k.fnPropsFind());
@@ -148,18 +177,30 @@ export const omDeletePart = {
             c.localSet(O);
             delFrom((x) => {
               x.localGet(0);
-              x.call(this.ctorNameOf());
-            });
+              x.call(this.d.toStr());
+            }, recordGone);
           }
           c.end();
-          for (const nm of ["name", "length", "prototype"]) {
-            c.localGet(1);
-            this.lit(c, nm);
-            c.call(this.k.deps.strEq());
-            c.ifVoid();
-            this.k.deps.fence(c, (x) => this.lit(x, `deleting a function's '${nm}' is not supported yet`));
-            c.end();
-          }
+          pushBuiltinKeyIs(this.d, c, KEY_PROTOTYPE, KEY_CONSTANT, KEY_SHOWN);
+          c.ifVoid();
+          this.reject(c, (x) => {
+            this.lit(x, "Cannot delete property '");
+            x.localGet(1);
+            this.concat(x);
+            this.lit(x, "' of ");
+            this.concat(x);
+            x.localGet(0);
+            x.call(this.d.toStr());
+            this.concat(x);
+          });
+          c.i32Const(0);
+          c.return_();
+          c.end();
+          pushKeyIn(this.d, c, ["prototype"]);
+          c.ifVoid();
+          this.k.deps.fence(c, (x) => this.lit(x, "deleting a function's 'prototype' is not supported yet"));
+          c.end();
+          recordGone();
           c.i32Const(1);
         });
         this.k.arm(c, K, [DK.ARR], () => {

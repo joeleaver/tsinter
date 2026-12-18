@@ -298,7 +298,7 @@ export const httpLibCallPart = {
         code.localGet(K);
         code.i32Eqz();
         this.openIfResult(unionVal);
-        code.globalGet(this.unions.unitGlobal(uTag));
+        code.globalGet(this.unions.undefGlobal());
         code.else_();
         code.localGet(K);
         code.i32Const(1);

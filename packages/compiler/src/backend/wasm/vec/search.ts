@@ -12,8 +12,10 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const vecSearchPart = {
   /** Pushes elem-equality of (a: elemVal, b: elemVal) from locals — ===
-   * for indexOf, SameValueZero for includes (NaN equals NaN). */
-  emitElemEq(c: Code, v: VecInfo, A: number, B: number, sameValueZero: boolean): void {
+   * for indexOf, SameValueZero for includes (NaN equals NaN). `fnIdent`:
+   * the elements are functions, and this `(eqref) → eqref` answers the one
+   * under an adapter. */
+  emitElemEq(c: Code, v: VecInfo, A: number, B: number, sameValueZero: boolean, fnIdent?: number): void {
     switch (v.elemKind) {
       case "f64":
         if (this.deps.undefSlots === true) {
@@ -109,17 +111,20 @@ export const vecSearchPart = {
           return;
         }
         c.localGet(A);
+        if (fnIdent !== undefined) c.call(fnIdent);
         c.localGet(B);
+        if (fnIdent !== undefined) c.call(fnIdent);
         c.refEq();
         return;
     }
   },
 
   /** %w.vec.indexOf / includes — (vec, needle, from f64) → f64/i32.
-   * `from` is JS's relative fromIndex (negative = len + from, clamped). */
-  search(v: VecInfo, includes: boolean): number {
+   * `from` is JS's relative fromIndex (negative = len + from, clamped).
+   * `fnIdent` is emitElemEq's, for an array of functions. */
+  search(v: VecInfo, includes: boolean, fnIdent?: number): number {
     const name = includes ? "includes" : "indexOf";
-    return this.cached(`${v.key}:${name}`, () => {
+    return this.cached(`${v.key}:${name}${fnIdent === undefined ? "" : ":fn"}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.vecRef(v), v.elemVal, F64], [includes ? I32 : F64]),
         `%w.vec.${name}:${v.key}`,
@@ -150,7 +155,7 @@ export const vecSearchPart = {
       // simply unequal to any needle (the needle itself is never null).
       emitVecRead(c, v, this.deps.dynElems, includes ? "get" : "has");
       c.localSet(E);
-      this.emitElemEq(c, v, E, NEEDLE, includes);
+      this.emitElemEq(c, v, E, NEEDLE, includes, fnIdent);
       c.ifVoid();
       if (includes) c.i32Const(1);
       else {

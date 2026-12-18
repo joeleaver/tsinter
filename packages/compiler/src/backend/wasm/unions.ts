@@ -8,8 +8,16 @@
  * subtype. C's three stored RC/trace function pointers vanish — the GC
  * traces payloads itself.
  *
- * The tag is the arm's index in the union's CANONICAL (typeKey-sorted)
- * arm list — IrUnionDef's contract, shared with both native backends.
+ * IR names an arm by its index in the union's CANONICAL (typeKey-sorted)
+ * arm list (IrUnionDef's contract). A box carries that index as its tag,
+ * with ONE exception: undefined is UNDEF_UNION_TAG in EVERY union, whether
+ * or not the union has an undefined arm (SEMANTICS.md S119). A missing
+ * array element of a `(A | B)[]` is such a box, and it moves into an
+ * `A | B | undefined` (Map.get's answer, a binding, an argument…) without a
+ * conversion and reads there as that union's undefined. So never compare a
+ * box's tag with an arm index, or build a unit box from one, when the arm
+ * may be undefined: `boxTag` gives the tag, `undefGlobal` the instance.
+ *
  * Unit arms (undefined/null) carry NO payload: every wrap yields THE
  * interned immortal instance for the tag (a constant-initialized global
  * of the bare base type — payload-less instances are fully determined by
@@ -38,6 +46,9 @@ import { F64, I32, type FieldType, ModuleBuilder, type ValType } from "./module.
 export interface UnionArmRep {
   kind: "undefined" | "null" | "f64" | "bool" | "string" | "bytes" | "bigint" | "ref";
   struct: number | null;
+  /** eq, a function arm: the `(eqref) → eqref` that answers the function
+   * under an adapter (universalUnwrapFn). */
+  fnIdent?: number;
 }
 
 export interface UnionDeps {
@@ -59,8 +70,16 @@ export interface UnionDeps {
   bigToStr: () => number;
 }
 
+/** The tag a box holding arm `i` of `arms` carries: the arm's index, except
+ * undefined, which is UNDEF_UNION_TAG in every union (this file's header). */
+export function boxTag(arms: readonly IrType[], i: number): number {
+  return arms[i]?.kind === "undefinedT" ? UNDEF_UNION_TAG : i;
+}
+
 const TAG = 0; // struct field indices
 const PAYLOAD = 1;
+
+const isUndefArm = (arm: { kind: string }): boolean => arm.kind === "undefined" || arm.kind === "undefinedT";
 
 export class UnionBuilder {
   private baseType: number | null = null;
@@ -82,9 +101,23 @@ export class UnionBuilder {
     return { kind: "ref", nullable: true, typeIndex: this.base() };
   }
 
-  /** The immortal payload-less instance for a unit arm's tag: an immutable
+  /** The undefined of every union: one immortal instance. */
+  undefGlobal(): number {
+    return this.unitInstance(UNDEF_UNION_TAG);
+  }
+
+  /** The immortal instance for `arms`' unit arm number `i`: with
+   * `undefGlobal`, the only way to make a unit box, so no box of undefined
+   * can carry an arm's number. */
+  unitGlobal(arms: readonly IrType[], i: number): number {
+    const kind = arms[i]?.kind;
+    if (kind !== "undefinedT" && kind !== "nullT") throw new Error(`unitGlobal: arm ${i} is ${kind ?? "missing"}, not a unit`);
+    return this.unitInstance(boxTag(arms, i));
+  }
+
+  /** The immortal payload-less instance for a unit box's tag: an immutable
    * global, constant-initialized (i32.const tag; struct.new base). */
-  unitGlobal(tag: number): number {
+  private unitInstance(tag: number): number {
     const existing = this.unitGlobals.get(tag);
     if (existing !== undefined) return existing;
     const base = this.base();
@@ -145,6 +178,31 @@ export class UnionBuilder {
     return idx;
   }
 
+  /** `%w.u.box:<key>:<tag>`: (payload) -> box. A plain slot holding its own
+   * undefined boxes as the unions' undefined, never as an arm holding it
+   * (S119); `isUndef` tests the payload on the stack, null where the arm's
+   * slot has no undefined of its own. */
+  boxFn(key: string, tag: number, struct: number, payload: ValType, isUndef: ((c: Code) => void) | null, refine: number | null): number {
+    return this.cached(`box:${key}:${tag}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([payload], [this.baseRef()]), `%w.u.box:${key}:${tag}`);
+      const c = new Code();
+      if (isUndef !== null) {
+        c.localGet(0);
+        isUndef(c);
+        c.ifVoid();
+        c.globalGet(this.undefGlobal());
+        c.return_();
+        c.end();
+      }
+      c.i32Const(tag);
+      c.localGet(0);
+      c.structNew(struct);
+      if (refine !== null) c.call(refine);
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  }
+
   /** Emits the per-arm dispatch skeleton shared by every helper: tag into
    * a local, one `if (tag == i) { ...; return }` per arm, and the
    * corrupted-tag trap after the last (C's scr_trap default). Generic
@@ -153,11 +211,12 @@ export class UnionBuilder {
    * inspects `rep` itself, only threads it through to `arm`, so widening
    * it past `UnionArmRep` is a pure type-level change, no behavior
    * differs for the three existing callers). */
-  private dispatch<T>(c: Code, tagLocal: number, arms: readonly T[], arm: (rep: T, i: number) => void, onUndef?: () => void): void {
+  private dispatch<T extends { kind: string }>(c: Code, tagLocal: number, arms: readonly T[], arm: (rep: T, i: number) => void, onUndef: () => void): void {
     c.localGet(0);
     c.structGet(this.base(), TAG);
     c.localSet(tagLocal);
     arms.forEach((rep, i) => {
+      if (isUndefArm(rep)) return; // onUndef's, below
       c.localGet(tagLocal);
       c.i32Const(i);
       c.i32Eq();
@@ -166,17 +225,14 @@ export class UnionBuilder {
       c.return_();
       c.end();
     });
-    if (onUndef !== undefined) {
-      // Unit U (SEMANTICS.md S119): the reserved tag — undefined held by
-      // a union with no undefined arm.
-      c.localGet(tagLocal);
-      c.i32Const(UNDEF_UNION_TAG);
-      c.i32Eq();
-      c.ifVoid();
-      onUndef();
-      c.return_();
-      c.end();
-    }
+    // undefined, which a union holds with or without an arm for it (S119).
+    c.localGet(tagLocal);
+    c.i32Const(UNDEF_UNION_TAG);
+    c.i32Eq();
+    c.ifVoid();
+    onUndef();
+    c.return_();
+    c.end();
     c.unreachable();
   }
 
@@ -244,7 +300,7 @@ export class UnionBuilder {
    * equality of the ARM values: differing tags never equal, unit arms of
    * one tag equal, f64 by `==` (SameValue: NaN equals NaN, +0 differs
    * from -0), strings by content, bools by value, ref arms by POINTER
-   * identity. `negated` stays at the call site. */
+   * identity (a function arm: of the function under its adapters). `negated` stays at the call site. */
   eq(unionId: string, arms: UnionArmRep[], sameValue: boolean): number {
     return this.cached(`${sameValue ? "eqsv" : "eq"}:${unionId}`, () => {
       const idx = this.mb.declareFunc(
@@ -268,7 +324,7 @@ export class UnionBuilder {
       c.i32Const(0);
       c.return_();
       c.end();
-      // Unit U: both undefined (the reserved tag) — equal.
+      // Both undefined: equal.
       c.localGet(TAGL);
       c.i32Const(UNDEF_UNION_TAG);
       c.i32Eq();
@@ -277,6 +333,7 @@ export class UnionBuilder {
       c.return_();
       c.end();
       arms.forEach((rep, i) => {
+        if (isUndefArm(rep)) return;
         c.localGet(TAGL);
         c.i32Const(i);
         c.i32Eq();
@@ -331,7 +388,9 @@ export class UnionBuilder {
             break;
           case "ref":
             this.payload(c, rep, 0);
+            if (rep.fnIdent !== undefined) c.call(rep.fnIdent);
             this.payload(c, rep, 1);
+            if (rep.fnIdent !== undefined) c.call(rep.fnIdent);
             c.refEq();
             break;
         }
@@ -475,6 +534,9 @@ export class UnionBuilder {
     mapTypeSoft: (t: IrType) => ValType,
     refine: (tTag: number) => number | null,
   ): number {
+    if (fromArms.some(isUndefArm) && toTag(UNDEFINED_T) < 0) {
+      throw new Error(`retag:${fromKey}->${toKey}: no TO arm for FROM's undefined`);
+    }
     return this.cached(`retag:${fromKey}->${toKey}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.baseRef()], [this.baseRef()]),
@@ -492,7 +554,7 @@ export class UnionBuilder {
           // tag IS the whole value, exactly like unionWrap's own unit
           // path (statemachine's %gen.* seam ops never invent a second
           // way to spell "wrap a unit arm").
-          c.globalGet(this.unitGlobal(tTag));
+          c.globalGet(this.unitInstance(tTag));
           return;
         }
         const payload = mapTypeSoft(armType);
@@ -505,13 +567,7 @@ export class UnionBuilder {
         c.structNew(toStruct);
         const refined = refine(tTag);
         if (refined !== null) c.call(refined);
-      }, () => {
-        // Unit U (SEMANTICS.md S119): a union with no undefined arm holding
-        // undefined re-tags as undefined: the target's arm, or its reserved
-        // tag.
-        const tTag = toTag(UNDEFINED_T);
-        c.globalGet(this.unitGlobal(tTag >= 0 ? tTag : UNDEF_UNION_TAG));
-      });
+      }, () => c.globalGet(this.undefGlobal()));
       this.mb.setBody(idx, [I32], c.bytes());
       return idx;
     });

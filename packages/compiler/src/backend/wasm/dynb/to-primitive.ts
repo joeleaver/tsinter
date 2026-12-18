@@ -115,6 +115,14 @@ export const dynToPrimitivePart = {
         c.localGet(K);
         c.i32Const(DK.OBJ);
         c.i32Eq();
+        if (this.viewsLive) {
+          // A view's prototype is never null, and asking its snapshot
+          // would read every field — one with no dynamic form (a class's
+          // Map) stopping a conversion that never reads it (GH #683).
+          this.isView(c, (x) => x.localGet(0));
+          c.i32Eqz();
+          c.i32And();
+        }
         c.ifResult(I32);
         this.objPayload(c, (x) => x.localGet(0));
         c.structGet(this.objT(), OBJ_PROTO);

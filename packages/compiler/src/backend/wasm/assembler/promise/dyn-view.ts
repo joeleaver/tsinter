@@ -181,9 +181,11 @@ export const promiseDynViewPart = {
     c.localGet(R);
     c.refCast(this.dyn.dynT());
     c.else_();
-    // A type-erased composite (a thrown record or class instance): the
-    // EMPTY object approximation, SEMANTICS.md S022.
-    this.dyn.boxObj(c, (x) => this.dyn.pushNewObj(x, false));
+    // A thrown typed value: its dynamic form, made now (thrown-lift.ts).
+    this.emitThrownLift(c, (x) => x.localGet(K), (x) => x.localGet(R), (x) => {
+      x.localGet(P);
+      x.structGet(promT, PROM_PRE);
+    });
     c.end();
     c.end();
     c.end();

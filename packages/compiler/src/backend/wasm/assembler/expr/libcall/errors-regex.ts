@@ -64,7 +64,7 @@ export const libCallErrorsRegexPart = {
           code.structGet(errInfo.struct, 3);
           code.refIsNull();
           this.openIfResult(unionVal);
-          code.globalGet(this.unions.unitGlobal(undefTag));
+          code.globalGet(this.unions.undefGlobal());
           code.else_();
           code.i32Const(strTag);
           code.localGet(recv);

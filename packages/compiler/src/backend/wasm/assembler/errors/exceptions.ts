@@ -8,8 +8,10 @@ import type { ClassMeta } from "../../../shared/class-graph.js";
 import { CI_PRE, CLASS_VT, type ClassInfo } from "../../classes.js";
 import { Code } from "../../code.js";
 import { addZeroTailType } from "../../codeb/state.js";
+import { VIEW_TOKEN } from "../../dynb/layout.js";
 import { F64, I32, type FieldType, type ValType } from "../../module.js";
-import { EXC_STR, EXC_OBJ, ANY_HEAP, ANY_REF, EQ_REF } from "../consts/layout.js";
+import { EXC_STR, EXC_REF, EXC_OBJ, ANY_HEAP, ANY_REF, EQ_REF } from "../consts/layout.js";
+import type { SrcLoc } from "../../../../ir/nodes.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -134,7 +136,91 @@ export const errorsExceptionsPart = {
    * with no relation to C at all (an ordinary user class thrown into a
    * handler asking about Error); the interval simply answers false.
    * Leaves an i32. Shared by caughtTest's instanceof and caughtCheck. */
-  emitCaughtIsClass(meta: ClassMeta, c: number): void {
+  emitCaughtIsClass(meta: ClassMeta, c: number, className: string, loc: SrcLoc | undefined): void {
+    const exc = this.exc();
+    const code = this.fn.code;
+    if (this.caughtMayBeView(className)) {
+      // GH #683: an instance of a class that is no Error is thrown as its
+      // view; the instance behind it answers.
+      this.emitCaughtIsView(c);
+      this.openIfResult(I32);
+      const dynRef = this.dyn.dynRef();
+      const d = this.acquireScratch(dynRef);
+      code.localGet(c);
+      code.structGet(exc.caughtT, 2);
+      code.refCast(this.dyn.dynT());
+      code.localSet(d);
+      if (!this.emitViewOfClassTest(code, d, className, loc)) code.unreachable();
+      this.releaseScratch(dynRef, d);
+      code.else_();
+      this.emitCaughtInInterval(meta, c);
+      this.close();
+      return;
+    }
+    this.emitCaughtInInterval(meta, c);
+  },
+
+  /** Can a thrown instance of `className` sit in the cell as a view: the
+   * module makes views, and the class is no Error (those keep their own
+   * kind)? */
+  caughtMayBeView(className: string): boolean {
+    return this.viewsLive && !this.isErrorClass(className);
+  },
+
+  /** Is the snapshot in local `c` a thrown view? Leaves an i32. */
+  emitCaughtIsView(c: number): void {
+    const exc = this.exc();
+    const code = this.fn.code;
+    code.localGet(c);
+    code.structGet(exc.caughtT, 0);
+    code.i32Const(EXC_REF);
+    code.i32Eq();
+    this.openIfResult(I32);
+    code.localGet(c);
+    code.structGet(exc.caughtT, 2);
+    code.refTest(this.dyn.dynT());
+    this.openIfResult(I32);
+    this.dyn.isView(code, (x) => {
+      x.localGet(c);
+      x.structGet(exc.caughtT, 2);
+      x.refCast(this.dyn.dynT());
+    });
+    code.else_();
+    code.i32Const(0);
+    this.close();
+    code.else_();
+    code.i32Const(0);
+    this.close();
+  },
+
+  /** The payload of the snapshot in local `c`, proven to be a `className`
+   * (emitCaughtIsClass), as that class's struct. */
+  emitCaughtInstance(c: number, className: string, struct: number): void {
+    const exc = this.exc();
+    const code = this.fn.code;
+    if (this.caughtMayBeView(className)) {
+      this.emitCaughtIsView(c);
+      this.openIfResult({ kind: "ref", nullable: true, typeIndex: struct });
+      this.dyn.viewField(code, (x) => {
+        x.localGet(c);
+        x.structGet(exc.caughtT, 2);
+        x.refCast(this.dyn.dynT());
+      }, VIEW_TOKEN);
+      code.refCast(struct);
+      code.else_();
+      code.localGet(c);
+      code.structGet(exc.caughtT, 2);
+      code.refCast(struct);
+      this.close();
+      return;
+    }
+    code.localGet(c);
+    code.structGet(exc.caughtT, 2);
+    code.refCast(struct);
+  },
+
+  /** emitCaughtIsClass over a payload the cell holds by its own class. */
+  emitCaughtInInterval(meta: ClassMeta, c: number): void {
     const exc = this.exc();
     const code = this.fn.code;
     code.localGet(c);
@@ -240,6 +326,10 @@ declare module "../../emitter.js" {
     emitPendingCheck: (typeof errorsExceptionsPart)["emitPendingCheck"];
     caughtRef: (typeof errorsExceptionsPart)["caughtRef"];
     emitCaughtIsClass: (typeof errorsExceptionsPart)["emitCaughtIsClass"];
+    caughtMayBeView: (typeof errorsExceptionsPart)["caughtMayBeView"];
+    emitCaughtIsView: (typeof errorsExceptionsPart)["emitCaughtIsView"];
+    emitCaughtInstance: (typeof errorsExceptionsPart)["emitCaughtInstance"];
+    emitCaughtInInterval: (typeof errorsExceptionsPart)["emitCaughtInInterval"];
     emitCellClear: (typeof errorsExceptionsPart)["emitCellClear"];
     emitCellClearInto: (typeof errorsExceptionsPart)["emitCellClearInto"];
     fetchCauseT: (typeof errorsExceptionsPart)["fetchCauseT"];

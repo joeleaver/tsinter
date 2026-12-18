@@ -48,7 +48,7 @@ export class AssemblerHostState extends AssemblerCoreState {
    * verbatim as ENTRY_CLOS) — behavior that was simply INEXPRESSIBLE
    * before this build (mixed-arity snapshots trapped), so no comparison
    * site ever needed to know about it. Every adapter's env struct
-   * subtypes ONE marker base per elemType (`listenerAdapterBase`) that
+   * subtypes ONE marker base per elemType (`fnAdapterBase`) that
    * carries the ORIGINAL matched closure as a plain `eqref` field —
    * `dynFnAdapter`'s own env-building shape (below, `subStructType` off
    * `pair.clos`) reused, generalized: ONE marker struct serves every k
@@ -80,11 +80,11 @@ export class AssemblerHostState extends AssemblerCoreState {
    * func deep-equality already do; a NEW identity site must too, or it
    * silently reads the WRAPPER's own identity instead of the value a
    * marker represents. Board #85 (arityWiden, its own section below)
-   * is a SECOND caller of this exact family — listenerAdapterBase/
+   * is a SECOND caller of this exact family — fnAdapterBase/
    * listenerAdapterFn/universalUnwrapFn take no listener-specific
    * assumptions (verified by reading, not asserted): the marker struct
    * is keyed by `clos` alone, the trampoline is parameterized by
-   * (clos, fn, fullParams, results, k), and `universalUnwrapBases`/
+   * (clos, fn, fullParams, results, k), and `fnAdapterBases`/
    * `finalizeListenerUnwrap` are populated and read purely by STRUCT
    * TYPE INDEX, with no reference anywhere to WHO minted a given base
    * or WHEN relative to other callers (the DEFERRED FINALIZATION note
@@ -94,8 +94,11 @@ export class AssemblerHostState extends AssemblerCoreState {
    * caller-agnostic audit board #85's own gate required as a named
    * build-time verification rather than an assumption.
    *
+   * AN ADAPTER IS NEVER INFERRED FROM ITS FIELDS: see fnAdapterBase
+   * (closures/listener-identity.ts) for what marks one.
+   *
    * DISJOINTNESS BY CONSTRUCTION (why cascade order never matters):
-   * `listenerAdapterBase` is cached per `clos` — one marker struct per
+   * `fnAdapterBase` is cached per `clos` — one marker struct per
    * DISTINCT elemType, each a `sub` of that (and only that) `clos`. Two
    * different elemTypes' markers can never both match the same value (a
    * struct has exactly one nominal supertype chain), so trying them in
@@ -105,12 +108,11 @@ export class AssemblerHostState extends AssemblerCoreState {
    *
    * DEFERRED FINALIZATION: `universalUnwrapFn` may be REFERENCED (its
    * function index handed to a `call`) by any identity site in any
-   * order, but its BODY is not known until every `.listeners()`/
-   * `.rawListeners()` call site has run (each may grow the cascade). Its
-   * `setBody` therefore happens ONCE, in `finalizeListenerUnwrap`,
-   * called from `Assembler.run()` immediately after the main per-
-   * function walk loop — by construction every reachable function has
-   * been walked by then, so the accumulated base list is complete. A
+   * order, but its BODY is not known until every site that mints an
+   * adapter has run (each may grow the cascade). Its `setBody` therefore
+   * happens ONCE, in `finalizeListenerUnwrap`, called at the end of the
+   * module run after the late builds, when every body that could mint one
+   * is built. A
    * module that references the unwrap (an `.off()`/`.listenerCount(fn)`
    * call site exists) but never calls `.listeners()`/`.rawListeners()`
    * at all still finalizes correctly, as a pure identity function (the
@@ -120,45 +122,12 @@ export class AssemblerHostState extends AssemblerCoreState {
    * project's own board #20 class, wearing the deferred-setBody
    * costume). */
 
-  readonly listenerAdapterBases = new Map<number, number>();
+  /** The adapter struct of each closure struct (fnAdapterBase), in
+   * first-encountered order: what the unwrap's cascade tests. */
+  readonly fnAdapterBases = new Map<number, number>();
   readonly listenerAdapterFns = new Map<string, number>();
-  /** Every distinct marker/wrapper struct TYPE the universal unwrap's
-   * cascade tries, in first-encountered order, grown by
-   * `listenerAdapterBase` (board #75/#85 — `unbox: null`, field 1 is
-   * already a bare eqref) and by `registerClosureIdentityOriginal`
-   * (board #89 — `unbox` non-null, since a closure's OWN env struct
-   * stores each capture as a BOX ref: `envTypeFor`'s own convention,
-   * `boxRefFor`/`boxRefForLocal`). `field` names which struct field
-   * holds the (possibly boxed) original — 1 for every board-#75/#85
-   * marker (their only capture), `1 + captureIndex` for a board-#89
-   * env struct (identityOriginal's own position among that closure's
-   * OTHER captures, today always 0 since funcCoerceAdapter's wrapper
-   * captures nothing else, but the general form costs nothing).
-   * Consumed once by `finalizeListenerUnwrap`. Order is provably
-   * irrelevant (see this section's own DISJOINTNESS note); kept as
-   * first-encountered purely so the generated cascade is deterministic
-   * across otherwise-identical compiles. */
-  readonly universalUnwrapBases: { base: number; field: number; unbox: number | null }[] = [];
-  /** `(env, field)` pairs already registered into `universalUnwrapBases`
-   * — `registerClosureIdentityOriginal` is idempotent per pair (many
-   * closure-literal call sites can share one interned `impl`/env, board
-   * #89's own funcCoerceAdapter interning; pushing twice would make the
-   * cascade redundant, not wrong, but the dedupe keeps it minimal).
-   * Keyed on the PAIR, not env alone: funcCoerceAdapter is the only
-   * producer today, always sets "f.0" on a closure with exactly one
-   * capture, so env alone would never actually collide — but the
-   * cascade entry itself already carries a per-node `field` index (the
-   * general form), and keying the dedupe to match is the difference
-   * between "provably correct for every producer this method could
-   * ever have" and "correct only because the one producer that exists
-   * happens not to exercise the gap." UNREACHABLE TODAY, NO PIN
-   * POSSIBLE: a second producer sharing one env type with a DIFFERENT
-   * identityOriginal capture doesn't exist in this codebase, so there
-   * is no source program that could distinguish the two keying
-   * schemes — this is a defensive fix for a shape nothing can
-   * construct yet, not a measured regression. */
-  readonly registeredIdentityBases = new Set<string>();
   universalUnwrapFnField: number | null = null;
+  fnUnderFnField: number | null = null;
   universalUnwrapFinalized = false;
   listenerUnwrapSigField: number | null = null;
   /* ── the island engine (phase 2 E0/E1; engine.ts, isl_core.c) ─────────
@@ -389,7 +358,7 @@ export class AssemblerHostState extends AssemblerCoreState {
   /** %w.dc.cellToDyn() → the PENDING exception as one dyn value —
    * caughtToDyn's ladder over the cell itself (boxPromiseReasonToDyn's
    * twin): numbers, booleans, strings, an Error through the identity
-   * cache, a thrown dyn value as itself, the S022 empty object for the
-   * rest. The cell is left as it is. */
+   * cache, a thrown dyn value as itself, S022's named stop for the rest.
+   * The cell is left as it is. */
   dcCellToDynField: number | null = null;
 }

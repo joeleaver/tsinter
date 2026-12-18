@@ -5,6 +5,7 @@
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO, OBJ_PROTO_NULL } from "../dynb/layout.js";
 import { I32, type ValType } from "../module.js";
+import { PRIM_PROTO } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -245,6 +246,10 @@ export const omProtoPart = {
       this.k.arm(c, K, [DK.UNDEF, DK.NULL], () => {
         this.throwType(c, (x) => this.lit(x, "Cannot convert undefined or null to object"));
         c.refNull(dynT);
+      });
+      // GH #647: a string's, number's or boolean's prototype (CONV_FNS order)
+      [DK.STR, DK.NUM, DK.BOOL].forEach((kind, i) => {
+        this.k.arm(c, K, [kind], () => c.call(this.d.errorProto(PRIM_PROTO + i)));
       });
       this.k.deps.fence(c, (x) => this.lit(x, "Object.getPrototypeOf of a non-plain dynamic value (an array, function or primitive) is not supported yet"));
       c.refNull(dynT);

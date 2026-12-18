@@ -26,6 +26,8 @@ import { findGenericMethodOn } from "../classes/hierarchy.js";
 import { objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver } from "../calls/generic-fn-bindings.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { recordKeyResultOk, checkedDynKeyGet } from "./keyed-reads.js";
+import { arrayUnionLength, arrayUnionOf } from "./array-union.js";
+import { chainGuardedByQuestionDot, insideHandledChain } from "./optional-chain.js";
 import { assertedRecvGuardFor, unitArmFence } from "./narrowing.js";
 
 /** `this.<m>` as the whole initializer of a field of a class in a compiled
@@ -220,6 +222,10 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       }
       return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: value, loc }], result, type: resultT, loc };
     }
+    if (field === "length") {
+      const au = arrayUnionOf(L, value.type);
+      if (au !== null) return arrayUnionLength(L, au, value, locOf(expr));
+    }
     let common: IrType | null = null;
     for (const arm of def.arms) {
       let ft: IrType | undefined;
@@ -279,6 +285,15 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
         `${NARROW_FIRST})`,
     );
   }
+
+/** Is `e` a receiver whose `!` or `as` may have hidden null or undefined?
+ * Not under an earlier `?.` (`a?.b!.c`): `!` does not end a chain, whose
+ * undefined is the answer. Parentheses do (`(a?.b!).c`). */
+function assertedReceiver(e: ts.Expression): boolean {
+  const ended = ts.isParenthesizedExpression(e);
+  while (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+  return (ts.isNonNullExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e)) && (ended || !chainGuardedByQuestionDot(e));
+}
 
 /** The unionDisc generalization: a keyed read on a union receiver whose
    * arms answer DIFFERENT (but joinable) types. Each arm contributes its
@@ -387,14 +402,19 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
     // optional-chain tail, a receiver the checker narrowed). Where the
     // checker still types the receiver as possibly null/undefined, the
     // read is one a suppressed (or JavaScript-relaxed) error let through,
-    // and Node throws there: the receiver passes the unit-arm guard
+    // and Node throws there, as it does for one an assertion (`x!.k`, `(x
+    // as T).k`) let through, or for a step past a chain's `?.` that
+    // passed (`a?.b!.k`): the receiver passes the unit-arm guard
     // (Node's "Cannot read properties of undefined (reading 'k')").
     let recv = value;
     if (def.arms.some(isUnitType) && (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) &&
-        expr.questionDotToken === undefined && !L.chainNarrowedType.has(expr.expression)) {
+        expr.questionDotToken === undefined) {
+      const inChain = insideHandledChain(L, expr.expression);
+      const narrowed = !inChain && L.chainNarrowedType.has(expr.expression);
       const rt = L.typeOf(expr.expression);
       const parts = rt.isUnionType() ? rt.getTypes() : [rt];
-      if (parts.some((p) => (p.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void)) !== 0)) {
+      if (inChain || (!narrowed && (assertedReceiver(expr.expression) ||
+          parts.some((p) => (p.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void)) !== 0)))) {
         const loc = locOf(expr);
         if (literalField !== null) {
           recv = assertedRecvGuardFor(L, value, literalField, loc);
