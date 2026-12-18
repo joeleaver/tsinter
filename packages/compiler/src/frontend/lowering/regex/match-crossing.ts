@@ -26,8 +26,11 @@
  * never its matches: a printed value whose checker type holds
  * RegExpStringIterator selects the mode. A pass that refused (no module
  * to look at) selects it once any typed value enters a dynamic slot other
- * than a print's: the mode may be what lowers the program (its producers
- * count as fresh for S125's judge). */
+ * than a print's: the mode may be what lowers the program (its rows enter
+ * dynamic slots as views, where a copy would meet S125's judge). Every
+ * conversion of a typed value into a dynamic slot goes through
+ * coerceToExpected for that: a bare dynFrom of a row is a copy, without
+ * its members. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { consoleCallMember } from "../builtins/timers-console.js";
