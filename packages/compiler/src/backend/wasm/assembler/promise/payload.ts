@@ -179,10 +179,14 @@ export const promisePayloadPart = {
     c.structGet(this.proms.promT, PROM_REF);
     c.refCast(this.dyn.dynT());
     c.else_();
-    // Records, arrays, closures, unions and non-error classes are
-    // type-erased in the promise payload too (the SAME S022 approximation
-    // caughtToDyn falls back to) — the empty object.
-    this.dyn.boxObj(c, (x) => this.dyn.pushNewObj(x, false));
+    // A thrown typed value: its dynamic form, made now (thrown-lift.ts).
+    this.emitThrownLift(c, (x) => x.localGet(k), (x) => {
+      x.localGet(p);
+      x.structGet(this.proms.promT, PROM_REF);
+    }, (x) => {
+      x.localGet(p);
+      x.structGet(this.proms.promT, PROM_PRE);
+    });
     c.end();
     c.end();
     c.end();

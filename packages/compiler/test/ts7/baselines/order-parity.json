@@ -9351,6 +9351,30 @@
   "<repo>/tests/corpus/3214-parse-int-js-conversions.js": {
    "order": [
     "<repo>/tests/corpus/3214-parse-int-js-conversions.js"
+    ],
+    "diags": []
+   },
+  "<repo>/tests/corpus/3215-array-union-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/3215-array-union-reads.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3260-conversion-fn-own-properties.ts": {
+   "order": [
+    "<repo>/tests/corpus/3260-conversion-fn-own-properties.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3261-conversion-fn-prototype-object.ts": {
+   "order": [
+    "<repo>/tests/corpus/3261-conversion-fn-prototype-object.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3262-conversion-fn-in-a-union-list.ts": {
+   "order": [
+    "<repo>/tests/corpus/3262-conversion-fn-in-a-union-list.ts"
    ],
    "diags": []
   },
@@ -9447,6 +9471,18 @@
   "<repo>/tests/corpus/3238-spread-literal-any-places.ts": {
    "order": [
     "<repo>/tests/corpus/3238-spread-literal-any-places.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3266-thrown-typed-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/3266-thrown-typed-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3267-thrown-typed-value-async.ts": {
+   "order": [
+    "<repo>/tests/corpus/3267-thrown-typed-value-async.ts"
    ],
    "diags": []
   },

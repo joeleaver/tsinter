@@ -151,7 +151,11 @@ export type IrStmt =
    * the path like `return`: control unwinds to the innermost enclosing
    * tryCatch handler, or out of the function (backends release the frames
    * and scopes the unwind exits — exactly the release-on-jump discipline). */
-  | { kind: "throw"; value: IrExpr; loc: SrcLoc }
+  /** `lift` (GH #683) names the interned `%thrown.lift.<n>(value): jsval`
+   * that makes a typed value's dynamic form when a reader of the caught
+   * value needs one (frontend/lowering/stmts/throw-value.ts); absent for a
+   * value the exception cell keeps by its own kind. */
+  | { kind: "throw"; value: IrExpr; lift?: string; loc: SrcLoc }
   /** A DEFERRED compile fence (JavaScript sources only): the statement's
    * construct has no static lowering, and JS carries no annotations to
    * change that — so the fence fires when the statement RUNS instead of

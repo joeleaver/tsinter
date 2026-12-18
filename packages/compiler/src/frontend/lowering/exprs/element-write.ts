@@ -1,4 +1,5 @@
 /* Element writes, ordered record writes and the undefined-receiver write guard. */
+import { refuseAddedKeyedAccess } from "../rest-keys.js";
 import { lowerTupleUnionWrite, tupleUnionIndices } from "./tuple-union-index.js";
 import { lowerRecordUnionWrite, recordUnionKeys } from "./record-union-key.js";
 import { wideIndex } from "../big-widen.js";
@@ -255,6 +256,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         // a keyof-constrained type parameter bound to a literal inside a
         // generic instance — `set(o, "a", v)`'s body writing `o[k] = v`)
         // is the same static field write.
+        refuseAddedKeyedAccess(L, target.argumentExpression, shape);
         const typedKey = recordKeyLiteralText(target.argumentExpression) ??
           recordKeyTypeLiteralText(L, target.argumentExpression);
         // On a record with no declared field, a key that may not hold its

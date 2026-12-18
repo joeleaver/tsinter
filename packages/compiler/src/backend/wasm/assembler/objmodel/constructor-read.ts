@@ -3,6 +3,7 @@
  * and their `length`.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { CONV_FNS } from "../../dynb/conv-fn-members.js";
 import { type SrcLoc, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_PRE } from "../../classes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
@@ -65,6 +66,25 @@ export const objmodelConstructorReadPart = {
       c.refNull(dynT);
       c.return_();
     };
+    if (this.dyn.errProtoLive) {
+      // GH #647: String.prototype.constructor and its two siblings.
+      CONV_FNS.forEach((name, i) => {
+        c.localGet(0);
+        c.refIsNull();
+        c.ifResult(I32);
+        c.i32Const(0);
+        c.else_();
+        c.localGet(0);
+        c.call(this.dyn.isErrProto());
+        c.i32Const(2 + i);
+        c.i32Eq();
+        c.end();
+        c.ifVoid();
+        c.call(this.primitiveCtorHelper(name));
+        c.return_();
+        c.end();
+      });
+    }
     c.localGet(0);
     this.pushStrLitInto(c, "constructor");
     c.i32Const(optional ? 1 : 0);
@@ -197,6 +217,11 @@ export const objmodelConstructorReadPart = {
     return this.ctorPlaceholderHelper(`${PRIMITIVE_CTOR}${name}`, name, 1, false);
   },
 
+  /** Whether the module so far builds that constructor's value. */
+  primitiveCtorBuilt(name: "Number" | "String" | "Boolean" | "Array"): boolean {
+    return this.ctorPlaceholderFns.has(`${PRIMITIVE_CTOR}${name}`);
+  },
+
   /** The interned function value `ctorGetHelper` answers for one class:
    * built once (a global), its own name string as FN_CLOS (a primitive's
    * constructor: its key) so strictEq's FN_CLOS identity tells two classes
@@ -215,6 +240,7 @@ export const objmodelConstructorReadPart = {
     });
     const idx = this.mb.declareFunc(this.mb.funcType([], [dynRef]), `%w.dyn.ctorValue:${key}`);
     this.ctorPlaceholderFns.set(key, idx);
+    if (!isClass) this.builtinCtorBoxes.set(name, idx);
     const w = this.newWalker(0);
     const c = w.c;
     const nameLocal = this.wlocal(w, this.strRef);
@@ -284,6 +310,7 @@ declare module "../../emitter.js" {
     ctorGetHelper: (typeof objmodelConstructorReadPart)["ctorGetHelper"];
     ctorLength: (typeof objmodelConstructorReadPart)["ctorLength"];
     primitiveCtorHelper: (typeof objmodelConstructorReadPart)["primitiveCtorHelper"];
+    primitiveCtorBuilt: (typeof objmodelConstructorReadPart)["primitiveCtorBuilt"];
     ctorPlaceholderHelper: (typeof objmodelConstructorReadPart)["ctorPlaceholderHelper"];
     nativeMethodPlaceholderHelper: (typeof objmodelConstructorReadPart)["nativeMethodPlaceholderHelper"];
   }

@@ -1,5 +1,6 @@
 /* Keyed reads of records and dynamic values: record keys, checked
  * dynamic gets, and the inherited-key helper. */
+import { refuseAddedKeyedAccess } from "../rest-keys.js";
 import * as ts from "../../ts7/adapter.js";
 import { guardDynKeyLoc } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
@@ -39,6 +40,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
   export function lowerRecordKeyRead(L: Lowerer, expr: ts.ElementAccessExpression, shapeId: string, shape: IrRecordShape,): IrExpr {
     const loc = locOf(expr);
     const keyNode = expr.argumentExpression;
+    refuseAddedKeyedAccess(L, keyNode, shape);
     // Literal declared keys are plain field reads (narrowing included).
     // NUMERIC literals are their canonical string spelling — JS object keys
     // ARE strings (`r[1]` reads `r["1"]`), so `b[1]` hits a declared field

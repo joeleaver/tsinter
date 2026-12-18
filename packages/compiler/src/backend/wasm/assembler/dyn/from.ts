@@ -7,6 +7,8 @@ import { type IrRecordShape, type IrType, type SrcLoc, isUnitType } from "../../
 import { DK } from "../../dynb/layout.js";
 import { PROM_CONV } from "../../promisesb/fields.js";
 import { I32 } from "../../module.js";
+import { UNDEF_UNION_TAG } from "../../undef.js";
+import { boxTag } from "../../unions.js";
 import type { WExpr } from "../../smb/wir.js";
 import { PS_TAG_STDOUT, EQ_HEAP } from "../consts/layout.js";
 import type { WalkerCtx } from "../state.js";
@@ -21,7 +23,7 @@ export const dynFromPart = {
       // Unit U (SEMANTICS.md S119): a typed slot's undefined crosses as
       // the dynamic undefined.
       c.localGet(0);
-      this.emitIsUndefOnStack(t, c, this.wlocal(w, I32));
+      this.emitIsUndefOnStack(t, c);
       c.ifVoid();
       c.globalGet(dyn.undefinedGlobal());
       c.return_();
@@ -176,17 +178,14 @@ export const dynFromPart = {
           // literal) is no own key while it holds undefined, so it does not
           // cross; any other optional field crosses whatever it holds
           // (SEMANTICS.md S091).
-          const absentTag =
-            f.optional === true && f.type.kind === "union" && this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a))
-              ? this.undefinedArmTag(f.type.unionId)
-              : -1;
+          const absentWhenUndef = this.optionalUndefArmed(f) && f.type.kind === "union" && this.unionDef(f.type.unionId).arms.every((a) => isUnitType(a));
           // S119 (i): a missing key is no own key on this side either.
           const plain = this.undefMarksLive && f.type.kind !== "union" && f.type.kind !== "dyn" && f.type.kind !== "jsval" && !isUnitType(f.type);
-          if (absentTag >= 0) {
+          if (absentWhenUndef) {
             c.localGet(0);
             c.structGet(info.struct, slot);
             c.structGet(this.unions.base(), 0);
-            c.i32Const(absentTag);
+            c.i32Const(UNDEF_UNION_TAG);
             c.i32Ne();
             c.ifVoid();
           } else if (plain) {
@@ -215,7 +214,7 @@ export const dynFromPart = {
             c.call(box);
           } else c.call(inner);
           c.call(dyn.objPut());
-          if (absentTag >= 0 || plain) c.end();
+          if (absentWhenUndef || plain) c.end();
         }
         return true;
         };
@@ -329,7 +328,7 @@ export const dynFromPart = {
         for (let i = 0; i < def.arms.length; i++) {
           const arm = def.arms[i]!;
           c.localGet(tag);
-          c.i32Const(i);
+          c.i32Const(boxTag(def.arms, i));
           c.i32Eq();
           c.ifVoid();
           if (arm.kind === "undefinedT") {
