@@ -11,6 +11,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
+import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
 import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -155,6 +156,9 @@ export function lowerGenMethodCall(
         `.throw() of a '${L.fmt(arg.type)}' value (throw numbers, strings, booleans, or Error instances)`,
       );
     }
+    const thrown = thrownArgument(L, arg);
+    if (thrown.lift !== undefined) return noteThrownLift<IrExpr & { kind: "genResume" }>(L, { kind: "genResume", mode: name, gen, arg: thrown.arg, lift: thrown.lift, type: recT, loc });
+    arg = thrown.arg;
   }
   return { kind: "genResume", mode: name, gen, arg, type: recT, loc };
 }

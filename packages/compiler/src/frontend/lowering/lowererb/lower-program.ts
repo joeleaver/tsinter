@@ -20,8 +20,10 @@ import { recordAttrsPass } from "../record-attrs/writes.js";
 import { hybridWritePass } from "../record-order/hybrid-writes.js";
 import { ENTRY_NAME, type LowerResult } from "../lower-api.js";
 import { PoisonError } from "../lower-errors.js";
+import { completeAddedKeys } from "../rest-keys.js";
 import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
+import { finishThrownLifts } from "../stmts/throw-value.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwLowerProgramPart = {
@@ -139,6 +141,8 @@ export const lwLowerProgramPart = {
     // Unit H: typed composites cross into the island as VIEWS, and every
     // composite exit not proven fresh refuses (SEMANTICS.md S115).
     // GH #191: the error-mirror helpers (class-views.ts).
+    // GH #683: thrown values' lifters, for a program that can run them.
+    finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
     const viewResults = buildViewResults(this, [...functions, ...this.implicitFns, ...this.liftedFns]);
@@ -179,6 +183,7 @@ export const lwLowerProgramPart = {
     // from the shared object refuses by name.
     {
       const liftedBefore = this.liftedFns.length;
+      completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));

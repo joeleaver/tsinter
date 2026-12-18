@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { CI_PRE, CLASS_VT } from "../../classes.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import { PEM_ASN1, PEM_ASN1_FIELD_MISSING, PEM_ASN1_HEADER, PEM_ASN1_TOO_LONG, PEM_ASN1_WRONG_TAG, PEM_BAD_BASE64, PEM_BAD_END_LINE, PEM_NONCANON, PEM_TRAILING, PEM_UNSUPPORTED } from "../../tls-x509b/codes.js";
 import { X509_BAD_TIME, X509_NO_START } from "../../crypto.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
@@ -142,10 +142,97 @@ export const errorsThrowPart = {
     return idx;
   },
 
+  /** %w.err.throwDyn(d) — fill the cell from a DYNAMIC value, as the same
+   * value thrown with its static type fills it. The caller emits the
+   * unwind.
+   *
+   * GH #200: a dyn holding an Error (an `unknown` caught earlier and
+   * rethrown, a stored rejection reason) must reach the catch as the Error
+   * it is — EXC_OBJ with its class interval, exactly what `throw err` of an
+   * Error-typed value writes — or `e instanceof Error` answers false and
+   * `(e as Error)` fails its checked cast. toError reads the encoding's own
+   * error back (no copy), so the catch's caughtToDyn hands the SAME dyn
+   * back (`e === u` holds). GH #683: likewise a number, a string and a
+   * boolean fill their own kinds, or `typeof e === "string"` on the catch
+   * binding answers false. Anything else keeps the generic ref slot. */
+  throwDynHelper(): number {
+    if (this.throwDynFunc !== null) return this.throwDynFunc;
+    const exc = this.exc();
+    const dynRef = this.dyn.dynRef();
+    const dynT = this.dyn.dynT();
+    const errInfo = this.classInfo("%Error", undefined);
+    if (errInfo === null) throw new Error("wasm emitter bug: %Error has no shape for a dynamic throw");
+    const errRef: ValType = { kind: "ref", nullable: true, typeIndex: exc.errT };
+    const idx = this.mb.declareFunc(this.mb.funcType([dynRef], []), "%w.err.throwDyn");
+    this.throwDynFunc = idx;
+    const c = new Code();
+    const E = 1;
+    const K = 2;
+    c.localGet(0);
+    c.call(this.dyn.toError());
+    c.localTee(E);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(E);
+    c.structGet(errInfo.struct, CLASS_VT);
+    c.structGet(this.classes.ci(), CI_PRE);
+    c.globalSet(exc.preG);
+    c.localGet(E);
+    c.globalSet(exc.refG);
+    c.i32Const(EXC_OBJ);
+    c.globalSet(exc.kindG);
+    c.return_();
+    c.end();
+    c.localGet(0);
+    c.structGet(dynT, DYN_KIND);
+    c.localSet(K);
+    const scalar = (dynKind: number, excKind: number): void => {
+      c.localGet(K);
+      c.i32Const(dynKind);
+      c.i32Eq();
+      c.ifVoid();
+      c.localGet(0);
+      c.structGet(dynT, DYN_NUM);
+      c.globalSet(exc.f64G);
+      c.i32Const(excKind);
+      c.globalSet(exc.kindG);
+      c.return_();
+      c.end();
+    };
+    scalar(DK.NUM, EXC_F64);
+    scalar(DK.BOOL, EXC_BOOL);
+    c.localGet(K);
+    c.i32Const(DK.STR);
+    c.i32Eq();
+    c.ifVoid();
+    c.localGet(0);
+    c.structGet(dynT, DYN_REF);
+    c.globalSet(exc.refG);
+    c.i32Const(EXC_STR);
+    c.globalSet(exc.kindG);
+    c.return_();
+    c.end();
+    c.localGet(0);
+    c.globalSet(exc.refG);
+    c.i32Const(EXC_REF);
+    c.globalSet(exc.kindG);
+    this.mb.setBody(idx, [errRef, I32], c.bytes());
+    return idx;
+  },
+
+  /** Is the class %Error or below it? */
+  isErrorClass(className: string): boolean {
+    const root = this.classes.meta("%Error");
+    const meta = this.classes.meta(className);
+    return root !== undefined && meta !== undefined && meta.pre >= root.pre && meta.pre <= root.post;
+  },
+
   /** Evaluate a thrown value and fill the cell from its STATIC type —
    * emit-stmts.ts's scr_throw_* dispatch, ported. The kind tag writes
-   * LAST (the commit). The caller emits the unwind. */
-  emitThrowValue(v: WExpr): void {
+   * LAST (the commit). The caller emits the unwind. `lift` names the
+   * value's lifter (errors/thrown-lift.ts), when its type has one. */
+  emitThrowValue(v: WExpr, lift?: string): void {
     const exc = this.exc();
     const code = this.fn.code;
     const t = v.type;
@@ -198,61 +285,21 @@ export const errorsThrowPart = {
       }
       case "dyn":
       case "jsval": {
-        // GH #200: a dyn holding an Error (an `unknown` caught earlier and
-        // rethrown, a stored rejection reason) must reach the catch as the
-        // Error it is — EXC_OBJ with its class interval, exactly what
-        // `throw err` of an Error-typed value writes — or `e instanceof
-        // Error` answers false and `(e as Error)` fails its checked cast.
-        // toError reads the encoding's own error back (no copy), so the
-        // catch's caughtToDyn hands the SAME dyn back (`e === u` holds).
-        // Anything else keeps the generic ref slot.
-        const errInfo = this.classInfo("%Error", v.loc);
-        if (errInfo === null) {
-          code.unreachable();
-          return;
-        }
-        const dynRef = this.dyn.dynRef();
-        const errRef: ValType = { kind: "ref", nullable: true, typeIndex: exc.errT };
-        const d = this.acquireScratch(dynRef);
-        const er = this.acquireScratch(errRef);
         this.walkExpr(v);
-        code.localTee(d);
-        code.call(this.dyn.toError());
-        code.localTee(er);
-        code.refIsNull();
-        code.ifVoid();
-        code.localGet(d);
-        code.globalSet(exc.refG);
-        code.i32Const(EXC_REF);
-        code.globalSet(exc.kindG);
-        code.else_();
-        code.localGet(er);
-        code.structGet(errInfo.struct, CLASS_VT);
-        code.structGet(this.classes.ci(), CI_PRE);
-        code.globalSet(exc.preG);
-        code.localGet(er);
-        code.globalSet(exc.refG);
-        code.i32Const(EXC_OBJ);
-        code.globalSet(exc.kindG);
-        code.end();
-        this.releaseScratch(errRef, er);
-        this.releaseScratch(dynRef, d);
+        code.call(this.throwDynHelper());
         return;
       }
       default: {
-        // Any other representation rides the generic ref slot (union,
-        // record, array, closure — the scr_throw_ref family). mapType
-        // refusing is the honest gate for out-of-tier value kinds.
+        // Any other representation rides the generic ref slot, beside its
+        // lifter (thrown-lift.ts). mapType refusing is the honest gate for
+        // out-of-tier value kinds.
         const soft = this.mapType(t, v.loc);
         if (soft === null || soft.kind !== "ref") {
           this.refuse(`throw:${t.kind}`, v.loc);
           code.unreachable();
           return;
         }
-        this.walkExpr(v);
-        code.globalSet(exc.refG);
-        code.i32Const(EXC_REF);
-        code.globalSet(exc.kindG);
+        this.emitThrownRef(v, lift);
         return;
       }
     }
@@ -308,6 +355,8 @@ export const errorsThrowPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     errFromDynHelper: (typeof errorsThrowPart)["errFromDynHelper"];
+    throwDynHelper: (typeof errorsThrowPart)["throwDynHelper"];
+    isErrorClass: (typeof errorsThrowPart)["isErrorClass"];
     emitThrowValue: (typeof errorsThrowPart)["emitThrowValue"];
     emitX509Error: (typeof errorsThrowPart)["emitX509Error"];
   }

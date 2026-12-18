@@ -1,6 +1,7 @@
 /* A view accessor's slots (SEMANTICS.md S115 (b)): an island value
  * stored into a typed slot after the declared-type check, and a typed
  * element or field read out as its island value. */
+import { refuseOptionalFunctionView } from "../rest-keys.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
@@ -79,6 +80,7 @@ export function liftOut(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr {
  * anonymous function defined there; SEMANTICS.md S020's GH #140
  * amendment: one stored from elsewhere answers the key too). */
 export function liftField(L: Lowerer, e: IrExpr, key: string, loc: SrcLoc): IrExpr {
+  refuseOptionalFunctionView(L, e.type, loc);
   const out = liftOut(L, e, loc);
   if (L.sharedDynamic && e.type.kind === "func" && out.kind === "jsMarshal" && out.fnName === undefined) return { ...out, fnName: key };
   return out;
