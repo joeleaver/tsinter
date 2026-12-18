@@ -20,6 +20,38 @@ export function lowerObjectPrototypeRead(L: Lowerer, expr: ts.PropertyAccessExpr
   return lib("om.objectProto", [], locOf(expr));
 }
 
+/** `String.prototype`, `Number.prototype` or `Boolean.prototype` (or the
+ * literal-key bracket spelling) as a value, not the object of a further
+ * member read: a primitive whose prototype it is. The caller checks that
+ * the name is the standard global. */
+export function primProtoRead(n: ts.Node): "" | 0 | false | null {
+  const named = ts.isPropertyAccessExpression(n) ? n.name.text === "prototype"
+    : ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && n.argumentExpression.text === "prototype";
+  if (!named) return null;
+  const base = (n as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression;
+  if (!ts.isIdentifier(base)) return null;
+  let child: ts.Node = n;
+  while (child.parent !== undefined && ts.isParenthesizedExpression(child.parent)) child = child.parent;
+  const p = child.parent;
+  if (p !== undefined && (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === child) return null;
+  return base.text === "String" ? "" : base.text === "Number" ? 0 : base.text === "Boolean" ? false : null;
+}
+
+/** GH #647: `String.prototype` and its siblings as values are what
+ * Object.getPrototypeOf answers for a primitive of the kind. */
+export function lowerPrimProtoRead(L: Lowerer, expr: ts.Expression): IrExpr | null {
+  if (!omActive(L)) return null;
+  const prim = primProtoRead(expr);
+  if (prim === null) return null;
+  const base = (expr as ts.PropertyAccessExpression | ts.ElementAccessExpression).expression as ts.Identifier;
+  if (!L.isStdlibGlobal(base, base.text)) return null;
+  const loc = locOf(expr);
+  const value = (prim === "" ? { kind: "strLit", value: "", type: STRING, loc }
+    : prim === 0 ? { kind: "numLit", value: 0, type: F64, loc }
+    : { kind: "boolLit", value: false, type: BOOL, loc }) as IrExpr;
+  return lib("om.getPrototypeOf", [{ kind: "jsMarshal", value, type: JSVAL, loc } as IrExpr], loc);
+}
+
 const OM_PRIM_OK = new Set(["defineProperty", "defineProperties", "create", "setPrototypeOf", "getOwnPropertyDescriptor"]);
 
 /** `Object.prototype.hasOwnProperty.call(o, k)` (and `{}.hasOwnProperty`)

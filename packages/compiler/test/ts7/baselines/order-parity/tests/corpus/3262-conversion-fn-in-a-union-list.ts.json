@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3262-conversion-fn-in-a-union-list.ts"
+ ],
+ "diags": []
+}

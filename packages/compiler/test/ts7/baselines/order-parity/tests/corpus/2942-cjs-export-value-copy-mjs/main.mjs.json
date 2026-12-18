@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2942-cjs-export-value-copy-mjs/lib.cjs",
+  "<repo>/tests/corpus/2942-cjs-export-value-copy-mjs/main.mjs"
+ ],
+ "diags": []
+}

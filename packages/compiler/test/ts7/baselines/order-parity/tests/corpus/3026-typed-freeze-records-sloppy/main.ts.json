@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3026-typed-freeze-records-sloppy/main.ts"
+ ],
+ "diags": []
+}

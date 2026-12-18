@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2940-cjs-export-value-copy/lib.cjs",
+  "<repo>/tests/corpus/2940-cjs-export-value-copy/facade.ts",
+  "<repo>/tests/corpus/2940-cjs-export-value-copy/main.ts"
+ ],
+ "diags": []
+}

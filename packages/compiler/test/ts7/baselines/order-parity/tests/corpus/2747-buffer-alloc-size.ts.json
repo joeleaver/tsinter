@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2747-buffer-alloc-size.ts"
+ ],
+ "diags": []
+}

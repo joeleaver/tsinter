@@ -248,10 +248,23 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
       for (const s of clause.statements) visit(s, ci);
     });
     const out: IrStmt[] = [];
-    for (const { decl } of fns.values()) {
-      if (!cross.has(decl) || L.ctx.hoistedFnDecls.has(decl)) continue;
-      L.ctx.hoistedFnDecls.add(decl);
-      out.push(...L.lowerNestedFunctionDecl(decl));
+    if (cross.size === 0) return out;
+    // The clauses' declarations form one open list while the hoisted ones
+    // lower (GH #740): a hoisted body calling another clause declaration
+    // not lowered yet (mutual recursion across clauses) finds it through
+    // predeclareForwardFnDecl and lowers it here too, ahead of the switch
+    // like Node's block-entry initialization, and the sibling boxes are
+    // minted ahead of the closures that capture them (mintFnBoxAhead).
+    const decls = [...fns.values()].map((f) => f.decl);
+    L.activeStmtLists.push({ stmts: decls, index: -1, ctx: L.ctx, frame: L.scopes[L.scopes.length - 1]!, out });
+    try {
+      for (const decl of decls) {
+        if (!cross.has(decl) || L.ctx.hoistedFnDecls.has(decl)) continue;
+        L.ctx.hoistedFnDecls.add(decl);
+        out.push(...L.lowerNestedFunctionDecl(decl));
+      }
+    } finally {
+      L.activeStmtLists.pop();
     }
     return out;
   }

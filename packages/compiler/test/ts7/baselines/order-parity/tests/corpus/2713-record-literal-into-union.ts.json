@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2713-record-literal-into-union.ts"
+ ],
+ "diags": []
+}

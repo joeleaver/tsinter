@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3266-thrown-typed-value.ts"
+ ],
+ "diags": []
+}

@@ -421,7 +421,7 @@ export const lwDiagnosticsPart = {
     let hit = this.errProtoFiles.get(sf);
     if (hit === undefined) {
       // (review: the bracket and template spellings too)
-      hit = sf.text.includes("Error.prototype") || /Error\s*\[\s*["'`]prototype["'`]\s*\]/.test(sf.text);
+      hit = /\b(Error|String|Number|Boolean)\s*(\.\s*prototype\b|\[\s*["'`]prototype["'`]\s*\])/.test(sf.text);
       this.errProtoFiles.set(sf, hit);
     }
     return hit;

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3069-iface-sole-class-extends.ts"
+ ],
+ "diags": []
+}

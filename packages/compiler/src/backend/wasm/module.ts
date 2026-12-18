@@ -5,7 +5,9 @@
  * structure, never in offsets or section ids; the ByteWriter below it owns
  * the integer encodings. Opcode knowledge splits accordingly: the builder
  * knows the byte layout of DECLARATIONS (type/import/export entries, the
- * section framing), the emitter knows the bytes of INSTRUCTIONS.
+ * section framing), the emitter knows the bytes of INSTRUCTIONS. The type,
+ * code and name sections' encoders live in module-sections.ts, and the
+ * declaration shapes they share with the builder in module-types.ts.
  *
  * Two-phase functions: `declareFunc` reserves an index before any body
  * exists because bodies contain calls, and calls need the callee's index —
@@ -36,58 +38,11 @@
 import { ByteWriter } from "./bytes.js";
 import { currentOurMemoryIndex, setOurMemoryIndex } from "./codeb/state.js";
 import { writeUleb5, type EngineImage } from "./engine.js";
-
-import { storageKey, valTypeKey, writeStorage, writeValType, type StorageType, type ValType } from "./valtypes.js";
+import { writeCodeSection, writeNameSection, writeTypeSection } from "./module-sections.js";
+import type { AttachedEngine, EngineLink, FieldType, FuncDecl, TypeEntry } from "./module-types.js";
+import { storageKey, valTypeKey, writeValType, type StorageType, type ValType } from "./valtypes.js";
 export { F32, F64, I32, I64, type StorageType, type ValType } from "./valtypes.js";
-
-/** One struct field: storage plus mutability, exactly the binary
- * fieldtype. */
-export interface FieldType {
-  storage: StorageType;
-  mutable: boolean;
-}
-
-/** Subtype declaration: supertypes plus finality. Absent = the plain
- * shorthand (final, no supertypes). */
-export interface SubInfo {
-  supers: number[];
-  final: boolean;
-}
-
-export type TypeShape =
-  | { kind: "func"; params: ValType[]; results: ValType[] }
-  | { kind: "array"; elem: StorageType; mutable: boolean }
-  | { kind: "struct"; fields: FieldType[] };
-
-type TypeEntry = TypeShape & { sub?: SubInfo };
-
-export interface FuncDecl {
-  typeIndex: number;
-  name: string;
-  body: { locals: ValType[]; code: Uint8Array } | null;
-  /** An island-engine function (attachEngine): its body is the engine's
-   * own, re-indexed — an index into the attached engine's `bodies`. */
-  engineBody?: number;
-}
-
-/** The spliced island engine (attachEngine): its re-indexed code, its
- * table + element segment, its memory (memory 0) and data. */
-interface AttachedEngine {
-  code: Uint8Array;
-  bodies: { start: number; end: number }[];
-  tableMin: number;
-  tableMax: number | null;
-  memoryMin: number;
-  elemOffset: Uint8Array;
-  elemFuncs: number[];
-  dataSegments: Uint8Array[];
-}
-
-/** What the emitter gets back from attachEngine: merged function indices
- * of the engine's exports. */
-export interface EngineLink {
-  func(name: string): number;
-}
+export type { EngineLink, FieldType, FuncDecl, SubInfo, TypeShape } from "./module-types.js";
 
 type ExportEntry = { name: string; desc: "func" | "memory"; index: number };
 
@@ -101,6 +56,8 @@ export class ModuleBuilder {
   private memoryPages: number | null = null;
   /** Rec-group starts: type index → member count. */
   private readonly recStarts = new Map<number, number>();
+  /** Closure structs (markClosureStruct), which only fnAdapterType opens. */
+  private readonly closureStructs = new Set<number>();
   /** The open span's first index, or null outside `beginRecGroup`. */
   private recSpanStart: number | null = null;
   /** Reserved-but-undefined types, index → key — emit()'s placeholder
@@ -245,10 +202,30 @@ export class ModuleBuilder {
   subStructType(key: string, fields: FieldType[], superIdx: number, final = true): number {
     const existing = this.typeIndex.get(key);
     if (existing !== undefined) return existing;
+    if (!final && this.closureStructs.has(superIdx)) {
+      throw new Error(`subStructType("${key}"): only fnAdapterType declares an open struct under a closure struct`);
+    }
+    return this.pushSubStruct(key, fields, superIdx, final);
+  }
+
+  /** The one OPEN struct under a closure struct: the mark of a compiler
+   * adapter (closures/listener-identity.ts fnAdapterBase). Being the only
+   * one, no other type can be structurally equal to it. */
+  fnAdapterType(key: string, fields: FieldType[], clos: number): number {
+    return this.typeIndex.get(key) ?? this.pushSubStruct(key, fields, clos, false);
+  }
+
+  private pushSubStruct(key: string, fields: FieldType[], superIdx: number, final: boolean): number {
     const index = this.types.length;
     this.types.push({ kind: "struct", fields, sub: { supers: [superIdx], final } });
     this.typeIndex.set(key, index);
     return index;
+  }
+
+  /** Records a closure struct (closPairFor's), so subStructType can keep
+   * the adapters' mark theirs alone. */
+  markClosureStruct(index: number): void {
+    this.closureStructs.add(index);
   }
 
   /** A keyed OPEN struct — non-final with no supertype, the root other
@@ -466,58 +443,7 @@ export class ModuleBuilder {
     const w = new ByteWriter();
     w.raw(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-    if (this.types.length > 0) {
-      const writeComptype = (s: ByteWriter, t: TypeEntry): void => {
-        if (t.kind === "func") {
-          s.u8(0x60);
-          s.uleb(t.params.length);
-          for (const p of t.params) writeValType(s, p);
-          s.uleb(t.results.length);
-          for (const r of t.results) writeValType(s, r);
-        } else if (t.kind === "array") {
-          s.u8(0x5e); // array comptype: fieldtype = storage + mutability
-          writeStorage(s, t.elem);
-          s.u8(t.mutable ? 0x01 : 0x00);
-        } else {
-          s.u8(0x5f); // struct comptype: vec of fieldtypes
-          s.uleb(t.fields.length);
-          for (const f of t.fields) {
-            writeStorage(s, f.storage);
-            s.u8(f.mutable ? 0x01 : 0x00);
-          }
-        }
-      };
-      const writeSubtype = (s: ByteWriter, t: TypeEntry): void => {
-        if (t.sub !== undefined) {
-          s.u8(t.sub.final ? 0x4f : 0x50);
-          s.uleb(t.sub.supers.length);
-          for (const sup of t.sub.supers) s.uleb(sup);
-        }
-        writeComptype(s, t);
-      };
-      // Rec groups count as ONE type-section entry each.
-      let entryCount = 0;
-      for (let i = 0; i < this.types.length; ) {
-        const size = this.recStarts.get(i);
-        entryCount++;
-        i += size ?? 1;
-      }
-      w.section(1, (s) => {
-        s.uleb(entryCount);
-        for (let i = 0; i < this.types.length; ) {
-          const size = this.recStarts.get(i);
-          if (size !== undefined) {
-            s.u8(0x4e);
-            s.uleb(size);
-            for (let k = 0; k < size; k++) writeSubtype(s, this.types[i + k]!);
-            i += size;
-          } else {
-            writeSubtype(s, this.types[i]!);
-            i += 1;
-          }
-        }
-      });
-    }
+    if (this.types.length > 0) writeTypeSection(w, this.types, this.recStarts);
 
     if (this.imports.length > 0) {
       w.section(2, (s) => {
@@ -623,39 +549,7 @@ export class ModuleBuilder {
     const engineSegs = engine !== null ? engine.dataSegments.length : 0;
     if (this.blobUsed) w.section(12, (s) => s.uleb(1 + engineSegs));
 
-    if (this.funcs.length > 0) {
-      w.section(10, (s) => {
-        s.uleb(this.funcs.length);
-        for (const f of this.funcs) {
-          if (f.engineBody !== undefined) {
-            // Size prefix included: the engine's body bytes, re-indexed.
-            const r = engine!.bodies[f.engineBody]!;
-            s.raw(engine!.code.subarray(r.start, r.end));
-            continue;
-          }
-          const body = f.body;
-          if (body === null) {
-            throw new Error(`function "${f.name}" was declared but never given a body`);
-          }
-          s.framed((entry) => {
-            // Locals compress into (count, type) runs, per the format.
-            const runs: { count: number; type: ValType }[] = [];
-            for (const l of body.locals) {
-              const last = runs[runs.length - 1];
-              if (last !== undefined && valTypeKey(last.type) === valTypeKey(l)) last.count++;
-              else runs.push({ count: 1, type: l });
-            }
-            entry.uleb(runs.length);
-            for (const r of runs) {
-              entry.uleb(r.count);
-              writeValType(entry, r.type);
-            }
-            entry.raw(body.code);
-            entry.u8(0x0b);
-          });
-        }
-      });
-    }
+    if (this.funcs.length > 0) writeCodeSection(w, this.funcs, engine);
 
     if (this.blobUsed || engineSegs > 0) {
       const blob = this.blob;
@@ -670,19 +564,7 @@ export class ModuleBuilder {
       });
     }
 
-    // Name custom section (function names only): debug metadata so a trap's
-    // stack names %init.0 instead of wasm-function[3].
-    w.section(0, (s) => {
-      s.name("name");
-      s.u8(0x01); // function-names subsection
-      s.framed((sub) => {
-        sub.uleb(this.funcs.length);
-        this.funcs.forEach((f, i) => {
-          sub.uleb(this.imports.length + i);
-          sub.name(f.name);
-        });
-      });
-    });
+    writeNameSection(w, this.imports.length, this.funcs);
 
     return w.bytes();
   }
