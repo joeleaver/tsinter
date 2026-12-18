@@ -8,6 +8,7 @@ import type { ValType } from "../module.js";
 import type { WFunction } from "../smb/wir.js";
 import type { Range } from "../i32.js";
 import { FRAME_SHAPE_PREFIX } from "./consts/layout.js";
+import type { TupleElems } from "./record/fields.js";
 
 /** A resolution value cast from an `any` into a typed slot (board #234):
  * the checked-dynamic `dynCheck` or the island's `jsExit`. */
@@ -88,23 +89,26 @@ export interface FnState {
   topStmtIndex: number;
 }
 
-/** A resolved record shape's wasm representation: `struct` and per-
- * declared-field slot indices exactly as before increment 17, plus
- * `overflow` — the shape's embedded string-keyed overflow map (maps.ts's
- * "ONE compact-dict backs all three surfaces" thesis: the overflow store
- * IS a `Map<string, indexValue>`, non-null exactly when the IR shape
- * carries `indexValue` — a PURE/declared-only shape has `overflow: null`
- * and its struct has no trailing field). The overflow field, when
- * present, is field index `fields.size` (right after every declared
- * field) — never hardcoded at call sites, always read off this record. */
-export interface RecordInfo {
+/** A resolved record shape's wasm representation: `struct`, the slots of
+ * its declared fields, plus `overflow` — the shape's embedded
+ * string-keyed overflow map (maps.ts's "ONE compact-dict backs all three
+ * surfaces" thesis: the overflow store IS a `Map<string, indexValue>`,
+ * non-null exactly when the IR shape carries `indexValue` — a
+ * PURE/declared-only shape has `overflow: null` and its struct has no
+ * trailing field). The overflow field, when present, is field index
+ * `fields.size` (right after every declared field) — never hardcoded at
+ * call sites, always read off this record.
+ *
+ * A TUPLE's element slots are not part of it: they live only in
+ * `TupleElems` (record/fields.ts), the one accessor for a tuple's fields.
+ * Narrow on `tuple` to reach a plain record's `fieldIndex`. */
+export type RecordInfo = PlainRecordInfo | TupleRecordInfo;
+
+interface RecordInfoCommon {
+  /** The struct type. A tuple keeps it for its ref type, casts and its
+   * header slots (idh, level, extras); its ELEMENT slots go through
+   * `elems` only, never `structGet(struct, n)`. */
   struct: number;
-  fieldIndex: Map<string, number>;
-  overflow: MapInfo | null;
-  /** GH #132: the own-key ORDER slot (IR recordOrder / recordOrderSet) —
-   * a nullable string[] past the fields (and the overflow), present on
-   * the shapes recordOrderSlot names; null otherwise. */
-  order: number | null;
   /** Object keys (docs/design/object-keys.md): the identity-hash slot,
    * the struct's last field, in a module with identity-keyed containers
    * (Assembler.recordIdhSlot); null otherwise. */
@@ -112,6 +116,25 @@ export interface RecordInfo {
   /** SEMANTICS.md S156: the integrity level slot, the struct's last field,
    * on a live shape (Assembler.recordLevelSlot); null otherwise. */
   level: number | null;
+}
+
+export interface PlainRecordInfo extends RecordInfoCommon {
+  tuple: false;
+  fieldIndex: Map<string, number>;
+  overflow: MapInfo | null;
+  /** GH #132: the own-key ORDER slot (IR recordOrder / recordOrderSet) —
+   * a nullable string[] past the fields (and the overflow), present on
+   * the shapes recordOrderSlot names; null otherwise. */
+  order: number | null;
+}
+
+/** A tuple never has an overflow map or an order slot (IrRecordShape's
+ * `tuple` and recordOrderSlot). */
+export interface TupleRecordInfo extends RecordInfoCommon {
+  tuple: true;
+  elems: TupleElems;
+  overflow: null;
+  order: null;
 }
 
 /** GH #132: the shapes whose records carry an own-key order slot — a
