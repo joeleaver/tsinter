@@ -214,6 +214,13 @@ export const dynErrorGuardsPart = {
       c.structGet(this.dynT(), DYN_KIND);
       c.i32Const(DK.OBJ);
       c.i32Eq();
+      if (this.viewsLive) {
+        // A view is never an error's encoding; asking must not snapshot
+        // it (toError's note).
+        this.isView(c, (x) => x.localGet(0));
+        c.i32Eqz();
+        c.i32And();
+      }
       // Nested rather than `i32.and`: the payload cast below is only
       // sound once the kind is known.
       c.ifResult(I32);

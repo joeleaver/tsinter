@@ -19,7 +19,6 @@ import { SymBuilder } from "../../symbols.js";
 import { BigBuilder } from "../../bigint.js";
 import { UnionBuilder } from "../../unions.js";
 import { UnionClasses } from "../../union-classes.js";
-import { UNDEF_UNION_TAG } from "../../undef.js";
 import { F64, type ValType } from "../../module.js";
 import { asIrModule } from "../../smb/wir.js";
 import { STR_VAL } from "../consts/layout.js";
@@ -111,7 +110,7 @@ export const buildersValuesPart = {
       levelLive: (key) => this.vecLevelLive(key),
       extrasLive: (key) => this.vecExtrasLive(key),
       holesFlag: () => this.holesMadeGlobal(),
-      unionUndefGlobal: () => this.unions.unitGlobal(UNDEF_UNION_TAG),
+      unionUndefGlobal: () => this.unions.undefGlobal(),
       strEq: () => this.strEqHelper(),
       flat: (c) => this.emitFlat(c),
       ...(this.strViewsLive ? { strViews: { len: () => this.ropes.len(), copyInto: () => this.slices.copyInto() } } : {}),

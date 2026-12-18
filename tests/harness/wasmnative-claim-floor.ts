@@ -1155,6 +1155,9 @@ export const CLAIM_FLOOR: readonly string[] = [
   // GH #613: a flatMap callback's any/unknown result flattens when the
   // value is an array.
   "3216-flatmap-dynamic-result.ts",
+  // GH #683: a typed value that is thrown is the caught value.
+  "3266-thrown-typed-value.ts",
+  "3267-thrown-typed-value-async.ts",
   // GH #613: a statement yield* over a dynamic value walks it live.
   "3235-yield-star-dynamic-array.ts",
   // GH #655: an instance of a class with [Symbol.iterator]() held in a
@@ -1342,11 +1345,16 @@ export const CLAIM_FLOOR: readonly string[] = [
   "3212-parse-int-any.ts",
   "3213-parse-int-any-bigint.ts",
   "3214-parse-int-js-conversions.js",
+  // Narrowing unit N4c: length, index reads and for…of on a union of arrays.
+  "3215-array-union-reads.ts",
   // GH #665: Object.is where an operand is undefined or null only at run time.
   "3263-object-is-runtime-undefined.ts",
   // GH #713: a compiled function stored on the global object hands its
   // array or record result back through its declaration as the same object.
   "3268-ambient-call-array-result.ts",
+  "3260-conversion-fn-own-properties.ts",
+  "3261-conversion-fn-prototype-object.ts",
+  "3262-conversion-fn-in-a-union-list.ts",
   // GH #726: compound assignment, logical assignment and ++/-- on an element.
   "3270-compound-element-assign.ts",
   "3271-element-update-any-logical.ts",

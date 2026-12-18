@@ -83,8 +83,8 @@ export interface VecDeps {
   /** Unit U: the module's "a hole was made" flag (an i32 global set by
    * the first write past an array's end). */
   holesFlag?: () => number;
-  /** Unit U: the reserved-tag union instance (unions.ts), a union vector's
-   * hole — every union observer reads it as undefined. */
+  /** Unit U: every union's one undefined box (unions.ts), and a union
+   * vector's hole. */
   unionUndefGlobal?: () => number;
   /** Object keys (docs/design/object-keys.md): vectors carry the
    * identity-hash slot (VEC_IDH). */

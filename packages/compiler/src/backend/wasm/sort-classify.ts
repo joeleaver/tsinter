@@ -22,8 +22,6 @@ export interface SortClassifyShape {
   readonly info: VecInfo;
   /** The element is a union (its vector's elements are union structs). */
   readonly union: boolean;
-  /** The union's own undefined arm's tag, or -1. */
-  readonly unionUndefTag: number;
   /** The `$dyn` struct type when the element is a dyn slot, else null. */
   readonly dynT: number | null;
 }
@@ -51,11 +49,6 @@ export function emitSortClassify(c: Code, s: SortClassifyShape): void {
     c.structGet(t, 0);
     c.i32Const(UNDEF_UNION_TAG);
     c.i32Eq();
-    c.localGet(0);
-    c.structGet(t, 0);
-    c.i32Const(s.unionUndefTag);
-    c.i32Eq();
-    c.i32Or();
     c.end();
   } else if (s.dynT !== null) {
     c.refIsNull();
