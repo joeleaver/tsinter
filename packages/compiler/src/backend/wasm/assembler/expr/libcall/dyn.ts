@@ -425,20 +425,23 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
-        if (e.fn === "dyn.iterLive" || e.fn === "dyn.delegateSrc") {
+        if (e.fn === "dyn.iterLive" || e.fn === "dyn.delegateSrc" || e.fn === "dyn.iterOpen") {
           // GH #119: the for-of source — a dyn array itself, read live.
-          // `yield*` takes the same source, objects fenced (GH #613).
+          // `yield*` takes the same source, other objects fenced (GH #613).
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);
-          code.call(e.fn === "dyn.iterLive" ? this.dyn.iterLive() : this.dyn.delegateSrc());
+          code.call(e.fn === "dyn.iterLive" ? this.dyn.iterLive() : e.fn === "dyn.iterOpen" ? this.dyn.iterOpen() : this.dyn.delegateSrc());
           this.emitPendingCheck();
           return;
         }
-        if (this.builtinObjLive && (e.fn === "dyn.arrLen" || e.fn === "dyn.arrAt")) {
-          // GH #183/#185: the pack may be an untyped Map walked live.
+        if ((this.builtinObjLive || this.iterCursorsLive) && (e.fn === "dyn.arrLen" || e.fn === "dyn.arrAt")) {
+          // GH #183/#185: the pack may be an untyped Map walked live; GH
+          // #655: or the cursor over an instance's own iterator, whose
+          // next() may throw.
           this.walkExpr(e.args[0]!);
           if (e.fn === "dyn.arrAt") this.walkExpr(e.args[1]!);
           code.call(e.fn === "dyn.arrLen" ? this.dyn.forOfLen() : this.dyn.forOfAt());
+          if (this.iterCursorsLive && e.fn === "dyn.arrLen") this.emitPendingCheck();
           return;
         }
         if (e.fn === "dyn.iterHole") {
@@ -457,6 +460,20 @@ export const libCallDynPart = {
           this.walkExpr(e.args[0]!);
           if (this.builtinObjLive) code.call(this.dyn.forOfDone());
           else code.drop();
+          return;
+        }
+        if (e.fn === "dyn.iterClose") {
+          // GH #655: nothing to close where no class instance iterates.
+          if (!this.iterCursorsLive) {
+            for (const a of e.args) {
+              this.walkExpr(a);
+              code.drop();
+            }
+            return;
+          }
+          for (const a of e.args) this.walkExpr(a);
+          code.call(this.dyn.iterClose());
+          this.emitPendingCheck();
           return;
         }
         if (e.fn === "dyn.arrLen") {

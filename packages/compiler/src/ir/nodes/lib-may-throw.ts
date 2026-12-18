@@ -305,6 +305,10 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dyn.iterPack",
   "dyn.iterLive",
   "dyn.delegateSrc",
+  "dyn.iterOpen",
+  // GH #655: a class instance's own iterator runs here
+  "dyn.arrLen",
+  "dyn.iterClose",
   "dyn.toString",
   "dyn.defineProps",
   "process.chdir",

@@ -4,9 +4,10 @@ import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
 import { chainOf, fence, mayBeWrittenUndefined, str, undef } from "./class-views.js";
 import { isUndefExpr } from "./exprs/undef-values.js";
+import { classCursorOf } from "./class-view-iter.js";
 import { boundMethodFn, exitArg, liftOut, methodCall } from "./class-view-calls.js";
 import type { ClassInfo } from "./classes/class-info.js";
-import { BOOL, ERRV_PROBE, F64, JSVAL, STRING, type IrExpr, type IrStmt, type IrType } from "../../ir/nodes.js";
+import { BOOL, ERRV_PROBE, F64, ITER_PROBE, JSVAL, STRING, type IrExpr, type IrStmt, type IrType } from "../../ir/nodes.js";
 
 /* ── GH #191: a user Error subclass's own members in its dynamic encoding ──
  *
@@ -232,7 +233,8 @@ function errProtoMembers(info: ClassInfo): ErrMember[] {
   for (let c: ClassInfo | null = info; c && !c.builtinError; c = c.base) {
     const names = new Map<string, Set<string>>();
     for (const [key, sig] of c.methods) {
-      if (key.includes("#") || key === "constructor") continue;
+      // (a symbol-keyed method is no string key: ITER_PROBE answers it)
+      if (key.includes("#") || key === "constructor" || key.startsWith("sym:")) continue;
       const getter = key.startsWith("get:");
       const setter = key.startsWith("set:");
       const name = getter || setter ? key.slice(4) : key;
@@ -284,6 +286,7 @@ export function noteErrorViewEdges(L: Lowerer, reachable: ReadonlySet<string>): 
         if (L.findMethodOn(info, key)) L.noteVirtualEdge(info, key);
       }
     }
+    if (L.findMethodOn(info, "sym:iterator")) L.noteVirtualEdge(info, "sym:iterator");
   }
 }
 
@@ -373,6 +376,8 @@ export function buildErrorViews(L: Lowerer): { kind: string; get: string; set: s
         }
         inner.push(iff(keyIs(m.name), stmts));
       }
+      const cursor = classCursorOf(L, info, x(), loc);
+      if (cursor !== null) inner.push(iff(keyIs(ITER_PROBE), [ret(cursor)]));
       inner.push(ret(undef(loc)));
       enter("get", inner);
     }

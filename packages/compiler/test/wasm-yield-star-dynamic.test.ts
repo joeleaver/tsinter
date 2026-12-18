@@ -1,6 +1,7 @@
 /* GH #613: a statement `yield*` over a dynamic value. The values that
  * delegate exactly are in tests/corpus/3235-yield-star-dynamic-array.ts
- * (both lanes) and YSD-01 here (an untyped Map, JavaScript only); the rows
+ * (both lanes) and YSD-01 here (an untyped Map, JavaScript only); an
+ * instance of an iterable class is wasm-class-iterator-dynamic.test.ts's. The rows
  * below them pin the run-time refusals: an object, which may carry an
  * iterator the dynamic value does not show, and the TypeError of an operand
  * or a position whose V8 wording is not known. */
@@ -40,8 +41,8 @@ try { for (const v of g(${value})) console.log(v); } catch (e: any) { console.lo
 
 const FENCED: { id: string; main: string; before: string; fence: string }[] = [
   {
-    id: "YSD-R1 a class instance with its own [Symbol.iterator]() stops by name, never 'not iterable'",
-    main: over("class K { *[Symbol.iterator]() { yield 7; } }", "new K()"),
+    id: "YSD-R1 an instance of a class without [Symbol.iterator]() stops by name",
+    main: over("class K { x = 7; }", "new K()"),
     before: "before\n",
     fence: OBJECT,
   },
