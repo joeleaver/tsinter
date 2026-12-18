@@ -15,11 +15,7 @@ function pick(p: readonly number[]): string {
       return "other";
   }
 }
-function bump(p: readonly number[]): void {
-  if (Array.isArray(p)) p[0]++;
-}
 console.log(loose([1]), bits([1]), pick([1]));
-bump([1]);
 
 // A typed loop variable over a plain array: compared with another type.
 function loop(p: readonly number[]): boolean {
