@@ -8244,14 +8244,18 @@ and a variable that held it (`const r = f(); await r`). So does this tier: in a 
 can return something to adopt, the result travels beside the call (`thenables/void-results.ts`), whether the
 function is passed along, a method, or one from dynamic code. A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
-in Node, not when it returned: `const r = f(); o.then = …; await r` calls the `then`, and so does a
-variable `r` was copied to, a `void | PromiseLike<void>` variable or parameter, and a dynamic object. A
+in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
+variable or parameter, and a dynamic object: a `then` deleted before then is not called. A `then`
+assigned after it returned (`const r = f(); o.then = …; await r`), which Node calls, stops the program
+by name here. A
 promise of such an object is adopted as the promise, and the value it fulfils with is asked in turn.
 Elsewhere the object reads as undefined (`console.log(r)`, `r === undefined` of a typed union), as it
 did. The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
-(`(v: PromiseLike<void>) => void`, `forEach`, an event listener, dynamic code): it settles its promise
-with the argument as Node does, waiting for a promise or thenable, and rejects with Node's TypeError
-when given its own promise; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
+(`(v: PromiseLike<void>) => void`, `forEach`, an event listener, dynamic code): given a promise or
+thenable it settles its promise as Node does, waiting for it, and rejects with Node's TypeError when
+given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
+value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
+difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
@@ -8314,8 +8318,8 @@ static type hides it: an instance of a subclass with a `then`, held as its base 
 through a `() => void`; a `then` that may hold a function, such as an index signature's, and does; and an
 object held in a record or class slot without `then`, which is a copy here (S125). Such a copy points
 at its original, through further copies, nested fields and elements, and a promise resolved with it
-asks the original as it is at that moment: a `then` assigned after the copy was made is called, and one
-deleted or set to undefined is not. A getter named `then` runs once, when the promise is resolved, and
+asks the original as it is at that moment: a `then` deleted or set to undefined is not called, and one
+assigned after the copy was made, which Node calls, stops the program by name. A getter named `then` runs once, when the promise is resolved, and
 its throw, which rejects in Node, stops the program by name. An object of the same type that is no copy
 settles as itself. The pointer is two slots (8 bytes: a number and the original) in each object of a type
 some such copy has, only in programs where a promise is resolved with that type, and shows nowhere: what
