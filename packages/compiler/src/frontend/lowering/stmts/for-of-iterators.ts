@@ -10,6 +10,7 @@ import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { notIterableCheck } from "./for-of.js";
 import { forOfVarTarget } from "./hoisting.js";
+import { withMatchExtras } from "../regex/match-extras.js";
 
 /** Direct for-of over a represented typed array. The implicit iterator is
    * unobservable, so instantiate its source/cursor/done state as ordinary
@@ -286,14 +287,14 @@ import { forOfVarTarget } from "./hoisting.js";
         init: { kind: "arrayLit", elems: [], type: idxsT, loc },
         loc,
       });
-      rowsInit = {
+      rowsInit = withMatchExtras(L, {
         kind: "regexIntrinsic",
         method: "matchAllInto",
         receiver,
         args: [re, { kind: "varRef", localId: idxs.id, type: idxsT, loc }],
         type: rowsT,
         loc,
-      };
+      });
     } else {
       rowsInit = stored!.rows;
       idxsLocalId = stored!.idxsLocalId;

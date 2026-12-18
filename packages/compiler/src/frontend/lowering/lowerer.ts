@@ -131,6 +131,8 @@ export class Lowerer extends LowererTypeState {
   readonly classUnionChecks: boolean;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
   readonly extrasLive: ReadonlySet<string>;
+  /** LowererMode.matchRows: match rows carry their named members. */
+  readonly matchRows: boolean;
   /** LowererMode.keyedLive: the index values whose shapes are keyed. */
   readonly keyedLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
@@ -168,6 +170,7 @@ export class Lowerer extends LowererTypeState {
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.extrasLive = mode.extrasLive ?? new Set();
+    this.matchRows = mode.matchRows ?? false;
     this.keyedLive = mode.keyedLive ?? new Set();
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
     this.startupCrash = mode.startupCrash ?? null;

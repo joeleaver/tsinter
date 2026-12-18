@@ -386,9 +386,12 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         }
         expectType(e, JSVAL, "jsView result");
         // A class instance's record view adds a fourth: has(k), its
-        // prototype's members (class-views.ts).
-        const recordFns = e.value.type.kind === "object" ? 4 : 3;
-        const ok = e.record ? e.fns.length === recordFns : e.fns.length === 4;
+        // prototype's members (class-views.ts); so does a record standing
+        // for a built-in object with prototype methods (matchAll's
+        // iterator, frontend regex/match-iterator.ts).
+        const ok = e.record
+          ? e.fns.length === (e.value.type.kind === "object" ? 4 : 3) || (e.value.type.kind === "record" && e.fns.length === 4)
+          : e.fns.length === 4;
         if (!ok) err("jsView takes 4 array / 3 record / 4 class-instance functions", e.loc);
         for (const f of e.fns) {
           checkExpr(f);

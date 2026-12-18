@@ -9726,8 +9726,19 @@ its own fix — the row has no slot for the properties, so the fix is a
 representation question (the companions are per binding, not per
 value).
 
+*GH #656 amendment (narrows (c)).* A program that shares a match with
+dynamic code (an exec/match result or a matchAll row entering an `any` or
+`unknown` slot, or the `matchAll()` call itself, which crosses as Node's
+one-shot RegExp String Iterator) gives every match row its own `index`,
+`input` and `groups` (the array-extras table,
+`frontend/lowering/regex/match-extras.ts`): there, dynamic code sees
+Node's match arrays and printing one, typed or dynamic, is Node's. A
+program whose matches only stay typed (or are only printed) keeps (c),
+and its size.
+
 **Tested by:** (a) the companion reads are exercised by corpus 2795 and
-the regex state fuzz; the global-match throw and (b)'s
+the regex state fuzz; the GH #656 amendment by corpus 3272 and 3273;
+the global-match throw and (b)'s
 throw were measured by hand on wasm, c and llvm (the crossing:
 `const re = /a/g; re.lastIndex = 3; f(re)` with an untyped JS `f` —
 Node 3, every lane the named Error). (c) is measured, not pinned (a

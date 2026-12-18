@@ -31,6 +31,7 @@ import {
 } from "../island-views/exits.js";
 import { exitIsFresh } from "../island-views/freshness.js";
 import { viewOf } from "../island-views/view-of.js";
+import { matchCrossing } from "../regex/match-crossing.js";
 import { exitFromArm, noteDynArmExit } from "../dyn-arm-exits.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { islandFuncValueFence } from "../island/marshal-in.js";
@@ -56,6 +57,9 @@ export const lwExpectingPart = {
     if (e !== expr && this.dynamic && e.kind === "jsMarshal" && expr.type.kind === "array" && isTemplateStrings(this, node)) {
       e = viewOf(this, expr, e.loc, true);
     }
+    // A match result or matchAll's iterator shared with dynamic code
+    // (GH #656, regex/match-crossing.ts).
+    if (e !== expr && (expected.kind === "jsval" || expected.kind === "dyn") && ts.isExpression(node)) e = matchCrossing(this, node, expr, e);
     // The checked-dynamic box of a function: named like every boxed
     // closure; its composite parameters and result are S125 (c)'s to judge.
     if (e !== expr && e.kind === "jsMarshal" && e.value.kind === "dynFrom" && expr.type.kind === "func") {

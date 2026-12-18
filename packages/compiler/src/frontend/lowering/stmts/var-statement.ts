@@ -12,6 +12,7 @@ import { builtinNamespaceDestructureModuleOf } from "../builtins/imports.js";
 import { canonicalBuiltinModule } from "../../shared.js";
 import { lowerExecCompanionDecl } from "../regex/exec-companion.js";
 import { directMatchAllCallOf } from "./for-of-iterators.js";
+import { withMatchExtras } from "../regex/match-extras.js";
 
 /** `const X = /* @__PURE__ *\/ makeX()` at a module's top level: every
  * declarator initialized by a call (or `new`) carrying the bundler PURE
@@ -307,14 +308,14 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
       {
         kind: "varDecl",
         localId: local.id,
-        init: {
+        init: withMatchExtras(L, {
           kind: "regexIntrinsic",
           method: "matchAllInto",
           receiver,
           args: [re, { kind: "varRef", localId: idxs.id, type: idxsT, loc }],
           type: rowsT,
           loc,
-        },
+        }),
         loc,
       },
     ];

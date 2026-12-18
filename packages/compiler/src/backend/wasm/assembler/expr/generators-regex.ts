@@ -630,6 +630,10 @@ export const exprGeneratorsRegexPart = {
             this.releaseScratch(rs.numT, idxLocal);
             return;
           }
+          case "groupNames":
+            this.walkExpr(e.receiver);
+            code.call(this.regexState.groupNames());
+            return;
           case "lastIndex":
             this.walkExpr(e.receiver);
             code.structGet(this.regex.regexType, 5);

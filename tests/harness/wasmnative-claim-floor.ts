@@ -1161,6 +1161,10 @@ export const CLAIM_FLOOR: readonly string[] = [
   // dynamic value iterates wherever dynamic code walks it.
   "3264-iterable-class-in-any.ts",
   "3265-iterable-class-in-any-walks.ts",
+  // GH #656: matchAll()'s iterator and exec()/match() results shared with
+  // dynamic code are Node's one-shot iterator and real match arrays.
+  "3272-matchall-in-any.ts",
+  "3273-match-results-in-any.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

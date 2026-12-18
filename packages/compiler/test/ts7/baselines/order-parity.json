@@ -9521,6 +9521,18 @@
     "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/3272-matchall-in-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3272-matchall-in-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3273-match-results-in-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3273-match-results-in-any.ts"
+   ],
+   "diags": []
   }
  }
 }
