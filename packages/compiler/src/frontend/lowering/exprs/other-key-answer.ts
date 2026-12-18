@@ -6,13 +6,15 @@
  * becomes a value of exactly the read's type, by a conversion that cannot
  * fail or change the value (a union wrap, the entrance into a dynamic
  * type, a plain slot's undefined), or the answer has no place there and
- * the read stops by name (SEMANTICS.md S162). A checked extraction (`dyn`
+ * the read stops by name (SEMANTICS.md S162). An entrance into a dynamic
+ * type that copies the value is no such conversion either. A checked extraction (`dyn`
  * into `number`) is no such conversion: it would throw where Node answers.
  * `fitsAnswer` is the check every answer passes before the helper returns
  * it, so a value the IR cannot hold at that type never reaches the
  * validator. */
 import type { Lowerer } from "../lowerer.js";
 import { literalKeyFence } from "./literal-key.js";
+import { refsIn } from "../width-uses.js";
 import { DYN, type IrExpr, type IrStmt, type IrType, JSVAL, type SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 
 const unit = (t: IrType, loc: SrcLoc): IrExpr =>
@@ -52,6 +54,12 @@ export function convertAnswer(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc): Ir
   // of its composite parameters), which this helper does not have; a
   // value the entrance copies would answer another object than Node's.
   if (e.type.kind === "func" || e.type.kind === "void" || e.type.kind === "caught") return null;
+  // A value the entrance copies (a record, a tuple, an array: S125) would
+  // be another object than Node's, and the copy would be judged with the
+  // program's own crossings, refusing a program whose key never changes:
+  // that answer stops by name instead, and no copy is made.
+  const { refs, fns } = refsIn(L, e.type);
+  if (refs.length > 0 || fns.length > 0) return null;
   if (L.oneWorldDynBox(e.type) && e.type.kind !== "symbol" && e.type.kind !== "promise") return null;
   const c = L.coerceToExpected(e, t);
   return c !== e && fitsAnswer(c, t) ? c : null;
@@ -71,13 +79,13 @@ export function fitsAnswer(v: IrExpr, t: IrType): boolean {
 /** Every value the helper returns is of its result type and one the IR
  * holds there (fitsAnswer); one that is not (a conversion this file has
  * not met) stops by name at the read instead of reaching the validator. */
-export function checkAnswers(body: IrStmt[], type: IrType, loc: SrcLoc, what: string): void {
+export function checkAnswers(body: IrStmt[], type: IrType, loc: SrcLoc, line: IrExpr, what: string): void {
   body.forEach((s, i) => {
     if (s.kind === "return" && s.value !== null && !fitsAnswer(s.value, type)) {
-      body[i] = literalKeyFence(`${what} a key whose answer has no conversion to the type of the read`, loc);
+      body[i] = literalKeyFence(`${what} a key whose answer has no conversion to the type of the read`, loc, line);
     } else if (s.kind === "if") {
-      checkAnswers(s.then, type, loc, what);
-      if (s.else_ !== null) checkAnswers(s.else_, type, loc, what);
-    } else if (s.kind === "block") checkAnswers(s.body, type, loc, what);
+      checkAnswers(s.then, type, loc, line, what);
+      if (s.else_ !== null) checkAnswers(s.else_, type, loc, line, what);
+    } else if (s.kind === "block") checkAnswers(s.body, type, loc, line, what);
   });
 }

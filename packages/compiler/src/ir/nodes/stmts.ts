@@ -163,6 +163,12 @@ export type IrStmt =
    * trap (appendImplicitUndefinedReturn's SC9002) — their construct fences
    * stay compile errors. */
   | { kind: "runtimeFence"; code: string; message: string;
+      /** The line the fence names, when only the run knows it (an f64):
+       * a helper shared by several sites is passed its caller's line
+       * (SEMANTICS.md S162). The text is then `<message> [<code> at
+       * <loc's file>:<line>]`, made by the backend (locateRuntimeFences
+       * leaves the message alone). */
+      line?: IrExpr;
       /** What runs instead in a program that uses class unions (GH #171,
        * class-unions.ts): there a box sits under its most derived arm, so a
        * value this fence ruled out by its static type may be the slot's. */

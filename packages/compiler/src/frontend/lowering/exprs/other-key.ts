@@ -5,8 +5,9 @@
  * where the record has no such key, and a stop by name (SEMANTICS.md S162)
  * where Node's answer cannot be given: the field's type does not fit, the
  * name is an Object.prototype member's, or the record may be a copy that
- * left the key behind (S125). Cold code, one helper per read site, so
- * that a stop names the read that stopped. The S125 pass reads a call of it as the
+ * left the key behind (S125). Cold code, one helper per file, record shape
+ * and read type, passed the read's line so that a stop names the read
+ * that stopped (literalKeyFence). The S125 pass reads a call of it as the
  * plain field read it is (width-uses.ts readsPart), never as a listing of
  * the record's keys: that would refuse programs whose key never changed.
  *
@@ -16,18 +17,26 @@
 import { protoIndex, protoRecordType } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
 import {
-  BOOL, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T,
+  BOOL, F64, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, STRING, type SrcLoc, UNDEFINED_T,
   accessorSlotProp, isInternalField, isUnitType, typeEquals, typeKey,
 } from "../../../ir/nodes.js";
 import { OBJECT_PROTO_NAMES } from "./in-proto.js";
-import { literalKeyFence, stopStmt, strIs } from "./literal-key.js";
-import { isUndefExpr } from "./undef-values.js";
+import { literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
+import { isUndefExpr, undefinedAsText } from "./undef-values.js";
 import { checkAnswers, convertAnswer, unitIn } from "./other-key-answer.js";
 
 const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
 const when = (cond: IrExpr, then: IrStmt[], loc: SrcLoc): IrStmt => ({ kind: "if", cond, then, else_: null, loc });
+/** The helper's parameter holding the calling read's line. */
+const lineParam = (loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: "s.0", type: F64, loc });
 const anyOf = (k: IrExpr, names: Iterable<string>, loc: SrcLoc): IrExpr =>
   [...names].map((n) => strIs(k, n, loc)).reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }));
+
+/** The key text (keyText) a call of a helper passes: the string itself,
+ * whose text the helper makes (internOther), so that each read does not
+ * carry that code. */
+const atHelper = (key: IrExpr): IrExpr =>
+  key.kind === "toString" && key.operand.type.kind === "string" && key.hint === undefined && key.stringCall === undefined ? key.operand : key;
 
 /** JavaScript's undefined in a slot of type `t` (S119), for a type that
  * has a place for it. */
@@ -58,8 +67,9 @@ function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExp
 
 function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
   fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string): string {
-  // One helper per read site, so that each stop names its own read.
-  const key = `${key0}@${loc.file}:${loc.start}`;
+  // One helper per file: each stop names the file, and the line the
+  // calling read passes.
+  const key = `${key0}@${loc.file}`;
   const hit = L.otherKeyHelpers.get(key);
   if (hit !== undefined) return hit;
   const name = `%rec.other.${L.otherKeyHelpers.size}`;
@@ -67,7 +77,9 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
   const recT: IrType = { kind: "record", shapeId: shape.id };
   const r: IrExpr = { kind: "varRef", localId: "r.0", type: recT, loc };
   const k: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
-  const body: IrStmt[] = [];
+  // The key's text (a string slot's undefined is "undefined") is made
+  // here, once for every read that shares the helper (atHelper).
+  const body: IrStmt[] = [{ kind: "varDecl", localId: "k.0", init: undefinedAsText({ kind: "varRef", localId: "q.0", type: STRING, loc }, loc), loc }];
   for (const f of [...shape.fields].sort((x, y) => Number(y.name === first) - Number(x.name === first))) {
     const accessor = accessorSlotProp(f.name)?.prop ?? null;
     if (isInternalField(shape, f.name) && accessor === null) continue;
@@ -76,7 +88,9 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
   }
   const locals: IrFunction["locals"] = [
     { id: "r.0", name: "r", type: recT, mutable: false },
+    { id: "q.0", name: "key", type: STRING, mutable: false },
     { id: "k.0", name: "k", type: STRING, mutable: false },
+    { id: "s.0", name: "line", type: F64, mutable: false },
   ];
   if (shape.indexValue) {
     const at = L.withUndefinedArmOf(shape.indexValue) ?? shape.indexValue;
@@ -87,13 +101,13 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
       when(present(L, v, loc), fieldAnswer(v), loc),
     );
   }
-  body.push(when(anyOf(k, OBJECT_PROTO_NAMES, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc)], loc));
+  body.push(when(protoName(L, k, loc), [literalKeyFence(`${what} a key naming an Object.prototype member the record does not own`, loc, lineParam(loc))], loc));
   // settleOtherKeys puts the lost keys' stop before the last statement.
-  body.push(miss !== null ? ret(miss, loc) : literalKeyFence(`${what} a key the record does not have, whose undefined does not fit the type of the read`, loc));
-  checkAnswers(body, type, loc, what);
+  body.push(miss !== null ? ret(miss, loc) : literalKeyFence(`${what} a key the record does not have, whose undefined does not fit the type of the read`, loc, lineParam(loc)));
+  checkAnswers(body, type, loc, lineParam(loc), what);
   L.liftedFns.push({
     name,
-    params: [{ localId: "r.0", name: "r", type: recT }, { localId: "k.0", name: "k", type: STRING }],
+    params: [{ localId: "r.0", name: "r", type: recT }, { localId: "q.0", name: "key", type: STRING }, { localId: "s.0", name: "line", type: F64 }],
     returnType: type,
     locals,
     body,
@@ -101,6 +115,22 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
   });
   L.otherKeys.set(name, { shapeId: shape.id, what });
   return name;
+}
+
+/** Does `k` name an Object.prototype member? One function for every
+ * helper of the program. */
+function protoName(L: Lowerer, k: IrExpr, loc: SrcLoc): IrExpr {
+  let callee = L.keyStops.get("\0proto");
+  if (callee === undefined) {
+    callee = `%key.proto.${L.keyStops.size}`;
+    L.keyStops.set("\0proto", callee);
+    const q: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
+    L.liftedFns.push({
+      name: callee, params: [{ localId: "k.0", name: "k", type: STRING }], returnType: BOOL,
+      locals: [{ id: "k.0", name: "k", type: STRING, mutable: false }], body: [ret(anyOf(q, OBJECT_PROTO_NAMES, loc), loc)], loc,
+    });
+  }
+  return { kind: "call", callee, args: [k], type: BOOL, loc };
 }
 
 /** Does an overflow read that answers undefined for a missing key hold a
@@ -120,12 +150,12 @@ function present(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
  * may still be it (`first`, tested before the others). */
 export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, t: IrType, loc: SrcLoc, first = ""): IrExpr {
   const what = "a keyed read with";
-  const unfit = (name: string): IrStmt => literalKeyFence(`${what} a key naming the field '${name}', which does not fit the type of the read`, loc);
+  const unfit = (name: string): IrStmt => literalKeyFence(`${what} a key naming the field '${name}', which does not fit the type of the read`, loc, lineParam(loc));
   const callee = internOther(L, `get:${shape.id}:${first}:${typeKey(t)}`, shape, first, t, loc,
     (read) => surfaced(L, read, t, loc, (v) => [ret(v, loc)], unfit(read.kind === "recordGet" ? read.field : "of the index signature")),
     (slot) => [unfit(slot)],
     unitIn(L, UNDEFINED_T, t, loc), what);
-  return { kind: "call", callee, args: [obj, key], type: t, loc };
+  return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: t, loc };
 }
 
 /** `k in r`, for a key that is not the one its type named. `has` answers
@@ -135,7 +165,7 @@ export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: I
     (read) => [ret(has(read), loc)],
     () => [ret({ kind: "boolLit", value: true, type: BOOL, loc }, loc)],
     { kind: "boolLit", value: false, type: BOOL, loc }, "'in' with");
-  return { kind: "call", callee, args: [obj, key], type: BOOL, loc };
+  return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: BOOL, loc };
 }
 
 /** `r[k] = v` for a key that is not the one its type named: the value goes
@@ -186,7 +216,7 @@ export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): v
     const helper = L.otherKeys.get(fn.name);
     const names = helper === undefined ? undefined : lost.get(helper.shapeId);
     if (helper === undefined || names === undefined) continue;
-    const stop = literalKeyFence(`${helper.what} a key this record may have lost in a copy (S125)`, fn.loc);
+    const stop = literalKeyFence(`${helper.what} a key this record may have lost in a copy (S125)`, fn.loc, lineParam(fn.loc));
     const k: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc: fn.loc };
     if (names === "any") fn.body.splice(-1, 1, stop);
     else fn.body.splice(-1, 0, when(anyOf(k, names, fn.loc), [stop], fn.loc));

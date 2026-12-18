@@ -86,6 +86,8 @@ export class AssemblerCoreState extends AssemblerConstructed {
   reportUncaughtFunc: number | null = null;
   renderUncaughtFunc: number | null = null;
   fenceFatalFunc: number | null = null;
+  fenceAtFunc: number | null = null;
+  fencedGlobal: number | null = null;
   errDataPresMemo: readonly number[] | null = null;
   errProtoMemo: Map<number, readonly string[]> | null = null;
   errNamePresMemo: readonly number[] | null = null;

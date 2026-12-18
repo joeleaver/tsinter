@@ -86,10 +86,12 @@ function constDecl(L: Lowerer, sym: ts.Symbol): ts.VariableDeclaration | null {
 
 /** `K.A` (an enum member, or a member of an object literal no one can
  * change): `K` a module's own `const` bound to an object literal (through
- * `as const` and parentheses), whose `A` is a plain property with a proven
- * value, and every use of `K` in its file the receiver of a member read.
- * Nothing else holds the object, so nothing writes the member. Any other
- * property or element access is not proven, whatever its type says. */
+ * `as const` and parentheses) whose every property is a plain one with a
+ * proven value, and whose `A` is one of them; and every identifier spelled
+ * `K` the object could be reached through is the receiver of a read of
+ * one of those members (onlyMemberReads). Nothing else holds the object,
+ * so nothing writes the member. Any other property or element access is
+ * not proven, whatever its type says. */
 function memberOfFixedLiteral(L: Lowerer, node: ts.PropertyAccessExpression, depth: number): string | number | null {
   const own = symbolOf(L, node.name);
   if (own && (own.flags & ts.SymbolFlags.EnumMember) !== 0) {
@@ -106,15 +108,17 @@ function memberOfFixedLiteral(L: Lowerer, node: ts.PropertyAccessExpression, dep
     lit = lit.expression;
   }
   if (!ts.isObjectLiteralExpression(lit)) return null;
-  const name = node.name.text;
-  let value: ts.Expression | null = null;
+  // Only primitives inside: no method or function value whose `this` is
+  // the object, no nested object a read could hand out.
+  const members = new Map<string, string | number>();
   for (const p of lit.properties) {
-    if (!ts.isPropertyAssignment(p) || ts.isComputedPropertyName(p.name)) return null; // spreads, accessors, methods
-    if (!ts.isIdentifier(p.name) && !ts.isStringLiteral(p.name)) return null;
-    if (p.name.text === name) value = value === null ? p.initializer : null;
+    if (!ts.isPropertyAssignment(p) || (!ts.isIdentifier(p.name) && !ts.isStringLiteral(p.name)) || members.has(p.name.text)) return null;
+    const v = constantValueOf(L, p.initializer, depth + 1);
+    if (v === null) return null;
+    members.set(p.name.text, v);
   }
-  if (value === null || !onlyMemberReads(L, sym, decl)) return null;
-  return constantValueOf(L, value, depth + 1);
+  const value = members.get(node.name.text);
+  return value === undefined || !onlyMemberReads(L, decl, members) ? null : value;
 }
 
 const exported = (decl: ts.VariableDeclaration): boolean => {
@@ -122,27 +126,37 @@ const exported = (decl: ts.VariableDeclaration): boolean => {
   return ts.isVariableStatement(stmt) && (stmt.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false);
 };
 
-/** Is every use of `sym` in its file (but its declaration and type
- * queries) the receiver of a member read that nothing writes? */
-function onlyMemberReads(L: Lowerer, sym: ts.Symbol, decl: ts.VariableDeclaration): boolean {
-  const cached = fixedLiterals.get(sym);
+/** Is every identifier spelled like `decl`'s name, but the declaration's
+ * own and those in type queries, the receiver of a read of one of the
+ * literal's `members` that nothing writes? Identifiers are matched by
+ * their text, not by what they resolve to, so a shorthand property, an
+ * export specifier or any other way to name the object is a use that is
+ * not such a read, and the member is unproven: sound by construction,
+ * where a binding of the same name elsewhere only costs a compare. The
+ * files searched are the declaration's, or every file of the program for
+ * a script's top-level `const` (other scripts and modules see it). */
+function onlyMemberReads(L: Lowerer, decl: ts.VariableDeclaration, members: ReadonlyMap<string, string | number>): boolean {
+  const cached = fixedLiterals.get(decl);
   if (cached !== undefined) return cached;
+  const name = (decl.name as ts.Identifier).text;
+  const home = decl.getSourceFile();
+  const shared = !ts.isExternalModule(home) && ts.isVariableStatement(decl.parent.parent) && ts.isSourceFile(decl.parent.parent.parent);
+  const files = shared ? L.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile) : [home];
   let ok = true;
   const visit = (n: ts.Node): void => {
-    if (!ok) return;
-    if (ts.isTypeQueryNode(n)) return;
-    if (ts.isIdentifier(n) && n !== decl.name && n.text === sym.name && symbolOf(L, n) === sym) {
+    if (!ok || ts.isTypeQueryNode(n)) return;
+    if (ts.isIdentifier(n) && n !== decl.name && n.text === name) {
       const p = n.parent;
-      if (ts.isShorthandPropertyAssignment(p) || !ts.isPropertyAccessExpression(p) || p.expression !== n || written(p)) ok = false;
+      if (!ts.isPropertyAccessExpression(p) || p.expression !== n || !members.has(p.name.text) || written(p)) ok = false;
       return;
     }
     n.forEachChild(visit);
   };
-  visit(decl.getSourceFile());
-  fixedLiterals.set(sym, ok);
+  for (const sf of files) visit(sf);
+  fixedLiterals.set(decl, ok);
   return ok;
 }
-const fixedLiterals = new WeakMap<ts.Symbol, boolean>();
+const fixedLiterals = new WeakMap<ts.VariableDeclaration, boolean>();
 
 /** Is the member access `p` written (assigned, updated, deleted)? */
 function written(p: ts.Expression): boolean {
@@ -223,24 +237,38 @@ export function receiverThenKey(L: Lowerer, at: ts.ElementAccessExpression, obj:
   return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
 }
 
-export const literalKeyFence = (what: string, loc: SrcLoc): IrStmt => ({
-  kind: "runtimeFence",
-  code: "SC1090",
-  message: `${what} (the key's type names one value, but the program holds another — SEMANTICS.md S162)`,
-  loc,
-});
+const S162 = "(the key's type names one value, but the program holds another — SEMANTICS.md S162)";
+
+/** The source line of `loc` (1-based), as a number the program passes to
+ * a shared helper so that its stop names the read that called it. */
+export function siteLine(L: Lowerer, loc: SrcLoc): IrExpr {
+  const sf = L.program.getSourceFile(loc.file);
+  const line = sf === undefined ? 0 : ts.getLineAndCharacterOfPosition(sf, loc.start).line + 1;
+  return { kind: "numLit", value: line, type: F64, loc };
+}
+
+/** The stop by name in a helper shared by the reads of one file: it
+ * names the line `line` (the helper's parameter) holds, the calling
+ * read's (IR runtimeFence.line). */
+export const literalKeyFence = (what: string, loc: SrcLoc, line: IrExpr): IrStmt =>
+  ({ kind: "runtimeFence", code: "SC1090", message: `${what} ${S162}`, line, loc });
 
 /** The stop by name as a call of a function that only stops, for the
- * places that take an expression or a straight-line statement. */
+ * places that take an expression or a straight-line statement. One
+ * function per message and file, passed the read's line. */
 function stopCall(L: Lowerer, what: string, loc: SrcLoc): IrExpr {
-  const key = `${what}\0${loc.file}\0${loc.start}`;
+  const key = `${what}\0${loc.file}`;
   let callee = L.keyStops.get(key);
   if (callee === undefined) {
     callee = `%key.stop.${L.keyStops.size}`;
     L.keyStops.set(key, callee);
-    L.liftedFns.push({ name: callee, params: [], returnType: BOOL, locals: [], body: [literalKeyFence(what, loc)], loc });
+    const line: IrExpr = { kind: "varRef", localId: "s.0", type: F64, loc };
+    L.liftedFns.push({
+      name: callee, params: [{ localId: "s.0", name: "line", type: F64 }], returnType: BOOL,
+      locals: [{ id: "s.0", name: "line", type: F64, mutable: false }], body: [literalKeyFence(what, loc, line)], loc,
+    });
   }
-  return { kind: "call", callee, args: [], type: BOOL, loc };
+  return { kind: "call", callee, args: [siteLine(L, loc)], type: BOOL, loc };
 }
 
 /** `cond`, or the stop by name. */

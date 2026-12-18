@@ -14859,8 +14859,12 @@ A key is taken as its literal only where the program **text** proves it
 (`constantValueOf` in `exprs/literal-key.ts`): a literal, a template or
 `+` of proven parts, an enum member, a `const` whose initializer is proven,
 a member `K.A` of a module's own `const K` bound to an object literal
-(`as const` or not) whose `A` is a plain property with a proven value,
-where every use of `K` in its file reads a member and none writes one, and
+(`as const` or not) whose every property is a plain one with a proven
+value, `A` among them, where every identifier spelled `K` (in its file,
+or in every file of the program for a script's top-level `const`) is the
+receiver of a read of one of those properties and none writes one (so a
+shorthand `{ K }`, an export, an argument or any other way to name the
+object leaves `K.A` unproven, whatever the identifier resolves to), and
 those through parentheses, `!`, `as` and `satisfies` (the operand's value
 counts, never the type a cast claims). These compile to the same code and
 bytes as before. Not proven: a `let`, a parameter (a type parameter bound
@@ -14893,15 +14897,20 @@ keeps the value: an arm of a union (with or without an undefined arm), the
 entrance into `unknown` or `any` (the same value: a scalar, a view, a box),
 or a plain slot's undefined (S119). A checked extraction is no such
 conversion (a field read as `unknown` is not checked into `number`), and
-neither is a function's or a copied value's entrance into a dynamic type.
+neither is a function's entrance into a dynamic type, nor the entrance of
+a value it would copy (a record, a tuple, an array: S125). Such an answer
+is only built for a key that names that field, so a program whose key
+never does is never refused for it.
 
 The program stops by name instead (SC1090, "… (the key's type names one
 value, but the program holds another — SEMANTICS.md S162) [SC1090 at
-<file>:<line>]", exit 1, naming the read that stopped) only where the key
+<file>:<line>]", exit 1, naming the read that stopped, also where one
+helper serves several reads of a file: each passes it its line) only where the key
 really differs from the literal and the tier cannot give Node's answer:
 
 1. a read whose key names a field whose type does not fit the read's type
-   (`m[k]` typed `number` where `k` names a `string` field), an accessor
+   (`m[k]` typed `number` where `k` names a `string` field) or whose value
+   would enter the read's dynamic type only as a copy, an accessor
    slot, or a key the record does not have where the read's type has no
    place for undefined. The helper checks every answer it returns against
    the read's type where it is built; an answer with no conversion stops
@@ -14919,7 +14928,9 @@ really differs from the literal and the tier cannot give Node's answer:
    stops. A key no copy into the shape left behind reads Node's answer
    (`undefined` for one the record never had). A typed exit of a dynamic
    value that first tested to hold exactly the type's keys (the speculative
-   exit of `const j: M = JSON.parse(text)`) leaves none behind;
+   exit of `const j: M = JSON.parse(text)`) leaves none behind; a dynamic
+   value checked into the type anywhere else (`f(JSON.parse(text))` into
+   `f(m: M)`) may have lost any key (GH #744 keeps them);
 4. a write whose key names no field the value fits, or a write to another
    field of a record that takes part in such a copy (the copy would not see
    it);
@@ -14947,6 +14958,9 @@ class instances, index signatures, writes and `in`; corpus 3145's
 missing key read as `unknown`), keys read from element and property
 accesses, exact speculative exits, keyed writes used as values, a unit
 test of the helper's answer check, the programs develop already got right,
-evaluation order and single evaluation, each stop above, and proven keys
-compiling to the plain field read's bytes), on both lanes with the
-narrowing overlay off and on.
+evaluation order and single evaluation, each stop above naming its own
+line after an earlier read through the same helper, `K` named by a
+shorthand property, answers that would enter `unknown` as a copy,
+`f(JSON.parse(text))` into a typed parameter, and proven keys compiling
+to the plain field read's bytes), on both lanes with the narrowing
+overlay off and on.

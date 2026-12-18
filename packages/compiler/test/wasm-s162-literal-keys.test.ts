@@ -326,27 +326,49 @@ console.log(m[key()], n); console.log(m[key()] + m[key()], n);` },
   { id: "rv-in-literal", src: `${AS}
 let n = 0; const r = (): { a: number } => { n++; return { a: 1 }; };
 const kb = as<'a'>('b'), ka = as<'a'>('a'); console.log(kb in { a: 1 }, kb in { a: 1, b: 2 }, ka in { a: 1 }, kb in r(), n);` },
+  // Review of PR h, round 2. `K.A` is no proven key where `K` is named in any other way: a shorthand property (blocker 1)
+  { id: "rv2-shorthand", src: `const m = { a: 1, b: 2 };
+const K = { A: "a" as "a" };
+const L2 = { K } as { K: { A: string } }; L2.K.A = "b";
+console.log("s", m[K.A]);` },
+  { id: "rv2-shorthand-array", src: `const m = { a: 1, b: 2 };
+const K = { A: "a" as "a" } as const;
+const arr = [{ K }]; (arr[0]!.K as { A: string }).A = "b";
+console.log("s2", m[K.A], m[K.A] + 1);` },
+  { id: "rv2-shorthand-cast", src: `const m = { a: 1, b: 2 };
+const K8 = { A: "a" as "a" }; const o8 = { K8 }; (o8.K8 as { A: string }).A = "b";
+console.log("8", m[K8.A]);` },
+  // an answer that would enter `unknown` as a copy is no reason to refuse the program: the key never reaches it (blocker 2)
+  { id: "rv2-tuple-unknown-param", src: `type M = { t: [number, string]; u?: unknown }; const m: M = { t: [1, "x"], u: 5 }; function get(m: M, k: "u") { return m[k]; } const o: unknown = {}; console.log("f1", get(m, "u"), o === o, m.t[1]);` },
+  { id: "rv2-tuple-unknown-let", src: `type M = { t: [number, string]; u?: unknown }; const m: M = { t: [1, "x"], u: 5 }; let k: "u" = "u"; const o: unknown = {}; console.log("f2", m[k], o === o, m.t[1]);` },
+  { id: "rv2-record-unknown-same", src: `type M = { a: { x: number }; u?: unknown }; const m: M = { a: { x: 1 }, u: 5 }; function get(m: M, k: "u") { return m[k]; } const o: unknown = {}; console.log("f4", get(m, "u"), o === o);` },
+  { id: "rv2-record-unknown-write", src: `type M = { a: { x: number }; u?: unknown }; const m: M = { a: { x: 1 }, u: 5 }; function get(m: M, k: "u") { return m[k]; } const o: any = { y: 1 }; o.y = 2; console.log("f6", get(m, "u"), o.y, m.a.x);` },
 ];
 
-const stop = (what: RegExp): RegExp => new RegExp(`^tsinter: unsupported: ${what.source} \\(the key's type names one value, but the program holds another — SEMANTICS\\.md S162\\) \\[SC1090 at .*main\\.ts:\\d+\\]$`);
+/** The stop's text, naming the read at `line` of the program: a helper
+ * shared by several reads names the one that called it. */
+const stop = (what: RegExp, line: number): RegExp => new RegExp(`^tsinter: unsupported: ${what.source} \\(the key's type names one value, but the program holds another — SEMANTICS\\.md S162\\) \\[SC1090 at [^\\]]*main\\.ts:${line}\\]$`);
 
-const STOPS: { id: string; src: string; stdout: string; what: RegExp }[] = [
+// Each stop follows a read of the same kind on an earlier line that does not stop.
+const STOPS: { id: string; src: string; stdout: string; what: RegExp; line: number }[] = [
   // the field the key names does not fit the read's type
-  { id: "unfit", src: `${STALE}\nconst m = { a: 1, s: 'x' }; console.log(m[stale('a')]); console.log(m[stale('s')]);`, stdout: "1\n", what: /a keyed read with a key naming the field 's', which does not fit the type of the read/ },
+  { id: "unfit", src: `${STALE}\nconst m = { a: 1, s: 'x' }; console.log(m[stale('a')]);\nconsole.log(m[stale('s')]);`, stdout: "1\n", line: 4, what: /a keyed read with a key naming the field 's', which does not fit the type of the read/ },
   // a copy into a narrower type left the key behind
-  { id: "width", src: `${STALE}\nconst full = { a: 1, b: 2 }; const m: { a: number } = full; console.log(m[stale('a')]); console.log(m[stale('b')]);`, stdout: "1\n", what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
-  { id: "width-arg", src: `${STALE}\nconst full = { a: 1, b: 2 }; const k = stale('b'); const f = (m: { a: number }): void => { console.log(m[k]); }; f(full);`, stdout: "", what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
+  { id: "width", src: `${STALE}\nconst full = { a: 1, b: 2 }; const m: { a: number } = full; console.log(m[stale('a')]);\nconsole.log(m[stale('b')]);`, stdout: "1\n", line: 4, what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
+  { id: "width-arg", src: `${STALE}\nconst full = { a: 1, b: 2 }; const k = stale('b'); const f = (m: { a: number }): void => { console.log(m[k]); }; f(full);`, stdout: "", line: 3, what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
+  // a dynamic value's keys beyond the type are dropped by the copy into it (GH issue: keep them); develop answered undefined
+  { id: "json-param", src: `${AS}\ntype M = { a: number };\nconst f = (m: M): void => { console.log(m[as<'a'>('a')]);\n  console.log(m[as<'a'>('b')]); };\nf(JSON.parse('{"a":1,"b":2}'));`, stdout: "1\n", line: 4, what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
   // a name on Object.prototype the record does not own
-  { id: "proto", src: `${STALE}\nconst m = { a: 1 }; console.log(typeof m[stale('toString')]);`, stdout: "", what: /a keyed read with a key naming an Object.prototype member the record does not own/ },
+  { id: "proto", src: `${STALE}\nconst m = { a: 1 }; console.log(m[stale('a')]);\nconsole.log(typeof m[stale('toString')]);`, stdout: "1\n", line: 4, what: /a keyed read with a key naming an Object.prototype member the record does not own/ },
   // a write whose key names no field the value fits
-  { id: "write", src: `${STALE}\nconst m = { a: 1, s: 'x' }; m[stale('a')] = 2; console.log(m); m[stale('s')] = 5; console.log(m);`, stdout: "{ a: 2, s: 'x' }\n", what: /a keyed write with a key that names no field of the record the value fits/ },
+  { id: "write", src: `${STALE}\nconst m = { a: 1, s: 'x' }; m[stale('a')] = 2; console.log(m);\nm[stale('s')] = 5; console.log(m);`, stdout: "{ a: 2, s: 'x' }\n", line: 4, what: /a keyed write with a key that names no field of the record the value fits/ },
   // a computed key the literal's type has no place for
-  { id: "literal", src: `${STALE}\nconst k = stale('a'), q = stale('b'); console.log({ [k]: 1 }); console.log({ [q]: 1 });`, stdout: "{ a: 1 }\n", what: /a computed property name whose value is not 'a'/ },
+  { id: "literal", src: `${STALE}\nconst k = stale('a'), q = stale('b'); console.log({ [k]: 1 });\nconsole.log({ [q]: 1 });`, stdout: "{ a: 1 }\n", line: 4, what: /a computed property name whose value is not 'a'/ },
   // a rest pattern built around the constant
-  { id: "rest", src: `${STALE}\nconst m = { a: 1, b: 2 }; const k = stale('a'), q = stale('b'); { const { [k]: x, ...rest } = m; console.log(x, rest); } const { [q]: x, ...rest } = m; console.log(x, rest);`, stdout: "1 { b: 2 }\n", what: /a computed key of a destructuring pattern whose value is not 'a'/ },
+  { id: "rest", src: `${STALE}\nconst m = { a: 1, b: 2 }; const k = stale('a'), q = stale('b'); { const { [k]: x, ...rest } = m; console.log(x, rest); }\nconst { [q]: x, ...rest } = m; console.log(x, rest);`, stdout: "1 { b: 2 }\n", line: 4, what: /a computed key of a destructuring pattern whose value is not 'a'/ },
   // a class built around the member's name
-  { id: "716-rest", src: `${STALE}\nclass B { n = 1; s = "bs"; t = "bt"; }\nclass D extends B { d = 2; }\nconst b: B = new D();\nconst { n, ...r } = b;\nconst j = (): string => "d";\nconst k = j() as "s";\nconsole.log(n);\nconsole.log(r[k]);`, stdout: "1\n", what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
-  { id: "class", src: `${STALE}\nconst q = stale('b'); class D { [q](): number { return 2; } } console.log(typeof new D());`, stdout: "", what: /a computed class member name whose value is not 'a'/ },
+  { id: "716-rest", src: `${STALE}\nclass B { n = 1; s = "bs"; t = "bt"; }\nclass D extends B { d = 2; }\nconst b: B = new D();\nconst { n, ...r } = b;\nconst j = (): string => "d";\nconst k = j() as "s";\nconsole.log(n, r[(() => "s")() as "s"]);\nconsole.log(r[k]);`, stdout: "1 bs\n", line: 10, what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
+  { id: "class", src: `${STALE}\nconst p = stale('a'); class C { [p](): number { return 1; } } console.log(new C().a());\nconst q = stale('b'); class D { [q](): number { return 2; } } try { console.log(new D().a()); } catch { console.log("none"); }`, stdout: "1\n", line: 4, what: /a computed class member name whose value is not 'a'/ },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
@@ -355,7 +377,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     describe(`S162 keys (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
       for (const r of RIGHT) if (overlay || !r.overlayOnly) test(`right: ${r.id}`, () => check(on({ id: r.id, src: r.src }), backend), 120_000);
       for (const r of STOPS) {
-        test(`stop: ${r.id}`, () => check(on({ id: `stop-${r.id}`, src: r.src, fence: { text: stop(r.what), stdout: r.stdout } }), backend), 120_000);
+        test(`stop: ${r.id}`, () => check(on({ id: `stop-${r.id}`, src: r.src, fence: { text: stop(r.what, r.line), stdout: r.stdout } }), backend), 120_000);
       }
     });
   }
@@ -406,7 +428,7 @@ describe("S162 the helper checks its answers", () => {
   const D: IrType = { kind: "dyn" };
   const ret = (value: IrExpr): IrStmt => ({ kind: "return", value, loc });
   const unit: IrExpr = { kind: "unitLit", unit: "undefined", type: U, loc };
-  const fence = expect.objectContaining({ kind: "runtimeFence", code: "SC1090", message: expect.stringMatching(/a keyed read with a key whose answer has no conversion to the type of the read .*S162/) });
+  const fence = expect.objectContaining({ kind: "runtimeFence", code: "SC1090", message: expect.stringMatching(/a keyed read with a key whose answer has no conversion to the type of the read .*S162/), line: expect.objectContaining({ value: 7 }) });
   test("answers that do not fit stop by name, at any depth", () => {
     const body: IrStmt[] = [
       ret({ kind: "jsMarshal", value: unit, type: J, loc }),
@@ -414,7 +436,7 @@ describe("S162 the helper checks its answers", () => {
       { kind: "block", body: [ret({ kind: "dynFrom", value: unit, type: D, loc })], loc },
       ret({ kind: "jsOp", op: "undefLit", args: [], type: J, loc }),
     ];
-    checkAnswers(body, J, loc, "a keyed read with");
+    checkAnswers(body, J, loc, { kind: "numLit", value: 7, type: { kind: "f64" }, loc }, "a keyed read with");
     expect(body[0]).toEqual(fence);
     expect((body[1] as IrStmt & { kind: "if" }).then[0]).toEqual(fence);
     expect((body[1] as IrStmt & { kind: "if" }).else_![0]).toEqual(fence);

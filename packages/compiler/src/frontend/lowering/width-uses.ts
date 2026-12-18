@@ -6,6 +6,7 @@
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
+import type { Lowerer } from "./lowerer.js";
 import { PROTO_METHOD_FN } from "../types/proto-literal.js";
 
 /** A program function of any module: the entry's are bare names, every
@@ -62,6 +63,14 @@ export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, 
 export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType & { kind: "func" })[] } {
   const memo = cx.refsMemo.get(tkey(t));
   if (memo) return memo;
+  const out = refsIn(cx.L, t);
+  cx.refsMemo.set(tkey(t), out);
+  return out;
+}
+
+/** refsOf's answer, unmemoized: also for code that runs before the pass
+ * (a conversion into a dynamic type that must not copy, other-key-answer.ts). */
+export function refsIn(L: Lowerer, t: IrType): { refs: IrType[]; fns: (IrType & { kind: "func" })[] } {
   const out = { refs: [] as IrType[], fns: [] as (IrType & { kind: "func" })[] };
   const seen = new Set<string>();
   const walk = (x: IrType): void => {
@@ -71,7 +80,7 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
     switch (x.kind) {
       case "record": {
         out.refs.push(x);
-        const s = cx.L.shapes.get(x.shapeId);
+        const s = L.shapes.get(x.shapeId);
         for (const f of s?.fields ?? []) walk(f.type);
         if (s?.indexValue) walk(s.indexValue);
         return;
@@ -82,7 +91,7 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
         // that its members are copied at the first crossing is S021's.
         return;
       case "union":
-        for (const a of cx.L.unions.get(x.unionId)?.arms ?? []) walk(a);
+        for (const a of L.unions.get(x.unionId)?.arms ?? []) walk(a);
         return;
       case "func":
         // A function's own parameter and result types are its thunk's
@@ -110,7 +119,6 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
     }
   };
   walk(t);
-  cx.refsMemo.set(tkey(t), out);
   return out;
 }
 
