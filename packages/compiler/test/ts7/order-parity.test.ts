@@ -2,7 +2,7 @@
  * REAL lifecycle through the native (tsgo) frontend and must produce
  * exactly the RECORDED baseline's preflight diagnostics (code, message
  * text, span — the full structured diagnostic) and module evaluation
- * order (baselines/order-parity.json).
+ * order (baselines/order-parity/<entry>.json, one file per entry).
  *
  * The original baselines were recorded from the typescript@5.9.3
  * program.ts lane at the phase-4 flip commit — the last commit where both
@@ -21,8 +21,8 @@
  * corpus, so it would not notice. A PR that adds an entry:
  *  1. Records it from the native lane: SCRIPTC_UPDATE_BASELINES=1 pnpm exec
  *     vitest run packages/compiler/test/ts7/order-parity.test.ts (on nico;
- *     it re-records every entry, so the diff must ADD keys and change no
- *     existing one — anything else is a behavior move to triage as in the
+ *     it re-records every entry, so the diff must ADD the new entry's file
+ *     under baselines/order-parity/ and change no existing one — anything else is a behavior move to triage as in the
  *     upgrade playbook's step 3).
  *  2. Checks the new entry's recorded diagnostics and order against
  *     TypeScript 5.9.3 (the typescript5 island that parity.test.ts uses) or,
@@ -43,7 +43,7 @@
  *     report upstream before shipping the bump.
  *  4. Re-record intentionally: SCRIPTC_UPDATE_BASELINES=1 pnpm exec vitest
  *     run packages/compiler/test/ts7/order-parity.test.ts rewrites
- *     baselines/order-parity.json from the CURRENT native lane; commit it
+ *     baselines/order-parity/ from the CURRENT native lane; commit it
  *     with the behavior delta stated in the message, one bump per commit.
  *  5. Then the real gates: pnpm build + lint, both vitest lanes uncached,
  *     and the diagnostics snapshots (tests/harness/__snapshots__) — those
@@ -70,12 +70,12 @@ import { inSourceWorld } from "../source-world.js";
 import { Ts7Host } from "../../src/frontend/ts7/program.js";
 import {
   allEntries,
-  baselinePath,
   type BaselineEntry,
   entriesUnder,
   readBaseline,
   rel,
   repoRoot,
+  writeBaseline,
 } from "./order-parity-entries.js";
 
 const checkPreflightTs7 = inSourceWorld(checkPreflightTs7Raw);
@@ -147,7 +147,7 @@ if (UPDATE) {
     for (const entry of allEntries()) {
       record[rel(entry)] = nativeAnswer(host, entry);
     }
-    writeFileSync(baselinePath, JSON.stringify({ entries: record }, null, 1) + "\n");
+    writeBaseline(record);
   });
 } else {
   describe(`preflight/order canary vs recorded baselines (${entries.length} entries${FULL ? ", full sweep" : ""})`, () => {

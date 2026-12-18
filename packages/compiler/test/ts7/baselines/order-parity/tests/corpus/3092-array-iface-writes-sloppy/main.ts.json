@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3092-array-iface-writes-sloppy/main.ts"
+ ],
+ "diags": []
+}

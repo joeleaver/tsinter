@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3268-ambient-call-array-result.ts"
+ ],
+ "diags": []
+}

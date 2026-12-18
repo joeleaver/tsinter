@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2900-cycle-tdz-reads/b.ts",
+  "<repo>/tests/corpus/2900-cycle-tdz-reads/a.ts",
+  "<repo>/tests/corpus/2900-cycle-tdz-reads/main.ts"
+ ],
+ "diags": []
+}

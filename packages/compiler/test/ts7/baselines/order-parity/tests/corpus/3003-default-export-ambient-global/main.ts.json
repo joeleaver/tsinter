@@ -1,0 +1,11 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3003-default-export-ambient-global/af.ts",
+  "<repo>/tests/corpus/3003-default-export-ambient-global/ak.ts",
+  "<repo>/tests/corpus/3003-default-export-ambient-global/mid.ts",
+  "<repo>/tests/corpus/3003-default-export-ambient-global/aexpr.ts",
+  "<repo>/tests/corpus/3003-default-export-ambient-global/atype.ts",
+  "<repo>/tests/corpus/3003-default-export-ambient-global/main.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2686-dynamic-import-two-observers/main.ts"
+ ],
+ "diags": []
+}

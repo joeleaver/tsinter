@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2915-cjs-default-reexport/lib.cjs",
+  "<repo>/tests/corpus/2915-cjs-default-reexport/facade.ts",
+  "<repo>/tests/corpus/2915-cjs-default-reexport/main.ts"
+ ],
+ "diags": []
+}

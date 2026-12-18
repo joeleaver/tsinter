@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3205-dyn-add-toprimitive-symbol-bigint.ts"
+ ],
+ "diags": []
+}
