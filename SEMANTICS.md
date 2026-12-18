@@ -1019,7 +1019,8 @@ each called with `this` = the object and no arguments:
   `toString` / `String()` element by element and its separator, a
   computed property key `m[o]`, the default `sort()` order, a relational
   operand after its own ToPrimitive, `String(e)` / `` `${e}` `` of a
-  thrown dynamic value, `toLocaleString`, and util.format's `%s`
+  thrown dynamic value, the text of `parseInt` (its radix takes the
+  number hint; GH #623), `toLocaleString`, and util.format's `%s`
   SPECIFIER, which String()s an object whose `toString` is a function and
   inspects every other object, as Node's hasBuiltInToString decides — a
   bare console argument and a format string's rest arguments always
@@ -1146,9 +1147,8 @@ source (or a program that kept the checked-dynamic world) reading
 read whose key is computed (`e[k]` with `k = "constructor"`), and calling
 that read throws "e[k] is not a function" where Node calls the
 constructor. The TypeScript keyed forms take U1a's keyed fence. A thrown
-object, array or `null` LITERAL in a JavaScript source reaches the catch
-as S022's empty object, so its `constructor` reads `undefined` there too;
-that is S022's divergence, not this one. **Tested by:**
+object or array is a dynamic value at the catch (S022), so it reads here
+as any other receiver does. **Tested by:**
 `packages/compiler/test/wasm-gh135-error-constructor.test.ts` (wasm and
 wasm-native, JavaScript and TypeScript, against Node).
 
@@ -1169,6 +1169,15 @@ object) is not supported yet", and so does `new` through any other
 constructor read from a dynamic value. A binding the checker types as the constructor itself
 keeps the typed coercion closure's one signature `(value: string) =>
 primitive` (types.ts), so a call with no argument refuses by name there.
+That closure boxed into an `any` (a TypeScript source's `const S: any =
+String`, GH #623) is the one conversion function too, and cast back to its
+own signature it is the closure again, so identity holds in both
+directions; `new S(x)` stops at the fence above.
+Held either way, a key Node's function does not have reads undefined
+(`S.displayName`, a promise's `then` probe, `instanceof`'s
+Symbol.hasInstance); a member it has beyond `name` and `length` (a static
+such as `Number.MAX_SAFE_INTEGER`, `prototype`, an inherited method) stops
+by name, read or called.
 **Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`.
 
 **Amendment (commander batch 1, wasm and wasm-native): a promise's
@@ -1885,75 +1894,55 @@ Three cases still part from Node:
 and wasm-native; TS-11 pins the constant-time writes) and the wasm
 emitter unit test's S021 row.
 
-## S022 — A non-Error exception payload crossing into `unknown` becomes an EMPTY object *(inherited)*
+## S022 — Reading a caught value that has no dynamic form stops by name *(narrowed, GH #683)*
 
-The exception cell type-erases everything that is not a scalar, an error
-or a dyn value: a record, an array, a closure, a union, a class instance
-rooted outside the error hierarchy all arrive as one untyped reference
-with no runtime shape to walk. `caughtToDyn` therefore answers a fresh
-EMPTY dyn object for them — truthy, `typeof "object"`, `String()`
-"[object Object]", `Object.keys` empty, every field unreadable. So
-`try { throw { a: 1 } } catch (e) { const u: unknown = e; }` reads
-`u.a` as `undefined` here and `1` in Node, and a thrown array answers
-`Array.isArray` false here and true there.
+A thrown value is the caught value, whatever reads it. The exception cell
+— and the rejection payload an async function's throw becomes — keeps a
+number, a string, a boolean, an Error (S021 says how an Error then reads)
+and a dynamic value by their own kinds, so `typeof e === "string"` holds
+for a thrown dynamic string. Any other typed value — a record, array,
+tuple, RegExp, typed array, class instance, `Map`, `Set` — is stored as
+it is, and its dynamic form is made only when something reads the caught
+value dynamically (an `any` / `unknown` alias, `String(e)`, printing,
+`JSON.stringify`, a rejection reason handed to dynamic code). That form is
+what an `any` binding of the value holds (S115's live view of the typed
+storage), so `e === o`, a write through either name, `Object.keys`,
+`JSON.stringify`, `String(e)`, printing, a rethrow and a class test on the
+binding answer as Node does. A thrown function is boxed at the throw, as
+an `any` binding of it is, so its name and length are Node's. A union
+throws the arm it holds (GH #127), a generator's `.throw(v)` likewise
+(`frontend/lowering/stmts/throw-value.ts`). A program that reads no caught
+value dynamically builds no dynamic form at all: its throws cost what they
+did before GH #683.
 
-*Amendment (GH #127):* a union-typed value no longer reaches the cell
-whole: `throw u` throws the arm it holds, with that arm's own static
-type, so a number, string, boolean, Error, undefined or null arm reads
-back exactly (the split is in the frontend, so every lane; tested on
-wasm and wasm-native by `wasm-gh127-union-throw.test.ts`). Only a
-record, array, closure or non-error class arm is still the empty object
-above.
+What stays: a value with no dynamic form — a `Map`, a `Set`, an instance
+of a class S115 cannot view (an `EventEmitter`), a record or array holding
+one — reads as an OPAQUE view. Throwing, catching and rethrowing it never
+stop; `typeof`, truthiness, `=== null` / `== null` / `=== "x"`, identity, a
+class test (`instanceof C`, `instanceof Error` in an `unknown` helper)
+answer as Node's. A read inside it ends the program by name: "reading a
+caught value that has no dynamic form (a thrown '<type>')". A thrown `Map`
+or `Set` also answers what Node's has no own property for: its keys are
+none (`Object.keys` is `[]`, `JSON.stringify` is `{}`), `k in e` answers
+from its prototype's member names, and a name no member has reads
+`undefined`; reading a member (`e.size`, `e.get`) or `String(e)` stops.
+Whatever stops for the same value in an `any` binding stops for a caught
+one: printing a class instance (S115), the source text of a compiled
+function (S019). And S125's guard on an object rest of a class instance
+counts a thrown rest as one the program could see when the program reads
+any caught value dynamically: the rest stops there, by name, when the
+instance is of a subclass with more fields.
 
-The neighbours are exact. Scalars convert to their own dyn kinds
-(`throw 42`, `throw "s"`, `throw false`), errors take S021's encoding,
-and a thrown DYN value passes back BY REFERENCE — `throw u` then
-catching into `unknown` yields the very same value, `===` to the
-original, with its members and `Array.isArray` intact, which is what
-keeps the traced-throw idiom honest.
+*History:* until GH #683 the cell type-erased every non-scalar, non-Error
+payload, and each read answered a fresh EMPTY object (`{}`, no keys,
+`String(e)` "[object Object]"), a divergence inherited from the C runtime.
 
-**Rationale:** inherited from the C runtime, whose `sc_cd` walker has
-the same three arms and the same fallthrough — and which cites the
-dangling "SEMANTICS.md 67" for this arm too (see S021's rationale). Converting the rest means
-the cell carrying a per-payload to-dyn walker beside the reference — a
-type tag the throw site would have to stamp and the catch site dispatch
-on, which is a representation change rather than a fix, and one no
-corpus program has ever wanted. **Tested by:** the wasm emitter unit
-test; `1554-caught-into-unknown.ts` exercised the agreeing arms
-differentially on the native lanes until N4 (its mode 7 `throw { a: 1 }` prints
-only "truthy other", which both worlds agree on). No corpus program can
-pin the divergence itself.
-
-**Amendment (direct `String(e)`, increment 21 rider):** the same
-erasure surfaces one step earlier than the crossing this entry names —
-`String(e)` / `` `${e}` `` DIRECTLY on the catch binding, without any
-`unknown` in between. The exception snapshot's own toString
-(`scr_caught_to_string`, now ported to the wasm tier's "caught"
-toString arm) renders every type-erased payload as `"[object Object]"`:
-a thrown array (Node: `"1,2,3"` via Array.prototype.toString), a thrown
-function (Node: its source text), a thrown object carrying a custom
-`toString` (Node: its result), and any class instance outside the
-%Error hierarchy. Scalars and %Error-rooted payloads are exact (the
-Error arm renders through the same helper as `e.toString()` on a
-statically-typed Error, brackets included). Same representation limit,
-same rationale, shared by every lane. **Tested by:** the wasm
-emitter unit test's `toString:caught` pins (the arr/fn rows pin the
-divergent texts beside a comment giving Node's answers);
-`1431-caught-tostring.ts` pins the AGREEING arms differentially —
-its thrown plain object and non-Error class instance print
-`"[object Object]"` in Node too, so no corpus program pins the
-divergence itself.
-
-**Amendment (Promise.allSettled, paperclip step 13):** a rejected
-entry's `reason` in `Promise.allSettled`'s `{ status: "rejected", reason }`
-record is the same crossing: the promise's rejection payload converts to
-the dynamic value by this walk (`boxPromiseReasonToDyn`). A rejection with
-an Error, a scalar or a dynamic value reads back exactly; a promise
-rejected with a plain object, an array, a closure or a non-error class
-instance yields the EMPTY object (`console.log(r.reason)` prints `{}`
-where Node prints the object). **Tested by:**
-`packages/compiler/test/wasm-top10-paperclip-all-settled.test.ts` (the
-Error reasons, wasm and wasm-native).
+**Tested by:** `3266-thrown-typed-value.ts`,
+`3267-thrown-typed-value-async.ts`, the GH683 rows of
+`packages/compiler/test/wasm-gh155-throw-unit.test.ts` (Node-equal rows and
+the stops, wasm and wasm-native; the Map / Set member names checked against
+Node), `wasm-gh127-union-throw.test.ts` (union arms) and
+`wasm-top10-paperclip-all-settled.test.ts` (Error reasons).
 
 ## S023 — The dyn INVOKE surface fences unmodeled (kind, method) pairs at RUNTIME *(inherited)*
 
@@ -9955,7 +9944,9 @@ leaving into typed storage follows (d)). So:
   sources, a compiled function's typed result handed to dynamic code (its
   view — or, when every return builds a fresh array of shared elements
   such as `ps.slice()`, a fresh island array of the elements' views; a
-  result fresh all the way down crosses as a plain copy) — every way a
+  result fresh all the way down crosses as a plain copy, except to a call
+  through an ambient global, which takes its view: the ambient-global
+  note below) — every way a
   typed array, tuple or record reaches `any` / `unknown` / `any[]` / an
   island member. (An array or object LITERAL lifted straight into an
   `any` slot is fresh, so it is built as the island literal Node builds —
@@ -10108,7 +10099,12 @@ leaving into typed storage follows (d)). So:
   `in` finds its fields, methods and getters, `instanceof` the program's
   classes answers on it (and `#x in v` the brand of the class declaring
   `#x`, held by its instances and its subclasses' alone), `===` is the
-  instance's identity, and `String(o)`,
+  instance's identity, an instance of a class with `[Symbol.iterator]()`
+  iterates as in Node wherever dynamic code walks it (GH #655: `for-of`,
+  spread, array destructuring, `yield*`, `Promise.all`; closed on every
+  early end of the walk, a `yield*`'s consumer stopping included, so
+  neither S039 nor S040 applies to the walk; a form of the iterator it
+  cannot drive stops by name), and `String(o)`,
   a template, `+` and `join` convert it through its own `toString` /
   `valueOf` (Object.prototype's otherwise), `JSON.stringify` through its
   own `toJSON`. A user error class (a class over `Error`) keeps the error
@@ -10281,6 +10277,34 @@ stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
 
+*Results of compiled functions (GH #713, 2026-12-17).* A compiled function
+stored on the global object (`globalThis.f = (i: number): number[] => [i,
+2, 3]`) and called through its declaration (`declare function f(i:
+number): number[]`) hands that call its record, array or tuple result as
+the result's own view, so the call's exit takes it by reference: the same
+object Node hands over, a fresh literal included, written on both sides
+and `===` to itself on a second call that returns it. The function answers
+every other dynamic caller as (a) says (a fresh result as a plain copy).
+The view goes only to the function the call itself targets, named by its
+identity: a builtin callee (`list.reduce(cb, 0)` on an array dynamic code
+built) hands its compiled callbacks' results the copy, which it may write
+any value into as Node's does, and a call the function makes from its own
+body gets what that call would get anywhere (a dynamic call the copy, an
+ambient call its own result by reference). A builtin's own array result is
+no view and ends at the fence, as does a result of a call whose callee only
+the dynamic dispatch reads (a receiver that is not a plain object or a
+function; a member named `constructor`, `__proto__` or by an index; a
+`toUpperCase`, `toLowerCase`, `split` or non-promise `then` member).
+Before, a fresh result reached the exit as that copy and ended the program
+at this note's fence. The result's view is of the function's own result
+type, so a result of another type still ends there: a `number[]` result
+behind a tuple declaration (`[number, number, number]`, another layout),
+another element type, or an `any` result dynamic code built. A function
+whose result type has no view (a record with accessors) keeps the copy and
+the fence. **Tested by:** corpus `3268-ambient-call-array-result`;
+`packages/compiler/test/wasm-ambient-globals.test.ts` (the GH #713 rows);
+the library row `p5-ambient-array-results`.
+
 *Call results as receivers (2026-12-15, Playweft's mesh.ts).* A call's
 result used directly as a receiver (`f().map(…)`, `f().x`, `pw.ray(…).hit`)
 lands in its declared type exactly as `const r = f()` does: a record, array
@@ -10288,9 +10312,9 @@ or viewable-class result takes the own-view exit above, and the member
 read, method call or element access runs on that typed value. Before, a
 member read or method call there stayed a live dynamic read of the result
 (element access already took the exit). For a value the program shared
-this changes nothing observable. Any other value (one dynamic code built,
-or a fresh record or array that a function stored on the global object
-returned) now ends at this note's fence where `f().length` or `f().x` read
+this changes nothing observable. Any other value (one dynamic code built;
+before GH #713, also a fresh record or array that a compiled function
+stored on the global object returned) now ends at this note's fence where `f().length` or `f().x` read
 it and ran on, as the binding form already did. Where the `.name` reads
 and calls above the result (the steps a live chain takes; an optional link
 or an element access ends it, as before) read a callable member of a
@@ -12285,8 +12309,8 @@ observable.) The parts from Node:
 - **(a3) Where the arm does not build.** A contained slot whose copy
   S125 (c) accepted takes the arm too, unless the program then fails to
   compile (a construct the dynamic operations do not have yet: for-in over
-  the value, `new Map(Object.entries(...))`, `Object.is` over it, a
-  number's `toString(radix)`); then the slot keeps the judged copy, but a
+  the value, `new Map(Object.entries(...))`, `Object.is` over it and
+  another value than `undefined` or `null`, a number's `toString(radix)`); then the slot keeps the judged copy, but a
   copy of (a2)'s fitting shape only: any other value ends the program by
   name (SC1100, "... in a slot whose uses this build cannot compile on the
   dynamic arm yet") instead of becoming S009's width-tolerant copy.

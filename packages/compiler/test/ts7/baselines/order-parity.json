@@ -9330,6 +9330,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3211-conversion-fn-through-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3211-conversion-fn-through-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3212-parse-int-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3212-parse-int-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3213-parse-int-any-bigint.ts": {
+   "order": [
+    "<repo>/tests/corpus/3213-parse-int-any-bigint.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3214-parse-int-js-conversions.js": {
+   "order": [
+    "<repo>/tests/corpus/3214-parse-int-js-conversions.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
    "order": [
     "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"
@@ -9372,6 +9396,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3217-destructuring-default-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/3217-destructuring-default-unknown.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3218-destructuring-default-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3218-destructuring-default-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3219-destructuring-default-positions.ts": {
+   "order": [
+    "<repo>/tests/corpus/3219-destructuring-default-positions.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3204-symbol-string-call.ts": {
    "order": [
     "<repo>/tests/corpus/3204-symbol-string-call.ts"
@@ -9387,6 +9429,66 @@
   "<repo>/tests/corpus/3206-dyn-number-hint-symbol-bigint.ts": {
    "order": [
     "<repo>/tests/corpus/3206-dyn-number-hint-symbol-bigint.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3207-any-literal-symbols.ts": {
+   "order": [
+    "<repo>/tests/corpus/3207-any-literal-symbols.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3208-join-dynamic-separator.ts": {
+   "order": [
+    "<repo>/tests/corpus/3208-join-dynamic-separator.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3238-spread-literal-any-places.ts": {
+   "order": [
+    "<repo>/tests/corpus/3238-spread-literal-any-places.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3266-thrown-typed-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/3266-thrown-typed-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3267-thrown-typed-value-async.ts": {
+   "order": [
+    "<repo>/tests/corpus/3267-thrown-typed-value-async.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3235-yield-star-dynamic-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/3235-yield-star-dynamic-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3264-iterable-class-in-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3264-iterable-class-in-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3268-ambient-call-array-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3268-ambient-call-array-result.ts"
    ],
    "diags": []
   },
@@ -9429,6 +9531,12 @@
   "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts": {
    "order": [
     "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
    ],
    "diags": []
   }

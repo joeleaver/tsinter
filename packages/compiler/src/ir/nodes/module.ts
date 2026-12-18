@@ -73,6 +73,12 @@ export interface IrModule {
    * value; null for a type that can have none (thenables/settle-points.ts).
    * Roots too. Absent where no type of the module can hide a `then`. */
   settleChecks?: Record<string, string | null>;
+  /** GH #713: typeKey of a boxed function's result type -> the function
+   * lifting such a result to its live view (`(v: T) => jsval`), for the
+   * calls marked `viewResult` (view-results.ts). Roots of reachability: the
+   * backend's function thunks call them. Absent when no boxed function can
+   * answer such a call. */
+  viewResults?: Record<string, string>;
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module's boundary. Absent on every executable build. */
   wasmLib?: IrWasmLib;

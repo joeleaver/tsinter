@@ -30,7 +30,8 @@
  * Why an adapter is exact: the value `[Symbol.iterator]()` returns is
  * observable only through the iteration protocol (lower-iterables' header:
  * an explicit `x[Symbol.iterator]()` call is a fenced symbol-keyed read,
- * and class views carry no symbol keys). Through the protocol the adapter
+ * and a class view hands out only a cursor stepping it:
+ * class-view-iter.ts). Through the protocol the adapter
  * makes exactly Node's calls, in Node's order:
  *   - next() once per step, never again once a result is done (the
  *     adapter has returned; a finished generator answers done without
@@ -64,10 +65,11 @@
  * unobservable and they are skipped. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, IrExpr, IrLocal, IrStmt, IrType, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrGlobal, IrLocal, IrStmt, IrType, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { iteratorChannelsOf, stdlibTypeName } from "../types/iterator-slot.js";
+import { asDynOperand } from "./exprs/unary.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { extractYieldValue } from "./lower-generators.js";
 
@@ -231,7 +233,7 @@ function literalIterator(L: Lowerer, lit: ts.ObjectLiteralExpression, genT: GenT
     resT,
     genT,
     next: (refs) => callOf(refs[0]!),
-    close: ret ? (refs) => [{ kind: "exprStmt", expr: callOf(refs[1]!), loc }] : null,
+    close: ret ? (refs) => callOf(refs[1]!) : null,
     blame: lit,
     loc,
   });
@@ -267,7 +269,7 @@ function classIterator(L: Lowerer, e: ts.Expression, objT: IrType & { kind: "obj
     if (rt.kind !== "record" && rt.kind !== "object") {
       refuse(`its return() answers '${L.fmt(rt)}' (IteratorClose requires an object result)`);
     }
-    close = (refs) => [{ kind: "exprStmt", expr: accessorCall(L, objT.className, "return", refs[0]!, [], rt, loc), loc }];
+    close = (refs) => accessorCall(L, objT.className, "return", refs[0]!, [], rt, loc);
   }
   const adapter = protocolAdapter(L, {
     key: `cls:${objT.className}:${typeKey(genT)}`,
@@ -282,6 +284,56 @@ function classIterator(L: Lowerer, e: ts.Expression, objT: IrType & { kind: "obj
   return { kind: "call", callee: adapter, args: [L.lowerExpr(e)], type: genT, loc };
 }
 
+/** The module global where an adapter notes how the return() it made on an
+ * early close answered: 1 a finished result carrying no value, 2 any other.
+ * The adapter's own result cannot say, and a `yield*` over a class instance
+ * held in a dynamic value has to know (class-view-iter.ts sets it to 0
+ * before it closes). */
+export function iteratorCloseGlobal(L: Lowerer): IrGlobal {
+  const id = "%g.%iterclose";
+  let g = L.globalsList.find((x) => x.id === id);
+  if (g === undefined) {
+    g = { id, name: "%iterclose", type: F64, mutable: true };
+    L.globalsList.push(g);
+  }
+  return g;
+}
+
+/** Is `v` undefined? Null when its type cannot hold undefined in a way a
+ * test sees. */
+function undefinedTest(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr | null {
+  if (v.type.kind === "undefinedT") return { kind: "boolLit", value: true, type: BOOL, loc };
+  if (v.type.kind === "dyn" || v.type.kind === "jsval") return { kind: "dynTest", test: "undefined", value: asDynOperand(v), type: BOOL, loc };
+  if (v.type.kind !== "union") return null;
+  const unionId = v.type.unionId;
+  const tag = (L.unions.get(unionId)?.arms ?? []).findIndex((a) => a.kind === "undefinedT");
+  return tag < 0 ? null : { kind: "unionIsTag", unionId, tag, negated: false, value: v, type: BOOL, loc };
+}
+
+/** A return() call on an early close, with its answer noted in
+ * iteratorCloseGlobal where a dynamic value may drive the adapter. */
+function closeCall(L: Lowerer, call: IrExpr, loc: SrcLoc): IrStmt[] {
+  if (!L.sharedDynamic) return [{ kind: "exprStmt", expr: call, loc }];
+  const note = (n: number): IrStmt => ({ kind: "assign", localId: iteratorCloseGlobal(L).id, value: { kind: "numLit", value: n, type: F64, loc }, loc });
+  const t = call.type;
+  const fields = t.kind === "record" ? L.shapes.get(t.shapeId)!.fields : [];
+  const done = fields.find((f) => f.name === "done");
+  const value = fields.find((f) => f.name === "value");
+  const res: IrExpr = { kind: "varRef", localId: "c.0", type: t, loc };
+  const get = (f: { name: string; type: IrType }): IrExpr =>
+    ({ kind: "recordGet", obj: res, shapeId: (t as RecordType).shapeId, field: f.name, type: f.type, loc });
+  // Only a boolean `done` beside no value (or one that can show it is
+  // undefined) reads as finished with nothing.
+  const empty = value === undefined ? null : undefinedTest(L, get(value), loc);
+  const plain: IrExpr | null = done?.type.kind !== "bool" || (value !== undefined && empty === null) ? null
+    : empty === null ? get(done)
+    : { kind: "logical", op: "&&", left: get(done), right: empty, type: BOOL, loc };
+  return [
+    { kind: "varDecl", localId: "c.0", init: call, loc },
+    plain === null ? note(2) : { kind: "if", cond: plain, then: [note(1)], else_: [note(2)], loc },
+  ];
+}
+
 /* ── the adapter ──────────────────────────────────────────────────────── */
 
 interface AdapterSpec {
@@ -292,9 +344,9 @@ interface AdapterSpec {
   resT: RecordType;
   genT: GenType;
   next: (refs: IrExpr[]) => IrExpr;
-  /** The early-close statements (the return() call); null
-   * when the iterator has no return(). */
-  close: ((refs: IrExpr[]) => IrStmt[]) | null;
+  /** The early close (the return() call); null when the iterator has no
+   * return(). */
+  close: ((refs: IrExpr[]) => IrExpr) | null;
   blame: ts.Node;
   loc: SrcLoc;
 }
@@ -354,7 +406,9 @@ function protocolAdapter(L: Lowerer, spec: AdapterSpec): string {
   if (spec.close) {
     // `open` is still true only when the consumer's .return() unwound the
     // suspended yield — the one completion that closes the iterator.
+    const close = spec.close(refs);
     locals.push({ id: "o.0", name: "open", type: BOOL, mutable: true });
+    if (L.sharedDynamic) locals.push({ id: "c.0", name: "closed", type: close.type, mutable: false });
     step.push(
       { kind: "varDecl", localId: "o.0", init: { kind: "boolLit", value: true, type: BOOL, loc }, loc },
       {
@@ -363,7 +417,7 @@ function protocolAdapter(L: Lowerer, spec: AdapterSpec): string {
         catchBody: null,
         catchLocalId: null,
         finallyBody: [
-          { kind: "if", cond: { kind: "varRef", localId: "o.0", type: BOOL, loc }, then: spec.close(refs), else_: null, loc },
+          { kind: "if", cond: { kind: "varRef", localId: "o.0", type: BOOL, loc }, then: closeCall(L, close, loc), else_: null, loc },
         ],
         loc,
       },

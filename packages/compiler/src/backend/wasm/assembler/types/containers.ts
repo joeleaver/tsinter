@@ -167,11 +167,12 @@ export const typesContainersPart = {
       // WITH it, array<jsval> keys as `vec(dyn)` — the EXACT SAME key
       // `array<dyn>` uses. No TS local has either type: an `any[]` or
       // `unknown[]` local lowers to a dyn value (types.ts mapType). A
-      // static array<jsval> is only the RESULT of `.map`/`.flatMap` with
-      // an any-returning callback over a typed array, and every use of it
-      // is refused today (SC1090; GH #214 audit §10). The real effect is
-      // sharing ONE helper-function family between array<jsval> and
-      // array<dyn>, not between array<jsval> and dyn's own ARR payload.
+      // static array<jsval> is only the RESULT of `.map` with
+      // an any-returning callback over a typed array; for-of, destructuring
+      // and Promise.all over one compile, so its vector is really built.
+      // The real effect is sharing ONE helper-function family between
+      // array<jsval> and array<dyn>, not between array<jsval> and dyn's
+      // own ARR payload.
       case "jsval":
         return "dyn";
       default:

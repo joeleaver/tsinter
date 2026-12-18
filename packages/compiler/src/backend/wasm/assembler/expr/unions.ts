@@ -125,14 +125,14 @@ export const exprUnionsPart = {
           // -typed Error uses (errToStrHelper — the "error.toString"
           // libCall, scr_error_to_string ported once already, verified
           // against Node's own bracketed NodeError texts, e.g. Buffer.from
-          // (123)'s "TypeError [ERR_INVALID_ARG_TYPE]: ..."). Everything
-          // else — a thrown array/closure/record/union, or a class outside
-          // the %Error hierarchy (EXC_REF, and non-Error EXC_OBJ) — is the
-          // Object.prototype.toString default "[object Object]": the cell
-          // type-erases those payloads to one untyped ref with no shape to
-          // walk, the same representation limit S021/S022 document for the
-          // `unknown`-crossing sibling of this same snapshot.
+          // (123)'s "TypeError [ERR_INVALID_ARG_TYPE]: ..."). A thrown
+          // dynamic value (which every thrown array, closure, record and
+          // class instance is, GH #683, made when read: thrown-lift.ts)
+          // converts by its own protocol.
           const exc = this.exc();
+          // A module whose throws keep lifters has dynamic values even
+          // when no other node is typed dyn (a jsval-only one).
+          const dynCaught = this.dynValuesLive || this.thrownLifts().all.size > 0;
           const c = this.acquireScratch(this.caughtRef());
           this.walkExpr(e.operand);
           code.localSet(c);
@@ -196,10 +196,11 @@ export const exprUnionsPart = {
           // array, number and string texts, a null-prototype object's
           // named refusal, a container stand-in's class tag — in every
           // module (board #228: this was once gated on the module also
-          // building one of the latter two). Every other payload keeps the
-          // default text.
-          if (!this.dynValuesLive) {
-            this.pushStrLit("[object Object]");
+          // building one of the latter two).
+          if (!dynCaught) {
+            // No dynamic values, so no lifters either (reach/core.ts).
+            this.emitFenceFatal(code, (x) => this.pushStrLitInto(x,
+              "converting a caught value that has no dynamic form to a string is not supported yet (SEMANTICS.md S022)"));
           } else {
             code.localGet(kind);
             code.i32Const(EXC_REF);
@@ -211,17 +212,24 @@ export const exprUnionsPart = {
             code.else_();
             code.i32Const(0);
             this.close();
-            this.openIfResult(this.strRef);
+            this.openIfResult(this.dyn.dynRef());
             code.localGet(c);
             code.structGet(exc.caughtT, 2);
             code.refCast(this.dyn.dynT());
+            code.else_();
+            // A thrown typed value: its dynamic form (thrown-lift.ts).
+            this.emitThrownLift(code, (x) => x.localGet(kind), (x) => {
+              x.localGet(c);
+              x.structGet(exc.caughtT, 2);
+            }, (x) => {
+              x.localGet(c);
+              x.structGet(exc.caughtT, 3);
+            });
+            this.close();
             // GH #134: its own toString / valueOf member runs, and its
             // throw propagates (the pending check below). A thrown symbol
             // is String(e)'s descriptive text, `${e}`'s TypeError (GH #600).
             code.call(e.stringCall === true ? this.dyn.stringCall() : this.dyn.toStrUser());
-            code.else_();
-            this.pushStrLit("[object Object]");
-            this.close();
           }
           this.close();
           this.close();
@@ -229,7 +237,7 @@ export const exprUnionsPart = {
           this.close();
           this.releaseScratch(I32, kind);
           this.releaseScratch(this.caughtRef(), c);
-          if (this.dynValuesLive) this.emitPendingCheck();
+          if (dynCaught) this.emitPendingCheck();
           return;
         }
         if (k === "record") {

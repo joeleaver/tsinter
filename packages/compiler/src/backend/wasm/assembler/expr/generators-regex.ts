@@ -312,7 +312,7 @@ export const exprGeneratorsRegexPart = {
             code.localGet(g);
             code.i32Const(GEN_DONE);
             code.structSet(info.struct, info.idx.state);
-            this.emitThrowValue(arg);
+            this.emitThrowValue(arg, e.lift);
             this.emitUnwind();
             this.close();
 
@@ -325,7 +325,7 @@ export const exprGeneratorsRegexPart = {
             // the cell is filled (emitResumeCallAndResult's own
             // unconditional emitPendingCheck already carries the uncaught
             // case, the same as every other may-throw call site).
-            this.emitThrowValue(arg);
+            this.emitThrowValue(arg, e.lift);
             code.localGet(g);
             code.i32Const(INJECT_THROW);
             code.structSet(info.struct, info.idx.inject);

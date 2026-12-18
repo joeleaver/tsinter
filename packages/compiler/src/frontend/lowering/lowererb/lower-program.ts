@@ -7,6 +7,7 @@ import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
+import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
@@ -26,6 +27,7 @@ import { ENTRY_NAME, type LowerResult } from "../lower-api.js";
 import { PoisonError } from "../lower-errors.js";
 import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
+import { finishThrownLifts } from "../stmts/throw-value.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwLowerProgramPart = {
@@ -143,6 +145,8 @@ export const lwLowerProgramPart = {
     // Unit H: typed composites cross into the island as VIEWS, and every
     // composite exit not proven fresh refuses (SEMANTICS.md S115).
     // GH #191: the error-mirror helpers (class-views.ts).
+    // GH #683: thrown values' lifters, for a program that can run them.
+    finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
     // S083: what a `() => void` function really returned, where a promise
@@ -152,6 +156,8 @@ export const lwLowerProgramPart = {
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     lateGivenPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    // GH #713: after the S083 passes, so that it sees the closures they add.
+    const viewResults = buildViewResults(this, [...functions, ...this.implicitFns, ...this.liftedFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
@@ -328,6 +334,7 @@ export const lwLowerProgramPart = {
             ...(dynamicGiven !== null ? { dynamicGiven } : {}),
             ...(dynamicResolve !== null ? { dynamicResolve } : {}),
             ...(settleChecks !== null ? { settleChecks } : {}),
+            ...(viewResults !== null ? { viewResults } : {}),
           };
     return {
       module,

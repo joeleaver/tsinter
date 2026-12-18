@@ -1136,12 +1136,34 @@ export const CLAIM_FLOOR: readonly string[] = [
   // An object key: ToPrimitive with the string hint, a symbol answer
   // its own key (delete, defineProperty, getOwnPropertyDescriptor).
   "3203-delete-dyn-key-toprimitive.ts",
+  // GH #644: a destructuring default on an `unknown` or `any` slot.
+  "3217-destructuring-default-unknown.ts",
+  "3218-destructuring-default-any.ts",
+  "3219-destructuring-default-positions.ts",
   // GH #600 / #616: one ToPrimitive for every conversion — String(sym)
   // is its text, every other ToString of a symbol its TypeError; `+` and
   // the number hint take a symbol or BigInt answer as a primitive.
   "3204-symbol-string-call.ts",
   "3205-dyn-add-toprimitive-symbol-bigint.ts",
   "3206-dyn-number-hint-symbol-bigint.ts",
+  // GH #627: a fresh literal's symbols lift into an `any` slot by
+  // reference; GH #623: join's `any` separator is ToString'd at run time.
+  "3207-any-literal-symbols.ts",
+  "3208-join-dynamic-separator.ts",
+  // GH #627: spread literals into `any` from every place a literal stands.
+  "3238-spread-literal-any-places.ts",
+  // GH #613: a flatMap callback's any/unknown result flattens when the
+  // value is an array.
+  "3216-flatmap-dynamic-result.ts",
+  // GH #683: a typed value that is thrown is the caught value.
+  "3266-thrown-typed-value.ts",
+  "3267-thrown-typed-value-async.ts",
+  // GH #613: a statement yield* over a dynamic value walks it live.
+  "3235-yield-star-dynamic-array.ts",
+  // GH #655: an instance of a class with [Symbol.iterator]() held in a
+  // dynamic value iterates wherever dynamic code walks it.
+  "3264-iterable-class-in-any.ts",
+  "3265-iterable-class-in-any-walks.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
@@ -1316,6 +1338,18 @@ export const CLAIM_FLOOR: readonly string[] = [
   // Narrowing unit N4b: `&&` of a union, writes and destructuring on a
   // record union's shared member, JSON of `T | undefined`.
   "3210-union-value-lowerings.ts",
+  // GH #623: String / Number / Boolean through an `any` are the conversion
+  // functions; parseInt converts a text or radix that is not statically a
+  // string or number as the global does.
+  "3211-conversion-fn-through-any.ts",
+  "3212-parse-int-any.ts",
+  "3213-parse-int-any-bigint.ts",
+  "3214-parse-int-js-conversions.js",
+  // GH #665: Object.is where an operand is undefined or null only at run time.
+  "3263-object-is-runtime-undefined.ts",
+  // GH #713: a compiled function stored on the global object hands its
+  // array or record result back through its declaration as the same object.
+  "3268-ambient-call-array-result.ts",
   // PromiseLike<T> and hand-written thenables (types/thenable-slot.ts).
   "3230-thenable-await-return.ts",
   "3231-promiselike-slots.ts",

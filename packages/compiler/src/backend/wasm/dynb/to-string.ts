@@ -245,6 +245,27 @@ export const dynToStringPart = {
         // "%error" key — renders as Error.prototype.toString ("Name:
         // message"), not "[object Object]". Every other object takes the
         // default text.
+        if (this.viewsLive) {
+          // A record or class-instance view converts from its member
+          // names, never a snapshot: a snapshot reads every field, and one
+          // with no dynamic form (a class's Map) would stop a conversion
+          // that never reads it (GH #683). A view is never an error, a
+          // RegExp, a URL, a container stand-in or a null-prototype
+          // object, so the default text answers — unless a `toString` is
+          // there to find (own, or its class's), the refusal below.
+          this.isView(c, (x) => x.localGet(0));
+          c.ifVoid();
+          this.deps.lit(c, "toString");
+          c.localSet(OUT);
+          this.viewHasMember(c, 0, OUT);
+          c.ifVoid();
+          this.deps.fence(c, (x) => this.deps.lit(x, OWN_TOSTRING_REFUSAL));
+          c.unreachable();
+          c.end();
+          this.deps.lit(c, "[object Object]");
+          c.return_();
+          c.end();
+        }
         this.objPayload(c, (x) => x.localGet(0));
         c.localSet(O);
         // GH #134: an object with a `toString` member of its own (or on

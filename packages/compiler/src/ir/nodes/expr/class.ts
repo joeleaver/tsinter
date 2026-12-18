@@ -207,8 +207,14 @@ export type IrExprClass =
    * with the statement frame. Any value type is legal here, void included
    * (an awaited Promise<void>). `live`, on a dropped variable read: the
    * literal stands for the object the variable is a property of (a class's
-   * statics), so that a later write to it counts too. */
-  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; type: IrType; loc: SrcLoc }
+   * statics), so that a later write to it counts too.
+   * `spreadKeys` marks a literal with spread members (its fields are in
+   * evaluation order, a spread's in its source shape's canonical order):
+   * the own-key order Node creates, or null when that is a runtime fact
+   * (exprs/object-literal-key-order.ts). A fresh literal built as Node's
+   * object (island-views/view-of.ts) reads it; a static record renders its
+   * shape's order instead. */
+  | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
    * out retained (+1). */
   | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; type: IrType; loc: SrcLoc }

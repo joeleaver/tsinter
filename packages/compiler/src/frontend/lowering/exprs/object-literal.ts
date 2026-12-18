@@ -24,6 +24,7 @@ import { lowerAccessorMember, lowerPlainMember } from "./object-literal-build.js
 import { lowerCjsExportTableLiteral } from "./object-literal-cjs.js";
 import { isIndexSignatureShape, lowerIndexSignatureMergeLiteral } from "./object-literal-index-merge.js";
 import { lowerSpreadMember } from "./object-literal-spread.js";
+import { spreadLiteralKeyOrder } from "./object-literal-key-order.js";
 import { resolveObjectLiteralTarget } from "./object-literal-target.js";
 import { lowerThenMember, thenMemberSlot } from "../thenables/literal.js";
 
@@ -356,5 +357,6 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         if (f.value.kind === "recordGet" && f.value.loc.start >= at.start && f.value.loc.end <= at.end) f.value.spreadCopy = true;
       }
     }
-    return { kind: "recordLit", fields, type, loc };
+    const spreads = expr.properties.some((p) => ts.isSpreadAssignment(p));
+    return { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
   }

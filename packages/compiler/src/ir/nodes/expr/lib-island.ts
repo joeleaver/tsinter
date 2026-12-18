@@ -117,6 +117,12 @@ export type IrExprLibIsland =
        * runs with `this` bound to that read's receiver, which evaluates
        * once (the validator checks the shape). */
       recvThis?: true;
+      /** callMethod and callFn (GH #713): a compiled function called here
+       * hands back its typed-composite result as that value's live VIEW
+       * (IrModule.viewResults), never the copy a boxed function answers
+       * other dynamic callers with: the use takes the result back by
+       * reference (jsUnview). */
+      viewResult?: true;
       /** arrLit only (GH #214 H3, undefSlots modules only): the ascending
        * positions of the result that are HOLES (elisions); `args` fill
        * the other positions in order — dynArrLit's `holes`. */
@@ -149,7 +155,11 @@ export type IrExprLibIsland =
   | { kind: "jsView"; value: IrExpr; typeKey: string; record: boolean; label: string; fns: IrExpr[]; integ?: IrExpr;
       /** A record view's inherited enumerable keys, inh() → a JS array
        * (frontend proto-literal/views.ts, SEMANTICS.md S161). */
-      inherited?: IrExpr; type: IrType; loc: SrcLoc }
+      inherited?: IrExpr;
+      /** GH #683: the OPAQUE view of a thrown value with no dynamic form
+       * (frontend stmts/throw-value.ts) — `value` is any reference, and
+       * its four record accessors each stop by name. */
+      opaque?: true; type: IrType; loc: SrcLoc }
   /** The reverse of jsView: an island value that IS a view of a `type`
    * static value (same typeKey) answers that static value itself (+1); any
    * other value throws the catchable named TypeError carrying `what`. */

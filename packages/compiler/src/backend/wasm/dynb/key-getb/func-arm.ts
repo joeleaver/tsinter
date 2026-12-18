@@ -3,6 +3,7 @@ import { F64 } from "../../module.js";
 import { TYPED_CTOR_SIG } from "../../dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR } from "../../../../ir/nodes.js";
 import { DK, FN_CLOS, FN_SIG, FN_NAME, FN_ARITY, FN_PROTO, FN_PROTO_MEMBERS } from "../layout.js";
+import { pushConvFnLacksKey } from "../conv-fn-members.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { KeyGetFrame } from "./frame.js";
 
@@ -197,7 +198,9 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     }
     // GH #135: a constructor read from a dynamic value (SIG -2/-3,
     // the emitter's ctorGetHelper) carries name and length only;
-    // its other members (prototype, statics) refuse by name.
+    // its other members (prototype, statics) refuse by name. For
+    // String, Number and Boolean a key Node's function lacks reads
+    // undefined (GH #623, conv-fn-members.ts).
     this.fnPayload(c, (x) => x.localGet(0));
     c.structGet(this.fnT(), FN_SIG);
     c.i32Const(-2);
@@ -208,6 +211,9 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     c.i32Eq();
     c.i32Or();
     c.ifVoid();
+    pushConvFnLacksKey(this, c);
+    c.i32Eqz();
+    c.ifVoid();
     this.deps.lit(c, "reading '");
     c.localGet(1);
     c.call(this.deps.concat());
@@ -217,6 +223,7 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     this.deps.fence(c, (x) => x.localGet(MSG));
     c.refNull(this.dynT());
     c.return_();
+    c.end();
     c.end();
     if (this.objModelLive) {
       // Units U3 + U4: a key the function does not own is read from

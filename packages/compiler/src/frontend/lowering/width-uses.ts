@@ -310,7 +310,7 @@ export function dynUseAt(cx: WidthCx, i: number, consuming = false, self: unknow
     }
     case "libCall":
       // An element read or an iteration hands a part of the value on.
-      if (/^dyn\.(arrAt|iterLive|iterPack)$/.test(anc["fn"] as string)) return "other";
+      if (/^dyn\.(arrAt|delegateSrc|iterLive|iterPack)$/.test(anc["fn"] as string)) return "other";
       return DYN_READER.test(anc["fn"] as string) || PURE_LIB.test(anc["fn"] as string) ? "ro" : "other";
     case "dynInvoke":
       return key === "recv" && anc["method"] === "join" ? "ro" : "other";

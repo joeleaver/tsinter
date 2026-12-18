@@ -87,6 +87,8 @@ export class Lowerer extends LowererTypeState {
   readonly exactSites: ReadonlySet<string>;
   /** M0 (arm-failures.ts): the failed share attempts by site. */
   readonly armFailures: ArmFailures;
+  /** LowererMode.externalFns: functions called from outside the program. */
+  readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
     if (this.bigWidenGate === null) this.bigWidenGate = this.sharedDynamic && programHoldsBigint(this.program, this.moduleOrder);
     return this.bigWidenGate;
@@ -175,6 +177,7 @@ export class Lowerer extends LowererTypeState {
     this.noSpec = mode.noSpec ?? new Set();
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
+    this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     this.typeCtx = {
       checker: this.checker,

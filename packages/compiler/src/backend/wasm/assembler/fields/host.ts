@@ -389,7 +389,7 @@ export class AssemblerHostState extends AssemblerCoreState {
   /** %w.dc.cellToDyn() → the PENDING exception as one dyn value —
    * caughtToDyn's ladder over the cell itself (boxPromiseReasonToDyn's
    * twin): numbers, booleans, strings, an Error through the identity
-   * cache, a thrown dyn value as itself, the S022 empty object for the
-   * rest. The cell is left as it is. */
+   * cache, a thrown dyn value as itself, S022's named stop for the rest.
+   * The cell is left as it is. */
   dcCellToDynField: number | null = null;
 }

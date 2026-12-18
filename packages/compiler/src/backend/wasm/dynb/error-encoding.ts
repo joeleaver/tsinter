@@ -307,6 +307,13 @@ export const dynErrorEncodingPart = {
         c.structGet(this.dynT(), DYN_KIND);
         c.i32Const(DK.OBJ);
         c.i32Eq();
+        if (this.viewsLive) {
+          // A view is never an error's encoding (errors cross as errors):
+          // asking must not snapshot it, which reads every member (GH #683).
+          this.isView(c, (x) => x.localGet(0));
+          c.i32Eqz();
+          c.i32And();
+        }
         c.ifVoid();
         this.objPayload(c, (x) => x.localGet(0));
         c.call(this.errLinkOf());
