@@ -462,7 +462,7 @@ function unprovenKeyWrite(
   const k = bind("%rkk", key);
   const v = bind("%rkv", value);
   const other = otherKeyWrite(L, o, shape, keyText(L, k, keyNode, loc), v, [name], loc, (field, value) => store(o, field, value));
-  body.push(...keyWriteGuard(L, obj, o, k, keyNode, loc), { kind: "if", cond: keyIs(k, name, loc), then: [same(o, v)], else_: [other], loc });
+  body.push(...keyWriteGuard(L, obj, o, k, loc), { kind: "if", cond: keyIs(k, name, loc), then: [same(o, v)], else_: [other], loc });
   return { kind: "block", body, loc };
 }
 
@@ -470,10 +470,10 @@ function unprovenKeyWrite(
  * (SEMANTICS.md S162), after the receiver, the key and the value
  * evaluated: where `obj` (held in `o`) may hold its slot's undefined,
  * Node's TypeError naming the key `k`, before the key meets a field. `this` never holds it. */
-export function keyWriteGuard(L: Lowerer, obj: IrExpr, o: IrExpr, k: IrExpr, at: ts.Expression, loc: SrcLoc): IrStmt[] {
+export function keyWriteGuard(L: Lowerer, obj: IrExpr, o: IrExpr, k: IrExpr, loc: SrcLoc): IrStmt[] {
   if (!mayHoldSlotUndef(obj) || (obj.kind === "varRef" && obj.localId === L.bindingIn(L.ctx, THIS_BINDING)?.id)) return [];
-  // (a number key is spelled in the shared helper)
-  return [undefKeyGuard(L, o, "set", k.type.kind === "f64" ? k : keyText(L, k, at, loc), loc)];
+  // (the shared helper spells the key: none of that code at each write)
+  return [undefKeyGuard(L, o, "set", k, loc, true)];
 }
 
 export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSet" }, receiverGuard: boolean): IrStmt {

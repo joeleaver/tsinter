@@ -84,10 +84,13 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
   const k: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
   // The key's text (a string slot's undefined is "undefined") is made
   // here, once for every read that shares the helper (atHelper).
-  const body: IrStmt[] = [{ kind: "varDecl", localId: "k.0", init: undefinedAsText({ kind: "varRef", localId: "q.0", type: STRING, loc }, loc), loc }];
-  // A receiver holding its slot's undefined throws Node's TypeError,
-  // naming the key, before the key meets a field (GH #772).
-  body.push(undefKeyGuard(L, r, undef, k, loc));
+  const q: IrExpr = { kind: "varRef", localId: "q.0", type: STRING, loc };
+  const body: IrStmt[] = [
+    // A receiver holding its slot's undefined throws Node's TypeError,
+    // naming the key, before the key meets a field (GH #772).
+    undefKeyGuard(L, r, undef, q, loc, true),
+    { kind: "varDecl", localId: "k.0", init: undefinedAsText(q, loc), loc },
+  ];
   for (const f of [...shape.fields].sort((x, y) => Number(y.name === first) - Number(x.name === first))) {
     const accessor = accessorSlotProp(f.name)?.prop ?? null;
     if (isInternalField(shape, f.name) && accessor === null) continue;

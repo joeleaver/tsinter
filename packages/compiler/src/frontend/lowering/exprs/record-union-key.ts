@@ -120,6 +120,6 @@ export function lowerRecordUnionWrite(L: Lowerer, expr: ts.BinaryExpression, tar
   for (let j = fields.length - 1; j >= 0; j--) {
     chain = { kind: "if", cond: keyIs(k, keys.values[j]!, loc), then: [store(j)], else_: [chain], loc };
   }
-  body.push(...keyWriteGuard(L, obj, o, k, target.argumentExpression, loc), chain);
+  body.push(...keyWriteGuard(L, obj, o, k, loc), chain);
   return { kind: "block", body, loc };
 }
