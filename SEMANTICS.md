@@ -66,7 +66,9 @@ JavaScript produces it — match Node"): RETIRED on the wasm and wasm-native
 lanes.** There an index naming no element (past the end, negative,
 fractional, NaN) reads the element kind's `undefined`, and a write past the
 end grows the array, leaving holes (S119 says how they are stored and which
-observers fence). The typed-array/Buffer amendment below is unchanged on
+observers fence). A write at a negative, fractional or too-large index
+(Node stores a named property, or past 2^31 - 2 an element, there) stops by S122's named fence since
+GH #726; it was a bare trap. The typed-array/Buffer amendment below is unchanged on
 every lane (a typed array element is still an unboxed number). The c and
 llvm lanes kept the plain-array stance below until they were deleted at N4,
 so it holds on no lane now; it stays here as history, because the
@@ -8036,7 +8038,7 @@ them: an element, `length` or `raw` is read-only, any other key cannot be added,
 `pop` throw. The same guard covers every write path: TypeScript code holding the array as `any` (or
 `any[]`, or in a typed binding that took S125's dynamic arm, which shares the object) and writing an
 element by a number, a variable or a string index, past the end or `length` (a compound `+=` or
-`++` on an `any` element still refuses at compile time, as everywhere), and `Object.assign` onto
+`++` on an `any` element writes through the same guard since GH #726), and `Object.assign` onto
 either array, which throws on the first key it copies as Node's [[Set]] does: the source's string
 keys come first, then its symbol keys, so a source holding only symbol keys throws naming the first
 one (`Cannot add property Symbol(s), object is not extensible`). A source with no own enumerable key
@@ -8247,15 +8249,34 @@ race, divergent cell + agreeing `.mjs` twin) in `packages/compiler/test/wasm-fun
 CommonJS-mode `.ts` cell is MEASURED, not pinned by a row. Measured
 against Node v24.18.1 and this tier's own wasm lane.
 
-## S083 — a typed `.finally` handler's returned promise is not waited for, and a dynamic `import()` evaluates its module at a different microtask position than Node *(wasm and wasm-native)*
+## S083 — a dynamic `import()` evaluates its module at a different microtask position than Node *(wasm and wasm-native)*
 
-A typed `.finally` handler that RETURNS a promise: Node waits for the returned promise (and then the
-adoption jobs) before settling the derived promise. Beside a chain of observers `o1 … o5` (`|` separates
-lines; Node v24.18.1 and this tier's wasm lane, which agree) Node prints
-`o1|o2|o3|finally-adopt 3|o4|o5`. This tier does not wait for the handler's promise at all. It settles the
-derived promise from the original value and prints `o1|finally-adopt 3|o2|o3|o4|o5`. The cause is the
-front end's lowering: a typed `.finally` callback is accepted only as `() => void`, and the returned
-promise is dropped as the void value before any adoption could see it.
+**A `.finally` handler's returned promise — RETIRED (GH #3).** This entry used to register that the promise
+a typed `.finally` handler returns was not waited for. It is: `promise.finally` (`thenables/finally.ts`)
+waits for a returned promise or `PromiseLike`, passes the original completion on one job after it settles,
+and takes its rejection instead. Beside `o1 … o5` the adoption cell prints Node's
+`o1|o2|o3|finally-adopt 3|o4|o5`.
+
+**What a `() => void` function returned — the same on every lane.** `const f: () => void = async () => { … }`
+type-checks, and Node waits for the promise wherever one adopts the call's result: `await f()`, `return f()`
+in an async function (through a `finally` too), a `then`, `catch` or `finally` callback, `Promise.try(f)`,
+and a variable that held it (`const r = f(); await r`). So does this tier: in a module where such a function
+can return something to adopt, the result travels beside the call (`thenables/void-results.ts`), whether the
+function is passed along, a method, or one from dynamic code. A void function that returned a promise
+nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
+in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
+variable or parameter, and a dynamic object: a `then` deleted before then is not called. A `then`
+assigned after it returned (`const r = f(); o.then = …; await r`), which Node calls, stops the program
+by name here. A
+promise of such an object is adopted as the promise, and the value it fulfils with is asked in turn.
+Elsewhere the object reads as undefined (`console.log(r)`, `r === undefined` of a typed union), as it
+did. The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
+(`(v: PromiseLike<void>) => void`, `forEach`, an event listener, dynamic code): given a promise or
+thenable it settles its promise as Node does, waiting for it, and rejects with Node's TypeError when
+given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
+value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
+difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
+`wasm-thenable-stops.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable
@@ -8308,7 +8329,22 @@ a promise resolved with an `any`-held promise is already resolved while the adop
 `x`'s value). What is NOT covered here, and is not a registered divergence: an `any` holding a NON-promise
 object-kind value — a plain object, a function, an array, an imported module's namespace — whose `then`
 is callable is not adopted; resolving a promise with one is a named run-time refusal ("resolving a promise
-with a non-promise thenable is not supported yet"). A host handle held in an `any` (a net, http, tls,
+with a non-promise thenable is not supported yet"). The same stop meets a hand-written `PromiseLike<void>`
+once it is held in an `any` and awaited there; held in its typed slot it is adopted as Node does
+(corpus 3230-3234). An object with a `then` that is no `PromiseLike` slot is never taken for a plain value
+where `await`, an async `return`, a promise's `resolve` or a callback's result would call it: it is refused
+by name at compile time where its static type shows the `then`, and by a named stop at run time where its
+static type hides it: an instance of a subclass with a `then`, held as its base class; an object returned
+through a `() => void`; a `then` that may hold a function, such as an index signature's, and does; and an
+object held in a record or class slot without `then`, which is a copy here (S125). Such a copy points
+at its original, through further copies, nested fields and elements, and a promise resolved with it
+asks the original as it is at that moment: a `then` deleted or set to undefined is not called, and one
+assigned after the copy was made, which Node calls, stops the program by name. A getter named `then` runs once, when the promise is resolved, and
+its throw, which rejects in Node, stops the program by name. An object of the same type that is no copy
+settles as itself. The pointer is two slots (8 bytes: a number and the original) in each object of a type
+some such copy has, only in programs where a promise is resolved with that type, and shows nowhere: what
+would list the copy's keys S125 refuses, except a rest pattern that takes every declared field, whose empty
+result has no mark (GH #312). A host handle held in an `any` (a net, http, tls,
 dgram or child-process object) is never a thenable — none of Node's has a `then` — and resolving a promise
 with one fulfils it with the handle, as in Node. A promise of a STATICALLY typed destination resolved
 with an `any`-held promise (`async function g(): Promise<number> { return x; }`, `new Promise<number>((r)
@@ -8323,8 +8359,7 @@ own return value, inside the handler, before the derived promise's resolve funct
 fulfils with the held value (a registered divergence of this entry, wasm lane). Rows TY01–TY19 in `wasm-adopt.test.ts` (TY19 pins the
 handler cell).
 
-**Scope:** wasm; a typed `.finally` callback's returned promise; `import()` on every lane as
-stated.
+**Scope:** wasm; `import()` on every lane as stated.
 
 **Tested by:** S07 and S15–S16 (the divergent cells, asserting this tier's order with Node's in a
 comment), S01–S06, S08 and S17–S29 (the retired adoption cells, now asserting Node's answers), S09–S12
@@ -9760,8 +9795,30 @@ its own fix — the row has no slot for the properties, so the fix is a
 representation question (the companions are per binding, not per
 value).
 
+*GH #656 amendment (narrows (c)).* A program that makes a match and holds
+any dynamic value at all (some value of the program is `any`, `unknown`,
+a caught exception or another dynamic value, other than a value only
+handed to `console.log`, `util.inspect` or `util.format`:
+`frontend/lowering/regex/match-crossing.ts`) gives every match row its
+own `index`, `input` and `groups` from the moment it is made (the
+array-extras table, `frontend/lowering/regex/match-extras.ts`), and every
+`matchAll()` result is Node's one-shot RegExp String Iterator wherever
+dynamic code meets it, typed walks sharing its position
+(`match-iterator.ts`). No path a match takes to dynamic code (a member of
+a literal, an array element, a spread, a return, a field) is looked for:
+the match carries its members on every path. There, dynamic code sees
+Node's match arrays, and printing one, typed or dynamic, is Node's. A
+program with no dynamic value has no dynamic code for a match to reach;
+it keeps (c), and its size. Where the iterator cannot be shared, it
+stops by name: printing it, `String()` of it, a property added to it,
+`next()` called on another object, and a dynamic walk after a typed walk
+that may have stopped part way (a for-of left by `return`, `throw` or
+`break` out of an enclosing loop, or a typed array destructuring of it).
+
 **Tested by:** (a) the companion reads are exercised by corpus 2795 and
-the regex state fuzz; the global-match throw and (b)'s
+the regex state fuzz; the GH #656 amendment by corpus 3272 and 3273 and
+packages/compiler/test/wasm-matchall-dynamic.test.ts;
+the global-match throw and (b)'s
 throw were measured by hand on wasm, c and llvm (the crossing:
 `const re = /a/g; re.lastIndex = 3; f(re)` with an untyped JS `f` —
 Node 3, every lane the named Error). (c) is measured, not pinned (a
@@ -11267,6 +11324,16 @@ own error path where Node runs on:
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
   <kind> (the checked-dynamic tree has no member slot for it — SEMANTICS.md
   S016)`;
+- a plain array's element write (`number[]`, `string[]` and the like;
+  plain, compound or `++`) at an index that is negative, fractional or
+  above 2^31 - 2 (GH #726), where Node stores a named property (or, up to
+  2^32 - 2, an element) the array's typed storage cannot hold — `an array
+  element write at index <i> (negative, fractional or past this compiler's
+  array limit of 2^31 - 2; Node accepts it, as a named property or an
+  element — SEMANTICS.md S122)`. It was a bare trap. A valid index
+  pays one combined compare, the same check the bare trap made. Typed
+  arrays (Float64Array and the rest) are not fenced: their out-of-range
+  writes still trap bare under S003;
 
 Where one of these coincides with a throw Node makes at that same point, it
 is Node's error instead: a keyed write on `undefined`/`null` ("Cannot set
@@ -12260,7 +12327,9 @@ cover three more callees:
   is on the arm. An index, a numeric string, `length` and an index past
   the end read as in Node. A key naming an array method (`"map"`) traps, as
   the island view's keyed read already did. Compound assignment, `++`,
-  `in` and `delete` with such a key stop by name. Each instance runs the
+  `in` and `delete` with such a key stop by name (since GH #726 compound
+  assignment and `++` reach the element write, whose key on the arm
+  refuses as the plain write `a[f.comp] = v` does). Each instance runs the
   same source as the typed original, so the program cannot tell them
   apart. Callees outside these shapes keep S125's copy refusal by name.
   **Tested by:** U2F-BIND-01, U2F-GEN-01, U2F-LOCAL-01, U2F-KEY-01,

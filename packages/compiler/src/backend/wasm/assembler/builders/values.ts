@@ -87,6 +87,7 @@ export const buildersValuesPart = {
         idSlot: this.idKeys,
         levelRoots: this.integrityLive.roots,
         levelSpill: this.integrityLive.spill,
+        copyOriginRoots: this.copyOriginLive.roots,
         refuse: (kind, loc) => this.refuse(kind, loc),
         slotFnType: (slot) => this.vtSlotPair(slot).fn,
         slotEntry: (slot, impl) => this.vtSlotEntry(slot, impl),
@@ -125,6 +126,7 @@ export const buildersValuesPart = {
       // no new ABI.
       throwError: (c, className, name, pushMessage, codeLit) =>
         this.emitSetCellError(c, className, name, pushMessage, codeLit),
+      fence: (c, pushMessage) => this.emitFenceFatal(c, pushMessage),
     });
     return this.vecsField;
   },

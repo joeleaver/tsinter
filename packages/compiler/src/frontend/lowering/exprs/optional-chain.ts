@@ -6,6 +6,7 @@ import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, type
 import { locOf } from "../../program.js";
 import { v8CallSpelling } from "../calls/v8-spelling.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { valueCallArgs } from "../calls/call-value.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -152,9 +153,8 @@ function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: S
     return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [callee, ...args], type: JSVAL, loc };
   }
   if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-  const { params, ret } = callee.type;
-  const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-  return { kind: "callValue", callee, args, type: ret, loc };
+  const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
+  return { kind: "callValue", callee, args, type: callee.type.ret, loc };
 }
 
 /** The optional call `expr` as a step of the chain tail being lowered
@@ -270,7 +270,11 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
           if (body.type.kind === "void") {
             return { kind: "optChain", id, receiver, body, type: VOID, loc };
           }
-          body = { kind: "dynFrom", value: body, type: DYN, loc };
+          // Through the one conversion into a dyn slot (coerceToExpected),
+          // not a bare dynFrom: in matchRows mode a match result enters
+          // as its view, carrying index/input/groups (GH #656,
+          // regex/match-crossing.ts), where the copy would drop them.
+          body = L.coerceToExpected(body, DYN);
         }
         return { kind: "optChain", id, receiver, body, type: DYN, loc };
       }

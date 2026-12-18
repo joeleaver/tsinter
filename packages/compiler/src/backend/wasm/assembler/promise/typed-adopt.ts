@@ -366,7 +366,7 @@ export const promiseTypedAdoptPart = {
     code.i32Eqz();
     this.openIf();
     code.localGet(p);
-    this.emitPayload({ ...value, value: { kind: "%wasm.scratch", index: d, type: DYN, loc: value.value.loc } as unknown as IrExpr }, "settle", loc);
+    this.emitPayload(this.settled({ ...value, value: { kind: "%wasm.scratch", index: d, type: DYN, loc: value.value.loc } as unknown as IrExpr }, loc), "settle", loc);
     code.i32Const(1);
     code.call(this.proms.settle());
     this.close();

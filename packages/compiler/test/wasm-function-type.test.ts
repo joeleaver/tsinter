@@ -83,11 +83,10 @@ const d4: Function = a4;
 console.log(d1.length, d0.length, d3.length, d4.length, d1(1), d0(), d3(1, "ab"));`,
   },
   {
-    id: "FN-04b a function with a rest parameter as a Function value: still refused by name (rest functions have no boxed form yet), never a wrong length",
+    id: "FN-04b a function with a rest parameter as a Function value (GH #725): its length counts only the leading parameter, and a call packs the surplus",
     src: `function a2(head: number, ...r: number[]) { return head + r.length; }
 const d2: Function = a2;
-console.log(d2.length);`,
-    refusedMsg: "functions with rest parameters as values",
+console.log(d2.length, d2(1, 2, 3), d2(5));`,
   },
   {
     id: "FN-05 a typed function into Function and back into a typed slot: the same function, identity kept",

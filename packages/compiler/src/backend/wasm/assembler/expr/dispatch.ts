@@ -70,6 +70,7 @@ export const exprDispatchPart = {
       case "%async.settled":
       case "%async.settledUnion":
       case "newPromise":
+      case "asyncDelegate":
       case "promiseWithResolvers":
       case "optChain":
       case "chainRecv":
@@ -128,6 +129,12 @@ export const exprDispatchPart = {
       // SEMANTICS.md S161: a prototype literal's slot (same part).
       case "recordProto":
         return this.emitRecordProto(e);
+      // SEMANTICS.md S083: a copy's original (assembler/record/copy-origin.ts).
+      case "copyOrigin":
+        return this.emitCopyOrigin(e);
+      // SEMANTICS.md S083: `resolve` called with an argument (promise/void-resolve.ts).
+      case "voidResolve":
+        return this.emitVoidResolve(e);
       case "arrExtras":
         return this.emitArrExtras(e);
       case "dynInvoke":
@@ -246,6 +253,7 @@ export const exprDispatchPart = {
       case "jsFits":
       case "jsUnview":
       case "jsViewOfClass":
+      case "jsHoldsPromise":
       case "slotUndef":
       case "isUndef":
       case "arrHasUndef":

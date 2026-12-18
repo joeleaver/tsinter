@@ -1,5 +1,6 @@
 /* One variable declaration with a plain identifier name (lowerVarDecl). */
 import * as ts from "../../ts7/adapter.js";
+import { voidVarType } from "../thenables/void-vars.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
@@ -18,7 +19,6 @@ import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { builtinMemberRequireDecl } from "../builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
-import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
@@ -308,9 +308,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
       // `var v: void;` / `let x: undefined;` — a unit-only binding rides
       // the unit-only union (its undefined arm is the unassigned state,
       // which is also the only state).
-      if (type.kind === "void" && isUnitOnlyTsType(L.typeOf(decl.name))) {
-        type = unitOnlyUnion(L.unions);
-      }
+      type = voidVarType(L, decl.name, type);
       if (type.kind === "void") L.badType(decl.name, L.typeOf(decl.name));
       const local = L.declareLocal(decl.name, decl.name.text, type, isLet);
       // tsc's definite-assignment analysis never guards `any` reads, so
@@ -477,9 +475,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // unit-only union — the initializer's unit literal wraps into its arm
     // like any optional completion. Non-literal void initializers (a
     // void CALL's result) keep their fence at the coercion below.
-    if (type.kind === "void" && isUnitOnlyTsType(L.typeOf(decl.name))) {
-      type = unitOnlyUnion(L.unions);
-    }
+    type = voidVarType(L, decl.name, type);
     if (type.kind === "void") L.badType(decl.name, L.typeOf(decl.name));
     // A PACKAGE promise stored in a local stays an island HANDLE — the
     // engine's promise has no static promise value to coerce into. Awaits

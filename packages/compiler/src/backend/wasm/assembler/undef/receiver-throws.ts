@@ -45,7 +45,7 @@ export const undefReceiverThrowsPart = {
     if (member === "\0") {
       // a string index read with a run-time index (the lowerer bound it, so
       // this reads it again): Node's text names the index
-      this.walkExpr((e as WExpr & { args: WExpr[] }).args[0]!);
+      this.walkExpr((e as unknown as { args: WExpr[] }).args[0]!);
       code.call(this.undefIndexThrowHelper());
       this.emitUnwind();
     } else {

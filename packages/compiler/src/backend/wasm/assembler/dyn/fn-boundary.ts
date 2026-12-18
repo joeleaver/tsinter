@@ -3,7 +3,7 @@
  * adapter (C's sc_dfk_ / sc_dfb_ / sc_dfa_ families).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, typeKey } from "../../../../ir/nodes.js";
+import { type IrType, type SrcLoc, spellsRest, typeKey } from "../../../../ir/nodes.js";
 import { CONV_FNS, type ConvFn } from "../../dynb/conv-fn-members.js";
 import { DK, DYN_KIND, DYN_NUM, EQ_HEAP } from "../../dynb/layout.js";
 import { DIRECT_MAX } from "../../ic-call.js";
@@ -53,7 +53,7 @@ export const dynFnBoundaryPart = {
    * signature with no rest list and at most DIRECT_MAX parameters; null
    * for any other. */
   dynFnDirect(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { type: number; thunk: number } | null {
-    if (t.rest === true || t.params.length > DIRECT_MAX) return null;
+    if (t.rest === true || t.params.length > DIRECT_MAX || this.resolvesWithArg(t) !== undefined) return null;
     const key = typeKey(t);
     const hit = this.dynFnDirects.get(key);
     if (hit !== undefined) return hit;
@@ -103,7 +103,7 @@ export const dynFnBoundaryPart = {
     // array as the LAST declared parameter: the leading list is one
     // shorter, and that last slot is the packed surplus below — exactly
     // the hidden trailing slot the dyn-rest form appends.
-    const lead = t.rest === true && t.restAbi === "jsval" ? t.params.length - 1 : t.params.length;
+    const lead = spellsRest(t) ? t.params.length - 1 : t.params.length;
     for (let i = 0; i < lead; i++) {
       const p = t.params[i]!;
       const val = this.mapType(p, loc);
@@ -196,10 +196,30 @@ export const dynFnBoundaryPart = {
       c.br(0);
       c.end();
       c.end();
-      const restSlot = this.wlocal(w, dynRef);
-      dyn.boxArr(c, (x) => x.localGet(restVec));
-      c.localSet(restSlot);
-      slots.push(restSlot);
+      if (t.restAbi === "array") {
+        // GH #725: a TYPED rest's last declared parameter is its own array
+        // (or tuple): the surplus checks into it as one dyn array would —
+        // each element validated, a failing one reporting at `$[lead+k]`'s
+        // array path — exactly what binding a dyn array to that parameter
+        // does elsewhere.
+        const restT = t.params[t.params.length - 1]!;
+        const restVal = this.mapType(restT, loc);
+        if (restVal === null) return false;
+        const restSlot = this.wlocal(w, restVal);
+        const check = this.dynCheckHelper(restT, loc);
+        if (check === null) return false;
+        dyn.boxArr(c, (x) => x.localGet(restVec));
+        dyn.pushPathIndex(c, (x) => x.refNull(dyn.pathT()), (x) => x.i32Const(lead));
+        c.call(check);
+        c.localSet(restSlot);
+        this.emitWalkerPending(c, dynRef);
+        slots.push(restSlot);
+      } else {
+        const restSlot = this.wlocal(w, dynRef);
+        dyn.boxArr(c, (x) => x.localGet(restVec));
+        c.localSet(restSlot);
+        slots.push(restSlot);
+      }
     }
     // The closure the box carries, cast back to this signature's own
     // struct. Sound because a thunk is only ever reached through the box
@@ -207,6 +227,21 @@ export const dynFnBoundaryPart = {
     c.localGet(0);
     c.refCast(pair.clos);
     c.localSet(cl);
+    const resolver = this.resolvesWithArg(t);
+    if (resolver !== undefined) {
+      // SEMANTICS.md S083: a promise's `resolve` takes the argument this
+      // signature has no parameter for.
+      c.localGet(n);
+      c.ifVoid();
+      c.refNull(this.fnClosPair(this.funcByName.get(resolver)!).clos);
+      c.localGet(cl);
+      dyn.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
+      c.call(this.funcIndexByName.get(resolver)!);
+      this.emitWalkerPending(c, dynRef);
+      c.globalGet(dyn.undefinedGlobal());
+      c.return_();
+      c.end();
+    }
     c.localGet(cl); // arg0: the closure itself (selfRef, env)
     for (const slot of slots) c.localGet(slot);
     c.localGet(cl);
@@ -249,11 +284,17 @@ export const dynFnBoundaryPart = {
     return true;
   },
 
+  /** The helper for a `() => void` called with an argument (IrModule.
+   * dynamicResolve), where `t` is that. */
+  resolvesWithArg(t: IrType & { kind: "func" }): string | undefined {
+    return t.params.length === 0 && t.rest !== true && t.ret.kind === "void" ? this.mod.dynamicResolve : undefined;
+  },
+
   /** S020's approximation of `f.length` for a box with no known
    * definition: the declared parameter count (the island-rest form's last
    * declared parameter IS its rest array, so it is excluded). */
   declaredArity(t: IrType & { kind: "func" }): number {
-    return t.rest === true && t.restAbi === "jsval" ? t.params.length - 1 : t.params.length;
+    return spellsRest(t) ? t.params.length - 1 : t.params.length;
   },
 
   /** The global that interns the zero-capture closure over `fnName` (null
@@ -460,7 +501,16 @@ export const dynFnBoundaryPart = {
     c.call(dyn.callFn());
     c.localSet(r);
     this.emitWalkerPending(c, retVal);
-    if (t.ret.kind === "void") return true;
+    if (t.ret.kind === "void") {
+      const given = this.mod.dynamicGiven;
+      if (given !== undefined) {
+        c.refNull(this.fnClosPair(this.funcByName.get(given)!).clos);
+        c.localGet(r);
+        c.call(this.funcIndexByName.get(given)!);
+        this.emitWalkerPending(c, null);
+      }
+      return true;
+    }
     // jsval ≡ dyn: an island-typed result is the raw result (U1b).
     if (t.ret.kind === "dyn" || t.ret.kind === "jsval") {
       c.localGet(r);
@@ -485,6 +535,7 @@ declare module "../../emitter.js" {
   interface Assembler {
     dynFnSigId: (typeof dynFnBoundaryPart)["dynFnSigId"];
     dynFnThunk: (typeof dynFnBoundaryPart)["dynFnThunk"];
+    resolvesWithArg: (typeof dynFnBoundaryPart)["resolvesWithArg"];
     dynFnDirect: (typeof dynFnBoundaryPart)["dynFnDirect"];
     emitDynFnThunkBody: (typeof dynFnBoundaryPart)["emitDynFnThunkBody"];
     declaredArity: (typeof dynFnBoundaryPart)["declaredArity"];

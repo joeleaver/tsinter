@@ -9,6 +9,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+import type { ElementWriteSite } from "./element-write.js";
 import { keyText, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead, otherKeyWrite } from "./other-key.js";
 
@@ -52,8 +53,8 @@ export function lowerTupleUnionRead(L: Lowerer, expr: ts.ElementAccessExpression
 
 /** `t[which] = v`: the receiver, the index, then the value, evaluated
  * once each; the value stored into the chosen element. */
-export function lowerTupleUnionWrite(L: Lowerer, expr: ts.BinaryExpression, target: ts.ElementAccessExpression, shape: IrRecordShape, indices: number[]): IrStmt {
-  const loc = locOf(expr);
+export function lowerTupleUnionWrite(L: Lowerer, expr: ElementWriteSite, target: ts.ElementAccessExpression, shape: IrRecordShape, indices: number[]): IrStmt {
+  const loc = locOf(expr.at);
   const obj = L.lowerExpr(target.expression);
   const index = L.lowerExpr(target.argumentExpression);
   if (index.type.kind !== "f64") L.badType(target.argumentExpression, L.typeOf(target.argumentExpression));

@@ -13,8 +13,10 @@ export type IrExprUnion =
    * `tag` is the arm's index in the union's canonical arm list; `value` has
    * exactly that arm's type; `type` is the union. Allocates, returns owned
    * (+1); ownership of a refcounted payload MOVES into the union. Unions are
-   * immutable once constructed. */
-  | { kind: "unionWrap"; unionId: string; tag: number; value: IrExpr; type: IrType; loc: SrcLoc }
+   * immutable once constructed. `given`: the undefined arm over a void
+   * call, whose real result the void-results pass puts here instead when
+   * it can be a promise or a thenable (exprStmt's `gives`). */
+  | { kind: "unionWrap"; unionId: string; tag: number; value: IrExpr; given?: true; type: IrType; loc: SrcLoc }
   /** Runtime test on a catch binding (`value` is a caught-typed varRef,
    * borrowed). The primitive tests ("string"/"number"/"boolean") compare
    * the snapshot's kind tag — exactly what `typeof e === "..."` observes;

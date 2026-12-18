@@ -207,6 +207,10 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       // fields and lets nothing go.
       kids = ["obj"];
       break;
+    case "copyOrigin":
+      // S083: a copy's hidden slots are no fields either.
+      kids = ["value", "origin"];
+      break;
     case "fieldSet":
     case "fieldIncDec":
     {

@@ -5,7 +5,7 @@
  * binary-static.ts (loose equality and the typed-operand operators). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr } from "../../../ir/nodes.js";
+import { DYN, IrExpr, SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { lowerBigBinary } from "../lower-bigint.js";
 import { seqExprSafeStmt } from "./assign-capture.js";
@@ -80,8 +80,16 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
       if (test) return test;
     }
 
-    let left = L.lowerExpr(expr.left);
-    let right = L.lowerExpr(expr.right);
+    return lowerBinaryValues(L, expr, op, loc, L.lowerExpr(expr.left), L.lowerExpr(expr.right));
+  }
+
+/** The operand dispatch of `left op right` over operands already lowered
+ * (left first): the dynamic, island, bigint and typed arms. `expr` names
+ * the operands' nodes (`expr.left`, `expr.right`) for conversions and
+ * diagnostics; `op` is the operator — an element update (`a[i] += v`,
+ * element-update.ts) passes its own BinaryExpression with the compound
+ * operator's binary twin. */
+export function lowerBinaryValues(L: Lowerer, expr: ts.BinaryExpression, op: ts.SyntaxKind, loc: SrcLoc, left: IrExpr, right: IrExpr): IrExpr {
     // One world (U1a): beside a checked-dynamic operand, an island operand
     // is the same \$dyn value — the dyn arms (binary-dynamic.ts) answer the pair.
     if (L.sharedDynamic && (left.type.kind === "dyn" || right.type.kind === "dyn")) {
@@ -105,7 +113,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
       return lowerJsvalBinary(L, expr, op, loc, left, right);
     }
     if (left.type.kind === "bigint" || right.type.kind === "bigint") {
-      const big = lowerBigBinary(L, expr, left, right);
+      const big = lowerBigBinary(L, expr, left, right, op);
       if (big) return big;
     }
     // Two typed operands (binary-static.ts).

@@ -43,6 +43,32 @@ export interface FnSig {
   generator?: { yieldT: IrType; nextT: IrType };
 }
 
+/** The func type of a function VALUE with these parameter shapes — the
+ * one spelling every value site uses (lambdas, declared functions, object-
+ * literal methods, generic instances, static methods). `params` is the
+ * completed ABI list: a dynRest slot stays out of it (the boxed thunk fills
+ * the hidden trailing dyn array — `rest`), an island rest's engine array
+ * and a typed rest's array or tuple stay IN it as the last parameter, the
+ * spelled forms (restAbi "jsval" / "array", GH #725) whose every call packs
+ * the surplus into that slot. `variadic` marks a zero-param function body
+ * reading `arguments`, which takes the dynRest ABI. */
+export function funcTypeOfShapes(
+  shapes: readonly ParamShape[],
+  ret: IrType,
+  variadic = false,
+): IrType & { kind: "func" } {
+  const dynRest = variadic || shapes.some((s) => s.mode === "dynRest");
+  const islandRest = shapes.some((s) => s.mode === "islandRest");
+  const typedRest = shapes.some((s) => s.mode === "rest");
+  return {
+    kind: "func",
+    params: shapes.filter((s) => s.mode !== "dynRest").map((s) => s.type),
+    ret,
+    ...(dynRest || islandRest || typedRest ? { rest: true as const } : {}),
+    ...(islandRest ? { restAbi: "jsval" as const } : typedRest ? { restAbi: "array" as const } : {}),
+  };
+}
+
 /** One parameter's ParamShape — the shared signature-shaped collection
    * point for function declarations, methods, constructors, and lambdas
    * (generic declarations defer to their call sites, where the resolved
@@ -158,9 +184,12 @@ export interface FnSig {
       // (SEMANTICS.md S014's unit-H amendment): the binding is a fresh
       // engine array per call, exactly the JS `(...args)` island form.
       if (type.kind === "jsval" && (L.engine || (L.dynamic && !isJsSourceFile(param.getSourceFile())))) return { type: JSVAL, mode: "islandRest" };
-      // Tuple-typed rest params don't map to an array; generic rest is the
-      // generic path's business. Anything non-array here is unmappable.
-      if (type.kind !== "array") L.badType(param.name, L.typeOf(param.name));
+      // A TUPLE-typed rest (`...args: [number, string]`) is the tuple's
+      // record, packed positionally like the pattern form above (tsc pins
+      // every call to the tuple's arity); generic rest is the generic
+      // path's business. Anything else here is unmappable.
+      const tupleRest = type.kind === "record" && L.shapes.get(type.shapeId)?.tuple === true;
+      if (type.kind !== "array" && !tupleRest) L.badType(param.name, L.typeOf(param.name));
       return { type, mode: "rest" };
     }
     if (param.initializer) {

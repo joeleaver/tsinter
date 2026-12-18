@@ -187,6 +187,10 @@ export interface LowererMode {
   /** The core types (typeKeys) a previous pass gave named members
    * (array-extras/live.ts): their printers and key lists read the table. */
   extrasLive?: ReadonlySet<string>;
+  /** GH #656: a previous pass shared a match result (or matchAll's
+   * iterator) with dynamic code, so every match row carries its `index`,
+   * `input` and `groups` (regex/match-extras.ts). */
+  matchRows?: boolean;
   /** The index value types (types/keyed-index.ts stableTypeKey) a previous
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */

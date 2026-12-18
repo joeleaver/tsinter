@@ -15,7 +15,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, STRING, type SrcLoc, shapeHasAccessorSlots, typeEquals } from "../../../ir/nodes.js";
-import { keySetReceiver, orderedRecordWrite } from "./element-write.js";
+import { keySetReceiver, orderedRecordWrite, type ElementWriteSite } from "./element-write.js";
 import { keyText, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead, otherKeyWrite } from "./other-key.js";
 
@@ -92,8 +92,8 @@ export function lowerRecordUnionRead(L: Lowerer, expr: ts.ElementAccessExpressio
 
 /** `r[k] = v`: the receiver, the key, then the value, evaluated once
  * each; the value stored into the named field. */
-export function lowerRecordUnionWrite(L: Lowerer, expr: ts.BinaryExpression, target: ts.ElementAccessExpression, shape: IrRecordShape, keys: RecordUnionKeys): IrStmt {
-  const loc = locOf(expr);
+export function lowerRecordUnionWrite(L: Lowerer, expr: ElementWriteSite, target: ts.ElementAccessExpression, shape: IrRecordShape, keys: RecordUnionKeys): IrStmt {
+  const loc = locOf(expr.at);
   const fields = keys.names.map((n) => shape.fields.find((f) => f.name === n)!);
   // A record of another shape behind a cast refuses by name (its fields
   // are not these).

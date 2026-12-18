@@ -1,5 +1,6 @@
 /* for-of: the entry, the not-iterable check, and the
  * main iterable dispatch (lowerForOfImpl0). */
+import { countTypedForOf, walksItself, withoutTypedWalk } from "../regex/match-walks.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { lowerForOfGenerator } from "../lower-generators.js";
@@ -37,12 +38,12 @@ import { numericIteratorSourceOf } from "./var-statement.js";
    * literals, bindings and arithmetic over them), lowered once more for the
    * test; anything else meets the backend's named fence. */
   export function lowerForOf(L: Lowerer, stmt: ts.ForOfStatement): IrStmt {
-    if (stmt.awaitModifier) return lowerForOfImpl(L, stmt);
+    if (stmt.awaitModifier) return countTypedForOf(L, lowerForOfImpl(L, stmt));
     const mapped = L.mapTypeOf(L.typeOf(stmt.expression));
     const k = mapped?.kind;
     // Arrays, and (Step 2B) tuples, whose positions the loop walks.
     const tuple = mapped?.kind === "record" && L.shapes.get(mapped.shapeId)?.tuple === true;
-    if (k !== "array" && !tuple) return lowerForOfImpl(L, stmt); // strings: the desugar checks (notIterableCheck)
+    if (k !== "array" && !tuple) return countTypedForOf(L, lowerForOfImpl(L, stmt)); // strings: the desugar checks (notIterableCheck)
     // Reads, optional ones included, keyed by literals, bindings and
     // arithmetic over them (`xs[i + 1]`): evaluating one twice is
     // evaluating it once.
@@ -65,11 +66,12 @@ import { numericIteratorSourceOf } from "./var-statement.js";
       if (ts.isPrefixUnaryExpression(n)) return n.operator === ts.SyntaxKind.MinusToken && pureKey(n.operand);
       return pureSyntax(n);
     };
-    if (!pureSyntax(stmt.expression) || v8ForOfMessage(stmt.expression) === null) return lowerForOfImpl(L, stmt);
-    const probe = L.lowerExpr(stmt.expression);
-    if (!mayHoldSlotUndef(probe) || (probe.type.kind !== "array" && probe.type.kind !== "record")) return lowerForOfImpl(L, stmt);
+    if (!pureSyntax(stmt.expression) || v8ForOfMessage(stmt.expression) === null) return countTypedForOf(L, lowerForOfImpl(L, stmt));
+    // (Only tested: a typed walk of matchAll's iterator is the loop's.)
+    const probe = withoutTypedWalk(L.lowerExpr(stmt.expression));
+    if (!mayHoldSlotUndef(probe) || (probe.type.kind !== "array" && probe.type.kind !== "record")) return countTypedForOf(L, lowerForOfImpl(L, stmt));
     const check = notIterableCheck(probe, stmt.expression, locOf(stmt.expression));
-    const loop = lowerForOfImpl(L, stmt);
+    const loop = countTypedForOf(L, lowerForOfImpl(L, stmt));
     return { kind: "block", body: [check, loop], loc: locOf(stmt) };
   }
 
@@ -269,6 +271,9 @@ import { numericIteratorSourceOf } from "./var-statement.js";
           // boundaries — elsewhere the plain array walk (and the .index
           // fence) applies.
           if (drain && drain.ctx === L.ctx) {
+            // (In matchRows mode the drain may be the iterator dynamic
+            // code shares: the walk starts where it stands, typedWalkStart.)
+            walksItself(src);
             return lowerForOfMatchAll(L, stmt, null, { rows: L.lowerExpr(src), idxsLocalId: drain.idxsLocalId });
           }
         }

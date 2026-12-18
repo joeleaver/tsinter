@@ -2,6 +2,7 @@
  * composite uses), and the map/filter/forEach helper functions. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteDropped } from "../thenables/dropped-arguments.js";
 import {
   BOOL,
   DYN,
@@ -27,6 +28,7 @@ import { castsParam, paramWrittenInBody } from "../calls/implicit-instances.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import { presentAt } from "./loop-builders.js";
+import { restPackAdapter } from "../rest-pack-adapter.js";
 
 /** A VARIADIC JS callback (`function () { ... arguments ... }`, `(...a)
    * => ...` — the dyn-rest func ABI) handed to a builtin that calls it with
@@ -39,6 +41,20 @@ import { presentAt } from "./loop-builders.js";
   export function adaptVariadicCallback(L: Lowerer, argNode: ts.Node, fnArg: IrExpr, params: IrType[]): IrExpr {
     if (fnArg.type.kind !== "func" || fnArg.type.rest !== true) return fnArg;
     const fullT: IrType & { kind: "func" } = { kind: "func", params, ret: fnArg.type.ret };
+    // A TYPED rest (GH #725) packs the builtin's arguments into its own
+    // rest array by reference (restPackAdapter) — no dynamic crossing, so
+    // no copy to vet; arguments its elements cannot take refuse by name.
+    if (fnArg.type.restAbi === "array") {
+      const packed = restPackAdapter(L, fnArg.type, fullT, locOf(argNode), true);
+      if (packed === null) {
+        L.unsupported(
+          "SC1090",
+          argNode,
+          "callbacks with a typed rest parameter whose elements cannot take every argument the builtin passes",
+        );
+      }
+      return { kind: "call", callee: packed, args: [fnArg], type: fullT, loc: locOf(argNode) };
+    }
     // A composite argument (the element object, the array itself) reaches
     // the callback as a COPY (S014), where Node hands over the object: a
     // write, a method call, an identity test or any onward flow would
@@ -365,13 +381,13 @@ import { presentAt } from "./loop-builders.js";
       { localId: "a.0", name: "a", type: arrT },
       { localId: "f.0", name: "f", type: fnT },
     ];
-    const callF = (arg: IrExpr): IrExpr => ({
+    const callF = (arg: IrExpr): IrExpr => noteDropped({
       kind: "callValue",
       callee: ref("f.0", fnT),
       args: [arg, ref("i.0", F64), ref("a.0", arrT)].slice(0, arity),
       type: fnRet,
       loc,
-    });
+    }, arg);
     const getElem: IrExpr = {
       kind: "arrayGet",
       arr: ref("a.0", arrT),

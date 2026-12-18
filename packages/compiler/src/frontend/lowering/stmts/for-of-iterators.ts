@@ -1,5 +1,6 @@
 /* for-of over specific iterables: bytes, stored numeric iterators,
  * matchAll, class iterators and strings. */
+import { typedWalkEnd, typedWalkStart } from "../regex/match-iterator.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { protocolForOfHead } from "../lower-iterables.js";
@@ -10,6 +11,7 @@ import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { notIterableCheck } from "./for-of.js";
 import { forOfVarTarget } from "./hoisting.js";
+import { withMatchExtras } from "../regex/match-extras.js";
 
 /** Direct for-of over a represented typed array. The implicit iterator is
    * unobservable, so instantiate its source/cursor/done state as ordinary
@@ -286,14 +288,14 @@ import { forOfVarTarget } from "./hoisting.js";
         init: { kind: "arrayLit", elems: [], type: idxsT, loc },
         loc,
       });
-      rowsInit = {
+      rowsInit = withMatchExtras(L, {
         kind: "regexIntrinsic",
         method: "matchAllInto",
         receiver,
         args: [re, { kind: "varRef", localId: idxs.id, type: idxsT, loc }],
         type: rowsT,
         loc,
-      };
+      }, false);
     } else {
       rowsInit = stored!.rows;
       idxsLocalId = stored!.idxsLocalId;
@@ -335,7 +337,12 @@ import { forOfVarTarget } from "./hoisting.js";
         body: [
           ...prelude,
           { kind: "varDecl", localId: rows.id, init: rowsInit, loc },
-          { kind: "varDecl", localId: i.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
+          {
+            kind: "varDecl",
+            localId: i.id,
+            init: stored !== null && L.matchRows && L.sharedDynamic ? typedWalkStart(L, rowsRef(), loc) : { kind: "numLit", value: 0, type: F64, loc },
+            loc,
+          },
           {
             kind: "while",
             cond: {
@@ -349,6 +356,9 @@ import { forOfVarTarget } from "./hoisting.js";
             body: [...head, ...body],
             loc,
           },
+          // (matchRows mode: a stored drain shared with dynamic code as
+          // the iterator stands where this walk left it.)
+          ...(stored !== null && L.matchRows && L.sharedDynamic ? [typedWalkEnd(L, rowsRef(), iRef(), loc)] : []),
         ],
         loc,
       };

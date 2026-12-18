@@ -251,7 +251,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           L.ctx.inferReturn.entries.push({ stmt: bare, node: null });
           return {
             kind: "block",
-            body: [{ kind: "exprStmt", expr: value, loc: locOf(stmt) }, bare],
+            body: [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(stmt) }, bare],
             loc: locOf(stmt),
           };
         }
