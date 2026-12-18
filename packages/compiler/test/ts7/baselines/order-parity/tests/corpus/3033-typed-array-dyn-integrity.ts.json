@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3033-typed-array-dyn-integrity.ts"
+ ],
+ "diags": []
+}

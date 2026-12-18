@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3032-typed-freeze-maps-bytes.ts"
+ ],
+ "diags": []
+}

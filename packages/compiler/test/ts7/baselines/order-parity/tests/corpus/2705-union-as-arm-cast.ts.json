@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2705-union-as-arm-cast.ts"
+ ],
+ "diags": []
+}

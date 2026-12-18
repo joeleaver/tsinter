@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2901-cycle-entry-hoisted/parser.ts",
+  "<repo>/tests/corpus/2901-cycle-entry-hoisted/main.ts"
+ ],
+ "diags": []
+}

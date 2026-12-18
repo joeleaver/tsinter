@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2740-promise-void-union-callbacks.ts"
+ ],
+ "diags": []
+}
