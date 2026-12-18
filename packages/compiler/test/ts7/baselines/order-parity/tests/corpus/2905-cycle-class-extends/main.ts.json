@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2905-cycle-class-extends/base.ts",
+  "<repo>/tests/corpus/2905-cycle-class-extends/nodes.ts",
+  "<repo>/tests/corpus/2905-cycle-class-extends/main.ts"
+ ],
+ "diags": []
+}

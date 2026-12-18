@@ -3,6 +3,8 @@ import { F64 } from "../../module.js";
 import { TYPED_CTOR_SIG } from "../../dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR } from "../../../../ir/nodes.js";
 import { DK, FN_CLOS, FN_SIG, FN_NAME, FN_ARITY, FN_PROTO, FN_PROTO_MEMBERS } from "../layout.js";
+import { KEY_ABSENT, KEY_CONSTANT } from "../builtin-ctor-keys.js";
+import { pushConvFnConstant, pushConvFnKeyIs, pushKeyIn } from "../conv-fn-members.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { KeyGetFrame } from "./frame.js";
 
@@ -197,7 +199,9 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     }
     // GH #135: a constructor read from a dynamic value (SIG -2/-3,
     // the emitter's ctorGetHelper) carries name and length only;
-    // its other members (prototype, statics) refuse by name.
+    // its other members (prototype, statics) refuse by name. For
+    // String, Number and Boolean a key Node's function lacks reads
+    // undefined (GH #623, conv-fn-members.ts).
     this.fnPayload(c, (x) => x.localGet(0));
     c.structGet(this.fnT(), FN_SIG);
     c.i32Const(-2);
@@ -207,6 +211,16 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     c.i32Const(-3);
     c.i32Eq();
     c.i32Or();
+    c.ifVoid();
+    pushConvFnKeyIs(this, c, KEY_CONSTANT);
+    c.ifVoid();
+    pushConvFnConstant(this, c);
+    c.end();
+    pushConvFnKeyIs(this, c, KEY_ABSENT);
+    pushKeyIn(this, c, FN_PROTO_MEMBERS);
+    c.i32Eqz();
+    c.i32And();
+    c.i32Eqz();
     c.ifVoid();
     this.deps.lit(c, "reading '");
     c.localGet(1);
@@ -218,18 +232,14 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     c.refNull(this.dynT());
     c.return_();
     c.end();
+    c.end();
     if (this.objModelLive) {
       // Units U3 + U4: a key the function does not own is read from
       // Function.prototype (then Object.prototype) in Node; neither
       // is modeled as an object here, so their members stop by name
       // rather than reading undefined. (Calls of call/apply/bind
       // keep their own lowering.)
-      FN_PROTO_MEMBERS.forEach((m, i) => {
-        c.localGet(1);
-        this.deps.lit(c, m);
-        c.call(this.deps.strEq());
-        if (i > 0) c.i32Or();
-      });
+      pushKeyIn(this, c, FN_PROTO_MEMBERS);
       c.ifVoid();
       this.deps.lit(c, "reading '");
       c.localGet(1);

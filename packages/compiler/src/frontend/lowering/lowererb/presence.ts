@@ -437,7 +437,7 @@ export const lwPresencePart = {
         return;
       }
       const rec = n as { kind?: unknown; code?: unknown; message?: unknown; loc?: SrcLoc };
-      if (rec.kind === "runtimeFence" && typeof rec.code === "string" && rec.code !== "SC9002" && typeof rec.message === "string" && !located.test(rec.message) && rec.loc !== undefined) {
+      if (rec.kind === "runtimeFence" && typeof rec.code === "string" && rec.code !== "SC9002" && typeof rec.message === "string" && !located.test(rec.message) && rec.loc !== undefined && !("line" in rec && rec.line !== undefined)) {
         const sf = this.program.getSourceFile(rec.loc.file);
         if (sf !== undefined) {
           const line = ts.getLineAndCharacterOfPosition(sf, rec.loc.start).line + 1;

@@ -19,8 +19,8 @@ export const undefSlotUndefPart = {
   /* ── unit U: the undefined of a typed slot (SEMANTICS.md S119) ────────
    * f64: one signaling NaN (UNDEF_F64_BITS — arithmetic quiets it, so
    * `undefined + 1` is an ordinary NaN); bool: 2; string and every other
-   * ref kind: null; a union: its undefined arm's interned instance, or
-   * the reserved-tag (-1) instance when it has none. */
+   * ref kind: null; a union, with or without an undefined arm: the one
+   * interned instance with the reserved tag (-1; unions.ts's header). */
 
   /** Unit U: the f64 on the stack, with exactly the undefined pattern
    * replaced by NaN (ToNumber(undefined)); every other value, a real
@@ -184,8 +184,7 @@ export const undefSlotUndefPart = {
   /** Pushes the undefined a plain slot of type `t` holds. */
   emitSlotUndef(this: Assembler, t: IrType, loc: SrcLoc | undefined, code: Code = this.fn.code): void {
     if (t.kind === "union") {
-      const tag = this.undefinedArmTag(t.unionId);
-      code.globalGet(this.unions.unitGlobal(tag >= 0 ? tag : UNDEF_UNION_TAG));
+      code.globalGet(this.unions.undefGlobal());
       return;
     }
     if (t.kind === "f64" || t.kind === "procStream") {
@@ -206,48 +205,13 @@ export const undefSlotUndefPart = {
     code.refNull(vt.typeIndex);
   },
 
-  /** A vector element of type `elem` on the stack: the reserved-tag
-   * instance a hole or a read past the end leaves, as the union's own
-   * undefined arm where it has one (a tag test on that arm then finds it).
-   * Any other element stays as it is. */
-  emitOwnUndefArm(elem: IrType, loc: SrcLoc | undefined): void {
-    if (elem.kind !== "union" || this.undefinedArmTag(elem.unionId) < 0) return;
-    const code = this.fn.code;
-    const u = this.acquireScratch(this.unions.baseRef());
-    code.localTee(u);
-    code.structGet(this.unions.base(), 0);
-    code.i32Const(UNDEF_UNION_TAG);
-    code.i32Eq();
-    this.openIfResult(this.unions.baseRef());
-    this.emitSlotUndef(elem, loc);
-    code.else_();
-    code.localGet(u);
-    this.close();
-    this.releaseScratch(this.unions.baseRef(), u);
-  },
-
   /** The value of type `t` on the stack → i32: does it hold its slot
    * kind's undefined? */
-  emitIsUndefOnStack(this: Assembler, t: IrType, code: Code = this.fn.code, tagScratch?: number): void {
+  emitIsUndefOnStack(this: Assembler, t: IrType, code: Code = this.fn.code): void {
     if (t.kind === "union") {
-      const undefTag = this.undefinedArmTag(t.unionId);
       code.structGet(this.unions.base(), 0);
-      if (undefTag < 0) {
-        code.i32Const(UNDEF_UNION_TAG);
-        code.i32Eq();
-        return;
-      }
-      // tag ∈ {-1 (reserved), the undefined arm's tag}
-      const own = tagScratch === undefined;
-      const tg = own ? this.acquireScratch(I32) : tagScratch;
-      code.localTee(tg);
       code.i32Const(UNDEF_UNION_TAG);
       code.i32Eq();
-      code.localGet(tg);
-      code.i32Const(undefTag);
-      code.i32Eq();
-      code.i32Or();
-      if (own) this.releaseScratch(I32, tg);
       return;
     }
     if (t.kind === "f64" || t.kind === "procStream") {
@@ -293,7 +257,6 @@ declare module "../../emitter.js" {
     emitConcatOperandsNaNFenced: (typeof undefSlotUndefPart)["emitConcatOperandsNaNFenced"];
     emitStrUndefAsText: (typeof undefSlotUndefPart)["emitStrUndefAsText"];
     emitSlotUndef: (typeof undefSlotUndefPart)["emitSlotUndef"];
-    emitOwnUndefArm: (typeof undefSlotUndefPart)["emitOwnUndefArm"];
     emitIsUndefOnStack: (typeof undefSlotUndefPart)["emitIsUndefOnStack"];
     emitDynNullish: (typeof undefSlotUndefPart)["emitDynNullish"];
   }

@@ -42,7 +42,9 @@ details are in [tests/harness/README.md](tests/harness/README.md).
 contend for cores; full local suites also queue behind an advisory lock per
 lane.
 
-Corpus programs are differential tests against Node: every program runs under Node and as a compiled program on each lane (wasm, wasm-native), and stdout, stderr, and exit codes must match byte-for-byte. A new feature lands with corpus programs that pin its behavior both ways. The wasm lane (`tests/harness/wasm-differential.test.ts`) attempts every corpus program under `--backend wasm` and histograms refusals into the work queue; out-of-tier programs must refuse loudly with a named diagnostic, never miscompile. Adding a corpus program, or a `tests/diagnostics`, npm, strictness or node-types fixture, means recording its baseline in `packages/compiler/test/ts7/baselines/order-parity.json` (the NEW FIXTURE steps in `order-parity.test.ts`'s header); the PR tier fails while any entry has none.
+Corpus programs are differential tests against Node: every program runs under Node and as a compiled program on each lane (wasm, wasm-native), and stdout, stderr, and exit codes must match byte-for-byte. A new feature lands with corpus programs that pin its behavior both ways. The wasm lane (`tests/harness/wasm-differential.test.ts`) attempts every corpus program under `--backend wasm` and histograms refusals into the work queue; out-of-tier programs must refuse loudly with a named diagnostic, never miscompile. A PR that adds a corpus program adds files, never lines in a shared list, so it does not conflict with other such PRs:
+- **Lane claims:** a program a lane claims has `tests/harness/claims/<program>.claims` (`<program>` is its path under `tests/corpus`, such as `3270-foo.ts` or `3271-bar/main.ts`), one lane per line: `wasm`, and `wasm-native` when wasm2c translates its module (`#` lines are notes). The census checks both sets exactly, in both directions; its failure names each file to add or change. A program no lane claims has no file.
+- **Order-parity baseline:** every corpus program and every `tests/diagnostics`, npm, strictness or node-types fixture has `packages/compiler/test/ts7/baselines/order-parity/<repo path>.json`, recorded by the NEW FIXTURE steps in `order-parity.test.ts`'s header; the PR tier fails while any entry has none.
 
 ## Source file size
 
@@ -157,6 +159,18 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 - **A PR merges into `develop`** once it is reviewed and its `PR tier` check is
   green. `develop` requires that check, enforced for admins too, so nothing
   reaches `develop` without it. The author's CI job ends there.
+- **A PR tests what it changes, not everything.** PRs are small: the author
+  runs the test files for the code it touches, and the reviewer runs the
+  probes the review needs. Beyond the PR tier, no full suite, corpus-wide
+  comparison, survey or sweep runs per PR; the landing run on `develop` covers
+  the whole suite once per landing, and a red one is reverted (below). An extra
+  run before merging is for a PR whose own claim is a measurement (a speed-up,
+  a size change, a count of wrong answers), and measures only that. For a
+  measurement PR, the landing workflow can still be started by hand on its
+  branch (`gh workflow run ci-landing.yml --ref <branch>`, about 40 minutes;
+  GitHub takes the workflow from the branch, so merge `develop` into an older
+  one first). Its summary check is then called `Full run`, not `Landing tier`,
+  so it never lets an unlanded commit onto `main`.
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
   run that has started always finishes; pushes made meanwhile queue, and only
   the newest queued one runs next, so while merges come in quickly each run
@@ -192,14 +206,14 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 
 ### CI tiers
 
-Every check runs in some tier. A PR merges on the first alone, so it is
-kept to minutes; the slow checks run once per landing or per release, and
-nobody waits on them.
+Every check runs in some tier. The first is the only one `develop` requires,
+so it is kept to minutes. The slow checks run once per landing or per release,
+never per PR into `develop`.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
-| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the order-parity baseline keys (`packages/compiler/test/ts7/order-parity-keys.test.ts`: every corpus program and fixture `order-parity.test.ts` knows has a recorded baseline); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs), which also checks the wasm-native `CLAIM_FLOOR` (`tests/harness/wasmnative-claim-floor.ts`) by translating every module the wasm lane claims; every test file the PR adds or modifies, whole; the diagnostics corpus (`tests/harness/diagnostics.test.ts`, about 20 s: every `tests/diagnostics` program refuses with its snapshotted named diagnostics), on every PR; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`, `packages/compiler/src/frontend/lowering/lowerer.ts` or `lowererb/`, or `packages/compiler/src/partial-class/` |
-| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`) | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
+| **PR** | every PR (into `develop` or `main`) | `ci-pr.yml` → `PR tier` | `pnpm lint`; `pnpm typecheck` (tsc `--noEmit`, compiler and CLI); the CI shard-list guard (`tests/harness/ci-shard-list.test.ts`); the order-parity baseline keys (`packages/compiler/test/ts7/order-parity-keys.test.ts`: every corpus program and fixture `order-parity.test.ts` knows has a recorded baseline); the wasm census (`wasm-differential.test.ts` with `SCRIPTC_WASM_REFUSALS=1`, split by case over 3 jobs), which also checks the wasm-native claim floor (the claims files naming `wasm-native`) by translating every module the wasm lane claims; every test file the PR adds or modifies, whole; the diagnostics corpus (`tests/harness/diagnostics.test.ts`, about 20 s: every `tests/diagnostics` program refuses with its snapshotted named diagnostics), on every PR; the part-registry tests (`packages/compiler/test/wasm-install-part*.test.ts`) when the PR touches `packages/compiler/src/backend/wasm/`, `packages/compiler/src/frontend/lowering/lowerer.ts` or `lowererb/`, or `packages/compiler/src/partial-class/` |
+| **Landing** | every push to `develop`; every PR into `main`; on demand | `ci-landing.yml` → `Landing tier` (required on `main`); `Full run` when started by hand on a branch other than `develop` | the full suite, `SCRIPTC_NO_CACHE=1 vitest run`, on Linux x64 with the toolchain of `scripts/cloud-setup.sh` (Node 24.18.1, clang 21.1.8, wasmtime 47), 3 shards |
 | **Release** | every push to `main` (promotion); nightly on `develop`; on demand; PRs that edit `ci-release.yml` | `ci-release.yml` → `Release tier`; `release.yml` publishes only a `main` commit this passed on | the Windows CLI smoke (path regressions, the Sandbox path row, a `--backend wasm` build run under Node, and the flagless native build's named SC3001 `wasm-native:target` refusal). No macOS jobs: see below |
 
 "Tests of what changed" in the PR tier means the PR's own test files plus the
@@ -210,11 +224,10 @@ never edits them: #452 reached `develop` that way. The diagnostics corpus runs
 on every PR for the same reason: nearly any compiler change can move one of its
 rows without editing it, and #628 broke three on `develop`. A change to source, a
 corpus program or a test helper with no test file of its own is covered by
-the census (wasm lane) and then by the landing tier (everything). If you want the full suite before opening the PR, run it
-on nico.
+the census (wasm lane) and then by the landing tier (everything).
 
-The census's wasm-native claim floor is the same `CLAIM_FLOOR` that
-`wasmnative-differential.test.ts` checks on landing (GH #631: #609 added
+The census's wasm-native claim floor is the same set (the claims files
+naming `wasm-native`) that `wasmnative-differential.test.ts` checks on landing (GH #631: #609 added
 claims to the wasm lane and not to it, and only `develop`'s landing run saw
 it). The wasm-native lane claims exactly the programs whose module wasm2c
 translates, so translating each claimed module in the census decides that
@@ -242,6 +255,18 @@ The sharded tiers run the suite in two steps per shard: file-sharded (vitest
 `CASE_SHARDED`. A file must never go through both, or two thirds of its cases
 silently never run; the shard-list guard keeps the lists complete.
 
+### The narrowing tables
+
+A PR whose change moves rows of `tests/narrowing/tables/` records only those
+rows: `pnpm narrowing run --changed > run.log` (or `--name <program>` for each
+program whose result it moves), then `pnpm narrowing record run.log`. That run
+takes seconds to minutes, not the 45-minute sweep of all 26,980 programs.
+`record` refuses a log that did not complete, a timeout, a mute or a new
+crash, and keeps every other row as it was. The whole tables keep a full sweep
+(`pnpm narrowing gate`) on `develop`: weekly and after a merge that moves rows,
+run by the master session on nico until a scheduled workflow does it. Details:
+[tests/narrowing/README.md](tests/narrowing/README.md).
+
 ### nico and `gate.sh`
 
 Heavy local runs still go to nico-top through `tsinter-tools/nico.sh`, never
@@ -257,8 +282,8 @@ two line up:
 
 So a red in a tier reproduces on nico with the matching stage or the failing
 file. Use nico for what CI doesn't give you quickly: iterating on your own
-rows, an early census or full run before opening a PR, bisecting a red
-`develop`, and the survey and real-app runs, which are in no tier.
+rows, bisecting a red `develop`, and a PR's own measurement (above). The
+survey and real-app runs are in no tier and never run per PR.
 
 ## Releases
 

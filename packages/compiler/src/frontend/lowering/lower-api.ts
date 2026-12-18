@@ -2,6 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
+import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
@@ -170,6 +171,10 @@ export interface LowererMode {
   /** Unit S125-J, M0: the failed share attempts by site, one map for every
    * arm round of a build (arm-failures.ts). */
   armFailures?: ArmFailures;
+  /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
+   * outside the program, whose throws reach a caller no walk can see
+   * (ir/thrown-unseen.ts). */
+  externalFns?: readonly string[];
   /** GH #171 (SEMANTICS.md S122): every narrowing the emitter checks (of a
    * class union, ir/class-unions.ts checksNarrowing) is a check that can
    * stop the program, so no fold drops one (exprs/operands.ts,
@@ -186,6 +191,9 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
+  /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
+   * for a subclass's keys, and the slots; this pass lowers with them. */
+  restKeys?: RestKeys | null;
   /** LowerOptions.narrowingAssert / narrowingOverlay: the analysis'
    * facts, for the emit passes only (discovery's IR is discarded). */
   narrowingFacts?: NarrowingFacts | null;
@@ -193,4 +201,7 @@ export interface LowererMode {
    * (narrowingAssert); without, only the checked residual is checked
    * (narrowingOverlay alone). */
   narrowingMarks?: boolean;
+  /** With narrowingFacts: the reads whose whole narrowed type is checked
+   * (narrowing-owed.ts). */
+  narrowingOwed?: ReadonlySet<ts.Node>;
 }

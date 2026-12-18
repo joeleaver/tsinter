@@ -6,6 +6,8 @@
 import { type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { PROM_F64, PROM_KIND, PROM_OBSERVED, PROM_PRE, PROM_REF, PROM_STATE } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
+import { UNDEF_UNION_TAG } from "../../undef.js";
+import { boxTag } from "../../unions.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -151,7 +153,8 @@ export const promiseAwaitedPart = {
       code.unreachable();
       return;
     }
-    const units: { inTag: number; outTag: number }[] = [];
+    const units: { inTag: number; global: number }[] = [];
+    const outArms = this.unionDef(outId).arms;
     for (const [i, arm] of inDef.arms.entries()) {
       if (i === e.promiseTag) continue;
       if (!isUnitType(arm)) throw new Error("%async.settledUnion over a non-unit sibling arm");
@@ -161,7 +164,11 @@ export const promiseAwaitedPart = {
         code.unreachable();
         return;
       }
-      units.push({ inTag: i, outTag });
+      units.push({ inTag: boxTag(inDef.arms, i), global: this.unions.unitGlobal(outArms, outTag) });
+    }
+    if (this.undefinedArmTag(ut.unionId) < 0) {
+      // undefined in a union with no arm for it (a missing array element, S119)
+      units.push({ inTag: UNDEF_UNION_TAG, global: this.unions.undefGlobal() });
     }
     const innerIsUnit = isUnitType(promArm.inner);
     const outArm = innerIsUnit ? 0 : this.unionArmStruct(outId, innerTag, e.loc);
@@ -183,9 +190,8 @@ export const promiseAwaitedPart = {
     if (innerIsUnit) {
       // A unit inner (`Promise<undefined>`) has no payload to read: the
       // settled value IS the interned instance for its result tag.
-      code.globalGet(this.unions.unitGlobal(innerTag));
+      code.globalGet(this.unions.unitGlobal(outArms, innerTag));
     } else {
-      code.i32Const(innerTag);
       const ok = this.emitSettledPayload(
         code,
         promArm.inner,
@@ -198,7 +204,7 @@ export const promiseAwaitedPart = {
         e.loc,
       );
       if (!ok) code.unreachable();
-      else code.structNew(outArm);
+      else this.emitSlotBox(code, outId, outArms, innerTag, outArm);
     }
     code.else_();
     for (const arm of units) {
@@ -207,7 +213,7 @@ export const promiseAwaitedPart = {
       code.i32Const(arm.inTag);
       code.i32Eq();
       this.openIfResult(baseRef);
-      code.globalGet(this.unions.unitGlobal(arm.outTag));
+      code.globalGet(arm.global);
       code.else_();
     }
     // No arm matched: a corrupted tag, loud like every other union

@@ -60,6 +60,12 @@ export interface IrModule {
   /** GH #191: the error-mirror helpers (class-views.ts buildErrorViews),
    * roots of reachability: the backend's error encoding calls them. */
   errViews?: { kind: string; get: string; set: string; keys: string };
+  /** GH #713: typeKey of a boxed function's result type -> the function
+   * lifting such a result to its live view (`(v: T) => jsval`), for the
+   * calls marked `viewResult` (view-results.ts). Roots of reachability: the
+   * backend's function thunks call them. Absent when no boxed function can
+   * answer such a call. */
+  viewResults?: Record<string, string>;
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module's boundary. Absent on every executable build. */
   wasmLib?: IrWasmLib;
@@ -212,6 +218,14 @@ export interface IrFunction {
    * variables received through the closure environment, in caps[] order.
    * Each is also listed in `locals` (with boxed: true); it is NOT a param. */
   captures?: IrParam[];
+  /** The function is the compiler's own adapter around another function
+   * value (a parameter or result conversion the program never wrote): the
+   * capture (a localId in `captures`, func-typed) holding the wrapped
+   * function. Every closure over it has that function's identity wherever
+   * functions are compared (===, Set and Map keys, includes, listener
+   * removal, a box in an `any`). Calls are unaffected. Never set on a
+   * function the program wrote, whatever it captures. */
+  adapterOf?: string;
   /** Async: the body runs on a fiber; `returnType` is the INNER type T (a
    * `return v` fulfills with v) while call sites receive Promise<T>. */
   async?: true;

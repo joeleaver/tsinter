@@ -1,5 +1,6 @@
 /* Destructuring declarations: the entry (lowerDestructuringDecl) and the
  * stdlib-global token destructure. */
+import { guardPatternKey } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { type Lowerer } from "../lowerer.js";
@@ -12,7 +13,8 @@ import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { builtinTokenUseOk } from "../exprs/builtin-tokens.js";
 import { isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf } from "../exprs/regex-groups.js";
 import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
-import { checkerStringSource, staticStringPattern, destructureNullishMessage, undefDestrCheck, patternKeyNameOf } from "./destructure-common.js";
+import { checkerStringSource, staticStringPattern, patternKeyNameOf } from "./destructure-common.js";
+import { destructureNullishMessage, undefDestrCheck } from "./destructure-nullish.js";
 import { isVarDeclared } from "./hoisting.js";
 import { enginePatternSpec } from "./jsval-patterns.js";
 
@@ -362,6 +364,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       L.unsupported("SC1031", decl.name, `var-declared patterns over the builtin global '${globalName}'`);
     }
     const srcT = L.typeOf(decl.initializer);
+    const guards: IrStmt[] = [];
     const binds: { name: ts.Identifier; token: string; alias: string | null; g: IrGlobal | undefined }[] = [];
     for (const el of decl.name.elements) {
       if (el.name === undefined) continue;
@@ -381,6 +384,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       if (propName === null) {
         L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
       }
+      guardPatternKey(L, prop, propName, guards);
       let token: string;
       let alias: string | null = null;
       if (globalName === "globalThis") {
@@ -437,7 +441,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       }
       binds.push({ name: el.name, token, alias, g });
     }
-    const out: IrStmt[] = [];
+    const out: IrStmt[] = guards;
     for (const b of binds) {
       const loc = locOf(b.name);
       const token: IrExpr = { kind: "strLit", value: b.token, type: STRING, loc };

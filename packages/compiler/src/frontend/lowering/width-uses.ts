@@ -6,6 +6,7 @@
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
+import type { Lowerer } from "./lowerer.js";
 import { PROTO_METHOD_FN } from "../types/proto-literal.js";
 
 /** A program function of any module: the entry's are bare names, every
@@ -21,7 +22,7 @@ export function programFn(cx: WidthCx, name: string): boolean {
 
 export function transparentCallee(cx: WidthCx, name: string): boolean {
   if (programFn(cx, name)) return true;
-  if (isCopyHelper(name) || TRANSPARENT_HELPER.test(name) || PASS_THROUGH.test(name)) return true;
+  if (isCopyHelper(name) || TRANSPARENT_HELPER.test(name) || PASS_THROUGH.test(name) || cx.L.otherKeys.has(name)) return true;
   return cx.classPrefixes.some((p) => name.startsWith(p));
 }
 
@@ -62,6 +63,14 @@ export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, 
 export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType & { kind: "func" })[] } {
   const memo = cx.refsMemo.get(tkey(t));
   if (memo) return memo;
+  const out = refsIn(cx.L, t);
+  cx.refsMemo.set(tkey(t), out);
+  return out;
+}
+
+/** refsOf's answer, unmemoized: also for code that runs before the pass
+ * (a conversion into a dynamic type that must not copy, other-key-answer.ts). */
+export function refsIn(L: Lowerer, t: IrType): { refs: IrType[]; fns: (IrType & { kind: "func" })[] } {
   const out = { refs: [] as IrType[], fns: [] as (IrType & { kind: "func" })[] };
   const seen = new Set<string>();
   const walk = (x: IrType): void => {
@@ -71,7 +80,7 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
     switch (x.kind) {
       case "record": {
         out.refs.push(x);
-        const s = cx.L.shapes.get(x.shapeId);
+        const s = L.shapes.get(x.shapeId);
         for (const f of s?.fields ?? []) walk(f.type);
         if (s?.indexValue) walk(s.indexValue);
         return;
@@ -82,7 +91,7 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
         // that its members are copied at the first crossing is S021's.
         return;
       case "union":
-        for (const a of cx.L.unions.get(x.unionId)?.arms ?? []) walk(a);
+        for (const a of L.unions.get(x.unionId)?.arms ?? []) walk(a);
         return;
       case "func":
         // A function's own parameter and result types are its thunk's
@@ -110,7 +119,6 @@ export function refsOf(cx: WidthCx, t: IrType): { refs: IrType[]; fns: (IrType &
     }
   };
   walk(t);
-  cx.refsMemo.set(tkey(t), out);
   return out;
 }
 
@@ -128,6 +136,26 @@ export function rootOf(cx: WidthCx, c: string): string {
   let info = cx.L.classes.get(c);
   while (info?.base) info = info.base;
   return info?.def.name ?? c;
+}
+
+/** Does this parent read a part (a field, an element) out of its child
+ * under `key`? */
+export function readsPart(cx: WidthCx, parent: Record<string, unknown>, key: string): boolean {
+  switch (parent["kind"]) {
+    case "recordGet":
+      return key === "obj" && !parent["spreadCopy"];
+    case "recordKeyGet":
+    case "fieldGet":
+      return key === "obj";
+    case "arrayGet":
+      return key === "arr";
+    case "call":
+      // `%rec.other(r, k)`, the read of a key that is not the one its type
+      // named (exprs/other-key.ts): its other argument is a string.
+      return key === "args" && cx.L.otherKeys.has(parent["callee"] as string);
+    default:
+      return false;
+  }
 }
 
 /** The use a parent of kind `pk` makes of its child under `key`. */
@@ -196,7 +224,7 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
       }
       if (PRINT_HELPER.test(callee)) return "print";
       if (KEYS_HELPER.test(callee)) return "keys";
-      if (ORDER_HELPER.test(callee)) return "read";
+      if (ORDER_HELPER.test(callee) || cx.L.otherKeys.has(callee)) return "read";
       return "other";
     }
     default:
@@ -308,7 +336,7 @@ export function dynUseAt(cx: WidthCx, i: number, consuming = false, self: unknow
     }
     case "libCall":
       // An element read or an iteration hands a part of the value on.
-      if (/^dyn\.(arrAt|iterLive|iterPack)$/.test(anc["fn"] as string)) return "other";
+      if (/^dyn\.(arrAt|delegateSrc|iterLive|iterPack)$/.test(anc["fn"] as string)) return "other";
       return DYN_READER.test(anc["fn"] as string) || PURE_LIB.test(anc["fn"] as string) ? "ro" : "other";
     case "dynInvoke":
       return key === "recv" && anc["method"] === "join" ? "ro" : "other";
@@ -331,7 +359,7 @@ export function typedOwnUseAt(cx: WidthCx, i: number, t: IrType): { ok: boolean;
   const [anc, key] = cx.stack[i]!;
   const ak = anc["kind"] as string;
   const elemFree = t.kind !== "array" || !hasRef(cx, t.elem);
-  if ((ak === "recordGet" && key === "obj" && !anc["spreadCopy"]) || (ak === "recordKeyGet" && key === "obj") || (ak === "fieldGet" && key === "obj") || (ak === "arrayGet" && key === "arr")) {
+  if (readsPart(cx, anc, key)) {
     return { ok: !hasRef(cx, anc["type"] as IrType) };
   }
   if ((ak === "recordSet" || ak === "fieldSet" || ak === "recordKeySet") && key === "obj") return { ok: true, stored: [anc["value"] as IrExpr] };
@@ -401,8 +429,7 @@ export function holderAt(cx: WidthCx, i: number): { key: string; list: unknown[]
   i = forwardFrom(cx, i);
   for (;;) {
     const [anc, key] = cx.stack[i]!;
-    const ak = anc["kind"];
-    const read = (ak === "recordGet" && key === "obj" && !anc["spreadCopy"]) || (ak === "recordKeyGet" && key === "obj") || (ak === "fieldGet" && key === "obj") || (ak === "arrayGet" && key === "arr");
+    const read = readsPart(cx, anc, key);
     if (!read || i === 0) break;
     i = forwardFrom(cx, i - 1);
   }
@@ -444,8 +471,7 @@ export function consumedAt(cx: WidthCx, i: number, t: IrType): boolean {
   let part = t;
   for (;;) {
     const [anc, key] = cx.stack[i]!;
-    const ak = anc["kind"];
-    const read = (ak === "recordGet" && key === "obj" && !anc["spreadCopy"]) || (ak === "recordKeyGet" && key === "obj") || (ak === "fieldGet" && key === "obj") || (ak === "arrayGet" && key === "arr");
+    const read = readsPart(cx, anc, key);
     if (!read) break;
     part = anc["type"] as IrType;
     if (!hasRef(cx, part)) return true;

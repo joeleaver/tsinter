@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/js-extends-poisoned-base.js"
+ ],
+ "diags": []
+}

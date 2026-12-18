@@ -2,6 +2,7 @@
 import { arrValues } from "../../dyn-array.js";
 import { DK, DYN_KIND } from "../layout.js";
 import { FN_METHODS } from "../names.js";
+import { emitConvFnStaticCallFence } from "../conv-fn-members.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame } from "./frame.js";
 
@@ -43,6 +44,8 @@ export function emitFnOwnCall(this: DynBuilder, f: InvokeFrame): void {
     throwNotFn();
     c.return_();
     c.end();
+    // GH #623: a static method of String or Number, not carried here.
+    emitConvFnStaticCallFence(this, c, method);
     c.end();
   }
 }

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2745-bom-string-literals.ts"
+ ],
+ "diags": []
+}

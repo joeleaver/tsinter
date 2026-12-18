@@ -31,6 +31,7 @@ import { dynBasePart } from "../src/backend/wasm/dynb/base.js";
 import { dynObjPart } from "../src/backend/wasm/dynb/obj.js";
 import { dynBuiltinMethodsPart } from "../src/backend/wasm/dynb/builtin-methods.js";
 import { dynForOfMapsPart } from "../src/backend/wasm/dynb/for-of-maps.js";
+import { dynIterCursorPart } from "../src/backend/wasm/dynb/iter-cursor.js";
 import { dynTypedUrlPart } from "../src/backend/wasm/dynb/typed-url.js";
 import { dynRegexPart } from "../src/backend/wasm/dynb/regex.js";
 import { dynLinkedObjectsPart } from "../src/backend/wasm/dynb/linked-objects.js";
@@ -56,6 +57,7 @@ import { dynErrorUserPart } from "../src/backend/wasm/dynb/error-user.js";
 import { dynObjWalkPart } from "../src/backend/wasm/dynb/obj-walk.js";
 import { dynAssignPart } from "../src/backend/wasm/dynb/assign.js";
 import { dynIterProtocolPart } from "../src/backend/wasm/dynb/iter-protocol.js";
+import { dynRestCopyPart } from "../src/backend/wasm/dynb/rest-copy.js";
 import { dynSpreadPart } from "../src/backend/wasm/dynb/spread.js";
 import { dynTypeCheckPart } from "../src/backend/wasm/dynb/type-check.js";
 import { dynErrorEncodingPart } from "../src/backend/wasm/dynb/error-encoding.js";
@@ -149,6 +151,7 @@ describe("the DynBuilder's parts", () => {
     ["dynObjPart", dynObjPart],
     ["dynBuiltinMethodsPart", dynBuiltinMethodsPart],
     ["dynForOfMapsPart", dynForOfMapsPart],
+    ["dynIterCursorPart", dynIterCursorPart],
     ["dynTypedUrlPart", dynTypedUrlPart],
     ["dynRegexPart", dynRegexPart],
     ["dynLinkedObjectsPart", dynLinkedObjectsPart],
@@ -174,6 +177,7 @@ describe("the DynBuilder's parts", () => {
     ["dynObjWalkPart", dynObjWalkPart],
     ["dynAssignPart", dynAssignPart],
     ["dynIterProtocolPart", dynIterProtocolPart],
+    ["dynRestCopyPart", dynRestCopyPart],
     ["dynSpreadPart", dynSpreadPart],
     ["dynTypeCheckPart", dynTypeCheckPart],
     ["dynErrorEncodingPart", dynErrorEncodingPart],

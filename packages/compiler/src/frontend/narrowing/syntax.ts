@@ -88,6 +88,15 @@ export function isDeclarationName(id: ts.Identifier): boolean {
   return false;
 }
 
+/** The symbol an identifier's value has: `{ x }`'s name is also the
+ * property's, whose symbol the checker answers at the name. */
+export function valueSymbolAt(checker: ts.TypeChecker, node: ts.Node): ts.Symbol | undefined {
+  const p = node.parent;
+  return p !== undefined && ts.isShorthandPropertyAssignment(p) && p.name === node
+    ? checker.getShorthandAssignmentValueSymbol(p)
+    : checker.getSymbolAtLocation(node);
+}
+
 export function isPropertyName(id: ts.Identifier): boolean {
   return ts.isPropertyAccessExpression(id.parent) && id.parent.name === id;
 }

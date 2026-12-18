@@ -11,7 +11,7 @@ import { BOOL, DYN, JSVAL, type IrExpr } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
-import { chainGuardedByQuestionDot, chainTailDot, insideHandledChain } from "./optional-chain.js";
+import { chainTailDot } from "./optional-chain.js";
 
 /** `expr` as the tail of a chain whose guarded receiver is a dynamic value,
  * lowered whole; null when it is no such tail. */
@@ -20,7 +20,7 @@ export function lowerDynChainTail(
 ): IrExpr | null {
   if (!L.sharedDynamic) return null;
   const dot = chainTailDot(L, expr);
-  if (dot === null) return null;
+  if (dot === null || memberCall(dot)) return null;
   const recvNode = dot.expression;
   const kind = L.mapTypeOf(L.typeOf(recvNode))?.kind;
   if (kind !== "dyn" && kind !== "jsval") return null;
@@ -33,7 +33,13 @@ export function lowerDynChainTail(
   return { kind: "optChain", id, receiver, body: L.jsvalIn(body, expr), type: JSVAL, loc };
 }
 
-type ChainStep = ts.PropertyAccessExpression | ts.ElementAccessExpression;
+type MemberStep = ts.PropertyAccessExpression | ts.ElementAccessExpression;
+type ChainStep = MemberStep | ts.CallExpression;
+
+/** Is `dot` the call of a member, `o.m?.()`? The callee's `this` is `o`,
+ * which a guarded value of `o.m` has lost: lowerOptionalChain has it. */
+const memberCall = (dot: ChainStep): boolean =>
+  ts.isCallExpression(dot) && (ts.isPropertyAccessExpression(dot.expression) || ts.isElementAccessExpression(dot.expression));
 
 /** `lower()`, with the receiver of the `?.` step `dot` read as `recv` and
  * its test passed. */
@@ -50,11 +56,11 @@ function insideGuard(L: Lowerer, dot: ChainStep, recv: IrExpr, lower: () => IrEx
 
 /** `delete x?.a.b`: `del()`, the delete of `target` over a dynamic value,
  * or true where the chain short-circuits before it. */
-export function lowerDynChainDelete(L: Lowerer, target: ChainStep, del: () => IrExpr): IrExpr {
+export function lowerDynChainDelete(L: Lowerer, target: MemberStep, del: () => IrExpr): IrExpr {
   const own = target.questionDotToken !== undefined && !L.chainHandled.has(target);
   const dot = own ? target : chainTailDot(L, target);
   const kind = dot === null ? undefined : L.mapTypeOf(L.typeOf(dot.expression))?.kind;
-  if (dot === null || (kind !== "dyn" && kind !== "jsval")) return del();
+  if (dot === null || memberCall(dot) || (kind !== "dyn" && kind !== "jsval")) return del();
   const loc = locOf(target);
   const t = L.declareHiddenLocal("%chain", JSVAL);
   const recv: IrExpr = { kind: "varRef", localId: t.id, type: JSVAL, loc };
@@ -73,12 +79,4 @@ export function lowerDynChainDelete(L: Lowerer, target: ChainStep, del: () => Ir
     type: BOOL,
     loc,
   };
-}
-
-/** Is `recv`, the receiver of a dynamic member read, the finished value of
- * a chain that may have short-circuited? The read then answers undefined
- * for undefined. Inside a guard whose test has passed it throws, as Node
- * does. */
-export function dynChainPending(L: Lowerer, recv: ts.Expression): boolean {
-  return chainGuardedByQuestionDot(recv) && !insideHandledChain(L, recv);
 }

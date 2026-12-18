@@ -7,8 +7,9 @@
 import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { jsonQuote } from "../../json.js";
-import { UNDEF_BOOL } from "../../undef.js";
+import { UNDEF_BOOL, UNDEF_UNION_TAG } from "../../undef.js";
 import { I32 } from "../../module.js";
+import { boxTag } from "../../unions.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -103,7 +104,7 @@ export const jsonWritePart = {
       // undefined serializes as null here (an array element; a record
       // field holding it was dropped by its caller).
       c.localGet(0);
-      this.emitIsUndefOnStack(t, c, this.wlocal(w, I32));
+      this.emitIsUndefOnStack(t, c);
       c.ifVoid();
       this.pushStrLitInto(c, "null");
       c.call(json.jbPuts());
@@ -278,14 +279,14 @@ export const jsonWritePart = {
           if (udrop) {
             c.localGet(0);
             c.structGet(info.struct, slot);
-            this.emitIsUndefOnStack(f.type, c, this.wlocal(w, I32));
+            this.emitIsUndefOnStack(f.type, c);
             c.i32Eqz();
             c.ifVoid();
           } else if (utag >= 0) {
             c.localGet(0);
             c.structGet(info.struct, slot);
             c.structGet(this.unions.base(), 0);
-            c.i32Const(utag);
+            c.i32Const(UNDEF_UNION_TAG);
             c.i32Ne();
             c.ifVoid();
           }
@@ -384,13 +385,13 @@ export const jsonWritePart = {
             // Unit U (SEMANTICS.md S119): an overflow value holding its
             // slot's undefined drops, as `{a: undefined}` does in Node.
             c.localGet(oval);
-            this.emitIsUndefOnStack(ovfType, c, this.wlocal(w, I32));
+            this.emitIsUndefOnStack(ovfType, c);
             c.i32Eqz();
             c.ifVoid();
           } else if (ovfUtag >= 0) {
             c.localGet(oval);
             c.structGet(this.unions.base(), 0);
-            c.i32Const(ovfUtag);
+            c.i32Const(UNDEF_UNION_TAG);
             c.i32Ne();
             c.ifVoid();
           }
@@ -501,7 +502,7 @@ export const jsonWritePart = {
         for (let i = 0; i < def.arms.length; i++) {
           const arm = def.arms[i]!;
           c.localGet(tag);
-          c.i32Const(i);
+          c.i32Const(boxTag(def.arms, i));
           c.i32Eq();
           c.ifVoid();
           if (arm.kind === "nullT") {

@@ -166,7 +166,7 @@ test("two DISTINCT tuple shapes' adapters both unwrap through the ONE universal 
 
 test("zero-bases edge, execution-pinned: a module with .off()/.listenerCount(fn) but NO listeners()/rawListeners() call site anywhere still finalizes a valid (identity) universal unwrap", async () => {
   // Never calls .listeners()/.rawListeners() at all — universalUnwrapFn
-  // is referenced (by removeLast, through .off()) but universalUnwrapBases
+  // is referenced (by removeLast, through .off()) but fnAdapterBases
   // stays EMPTY. Board #20's own class (declared-but-unfinalized = invalid
   // wasm) wearing the deferred-setBody costume: this must instantiate AND
   // actually remove by identity, not merely pass WebAssembly.validate

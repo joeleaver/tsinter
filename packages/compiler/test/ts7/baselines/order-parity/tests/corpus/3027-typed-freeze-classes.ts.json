@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3027-typed-freeze-classes.ts"
+ ],
+ "diags": []
+}

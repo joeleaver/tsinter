@@ -179,6 +179,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
 
   readonly dynFnSigIds = new Map<string, number>();
   readonly dynFnThunks = new Map<string, number>();
+  /** GH #713: the view request, the callee closure it names (dyn/view-request.ts). */
+  viewRequestG: number | null = null;
   readonly dynFnDirects = new Map<string, { type: number; thunk: number } | null>();
   readonly dynFnBoxes = new Map<string, number>();
   readonly dynFnAdapters = new Map<string, { fn: number; env: number }>();
@@ -306,6 +308,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
   nativeMethodPlaceholderFns = new Map<string, number>();
   ctorGetFns = new Map<string, number>();
   ctorPlaceholderFns = new Map<string, number>();
+  /** The built-in constructors among them (SIG -2), by name. */
+  builtinCtorBoxes = new Map<string, number>();
   convThunks = new Map<string, number>();
   readIc: ReadIc | null = null;
   callIcInst: CallIc | null = null;

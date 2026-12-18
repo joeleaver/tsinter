@@ -10,7 +10,9 @@
  *   once-*    receivers, keys and arguments evaluate once and in order;
  *   delete-*  a delete at the end of a chain;
  *   text-*    V8's spelling of a chain in its messages;
- *   json-652  GH #652: a JSON.parse'd array read past its end. */
+ *   json-*    a JSON.parse'd array read past its end (GH #652), its elements
+ *             typed as records and unions of records;
+ *   call-*    the tail after an optional call of a dynamic value. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -73,6 +75,27 @@ t(() => ((x?.a)).b.nope()); t(() => (x?.a)?.nope()); t(() => x!.a!.nope()); t(()
     src: `t(() => [...full?.zz]); t(() => [...full?.a.b.zz]); t(() => [...full.a?.zz]); t(() => [...(full?.a).zz]); t(() => [...full?.z?.l.slice(1)]); t(() => [...full.a.zz]); t(() => [...full?.l].length);`,
   },
   { id: "json-652", src: `type O = { b?: { n: number } }; const j = JSON.parse('[{}]') as O[]; t(() => j[1]?.b!.n); t(() => j[1]?.b); t(() => j[0]?.b); t(() => j[0]?.b!.n);` },
+  {
+    id: "json-unions",
+    src: `type R = { v: number[]; on: boolean } | { v: null; on: boolean }; type S = { v: number } | { v: string }; type O = { v: number };
+const r1: R = { v: [1], on: true }; const s1: S = { v: 1 }; const o1: O = { v: 7 };
+type B = { b?: R; s?: S; o?: O; m?: Record<string, S> };
+const j = JSON.parse('[{"b":{"v":[1],"on":true},"s":{"v":"q"},"o":{"v":3}},{}]') as B[];
+for (const i of [0, 1, 2]) { t(() => j[i]?.b!.v); t(() => j[i]?.s!.v); t(() => j[i]?.b!.on); t(() => j[i]?.o!.v); t(() => j[i]?.m!["z"]!.v); }
+const parse = (s: string): B | null => JSON.parse(s) as B | null;
+for (const s of ["null", "{}", '{"s":{"v":1}}']) { t(() => parse(s)?.s!.v); t(() => parse(s)?.b!.v); }
+const y: any = JSON.parse('{"s":{"v":1}}'); const z: any = undefined;
+t(() => (y?.s as S | undefined)!.v); t(() => z?.s.v); t(() => y?.t!.v); t(() => (z?.s as S | undefined)!.v);`,
+  },
+  {
+    id: "call-optional",
+    src: `const go = (x: any): void => {
+t(() => x?.()); t(() => x?.().v); t(() => x?.().v.w); t(() => x?.()!.v); t(() => x?.()["v"]); t(() => x?.().v.toFixed(1)); t(() => x?.()?.v.w); t(() => x?.().v?.w); t(() => (x?.()).v); t(() => x?.().v ?? 'd'); t(() => delete x?.().v);
+};
+go(undefined); go(null); go(() => undefined); go(() => null); go(() => ({ v: 1 })); go(() => ({})); go(5);
+for (const x of [undefined, (p: any) => ({ q: p }), () => undefined] as any[]) { t(() => g('r', x)?.(g('p', 1)).q[g('k', 'z')]); console.log(log.join()); log.length = 0; }
+const m = (o: any): void => { t(() => (o.m)?.().v); }; m({}); m({ m: () => undefined }); m({ m: () => ({ v: 1 }) });`,
+  },
 ] satisfies Row[]).map((r) => ({ ...r, src: PRE + r.src }));
 
 for (const backend of ["wasm", "wasm-native"] as const) {

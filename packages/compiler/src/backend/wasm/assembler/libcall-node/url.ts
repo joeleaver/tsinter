@@ -53,7 +53,7 @@ export const libcallUrlPart = {
         code.localGet(d);
         code.refIsNull();
         this.openIfResult(this.unions.baseRef());
-        code.globalGet(this.unions.unitGlobal(nullTag));
+        code.globalGet(this.unions.unitGlobal(this.unionDef(e.type.unionId).arms, nullTag));
         code.else_();
         code.i32Const(valueTag);
         code.localGet(d);
@@ -136,7 +136,7 @@ export const libcallUrlPart = {
         code.localGet(d);
         code.refIsNull();
         this.openIfResult(this.unions.baseRef());
-        code.globalGet(this.unions.unitGlobal(nullTag));
+        code.globalGet(this.unions.unitGlobal(this.unionDef(e.type.unionId).arms, nullTag));
         code.else_();
         code.i32Const(valueTag);
         code.localGet(d);

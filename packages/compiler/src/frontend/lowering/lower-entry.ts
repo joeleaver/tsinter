@@ -7,11 +7,14 @@ import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
-import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
+import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
+import { uncheckedReads } from "./narrowing-owed.js";
+import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
-import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";
+import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
+import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -89,11 +92,12 @@ export function lowerToIr(
     }
   }
   for (;;) {
-    let back: ts.Node[] = [];
+    let back: PutBack = new Map();
     try {
-      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
-      if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
-      if (back.length === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
+      const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
+      if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
+      if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
       narrowing.dispose();
     }
@@ -107,7 +111,7 @@ function lowerSetUp(
   moduleOrder: ts.SourceFile[],
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
-): LowerResult {
+): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
   // The one dynamic world (units U1a/U1b): `any`, `unknown` and `object`
@@ -136,20 +140,28 @@ function lowerSetUp(
     let classUnionChecks = false;
     let extrasLive: ReadonlySet<string> = new Set();
     let keyedLive: ReadonlySet<string> = new Set();
+    // GH #307 (rest-keys.ts): the slots the last pass's object rests asked
+    // for, the pass lowered with none, and how many passes had some.
+    let restKeys: RestKeys | null = null;
+    let restBase: ArmPass | null = null;
+    let restRounds = 0;
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
         classUnionChecks,
         extrasLive,
         keyedLive,
+        restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
+        narrowingOwed: narrowing.owed,
         sharedDynamic,
         startupCrash,
         dynArmSites,
         noSpec,
         exactSites,
         armFailures,
+        externalFns: options.libRoots ?? [],
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
@@ -191,11 +203,20 @@ function lowerSetUp(
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
       const ok = r.module !== null && (!took || validateModule(r.module).length === 0);
-      return { emit: l, result: r, ok };
+      const built: ArmPass = { emit: l, result: r, ok };
+      const step: RestKeyStep = restKeyRound(l, r, restKeys, restBase?.result ?? null, restRounds);
+      if ("again" in step) {
+        restBase ??= built;
+        restKeys = step.again;
+        restRounds++;
+        continue;
+      }
+      return step.done === "base" ? restBase! : built;
     }
   };
   const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
-  if (options.coverage !== true) return result;
+  const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
+  if (options.coverage !== true) return { result, unchecked };
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
     remainder: true,
@@ -214,5 +235,5 @@ function lowerSetUp(
     [emit.runtimeFences, remainder.runtimeFences],
     [...result.diagnostics, ...rem.diagnostics],
   );
-  return { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } };
+  return { unchecked, result: { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } } };
 }

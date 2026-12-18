@@ -3,7 +3,7 @@
  * wrappers. Board
  * #85 covers the PURE arity-drop subset (arityWiden) separately in
  * board85-arity-widen.test.ts; this file is everything funcCoerceAdapter
- * STILL mints a real wrapper for (identityOriginal makes the mint
+ * STILL mints a real wrapper for (adapterOf makes the mint
  * identity-transparent without changing calling behavior at all).
  *
  * PROVENANCE, PER-CELL (89-D3's own directive: port with attribution).
@@ -491,7 +491,7 @@ test("board #89 P10: immortal-original — wrapper's true original is a top-leve
 });
 
 /* ══════════════════════════════════════════════════════════════════════
- * BUILDER-LEVEL — P11: the validator guard on identityOriginal. The
+ * BUILDER-LEVEL — P11: the validator guard on adapterOf. The
  * lowering can only ever produce the VALID shape (funcCoerceAdapter
  * always sets "f.0" on a single func-typed capture), so both refusal
  * branches are UNREACHABLE from real source — the force-emit-what-the-
@@ -502,7 +502,7 @@ test("board #89 P10: immortal-original — wrapper's true original is a top-leve
 const P11_LOC = { file: "t.ts", start: 0, end: 0 };
 const P11_FN_TYPE = { kind: "func" as const, params: [F64], ret: { kind: "void" as const } };
 
-function p11ModuleWith(identityOriginal: string | undefined): IrModule {
+function p11ModuleWith(adapterOf: string | undefined): IrModule {
   return {
     irVersion: 3,
     sourceFile: "t.ts",
@@ -516,6 +516,7 @@ function p11ModuleWith(identityOriginal: string | undefined): IrModule {
           { localId: "f.0", name: "f", type: P11_FN_TYPE },
           { localId: "n.0", name: "n", type: F64 },
         ],
+        ...(adapterOf === undefined ? {} : { adapterOf }),
         locals: [
           { id: "f.0", name: "f", type: P11_FN_TYPE, mutable: false, boxed: true },
           { id: "n.0", name: "n", type: F64, mutable: false, boxed: true },
@@ -538,7 +539,6 @@ function p11ModuleWith(identityOriginal: string | undefined): IrModule {
               kind: "closure",
               fnName: "impl",
               captures: ["f.0", "n.0"],
-              ...(identityOriginal === undefined ? {} : { identityOriginal }),
               type: P11_FN_TYPE,
               loc: P11_LOC,
             },
@@ -551,24 +551,24 @@ function p11ModuleWith(identityOriginal: string | undefined): IrModule {
   };
 }
 
-function p11IdentityErrors(identityOriginal: string | undefined): string[] {
-  return validateModule(p11ModuleWith(identityOriginal))
+function p11IdentityErrors(adapterOf: string | undefined): string[] {
+  return validateModule(p11ModuleWith(adapterOf))
     .map((e) => e.message)
-    .filter((m) => m.includes("identityOriginal"));
+    .filter((m) => m.includes("adapterOf"));
 }
 
-test("board #89 P11a (control): identityOriginal naming a func-typed capture validates clean", () => {
+test("board #89 P11a (control): adapterOf naming a func-typed capture validates clean", () => {
   expect(p11IdentityErrors("f.0")).toEqual([]);
 });
 
-test("board #89 P11b: identityOriginal naming a non-func-typed capture refuses", () => {
+test("board #89 P11b: adapterOf naming a non-func-typed capture refuses", () => {
   expect(p11IdentityErrors("n.0")).toEqual([expect.stringContaining("is not func-typed")]);
 });
 
-test("board #89 P11c: identityOriginal naming something that is not a capture at all refuses", () => {
+test("board #89 P11c: adapterOf naming something that is not a capture at all refuses", () => {
   expect(p11IdentityErrors("zzz.0")).toEqual([expect.stringContaining("is not one of its own captures")]);
 });
 
-test("board #89 P11d (control): identityOriginal absent validates clean", () => {
+test("board #89 P11d (control): adapterOf absent validates clean", () => {
   expect(p11IdentityErrors(undefined)).toEqual([]);
 });

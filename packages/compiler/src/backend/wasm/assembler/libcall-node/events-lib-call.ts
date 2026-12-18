@@ -265,7 +265,7 @@ export const libcallEventsPart = {
           adapterResults = [r];
         }
         const N = adapterParams.length;
-        const adapterBase = this.listenerAdapterBase(elemClosPair.clos, elemClosPair.fn);
+        const adapterBase = this.fnAdapterBase(elemClosPair.clos, elemClosPair.fn);
         const adapters: { prefixClos: number; adapterFn: number }[] = [];
         for (let k = N - 1; k >= 0; k--) {
           const prefixPair = this.closPairFor(adapterParams.slice(0, k), adapterResults);

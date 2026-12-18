@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/isarray-narrowed.ts"
+ ],
+ "diags": []
+}

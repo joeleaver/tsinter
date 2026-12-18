@@ -43,9 +43,8 @@ export const recordKeyedAccessPart = {
         fail();
         return;
       }
-      c.i32Const(tag);
       pushRaw();
-      this.emitArmBox(c, t.unionId, def.arms, tag, st);
+      this.emitSlotBox(c, t.unionId, def.arms, tag, st);
       return;
     }
     throw new Error(`emitter bug: keyed read cannot surface ${typeKey(vt)} as ${typeKey(t)}`);
@@ -124,8 +123,8 @@ export const recordKeyedAccessPart = {
     // union's interned unit instance, or a trap — never a throw.
     if (t.kind === "dyn") {
       c.globalGet(this.dyn.undefinedGlobal());
-    } else if (t.kind === "union" && this.undefinedArmTag(t.unionId) >= 0) {
-      c.globalGet(this.unions.unitGlobal(this.undefinedArmTag(t.unionId)));
+    } else if (t.kind === "union") {
+      c.globalGet(this.unions.undefGlobal());
     } else if (this.undefSlots) {
       // Unit U (SEMANTICS.md S119): the plain slot's own undefined —
       // Node's answer for a key the record does not have.

@@ -1,9 +1,9 @@
 /* for-of over dynamic values and island (JS engine) iterables. */
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
-import { dynUndefinedExpr } from "../binding-types.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, VOID } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { dynWalk, lowerGuardedWalk } from "./dynamic-walk.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { forOfVarTarget } from "./hoisting.js";
 
@@ -25,12 +25,15 @@ import { forOfVarTarget } from "./hoisting.js";
    * stories don't carry over mechanically). IteratorClose on early exit
    * (break/return out of a partial iteration calling it.return()) is NOT
    * run — a divergence only a custom island iterator with a return()
-   * method can observe. */
+   * method can observe. The one-world lanes have no such iterator: there
+   * the value takes lowerForOfDyn's walk, which closes. */
   /** For-of over a CHECKED-DYNAMIC iterable: a dyn ARRAY is walked
    * itself (dyn.iterLive, GH #119) — the hidden index loop re-reads its
    * length every step and each element live, Node's ArrayIterator walk,
-   * so body pushes extend the loop and pops end it early. Every other
-   * source packs ONCE through the spread walk (dyn.iterPack — strings by
+   * so body pushes extend the loop and pops end it early. An untyped Map
+   * is walked live too, and an instance of an iterable class through its
+   * own iterator, closed as Node closes it (GH #655, dynamic-walk.ts).
+   * Every other source packs ONCE through the spread walk (dyn.iterPack — strings by
    * code point, bytes by byte; a WRAPPED engine value drains through the
    * ENGINE's own iterator protocol via the iter_drain arm, so
    * generators/Maps/Sets step exactly once like Node; every other kind
@@ -61,28 +64,10 @@ import { forOfVarTarget } from "./hoisting.js";
 
   export function lowerForOfDyn(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr, labels?: string[], arrayEntries = false): IrStmt {
     const loc = locOf(stmt);
-    const head = stmt.expression;
-    // V8's for-of CallPrinter spellings (forOfSpelling).
-    const headText = (e: ts.Expression): string | null => {
-      if (ts.isIdentifier(e)) return e.text;
-      if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && ts.isIdentifier(e.name)) {
-        const base = headText(e.expression);
-        return base !== null ? `${base}.${e.name.text}` : null;
-      }
-      return null;
-    };
-    const headName = headText(head);
-    const calleeName = ts.isCallExpression(head) ? headText(head.expression) : null;
-    const spell =
-      headName !== null
-        ? `${headName} is not iterable`
-        : calleeName !== null
-          ? `${calleeName} is not a function or its return value is not iterable`
-          : "";
+    const spell = forOfSpelling(stmt.expression);
     const pack = L.declareHiddenLocal("%dofpack", DYN);
     const idx = L.declareHiddenLocal("%dofi", F64);
     idx.mutable = true;
-    const packRef = (): IrExpr => ({ kind: "varRef", localId: pack.id, type: DYN, loc });
     const iRef = (): IrExpr => ({ kind: "varRef", localId: idx.id, type: F64, loc });
     // GH #183/#185: an untyped Map is walked LIVE (dyn.iterLive answers the
     // Map itself; arrLen/arrAt read its table each step, a deleted slot
@@ -180,7 +165,6 @@ import { forOfVarTarget } from "./hoisting.js";
           L.unsupported("SC1031", decl.name);
         }
       }
-      const body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
       const entriesGuard: IrStmt[] = [];
       if (isArrL !== null) {
         const recvL = L.declareHiddenLocal("%dofrecv", DYN);
@@ -188,53 +172,20 @@ import { forOfVarTarget } from "./hoisting.js";
         iterable = { kind: "varRef", localId: recvL.id, type: DYN, loc };
         entriesGuard.push({ kind: "varDecl", localId: isArrL.id, init: { kind: "dynTest", test: "array", value: iterable, type: BOOL, loc } as IrExpr, loc });
       }
+      const walk = lowerGuardedWalk(L, () => L.lowerScopedBlock(stmt.statement), labels, loc, (body, walkLabels, guard) =>
+        dynWalk(
+          { pack: pack.id, idx: idx.id, raw: rawLocal.id },
+          { kind: "libCall", fn: "dyn.iterLive", args: [iterable, { kind: "strLit", value: spell, type: STRING, loc }], type: DYN, loc },
+          [...binds, ...body],
+          loc,
+          walkLabels,
+          guard,
+        ));
       return {
         kind: "block",
         body: [
           ...entriesGuard,
-          {
-            kind: "varDecl",
-            localId: pack.id,
-            init: {
-              kind: "libCall",
-              fn: "dyn.iterLive",
-              args: [iterable, { kind: "strLit", value: spell, type: STRING, loc }],
-              type: DYN,
-              loc,
-            },
-            loc,
-          },
-          {
-            kind: "for",
-            init: { kind: "varDecl", localId: idx.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
-            cond: {
-              kind: "bin",
-              op: "<",
-              left: iRef(),
-              right: { kind: "libCall", fn: "dyn.arrLen", args: [packRef()], type: F64, loc },
-              type: BOOL,
-              loc,
-            },
-            update: {
-              kind: "assign",
-              localId: idx.id,
-              value: { kind: "bin", op: "+", left: iRef(), right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc },
-              loc,
-            },
-            body: [
-              { kind: "varDecl", localId: rawLocal.id, init: { kind: "libCall", fn: "dyn.arrAt", args: [packRef(), iRef()], type: DYN, loc }, loc },
-              {
-                kind: "if",
-                cond: { kind: "libCall", fn: "dyn.iterHole", args: [rawRef()], type: BOOL, loc },
-                then: [],
-                else_: [...binds, ...body],
-                loc,
-              },
-            ],
-            ...(labels && { labels }),
-            loc,
-          },
-          { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.iterDone", args: [packRef()], type: VOID, loc }, loc },
+          ...walk,
         ],
         loc,
       };
@@ -262,16 +213,11 @@ import { forOfVarTarget } from "./hoisting.js";
     const rLocal = L.declareHiddenLocal("%vofr", JSVAL);
     const itRef: IrExpr = { kind: "varRef", localId: itLocal.id, type: JSVAL, loc };
     const rRef: IrExpr = { kind: "varRef", localId: rLocal.id, type: JSVAL, loc };
-    // An island value the checker types as an ARRAY (`any[]` IS the
-    // island array — SEMANTICS.md S014's unit-H amendment): an engine
-    // Array iterates as ArrayIterator does — the LIVE length and element
-    // read per step, so a body push extends the walk exactly as in Node —
-    // with no iterator object on any lane; a value that is not an Array
-    // at run time (the type lied) drains through the checked-dynamic
-    // pack (the engine's own protocol on the native lanes).
     // The one-world lanes have no engine iterator: every island source
-    // takes this walk (a non-Array drains through the checked-dynamic pack,
-    // the for-of the default build ran for these values).
+    // takes the walk lowerForOfDyn does over the same value (dynWalk: an
+    // array, an untyped Map and a class instance's own iterator live).
+    // Beside the engine, so does a value the checker types as an ARRAY
+    // (`any[]` IS the island array — SEMANTICS.md S014's unit-H amendment).
     const arrayMode = L.sharedDynamic || L.checker.isArrayType(L.typeOf(stmt.expression)) || L.checker.isTupleType(L.typeOf(stmt.expression));
     const valueOf: IrExpr = arrayMode ? rRef : { kind: "jsOp", op: "getProp", name: "value", args: [rRef], type: JSVAL, loc };
     L.scopes.push(new Map());
@@ -296,94 +242,33 @@ import { forOfVarTarget } from "./hoisting.js";
       } else {
         L.unsupported("SC1031", decl.name);
       }
-      const body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
       if (arrayMode) {
-        const srcL = L.declareHiddenLocal("%vofsrc", JSVAL);
-        const isArrL = L.declareHiddenLocal("%vofarr", BOOL);
         const packL = L.declareHiddenLocal("%vofpack", DYN);
         const iL = L.declareHiddenLocal("%vofi", F64);
         iL.mutable = true;
-        const src: IrExpr = { kind: "varRef", localId: srcL.id, type: JSVAL, loc };
-        const isArr: IrExpr = { kind: "varRef", localId: isArrL.id, type: BOOL, loc };
-        const pack: IrExpr = { kind: "varRef", localId: packL.id, type: DYN, loc };
-        const i: IrExpr = { kind: "varRef", localId: iL.id, type: F64, loc };
-        const asDyn: IrExpr = { kind: "dynFromJsval", value: src, type: DYN, loc };
+        const rawL = L.declareHiddenLocal("%vofraw", DYN);
+        const raw: IrExpr = { kind: "varRef", localId: rawL.id, type: DYN, loc };
         return {
           kind: "block",
-          body: [
-            { kind: "varDecl", localId: srcL.id, init: iterable, loc },
-            { kind: "varDecl", localId: isArrL.id, init: { kind: "dynTest", test: "array", value: asDyn, type: BOOL, loc }, loc },
-            {
-              kind: "varDecl",
-              localId: packL.id,
-              init: {
-                kind: "ternary",
-                cond: isArr,
-                then: dynUndefinedExpr(loc),
-                else_: { kind: "libCall", fn: "dyn.iterPack", args: [asDyn, { kind: "strLit", value: forOfSpelling(stmt.expression), type: STRING, loc }], type: DYN, loc },
+          body: lowerGuardedWalk(L, () => L.lowerScopedBlock(stmt.statement), labels, loc, (body, walkLabels, guard) =>
+            dynWalk(
+              { pack: packL.id, idx: iL.id, raw: rawL.id },
+              {
+                kind: "libCall",
+                fn: "dyn.iterLive",
+                args: [{ kind: "dynFromJsval", value: iterable, type: DYN, loc }, { kind: "strLit", value: forOfSpelling(stmt.expression), type: STRING, loc }],
                 type: DYN,
                 loc,
               },
+              [{ kind: "varDecl", localId: rLocal.id, init: { kind: "jsMarshal", value: raw, type: JSVAL, loc }, loc }, ...binds, ...body],
               loc,
-            },
-            {
-              kind: "for",
-              init: { kind: "varDecl", localId: iL.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
-              cond: {
-                kind: "bin",
-                op: "<",
-                left: i,
-                right: {
-                  kind: "ternary",
-                  cond: isArr,
-                  then: {
-                    kind: "jsExit",
-                    value: { kind: "jsOp", op: "getProp", name: "length", args: [src], type: JSVAL, loc },
-                    type: F64,
-                    loc,
-                  },
-                  else_: { kind: "libCall", fn: "dyn.arrLen", args: [pack], type: F64, loc },
-                  type: F64,
-                  loc,
-                },
-                type: BOOL,
-                loc,
-              },
-              update: {
-                kind: "assign",
-                localId: iL.id,
-                value: { kind: "bin", op: "+", left: i, right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc },
-                loc,
-              },
-              body: [
-                {
-                  kind: "varDecl",
-                  localId: rLocal.id,
-                  init: {
-                    kind: "ternary",
-                    cond: isArr,
-                    then: { kind: "jsOp", op: "getIdx", args: [src, { kind: "jsMarshal", value: i, type: JSVAL, loc }], type: JSVAL, loc },
-                    else_: {
-                      kind: "jsMarshal",
-                      value: { kind: "libCall", fn: "dyn.arrAt", args: [pack, i], type: DYN, loc },
-                      type: JSVAL,
-                      loc,
-                    },
-                    type: JSVAL,
-                    loc,
-                  },
-                  loc,
-                },
-                ...binds,
-                ...body,
-              ],
-              ...(labels && { labels }),
-              loc,
-            },
-          ],
+              walkLabels,
+              guard,
+            )),
           loc,
         };
       }
+      const body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
       return {
         kind: "block",
         body: [

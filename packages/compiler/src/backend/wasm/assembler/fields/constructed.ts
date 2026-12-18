@@ -234,12 +234,18 @@ export class AssemblerConstructed {
   readonly viewIntegLive!: boolean;
   /** SEMANTICS.md S161: some record view carries inherited keys. */
   readonly viewInhLive!: boolean;
+  /** GH #655: some class reachable through a dynamic value has a
+   * `[Symbol.iterator]` (it answers the key ITER_PROBE). */
+  readonly iterCursorsLive!: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
   readonly accessorsLive!: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */
   readonly objCreateLive!: boolean;
   /** Units U3 + U4 (objmodel.ts): the module reaches an object-model op. */
   readonly objModelLive!: boolean;
+  /** A typed closure can be an adapter that names the function it wraps
+   * (a closure over an `adapterOf` function, or an arityWiden). */
+  readonly fnAdaptersLive!: boolean;
   readonly globalBoxLive!: boolean;
   /** Unit A2: the module builds an island tag call's strings array. */
   readonly tplLive!: boolean;

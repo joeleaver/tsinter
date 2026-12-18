@@ -106,3 +106,18 @@ console.log(chainSubUnion(1));
 // Multi-step chains over RECORD tails compile now — the undefined-armed
 // receiver's keyed-read JOIN answers the short-circuit (corpus 1541);
 // `o?.inner.size ?? 0` is no longer a fence.
+
+// A member a record union's arms type differently reads as their join,
+// `null` on one arm included (corpus 3226/3227). One class arm beside a
+// record has no such read, and a pattern still needs one shared type.
+class Rows {
+  rows: number[] = [1];
+}
+function mkRows(b: boolean): Rows | { rows: null } {
+  return b ? new Rows() : { rows: null };
+}
+console.log(mkRows(true).rows === null);
+function mkNullArm(b: boolean): { rows: number[] } | { rows: null } {
+  return b ? { rows: [1] } : { rows: null };
+}
+const { rows: joined } = mkNullArm(true);

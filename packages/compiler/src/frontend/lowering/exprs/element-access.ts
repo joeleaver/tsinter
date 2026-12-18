@@ -33,8 +33,8 @@ import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
 import { armKeyedRead } from "../dyn-arm-keyed.js";
 import { arrayUnionAt, arrayUnionGet, arrayUnionLength } from "./array-union.js";
 import { bindOnce } from "./operands.js";
-import { dynChainPending, lowerDynChainTail } from "./dyn-chain.js";
-import { chainTailClaimed, chainGuardedByQuestionDot } from "./optional-chain.js";
+import { lowerDynChainTail } from "./dyn-chain.js";
+import { chainTailClaimed, chainPending } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
 import { undefIndexRecv } from "./undef-guards.js";
 import { isArrayLikeMember } from "../island/detect.js";
@@ -157,7 +157,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
           const recv = asDynOperand(L.lowerExpr(expr.expression));
           const key = recv.type.kind === "dyn" ? symbolKeyOf(L, expr.argumentExpression) : null;
           if (key !== null) {
-            const opt = dynChainPending(L, expr.expression);
+            const opt = chainPending(L, expr.expression);
             return L.maybeNarrow(
               checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recv, type: DYN, loc: locOf(expr) }),
               expr,
@@ -207,7 +207,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
             ? { kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }
             : null;
       if (key) {
-        const opt = dynChainPending(L, expr.expression);
+        const opt = chainPending(L, expr.expression);
         return L.maybeNarrow(
           checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recv, type: DYN, loc: locOf(expr) }),
           expr,
@@ -317,7 +317,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
               ? { kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }
               : null;
         if (key) {
-          const opt = dynChainPending(L, expr.expression);
+          const opt = chainPending(L, expr.expression);
           return L.maybeNarrow(
             checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: obj, type: DYN, loc: locOf(expr) }),
             expr,
@@ -344,12 +344,14 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     if (receiverIr?.kind === "union") {
       const value = L.lowerExpr(expr.expression);
       if (value.type.kind === "union") {
-        // A union of arrays: the arm the value holds answers. Under an
-        // earlier `?.` a unit arm is the chain's undefined, not Node's
-        // TypeError: the refusal below stands.
+        // A chain's finished value has lost which step its undefined came
+        // from: the read is the chain's tail (lowerUnionProperty's rule).
+        if (L.unions.get(value.type.unionId)?.arms.some(isUnitType) && chainPending(L, expr.expression)) return L.lowerOptionalChain(expr);
+        // A union of arrays: the arm the value holds answers, and a unit
+        // arm is Node's TypeError.
         const key = L.lowerExpr(expr.argumentExpression);
         const read = key.kind === "strLit" && key.value === "length" ? "length" : tupleLiteralIndex(expr.argumentExpression);
-        const au = chainGuardedByQuestionDot(expr.expression) ? null : arrayUnionAt(L, expr.expression, value.type, read);
+        const au = arrayUnionAt(L, expr.expression, value.type, read);
         if (au !== null) {
           if (read === "length") return arrayUnionLength(L, au, value, locOf(expr));
           const index = wideIndex(L, key);
@@ -364,9 +366,9 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         }
         // `u?.split(":")[0]` — a NUMBER index over an undefined-armed
         // array union: the array arm answers its element (invalid indices
-        // trap — divergence 4's policy), unit arms answer undefined (the
-        // chain's short-circuit value). Every non-unit arm must be the
-        // same array type.
+        // trap — divergence 4's policy), unit arms have no answer, as in
+        // lowerUnionKeyedRead. Every non-unit arm must be the same array
+        // type.
         if (key.type.kind === "f64") {
           const def = L.unions.get(value.type.unionId);
           const arrArms = def?.arms.filter((a) => a.kind === "array") ?? [];

@@ -107,7 +107,7 @@ export const evIntrospectionPart = {
    * declared-prefix arity, WIDEST FIRST (index 0 = arity N-1, down to
    * arity 0), cascaded below via `refTest` exactly like the exact-match
    * arm above it. `adapterBase` is the shared marker struct type
-   * (`listenerAdapterBase`, assembler/closures/listener-identity.ts) every minted adapter's env
+   * (`fnAdapterBase`, assembler/closures/listener-identity.ts) every minted adapter's env
    * subtypes — this method stays IrType-free per its own file header
    * (it never chooses a type, only tests/casts against numbers the
    * caller already resolved). `entryIdentity()`'s OTHER consumers

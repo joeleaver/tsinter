@@ -247,7 +247,7 @@ export const exprCaughtBoundaryPart = {
           const c = this.acquireScratch(this.caughtRef());
           this.walkExpr(e.value);
           code.localSet(c);
-          this.emitCaughtIsClass(meta, c);
+          this.emitCaughtIsClass(meta, c, e.className ?? "", e.loc);
           this.releaseScratch(this.caughtRef(), c);
           if (e.negated === true) code.i32Eqz();
           return;
@@ -292,9 +292,11 @@ export const exprCaughtBoundaryPart = {
             code.unreachable();
             return;
           }
+          const c = this.acquireScratch(this.caughtRef());
           this.walkExpr(e.value);
-          code.structGet(exc.caughtT, 2);
-          code.refCast(info.struct);
+          code.localSet(c);
+          this.emitCaughtInstance(c, t.className, info.struct);
+          this.releaseScratch(this.caughtRef(), c);
           return;
         }
         // Every OBJECT narrowing is handled above, so what reaches here
@@ -318,16 +320,13 @@ export const exprCaughtBoundaryPart = {
           code.unreachable();
           return;
         }
-        const exc = this.exc();
         const c = this.acquireScratch(this.caughtRef());
         this.walkExpr(e.value);
         code.localSet(c);
-        this.emitCaughtIsClass(meta, c);
+        this.emitCaughtIsClass(meta, c, e.className, e.loc);
         this.openIfResult({ kind: "ref", nullable: true, typeIndex: checked.struct });
         // The interval guard just proved the class, so the cast is honest.
-        code.localGet(c);
-        code.structGet(exc.caughtT, 2);
-        code.refCast(checked.struct);
+        this.emitCaughtInstance(c, e.className, checked.struct);
         code.else_();
         // GH #86 review (SEMANTICS.md S009, S122): Node erases `as`, so a
         // failed checked cast is a check Node never makes — it ENDS the

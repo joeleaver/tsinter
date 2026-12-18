@@ -22,7 +22,7 @@ import { nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { requireBuiltinTokenUse } from "./builtin-tokens.js";
 import { abstractPropertyDeclOf } from "./dispatch.js";
 import { checkedDynKeyGet } from "./keyed-reads.js";
-import { dynChainPending } from "./dyn-chain.js";
+import { chainPending } from "./optional-chain.js";
 import { probeLower } from "./probes.js";
 import { undefRecvGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
@@ -88,7 +88,7 @@ export function lowerMemberLastResort(L: Lowerer, expr: ts.PropertyAccessExpress
     const recv = L.lowerExpr(expr.expression);
     if (recv.type.kind === "dyn") {
       const key: IrExpr = { kind: "strLit", value: expr.name.text, type: STRING, loc: locOf(expr.name) };
-      const opt = dynChainPending(L, expr.expression);
+      const opt = chainPending(L, expr.expression);
       return L.maybeNarrow(
         checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recv, type: DYN, loc }),
         expr,
@@ -219,7 +219,7 @@ export function lowerMemberLastResort(L: Lowerer, expr: ts.PropertyAccessExpress
   if (recvLowered.type.kind === "dyn" || (L.sharedDynamic && recvLowered.type.kind === "jsval")) {
     const recvDyn: IrExpr = recvLowered.type.kind === "dyn" ? recvLowered : { kind: "dynFromJsval", value: recvLowered, type: DYN, loc };
     const key: IrExpr = { kind: "strLit", value: expr.name.text, type: STRING, loc: locOf(expr.name) };
-    const opt = dynChainPending(L, expr.expression);
+    const opt = chainPending(L, expr.expression);
     return L.maybeNarrow(
       checkedDynKeyGet(L, { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recvDyn, type: DYN, loc }),
       expr,

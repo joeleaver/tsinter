@@ -3,6 +3,7 @@
  * and their `length`.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { CONV_FNS } from "../../dynb/conv-fn-members.js";
 import { type SrcLoc, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_PRE } from "../../classes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
@@ -10,6 +11,9 @@ import { I32, type ValType } from "../../module.js";
 import { isJsSourceLoc } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+
+/** The key prefix of a primitive's (or an array's) constructor value. */
+const PRIMITIVE_CTOR = "%primitive:";
 
 export const objmodelConstructorReadPart = {
   /** Whether a `constructor` read at `loc` keeps S015's own-members
@@ -62,6 +66,25 @@ export const objmodelConstructorReadPart = {
       c.refNull(dynT);
       c.return_();
     };
+    if (this.dyn.errProtoLive) {
+      // GH #647: String.prototype.constructor and its two siblings.
+      CONV_FNS.forEach((name, i) => {
+        c.localGet(0);
+        c.refIsNull();
+        c.ifResult(I32);
+        c.i32Const(0);
+        c.else_();
+        c.localGet(0);
+        c.call(this.dyn.isErrProto());
+        c.i32Const(2 + i);
+        c.i32Eq();
+        c.end();
+        c.ifVoid();
+        c.call(this.primitiveCtorHelper(name));
+        c.return_();
+        c.end();
+      });
+    }
     c.localGet(0);
     this.pushStrLitInto(c, "constructor");
     c.i32Const(optional ? 1 : 0);
@@ -100,12 +123,12 @@ export const objmodelConstructorReadPart = {
     c.return_();
     c.end();
     c.end();
-    const answer = (kind: number, name: string): void => {
+    const answer = (kind: number, name: "Number" | "String" | "Boolean" | "Array"): void => {
       c.localGet(k);
       c.i32Const(kind);
       c.i32Eq();
       c.ifVoid();
-      c.call(this.ctorPlaceholderHelper(name, name, 1, false));
+      c.call(this.primitiveCtorHelper(name));
       c.return_();
       c.end();
     };
@@ -187,10 +210,22 @@ export const objmodelConstructorReadPart = {
     return fn === undefined ? 0 : Math.max(0, fn.params.length - 1);
   },
 
+  /** The constructor of a primitive or an array (Number, String, Boolean,
+   * Array). Its key, and so its identity, is its own: a user error class
+   * of the same name is another function. */
+  primitiveCtorHelper(name: "Number" | "String" | "Boolean" | "Array"): number {
+    return this.ctorPlaceholderHelper(`${PRIMITIVE_CTOR}${name}`, name, 1, false);
+  },
+
+  /** Whether the module so far builds that constructor's value. */
+  primitiveCtorBuilt(name: "Number" | "String" | "Boolean" | "Array"): boolean {
+    return this.ctorPlaceholderFns.has(`${PRIMITIVE_CTOR}${name}`);
+  },
+
   /** The interned function value `ctorGetHelper` answers for one class:
-   * built once (a global), its own name string as FN_CLOS so strictEq's
-   * FN_CLOS identity tells two classes apart (the placeholder discipline
-   * above), SIG -2 so a call is callFn's named fence — SIG -3 for a class
+   * built once (a global), its own name string as FN_CLOS (a primitive's
+   * constructor: its key) so strictEq's FN_CLOS identity tells two classes
+   * apart (the placeholder discipline above), SIG -2 so a call is callFn's named fence — SIG -3 for a class
    * Node defines in JavaScript (a user class, AssertionError), which
    * util.inspect renders `[class X extends Y]` in Node: inspecting one is
    * a named fence too. */
@@ -205,13 +240,15 @@ export const objmodelConstructorReadPart = {
     });
     const idx = this.mb.declareFunc(this.mb.funcType([], [dynRef]), `%w.dyn.ctorValue:${key}`);
     this.ctorPlaceholderFns.set(key, idx);
+    if (!isClass) this.builtinCtorBoxes.set(name, idx);
     const w = this.newWalker(0);
     const c = w.c;
     const nameLocal = this.wlocal(w, this.strRef);
     // String / Number / Boolean are CALLABLE (the conversion functions as
     // values): a real thunk with JS argument-count semantics. Every other
     // constructor stand-in keeps the null thunk (callFn's named fence).
-    const conv = !isClass && (name === "String" || name === "Number" || name === "Boolean") ? this.convThunk(name) : null;
+    const primitive = key.startsWith(PRIMITIVE_CTOR);
+    const conv = primitive && (name === "String" || name === "Number" || name === "Boolean") ? this.convThunk(name) : null;
     c.globalGet(g);
     c.refIsNull();
     c.ifVoid();
@@ -219,7 +256,7 @@ export const objmodelConstructorReadPart = {
     c.localSet(nameLocal);
     this.dyn.boxFn(
       c,
-      (x) => x.localGet(nameLocal),
+      (x) => (primitive ? this.pushStrLitInto(x, key) : x.localGet(nameLocal)),
       (x) => (conv !== null ? x.refFunc(conv) : x.refNull(this.dyn.thunkSig())),
       isClass ? -3 : -2,
       (x) => x.localGet(nameLocal),
@@ -272,6 +309,8 @@ declare module "../../emitter.js" {
     ctorKeepsUndefined: (typeof objmodelConstructorReadPart)["ctorKeepsUndefined"];
     ctorGetHelper: (typeof objmodelConstructorReadPart)["ctorGetHelper"];
     ctorLength: (typeof objmodelConstructorReadPart)["ctorLength"];
+    primitiveCtorHelper: (typeof objmodelConstructorReadPart)["primitiveCtorHelper"];
+    primitiveCtorBuilt: (typeof objmodelConstructorReadPart)["primitiveCtorBuilt"];
     ctorPlaceholderHelper: (typeof objmodelConstructorReadPart)["ctorPlaceholderHelper"];
     nativeMethodPlaceholderHelper: (typeof objmodelConstructorReadPart)["nativeMethodPlaceholderHelper"];
   }

@@ -196,12 +196,26 @@ export const dynCheckPart = {
             if (inner === null) return false;
             c.localGet(m);
             c.refIsNull();
+            if (f.added === true) {
+              // An added key (GH #307) is not part of the type: a value that
+              // does not fit its slot is dropped with the source's other
+              // undeclared keys, never a failure.
+              const fits = this.dynMatchHelper(f.type, loc);
+              if (fits === null) return false;
+              c.ifResult(I32);
+              c.i32Const(1);
+              c.else_();
+              c.localGet(m);
+              c.call(fits);
+              c.i32Eqz();
+              c.end();
+            }
             c.ifVoid();
             if (utag >= 0) {
               // Optional-flavored field: the ABSENT key builds the
               // undefined arm's interned immortal instance.
               c.localGet(r);
-              c.globalGet(this.unions.unitGlobal(utag));
+              c.globalGet(this.unions.undefGlobal());
               c.structSet(info.struct, slot);
             } else if (this.undefSlots) {
               // Unit U (SEMANTICS.md S119): a missing required key reads
@@ -525,7 +539,7 @@ export const dynCheckPart = {
           if (arm.kind === "undefinedT" || arm.kind === "nullT") {
             // A matched unit arm builds nothing: the answer is THE
             // interned immortal instance for the tag.
-            c.globalGet(this.unions.unitGlobal(i));
+            c.globalGet(this.unions.unitGlobal(def.arms, i));
           } else {
             const struct = this.unionArmStruct(t.unionId, i, loc);
             const inner = this.dynCheckHelper(arm, loc);
@@ -565,6 +579,7 @@ export const dynCheckPart = {
         c.refCast(pair.clos);
         c.return_();
         c.end();
+        this.emitPrimitiveCtorUnbox(c, t);
         c.refFunc(adapter.fn);
         c.localGet(0);
         c.structNew(adapter.env);

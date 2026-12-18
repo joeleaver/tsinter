@@ -8,7 +8,7 @@
  * types, presence tests and host marshals. Every initializer is inert
  * (tools/split/lib/state-bases.mjs). */
 import * as ts from "../../ts7/adapter.js";
-import type { IrExpr, IrType } from "../../../ir/nodes.js";
+import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
 import { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ExecCompanionEntry } from "../regex/exec-companion.js";
@@ -65,6 +65,19 @@ export class LowererTypeState extends LowererClassFnState {
   /** Width-coercion helpers (%rec.width.N / %arr.width.N), interned per
    * (from, to) shape pair — see widthCoerce. */
   readonly widthHelpers = new Map<string, string>();
+  /** Reads, `in` tests and writes whose key is not the one its type named
+   * (exprs/other-key.ts): the interned helpers (key → fn name), and by
+   * name what settleOtherKeys needs to finish them. */
+  readonly otherKeyHelpers = new Map<string, string>();
+  readonly otherKeys = new Map<string, { shapeId: string; what: string }>();
+  /** Did a write of another key get lowered (its blocks: otherKeyWrite)? */
+  otherKeyStores = false;
+  /** The functions that only stop the program at such a key, by message
+   * and file, and the test of an Object.prototype name (key "\0proto"). */
+  readonly keyStops = new Map<string, string>();
+  /** Record shapes a literal of which left out a member the shape has no
+   * slot for: a read of another key cannot say it is missing. */
+  readonly keysLeftOut = new Set<string>();
   /** Method-call receivers that are TUPLES read as arrays (tupleArrayElem
    * in containers/tuple-receivers.ts): lowerMemberRecv answers the tuple's fresh
    * array copy for these. */
@@ -96,6 +109,11 @@ export class LowererTypeState extends LowererClassFnState {
   /** Island-lift builder helpers (%jsin.rec.N / %jsin.arr.N /
    * %jsin.elems.N), interned per source type — see jsvalLiftExpr. */
   readonly jsinHelpers = new Map<string, string>();
+  /** GH #683: each thrown type's lifter (stmts/throw-value.ts) by name,
+   * built once the program is known to read caught values dynamically,
+   * and the throw nodes naming one. */
+  readonly thrownLifters = new Map<string, { t: IrType; loc: SrcLoc; built: boolean }>();
+  readonly thrownLiftUses: { kind: string; lift?: string }[] = [];
   /** Synthetic Map.forEach loop functions, interned per key/value type +
    * callback arity: key → fn name (see lowerMapForEachCall). */
   readonly mapHofHelpers = new Map<string, string>();
@@ -197,4 +215,7 @@ export class LowererTypeState extends LowererClassFnState {
    * views (unit H). */
   readonly shallowHostMarshals = new WeakSet<object>();
   lastHostShallow = false;
+  /** GH #713: the typed composites calls through ambient globals take back
+   * by reference, by typeKey (island-views/view-results.ts). */
+  readonly viewResultTypes = new Set<string>();
 }

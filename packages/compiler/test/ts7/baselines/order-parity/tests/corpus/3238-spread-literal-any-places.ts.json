@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3238-spread-literal-any-places.ts"
+ ],
+ "diags": []
+}

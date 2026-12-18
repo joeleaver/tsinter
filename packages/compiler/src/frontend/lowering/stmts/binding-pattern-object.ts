@@ -1,11 +1,12 @@
 /* The object-pattern arm of lowerBindingPattern: one object binding
  * pattern level, dispatched on the source's IR type (checked-dynamic values
  * in JavaScript files, class instances, strings, arrays, records). */
+import { guardPatternKey, patternKeyText, patternRead } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { classInstanceRestValue } from "../class-rest.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { DYN, F64, IrExpr, IrStmt, IrType, STRING, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { STR_METHODS } from "../surfaces/methods.js";
 import { applyBindingDefault, objectRestValue } from "./binding-defaults.js";
@@ -151,9 +152,11 @@ function lowerDynMembersInJs(
     if (propName === null) {
       L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
     }
+    const hasRest = pattern.elements.some((e) => e.dotDotDotToken);
+    if (hasRest) guardPatternKey(L, prop, propName, out);
     let value: IrExpr = {
       kind: "dynKeyGet",
-      key: { kind: "strLit", value: propName, type: STRING, loc },
+      key: hasRest ? { kind: "strLit", value: propName, type: STRING, loc } : patternKeyText(L, prop, propName),
       value: srcRef(),
       type: DYN,
       loc,
@@ -163,15 +166,7 @@ function lowerDynMembersInJs(
       // lazily (the ternary arm), like a defaulted dyn parameter.
       const readTmp = L.declareHiddenLocal("%destr", DYN);
       out.push({ kind: "varDecl", localId: readTmp.id, init: value, loc });
-      const readRef: IrExpr = { kind: "varRef", localId: readTmp.id, type: DYN, loc };
-      value = {
-        kind: "ternary",
-        cond: { kind: "dynTest", test: "undefined", value: readRef, type: BOOL, loc },
-        then: L.coerceInto(el.initializer, L.lowerExpr(el.initializer), DYN),
-        else_: readRef,
-        type: DYN,
-        loc,
-      };
+      value = applyBindingDefault(L, el, { kind: "varRef", localId: readTmp.id, type: DYN, loc }, out);
     }
     L.bindPatternTarget(el.name, value, isLet, out);
   }
@@ -231,6 +226,7 @@ function lowerClassInstanceMembers(
     if (propName === null) {
       L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
     }
+    guardPatternKey(L, prop, propName, out);
     const fieldType = info.fields.get(propName);
     const getF = fieldType === undefined ? L.findMethodOn(info, `get:${propName}`) : null;
     const setF = fieldType === undefined ? L.findMethodOn(info, `set:${propName}`) : null;
@@ -270,7 +266,7 @@ function lowerClassInstanceMembers(
           : `destructuring the property '${propName}' the class '${info.def.jsName ?? info.def.name}' does not declare`,
       );
     }
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -312,6 +308,7 @@ function lowerStringMembers(
     if (propName === null) {
       L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
     }
+    guardPatternKey(L, prop, propName, out);
     if (propName !== "length") {
       L.unsupported(
         "SC1031",
@@ -322,7 +319,7 @@ function lowerStringMembers(
       );
     }
     let value: IrExpr = { kind: "strIntrinsic", method: "length", receiver: srcRef(), args: [], type: F64, loc };
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -354,6 +351,7 @@ function lowerArrayMembers(
     if (propName === null) {
       L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
     }
+    guardPatternKey(L, prop, propName, out);
     if (propName !== "length") {
       L.unsupported(
         "SC1031",
@@ -364,7 +362,7 @@ function lowerArrayMembers(
       );
     }
     let value: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: srcRef(), args: [], type: F64, loc: locOf(el) };
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -382,6 +380,7 @@ function lowerRecordMembers(
 ): void {
   const shape = L.shapes.get(srcType.shapeId);
   if (!shape) throw new Error(`lowerer bug: destructuring unknown shape ${srcType.shapeId}`);
+  const hasRest = pattern.elements.some((e) => e.dotDotDotToken);
   for (const el of pattern.elements) {
     if (el.name === undefined) continue; // 7 spells elisions as nameless elements
     // `{ a, ...rest }`: the rest binds a FRESH record of the unconsumed
@@ -408,6 +407,8 @@ function lowerRecordMembers(
     // (JS reads destructured properties left to right). A setter-only
     // property keeps the read fence (Node binds undefined, which the
     // property's type cannot hold).
+    const read = shape.fields.some((f) => f.name === propName) || (shape.indexValue !== undefined && !shape.tuple);
+    if (!read) guardPatternKey(L, prop, propName, out);
     const getSlotT = shape.fields.find((f) => f.name === `%get:${propName}`)?.type;
     if (getSlotT !== undefined || shape.fields.some((f) => f.name === `%set:${propName}`)) {
       if (getSlotT?.kind !== "func") {
@@ -428,7 +429,7 @@ function lowerRecordMembers(
       if (el.initializer) {
         const got = L.declareHiddenLocal("%dget", accessorValue.type);
         out.push({ kind: "varDecl", localId: got.id, init: accessorValue, loc });
-        accessorValue = applyBindingDefault(L, el, { kind: "varRef", localId: got.id, type: accessorValue.type, loc });
+        accessorValue = applyBindingDefault(L, el, { kind: "varRef", localId: got.id, type: accessorValue.type, loc }, out);
       }
       L.bindPatternTarget(el.name, accessorValue, isLet, out);
       continue;
@@ -452,7 +453,8 @@ function lowerRecordMembers(
         type: shape.indexValue,
         loc,
       };
-      if (el.initializer) value = applyBindingDefault(L, el, value);
+      value = patternRead(L, prop, propName, value, srcRef(), shape, hasRest, out);
+      if (el.initializer) value = applyBindingDefault(L, el, value, out);
       L.bindPatternTarget(el.name, value, isLet, out);
       continue;
     }
@@ -486,6 +488,7 @@ function lowerRecordMembers(
       type: fieldType,
       loc,
     };
+    value = patternRead(L, prop, propName, value, srcRef(), shape, hasRest, out);
     // `{ tld = "localhost" }`: the element default applies exactly when
     // the field holds the undefined arm — the same undefined test and
     // narrow/retag as a defaulted parameter's prologue (declareParams).
@@ -496,7 +499,7 @@ function lowerRecordMembers(
     // no undefined arm is dead code and never evaluates, exactly JS.
     // Nested-pattern targets take the same defaulted value and
     // destructure it (bindPatternTarget recurses).
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name, value, isLet, out);
   }
 }
@@ -539,7 +542,7 @@ function lowerRecordUnionMembers(
   }
   for (const { el, field, type } of reads) {
     let value: IrExpr = { kind: "unionDisc", unionId: srcType.unionId, field, value: srcRef(), type, loc: locOf(el) };
-    if (el.initializer) value = applyBindingDefault(L, el, value);
+    if (el.initializer) value = applyBindingDefault(L, el, value, out);
     L.bindPatternTarget(el.name!, value, isLet, out);
   }
   return true;

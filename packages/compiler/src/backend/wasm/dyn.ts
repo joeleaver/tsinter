@@ -136,6 +136,7 @@ import { TplFrozen } from "./tpl-frozen.js";
 import { ErrOwnKeys } from "./err-own.js";
 import { Shapes } from "./shapes.js";
 import { ProtoIc } from "./proto-ic.js";
+import type { Code } from "./code.js";
 import { ModuleBuilder } from "./module.js";
 import type { DynDeps } from "./dynb/deps.js";
 import { installPart } from "../../partial-class/install-part.js";
@@ -143,6 +144,7 @@ import { dynBasePart } from "./dynb/base.js";
 import { dynObjPart } from "./dynb/obj.js";
 import { dynBuiltinMethodsPart } from "./dynb/builtin-methods.js";
 import { dynForOfMapsPart } from "./dynb/for-of-maps.js";
+import { dynIterCursorPart } from "./dynb/iter-cursor.js";
 import { dynTypedUrlPart } from "./dynb/typed-url.js";
 import { dynRegexPart } from "./dynb/regex.js";
 import { dynLinkedObjectsPart } from "./dynb/linked-objects.js";
@@ -166,6 +168,7 @@ import { dynHasKeyPart } from "./dynb/has-key.js";
 import { dynErrorUserPart } from "./dynb/error-user.js";
 import { dynObjWalkPart } from "./dynb/obj-walk.js";
 import { dynAssignPart } from "./dynb/assign.js";
+import { dynRestCopyPart } from "./dynb/rest-copy.js";
 import { dynIterProtocolPart } from "./dynb/iter-protocol.js";
 import { dynSpreadPart } from "./dynb/spread.js";
 import { dynTypeCheckPart } from "./dynb/type-check.js";
@@ -338,6 +341,18 @@ export class DynBuilder {
   errProtoLive = false;
   errProtoGl: (number | null)[] = [null, null, null, null];
 
+  /** Set by the emitter where a typed closure can be an adapter around the
+   * function the program wrote (a widened signature, GH #647): the
+   * `(eqref) → eqref` that answers the function under the adapters. A
+   * FUNC box keeps the adapter in FN_CLOS, the one its thunk calls, so
+   * every identity question asks through pushFnIdent. */
+  fnIdentOf: (() => number) | null = null;
+
+  /** FN_CLOS on the stack → the JS function's identity. */
+  pushFnIdent(c: Code): void {
+    if (this.fnIdentOf !== null) c.call(this.fnIdentOf());
+  }
+
   /** Units U3 + U4 (review): set by the emitter when the program takes
    * `globalThis` as a dynamic value (om.builtinValue), before any helper
    * is built. */
@@ -420,6 +435,10 @@ export class DynBuilder {
 
   fnPropsType: number | null = null;
   fnPropsHeadGlobal: number | null = null;
+  /** Bodies that need every built-in constructor box the module makes
+   * (dynb/builtin-ctor-keys.ts), built by finishCtorFns; empty unless
+   * DynDeps.builtinCtorBoxes. */
+  readonly lateCtorFns: ((boxes: ReadonlyMap<string, number>) => void)[] = [];
 
   /* ── increment 21 stage B, gate 2: String.prototype.replace/replaceAll
    * (STRING patterns only — lowering/surfaces/island.ts's ISLAND_SURFACE table declares
@@ -448,6 +467,7 @@ installPart(DynBuilder, dynBasePart);
 installPart(DynBuilder, dynObjPart);
 installPart(DynBuilder, dynBuiltinMethodsPart);
 installPart(DynBuilder, dynForOfMapsPart);
+installPart(DynBuilder, dynIterCursorPart);
 installPart(DynBuilder, dynTypedUrlPart);
 installPart(DynBuilder, dynRegexPart);
 installPart(DynBuilder, dynLinkedObjectsPart);
@@ -471,6 +491,7 @@ installPart(DynBuilder, dynHasKeyPart);
 installPart(DynBuilder, dynErrorUserPart);
 installPart(DynBuilder, dynObjWalkPart);
 installPart(DynBuilder, dynAssignPart);
+installPart(DynBuilder, dynRestCopyPart);
 installPart(DynBuilder, dynIterProtocolPart);
 installPart(DynBuilder, dynSpreadPart);
 installPart(DynBuilder, dynTypeCheckPart);

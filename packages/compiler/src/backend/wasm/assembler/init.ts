@@ -4,7 +4,7 @@
  * after the state bases' fields (assembler/fields/) and its own are
  * defined; the statements run in the order they always did, each `this`
  * written `asm`. */
-import { type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
+import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
 import {
   IMPORT_CHDIR,
@@ -48,6 +48,8 @@ import {
   irHasReservedKeyLit,
   moduleHasIdentityKeys,
   zoneFreeDateLiteral,
+  isConvFnClosure,
+  isDynPrototypeRead,
   isObjModelNode,
   isIslandObjectCreate,
 } from "./ir-facts.js";
@@ -106,10 +108,10 @@ export const ASSEMBLER_INIT_FIELDS = [
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
-  "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive",
+  "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
-  "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "cursorGlobal",
+  "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
 ] as const;
 
@@ -414,7 +416,12 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   // Unit A2: the island's `Object.create(...)` (jsOp callMethod over
   // globalGet("Object")) can build a null-prototype object or a linked
   // one; both readers' refusals are installed only where it appears.
-  asm.objModelLive = (mod as { objModel?: true }).objModel === true || asm.irNodeReachable(mod, (rec) => isObjModelNode(rec));
+  // GH #647: so does String, Number or Boolean taken as a value where a
+  // dynamic `prototype` is read: each has its own prototype object.
+  asm.objModelLive = (mod as { objModel?: true }).objModel === true || asm.irNodeReachable(mod, (rec) => isObjModelNode(rec)) ||
+    (asm.irNodeReachable(mod, isConvFnClosure) && asm.irNodeReachable(mod, isDynPrototypeRead));
+  const adapters = new Set(mod.functions.filter((f) => f.adapterOf !== undefined).map((f) => f.name));
+  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && adapters.has(rec["fnName"] as string)) || rec["kind"] === "arityWiden");
   // Units U3 + U4 (review): globalThis taken as a dynamic value — every
   // reflection helper stops on its box (dyn.globalReflectGuard).
   asm.globalBoxLive = asm.objModelLive && asm.irNodeReachable(mod, (rec) => {
@@ -508,6 +515,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   asm.viewsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView");
   asm.viewIntegLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["integ"] !== undefined);
   asm.viewInhLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["inherited"] !== undefined);
+  asm.iterCursorsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "strLit" && rec["value"] === ITER_PROBE);
   // INC-26 P3 (brief-p3-v2.md §3D, rev-26 CP1 pre-read D-3/E-1): force
   // `this.nextTick` (the GETTER, interning the queue NOW) in any module
   // that reaches `process.emitWarning`, BEFORE any function body is

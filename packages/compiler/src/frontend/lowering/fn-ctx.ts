@@ -2,7 +2,7 @@
  * binding key for `this`, a function's lexical-receiver entry read, and
  * the identifiers a binding name binds. */
 import * as ts from "../ts7/adapter.js";
-import type { IrLocal, IrParam, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
+import type { IrFunction, IrLocal, IrParam, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
 
 /** Sentinel binding key for `this` (which has no ts.Symbol): a stable
  * object identity used in the same scope/capture maps as real symbols, so
@@ -53,8 +53,16 @@ export interface FnCtx {
    * finally BLOCKS themselves ("finallyBlock" — jumps out stay rejected: a
    * return there would REPLACE a pending completion, a model the emitter
    * doesn't implement; see rejectJumpCrossingFinally). Per function: a
-   * nested function's jumps never bind to enclosing constructs. */
-  ctl: { kind: "loop" | "switch" | "block" | "tryFinally" | "finallyBlock"; labels?: string[] }[];
+   * nested function's jumps never bind to enclosing constructs. A "walk" is
+   * the guard around a for-of over a dynamic value that closes an iterator
+   * (stmts/dynamic-walk.ts): return crosses it, and a labeled jump past it
+   * leaves through `exits` — the jumps it takes on, numbered from 1 in the
+   * local `codeId`, and the loop's hidden label. */
+  ctl: {
+    kind: "loop" | "switch" | "block" | "tryFinally" | "finallyBlock" | "walk";
+    labels?: string[];
+    exits?: { codeId: string; label: string; jumps: ts.BreakOrContinueStatement[] };
+  }[];
   /** `var` bindings hoisted to this function's root (hoistVarBinding,
    * predeclareForwardVar), keyed by the checker's merged symbol — every
    * same-name `var` in one function is one symbol, so one slot. PER
@@ -104,6 +112,20 @@ export function newFnCtx(
     hoistedVars: new Map(),
     hoistedFnDecls: new Set(),
   };
+}
+
+/** The context of a function already lowered, for a pass over the finished
+ * function list that declares hidden locals in it: the locals land in the
+ * function's own list, under ids none of them has yet. It binds no symbol
+ * (the body's scopes are gone), so only hidden locals can be declared. */
+export function finishedFnCtx(fn: IrFunction): FnCtx {
+  const ctx = newFnCtx(false, null, null, fn.returnType);
+  ctx.locals = fn.locals;
+  for (const l of fn.locals) {
+    const m = /^(.*)\.(\d+)$/s.exec(l.id);
+    if (m) ctx.localCounters.set(m[1]!, Math.max(ctx.localCounters.get(m[1]!) ?? 0, Number(m[2]) + 1));
+  }
+  return ctx;
 }
 
 /** Every identifier a binding name binds: the identifier itself, or all
