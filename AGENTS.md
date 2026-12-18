@@ -157,20 +157,18 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 - **A PR merges into `develop`** once it is reviewed and its `PR tier` check is
   green. `develop` requires that check, enforced for admins too, so nothing
   reaches `develop` without it. The author's CI job ends there.
-- **A compiler change gets one full run before it merges**, because the PR tier
-  skips most of `packages/compiler/test`. Once its review is clean, start the
-  landing workflow on the PR's branch, and merge when it has passed:
-
-  ```bash
-  gh workflow run ci-landing.yml --ref <branch>
-  ```
-
-  It takes about 40 minutes on GitHub's runners. It must cover the compiler
-  code being merged: run it again if that code changes afterwards, or if
-  merging `develop` in conflicts there, but not for a clean merge or a change
-  to docs. Its summary check is called `Full run`, not `Landing tier`, so it
-  doesn't let an unlanded commit onto `main`. (GitHub takes the workflow from
-  the branch: merge `develop` first into one older than December 18, 2026.)
+- **A PR tests what it changes, not everything.** PRs are small: the author
+  runs the test files for the code it touches, and the reviewer runs the
+  probes the review needs. Beyond the PR tier, no full suite, corpus-wide
+  comparison, survey or sweep runs per PR; the landing run on `develop` covers
+  the whole suite once per landing, and a red one is reverted (below). An extra
+  run before merging is for a PR whose own claim is a measurement (a speed-up,
+  a size change, a count of wrong answers), and measures only that. For a
+  measurement PR, the landing workflow can still be started by hand on its
+  branch (`gh workflow run ci-landing.yml --ref <branch>`, about 40 minutes;
+  GitHub takes the workflow from the branch, so merge `develop` into an older
+  one first). Its summary check is then called `Full run`, not `Landing tier`,
+  so it never lets an unlanded commit onto `main`.
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
   run that has started always finishes; pushes made meanwhile queue, and only
   the newest queued one runs next, so while merges come in quickly each run
@@ -207,9 +205,8 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 ### CI tiers
 
 Every check runs in some tier. The first is the only one `develop` requires,
-so it is kept to minutes. A compiler change also gets one full run before it
-merges (above); after that, the slow checks run once per landing or per
-release.
+so it is kept to minutes. The slow checks run once per landing or per release,
+never per PR into `develop`.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
@@ -225,8 +222,7 @@ never edits them: #452 reached `develop` that way. The diagnostics corpus runs
 on every PR for the same reason: nearly any compiler change can move one of its
 rows without editing it, and #628 broke three on `develop`. A change to source, a
 corpus program or a test helper with no test file of its own is covered by
-the census (wasm lane) and then by the landing tier (everything). If you want the full suite before opening the PR, run it
-on nico.
+the census (wasm lane) and then by the landing tier (everything).
 
 The census's wasm-native claim floor is the same `CLAIM_FLOOR` that
 `wasmnative-differential.test.ts` checks on landing (GH #631: #609 added
@@ -272,8 +268,8 @@ two line up:
 
 So a red in a tier reproduces on nico with the matching stage or the failing
 file. Use nico for what CI doesn't give you quickly: iterating on your own
-rows, an early census or full run before opening a PR, bisecting a red
-`develop`, and the survey and real-app runs, which are in no tier.
+rows, bisecting a red `develop`, and a PR's own measurement (above). The
+survey and real-app runs are in no tier and never run per PR.
 
 ## Releases
 
