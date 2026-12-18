@@ -188,9 +188,11 @@ export function tupleAsArray(L: Lowerer, receiver: IrExpr, loc: SrcLoc, elem?: I
       }
       // The positions are read when slice runs — after its arguments,
       // which may write the tuple (GH #119 sweep), a dual member's getter
-      // included (bindArg).
+      // included (bindArg). The receiver is saved first, a variable
+      // included: an argument may reassign the variable, and slice still
+      // reads the tuple the receiver evaluated to.
       const stmts: IrStmt[] = [];
-      const recv = receiver.kind === "varRef" ? receiver : bindArg(L, receiver, stmts);
+      const recv = bindArg(L, receiver, stmts);
       const args = rawArgs.map((v) => bindArg(L, v, stmts));
       const snapshot: IrExpr = {
         kind: "arrayLit",

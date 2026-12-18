@@ -193,6 +193,19 @@ console.log((u as readonly number[]).indexOf(bump()), (u as number[]).join(Strin
 `,
   ),
   row(
+    "PWT-07h a let receiver reassigned by an argument: the method reads the tuple the receiver evaluated to, not the new one",
+    `let t: [number, number, number] = [1, 2, 3];
+function re(): number { t = [7, 8, 9]; return 0; }
+console.log(t.slice(re()), t);
+let u: [number, number, number] = [1, 2, 3];
+const o = { get v() { u = [4, 5, 6]; return 1; } };
+console.log(u.slice(o.v), u);
+let c: [number, number] = [1, 2];
+function rc(): number { c = [3, 4]; return 9; }
+console.log(c.concat([rc()]), c.includes((c = [5, 6], 1)), c.indexOf((c = [7, 8], 5)), c);
+`,
+  ),
+  row(
     "PWT-08 a flatMap callback returning a tuple with an optional position flattens the positions it has (GH #613)",
     `const t: [number, number] = [1, 2];
 console.log(t.flatMap((x): [number, number?] => [x]));
