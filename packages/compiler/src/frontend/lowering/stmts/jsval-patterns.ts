@@ -1,6 +1,7 @@
 /* Destructuring through the JS engine: the engine pattern spec, jsval
  * binding patterns and their targets, and jsval destructuring-assignment
  * chains. */
+import { unprovenName } from "../exprs/literal-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, JSVAL, STRING } from "../../../ir/nodes.js";
@@ -180,8 +181,10 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
           // form — extras for compiled-scope identifiers, temps for
           // earlier-bound names, calls run at exactly JS's key position
           // (pattern order, before the element's read).
+          // (A key whose type names a literal it may no longer hold is a
+          // run-time key: exprs/literal-key.ts.)
           const folded = L.foldedStringKeyOf(prop.expression);
-          key = folded !== null ? JSON.stringify(folded) : exprText(prop.expression, boundBefore);
+          key = folded !== null && !unprovenName(L, prop, folded) ? JSON.stringify(folded) : exprText(prop.expression, boundBefore);
         }
         if (key === null) {
           return null; // an unfoldable computed key with no engine form
@@ -404,7 +407,7 @@ import { hostIsVar, hoistVarBinding, varBindingType } from "./hoisting.js";
           ts.isIdentifier(prop.initializer)
         ) {
           const key = L.foldedStringKeyOf(prop.name.expression);
-          if (key === null) return null;
+          if (key === null || unprovenName(L, prop.name, key)) return null; // a run-time key: the general path
           binds.push({ field: key, target: prop.initializer, shorthand: null });
         } else {
           return null;
