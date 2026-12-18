@@ -2776,7 +2776,7 @@ const TIER_FLOOR: string[] = [
   // the custom-message override. 1677's own remaining blocker (the
   // narrower-arity listener snapshot trap) is resolved by board #75's
   // adapter cascade (events.ts's listenersOf, assembler/closures/listener-identity.ts's
-  // listenerAdapterBase/listenerAdapterFn/universalUnwrapFn) with
+  // fnAdapterBase/listenerAdapterFn/universalUnwrapFn) with
   // identity transparency: EVERY func-typed reference-identity site in
   // this backend (bin "===", removeLast/countFnOf's both sides) unwraps
   // an adapter back to its captured original through ONE universal
@@ -3901,12 +3901,18 @@ const TIER_FLOOR: string[] = [
   // GH #613: a flatMap callback's any/unknown result flattens when the
   // value is an array.
   "3216-flatmap-dynamic-result.ts",
+  // GH #683: a typed value that is thrown is the caught value.
+  "3266-thrown-typed-value.ts",
+  "3267-thrown-typed-value-async.ts",
   // GH #613: a statement yield* over a dynamic value walks it live.
   "3235-yield-star-dynamic-array.ts",
   // GH #655: an instance of a class with [Symbol.iterator]() held in a
   // dynamic value iterates wherever dynamic code walks it.
   "3264-iterable-class-in-any.ts",
   "3265-iterable-class-in-any-walks.ts",
+  // GH #740: nested function declarations that call each other see each
+  // other from scope entry, wherever they are declared.
+  "3274-mutual-nested-fn-decls.ts",
   "3236-typed-spread-key-order.ts",
   "3237-run-time-spread-key-order.ts",
   // S157: an interface implemented by one program class is that class.
@@ -3935,8 +3941,16 @@ const TIER_FLOOR: string[] = [
   "3212-parse-int-any.ts",
   "3213-parse-int-any-bigint.ts",
   "3214-parse-int-js-conversions.js",
+  // Narrowing unit N4c: length, index reads and for…of on a union of arrays.
+  "3215-array-union-reads.ts",
   // GH #665: Object.is where an operand is undefined or null only at run time.
   "3263-object-is-runtime-undefined.ts",
+  // GH #713: a compiled function stored on the global object hands its
+  // array or record result back through its declaration as the same object.
+  "3268-ambient-call-array-result.ts",
+  "3260-conversion-fn-own-properties.ts",
+  "3261-conversion-fn-prototype-object.ts",
+  "3262-conversion-fn-in-a-union-list.ts",
 ];
 
 interface RunResult {

@@ -194,6 +194,20 @@ export function isObjModelNode(rec: Record<string, unknown>): boolean {
   return false;
 }
 
+/** GH #647: String, Number or Boolean taken as a function value (frontend
+ * exprs/dispatch.ts primitiveCtorClosure). */
+export function isConvFnClosure(rec: Record<string, unknown>): boolean {
+  return rec["kind"] === "closure" && typeof rec["fnName"] === "string" && /^%builtin\.(String|Number|Boolean)$/.test(rec["fnName"]);
+}
+
+/** A read of the literal key `prototype` off a dynamic value. */
+export function isDynPrototypeRead(rec: Record<string, unknown>): boolean {
+  if (rec["kind"] === "jsOp" && rec["op"] === "getProp") return rec["name"] === "prototype";
+  if (rec["kind"] !== "dynKeyGet") return false;
+  const key = rec["key"] as Record<string, unknown>;
+  return key["kind"] === "strLit" && key["value"] === "prototype";
+}
+
 /** Unit A2: the island's `Object.create(...)` call — jsOp callMethod
  * "create" over globalGet("Object"), the shape lowering/calls/object-static-create.ts builds. */
 export function isIslandObjectCreate(rec: Record<string, unknown>): boolean {

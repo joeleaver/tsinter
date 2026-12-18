@@ -23,6 +23,7 @@ import { noteSpreadRead } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
 import { locOf } from "../../program.js";
+import { addedKeyWalk } from "../rest-keys.js";
 import { WidthLift } from "../width-lift.js";
 
 /** Interned `%rec.capture.<n>(s)` — the INDEX-SIGNATURE reshape behind
@@ -318,7 +319,7 @@ import { WidthLift } from "../width-lift.js";
       if (srcIr?.kind !== "record") return null;
       const from = L.shapes.get(srcIr.shapeId);
       if (!from || from.tuple) return null;
-      if (shapeHasReservedFields(from)) return null;
+      if (shapeHasReservedFields(from) || addedKeyWalk(L, srcIr.shapeId, tIv) === null) return null;
       const orderedFields = from.declaredOrder
         ? from.declaredOrder.flatMap((n) => {
             const f = from.fields.find((x) => x.name === n);
@@ -344,6 +345,7 @@ import { WidthLift } from "../width-lift.js";
       const existing = L.widthHelpers.get(key);
       if (existing) return existing;
       const name = `%obj.assign.${L.widthHelpers.size}`;
+      L.assignFlows.push({ from: { kind: "record", shapeId: plan.fromId }, to: targetIr });
       L.widthHelpers.set(key, name);
       const toT: IrType = { kind: "record", shapeId: targetIr.shapeId };
       const fromT: IrType = { kind: "record", shapeId: plan.fromId };
@@ -382,20 +384,22 @@ import { WidthLift } from "../width-lift.js";
       const ksT = arrayOf(STRING);
       const fromShape = L.shapes.get(plan.fromId)!;
       const ordLocals: IrLocal[] = [];
+      const ordLocal = (lname: string, type: IrType): string => {
+        const id = `${lname.slice(1)}.0`;
+        ordLocals.push({ id, name: lname.slice(1), type, mutable: true });
+        return id;
+      };
       if (orderedShape(L, plan.fromId) !== null) {
-        // GH #227, GH #633: a source whose records keep their own order
-        // copies its keys in it, a hybrid its added keys among them.
+        // GH #227, GH #633, GH #307: a source whose records keep their own
+        // order copies its keys in it (keys its type does not declare
+        // included), a hybrid its added keys among them.
         const fIv = fromShape.indexValue;
         const ovfLift = plan.ovfLift;
         const declared = body.splice(0, body.length);
         body.push(...orderedFieldStmts(L, sRef, plan.fromId, declared, (f) => {
           const w0 = eachWrite.get(f.name);
           return w0 === undefined ? [] : [w0];
-        }, (lname, type) => {
-          const id = `${lname.slice(1)}.0`;
-          ordLocals.push({ id, name: lname.slice(1), type, mutable: true });
-          return id;
-        }, loc, fIv === undefined || ovfLift === null ? undefined : (key) => [{
+        }, ordLocal, loc, fIv === undefined || ovfLift === null ? undefined : (key) => [{
           kind: "recordKeySet",
           obj: tRef,
           shapeId: targetIr.shapeId,

@@ -92,12 +92,6 @@ export const moduleRunPart = {
       if (fn.name === "%str.chars" && this.emitStrCharsBody(fn)) continue;
       this.walkFunction(fn);
     }
-    // Board #75's universal unwrap: every reachable function has now been
-    // walked, so every `.listeners()`/`.rawListeners()` call site has had
-    // its chance to grow the marker-base cascade — finalize its body now
-    // (a no-op if nothing ever referenced it). See this file's own
-    // "board #75" section header for the deferred-finalization story.
-    this.finalizeListenerUnwrap();
     // INC-27 U4: the dyn promise readers' bodies are chosen here, after
     // every function has been walked and so after the last place a typed
     // promise can be boxed into dyn — see finalizeDynProm.
@@ -217,6 +211,10 @@ export const moduleRunPart = {
     // see every queue the module ended up with).
     for (let i = 0; i < this.lateBuilds.length; i++) this.lateBuilds[i]!();
     this.lateBuildsDone = true;
+    // Board #75's universal unwrap: every body is built, so every adapter
+    // type is known (fields/host.ts, DEFERRED FINALIZATION).
+    this.dynField?.finishCtorFns(this.builtinCtorBoxes);
+    this.finalizeListenerUnwrap();
     this.emitStatus();
     this.mb.exportMemory(EXPORT_MEMORY);
   },

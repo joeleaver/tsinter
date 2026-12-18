@@ -44,6 +44,10 @@
  * fence for anything else (a value dynamic code built, a view of another
  * type): the same exit every dynamic value takes into such a slot, never a
  * copy that writes or identity tests could tell from the original.
+ * A call landing there asks for its result's view (`viewResult`,
+ * island-views/view-results.ts): a compiled function stored on the global
+ * object answers it with its result's live view, a fresh literal included,
+ * where it would answer other dynamic callers with a plain copy.
  * A call whose result is such a value ends the chain (endsAtResult): used
  * directly as a receiver (`f().map(cb)`), it takes the same exit as `const
  * r = f()`, and the member access lowers on the typed value.
@@ -87,6 +91,7 @@ import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { v8CallSpelling, v8SpreadSpelling } from "./calls/v8-spelling.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
 import { crossesAsOwnView, ownViewExit } from "./ambient-own-view.js";
+import { askForView } from "./island-views/view-results.js";
 import { stdlibGlobalNameOf } from "./surfaces/provenance.js";
 
 /** Object.prototype's own names: an ambient global spelled like one would
@@ -473,7 +478,7 @@ export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.Property
   refuseProtoName(L, root.text, root);
   const value = lowerChain(L, c);
   if (t === null) return value;
-  return crossesAsOwnView(L, t) ? ownViewExit(L, value, t) : L.coerceToExpected(value, t);
+  return crossesAsOwnView(L, t) ? ownViewExit(L, askForView(L, value, t), t) : L.coerceToExpected(value, t);
 }
 
 /** `typeof k` on an ambient global: Node's answer for an unresolvable

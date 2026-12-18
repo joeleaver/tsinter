@@ -157,9 +157,10 @@ export function runTimeFreshLiteral(L: Lowerer, e: IrExpr): { lit: IrExpr & { ki
  * keeping its first position, an undefined value included. The result
  * always takes that order (a spread copies anyway). Spread sources are
  * records (`shapeId`, a pure read); a source key the result shape lacks
- * drops, the spread's width rule. A name with `when` (a conditional
- * spread's) enters only where that boolean, a pure read, holds. */
-export type SpreadPart = { name: string; when?: IrExpr } | { spread: IrExpr; shapeId: string; snap?: true };
+ * drops, the spread's width rule, and so does one `without` names. A name
+ * with `when` (a conditional spread's) enters only where that boolean, a
+ * pure read, holds. */
+export type SpreadPart = { name: string; when?: IrExpr } | { spread: IrExpr; shapeId: string; snap?: true; without?: readonly string[] };
 
 export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts: SpreadPart[], loc: SrcLoc, fastSkip = false, risky: string[] = []): IrExpr {
   const shape = orderedShape(L, shapeId);
@@ -167,11 +168,11 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
   const fields = orderFields(shape);
   const n = fields.length;
   const recT: IrType = { kind: "record", shapeId };
-  const spreads = parts.filter((x): x is { spread: IrExpr; shapeId: string; snap?: true } => "spread" in x);
+  const spreads = parts.filter((x): x is Exclude<SpreadPart, { name: string }> => "spread" in x);
   const params = [{ id: "t.0", type: recT }, ...spreads.map((x, k) => ({ id: `s${k}.0`, type: x.snap === true ? NUMS : { kind: "record", shapeId: x.shapeId } as IrType }))];
   const whens = parts.flatMap((x) => ("name" in x && x.when !== undefined ? [x.when] : []));
   params.push(...whens.map((_, k) => ({ id: `w${k}.0`, type: BOOL })));
-  const key = `ord.spr:${shapeId}:${parts.map((x) => ("name" in x ? `${x.when !== undefined ? "?" : ""}${JSON.stringify(x.name)}` : `...${x.snap === true ? "#" : ""}${x.shapeId}`)).join(",")}${fastSkip ? `:skip:${risky.join(",")}` : ""}`;
+  const key = `ord.spr:${shapeId}:${parts.map((x) => ("name" in x ? `${x.when !== undefined ? "?" : ""}${JSON.stringify(x.name)}` : `...${x.snap === true ? "#" : ""}${x.shapeId}${x.without?.length ? `-${JSON.stringify(x.without)}` : ""}`)).join(",")}${fastSkip ? `:skip:${risky.join(",")}` : ""}`;
   const locals = [{ id: "a.0", type: NUMS }, { id: "ks.0", type: NUMS }, { id: "k.0", type: F64 }, { id: "v.0", type: F64 }, { id: "c.0", type: F64 }, { id: "j.0", type: F64 }];
   const t = ref("t.0", recT, loc);
   // A copy that may keep its fast path: the test that answers it as it is.
@@ -210,6 +211,7 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
       }
       const srcShape = L.shapes.get(part.shapeId)!;
       const srcFields = orderFields(srcShape);
+      const target = (sf: Field): number => (part.without?.includes(sf.name) === true ? -1 : fields.findIndex((f) => f.name === sf.name));
       const src = ref(`s${sj}.0`, params[sj + 1]!.type, loc);
       const srcOrdered = part.snap === true || orderedShape(L, part.shapeId) !== null;
       // the source's keys: the snapshot taken at the spread, its order, or
@@ -227,7 +229,7 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
             assign("v.0", at(ks, k, loc), loc),
             assign("k.0", bin("+", k, num(1, loc), loc), loc),
             ifThen(bin(">=", v, num(0, loc), loc), dispatch(v, srcFields.length, (si) => {
-              const ti = fields.findIndex((f) => f.name === srcFields[si]!.name);
+              const ti = target(srcFields[si]!);
               return ti >= 0 ? add(ti) : [];
             }, loc), loc),
           ], loc),
@@ -235,7 +237,7 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
       } else {
         // a source that keeps no order: its declared fields, S091 rule
         srcFields.forEach((sf) => {
-          const ti = fields.findIndex((f) => f.name === sf.name);
+          const ti = target(sf);
           if (ti < 0) return;
           const has = fastPresent(sf, src, part.shapeId, loc);
           body.push(...(has === null ? add(ti) : [ifThen(has, add(ti), loc)]));

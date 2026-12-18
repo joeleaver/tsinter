@@ -20,6 +20,7 @@ import {
 } from "../../../ir/nodes.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { fastPresent, orderFields, orderedShape } from "../record-order/shape.js";
+import { addedKeyWalk } from "../rest-keys.js";
 import { WidthLift } from "../width-lift.js";
 
 /** One contributor of a pure-index-record MERGE literal: a full spread of
@@ -77,7 +78,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
       const from = L.shapes.get(c.shapeId);
       if (!from || from.tuple) return null;
       if (!from.indexValue) {
-        if (shapeHasReservedFields(from)) return null;
+        if (shapeHasReservedFields(from) || addedKeyWalk(L, c.shapeId, tIv) === null) return null;
         const fields = new Map<string, WidthLift | "dyn">();
         for (const ff of from.fields) {
           const lift = typeEquals(ff.type, tIv)
@@ -189,9 +190,9 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
       locals.push({ id: sid, name: `s${ci}`, type: fromT, mutable: false });
       const sRef = ref(sid, fromT);
       // A FIXED-shape source: its own keys, in its own order (the shape's,
-      // or the record's where the shape keeps one per record), each
-      // keyed-writing through its field's planned lift. No overflow exists
-      // to walk.
+      // or the record's where the shape keeps one per record, keys its type
+      // does not declare (GH #307) included), each keyed-writing through its
+      // field's planned lift. No overflow exists to walk.
       if (plan.fields !== null) {
         const each = (ff: { name: string; type: IrType }): IrStmt[] => {
           const lift = plan.fields!.get(ff.name)!;

@@ -16,6 +16,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, NULL_T, STRING, SrcLoc, UNDEFINED_T, isUnitType } from "../../../ir/nodes.js";
 import { bindOnce } from "./operands.js";
+import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
 /** The tags of `unionId` the checker's type at `node` still allows, or
  * null when that type cannot be read arm by arm (every arm is then live). */
@@ -79,6 +80,10 @@ export function unionArmsToString(
     }
     for (let k = rest.length - 1; k >= 0; k--) {
       chain = { kind: "ternary", cond: isTag(rest[k]!), then: text(rest[k]!), else_: chain, type: STRING, loc };
+    }
+    // A union with no undefined arm still holds a slot's undefined (S119).
+    if (mayHoldSlotUndef(e) && !arms.some((a) => a.kind === "undefinedT")) {
+      chain = { kind: "ternary", cond: isUndefExpr(v, false, loc), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: chain, type: STRING, loc };
     }
     return chain;
   });

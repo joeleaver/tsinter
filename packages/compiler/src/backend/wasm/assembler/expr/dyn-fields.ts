@@ -106,9 +106,10 @@ export const exprDynFieldsPart = {
        * convert exactly; an Error-family payload becomes the `%error`
        * encoding through the identity cache, so one error crossing twice
        * is one JS value; a thrown DYN value passes back BY REFERENCE (the
-       * traced-throw shape — identity with every other holder); and every
-       * remaining payload becomes an EMPTY object, the documented
-       * approximation. Never throws. */
+       * traced-throw shape, and every thrown record, array, closure or
+       * class instance — identity with every other holder); and a thrown
+       * typed value is lifted to its dynamic form here, when it is read
+       * (errors/thrown-lift.ts). Never throws. */
       case "caughtToDyn": {
         const exc = this.exc();
         const dynRef = this.dyn.dynRef();
@@ -179,10 +180,15 @@ export const exprDynFieldsPart = {
         code.structGet(exc.caughtT, 2);
         code.refCast(this.dyn.dynT());
         code.else_();
-        // Records, arrays, closures, unions and non-error classes are
-        // type-erased in the cell, so there is nothing to walk: the
-        // EMPTY object approximation, SEMANTICS.md S022.
-        this.dyn.boxObj(code, (x) => this.dyn.pushNewObj(x, false));
+        // A thrown typed value: its dynamic form, made now
+        // (errors/thrown-lift.ts).
+        this.emitThrownLift(code, (x) => x.localGet(k), (x) => {
+          x.localGet(c);
+          x.structGet(exc.caughtT, 2);
+        }, (x) => {
+          x.localGet(c);
+          x.structGet(exc.caughtT, 3);
+        });
         code.end();
         code.end();
         code.end();
@@ -383,7 +389,7 @@ export const exprDynFieldsPart = {
         // struct/func-ref pairs are EXACT-ARITY-typed (closSigFor), so
         // there is no subtype relation a bare relabel could ride.
         // Generalizes board #75's listener-snapshot adapter family
-        // (listenerAdapterBase/listenerAdapterFn): the SAME marker-
+        // (fnAdapterBase/listenerAdapterFn): the SAME marker-
         // struct-subtypes-clos + universalUnwrapFn cascade this backend
         // already consults at every identity site it has (bin ===/!==,
         // assert.refEqFn, and — via %assert.deq.N's own plain bin "===" —
@@ -436,7 +442,7 @@ export const exprDynFieldsPart = {
           destResults = [r];
         }
         const k = from.params.length;
-        const base = this.listenerAdapterBase(destPair.clos, destPair.fn);
+        const base = this.fnAdapterBase(destPair.clos, destPair.fn);
         const adapterFn = this.listenerAdapterFn(destPair.clos, destPair.fn, destParams, destResults, k);
         code.refFunc(adapterFn);
         this.walkExpr(e.value);

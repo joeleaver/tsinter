@@ -15,6 +15,7 @@ import { conditionalSpreadOf } from "./object-literal-members.js";
 import { isIteratorLiteralMember } from "./object-literal-iterator.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
+import { refuseAddedKeys } from "../rest-keys.js";
 
 /** One contributor of keys, in literal order. `maybe`: it may bring none
  * (a conditional spread, a source that may be null or undefined). */
@@ -115,16 +116,24 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
   const spell = (name: string, undef: boolean): void => {
     if (undef && shape.fields.find((f) => f.name === name)?.optional === true) maybeUndef.push(name);
   };
+  // A literal whose keys this cannot order: an added key (GH #307) sorts
+  // last there, which is not always its place.
+  const unordered = (): IrExpr => {
+    if (spreads && shape.fields.some((f) => f.added === true)) {
+      refuseAddedKeys(L, expr, "beside members whose place in the key order is not followed");
+    }
+    return lowered;
+  };
   for (const p of expr.properties) {
     if (ts.isSpreadAssignment(p)) {
       const note = spreadSnapshots(L).get(p);
       // A merge helper built the record and ordered it itself
       // (declared-spread-merge.ts, object-literal-index-merge.ts), or the
       // source is a dynamic value.
-      if (note === undefined) return lowered;
+      if (note === undefined) return unordered();
       if ("when" in note) {
         const name = conditionalName(p);
-        if (name === null) return lowered;
+        if (name === null) return unordered();
         contributors.push({ name, when: note.when, maybe: true });
         // its field's value is the whole conditional: the taken arm decides
         const v = values?.get(name);
@@ -140,7 +149,7 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
     // (a symbol key is no string key's neighbour)
     if (isIteratorLiteralMember(L, p)) continue;
     const name = memberName(L, p);
-    if (name === null) return lowered;
+    if (name === null) return unordered();
     contributors.push({ name, maybe: false });
     spell(name, mayBeUndef(name));
   }
