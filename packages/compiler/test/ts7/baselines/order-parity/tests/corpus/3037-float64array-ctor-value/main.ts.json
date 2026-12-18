@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3037-float64array-ctor-value/kinds.js",
+  "<repo>/tests/corpus/3037-float64array-ctor-value/main.ts"
+ ],
+ "diags": []
+}

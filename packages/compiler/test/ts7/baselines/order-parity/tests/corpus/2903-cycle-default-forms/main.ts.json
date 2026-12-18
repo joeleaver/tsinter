@@ -1,0 +1,10 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2903-cycle-default-forms/defaults.ts",
+  "<repo>/tests/corpus/2903-cycle-default-forms/shapes.ts",
+  "<repo>/tests/corpus/2903-cycle-default-forms/label.ts",
+  "<repo>/tests/corpus/2903-cycle-default-forms/readers.ts",
+  "<repo>/tests/corpus/2903-cycle-default-forms/main.ts"
+ ],
+ "diags": []
+}

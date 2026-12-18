@@ -3128,7 +3128,8 @@ still emits a real `f64.div` (0xa3) rather than being folded away, by
 diffing raw byte counts between two otherwise-identical compiled
 binaries. Corpus program `1660-buffer-read-write-num.ts` pins the
 literal-fold case end-to-end through the differential harness
-(`tests/harness/wasm-differential.test.ts`'s `TIER_FLOOR`).
+(pinned in `tests/harness/wasm-differential.test.ts`'s tier floor by
+`tests/harness/claims/1660-buffer-read-write-num.ts.claims`).
 
 ## S037 — A `Buffer` crossing `unknown` through the generic path renders as `Uint8Array` on the far side, on every lane, including at construction *(wasm tier)*
 

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2821-switch-case-fn-hoist.ts"
+ ],
+ "diags": []
+}

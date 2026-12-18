@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/cycle-namespace/b.ts",
+  "<repo>/tests/diagnostics/cycle-namespace/a.ts",
+  "<repo>/tests/diagnostics/cycle-namespace/main.ts"
+ ],
+ "diags": []
+}
