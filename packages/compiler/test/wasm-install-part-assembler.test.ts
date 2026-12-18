@@ -36,6 +36,9 @@ import { promiseThenBridgePart } from "../src/backend/wasm/assembler/promise/the
 import { promiseDynViewPart } from "../src/backend/wasm/assembler/promise/dyn-view.js";
 import { promiseDynAdoptPart } from "../src/backend/wasm/assembler/promise/dyn-adopt.js";
 import { promiseDynThenPart } from "../src/backend/wasm/assembler/promise/dyn-then.js";
+import { promiseSettleCheckPart } from "../src/backend/wasm/assembler/promise/settle-check.js";
+import { promiseVoidResolvePart } from "../src/backend/wasm/assembler/promise/void-resolve.js";
+import { copyOriginPart } from "../src/backend/wasm/assembler/record/copy-origin.js";
 import { promiseIslandBridgePart } from "../src/backend/wasm/assembler/promise/island-bridge.js";
 import { assertLibCallPart } from "../src/backend/wasm/assembler/assert/lib-call.js";
 import { assertScalarEqPart } from "../src/backend/wasm/assembler/assert/scalar-eq.js";
@@ -226,6 +229,9 @@ describe("the Assembler's parts", () => {
     ["promiseDynViewPart", promiseDynViewPart],
     ["promiseDynAdoptPart", promiseDynAdoptPart],
     ["promiseDynThenPart", promiseDynThenPart],
+    ["promiseSettleCheckPart", promiseSettleCheckPart],
+    ["promiseVoidResolvePart", promiseVoidResolvePart],
+    ["copyOriginPart", copyOriginPart],
     ["promiseIslandBridgePart", promiseIslandBridgePart],
     ["assertLibCallPart", assertLibCallPart],
     ["assertScalarEqPart", assertScalarEqPart],

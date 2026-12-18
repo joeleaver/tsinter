@@ -94,6 +94,8 @@ function useLeavesIt(cx: WidthCx, u: UseSite, seen: Set<string>, depth: number):
   switch (pk) {
     case "recordGet":
       return u.key === "obj" && !u.up["spreadCopy"];
+    case "copyOrigin":
+      return true;
     case "recordOrder":
     case "fieldGet":
       return u.key === "obj";

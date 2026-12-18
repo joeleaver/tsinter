@@ -93,13 +93,14 @@ import {
 } from "./reach/process.js";
 import { hasStrConcat, hasStrView } from "./string-prescan.js";
 import { NO_INTEGRITY_LIVE, typedIntegrityLive } from "./integrity/live.js";
+import { copyOriginLiveOf } from "./record/copy-origin.js";
 import { NO_EXTRAS_LIVE, extrasLiveOf } from "./extras/live.js";
 import type { Assembler } from "../emitter.js";
 
 /** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
   "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys",
-  "integrityLive", "extrasLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
+  "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
@@ -163,6 +164,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   asm.idKeys = moduleHasIdentityKeys(mod);
   asm.integrityLive = asm.undefSlots ? typedIntegrityLive(mod) : NO_INTEGRITY_LIVE;
   asm.extrasLive = asm.undefSlots ? extrasLiveOf(mod) : NO_EXTRAS_LIVE;
+  asm.copyOriginLive = copyOriginLiveOf(mod);
   asm.undefMarksLive = asm.undefSlots && moduleCanLackKey(mod as unknown as { functions: unknown });
   setFlatCrossing(asm.nodesLive ? { strType: asm.strType, flat: () => asm.ropes.flat(), flatCast: () => asm.ropes.flatCast() } : null);
   // Phase 2 E0/E1: a module that reaches the island engine carries it

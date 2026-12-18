@@ -60,6 +60,19 @@ export interface IrModule {
   /** GH #191: the error-mirror helpers (class-views.ts buildErrorViews),
    * roots of reachability: the backend's error encoding calls them. */
   errViews?: { kind: string; get: string; set: string; keys: string };
+  /** The helper a typed `() => void` over a dynamic function calls with what
+   * that returned (thenables/void-results.ts), a root too. Absent where no
+   * promise can adopt it. */
+  dynamicGiven?: string;
+  /** The helper that calls a `() => void` dynamic code passed an argument,
+   * which a promise's `resolve` settles it with (thenables/dropped-
+   * arguments.ts), a root too. Absent where the module has no such one. */
+  dynamicResolve?: string;
+  /** SEMANTICS.md S083: by typeKey, the helper that asks a value of that
+   * type for a `then` where a promise is resolved with it, and answers the
+   * value; null for a type that can have none (thenables/settle-points.ts).
+   * Roots too. Absent where no type of the module can hide a `then`. */
+  settleChecks?: Record<string, string | null>;
   /** GH #713: typeKey of a boxed function's result type -> the function
    * lifting such a result to its live view (`(v: T) => jsval`), for the
    * calls marked `viewResult` (view-results.ts). Roots of reachability: the

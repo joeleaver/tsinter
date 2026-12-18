@@ -224,6 +224,11 @@ export const exprChainsAsyncPart = {
         this.emitNewPromise(e);
         return;
 
+      /** Only a `return`'s value, which completion() turns into
+       * `%async.delegate` before any expression is walked. */
+      case "asyncDelegate":
+        throw new Error("asyncDelegate outside an async function's return");
+
       /** `Promise.withResolvers<T>()`: exactly newPromise's pieces without
        * an executor — one mint and the SAME interned settler closures,
        * assembled into the frontend's `{ promise, resolve, reject }`
@@ -434,7 +439,7 @@ export const exprChainsAsyncPart = {
             code.call(this.proms.mint());
             code.localSet(p);
             code.localGet(p);
-            this.emitPayload(e.args[0] ?? null, e.name, e.loc);
+            this.emitPayload(rejecting ? arg0 ?? null : this.settled(arg0 ?? null, e.loc), e.name, e.loc);
             code.i32Const(rejecting ? 2 : 1);
             code.call(this.proms.settle());
             code.localGet(p);

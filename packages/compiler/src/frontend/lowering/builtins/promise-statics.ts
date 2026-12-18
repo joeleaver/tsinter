@@ -2,6 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
+import { refuseThenableValue } from "../thenables/settle.js";
 import { locOf } from "../../program.js";
 import {
   IrExpr,
@@ -365,6 +366,8 @@ import {
           "the promised value's type must be representable — annotate it: Promise.withResolvers<T>()",
         );
       }
+      const promiseField = L.shapes.get(resultT.shapeId)?.fields.find((f) => f.name === "promise");
+      if (promiseField?.type.kind === "promise") refuseThenableValue(L, call, promiseField.type.inner);
       return { kind: "promiseWithResolvers", type: resultT, loc };
     }
     // Promise.try(f) — call f SYNCHRONOUSLY, fulfill with its plain
@@ -429,8 +432,8 @@ import {
           // complete — the async machinery fulfills the void promise.
           const effect: IrExpr =
             ret.kind === "promise" ? L.adoptPromise(callF, adoptLocal) : callF;
-          body.push({ kind: "exprStmt", expr: effect, loc });
-          body.push({ kind: "return", value: null, loc });
+          if (ret.kind === "void") body.push({ kind: "return", value: callF, loc });
+          else body.push({ kind: "exprStmt", expr: effect, loc }, { kind: "return", value: null, loc });
         } else {
           // lowerReturnValue's async rule, mirrored: a promise result is
           // adopted, a plain result returns directly.

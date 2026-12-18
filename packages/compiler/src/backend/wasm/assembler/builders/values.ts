@@ -87,6 +87,7 @@ export const buildersValuesPart = {
         idSlot: this.idKeys,
         levelRoots: this.integrityLive.roots,
         levelSpill: this.integrityLive.spill,
+        copyOriginRoots: this.copyOriginLive.roots,
         refuse: (kind, loc) => this.refuse(kind, loc),
         slotFnType: (slot) => this.vtSlotPair(slot).fn,
         slotEntry: (slot, impl) => this.vtSlotEntry(slot, impl),

@@ -61,6 +61,14 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
     return { kind: "if", cond, then: arm(expr.whenTrue), else_: arm(expr.whenFalse), loc: locOf(expr) };
   }
 
+  /** Such a statement as the function's result: its arms give their values
+   * (exprStmt's `gives`). */
+  export function returned(s: IrStmt): IrStmt {
+    if (s.kind === "exprStmt") return { ...s, gives: true };
+    if (s.kind === "if") return { ...s, then: s.then.map(returned), else_: s.else_?.map(returned) ?? null };
+    return s.kind === "block" && s.body.length === 1 ? { ...s, body: s.body.map(returned) } : s;
+  }
+
   /** Expression-position statements: assignments, calls. Shared with
    * for-loop init/update. Parens unwrap first — `(x = v);` is the plain
    * assignment, and `({ a, b } = e);` (destructuring ASSIGNMENT, which JS

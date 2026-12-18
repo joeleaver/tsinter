@@ -42,8 +42,7 @@
  *
  * Three kinds of row assert THIS TIER's answer instead of a Node run, each
  * with Node's own output stated beside it: the registered divergences
- * (SEMANTICS.md S083 — typed promise adoption settles early, and a dynamic
- * import's module evaluates early); the trap rows (a named fence or
+ * (SEMANTICS.md S083 — a dynamic import's module evaluates early); the trap rows (a named fence or
  * run-time refusal, or an unhandled rejection reported as SEMANTICS.md
  * S010 registers it); and
  * the one pinned named run-time refusal (adopting a non-promise thenable). */
@@ -256,9 +255,9 @@ test("F17 FINALLY: B-i: continue crossing a finally", async () => {
   expect(diagnostics).toEqual(["SC1090:'continue' crossing a 'finally' block is not supported yet"]);
 });
 
-test("F18 FINALLY: B-i: typed two-argument then", async () => {
+test("F18 FINALLY: B-i: a return in a finally that replaces a throw", async () => {
   const { diagnostics, survey } = await refuseRow("F18", "async function f(): Promise<number> {\n  try { throw new Error(\"boom\"); } finally { console.log(\"finally\"); return 3; }\n}\nf().then((v) => console.log(\"settled\", v), (e) => console.log(\"rejected\", String(e)));\nPromise.resolve().then(() => console.log(\"obs\"));\nconsole.log(\"sync\");", "ts");
-  expect(diagnostics).toEqual(["SC2020:'then with 2 arguments' is part of the standard library types but has no tsinter lowering yet"]);
+  expect(diagnostics).toEqual(["SC1090:'return' out of a 'finally' block (it would replace the pending completion — restructure so the finally only cleans up) is not supported yet"]);
 });
 
 // ============================================================
@@ -917,10 +916,9 @@ test("S06 S083: a catch handler returns a promise: Node's order (board #170)", a
   expect(exitCode).toBe(0);
 });
 
-test("S07 S083: S083 a finally handler's returned promise is not waited for", async () => {
-  // Node v24 prints "o1\no2\no3\nfinally-adopt 3\no4\no5\n" — the registered divergence (S083).
+test("S07 S083: a finally handler returns a promise: waited for, as Node does (GH #3)", async () => {
   const { stdout, stderr, exitCode } = await runRow("S07", "async function other(): Promise<number> { return 9; }\nPromise.resolve(3).finally(() => other()).then((v) => console.log(\"finally-adopt\", v));\nPromise.resolve().then(() => console.log(\"o1\")).then(() => console.log(\"o2\")).then(() => console.log(\"o3\")).then(() => console.log(\"o4\")).then(() => console.log(\"o5\"));", "ts");
-  expect(stdout).toBe("o1\nfinally-adopt 3\no2\no3\no4\no5\n");
+  expect(stdout).toBe("o1\no2\no3\nfinally-adopt 3\no4\no5\n");
   expect(stderr).toBe("");
   expect(exitCode).toBe(0);
 });
