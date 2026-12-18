@@ -67,7 +67,7 @@ lanes.** There an index naming no element (past the end, negative,
 fractional, NaN) reads the element kind's `undefined`, and a write past the
 end grows the array, leaving holes (S119 says how they are stored and which
 observers fence). A write at a negative, fractional or too-large index
-(Node stores a named property there) stops by S122's named fence since
+(Node stores a named property, or past 2^31 - 2 an element, there) stops by S122's named fence since
 GH #726; it was a bare trap. The typed-array/Buffer amendment below is unchanged on
 every lane (a typed array element is still an unboxed number). The c and
 llvm lanes kept the plain-array stance below until they were deleted at N4,
@@ -11181,14 +11181,16 @@ own error path where Node runs on:
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
   <kind> (the checked-dynamic tree has no member slot for it — SEMANTICS.md
   S016)`;
-- a typed array's element write (plain, compound or `++`) at an index that
-  is negative, fractional or above 2^31 - 2 (GH #726), where Node stores a
-  named property the array's typed storage cannot hold — `an array element
-  write at index <i> (Node stores it as a named property, which this
-  array's typed storage cannot hold — SEMANTICS.md S122)`. It was a bare
-  trap. A valid index pays one combined compare, the same check the bare
-  trap made. Float64Array and the other binary typed arrays keep S003's
-  trap;
+- a plain array's element write (`number[]`, `string[]` and the like;
+  plain, compound or `++`) at an index that is negative, fractional or
+  above 2^31 - 2 (GH #726), where Node stores a named property (or, up to
+  2^32 - 2, an element) the array's typed storage cannot hold — `an array
+  element write at index <i> (negative, fractional or past this compiler's
+  array limit of 2^31 - 2; Node accepts it, as a named property or an
+  element — SEMANTICS.md S122)`. It was a bare trap. A valid index
+  pays one combined compare, the same check the bare trap made. Typed
+  arrays (Float64Array and the rest) are not fenced: their out-of-range
+  writes still trap bare under S003;
 
 Where one of these coincides with a throw Node makes at that same point, it
 is Node's error instead: a keyed write on `undefined`/`null` ("Cannot set

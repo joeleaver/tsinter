@@ -54,7 +54,7 @@ async function nativeRun(id: string, file: string, dynamic = false): Promise<Out
 
 const SC1100 = (t: string): string => `tsinter: unsupported: ${t} [SC1100]\n`;
 const ARRAY_KEY_WRITE = (index: string): string =>
-  `tsinter: unsupported: an array element write at index ${index} (Node stores it as a named property, which this array's typed storage cannot hold — SEMANTICS.md S122) [SC1090]\n`;
+  `tsinter: unsupported: an array element write at index ${index} (negative, fractional or past this compiler's array limit of 2^31 - 2; Node accepts it, as a named property or an element — SEMANTICS.md S122) [SC1090]\n`;
 const PLUS_NAN = (line: number): RegExp => new RegExp(`^tsinter: unsupported: .*\\[SC1090 at <ROW>:${line}\\]\\n$`);
 
 interface Row {
@@ -1693,8 +1693,8 @@ t(() => "a".repeat("x")); t(() => "a".repeat("2"));`,
   },
   {
     // GH #726: a plain array write at a negative, fractional or too-large
-    // index is a named property in Node, which a typed array's storage
-    // cannot hold: a named stop (S122), not a trap or a lost write. The
+    // index is a named property (or, up to 2^32 - 2, an element) in Node,
+    // which the array's typed storage cannot hold: a named stop (S122), not a trap or a lost write. The
     // valid-index path pays one combined compare.
     id: "gh726-negative-index-write",
     ext: "ts",

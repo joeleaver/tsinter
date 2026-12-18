@@ -95,8 +95,9 @@ export const vecWritePart = {
 
   /** The index check of an element write (unit U): X (f64) must be an
    * integer in [0, 2^31 - 2]; it lands in I as an i32. Anything else is a
-   * key Node stores as a named property (`a[-1] = v`, `a[1.5] = v`, NaN),
-   * which the vector cannot hold: the program ends at a named run-time
+   * key Node stores as a named property (`a[-1] = v`, `a[1.5] = v`, NaN)
+   * or, up to 2^32 - 2, as an element past this compiler's array limit;
+   * the vector holds neither: the program ends at a named run-time
    * fence (SEMANTICS.md S122) instead of a bare trap. One test on the
    * valid path, as before; the fence is out of line. */
   emitWriteIndexCheck(c: Code, X: number, I: number): void {
@@ -119,7 +120,7 @@ export const vecWritePart = {
         m.localGet(X);
         m.call(this.deps.f64ToStr());
         m.call(this.deps.concat());
-        this.deps.lit(m, " (Node stores it as a named property, which this array's typed storage cannot hold — SEMANTICS.md S122)");
+        this.deps.lit(m, " (negative, fractional or past this compiler's array limit of 2^31 - 2; Node accepts it, as a named property or an element — SEMANTICS.md S122)");
         m.call(this.deps.concat());
       });
     } else {
