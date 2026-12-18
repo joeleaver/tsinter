@@ -201,4 +201,7 @@ export interface LowererMode {
    * (narrowingAssert); without, only the checked residual is checked
    * (narrowingOverlay alone). */
   narrowingMarks?: boolean;
+  /** With narrowingFacts: the reads whose whole narrowed type is checked
+   * (narrowing-owed.ts). */
+  narrowingOwed?: ReadonlySet<ts.Node>;
 }

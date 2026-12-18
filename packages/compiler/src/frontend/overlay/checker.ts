@@ -82,7 +82,10 @@ export class OverlayChecker extends CheckerFacade {
   }
 
   override getShorthandAssignmentValueSymbol(node: Node): Ts7Symbol | undefined {
-    return this.inner.getShorthandAssignmentValueSymbol(this.ov(node));
+    // A widened shorthand is a property assignment in the overlay: the
+    // value's symbol is its copy's.
+    const value = this.nodes.shorthandValueOf(node);
+    return value === undefined ? this.inner.getShorthandAssignmentValueSymbol(this.ov(node)) : this.inner.getSymbolAtLocation(value);
   }
 
   override getResolvedSignature(node: Node): Signature | undefined {

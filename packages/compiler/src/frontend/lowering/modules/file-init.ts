@@ -1,5 +1,6 @@
 /* Each file's %init function: its top-level statements in order, the
  * `export default` binding, and the declaration symbols they register under. */
+import { unprovenMemberNames } from "../classes/statics.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { isJsSourceFile, locOf, orderedImportsOf } from "../../program.js";
@@ -251,7 +252,7 @@ import { erasedDefaultKind, lowerErasedTypeDefault } from "../erased-default-exp
           // SITE's position instead (below) — their inner class node may
           // even live in another file.
           c.decl && ts.isClassDeclaration(c.decl) && !c.mixinInstance && c.decl.getSourceFile() === sf &&
-          (c.staticFields.length > 0 || (c.staticBlocks?.length ?? 0) > 0 || c.classDecorators !== undefined))
+          (c.staticFields.length > 0 || (c.staticBlocks?.length ?? 0) > 0 || c.classDecorators !== undefined || unprovenMemberNames(L, c).length > 0))
         .map((c): { pos: number; info: ClassInfo | null; tdzFlag?: IrStmt } => ({ pos: c.decl!.getStart(), info: c }));
       // Statics-bearing MIXIN instantiations whose call evaluates in THIS
       // file: their declaration-time code runs when the call does — the

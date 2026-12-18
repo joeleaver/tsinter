@@ -1,11 +1,13 @@
 /* Record indexing by a union of literal keys: `out[k]` with
- * `k: "step" | "snap"` (or `0 | 1` on a record with numeric keys). The key
- * cannot miss, so neither the read nor the write needs the dynamic keyed
- * machinery and its one-shared-field-type rule: the checker types the
+ * `k: "step" | "snap"` (or `0 | 1` on a record with numeric keys). Neither
+ * the read nor the write needs the dynamic keyed machinery and its
+ * one-shared-field-type rule: the checker types the
  * read as the union of the named fields' types, and the write's value as
  * the intersection of them, so every branch is an ordinary field access.
  * The receiver, the key and (for a write) the value evaluate once, in
- * that order; a run-time test of the key picks the field. Each branch of
+ * that order; a run-time test of the key picks the field, and a key that is
+ * none of the named ones (a type is not a proof: literal-key.ts) goes the
+ * way of other-key.ts. Each branch of
  * a write goes through orderedRecordWrite, so an optional field's key
  * takes Node's place in the key order (SEMANTICS.md S091). The tuple twin
  * is tuple-union-index.ts. */
@@ -14,7 +16,8 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, STRING, type SrcLoc, shapeHasAccessorSlots, typeEquals } from "../../../ir/nodes.js";
 import { keySetReceiver, orderedRecordWrite, type ElementWriteSite } from "./element-write.js";
-import { bindOnce, pureReemittable } from "./operands.js";
+import { keyText, receiverThenKey } from "./literal-key.js";
+import { otherKeyRead, otherKeyWrite } from "./other-key.js";
 
 /** The keys a union-of-literals key names, all of them declared data
  * fields of `shape`, and whether they are numbers (else strings). */
@@ -74,25 +77,17 @@ export function lowerRecordUnionRead(L: Lowerer, expr: ts.ElementAccessExpressio
   const loc = locOf(expr);
   const resultT = L.irTypeOf(expr);
   const key = lowerKey(L, expr.argumentExpression, keys);
-  // The receiver is read before the key runs: a variable the key
-  // reassigns (`o[(o = p, k)]`) is read into a local first.
-  const fixed = (e: IrExpr, f: (read: IrExpr) => IrExpr): IrExpr => {
-    if (pureReemittable(key)) return bindOnce(L, e, loc, f);
-    const t = L.declareHiddenLocal("%rko", e.type);
-    const result = f({ kind: "varRef", localId: t.id, type: e.type, loc });
-    return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: e, loc }], result, type: result.type, loc };
-  };
-  return fixed(obj, (o) => bindOnce(L, key, loc, (k) => {
+  return receiverThenKey(L, expr, obj, key, (o, k) => {
     const field = (j: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === keys.names[j])!;
       return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, resultT);
     };
-    let chain = field(keys.names.length - 1);
-    for (let j = keys.names.length - 2; j >= 0; j--) {
+    let chain = otherKeyRead(L, o, shape, keyText(L, k, expr.argumentExpression, loc), resultT, loc);
+    for (let j = keys.names.length - 1; j >= 0; j--) {
       chain = { kind: "ternary", cond: keyIs(k, keys.values[j]!, loc), then: field(j), else_: chain, type: resultT, loc };
     }
     return chain;
-  }));
+  });
 }
 
 /** `r[k] = v`: the receiver, the key, then the value, evaluated once
@@ -119,8 +114,9 @@ export function lowerRecordUnionWrite(L: Lowerer, expr: ElementWriteSite, target
   const v = bind("%rkv", value);
   const store = (j: number): IrStmt =>
     orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field: fields[j]!.name, value: L.coerceInto(expr.right, v, fields[j]!.type), loc }, true);
-  let chain: IrStmt = store(fields.length - 1);
-  for (let j = fields.length - 2; j >= 0; j--) {
+  let chain: IrStmt = otherKeyWrite(L, o, shape, keyText(L, k, target.argumentExpression, loc), v, keys.names, loc, (field, value) =>
+    orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field, value, loc }, true));
+  for (let j = fields.length - 1; j >= 0; j--) {
     chain = { kind: "if", cond: keyIs(k, keys.values[j]!, loc), then: [store(j)], else_: [chain], loc };
   }
   body.push(chain);
