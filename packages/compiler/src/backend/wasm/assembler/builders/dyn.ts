@@ -17,6 +17,8 @@ export const buildersDynPart = {
   get dyn(): DynBuilder {
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
+      // ctorPlaceholderHelper's boxes; run() builds what needs them last
+      builtinCtorBoxes: true,
       ...(this.extrasLive.arrays.size > 0 || this.extrasLive.shapes.size > 0 ? { extras: { of: () => this.extrasOfHelper(), ensure: () => this.extrasEnsureHelper(), count: () => this.extrasCountHelper() } } : {}),
       ...(this.symModule
         ? {

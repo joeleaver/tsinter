@@ -59,6 +59,12 @@ export interface DynDeps {
   /** Object keys (docs/design/object-keys.md): `$dynObj` carries the
    * identity-hash slot (OBJ_IDH). */
   idSlot?: boolean;
+  /** The owner boxes built-in constructors as dynamic values
+   * (ctorPlaceholderHelper) and builds the bodies that depend on which
+   * boxes the module ended up with last, by finishCtorFns
+   * (dynb/builtin-ctor-keys.ts). Without it the module has no such box,
+   * so those bodies are built at once, for none. */
+  builtinCtorBoxes?: boolean;
   /** A module that uses BigInt: the BIGINT kind's arms (bigint.ts's
    * helpers), so every other module is byte-identical. */
   big?: DynBigDeps;

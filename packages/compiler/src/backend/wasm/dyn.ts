@@ -435,7 +435,8 @@ export class DynBuilder {
   fnPropsType: number | null = null;
   fnPropsHeadGlobal: number | null = null;
   /** Bodies that need every built-in constructor box the module makes
-   * (dynb/builtin-ctor-keys.ts), built by finishCtorFns. */
+   * (dynb/builtin-ctor-keys.ts), built by finishCtorFns; empty unless
+   * DynDeps.builtinCtorBoxes. */
   readonly lateCtorFns: ((boxes: ReadonlyMap<string, number>) => void)[] = [];
 
   /* ── increment 21 stage B, gate 2: String.prototype.replace/replaceAll

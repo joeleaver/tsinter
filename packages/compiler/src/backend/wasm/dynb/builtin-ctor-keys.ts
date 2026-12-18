@@ -14,7 +14,9 @@
  * first.
  *
  * Only the constructors the module builds a box for can be asked about, so
- * the bodies here are built last (finishCtorFns) and hold no other table. */
+ * the bodies here are built last (finishCtorFns) and hold no other table.
+ * A module built without the assembler has no box, so they are built at
+ * once there (late). */
 import { Code } from "../code.js";
 import { I32, type ValType } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
@@ -68,8 +70,10 @@ const OWN_KEYS: ReadonlyMap<string, readonly (readonly [number, readonly string[
  * `in` them (DOMException's is Function.prototype). */
 const ERROR_SUBCLASSES: readonly string[] = ["TypeError", "RangeError", "SyntaxError", "URIError", "ReferenceError", "EvalError", "AggregateError"];
 
-/** A function whose body is built by finishCtorFns. `boxes`: the built-in
- * constructors the module has a box for, each with its box's helper. */
+/** A function whose body is built by finishCtorFns, where the owner boxes
+ * built-in constructors (DynDeps.builtinCtorBoxes); elsewhere no box exists,
+ * so it is built at once, for none. `boxes`: the built-in constructors the
+ * module has a box for, each with its box's helper. */
 export function late(
   d: DynBuilder,
   key: string,
@@ -79,11 +83,13 @@ export function late(
   locals: ValType[] = [],
 ): number {
   return d.cached(key, params === "key" ? [d.dynRef(), d.deps.strRef()] : [d.dynRef()], results ? [I32] : [], (idx) => {
-    d.lateCtorFns.push((boxes) => {
+    const finish = (boxes: ReadonlyMap<string, number>): void => {
       const c = new Code();
       build(c, boxes);
       d.mb.setBody(idx, locals, c.bytes());
-    });
+    };
+    if (d.deps.builtinCtorBoxes === true) d.lateCtorFns.push(finish);
+    else finish(new Map());
   });
 }
 
