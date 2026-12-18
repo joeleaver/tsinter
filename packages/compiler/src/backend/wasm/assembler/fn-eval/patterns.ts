@@ -6,10 +6,17 @@
 import type { SrcLoc } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { I32 } from "../../module.js";
-import type { FnEvalSub, FnEvalPattern, FnEvalPlan } from "./parser.js";
+import type { FnEvalSub, FnEvalValue, FnEvalPattern, FnEvalPlan } from "./parser.js";
 import type { FnEvalCtx, WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+
+/** Does evaluating this default run a function? */
+function callsFunction(v: FnEvalValue): boolean {
+  if (v.kind === "arrayLit") return v.items.some((item) => item !== null && callsFunction(item));
+  if (v.kind === "objectLit") return v.props.some((p) => callsFunction(p.value));
+  return v.kind === "call";
+}
 
 export const fnEvalPatternsPart = {
   fnEvalClosMarkerType(): number {
@@ -154,6 +161,7 @@ export const fnEvalPatternsPart = {
     const lastElem = pattern.elems[pattern.elems.length - 1];
     const hasRest = lastElem !== undefined && lastElem !== null && lastElem.rest;
     const leadingCount = hasRest ? pattern.elems.length - 1 : pattern.elems.length;
+    if (this.iterCursorsLive) srcLocal = this.emitFnEvalCursorSource(ctx, pattern, srcLocal, hasRest, loc);
     // dyn.iterN(v, n): GetIterator plus n steps, ARRAY-DESTRUCTURING
     // semantics (index/codepoint stepping, past-the-end undefined, the
     // engine's own not-iterable wording) — no hand-rolled iterator
@@ -170,6 +178,54 @@ export const fnEvalPatternsPart = {
     if (!this.emitFnEvalArrayElems(ctx, pattern.elems.slice(0, leadingCount), payload, loc)) return false;
     if (hasRest) return this.emitFnEvalArrayRest(ctx, lastElem!.sub, srcLocal, leadingCount, loc);
     return true;
+  },
+
+  /** GH #655: an array pattern whose source may be an instance of an
+   * iterable class, which iterates once. With a rest element the whole
+   * iterator drains into the array both reads below take. A default that
+   * calls a function, or a nested pattern, runs between two steps of the
+   * iterator, where iterN takes every step first: over an instance that
+   * stops by name. Answers the local holding the source to read. */
+  emitFnEvalCursorSource(
+    ctx: FnEvalCtx,
+    pattern: FnEvalPattern & { kind: "array" },
+    srcLocal: number,
+    hasRest: boolean,
+    loc: SrcLoc | undefined,
+  ): number {
+    const { w } = ctx;
+    const c = w.c;
+    const dyn = this.dyn;
+    const interleaves = pattern.elems.some((el) => el !== null && !el.rest && ((el.default !== null && callsFunction(el.default)) || el.sub.kind === "nested"));
+    if (!interleaves && !hasRest) return srcLocal;
+    const cur = this.wlocal(w, dyn.dynRef());
+    const src = this.wlocal(w, dyn.dynRef());
+    c.localGet(srcLocal);
+    c.localSet(src);
+    c.localGet(srcLocal);
+    c.call(dyn.iterCursor());
+    c.localSet(cur);
+    this.emitWalkerPending(c, dyn.dynRef());
+    c.localGet(cur);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    if (interleaves) {
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `destructuring an instance of an iterable class held in a dynamic value inside an object pattern, with nested patterns or defaults that call functions, is not supported yet (destructure it on its own) [SC1031${this.fenceSiteTag(loc)}]`), "");
+    } else {
+      const vec = this.wlocal(w, dyn.arrRef());
+      dyn.pushNewArr(c);
+      c.localSet(vec);
+      c.localGet(cur);
+      c.localGet(vec);
+      c.i32Const(-1);
+      c.call(dyn.cursorPush());
+      this.emitWalkerPending(c, dyn.dynRef());
+      dyn.boxArr(c, (x) => x.localGet(vec));
+      c.localSet(src);
+    }
+    c.end();
+    return src;
   },
 
   /** `[..., ...rest] = v`: `dyn.iterPack` is the SAME per-kind (ARR
@@ -307,6 +363,7 @@ declare module "../../emitter.js" {
     emitFnEvalThunkBody: (typeof fnEvalPatternsPart)["emitFnEvalThunkBody"];
     emitFnEvalTopLevel: (typeof fnEvalPatternsPart)["emitFnEvalTopLevel"];
     emitFnEvalPattern: (typeof fnEvalPatternsPart)["emitFnEvalPattern"];
+    emitFnEvalCursorSource: (typeof fnEvalPatternsPart)["emitFnEvalCursorSource"];
     emitFnEvalArrayRest: (typeof fnEvalPatternsPart)["emitFnEvalArrayRest"];
     emitFnEvalObjectPattern: (typeof fnEvalPatternsPart)["emitFnEvalObjectPattern"];
   }

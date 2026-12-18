@@ -234,6 +234,9 @@ export class AssemblerConstructed {
   readonly viewIntegLive!: boolean;
   /** SEMANTICS.md S161: some record view carries inherited keys. */
   readonly viewInhLive!: boolean;
+  /** GH #655: some class reachable through a dynamic value has a
+   * `[Symbol.iterator]` (it answers the key ITER_PROBE). */
+  readonly iterCursorsLive!: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
   readonly accessorsLive!: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */

@@ -4,7 +4,7 @@
  * after the state bases' fields (assembler/fields/) and its own are
  * defined; the statements run in the order they always did, each `this`
  * written `asm`. */
-import { type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
+import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
 import {
   IMPORT_CHDIR,
@@ -111,7 +111,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
-  "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "cursorGlobal",
+  "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
 ] as const;
 
@@ -515,6 +515,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   asm.viewsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView");
   asm.viewIntegLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["integ"] !== undefined);
   asm.viewInhLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["inherited"] !== undefined);
+  asm.iterCursorsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "strLit" && rec["value"] === ITER_PROBE);
   // INC-26 P3 (brief-p3-v2.md §3D, rev-26 CP1 pre-read D-3/E-1): force
   // `this.nextTick` (the GETTER, interning the queue NOW) in any module
   // that reaches `process.emitWarning`, BEFORE any function body is
