@@ -9474,6 +9474,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3268-ambient-call-array-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3268-ambient-call-array-result.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3274-mutual-nested-fn-decls.ts": {
    "order": [
     "<repo>/tests/corpus/3274-mutual-nested-fn-decls.ts"
