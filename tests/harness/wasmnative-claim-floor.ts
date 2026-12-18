@@ -1161,6 +1161,9 @@ export const CLAIM_FLOOR: readonly string[] = [
   // dynamic value iterates wherever dynamic code walks it.
   "3264-iterable-class-in-any.ts",
   "3265-iterable-class-in-any-walks.ts",
+  // GH #740: nested function declarations that call each other see each
+  // other from scope entry, wherever they are declared.
+  "3274-mutual-nested-fn-decls.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",

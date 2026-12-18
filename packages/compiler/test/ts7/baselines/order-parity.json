@@ -9474,6 +9474,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3274-mutual-nested-fn-decls.ts": {
+   "order": [
+    "<repo>/tests/corpus/3274-mutual-nested-fn-decls.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"

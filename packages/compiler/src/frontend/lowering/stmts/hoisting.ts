@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, importCallHandleType, neverResidueTsBinding, uncheckedOverloadHandleCall } from "../binding-types.js";
-import { DYN, IrLocal, IrType, JSVAL, isUnitType } from "../../../ir/nodes.js";
+import { DYN, IrLocal, IrStmt, IrType, JSVAL, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 
 /** The TDZ kinds: pointer-backed representations, where the box's empty
@@ -134,6 +134,63 @@ import { isJsSourceFile, locOf } from "../../program.js";
         L.fnStack.push(...fnTail);
       }
       return true;
+    }
+    return false;
+  }
+
+/** The open statement list a nested function declaration's IR lands in:
+   * the innermost list of the CURRENT function holding the declaration
+   * directly (its statement position, or the list predeclareForwardFnDecl
+   * pushes into). Null for a declaration hoisted from a switch clause,
+   * whose IR goes ahead of the switch instead. */
+  export function fnDeclOwnerList(L: Lowerer, decl: ts.FunctionDeclaration): (typeof L.activeStmtLists)[number] | null {
+    for (let i = L.activeStmtLists.length - 1; i >= 0; i--) {
+      const entry = L.activeStmtLists[i]!;
+      if (entry.ctx === L.ctx && entry.stmts.includes(decl)) return entry;
+    }
+    return null;
+  }
+
+/** GH #740: JS initializes EVERY function declaration of a scope before
+   * any of its statements runs, so siblings see each other. Here a
+   * declaration lowers at its statement (or its first forward reference),
+   * and a LATER sibling its body calls lowers eagerly in the middle of it
+   * (predeclareForwardFnDecl), its closure pushed into the owning list
+   * ahead of this declaration's own `varDecl`. When that sibling (or one it
+   * pulled in) captures this declaration's binding, the closure would pack
+   * a box that does not exist yet — a null box, read on the first call
+   * back. Mint the box empty at `mark` (where this declaration's lowering
+   * began, ahead of every such closure) and let the caller fill it with an
+   * `assign`: nothing runs between, so the binding is initialized before
+   * any statement can call through it, exactly Node. The local becomes
+   * mutable because the IR now writes it once after an empty declaration
+   * (a function declaration's binding is an ordinary writable one in JS).
+   * Programs with no such capture keep the single initializing `varDecl`.
+   * Returns true when the box was minted ahead. */
+  export function mintFnBoxAhead(out: IrStmt[], mark: number, local: IrLocal, loc: SrcLoc): boolean {
+    if (!out.slice(mark).some((s) => capturesLocal(s, local.id))) return false;
+    out.splice(mark, 0, { kind: "varDecl", localId: local.id, init: null, loc });
+    local.mutable = true;
+    return true;
+  }
+
+/** Does any closure built by `root` pack the binding `id`? An explicit-
+   * stack walk over the IR tree (lifted bodies are separate functions, so
+   * only closure-creation sites of this function are seen). */
+  function capturesLocal(root: unknown, id: string): boolean {
+    const stack: unknown[] = [root];
+    while (stack.length > 0) {
+      const n = stack.pop();
+      if (n === null || typeof n !== "object") continue;
+      if (Array.isArray(n)) {
+        for (const c of n) stack.push(c);
+        continue;
+      }
+      const rec = n as Record<string, unknown>;
+      if (rec["kind"] === "closure" && Array.isArray(rec["captures"]) && rec["captures"].includes(id)) return true;
+      for (const key of Object.keys(rec)) {
+        if (key !== "type" && key !== "loc") stack.push(rec[key]);
+      }
     }
     return false;
   }
