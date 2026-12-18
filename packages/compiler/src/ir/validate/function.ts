@@ -489,6 +489,17 @@ export function validateFunction(
           checkExpr(s.line);
           if (s.line.type.kind !== "f64") err(`runtimeFence whose line is a ${s.line.type.kind}, not a number`, s.loc);
         }
+        if (s.parts !== undefined) {
+          const held = s.parts.filter((p) => typeof p !== "string");
+          for (const p of held) {
+            checkExpr(p.held);
+            if (p.held.type.kind !== "string") err(`runtimeFence whose held piece is a ${p.held.type.kind}, not a string`, s.loc);
+          }
+          const text = s.parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
+          if (s.line === undefined || held.length > 1 || text !== s.message) {
+            err(`runtimeFence whose parts are not its message's pieces (with at most one held), or that has no line`, s.loc);
+          }
+        }
         break;
       case "rethrow": {
         // `throw e` of a catch binding: re-raises the saved snapshot.
