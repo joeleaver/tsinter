@@ -81,6 +81,7 @@ export const dynFnBoundaryPart = {
     const c = w.c;
     const dyn = this.dyn;
     const dynRef = dyn.dynRef();
+    const wantView = this.emitTakeViewRequest(w);
     const n = direct ? -1 : this.wlocal(w, I32);
     const ad = this.wlocal(w, dynRef);
     const cl = this.wlocal(w, { kind: "ref", nullable: true, typeIndex: pair.clos });
@@ -230,8 +231,19 @@ export const dynFnBoundaryPart = {
     }
     const from = this.dynFromHelper(t.ret, loc);
     if (from === null) return false;
+    const lift = wantView < 0 ? undefined : this.mod.viewResults?.[typeKey(t.ret)];
+    if (lift === undefined) {
+      c.localGet(r);
+      c.call(from);
+      return true;
+    }
+    c.localGet(wantView);
+    c.ifResult(dynRef);
+    this.callLiftedHelper(c, lift, (x) => x.localGet(r));
+    c.else_();
     c.localGet(r);
     c.call(from);
+    c.end();
     return true;
   },
 

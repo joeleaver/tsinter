@@ -9936,7 +9936,9 @@ leaving into typed storage follows (d)). So:
   sources, a compiled function's typed result handed to dynamic code (its
   view — or, when every return builds a fresh array of shared elements
   such as `ps.slice()`, a fresh island array of the elements' views; a
-  result fresh all the way down crosses as a plain copy) — every way a
+  result fresh all the way down crosses as a plain copy, except to a call
+  through an ambient global, which takes its view: the ambient-global
+  note below) — every way a
   typed array, tuple or record reaches `any` / `unknown` / `any[]` / an
   island member. (An array or object LITERAL lifted straight into an
   `any` slot is fresh, so it is built as the island literal Node builds —
@@ -10267,6 +10269,34 @@ stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
 
+*Results of compiled functions (GH #713, 2026-12-17).* A compiled function
+stored on the global object (`globalThis.f = (i: number): number[] => [i,
+2, 3]`) and called through its declaration (`declare function f(i:
+number): number[]`) hands that call its record, array or tuple result as
+the result's own view, so the call's exit takes it by reference: the same
+object Node hands over, a fresh literal included, written on both sides
+and `===` to itself on a second call that returns it. The function answers
+every other dynamic caller as (a) says (a fresh result as a plain copy).
+The view goes only to the function the call itself targets, named by its
+identity: a builtin callee (`list.reduce(cb, 0)` on an array dynamic code
+built) hands its compiled callbacks' results the copy, which it may write
+any value into as Node's does, and a call the function makes from its own
+body gets what that call would get anywhere (a dynamic call the copy, an
+ambient call its own result by reference). A builtin's own array result is
+no view and ends at the fence, as does a result of a call whose callee only
+the dynamic dispatch reads (a receiver that is not a plain object or a
+function; a member named `constructor`, `__proto__` or by an index; a
+`toUpperCase`, `toLowerCase`, `split` or non-promise `then` member).
+Before, a fresh result reached the exit as that copy and ended the program
+at this note's fence. The result's view is of the function's own result
+type, so a result of another type still ends there: a `number[]` result
+behind a tuple declaration (`[number, number, number]`, another layout),
+another element type, or an `any` result dynamic code built. A function
+whose result type has no view (a record with accessors) keeps the copy and
+the fence. **Tested by:** corpus `3268-ambient-call-array-result`;
+`packages/compiler/test/wasm-ambient-globals.test.ts` (the GH #713 rows);
+the library row `p5-ambient-array-results`.
+
 *Call results as receivers (2026-12-15, Playweft's mesh.ts).* A call's
 result used directly as a receiver (`f().map(…)`, `f().x`, `pw.ray(…).hit`)
 lands in its declared type exactly as `const r = f()` does: a record, array
@@ -10274,9 +10304,9 @@ or viewable-class result takes the own-view exit above, and the member
 read, method call or element access runs on that typed value. Before, a
 member read or method call there stayed a live dynamic read of the result
 (element access already took the exit). For a value the program shared
-this changes nothing observable. Any other value (one dynamic code built,
-or a fresh record or array that a function stored on the global object
-returned) now ends at this note's fence where `f().length` or `f().x` read
+this changes nothing observable. Any other value (one dynamic code built;
+before GH #713, also a fresh record or array that a compiled function
+stored on the global object returned) now ends at this note's fence where `f().length` or `f().x` read
 it and ran on, as the binding form already did. Where the `.name` reads
 and calls above the result (the steps a live chain takes; an optional link
 or an element access ends it, as before) read a callable member of a
