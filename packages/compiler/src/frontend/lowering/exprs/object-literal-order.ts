@@ -13,7 +13,8 @@ import { orderNoteLiteral, orderNoteSpread, type SpreadPart, withoutSnapshots } 
 import { orderFields, orderedShape } from "../record-order/shape.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
 import { isIteratorLiteralMember } from "./object-literal-iterator.js";
-import { literalComputedKey, propNameText } from "./object-literal-keys.js";
+import { propNameText } from "./object-literal-keys.js";
+import { provenComputedKey } from "./computed-member.js";
 import { mayHoldSlotUndef } from "./undef-values.js";
 import { refuseAddedKeys } from "../rest-keys.js";
 
@@ -79,12 +80,14 @@ function namesItsKeys(L: Lowerer, shape: IrRecordShape, contributors: Contributo
   });
 }
 
-/** The static name of a literal's non-spread member, or null. */
+/** The static name of a literal's non-spread member, or null. A computed
+ * key the program does not prove holds the name its type spells has none:
+ * it may set another field (computed-member.ts, SEMANTICS.md S162). */
 function memberName(L: Lowerer, p: Exclude<ts.ObjectLiteralElementLike, ts.SpreadAssignment>): string | null {
   const n = p.name;
   if (n === undefined) return null;
   if (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n)) return propNameText(L, n);
-  return ts.isComputedPropertyName(n) && literalComputedKey(L, n) !== null ? propNameText(L, n) : null;
+  return ts.isComputedPropertyName(n) && provenComputedKey(L, n) ? propNameText(L, n) : null;
 }
 
 /** GH #132, GH #633: `lowered`, the record of literal `expr`, with Node's
