@@ -159,14 +159,16 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
   reaches `develop` without it. The author's CI job ends there.
 - **A PR tests what it changes, not everything.** PRs are small: the author
   runs the test files for the code it touches, and the reviewer runs the
-  probes the review needs. No full suite, corpus-wide comparison, survey or
-  sweep runs per PR; the landing run on `develop` covers the whole suite once
-  per landing, and a red one is reverted (below). An extra run before merging
-  is for a PR whose own claim is a measurement (a speed-up, a size change, a
-  count of wrong answers), and measures only that. The landing workflow can
-  still be started by hand on a branch (`gh workflow run ci-landing.yml --ref
-  <branch>`, about 40 minutes); its summary check is then called `Full run`,
-  not `Landing tier`, so it never lets an unlanded commit onto `main`.
+  probes the review needs. Beyond the PR tier, no full suite, corpus-wide
+  comparison, survey or sweep runs per PR; the landing run on `develop` covers
+  the whole suite once per landing, and a red one is reverted (below). An extra
+  run before merging is for a PR whose own claim is a measurement (a speed-up,
+  a size change, a count of wrong answers), and measures only that. For a
+  measurement PR, the landing workflow can still be started by hand on its
+  branch (`gh workflow run ci-landing.yml --ref <branch>`, about 40 minutes;
+  GitHub takes the workflow from the branch, so merge `develop` into an older
+  one first). Its summary check is then called `Full run`, not `Landing tier`,
+  so it never lets an unlanded commit onto `main`.
 - **Every push to `develop` runs the landing tier**, the full Linux suite. A
   run that has started always finishes; pushes made meanwhile queue, and only
   the newest queued one runs next, so while merges come in quickly each run
@@ -204,7 +206,7 @@ Work lands on `develop`; `main` only ever receives tested commits from it.
 
 Every check runs in some tier. The first is the only one `develop` requires,
 so it is kept to minutes. The slow checks run once per landing or per release,
-never per PR.
+never per PR into `develop`.
 
 | Tier | Runs on | Workflow → check | Checks |
 |---|---|---|---|
