@@ -159,8 +159,14 @@ export interface IrRecordShape {
    * (ShapeRegistry.keyOf): a user type spelling `"%call"` never shares a
    * shape with the internal slot, so every key surface may read the flag
    * instead of guessing from the '%' prefix. Only the internal shapes'
-   * mapType sites set it; shapes derived field by field carry it over. */
-  fields: { name: string; type: IrType; optional?: true; internal?: true }[];
+   * mapType sites set it; shapes derived field by field carry it over.
+   * `added` (GH #307, SEMANTICS.md S125): an optional key the shape's types
+   * do not declare, which a value of the shape may hold because an object
+   * rest of a subclass instance copied it (frontend lowering/rest-keys.ts).
+   * Never identity (the shape is still its declared fields'), last in
+   * declaredOrder; diagnostics do not spell it, and a checked conversion
+   * fills it only with a value that fits. */
+  fields: { name: string; type: IrType; optional?: true; internal?: true; added?: true }[];
   /** A TUPLE shape (`[string, number]`): fields are exactly "0".."n-1" —
    * one per position, arity = fields.length. Same struct/RC/trace emission
    * as any record; the flag changes the SURFACE (literal-index access,

@@ -265,7 +265,7 @@ export const streamReadThunksPart = {
         c.localGet(ERR);
         c.refIsNull();
         c.ifResult(unionVal);
-        c.globalGet(this.unions.unitGlobal(nullTag));
+        c.globalGet(this.unions.unitGlobal(def.arms, nullTag));
         c.else_();
         c.i32Const(errTag);
         c.localGet(ERR);

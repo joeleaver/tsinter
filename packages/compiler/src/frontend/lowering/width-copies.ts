@@ -63,13 +63,13 @@
  *                         asking dyn-alias-classes.ts (the unification),
  *                         dyn-copy-fresh.ts (ownership) and
  *                         dyn-copy-written.ts (writes and lifetimes).
- *   class-rest.ts         GH #307's judgement of the object rests over a
+ *   class-rest-judge.ts   GH #307's judgement of the object rests over a
  *                         class instance a subclass may widen.
  *
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
 import type { IrFunction } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
-import { hasWidenedRest, judgeClassRests } from "./class-rest.js";
+import { hasWidenedRest, judgeClassRests } from "./class-rest-judge.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
 import { judgeWidthSites } from "./judge-width-sites.js";
 import { collectUses } from "./width-collect.js";

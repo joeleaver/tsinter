@@ -53,8 +53,16 @@ export interface FnCtx {
    * finally BLOCKS themselves ("finallyBlock" — jumps out stay rejected: a
    * return there would REPLACE a pending completion, a model the emitter
    * doesn't implement; see rejectJumpCrossingFinally). Per function: a
-   * nested function's jumps never bind to enclosing constructs. */
-  ctl: { kind: "loop" | "switch" | "block" | "tryFinally" | "finallyBlock"; labels?: string[] }[];
+   * nested function's jumps never bind to enclosing constructs. A "walk" is
+   * the guard around a for-of over a dynamic value that closes an iterator
+   * (stmts/dynamic-walk.ts): return crosses it, and a labeled jump past it
+   * leaves through `exits` — the jumps it takes on, numbered from 1 in the
+   * local `codeId`, and the loop's hidden label. */
+  ctl: {
+    kind: "loop" | "switch" | "block" | "tryFinally" | "finallyBlock" | "walk";
+    labels?: string[];
+    exits?: { codeId: string; label: string; jumps: ts.BreakOrContinueStatement[] };
+  }[];
   /** `var` bindings hoisted to this function's root (hoistVarBinding,
    * predeclareForwardVar), keyed by the checker's merged symbol — every
    * same-name `var` in one function is one symbol, so one slot. PER

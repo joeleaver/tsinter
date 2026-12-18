@@ -31,6 +31,7 @@ import { dynBasePart } from "../src/backend/wasm/dynb/base.js";
 import { dynObjPart } from "../src/backend/wasm/dynb/obj.js";
 import { dynBuiltinMethodsPart } from "../src/backend/wasm/dynb/builtin-methods.js";
 import { dynForOfMapsPart } from "../src/backend/wasm/dynb/for-of-maps.js";
+import { dynIterCursorPart } from "../src/backend/wasm/dynb/iter-cursor.js";
 import { dynTypedUrlPart } from "../src/backend/wasm/dynb/typed-url.js";
 import { dynRegexPart } from "../src/backend/wasm/dynb/regex.js";
 import { dynLinkedObjectsPart } from "../src/backend/wasm/dynb/linked-objects.js";
@@ -150,6 +151,7 @@ describe("the DynBuilder's parts", () => {
     ["dynObjPart", dynObjPart],
     ["dynBuiltinMethodsPart", dynBuiltinMethodsPart],
     ["dynForOfMapsPart", dynForOfMapsPart],
+    ["dynIterCursorPart", dynIterCursorPart],
     ["dynTypedUrlPart", dynTypedUrlPart],
     ["dynRegexPart", dynRegexPart],
     ["dynLinkedObjectsPart", dynLinkedObjectsPart],

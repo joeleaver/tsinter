@@ -5,7 +5,7 @@
  * Installed on VecBuilder.prototype by installPart (arrays.ts). */
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
-import { UNDEF_BOOL, UNDEF_F64_BITS } from "../undef.js";
+import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "../undef.js";
 import { emitVecRead } from "../dyn-array.js";
 import { LEN, BUF } from "./layout.js";
 import type { VecBuilder, VecInfo } from "../arrays.js";
@@ -48,15 +48,14 @@ export const vecReadPart = {
   /** %w.vec.hasUndef — (vec) → i32: unit U's scan for an element holding
    * its kind's undefined (f64: the signaling-NaN pattern; bool: 2; ref:
    * null — in a union vector only a hole is null). */
-  hasUndef(v: VecInfo, unionUndefTag = -1): number {
-    return this.cached(`${v.key}:hasUndef:${unionUndefTag}`, () => {
-      const idx = this.mb.declareFunc(this.mb.funcType([this.vecRef(v)], [I32]), `%w.vec.hasUndef:${v.key}:${unionUndefTag}`);
+  hasUndef(v: VecInfo): number {
+    return this.cached(`${v.key}:hasUndef`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.vecRef(v)], [I32]), `%w.vec.hasUndef:${v.key}`);
       const c = new Code();
       const V = 0;
       const I = 1;
       const N = 2;
       const E = 3;
-      const T = 4;
       c.localGet(V);
       c.structGet(v.struct, LEN);
       c.localSet(N);
@@ -78,8 +77,7 @@ export const vecReadPart = {
         c.i32Const(UNDEF_BOOL);
         c.i32Eq();
       } else if (v.key === "vec(union)") {
-        // a union element: null (a grown gap), the reserved tag (-1), or
-        // the union's own undefined arm (an elision's or an explicit one)
+        // a union element: null (a grown gap) or the unions' undefined
         c.localTee(E);
         c.refIsNull();
         c.ifResult(I32);
@@ -88,13 +86,8 @@ export const vecReadPart = {
         c.localGet(E);
         if (v.elemVal.kind !== "ref") throw new Error("union vector element is not a ref");
         c.structGet(v.elemVal.typeIndex, 0);
-        c.localTee(T);
-        c.i32Const(-1);
+        c.i32Const(UNDEF_UNION_TAG);
         c.i32Eq();
-        c.localGet(T);
-        c.i32Const(unionUndefTag);
-        c.i32Eq();
-        c.i32Or();
         c.end();
       } else {
         c.refIsNull();
@@ -111,7 +104,7 @@ export const vecReadPart = {
       c.end();
       c.end();
       c.i32Const(0);
-      this.mb.setBody(idx, [I32, I32, v.elemVal, I32], c.bytes());
+      this.mb.setBody(idx, [I32, I32, v.elemVal], c.bytes());
       return idx;
     });
   },

@@ -9351,6 +9351,12 @@
   "<repo>/tests/corpus/3214-parse-int-js-conversions.js": {
    "order": [
     "<repo>/tests/corpus/3214-parse-int-js-conversions.js"
+    ],
+    "diags": []
+   },
+  "<repo>/tests/corpus/3215-array-union-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/3215-array-union-reads.ts"
    ],
    "diags": []
   },
@@ -9456,6 +9462,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3266-thrown-typed-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/3266-thrown-typed-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3267-thrown-typed-value-async.ts": {
+   "order": [
+    "<repo>/tests/corpus/3267-thrown-typed-value-async.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts": {
    "order": [
     "<repo>/tests/corpus/3216-flatmap-dynamic-result.ts"
@@ -9465,6 +9483,24 @@
   "<repo>/tests/corpus/3235-yield-star-dynamic-array.ts": {
    "order": [
     "<repo>/tests/corpus/3235-yield-star-dynamic-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3264-iterable-class-in-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3264-iterable-class-in-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3268-ambient-call-array-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/3268-ambient-call-array-result.ts"
    ],
    "diags": []
   },

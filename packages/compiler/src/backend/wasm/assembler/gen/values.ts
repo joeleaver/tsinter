@@ -99,35 +99,13 @@ export const genValuesPart = {
       );
     }
     if (isUnitType(vt)) {
-      code.globalGet(this.unions.unitGlobal(tag));
+      code.globalGet(this.unions.unitGlobal(vArms, tag));
       return;
     }
     const st = this.unions.armStruct(genKey, tag, this.mapTypeSoft(vt));
-    // Unit U (SEMANTICS.md S119): a plain slot holding undefined yields
-    // undefined — V's own arm, so `.next().value === undefined` holds.
-    const undefTag = this.undefSlots ? vArms.findIndex((a) => a.kind === "undefinedT") : -1;
-    if (undefTag >= 0 && vt.kind !== "dyn" && vt.kind !== "jsval") {
-      const mt = this.mapType(vt, loc);
-      if (mt !== null) {
-        const x = this.acquireScratch(mt);
-        this.walkExpr(v);
-        code.localTee(x);
-        this.emitIsUndefOnStack(vt);
-        this.openIfResult(this.unions.baseRef());
-        code.globalGet(this.unions.unitGlobal(undefTag));
-        code.else_();
-        code.i32Const(tag);
-        code.localGet(x);
-        this.emitArmBox(code, genKey, vArms, tag, st);
-        this.close();
-        this.releaseScratch(mt, x);
-        return;
-      }
-    }
-    code.i32Const(tag);
+    // A plain slot holding undefined yields undefined (S119).
     this.walkExpr(v);
-    // V always has undefined, so a class operand boxed above.
-    code.structNew(st);
+    this.emitSlotBox(code, genKey, vArms, tag, st);
   },
 
   /** Build a genResume IteratorResult record `{value, done}` — recT's own

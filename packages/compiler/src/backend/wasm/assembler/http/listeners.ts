@@ -152,7 +152,7 @@ export const httpListenersPart = {
     code.localTee(A);
     code.refIsNull();
     this.openIfResult(unionVal);
-    code.globalGet(this.unions.unitGlobal(uTag));
+    code.globalGet(this.unions.undefGlobal());
     code.else_();
     code.i32Const(sTag);
     code.localGet(A);
@@ -181,7 +181,7 @@ export const httpListenersPart = {
     }
     isUndef();
     this.openIfResult(unionVal);
-    code.globalGet(this.unions.unitGlobal(uTag));
+    code.globalGet(this.unions.undefGlobal());
     code.else_();
     code.i32Const(nTag);
     pushNum();

@@ -13,7 +13,8 @@ import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
-import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";
+import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
+import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -139,12 +140,18 @@ function lowerSetUp(
     let classUnionChecks = false;
     let extrasLive: ReadonlySet<string> = new Set();
     let keyedLive: ReadonlySet<string> = new Set();
+    // GH #307 (rest-keys.ts): the slots the last pass's object rests asked
+    // for, the pass lowered with none, and how many passes had some.
+    let restKeys: RestKeys | null = null;
+    let restBase: ArmPass | null = null;
+    let restRounds = 0;
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
         classUnionChecks,
         extrasLive,
         keyedLive,
+        restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
         narrowingOwed: narrowing.owed,
@@ -154,6 +161,7 @@ function lowerSetUp(
         noSpec,
         exactSites,
         armFailures,
+        externalFns: options.libRoots ?? [],
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
@@ -195,7 +203,15 @@ function lowerSetUp(
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
       const ok = r.module !== null && (!took || validateModule(r.module).length === 0);
-      return { emit: l, result: r, ok };
+      const built: ArmPass = { emit: l, result: r, ok };
+      const step: RestKeyStep = restKeyRound(l, r, restKeys, restBase?.result ?? null, restRounds);
+      if ("again" in step) {
+        restBase ??= built;
+        restKeys = step.again;
+        restRounds++;
+        continue;
+      }
+      return step.done === "base" ? restBase! : built;
     }
   };
   const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);

@@ -41,7 +41,15 @@ export const dynSpreadPart = {
       const CP = 9;
       const AT = 10;
       const BR = 11;
+      const CUR = 12;
       const push = this.deps.arrPush();
+      this.cursorWalk(c, 1, CUR, () => {
+        // GH #655: an instance's own iterator, run to its end.
+        c.localGet(CUR);
+        c.localGet(0);
+        c.i32Const(-1);
+        c.call(this.cursorPush());
+      }, () => {});
       this.emitIterSrc(c, 1);
       c.localGet(1);
       c.structGet(dynT, DYN_KIND);
@@ -177,7 +185,10 @@ export const dynSpreadPart = {
       c.unreachable();
       this.mb.setBody(
         idx,
-        [I32, this.arrRef(), I32, I32, this.deps.strRef(), this.deps.strRef(), I32, this.deps.bytesRefU8()],
+        [
+          I32, this.arrRef(), I32, I32, this.deps.strRef(), this.deps.strRef(), I32, this.deps.bytesRefU8(),
+          ...(this.iterCursorsLive ? [this.dynRef()] : []),
+        ],
         c.bytes(),
       );
     });

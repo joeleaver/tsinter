@@ -1,0 +1,6 @@
+# a vec3 and a quaternion read through ambient tuple declarations of functions a bridge stored on the global object
+call read f64:0 f64:3 -> string
+call read f64:2 f64:4 -> string
+call read f64:1 f64:7 -> string
+call sum f64:1 -> f64
+call bump f64:2 -> string
