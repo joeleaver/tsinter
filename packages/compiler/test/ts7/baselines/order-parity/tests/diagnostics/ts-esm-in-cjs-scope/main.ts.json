@@ -1,0 +1,28 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/ts-esm-in-cjs-scope/dep.ts",
+  "<repo>/tests/diagnostics/ts-esm-in-cjs-scope/main.ts"
+ ],
+ "diags": [
+  {
+   "code": "SC1013",
+   "message": "ES module syntax in a file Node loads as CommonJS (a .cjs/.cts file, or a .js/.ts file under a package.json \"type\": \"commonjs\" scope — Node throws SyntaxError at load) is not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/ts-esm-in-cjs-scope/dep.ts",
+    "start": 0,
+    "end": 42
+   },
+   "milestone": "later"
+  },
+  {
+   "code": "SC1013",
+   "message": "ES module syntax in a file Node loads as CommonJS (a .cjs/.cts file, or a .js/.ts file under a package.json \"type\": \"commonjs\" scope — Node throws SyntaxError at load) is not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/ts-esm-in-cjs-scope/main.ts",
+    "start": 329,
+    "end": 358
+   },
+   "milestone": "later"
+  }
+ ]
+}

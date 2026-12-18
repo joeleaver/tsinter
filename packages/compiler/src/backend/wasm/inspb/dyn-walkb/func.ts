@@ -117,6 +117,7 @@ export function emitFuncArm(this: InspectBuilder, f: DynWalkFrame): void {
     // to circularity identity identically.
     dyn.fnPayload(c, (x) => x.localGet(D));
     c.structGet(dyn.fnT(), FN_CLOS);
+    dyn.pushFnIdent(c);
     c.localSet(CLOS);
     c.localGet(CLOS);
     c.call(this.circCheck());

@@ -389,7 +389,7 @@ export const exprDynFieldsPart = {
         // struct/func-ref pairs are EXACT-ARITY-typed (closSigFor), so
         // there is no subtype relation a bare relabel could ride.
         // Generalizes board #75's listener-snapshot adapter family
-        // (listenerAdapterBase/listenerAdapterFn): the SAME marker-
+        // (fnAdapterBase/listenerAdapterFn): the SAME marker-
         // struct-subtypes-clos + universalUnwrapFn cascade this backend
         // already consults at every identity site it has (bin ===/!==,
         // assert.refEqFn, and — via %assert.deq.N's own plain bin "===" —
@@ -442,7 +442,7 @@ export const exprDynFieldsPart = {
           destResults = [r];
         }
         const k = from.params.length;
-        const base = this.listenerAdapterBase(destPair.clos, destPair.fn);
+        const base = this.fnAdapterBase(destPair.clos, destPair.fn);
         const adapterFn = this.listenerAdapterFn(destPair.clos, destPair.fn, destParams, destResults, k);
         code.refFunc(adapterFn);
         this.walkExpr(e.value);

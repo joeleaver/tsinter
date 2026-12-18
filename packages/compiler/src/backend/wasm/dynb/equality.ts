@@ -93,8 +93,10 @@ export const dynEqualityPart = {
         c.refEq();
         this.fnPayload(c, (x) => x.localGet(0));
         c.structGet(this.fnT(), FN_CLOS);
+        this.pushFnIdent(c);
         this.fnPayload(c, (x) => x.localGet(1));
         c.structGet(this.fnT(), FN_CLOS);
+        this.pushFnIdent(c);
         c.refEq();
         c.i32Or();
       });

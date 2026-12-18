@@ -10,6 +10,7 @@ import { lexThisEntry, newFnCtx } from "../fn-ctx.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { bindingNeverReassigned } from "./nullish-bindings.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
+import { fnDeclOwnerList, mintFnBoxAhead } from "../stmts/hoisting.js";
 
 /** Per var-scope body: each name a `var` declaration ASSIGNS (an
    * initializer, a for-in/of head, a destructuring) → its first such
@@ -300,9 +301,10 @@ import { appendImplicitUndefinedReturn } from "./signatures.js";
   }
 
 /** Nested `function name(...) {...}`: lowered as `const name = <lambda>`
-   * at the declaration's statement position (JS hoists function declarations
-   * to the top of the enclosing function — calling one before this statement
-   * is a compile error here, not a silent divergence). Self-references inside
+   * at the declaration's statement position, or at its first forward
+   * reference (predeclareForwardFnDecl), which is how JS's hoisting to scope
+   * entry is met; siblings that capture each other get their boxes minted
+   * ahead (mintFnBoxAhead). Self-references inside
    * the body lower to `selfRef`, not a capture: a box holding its own
    * closure would be an RC cycle. */
   export function lowerNestedFunctionDecl(L: Lowerer, stmt: ts.FunctionDeclaration): IrStmt[] {
@@ -356,14 +358,24 @@ import { appendImplicitUndefinedReturn } from "./signatures.js";
       };
       stmt.getSourceFile().forEachChild(visit);
       const local = L.declareLocal(stmt.name, stmt.name.text, funcType, true);
+      const owner = fnDeclOwnerList(L, stmt);
+      const mark = owner?.out.length ?? 0;
       const init = L.lowerLambda(stmt, { selfBinding: false });
-      return [
-        { kind: "varDecl", localId: local.id, init: null, loc },
-        { kind: "assign", localId: local.id, value: init, loc },
-      ];
+      const assign: IrStmt = { kind: "assign", localId: local.id, value: init, loc };
+      // A sibling lowered meanwhile captured the binding (mintFnBoxAhead).
+      if (owner !== null && mintFnBoxAhead(owner.out, mark, local, loc)) return [assign];
+      return [{ kind: "varDecl", localId: local.id, init: null, loc }, assign];
     }
     const local = L.declareLocal(stmt.name, stmt.name.text, funcType, false);
+    const owner = fnDeclOwnerList(L, stmt);
+    const mark = owner?.out.length ?? 0;
     const init = L.lowerLambda(stmt);
+    // Mutual recursion (GH #740): a later sibling this body calls lowered
+    // first and captured this binding, so its box is minted ahead of that
+    // sibling's closure and the declaration fills it.
+    if (owner !== null && mintFnBoxAhead(owner.out, mark, local, loc)) {
+      return [{ kind: "assign", localId: local.id, value: init, loc }];
+    }
     return [{ kind: "varDecl", localId: local.id, init, loc }];
   }
 

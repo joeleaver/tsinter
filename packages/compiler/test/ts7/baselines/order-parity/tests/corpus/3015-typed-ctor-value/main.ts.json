@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3015-typed-ctor-value/mesh.js",
+  "<repo>/tests/corpus/3015-typed-ctor-value/main.ts"
+ ],
+ "diags": []
+}

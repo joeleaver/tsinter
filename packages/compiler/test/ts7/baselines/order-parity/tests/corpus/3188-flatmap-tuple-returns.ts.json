@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"
+ ],
+ "diags": []
+}

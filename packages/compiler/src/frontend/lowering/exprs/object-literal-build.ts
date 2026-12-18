@@ -7,6 +7,7 @@ import { IrExpr, IrType, typeEquals, IrRecordShape } from "../../../ir/nodes.js"
 import { isJsSourceFile } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
+import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
 
@@ -68,7 +69,7 @@ export function lowerAccessorMember(
   }
   const closure = L.coerceInto(prop, L.lowerLambda(prop), slotT);
   if (!typeEquals(closure.type, slotT)) L.badType(prop, L.typeOf(prop));
-  fields.push({ name: slotName, value: closure });
+  for (const f of computedMember(L, cx, prop, name, closure)) fields.push({ name: slotName, value: f.value });
 }
 
 // A data member of the field-by-field desugar (`k: v`, shorthand `k`, or a
@@ -114,11 +115,13 @@ export function lowerPlainMember(
           `generic-function-valued properties with computed initializers ('${name}' has no record slot — its evaluation would be dropped; bind the function to a top-level declaration instead)`,
         );
       }
+      L.keysLeftOut.add(shape.id);
       return;
     }
   }
   if (!fieldType && !shape.indexValue) {
     if (settledDropNames(L, tsType)?.has(name)) {
+      L.keysLeftOut.add(shape.id);
       // Identifier and shorthand initializers are effect-free reads —
       // skipped outright. The caught `reason` MUST skip: lowering the
       // read would hit the catch-binding narrowness fence, and the
@@ -199,7 +202,7 @@ export function lowerPlainMember(
     // are last-write-wins already; a duplicate literal key is a tsc
     // error anyway).
     const slotted = L.intoIndexValueSlot(value, shape.indexValue!, valueNode);
-    fields.push({ name, value: slotted, overflow: true });
+    for (const f of computedMember(L, cx, prop, name, slotted)) fields.push({ ...f, overflow: true });
     return;
   }
   value = L.coerceInto(valueNode, value, fieldType); // union-typed fields wrap arm values
@@ -218,5 +221,5 @@ export function lowerPlainMember(
   }
   const at = fields.findIndex((x) => x.name === name);
   if (at >= 0) fields.splice(at, 1);
-  fields.push({ name, value });
+  fields.push(...computedMember(L, cx, prop, name, value));
 }

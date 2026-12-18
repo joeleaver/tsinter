@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3091-array-iface-writes-strict.ts"
+ ],
+ "diags": []
+}
