@@ -1,4 +1,5 @@
 /* Object literals that build a dynamic value (lowerDynObjectLiteral). */
+import { provenComputedKey } from "./computed-member.js";
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
@@ -142,7 +143,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
       const name = prop.name;
       let key: IrExpr;
       if (ts.isComputedPropertyName(name)) {
-        const folded = literalComputedKey(L, name);
+        const folded = provenComputedKey(L, name) ? literalComputedKey(L, name) : null;
         const symKey = folded === null ? symbolKeyOf(L, name.expression) : null;
         if (folded !== null) {
           key = { kind: "strLit", value: folded, type: STRING, loc: locOf(name) };

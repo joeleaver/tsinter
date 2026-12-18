@@ -86,9 +86,8 @@ export type IrExprUnion =
   | { kind: "unionDisc"; unionId: string; field: string; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Keyed read `r.f` / `r[k]` on a union receiver whose arms answer
    * DIFFERENT (but joinable) types — the unionDisc generalization for
-   * index-signature and optional-chain shapes (`env.PORTLESS_PORT` on
-   * `ProcessEnv | Record<string, string>`, the tail read of
-   * `loaded?.config.script`). `key` is a string-typed expression (a strLit
+   * index-signature shapes (`env.PORTLESS_PORT` on `ProcessEnv |
+   * Record<string, string>`). `key` is a string-typed expression (a strLit
    * for dot access), evaluated ONCE before the tag switch. `type` is the
    * JOIN of the per-arm answers (each arm's declared answer is `type`
    * itself or one of its arms). Per arm, the backend answers: a record arm
@@ -100,8 +99,11 @@ export type IrExprUnion =
    * single-record read); a UNIT arm (undefined/null, which the checker
    * narrowed away and the value came to hold since: a missing element, a
    * closure's assignment) throws Node's "Cannot read properties of
-   * undefined/null". A smuggled miss traps in the helper. The receiver and
-   * key are borrowed; refcounted results are owned (+1). */
+   * undefined/null" after the key has evaluated. The undefined of a
+   * short-circuited optional chain is never read through this node: the
+   * chain's tail lowers inside its optChain. A smuggled miss traps in the
+   * helper. The receiver and key are borrowed; refcounted results are owned
+   * (+1). */
   | { kind: "unionKeyGet"; unionId: string; key: IrExpr; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Union tag test: true iff `value`'s runtime tag equals `tag` (negated:
    * differs). The narrowing test for UNIT arms — the frontend lowers

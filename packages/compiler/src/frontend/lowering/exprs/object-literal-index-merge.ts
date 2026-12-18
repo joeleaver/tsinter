@@ -1,5 +1,6 @@
 /* Object literals into a pure index-signature target, as one merge-helper call
  * (exprs/object-literal.ts's lowerObjectLiteralCore lowers them here). */
+import { provenComputedKey } from "./computed-member.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
@@ -14,7 +15,7 @@ import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { indexMergeArgs, IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
 import { noteSpreadRead } from "../record-order/live.js";
-import { literalComputedKey, propNameText } from "./object-literal-keys.js";
+import { propNameText } from "./object-literal-keys.js";
 import { fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { droppableStatic } from "./operands.js";
 import { undefinedAsText } from "./undef-values.js";
@@ -109,7 +110,7 @@ export function lowerIndexSignatureMergeLiteral(
       (ts.isIdentifier(prop.name) ||
         ts.isStringLiteral(prop.name) ||
         ts.isNumericLiteral(prop.name) ||
-        (ts.isComputedPropertyName(prop.name) && literalComputedKey(L, prop.name) !== null))
+        (ts.isComputedPropertyName(prop.name) && provenComputedKey(L, prop.name)))
     ) {
       const value = ts.isPropertyAssignment(prop)
         ? L.intoIndexValueSlot(L.lowerExpr(prop.initializer), shape.indexValue, prop.initializer)

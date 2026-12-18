@@ -51,12 +51,12 @@ repro|gh300	right	8ef4fa52
 repro|gh301-1	wrong	09a056e8
 repro|gh301-2	wrong	f661da5f
 repro|gh301-3	trap	d82f2b86
-repro|gh302	wrong	9dbf5a23
+repro|gh302	right	9dbf5a23
 repro|gh303	wrong	ba4eed8f
-repro|gh304	wrong	160f4f46
+repro|gh304	right	160f4f46
 repro|gh305-1	crash	69daba66
 repro|gh305-2	crash	15d0dbd2
 repro|gh306	wrong	5fe186e8
-repro|gh307	stop	53d8ff7d
+repro|gh307	right	53d8ff7d
 repro|gh292-captured-local	wrong	6ea90951
 repro|gh292-instanceof	right	744f251b

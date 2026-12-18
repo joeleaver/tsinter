@@ -17,6 +17,7 @@ import { lowerYield } from "../lower-generators.js";
 import { lowerBigIntLiteral } from "../lower-bigint.js";
 import { lowerTernary } from "./conditional.js";
 import { withLiteralOrder } from "./object-literal-order.js";
+import { lowerDynChainTail } from "./dyn-chain.js";
 import { chainTailClaimed } from "./optional-chain.js";
 import { lowerIncDec } from "./unary.js";
 import { lowerAwaitExpr } from "./expr-await.js";
@@ -79,9 +80,11 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     if (ts.isCallExpression(expr)) {
       // The tail of an optional chain whose `?.` sits deeper
       // (`x?.trim().toLowerCase()`): the whole tail short-circuits with
-      // the guard, so it lowers as one chain (dyn/island receivers keep
-      // their own undefined-propagating reads — see chainTailClaimed).
+      // the guard, so it lowers as one chain (over a dynamic receiver:
+      // dyn-chain.ts).
       if (chainTailClaimed(L, expr)) return L.lowerOptionalChain(expr);
+      const dynTail = lowerDynChainTail(L, expr);
+      if (dynTail !== null) return dynTail;
       return L.lowerCall(expr);
     }
     if (ts.isArrayLiteralExpression(expr)) return L.lowerArrayLiteral(expr);

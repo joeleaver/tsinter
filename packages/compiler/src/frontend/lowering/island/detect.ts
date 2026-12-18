@@ -43,6 +43,8 @@ export function isArrayLikeMember(L: Lowerer, node: ts.Expression): boolean {
     // value use takes the namespace fences. zod's `core.$constructor(...)`
     // and `core.config()` inside its JS functions.
     if (moduleNsSourceFileOf(L, node) !== null) return false;
+    // The receiver a dynamic chain's guard bound (`h.x` inside `h.x?.a.b`).
+    if (L.sharedDynamic && L.chainRecvByNode.get(node)?.type.kind === "jsval") return true;
     // One world without the engine (U1b): a member of a BUILTIN value
     // (`EventEmitter.setMaxListeners`, `events.EventEmitter.x`,
     // `URL.revokeObjectURL`) that a JS source's checker types 'any' is

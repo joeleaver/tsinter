@@ -9,7 +9,7 @@ import { probeLower } from "../exprs/probes.js";
 import { liftClassReceiver } from "../class-views.js";
 import { lowerDynReceiverMethodCall } from "./dyn-receiver.js";
 import { islandPrimitiveExit, lowerSpreadArgsCall, islandMethodSpreadCall } from "./spread-args.js";
-import { v8SpreadSpelling, elementCallOf, v8CallSpelling } from "./v8-spelling.js";
+import { v8SpreadSpelling, elementCallOf, v8CallSpelling, v8MemberSpelling, v8MethodCallee } from "./v8-spelling.js";
 
 /** Island and checked-dynamic calls: the composed Date forms, method calls on
  * an island or dynamic receiver (dot and literal-key element spellings), and
@@ -79,7 +79,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
           kind: "dynInvoke",
           recv: receiver,
           method: expr.expression.name.text,
-          calleeName: expr.expression.getText(),
+          calleeName: v8MethodCallee(expr.expression),
           args: expr.arguments.map((a) => L.lowerExprExpecting(a, DYN)),
           type: DYN,
           loc,
@@ -96,7 +96,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     }
     L.markIslandArrayCallbackParams(expr, expr.expression.expression);
     const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
-    const spelling = v8SpreadSpelling(expr.expression.getText());
+    const spelling = v8SpreadSpelling(expr.expression.getText()) || (v8MemberSpelling(expr.expression) ?? "");
     const result: IrExpr = {
       kind: "jsOp", op: "callMethod", name: expr.expression.name.text,
       ...(spelling !== "" ? { spelling } : {}),
@@ -196,7 +196,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
           kind: "dynInvoke",
           recv: recvProbe,
           method: expr.expression.name.text,
-          calleeName: expr.expression.getText(),
+          calleeName: v8MethodCallee(expr.expression),
           args,
           type: DYN,
           loc,
