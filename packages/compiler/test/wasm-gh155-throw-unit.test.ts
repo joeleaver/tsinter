@@ -211,6 +211,31 @@ try { throw new TS(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + 
 const t: any = new TS();
 console.log(String(t), \`\${t}\`);`,
   },
+  {
+    id: "GH683-21 a caught class holding a Map converts through a toString inherited from two levels up",
+    src: `class A0 { toString(): string { return "A0"; } }
+class A1 extends A0 { k = 1; }
+class A2 extends A1 { m = new Map<string, number>(); }
+try { throw new A2(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + 1); }
+const a: any = new A2();
+console.log(String(a), \`\${a}\`, a + "");`,
+  },
+  {
+    id: "GH683-22 a caught class converts through a toString arrow-function field, with and without a Map",
+    src: `class F { m = new Map<string, number>(); toString = (): string => "F"; }
+class F2 { n = 1; toString = (): string => "F2"; }
+try { throw new F2(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e); }
+try { throw new F(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e); }`,
+  },
+  {
+    id: "GH683-23 a caught class holding a Map converts through valueOf, or Object's, in a template, + 1 and Number()",
+    src: `class V { m = new Map<string, number>(); valueOf(): number { return 42; } }
+class W { m = new Map<string, number>(); }
+try { throw new W(); } catch (e: any) { console.log(\`\${e}\`, e + 1, Number(e)); }
+try { throw new V(); } catch (e: any) { console.log(\`\${e}\`, e + 1, Number(e)); }
+const w: any = new W(); const v: any = new V();
+console.log(\`\${w}\`, w + 1, Number(w), \`\${v}\`, v + 1, Number(v));`,
+  },
 ];
 
 /* GH #683: a typed value that is thrown keeps its contents
