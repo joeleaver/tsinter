@@ -1,0 +1,10 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2904-cycle-barrel/util/debug.ts",
+  "<repo>/tests/corpus/2904-cycle-barrel/util/format.ts",
+  "<repo>/tests/corpus/2904-cycle-barrel/util/levels.ts",
+  "<repo>/tests/corpus/2904-cycle-barrel/util/index.ts",
+  "<repo>/tests/corpus/2904-cycle-barrel/main.ts"
+ ],
+ "diags": []
+}

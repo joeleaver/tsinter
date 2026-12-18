@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2907-cycle-window-call/b.ts",
+  "<repo>/tests/corpus/2907-cycle-window-call/a.ts",
+  "<repo>/tests/corpus/2907-cycle-window-call/main.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2906-cycle-extends-tdz/leaf.ts",
+  "<repo>/tests/corpus/2906-cycle-extends-tdz/base.ts",
+  "<repo>/tests/corpus/2906-cycle-extends-tdz/main.ts"
+ ],
+ "diags": []
+}
