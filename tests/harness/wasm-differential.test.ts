@@ -3906,6 +3906,10 @@ const TIER_FLOOR: string[] = [
   "3267-thrown-typed-value-async.ts",
   // GH #613: a statement yield* over a dynamic value walks it live.
   "3235-yield-star-dynamic-array.ts",
+  // GH #655: an instance of a class with [Symbol.iterator]() held in a
+  // dynamic value iterates wherever dynamic code walks it.
+  "3264-iterable-class-in-any.ts",
+  "3265-iterable-class-in-any-walks.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
@@ -3932,6 +3936,8 @@ const TIER_FLOOR: string[] = [
   "3212-parse-int-any.ts",
   "3213-parse-int-any-bigint.ts",
   "3214-parse-int-js-conversions.js",
+  // GH #665: Object.is where an operand is undefined or null only at run time.
+  "3263-object-is-runtime-undefined.ts",
 ];
 
 interface RunResult {

@@ -9474,6 +9474,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3264-iterable-class-in-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/3264-iterable-class-in-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts": {
+   "order": [
+    "<repo>/tests/corpus/3265-iterable-class-in-any-walks.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/diagnostics/freeze-class.ts": {
    "order": [
     "<repo>/tests/diagnostics/freeze-class.ts"
@@ -9513,6 +9525,12 @@
   "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts": {
    "order": [
     "<repo>/tests/corpus/3193-arraybuffer-truthiness.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
    ],
    "diags": []
   }

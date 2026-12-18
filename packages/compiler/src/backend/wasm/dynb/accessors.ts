@@ -106,6 +106,11 @@ export const dynAccessorsPart = {
     return this.deps.viewInh === true;
   },
 
+  /** GH #655: can a class instance held in a dynamic value iterate? */
+  get iterCursorsLive(): boolean {
+    return this.deps.iterCursors === true;
+  },
+
   /** GH #191: does this module mirror any user Error subclass? */
   get errViewLive(): boolean {
     return this.deps.errView !== undefined;
@@ -137,6 +142,7 @@ declare module "../dyn.js" {
     readonly viewsLive: (typeof dynAccessorsPart)["viewsLive"];
     readonly viewIntegLive: (typeof dynAccessorsPart)["viewIntegLive"];
     readonly viewInhLive: (typeof dynAccessorsPart)["viewInhLive"];
+    readonly iterCursorsLive: (typeof dynAccessorsPart)["iterCursorsLive"];
     readonly errViewLive: (typeof dynAccessorsPart)["errViewLive"];
     readonly symLive: (typeof dynAccessorsPart)["symLive"];
   }

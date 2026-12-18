@@ -21,6 +21,7 @@ import { aliasTypeofNarrows } from "../exprs/typeof.js";
 import { UNSUPPORTED } from "../../../diagnostics/registry/unsupported.js";
 import { checkerPanicDiag, isCheckerPanic } from "../../../diagnostics/registry/process.js";
 import { lowerLabeled, noteNeverReturn } from "./control-flow.js";
+import { jumpThroughWalk } from "./dynamic-walk.js";
 import { lowerForIn } from "./for-in.js";
 
 /** Lowers statements, one poison catch per statement so one unsupported
@@ -321,6 +322,8 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           );
         }
         L.rejectJumpCrossingFinally(kw, stmt, label);
+        const through = jumpThroughWalk(L, stmt, label, locOf(stmt));
+        if (through !== null) return through;
         return { kind: kw, label, loc: locOf(stmt) };
       }
       L.rejectJumpCrossingFinally(kw, stmt);
