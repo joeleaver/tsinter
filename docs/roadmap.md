@@ -15,15 +15,15 @@ Sources:
 
 - **Census:** saturated. 1280 of 1283 corpus programs are claimed; the 3 left are `module:embedded`. It
   no longer says what to build next.
-- **Top-10:** **0 of 10 run.** The last end-to-end number is from 2026-11-26: paperclip's build had
+- **Top-10:** **0 of 10 run** (none builds). The last end-to-end number, from the session notes and not re-measured, is from 2026-11-26: paperclip's build had
   about 624 diagnostics. S125 copy refusals were the largest family. Since 12-03 the work has gone to
   Playweft, the narrowing series, the N4 native switch, and the oversize-file splits. The top-10 has
   not been re-measured since then.
-- **Playweft:** the stdlib library build has 12 errors (2026-12-17, at `0eed170e`). It was 73 on
+- **Playweft:** the stdlib library build has 12 errors (2026-12-17, at `0eed170e`, measured by the pw-sweep session; from its notes). It was 73 on
   12-09. The game entry has 13 and the generated API entry 19. The `pw-sweep` and tuple (T1–T5) units
   are in flight. Library mode P0–P2 and P4 (budget, S153) are built; P5 (snapshots) and P6 (compile
   time) are not.
-- **Native:** N4 is done. wasm-native is the default and the C/LLVM lanes are deleted. Linux only.
+- **Native:** N4 is done. wasm-native is the default and the C/LLVM lanes are deleted. The wasm-native host runs on Linux; the release tier also runs a Windows CLI smoke test (wasm builds).
   macOS is unsupported until ported (#83, #323).
 - **Browser:** no browser host exists. Hosts today are the Node differential harness and the
   wasm-native runner.
@@ -95,7 +95,7 @@ never Node-shaped.
   `CLAIM_FLOOR` is the check, already on every PR);
 - the release tier is green on Linux;
 - the top-10 workloads pass on wasm-native, which is part of 2.2.
-- macOS and Windows are **not** in done until Joe says so (Q5).
+- macOS, and a full Windows wasm-native host beyond today's CLI smoke test, are **not** in done until Joe says so (Q5).
 - The native GC not being generational (#81) is a speed issue, not part of done.
 
 **Browser.** Done when:

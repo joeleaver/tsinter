@@ -4,13 +4,13 @@ Status: **a survey for Joe's review.** It is not binding until Joe agrees. It fe
 [roadmap.md](./roadmap.md), which orders the designs proposed here.
 
 Sources:
-- the 375 open issues on joeleaver/tsinter;
+- the 375 open issues on joeleaver/tsinter on 2026-12-17 (two have closed since: #740 and #748);
 - the 236 PRs merged since 2026-12-03, and the 13 open compiler PRs (their bodies and comments);
 - SEMANTICS.md from S115 up;
 - the shared design notes (`tuple-identity-design.md`, `tuple-audit.md`, the `pw-*` notes);
 - `docs/design/*`.
 
-Code pointers are under `packages/compiler/src` at develop `43fdec98`. Everything here comes from
+Code pointers are under `packages/compiler/src` at develop `43fdec98`. A pointer lands at or near the code it names (sometimes on its header comment). Everything here comes from
 reading. No survey, sweep or corpus run was made.
 
 ## 1. The short version
@@ -88,7 +88,7 @@ somewhere else:
 - #724: a `viewResult` flag on an ambient call. It left #727 as a named stop.
 - #715: a class cursor for iterators.
 - #688: one interned `String`/`Number` function. It was redesigned after review and leaked #728–#731.
-- #742: a match iterator. It leaked #741.
+- #742 (open): a match iterator. It leaked #741.
 - #445: integrity in the view.
 - #505 and #511: an extras table for array members.
 - #372: `$dynTyped` for typed arrays. It found 3 pre-existing bugs.
@@ -110,7 +110,7 @@ somewhere else:
   - anything else refuses (:204)
 - **Two dynamic worlds.**
   - The `jsval`/island world keeps identity through views: `island-views/view-of.ts:62`,
-    `class-views.ts:72`.
+    `frontend/lowering/class-views.ts:72`.
   - The checked `dyn` tree (`backend/wasm/assembler/dyn/from.ts:35–467`) is a deep copy that
     `dyn/check.ts` reads back. Its `object` case (:128) takes only error classes.
 - **The way back is judged one exit at a time:** `island-views/exits.ts:16, :39, :73`,
@@ -173,7 +173,7 @@ rounds, each closing an older miscompile), #589, #476, #475. #705 and #723 are o
   be the same struct, so it is copied (`widthCoerce`, `coerce.ts:476`).
 - S125 then *judges* which copies are safe to make: `width-copies.ts`, `width-instances.ts`,
   `width-lift.ts`, `width-uses.ts`, `width-copy-fresh.ts`, `width-fresh-callee.ts`, `width-reach.ts`,
-  `judge-width-sites.ts` and more, about 3,400 lines in 13 files under `frontend/lowering/`.
+  `judge-width-sites.ts` and more: about 3,000 lines in 11 files under `frontend/lowering/`, plus `lowererb/width.ts` and one more there (about 4,500 lines in all).
 - Only a direct call of a plain function shares the object, through per-call-site instances.
 - S125 alone is about 900 lines of SEMANTICS.md (lines 11395–12289).
 - In paperclip's build (2026-11-24, `docs/design/s125-copy-family.md`), S125 refusals were the
@@ -198,7 +198,7 @@ The design's first job is to measure both on paperclip and Playweft.
 **Size.** L. Design plus measurement, then about 3 PRs. It should start after tuple T1b lands, since it
 reuses its accessor and "every reader goes through one accessor" rule.
 
-**What it would retire.** Most of S125, about 3,400 lines of width judging, and about 25 issues. It is
+**What it would retire.** Most of S125, most of the roughly 4,500 lines of width judging, and about 25 issues. It is
 also the largest block of paperclip's build refusals as last measured.
 
 ---
@@ -262,7 +262,7 @@ time the value is something else:
 - Folds: #96 (the identifier `undefined`, about 25 sites) #262 #577 #680 #699.
 
 **Recent fixes.**
-- The narrowing series: N1 #335/#338, N2 #339, N3 #343/#349, N4a #624, N4b #628/#638, N4c #681
+- The narrowing series: N1 #335/#338, N2 #339, N3 #343/#349, N4a #624, N4b #628/#638, N4c
   #691 (merged), #650 #653 #646 #675 #696 (open).
 - #723 (S162: the key the program holds). It had 2–3 rounds and filed #718–#722 and #744.
 - #340/#346: class identity, not a structural `ref.test`. It moved 16 programs from right to stopped.
@@ -314,8 +314,8 @@ arm by arm), #554, #705 (open).
 - Each mismatch is then bridged by a per-construct helper in `lowererb/union-retag.ts`:
   `unionRetagHelper` :206, `narrowedRetagHelper` :76, `narrowedArmHelper` :315. Their misses become
   the SC1090 fences at :196, :272 and :361.
-- `narrowedArmHelper` alone is called from 8 places, among them `as-expression.ts:257`,
-  `logical-union.ts:77`, `width.ts:178` and `coerce.ts:470`.
+- `narrowedArmHelper` alone is called from 9 places, among them `exprs/as-expression.ts:257`,
+  `exprs/logical-union.ts:77`, `width.ts:178` and `coerce.ts:470`.
 - Casts (`as`, downcasts, `Record<string, …>` views of records) take yet another path, and those are
   where most SC9001 internal errors sit.
 
@@ -378,7 +378,7 @@ work is mostly *building* those operations for representations that lack them, a
   absolute checkout path embedded in the build). Both are hard requirements for Playweft, which ships
   one `.wasm` that every peer must agree on.
 - Robustness: #63 and #220 (lone surrogates), #671 (recursive union overflows the compiler stack),
-  #740/#745 (mutually recursive nested functions), #173 (typescript-go panic), #350, #354, #361.
+  #745 (open PR for the now-closed #740, mutually recursive nested functions), #173 (typescript-go panic), #350, #354, #361.
 - Each is small and independent. Not a design; a short queue.
 
 ---
@@ -410,7 +410,7 @@ About 150 of the 375 open issues have no shared compiler cause:
   #321), assert (#265 #711). These are a queue ordered by what the top-10 workloads and Playweft hit.
 - **Performance.** #10 #50 #53 #61 #81 (native GC not generational) #98 #276 #278 #282 #287. U8
   targets are unmet.
-- **Tooling and coverage accounting.** #16 #31 #67 #73 #90 #294–#299 #610–#612 #748.
+- **Tooling and coverage accounting.** #16 #31 #67 #73 #90 #294–#299 #610–#612.
 - **Platform.** #83 and #323 (macOS/Windows hosts), #379 and #597 (docs site).
 - **Features not built (refusal gaps).** #6 #21 #23 #72 #78 #82 #92 #171 #189 #208 #344 #347 #601
   #725 #726 #753.
