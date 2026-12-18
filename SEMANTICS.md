@@ -15008,9 +15008,12 @@ any other property or element access (`rec[a]` with `const a = 'a'` reads
 whatever `rec.a` holds), and a call.
 
 Every other such key is evaluated once, in Node's order (the receiver, then
-the key, then a written value), and compared with the literal. On a match
-the access is the direct one; otherwise the key the program really holds
-decides, as in Node:
+the key, then a written value), and compared with the literal. A receiver
+holding undefined throws Node's TypeError first, naming the key the program
+holds (`Cannot read properties of undefined (reading 'zzz')`, `Cannot set
+properties of …`, `Cannot use 'in' operator to search for 'zzz' in
+undefined`: GH #772). On a match the access is the direct one; otherwise
+the key the program really holds decides, as in Node:
 
 - **reads** (`m[k]`, `m?.[k]`, keyed calls, `k in m`, a union of literal
   keys, a tuple index of a union of literals, a computed key of a
