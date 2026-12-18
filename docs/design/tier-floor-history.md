@@ -3799,6 +3799,9 @@ this is history, not a list any check reads.
   // dynamic value iterates wherever dynamic code walks it.
   "3264-iterable-class-in-any.ts",
   "3265-iterable-class-in-any-walks.ts",
+  // GH #740: nested function declarations that call each other see each
+  // other from scope entry, wherever they are declared.
+  "3274-mutual-nested-fn-decls.ts",
   // S157: an interface implemented by one program class is that class.
   "3065-iface-sole-class-basics.ts",
   "3066-iface-sole-class-subclass.ts",
@@ -3891,6 +3894,8 @@ this is history, not a list any check reads.
   // GH #613: a statement yield* over a dynamic value walks it live.
   // GH #655: an instance of a class with [Symbol.iterator]() held in a
   // dynamic value iterates wherever dynamic code walks it.
+  // GH #740: nested function declarations that call each other see each
+  // other from scope entry, wherever they are declared.
   // S157: an interface implemented by one program class is that class.
   // Iterable records: a [Symbol.iterator]() member on a record type drives
   // for-of, spread and yield*.
