@@ -7,6 +7,7 @@ import { Code } from "../code.js";
 import { ERRV_PROBE } from "../../../ir/nodes.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_LEN, OBJ_ENTRIES } from "./layout.js";
+import { CONV_FNS, PRIM_PROTO } from "./conv-fn-members.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -278,7 +279,10 @@ export const dynErrorUserPart = {
   /** %w.dyn.errorProto<k>() → the prototype object of builtin error kind
    * `k` (0 Error, 1 TypeError, 2 RangeError, 3 SyntaxError), created once:
    * a linked object whose prototype is Error.prototype (kinds 1-3) or the
-   * Object.prototype stand-in (Error). Only its identity is modeled. */
+   * Object.prototype stand-in (Error). Only its identity is modeled.
+   * Kinds PRIM_PROTO and up are String.prototype, Number.prototype and
+   * Boolean.prototype (GH #647), modeled the same way (and printed: each
+   * has no enumerable property, so Node prints `{}`). */
   errorProto(k: number): number {
     return this.cached(`errorProto${k}`, [], [this.dynRef()], (idx) => {
       const c = new Code();
@@ -287,7 +291,7 @@ export const dynErrorUserPart = {
       c.refIsNull();
       c.ifVoid();
       // U8b: unshaped, as keyGet fences reads through it (errProtoGuard).
-      this.boxObj(c, (x) => this.pushNewLinkedObj(x, (y) => y.call(k === 0 ? this.om.objectProto() : this.errorProto(0)), false));
+      this.boxObj(c, (x) => this.pushNewLinkedObj(x, (y) => y.call(k === 0 || k >= PRIM_PROTO ? this.om.objectProto() : this.errorProto(0)), false));
       c.globalSet(g);
       c.end();
       c.globalGet(g);
@@ -295,7 +299,8 @@ export const dynErrorUserPart = {
     });
   },
 
-  /** %w.dyn.isErrProto(d) → i32: is `d` one of the error prototype objects? */
+  /** %w.dyn.isErrProto(d) → i32: is `d` one of errorProto's objects?
+   * 1 an error prototype, 2 + i the prototype of CONV_FNS[i], else 0. */
   isErrProto(): number {
     return this.cached("isErrProto", [this.dynRef()], [I32], (idx) => {
       const dynT = this.dynT();
@@ -308,7 +313,7 @@ export const dynErrorUserPart = {
       c.i32Const(0);
       c.return_();
       c.end();
-      for (let k = 0; k < 4; k++) {
+      for (let k = 0; k < PRIM_PROTO + CONV_FNS.length; k++) {
         const g = this.errProtoG(k);
         c.globalGet(g);
         c.refIsNull();
@@ -320,7 +325,7 @@ export const dynErrorUserPart = {
         c.structGet(dynT, DYN_REF);
         c.refEq();
         c.ifVoid();
-        c.i32Const(1);
+        c.i32Const(k < PRIM_PROTO ? 1 : 2 + k - PRIM_PROTO);
         c.return_();
         c.end();
         c.end();
@@ -338,6 +343,13 @@ export const dynErrorUserPart = {
     getD(c);
     c.call(this.isErrProto());
     c.ifVoid();
+    getD(c);
+    c.call(this.isErrProto());
+    c.i32Const(2);
+    c.i32GeS();
+    c.ifVoid();
+    this.deps.fence(c, (x) => this.deps.lit(x, `${what} String.prototype, Number.prototype or Boolean.prototype held as a dynamic value is not supported yet: only its identity and how it prints are modeled`));
+    c.end();
     this.deps.fence(c, (x) => this.deps.lit(x, `${what} an error prototype (Error.prototype, or the prototype of an Error, TypeError, RangeError or SyntaxError) held as a dynamic value is not supported yet: only its identity is modeled`));
     c.unreachable();
     c.end();

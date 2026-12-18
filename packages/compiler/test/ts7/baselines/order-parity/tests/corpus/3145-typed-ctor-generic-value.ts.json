@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3145-typed-ctor-generic-value.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,10 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2913-cycle-reaches-pending-module/probe.ts",
+  "<repo>/tests/corpus/2913-cycle-reaches-pending-module/b.ts",
+  "<repo>/tests/corpus/2913-cycle-reaches-pending-module/util.ts",
+  "<repo>/tests/corpus/2913-cycle-reaches-pending-module/a.ts",
+  "<repo>/tests/corpus/2913-cycle-reaches-pending-module/main.ts"
+ ],
+ "diags": []
+}

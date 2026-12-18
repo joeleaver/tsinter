@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3263-object-is-runtime-undefined.ts"
+ ],
+ "diags": []
+}

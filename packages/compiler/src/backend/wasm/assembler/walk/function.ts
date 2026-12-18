@@ -183,7 +183,7 @@ export const walkFunctionPart = {
       code.localSet(envScratch);
       captures.forEach((c, i) => {
         code.localGet(envScratch);
-        code.structGet(env, 1 + i);
+        code.structGet(env, this.envCaptureField(fn, i));
         this.rawSlotSet(c.localId);
       });
       this.releaseScratch({ kind: "ref", nullable: true, typeIndex: env }, envScratch);
