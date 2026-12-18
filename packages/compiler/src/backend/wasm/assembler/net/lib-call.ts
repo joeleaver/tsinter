@@ -353,7 +353,7 @@ export const netLibCallPart = {
         code.localTee(A);
         code.refIsNull();
         this.openIfResult(unionVal);
-        code.globalGet(this.unions.unitGlobal(uTag));
+        code.globalGet(this.unions.undefGlobal());
         code.else_();
         code.i32Const(sTag);
         code.localGet(A);

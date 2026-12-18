@@ -284,6 +284,14 @@ export const lwWidthHelpersPart = {
       for (const tf of to.fields) {
         // A method/accessor satisfying the checker has no projectable
         // value — decline the whole plan, field or not.
+        if (tf.added === true && tf.type.kind === "union") {
+          // An added key (GH #307) the type does not declare: copied when
+          // the class has a field of it that fits, else left out.
+          const ft = findMethodOn(this, info, tf.name) ? undefined : info.fields.get(tf.name);
+          const lift = ft === undefined ? null : this.widthLiftPlan(ft, tf.type);
+          plan.set(tf.name, ft !== undefined && lift ? { src: ft, lift } : { absent: true, utag: this.armTag(tf.type.unionId, UNDEFINED_T) });
+          continue;
+        }
         if (
           findMethodOn(this, info, tf.name) ||
           findMethodOn(this, info, `get:${tf.name}`) ||

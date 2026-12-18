@@ -2,11 +2,13 @@
  * `prototype`, `new` on a dynamic callee (construct) and instanceof.
  *
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_VALUE, FN_CLOS, FN_PROTO, FN_SIG, OBJ_LEN } from "../dynb/layout.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_VALUE, FN_CLOS, FN_PROTO, FN_SIG } from "../dynb/layout.js";
 import { TYPED_CTOR_SIG } from "../dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR } from "../../../ir/nodes.js";
 import { I32 } from "../module.js";
-import { SYM_HAS_INSTANCE, F_NC, F_HID, MARK_SHIFT } from "./layout.js";
+import { SYM_HAS_INSTANCE, F_NC, F_HID } from "./layout.js";
+import { emitConvFnPrototype } from "../dynb/conv-fn-members.js";
+import { builtinInstance } from "./builtin-instance.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -49,6 +51,17 @@ export const omConstructPart = {
       } else {
         this.k.deps.fence(c, (x) => this.lit(x, "Error.prototype read through the Error constructor held as a dynamic value is not supported yet"));
       }
+      c.end();
+      // GH #647: String, Number and Boolean have their own prototype
+      // objects (dyn.errorProto); another built-in constructor read
+      // from a dynamic value has no prototype model.
+      emitConvFnPrototype(this.d, c);
+      this.d.fnPayload(c, (x) => x.localGet(0));
+      c.structGet(this.d.fnT(), FN_SIG);
+      c.i32Const(-2);
+      c.i32Eq();
+      c.ifVoid();
+      this.k.deps.fence(c, (x) => this.lit(x, "reading 'prototype' of a constructor read from a dynamic value (`x.constructor`) is not supported yet"));
       c.end();
       // A generator function's `prototype` is the prototype its generator
       // objects inherit (not a constructor prototype); generator objects
@@ -126,18 +139,7 @@ export const omConstructPart = {
         c.i32Const(F_HID);
         c.structNew(this.entryAT());
         c.call(this.hiddenPush());
-        c.localGet(T);
-        c.refCast(this.d.objLinkedT());
-        c.localGet(KEY);
-        this.d.boxObj(c, (x) => x.localGet(P));
-        c.i32Const(F_HID | F_NC);
-        c.localGet(T);
-        c.structGet(this.d.objT(), OBJ_LEN);
-        c.i32Const(MARK_SHIFT);
-        c.i32Shl();
-        c.i32Or();
-        c.structNew(this.entryAT());
-        c.call(this.hiddenPush());
+        this.pushHidden(c, T, (x) => x.localGet(KEY), (x) => this.d.boxObj(x, (y) => y.localGet(P)), F_HID | F_NC);
         c.localGet(T);
         c.localGet(KEY);
         c.call(this.ownEntry());
@@ -426,6 +428,19 @@ export const omConstructPart = {
       c.i32Const(0);
       c.return_();
       c.end();
+      // GH #647: the Function and Object constructors held as values
+      c.localGet(0);
+      c.localGet(1);
+      c.call(builtinInstance(this));
+      c.localTee(G);
+      c.i32Const(0);
+      c.i32GeS();
+      c.ifVoid();
+      c.localGet(G);
+      c.return_();
+      c.end();
+      c.i32Const(0);
+      c.localSet(G);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.OBJ);

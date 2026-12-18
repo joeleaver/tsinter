@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2920-stdlib-strings-numbers.ts"
+ ],
+ "diags": []
+}

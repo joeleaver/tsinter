@@ -6,29 +6,16 @@
  * this tier cannot (SEMANTICS.md S122, S119, S015, S016): it pins what
  * printed before the fence, the fence line, exit 1 — and that no program
  * error path ran. */
-import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
+import { binaryRun, bothSides, nodeRun, type Out } from "./child-run.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
-const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-review-repros-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-
-interface Out {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-}
-
-function nodeRun(file: string): Out {
-  const r = spawnSync(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", file], { encoding: "utf8", input: "" });
-  return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? -1 };
-}
 
 async function wasmRun(id: string, file: string, trap: boolean, dynamic = false): Promise<Out> {
   const res = await compile(file, { outPath: join(scratch, `${id}.wasm`), outDir: scratch, backend: "wasm", dynamic });
@@ -41,15 +28,8 @@ async function nativeRun(id: string, file: string, dynamic = false): Promise<Out
   const dir = join(scratch, `${id}-native`);
   const res = await compile(file, { outPath: join(dir, "program"), outDir: dir, backend: "wasm-native", dynamic });
   if (!res.ok) throw new Error(`${id} refused natively: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
-  try {
-    const p = run(res.binaryPath, [], { encoding: "utf8" });
-    p.child.stdin?.end();
-    const r = await p;
-    return { stdout: r.stdout, stderr: r.stderr.split(file).join("<ROW>"), exitCode: 0 };
-  } catch (e) {
-    const err = e as { stdout: string; stderr: string; code: number };
-    return { stdout: err.stdout, stderr: err.stderr.split(file).join("<ROW>"), exitCode: err.code };
-  }
+  const r = await binaryRun(res.binaryPath);
+  return { ...r, stderr: r.stderr.split(file).join("<ROW>") };
 }
 
 const SC1100 = (t: string): string => `tsinter: unsupported: ${t} [SC1100]\n`;
@@ -360,6 +340,8 @@ console.log(b, typeof b);`,
     id: "i-run-time-index",
     ext: "ts",
     src: "const aa: number[][] = [];\nconst i = 7;\nconst f = () => { console.log(\"index ran\"); return 2; };\ntry { console.log(aa[0][i]); } catch (e) { console.log(String(e)); }\ntry { console.log(aa[1][f()]); } catch (e) { console.log(String(e)); }\nconst ss: string[] = [];\ntry { console.log(ss[0][i]); } catch (e) { console.log(String(e)); }",
+  },
+  {
     id: "r4-s01-spread-over",
     ext: "ts",
     src: `const base = { port: 80, host: "x" };
@@ -1692,18 +1674,19 @@ t(() => "a".repeat("x")); t(() => "a".repeat("2"));`,
 ];
 
 function expectRow(row: Row, got: Out, node: Out): void {
+  const sides = bothSides(got, node);
   if (row.fence === undefined) {
-    if (row.fsHost === true) expect({ stdout: got.stdout, exitCode: got.exitCode }).toEqual({ stdout: node.stdout, exitCode: node.exitCode });
-    else expect(got).toEqual(node);
+    if (row.fsHost === true) expect({ stdout: got.stdout, exitCode: got.exitCode }, sides).toEqual({ stdout: node.stdout, exitCode: node.exitCode });
+    else expect(got, sides).toEqual(node);
     return;
   }
-  expect(node.exitCode).toBe(0);
-  expect(got.stdout).toBe(row.fence.stdout);
-  expect(got.exitCode).toBe(1);
+  expect(node.exitCode, sides).toBe(0);
+  expect(got.stdout, sides).toBe(row.fence.stdout);
+  expect(got.exitCode, sides).toBe(1);
   // a fence's line is its whole report on both lanes (GH #585)
   const stderr = got.stderr;
-  if (typeof row.fence.stderr === "string") expect(stderr).toBe(row.fence.stderr);
-  else expect(stderr).toMatch(row.fence.stderr);
+  if (typeof row.fence.stderr === "string") expect(stderr, sides).toBe(row.fence.stderr);
+  else expect(stderr, sides).toMatch(row.fence.stderr);
 }
 
 describe("the GH #86 review's repros (wasm lane)", () => {

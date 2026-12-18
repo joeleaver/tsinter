@@ -422,7 +422,13 @@ export const lwWidthPart = {
           continue;
         }
         const lift = this.widthLiftPlan(ff.type, tf.type);
-        if (!lift) return null;
+        if (!lift) {
+          // An added key (GH #307) the type does not declare: the copy
+          // leaves it out, as it does the source's other extra fields.
+          if (tf.added !== true || tf.type.kind !== "union") return null;
+          plan.set(tf.name, { absent: true, utag: this.armTag(tf.type.unionId, UNDEFINED_T) });
+          continue;
+        }
         plan.set(tf.name, { src: ff.type, lift });
       }
       return plan;

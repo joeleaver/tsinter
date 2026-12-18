@@ -69,7 +69,7 @@ export type IrExprClass =
    * calling-signature chosen fresh per call site) treat this as a literal
    * type-only reinterpret exactly like upcast, zero runtime cost. wasm
    * builds an identity-transparent marker adapter (board #75's
-   * listenerAdapterBase/listenerAdapterFn/universalUnwrapFn family,
+   * fnAdapterBase/listenerAdapterFn/universalUnwrapFn family,
    * generalized) — a thin wrapper is unavoidable there (WasmGC func-refs
    * require exact arity), but every identity-observing wasm op already
    * consulting universalUnwrapFn sees straight through it. Never produced

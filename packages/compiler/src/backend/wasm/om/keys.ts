@@ -6,6 +6,8 @@ import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, FN_PROTO, OBJ_ENTRIES, OBJ_L
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { MARK_SHIFT } from "./layout.js";
+import { KEY_ABSENT, forInGuard } from "../dynb/builtin-ctor-keys.js";
+import { CONV_FNS, convFnKey, convFnOf, convFnOwnNames } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -78,7 +80,7 @@ export const omKeysPart = {
       "ownNames",
       [this.d.dynRef()],
       [this.d.dynRef()],
-      [I32, this.d.objRef(), this.d.objRef(), I32, I32, this.d.entryRef(), I32, this.k.fnPropsRef(), this.d.dynRef(), this.d.arrRef()],
+      [I32, this.d.objRef(), this.d.objRef(), I32, I32, this.d.entryRef(), I32, this.k.fnPropsRef(), this.d.dynRef(), this.d.arrRef(), this.d.dynRef()],
       (c) => {
         this.tplFence(c, "Object.getOwnPropertyNames (or Reflect.ownKeys)", (x) => x.globalGet(this.d.undefinedGlobal()));
       this.d.globalReflectGuard(c, (x) => x.localGet(0));
@@ -92,6 +94,7 @@ export const omKeysPart = {
         const FP = 8;
         const R = 9;
         const A = 10;
+        const NAME = 11;
         c.localGet(0);
         c.structGet(dynT, DYN_KIND);
         c.localSet(K);
@@ -177,9 +180,46 @@ export const omKeysPart = {
         });
         this.k.arm(c, K, [DK.FUNC], () => {
           // Node: length, name, then the program's own keys in creation
-          // order — for an arrow or a method. An ordinary function also
-          // lists `prototype` (and, sloppy, `arguments`/`caller`), which
-          // this walk does not model: it stops by name.
+          // order — for an arrow or a method; String, Number and Boolean
+          // have their own list (conv-fn-members.ts). An ordinary function
+          // also lists `prototype` (and, sloppy, `arguments`/`caller`),
+          // which this walk does not model: it stops by name.
+          const pushNames = (names: readonly string[]): void => {
+            for (const nm of names) {
+              c.localGet(A);
+              this.d.boxStr(c, (x) => this.lit(x, nm));
+              c.call(this.k.deps.arrPush());
+            }
+          };
+          this.d.pushNewArr(c);
+          c.localSet(A);
+          CONV_FNS.forEach((name, i) => {
+            c.localGet(0);
+            c.call(convFnOf(this.d));
+            c.i32Const(i);
+            c.i32Eq();
+            c.ifVoid();
+            for (const nm of convFnOwnNames(name)) {
+              const fixed = nm === "length" || nm === "name";
+              if (!fixed) {
+                // (a deleted one is gone)
+                c.localGet(0);
+                this.lit(c, nm);
+                c.call(convFnKey(this.d));
+                c.i32Const(KEY_ABSENT);
+                c.i32GtS();
+                c.ifVoid();
+              }
+              pushNames([nm]);
+              if (!fixed) c.end();
+            }
+            c.end();
+          });
+          c.localGet(0);
+          c.call(convFnOf(this.d));
+          c.i32Const(-1);
+          c.i32Eq();
+          c.ifVoid();
           this.d.fnPayload(c, (x) => x.localGet(0));
           c.structGet(this.d.fnT(), FN_PROTO);
           c.i32Const(3);
@@ -189,13 +229,8 @@ export const omKeysPart = {
           c.ifVoid();
           this.k.deps.fence(c, (x) => this.lit(x, "Object.getOwnPropertyNames of an ordinary function is not supported yet"));
           c.end();
-          this.d.pushNewArr(c);
-          c.localSet(A);
-          for (const nm of ["length", "name"]) {
-            c.localGet(A);
-            this.d.boxStr(c, (x) => this.lit(x, nm));
-            c.call(this.k.deps.arrPush());
-          }
+          pushNames(["length", "name"]);
+          c.end();
           this.d.fnPayload(c, (x) => x.localGet(0));
           c.structGet(this.d.fnT(), FN_CLOS);
           c.call(this.k.fnPropsFind());
@@ -215,9 +250,29 @@ export const omKeysPart = {
           c.call(this.d.objWalk());
           c.localSet(R);
           this.forI(c, I, (x) => this.d.arrLen(x, (y) => this.d.arrPayload(y, (z) => z.localGet(R))), () => {
-            c.localGet(A);
+            // (a built-in property read or replaced is in the table too)
             this.d.arrOwn(c, (x) => this.d.arrPayload(x, (y) => y.localGet(R)), (x) => x.localGet(I), "keys");
+            c.localSet(NAME);
+            for (const nm of ["length", "name"]) {
+              c.localGet(NAME);
+              this.d.boxStr(c, (x) => this.lit(x, nm));
+              c.call(this.d.strictEq());
+              if (nm === "name") c.i32Or();
+            }
+            c.localGet(0);
+            c.localGet(NAME);
+            c.structGet(dynT, DYN_REF);
+            emitFlatCast(c, this.k.deps.strType());
+            c.call(convFnKey(this.d));
+            c.i32Const(KEY_ABSENT);
+            c.i32GtS();
+            c.i32Or();
+            c.i32Eqz();
+            c.ifVoid();
+            c.localGet(A);
+            c.localGet(NAME);
             c.call(this.k.deps.arrPush());
+            c.end();
           });
           c.end();
           this.d.boxArr(c, (x) => x.localGet(A));
@@ -292,6 +347,13 @@ export const omKeysPart = {
         this.d.boxArr(c, (x) => this.d.pushNewArr(x));
         c.return_();
         c.end();
+        this.k.arm(c, K, [DK.FUNC], () => {
+          c.localGet(0);
+          c.call(forInGuard(this.d));
+          c.localGet(0);
+          c.i32Const(0);
+          c.call(this.d.objWalk());
+        });
         c.localGet(0);
         c.i32Const(0);
         c.call(this.d.objWalk());

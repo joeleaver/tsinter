@@ -57,12 +57,41 @@ export const undefReceiverThrowsPart = {
     this.close();
   },
 
-  /** Throws `Cannot read properties of undefined (reading '<member>')`. */
-  emitUndefReadThrow(member: string): void {
+  /** Throws `Cannot read properties of undefined (reading '<member>')`, or
+   * of null. */
+  emitUndefReadThrow(member: string, unit: "undefined" | "null" = "undefined"): void {
     const code = this.fn.code;
-    code.call(this.undefThunk(`Cannot read properties of undefined (reading '${member}')`, (c, text) =>
+    code.call(this.undefThunk(`Cannot read properties of ${unit} (reading '${member}')`, (c, text) =>
       this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
     ));
+    this.emitUnwind();
+  },
+
+  /** The cold end of a member read's tag chain over a union: the value is
+   * at no arm, so it is the slot's undefined (S119), and the read of `key`
+   * (a name, or the local holding a run-time one) throws Node's TypeError;
+   * a trap where the receiver is proven present (a corrupted tag). */
+  emitNoArmRead(value: WExpr, key: string | { local: number }): void {
+    const code = this.fn.code;
+    if (!this.undefSlots || this.recvProven(value)) code.unreachable();
+    else if (typeof key === "string") this.emitUndefReadThrow(key);
+    else {
+      code.localGet(key.local);
+      code.call(this.undefKeyThrowHelper("undefined"));
+      this.emitUnwind();
+    }
+  },
+
+  /** The same for a value at its null arm, which the checker took for
+   * narrowed away (a closure assigned it since). */
+  emitNullRead(key: string | { local: number }): void {
+    if (typeof key === "string") {
+      this.emitUndefReadThrow(key, "null");
+      return;
+    }
+    const code = this.fn.code;
+    code.localGet(key.local);
+    code.call(this.undefKeyThrowHelper("null"));
     this.emitUnwind();
   },
 
@@ -92,6 +121,25 @@ export const undefReceiverThrowsPart = {
       this.pushStrLitInto(x, "Cannot read properties of undefined (reading '");
       x.localGet(0);
       x.call(this.f64ToStrHelper());
+      x.call(this.concatHelper());
+      this.pushStrLitInto(x, "')");
+      x.call(this.concatHelper());
+    }, null);
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
+  },
+
+  /** %w.undef.key(k), %w.null.key(k): the same for a read of the run-time
+   * key `k` of undefined, or of null. */
+  undefKeyThrowHelper(unit: "undefined" | "null"): number {
+    const hit = this.undefKeyThrowFuncs[unit];
+    if (hit !== undefined) return hit;
+    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), unit === "null" ? "%w.null.key" : "%w.undef.key");
+    this.undefKeyThrowFuncs[unit] = idx;
+    const c = new Code();
+    this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
+      this.pushStrLitInto(x, `Cannot read properties of ${unit} (reading '`);
+      x.localGet(0);
       x.call(this.concatHelper());
       this.pushStrLitInto(x, "')");
       x.call(this.concatHelper());
@@ -148,8 +196,11 @@ declare module "../../emitter.js" {
   interface Assembler {
     emitMarkedRecvCheck: (typeof undefReceiverThrowsPart)["emitMarkedRecvCheck"];
     emitUndefReadThrow: (typeof undefReceiverThrowsPart)["emitUndefReadThrow"];
+    emitNoArmRead: (typeof undefReceiverThrowsPart)["emitNoArmRead"];
     undefThunk: (typeof undefReceiverThrowsPart)["undefThunk"];
     undefIndexThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexThrowHelper"];
+    emitNullRead: (typeof undefReceiverThrowsPart)["emitNullRead"];
+    undefKeyThrowHelper: (typeof undefReceiverThrowsPart)["undefKeyThrowHelper"];
     recvProven: (typeof undefReceiverThrowsPart)["recvProven"];
     emitUndefRecvFence: (typeof undefReceiverThrowsPart)["emitUndefRecvFence"];
   }

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3235-yield-star-dynamic-array.ts"
+ ],
+ "diags": []
+}

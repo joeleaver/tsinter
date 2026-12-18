@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2995-ambient-export-reexport-crash/a.ts",
+  "<repo>/tests/corpus/2995-ambient-export-reexport-crash/mid.ts",
+  "<repo>/tests/corpus/2995-ambient-export-reexport-crash/main.ts"
+ ],
+ "diags": []
+}

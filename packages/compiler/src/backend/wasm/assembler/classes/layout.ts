@@ -321,11 +321,8 @@ export const classesLayoutPart = {
       return;
     }
     if (t.kind === "union") {
-      const tag = this.undefinedArmTag(t.unionId);
-      if (tag >= 0) {
-        code.globalGet(this.unions.unitGlobal(tag));
-        return;
-      }
+      code.globalGet(this.unions.undefGlobal());
+      return;
     }
     if (t.kind === "string") {
       // A null FLAT string: valid in a string-value field and in the

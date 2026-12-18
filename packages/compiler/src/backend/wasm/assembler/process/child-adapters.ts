@@ -25,7 +25,7 @@ export const processChildAdaptersPart = {
       fixed.clos,
     );
     // Each parameter: the union value builder, resolved BEFORE the body.
-    const params: { unionVal: ValType; emptyTag: number; valueTag: number; armSt: number; isSignal: boolean }[] = [];
+    const params: { unionVal: ValType; empty: number; valueTag: number; armSt: number; isSignal: boolean }[] = [];
     for (const [i, p] of cbType.params.entries()) {
       if (p.kind !== "union") return null;
       const def = this.unionDef(p.unionId);
@@ -35,7 +35,7 @@ export const processChildAdaptersPart = {
       const armSt = this.unionArmStruct(p.unionId, valueTag, loc);
       const unionVal = this.mapType(p, loc);
       if (emptyTag < 0 || valueTag < 0 || armSt === null || unionVal === null) return null;
-      params.push({ unionVal, emptyTag, valueTag, armSt, isSignal });
+      params.push({ unionVal, empty: this.unions.unitGlobal(def.arms, emptyTag), valueTag, armSt, isSignal });
     }
     const fn = this.mb.declareFunc(fixed.fn, `%w.cpa.exitAdapter.${this.exitAdapterFns.size}`);
     const made = { fn, env };
@@ -62,7 +62,7 @@ export const processChildAdaptersPart = {
       }
       c.structNew(p.armSt);
       c.else_();
-      c.globalGet(this.unions.unitGlobal(p.emptyTag));
+      c.globalGet(p.empty);
       c.end();
     }
     c.localGet(U);

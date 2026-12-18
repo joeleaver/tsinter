@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3000-stripped-type-export-import-crash/a.ts",
+  "<repo>/tests/corpus/3000-stripped-type-export-import-crash/main.ts"
+ ],
+ "diags": []
+}

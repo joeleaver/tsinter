@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3141-iterable-param-sources.ts"
+ ],
+ "diags": []
+}

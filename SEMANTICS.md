@@ -890,7 +890,9 @@ wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends
 `"prototype" in f` / `Object.hasOwn(f, "prototype")` at a named fence (S122)
-instead of answering false.) The same holds for the class
+instead of answering false. GH #647: `in` over a function also finds the
+Function.prototype and Object.prototype members it inherits — `"call" in f`
+is `true`, as in Node.) The same holds for the class
 prototype of an untyped JavaScript `new Map()`, `new WeakMap()` or
 `new WeakSet()`, which the wasm tier builds as a dyn object tagged with its
 class (board #218): `m.constructor === Map` is not `true`, while
@@ -1175,10 +1177,44 @@ own signature it is the closure again, so identity holds in both
 directions; `new S(x)` stops at the fence above.
 Held either way, a key Node's function does not have reads undefined
 (`S.displayName`, a promise's `then` probe, `instanceof`'s
-Symbol.hasInstance); a member it has beyond `name` and `length` (a static
-such as `Number.MAX_SAFE_INTEGER`, `prototype`, an inherited method) stops
-by name, read or called.
-**Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`.
+Symbol.hasInstance); a method it has (a static such as `Number.isInteger`,
+an inherited `call`) stops by name, read or called.
+GH #647: its other members are Node's. `in`, `Object.hasOwn`,
+`hasOwnProperty`, `propertyIsEnumerable` and `Object.getOwnPropertyNames`
+know every own and inherited property, Number's constants read, and
+`instanceof Function` and `instanceof Object` are true. `name`, `length`,
+`prototype` and the constants refuse a write or a delete as Node does (a
+TypeError in strict code, ignored in sloppy code; deleting `name` or
+`length`, which Node allows, stops by name), while a static method can be
+replaced or deleted and new properties added, and every one of these
+operations answers for the function as it then is. `S.prototype` is one object per
+constructor, the same one `String.prototype` read as a value and
+`Object.getPrototypeOf` of a primitive give; its identity, `typeof`,
+`constructor`, its own prototype and how `console.log` prints it answer as
+in Node, and every other use of it (a method read, `in`, a write, listing
+its keys, converting it, `%s`, `%o`, linking an object to it) stops by name.
+A list such as `[String, Number]`, or `const f: (s: string) => any =
+Number`, holds these same functions once it is an `any`. A function value
+taken from an `any` into any function type, and from there into an `any`
+again, is the same function (`===`, `includes`, a Map or Set key, its name
+and its properties): one of these three or the program's own. A program's
+own wrapper, also one that captures nothing but a function, is always its
+own function: only an adapter the compiler made is looked through
+(`fnAdapterBase`, a struct type nothing else can have). A call through
+the typed value still checks its arguments and result against that type. A
+static method's property descriptor holds a function with Node's name,
+length and text, and so does the property once `Object.defineProperty` has
+changed its attributes; a call to that function stops by name.
+The same operations know every key of Array, the native errors and
+DOMException read from a dynamic value (`[].constructor`), what the program
+deleted, replaced or added included, and `in` finds on `TypeError` and its
+siblings what Error has at that moment. Their descriptors are Node's for a
+static method; those of `Error.stackTraceLimit` and DOMException's constants
+stop by name. So does listing, spreading or printing Error or DOMException
+while such an enumerable property is there, for-in over an error class that
+inherits one, and reading or calling a static method.
+**Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`,
+corpus 3260, 3261 and 3262.
 
 **Amendment (commander batch 1, wasm and wasm-native): a promise's
 `then`, `catch` and `finally`.** Read as a value from a dynamic promise
@@ -3090,7 +3126,8 @@ still emits a real `f64.div` (0xa3) rather than being folded away, by
 diffing raw byte counts between two otherwise-identical compiled
 binaries. Corpus program `1660-buffer-read-write-num.ts` pins the
 literal-fold case end-to-end through the differential harness
-(`tests/harness/wasm-differential.test.ts`'s `TIER_FLOOR`).
+(pinned in `tests/harness/wasm-differential.test.ts`'s tier floor by
+`tests/harness/claims/1660-buffer-read-write-num.ts.claims`).
 
 ## S037 — A `Buffer` crossing `unknown` through the generic path renders as `Uint8Array` on the far side, on every lane, including at construction *(wasm tier)*
 
@@ -10726,8 +10763,11 @@ boolean binding used to start at 0 / false), `Array.from({ length })`'s unassign
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
 ordinary `NaN`), a bool holds 2, a string and every other reference kind
-hold null, and a union holds its undefined arm or, lacking one, a reserved
-tag no arm has. The observers listed here answer Node's answer (the filed
+hold null, and every union holds the same one box, under a reserved tag that
+is never an arm's number, whether or not the union has an `undefined` arm: a
+missing element of a `(A | B)[]` moves into an `A | B | undefined` (`Map.get`'s
+answer, a binding, an argument) with no conversion, and a plain slot's undefined
+becomes that box when it is wrapped into a union. The observers listed here answer Node's answer (the filed
 exceptions follow this paragraph): printing and
 `String`/templates (a lone `${u}` too)/concatenation and
 a key (`r[u]` is the key `"undefined"`) (`undefined`, never
@@ -10768,13 +10808,13 @@ iteration and printing show it).
 
 `Object.keys`/`values`/`entries`/`hasOwn` and an `Object.assign` target over a
 record or index-signature slot holding `undefined` throw Node's `TypeError:
-Cannot convert undefined or null to object`; `"k" in r` throws `Cannot use
-'in' operator to search for 'k' in undefined`; and `toString` / `hasOwnProperty`
+Cannot convert undefined or null to object`; `"k" in r` (a union-typed `r` too) throws
+`Cannot use 'in' operator to search for 'k' in undefined`; and `toString` / `hasOwnProperty`
 on such a slot throw Node's `Cannot read properties of undefined`, whatever
 produced it (`!`, `as`, a return, a binding).
 
 Since GH #101-#105 the remaining observers answer as Node does too. A
-record, array or class-instance slot holding `undefined` converts to the
+record, array, class-instance or union slot holding `undefined` converts to the
 text `undefined` (templates, `String`, concatenation, `+=`, `%s`), is no
 array to `Array.isArray` and no instance to `instanceof`, and for-in over
 it visits nothing. `JSON.stringify` of a slot holding it — any kind — is
@@ -10828,7 +10868,9 @@ r`, `({ x } = r)`, `.for` in a `for…of` head).
 (a) **Where Node's text names something this tier does not spell.** A
 member read, an index read (`a[i]` with a run-time index included, the
 index rendered as V8 renders it, after it evaluated) or a method call on a
-record, class-instance or array slot holding `undefined` throws Node's
+record, class-instance, array or union slot holding `undefined` (a missing
+element of an `(A | B)[]` or of an `A[] | B[]`, a discriminant's read
+included) throws Node's
 catchable `TypeError: Cannot read properties of undefined (reading '…')`
 (the lead's ruling, reversing an earlier fence) — tested on every receiver
 but `this`, a value built on the spot and a `const` local initialized from
@@ -11623,36 +11665,120 @@ rest of a class instance (`const { n, ...r } = b`, in a declaration, a
 parameter, a `for…of`, a nested pattern or an assignment) is in Node a fresh
 object with every own enumerable property the pattern does not take, and
 here a fresh record of the STATIC class's fields. An instance of a subclass
-that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key with
-no slot in that record, and until #307 the rest DROPPED it silently. Now,
-where the program could see the missing key, such an instance stops at the
-rest, at run time and by name ("an object rest of a 'B' that is a 'D' is
-not supported: Node copies its field 'd' too when the instance has it,
-…"); the stop comes after
-the source is evaluated and cannot be caught. Every other instance gets
-Node's answer: one of `B` itself, of a subclass that only adds methods,
-accessors or `#private` fields, only redeclares fields, or adds none the
-pattern leaves. "Could see" is judged by the rest's binding first: one
-that only reads fields, or is unused, is exact. Any other binding, and a
-rest with none, is judged by its record TYPE and the types it is
-width-copied to, as GH #148's spreads of a dynamic value are: the instance
-stops if a printer, JSON, a key listing, a crossing into `any` or
-`unknown`, a used object rest or another whole-value use reaches a value
-of one of them, or if a copy's type has a slot the rest lacks. Writes to
-the rest and its identity are exact (it is fresh in Node too). The ways to
-keep the key: narrow the source first (`if (b instanceof D)`), or
-destructure it as `any`. Known cost: the judgement counts a use it cannot
-see through, so a widened instance stops although no run could tell where
-the rest goes into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is
-spread and only another key of the result is read, where its own rest is
-assigned to an `any` that is never used, where the rest's binding is a
-`let` later reassigned before it is printed (`r = { s: "x" }`), where it
-leaves its function and some other value of its type is printed, and where
-the subclass's field is a `declare` one (`declare d: number`) that nothing
-assigns: Node then has no `d` key, but a write the compiler cannot see
-(through `any`, `Object.assign`) would add one, so the field counts as
-added. A mixin's anonymous class is named in the stop by its base ("…
-that is an instance of an anonymous class extending 'B' …").
+that adds a field (`b: B` holding a `D extends B { d = 2 }`) has a key its
+static type does not name. Where the program could see that key missing, the
+record type gets a hidden slot for it. The rest fills the slot, in Node's
+key order, when the instance has the field at that moment; everywhere else
+the slot is absent. Whether a record has the key is kept apart from the
+key's value, so a key that holds `undefined` is still a key to a print, a
+key list, `in`, a spread and a further rest, and a pattern that takes the
+key from a plain record of the same type leaves it out of its rest. The slot
+goes with the value: the types the rest is width-copied, spread or rested
+into get it too. It is not part of the type: a declared conversion does not
+ask for it, and a compile-time diagnostic does not spell it. A run-time stop
+of S115's views can name it, as an optional key of the record's type (`a
+'{ s: string; d?: number }' shared from typed code`).
+
+Being an instance of `D` does not give an object `D`'s fields: they exist
+once its constructor has defined them, after `super()` returned. In a program
+with such a rest the instances record how far they are built (only the
+classes such a rest can meet do), so a rest in a base constructor, in a
+method it calls, or of an instance that leaked from a constructor that threw
+has the keys Node's has, once the static class's own fields are known to be
+there (the exceptions are in the list below).
+
+Each rest is judged by itself. A slot belongs to the type, so a rest the
+program could not see a missing key of can have one too, because another
+rest of its type asked for it: that rest leaves the slot absent, never asks
+what the instance has, and so does not stop, whatever the list below says of
+the others. (A rest that is lowered several times, in a generic function,
+counts as one.)
+
+Where the key cannot be carried, such an instance stops at the rest
+instead, at run time and by name ("an object rest of a 'B' that is a 'D' is
+not supported: Node copies its field 'd' too when the instance has it, …");
+the stop comes after the source is evaluated and cannot be caught, and
+every other instance still gets Node's answer. It is kept for:
+- a `declare` field, or another field the constructor does not always
+  define (`declare d: number`): whether an instance has the key is not
+  known here, so it counts as added, also where nothing assigns it;
+- a key two classes give types no one slot holds: a dynamic type (`unknown`,
+  `any`) beside another, or two arrays, records, functions or other objects
+  of different types (primitives, and one such type beside them, share a
+  slot);
+- a rest whose static class itself has a field an instance may lack
+  (`class B { declare d: number }`), whatever the added key: such a field
+  still prints as a key of an instance the program never gave it (GH #702);
+- an instance whose class, or the rest's static class, was still defining
+  its fields, or had thrown there: some of them exist, and which is not
+  recorded. It stops with its own text ("an object rest of a 'B' whose
+  construction as a 'D' has not finished is not supported: whether it has
+  the field 'e', which Node then copies too, is not known before the
+  constructor of each of its classes has given it that class's own fields
+  …"). A class with a field its constructor assigns in its own body
+  (`d: number;` and `this.d = 2`) counts as finished when its constructor
+  returns, since the field holds `undefined` until then, which a `number`
+  slot does not say. So where `B` assigns `this.s` in its constructor and
+  then calls a method that takes the rest, a `D` stops there, though Node's
+  rest has no key of `D`'s yet;
+- an instance whose constructor has no place to record how far it is built:
+  a class whose instances the program freezes or seals, whose field stores
+  are checked one by one;
+- `Object.assign` from the rest onto a typed record that has no such key
+  (`{ s: string; y: number }`) or requires it (`d: number`), where Node adds
+  the key or overwrites it;
+- a copy that has no place for the key: a tuple, a type that declares the key
+  at another type, a spread whose result declares every key itself and so
+  keeps no order, or an index signature the rest enters as it is
+  (`const h: Record<string, unknown> = r`), whose values' type does not take
+  the key's (`Record<string, string>` for a number; an added key that can
+  hold `undefined`, where the index signature's type has none), or that is
+  the target of a further rest in an assignment (`({ s, ...h } = r)`). A
+  SPREAD of the rest into an index signature, and `Object.assign` from it
+  onto one, copy the keys the rest has, in its order.
+
+These uses anywhere in a program that widened a record take the slots away
+from the whole program, so each of its rests stops as above: a read or
+write of such a record by a run-time key (`r[k]`; but a read whose key a cast
+gave the type of a declared key reads that field, GH #716); `structuredClone` of it,
+or `Object.assign` from it onto a dynamic target; an object rest of it that
+takes a computed key;
+`Object.values`/`Object.entries` where the key's type does not fit the
+result's; a spread of a record that may be `undefined` over one with the
+same added key; and any other construct that does not build with the key
+there but did without it (printing a key that holds a function, or a view in
+`any` or `unknown` of a record whose added key holds a function, an Error, a
+Map or a promise). (Those keep neither the order nor the absence of an
+optional key, S091, or need the key's type or its function's name.) So does
+a chain of more than 12 spreads or rests, each of the one before
+(`const a = { ...r, x: 1 }, b = { ...a, y: 2 }, …`): each step takes another
+lowering of the program, and the compiler stops after 12.
+
+A write to an added key through `any` is checked against the slot's type:
+`(r as any).d = "x"` over a number stops by name ("expected number |
+undefined at $, got string"), where a rest with no slot stops with S115's
+text for a key the type does not declare.
+
+"Could see" is judged by the rest's binding first: one that only reads
+fields, or is unused, is exact as it is (unless the program asks `"d" in q`
+of some value of the rest's type, which counts for all of them). Any other binding, and a rest with
+none, is judged by its record TYPE and the types it is width-copied to, as
+GH #148's spreads of a dynamic value are: a printer, JSON, a key listing, a
+crossing into `any` or `unknown`, a used object rest or another whole-value
+use that reaches a value of one of them, or a copy whose type has a slot the
+rest lacks, or an `Object.assign` from it onto a record that has a place for
+the key, or whose own keys a use shows. Writes to the rest and its identity are exact (it is fresh in
+Node too). The ways to keep the key past a stop: narrow the source first
+(`if (b instanceof D)`), or destructure it as `any`. Known cost: the
+judgement counts a use it cannot see through, so a key that cannot be
+carried stops the program although no run could tell where the rest goes
+into `[r].indexOf(r)` or `Promise.resolve(r)`, where it is spread and only
+another key of the result is read, where its own rest is assigned to an
+`any` that is never used, where the rest's binding is a `let` later
+reassigned before it is printed (`r = { s: "x" }`), and where it leaves its
+function and some other value of its type is printed. A mixin's anonymous
+class is named in the stop by its base ("… that is an instance of an
+anonymous class extending 'B' …").
 **Tested by:** `packages/compiler/test/wasm-gh307-class-rest.test.ts` (both
 lanes); `tests/corpus/2966-class-rest.ts`.
 

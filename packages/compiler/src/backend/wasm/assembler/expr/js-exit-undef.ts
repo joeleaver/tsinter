@@ -367,7 +367,6 @@ export const exprJsExitUndefPart = {
           code.unreachable();
           return;
         }
-        const undefTag = at.elem.kind === "union" ? this.undefinedArmTag(at.elem.unionId) : -1;
         if (e.holes === true) {
           // Only once a hole exists anywhere (the scan is skipped — and the
           // operand still evaluated — otherwise).
@@ -378,7 +377,7 @@ export const exprJsExitUndefPart = {
           code.globalGet(this.holesMadeGlobal());
           this.openIfResult(I32);
           code.localGet(v);
-          code.call(this.vecs.hasUndef(info, undefTag));
+          code.call(this.vecs.hasUndef(info));
           code.else_();
           code.i32Const(0);
           this.close();
@@ -386,7 +385,7 @@ export const exprJsExitUndefPart = {
           return;
         }
         this.walkExpr(e.arr);
-        code.call(this.vecs.hasUndef(info, undefTag));
+        code.call(this.vecs.hasUndef(info));
         return;
       }
 

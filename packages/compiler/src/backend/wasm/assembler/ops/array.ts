@@ -78,7 +78,7 @@ export const opsArrayPart = {
         this.walkExpr(e.args[0]!);
         if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
         else code.f64Const(0);
-        code.call(this.vecs.search(info, e.method === "includes"));
+        code.call(this.vecs.search(info, e.method === "includes", rt.elem.kind === "func" ? this.universalUnwrapFn() : undefined));
         return;
       case "join": {
         // A "ref" elemKind element (INC-27 U2) is a union of
@@ -219,7 +219,7 @@ export const opsArrayPart = {
         code.i32Eqz();
         this.openIfResult(this.unions.baseRef());
         // Empty: undefined, and NO length write (JS-exact).
-        code.globalGet(this.unions.unitGlobal(undefTag));
+        code.globalGet(this.unions.undefGlobal());
         code.else_();
         const es = this.acquireScratch(info.elemVal);
         code.localGet(vec);
@@ -244,9 +244,8 @@ export const opsArrayPart = {
         code.i32Sub();
         code.structSet(info.struct, 0);
         this.clearVacatedSlot(info, vec, len);
-        code.i32Const(elemTag);
         code.localGet(es);
-        code.structNew(st);
+        this.emitSlotBox(code, e.type.unionId, this.unionDef(e.type.unionId).arms, elemTag, st);
         this.releaseScratch(info.elemVal, es);
         this.close();
         this.releaseScratch(I32, len);
@@ -304,13 +303,7 @@ export const opsArrayPart = {
       if (f !== undefined) this.walkExpr(f);
       else code.i32Const(0);
     };
-    // A union's own undefined where it has one: its observers read that, and the
-    // vector's reserved-tag hole only through arrayGet.
-    const unionUndef = rt.elem.kind === "union" ? this.undefinedArmTag(rt.elem.unionId) : -1;
-    const undef = (c: Code): void => {
-      if (unionUndef >= 0) c.globalGet(this.unions.unitGlobal(unionUndef));
-      else this.vecs.emitUndef(c, info);
-    };
+    const undef = (c: Code): void => this.vecs.emitUndef(c, info);
     if (e.method === "toSorted") {
       this.walkExpr(e.receiver);
       pushCtx();
@@ -439,8 +432,7 @@ export const opsArrayPart = {
    * (sort-classify.ts): typed slots sort a hole where undefined sorts (S119),
    * `any[]`'s dyn slots past the undefineds, as Node does (GH #214). */
   sortClassify(rt: IrType & { kind: "array" }, info: VecInfo): number {
-    const unionUndefTag = rt.elem.kind === "union" ? this.undefinedArmTag(rt.elem.unionId) : -1;
-    const key = `${info.key}:${unionUndefTag}`;
+    const key = info.key;
     const hit = this.sortClassifiers.get(key);
     if (hit !== undefined) return hit;
     const elem: ValType = info.elemVal.kind === "ref" ? { ...info.elemVal, nullable: true } : info.elemVal;
@@ -448,7 +440,7 @@ export const opsArrayPart = {
     this.sortClassifiers.set(key, idx);
     const c = new Code();
     const dynT = dynElemHooks(() => this.dyn).owns(info) ? this.dyn.dynT() : null;
-    emitSortClassify(c, { info, union: rt.elem.kind === "union", unionUndefTag, dynT });
+    emitSortClassify(c, { info, union: rt.elem.kind === "union", dynT });
     this.mb.setBody(idx, [], c.bytes());
     return idx;
   },

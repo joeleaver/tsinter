@@ -22,6 +22,7 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { orderedShape } from "../record-order/shape.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
 import { locOf } from "../../program.js";
+import { addedKeyWalk } from "../rest-keys.js";
 import { WidthLift } from "../width-lift.js";
 
 /** Interned `%rec.capture.<n>(s)` — the INDEX-SIGNATURE reshape behind
@@ -317,7 +318,7 @@ import { WidthLift } from "../width-lift.js";
       if (srcIr?.kind !== "record") return null;
       const from = L.shapes.get(srcIr.shapeId);
       if (!from || from.tuple) return null;
-      if (shapeHasReservedFields(from)) return null;
+      if (shapeHasReservedFields(from) || addedKeyWalk(L, srcIr.shapeId, tIv) === null) return null;
       const orderedFields = from.declaredOrder
         ? from.declaredOrder.flatMap((n) => {
             const f = from.fields.find((x) => x.name === n);
@@ -342,6 +343,7 @@ import { WidthLift } from "../width-lift.js";
       const existing = L.widthHelpers.get(key);
       if (existing) return existing;
       const name = `%obj.assign.${L.widthHelpers.size}`;
+      L.assignFlows.push({ from: { kind: "record", shapeId: plan.fromId }, to: targetIr });
       L.widthHelpers.set(key, name);
       const toT: IrType = { kind: "record", shapeId: targetIr.shapeId };
       const fromT: IrType = { kind: "record", shapeId: plan.fromId };
@@ -380,7 +382,17 @@ import { WidthLift } from "../width-lift.js";
       const ksT = arrayOf(STRING);
       const fromShape = L.shapes.get(plan.fromId)!;
       const ordLocals: IrLocal[] = [];
-      if (plan.ovfLift !== null && fromShape.indexValue && orderedShape(L, plan.fromId) !== null) {
+      const ordLocal = (lname: string, type: IrType): string => {
+        const id = `${lname.slice(1)}.0`;
+        ordLocals.push({ id, name: lname.slice(1), type, mutable: true });
+        return id;
+      };
+      if (addedKeyWalk(L, plan.fromId, tIv) === "ordered") {
+        // GH #307: a source with keys its type does not declare writes the
+        // keys it has, in its own order.
+        const declared = body.splice(0, body.length);
+        body.push(...orderedFieldStmts(L, sRef, plan.fromId, declared, (f) => [eachWrite.get(f.name)!], ordLocal, loc));
+      } else if (plan.ovfLift !== null && fromShape.indexValue && orderedShape(L, plan.fromId) !== null) {
         // GH #227: a hybrid source copies its own keys in its own order.
         const fIv = fromShape.indexValue;
         const ovfLift = plan.ovfLift;
@@ -388,11 +400,7 @@ import { WidthLift } from "../width-lift.js";
         body.push(...orderedFieldStmts(L, sRef, plan.fromId, declared, (f) => {
           const w0 = eachWrite.get(f.name);
           return w0 === undefined ? [] : [w0];
-        }, (lname, type) => {
-          const id = `${lname.slice(1)}.0`;
-          ordLocals.push({ id, name: lname.slice(1), type, mutable: true });
-          return id;
-        }, loc, (key) => [{
+        }, ordLocal, loc, (key) => [{
           kind: "recordKeySet",
           obj: tRef,
           shapeId: targetIr.shapeId,

@@ -28,6 +28,21 @@ export function emitObjArm(this: InspectBuilder, f: DynWalkFrame): void {
  * URL fence, then the error and RegExp forms. */
 export function emitObjGuards(this: InspectBuilder, f: DynWalkFrame): void {
   const { c, dyn, strT, D, RECURSE, DEPTH, O, identity } = f;
+  if (dyn.errProtoLive) {
+    // GH #647: String.prototype, Number.prototype and Boolean.prototype have
+    // no enumerable property and print as a plain empty object.
+    c.localGet(D);
+    c.call(dyn.isErrProto());
+    c.i32Const(2);
+    c.i32GeS();
+    c.ifVoid();
+    this.hiddenFence(c, "String.prototype, Number.prototype or Boolean.prototype");
+    dyn.pushNewObj(c, false);
+    c.localSet(O);
+    dyn.boxObj(c, (x) => x.localGet(O));
+    c.localSet(D);
+    c.end();
+  }
   // Units U3 + U4: globalThis's box (its keys are a stand-in)
   dyn.globalReflectGuard(c, (x) => x.localGet(D));
   dyn.classViewPrintFence(c, D, (x) => {

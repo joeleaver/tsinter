@@ -37,8 +37,7 @@ export type IrExprLiteral =
   | { kind: "unitLit"; unit: "undefined" | "null"; type: IrType; loc: SrcLoc }
   /** Unit U (Joe's 2026-10-28 ruling): the `undefined` a PLAIN slot of
    * `type` holds — f64, bool, string, every ref kind, or a union (whose
-   * undefined is its undefined arm, or the reserved-tag instance when it
-   * has none). Exists only in modules lowered with `undefSlots` (the
+   * undefined is one box, with or without an undefined arm). Exists only in modules lowered with `undefSlots` (the
    * WasmGC lanes; the validator rejects it elsewhere): undefined flowing
    * into a plain slot the checker approved (`c: string | undefined =
    * undefined` narrowed to string, a lying `undefined!`) carries it,

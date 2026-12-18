@@ -7,6 +7,7 @@ import { type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
 import { FD_STDERR, FD_STDOUT } from "../../abi.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { I32, type ValType } from "../../module.js";
+import { boxTag } from "../../unions.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -55,7 +56,7 @@ export const exprChainsAsyncPart = {
           return;
         }
         const def = this.unionDef(lt.unionId);
-        const unitTags = def.arms.flatMap((a, i) => (isUnitType(a) ? [i] : []));
+        const unitTags = def.arms.flatMap((a, i) => (isUnitType(a) ? [boxTag(def.arms, i)] : []));
         if (unitTags.length === 0) throw new Error("nullish union lacks unit arms");
         const rt = this.mapType(e.type, e.loc);
         if (rt === null) {
@@ -86,7 +87,7 @@ export const exprChainsAsyncPart = {
           code.i32Eq();
           if (i > 0) code.i32Or();
         });
-        if (this.undefSlots) {
+        if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
           // Unit U (SEMANTICS.md S119): the union's undefined is its
           // reserved tag (no undefined arm) — nullish too.
           code.localGet(t);
@@ -319,7 +320,7 @@ export const exprChainsAsyncPart = {
           return;
         }
         const def = this.unionDef(recvT.unionId);
-        const unitTags = def.arms.flatMap((a, i) => (isUnitType(a) ? [i] : []));
+        const unitTags = def.arms.flatMap((a, i) => (isUnitType(a) ? [boxTag(def.arms, i)] : []));
         const nonUnit = def.arms.findIndex((a) => !isUnitType(a));
         if (unitTags.length === 0 || nonUnit < 0) throw new Error("optChain receiver union shape");
         const armVal = this.mapType(def.arms[nonUnit]!, e.loc);
@@ -346,7 +347,7 @@ export const exprChainsAsyncPart = {
             const utag = this.undefinedArmTag(e.type.unionId);
             if (utag < 0) throw new Error("optChain result union lacks an undefined arm");
             resultT = this.unions.baseRef();
-            shortGlobal = this.unions.unitGlobal(utag);
+            shortGlobal = this.unions.undefGlobal();
           }
         }
         const u = this.acquireScratch(this.unions.baseRef());
@@ -362,7 +363,7 @@ export const exprChainsAsyncPart = {
           code.i32Eq();
           if (i > 0) code.i32Or();
         });
-        if (this.undefSlots) {
+        if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
           // Unit U (SEMANTICS.md S119): the reserved-tag undefined
           // short-circuits too.
           code.localGet(t);

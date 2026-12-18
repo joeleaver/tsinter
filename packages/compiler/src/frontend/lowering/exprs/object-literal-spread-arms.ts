@@ -17,6 +17,8 @@ import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
+import { noteRecordRest } from "../class-rest.js";
+import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
 import { pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
@@ -222,13 +224,19 @@ export function lowerUnionSourceSpread(
       "object spread involving index-signature shapes (overflow keys are runtime state — copy the fields you need explicitly)",
     );
   }
+  // (GH #307: two spreads may each have or lack an optional key, and this
+  // keeps one contributor; an added key may be behind any of them.)
+  const sharedKey = (): never => refuseAddedKeys(L, prop, "beside an optional record's spread with the same key");
   const laterNames = new Set<string>();
   for (const later of expr.properties.slice(expr.properties.indexOf(prop) + 1)) {
     if (ts.isSpreadAssignment(later)) {
       if (conditionalSpreadOf(later.expression)) continue;
       const lt = L.mapTypeOf(L.typeOf(later.expression));
       if (lt?.kind === "record") {
-        for (const lf of L.shapes.get(lt.shapeId)?.fields ?? []) laterNames.add(lf.name);
+        for (const lf of L.shapes.get(lt.shapeId)?.fields ?? []) {
+          if (L.restKeysOn && lf.optional === true && srcShape.fields.some((f) => f.name === lf.name)) sharedKey();
+          laterNames.add(lf.name);
+        }
       }
       continue;
     }
@@ -243,11 +251,13 @@ export function lowerUnionSourceSpread(
     }
   }
   const srcRef = (): IrExpr => srcLowered ?? L.lowerExpr(srcNode);
+  if (type.kind === "record") copyAddedKeys(L, recArm, type, laterNames);
   for (const f of srcShape.fields) {
     if (laterNames.has(f.name)) continue;
     const targetType = fieldTypes.get(f.name);
     // No slot on the target shape: refused, as in the plain-record
     // spread in lowerSpreadMember (GH #148).
+    if (!targetType && f.added === true) continue;
     if (!targetType) refuseSpreadDrop(L, prop, f.name, type);
     if (conditionalNames.has(f.name)) {
       L.unsupported(
@@ -313,6 +323,7 @@ export function lowerUnionSourceSpread(
       thenVal = L.applyWidthLift(lift, fRead(), targetType, locOf(prop));
     }
     const at = fields.findIndex((x) => x.name === f.name && !x.drop);
+    if (L.restKeysOn && at >= 0 && f.optional === true) sharedKey();
     const elseVal = at >= 0 ? fields[at]!.value : L.wrappedUndefined(targetType, locOf(prop)) ?? (targetType.kind === "dyn" ? dynUndefinedExpr(locOf(prop)) : null);
     if (!elseVal) {
       L.unsupported(
@@ -321,7 +332,8 @@ export function lowerUnionSourceSpread(
         `object spread of '${L.fmt(srcType)}' sources where '${f.name}' has no earlier contributor (the absent arm leaves the required field unset — spread defaults first: { ...defaults, ...overrides })`,
       );
     }
-    const merged: IrExpr = { kind: "ternary", cond, then: thenVal, else_: elseVal, type: targetType, loc: locOf(prop) };
+    // (A spread copies every key the record has: GH #307's judgement.)
+    const merged = noteRecordRest(L, { kind: "ternary", cond, then: thenVal, else_: elseVal, type: targetType, loc: locOf(prop) }, recArm);
     if (at >= 0) fields[at] = { name: f.name, value: merged };
     else fields.push({ name: f.name, value: merged });
   }

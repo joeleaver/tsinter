@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3233-promiselike-global.ts"
+ ],
+ "diags": []
+}
