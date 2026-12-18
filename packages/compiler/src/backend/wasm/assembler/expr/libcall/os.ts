@@ -63,7 +63,7 @@ export const libCallOsPart = {
           // undefinedT arm is what M-14 wants: the tier's OWN "omitted
           // optional field" representation — the SAME unit singleton
           // `unionWrap` uses for a unit-typed value, `this.unions.
-          // unitGlobal(tag)`, never a materialized runtime undefined).
+          // unitGlobal`, never a materialized runtime undefined).
           // Field order (address, netmask, family, mac, internal, cidr,
           // [scopeid]) and the whole tag-by-scopeid-shape discriminator
           // are the LLVM lane's own vendored reference (emitter.ts
@@ -140,8 +140,8 @@ export const libCallOsPart = {
             code.unreachable();
             return;
           }
-          const cidrNullGlobal = this.unions.unitGlobal(cidrNullTag);
-          const scopeidUndefGlobal = this.unions.unitGlobal(undefTag3);
+          const cidrNullGlobal = this.unions.unitGlobal(cidrDef.arms, cidrNullTag);
+          const scopeidUndefGlobal = this.unions.undefGlobal();
 
           code.i32Const(HOST_STR_KIND_OS_NETWORK_INTERFACES_JSON);
           code.i32Const(0);

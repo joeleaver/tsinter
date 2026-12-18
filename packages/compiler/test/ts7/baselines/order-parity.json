@@ -9351,6 +9351,12 @@
   "<repo>/tests/corpus/3214-parse-int-js-conversions.js": {
    "order": [
     "<repo>/tests/corpus/3214-parse-int-js-conversions.js"
+    ],
+    "diags": []
+   },
+  "<repo>/tests/corpus/3215-array-union-reads.ts": {
+   "order": [
+    "<repo>/tests/corpus/3215-array-union-reads.ts"
    ],
    "diags": []
   },

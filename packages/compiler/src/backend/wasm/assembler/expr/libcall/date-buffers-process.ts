@@ -230,7 +230,7 @@ export const libCallDateBuffersProcessPart = {
           code.localGet(tmp);
           code.refIsNull();
           this.openIfResult(unionVal);
-          code.globalGet(this.unions.unitGlobal(undefTag));
+          code.globalGet(this.unions.undefGlobal());
           code.else_();
           code.i32Const(strTag);
           code.localGet(tmp);

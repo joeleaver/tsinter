@@ -305,12 +305,15 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       }
       if (staticAnswers) {
         const pureRecv = recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode;
-        const isTag = (tag: number, negated: boolean): IrExpr => ({
+        // Unit U (SEMANTICS.md S119): a slot holding undefined is at no arm,
+        // and no object: Node's TypeError.
+        const guarded = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
+        const isTag = (tag: number, negated: boolean, value = guarded): IrExpr => ({
           kind: "unionIsTag",
           unionId,
           tag,
           negated,
-          value: recv,
+          value,
           type: BOOL,
           loc,
         });
@@ -323,10 +326,10 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         if (trues.length === answers.length || trues.length === 0) {
           // Constant either way — but JS still EVALUATES the operand (it
           // may throw: an ambient-const read is a ReferenceError). Pure
-          // reads fold; anything else rides one tag test whose branches
-          // agree, evaluating the receiver exactly once.
+          // reads known to hold an arm fold; anything else rides one tag
+          // test whose branches agree, evaluating the receiver once.
           const ans = trues.length !== 0;
-          if (pureRecv) return { kind: "boolLit", value: ans, type: BOOL, loc };
+          if (pureRecv && guarded === recv) return { kind: "boolLit", value: ans, type: BOOL, loc };
           return {
             kind: "ternary",
             cond: isTag(answers[0]!.tag, false),
@@ -346,7 +349,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         if (pureRecv) {
           let out: IrExpr = isTag(trues[0]!.tag, false);
           for (const t of trues.slice(1)) {
-            out = { kind: "logical", op: "||", left: out, right: isTag(t.tag, false), type: BOOL, loc };
+            out = { kind: "logical", op: "||", left: out, right: isTag(t.tag, false, recv), type: BOOL, loc };
           }
           return out;
         }

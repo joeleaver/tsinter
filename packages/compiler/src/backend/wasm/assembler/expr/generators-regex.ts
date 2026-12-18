@@ -590,7 +590,7 @@ export const exprGeneratorsRegexPart = {
             code.localTee(rowLocal);
             code.refIsNull();
             code.ifResult(unionVal);
-            code.globalGet(this.unions.unitGlobal(nullTag));
+            code.globalGet(this.unions.unitGlobal(def.arms, nullTag));
             code.else_();
             code.i32Const(arrTag);
             code.localGet(rowLocal);

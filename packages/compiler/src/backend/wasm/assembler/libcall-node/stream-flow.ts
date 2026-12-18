@@ -144,7 +144,7 @@ export const libcallStreamFlowPart = {
         code.i32Const(-1);
         code.i32Eq();
         this.openIfResult(unionVal);
-        code.globalGet(this.unions.unitGlobal(nullTag));
+        code.globalGet(this.unions.unitGlobal(def.arms, nullTag));
         code.else_();
         code.i32Const(boolTag);
         code.localGet(raw);
@@ -196,7 +196,7 @@ export const libcallStreamFlowPart = {
         code.localGet(raw);
         code.refIsNull();
         this.openIfResult(unionVal);
-        code.globalGet(this.unions.unitGlobal(nullTag));
+        code.globalGet(this.unions.unitGlobal(def.arms, nullTag));
         code.else_();
         code.i32Const(errTag);
         code.localGet(raw);

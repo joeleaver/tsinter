@@ -201,7 +201,7 @@ export const dynCheckPart = {
               // Optional-flavored field: the ABSENT key builds the
               // undefined arm's interned immortal instance.
               c.localGet(r);
-              c.globalGet(this.unions.unitGlobal(utag));
+              c.globalGet(this.unions.undefGlobal());
               c.structSet(info.struct, slot);
             } else if (this.undefSlots) {
               // Unit U (SEMANTICS.md S119): a missing required key reads
@@ -525,7 +525,7 @@ export const dynCheckPart = {
           if (arm.kind === "undefinedT" || arm.kind === "nullT") {
             // A matched unit arm builds nothing: the answer is THE
             // interned immortal instance for the tag.
-            c.globalGet(this.unions.unitGlobal(i));
+            c.globalGet(this.unions.unitGlobal(def.arms, i));
           } else {
             const struct = this.unionArmStruct(t.unionId, i, loc);
             const inner = this.dynCheckHelper(arm, loc);

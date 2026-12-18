@@ -17,7 +17,8 @@ import { UnionClasses } from "../src/backend/wasm/union-classes.js";
 import { expect, test } from "vitest";
 import { Code } from "../src/backend/wasm/code.js";
 import { F64, I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
-import { UnionBuilder } from "../src/backend/wasm/unions.js";
+import { UNDEF_UNION_TAG } from "../src/backend/wasm/undef.js";
+import { boxTag, UnionBuilder } from "../src/backend/wasm/unions.js";
 import { usesClassUnions } from "../src/ir/class-unions.js";
 import type { IrType } from "../src/ir/nodes.js";
 
@@ -120,15 +121,11 @@ test("unions.ts: retag re-tags every FROM arm into its TO position, tag AND payl
     c.refCast(toBoolStruct);
     c.structGet(toBoolStruct, 1);
   });
-  // FROM tag 2 (undefined, no payload) -> retag -> read the TO tag. A
-  // unit arm's FROM value is just the shared base's own immortal
-  // instance for that tag (unitGlobal is keyed by TAG alone, never by
-  // union identity — unions.ts's own header: "the intern is per TAG, not
-  // per union" — so there is no FROM-specific struct to build here,
-  // unlike the payload-carrying arms above). This is retag's unit-arm
-  // branch (unions.ts:396) exercised for the first time by any test.
+  // Undefined (no payload) -> retag -> read the TO tag. Every union's
+  // undefined is one immortal instance (unions.ts's header), so there is
+  // no FROM-specific struct to build here, unlike the payload arms above.
   wrapperFn("test_undef_tag", I32, (c) => {
-    c.globalGet(unions.unitGlobal(2));
+    c.globalGet(unions.undefGlobal());
     c.call(retagIdx);
     c.structGet(unions.base(), 0);
   });
@@ -143,7 +140,7 @@ test("unions.ts: retag re-tags every FROM arm into its TO position, tag AND payl
   // computeGenResultArms, covered separately in wasm-statemachine.test.ts).
   expect((instance.exports["test_f64_tag"] as () => number)()).toBe(0);
   expect((instance.exports["test_bool_tag"] as () => number)()).toBe(1);
-  expect((instance.exports["test_undef_tag"] as () => number)()).toBe(2);
+  expect((instance.exports["test_undef_tag"] as () => number)()).toBe(UNDEF_UNION_TAG);
   // PAYLOAD: the value itself survives the re-wrap unchanged — the
   // silent-miscompile risk this file exists to rule out is a WRONG TAG,
   // not a corrupted payload, but pinning both leaves no gap.
@@ -226,7 +223,7 @@ test("unions.ts: retag calls the TO arm's refine on the new box, and only for th
   read("big_payload", f64Box(11.5), F64, toBig);
   read("bool_tag", trueBox, I32, null);
   read("bool_payload", trueBox, I32, unions.armStruct("to-key", 0, I32));
-  read("undef_tag", (c) => c.globalGet(unions.unitGlobal(2)), I32, null);
+  read("undef_tag", (c) => c.globalGet(unions.undefGlobal()), I32, null);
 
   const bytes = mb.emit();
   expect(WebAssembly.validate(bytes)).toBe(true);
@@ -235,7 +232,28 @@ test("unions.ts: retag calls the TO arm's refine on the new box, and only for th
   expect([got("small_tag"), got("small_payload")]).toEqual([1, 3.5]);
   expect([got("big_tag"), got("big_payload")]).toEqual([BIG, 11.5]);
   expect([got("bool_tag"), got("bool_payload")]).toEqual([0, 1]);
-  expect(got("undef_tag")).toBe(2);
+  expect(got("undef_tag")).toBe(UNDEF_UNION_TAG);
+});
+
+test("unions.ts: undefined is one box in every union, wherever its arm stands; null keeps its arm's number", () => {
+  const mb = new ModuleBuilder();
+  const unused = (): never => {
+    throw new Error("not used");
+  };
+  const unions = new UnionBuilder(mb, { strEq: unused, f64ToStr: unused, bytesToStrUtf8: unused, strRef: unused, lit: unused, bigTruthy: unused, bigEq: unused, bigToStr: unused });
+  const NULL: IrType = { kind: "nullT" };
+  for (const arms of [[UNDEFINED_T, F64_T], [F64_T, UNDEFINED_T], [F64_T, NULL, UNDEFINED_T], [UNDEFINED_T, NULL, BOOL_T]]) {
+    const at = arms.indexOf(UNDEFINED_T);
+    expect(boxTag(arms, at)).toBe(UNDEF_UNION_TAG);
+    expect(unions.unitGlobal(arms, at)).toBe(unions.undefGlobal());
+    arms.forEach((a, i) => {
+      if (i === at) return;
+      expect(boxTag(arms, i)).toBe(i);
+      if (a === NULL) expect(unions.unitGlobal(arms, i)).not.toBe(unions.undefGlobal());
+      else expect(() => unions.unitGlobal(arms, i)).toThrow("not a unit");
+    });
+  }
+  expect(() => unions.unitGlobal([F64_T], 1)).toThrow("not a unit");
 });
 
 test("union-classes.ts: a program without class-union constructs refines and widens nothing", () => {

@@ -7,6 +7,7 @@ import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing, isClassUnion } from "../../../../ir/class-unions.js";
 import { UNDEF_BOOL } from "../../undef.js";
+import { boxTag } from "../../unions.js";
 import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ } from "../consts/layout.js";
@@ -273,14 +274,14 @@ export const exprUnionsPart = {
           // No payload and no evaluation: a unit-typed value is a pure
           // unitLit (the frontend's slot contract) — every wrap yields
           // THE interned immortal instance for the tag.
-          code.globalGet(this.unions.unitGlobal(e.tag));
+          code.globalGet(this.unions.unitGlobal(this.unionDef(e.unionId).arms, e.tag));
           return;
         }
         if (vt.kind === "void") {
           // A void call flowing into an undefined arm: effects first,
           // then the interned instance.
           this.walkExpr(e.value);
-          code.globalGet(this.unions.unitGlobal(e.tag));
+          code.globalGet(this.unions.unitGlobal(this.unionDef(e.unionId).arms, e.tag));
           return;
         }
         const st = this.unionArmStruct(e.unionId, e.tag, e.loc);
@@ -401,7 +402,7 @@ export const exprUnionsPart = {
       case "unionIsTag": {
         this.walkExpr(e.value);
         code.structGet(this.unions.base(), 0);
-        code.i32Const(e.tag);
+        code.i32Const(boxTag(this.unionDef(e.unionId).arms, e.tag));
         if (e.negated) code.i32Ne();
         else code.i32Eq();
         return;
@@ -468,9 +469,8 @@ export const exprUnionsPart = {
         code.localGet(u);
         code.structGet(this.unions.base(), 0);
         code.localSet(t);
-        // Nested if-chain over tags; the innermost else is the
-        // corrupted-tag trap (loud, like the C backend's default case). Over
-        // classes it is the slot's undefined (S119): Node's TypeError.
+        // Nested if-chain over tags; the innermost else is the slot's
+        // undefined (S119): Node's TypeError.
         for (const [i, p] of plan.entries()) {
           code.localGet(t);
           code.i32Const(i);
@@ -482,8 +482,7 @@ export const exprUnionsPart = {
           code.structGet(p.rec, p.field);
           code.else_();
         }
-        if (overClasses && !this.recvProven(e.value as WExpr)) this.emitUndefReadThrow(e.field);
-        else code.unreachable();
+        this.emitNoArmRead(e.value as WExpr, e.field);
         for (let i = 0; i < plan.length; i++) this.close();
         this.releaseScratch(I32, t);
         this.releaseScratch(this.unions.baseRef(), u);
@@ -494,7 +493,8 @@ export const exprUnionsPart = {
         // The unionDisc generalization: per arm, a statically-resolved
         // answer at the JOIN type — a declared literal field reads its
         // slot (wrapping an arm-typed answer into the join), a unit arm
-        // answers the join's interned undefined arm, and anything else
+        // throws Node's TypeError (the checker took it for narrowed away,
+        // and the value came to hold it since), and anything else
         // (a runtime key, or a literal touching only an arm's overflow
         // map) rides the SAME %w.rkg helper a single-record keyed read
         // uses — recordKeyGetHelper already does declared-then-overflow-
@@ -510,18 +510,16 @@ export const exprUnionsPart = {
         const resultUnionId = e.type.kind === "union" ? e.type.unionId : null;
         const literal = e.key.kind === "strLit" ? e.key.value : null;
         type ArmPlan =
-          | { kind: "unit"; global: number }
+          | { kind: "null" }
           | { kind: "read"; struct: number; rec: number; field: number; wrap: { tag: number; struct: number } | null }
           | { kind: "keyed"; struct: number; helper: number };
-        const plan: ArmPlan[] = [];
+        const plan: ({ tag: number } & ArmPlan)[] = [];
         for (let i = 0; i < def.arms.length; i++) {
           const armT = def.arms[i]!;
           if (isUnitType(armT)) {
-            // The optional-chain tail's short-circuit: undefined.
-            if (resultUnionId === null) throw new Error("unionKeyGet unit arm without a union result");
-            const utag = this.undefinedArmTag(resultUnionId);
-            if (utag < 0) throw new Error("unionKeyGet unit arm without an undefined result arm");
-            plan.push({ kind: "unit", global: this.unions.unitGlobal(utag) });
+            // Undefined is the chain's cold end, whatever the union's arms
+            // (unions.ts's header).
+            if (armT.kind === "nullT") plan.push({ tag: boxTag(def.arms, i), kind: "null" });
             continue;
           }
           if (armT.kind === "array") {
@@ -546,7 +544,7 @@ export const exprUnionsPart = {
               code.unreachable();
               return;
             }
-            plan.push({ kind: "keyed", struct: st2, helper });
+            plan.push({ tag: i, kind: "keyed", struct: st2, helper });
             continue;
           }
           const info = this.recordInfo(armT.shapeId, e.loc, false);
@@ -558,7 +556,7 @@ export const exprUnionsPart = {
           const field = info.fieldIndex.get(declared.name);
           if (field === undefined) throw new Error(`unionKeyGet field ${declared.name} not on shape ${armT.shapeId}`);
           if (typeEquals(declared.type, e.type)) {
-            plan.push({ kind: "read", struct: st, rec: info.struct, field, wrap: null });
+            plan.push({ tag: i, kind: "read", struct: st, rec: info.struct, field, wrap: null });
             continue;
           }
           if (resultUnionId === null || isUnitType(declared.type)) {
@@ -571,12 +569,15 @@ export const exprUnionsPart = {
             code.unreachable();
             return;
           }
-          plan.push({ kind: "read", struct: st, rec: info.struct, field, wrap: { tag: wtag, struct: wstruct } });
+          plan.push({ tag: i, kind: "read", struct: st, rec: info.struct, field, wrap: { tag: wtag, struct: wstruct } });
         }
-        // The key evaluates ONCE, before the switch — its effects are
-        // owed even for a plan with no "keyed" entry. A "keyed" entry
-        // needs the VALUE too (recordKeyGetHelper's second parameter), so
-        // it survives in a scratch instead of dropping.
+        const u = this.acquireScratch(this.unions.baseRef());
+        this.walkExpr(e.value);
+        code.localSet(u);
+        // The key evaluates ONCE, after the receiver and before the switch:
+        // its effects are owed even for a plan with no "keyed" entry. A
+        // "keyed" entry needs the VALUE too (recordKeyGetHelper's second
+        // parameter), so it survives in a scratch instead of dropping.
         const needsKey = plan.some((p) => p.kind === "keyed");
         let keyLocal = -1;
         if (needsKey) {
@@ -587,27 +588,23 @@ export const exprUnionsPart = {
           this.walkExpr(e.key);
           code.drop();
         }
-        const u = this.acquireScratch(this.unions.baseRef());
-        this.walkExpr(e.value);
-        code.localSet(u);
         const t = this.acquireScratch(I32);
         code.localGet(u);
         code.structGet(this.unions.base(), 0);
         code.localSet(t);
-        for (const [i, p] of plan.entries()) {
+        for (const p of plan) {
           code.localGet(t);
-          code.i32Const(i);
+          code.i32Const(p.tag);
           code.i32Eq();
           this.openIfResult(rt);
-          if (p.kind === "unit") {
-            code.globalGet(p.global);
+          if (p.kind === "null") {
+            this.emitNullRead(literal ?? { local: keyLocal });
           } else if (p.kind === "read") {
-            if (p.wrap !== null) code.i32Const(p.wrap.tag);
             code.localGet(u);
             code.refCast(p.struct);
             code.structGet(p.struct, 1);
             code.structGet(p.rec, p.field);
-            if (p.wrap !== null) this.emitArmBox(code, resultUnionId!, this.unionDef(resultUnionId!).arms, p.wrap.tag, p.wrap.struct);
+            if (p.wrap !== null) this.emitSlotBox(code, resultUnionId!, this.unionDef(resultUnionId!).arms, p.wrap.tag, p.wrap.struct);
           } else {
             code.localGet(u);
             code.refCast(p.struct);
@@ -617,7 +614,9 @@ export const exprUnionsPart = {
           }
           code.else_();
         }
-        code.unreachable();
+        // No arm: the slot's undefined (S119), Node's TypeError. A run-time
+        // key always has a "keyed" arm, so its value is in the scratch.
+        this.emitNoArmRead(e.value as WExpr, literal ?? { local: keyLocal });
         for (let i = 0; i < plan.length; i++) this.close();
         this.releaseScratch(I32, t);
         this.releaseScratch(this.unions.baseRef(), u);
