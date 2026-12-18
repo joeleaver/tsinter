@@ -21,6 +21,7 @@ import { s115Diag } from "./exits.js";
 import { isTypedComposite, str } from "./shared.js";
 import { liftField } from "./slots.js";
 import { viewFactory } from "./view-factory.js";
+import { isRowsType, liftRows } from "../regex/match-iterator.js";
 
 /** Does a typed composite carry an accessor-bearing record anywhere a view
  * would reach (the record itself, a field, an element, a union arm)? */
@@ -101,6 +102,9 @@ export function viewOf(L: Lowerer, e: IrExpr, loc: SrcLoc, frozen = false): IrEx
     L.pushDiag(s115Diag(loc, `a typed record with accessors crossing into an 'any' slot cannot be shared with dynamic code yet (SEMANTICS.md S115)`));
     return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, type: JSVAL, loc };
   }
+  // GH #656: a string[][] may be a matchAll() drain marked as the
+  // iterator (regex/match-iterator.ts), which enters as that iterator.
+  if (L.matchRows && isRowsType(e.type)) return liftRows(L, e, loc);
   return { kind: "call", callee: viewFactory(L, e.type, loc), args: [e], type: JSVAL, loc };
 }
 

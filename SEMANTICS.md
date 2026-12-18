@@ -9781,8 +9781,30 @@ its own fix — the row has no slot for the properties, so the fix is a
 representation question (the companions are per binding, not per
 value).
 
+*GH #656 amendment (narrows (c)).* A program that makes a match and holds
+any dynamic value at all (some value of the program is `any`, `unknown`,
+a caught exception or another dynamic value, other than a value only
+handed to `console.log`, `util.inspect` or `util.format`:
+`frontend/lowering/regex/match-crossing.ts`) gives every match row its
+own `index`, `input` and `groups` from the moment it is made (the
+array-extras table, `frontend/lowering/regex/match-extras.ts`), and every
+`matchAll()` result is Node's one-shot RegExp String Iterator wherever
+dynamic code meets it, typed walks sharing its position
+(`match-iterator.ts`). No path a match takes to dynamic code (a member of
+a literal, an array element, a spread, a return, a field) is looked for:
+the match carries its members on every path. There, dynamic code sees
+Node's match arrays, and printing one, typed or dynamic, is Node's. A
+program with no dynamic value has no dynamic code for a match to reach;
+it keeps (c), and its size. Where the iterator cannot be shared, it
+stops by name: printing it, `String()` of it, a property added to it,
+`next()` called on another object, and a dynamic walk after a typed walk
+that may have stopped part way (a for-of left by `return`, `throw` or
+`break` out of an enclosing loop, or a typed array destructuring of it).
+
 **Tested by:** (a) the companion reads are exercised by corpus 2795 and
-the regex state fuzz; the global-match throw and (b)'s
+the regex state fuzz; the GH #656 amendment by corpus 3272 and 3273 and
+packages/compiler/test/wasm-matchall-dynamic.test.ts;
+the global-match throw and (b)'s
 throw were measured by hand on wasm, c and llvm (the crossing:
 `const re = /a/g; re.lastIndex = 3; f(re)` with an untyped JS `f` —
 Node 3, every lane the named Error). (c) is measured, not pinned (a

@@ -24,10 +24,10 @@ function report(maybe: Map<string, number> | string): number {
 }
 console.log(report("none"));
 
-// A rest parameter has no compiled calling convention.
-const sum = (...xs: number[]): number => xs.length;
-const storedSum = sum;
-console.log(storedSum(1, 2));
+// A rest parameter of uncompilable elements has no calling convention.
+const countMaps = (...ms: Map<string, number>[]): number => ms.length;
+const storedCount = countMaps;
+console.log(storedCount(new Map()));
 
 // A function's return type carries the failure. The value arrives through
 // a cast, not an ambient declare (a declare-rooted chain would compile to

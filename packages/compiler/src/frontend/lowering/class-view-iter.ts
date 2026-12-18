@@ -53,11 +53,15 @@ function declaresIterator(decl: ts.ClassLikeDeclaration): boolean {
 
 const iterableClassSeen = new WeakMap<Lowerer, boolean>();
 
-/** Does the program declare a class whose instances iterate? Only then can
- * a dynamic value's walk run program code, so only then do the dynamic
- * for-of and destructuring carry the steps that close an iterator. */
+/** Does the program declare a class whose instances iterate, or share a
+ * match with dynamic code (LowererMode.matchRows: matchAll's one-shot
+ * iterator may be among them, regex/match-iterator.ts)? Only then can a
+ * dynamic value's walk meet an iterator it must step position by
+ * position, so only then do the dynamic for-of and destructuring carry
+ * the steps that close an iterator. */
 export function dynamicWalkMayClose(L: Lowerer): boolean {
   if (!L.sharedDynamic) return false;
+  if (L.matchRows) return true;
   let seen = iterableClassSeen.get(L);
   if (seen === undefined) {
     seen = false;

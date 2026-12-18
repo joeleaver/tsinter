@@ -199,7 +199,10 @@ export function typeKey(t: IrType): string {
     case "set":
       return `${t.weak === true ? "weak" : ""}set<${typeKey(t.elem)}>`;
     case "func":
-      return `func(${[...t.params.map(typeKey), ...(t.rest ? [t.restAbi === "jsval" ? "...jsval[]" : "...dyn[]"] : [])].join(",")})=>${typeKey(t.ret)}`;
+      return `func(${[
+        ...t.params.map((p, i) => (t.restAbi === "array" && i === t.params.length - 1 ? `...${typeKey(p)}` : typeKey(p))),
+        ...(t.rest && t.restAbi !== "array" ? [t.restAbi === "jsval" ? "...jsval[]" : "...dyn[]"] : []),
+      ].join(",")})=>${typeKey(t.ret)}`;
     case "object":
       return `object:${t.className}`;
     case "classval":
@@ -220,6 +223,20 @@ export function typeKey(t: IrType): string {
   }
 }
 
+/** A rest-marked func type whose rest container is its LAST DECLARED
+ * parameter (restAbi "jsval" or "array", types.ts): a call through the
+ * value packs the surplus arguments into that slot. */
+export function spellsRest(t: IrType & { kind: "func" }): boolean {
+  return t.rest === true && t.restAbi !== undefined;
+}
+
+/** The dyn-rest form: a rest-marked func type whose trailing dyn-array
+ * slot is HIDDEN (not in `params`) and filled only by the boxed call
+ * thunk. */
+export function hidesRest(t: IrType & { kind: "func" }): boolean {
+  return t.rest === true && t.restAbi === undefined;
+}
+
 export function typeEquals(a: IrType, b: IrType): boolean {
   if (a.kind === "array") return b.kind === "array" && typeEquals(a.elem, b.elem);
   if (a.kind === "bytes") return b.kind === "bytes" && a.elem === b.elem;
@@ -232,6 +249,7 @@ export function typeEquals(a: IrType, b: IrType): boolean {
       b.kind === "func" &&
       a.params.length === b.params.length &&
       (a.rest === true) === (b.rest === true) &&
+      a.restAbi === b.restAbi &&
       a.params.every((p, i) => typeEquals(p, b.params[i]!)) &&
       typeEquals(a.ret, b.ret)
     );

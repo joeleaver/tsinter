@@ -80,15 +80,34 @@ function widthObserved(cx: DynJudgeCx, s: DynSite): boolean {
  * thunk copies each composite argument and its composite result. By
  * type: a copy any write or identity test could meet. */
 function fnTypeObservable(cx: DynJudgeCx, f: IrType & { kind: "func" }): string | null {
-  for (const pt of [...f.params, f.ret]) {
-    const refs = refsOf(cx, pt).refs;
-    if (refs.length === 0) continue;
-    if (anyWritten(cx, refs, null)) return COPY_WRITTEN;
-    if (anyIdentity(cx, refs)) return COPY_IDENTITY;
-    if (dynWritten(cx, null, null)) return DYN_WRITE_FROM;
-    if (cx.dynIdentity) return DYN_SAME;
+  const lead = f.restAbi === "array" ? f.params.slice(0, -1) : f.params;
+  const restPieces = f.restAbi === "array" ? restElementTypes(cx, f.params[f.params.length - 1]!) : [];
+  for (const pt of [...lead, ...restPieces, f.ret]) {
+    const why = copiedTypeObservable(cx, pt);
+    if (why) return why;
   }
   return null;
+}
+
+/** A copy of a `t` value crossing the dynamic boundary, judged by type: a
+ * copy any write or identity test could meet. */
+function copiedTypeObservable(cx: DynJudgeCx, t: IrType): string | null {
+  const refs = refsOf(cx, t).refs;
+  if (refs.length === 0) return null;
+  if (anyWritten(cx, refs, null)) return COPY_WRITTEN;
+  if (anyIdentity(cx, refs)) return COPY_IDENTITY;
+  if (dynWritten(cx, null, null)) return DYN_WRITE_FROM;
+  if (cx.dynIdentity) return DYN_SAME;
+  return null;
+}
+
+/** GH #725: what a TYPED rest's array (or tuple) shares with a dynamic
+ * call. The thunk builds the array fresh per call — nothing else holds it,
+ * as Node's rest array — so only its ELEMENTS cross as copies. */
+function restElementTypes(cx: DynJudgeCx, restT: IrType): IrType[] {
+  if (restT.kind === "array") return [restT.elem];
+  if (restT.kind === "record") return cx.L.shapes.get(restT.shapeId)?.fields.map((f) => f.type) ?? [restT];
+  return [restT];
 }
 
 /** The program functions a boxed value carries, when they can be
@@ -151,7 +170,17 @@ function judgeBoxedFn(cx: DynJudgeCx, name: string): { why: string; what: string
   // parameter is a `dparam:` site, taken only by the function's boxed
   // instance, so its direct calls keep the typed parameter.)
   const declHit = srcParams === undefined ? cx.L.declByFnName(name) : undefined;
+  const restDecl = (srcParams ?? declHit?.decl.parameters ?? []).find((q) => q.dotDotDotToken !== undefined);
   for (const p of f.params) {
+    // GH #725: a typed rest's array is fresh per call; only its elements
+    // cross as copies (restElementTypes).
+    if (restDecl !== undefined && ts.isIdentifier(restDecl.name) && restDecl.name.text === p.name && p === f.params[f.params.length - 1]) {
+      for (const et of restElementTypes(cx, p.type)) {
+        const why = copiedTypeObservable(cx, et);
+        if (why) return { why, what: `its rest parameter '${p.name}' with elements typed '${cx.L.fmt(et)}'` };
+      }
+      continue;
+    }
     const refs = refsOf(cx, p.type).refs;
     if (refs.length === 0) continue;
     const ps: Site = { callee: "%dyn.param", arg: undefined, loc: f.loc, where: name, top: 0, dest: { key: `${name}\0${p.localId}`, param: true } };
