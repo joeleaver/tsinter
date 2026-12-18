@@ -12,6 +12,7 @@ import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerTernary } from "./conditional.js";
 import { bindOnce } from "./operands.js";
 import { undefIterGuard } from "./undef-guards.js";
+import { chainGuardedByQuestionDot } from "./optional-chain.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { genDrainCall } from "../gen-drain.js";
 import { genIterableOpenCall } from "../lower-iterables.js";
@@ -409,6 +410,7 @@ export function arraySpreadSpelling(e: ts.Expression): string {
   };
   const print = (n0: ts.Expression): string | null => {
     const n = strip(n0);
+    if (chainGuardedByQuestionDot(n)) return "(intermediate value)";
     if (ts.isIdentifier(n)) return n.text;
     if (n.kind === ts.SyntaxKind.NullKeyword) return "null";
     if (n.kind === ts.SyntaxKind.TrueKeyword) return "true";
@@ -428,7 +430,7 @@ export function arraySpreadSpelling(e: ts.Expression): string {
     return null;
   };
   const x = strip(e);
-  if (ts.isCallExpression(x)) {
+  if (ts.isCallExpression(x) && !chainGuardedByQuestionDot(x)) {
     const callee = print(x.expression);
     return callee !== null ? `${callee} is not a function or its return value is not iterable` : "";
   }
