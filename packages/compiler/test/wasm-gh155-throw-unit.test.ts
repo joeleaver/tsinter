@@ -174,6 +174,43 @@ outer();
 const m = new Map<string, number>([["a", 1]]);
 try { throw m; } catch (e) { console.log(JSON.stringify(e)); }`,
   },
+  /* GH #683: converting a class instance holding a Map to a string reads
+   * only its member names — the conversion never reads the Map, so it
+   * must not stop for it (a conversion once snapshotted every field). */
+  {
+    id: "GH683-17 a caught class instance holding a Map converts to a string as Node's when its chain declares no conversion",
+    src: `class B0 { n = 1; }
+class H extends B0 { m = new Map<string, number>(); }
+try { throw new H(); } catch (e: any) { console.log(String(e)); console.log(\`\${e}\`); console.log("" + e, e + "", \`<\${e}>\`); }
+try { throw new H(); } catch (e) { console.log(String(e), \`\${e}\`); }
+try { throw new H(); } catch (e: any) { console.log(+e, [e].join("|"), \`\${[e, 1]}\`); }
+const a: any = new H();
+console.log(String(a), \`\${a}\`, "" + a, a + "");
+// A null-prototype object in the program makes ToPrimitive ask each
+// object's prototype, which a view answers without reading a field.
+const np: any = Object.create(null);
+np.k = 1;
+console.log(np.k, String(a));`,
+  },
+  {
+    id: "GH683-18 a caught class instance holding a Map converts through its own toString, toString getter or valueOf",
+    src: `class T { m = new Map<string, number>([["a", 1]]); toString(): string { return "T!" + this.m.size; } }
+class V { m = new Set<number>(); valueOf(): number { return 42; } }
+class G { m = new Map<string, number>(); get toString(): () => string { return () => "G!"; } }
+try { throw new T(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + ""); }
+try { throw new V(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + ""); }
+try { throw new G(); } catch (e: any) { console.log(String(e), \`\${e}\`); }
+const t: any = new T();
+console.log(String(t), "" + t);`,
+  },
+  {
+    id: "GH683-19 a caught subclass holding a Map converts through the toString it inherits",
+    src: `class TB { s = new Set<number>(); toString(): string { return "TB"; } }
+class TS extends TB { k = new Map<string, string>(); }
+try { throw new TS(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + ""); }
+const t: any = new TS();
+console.log(String(t), \`\${t}\`);`,
+  },
 ];
 
 /* GH #683: a typed value that is thrown keeps its contents
@@ -252,6 +289,16 @@ const k = new C();
 try { throw k; } catch (e) { const d: any = e; d.z = 2; const o: any = k; console.log(d.z, o.z, d === o); }`,
     stdout: "",
     stop: "Cannot add a property to a 'C' instance shared from typed code",
+  },
+  /* Node prints M1: this toString reads the Map through an any, which
+   * has no dynamic form, so the conversion stops where it reads it. */
+  {
+    id: "GH683-20 a caught class's toString that reads its Map field dynamically stops",
+    src: `class M { m = new Map<string, number>([["a", 1]]); toString(): string { const s: any = this; return "M" + s.m.size; } }
+console.log("before");
+try { throw new M(); } catch (e: any) { console.log(String(e)); }`,
+    stdout: "before\n",
+    stop: "a 'Map<string, number>' value reaching dynamic code from a class instance shared with it",
   },
 ];
 
