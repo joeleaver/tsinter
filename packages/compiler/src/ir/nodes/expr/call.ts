@@ -79,7 +79,8 @@ export type IrExprCall =
    * non-suspended generator marks it done and re-throws at the call site.
    * MAY-THROW SEED: a body exception (or the injected throw) propagates
    * into the caller synchronously. */
-  | { kind: "genResume"; mode: "next" | "return" | "throw"; gen: IrExpr; arg: IrExpr | null; type: IrType; loc: SrcLoc }
+  /** `lift`: a throw-mode argument's lifter, as on the `throw` statement. */
+  | { kind: "genResume"; mode: "next" | "return" | "throw"; gen: IrExpr; arg: IrExpr | null; lift?: string; type: IrType; loc: SrcLoc }
   /** Await a promise: parks the current fiber until it settles; a rejected
    * promise re-throws into the awaiter (may-throw seed). Result is the
    * promise's inner value (+1 for refcounted kinds). Only inside async fns. */

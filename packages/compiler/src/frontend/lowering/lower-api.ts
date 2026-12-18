@@ -170,6 +170,10 @@ export interface LowererMode {
   /** Unit S125-J, M0: the failed share attempts by site, one map for every
    * arm round of a build (arm-failures.ts). */
   armFailures?: ArmFailures;
+  /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
+   * outside the program, whose throws reach a caller no walk can see
+   * (ir/thrown-unseen.ts). */
+  externalFns?: readonly string[];
   /** GH #171 (SEMANTICS.md S122): every narrowing the emitter checks (of a
    * class union, ir/class-unions.ts checksNarrowing) is a check that can
    * stop the program, so no fold drops one (exprs/operands.ts,

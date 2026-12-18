@@ -220,7 +220,7 @@ export const stmtStoresThrowPart = {
         return;
 
       case "throw":
-        this.emitThrowValue(s.value);
+        this.emitThrowValue(s.value, s.lift);
         this.emitUnwind();
         return;
 

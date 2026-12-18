@@ -597,14 +597,9 @@ test("toString:caught — String(e) over every exception-cell kind", async () =>
   //   throw new Error("msg") -> "Error: msg"
   //   throw new Error("")   -> "Error"          (message-less: name alone)
   //   throw new MyError("boom") (this.name = "MyError") -> "MyError: boom"
-  //   throw {a:1} / throw [1,2,3] / throw function(){} -> all "[object
-  //     Object]" in THIS runtime, where Node answers "[object Object]",
-  //     "1,2,3", and the function's own source respectively — the exception
-  //     cell type-erases every non-scalar, non-Error payload to one
-  //     untyped ref with no shape to walk (S021/S022's family of
-  //     representation-limit divergences for this same snapshot, ported
-  //     from the C runtime's scr_caught_to_string, whose REF arm takes the
-  //     identical fallthrough — shared with the LLVM/C lanes already).
+  //   throw {a:1}     -> "[object Object]"
+  //   throw [1,2,3]   -> "1,2,3"  (GH #683: the array itself was thrown)
+  // A thrown function stops by name (S019: its source text is not kept).
   const res = await buildWasm(
     "caught-tostring.ts",
     [
@@ -624,7 +619,6 @@ test("toString:caught — String(e) over every exception-cell kind", async () =>
       "try { throw new MyError('boom'); } catch (e) { console.log('custom', String(e)); }",
       "try { throw { a: 1 }; } catch (e) { console.log('obj', String(e)); }",
       "try { throw [1, 2, 3]; } catch (e) { console.log('arr', String(e)); }",
-      "try { throw function named() {}; } catch (e) { console.log('fn', String(e)); }",
       "",
     ].join("\n"),
   );
@@ -642,8 +636,7 @@ test("toString:caught — String(e) over every exception-cell kind", async () =>
       "err-empty Error",
       "custom MyError: boom",
       "obj [object Object]",
-      "arr [object Object]",
-      "fn [object Object]",
+      "arr 1,2,3",
       "",
     ].join("\n"),
   );
@@ -3091,10 +3084,10 @@ test("S021 (GH #137): a crossed error's name and message follow a typed write", 
   );
 });
 
-test("S021/S022: a caught value crossing into `unknown`", async () => {
+test("S021: a caught value crossing into `unknown`", async () => {
   // What the %error encoding answers, what it enumerates, and what a
-  // payload with no dyn shape becomes. Node agrees with every line here
-  // but the two marked ones; the C lane agrees with ALL of them,
+  // thrown record reads as. Node agrees with every line here but the
+  // marked one; the C lane agrees with ALL of them,
   // identity included — one error crossing twice is one value on both,
   // because both go through the same per-error cache.
   const res = await buildWasm(
@@ -3130,7 +3123,7 @@ test("S021/S022: a caught value crossing into `unknown`", async () => {
       "function custom(): unknown { try { throw new CustomError('cf'); } catch (e) { return e; } }",
       "const cu: any = custom();",
       "out.push('custom [' + String(cu) + '] isErr ' + String(cu instanceof Error) + ' name ' + String(cu.name));",
-      // S022: a record has no dyn shape in the cell.
+      // GH #683: a typed record is thrown as itself.
       "type Rec = { a: number };",
       "function rec(): unknown { try { const r: Rec = { a: 1 }; throw r; } catch (e) { return e; } }",
       "const r: any = rec();",
@@ -3169,8 +3162,7 @@ test("S021/S022: a caught value crossing into `unknown`", async () => {
       "empties [m] [Weird]",
       "same true distinct false",
       "custom [CustomError: cf] isErr true name CustomError",
-      // S022 — Node reads `a` as 1 and lists ["a"].
-      "rec typeof object truthy y a undefined keys [] isErr false",
+      "rec typeof object truthy y a 1 keys [a] isErr false",
       "scalars plain 42 false string number boolean",
       "bounce same true k 1",
       "",

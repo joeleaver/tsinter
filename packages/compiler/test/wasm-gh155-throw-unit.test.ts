@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
+import { MAP_MEMBERS, SET_MEMBERS } from "../src/frontend/lowering/stmts/throw-value.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
@@ -108,9 +109,225 @@ throw undefined;`,
 console.log(f());`,
     uncaught: { report: "Uncaught null" },
   },
+  {
+    id: "GH683-05 an uncaught typed record exits 1 (S007: its report names no contents)",
+    src: `console.log("a");
+throw { a: 1 };`,
+    uncaught: { report: "Uncaught [object]" },
+  },
+  {
+    id: "GH683-07 a thrown class instance with a Map field recovers, tests and calls as Node's",
+    src: `class B { id = 1; hi(): string { return "hi " + this.id; } }
+class D extends B { m = new Map<string, number>(); }
+class G extends B { m: Map<string, number>; constructor(m: Map<string, number>) { super(); this.m = m; } }
+try { throw new D(); } catch { console.log("recovered"); }
+try { throw new D(); } catch (e) { if (e instanceof D) console.log(e.hi(), e.m.size); }
+function base(): B { return new D(); }
+try { throw base(); } catch (e) { console.log(e instanceof B, e instanceof D); }
+try { throw new G(new Map([["a", 1]])); } catch (e) { if (e instanceof G) console.log(e.m.get("a")); }
+async function f(): Promise<void> { throw new D(); }
+f().catch(() => console.log("async recovered"));
+const keep: any = [1];
+console.log(keep.length);`,
+  },
+  {
+    id: "GH683-08 a thrown Map and a record holding one read as Node's where nothing inside is read",
+    src: `function isErr(u: unknown): boolean { return u instanceof Error; }
+const m = new Map<string, number>([["a", 1]]);
+function t(v: () => never): void {
+  try { v(); } catch (e) {
+    const u: unknown = e;
+    console.log(typeof e, e ? "truthy" : "falsy", e === null, e == null, e === "x", isErr(e), typeof u);
+  }
+}
+t(() => { throw m; });
+t(() => { throw { s: new Set<number>([1]), n: 2 }; });
+function keysOf(a: any): string[] { return Object.keys(a); }
+try { throw m; } catch (e) { const a: any = e; console.log(JSON.stringify(e), keysOf(a), a.zzz, "get" in a); }
+try { throw new Set([1]); } catch (e) { console.log(JSON.stringify(e)); }`,
+  },
+  {
+    id: "GH683-09 .throw() of a union holding an EventEmitter throws it",
+    src: `import { EventEmitter } from "node:events";
+function* g(): Generator<number, void, unknown> { yield 1; }
+const v: (string | EventEmitter)[] = ["s", new EventEmitter()];
+for (const x of v) try { g().throw(x); } catch (e) { console.log(typeof e === "string", typeof e); }`,
+  },  {
+    id: "GH683-12 a thrown subclass rest whose catch drops it runs, with no dynamic read anywhere",
+    src: `class RA { a = 1; b = 2; }
+class RB extends RA { c = 3; }
+function rest(x: RA): never { const { a, ...r } = x; throw r; }
+try { rest(new RB()); } catch { console.log("rest caught"); }
+try { rest(new RB()); } catch (e) { console.log(e instanceof Error); }`,
+  },
+  {
+    id: "GH683-13 a thrown subclass rest whose catches drop it runs while another catch reads its value dynamically",
+    src: `class RA { a = 1; b = 2; }
+class RB extends RA { c = 3; }
+function rest(x: RA): never { const { a, ...r } = x; throw r; }
+try { rest(new RB()); } catch { console.log("rest caught"); }
+try { rest(new RB()); } catch (e) { console.log(e instanceof Error); }
+try { rest(new RB()); } catch (e: unknown) { if (typeof e === "string") console.log("str"); console.log("unknown"); }
+try { rest(new RB()); } catch (e) { try { throw e; } catch { console.log("rethrown"); } }
+function outer(): void { function inner(x: RA): never { const { a, ...r } = x; throw r; } function mid(): void { inner(new RB()); } try { mid(); } catch { console.log("nested"); } }
+outer();
+const m = new Map<string, number>([["a", 1]]);
+try { throw m; } catch (e) { console.log(JSON.stringify(e)); }`,
+  },
+  /* GH #683: converting a class instance holding a Map to a string reads
+   * only its member names — the conversion never reads the Map, so it
+   * must not stop for it (a conversion once snapshotted every field). */
+  {
+    id: "GH683-17 a caught class instance holding a Map converts to a string as Node's when its chain declares no conversion",
+    src: `class B0 { n = 1; }
+class H extends B0 { m = new Map<string, number>(); }
+try { throw new H(); } catch (e: any) { console.log(String(e)); console.log(\`\${e}\`); console.log("" + e, e + "", \`<\${e}>\`); }
+try { throw new H(); } catch (e) { console.log(String(e), \`\${e}\`); }
+try { throw new H(); } catch (e: any) { console.log(+e, [e].join("|"), \`\${[e, 1]}\`); }
+const a: any = new H();
+console.log(String(a), \`\${a}\`, "" + a, a + "");
+// A null-prototype object in the program makes ToPrimitive ask each
+// object's prototype, which a view answers without reading a field.
+const np: any = Object.create(null);
+np.k = 1;
+console.log(np.k, String(a));`,
+  },
+  {
+    id: "GH683-18 a caught class instance holding a Map converts through its own toString, toString getter or valueOf",
+    src: `class T { m = new Map<string, number>([["a", 1]]); toString(): string { return "T!" + this.m.size; } }
+class V { m = new Set<number>(); valueOf(): number { return 42; } }
+class G { m = new Map<string, number>(); get toString(): () => string { return () => "G!"; } }
+try { throw new T(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + ""); }
+try { throw new V(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + ""); }
+try { throw new G(); } catch (e: any) { console.log(String(e), \`\${e}\`); }
+const t: any = new T();
+console.log(String(t), "" + t);`,
+  },
+  {
+    id: "GH683-19 a caught subclass holding a Map converts through the toString it inherits",
+    src: `class TB { s = new Set<number>(); toString(): string { return "TB"; } }
+class TS extends TB { k = new Map<string, string>(); }
+try { throw new TS(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + ""); }
+const t: any = new TS();
+console.log(String(t), \`\${t}\`);`,
+  },
+  {
+    id: "GH683-21 a caught class holding a Map converts through a toString inherited from two levels up",
+    src: `class A0 { toString(): string { return "A0"; } }
+class A1 extends A0 { k = 1; }
+class A2 extends A1 { m = new Map<string, number>(); }
+try { throw new A2(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e, e + 1); }
+const a: any = new A2();
+console.log(String(a), \`\${a}\`, a + "");`,
+  },
+  {
+    id: "GH683-22 a caught class converts through a toString arrow-function field, with and without a Map",
+    src: `class F { m = new Map<string, number>(); toString = (): string => "F"; }
+class F2 { n = 1; toString = (): string => "F2"; }
+try { throw new F2(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e); }
+try { throw new F(); } catch (e: any) { console.log(String(e), \`\${e}\`, "" + e); }`,
+  },
+  {
+    id: "GH683-23 a caught class holding a Map converts through valueOf, or Object's, in a template, + 1 and Number()",
+    src: `class V { m = new Map<string, number>(); valueOf(): number { return 42; } }
+class W { m = new Map<string, number>(); }
+try { throw new W(); } catch (e: any) { console.log(\`\${e}\`, e + 1, Number(e)); }
+try { throw new V(); } catch (e: any) { console.log(\`\${e}\`, e + 1, Number(e)); }
+const w: any = new W(); const v: any = new V();
+console.log(\`\${w}\`, w + 1, Number(w), \`\${v}\`, v + 1, Number(v));`,
+  },
 ];
 
-function write(row: Row, backend: string): string {
+/* GH #683: a typed value that is thrown keeps its contents
+ * (tests/corpus/3266, 3267). A read inside what has no dynamic form, or no
+ * dynamic printing, ends the program by name where the binding is read —
+ * it once read as an empty object; throwing it never does. */
+const STOPS: { id: string; src: string; stdout: string; stop: string }[] = [
+  {
+    id: "GH683-01 a thrown Map is caught; a dynamic read of it stops",
+    src: `const m = new Map<string, number>([["a", 1]]);
+try { throw m; } catch { console.log("caught"); }
+try { throw m; } catch (e) { console.log(e instanceof Error, typeof e === "string"); }
+try { throw m; } catch (e) { const x: any = e; console.log(x.size); }`,
+    stdout: "caught\nfalse false\n",
+    stop: "reading a caught value that has no dynamic form",
+  },
+  {
+    id: "GH683-02 String() of a thrown Set stops",
+    src: `try { throw new Set([1]); } catch (e) { console.log(String(e)); }`,
+    stdout: "",
+    stop: "reading a caught value that has no dynamic form",
+  },
+  {
+    id: "GH683-03 printing a thrown class instance stops, as printing it from an any does",
+    src: `class P { x = 1; }
+try { throw new P(); } catch (e) { const a: any = e; console.log(a.x); console.log(e); }`,
+    stdout: "1\n",
+    stop: "printing a 'P' instance shared with dynamic code",
+  },
+  {
+    id: "GH683-04 (#308) a thrown object rest shows its keys, so a subclass's extra field stops",
+    src: `class A { a = 1; b = 2; }
+class B extends A { c = 3; }
+function f(x: A): never { const { a, ...r } = x; throw r; }
+try { f(new A()); } catch (e) { console.log(e); }
+try { f(new B()); } catch (e) { console.log(e); }`,
+    stdout: "{ b: 2 }\n",
+    stop: "an object rest of a 'A' that is a 'B' is not supported",
+  },
+  {
+    id: "GH683-10 String() of a thrown function stops: its source text is not kept",
+    src: `function h(): number { return 1; }
+try { throw h; } catch (e) { console.log(typeof e); console.log(String(e)); }`,
+    stdout: "function\n",
+    stop: "converting a compiled function to a string",
+  },
+  {
+    id: "GH683-11 a read inside a thrown record holding a Map stops",
+    src: `try { throw { m: new Map<string, number>(), n: 2 }; } catch (e) { const a: any = e; console.log(typeof a); console.log(a.n); }`,
+    stdout: "object\n",
+    stop: "reading a caught value that has no dynamic form (a thrown '{ m: Map<string, number>; n: number }')",
+  },
+  /* Node prints 2, 2 2 [ 'a', 'z' ] and 2 2 true. Develop printed 2 for the
+   * first only by chance (its catch saw a detached copy) and was silently
+   * wrong for the other two (2 undefined [ 'z' ], 2 undefined false). The
+   * stop matches the S115 stop an any binding of a C gives outside a catch.
+   * GH #738: lifting S115 for class instances turns these into Node rows. */
+  {
+    id: "GH683-14 adding a property to a caught class instance through an any stops (S115)",
+    src: `class C { a = 1; }
+try { throw new C(); } catch (e) { const d: any = e; d.z = 2; console.log(d.z); }`,
+    stdout: "",
+    stop: "Cannot add a property to a 'C' instance shared from typed code",
+  },
+  {
+    id: "GH683-15 adding a property to a caught class instance, read again through a second any, stops (S115)",
+    src: `class C { a = 1; }
+try { throw new C(); } catch (e) { const d: any = e; d.z = 2; const d2: any = e; console.log(d.z, d2.z, Object.keys(d)); }`,
+    stdout: "",
+    stop: "Cannot add a property to a 'C' instance shared from typed code",
+  },
+  {
+    id: "GH683-16 adding a property to a caught class instance also held in an any stops (S115)",
+    src: `class C { a = 1; }
+const k = new C();
+try { throw k; } catch (e) { const d: any = e; d.z = 2; const o: any = k; console.log(d.z, o.z, d === o); }`,
+    stdout: "",
+    stop: "Cannot add a property to a 'C' instance shared from typed code",
+  },
+  /* Node prints M1: this toString reads the Map through an any, which
+   * has no dynamic form, so the conversion stops where it reads it. */
+  {
+    id: "GH683-20 a caught class's toString that reads its Map field dynamically stops",
+    src: `class M { m = new Map<string, number>([["a", 1]]); toString(): string { const s: any = this; return "M" + s.m.size; } }
+console.log("before");
+try { throw new M(); } catch (e: any) { console.log(String(e)); }`,
+    stdout: "before\n",
+    stop: "a 'Map<string, number>' value reaching dynamic code from a class instance shared with it",
+  },
+];
+
+function write(row: Pick<Row, "id" | "src" | "entry">, backend: string): string {
   const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, row.entry ?? "main.ts");
@@ -135,12 +352,11 @@ async function nativeRun(path: string): Promise<Out> {
   }
 }
 
-async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
+async function ours(row: Pick<Row, "id" | "src" | "entry">, backend: "wasm" | "wasm-native"): Promise<{ entry: string; got: Out }> {
   const entry = write(row, backend);
   const dir = join(entry, "..");
   const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
-  const node = nodeRun(entry);
   const got: Out = backend === "wasm"
     ? await runWasm(res.binaryPath!).then(
         (r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }),
@@ -148,6 +364,12 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
         () => runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 })),
       )
     : await nativeRun(res.binaryPath!);
+  return { entry, got };
+}
+
+async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
+  const { entry, got } = await ours(row, backend);
+  const node = nodeRun(entry);
   if (row.uncaught !== undefined) {
     expect(node.exitCode).toBe(1);
     expect(got.exitCode, row.id).toBe(1);
@@ -169,4 +391,22 @@ describe("GH #155: throw undefined / throw null (wasm-native lane vs Node)", () 
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await check(row, "wasm-native");
   }, 600_000);
+});
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`GH #683: a thrown value with no dynamic form stops where it is read (${backend} lane)`, () => {
+    test.for(STOPS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
+      const { got } = await ours(row, backend);
+      expect(got.stdout, row.id).toBe(row.stdout);
+      expect(got.stderr, row.id).toContain(row.stop);
+      expect(got.exitCode, row.id).toBe(1);
+    }, 600_000);
+  });
+}
+
+test("GH #683: an opaque Map / Set view knows every member name Node's prototype chain has", () => {
+  const names = (o: object): string[] => Object.getOwnPropertyNames(o);
+  for (const [proto, members] of [[Map.prototype, MAP_MEMBERS], [Set.prototype, SET_MEMBERS]] as const) {
+    for (const n of [...names(proto), ...names(Object.prototype)]) expect(members, n).toContain(n);
+  }
 });

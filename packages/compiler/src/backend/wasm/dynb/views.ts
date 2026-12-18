@@ -432,6 +432,65 @@ export const dynViewsPart = {
     });
   },
 
+  /** %w.dyn.viewOwnHas(d, k) → i32: is k among record view d's own keys?
+   * Asked of the key names alone, reading no member's value. */
+  viewOwnHas(): number {
+    return this.cached("viewOwnHas", [this.dynRef(), this.deps.strRef()], [I32], (idx) => {
+      const c = new Code();
+      const KS = 2;
+      const N = 3;
+      const I = 4;
+      c.localGet(0);
+      c.call(this.viewKeys());
+      c.structGet(this.dynT(), DYN_REF);
+      c.refCast(this.deps.arrVec().struct);
+      c.localTee(KS);
+      c.structGet(this.deps.arrVec().struct, VEC_LEN);
+      c.localSet(N);
+      c.i32Const(0);
+      c.localSet(I);
+      c.block();
+      c.loop();
+      c.localGet(I);
+      c.localGet(N);
+      c.i32GeU();
+      c.brIf(1);
+      this.arrOwn(c, (x) => x.localGet(KS), (x) => x.localGet(I), "keys");
+      c.structGet(this.dynT(), DYN_REF);
+      emitFlatCast(c, this.deps.strType());
+      c.localGet(1);
+      c.call(this.deps.strEq());
+      c.ifVoid();
+      c.i32Const(1);
+      c.return_();
+      c.end();
+      c.localGet(I);
+      c.i32Const(1);
+      c.i32Add();
+      c.localSet(I);
+      c.br(0);
+      c.end();
+      c.end();
+      c.i32Const(0);
+      this.mb.setBody(idx, [this.arrRef(), I32, I32], c.bytes());
+    });
+  },
+
+  /** Leaves i32: would a conversion find the member named by the string
+   * in local `k` on record view `d` — an own key, a class instance's
+   * method or getter, or a prototype literal's method? Answered from the
+   * names alone, reading no member's value, so a field with no dynamic
+   * form (a class's Map) does not stop a conversion that never reads it
+   * (GH #683): the string conversions ask this instead of snapshotting
+   * the view (to-string.ts). */
+  viewHasMember(c: Code, d: number, k: number): void {
+    c.localGet(d);
+    c.localGet(k);
+    c.call(this.viewOwnHas());
+    this.classViewHasMember(c, d, k);
+    c.i32Or();
+  },
+
   /** %w.dyn.viewGetK(d, k) → a record view's member k (undefined when absent). */
   viewGetK(): number {
     return this.cached("viewGetK", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
@@ -595,6 +654,8 @@ declare module "../dyn.js" {
     viewSetI: (typeof dynViewsPart)["viewSetI"];
     viewTrunc: (typeof dynViewsPart)["viewTrunc"];
     viewKeys: (typeof dynViewsPart)["viewKeys"];
+    viewOwnHas: (typeof dynViewsPart)["viewOwnHas"];
+    viewHasMember: (typeof dynViewsPart)["viewHasMember"];
     viewInhHas: (typeof dynViewsPart)["viewInhHas"];
     viewInhKeys: (typeof dynViewsPart)["viewInhKeys"];
     viewInhSet: (typeof dynViewsPart)["viewInhSet"];

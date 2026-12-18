@@ -3901,6 +3901,9 @@ const TIER_FLOOR: string[] = [
   // GH #613: a flatMap callback's any/unknown result flattens when the
   // value is an array.
   "3216-flatmap-dynamic-result.ts",
+  // GH #683: a typed value that is thrown is the caught value.
+  "3266-thrown-typed-value.ts",
+  "3267-thrown-typed-value-async.ts",
   // GH #613: a statement yield* over a dynamic value walks it live.
   "3235-yield-star-dynamic-array.ts",
   // GH #655: an instance of a class with [Symbol.iterator]() held in a
