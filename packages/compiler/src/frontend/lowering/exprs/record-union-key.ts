@@ -15,7 +15,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, STRING, type SrcLoc, shapeHasAccessorSlots, typeEquals } from "../../../ir/nodes.js";
-import { keySetReceiver, orderedRecordWrite } from "./element-write.js";
+import { keySetReceiver, keyWriteGuard, orderedRecordWrite } from "./element-write.js";
 import { keyText, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead, otherKeyWrite } from "./other-key.js";
 
@@ -91,7 +91,8 @@ export function lowerRecordUnionRead(L: Lowerer, expr: ts.ElementAccessExpressio
 }
 
 /** `r[k] = v`: the receiver, the key, then the value, evaluated once
- * each; the value stored into the named field. */
+ * each; the value stored into the named field. A receiver holding its
+ * slot's undefined throws first (keyWriteGuard). */
 export function lowerRecordUnionWrite(L: Lowerer, expr: ts.BinaryExpression, target: ts.ElementAccessExpression, shape: IrRecordShape, keys: RecordUnionKeys): IrStmt {
   const loc = locOf(expr);
   const fields = keys.names.map((n) => shape.fields.find((f) => f.name === n)!);
@@ -113,12 +114,12 @@ export function lowerRecordUnionWrite(L: Lowerer, expr: ts.BinaryExpression, tar
   const k = bind("%rkk", key);
   const v = bind("%rkv", value);
   const store = (j: number): IrStmt =>
-    orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field: fields[j]!.name, value: L.coerceInto(expr.right, v, fields[j]!.type), loc }, true);
+    orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field: fields[j]!.name, value: L.coerceInto(expr.right, v, fields[j]!.type), loc }, false);
   let chain: IrStmt = otherKeyWrite(L, o, shape, keyText(L, k, target.argumentExpression, loc), v, keys.names, loc, (field, value) =>
-    orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field, value, loc }, true));
+    orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field, value, loc }, false));
   for (let j = fields.length - 1; j >= 0; j--) {
     chain = { kind: "if", cond: keyIs(k, keys.values[j]!, loc), then: [store(j)], else_: [chain], loc };
   }
-  body.push(chain);
+  body.push(...keyWriteGuard(L, obj, o, k, target.argumentExpression, loc), chain);
   return { kind: "block", body, loc };
 }

@@ -11,6 +11,7 @@ import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { keyText, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead, otherKeyWrite } from "./other-key.js";
+import { keyWriteGuard } from "./element-write.js";
 
 /** The element indices `node`'s type allows when it is a union of
  * integer literals naming fields of `shape` (sorted), else null. */
@@ -79,6 +80,7 @@ export function lowerTupleUnionWrite(L: Lowerer, expr: ts.BinaryExpression, targ
       { kind: "varDecl", localId: o.id, init: obj, loc },
       { kind: "varDecl", localId: i.id, init: index, loc },
       { kind: "varDecl", localId: v.id, init: value, loc },
+      ...keyWriteGuard(L, obj, oRef, iRef, target.argumentExpression, loc),
       chain,
     ],
     loc,
