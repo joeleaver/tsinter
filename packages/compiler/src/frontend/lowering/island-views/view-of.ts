@@ -40,7 +40,9 @@ export function carriesAccessors(L: Lowerer, t: IrType, seen: Set<string>): bool
   return false;
 }
 
-function nestsNodeClassShape(L: Lowerer, t: IrType, seen: Set<string>): boolean {
+/** Does `t` hold a Node class instance's record anywhere a view would
+ * reach? */
+export function nestsNodeClassShape(L: Lowerer, t: IrType, seen: Set<string>): boolean {
   // One visit per type (carriesAccessors' guard): a recursive union (an arm
   // holding an array of the union itself) recursed without end here.
   const k = typeKey(t);

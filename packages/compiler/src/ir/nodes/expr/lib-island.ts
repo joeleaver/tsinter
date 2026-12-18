@@ -117,6 +117,12 @@ export type IrExprLibIsland =
        * runs with `this` bound to that read's receiver, which evaluates
        * once (the validator checks the shape). */
       recvThis?: true;
+      /** callMethod and callFn (GH #713): a compiled function called here
+       * hands back its typed-composite result as that value's live VIEW
+       * (IrModule.viewResults), never the copy a boxed function answers
+       * other dynamic callers with: the use takes the result back by
+       * reference (jsUnview). */
+      viewResult?: true;
       /** arrLit only (GH #214 H3, undefSlots modules only): the ascending
        * positions of the result that are HOLES (elisions); `args` fill
        * the other positions in order — dynArrLit's `holes`. */

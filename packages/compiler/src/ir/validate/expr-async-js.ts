@@ -327,6 +327,9 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         if (e.spelling !== undefined && e.op !== "callMethod" && e.op !== "callFn" && e.op !== "construct") {
           err(`jsOp ${e.op} forbids a callee spelling (callMethod, callFn and construct only)`, e.loc);
         }
+        if (e.viewResult !== undefined && e.op !== "callMethod" && e.op !== "callFn") {
+          err(`jsOp ${e.op} forbids viewResult (callMethod and callFn only)`, e.loc);
+        }
         const jsHoles = e.op === "arrLit" ? litHolesProblem(e.holes, e.args.length, undefSlots) : e.holes === undefined ? null : "holes outside arrLit";
         if (jsHoles !== null) err(`jsOp ${e.op}: ${jsHoles}`, e.loc);
         if (e.recvThis !== undefined) {
