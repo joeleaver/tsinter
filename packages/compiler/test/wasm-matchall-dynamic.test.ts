@@ -122,6 +122,16 @@ const MATCHES: Row[] = [
     },
   },
   {
+    // An optional METHOD call on a checked-dynamic (block-local
+    // JSON.parse) receiver: its match result enters the dyn tree as the
+    // row's view, members kept (corpus 1574's shape; a bare copy would
+    // drop them and fail S125's judge).
+    id: "MAD-M12 a match from an optional method call on a dynamic receiver",
+    files: {
+      "main.ts": `{\n  const n = JSON.parse('{"v": "axb", "w": null}');\n  const r = n.v?.match(/(?<k>x)/);\n  console.log(r.index, r.input, r.groups.k, r.length);\n  console.log(n.w?.match(/x/), n.v?.match(/q/));\n  n.v?.match(/x/);\n  try { JSON.parse('{"v": 5}').v?.match(/x/); } catch (e) { console.log(e instanceof TypeError); }\n}\n`,
+    },
+  },
+  {
     id: "MAD-M10 typed and dynamic walks of one iterator, broken off and resumed",
     files: {
       "main.ts": `const s = "a1 b2 c3 d4 e5 f6 g7";\nconst re = /([a-z])(\\d)/g;\nconst it = s.matchAll(re);\nconst d: any = it;\nfor (const m of it) { console.log("t1", m[0]); if (m[1] === "b") break; }\nfor (const m of d) { console.log("d1", m[0], m.index); if (m[1] === "d") break; }\nfor (const m of it) { console.log("t2", m[0]); break; }\nconsole.log("rest", JSON.stringify([...d].map((x: any) => x[0])), JSON.stringify([...it]));\nconst it3 = s.matchAll(re); const d3: any = it3;\nfor (const m of it3) { if (m[0] === "b2") break; }\nconsole.log("from", JSON.stringify(Array.from(it3, (m) => m[0])));\nconsole.log("from-dyn", JSON.stringify([...d3]));\nconst it7 = s.matchAll(re); const d7: any = it7;\nd7.next(); d7.next();\nfor (const m of it7) { console.log("typed-after-dyn", m[0], (m as any).index); break; }\nconst it8 = s.matchAll(re); const d8: any = it8;\nd8.next();\nconsole.log(new Set(it8).size, [...d8].length);\n`,

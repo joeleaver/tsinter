@@ -243,7 +243,11 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
           if (body.type.kind === "void") {
             return { kind: "optChain", id, receiver, body, type: VOID, loc };
           }
-          body = { kind: "dynFrom", value: body, type: DYN, loc };
+          // Through the one conversion into a dyn slot (coerceToExpected),
+          // not a bare dynFrom: in matchRows mode a match result enters
+          // as its view, carrying index/input/groups (GH #656,
+          // regex/match-crossing.ts), where the copy would drop them.
+          body = L.coerceToExpected(body, DYN);
         }
         return { kind: "optChain", id, receiver, body, type: DYN, loc };
       }
