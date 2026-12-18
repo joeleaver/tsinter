@@ -192,11 +192,10 @@ export const lwFnAdaptersPart = {
    * BOARD #89 (landed): the mint above still happens on every call — a
    * NEW closure value is unavoidable here, since these dispositions
    * genuinely change what a call does. What changed is what that new
-   * value ANSWERS AT IDENTITY SITES: the closure literal below carries
-   * `identityOriginal: "f.0"`, letting each backend make the mint
-   * transparent to ===/!==/refEqFn/deepStrictEqual/EventEmitter's
-   * off()-family without altering calling behavior at all — see
-   * ir/nodes.ts's closure-node doc for the field's contract. */
+   * value ANSWERS AT IDENTITY SITES: the adapter function carries
+   * `adapterOf: "f.0"` (ir/nodes/module.ts), so every identity question
+   * (===, refEqFn, deepStrictEqual, EventEmitter's off() family) answers
+   * for the wrapped function, without altering calling behavior. */
   funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc): string | null {
     // A TYPED rest (restAbi "array", GH #725) packs the slot's surplus
     // parameters into its own rest array: no dynamic crossing.
@@ -325,6 +324,7 @@ export const lwFnAdaptersPart = {
       params,
       returnType: toT.ret,
       captures: [{ localId: "f.0", name: "f", type: fromT }],
+      adapterOf: "f.0",
       locals: [
         { id: "f.0", name: "f", type: fromT, mutable: false, boxed: true },
         ...toT.params.map((t, i) => ({ id: `a.${i}`, name: `a${i}`, type: t, mutable: false })),
@@ -340,12 +340,7 @@ export const lwFnAdaptersPart = {
       body: [
         {
           kind: "return",
-          // BOARD #89: identityOriginal marks "f.0" (the wrapped
-          // ORIGINAL — every disposition above closes over exactly this
-          // and nothing else) as this closure's true reference identity.
-          // See ir/nodes.ts's own field doc for what each backend does
-          // with it; this line never changes CALLING behavior.
-          value: { kind: "closure", fnName: impl, captures: ["f.0"], identityOriginal: "f.0", type: toT, loc },
+          value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
           loc,
         },
       ],
@@ -410,6 +405,7 @@ export const lwFnAdaptersPart = {
       params: toT.params.map((t, i) => ({ localId: `a.${i}`, name: `a${i}`, type: t })),
       returnType: toT.ret,
       captures: [{ localId: "f.0", name: "f", type: fromT }],
+      adapterOf: "f.0",
       locals: [
         { id: "f.0", name: "f", type: fromT, mutable: false, boxed: true },
         ...toT.params.map((t, i) => ({ id: `a.${i}`, name: `a${i}`, type: t, mutable: false })),
@@ -425,9 +421,7 @@ export const lwFnAdaptersPart = {
       body: [
         {
           kind: "return",
-          // BOARD #89's identity rule: the adapter answers as the wrapped
-          // original at ===/!== and the listener-removal sites.
-          value: { kind: "closure", fnName: impl, captures: ["f.0"], identityOriginal: "f.0", type: toT, loc },
+          value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
           loc,
         },
       ],

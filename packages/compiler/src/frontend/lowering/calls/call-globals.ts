@@ -1,6 +1,7 @@
 /* Calls of console and the global functions (timers, queueMicrotask,
  * structuredClone, comptime), `Array(...)` and the static conversions
  * (lowerCallInner, calls/call-inner.ts, dispatches here). */
+import { refuseAddedKeysCopy } from "../rest-keys.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
@@ -118,6 +119,7 @@ export function lowerGlobalFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       if (!a) return dynUndefinedExpr(loc);
       const v = L.lowerExpr(a);
       fenceNodeClassKeyWalk(L, v.type, a, "structuredClone");
+      refuseAddedKeysCopy(L, v.type, a);
       const conv = L.coerceToExpected(v, DYN);
       if (conv.type.kind !== "dyn") {
         L.noLowering(

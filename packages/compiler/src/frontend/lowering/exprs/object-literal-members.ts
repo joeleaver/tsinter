@@ -4,6 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteLiteral, orderNoteSpread, type SpreadPart } from "../record-order/literals.js";
+import { refuseAddedKeys } from "../rest-keys.js";
 import { orderedShape } from "../record-order/shape.js";
 import { spreadSnapshots } from "../record-order/copies.js";
 import {
@@ -264,7 +265,9 @@ export function literalUnionArmOf(
  * (a spelling out of declared order, a spelled optional field holding
  * undefined at run time, a left-out optional dynamic field, any spread).
  * Plain property lists and spreads of record-typed bindings only — a
- * method, accessor or computed name leaves the literal as it was. */
+ * method, accessor or computed name leaves the literal as it was, but a
+ * shape with added keys (GH #307) cannot leave its order to chance: there a
+ * method is placed as any property, and the others do not build. */
 export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, lowered: IrExpr): IrExpr {
   if (lowered.type.kind !== "record") return lowered;
   const shapeId = lowered.type.shapeId;
@@ -272,6 +275,14 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
   if (shape === null) return lowered;
   const names: string[] = [];
   const maybeUndef: string[] = [];
+  // A literal whose keys this cannot order: an added key (GH #307) sorts
+  // last there, which is not always its place.
+  const unordered = (): IrExpr => {
+    if (expr.properties.some(ts.isSpreadAssignment) && shape.fields.some((f) => f.added === true)) {
+      refuseAddedKeys(L, expr, "beside members whose place in the key order is not followed");
+    }
+    return lowered;
+  };
   // Spread contributors (a record-typed binding): their own keys enter in
   // THEIR order, at their position.
   const parts: SpreadPart[] = [];
@@ -291,7 +302,7 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
       // The source's own keys, as the spread itself snapshotted them at its
       // own position (lowerObjectLiteral's spread arm).
       const found = spreadSnapshots(L).get(p);
-      if (found === undefined) return lowered;
+      if (found === undefined) return unordered();
       parts.push({ spread: found.snap, shapeId: found.shapeId, snap: true });
       continue;
     }
@@ -299,8 +310,10 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
       name = p.name.text;
     } else if (ts.isShorthandPropertyAssignment(p)) {
       name = ts.isIdentifier(p.name) ? p.name.text : null;
+    } else if (ts.isMethodDeclaration(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && shape.fields.some((f) => f.added === true)) {
+      name = p.name.text;
     }
-    if (name === null) return lowered;
+    if (name === null) return unordered();
     names.push(name);
     parts.push({ name });
     if (shape.fields.find((f) => f.name === name)?.optional === true && mayBeUndef(name)) maybeUndef.push(name);

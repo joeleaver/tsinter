@@ -168,6 +168,7 @@ export const dynToStringUserPart = {
       c.i32Const(0);
       c.return_();
       c.end();
+      this.errProtoGuard(c, (x) => x.localGet(0), "util.format's %s over");
       this.objPayload(c, (x) => x.localGet(0));
       this.deps.lit(c, "toString");
       c.call(this.protoLinkLive || this.accessorsLive ? this.memberLookup() : this.objGet());

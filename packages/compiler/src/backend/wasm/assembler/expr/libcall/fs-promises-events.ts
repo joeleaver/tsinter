@@ -512,7 +512,7 @@ export const libCallFsPromisesEventsPart = {
           code.localGet(d);
           code.refIsNull();
           this.openIfResult(this.unions.baseRef());
-          code.globalGet(this.unions.unitGlobal(undefTag));
+          code.globalGet(this.unions.undefGlobal());
           code.else_();
           code.i32Const(valueTag);
           code.localGet(d);
@@ -549,7 +549,7 @@ export const libCallFsPromisesEventsPart = {
           code.localGet(k);
           code.refIsNull();
           this.openIfResult(this.unions.baseRef());
-          code.globalGet(this.unions.unitGlobal(undefTag));
+          code.globalGet(this.unions.undefGlobal());
           code.else_();
           code.i32Const(valueTag);
           code.localGet(k);

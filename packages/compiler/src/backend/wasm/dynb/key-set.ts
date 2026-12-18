@@ -7,7 +7,8 @@ import { arrGrow, arrTruncate } from "../dyn-array.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { RE_F_LAST_INDEX } from "../regex-value.js";
 import { F64, I32 } from "../module.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, FN_CLOS } from "./layout.js";
+import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "./layout.js";
+import { fnSet } from "./fn-set.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -35,8 +36,7 @@ export const dynKeySetPart = {
       const IDX = 4;
       const A = 5;
       const MSG = 6;
-      const FP = 7;
-      const LF = this.accessorsLive ? 9 : 8;
+      const LF = this.accessorsLive ? 8 : 7;
       const concat = this.deps.concat();
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
@@ -60,7 +60,7 @@ export const dynKeySetPart = {
       }));
       this.urlWriteFence(c, 0, K, () => {}); // Unit I
       this.tplWriteGuard(c);
-      const SETM = 8;
+      const SETM = 7;
       this.errProtoGuard(c, (x) => x.localGet(0), "assigning a member of");
       this.arm(c, K, [DK.OBJ], () => {
         if (this.regexLive) {
@@ -296,34 +296,25 @@ export const dynKeySetPart = {
       } else {
         this.arm(c, K, [DK.HANDLE, DK.JSVAL], () => this.unmodeledKindFence(c, [DK.HANDLE, DK.JSVAL]));
       }
-      // P4 / H-2: FUNC RETIRES S016's own write-throw — `f.x = 1` now
-      // lands in the enum table (a PLAIN assignment is enumerable,
-      // measured — the same table `Object.defineProperties({enumerable:
-      // true})` writes to, so a later `defineProps` redefining the SAME
-      // key sees and can overwrite this). ensure(), never find() — a
-      // write is the ONE place this table is allowed to allocate lazily.
+      // P4 / H-2: FUNC RETIRES S016's own write-throw: `f.x = 1` lands in
+      // the function's own table, past the read-only and accessor
+      // properties it has (fn-set.ts).
       this.arm(c, K, [DK.FUNC], () => {
         if (this.objModelLive) {
-          c.localGet(1);
-          this.deps.lit(c, "prototype");
-          c.call(this.deps.strEq());
-          c.ifVoid();
-          c.localGet(0);
-          c.call(this.om.fnPrototype());
-          c.drop();
-          c.end();
+          // the write's strictness, read and cleared as om.set does
+          c.globalGet(this.om.sloppyGlobal());
+          c.localSet(K);
+          c.i32Const(0);
+          c.globalSet(this.om.sloppyGlobal());
+        } else {
+          c.i32Const(0);
+          c.localSet(K);
         }
-        this.fnPayload(c, (x) => x.localGet(0));
-        c.structGet(this.fnT(), FN_CLOS);
-        c.call(this.fnPropsEnsure());
-        c.localSet(FP);
-        this.objPayload(c, (x) => {
-          x.localGet(FP);
-          x.structGet(this.fnPropsT(), 1);
-        });
+        c.localGet(0);
         c.localGet(1);
         c.localGet(2);
-        c.call(this.objPut());
+        c.localGet(K);
+        c.call(fnSet(this));
       });
       c.localGet(K);
       c.i32Const(DK.UNDEF);
@@ -473,8 +464,7 @@ export const dynKeySetPart = {
           I32 /* IDX=4 */,
           this.arrRef() /* A=5 */,
           this.deps.strRef() /* MSG=6 */,
-          { kind: "ref", nullable: true, typeIndex: this.fnPropsT() } /* FP=7 */,
-          ...(this.accessorsLive ? [this.dynRef() /* SETM=8 */] : []),
+          ...(this.accessorsLive ? [this.dynRef() /* SETM=7 */] : []),
           F64 /* LF */,
         ],
         c.bytes(),

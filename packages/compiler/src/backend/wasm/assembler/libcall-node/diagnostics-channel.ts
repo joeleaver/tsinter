@@ -63,7 +63,7 @@ export const libcallDiagnosticsChannelPart = {
     c.globalGet(exc.refG);
     c.refCast(this.dyn.dynT());
     c.else_();
-    this.dyn.boxObj(c, (x) => this.dyn.pushNewObj(x, false));
+    this.emitThrownLift(c, (x) => x.localGet(K), (x) => x.globalGet(exc.refG), (x) => x.globalGet(exc.preG));
     c.end();
     c.end();
     c.end();

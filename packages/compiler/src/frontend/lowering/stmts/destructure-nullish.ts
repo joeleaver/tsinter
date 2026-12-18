@@ -222,7 +222,7 @@ export function paramPatternGuards(pattern: ts.ObjectBindingPattern, srcRef: () 
     out.push({ kind: "if", cond: { kind: "dynTest", test: "null", value: asDynOperand(srcRef()), type: BOOL, loc }, then: thrower(n), else_: null, loc });
     return;
   }
-  if ((srcType.kind === "record" || srcType.kind === "object") && mayHoldSlotUndef(srcRef()) && u !== null) {
+  if ((srcType.kind === "record" || srcType.kind === "object" || srcType.kind === "union") && mayHoldSlotUndef(srcRef()) && u !== null) {
     out.push({ kind: "if", cond: { kind: "isUndef", operand: srcRef(), type: BOOL, loc }, then: thrower(u), else_: null, loc });
   }
 }

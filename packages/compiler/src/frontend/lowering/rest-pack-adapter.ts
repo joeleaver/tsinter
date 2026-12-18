@@ -131,6 +131,7 @@ export function restPackAdapter(
     params: toT.params.map((t, i) => ({ localId: `a.${i}`, name: `a${i}`, type: t })),
     returnType: toT.ret,
     captures: [{ localId: "f.0", name: "f", type: fromT }],
+    adapterOf: "f.0",
     locals: [
       { id: "f.0", name: "f", type: fromT, mutable: false, boxed: true },
       ...toT.params.map((t, i) => ({ id: `a.${i}`, name: `a${i}`, type: t, mutable: false })),
@@ -146,9 +147,9 @@ export function restPackAdapter(
     body: [
       {
         kind: "return",
-        // BOARD #89's identity rule: the adapter answers as the wrapped
-        // original at ===/!== and the listener-removal sites.
-        value: { kind: "closure", fnName: impl, captures: ["f.0"], identityOriginal: "f.0", type: toT, loc },
+        // The adapter function carries `adapterOf: "f.0"`, so identity sites
+        // answer for the wrapped original.
+        value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
         loc,
       },
     ],

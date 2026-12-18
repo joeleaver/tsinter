@@ -76,6 +76,7 @@ export function emitFuncArm(this: InspectBuilder, f: CfValueFrame): void {
   // applies to this identity check identically).
   dyn.fnPayload(c, (x) => x.localGet(D));
   c.structGet(dyn.fnT(), FN_CLOS);
+  dyn.pushFnIdent(c);
   c.localSet(FCLOS);
   c.localGet(FCLOS);
   c.call(this.cfSeenCheck());

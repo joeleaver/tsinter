@@ -6,6 +6,7 @@ import { emitArrPresent } from "../dyn-array.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, FN_CLOS } from "./layout.js";
+import { shownGuard } from "./builtin-ctor-keys.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -81,6 +82,8 @@ export const dynObjWalkPart = {
       // the empty array OUT already holds. SAME ordered walk the OBJ arm
       // just ran, pointed at the enum table's own payload.
       this.arm(c, K, [DK.FUNC], () => {
+        c.localGet(0);
+        c.call(shownGuard(this));
         this.fnPayload(c, (x) => x.localGet(0));
         c.structGet(this.fnT(), FN_CLOS);
         c.call(this.fnPropsFind());

@@ -120,6 +120,24 @@ import { valueCallArgs } from "../calls/call-value.js";
     }
   }
 
+/** Is `expr` a step inside the guarded part of a chain being lowered: is the
+ * nearest `?.` below it one lowerOptionalChain is re-dispatching? Its test
+ * has passed there, so a nullish value is the step's own, not the chain's:
+ * `a?.b!.c` throws when `a.b` is undefined, though not when `a` is. */
+export function insideHandledChain(L: Lowerer, expr: ts.Expression): boolean {
+  let cur: ts.Expression = expr;
+  for (;;) {
+    if (ts.isNonNullExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur) || ts.isCallExpression(cur)) {
+      if (cur.questionDotToken) return L.chainHandled.has(cur);
+      cur = cur.expression;
+    } else {
+      return false;
+    }
+  }
+}
+
 export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.PropertyAccessExpression | ts.ElementAccessExpression,): IrExpr {
     const loc = locOf(expr);
     // The node CARRYING the ?. token and the receiver expression it guards.

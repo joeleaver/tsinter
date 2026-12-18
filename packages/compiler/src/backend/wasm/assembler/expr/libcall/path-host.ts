@@ -287,7 +287,7 @@ export const libCallPathHostPart = {
           code.f64Const(-1);
           code.f64Eq();
           this.openIfResult(unionVal);
-          code.globalGet(this.unions.unitGlobal(undefTag));
+          code.globalGet(this.unions.undefGlobal());
           code.else_();
           code.i32Const(f64Tag);
           code.localGet(tmp);

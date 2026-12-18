@@ -27,6 +27,7 @@ import { dynArmTypeOf } from "../dyn-arm-rooted.js";
 import { isIslandExpr } from "../island/detect.js";
 import { mappingSiteName } from "../lower-errors.js";
 import { neverDeclaredRead, jsMixedObjectUnion } from "../binding-types.js";
+import { primProtoRead } from "../objmodel/statics.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -80,7 +81,10 @@ export const lwTypeQueriesPart = {
         n !== undefined &&
         ((ts.isPropertyAccessExpression(n) && n.name.text === "prototype") ||
           (ts.isElementAccessExpression(n) && ts.isStringLiteralLike(n.argumentExpression) && n.argumentExpression.text === "prototype")) &&
-        ts.isIdentifier(n.expression) && n.expression.text === "Error" && this.isStdlibGlobal(n.expression, "Error");
+        ts.isIdentifier(n.expression) && this.isStdlibGlobal(n.expression, n.expression.text) &&
+        // GH #647: String.prototype and its siblings as values (a member
+        // read off one keeps its own lowering)
+        (n.expression.text === "Error" || primProtoRead(n) !== null);
       if (errProtoRead(node)) return this.checker.getAnyType();
       if (ts.isIdentifier(node) && this.fileMentionsErrProto(node.getSourceFile())) {
         const s = this.checker.getSymbolAtLocation(node);

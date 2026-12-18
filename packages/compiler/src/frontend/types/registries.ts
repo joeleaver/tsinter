@@ -156,6 +156,24 @@ export class ShapeRegistry {
     return this.byId.get(shapeId);
   }
 
+  /** Starts this (empty) registry as a copy of `from`, so that its shape ids
+   * and checker-type knots hold in a further lowering pass over the same
+   * program. `from` keeps its own shapes: a change to a copy's fields never
+   * reaches the module built from it. */
+  adopt(from: ShapeRegistry): void {
+    if (this.shapes.length > 0) throw new Error("shape registry bug: adopt into a registry in use");
+    for (const s of from.shapes) {
+      const copy: IrRecordShape = { ...s, fields: s.fields.map((f) => ({ ...f })) };
+      if (s.declaredOrder) copy.declaredOrder = [...s.declaredOrder];
+      if (s.memberOrder) copy.memberOrder = [...s.memberOrder];
+      this.shapes.push(copy);
+      this.byId.set(s.id, copy);
+    }
+    for (const [k, id] of from.byKey) this.byKey.set(k, id);
+    for (const [t, id] of from.recIds) this.recIds.set(t, id);
+    for (const id of from.pendingRec) this.pendingRec.add(id);
+  }
+
   /** Board #178: a structurally identical contribution's `?` flags OR into
    * the interned shape (optionality is not identity — see IrRecordShape). */
   private mergeOptional(id: string, fields: { name: string; optional?: true }[]): void {
@@ -253,5 +271,19 @@ export class UnionRegistry {
 
   get(unionId: string): IrUnionDef | undefined {
     return this.byId.get(unionId);
+  }
+
+  /** ShapeRegistry.adopt's twin: the union ids of `from`, for a further
+   * lowering pass. */
+  adopt(from: UnionRegistry): void {
+    if (this.unions.length > 0) throw new Error("union registry bug: adopt into a registry in use");
+    for (const u of from.unions) {
+      const copy: IrUnionDef = { ...u, arms: [...u.arms] };
+      this.unions.push(copy);
+      this.byId.set(u.id, copy);
+    }
+    for (const [k, id] of from.byKey) this.byKey.set(k, id);
+    for (const [t, id] of from.recIds) this.recIds.set(t, id);
+    for (const id of from.pendingRec) this.pendingRec.add(id);
   }
 }
