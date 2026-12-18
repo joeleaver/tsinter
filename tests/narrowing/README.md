@@ -19,6 +19,8 @@ compiler of the sources checked out.
     pnpm narrowing check --filter 'class/.*\|getter'
     pnpm narrowing run > run.log     # results only, for a change that moves rows on purpose …
     pnpm narrowing record run.log    # … whose tables are then written from that log, never by hand
+    pnpm narrowing run --changed > run.log          # only the programs whose text has no row or another digest
+    pnpm narrowing run --name 'repro|B1-local' > run.log   # only these programs (exact names, repeatable)
     pnpm narrowing list              # the tables' counts
     pnpm narrowing show <name>       # one program's text
     pnpm narrowing assert            # narrowing assert mode (unit N1): exit 1 if a check fires
@@ -41,6 +43,21 @@ crash or a timeout. A right program that now stops or refuses by name is `LOST`:
 line, not failed (what the overlay loses that way is N4's to win back). `check --overlay` fails on those too.
 `record` refuses the log of such a run.
 
+A run that takes only some programs (`--name`, `--changed` or `--filter`) is a *selected* run: it compares only the
+programs it ran, and its log says so (`SELECTION some`, then one `SELECT <sweep> <count>` line per sweep it ran). Its
+`record` writes only those programs' rows and keeps every other row as it was, and it refuses, writing no table:
+
+- a log that did not complete: no `END` line, or a sweep with fewer `ROW` lines than its `SELECT` count;
+- a row that is a timeout, oracle-timeout or mute (never recorded), or a new crash (a crash is recorded only over a
+  crash already in the table: a process that died is not a result to write);
+- a kept row whose program is not in the table with the same text (its digest differs): run that program too, which
+  `--changed` does.
+
+Rows of programs the generator no longer makes are dropped; `--changed` lists a sweep with only such rows as
+`SELECT <sweep> 0`, so `record` drops them. A whole run's log still writes every row of the sweeps it ran. A PR that
+moves a few rows on purpose runs `--changed` (or `--name` for the programs whose result its change moves) and records
+that, never the whole sweep; the whole tables keep their full sweep on `develop` (below).
+
 `gate` fails on a row that was right and is not, on one that became wrong, a trap, a crash or a timeout, and on a
 program or row that is missing, new or of other text. A row that got better, or became a named stop from anything
 but right, is printed (`CHANGED`) and allowed; `check` fails on those too.
@@ -51,6 +68,11 @@ but right, is printed (`CHANGED`) and allowed; `check` fails on those too.
 |---|---|---|
 | normal suite | `tests/harness/narrowing.test.ts`: every repro and every 1000th program of each other sweep (built from source), the syntax accounting, the tables holding exactly the generator's programs, and the runner's failures (about half the time) | 78 s |
 | on demand | `pnpm narrowing gate`: all 26,980 programs | 2,464 s with 12 processes, 3,195 s with 10 (about 45% of it `replaced`) |
+| per PR that moves rows | `pnpm narrowing run --changed` or `--name …`, then `record`: only those programs | seconds to minutes, on any machine |
+| on `develop` | `pnpm narrowing gate`: the whole tables, at least weekly and after a merge that moves rows | as on demand |
+
+The full sweep stays off the PR and landing tiers: at 40 to 55 minutes on nico's 12 processes it would more than
+double the landing run. Until a scheduled workflow runs it weekly on `develop`, the master session runs it on nico.
 
 `SCRIPTC_NARROWING_WORKERS` sets the number of processes; without it, one per core. A process that dies is a `crash`
 result, so a machine short of memory shows as regressions: use fewer processes there.
