@@ -1966,8 +1966,9 @@ Whatever stops for the same value in an `any` binding stops for a caught
 one: printing a class instance (S115), the source text of a compiled
 function (S019). And S125's guard on an object rest of a class instance
 counts a thrown rest as one the program could see when the program reads
-any caught value dynamically: the rest stops there, by name, when the
-instance is of a subclass with more fields.
+any caught value dynamically: a caught rest of a subclass instance has
+the keys the subclass adds, as Node's does (GH #307), and stops there, by
+name, only where S125 cannot carry such a key.
 
 *History:* until GH #683 the cell type-erased every non-scalar, non-Error
 payload, and each read answered a fresh EMPTY object (`{}`, no keys,
