@@ -30,6 +30,7 @@ import { lowerVarStatement, lowerVarDeclList } from "../stmts/var-statement.js";
 import { lowerDestructuringDecl } from "../stmts/destructuring-decl.js";
 import { lowerDestructuringAssignParts } from "../stmts/destructuring-assign.js";
 import { lowerBindingPattern } from "../stmts/binding-pattern.js";
+import { lowerAnyPatternElements } from "../stmts/any-patterns.js";
 import { lowerJsvalBindingPattern, bindPatternTarget } from "../stmts/jsval-patterns.js";
 import { lowerVarDecl } from "../stmts/var-decl.js";
 import { isProtoLiteralDecl } from "../proto-literal/methods.js";
@@ -40,6 +41,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion } from "../exprs/conditional.js";
 import { PoisonError, tagLowererBug } from "../lower-errors.js";
 import { isProducerInit, dynArmPattern } from "../binding-types.js";
+import { dynamicWalkMayClose } from "../class-view-iter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -185,8 +187,10 @@ export const lwStatementsPart = {
     // same $dyn value, and the checked-dynamic pattern arm — the one the
     // default build ran these patterns through, with V8's source-spelled
     // TypeErrors (dynSpell) — destructures it. Bound names typed 'any'
-    // take the value back as the island value (erasure).
-    if (this.sharedDynamic && srcType.kind === "jsval" && ts.isArrayBindingPattern(pattern) && dynArmPattern(pattern)) {
+    // take the value back as the island value (erasure). Where the source may
+    // be an instance of an iterable class, that arm takes every array
+    // pattern: it steps the iterator position by position (GH #655).
+    if (this.sharedDynamic && srcType.kind === "jsval" && ts.isArrayBindingPattern(pattern) && (dynArmPattern(pattern) || dynamicWalkMayClose(this))) {
       const src0 = srcRef;
       srcRef = () => asDynOperand(src0());
       srcType = DYN;
@@ -203,6 +207,7 @@ export const lwStatementsPart = {
           ts.isIdentifier(el.propertyName ?? el.name),
       );
     if (srcType.kind === "jsval" && !elementWise) {
+      if (lowerAnyPatternElements(this, pattern, srcRef, isLet, out, dynSpell)) return;
       // The one-world lanes: the synthesized pattern steps only arrays and
       // strings (dyn.iterN), and its own not-iterable text cannot spell
       // the source — V8's text (dynSpell) is thrown first, as the

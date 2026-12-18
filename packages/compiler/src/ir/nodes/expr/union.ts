@@ -96,12 +96,14 @@ export type IrExprUnion =
    * signature goes through the per-(shape, type) keyed-read helper (the
    * recordKeyGet machinery — missing keys yield the undefined arm of
    * `type`, or trap when `type` has none, the same policy as the
-   * single-record read); a UNIT arm (undefined/null) throws Node's
-   * TypeError ("Cannot read properties of undefined (reading 'f')") after
-   * the key has evaluated. The undefined of a short-circuited optional
-   * chain is never read through this node: the chain's tail lowers inside
-   * its optChain. The receiver and key are borrowed; refcounted results are
-   * owned (+1). */
+   * single-record read); a UNIT arm (undefined/null, which the checker
+   * narrowed away and the value came to hold since: a missing element, a
+   * closure's assignment) throws Node's "Cannot read properties of
+   * undefined/null" after the key has evaluated. The undefined of a
+   * short-circuited optional chain is never read through this node: the
+   * chain's tail lowers inside its optChain. A smuggled miss traps in the
+   * helper. The receiver and key are borrowed; refcounted results are owned
+   * (+1). */
   | { kind: "unionKeyGet"; unionId: string; key: IrExpr; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Union tag test: true iff `value`'s runtime tag equals `tag` (negated:
    * differs). The narrowing test for UNIT arms — the frontend lowers

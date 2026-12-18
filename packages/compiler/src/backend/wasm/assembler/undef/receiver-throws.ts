@@ -57,10 +57,11 @@ export const undefReceiverThrowsPart = {
     this.close();
   },
 
-  /** Throws `Cannot read properties of undefined (reading '<member>')`. */
-  emitUndefReadThrow(member: string, what: "undefined" | "null" = "undefined"): void {
+  /** Throws `Cannot read properties of undefined (reading '<member>')`, or
+   * of null. */
+  emitUndefReadThrow(member: string, unit: "undefined" | "null" = "undefined"): void {
     const code = this.fn.code;
-    code.call(this.undefThunk(`Cannot read properties of ${what} (reading '${member}')`, (c, text) =>
+    code.call(this.undefThunk(`Cannot read properties of ${unit} (reading '${member}')`, (c, text) =>
       this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), null),
     ));
     this.emitUnwind();
@@ -119,16 +120,16 @@ export const undefReceiverThrowsPart = {
     return idx;
   },
 
-  /** %w.undef.key(k): the same for a read of the run-time key `k`
-   * (%w.null.key: of null). */
-  undefKeyThrowHelper(what: "undefined" | "null" = "undefined"): number {
-    const hit = this.undefKeyThrowFuncs.get(what);
+  /** %w.undef.key(k), %w.null.key(k): the same for a read of the run-time
+   * key `k` of undefined, or of null. */
+  undefKeyThrowHelper(unit: "undefined" | "null"): number {
+    const hit = this.undefKeyThrowFuncs[unit];
     if (hit !== undefined) return hit;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), what === "null" ? "%w.null.key" : "%w.undef.key");
-    this.undefKeyThrowFuncs.set(what, idx);
+    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), unit === "null" ? "%w.null.key" : "%w.undef.key");
+    this.undefKeyThrowFuncs[unit] = idx;
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, `Cannot read properties of ${what} (reading '`);
+      this.pushStrLitInto(x, `Cannot read properties of ${unit} (reading '`);
       x.localGet(0);
       x.call(this.concatHelper());
       this.pushStrLitInto(x, "')");

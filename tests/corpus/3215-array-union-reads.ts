@@ -52,6 +52,7 @@ class Queue {
   items: number[] | string[] = [];
   readonly first: number[] = [1, 2];
   swap(): void { this.items = ["other"]; }
+  size(): number { return this.items.length; }
   run(): void {
     this.items = this.first;
     const seen: (() => number | string)[] = [];
@@ -60,7 +61,7 @@ class Queue {
       if (this.first.length < 4) this.first.push(this.first.length * 10);
       this.swap();
     }
-    console.log(seen.map((f) => f()).join(), this.items.length);
+    console.log(seen.map((f) => f()).join(), this.size());
   }
 }
 new Queue().run();

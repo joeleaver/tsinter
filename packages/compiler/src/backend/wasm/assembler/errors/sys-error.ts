@@ -82,7 +82,7 @@ export const errorsSysErrorPart = {
         code.structGet(t, SYSERR_SYSCALL + this.errIdhN);
         code.structNew(valSt);
       } else {
-        code.globalGet(this.unions.unitGlobal(undefTag));
+        code.globalGet(this.unions.undefGlobal());
       }
       code.br(1);
       code.end();
@@ -139,7 +139,7 @@ export const errorsSysErrorPart = {
     code.ifVoid();
     this.emitFenceFatal(code, (c) => this.pushStrLitInto(c, `the ${e.fn === "error.syscall" ? "syscall" : "errno"} of a system error (only its code and message are carried, GH #205)`), null);
     code.end();
-    code.globalGet(this.unions.unitGlobal(undefTag));
+    code.globalGet(this.unions.undefGlobal());
     code.end();
     this.releaseScratch(this.strRef, C);
     this.releaseScratch(recvVal, R);

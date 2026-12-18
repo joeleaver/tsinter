@@ -14,6 +14,7 @@ import {
   type SrcLoc,
   arrayOf,
   BOOL,
+  DYN,
   canMarshalTypedFuncIntoIsland,
   isReservedField,
   isUnitType,
@@ -25,11 +26,12 @@ import {
 } from "../../../ir/nodes.js";
 import { viewOf } from "../island-views/view-of.js";
 import { isTypedComposite } from "../island-views/shared.js";
+import { boundaryIntoIslandMsg } from "../surfaces/island.js";
 import { dynboxClosure } from "../width-instances.js";
 import { jsvalIn } from "../island/marshal-in.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { orderedShape } from "../record-order/shape.js";
-import { locText } from "../lower-errors.js";
+import { PoisonError } from "../lower-errors.js";
 import { fnProtoOfValueNode } from "../fn-box-facts.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -38,12 +40,16 @@ import { flagProvableBuffer } from "../bytes-view-mark.js";
 export const lwJsvalPart = {
   /** One world: does every leaf a view of `t` would lift have a dynamic
    * form (jsvalLiftExpr's cases)? A composite with a leaf that has none (a
-   * symbol, a Map) keeps the boundary refusal instead of a view. */
+   * Map) keeps the boundary refusal instead of a view. A symbol has one on
+   * the engine-free lanes, but only by value: callers also check
+   * symbolsLiftByValue (island-views/view-of.ts), which keeps a view's
+   * symbol slot refused. */
   viewLeavesLiftable(t: IrType, seen: Set<string> = new Set()): boolean {
     const k = typeKey(t);
     if (seen.has(k)) return true;
     seen.add(k);
     if (t.kind === "jsval" || t.kind === "dyn" || t.kind === "func" || t.kind === "bytes" || t.kind === "url" || isUnitType(t)) return true;
+    if (t.kind === "symbol") return this.sharedDynamic && !this.engine;
     if (t.kind === "array") return this.viewLeavesLiftable(t.elem, seen);
     if (t.kind === "record") {
       const shape = this.shapes.get(t.shapeId);
@@ -150,6 +156,14 @@ export const lwJsvalPart = {
     if (e.type.kind === "bytes" || e.type.kind === "url") {
       return { kind: "jsMarshal", value: e, type: JSVAL, loc };
     }
+    // A symbol (an element of a fresh literal, GH #627): on the engine-free
+    // one-world lanes its DK.SYMBOL box, by reference; elsewhere it has no
+    // dynamic form and refuses by name.
+    if (e.type.kind === "symbol") {
+      if (this.sharedDynamic && !this.engine) return { kind: "jsMarshal", value: { kind: "dynFrom", value: e, type: DYN, loc }, type: JSVAL, loc };
+      this.pushDiag(unsupportedDiag("SC1090", loc, boundaryIntoIslandMsg("symbol")));
+      return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, type: JSVAL, loc };
+    }
     if (e.type.kind === "union") {
       const helper = this.unionToJsvalHelper(e.type.unionId, loc);
       return { kind: "call", callee: helper, args: [e], type: JSVAL, loc };
@@ -190,7 +204,10 @@ export const lwJsvalPart = {
       const info = this.classes.get(e.type.className);
       why = ` (class ${e.type.className}: ${!this.sharedDynamic ? "not the one-world lowering" : info === undefined ? "no class info" : info.decl === null ? "no declaration" : "a builtin-backed class"})`;
     }
-    throw new Error(`lowerer bug: jsvalLiftExpr of unliftable ${e.type.kind} '${this.fmt(e.type)}'${why} [at ${locText(this, loc)}]`);
+    // A value the crossing's own check did not look at: a field of a viewed
+    // record, at any depth.
+    this.pushDiag(unsupportedDiag("SC1090", loc, `a '${this.fmt(e.type)}' inside a value crossing into dynamic code has no dynamic form yet${why}`));
+    throw new PoisonError();
   },
 
   /** Interned `%jsin.union.<n>(u)` — the runtime tag switch marshaling a

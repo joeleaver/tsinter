@@ -199,6 +199,19 @@ export const omEntriesPart = {
     c.end();
   },
 
+  /** Appends a hidden entry with `flags` to the linked object in local
+   * `t`, for a property that existed before the program ran: its place in
+   * creation order (the flags' mark, 0) is before every main entry. */
+  pushHidden(c: Code, t: number, pushKey: (c: Code) => void, pushValue: (c: Code) => void, flags: number): void {
+    c.localGet(t);
+    c.refCast(this.d.objLinkedT());
+    pushKey(c);
+    pushValue(c);
+    c.i32Const(flags);
+    c.structNew(this.entryAT());
+    c.call(this.hiddenPush());
+  },
+
   /** %w.om.hiddenPush(lobj, entry) — append to the hidden table. */
   hiddenPush(): number {
     const L = this.d.objLinkedT();
@@ -493,6 +506,7 @@ declare module "../objmodel.js" {
     replaceData: (typeof omEntriesPart)["replaceData"];
     entryFlags: (typeof omEntriesPart)["entryFlags"];
     pushNewEntry: (typeof omEntriesPart)["pushNewEntry"];
+    pushHidden: (typeof omEntriesPart)["pushHidden"];
     hiddenPush: (typeof omEntriesPart)["hiddenPush"];
     mainInsert: (typeof omEntriesPart)["mainInsert"];
     appendFn: (typeof omEntriesPart)["appendFn"];

@@ -77,6 +77,17 @@ for (const i of [0, 1, 2]) {
   { id: "of-closures", src: `${NS}\nconst fs: (() => unknown)[] = [];\nfor (const v of ns(1)) fs.push(() => v);\nfor (let v of ns(0)) { fs.push(() => v); v = 'm' + v; }\nfor (var w of ns(1)) fs.push(() => w);\nconsole.log(fs.map((f) => String(f())).join(), w!);` },
   { id: "of-heads", src: `${NS}\n${RQ}\nlet v: number | string = 0; for (v of ns(0)) console.log(v); console.log(v);\nfor (const { n } of rq(1)) console.log(n);\nfor (const { n } of rq(0)) console.log(n);\nlet last = 0; for (const { n: m } of rq(1)) { last = m; } console.log(last);` },
   { id: "of-async", src: `${NS}\nasync function f(x: number[] | string[]): Promise<void> { for (const v of x) { await null; console.log(v); } }\nfunction* g(x: number[] | string[]): Generator<number | string> { for (const v of x) yield v; }\nvoid f(ns(1)).then(() => { for (const v of g(ns(0))) console.log(v); });` },
+  {
+    // The type `s.match(re) ?? []` has. The checker itself panics on that `[]`
+    // (tests/diagnostics/checker-panic-tuple.ts), so the empty array is named.
+    id: "match-or-empty",
+    src: `const none: never[] = [];
+for (const s of ['axbx', 'q']) {
+  const m = s.match(/(a)(x)/) ?? none; console.log(m.length, m[0], m[2], m[9]); for (const x of m) console.log('of', x);
+  const g = s.match(/x/g) || none; console.log(g.length, g[1]); for (const x of g) console.log('all', x);
+  console.log((s.match(/b/) ?? none).length, (s.match(/b/g) || none).length);
+}`,
+  },
   { id: "kept-write", src: `${NS}\nconst x = ns(1); x[0] = 1 as never; console.log(x.length);`, refuses: /^SC1090$/ },
   { id: "kept-spread", src: `${NS}\nconsole.log([...ns(1)]);`, refuses: /^SC1090$/ },
   { id: "kept-mixed-string", src: `const f = (i: number): number[] | string => { if (i > 0) return [1]; return 'ab'; };\nconsole.log(f(0).length);`, refuses: /^SC1090$/ },
@@ -109,9 +120,26 @@ const OVERLAY: Row[] = [
   },
 ].map((r) => ({ ...r, narrowingOverlay: true as const }));
 
+/* `this.items = this.first` narrows the field, a call in the loop replaces it
+ * and tsc keeps the narrowing: without the overlay the read of it stops by
+ * name (S122); with it the read is Node's. */
+const STALE = `class Queue {
+  items: number[] | string[] = []; readonly first: number[] = [1, 2];
+  swap(): void { this.items = ['other']; }
+  run(): void {
+    this.items = this.first;
+    const seen: (() => number | string)[] = [];
+    for (const v of this.items as number[] | string[]) { seen.push(() => v); if (this.first.length < 4) this.first.push(this.first.length * 10); this.swap(); }
+    console.log(seen.map((f) => f()).join()); console.log(this.items.length);
+  }
+}
+new Queue().run();`;
+ROWS.push({ id: "stale-length", src: STALE, fence: { text: /^tsinter: unsupported: a value narrowed to one member of a union holds another member .*SC1100/, stdout: "1,2,20,30\n" } });
+OVERLAY.push({ id: "overlay-stale-length", src: STALE, narrowingOverlay: true as const });
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`reads of a union of arrays (${backend})`, () => {
-    for (const row of [...ROWS, ...ROWS.filter((r) => r.refuses === undefined).map((r) => ({ ...r, id: `${r.id}-overlay`, narrowingOverlay: true as const })), ...OVERLAY]) {
+    for (const row of [...ROWS, ...ROWS.filter((r) => r.refuses === undefined && r.fence === undefined).map((r) => ({ ...r, id: `${r.id}-overlay`, narrowingOverlay: true as const })), ...OVERLAY]) {
       test(row.id, () => check(row, backend), 120_000);
     }
   });

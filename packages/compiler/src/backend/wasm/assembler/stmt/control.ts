@@ -260,7 +260,6 @@ export const stmtControlPart = {
         code.structGet(info.struct, 1);
         code.localGet(i);
         this.vecs.emitElemRead(code, info);
-        this.emitOwnUndefArm(it.elem, s.loc);
         {
           // A captured loop binding gets a FRESH box per iteration —
           // closures made in pass k keep pass k's element.

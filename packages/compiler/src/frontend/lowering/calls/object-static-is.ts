@@ -1,8 +1,11 @@
 /* Object.is (calls/object-static.ts dispatches here). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, IrType, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, IrExpr, IrStmt, IrType, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { afterArgs, droppableStatic, evaluateArgsFirst } from "../exprs/operands.js";
+import { asDynOperand } from "../exprs/unary.js";
+import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { objectIsDisjointFalse } from "./object-static-helpers.js";
 
@@ -13,10 +16,12 @@ import { objectIsDisjointFalse } from "./object-static-helpers.js";
 // SameValue shares: strings by bytes, bools by value, unit literals
 // by tag, unions per arm (a number arm's payload compare upgrades to
 // SameValue via unionEq's flag), and the reference kinds by pointer
-// identity. Statically DISJOINT kind pairs answer the constant false
-// with the operands still evaluated (tsc admits any pair — Object.is
-// is (any, any) — and JS evaluates the arguments either way).
-// dyn/jsval operands keep strict equality's stance: validate first.
+// identity. Statically DISJOINT kind pairs answer false with the
+// operands still evaluated (tsc admits any pair — Object.is is
+// (any, any) — and JS evaluates the arguments either way), except where
+// both can hold undefined at run time (slotDisjoint). An operand that is
+// undefined or null by its type tests the other one (unitIs), dynamic
+// values included; any other dyn/jsval pair refuses: validate first.
 export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   if (call.arguments.length !== 2 || call.arguments.some((a) => ts.isSpreadElement(a))) {
     L.noLowering(
@@ -32,6 +37,8 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   const right = L.lowerExpr(rightNode);
   const lk = left.type.kind;
   const rk = right.type.kind;
+  refuseVoidOperand(L, leftNode, left);
+  refuseVoidOperand(L, rightNode, right);
   if (lk === "f64" && rk === "f64") {
     return { kind: "libCall", fn: "num.sameValue", args: [left, right], type: BOOL, loc };
   }
@@ -41,8 +48,9 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   if (lk === "bool" && rk === "bool") {
     return { kind: "bin", op: "===", left, right, type: BOOL, loc };
   }
-  const unitTest = L.lowerUnitComparison(left, right, false, loc);
-  if (unitTest) return unitTest;
+  const lu = unitOf(left);
+  const ru = unitOf(right);
+  if (lu !== null || ru !== null) return unitIs(L, left, lu, right, ru, loc);
   if (lk === "dyn" || rk === "dyn" || lk === "jsval" || rk === "jsval") {
     L.noLowering(
       "Object.is over a dynamic operand",
@@ -75,9 +83,9 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
       }
       if (
         plain.type.kind === "f64" || plain.type.kind === "string" ||
-        plain.type.kind === "bool" || isUnitType(plain.type)
+        plain.type.kind === "bool"
       ) {
-        return objectIsDisjointFalse(left, right, loc);
+        return slotDisjoint(L, left, right, loc);
       }
     }
     L.noLowering(
@@ -116,15 +124,89 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   ) {
     return { kind: "bin", op: "===", left: idLeft, right: idRight, type: BOOL, loc };
   }
-  // Statically disjoint pairs with a primitive/unit side: SameValue
-  // never crosses kinds, so the answer is the constant false.
-  const disjoint = new Set(["f64", "string", "bool", "undefinedT", "nullT"]);
+  // Statically disjoint pairs with a primitive side: SameValue never
+  // crosses kinds.
+  const disjoint = new Set(["f64", "string", "bool"]);
   if (lk !== rk && (disjoint.has(lk) || disjoint.has(rk))) {
-    return objectIsDisjointFalse(left, right, loc);
+    return slotDisjoint(L, left, right, loc);
   }
   L.noLowering(
     `Object.is over '${L.fmt(left.type)}' and '${L.fmt(right.type)}' operands`,
     call,
     "the operands must share one comparable kind (numbers, strings, booleans, units, one union shape, or one reference type)",
   );
+}
+
+type Unit = "undefined" | "null";
+
+/** The unit `e` always is, by its type. A void IR value is undefined here:
+ * refuseVoidOperand let only the checker's `undefined` (or `never`)
+ * through. */
+function unitOf(e: IrExpr): Unit | null {
+  if (e.kind === "unitLit") return e.unit;
+  if (e.type.kind === "nullT") return "null";
+  return e.type.kind === "undefinedT" || e.type.kind === "void" ? "undefined" : null;
+}
+
+/** TypeScript's `void` says the value is not to be read, not that it is
+ * undefined: `const f: () => void = () => 5` returns 5 in Node, and the
+ * lowering has dropped it. Strict equality refuses a void call too. */
+function refuseVoidOperand(L: Lowerer, node: ts.Expression, e: IrExpr): void {
+  const flags = L.typeOf(node).flags;
+  const isUndefined = (flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Never)) !== 0;
+  if ((flags & ts.TypeFlags.Void) === 0 && (e.type.kind !== "void" || isUndefined)) return;
+  L.noLowering(
+    "Object.is over a void operand",
+    node,
+    "a function typed as returning void may still return a value, which is not kept (declare the return type undefined, or compare a value)",
+  );
+}
+
+/** Object.is where a side is undefined or null by its type: the test of
+ * the other side, with both evaluated once, in order. */
+function unitIs(L: Lowerer, left: IrExpr, lu: Unit | null, right: IrExpr, ru: Unit | null, loc: SrcLoc): IrExpr {
+  const stmts: IrStmt[] = [];
+  const run = (e: IrExpr): void => {
+    // `(f(), undefined)`: a unit literal is no statement of its own.
+    if (e.kind === "seqExpr") {
+      stmts.push(...e.stmts);
+      run(e.result);
+    } else if (!droppableStatic(e)) {
+      stmts.push({ kind: "exprStmt", expr: e, loc });
+    }
+  };
+  if (lu !== null && ru !== null) {
+    run(left);
+    run(right);
+    return afterArgs(stmts, { kind: "boolLit", value: lu === ru, type: BOOL, loc }, loc);
+  }
+  const unit = (lu ?? ru)!;
+  let other = lu !== null ? right : left;
+  if (lu !== null) {
+    run(left);
+  } else if (!droppableStatic(right)) {
+    // The unit's side runs after the other's value is read.
+    const held = L.declareHiddenLocal("%isLeft", left.type);
+    stmts.push({ kind: "varDecl", localId: held.id, init: left, loc });
+    other = { kind: "varRef", localId: held.id, type: left.type, loc };
+    run(right);
+  }
+  if (other.type.kind === "dyn" || other.type.kind === "jsval") {
+    return afterArgs(stmts, { kind: "dynTest", test: unit, value: asDynOperand(other), type: BOOL, loc }, loc);
+  }
+  const unitLit: IrExpr = { kind: "unitLit", unit, type: { kind: unit === "null" ? "nullT" : "undefinedT" }, loc };
+  // No test for the kind means it can never hold the unit.
+  const test = L.lowerUnitComparison(other, unitLit, false, loc) ?? objectIsDisjointFalse(other, unitLit, loc);
+  return afterArgs(stmts, test, loc);
+}
+
+/** Two operands of disjoint kinds: the one value both can hold is the
+ * undefined of a plain slot or a union (SEMANTICS.md S119), as an array
+ * read past the end. */
+function slotDisjoint(L: Lowerer, left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr {
+  if (!mayHoldSlotUndef(left) || !mayHoldSlotUndef(right)) return objectIsDisjointFalse(left, right, loc);
+  const ops = evaluateArgsFirst(L, [left, right], loc, true);
+  const [l, r] = ops.values as [IrExpr, IrExpr];
+  const both: IrExpr = { kind: "logical", op: "&&", left: isUndefExpr(l, false, loc), right: isUndefExpr(r, false, loc), type: BOOL, loc };
+  return afterArgs(ops.stmts, both, loc);
 }

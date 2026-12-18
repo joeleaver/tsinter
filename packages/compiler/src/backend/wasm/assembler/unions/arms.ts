@@ -3,7 +3,7 @@
  * helpers, and the arm tags.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type IrUnionDef, type SrcLoc, typeEquals } from "../../../../ir/nodes.js";
+import { type IrType, type IrUnionDef, type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
 import type { UnionArmRep } from "../../unions.js";
 import { Code } from "../../code.js";
 import type { Assembler } from "../../emitter.js";
@@ -18,6 +18,16 @@ export const unionsArmsPart = {
     if (refine !== null) c.call(refine);
   },
 
+  /** The payload on the stack, read from a plain slot, to the union's box:
+   * as `emitArmBox`, except that a slot holding undefined (a missing
+   * element moved there) boxes as undefined. The tag is not pushed first. */
+  emitSlotBox(c: Code, key: string, arms: readonly IrType[], tag: number, struct: number): void {
+    const arm = arms[tag]!;
+    const own = arm.kind === "dyn" || arm.kind === "jsval" || arm.kind === "caught";
+    const isUndef = this.undefSlots && !own ? (b: Code): void => this.emitIsUndefOnStack(arm, b) : null;
+    c.call(this.unions.boxFn(key, tag, struct, this.mapTypeSoft(arm), isUndef, this.unionClasses.refine(key, arms, tag)));
+  },
+
   unionDef(unionId: string): IrUnionDef {
     const def = this.unionsById.get(unionId);
     if (def === undefined) throw new Error(`unknown union ${unionId}`);
@@ -30,6 +40,7 @@ export const unionsArmsPart = {
     const def = this.unionDef(unionId);
     const arm = def.arms[tag];
     if (arm === undefined) throw new Error(`union ${unionId} has no arm ${tag}`);
+    if (isUnitType(arm)) throw new Error(`union ${unionId} arm ${tag} is ${arm.kind}: a unit box has no payload struct (unitGlobal makes it)`);
     const val = this.mapType(arm, loc);
     if (val === null) return null;
     return this.unions.armStruct(unionId, tag, val);
@@ -101,7 +112,8 @@ export const unionsArmsPart = {
       // eq: ref-arm pointer identity needs the payload representation.
       const struct = this.unionArmStruct(unionId, i, loc);
       if (struct === null) return null;
-      reps.push({ kind: "ref", struct });
+      if (arm.kind === "func") reps.push({ kind: "ref", struct, fnIdent: this.universalUnwrapFn() });
+      else reps.push({ kind: "ref", struct });
     }
     return reps;
   },
@@ -127,8 +139,9 @@ export const unionsArmsPart = {
     return this.unionDef(unionId).arms.findIndex((a) => typeEquals(a, t));
   },
 
-  /** The undefined arm's tag — the optional-chain short-circuit value and
-   * the pop/shift empty answer both need it. */
+  /** The undefined arm's index, or -1: does this union have one? Not the tag
+   * of a box holding undefined, which is the same in every union (unions.ts's
+   * header; boxTag, undefGlobal). */
   undefinedArmTag(unionId: string): number {
     return this.unionDef(unionId).arms.findIndex((a) => a.kind === "undefinedT");
   },
@@ -137,6 +150,7 @@ export const unionsArmsPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitArmBox: (typeof unionsArmsPart)["emitArmBox"];
+    emitSlotBox: (typeof unionsArmsPart)["emitSlotBox"];
     unionDef: (typeof unionsArmsPart)["unionDef"];
     unionArmStruct: (typeof unionsArmsPart)["unionArmStruct"];
     unionArmReps: (typeof unionsArmsPart)["unionArmReps"];

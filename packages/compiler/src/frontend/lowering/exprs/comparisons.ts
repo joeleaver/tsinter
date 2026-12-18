@@ -52,8 +52,8 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
         };
         return { kind: "logical", op: negated ? "||" : "&&", left: evalOnce, right: answer, type: BOOL, loc };
       }
-      // Unit U (SEMANTICS.md S119): an undefined-armed union can also hold
-      // the reserved-tag undefined (an array's hole) — isUndef tests both.
+      // Unit U (SEMANTICS.md S119): a union's undefined is one box, with or
+      // without an undefined arm, and isUndef is its test.
       if (unit.unit === "undefined") return isUndefExpr(other, negated, loc);
       return {
         kind: "unionIsTag",
@@ -103,7 +103,9 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     if (droppableStatic(other)) return lit;
     let evalOnce: IrExpr | null = null;
     const k = other.type.kind;
-    if (k === "bool") evalOnce = other;
+    // A boolean slot's undefined (S119) is not a real boolean: `&&` would
+    // answer it, so the operand rides its undefined test instead.
+    if (k === "bool") evalOnce = mayHoldSlotUndef(other) ? isUndefExpr(other, false, loc) : other;
     else if (k === "f64" || k === "string" || REF_TRUTHY_KINDS.has(k)) evalOnce = { kind: "toBool", operand: other, type: BOOL, loc };
     else if (k === "dyn") evalOnce = { kind: "dynTest", test: "truthy", value: other, type: BOOL, loc };
     else if (k === "jsval") evalOnce = { kind: "jsOp", op: "truthy", args: [other], type: BOOL, loc };

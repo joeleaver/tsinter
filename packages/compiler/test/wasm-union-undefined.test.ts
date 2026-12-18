@@ -143,6 +143,21 @@ const h = (x: R | Q | undefined): R | Q => x!; t(() => h(undefined).v); t(() => 
 const w = async (x: R | Q | undefined): Promise<void> => { try { console.log((await Promise.resolve(x!)).v); } catch (e) { console.log((e as Error).message); } }; void w(undefined);`,
   },
   {
+    // The checker drops null and undefined from a `let` on assignment, and the
+    // value comes to hold one all the same: the element was missing, or a
+    // closure assigned it since. `.v` is a number on one arm, a string on the other.
+    id: "member-narrowed-since",
+    src: `const u = (x: R | Q | undefined, i: number): unknown => { x = m[i]!; return x.v; }; for (const i of [0, 1, 9]) t(() => u(undefined, i));
+const n = (x: R | Q | null, i: number): unknown => { x = m[i]!; return x.v; }; for (const i of [0, 1, 9]) t(() => n(null, i));
+t(() => { let x: R | Q | undefined = m[0]!; const clear = (): void => { x = undefined; }; clear(); return x.v; });
+t(() => { let x: R | Q | null = m[1]!; const clear = (): void => { x = null; }; clear(); return x.v; });
+t(() => { let x: R | Q | null | undefined = m[1]!; const clear = (): void => { x = null; }; clear(); return x.v; });
+t(() => { let x: R | Q | null | undefined = m[1]!; const clear = (): void => { x = undefined; }; clear(); return x['v']; });
+type W = { [k: string]: string }; type Z = { [k: string]: number }; const w: W = { a: 'x' }, z: Z = { a: 4 };
+const key = (s: string): string => s + '', wz: (W | Z)[] = [w, z];
+for (const to of [w, z, null, undefined]) t(() => { let x: W | Z | null | undefined = wz[0]!; const set = (): void => { x = to; }; set(); return x[key('a')]; });`,
+  },
+  {
     id: "member-chain-longer",
     src: `type D = { v: number } | { v: string }; type N = { b: D | null }; type O = { b?: { c: D } };
 for (const a of [undefined, { b: null }, { b: { v: 1 } }] as (N | undefined)[]) { t(() => a?.b!.v); t(() => (a?.b!).v); }
