@@ -3,6 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { v8ForOfMessage } from "../calls/v8-spelling.js";
 import { dynWalk, lowerGuardedWalk } from "./dynamic-walk.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { forOfVarTarget } from "./hoisting.js";
@@ -39,27 +40,12 @@ import { forOfVarTarget } from "./hoisting.js";
    * generators/Maps/Sets step exactly once like Node; every other kind
    * throws V8's not-iterable TypeError, the identifier spelling when the
    * head has one), and the loop binds each element as a dyn value. */
-  /** V8's for-of CallPrinter spellings: named sources (identifiers and
-   * plain property chains) read "<src> is not iterable", call heads with a
-   * nameable callee "<callee> is not a function or its return value is not
-   * iterable"; everything else keeps the runtime kind wording (""). The
-   * runtime uses the spelling VERBATIM when non-empty. */
+  /** V8's text for a for...of over `head` that is not iterable
+   * (v8ForOfMessage); "" where V8 describes the value instead, or where the
+   * head is not rendered (SEMANTICS.md S017): the runtime's kind wording.
+   * The runtime uses the spelling VERBATIM when non-empty. */
   function forOfSpelling(head: ts.Expression): string {
-    const headText = (e: ts.Expression): string | null => {
-      if (ts.isIdentifier(e)) return e.text;
-      if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && ts.isIdentifier(e.name)) {
-        const base = headText(e.expression);
-        return base !== null ? `${base}.${e.name.text}` : null;
-      }
-      return null;
-    };
-    const headName = headText(head);
-    const calleeName = ts.isCallExpression(head) ? headText(head.expression) : null;
-    return headName !== null
-      ? `${headName} is not iterable`
-      : calleeName !== null
-        ? `${calleeName} is not a function or its return value is not iterable`
-        : "";
+    return v8ForOfMessage(head) ?? "";
   }
 
   export function lowerForOfDyn(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr, labels?: string[], arrayEntries = false): IrStmt {

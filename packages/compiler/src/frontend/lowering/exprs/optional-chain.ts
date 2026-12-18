@@ -124,12 +124,13 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
  * link's own, which throws, and nothing in the value tells them apart: the
  * read must be lowered as the chain's tail (lowerOptionalChain). A read of
  * a dynamic value whose tail lowerDynChainTail does not take answers
- * undefined for undefined instead. False inside the guard of a chain being
- * lowered, whose test has passed. */
+ * undefined for undefined instead. A chain being lowered marks its own
+ * step handled; the receiver it binds needs no test of its own here: its
+ * union narrows to the one non-unit arm, and a dynamic one the guard
+ * proved non-nullish reads the same either way. */
 export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
   let cur: ts.Expression = recv;
   for (;;) {
-    if (L.chainRecvByNode.has(cur)) return false;
     if (ts.isNonNullExpression(cur)) {
       cur = cur.expression;
     } else if (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur) || ts.isCallExpression(cur)) {

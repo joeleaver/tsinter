@@ -2065,15 +2065,16 @@ test("S016 (GH #214 H2): Object.assign onto an array writes index keys through; 
   );
 });
 
-test("S017: for-of over a COMPUTED member names the value, not the source", async () => {
-  // V8 renders the source expression in a for-of head whenever it can.
-  // The lowering supplies that spelling for an identifier and a DOTTED
-  // member — both exact below — but not for a computed access, where the
-  // message falls back to the value's kind. Node's answers for the two
-  // divergent lines are "arr[0] is not iterable" and "o[k] is not
-  // iterable". DESTRUCTURING position is not affected: V8 itself uses the
-  // kind wording for any member access there, which the last two lines
-  // pin as agreeing.
+test("S017: for-of over a source V8 prints but the lowering does not names the value", async () => {
+  // V8 renders the source expression in a for-of head whenever it can, and
+  // so does the lowering (calls/v8-spelling.ts, GH #734): computed and
+  // literal keys, parentheses and casts all read as in Node below. What it
+  // does not render (an assignment, a non-empty object literal, among
+  // others) falls back to the value's kind: Node's answers for the two
+  // divergent lines are "x is not iterable" and "{(intermediate
+  // value)}.q is not iterable". DESTRUCTURING position is not affected: V8
+  // itself uses the kind wording for any member access there, which the
+  // last two lines pin as agreeing.
   const res = await buildWasm(
     "dyn-iter-spelling.js",
     [
@@ -2082,10 +2083,15 @@ test("S017: for-of over a COMPUTED member names the value, not the source", asyn
       "const o = JSON.parse('{\"p\":5}');",
       "const n5 = JSON.parse('5');",
       "const k = 'p';",
+      "let x;",
       "try { for (const v of arr[0]) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
       "try { for (const v of o[k]) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
+      "try { for (const v of o['p']) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
+      "try { for (const v of (n5)) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
       "try { for (const v of o.p) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
       "try { for (const v of n5) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
+      "try { for (const v of (x = n5)) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
+      "try { for (const v of { q: n5 }.q) { } } catch (e) { console.log(/** @type {Error} */ (e).message); }",
       "try { const [z] = arr[0]; } catch (e) { console.log(/** @type {Error} */ (e).message); }",
       "try { const [z] = n5; } catch (e) { console.log(/** @type {Error} */ (e).message); }",
       "",
@@ -2095,10 +2101,14 @@ test("S017: for-of over a COMPUTED member names the value, not the source", asyn
   const { stdout } = await runWasm(res.binaryPath);
   expect(stdout.toString("utf8")).toBe(
     [
-      "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // Node: arr[0] is not iterable
-      "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // Node: o[k] is not iterable
+      "arr[0] is not iterable", // exact
+      "o[k] is not iterable", // exact
       "o.p is not iterable", // exact
       "n5 is not iterable", // exact
+      "o.p is not iterable", // exact
+      "n5 is not iterable", // exact
+      "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // Node: x is not iterable
+      "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // Node: {(intermediate value)}.q is not iterable
       "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // exact
       "n5 is not iterable", // exact
       "",

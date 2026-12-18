@@ -6,6 +6,7 @@ import { lowerForOfGenerator } from "../lower-generators.js";
 import { classGenIteratorOf, classGenIteratorOpenCall, genIterableOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { v8ForOfMessage } from "../calls/v8-spelling.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
@@ -32,8 +33,9 @@ import { numericIteratorSourceOf } from "./var-statement.js";
    * array slot that may hold its undefined throws Node's catchable
    * `TypeError: <xs> is not iterable` (V8's spelling of the iterable) ahead
    * of the loop. Checked when the iterable is a side-effect-free read
-   * (a binding, a member or literal-index chain of one), lowered once more
-   * for the test; anything else meets the backend's named fence. */
+   * (a binding, a member, element or optional chain of one, keyed by
+   * literals, bindings and arithmetic over them), lowered once more for the
+   * test; anything else meets the backend's named fence. */
   export function lowerForOf(L: Lowerer, stmt: ts.ForOfStatement): IrStmt {
     if (stmt.awaitModifier) return lowerForOfImpl(L, stmt);
     const mapped = L.mapTypeOf(L.typeOf(stmt.expression));
@@ -41,17 +43,29 @@ import { numericIteratorSourceOf } from "./var-statement.js";
     // Arrays, and (Step 2B) tuples, whose positions the loop walks.
     const tuple = mapped?.kind === "record" && L.shapes.get(mapped.shapeId)?.tuple === true;
     if (k !== "array" && !tuple) return lowerForOfImpl(L, stmt); // strings: the desugar checks (notIterableCheck)
+    // Reads, optional ones included, keyed by literals, bindings and
+    // arithmetic over them (`xs[i + 1]`): evaluating one twice is
+    // evaluating it once.
     const pureSyntax = (n: ts.Expression): boolean => {
       while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n)) n = n.expression;
       if (ts.isIdentifier(n) || n.kind === ts.SyntaxKind.ThisKeyword) return true;
-      if (ts.isPropertyAccessExpression(n)) return !n.questionDotToken && pureSyntax(n.expression);
-      if (ts.isElementAccessExpression(n)) {
-        return !n.questionDotToken && pureSyntax(n.expression) && (ts.isNumericLiteral(n.argumentExpression) || ts.isIdentifier(n.argumentExpression));
-      }
+      if (ts.isPropertyAccessExpression(n)) return pureSyntax(n.expression);
+      if (ts.isElementAccessExpression(n)) return pureSyntax(n.expression) && pureKey(n.argumentExpression);
       return false;
     };
-    const spelling = iterableSpelling(stmt.expression);
-    if (!pureSyntax(stmt.expression) || spelling === null) return lowerForOfImpl(L, stmt);
+    const pureKey = (n: ts.Expression): boolean => {
+      while (ts.isParenthesizedExpression(n)) n = n.expression;
+      if (ts.isNumericLiteral(n) || ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) return true;
+      if (ts.isBinaryExpression(n)) {
+        const op = n.operatorToken.kind;
+        const arith = op === ts.SyntaxKind.PlusToken || op === ts.SyntaxKind.MinusToken || op === ts.SyntaxKind.AsteriskToken ||
+          op === ts.SyntaxKind.SlashToken || op === ts.SyntaxKind.PercentToken;
+        return arith && pureKey(n.left) && pureKey(n.right);
+      }
+      if (ts.isPrefixUnaryExpression(n)) return n.operator === ts.SyntaxKind.MinusToken && pureKey(n.operand);
+      return pureSyntax(n);
+    };
+    if (!pureSyntax(stmt.expression) || v8ForOfMessage(stmt.expression) === null) return lowerForOfImpl(L, stmt);
     const probe = L.lowerExpr(stmt.expression);
     if (!mayHoldSlotUndef(probe) || (probe.type.kind !== "array" && probe.type.kind !== "record")) return lowerForOfImpl(L, stmt);
     const check = notIterableCheck(probe, stmt.expression, locOf(stmt.expression));
@@ -60,25 +74,19 @@ import { numericIteratorSourceOf } from "./var-statement.js";
   }
 
   /** Unit U: `if (x === undefined) throw TypeError(<V8's for-of text>)` for
-   * the evaluated iterable `x` of source `src` — "<x> is not iterable"
-   * (identifier, member and literal-index chains), "<f> is not a function
-   * or its return value is not iterable" (an identifier-callee call), a
-   * named fence otherwise. */
+   * the evaluated iterable `x` of source `src` — V8's text for that head
+   * (v8ForOfMessage: "<x> is not iterable", "<f> is not a function or its
+   * return value is not iterable", or the value's own description where V8
+   * prints no source), a named fence where the head is not rendered. */
   export function notIterableCheck(x: IrExpr, src: ts.Expression, loc: SrcLoc): IrStmt {
     return { kind: "if", cond: { kind: "isUndef", operand: x, type: BOOL, loc }, then: [notIterableThrow(src, loc)], else_: null, loc };
   }
 
-  /** notIterableCheck's throw (or named fence) for the source `src`. */
+  /** notIterableCheck's throw (or named fence) for the source `src`, whose
+   * value is undefined. */
   export function notIterableThrow(src: ts.Expression, loc: SrcLoc): IrStmt {
-    let n = src;
-    while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n)) n = n.expression;
-    const spelled = iterableSpelling(n);
-    const text =
-      spelled !== null
-        ? `${spelled} is not iterable`
-        : ts.isCallExpression(n) && ts.isIdentifier(n.expression)
-          ? `${n.expression.text} is not a function or its return value is not iterable`
-          : null;
+    const spelled = v8ForOfMessage(src);
+    const text = spelled === "" ? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" : spelled;
     return text !== null
       ? {
           kind: "throw",
@@ -97,27 +105,6 @@ import { numericIteratorSourceOf } from "./var-statement.js";
           message: "for...of over a value holding undefined (Node throws a catchable TypeError: <the iterable> is not iterable — SEMANTICS.md S119 (a))",
           loc,
         };
-  }
-
-  /** V8's spelling of a simple iterable in "<x> is not iterable" — an
-   * identifier, `this`, member and literal/identifier-index chains of
-   * those; null for anything else. */
-  function iterableSpelling(e: ts.Expression): string | null {
-    let n = e;
-    while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n)) n = n.expression;
-    if (ts.isIdentifier(n)) return n.text;
-    if (n.kind === ts.SyntaxKind.ThisKeyword) return "this";
-    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.name)) {
-      const b = iterableSpelling(n.expression);
-      return b === null ? null : `${b}.${n.name.text}`;
-    }
-    if (ts.isElementAccessExpression(n)) {
-      const b = iterableSpelling(n.expression);
-      const a = n.argumentExpression;
-      const k = ts.isNumericLiteral(a) ? a.getText() : ts.isIdentifier(a) ? a.text : null;
-      return b === null || k === null ? null : `${b}[${k}]`;
-    }
-    return null;
   }
 
   function lowerForOfImpl(L: Lowerer, stmt: ts.ForOfStatement): IrStmt {
