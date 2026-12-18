@@ -1344,6 +1344,9 @@ export const CLAIM_FLOOR: readonly string[] = [
   "3214-parse-int-js-conversions.js",
   // GH #665: Object.is where an operand is undefined or null only at run time.
   "3263-object-is-runtime-undefined.ts",
+  // GH #713: a compiled function stored on the global object hands its
+  // array or record result back through its declaration as the same object.
+  "3268-ambient-call-array-result.ts",
   // GH #725: functions with a rest parameter as values, called directly,
   // through values and from dynamic code with any number of arguments.
   "3269-rest-function-values.ts",

@@ -143,7 +143,7 @@ export const jsOpCallsPart = {
             // a function").
             const tagCall = e.args[1]?.kind === "jsOp" && e.args[1].op === "tplStrings";
             this.pushStrLit(e.spelling ?? (tagCall ? this.islandCalleeSpelling(e.args[0]!) : "value"));
-            code.call(this.dyn.callFn());
+            this.emitAskingView(code, e.viewResult, fn, () => code.call(this.dyn.callFn()));
             if (bracket) code.call(this.dyn.thisPop());
             if (recvT >= 0) this.releaseScratch(this.dyn.dynRef(), recvT);
             this.emitPendingCheck();

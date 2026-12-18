@@ -1,0 +1,66 @@
+{
+  "profile_format": 2,
+  "emission": "wasm",
+  "exports": {
+    "read": {
+      "params": [
+        [
+          "idx",
+          "f64"
+        ],
+        [
+          "width",
+          "f64"
+        ]
+      ],
+      "result": "string"
+    },
+    "sum": {
+      "params": [
+        [
+          "idx",
+          "f64"
+        ]
+      ],
+      "result": "f64"
+    },
+    "bump": {
+      "params": [
+        [
+          "idx",
+          "f64"
+        ]
+      ],
+      "result": "string"
+    }
+  },
+  "imports": {
+    "pw": {
+      "give_f64": {
+        "params": [
+          [
+            "k",
+            "u32"
+          ]
+        ],
+        "result": "f64"
+      },
+      "report": {
+        "params": [
+          [
+            "code",
+            "u32"
+          ],
+          [
+            "text",
+            "string"
+          ]
+        ]
+      }
+    }
+  },
+  "report": {
+    "module": "pw",
+    "name": "report"
+  }
+}
