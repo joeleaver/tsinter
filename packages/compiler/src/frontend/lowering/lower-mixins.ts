@@ -34,6 +34,7 @@
  * statics-bearing mixin classes outside a plain top-level statement
  * (their declaration-time code must run exactly where the call
  * evaluates). */
+import { unprovenMemberNames } from "./classes/statics.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
@@ -473,7 +474,7 @@ function instantiateMixinCall(L: Lowerer, call: ts.CallExpression, shape: MixinF
   // (before the statement; every allowed shape evaluates nothing
   // observable ahead of the call). Anything subtler is a named fence,
   // never a reordering.
-  if (info.staticFields.length > 0 || (info.staticBlocks?.length ?? 0) > 0) {
+  if (info.staticFields.length > 0 || (info.staticBlocks?.length ?? 0) > 0 || unprovenMemberNames(L, info).length > 0) {
     const holder = staticsEvalStatementOf(call);
     if (!holder) {
       L.unsupported(

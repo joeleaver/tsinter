@@ -1,5 +1,6 @@
 /* Destructuring assignments: the entries and the object-pattern walk
  * (destructuringAssignInto). */
+import { guardPatternKey, patternKeyText, patternRead } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { classInstanceRestValue, noteRecordRest } from "../class-rest.js";
@@ -153,7 +154,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
               ? { kind: "jsOp", op: "getProp", name: piece.field, args: [tmpRef()], type: JSVAL, loc: locOf(prop) }
               : {
                   kind: "dynKeyGet",
-                  key: { kind: "strLit", value: piece.field, type: STRING, loc: locOf(prop) },
+                  key: ts.isPropertyAssignment(prop) ? patternKeyText(L, prop.name, piece.field) : { kind: "strLit", value: piece.field, type: STRING, loc: locOf(prop) },
                   value: tmpRef(),
                   type: DYN,
                   loc: locOf(prop),
@@ -233,6 +234,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
             if (folded === null) {
               L.unsupported("SC1031", prop, "destructuring assignment with computed keys that do not fold to one property name");
             }
+            guardPatternKey(L, prop.name, folded, out);
             fieldName = folded;
             bindTo = prop.initializer;
             if (ts.isBinaryExpression(bindTo) && bindTo.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
@@ -332,6 +334,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
           if (folded === null) {
             L.unsupported("SC1031", prop, "destructuring assignment with computed keys that do not fold to one property name");
           }
+          guardPatternKey(L, prop.name, folded, out);
           fieldName = folded;
           bindTo = prop.initializer;
           // `({ length: n = 3 } = s)`: the default is dead (length always
@@ -391,6 +394,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
     const srcType = init.type;
     const shape = L.shapes.get(srcType.shapeId);
     if (!shape) throw new Error(`lowerer bug: destructuring unknown shape ${srcType.shapeId}`);
+    const hasRest = target.properties.some((p) => ts.isSpreadAssignment(p));
     for (const prop of target.properties) {
       // Shorthand `{ a }` assigns local a from field a; `{ a: x }` assigns
       // x from field a (a PropertyAssignment whose initializer is the
@@ -465,6 +469,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         if (folded === null) {
           L.unsupported("SC1031", prop, "destructuring assignment with computed keys that do not fold to one property name");
         }
+        if (!shape.fields.some((f) => f.name === folded)) guardPatternKey(L, prop.name, folded, out);
         fieldName = folded;
         bindTo = prop.initializer;
         // `{ a: x = 1 }`: the renamed target with a default parses as the
@@ -499,6 +504,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
             type: fieldT,
             loc: locOf(prop),
           };
+          v = patternRead(L, prop.name, fieldName, v, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shape, hasRest, out);
           if (dflt && targetT) v = undefArmDefault(L, prop, dflt, v, targetT, out);
           return v;
         });
@@ -544,6 +550,7 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         type: fieldType,
         loc: locOf(prop),
       };
+      value = patternRead(L, prop.name, fieldName, value, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shape, hasRest, out);
       // `{ x = 1 }`: the default fires exactly when the field holds the
       // undefined arm (JS's rule), against the TARGET binding's own type.
       if (dfltInit) value = undefArmDefault(L, prop, dfltInit, value, targetBinding.type, out);

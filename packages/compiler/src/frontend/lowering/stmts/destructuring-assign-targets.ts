@@ -1,5 +1,6 @@
 /* Destructuring-assignment targets: one target, one object-pattern
  * piece, and the array-pattern walk. */
+import { unprovenName } from "../exprs/literal-key.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -150,6 +151,7 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
           L.unsupported("SC1031", prop, "destructuring assignment with computed keys that do not fold to one property name");
         }
       }
+      else if (islandSource && unprovenName(L, prop.name, folded)) keyExpr = prop.name.expression;
       fieldName = folded ?? "";
       bindTo = prop.initializer;
       // `{ a: x = 1 }` parses as the assignment `x = 1` in the target slot.

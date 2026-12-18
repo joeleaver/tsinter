@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3244-literal-key-stale-writes.ts"
+ ],
+ "diags": []
+}

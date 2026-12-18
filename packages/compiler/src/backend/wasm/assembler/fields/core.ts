@@ -87,6 +87,8 @@ export class AssemblerCoreState extends AssemblerConstructed {
   reportUncaughtFunc: number | null = null;
   renderUncaughtFunc: number | null = null;
   fenceFatalFunc: number | null = null;
+  fenceAtFunc: number | null = null;
+  fencedGlobal: number | null = null;
   throwDynFunc: number | null = null;
   /** thrown-lift.ts: the reachable throws' lifters, once asked; the
    * %w.exc.lift helper; each lifter's thunk. */

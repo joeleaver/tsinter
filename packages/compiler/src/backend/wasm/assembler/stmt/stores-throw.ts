@@ -216,6 +216,13 @@ export const stmtStoresThrowPart = {
         // GH #86: every other code is a JS deferred fence — it ENDS the
         // program (its rendered diagnostic on stderr, then the trap); no
         // user code can catch it.
+        if (s.line !== undefined) {
+          // A shared helper's fence: the line it names is its caller's
+          // (IR runtimeFence.line).
+          const line = s.line;
+          this.emitFenceFatalAt(s.message, s.code, s.loc.file, () => this.walkExpr(line));
+          return;
+        }
         this.emitFenceFatalLit(s.message);
         return;
 
