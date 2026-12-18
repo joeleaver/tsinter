@@ -255,6 +255,18 @@ The sharded tiers run the suite in two steps per shard: file-sharded (vitest
 `CASE_SHARDED`. A file must never go through both, or two thirds of its cases
 silently never run; the shard-list guard keeps the lists complete.
 
+### The narrowing tables
+
+A PR whose change moves rows of `tests/narrowing/tables/` records only those
+rows: `pnpm narrowing run --changed > run.log` (or `--name <program>` for each
+program whose result it moves), then `pnpm narrowing record run.log`. That run
+takes seconds to minutes, not the 45-minute sweep of all 26,980 programs.
+`record` refuses a log that did not complete, a timeout, a mute or a new
+crash, and keeps every other row as it was. The whole tables keep a full sweep
+(`pnpm narrowing gate`) on `develop`: weekly and after a merge that moves rows,
+run by the master session on nico until a scheduled workflow does it. Details:
+[tests/narrowing/README.md](tests/narrowing/README.md).
+
 ### nico and `gate.sh`
 
 Heavy local runs still go to nico-top through `tsinter-tools/nico.sh`, never

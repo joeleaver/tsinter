@@ -2,6 +2,7 @@
  * drains, and forEach. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteDropped } from "../thenables/dropped-arguments.js";
 import {
   BOOL,
   DYN,
@@ -391,7 +392,7 @@ const MAP_ITER_METHODS = new Set(["keys", "values", "entries"]);
     }
     visitBody.push({
       kind: "exprStmt",
-      expr: { kind: "callValue", callee: ref("f.0", fnT), args: callArgs, type: fnRet, loc },
+      expr: noteDropped({ kind: "callValue", callee: ref("f.0", fnT), args: callArgs, type: fnRet, loc }, iter("iterValue", [ref("i.0", F64)], mapT.value)),
       loc,
     });
     const loop: IrStmt = {

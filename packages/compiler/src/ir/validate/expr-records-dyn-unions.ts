@@ -170,6 +170,19 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (e.word !== undefined && (!Number.isInteger(e.word) || e.word < 1)) err(`typedDefined word ${e.word}: a spill word is >= 1`, e.loc);
         break;
       }
+      case "copyOrigin": {
+        checkExpr(e.value);
+        const isObject = (t: IrType): boolean => t.kind === "record" || t.kind === "object";
+        if (!isObject(e.value.type)) err(`copyOrigin on a ${e.value.type.kind} value: only a record or a class instance is a copy (SEMANTICS.md S083)`, e.loc);
+        if (!Number.isInteger(e.n) || e.n < 1) err(`copyOrigin source ${e.n}: sources count from 1`, e.loc);
+        if ((e.op === "set") !== (e.origin !== undefined)) err(`copyOrigin ${e.op}: only \`set\` has an original`, e.loc);
+        if (e.origin) {
+          checkExpr(e.origin);
+          if (!isObject(e.origin.type)) err(`copyOrigin of a ${e.origin.type.kind} original`, e.loc);
+        }
+        if (e.op === "get" ? !isObject(e.type) : e.type.kind !== (e.op === "set" ? "void" : "bool")) err(`copyOrigin ${e.op} of type ${e.type.kind}`, e.loc);
+        break;
+      }
       case "recordProto": {
         checkExpr(e.value);
         if (!undefSlots) err("recordProto outside an undefSlots module (SEMANTICS.md S161)", e.loc);
@@ -471,8 +484,9 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         }
         // Per-arm answerability: the frontend joined the answers into
         // e.type — every arm must surface as it (equal or one of its arms),
-        // unit arms need the undefined arm, and non-record/non-array/
-        // non-unit arms have no keyed read at all. Number keys read ARRAY
+        // a unit arm throws but keeps undefined in the join (the frontend's
+        // type rule), and non-record/non-array/non-unit arms have no keyed
+        // read at all. Number keys read ARRAY
         // arms; string keys read RECORD arms.
         const resultUnion = e.type.kind === "union" ? unions.get(e.type.unionId) : undefined;
         const surfaces = (t: IrType): boolean =>

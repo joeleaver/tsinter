@@ -242,9 +242,21 @@ export const exprJsExitUndefPart = {
         const d = this.acquireScratch(dynRef);
         this.walkExpr(e.value);
         code.localSet(d);
-        this.dyn.isView(code, (c) => c.localGet(d));
+        // A promise is held as itself (its box's payload), never as a view:
+        // a promise<void> slot reads no payload, so any promise fits it.
+        const promise = e.type.kind === "promise";
+        if (promise) {
+          code.localGet(d);
+          code.structGet(this.dyn.dynT(), DYN_KIND);
+          code.i32Const(DK.PROMISE);
+          code.i32Eq();
+        } else {
+          this.dyn.isView(code, (c) => c.localGet(d));
+        }
         this.openIfResult(I32);
-        if (e.classTest === true) {
+        if (promise) {
+          code.i32Const(1);
+        } else if (e.classTest === true) {
           // A class-instance view: its instance's run-time class decides
           // (emitViewOfClassTest), never its struct type.
           if (e.type.kind !== "object") throw new Error("wasm emitter bug: a class jsUnview into a non-class slot");
@@ -258,7 +270,12 @@ export const exprJsExitUndefPart = {
         code.i32Const(0);
         this.close();
         this.openIfResult(vt);
-        this.dyn.viewField(code, (c) => c.localGet(d), VIEW_TOKEN);
+        if (!promise) {
+          this.dyn.viewField(code, (c) => c.localGet(d), VIEW_TOKEN);
+        } else {
+          code.localGet(d);
+          code.structGet(this.dyn.dynT(), DYN_REF);
+        }
         code.refCast(vt.typeIndex);
         code.else_();
         // Unit U (SEMANTICS.md S119): the typed slot holds undefined.
@@ -296,6 +313,13 @@ export const exprJsExitUndefPart = {
         this.emitPendingCheck();
         return;
       }
+
+      case "jsHoldsPromise":
+        this.walkExpr(e.value);
+        code.structGet(this.dyn.dynT(), DYN_KIND);
+        code.i32Const(DK.PROMISE);
+        code.i32Eq();
+        return;
 
       case "jsViewOfClass": {
         // A class-instance view (class-views.ts) whose instance is a

@@ -105,6 +105,7 @@ export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   awaitExpr: ["value"],
   awaitUnionExpr: ["value"],
   newPromise: ["executor"],
+  asyncDelegate: ["executor"],
   // `yield e` — a suspension ROOT (isSuspensionNode above), same as
   // awaitExpr; this entry only matters for a yield NESTED under another
   // hoistable position (mirrors "an await under an await"), since a root

@@ -45,7 +45,7 @@ export const undefReceiverThrowsPart = {
     if (member === "\0") {
       // a string index read with a run-time index (the lowerer bound it, so
       // this reads it again): Node's text names the index
-      this.walkExpr((e as WExpr & { args: WExpr[] }).args[0]!);
+      this.walkExpr((e as unknown as { args: WExpr[] }).args[0]!);
       code.call(this.undefIndexThrowHelper());
       this.emitUnwind();
     } else {
@@ -68,30 +68,21 @@ export const undefReceiverThrowsPart = {
   },
 
   /** The cold end of a member read's tag chain over a union: the value is
-   * at no arm, so it is the slot's undefined (S119), and the read of `key`
-   * (a name, or the local holding a run-time one) throws Node's TypeError;
-   * a trap where the receiver is proven present (a corrupted tag). */
+   * at no arm with members, so it is the slot's undefined (S119), and the
+   * read of `key` throws Node's TypeError; a trap where the receiver is
+   * proven present (a corrupted tag). */
   emitNoArmRead(value: WExpr, key: string | { local: number }): void {
-    const code = this.fn.code;
-    if (!this.undefSlots || this.recvProven(value)) code.unreachable();
-    else if (typeof key === "string") this.emitUndefReadThrow(key);
-    else {
-      code.localGet(key.local);
-      code.call(this.undefKeyThrowHelper("undefined"));
-      this.emitUnwind();
-    }
+    if (!this.undefSlots || this.recvProven(value)) this.fn.code.unreachable();
+    else this.emitNullishReadThrow(key, "undefined");
   },
 
-  /** The same for a value at its null arm, which the checker took for
-   * narrowed away (a closure assigned it since). */
-  emitNullRead(key: string | { local: number }): void {
-    if (typeof key === "string") {
-      this.emitUndefReadThrow(key, "null");
-      return;
-    }
+  /** Node's TypeError for a read of `key` (a name, or the local holding a
+   * run-time one) on `what`. */
+  emitNullishReadThrow(key: string | { local: number }, what: "undefined" | "null"): void {
+    if (typeof key === "string") return this.emitUndefReadThrow(key, what);
     const code = this.fn.code;
     code.localGet(key.local);
-    code.call(this.undefKeyThrowHelper("null"));
+    code.call(this.undefKeyThrowHelper(what));
     this.emitUnwind();
   },
 
@@ -197,9 +188,9 @@ declare module "../../emitter.js" {
     emitMarkedRecvCheck: (typeof undefReceiverThrowsPart)["emitMarkedRecvCheck"];
     emitUndefReadThrow: (typeof undefReceiverThrowsPart)["emitUndefReadThrow"];
     emitNoArmRead: (typeof undefReceiverThrowsPart)["emitNoArmRead"];
+    emitNullishReadThrow: (typeof undefReceiverThrowsPart)["emitNullishReadThrow"];
     undefThunk: (typeof undefReceiverThrowsPart)["undefThunk"];
     undefIndexThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexThrowHelper"];
-    emitNullRead: (typeof undefReceiverThrowsPart)["emitNullRead"];
     undefKeyThrowHelper: (typeof undefReceiverThrowsPart)["undefKeyThrowHelper"];
     recvProven: (typeof undefReceiverThrowsPart)["recvProven"];
     emitUndefRecvFence: (typeof undefReceiverThrowsPart)["emitUndefRecvFence"];

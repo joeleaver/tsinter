@@ -24,7 +24,11 @@ export const promiseRacePart = {
     // (boards #176/#184), so it copies through the dyn view in a gated
     // module — its own reaction, never the typed race's raw "copy".
     if (!bridge && typeEquals(from, to) && (from.kind === "jsval" || from.kind === "dyn")) return this.dynCopyRxFn();
-    const key = typeEquals(from, to) ? "copy" : `${typeKey(from)}=>${typeKey(to)}`;
+    // JavaScript resolves the result with the entry's value, which may have
+    // a `then` by now (promise/settle-check.ts).
+    const same = typeEquals(from, to);
+    const asks = !bridge && same && this.settleCheckOf(to, loc) !== null;
+    const key = !same || asks ? `${typeKey(from)}=>${typeKey(to)}` : "copy";
     // INC-27 U4: who shares the "copy" reaction decides its body at
     // finalizeDynProm — a typed same-type Promise.race must copy raw, a dyn
     // bridge in a module that boxes typed promises must convert.
@@ -39,6 +43,8 @@ export const promiseRacePart = {
     let adapt: ((c: Code, src: number) => void) | null = null;
     if (key === "copy") {
       adapt = null; // the settleFrom path below
+    } else if (same) {
+      adapt = null; // the same, the value asked first
     } else if (to.kind !== "union") {
       // The frontend fences entries to the result type, one of its arms,
       // or a sub-union of it — all three need a union result.
@@ -86,7 +92,21 @@ export const promiseRacePart = {
     c.localGet(E);
     c.structGet(entryT, RACEE_SRC);
     c.localSet(SRC);
-    if (adapt === null) {
+    if (asks) {
+      c.localGet(SRC);
+      c.structGet(promT, PROM_STATE);
+      c.i32Const(1);
+      c.i32Eq();
+      c.ifVoid();
+      this.pushSettled(c, to, () => {
+        if (!this.emitSettledPayload(c, from, () => c.localGet(SRC), "intrinsic:promise.race:adapt", loc)) c.unreachable();
+      }, loc);
+      c.drop();
+      c.end();
+      c.localGet(DST);
+      c.localGet(SRC);
+      c.call(this.proms.settleFrom());
+    } else if (adapt === null) {
       // Same inner type: the whole outcome moves across unread, state
       // included, so one call serves both fulfilment and rejection.
       c.localGet(DST);
@@ -112,7 +132,8 @@ export const promiseRacePart = {
       c.localGet(DST);
       c.i32Const(EXC_REF);
       c.f64Const(0);
-      adapt(c, SRC);
+      const value = adapt;
+      this.pushSettled(c, to, () => value(c, SRC), loc);
       c.i32Const(-1);
       c.i32Const(1);
       c.call(this.proms.settle());

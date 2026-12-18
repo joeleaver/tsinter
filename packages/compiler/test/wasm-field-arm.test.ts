@@ -161,7 +161,7 @@ d.lit.addOnce({ name: "a" }, 1);`,
     refused: { code: "SC1090", text: /function crossing into dynamic code with a typed/ },
   },
   {
-    id: "FA-10 a compound write through a key on the arm stops by name (S125 amendment (N))",
+    id: "FA-10 a compound write through a key on the arm stops by name (S125 amendment (N)): the write's key refuses, as the plain write's does",
     src: `interface Field { readonly name: string; readonly comp: number }
 interface Side { addOnce(f: Field, n: number): void }
 const counts: number[] = [0, 0];
@@ -169,7 +169,7 @@ const lit: Side = { addOnce(f, n) { counts[f.comp] += n; } };
 const d: any = { lit };
 d.lit.addOnce({ name: "a", comp: 0 }, 1);
 console.log(counts);`,
-    refused: { code: "SC1090", text: /compound array-element assignment/ },
+    refused: { code: "SC1090", text: /indexing with non-number keys/ },
   },
   {
     id: "FA-11 a tuple read by a key on the arm past its end reads undefined, as in Node",

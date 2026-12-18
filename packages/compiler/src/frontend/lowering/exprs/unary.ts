@@ -5,7 +5,8 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, RUNTIME_ERROR_CLASSES } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigLitOf, lowerBigIncDec, lowerBigUnary, lowerBigUnaryPlus } from "../lower-bigint.js";
-import { symbolFieldTarget } from "./field-target.js";
+import { elementUpdateTarget, lowerElementUpdateValue } from "./element-update.js";
+import { symbolFieldInfo, symbolFieldTarget } from "./field-target.js";
 import { undefRecvGuard } from "./undef-guards.js";
 import { toNumberCanon } from "./undef-values.js";
 
@@ -145,9 +146,13 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
           };
         }
       }
-      // Other field/element receivers need a read-modify-write over a
-      // computed receiver — statement position has that desugar; value
-      // position does not yet. The message names the working forms.
+      // GH #726: an element (`a[i]++`, `--xs[k]`) — the update lowering
+      // (element-update.ts). Record fields and symbol-keyed fields the
+      // form above does not take keep the refusal: statement position has
+      // their desugar; value position does not yet.
+      if (ts.isElementAccessExpression(expr.operand) && !symbolFieldInfo(L, expr.operand) && elementUpdateTarget(expr) !== null) {
+        return lowerElementUpdateValue(L, expr);
+      }
       L.unsupported(
         "SC1045",
         expr,
@@ -184,8 +189,29 @@ export function lowerAnyIncDec(
   prefix: boolean,
 ): IrExpr {
   const loc = locOf(expr);
-  const plus = expr.operator === ts.SyntaxKind.PlusPlusToken;
   const read: IrExpr = { kind: "varRef", localId: target.id, type: target.type, loc };
+  const step = anyIncDecSteps(L, expr, read, expr.operator === ts.SyntaxKind.PlusPlusToken);
+  return {
+    kind: "seqExpr",
+    stmts: [...step.stmts, { kind: "assign", localId: target.id, value: L.coerceInto(expr, step.next, target.type), loc }],
+    result: prefix ? step.next : step.old,
+    type: step.type,
+    loc,
+  };
+}
+
+/** The value half of lowerAnyIncDec over `read` (an 'any' value): the
+ * statements that compute OldValue = ToNumeric(read) and OldValue ± 1 into
+ * hidden locals, and reads of both (`type` is theirs). The caller writes
+ * `next` back — a variable (lowerAnyIncDec) or an element
+ * (element-update.ts). */
+export function anyIncDecSteps(
+  L: Lowerer,
+  expr: ts.PrefixUnaryExpression | ts.PostfixUnaryExpression,
+  read: IrExpr,
+  plus: boolean,
+): { stmts: IrStmt[]; old: IrExpr; next: IrExpr; type: IrType } {
+  const loc = locOf(expr);
   if (L.bigWiden) {
     // ToNumeric through the island: neg(neg(x)) converts once (the inner
     // neg runs the object protocol; the outer one sees a primitive) and
@@ -204,34 +230,31 @@ export function lowerAnyIncDec(
       type: JSVAL,
       loc,
     };
-    const nv = (): IrExpr => ({ kind: "varRef", localId: newT.id, type: JSVAL, loc });
     return {
-      kind: "seqExpr",
       stmts: [
         { kind: "varDecl", localId: oldT.id, init: numeric, loc },
         { kind: "varDecl", localId: newT.id, init: next, loc },
-        { kind: "assign", localId: target.id, value: L.coerceInto(expr, nv(), target.type), loc },
       ],
-      result: prefix ? nv() : old(),
+      old: old(),
+      next: { kind: "varRef", localId: newT.id, type: JSVAL, loc },
       type: JSVAL,
-      loc,
     };
   }
   if (programHoldsBigint(L.program, L.moduleOrder)) {
     L.unsupported("SC1090", expr.operand, "increment/decrement of an 'any' value in a program that holds bigints on this lane");
   }
   const oldT = L.declareHiddenLocal("%anyOld", F64);
+  const newT = L.declareHiddenLocal("%anyNew", F64);
   const old = (): IrExpr => ({ kind: "varRef", localId: oldT.id, type: F64, loc });
   const next: IrExpr = { kind: "bin", op: plus ? "+" : "-", left: old(), right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc };
   const numeric: IrExpr = { kind: "libCall", fn: "dyn.toNumber", args: [asDynOperand(read)], type: F64, loc };
-  const stmts: IrStmt[] = [{ kind: "varDecl", localId: oldT.id, init: numeric, loc }];
-  if (prefix) {
-    const newT = L.declareHiddenLocal("%anyNew", F64);
-    const nv = (): IrExpr => ({ kind: "varRef", localId: newT.id, type: F64, loc });
-    stmts.push({ kind: "varDecl", localId: newT.id, init: next, loc });
-    stmts.push({ kind: "assign", localId: target.id, value: L.coerceInto(expr, nv(), target.type), loc });
-    return { kind: "seqExpr", stmts, result: nv(), type: F64, loc };
-  }
-  stmts.push({ kind: "assign", localId: target.id, value: L.coerceInto(expr, next, target.type), loc });
-  return { kind: "seqExpr", stmts, result: old(), type: F64, loc };
+  return {
+    stmts: [
+      { kind: "varDecl", localId: oldT.id, init: numeric, loc },
+      { kind: "varDecl", localId: newT.id, init: next, loc },
+    ],
+    old: old(),
+    next: { kind: "varRef", localId: newT.id, type: F64, loc },
+    type: F64,
+  };
 }

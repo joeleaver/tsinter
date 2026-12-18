@@ -44,6 +44,7 @@ import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
 import { esFuncNameOf } from "../fn-names.js";
 import { flagProvableBuffer } from "../bytes-view-mark.js";
+import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -380,10 +381,22 @@ export const lwExpectingPart = {
     const expected = this.ctx.returnType;
     const e = this.lowerExpr(node);
     if (expected.kind === "void" && e.kind === "unitLit") return null;
+    const delegated = this.resolvedByThenable(node, e);
+    if (delegated !== null) return delegated;
     if (this.ctx.isAsync && e.type.kind === "promise" && expected.kind !== "promise") {
       return this.coerceInto(node, this.adoptPromise(e), expected);
     }
     return this.coerceInto(node, e, expected);
+  },
+
+  /** `return e` in an async function whose `e` is a thenable: the function's
+   * promise is resolved with it (thenables/settle.ts). Null for any other
+   * value; an object with a `then` of no thenable slot is refused. */
+  resolvedByThenable(node: ts.Expression, e: IrExpr): IrExpr | null {
+    if (!this.ctx.isAsync) return null;
+    const delegated = delegateTo(this, node, e);
+    if (delegated === null && e.type.kind !== "promise") refuseOtherThenable(this, node, this.typeOf(node), e.type, "an async function returning");
+    return delegated;
   },
 
   /** A promise RESOLVING the current async function's own promise (board
@@ -432,13 +445,15 @@ export const lwExpectingPart = {
     const expected = this.ctx.returnType;
     if (expected.kind === "void") {
       let e = this.lowerExpr(node);
+      const delegated = this.resolvedByThenable(node, e);
+      if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
       if (e.kind === "unitLit") return { kind: "return", value: null, loc };
       if (e.type.kind === "void") return { kind: "return", value: e, loc };
       return {
         kind: "block",
         body: [
-          { kind: "exprStmt", expr: e, loc },
+          { kind: "exprStmt", expr: e, gives: true, loc },
           { kind: "return", value: null, loc },
         ],
         loc,
@@ -485,6 +500,7 @@ declare module "../lowerer.js" {
     dynConvertible: (typeof lwExpectingPart)["dynConvertible"];
     lowerReturnValue: (typeof lwExpectingPart)["lowerReturnValue"];
     adoptPromise: (typeof lwExpectingPart)["adoptPromise"];
+    resolvedByThenable: (typeof lwExpectingPart)["resolvedByThenable"];
     lowerReturnStmt: (typeof lwExpectingPart)["lowerReturnStmt"];
     maybeNarrow: (typeof lwExpectingPart)["maybeNarrow"];
     lowerUnitComparison: (typeof lwExpectingPart)["lowerUnitComparison"];

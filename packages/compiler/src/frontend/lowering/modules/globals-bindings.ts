@@ -2,6 +2,7 @@
  * checked-dynamic and handle forms, then the typed registration
  * (modules/globals.ts dispatches here). */
 import * as ts from "../../ts7/adapter.js";
+import { voidVarType } from "../thenables/void-vars.js";
 import type { Lowerer } from "../lowerer.js";
 import { isJsSourceFile } from "../../program.js";
 import { DYN, IrGlobal, JSVAL, canConvertToDyn, isUnitType } from "../../../ir/nodes.js";
@@ -9,7 +10,6 @@ import { dynFallbackType, importCallHandleType, uncheckedOverloadHandleCall } fr
 import { dynArmDecl, dynArmGlobalDecl } from "../dyn-arm.js";
 import { registerSpecGlobal, specGlobalTarget } from "../dyn-arm-spec.js";
 import { isVarDeclared } from "../stmts/hoisting.js";
-import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import {
   untypedContainerNew,
@@ -249,9 +249,7 @@ export function collectTypedBindingGlobal(
   // File-scope unit-only bindings (`var x: undefined`, `const
   // y: void = undefined`) ride the unit-only union, exactly
   // like function-scope locals (lowerVarDecl's rule).
-  if (type.kind === "void" && isUnitOnlyTsType(L.typeOf(nameNode))) {
-    type = unitOnlyUnion(L.unions);
-  }
+  type = voidVarType(L, nameNode, type);
   if (type.kind === "void") L.badType(nameNode, L.typeOf(nameNode));
   // A JS file-scope FUNCTION binding whose unannotated return
   // infers a record (`const wrapped = function () { return
