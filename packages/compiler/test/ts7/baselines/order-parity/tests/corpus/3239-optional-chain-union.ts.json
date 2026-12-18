@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3239-optional-chain-union.ts"
+ ],
+ "diags": []
+}

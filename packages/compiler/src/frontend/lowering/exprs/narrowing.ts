@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checkedBridge } from "../narrowing-checked.js";
+import { owedCheck } from "../narrowing-owed.js";
 import { asDynOperand } from "./unary.js";
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
@@ -16,7 +17,10 @@ import { asDynOperand } from "./unary.js";
    * the same union (unnarrowed use), to a SUB-union (partial narrowing —
    * unrepresentable without a re-tag), or to nothing (`never` in an
    * exhaustive default) leaves the expression union-typed. */
-  export function maybeNarrow(L: Lowerer, expr: IrExpr, node: ts.Node): IrExpr {
+  export function maybeNarrow(L: Lowerer, value: IrExpr, node: ts.Node): IrExpr {
+    // A read owed a check of its whole type (narrowing-owed.ts).
+    const owed = L.narrowingAssert?.owed;
+    const expr = owed?.owes(node) === true ? owedCheck(L, owed, node, value) : value;
     // A checked read every arm of which answers its member (unit N2,
     // narrowing-checked.ts perArmMember): the union, as declared.
     if (L.narrowingAssert?.isRaw(node) === true) return expr;
