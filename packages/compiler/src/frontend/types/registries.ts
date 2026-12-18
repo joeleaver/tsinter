@@ -184,6 +184,17 @@ export class ShapeRegistry {
     for (const id of from.pendingRec) this.pendingRec.add(id);
   }
 
+  /** Gives the order slot to every settled shape `orderLive` names. A shape
+   * interned in this pass gets it at construction; one adopted from an
+   * earlier pass (GH #307's rest rounds, adopt) was built against that
+   * pass's set, and may have gained fields since, so the pass that adopts
+   * calls this once its shapes are complete and before it lowers any code. */
+  keepLiveOrders(): void {
+    for (const shape of this.shapes) {
+      if (!this.pendingRec.has(shape.id) && shape.tuple !== true && this.keepsOrder(shape)) shape.literalKeys = true;
+    }
+  }
+
   /** Board #178: a structurally identical contribution's `?` flags OR into
    * the interned shape (optionality is not identity — see IrRecordShape). */
   private mergeOptional(id: string, fields: { name: string; optional?: true }[]): void {
