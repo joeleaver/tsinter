@@ -243,6 +243,9 @@ export class AssemblerConstructed {
   readonly objCreateLive!: boolean;
   /** Units U3 + U4 (objmodel.ts): the module reaches an object-model op. */
   readonly objModelLive!: boolean;
+  /** A typed closure can be an adapter that names the function it wraps
+   * (a closure over an `adapterOf` function, or an arityWiden). */
+  readonly fnAdaptersLive!: boolean;
   readonly globalBoxLive!: boolean;
   /** Unit A2: the module builds an island tag call's strings array. */
   readonly tplLive!: boolean;

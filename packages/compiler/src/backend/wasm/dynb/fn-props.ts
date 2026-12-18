@@ -12,19 +12,29 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const dynFnPropsPart = {
   /** `$fnProps` — one cache entry: the function's closure identity, its
-   * two property tables, and the next link. Mirrors `$errDyn`'s own
-   * shape field-for-field, one field wider. */
+   * two property tables, the next link and, with the object model, the
+   * built-in keys deleted from it. */
   fnPropsT(): number {
     if (this.fnPropsType !== null) return this.fnPropsType;
     const closRef: ValType = { kind: "ref", nullable: true, typeIndex: EQ_HEAP };
     const dynRef = this.dynRef();
+    // the built-in own keys the program deleted (builtin-ctor-keys.ts)
+    const gone = this.objModelLive ? [{ storage: this.objRef(), mutable: true }] : [];
     this.fnPropsType = this.mb.selfStructType("dyn:fnProps", (self) => [
       { storage: closRef, mutable: false },
       { storage: dynRef, mutable: false },
       { storage: dynRef, mutable: false },
       { storage: { kind: "ref", nullable: true, typeIndex: self }, mutable: false },
+      ...gone,
     ]);
     return this.fnPropsType;
+  },
+
+  /** Builds the bodies that wait for the module's constructor boxes
+   * (`boxes`: each built-in's name with its box's helper). */
+  finishCtorFns(boxes: ReadonlyMap<string, number>): void {
+    for (let i = 0; i < this.lateCtorFns.length; i++) this.lateCtorFns[i]!(boxes);
+    this.lateCtorFns.length = 0;
   },
 
   fnPropsHead(): number {
@@ -97,6 +107,11 @@ export const dynFnPropsPart = {
         const head = this.fnPropsHead();
         const c = new Code();
         const N = 1;
+        if (this.fnIdentOf !== null) {
+          c.localGet(0);
+          this.pushFnIdent(c);
+          c.localSet(0);
+        }
         c.globalGet(head);
         c.localSet(N);
         c.block();
@@ -154,9 +169,11 @@ export const dynFnPropsPart = {
         this.pushNewObj(c, false);
         c.localSet(HID_T);
         c.localGet(0);
+        this.pushFnIdent(c);
         this.boxObj(c, (x) => x.localGet(ENUM_T));
         this.boxObj(c, (x) => x.localGet(HID_T));
         c.globalGet(head);
+        if (this.objModelLive) c.refNull(this.objT());
         c.structNew(entryT);
         c.globalSet(head);
         c.globalGet(head);
@@ -498,6 +515,7 @@ export const dynFnPropsPart = {
 declare module "../dyn.js" {
   interface DynBuilder {
     fnPropsT: (typeof dynFnPropsPart)["fnPropsT"];
+    finishCtorFns: (typeof dynFnPropsPart)["finishCtorFns"];
     fnPropsHead: (typeof dynFnPropsPart)["fnPropsHead"];
     inheritsFromObjectProto: (typeof dynFnPropsPart)["inheritsFromObjectProto"];
     fnOwnGet: (typeof dynFnPropsPart)["fnOwnGet"];

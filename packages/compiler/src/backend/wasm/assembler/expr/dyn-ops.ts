@@ -2,6 +2,7 @@
  * scalar equality, destructuring checks, iteration, literals and calls.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { fnHas } from "../../dynb/conv-fn-members.js";
 import { BUILTIN_PROTO_NAMES, TYPED_IN_NAMES } from "../../dynb/names.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, BUILTIN_OBJ_PROTO } from "../../dynb/layout.js";
 import { emitDynArrLit } from "../../dyn-arr-lit.js";
@@ -208,16 +209,9 @@ export const exprDynOpsPart = {
           this.releaseScratch(this.strRef, viewKey);
         }
         code.else_();
-        // The FUNC arm, which the C emitter's inline lowering lacks: a
-        // boxed function owns exactly `name` and `length` — keyGet's arm
-        // and hasOwn's, asked a third way. Answering false for them would
-        // contradict S015's own rule (the presence operator answers like
-        // the own-member read) at the one kind whose members the runtime
-        // models; `"call" in f` still answers false, because `call` is
-        // INHERITED, which is what S015 actually registers.
-        // GH #86 review: the FUNC arm asks hasOwn — name, length, the
-        // function's own property table (`f.x = 1`), and `prototype`'s
-        // named fence (the box does not record a constructor).
+        // The FUNC arm: fnHas, which knows a function's own properties and
+        // the Function.prototype and Object.prototype members it inherits
+        // (`"call" in f`, GH #647).
         const pushFuncArm = (): void => {
           code.localGet(d);
           code.structGet(this.dyn.dynT(), DYN_KIND);
@@ -226,7 +220,7 @@ export const exprDynOpsPart = {
           this.openIfResult(I32);
           code.localGet(d);
           this.pushStrLit(e.key);
-          code.call(this.dyn.hasOwn());
+          code.call(fnHas(this.dyn));
           code.else_();
           code.i32Const(0);
           this.close();

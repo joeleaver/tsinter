@@ -9360,6 +9360,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/3260-conversion-fn-own-properties.ts": {
+   "order": [
+    "<repo>/tests/corpus/3260-conversion-fn-own-properties.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3261-conversion-fn-prototype-object.ts": {
+   "order": [
+    "<repo>/tests/corpus/3261-conversion-fn-prototype-object.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/3262-conversion-fn-in-a-union-list.ts": {
+   "order": [
+    "<repo>/tests/corpus/3262-conversion-fn-in-a-union-list.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts": {
    "order": [
     "<repo>/tests/corpus/3188-flatmap-tuple-returns.ts"

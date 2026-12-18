@@ -890,7 +890,9 @@ wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends
 `"prototype" in f` / `Object.hasOwn(f, "prototype")` at a named fence (S122)
-instead of answering false.) The same holds for the class
+instead of answering false. GH #647: `in` over a function also finds the
+Function.prototype and Object.prototype members it inherits — `"call" in f`
+is `true`, as in Node.) The same holds for the class
 prototype of an untyped JavaScript `new Map()`, `new WeakMap()` or
 `new WeakSet()`, which the wasm tier builds as a dyn object tagged with its
 class (board #218): `m.constructor === Map` is not `true`, while
@@ -1175,10 +1177,44 @@ own signature it is the closure again, so identity holds in both
 directions; `new S(x)` stops at the fence above.
 Held either way, a key Node's function does not have reads undefined
 (`S.displayName`, a promise's `then` probe, `instanceof`'s
-Symbol.hasInstance); a member it has beyond `name` and `length` (a static
-such as `Number.MAX_SAFE_INTEGER`, `prototype`, an inherited method) stops
-by name, read or called.
-**Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`.
+Symbol.hasInstance); a method it has (a static such as `Number.isInteger`,
+an inherited `call`) stops by name, read or called.
+GH #647: its other members are Node's. `in`, `Object.hasOwn`,
+`hasOwnProperty`, `propertyIsEnumerable` and `Object.getOwnPropertyNames`
+know every own and inherited property, Number's constants read, and
+`instanceof Function` and `instanceof Object` are true. `name`, `length`,
+`prototype` and the constants refuse a write or a delete as Node does (a
+TypeError in strict code, ignored in sloppy code; deleting `name` or
+`length`, which Node allows, stops by name), while a static method can be
+replaced or deleted and new properties added, and every one of these
+operations answers for the function as it then is. `S.prototype` is one object per
+constructor, the same one `String.prototype` read as a value and
+`Object.getPrototypeOf` of a primitive give; its identity, `typeof`,
+`constructor`, its own prototype and how `console.log` prints it answer as
+in Node, and every other use of it (a method read, `in`, a write, listing
+its keys, converting it, `%s`, `%o`, linking an object to it) stops by name.
+A list such as `[String, Number]`, or `const f: (s: string) => any =
+Number`, holds these same functions once it is an `any`. A function value
+taken from an `any` into any function type, and from there into an `any`
+again, is the same function (`===`, `includes`, a Map or Set key, its name
+and its properties): one of these three or the program's own. A program's
+own wrapper, also one that captures nothing but a function, is always its
+own function: only an adapter the compiler made is looked through
+(`fnAdapterBase`, a struct type nothing else can have). A call through
+the typed value still checks its arguments and result against that type. A
+static method's property descriptor holds a function with Node's name,
+length and text, and so does the property once `Object.defineProperty` has
+changed its attributes; a call to that function stops by name.
+The same operations know every key of Array, the native errors and
+DOMException read from a dynamic value (`[].constructor`), what the program
+deleted, replaced or added included, and `in` finds on `TypeError` and its
+siblings what Error has at that moment. Their descriptors are Node's for a
+static method; those of `Error.stackTraceLimit` and DOMException's constants
+stop by name. So does listing, spreading or printing Error or DOMException
+while such an enumerable property is there, for-in over an error class that
+inherits one, and reading or calling a static method.
+**Tested by:** `packages/compiler/test/wasm-builtin-conv-fn.test.ts`,
+corpus 3260, 3261 and 3262.
 
 **Amendment (commander batch 1, wasm and wasm-native): a promise's
 `then`, `catch` and `finally`.** Read as a value from a dynamic promise

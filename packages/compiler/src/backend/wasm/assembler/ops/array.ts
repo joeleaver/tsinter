@@ -78,7 +78,7 @@ export const opsArrayPart = {
         this.walkExpr(e.args[0]!);
         if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
         else code.f64Const(0);
-        code.call(this.vecs.search(info, e.method === "includes"));
+        code.call(this.vecs.search(info, e.method === "includes", rt.elem.kind === "func" ? this.universalUnwrapFn() : undefined));
         return;
       case "join": {
         // A "ref" elemKind element (INC-27 U2) is a union of

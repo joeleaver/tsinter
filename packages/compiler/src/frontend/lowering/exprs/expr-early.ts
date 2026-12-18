@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
 import { lowerBuiltinBox, lowerBuiltinBoxCall } from "../objmodel/builtin-box.js";
 import { lowerCodegenSite } from "../objmodel/codegen.js";
-import { lowerHasOwnPropertyCall, lowerObjectPrototypeRead } from "../objmodel/statics.js";
+import { lowerHasOwnPropertyCall, lowerObjectPrototypeRead, lowerPrimProtoRead } from "../objmodel/statics.js";
 import { lowerEs5Ref, lowerObjModelDelete, lowerObjModelInstanceof, lowerObjModelNew } from "../objmodel/operators.js";
 import type { Lowerer } from "../lowerer.js";
 import {
@@ -153,6 +153,8 @@ export function lowerObjModelForm(L: Lowerer, expr: ts.Expression, loc: SrcLoc):
     const op = lowerObjectPrototypeRead(L, expr);
     if (op !== null) return op;
   }
+  const pp = lowerPrimProtoRead(L, expr);
+  if (pp !== null) return pp;
   // `x.constructor.name` over a typed program-class instance: the run-time
   // class's name (class-views.ts).
   if (
