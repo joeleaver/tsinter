@@ -60,6 +60,12 @@ export interface IrModule {
   /** GH #191: the error-mirror helpers (class-views.ts buildErrorViews),
    * roots of reachability: the backend's error encoding calls them. */
   errViews?: { kind: string; get: string; set: string; keys: string };
+  /** GH #713: typeKey of a boxed function's result type -> the function
+   * lifting such a result to its live view (`(v: T) => jsval`), for the
+   * calls marked `viewResult` (view-results.ts). Roots of reachability: the
+   * backend's function thunks call them. Absent when no boxed function can
+   * answer such a call. */
+  viewResults?: Record<string, string>;
   /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md):
    * the module's boundary. Absent on every executable build. */
   wasmLib?: IrWasmLib;
