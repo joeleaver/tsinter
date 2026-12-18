@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2993-ambient-globals-dts/setup.ts",
+  "<repo>/tests/corpus/2993-ambient-globals-dts/main.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,62 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/import-forms/helpers.ts",
+  "<repo>/tests/diagnostics/import-forms/legacy.cjs",
+  "<repo>/tests/diagnostics/import-forms/main.ts"
+ ],
+ "diags": [
+  {
+   "code": "SC1012",
+   "message": "a default import of the builtin 'node:os' in a project whose compiler options give modules no synthetic default (tsc reports TS1259 there; esModuleInterop, allowSyntheticDefaultImports, a bundler module resolution and module node16/nodenext/preserve all allow it) is not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/import-forms/main.ts",
+    "start": 517,
+    "end": 519
+   },
+   "milestone": "later",
+   "hint": "import * as os from \"node:os\", or enable esModuleInterop in the project's tsconfig"
+  },
+  {
+   "code": "SC1013",
+   "message": "namespace imports of JSON modules are not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/import-forms/main.ts",
+    "start": 543,
+    "end": 551
+   },
+   "milestone": "later"
+  },
+  {
+   "code": "SC1013",
+   "message": "namespace imports of CommonJS modules are not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/import-forms/main.ts",
+    "start": 578,
+    "end": 589
+   },
+   "milestone": "later"
+  },
+  {
+   "code": "SC1014",
+   "message": "star and namespace re-exports of builtin modules are not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/import-forms/main.ts",
+    "start": 759,
+    "end": 794
+   },
+   "milestone": "later",
+   "hint": "export declarations directly: export function f() {}"
+  },
+  {
+   "code": "SC1010",
+   "message": "the './cfg.json' import (Node refuses its import attributes: Module \"file://<repo>/tests/diagnostics/import-forms/cfg.json\" needs an import attribute of \"type: json\") is not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/import-forms/main.ts",
+    "start": 536,
+    "end": 570
+   },
+   "milestone": "M4",
+   "hint": "relative imports (./file, ../dir/file), package.json-mediated project imports (#alias via the imports field, self-name references via exports), installed npm packages (their code runs under --dynamic), and the built-in fs, fs/promises, path, os, url, crypto, zlib, child_process, net, http, tls, https, http2, dgram, dns, util, util/types, string_decoder, querystring, readline, events, stream, stream/promises, stream/consumers, buffer, assert, assert/strict, worker_threads, cluster, tty, async_hooks, timers, timers/promises, diagnostics_channel, perf_hooks, and module modules (bare or node:-prefixed) and node:test (node:-prefixed only, like in Node) are supported"
+  }
+ ]
+}

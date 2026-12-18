@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3261-conversion-fn-prototype-object.ts"
+ ],
+ "diags": []
+}

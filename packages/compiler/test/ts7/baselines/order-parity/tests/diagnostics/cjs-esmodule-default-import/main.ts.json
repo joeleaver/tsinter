@@ -1,0 +1,8 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/cjs-esmodule-default-import/m.cjs",
+  "<repo>/tests/diagnostics/cjs-esmodule-default-import/mid.ts",
+  "<repo>/tests/diagnostics/cjs-esmodule-default-import/main.ts"
+ ],
+ "diags": []
+}

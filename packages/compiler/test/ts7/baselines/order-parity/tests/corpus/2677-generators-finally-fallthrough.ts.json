@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2677-generators-finally-fallthrough.ts"
+ ],
+ "diags": []
+}

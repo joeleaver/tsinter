@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3001-stripped-default-interface-crash/a.ts",
+  "<repo>/tests/corpus/3001-stripped-default-interface-crash/main.ts"
+ ],
+ "diags": []
+}

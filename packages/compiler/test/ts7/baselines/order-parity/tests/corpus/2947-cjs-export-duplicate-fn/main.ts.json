@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2947-cjs-export-duplicate-fn/lib.cjs",
+  "<repo>/tests/corpus/2947-cjs-export-duplicate-fn/main.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3104-fresh-literal-freeze.ts"
+ ],
+ "diags": []
+}

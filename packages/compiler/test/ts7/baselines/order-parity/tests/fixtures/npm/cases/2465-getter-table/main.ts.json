@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/fixtures/npm/cases/2465-getter-table/main.ts"
+ ],
+ "diags": []
+}

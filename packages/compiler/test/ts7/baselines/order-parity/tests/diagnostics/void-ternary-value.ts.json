@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/void-ternary-value.ts"
+ ],
+ "diags": []
+}
