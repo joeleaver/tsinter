@@ -45,7 +45,9 @@ export function consoleMaySwap(L: Lowerer): boolean {
   if (known !== undefined) return known;
   let found = false;
   const visit = (n: ts.Node): boolean => {
-    if (ts.isIdentifier(n) && (n.text === "globalThis" || n.text === "global") && builtinBoxPosition(L, n) === "globalThis") return true;
+    // A member's name (`re.global`, RegExp's own flag) names no global.
+    const memberName = n.parent !== undefined && ts.isPropertyAccessExpression(n.parent) && n.parent.name === n;
+    if (ts.isIdentifier(n) && !memberName && (n.text === "globalThis" || n.text === "global") && builtinBoxPosition(L, n) === "globalThis") return true;
     return ts.forEachChild(n, visit) === true;
   };
   for (const sf of L.program.getSourceFiles()) {

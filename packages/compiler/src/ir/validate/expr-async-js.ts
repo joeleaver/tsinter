@@ -409,10 +409,12 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         if (e.opaque === true && !e.record) err("an opaque jsView is a record view", e.loc);
         expectType(e, JSVAL, "jsView result");
         // A class instance's record view adds a fourth: has(k), its
-        // prototype's members (class-views.ts); so does an opaque view.
+        // prototype's members (class-views.ts); so does an opaque view, and
+        // a record standing for a built-in object with prototype methods
+        // (matchAll's iterator, frontend regex/match-iterator.ts).
         const recordFns = e.value.type.kind === "object" || e.opaque === true ? 4 : 3;
-        const ok = e.record ? e.fns.length === recordFns : e.fns.length === 4;
-        if (!ok) err("jsView takes 4 array / 3 record / 4 class-instance functions", e.loc);
+        const ok = e.record ? e.fns.length === recordFns || (e.value.type.kind === "record" && e.fns.length === 4) : e.fns.length === 4;
+        if (!ok) err("jsView takes 4 array / 3 or 4 record (4: with has(k)) / 4 class-instance / 4 opaque functions", e.loc);
         for (const f of e.fns) {
           checkExpr(f);
           expectType(f, JSVAL, "jsView function");
