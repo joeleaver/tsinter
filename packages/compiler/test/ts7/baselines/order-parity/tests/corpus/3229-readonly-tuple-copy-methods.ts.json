@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3229-readonly-tuple-copy-methods.ts"
+ ],
+ "diags": []
+}
