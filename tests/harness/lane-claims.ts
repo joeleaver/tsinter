@@ -22,7 +22,7 @@
  * repeated lane, or a file naming no lane throws, failing every check that
  * reads the sets. */
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative, sep } from "node:path";
 
 export const LANES = ["wasm", "wasm-native"] as const;
 export type Lane = (typeof LANES)[number];
@@ -56,11 +56,11 @@ export function readClaims(dir: string = claimsDir): Map<string, Lane[]> {
   for (const ent of entries) {
     if (ent.isDirectory()) continue;
     const path = join(ent.parentPath, ent.name);
-    const rel = path.slice(dir.length + 1);
-    if (!ent.isFile() || !rel.endsWith(SUFFIX) || rel.length === SUFFIX.length) {
+    const rel = relative(dir, path).split(sep).join("/");
+    if (!ent.isFile() || !ent.name.endsWith(SUFFIX) || ent.name === SUFFIX) {
       throw new Error(`${path}: not a claims file; every file under ${dir} is <program>${SUFFIX}`);
     }
-    out.set(rel.slice(0, -SUFFIX.length).split("\\").join("/"), parseClaims(path, readFileSync(path, "utf8")));
+    out.set(rel.slice(0, -SUFFIX.length), parseClaims(path, readFileSync(path, "utf8")));
   }
   return out;
 }

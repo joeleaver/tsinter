@@ -5,7 +5,7 @@
  * cheap. */
 
 import { globSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import type { ScrDiagnostic } from "../../src/diagnostics/registry/diagnostic.js";
 
 export const repoRoot = join(import.meta.dirname, "../../../..");
@@ -26,7 +26,7 @@ const SUFFIX = ".json";
 
 /** The baseline key ("<repo>/…") a baseline file under `dir` records. */
 function keyOf(dir: string, path: string): string {
-  return `<repo>/${path.slice(dir.length + 1, -SUFFIX.length)}`;
+  return `<repo>/${relative(dir, path).split(sep).join("/").slice(0, -SUFFIX.length)}`;
 }
 
 /** The baseline file under `dir` that records `key` ("<repo>/…"). */

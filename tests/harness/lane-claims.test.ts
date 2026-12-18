@@ -43,6 +43,7 @@ test("each file names its program's lanes; notes and blank lines are skipped", (
 test("a file that is not <program>.claims is refused, naming it", () => {
   withDir({ "001-a.ts": "wasm\n" }, (dir) => expect(() => readClaims(dir)).toThrow(/001-a\.ts: not a claims file/));
   withDir({ ".claims": "wasm\n" }, (dir) => expect(() => readClaims(dir)).toThrow(/\.claims: not a claims file/));
+  withDir({ "d/.claims": "wasm\n" }, (dir) => expect(() => readClaims(dir)).toThrow(/d\/\.claims: not a claims file/));
   withDir({ "x.ts.claims": "wasm\n" }, (dir) => {
     symlinkSync(join(dir, "x.ts.claims"), join(dir, "y.ts.claims"));
     expect(() => readClaims(dir)).toThrow(/y\.ts\.claims: not a claims file/);
