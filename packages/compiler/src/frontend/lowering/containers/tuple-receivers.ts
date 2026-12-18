@@ -70,19 +70,22 @@ import { plainDataLink } from "../tuple-length.js";
   }
 
   /** A member read that runs no program code: a property the program
-   * declares with storage (tuple-length.ts plainDataLink), or a declared
-   * field of a receiver held as a record, whose read is a struct field
-   * read. A receiver typed by an interface may hold a class instance
-   * (its IR type is then the class), whose property can be a getter that
-   * writes the tuple. */
+   * declares with storage (tuple-length.ts plainDataLink), or a data field
+   * of a receiver held as a record whose shape has no getter for it. An
+   * object literal that meets the member with an accessor makes it dual
+   * across the whole program (types/dual-members.ts: a `%get:` slot
+   * beside the field), and a receiver typed by an interface may hold a
+   * class instance (its IR type is then the class): either read can run a
+   * getter that writes the tuple. */
   function dataMemberRead(L: Lowerer, e: ts.PropertyAccessExpression): boolean {
     if (plainDataLink(L, e)) return true;
     const recvT = L.typeOf(e.expression);
     if ((recvT.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return false;
     const ir = L.mapTypeOf(recvT);
     if (ir?.kind !== "record") return false;
+    const fields = L.shapes.get(ir.shapeId)?.fields ?? [];
     const name = e.name.text;
-    return L.shapes.get(ir.shapeId)?.fields.some((f) => f.name === name && f.internal !== true) === true;
+    return fields.some((f) => f.name === name && f.internal !== true) && !fields.some((f) => f.name === `%get:${name}`);
   }
 
   /** True when `method` called this way cannot observe that its receiver

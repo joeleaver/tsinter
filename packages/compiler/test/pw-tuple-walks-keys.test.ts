@@ -109,6 +109,27 @@ console.log(n.join(), n.includes(2), n.indexOf(3), n.at(-1), n.concat([3]));
 `,
   ),
   row(
+    "PWT-07b plain readers on a mutable tuple take record fields as arguments: a data field read runs no code (GH #712)",
+    `const s: [string, string] = ["a", "b"];
+const o = { k: "a" };
+type P = { at: number; name: string };
+const p: P = { at: 1, name: "b" };
+console.log(s.indexOf(o.k), s.includes(p.name), s.at(p.at), s.indexOf(p.name));
+`,
+  ),
+  row(
+    "PWT-07c a readonly tuple's callbacks and plain readers see writes made through a mutable alias (GH #712)",
+    `const m: [number, number] = [1, 2];
+const r: readonly [number, number] = m;
+r.forEach((v, i) => { if (i === 0) m[1] = 9; console.log("fe", v); });
+console.log(r.map((v, i) => { if (i === 0) m[1] = 4; return v; }), r.some((v) => v === 4), r.reduce((a, v) => a + v, 0));
+m[0] = 5;
+console.log(r.includes(5), r.indexOf(4), r.join("-"), r.at(0), r.concat([7]));
+const g = <T extends readonly number[]>(t: T): number => t.reduce((a, v) => { m[1] = 20; return a + v; }, 0);
+console.log(g(r), g(m));
+`,
+  ),
+  row(
     "PWT-08 a flatMap callback returning a tuple with an optional position flattens the positions it has (GH #613)",
     `const t: [number, number] = [1, 2];
 console.log(t.flatMap((x): [number, number?] => [x]));
@@ -212,8 +233,8 @@ const REFUSALS: { row: Row; expected: string }[] = [
   },
   {
     row: row(
-      "PWT-R4 a plain reader on a mutable tuple with an argument that reads a member stays refused (a getter could write the tuple)",
-      `const s: [string, string] = ["a", "b"];\nconst o = { k: "a" };\nconsole.log(s.indexOf(o.k));\n`,
+      "PWT-R4 a plain reader on a mutable tuple with an argument that may run a getter stays refused (it could write the tuple; GH #712)",
+      `const s: [string, string] = ["a", "b"];\ntype O = { k: string };\nconst g: O = { get k() { s[0] = "k"; return "k"; } };\nconsole.log(s.indexOf(g.k));\n`,
     ),
     expected: "'[string, string].indexOf'",
   },
