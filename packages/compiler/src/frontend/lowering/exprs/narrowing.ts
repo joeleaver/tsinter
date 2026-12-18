@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checkedBridge } from "../narrowing-checked.js";
+import { owedCheck } from "../narrowing-owed.js";
 import { asDynOperand } from "./unary.js";
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
@@ -16,7 +17,10 @@ import { asDynOperand } from "./unary.js";
    * the same union (unnarrowed use), to a SUB-union (partial narrowing —
    * unrepresentable without a re-tag), or to nothing (`never` in an
    * exhaustive default) leaves the expression union-typed. */
-  export function maybeNarrow(L: Lowerer, expr: IrExpr, node: ts.Node): IrExpr {
+  export function maybeNarrow(L: Lowerer, value: IrExpr, node: ts.Node): IrExpr {
+    // A read owed a check of its whole type (narrowing-owed.ts).
+    const owed = L.narrowingAssert?.owed;
+    const expr = owed?.owes(node) === true ? owedCheck(L, owed, node, value) : value;
     // A checked read every arm of which answers its member (unit N2,
     // narrowing-checked.ts perArmMember): the union, as declared.
     if (L.narrowingAssert?.isRaw(node) === true) return expr;
@@ -202,45 +206,6 @@ export function assertedRecvGuardFor(L: Lowerer, inner: IrExpr, member: string, 
       else_: null,
       loc,
     }));
-    body.push({ kind: "return", value: x, loc });
-    L.liftedFns.push({
-      name,
-      params: [{ localId: "x.0", name: "x", type: t }],
-      returnType: t,
-      locals: [{ id: "x.0", name: "x", type: t, mutable: false }],
-      body,
-      loc,
-    });
-  }
-  return { kind: "call", callee: name, args: [inner], type: t, loc };
-}
-
-/** `inner` (a union with unit arms), or a named stop when it holds one:
- * a computed-key read through a possibly undefined or null value, whose
- * Node TypeError names the runtime key (docs/design/ts-directives.md). */
-export function unitArmFence(L: Lowerer, inner: IrExpr, loc: SrcLoc): IrExpr {
-  if (inner.type.kind !== "union") return inner;
-  const unionId = inner.type.unionId;
-  const arms = L.unions.get(unionId)?.arms ?? [];
-  const units = arms.flatMap((a, i) => (isUnitType(a) ? [i] : []));
-  if (units.length === 0) return inner;
-  const t = inner.type;
-  const key = `unitfence:${unionId}`;
-  let name = L.retagHelpers.get(key);
-  if (!name) {
-    name = `%union.recv.${L.retagHelpers.size}`;
-    L.retagHelpers.set(key, name);
-    const x: IrExpr = { kind: "varRef", localId: "x.0", type: t, loc };
-    const body: IrStmt[] = units.map((i) => {
-      const what = arms[i]!.kind === "nullT" ? "null" : "undefined";
-      return {
-        kind: "if",
-        cond: { kind: "unionIsTag", unionId, tag: i, negated: false, value: x, type: BOOL, loc },
-        then: [{ kind: "runtimeFence", code: "SC1090", message: `a computed-key read through ${what} (Node throws TypeError: Cannot read properties of ${what} (reading <the key>))`, loc }],
-        else_: null,
-        loc,
-      } as IrStmt;
-    });
     body.push({ kind: "return", value: x, loc });
     L.liftedFns.push({
       name,

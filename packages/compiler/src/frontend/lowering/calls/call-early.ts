@@ -22,6 +22,7 @@ import { ambientUndefVarRootOf, contextualUndefReadType, nsUndefRead } from "../
 import { lowerAmbientGlobalUse } from "../ambient-globals.js";
 import { fencedValue } from "../class-views.js";
 import { lowerErrorCaptureStackTrace } from "./builtin-statics.js";
+import { chainedCallStep } from "../exprs/optional-chain.js";
 import { lowerCall } from "./call.js";
 import { nullishValueUnitOf } from "./nullish-bindings.js";
 
@@ -237,6 +238,8 @@ export function lowerEarlyCallForms(L: Lowerer, expr: ts.CallExpression, loc: Sr
   // Optional-chain call forms: `f?.()` (the token on the call) and
   // `a?.m()` (the token on the member access). The handled markers keep
   // the chain lowering's re-entrant dispatch from looping.
+  const step = chainedCallStep(L, expr, loc);
+  if (step !== null) return step;
   if (
     (expr.questionDotToken && !L.chainHandled.has(expr)) ||
     (ts.isPropertyAccessExpression(expr.expression) &&

@@ -471,8 +471,9 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         }
         // Per-arm answerability: the frontend joined the answers into
         // e.type — every arm must surface as it (equal or one of its arms),
-        // unit arms need the undefined arm, and non-record/non-array/
-        // non-unit arms have no keyed read at all. Number keys read ARRAY
+        // a unit arm throws but keeps undefined in the join (the frontend's
+        // type rule), and non-record/non-array/non-unit arms have no keyed
+        // read at all. Number keys read ARRAY
         // arms; string keys read RECORD arms.
         const resultUnion = e.type.kind === "union" ? unions.get(e.type.unionId) : undefined;
         const surfaces = (t: IrType): boolean =>

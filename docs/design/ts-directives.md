@@ -50,9 +50,10 @@ closed now:
    TS2588 gates.
 2. **A member read through a value the checker types as possibly `undefined`/`null`** throws Node's
    `TypeError: Cannot read properties of undefined (reading 'k')`. Before, it answered `undefined`. Covered:
-   `e.k` with `e: T | undefined`, the error suppressed or relaxed in JavaScript. A computed key there (`e[k]`)
-   stops by name instead (an interned helper, so the check is straight-line), because Node's message names the runtime key. A receiver the checker has narrowed,
-   or an optional chain, is unchanged.
+   `e.k` with `e: T | undefined`, the error suppressed or relaxed in JavaScript, and a computed key there
+   (`e[k]`, the message naming the run-time key). The same holds whatever the checker believes of the
+   receiver: a narrowing a call made stale (`if (o.cur) { clear(); o.cur.k }`) or an assertion throws too,
+   and only a short-circuited optional chain answers `undefined`.
 3. **A write to a read-only value refuses by name** (SC1090). The values in scope are a `Readonly<…>` (what
    `Object.freeze` answers) and a readonly array or tuple, in a TypeScript file. The writes covered are a
    member or element write, `delete`, `++`/`--`, and a mutating array method (`push`, `pop`, `shift`,

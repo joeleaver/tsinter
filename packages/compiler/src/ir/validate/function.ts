@@ -485,6 +485,10 @@ export function validateFunction(
       case "runtimeFence":
         // The deferred JS compile fence: carries only its message/code.
         if (s.message.length === 0) err(`runtimeFence with an empty message`, s.loc);
+        if (s.line !== undefined) {
+          checkExpr(s.line);
+          if (s.line.type.kind !== "f64") err(`runtimeFence whose line is a ${s.line.type.kind}, not a number`, s.loc);
+        }
         break;
       case "rethrow": {
         // `throw e` of a catch binding: re-raises the saved snapshot.

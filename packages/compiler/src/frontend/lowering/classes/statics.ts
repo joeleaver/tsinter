@@ -1,6 +1,8 @@
 /* The static side of a class: static field initializers and blocks,
  * the class taken as a value, static field reads, and static method
  * calls and member access on the class name or a class value. */
+import { constantGuard, unprovenName } from "../exprs/literal-key.js";
+import { classMemberNameOf } from "./members.js";
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
@@ -15,6 +17,30 @@ import type { ClassInfo } from "./class-info.js";
 import { lowerClassDecoration, fenceDecorationThrows } from "./decorators.js";
 import { withInstanceBindings } from "./generics.js";
 import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarchy.js";
+
+/** The class's members whose computed name may not hold the name its type
+   * spelled (exprs/literal-key.ts), after those of a class expression it
+   * extends directly. */
+  export function unprovenMemberNames(L: Lowerer, info: ClassInfo): { node: ts.ComputedPropertyName; name: string }[] {
+    const out: { node: ts.ComputedPropertyName; name: string }[] = [];
+    for (const h of info.decl?.heritageClauses ?? []) {
+      const base = L.exprClassInfoByNode.get(h.types[0]?.expression as ts.ClassExpression);
+      if (base !== undefined && h.token === ts.SyntaxKind.ExtendsKeyword) out.push(...unprovenMemberNames(L, base));
+    }
+    for (const m of info.decl?.members ?? []) {
+      const node = (m as { name?: ts.PropertyName }).name;
+      if (node === undefined || !ts.isComputedPropertyName(node)) continue;
+      const name = classMemberNameOf(L, node);
+      if (name !== null && name !== "sym:iterator" && unprovenName(L, node, name)) out.push({ node, name });
+    }
+    return out;
+  }
+
+  /** The class is built around those names: another value stops the program
+   * where the class is defined (SEMANTICS.md S162). */
+  export function memberNameGuards(L: Lowerer, info: ClassInfo): IrStmt[] {
+    return unprovenMemberNames(L, info).flatMap(({ node, name }) => constantGuard(L, node.expression, name, "a computed class member name"));
+  }
 
 /** The `%init` statements for one class's static readonly fields AND
    * static blocks, interleaved in member order — emitted at the class
@@ -34,7 +60,7 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
     // class, applies the decorators, and only THEN runs static field
     // initializers and static blocks (verified against Node — the
     // decorated result is what `this`/the class name mean inside them).
-    const out: IrStmt[] = [...lowerClassDecoration(L, info)];
+    const out: IrStmt[] = [...memberNameGuards(L, info), ...lowerClassDecoration(L, info)];
     type Item =
       | { pos: number; kind: "field"; f: ClassInfo["staticFields"][number] }
       | { pos: number; kind: "block"; b: ts.ClassStaticBlockDeclaration };
