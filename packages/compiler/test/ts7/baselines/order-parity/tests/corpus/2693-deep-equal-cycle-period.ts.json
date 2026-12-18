@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2693-deep-equal-cycle-period.ts"
+ ],
+ "diags": []
+}

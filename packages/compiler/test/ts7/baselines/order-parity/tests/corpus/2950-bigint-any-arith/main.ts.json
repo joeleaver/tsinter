@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2950-bigint-any-arith/arith.js",
+  "<repo>/tests/corpus/2950-bigint-any-arith/main.ts"
+ ],
+ "diags": []
+}

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3081-object-assign-globalthis-dts/main.ts"
+ ],
+ "diags": []
+}

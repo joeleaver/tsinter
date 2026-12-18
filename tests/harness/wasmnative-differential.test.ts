@@ -16,8 +16,8 @@
  *     of abi.ts is the host's);
  *   - `wasm2c:<what>`: the module uses an instruction or shape outside the
  *     translator's whole-program subset.
- * CLAIM_FLOOR (wasmnative-claim-floor.ts) pins the claimed set EXACTLY,
- * both directions (the wasm lane's TIER_FLOOR discipline): a program
+ * CLAIM_FLOOR (every claims file naming `wasm-native`, lane-claims.ts) pins
+ * the claimed set EXACTLY, both directions (the wasm lane's discipline): a program
  * falling out of the lane, or a new claim nobody pinned, fails the suite
  * with the names. The PR tier's census checks the same floor
  * (wasm-differential.test.ts "wasm-native claim floor").
@@ -36,7 +36,9 @@ import { afterAll, describe, expect, test } from "vitest";
 import ts5 from "typescript";
 import { compile } from "@tsinter/compiler";
 import { shardSelect, shardSuffix } from "./shard.js";
-import { CLAIM_FLOOR } from "./wasmnative-claim-floor.js";
+import { claimedBy, claimsMismatch } from "./lane-claims.js";
+
+const CLAIM_FLOOR = claimedBy("wasm-native");
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -217,7 +219,7 @@ describe(`wasm-native differential corpus (${files.length} programs${shardSuffix
     expect(
       { missingFromClaimed, missingFromFloor },
       missingFromClaimed.length || missingFromFloor.length
-        ? `CLAIM_FLOOR and the claimed set disagree — pinned-but-not-claimed (regressions): ${JSON.stringify(missingFromClaimed)}; claimed-but-not-pinned (unpinned new claims): ${JSON.stringify(missingFromFloor)}`
+        ? claimsMismatch("wasm-native", missingFromClaimed, missingFromFloor)
         : undefined,
     ).toEqual({ missingFromClaimed: [], missingFromFloor: [] });
   });

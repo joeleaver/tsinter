@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3061-ambient-global-own-views/setup.ts",
+  "<repo>/tests/corpus/3061-ambient-global-own-views/main.ts"
+ ],
+ "diags": []
+}

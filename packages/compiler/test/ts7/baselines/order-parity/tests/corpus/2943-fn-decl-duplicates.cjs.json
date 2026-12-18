@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2943-fn-decl-duplicates.cjs"
+ ],
+ "diags": []
+}

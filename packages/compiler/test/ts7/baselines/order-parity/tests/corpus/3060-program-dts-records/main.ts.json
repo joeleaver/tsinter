@@ -1,0 +1,7 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3060-program-dts-records/setup.ts",
+  "<repo>/tests/corpus/3060-program-dts-records/main.ts"
+ ],
+ "diags": []
+}

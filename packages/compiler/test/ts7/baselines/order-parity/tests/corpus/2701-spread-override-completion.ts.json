@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2701-spread-override-completion.ts"
+ ],
+ "diags": []
+}

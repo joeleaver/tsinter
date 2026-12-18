@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2969-iterable-class-generator.ts"
+ ],
+ "diags": []
+}

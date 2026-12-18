@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2680-generators-finally-throw-done.ts"
+ ],
+ "diags": []
+}

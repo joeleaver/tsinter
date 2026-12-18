@@ -1,0 +1,20 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/cycle-tla-window/b.ts",
+  "<repo>/tests/diagnostics/cycle-tla-window/a.ts",
+  "<repo>/tests/diagnostics/cycle-tla-window/main.ts"
+ ],
+ "diags": [
+  {
+   "code": "SC1016",
+   "message": "circular imports (<repo>/tests/diagnostics/cycle-tla-window/a.ts → <repo>/tests/diagnostics/cycle-tla-window/b.ts → <repo>/tests/diagnostics/cycle-tla-window/a.ts; an async cycle (its evaluation awaits the top-level await at <repo>/tests/diagnostics/cycle-tla-window/a.ts:5) whose top-level code at <repo>/tests/diagnostics/cycle-tla-window/b.ts:5 can run user code during the cycle's init window — an async cycle is admitted only when its module bodies are declaration-only) are not supported yet",
+   "loc": {
+    "file": "<repo>/tests/diagnostics/cycle-tla-window/a.ts",
+    "start": 0,
+    "end": 0
+   },
+   "milestone": "later",
+   "hint": "ES-module cycles compile with Node's evaluation order and TDZ errors; the named shape is the part that does not — break the named edge, or move the named top-level code into a function body"
+  }
+ ]
+}
