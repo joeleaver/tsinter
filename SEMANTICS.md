@@ -66,7 +66,9 @@ JavaScript produces it — match Node"): RETIRED on the wasm and wasm-native
 lanes.** There an index naming no element (past the end, negative,
 fractional, NaN) reads the element kind's `undefined`, and a write past the
 end grows the array, leaving holes (S119 says how they are stored and which
-observers fence). The typed-array/Buffer amendment below is unchanged on
+observers fence). A write at a negative, fractional or too-large index
+(Node stores a named property, or past 2^31 - 2 an element, there) stops by S122's named fence since
+GH #726; it was a bare trap. The typed-array/Buffer amendment below is unchanged on
 every lane (a typed array element is still an unboxed number). The c and
 llvm lanes kept the plain-array stance below until they were deleted at N4,
 so it holds on no lane now; it stays here as history, because the
@@ -8022,7 +8024,7 @@ them: an element, `length` or `raw` is read-only, any other key cannot be added,
 `pop` throw. The same guard covers every write path: TypeScript code holding the array as `any` (or
 `any[]`, or in a typed binding that took S125's dynamic arm, which shares the object) and writing an
 element by a number, a variable or a string index, past the end or `length` (a compound `+=` or
-`++` on an `any` element still refuses at compile time, as everywhere), and `Object.assign` onto
+`++` on an `any` element writes through the same guard since GH #726), and `Object.assign` onto
 either array, which throws on the first key it copies as Node's [[Set]] does: the source's string
 keys come first, then its symbol keys, so a source holding only symbol keys throws naming the first
 one (`Cannot add property Symbol(s), object is not extensible`). A source with no own enumerable key
@@ -11275,6 +11277,16 @@ own error path where Node runs on:
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
   <kind> (the checked-dynamic tree has no member slot for it — SEMANTICS.md
   S016)`;
+- a plain array's element write (`number[]`, `string[]` and the like;
+  plain, compound or `++`) at an index that is negative, fractional or
+  above 2^31 - 2 (GH #726), where Node stores a named property (or, up to
+  2^32 - 2, an element) the array's typed storage cannot hold — `an array
+  element write at index <i> (negative, fractional or past this compiler's
+  array limit of 2^31 - 2; Node accepts it, as a named property or an
+  element — SEMANTICS.md S122)`. It was a bare trap. A valid index
+  pays one combined compare, the same check the bare trap made. Typed
+  arrays (Float64Array and the rest) are not fenced: their out-of-range
+  writes still trap bare under S003;
 
 Where one of these coincides with a throw Node makes at that same point, it
 is Node's error instead: a keyed write on `undefined`/`null` ("Cannot set
@@ -12268,7 +12280,9 @@ cover three more callees:
   is on the arm. An index, a numeric string, `length` and an index past
   the end read as in Node. A key naming an array method (`"map"`) traps, as
   the island view's keyed read already did. Compound assignment, `++`,
-  `in` and `delete` with such a key stop by name. Each instance runs the
+  `in` and `delete` with such a key stop by name (since GH #726 compound
+  assignment and `++` reach the element write, whose key on the arm
+  refuses as the plain write `a[f.comp] = v` does). Each instance runs the
   same source as the typed original, so the program cannot tell them
   apart. Callees outside these shapes keep S125's copy refusal by name.
   **Tested by:** U2F-BIND-01, U2F-GEN-01, U2F-LOCAL-01, U2F-KEY-01,

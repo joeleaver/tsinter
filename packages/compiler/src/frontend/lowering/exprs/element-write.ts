@@ -34,18 +34,34 @@ import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 
+/** An element write's parts: the target `a[i]`, the node whose lowering is
+ * the stored value (`right`), and the node the write's location comes from
+ * (`at`). `a[i] = v` is `{ left: a[i], right: v, at: the assignment }`; an
+ * update (`a[i] += v`, `a[i]++`, exprs/element-update.ts) passes the update
+ * node as `right` with its computed value bound to it. */
+export interface ElementWriteSite {
+  readonly left: ts.ElementAccessExpression;
+  readonly right: ts.Expression;
+  readonly at: ts.Node;
+}
+
 /** `a[i] = v` in statement position → arraySet (element writes, like local
    * assignment, produce no value in our subset). */
   export function lowerElementWrite(L: Lowerer, expr: ts.BinaryExpression): IrStmt {
-    return undefWriteGuard(L, lowerElementWriteRaw(L, expr));
+    return lowerElementWriteAt(L, { left: expr.left as ts.ElementAccessExpression, right: expr.right, at: expr });
   }
 
-  function lowerElementWriteRaw(L: Lowerer, expr: ts.BinaryExpression): IrStmt {
-    const target = expr.left as ts.ElementAccessExpression;
+  /** The element write of `site` (lowerElementWrite's body). */
+  export function lowerElementWriteAt(L: Lowerer, site: ElementWriteSite): IrStmt {
+    return undefWriteGuard(L, lowerElementWriteRaw(L, site));
+  }
+
+  function lowerElementWriteRaw(L: Lowerer, expr: ElementWriteSite): IrStmt {
+    const target = expr.left;
     // `process.env[key] = v` — the computed twin of the dotted env write:
     // setenv(3), string keys and string values only.
     if (L.isProcessEnv(target.expression) && !target.questionDotToken) {
-      const loc = locOf(expr);
+      const loc = locOf(expr.at);
       const key = L.lowerExpr(target.argumentExpression);
       if (key.type.kind !== "string") {
         L.unsupported("SC1090", target.argumentExpression, "indexing process.env with non-string keys");
@@ -72,7 +88,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       const fieldT = symbolFieldTarget(L, target);
       if (fieldT) {
         const value = L.lowerExprExpecting(expr.right, fieldT.fieldType);
-        return L.fieldSetStmt(fieldT, value, locOf(expr), target);
+        return L.fieldSetStmt(fieldT, value, locOf(expr.at), target);
       }
       // A dynamic receiver: the symbol's reserved key, through the keyed
       // write (stream-chain's `fn[flushSymbol] = 1`).
@@ -84,7 +100,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           if (key !== null) {
             const value = L.coerceToExpected(L.lowerExpr(expr.right), DYN);
             if (value.type.kind === "dyn") {
-              return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc: locOf(expr) }, loc: locOf(expr) };
+              return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [obj, key, value], type: VOID, loc: locOf(expr.at) }, loc: locOf(expr.at) };
             }
           }
         }
@@ -102,7 +118,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       // receiver whose value LOWERED checked-dynamic takes the dyn keyed
       // write — the routed JSVAL arm lands it on the real engine object.
       if (obj.type.kind === "dyn") {
-        const loc = locOf(expr);
+        const loc = locOf(expr.at);
         const rawKey = L.lowerExpr(target.argumentExpression);
         const key: IrExpr =
           rawKey.type.kind === "f64" || rawKey.type.kind === "bool" || rawKey.type.kind === "dyn"
@@ -123,7 +139,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       }
       const key = L.jsvalIn(L.lowerExpr(target.argumentExpression), target.argumentExpression);
       const value = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
-      const loc = locOf(expr);
+      const loc = locOf(expr.at);
       return { kind: "exprStmt", expr: { kind: "jsOp", op: "setIdx", args: [obj, key, value], type: VOID, loc }, loc };
     }
     // A checked-dynamic receiver TYPE (`unknown[]` and the collapsed
@@ -137,7 +153,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
     if (receiverIr?.kind === "dyn") {
       const obj = L.lowerExpr(target.expression);
       if (obj.type.kind === "dyn") {
-        const loc = locOf(expr);
+        const loc = locOf(expr.at);
         let key = L.lowerExpr(target.argumentExpression);
         if (key.type.kind === "f64") key = L.ensureString(key, target.argumentExpression);
         if (key.type.kind !== "string") {
@@ -164,7 +180,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
       if (recv.type.kind === "jsval") {
         const key = L.jsvalIn(L.lowerExpr(target.argumentExpression), target.argumentExpression);
         const value = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
-        const loc = locOf(expr);
+        const loc = locOf(expr.at);
         return { kind: "exprStmt", expr: { kind: "jsOp", op: "setIdx", args: [recv, key, value], type: VOID, loc }, loc };
       }
       const index = wideIndex(L, L.lowerExpr(target.argumentExpression));
@@ -172,7 +188,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         L.unsupported("SC1090", target.argumentExpression, "indexing with non-number keys");
       }
       const value = L.lowerExprExpecting(expr.right, F64);
-      return { kind: "bytesSet", arr: recv, index, value, loc: locOf(expr) };
+      return { kind: "bytesSet", arr: recv, index, value, loc: locOf(expr.at) };
     }
     // Tuple element write `t[0] = v`: a positional-field write (recordSet)
     // — literal indices only, like the read.
@@ -186,7 +202,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         if (obj.type.kind === "jsval") {
           const key = L.jsvalIn(L.lowerExpr(target.argumentExpression), target.argumentExpression);
           const value = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
-          const loc = locOf(expr);
+          const loc = locOf(expr.at);
           return { kind: "exprStmt", expr: { kind: "jsOp", op: "setIdx", args: [obj, key, value], type: VOID, loc }, loc };
         }
         // A record-mapped CHECKER type over a VALUE living in the checked-dynamic tree (a
@@ -196,7 +212,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         // the checked-dynamic tree. Literal and runtime keys alike: the checked-dynamic tree's key set is
         // open, so no declared-field collision analysis applies.
         if (obj.type.kind === "dyn") {
-          const loc = locOf(expr);
+          const loc = locOf(expr.at);
           const litKey = recordKeyLiteralText(target.argumentExpression);
           let key: IrExpr =
             litKey !== null
@@ -238,7 +254,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           shapeId: receiverIr.shapeId,
           field: String(idx),
           value,
-          loc: locOf(expr),
+          loc: locOf(expr.at),
         };
       }
       // Dynamic keyed write `r[k] = v` — index-signature shapes only (a
@@ -266,7 +282,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           const field = shape.fields.find((f) => f.name === litKey);
           if (field) {
             const obj = L.lowerExpr(target.expression);
-            const loc = locOf(expr);
+            const loc = locOf(expr.at);
             const write = (o: IrExpr, name: string, value: IrExpr): IrStmt =>
               orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: receiverIr.shapeId, field: name, value, loc }, false);
             if (provenKey(L, target.argumentExpression, litKey)) return write(obj, litKey, L.lowerExprExpecting(expr.right, field.type));
@@ -317,10 +333,10 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           }
           const value = L.coerceInto(expr.right, L.lowerExpr(expr.right), common);
           if (!typeEquals(value.type, common)) L.badType(expr.right, L.typeOf(expr.right));
-          const keyed: IrStmt = { kind: "recordKeySet", obj, shapeId: receiverIr.shapeId, key, value, loc: locOf(expr) };
+          const keyed: IrStmt = { kind: "recordKeySet", obj, shapeId: receiverIr.shapeId, key, value, loc: locOf(expr.at) };
           // (#235 review) an ordered record gets a deleted key back
           if (orderedShape(L, receiverIr.shapeId) !== null) {
-            const kloc = locOf(expr);
+            const kloc = locOf(expr.at);
             const stmts: IrStmt[] = [];
             const once = (e: IrExpr, name: string): IrExpr => {
               if (pureReemittable(e)) return e;
@@ -368,7 +384,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
         }
         const indexValue = shape.indexValue;
         if (litKey !== null && !provenKey(L, target.argumentExpression, litKey)) {
-          const loc = locOf(expr);
+          const loc = locOf(expr.at);
           return unprovenKeyWrite(L, target.expression, obj, shape, target.argumentExpression, litKey, loc,
             () => L.intoIndexValueSlot(L.lowerExpr(expr.right), indexValue, expr.right),
             (o, v) => ({ kind: "recordKeySet", obj: o, shapeId: shape.id, key, value: v, overflowOnly: true, loc }),
@@ -382,7 +398,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
           key,
           value,
           ...(overflowOnly ? { overflowOnly: true as const } : {}),
-          loc: locOf(expr),
+          loc: locOf(expr.at),
         };
       }
     }
@@ -410,7 +426,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
     if (arr.type.kind === "jsval") {
       const key = L.jsvalIn(L.lowerExpr(target.argumentExpression), target.argumentExpression);
       const value = L.jsvalIn(L.lowerExpr(expr.right), expr.right);
-      const loc = locOf(expr);
+      const loc = locOf(expr.at);
       return { kind: "exprStmt", expr: { kind: "jsOp", op: "setIdx", args: [arr, key, value], type: VOID, loc }, loc };
     }
     const index = wideIndex(L, L.lowerExpr(target.argumentExpression));
@@ -423,7 +439,7 @@ import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.j
     if (!typeEquals(value.type, receiverIr.elem)) {
       L.badType(expr.right, L.typeOf(expr.right));
     }
-    return { kind: "arraySet", arr, index, value, loc: locOf(expr) };
+    return { kind: "arraySet", arr, index, value, loc: locOf(expr.at) };
   }
 
 /** GH #239: a keyed write whose receiver's static type (a cast such as

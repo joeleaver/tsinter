@@ -126,6 +126,7 @@ export const buildersValuesPart = {
       // no new ABI.
       throwError: (c, className, name, pushMessage, codeLit) =>
         this.emitSetCellError(c, className, name, pushMessage, codeLit),
+      fence: (c, pushMessage) => this.emitFenceFatal(c, pushMessage),
     });
     return this.vecsField;
   },
