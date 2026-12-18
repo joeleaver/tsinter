@@ -21,12 +21,15 @@ import {
   accessorSlotProp, isInternalField, isUnitType, typeEquals, typeKey,
 } from "../../../ir/nodes.js";
 import { OBJECT_PROTO_NAMES } from "./in-proto.js";
-import { literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
+import { type FencePart, literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
 import { isUndefExpr, undefinedAsText } from "./undef-values.js";
 import { checkAnswers, convertAnswer, unitIn } from "./other-key-answer.js";
 
 const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
+const bool = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
 const when = (cond: IrExpr, then: IrStmt[], loc: SrcLoc): IrStmt => ({ kind: "if", cond, then, else_: null, loc });
+/** The helper's key text (internOther's `k`). */
+const keyParam = (loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: "k.0", type: STRING, loc });
 /** The helper's parameter holding the calling read's line. */
 const lineParam = (loc: SrcLoc): IrExpr => ({ kind: "varRef", localId: "s.0", type: F64, loc });
 const anyOf = (k: IrExpr, names: Iterable<string>, loc: SrcLoc): IrExpr =>
@@ -127,7 +130,9 @@ function protoName(L: Lowerer, k: IrExpr, loc: SrcLoc): IrExpr {
     const q: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
     L.liftedFns.push({
       name: callee, params: [{ localId: "k.0", name: "k", type: STRING }], returnType: BOOL,
-      locals: [{ id: "k.0", name: "k", type: STRING, mutable: false }], body: [ret(anyOf(q, OBJECT_PROTO_NAMES, loc), loc)], loc,
+      locals: [{ id: "k.0", name: "k", type: STRING, mutable: false }], loc,
+      // One test and return per name: fewer bytes than one `||` chain.
+      body: [...[...OBJECT_PROTO_NAMES].map((n) => when(strIs(q, n, loc), [ret(bool(true, loc), loc)], loc)), ret(bool(false, loc), loc)],
     });
   }
   return { kind: "call", callee, args: [k], type: BOOL, loc };
@@ -150,9 +155,12 @@ function present(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
  * may still be it (`first`, tested before the others). */
 export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, t: IrType, loc: SrcLoc, first = ""): IrExpr {
   const what = "a keyed read with";
-  const unfit = (name: string): IrStmt => literalKeyFence(`${what} a key naming the field '${name}', which does not fit the type of the read`, loc, lineParam(loc));
+  // A field's stop names the field by the key itself (the arm compared
+  // the two), so the stops of every field share their text (GH #751).
+  const unfit = (name: FencePart): IrStmt =>
+    literalKeyFence([`${what} a key naming the field '`, name, "', which does not fit the type of the read"], loc, lineParam(loc));
   const callee = internOther(L, `get:${shape.id}:${first}:${typeKey(t)}`, shape, first, t, loc,
-    (read) => surfaced(L, read, t, loc, (v) => [ret(v, loc)], unfit(read.kind === "recordGet" ? read.field : "of the index signature")),
+    (read) => surfaced(L, read, t, loc, (v) => [ret(v, loc)], unfit(read.kind === "recordGet" ? { held: keyParam(loc), text: read.field } : "of the index signature")),
     (slot) => [unfit(slot)],
     unitIn(L, UNDEFINED_T, t, loc), what);
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: t, loc };
@@ -163,8 +171,8 @@ export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key:
 export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: IrExpr, has: (read: IrExpr) => IrExpr, loc: SrcLoc): IrExpr {
   const callee = internOther(L, `in:${shape.id}`, shape, "", BOOL, loc,
     (read) => [ret(has(read), loc)],
-    () => [ret({ kind: "boolLit", value: true, type: BOOL, loc }, loc)],
-    { kind: "boolLit", value: false, type: BOOL, loc }, "'in' with");
+    () => [ret(bool(true, loc), loc)],
+    bool(false, loc), "'in' with");
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: BOOL, loc };
 }
 

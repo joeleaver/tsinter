@@ -179,6 +179,16 @@ export type IrStmt =
        * <loc's file>:<line>]`, made by the backend (locateRuntimeFences
        * leaves the message alone). */
       line?: IrExpr;
+      /** With `line` only: the message in pieces, whose concatenation is
+       * `message`. The backend keeps each distinct list of pieces once per
+       * program and each piece's text once (GH #751), so a piece many
+       * fences share (S162's tail, the file) costs its bytes once. At
+       * most one piece is `held`: a string the program holds when the
+       * fence runs, always equal to its `text` there (the key a helper's
+       * field arm compared with the field's name), so that fences that
+       * differ only in it share one list. Without `parts` the message is
+       * one piece. */
+      parts?: readonly (string | { held: IrExpr; text: string })[];
       /** What runs instead in a program that uses class unions (GH #171,
        * class-unions.ts): there a box sits under its most derived arm, so a
        * value this fence ruled out by its static type may be the slot's. */

@@ -88,6 +88,13 @@ export class AssemblerCoreState extends AssemblerConstructed {
   renderUncaughtFunc: number | null = null;
   fenceFatalFunc: number | null = null;
   fenceAtFunc: number | null = null;
+  /** fenceAtHelper's recipes (GH #751): each distinct list of pieces of
+   * a line fence's text, by the pieces. */
+  readonly fenceAtRecipes = new Map<string, { index: number; pieces: readonly (string | null)[] }>();
+  /** The global holding a line fence's held piece (fenceHeldGlobal). */
+  fenceHeldG: number | null = null;
+  /** Its body is built (a late build): no recipe may be added. */
+  fenceAtBuilt = false;
   fencedGlobal: number | null = null;
   throwDynFunc: number | null = null;
   /** thrown-lift.ts: the reachable throws' lifters, once asked; the
