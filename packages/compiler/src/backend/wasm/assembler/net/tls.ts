@@ -219,7 +219,7 @@ export const netTlsPart = {
         code.localTee(A);
         code.refIsNull();
         this.openIfResult(unionVal);
-        code.globalGet(this.unions.unitGlobal(nTag));
+        code.globalGet(this.unions.unitGlobal(def.arms, nTag));
         code.else_();
         code.i32Const(sTag);
         code.localGet(A);

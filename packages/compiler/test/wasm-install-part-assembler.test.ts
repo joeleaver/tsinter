@@ -88,6 +88,7 @@ import { dynMatchPart } from "../src/backend/wasm/assembler/dyn/match.js";
 import { dynFitsPart } from "../src/backend/wasm/assembler/dyn/fits.js";
 import { dynCheckPart } from "../src/backend/wasm/assembler/dyn/check.js";
 import { dynFnBoundaryPart } from "../src/backend/wasm/assembler/dyn/fn-boundary.js";
+import { viewRequestPart } from "../src/backend/wasm/assembler/dyn/view-request.js";
 import { dynCoercePart } from "../src/backend/wasm/assembler/dyn/coerce.js";
 import { dynPropIcPart } from "../src/backend/wasm/assembler/dyn/prop-ic.js";
 import { streamInitDynPart } from "../src/backend/wasm/assembler/stream/init-dyn.js";
@@ -100,6 +101,7 @@ import { errorsInspectHeadsPart } from "../src/backend/wasm/assembler/errors/ins
 import { errorsSysErrorPart } from "../src/backend/wasm/assembler/errors/sys-error.js";
 import { errorsDomexceptionPart } from "../src/backend/wasm/assembler/errors/domexception.js";
 import { errorsThrowPart } from "../src/backend/wasm/assembler/errors/throw.js";
+import { errorsThrownLiftPart } from "../src/backend/wasm/assembler/errors/thrown-lift.js";
 import { errorsPlainErrorPart } from "../src/backend/wasm/assembler/errors/plain-error.js";
 import { jsonWritePart } from "../src/backend/wasm/assembler/json/write.js";
 import { structuredCloneValidatePart } from "../src/backend/wasm/assembler/structured-clone/validate.js";
@@ -276,6 +278,7 @@ describe("the Assembler's parts", () => {
     ["dynFitsPart", dynFitsPart],
     ["dynCheckPart", dynCheckPart],
     ["dynFnBoundaryPart", dynFnBoundaryPart],
+    ["viewRequestPart", viewRequestPart],
     ["dynCoercePart", dynCoercePart],
     ["dynPropIcPart", dynPropIcPart],
     ["streamInitDynPart", streamInitDynPart],
@@ -288,6 +291,7 @@ describe("the Assembler's parts", () => {
     ["errorsSysErrorPart", errorsSysErrorPart],
     ["errorsDomexceptionPart", errorsDomexceptionPart],
     ["errorsThrowPart", errorsThrowPart],
+    ["errorsThrownLiftPart", errorsThrownLiftPart],
     ["errorsPlainErrorPart", errorsPlainErrorPart],
     ["jsonWritePart", jsonWritePart],
     ["structuredCloneValidatePart", structuredCloneValidatePart],

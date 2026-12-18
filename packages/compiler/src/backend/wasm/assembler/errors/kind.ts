@@ -93,13 +93,7 @@ export const errorsKindPart = {
    * (IrModule.errViews) — the uniform ABI's null closure, then the
    * arguments `pushArgs` leaves. */
   errViewCall(c: Code, op: "kind" | "get" | "set" | "keys", pushArgs: (c: Code) => void): void {
-    const name = this.mod.errViews![op];
-    const fn = this.funcByName.get(name);
-    const idx = this.funcIndexByName.get(name);
-    if (fn === undefined || idx === undefined) throw new Error(`emitter bug: the error-mirror helper ${name} is not emitted`);
-    c.refNull(this.fnClosPair(fn).clos);
-    pushArgs(c);
-    c.call(idx);
+    this.callLiftedHelper(c, this.mod.errViews![op], pushArgs);
   },
 
   /** `%w.err.exactKind(err) -> i32` (GH #238): 0 Error, 1 TypeError,

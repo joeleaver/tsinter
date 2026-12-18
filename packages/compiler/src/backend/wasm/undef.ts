@@ -9,9 +9,9 @@
  *   that would otherwise hand the pattern back unchanged — cannot.
  * - bool (i32): 2. A condition reads a stored bool through `& 1`.
  * - string and every other ref kind: null (bindings are nullable already).
- * - a union: its undefined arm's interned instance, or — a union with no
- *   undefined arm — the interned base instance whose tag is
- *   UNDEF_UNION_TAG, a tag no arm has (so every tag test answers false).
+ * - a union: the interned base instance whose tag is UNDEF_UNION_TAG, in
+ *   every union, with or without an undefined arm, so it needs no
+ *   conversion between union types (unions.ts's header has the rule).
  */
 
 /** The f64 undefined: sign 1, exponent all ones, quiet bit clear, payload
@@ -21,5 +21,5 @@ export const UNDEF_F64_BITS = BigInt.asIntN(64, 0xfff4_756e_6465_6600n);
 /** The bool undefined (false is 0, true is 1). */
 export const UNDEF_BOOL = 2;
 
-/** The reserved union tag: undefined in a union with no undefined arm. */
+/** The tag of undefined in every union, never an arm's index. */
 export const UNDEF_UNION_TAG = -1;

@@ -8,6 +8,7 @@ import { GeneratorBuilder } from "../../generators.js";
 import type { FieldType } from "../../module.js";
 import type { WFunction } from "../../smb/wir.js";
 import type { RecordInfo } from "../state.js";
+import type { ThrownLifts } from "../errors/thrown-lift.js";
 import { AssemblerConstructed } from "./constructed.js";
 
 export class AssemblerCoreState extends AssemblerConstructed {
@@ -86,6 +87,12 @@ export class AssemblerCoreState extends AssemblerConstructed {
   reportUncaughtFunc: number | null = null;
   renderUncaughtFunc: number | null = null;
   fenceFatalFunc: number | null = null;
+  throwDynFunc: number | null = null;
+  /** thrown-lift.ts: the reachable throws' lifters, once asked; the
+   * %w.exc.lift helper; each lifter's thunk. */
+  thrownLiftsMemo: ThrownLifts | null = null;
+  thrownLiftFunc: number | null = null;
+  readonly thrownThunks = new Map<string, number>();
   errDataPresMemo: readonly number[] | null = null;
   errProtoMemo: Map<number, readonly string[]> | null = null;
   errNamePresMemo: readonly number[] | null = null;
@@ -94,6 +101,7 @@ export class AssemblerCoreState extends AssemblerConstructed {
   readonly undefThunks = new Map<string, number>();
   readonly pathArgsCheck = new Map<boolean, number>();
   undefIndexThrowFunc: number | null = null;
+  undefKeyThrowFuncs: { undefined?: number; null?: number } = {};
   /** %w.err.renderUncaught() — the PRINT-ONLY half of `reportUncaughtHelper`,
    * split out for P1-R2's `process.exit(n)` arm: Node's measured rule is
    * that an EXPLICIT exit code survives a throwing exit listener unchanged

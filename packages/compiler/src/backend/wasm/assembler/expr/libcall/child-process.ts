@@ -169,7 +169,7 @@ export const libCallChildProcessPart = {
           code.structGet(resT, e.fn === "spawnRes.status" ? SR_HAS_STATUS : e.fn === "spawnRes.signal" ? SR_SIGNAL : SR_ERR_CODE);
           code.i32Eqz();
           this.openIfResult(unionVal);
-          code.globalGet(this.unions.unitGlobal(emptyTag));
+          code.globalGet(this.unions.unitGlobal(def.arms, emptyTag));
           code.else_();
           code.i32Const(valueTag);
           code.localGet(R);
@@ -346,7 +346,7 @@ export const libCallChildProcessPart = {
           code.localTee(ST);
           code.refIsNull();
           this.openIfResult(unionVal);
-          code.globalGet(this.unions.unitGlobal(emptyTag));
+          code.globalGet(this.unions.unitGlobal(def.arms, emptyTag));
           code.else_();
           code.i32Const(valueTag);
           code.localGet(ST);
@@ -461,7 +461,7 @@ export const libCallChildProcessPart = {
           code.call(this.cp.signalNameHelper());
           code.structNew(armSt);
           code.else_();
-          code.globalGet(this.unions.unitGlobal(nullTag));
+          code.globalGet(this.unions.unitGlobal(def.arms, nullTag));
           this.close();
           this.releaseScratch(this.cpa.childRef(), CH);
           return;
@@ -516,7 +516,7 @@ export const libCallChildProcessPart = {
           code.structGet(childT, e.fn === "child.pid" ? CH_PID : CH_CODE);
           code.structNew(armSt);
           code.else_();
-          code.globalGet(this.unions.unitGlobal(emptyTag));
+          code.globalGet(this.unions.unitGlobal(def.arms, emptyTag));
           this.close();
           this.releaseScratch(this.cpa.childRef(), CH);
           return;

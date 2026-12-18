@@ -66,14 +66,14 @@
  *   across-records.ts     the records compared across two unions, judged
  *                         first and for every program: a closed list of
  *                         the sources that hand over a reference.
- *   class-rest.ts         GH #307's judgement of the object rests over a
+ *   class-rest-judge.ts   GH #307's judgement of the object rests over a
  *                         class instance a subclass may widen.
  *
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
 import type { IrFunction } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { judgeRecordsAcross } from "./across-records.js";
-import { hasWidenedRest, judgeClassRests } from "./class-rest.js";
+import { hasWidenedRest, judgeClassRests } from "./class-rest-judge.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
 import { judgeWidthSites } from "./judge-width-sites.js";
 import { collectUses } from "./width-collect.js";

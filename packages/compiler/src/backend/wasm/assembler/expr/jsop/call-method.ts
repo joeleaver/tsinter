@@ -524,7 +524,7 @@ export const jsOpCallMethodPart = {
               code.localGet(argsVecR);
               this.pushStrLit(what);
               code.localGet(memberR);
-              code.call(this.callIc().invokeFound(name));
+              this.emitAskingView(code, e.viewResult, memberR, () => code.call(this.callIc().invokeFound(name)));
               code.end();
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.arrRef(), argsVecR);
@@ -622,7 +622,7 @@ export const jsOpCallMethodPart = {
             }
             // U8e: the call cache (ic-call.ts).
             if (callCacheableName(name)) {
-              this.emitCachedCall(e.args.slice(1), name, what, recv);
+              this.emitCachedCall(e.args.slice(1), name, what, recv, e.viewResult);
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
