@@ -8,6 +8,7 @@ import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
+import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
@@ -141,6 +142,7 @@ export const lwLowerProgramPart = {
     // GH #191: the error-mirror helpers (class-views.ts).
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
+    const viewResults = buildViewResults(this, [...functions, ...this.implicitFns, ...this.liftedFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
@@ -307,6 +309,7 @@ export const lwLowerProgramPart = {
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),
             ...(errViews !== null ? { errViews } : {}),
+            ...(viewResults !== null ? { viewResults } : {}),
           };
     return {
       module,
