@@ -205,8 +205,10 @@ export const dynDeepEqualPart = {
       c.ifVoid();
       this.fnPayload(c, (x) => x.localGet(A));
       c.structGet(fnT, FN_CLOS);
+      this.pushFnIdent(c);
       this.fnPayload(c, (x) => x.localGet(B));
       c.structGet(fnT, FN_CLOS);
+      this.pushFnIdent(c);
       c.refEq();
       c.return_();
       c.end();

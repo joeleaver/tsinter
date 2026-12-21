@@ -198,14 +198,13 @@ console.log(a);`,
     refusedMsg: "reading 'push' from a value of type 'readonly number[]'",
   },
   {
-    id: "TSD-14 a computed-key read through a possibly-undefined value, inside a function: a defined value reads as Node, an undefined one stops by name (Node's message names the runtime key)",
+    id: "TSD-14 a computed-key read through a possibly-undefined value, inside a function: a defined value reads as Node, an undefined one throws Node's TypeError, which names the runtime key",
     src: `function read(e: Record<string, number> | undefined, k: string): number {
   // @ts-ignore
   return e[k];
 }
 console.log(read({ a: 1 }, "a"));
 try { console.log(read(undefined, "a")); } catch (err) { console.log(String(err)); }`,
-    fence: "a computed-key read through undefined",
   },
   {
     id: "TSD-15 a read-only array passed into a mutable array parameter, its error suppressed: the later push throws as in Node",

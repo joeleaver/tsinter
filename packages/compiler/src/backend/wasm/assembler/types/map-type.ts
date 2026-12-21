@@ -2,7 +2,7 @@
  * type, strict (mapType) and soft (mapTypeSoft).
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { SrcLoc } from "../../../../ir/nodes.js";
+import { type SrcLoc, hidesRest } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WType } from "../../smb/wir.js";
 import type { Assembler } from "../../emitter.js";
@@ -82,8 +82,8 @@ export const typesMapTypePart = {
         // as a TYPE, never constructed, is another) is not a hard
         // refusal here — soft=true, the LOCKSTEP requirement
         // mapTypeSoft's own arm below already honors: both return the
-        // IDENTICAL ValType (I32) for a ctor-less classval, never "null
-        // (refuse) in one, I32 in the other". A class that reaches an
+        // IDENTICAL ValType (noClassRef) for a ctor-less classval, never
+        // "null (refuse) in one, a placeholder in the other". A class that reaches an
         // actual VALUE-construction site (emitClassObj, downcast,
         // newValue, instanceOfValue, the libCall arm) still calls
         // classValInfo with soft=false at THOSE five sites and still
@@ -96,7 +96,7 @@ export const typesMapTypePart = {
         // named programs, no other program is newly claimed, and every
         // VALUE-construction site above still refuses hard).
         const cv = this.classValInfo(t.className, loc, true);
-        return cv === null ? I32 : { kind: "ref", nullable: true, typeIndex: cv.objT };
+        return cv === null ? this.noClassRef() : { kind: "ref", nullable: true, typeIndex: cv.objT };
       }
       case "dyn":
         // The checked-dynamic box (dyn.ts). Like unions and promises this
@@ -304,6 +304,7 @@ export const typesMapTypePart = {
           (this.httpModule && (t.elem.kind === "httpReq" || t.elem.kind === "httpRes" || t.elem.kind === "httpClientReq")) || // INC-29 U2
           t.elem.kind === "url" || t.elem.kind === "searchParams" || // INC-29 U3: the same lockstep
           t.elem.kind === "bigint" ||
+          t.elem.kind === "classval" || // `(typeof C)[]`: mapType's arm never fails, the same lockstep
           t.elem.kind === "symbol" || // INC-27 U1: mapTypeSoft must admit symbol wherever mapType does, including as an array element, or the I32 placeholder is declared for a field that actually holds a $sym struct — the same lockstep-bug class this list's own header comment names
           (t.elem.kind === "object" && this.objectMappable(t.elem.className));
         if (!mappable) return I32;
@@ -326,7 +327,7 @@ export const typesMapTypePart = {
         // restAbi "jsval" (unit A1): the declared list IS the signature
         // (closSigFor's jsvalRest arm) — the same pair, soft-mapped.
         const softParams = t.params.map((p) => this.mapTypeSoft(p));
-        if (t.rest === true && t.restAbi !== "jsval") softParams.push(this.restTrailingValType());
+        if (hidesRest(t)) softParams.push(this.restTrailingValType());
         const pair = this.closPairFor(
           softParams,
           t.ret.kind === "void" ? [] : [this.mapTypeSoft(t.ret)],
@@ -364,7 +365,7 @@ export const typesMapTypePart = {
       }
       case "classval": {
         const cv = this.classValInfo(t.className, undefined, true);
-        return cv === null ? I32 : { kind: "ref", nullable: true, typeIndex: cv.objT };
+        return cv === null ? this.noClassRef() : { kind: "ref", nullable: true, typeIndex: cv.objT };
       }
       case "dyn":
         // mapType never fails on dyn either — the consistency rule.

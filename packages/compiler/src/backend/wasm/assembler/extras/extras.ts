@@ -62,10 +62,15 @@ export const extrasPart = {
     return shape.fields.length + (shape.indexValue !== undefined ? 1 : 0) + (recordOrderSlot(shape) !== null ? 2 : 0) + this.recordTailN(shape);
   },
 
-  /** Appends a live shape's extras slot to its struct's fields (after
-   * pushRecordTail). */
-  pushRecordExtras(shape: IrRecordShape, fields: FieldType[]): void {
-    if (this.recordExtrasSlot(shape) !== null) fields.push({ storage: { kind: "ref", nullable: true, typeIndex: EQ_HEAP }, mutable: true });
+  /** Whether a record struct ends in a null-started reference: a tuple's
+   * extras table, or a copy's original (record/copy-origin.ts). */
+  recordRefTail(shape: IrRecordShape): boolean {
+    return this.recordExtrasSlot(shape) !== null || this.recordCopyOriginSlot(shape) !== null;
+  },
+
+  /** Appends that slot to a record struct's fields (after pushRecordTail). */
+  pushRecordRefTail(shape: IrRecordShape, fields: FieldType[]): void {
+    if (this.recordRefTail(shape)) fields.push({ storage: { kind: "ref", nullable: true, typeIndex: EQ_HEAP }, mutable: true });
   },
 
   /** Where a value of `e`'s type keeps its extras table, or null. */
@@ -320,7 +325,8 @@ declare module "../../emitter.js" {
   interface Assembler {
     vecExtrasLive: (typeof extrasPart)["vecExtrasLive"];
     recordExtrasSlot: (typeof extrasPart)["recordExtrasSlot"];
-    pushRecordExtras: (typeof extrasPart)["pushRecordExtras"];
+    recordRefTail: (typeof extrasPart)["recordRefTail"];
+    pushRecordRefTail: (typeof extrasPart)["pushRecordRefTail"];
     extrasSlotOf: (typeof extrasPart)["extrasSlotOf"];
     emitArrExtras: (typeof extrasPart)["emitArrExtras"];
     raiseExtrasTable: (typeof extrasPart)["raiseExtrasTable"];

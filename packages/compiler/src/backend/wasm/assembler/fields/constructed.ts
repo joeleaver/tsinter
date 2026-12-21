@@ -8,6 +8,7 @@ import type { IrWasmLib } from "../../../../ir/nodes.js";
 import { Ropes } from "../../ropes.js";
 import type { IntegrityLive } from "../integrity/live.js";
 import type { ExtrasLive } from "../extras/live.js";
+import type { CopyOriginLive } from "../record/copy-origin.js";
 
 export class AssemblerConstructed {
   readonly strType!: number;
@@ -32,6 +33,9 @@ export class AssemblerConstructed {
   /** Array-extending interfaces: the representations carrying an extras
    * table slot (assembler/extras/live.ts). */
   readonly extrasLive!: ExtrasLive;
+  /** SEMANTICS.md S083: the representations whose copies carry a lost
+   * `then`'s mark (assembler/record/lost-then.ts). */
+  readonly copyOriginLive!: CopyOriginLive;
   /** S119 (i): a value here can reach typed storage from dynamic code, so
    * a record may lack a key. A wholly typed module pays nothing. */
   readonly undefMarksLive!: boolean;
@@ -234,12 +238,18 @@ export class AssemblerConstructed {
   readonly viewIntegLive!: boolean;
   /** SEMANTICS.md S161: some record view carries inherited keys. */
   readonly viewInhLive!: boolean;
+  /** GH #655: some class reachable through a dynamic value has a
+   * `[Symbol.iterator]` (it answers the key ITER_PROBE). */
+  readonly iterCursorsLive!: boolean;
   /** Unit A2: the module defines an island getter (jsOp defineGetter). */
   readonly accessorsLive!: boolean;
   /** Unit A2: the module calls the island's `Object.create`. */
   readonly objCreateLive!: boolean;
   /** Units U3 + U4 (objmodel.ts): the module reaches an object-model op. */
   readonly objModelLive!: boolean;
+  /** A typed closure can be an adapter that names the function it wraps
+   * (a closure over an `adapterOf` function, or an arityWiden). */
+  readonly fnAdaptersLive!: boolean;
   readonly globalBoxLive!: boolean;
   /** Unit A2: the module builds an island tag call's strings array. */
   readonly tplLive!: boolean;

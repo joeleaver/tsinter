@@ -4,6 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { F64, I32 } from "../../module.js";
+import { boxTag } from "../../unions.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -294,7 +295,7 @@ export const libcallStreamIoPart = {
         };
         for (let k = 0; k < arms.length - 1; k++) {
           code.localGet(tagLocal);
-          code.i32Const(arms[k]!.i);
+          code.i32Const(boxTag(def.arms, arms[k]!.i));
           code.i32Eq();
           this.openIfResult(I32);
           emitArm(arms[k]!.i);
@@ -380,7 +381,7 @@ export const libcallStreamIoPart = {
         code.localGet(raw);
         code.refIsNull();
         this.openIfResult(unionVal);
-        code.globalGet(this.unions.unitGlobal(nullTag));
+        code.globalGet(this.unions.unitGlobal(def.arms, nullTag));
         code.else_();
         code.i32Const(bytesTag);
         code.localGet(raw);

@@ -253,7 +253,7 @@ export const netListenersPart = {
     c.structGet(env, 1);
     c.localSet(U);
     c.localGet(U);
-    c.globalGet(this.unions.unitGlobal(uTag));
+    c.globalGet(this.unions.undefGlobal());
     c.localGet(U);
     c.structGet(user.clos, 0);
     c.callRef(user.fn);

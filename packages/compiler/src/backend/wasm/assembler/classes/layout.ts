@@ -46,6 +46,16 @@ export const classesLayoutPart = {
     return { info, objT, thunk };
   },
 
+  /** The slot type of a class value whose class has no representation (one
+   * named only as a type). No such value exists, but slots of the type do:
+   * a union's payload, an array's element, a parameter. It is a reference
+   * because every class value is: whatever compares, hashes or tests one for
+   * undefined takes a reference, and an i32 there was no valid module. */
+  noClassRef(): ValType {
+    this.noClassType ??= this.mb.openStructType("%noClass", []);
+    return { kind: "ref", nullable: true, typeIndex: this.noClassType };
+  },
+
   /** `%w.ctor.<C>` — allocate, run the constructor, hand the instance
    * back. The construct half of `new` behind the thunk ABI, so a class
    * VALUE builds exactly what `new C(...)` builds. No pending check: the
@@ -237,6 +247,10 @@ export const classesLayoutPart = {
     if (info.idh !== undefined) c.i32Const(0); // the identity-hash slot (object keys)
     if (info.level !== undefined) c.i32Const(0); // S156: the integrity level (extensible)
     for (let n = info.spill ?? 0; n > 0; n--) c.i32Const(0); // S156: its spill words (nothing present)
+    if (info.copyOrigin !== undefined) {
+      c.i32Const(0); // S083: no copy yet
+      c.refNull(EQ_HEAP);
+    }
     if (this.classes.emitterRooted(className)) {
       // The ScrEmitter prefix past `vt` (nodes.ts:945-957): the registry
       // starts absent (lazily allocated on first .on()/setMaxListeners()
@@ -317,11 +331,8 @@ export const classesLayoutPart = {
       return;
     }
     if (t.kind === "union") {
-      const tag = this.undefinedArmTag(t.unionId);
-      if (tag >= 0) {
-        code.globalGet(this.unions.unitGlobal(tag));
-        return;
-      }
+      code.globalGet(this.unions.undefGlobal());
+      return;
     }
     if (t.kind === "string") {
       // A null FLAT string: valid in a string-value field and in the
@@ -350,6 +361,7 @@ export const classesLayoutPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     classValInfo: (typeof classesLayoutPart)["classValInfo"];
+    noClassRef: (typeof classesLayoutPart)["noClassRef"];
     ctorThunk: (typeof classesLayoutPart)["ctorThunk"];
     newValueMayThrow: (typeof classesLayoutPart)["newValueMayThrow"];
     emitClassObj: (typeof classesLayoutPart)["emitClassObj"];

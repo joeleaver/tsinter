@@ -1,5 +1,6 @@
 /* Destructuring declarations: the entry (lowerDestructuringDecl) and the
  * stdlib-global token destructure. */
+import { guardPatternKey } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
@@ -254,10 +255,10 @@ import { enginePatternSpec } from "./jsval-patterns.js";
     }
     const tmp = L.declareHiddenLocal("%destr", init.type);
     out.push({ kind: "varDecl", localId: tmp.id, init, loc });
-    // Unit U (SEMANTICS.md S119): a record or class slot holding undefined
+    // Unit U (SEMANTICS.md S119): a record, class or union slot holding undefined
     // throws V8's destructuring text; a source V8's text does not spell
     // here meets a named fence, never the member read's text.
-    if (ts.isObjectBindingPattern(decl.name) && (init.type.kind === "record" || init.type.kind === "object") && mayHoldSlotUndef(init)) {
+    if (ts.isObjectBindingPattern(decl.name) && (init.type.kind === "record" || init.type.kind === "object" || init.type.kind === "union") && mayHoldSlotUndef(init)) {
       out.push(undefDestrCheck({ kind: "varRef", localId: tmp.id, type: init.type, loc }, destructureNullishMessage(decl, "undefined"), loc));
     }
     // V8's destructuring TypeError spells STATIC sources: an identifier
@@ -362,6 +363,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       L.unsupported("SC1031", decl.name, `var-declared patterns over the builtin global '${globalName}'`);
     }
     const srcT = L.typeOf(decl.initializer);
+    const guards: IrStmt[] = [];
     const binds: { name: ts.Identifier; token: string; alias: string | null; g: IrGlobal | undefined }[] = [];
     for (const el of decl.name.elements) {
       if (el.name === undefined) continue;
@@ -381,6 +383,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       if (propName === null) {
         L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
       }
+      guardPatternKey(L, prop, propName, guards);
       let token: string;
       let alias: string | null = null;
       if (globalName === "globalThis") {
@@ -437,7 +440,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       }
       binds.push({ name: el.name, token, alias, g });
     }
-    const out: IrStmt[] = [];
+    const out: IrStmt[] = guards;
     for (const b of binds) {
       const loc = locOf(b.name);
       const token: IrExpr = { kind: "strLit", value: b.token, type: STRING, loc };

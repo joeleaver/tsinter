@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2824-builtin-global-values.js"
+ ],
+ "diags": []
+}

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/switch-case-tdz.ts"
+ ],
+ "diags": []
+}

@@ -6,6 +6,7 @@
 import { type IrExpr, type IrType, type SrcLoc, isUnitType, typeEquals, typeKey } from "../../../../ir/nodes.js";
 import { PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
+import { boxTag } from "../../unions.js";
 import type { ValType } from "../../module.js";
 import { EXC_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
@@ -23,7 +24,11 @@ export const promiseRacePart = {
     // (boards #176/#184), so it copies through the dyn view in a gated
     // module — its own reaction, never the typed race's raw "copy".
     if (!bridge && typeEquals(from, to) && (from.kind === "jsval" || from.kind === "dyn")) return this.dynCopyRxFn();
-    const key = typeEquals(from, to) ? "copy" : `${typeKey(from)}=>${typeKey(to)}`;
+    // JavaScript resolves the result with the entry's value, which may have
+    // a `then` by now (promise/settle-check.ts).
+    const same = typeEquals(from, to);
+    const asks = !bridge && same && this.settleCheckOf(to, loc) !== null;
+    const key = !same || asks ? `${typeKey(from)}=>${typeKey(to)}` : "copy";
     // INC-27 U4: who shares the "copy" reaction decides its body at
     // finalizeDynProm — a typed same-type Promise.race must copy raw, a dyn
     // bridge in a module that boxes typed promises must convert.
@@ -38,6 +43,8 @@ export const promiseRacePart = {
     let adapt: ((c: Code, src: number) => void) | null = null;
     if (key === "copy") {
       adapt = null; // the settleFrom path below
+    } else if (same) {
+      adapt = null; // the same, the value asked first
     } else if (to.kind !== "union") {
       // The frontend fences entries to the result type, one of its arms,
       // or a sub-union of it — all three need a union result.
@@ -54,18 +61,17 @@ export const promiseRacePart = {
         return null;
       }
       if (isUnitType(from)) {
-        const g = this.unions.unitGlobal(tag);
+        const g = this.unions.unitGlobal(this.unionDef(to.unionId).arms, tag);
         adapt = (c) => c.globalGet(g);
       } else {
         const arm = this.unionArmStruct(to.unionId, tag, loc);
         if (arm === null) return null;
         adapt = (c, src) => {
-          c.i32Const(tag);
           if (!this.emitSettledPayload(c, from, () => c.localGet(src), "intrinsic:promise.race:adapt", loc)) {
             c.unreachable();
             return;
           }
-          this.emitArmBox(c, to.unionId, this.unionDef(to.unionId).arms, tag, arm);
+          this.emitSlotBox(c, to.unionId, this.unionDef(to.unionId).arms, tag, arm);
         };
       }
     }
@@ -86,7 +92,21 @@ export const promiseRacePart = {
     c.localGet(E);
     c.structGet(entryT, RACEE_SRC);
     c.localSet(SRC);
-    if (adapt === null) {
+    if (asks) {
+      c.localGet(SRC);
+      c.structGet(promT, PROM_STATE);
+      c.i32Const(1);
+      c.i32Eq();
+      c.ifVoid();
+      this.pushSettled(c, to, () => {
+        if (!this.emitSettledPayload(c, from, () => c.localGet(SRC), "intrinsic:promise.race:adapt", loc)) c.unreachable();
+      }, loc);
+      c.drop();
+      c.end();
+      c.localGet(DST);
+      c.localGet(SRC);
+      c.call(this.proms.settleFrom());
+    } else if (adapt === null) {
       // Same inner type: the whole outcome moves across unread, state
       // included, so one call serves both fulfilment and rejection.
       c.localGet(DST);
@@ -112,7 +132,8 @@ export const promiseRacePart = {
       c.localGet(DST);
       c.i32Const(EXC_REF);
       c.f64Const(0);
-      adapt(c, SRC);
+      const value = adapt;
+      this.pushSettled(c, to, () => value(c, SRC), loc);
       c.i32Const(-1);
       c.i32Const(1);
       c.call(this.proms.settle());
@@ -143,7 +164,7 @@ export const promiseRacePart = {
         return null;
       }
       if (isUnitType(arm)) {
-        plan.push({ tag: i, outTag, inArm: null, outArm: null });
+        plan.push({ tag: boxTag(this.unionDef(fromId).arms, i), outTag, inArm: null, outArm: null });
         continue;
       }
       const inArm = this.unionArmStruct(fromId, i, loc);
@@ -176,7 +197,7 @@ export const promiseRacePart = {
       c.i32Eq();
       c.ifResult(baseRef);
       if (arm.inArm === null || arm.outArm === null) {
-        c.globalGet(this.unions.unitGlobal(arm.outTag));
+        c.globalGet(this.unions.unitGlobal(this.unionDef(toId).arms, arm.outTag));
       } else {
         c.i32Const(arm.outTag);
         read();
@@ -186,7 +207,9 @@ export const promiseRacePart = {
       }
       c.else_();
     }
-    c.unreachable();
+    // No arm: undefined in a union with no arm for it (S119), the one box
+    // that is the same in the result union.
+    read();
     for (let i = 0; i < plan.length; i++) c.end();
   },
 

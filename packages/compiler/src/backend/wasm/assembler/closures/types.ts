@@ -7,6 +7,7 @@ import type { IrLocal, IrType, SrcLoc } from "../../../../ir/nodes.js";
 import type { ValType } from "../../module.js";
 import type { WFunction } from "../../smb/wir.js";
 import { valKey } from "../code-helpers.js";
+import { EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -28,6 +29,7 @@ export const closuresTypesPart = {
         results,
       },
     ]);
+    this.mb.markClosureStruct(base);
     const made = { clos: base, fn: base + 1 };
     this.closSigs.set(key, made);
     return made;
@@ -53,16 +55,20 @@ export const closuresTypesPart = {
    * surplus itself). Every fixed-arity caller (static-API callbacks,
    * listeners, the dynCheck adapter) keeps the refusal — calling the
    * closure positionally there would bind a plain argument to the rest
-   * slot. */
+   * slot. The TYPED rest (restAbi "array", GH #725) is spelled the same
+   * way — its last declared parameter is the rest array or tuple — and
+   * admitted by the same `jsvalRest` callers, each of which packs that
+   * slot itself (callValue's args carry the frontend's pack; the thunk
+   * packs the surplus of a dynamic call), under its own refusal key. */
   closSigFor(
     t: IrType & { kind: "func" },
     loc: SrcLoc | undefined,
     optIn = false,
     jsvalRest = false,
   ): { clos: number; fn: number } | null {
-    if (t.rest === true && t.restAbi === "jsval") {
+    if (t.rest === true && t.restAbi !== undefined) {
       if (!jsvalRest) {
-        this.refuse("type:func-rest-jsval", loc);
+        this.refuse(t.restAbi === "jsval" ? "type:func-rest-jsval" : "type:func-rest-array", loc);
         return null;
       }
       const jparams: ValType[] = [];
@@ -142,13 +148,17 @@ export const closuresTypesPart = {
   },
 
   /** The env struct for a function with captures: code + one box ref per
-   * capture, a subtype of the signature's closure struct. */
+   * capture, a subtype of the signature's closure struct. A compiler
+   * adapter's is a subtype of the signature's ADAPTER struct instead
+   * (fnAdapterBase), whose field 1, the wrapped function, comes before the
+   * captures (envCaptureField). */
   envTypeFor(fn: WFunction): number {
     const pair = this.fnClosPair(fn);
     return this.mb.subStructType(
       `env:${fn.name}`,
       [
         { storage: { kind: "ref", nullable: false, typeIndex: pair.fn }, mutable: false },
+        ...(fn.adapterOf === undefined ? [] : [{ storage: EQ_REF, mutable: false }]),
         ...(fn.captures ?? []).map((c) => {
           // Capture entries inherit tdz from their LOCAL twin (the IR
           // lists every capture in locals too) — a tdz scalar's box type
@@ -159,8 +169,13 @@ export const closuresTypesPart = {
           return { storage, mutable: false };
         }),
       ],
-      pair.clos,
+      fn.adapterOf === undefined ? pair.clos : this.fnAdapterBase(pair.clos, pair.fn),
     );
+  },
+
+  /** The env struct field of a function's capture `i`. */
+  envCaptureField(fn: WFunction, i: number): number {
+    return (fn.adapterOf === undefined ? 1 : 2) + i;
   },
 
   frameBaseType(): number {
@@ -188,6 +203,7 @@ declare module "../../emitter.js" {
     boxTypeForLocal: (typeof closuresTypesPart)["boxTypeForLocal"];
     boxRefForLocal: (typeof closuresTypesPart)["boxRefForLocal"];
     envTypeFor: (typeof closuresTypesPart)["envTypeFor"];
+    envCaptureField: (typeof closuresTypesPart)["envCaptureField"];
     frameBaseType: (typeof closuresTypesPart)["frameBaseType"];
     resumeClosPair: (typeof closuresTypesPart)["resumeClosPair"];
   }

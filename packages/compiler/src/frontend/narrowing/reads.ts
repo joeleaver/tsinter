@@ -94,21 +94,33 @@ export class Reads {
 }
 
 /** Does TypeScript give this read (parentheses looked through) its
- * declared type: the variable's, parameter's or property's? */
-export function isUnnarrowed(cx: Cx, node: ts.Node): boolean {
+ * declared type: the variable's, parameter's or property's? In an optional
+ * chain, with the `undefined` of its short circuit. */
+export function isUnnarrowed(cx: Pick<Cx, "checker" | "symbolAt">, node: ts.Node): boolean {
   const n = skipParens(node);
   const checker = cx.checker;
   const at = checker.getTypeAtLocation(n);
-  let declared: ts.Type | undefined;
-  if (ts.isIdentifier(n)) {
-    const s = cx.symbolAt(n);
-    declared = s === undefined ? undefined : checker.getTypeOfSymbol(s);
-  } else if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
-    const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
-    const prop = name === null ? undefined : checker.getPropertyOfType(checker.getTypeAtLocation(n.expression), name);
-    declared = prop === undefined ? undefined : checker.getTypeOfSymbol(prop);
+  const declared = declaredTypeOf(checker, (x) => cx.symbolAt(x), n);
+  if ((n.flags & ts.NodeFlags.OptionalChain) !== 0 && (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n))) {
+    const receiver = checker.getTypeAtLocation(n.expression);
+    if (declared !== undefined && checker.getNonNullableType(receiver) !== receiver) {
+      // The chain may have answered `undefined` itself. A property that can
+      // be undefined, too, may have been narrowed behind it.
+      return (
+        !hasArm(declared, ts.TypeFlags.Undefined) &&
+        hasArm(declared, ts.TypeFlags.Null) === hasArm(at, ts.TypeFlags.Null) &&
+        checker.getNonNullableType(declared) === checker.getNonNullableType(at)
+      );
+    }
   }
   return declared !== undefined && declared === at;
+}
+
+/** Is `t`, or a member of the union `t`, of kind `flag`? (`any` and
+ * `unknown` hold every value.) */
+function hasArm(t: ts.Type, flag: ts.TypeFlags): boolean {
+  const parts = t.isUnionType() ? t.getTypes() : [t];
+  return parts.some((p) => (p.flags & (flag | ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0);
 }
 
 export function skipParens(n: ts.Node): ts.Node {
@@ -120,3 +132,55 @@ function skipNonNull(n: ts.Node): ts.Node {
   return ts.isNonNullExpression(n) ? n.expression : n;
 }
 
+
+/** The type the reference `n` was declared with: the variable's,
+ * parameter's or property's, the last without the `undefined` an optional
+ * chain adds. */
+export function declaredTypeOf(checker: ts.TypeChecker, symbolAt: (n: ts.Node) => ts.Symbol | undefined, n: ts.Node): ts.Type | undefined {
+  if (ts.isIdentifier(n)) {
+    const s = symbolAt(n);
+    return s === undefined ? undefined : checker.getTypeOfSymbol(s);
+  }
+  if (!ts.isPropertyAccessExpression(n) && !ts.isElementAccessExpression(n)) return undefined;
+  const name = ts.isPropertyAccessExpression(n) ? n.name.text : literalKey(n.argumentExpression);
+  if (name === null) return undefined;
+  const receiver = checker.getTypeAtLocation(n.expression);
+  const inChain = (n.flags & ts.NodeFlags.OptionalChain) !== 0;
+  const prop = checker.getPropertyOfType(inChain ? checker.getNonNullableType(receiver) : receiver, name);
+  return prop === undefined ? undefined : checker.getTypeOfSymbol(prop);
+}
+
+const leaves = (t: ts.Type): readonly ts.Type[] => (t.isUnionType() ? t.getTypes() : [t]);
+
+/** The members of the type the reference `n` is declared with
+ * (declaredTypeOf), or, for an element whose key is no literal in the text,
+ * of what the key's type picks out: the properties it names, or the index
+ * signature's type. Undefined where neither says. */
+export function declaredMembers(checker: ts.TypeChecker, symbolAt: (n: ts.Node) => ts.Symbol | undefined, n: ts.Node): ReadonlySet<ts.Type> | undefined {
+  const declared = declaredTypeOf(checker, symbolAt, n);
+  if (declared !== undefined) return new Set(leaves(declared));
+  if (!ts.isElementAccessExpression(n)) return undefined;
+  const receiver = checker.getNonNullableType(checker.getTypeAtLocation(n.expression));
+  const infos = checker.getIndexInfosOfType(receiver);
+  const out = new Set<ts.Type>();
+  for (const key of leaves(checker.getTypeAtLocation(n.argumentExpression))) {
+    const name = key.isStringLiteralType() || key.isNumberLiteralType() ? String(key.value) : null;
+    const prop = name === null ? undefined : checker.getPropertyOfType(receiver, name);
+    const numeric = (key.flags & ts.TypeFlags.NumberLike) !== 0;
+    const info = (numeric ? infos.find((i) => (i.keyType.flags & ts.TypeFlags.Number) !== 0) : undefined) ?? infos.find((i) => (i.keyType.flags & ts.TypeFlags.String) !== 0);
+    const t = prop !== undefined ? checker.getTypeOfSymbol(prop) : info?.valueType;
+    if (t === undefined) return undefined;
+    for (const leaf of leaves(t)) out.add(leaf);
+  }
+  return out;
+}
+
+/** Does the checker give the reference `n` every member of its declared
+ * type? */
+export function hasDeclaredType(checker: ts.TypeChecker, symbolAt: (n: ts.Node) => ts.Symbol | undefined, n: ts.Node): boolean {
+  if (isUnnarrowed({ checker, symbolAt }, n)) return true;
+  const declared = (n.flags & ts.NodeFlags.OptionalChain) !== 0 ? undefined : declaredMembers(checker, symbolAt, skipParens(n));
+  if (declared === undefined) return false;
+  const at = new Set(leaves(checker.getTypeAtLocation(n)));
+  return [...declared].every((t) => at.has(t));
+}

@@ -117,6 +117,12 @@ export type IrExprLibIsland =
        * runs with `this` bound to that read's receiver, which evaluates
        * once (the validator checks the shape). */
       recvThis?: true;
+      /** callMethod and callFn (GH #713): a compiled function called here
+       * hands back its typed-composite result as that value's live VIEW
+       * (IrModule.viewResults), never the copy a boxed function answers
+       * other dynamic callers with: the use takes the result back by
+       * reference (jsUnview). */
+      viewResult?: true;
       /** arrLit only (GH #214 H3, undefSlots modules only): the ascending
        * positions of the result that are HOLES (elisions); `args` fill
        * the other positions in order — dynArrLit's `holes`. */
@@ -149,7 +155,11 @@ export type IrExprLibIsland =
   | { kind: "jsView"; value: IrExpr; typeKey: string; record: boolean; label: string; fns: IrExpr[]; integ?: IrExpr;
       /** A record view's inherited enumerable keys, inh() → a JS array
        * (frontend proto-literal/views.ts, SEMANTICS.md S161). */
-      inherited?: IrExpr; type: IrType; loc: SrcLoc }
+      inherited?: IrExpr;
+      /** GH #683: the OPAQUE view of a thrown value with no dynamic form
+       * (frontend stmts/throw-value.ts) — `value` is any reference, and
+       * its four record accessors each stop by name. */
+      opaque?: true; type: IrType; loc: SrcLoc }
   /** The reverse of jsView: an island value that IS a view of a `type`
    * static value (same typeKey) answers that static value itself (+1); any
    * other value throws the catchable named TypeError carrying `what`. */
@@ -157,11 +167,18 @@ export type IrExprLibIsland =
       /** A CLASS slot (type is object:C): the view's token must be an
        * instance of C or a subclass (a class-instance view, class-views.ts),
        * not a view of exactly typeKey. */
-      classTest?: true }
+      classTest?: true;
+      /** Any other value answers the slot's null instead of throwing: a
+       * test that never throws (GH #656's matchAll iterator, kept as an
+       * extras table, regex/match-iterator.ts). */
+      orNull?: true }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
    * dynamic side of `v instanceof C` for a program class C (class-views.ts). */
   | { kind: "jsViewOfClass"; value: IrExpr; className: string; type: IrType; loc: SrcLoc }
+  /** Does the dynamic value hold a promise? `type` is bool; never throws. A
+   * jsUnview into a promise<void> then answers that promise itself. */
+  | { kind: "jsHoldsPromise"; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Unit U2b (docs/design/dynamic-values.md §4.3 step 2): does the island
    * value `value` fit the typed composite `target` EXACTLY — every record
    * holding exactly its type's keys, in the order the typed record lists

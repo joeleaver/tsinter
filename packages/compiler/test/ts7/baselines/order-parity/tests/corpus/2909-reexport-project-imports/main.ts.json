@@ -1,0 +1,9 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2909-reexport-project-imports/models/index.ts",
+  "<repo>/tests/corpus/2909-reexport-project-imports/util.ts",
+  "<repo>/tests/corpus/2909-reexport-project-imports/barrel.ts",
+  "<repo>/tests/corpus/2909-reexport-project-imports/main.ts"
+ ],
+ "diags": []
+}

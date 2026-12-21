@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/2685-dynamic-import-sync-throw/main.ts"
+ ],
+ "diags": []
+}

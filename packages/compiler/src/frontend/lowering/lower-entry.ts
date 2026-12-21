@@ -3,15 +3,19 @@
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
+import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
-import { setUpNarrowing, type NarrowingSetup } from "./narrowing-setup.js";
+import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
+import { uncheckedReads } from "./narrowing-owed.js";
+import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
-import { runArmRounds, type ArmPassFn } from "./arm-rounds.js";
+import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
+import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -117,11 +121,12 @@ function lowerNarrowed(
     }
   }
   for (;;) {
-    let back: ts.Node[] = [];
+    let back: PutBack = new Map();
     try {
-      const r = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
-      if (r.module === null) back = narrowing.putBackFor(r.diagnostics);
-      if (back.length === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
+      const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
+      if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
+      if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
       narrowing.dispose();
     }
@@ -142,7 +147,7 @@ function lowerSetUp(
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
-): LowerResult {
+): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
   // The one dynamic world (units U1a/U1b): `any`, `unknown` and `object`
@@ -174,21 +179,31 @@ function lowerSetUp(
     // subclass downcasts too (S122), from a lowering that marks them.
     let subclassChecks = false;
     let extrasLive: ReadonlySet<string> = new Set();
+    let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
+    // GH #307 (rest-keys.ts): the slots the last pass's object rests asked
+    // for, the pass lowered with none, and how many passes had some.
+    let restKeys: RestKeys | null = null;
+    let restBase: ArmPass | null = null;
+    let restRounds = 0;
     for (;;) {
       const l = new Lowerer(program, entry, moduleOrder, dynamic, {
         reachable,
         classUnionChecks,
         extrasLive,
+        matchRows,
         keyedLive,
+        restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
+        narrowingOwed: narrowing.owed,
         sharedDynamic,
         startupCrash,
         dynArmSites,
         noSpec,
         exactSites,
         armFailures,
+        externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
       });
@@ -225,6 +240,12 @@ function lowerSetUp(
       // A core given named members that this pass's printers and key
       // lists did not know (array-extras/live.ts): lower again with it.
       if (sharedDynamic) {
+        // A match shared with dynamic code (regex/match-extras.ts): every
+        // match row then carries its named members.
+        if (!matchRows && matchRowsNoted(l, lowered)) {
+          matchRows = true;
+          continue;
+        }
         const found = new Set([...(lowered !== null ? extrasCoreKeys(lowered) : []), ...notedExtrasCores(l)]);
         if (extrasGrew(extrasLive, found)) {
           extrasLive = new Set([...extrasLive, ...found]);
@@ -242,19 +263,29 @@ function lowerSetUp(
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
       const ok = r.module !== null && (!took || validateModule(r.module).length === 0);
-      return { emit: l, result: r, ok };
+      const built: ArmPass = { emit: l, result: r, ok };
+      const step: RestKeyStep = restKeyRound(l, r, restKeys, restBase?.result ?? null, restRounds);
+      if ("again" in step) {
+        restBase ??= built;
+        restKeys = step.again;
+        restRounds++;
+        continue;
+      }
+      return step.done === "base" ? restBase! : built;
     }
   };
   const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
-  if (options.coverage !== true) return result;
+  const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
+  if (options.coverage !== true) return { result, unchecked };
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
     extrasLive: emit.extrasLive,
+    matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
     sharedDynamic,
     dynArmSites,
@@ -269,5 +300,5 @@ function lowerSetUp(
     [emit.runtimeFences, remainder.runtimeFences],
     [...result.diagnostics, ...rem.diagnostics],
   );
-  return { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } };
+  return { unchecked, result: { ...result, unreached: { diagnostics: [...rem.diagnostics, ...uncounted], uncounted, stats: rem.stats } } };
 }

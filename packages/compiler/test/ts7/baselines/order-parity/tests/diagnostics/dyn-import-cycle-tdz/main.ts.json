@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/dyn-import-cycle-tdz/main.ts"
+ ],
+ "diags": []
+}

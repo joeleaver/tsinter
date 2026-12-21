@@ -2,6 +2,7 @@
  * function names, and the host imports, timers, Math.random, Date.now and
  * performance.now that reachable code calls. */
 import type { IrFunction } from "../../../../ir/nodes.js";
+import { readsDynamically } from "../../../../ir/thrown-lift.js";
 import { buildClassGraph } from "../../../shared/class-graph.js";
 import { asIrModule, type WModule } from "../../smb/wir.js";
 
@@ -58,9 +59,10 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
   const roots = [mod.entry, ...((mod as { wasmLib?: { exports: { fnName: string }[] } }).wasmLib?.exports.map((e) => e.fnName) ?? [])];
   const reachable = new Set<string>(roots);
   const queue = [...roots];
-  // GH #191: the error-mirror helpers — the error encoding calls them.
-  for (const n of Object.values(mod.errViews ?? {})) {
-    if (names.has(n) && !reachable.has(n)) {
+  // GH #191: the error-mirror helpers — the error encoding calls them;
+  // GH #713: the result lifts — the function thunks call them.
+  for (const n of [...Object.values(mod.errViews ?? {}), ...Object.values(mod.viewResults ?? {}), ...[mod.dynamicGiven, mod.dynamicResolve].filter((n) => n !== undefined), ...Object.values(mod.settleChecks ?? {})]) {
+    if (n !== null && names.has(n) && !reachable.has(n)) {
       reachable.add(n);
       queue.push(n);
     }
@@ -71,6 +73,14 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
       queue.push(name);
     }
   };
+  // GH #683: a throw's lifter (errors/thrown-lift.ts) makes the thrown
+  // value's dynamic form, which only a module with dynamic values can
+  // read. It is reached once the rest of the module has a dynamic value
+  // (or converts a caught value to a string), and never otherwise, so a
+  // module that cannot read a caught value dynamically carries none
+  // (ir/thrown-lift.ts).
+  const lifts: string[] = [];
+  let dynamic = false;
   const scan = (node: unknown): void => {
     if (typeof node === "string") {
       edge(node);
@@ -82,6 +92,16 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
     }
     if (node !== null && typeof node === "object") {
       const rec = node as Record<string, unknown>;
+      if (!dynamic && readsDynamically(rec)) {
+        dynamic = true;
+        for (const l of lifts) edge(l);
+      }
+      if ((rec["kind"] === "throw" || rec["kind"] === "genResume") && typeof rec["lift"] === "string") {
+        if (dynamic) edge(rec["lift"]);
+        else lifts.push(rec["lift"]);
+        for (const [k, value] of Object.entries(rec)) if (k !== "lift") scan(value);
+        return;
+      }
       switch (rec["kind"]) {
         case "new":
         case "classRef":

@@ -4,7 +4,7 @@
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
-import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
@@ -73,8 +73,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     let part: IrType | null = null;
     for (;;) {
       const [anc, key] = cx.stack[j]!;
-      const ak = anc["kind"];
-      const read = (ak === "recordGet" && key === "obj" && !anc["spreadCopy"]) || (ak === "recordKeyGet" && key === "obj") || (ak === "fieldGet" && key === "obj") || (ak === "arrayGet" && key === "arr");
+      const read = readsPart(cx, anc, key);
       if (!read) break;
       part = anc["type"] as IrType;
       j--;
@@ -208,6 +207,10 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       // fields and lets nothing go.
       kids = ["obj"];
       break;
+    case "copyOrigin":
+      // S083: a copy's hidden slots are no fields either.
+      kids = ["value", "origin"];
+      break;
     case "fieldSet":
     case "fieldIncDec":
     {
@@ -257,6 +260,16 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       }
       break;
     }
+    case "unionEq":
+      // Two unions compared arm by arm (exprs/union-equality.ts): a copy
+      // under any arm of either would answer false for JavaScript's one object.
+      if (r["across"] === true) {
+        const { unionId } = r as { unionId: string };
+        cx.identity.add(tkey({ kind: "union", unionId }));
+        for (const a of cx.L.unions.get(unionId)?.arms ?? []) cx.identity.add(tkey(a));
+        kids = ["left", "right"];
+      }
+      break;
     case "typedIntegrity":
     case "typedLevel":
     case "typedDefined":

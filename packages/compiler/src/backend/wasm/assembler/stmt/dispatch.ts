@@ -49,6 +49,7 @@ export const stmtDispatchPart = {
       case "%async.boxInit":
       case "%async.markHandled":
       case "%async.settle":
+      case "%async.delegate":
       case "%async.reject":
       case "%async.rejectCheck":
       case "%async.subscribeUnion":
@@ -113,6 +114,7 @@ export const stmtDispatchPart = {
       case "%async.subscribeIfPending":
       case "%async.subscribeUnion":
       case "%async.settle":
+      case "%async.delegate":
       case "%async.reject":
       case "%async.rejectCheck":
       case "%async.rejectCheckUnion":

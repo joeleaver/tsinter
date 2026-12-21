@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { IrExpr, keyedReadRecv } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
+import { chainGuardedByQuestionDot } from "../exprs/optional-chain.js";
 
 /** V8's CallPrinter rendering of a spread source, as its nullish spread-call
  * TypeError prints it ("<x> is not iterable (cannot read property null)"),
@@ -100,15 +101,14 @@ export function elementCallOf(expr: ts.CallExpression, callee: IrExpr): { recvTh
  * Node's type stripping erases (`as`, `satisfies`, `!`, `<T>`) are not
  * part of it, so `(x as any)()` is `x`, as on Node. An identifier is its
  * name, a member read its source text, an element read as V8's
- * CallPrinter prints it (v8CalleeSpelling; an optional one its source
- * text); any other shape has none
+ * CallPrinter prints it (v8CalleeSpelling); any other shape has none
  * (undefined). */
 export function v8CallSpelling(e: ts.Expression): string | undefined {
   let n = e;
   while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isNonNullExpression(n) || ts.isTypeAssertion(n)) n = n.expression;
   if (ts.isIdentifier(n)) return n.text;
   if (ts.isPropertyAccessExpression(n)) return n.getText();
-  if (ts.isElementAccessExpression(n)) return n.questionDotToken ? n.getText() : v8CalleeSpelling(n);
+  if (ts.isElementAccessExpression(n)) return v8CalleeSpelling(n);
   return undefined;
 }
 
@@ -123,6 +123,13 @@ function v8CalleeSpelling(callee: ts.ElementAccessExpression): string {
   return v8SpreadSpelling(callee.getText()) || v8Render(callee, true) || callee.getText();
 }
 
+/** The callee of the method call through `access`, for "<recv>.m is not a
+ * function": v8MemberSpelling, or the source text of a shape it does not
+ * render. */
+export function v8MethodCallee(access: ts.PropertyAccessExpression): string {
+  return v8MemberSpelling(access) ?? access.getText();
+}
+
 /** A method callee `recv.m` as V8 spells it in "<recv>.m is not a
  * function": rendered from the AST with the wrappers Node's type stripping
  * erases left out (`arr[0]!.m` reads `arr[0].m`); undefined for a shape not
@@ -132,10 +139,17 @@ export function v8MemberSpelling(access: ts.PropertyAccessExpression): string | 
   return v8Render(access, true) ?? undefined;
 }
 
-function v8Render(n: ts.Expression, top = false): string | null {
-  if (ts.isParenthesizedExpression(n)) return v8Render(n.expression, top);
+/** `link`: what `n` is the receiver of, a `.` or a `?.` step (or the callee
+ * itself, a `.` step's place); null for an operand or a key. V8 prints an
+ * optional chain link by link (`x?.a.m`, `x?.[k]`, though `f?.()` as
+ * `f(...)`) only where the chain goes on: one that ended, as an operand, a
+ * key or in parentheses (`(x?.a).m`, not `(x?.a)?.m`), is
+ * "(intermediate value)". */
+function v8Render(n: ts.Expression, top = false, link: "." | "?." | null = top ? "." : null): string | null {
+  if (ts.isParenthesizedExpression(n)) return v8Render(n.expression, top, link === "?." ? link : null);
   // Type stripping erases these: V8 never sees them.
-  if (ts.isNonNullExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertion(n)) return v8Render(n.expression, top);
+  if (ts.isNonNullExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertion(n)) return v8Render(n.expression, top, link);
+  if (link === null && chainGuardedByQuestionDot(n)) return "(intermediate value)";
   if (ts.isIdentifier(n)) return n.text;
   if (n.kind === ts.SyntaxKind.ThisKeyword || n.kind === ts.SyntaxKind.TrueKeyword ||
       n.kind === ts.SyntaxKind.FalseKeyword || n.kind === ts.SyntaxKind.NullKeyword) return n.getText();
@@ -145,22 +159,21 @@ function v8Render(n: ts.Expression, top = false): string | null {
   }
   if (ts.isStringLiteral(n)) return /[^\x20-\x7e]|["\\]/.test(n.text) ? null : `"${n.text}"`;
   if (ts.isPropertyAccessExpression(n)) {
-    if (n.questionDotToken) return null;
-    const o = v8Render(n.expression);
-    return o === null ? null : `${o}.${n.name.text}`;
+    const dot = n.questionDotToken ? "?." : ".";
+    const o = v8Render(n.expression, false, dot);
+    return o === null ? null : `${o}${dot}${n.name.text}`;
   }
   if (ts.isElementAccessExpression(n)) {
-    if (n.questionDotToken) return null;
-    const o = v8Render(n.expression);
+    const dot = n.questionDotToken ? "?." : ".";
+    const o = v8Render(n.expression, false, dot);
     if (o === null) return null;
     const k = n.argumentExpression;
-    if (ts.isStringLiteral(k) || ts.isNoSubstitutionTemplateLiteral(k)) return /[\\]/.test(k.getText()) ? null : `${o}.${k.text}`;
+    if (ts.isStringLiteral(k) || ts.isNoSubstitutionTemplateLiteral(k)) return /[\\]/.test(k.getText()) ? null : `${o}${dot}${k.text}`;
     const kr = v8Render(k);
-    return kr === null ? null : `${o}[${kr}]`;
+    return kr === null ? null : `${o}${n.questionDotToken ? dot : ""}[${kr}]`;
   }
   if (ts.isCallExpression(n)) {
-    if (n.questionDotToken) return null;
-    const c = v8Render(n.expression);
+    const c = v8Render(n.expression, false, n.questionDotToken ? "?." : ".");
     return c === null ? null : `${c}(...)`;
   }
   if (top) return null;

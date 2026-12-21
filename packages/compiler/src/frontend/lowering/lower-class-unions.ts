@@ -44,10 +44,10 @@ function programRooted(target: ClassInfo): boolean {
 
 /** `f(read)` over `value` evaluated once: the value itself where reading it
  * again is free of effects, a hidden local otherwise. Null when `f` is. */
-function overOnce(L: Lowerer, value: IrExpr, f: (read: IrExpr) => IrExpr | null): IrExpr | null {
+export function overOnce(L: Lowerer, value: IrExpr, f: (read: IrExpr) => IrExpr | null): IrExpr | null {
   if (pureReemittable(value)) return f(value);
   const { loc } = value;
-  const t = L.declareHiddenLocal("%cls.u", value.type);
+  const t = L.declareHiddenLocal("%once", value.type);
   const result = f({ kind: "varRef", localId: t.id, type: value.type, loc });
   return result === null ? null : { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: value, loc }], result, type: result.type, loc };
 }

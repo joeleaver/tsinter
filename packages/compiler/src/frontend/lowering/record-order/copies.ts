@@ -3,10 +3,10 @@
  * width copy's order note. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { IrExpr, IrRecordShape, IrType, SrcLoc } from "../../../ir/nodes.js";
-import { NUMS, num, ref, isUndef, not, ifThen, decl, ret, ordOf } from "./ir.js";
+import { BOOL, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { NUMS, num, ref, isUndef, not, bin, at, ifThen, decl, ret, ordOf } from "./ir.js";
 import { orderNoteSpread } from "./literals.js";
-import { testable, orderedShape, orderFields, lift } from "./shape.js";
+import { testable, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
 import { materializeHelper } from "./writes.js";
 
 /** The order snapshots spreads take at their own position (the spread's
@@ -65,28 +65,53 @@ export function spreadSnapshotEntry(L: Lowerer, node: object, src: IrExpr, srcSh
   return { name: `%ordsnap.${t.id}`, value: { kind: "assignExpr", localId: t.id, value: snap, type: NUMS, loc } as IrExpr, drop: true };
 }
 
+/** Does the record `o` have the own key `f` (which may hold undefined)? Its
+ * order says so, else the fast path's rule; null for a key every record of
+ * the shape has. */
+export function hasOwnField(L: Lowerer, o: IrExpr, shapeId: string, name: string, loc: SrcLoc): IrExpr | null {
+  const shape = L.shapes.get(shapeId)!;
+  const fields = orderFields(shape);
+  const i = fields.findIndex((f) => f.name === name);
+  const recT: IrType = { kind: "record", shapeId };
+  const r = ref("o.0", recT, loc);
+  const fast = fastPresent(fields[i]!, r, shapeId, loc);
+  if (fast === null) return null;
+  const a = ref("a.0", NUMS, loc);
+  const helper = lift(L, `ord.has:${shapeId}:${i}`, [{ id: "o.0", type: recT }], [{ id: "a.0", type: NUMS }], BOOL, loc, () => (orderedShape(L, shapeId) === null
+    ? [ret(fast, loc)]
+    : [
+        decl("a.0", ordOf(r, shapeId, loc), loc),
+        ifThen(isUndef(a, loc), [ret(fast, loc)], loc),
+        ret(bin("===", at(a, num(i, loc), loc), num(1, loc), loc), loc),
+      ]));
+  return { kind: "call", callee: helper, args: [o], type: BOOL, loc };
+}
+
 /** A width copy (`%rec.width`) of a record of shape `fromId` (`src`, a
  * pure read) into a fresh record of shape `toId` (`copy`): Node shares the
  * object, so the copy must answer the source's own keys in the source's
  * order. The copy's fast path already does that when the source is on its
  * fast path and the shared fields number in the same relative order (and
  * no optional dynamic field of the target is left out); otherwise the copy
- * takes the source's keys as its order. */
-export function orderNoteCopy(L: Lowerer, copy: IrExpr, toId: string, src: IrExpr, fromId: string, loc: SrcLoc): IrExpr {
+ * takes the source's keys as its order. An object rest is such a copy
+ * without the keys `taken` by the pattern: the rest's shape may have a slot
+ * of that name all the same (GH #307's added keys), which stays absent. */
+export function orderNoteCopy(L: Lowerer, copy: IrExpr, toId: string, src: IrExpr, fromId: string, loc: SrcLoc, taken?: ReadonlySet<string>): IrExpr {
 
   const to = orderedShape(L, toId);
   const from = L.shapes.get(fromId);
   if (to === null || !from) return copy;
   const tf = orderFields(to);
   const sf = orderFields(from);
-  const shared = sf.map((f) => tf.findIndex((g) => g.name === f.name)).filter((i) => i >= 0);
+  const left = sf.filter((f) => taken?.has(f.name) !== true);
+  const shared = left.map((f) => tf.findIndex((g) => g.name === f.name)).filter((i) => i >= 0);
   const sameOrder = shared.every((v, k) => k === 0 || v > shared[k - 1]!);
-  const leftOutDyn = tf.some((f) => f.optional === true && (f.type.kind === "dyn" || f.type.kind === "jsval") && !sf.some((g) => g.name === f.name));
+  const leftOutDyn = tf.some((f) => f.optional === true && (f.type.kind === "dyn" || f.type.kind === "jsval") && !left.some((g) => g.name === f.name));
   // A source field the source always has as a key (required) but whose
   // value may be undefined, landing in a field the copy makes optional: the
   // copy's fast path would drop that key.
-  const risky = sf.filter((f) => f.optional !== true && testable(f.type) && tf.find((g) => g.name === f.name)?.optional === true).map((f) => f.name);
+  const risky = left.filter((f) => f.optional !== true && testable(f.type) && tf.find((g) => g.name === f.name)?.optional === true).map((f) => f.name);
   const compatible = sameOrder && !leftOutDyn;
   if (compatible && orderedShape(L, fromId) === null && risky.length === 0) return copy;
-  return orderNoteSpread(L, copy, toId, [{ spread: src, shapeId: fromId }], loc, compatible, risky);
+  return orderNoteSpread(L, copy, toId, [{ spread: src, shapeId: fromId, ...(left.length < sf.length ? { without: sf.filter((f) => !left.includes(f)).map((f) => f.name).filter((n) => tf.some((g) => g.name === n)) } : {}) }], loc, compatible, risky);
 }

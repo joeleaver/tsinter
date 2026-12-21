@@ -36,6 +36,9 @@ import { promiseThenBridgePart } from "../src/backend/wasm/assembler/promise/the
 import { promiseDynViewPart } from "../src/backend/wasm/assembler/promise/dyn-view.js";
 import { promiseDynAdoptPart } from "../src/backend/wasm/assembler/promise/dyn-adopt.js";
 import { promiseDynThenPart } from "../src/backend/wasm/assembler/promise/dyn-then.js";
+import { promiseSettleCheckPart } from "../src/backend/wasm/assembler/promise/settle-check.js";
+import { promiseVoidResolvePart } from "../src/backend/wasm/assembler/promise/void-resolve.js";
+import { copyOriginPart } from "../src/backend/wasm/assembler/record/copy-origin.js";
 import { promiseIslandBridgePart } from "../src/backend/wasm/assembler/promise/island-bridge.js";
 import { assertLibCallPart } from "../src/backend/wasm/assembler/assert/lib-call.js";
 import { assertScalarEqPart } from "../src/backend/wasm/assembler/assert/scalar-eq.js";
@@ -88,6 +91,7 @@ import { dynMatchPart } from "../src/backend/wasm/assembler/dyn/match.js";
 import { dynFitsPart } from "../src/backend/wasm/assembler/dyn/fits.js";
 import { dynCheckPart } from "../src/backend/wasm/assembler/dyn/check.js";
 import { dynFnBoundaryPart } from "../src/backend/wasm/assembler/dyn/fn-boundary.js";
+import { viewRequestPart } from "../src/backend/wasm/assembler/dyn/view-request.js";
 import { dynCoercePart } from "../src/backend/wasm/assembler/dyn/coerce.js";
 import { dynPropIcPart } from "../src/backend/wasm/assembler/dyn/prop-ic.js";
 import { streamInitDynPart } from "../src/backend/wasm/assembler/stream/init-dyn.js";
@@ -100,6 +104,7 @@ import { errorsInspectHeadsPart } from "../src/backend/wasm/assembler/errors/ins
 import { errorsSysErrorPart } from "../src/backend/wasm/assembler/errors/sys-error.js";
 import { errorsDomexceptionPart } from "../src/backend/wasm/assembler/errors/domexception.js";
 import { errorsThrowPart } from "../src/backend/wasm/assembler/errors/throw.js";
+import { errorsThrownLiftPart } from "../src/backend/wasm/assembler/errors/thrown-lift.js";
 import { errorsPlainErrorPart } from "../src/backend/wasm/assembler/errors/plain-error.js";
 import { jsonWritePart } from "../src/backend/wasm/assembler/json/write.js";
 import { structuredCloneValidatePart } from "../src/backend/wasm/assembler/structured-clone/validate.js";
@@ -224,6 +229,9 @@ describe("the Assembler's parts", () => {
     ["promiseDynViewPart", promiseDynViewPart],
     ["promiseDynAdoptPart", promiseDynAdoptPart],
     ["promiseDynThenPart", promiseDynThenPart],
+    ["promiseSettleCheckPart", promiseSettleCheckPart],
+    ["promiseVoidResolvePart", promiseVoidResolvePart],
+    ["copyOriginPart", copyOriginPart],
     ["promiseIslandBridgePart", promiseIslandBridgePart],
     ["assertLibCallPart", assertLibCallPart],
     ["assertScalarEqPart", assertScalarEqPart],
@@ -276,6 +284,7 @@ describe("the Assembler's parts", () => {
     ["dynFitsPart", dynFitsPart],
     ["dynCheckPart", dynCheckPart],
     ["dynFnBoundaryPart", dynFnBoundaryPart],
+    ["viewRequestPart", viewRequestPart],
     ["dynCoercePart", dynCoercePart],
     ["dynPropIcPart", dynPropIcPart],
     ["streamInitDynPart", streamInitDynPart],
@@ -288,6 +297,7 @@ describe("the Assembler's parts", () => {
     ["errorsSysErrorPart", errorsSysErrorPart],
     ["errorsDomexceptionPart", errorsDomexceptionPart],
     ["errorsThrowPart", errorsThrowPart],
+    ["errorsThrownLiftPart", errorsThrownLiftPart],
     ["errorsPlainErrorPart", errorsPlainErrorPart],
     ["jsonWritePart", jsonWritePart],
     ["structuredCloneValidatePart", structuredCloneValidatePart],

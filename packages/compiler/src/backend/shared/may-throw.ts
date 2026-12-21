@@ -1,6 +1,5 @@
 /* Cheap whole-module may-throw analysis (see computeMayThrow). Pure function
  * of the IR module; the emitter consults the result to place unwind checks. */
-import { isClassUnion } from "../../ir/class-unions.js";
 import type { IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrLibFn, IrModule } from "../../ir/nodes.js";
 import { MAY_THROW_ARR_METHODS, MAY_THROW_BYTES_METHODS, MAY_THROW_LIB_FNS, moduleHasDynValues, moduleHasJsvalValues } from "../../ir/nodes.js";
 
@@ -20,7 +19,7 @@ export function provenPresent(obj: unknown, present: ReadonlySet<string>): boole
     case "varRef":
       return o.localId === "this.0" || present.has(o.localId as string);
     case "call":
-      return typeof o.callee === "string" && (o.callee.startsWith("%undef.recv.") || o.callee.startsWith("%union.recv."));
+      return typeof o.callee === "string" && o.callee.startsWith("%undef.recv.");
     default:
       return false;
   }
@@ -91,7 +90,6 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
     }
   }
   const undefSlots = (mod as { undefSlots?: true }).undefSlots === true;
-  const classUnions = new Set((mod.unions ?? []).filter((u) => undefSlots && isClassUnion(u.arms)).map((u) => u.id));
   const fnByName = new Map(mod.functions.map((fn) => [fn.name, fn]));
   for (const fn of mod.functions) {
     const f: Facts = { throws: false, callees: [], callsValue: false };
@@ -112,12 +110,12 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       // undefined test throws Node's catchable TypeError.
       if (typeof rec["undefRecv"] === "string") f.throws = true;
       if (undefSlots) {
-        // S119 (a): a member read (a class union's shared field too), an
-        // index read or a method call tests its receiver (provenPresent) and
-        // throws Node's TypeError.
+        // S119 (a): a member read (through a union too), an index read or
+        // a method call tests its receiver (provenPresent) and throws
+        // Node's TypeError.
         const recv =
           (rec["kind"] === "recordGet" && rec["spreadCopy"] !== true) || rec["kind"] === "fieldGet" ? rec["obj"]
-            : rec["kind"] === "unionDisc" && classUnions.has(rec["unionId"] as string) ? rec["value"]
+            : rec["kind"] === "unionDisc" || rec["kind"] === "unionKeyGet" ? rec["value"]
             : rec["kind"] === "arrayGet" ? rec["arr"]
               : rec["kind"] === "virtualCall" ? (rec["args"] as unknown[])[0]
                 : rec["kind"] === "call" && fnByName.get(rec["callee"] as string)?.params[0]?.localId === "this.0" && !(rec["callee"] as string).endsWith(".constructor") ? (rec["args"] as unknown[])[0]
@@ -127,6 +125,7 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       switch (rec["kind"]) {
         case "throw":
         case "rethrow":
+        case "unionKeyGet": // of its null or undefined arm
           f.throws = true;
           break;
         // A runtime fence ENDS the program (GH #86, SEMANTICS.md S122) —

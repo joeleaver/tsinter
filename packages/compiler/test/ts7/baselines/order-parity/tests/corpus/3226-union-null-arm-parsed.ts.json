@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3226-union-null-arm-parsed.ts"
+ ],
+ "diags": []
+}

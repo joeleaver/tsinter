@@ -9,6 +9,8 @@ import * as ts from "../../ts7/adapter.js";
 import type { ThisAs } from "../this-uses.js";
 import type { IrExpr, IrFunction, IrLocal, IrStmt, IrType } from "../../../ir/nodes.js";
 import type { ClassRest } from "../class-rest.js";
+import type { RestKeyWant } from "../rest-keys.js";
+import type { CtorInits } from "../class-construction.js";
 import type { SpecBinding } from "../dyn-arm-spec.js";
 import { ClassInfo, GenericClassInfo } from "../classes/class-info.js";
 import { MixinFnShape } from "../lower-mixins.js";
@@ -109,9 +111,35 @@ export class LowererClassFnState extends LowererModuleState {
    * → its source (class-rest.ts), and whether there is any. */
   readonly classRests = new WeakMap<object, ClassRest>();
   classRestNoted = false;
+  /** The record literals the program wrote (exprs/object-literal.ts): new
+   * objects in JavaScript too. A `recordLit` missing here is one the
+   * lowering made, perhaps a copy (across-records.ts). */
+  readonly writtenRecords = new WeakSet<IrExpr>();
   /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
    * its source (class-rest.ts noteRecordRest) → that record's type. */
   readonly recordRests = new WeakMap<object, IrType>();
+  /** GH #307 (rest-keys.ts): the slots for a rest's added keys this pass
+   * asks for, the copies of records with added keys it made (from the
+   * source's type to the fresh object's, and the keys copied), and whether it lowers with
+   * added slots at all. */
+  readonly restKeyWants: RestKeyWant[] = [];
+  readonly restKeyFlows: { from: IrType; to: IrType; keys: ReadonlySet<string> }[] = [];
+  restKeysOn = false;
+  /** GH #307: each key a subclass adds to a rest over a class instance
+   * (`restSeenKey`) → could the program see that rest without it? Decided by
+   * the pass that has no added slots, and kept for the passes after it. */
+  restSeen = new Map<string, boolean>();
+  /** GH #307: the added slots (shape id, NUL, key) whose key can be there
+   * and hold undefined, and each `Object.assign` helper's source and target
+   * types (a key its source lacks never reaches the target). */
+  readonly undefinedAddedKeys = new Set<string>();
+  readonly assignFlows: { from: IrType; to: IrType }[] = [];
+  /** GH #307 (class-construction.ts): where each constructor gives the
+   * instance its class's own fields. */
+  readonly ctorInits = new Map<string, CtorInits>();
+  /** The static classes whose instances record how far they are built, and
+   * the hidden field that does (null: some constructor cannot). */
+  readonly builtFields = new Map<string, string | null>();
   /** A judged exit's IR node → the key of its contained slot. */
   readonly dynArmExitNodes = new WeakMap<object, string>();
   /** Bindings and parameters holding the dynamic arm. */

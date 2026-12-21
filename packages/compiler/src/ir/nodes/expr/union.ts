@@ -13,8 +13,10 @@ export type IrExprUnion =
    * `tag` is the arm's index in the union's canonical arm list; `value` has
    * exactly that arm's type; `type` is the union. Allocates, returns owned
    * (+1); ownership of a refcounted payload MOVES into the union. Unions are
-   * immutable once constructed. */
-  | { kind: "unionWrap"; unionId: string; tag: number; value: IrExpr; type: IrType; loc: SrcLoc }
+   * immutable once constructed. `given`: the undefined arm over a void
+   * call, whose real result the void-results pass puts here instead when
+   * it can be a promise or a thenable (exprStmt's `gives`). */
+  | { kind: "unionWrap"; unionId: string; tag: number; value: IrExpr; given?: true; type: IrType; loc: SrcLoc }
   /** Runtime test on a catch binding (`value` is a caught-typed varRef,
    * borrowed). The primitive tests ("string"/"number"/"boolean") compare
    * the snapshot's kind tag — exactly what `typeof e === "..."` observes;
@@ -86,9 +88,8 @@ export type IrExprUnion =
   | { kind: "unionDisc"; unionId: string; field: string; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Keyed read `r.f` / `r[k]` on a union receiver whose arms answer
    * DIFFERENT (but joinable) types — the unionDisc generalization for
-   * index-signature and optional-chain shapes (`env.PORTLESS_PORT` on
-   * `ProcessEnv | Record<string, string>`, the tail read of
-   * `loaded?.config.script`). `key` is a string-typed expression (a strLit
+   * index-signature shapes (`env.PORTLESS_PORT` on `ProcessEnv |
+   * Record<string, string>`). `key` is a string-typed expression (a strLit
    * for dot access), evaluated ONCE before the tag switch. `type` is the
    * JOIN of the per-arm answers (each arm's declared answer is `type`
    * itself or one of its arms). Per arm, the backend answers: a record arm
@@ -97,11 +98,14 @@ export type IrExprUnion =
    * signature goes through the per-(shape, type) keyed-read helper (the
    * recordKeyGet machinery — missing keys yield the undefined arm of
    * `type`, or trap when `type` has none, the same policy as the
-   * single-record read); a UNIT arm (undefined/null — reachable only
-   * through optional-chain tails, where JS answers undefined) yields the
-   * interned undefined arm of `type`. The receiver and key are borrowed;
-   * refcounted results are owned (+1). Never throws (a smuggled miss
-   * traps in the helper). */
+   * single-record read); a UNIT arm (undefined/null, which the checker
+   * narrowed away and the value came to hold since: a missing element, a
+   * closure's assignment) throws Node's "Cannot read properties of
+   * undefined/null" after the key has evaluated. The undefined of a
+   * short-circuited optional chain is never read through this node: the
+   * chain's tail lowers inside its optChain. A smuggled miss traps in the
+   * helper. The receiver and key are borrowed; refcounted results are owned
+   * (+1). */
   | { kind: "unionKeyGet"; unionId: string; key: IrExpr; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Union tag test: true iff `value`'s runtime tag equals `tag` (negated:
    * differs). The narrowing test for UNIT arms — the frontend lowers
@@ -134,12 +138,15 @@ export type IrExprUnion =
    * bool. `negated` is the `!==` spelling. `sameValue` upgrades the f64
    * arm's compare from `===` to SameValue (NaN equals NaN, +0 differs
    * from -0) — the Object.is lowering; every other arm's compare is
-   * shared between the two semantics. */
+   * shared between the two semantics. `across`: the operands came from two
+   * different unions (lowering/exprs/union-equality.ts), and the width-copy
+   * pass takes every arm as compared by identity. */
   | {
       kind: "unionEq";
       unionId: string;
       negated: boolean;
       sameValue: boolean;
+      across?: true;
       left: IrExpr;
       right: IrExpr;
       type: IrType;

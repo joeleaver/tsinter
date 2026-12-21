@@ -35,11 +35,12 @@ import { isUndefExpr } from "./exprs/undef-values.js";
 import { emitterRooted } from "./events/shared.js";
 import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
 import { type ClassInfo } from "./classes/class-info.js";
+import { classCursorOf } from "./class-view-iter.js";
 import { boundMethodFn, exitArg, implicitMethodOf, liftOut, methodCall, methodFnGlobal } from "./class-view-calls.js";
 import { classFuncBox } from "./class-func-box.js";
 import { noteSoleClassConflict } from "./sole-class-diags.js";
 export { classFuncBox } from "./class-func-box.js";
-import { BOOL, DYN, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, DYN, ITER_PROBE, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 export const str = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
 export const undef = (loc: SrcLoc): IrExpr => ({ kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc });
@@ -363,7 +364,8 @@ function membersOf(info: ClassInfo): Member[] {
   for (let c: ClassInfo | null = info; c; c = c.base) {
     for (const [key, sig] of c.methods) {
       if (key.includes("#") || key === "constructor" || sig.gen !== undefined) continue;
-      if (key.startsWith("set:")) continue;
+      // (a symbol-keyed method is no string key: ITER_PROBE answers it)
+      if (key.startsWith("set:") || key.startsWith("sym:")) continue;
       const getter = key.startsWith("get:");
       const name = getter ? key.slice(4) : key;
       if (seen.has(name)) continue;
@@ -374,7 +376,7 @@ function membersOf(info: ClassInfo): Member[] {
     // whole Command surface): instanced per call site, so they live in the
     // generic-method table; the view calls their all-dynamic instance.
     for (const [name, gm] of c.genericMethods ?? []) {
-      if (gm.implicitParams === undefined || seen.has(name)) continue;
+      if (gm.implicitParams === undefined || seen.has(name) || name.startsWith("sym:")) continue;
       seen.add(name);
       out.push({ name, kind: "method" });
     }
@@ -388,7 +390,7 @@ function genericMemberNames(info: ClassInfo): string[] {
   const out = new Set<string>();
   for (let c: ClassInfo | null = info; c; c = c.base) {
     for (const key of c.genericMethods?.keys() ?? []) {
-      if (key.includes("#") || key === "constructor") continue;
+      if (key.includes("#") || key === "constructor" || key.startsWith("sym:")) continue;
       out.add(key.startsWith("get:") || key.startsWith("set:") ? key.slice(4) : key);
     }
   }
@@ -532,6 +534,8 @@ export function classViewFactory(L: Lowerer, className: string, loc: SrcLoc): st
     if (fields.some((f) => f.name === proto) || members.some((m) => m.name === proto)) continue;
     getBody.push({ kind: "if", cond: keyIs(proto), then: [fence(`reading the inherited member '${proto}' through a '${label}' instance shared with dynamic code is not supported yet`, loc), { kind: "return", value: undef(loc), loc }], else_: null, loc });
   }
+  const cursor = classCursorOf(L, info, x(), loc);
+  if (cursor !== null) getBody.push({ kind: "if", cond: keyIs(ITER_PROBE), then: [{ kind: "return", value: cursor, loc }], else_: null, loc });
   getBody.push({ kind: "return", value: undef(loc), loc });
   // A method compiled per call site (a JavaScript method with untyped
   // parameters, or a generic one: ClassInfo.genericMethods) has no single

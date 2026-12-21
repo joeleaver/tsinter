@@ -5,6 +5,7 @@ import { BOOL, CAUGHT, DYN, IrExpr, IrType, STRING, SrcLoc, UNDEFINED_T, typeEqu
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { implicitMonoFile } from "../calls/implicit-instances.js";
 import { pureReemittable } from "./operands.js";
+import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { probeLowerDyn, probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 
@@ -272,8 +273,9 @@ import { asDynOperand } from "./unary.js";
    * arm (the operand embeds once, so even effectful operands compose), a
    * short-circuit chain for several (pure reads only — the operand rides
    * every test, exactly the `== null` composition rule). When every arm
-   * answers the same way the comparison is statically decided and folds to
-   * a bool literal — dropping only a side-effect-free read, the same
+   * answers the same way only the slot's undefined is left to test for;
+   * where the value cannot hold that, or no arm gives the literal, the
+   * comparison is statically decided and folds to a bool literal — dropping only a side-effect-free read, the same
    * trust-the-checker bet as lowerUnitComparison. tsc's control-flow
    * narrowing then types the branches, and reads bridge through
    * maybeNarrow's unionNarrow as usual. Null when neither side is a typeof
@@ -295,6 +297,13 @@ import { asDynOperand } from "./unary.js";
       const answers = def?.arms.map((a) => typeofAnswer(L, a));
       if (!def || !answers || !answers.every((s): s is string => s !== null)) continue;
       const tags = answers.flatMap((s, i) => (s === b.text ? [i] : []));
+      // Unit U (SEMANTICS.md S119): a union with no undefined arm still
+      // holds undefined where a read found nothing (an array element past
+      // the end, a hole). Its typeof is "undefined", which no arm answers.
+      if (!answers.includes("undefined") && mayHoldSlotUndef(value)) {
+        if (b.text === "undefined") return isUndefExpr(value, negated, loc);
+        if (tags.length === def.arms.length) return isUndefExpr(value, !negated, loc);
+      }
       if (tags.length === 0 || tags.length === def.arms.length) {
         if (!pureReemittable(value)) {
           L.unsupported(

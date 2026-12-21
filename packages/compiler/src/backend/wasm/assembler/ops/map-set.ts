@@ -94,6 +94,10 @@ export const opsMapSetPart = {
         // (increment-17 stage-A finding, corpus program
         // 523-map-ref-values.ts: `Map<string, string | undefined>`).
         //
+        // The stored box moves into the result union as it is, undefined
+        // included: undefined has one box in every union (unions.ts's
+        // header), so a stored `ms[9]!` reads as this result's undefined.
+        //
         // e.type.unionId does NOT generally equal rt.value.unionId (an
         // earlier version of this comment claimed it did — measured
         // FALSE via --emit-ir on `Map<string, A | B>` with A|B carrying
@@ -164,7 +168,7 @@ export const opsMapSetPart = {
           this.openIfResult(this.unions.baseRef());
           code.localGet(val);
           code.else_();
-          code.globalGet(this.unions.unitGlobal(undefTag));
+          code.globalGet(this.unions.undefGlobal());
           this.close();
           this.releaseScratch(I32, found);
           this.releaseScratch(info.valVal, val);
@@ -205,7 +209,7 @@ export const opsMapSetPart = {
         code.localGet(val);
         code.structNew(armSt);
         code.else_();
-        code.globalGet(this.unions.unitGlobal(undefTag));
+        code.globalGet(this.unions.undefGlobal());
         this.close();
         this.releaseScratch(I32, found);
         this.releaseScratch(info.valVal, val);

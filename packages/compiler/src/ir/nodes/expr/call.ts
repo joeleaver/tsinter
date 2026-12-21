@@ -22,22 +22,9 @@ export type IrExprCall =
    * itself retains each captured box. A reference to a top-level declared
    * function lowers to a zero-capture closure — backends must intern that
    * case so `f === f` is true (JS function identity).
-   *
-   * BOARD #89: `identityOriginal`, when present, names ONE entry of
-   * `captures` (func-typed) whose VALUE is what this closure's reference
-   * identity should transparently answer as at every func-identity site
-   * (bin ===/!==, assert.refEqFn, deepStrictEqual's func case, and the
-   * EventEmitter off()/listenerCount() family) — funcCoerceAdapter's own
-   * wrapper (lowerer.ts's `funcCoerceAdapter`) sets this to its sole
-   * capture unconditionally, since every one of its dispositions
-   * (param coercion, return coercion, stranded/trap-only) closes over
-   * EXACTLY the wrapped original and nothing else. CALLING is completely
-   * unaffected — this field changes NOTHING about how the closure is
-   * built or invoked (see each backend's own consumer for why: wasm
-   * REGISTERS the already-built env struct into the universal-unwrap
-   * cascade rather than minting a different struct; C/LLVM populate a
-   * new field alongside, never replacing, the ordinary construction). */
-  | { kind: "closure"; fnName: string; captures: string[]; identityOriginal?: string; type: IrType; loc: SrcLoc }
+   * A closure over a compiler adapter (the target's `adapterOf`) has the
+   * identity of the function it wraps. */
+  | { kind: "closure"; fnName: string; captures: string[]; type: IrType; loc: SrcLoc }
   /** Indirect call of a func-typed value. Args follow `call`'s convention
    * (callee owns its params, callers pass +1). The callee expression is an
    * ordinary owned temp, released at statement end. */
@@ -79,7 +66,8 @@ export type IrExprCall =
    * non-suspended generator marks it done and re-throws at the call site.
    * MAY-THROW SEED: a body exception (or the injected throw) propagates
    * into the caller synchronously. */
-  | { kind: "genResume"; mode: "next" | "return" | "throw"; gen: IrExpr; arg: IrExpr | null; type: IrType; loc: SrcLoc }
+  /** `lift`: a throw-mode argument's lifter, as on the `throw` statement. */
+  | { kind: "genResume"; mode: "next" | "return" | "throw"; gen: IrExpr; arg: IrExpr | null; lift?: string; type: IrType; loc: SrcLoc }
   /** Await a promise: parks the current fiber until it settles; a rejected
    * promise re-throws into the awaiter (may-throw seed). Result is the
    * promise's inner value (+1 for refcounted kinds). Only inside async fns. */
@@ -97,6 +85,15 @@ export type IrExprCall =
    * the executor synchronously with a resolve closure; an executor throw
    * rejects the promise (JS-exact). Result +1. */
   | { kind: "newPromise"; executor: IrExpr; type: IrType; loc: SrcLoc }
+  /** The value of a `return` in an async function whose own promise is
+   * RESOLVED WITH something only a `then` call can settle (a hand-written
+   * thenable): the executor gets the resolve and reject closures of the
+   * function's own promise, newPromise's contract over a promise that
+   * already exists, and the function ends without settling it. Only as a
+   * `return`'s whole value; the finally blocks around it run first, and one
+   * that throws replaces it. `type` is the function's return
+   * type; no value is ever produced. */
+  | { kind: "asyncDelegate"; executor: IrExpr; type: IrType; loc: SrcLoc }
   /** `Promise.withResolvers<T>()`: a pending promise plus its runtime
    * resolve/reject closures (the newPromise pieces without an executor),
    * assembled into the record `{ promise, resolve, reject }` — `type` is

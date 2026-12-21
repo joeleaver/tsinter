@@ -24,9 +24,14 @@ function rest(...args: number[]): number {
   return args.length;
 }
 // Optional/defaulted functions as values compile now (the inferred
-// binding spells the completed `T | undefined` signature — corpus 1535);
-// REST signatures are never spellable as exact-arity func types.
+// binding spells the completed `T | undefined` signature — corpus 1535),
+// and so do rest functions (the value keeps its rest array — GH #725).
+// A fixed-arity function into a REST slot is the fence: the slot's
+// callers pass any number of arguments, which no fixed signature takes.
 const restRef = rest;
+const pairSum = (a: number, b: number): number => a + b;
+const asRest: (...xs: number[]) => number = pairSum;
+console.log(restRef(1, 2, 3), asRest(1, 2));
 // Union-typed parameter defaults compile now (corpus 1535); kept here as
 // working context for the fences below.
 function unionDefault(x: string | null = "hi"): void {

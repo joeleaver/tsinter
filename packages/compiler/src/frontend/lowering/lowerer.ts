@@ -67,6 +67,7 @@ import { lwMembersPart } from "./lowererb/members.js";
 import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
+import { adoptRestKeys } from "./rest-keys.js";
 
 /* ── the island boundary, in one voice ────────────────────────────────
  * Whether a value can cross between the static world and the island is
@@ -87,6 +88,8 @@ export class Lowerer extends LowererTypeState {
   readonly exactSites: ReadonlySet<string>;
   /** M0 (arm-failures.ts): the failed share attempts by site. */
   readonly armFailures: ArmFailures;
+  /** LowererMode.externalFns: functions called from outside the program. */
+  readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
     if (this.bigWidenGate === null) this.bigWidenGate = this.sharedDynamic && programHoldsBigint(this.program, this.moduleOrder);
     return this.bigWidenGate;
@@ -142,6 +145,8 @@ export class Lowerer extends LowererTypeState {
   answeredClassQuestion = false;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
   readonly extrasLive: ReadonlySet<string>;
+  /** LowererMode.matchRows: match rows carry their named members. */
+  readonly matchRows: boolean;
   /** LowererMode.keyedLive: the index values whose shapes are keyed. */
   readonly keyedLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
@@ -181,14 +186,17 @@ export class Lowerer extends LowererTypeState {
     this.subclassChecks = mode.subclassChecks ?? false;
     this.testedInterfaces = mode.testedInterfaces ?? new TestedInterfaces();
     this.extrasLive = mode.extrasLive ?? new Set();
+    this.matchRows = mode.matchRows ?? false;
     this.keyedLive = mode.keyedLive ?? new Set();
-    this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true) : null;
+    this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true, mode.narrowingOwed) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.dynArmSites = mode.dynArmSites ?? new Set();
     this.noSpec = mode.noSpec ?? new Set();
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
+    this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
+    if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
     this.typeCtx = {
       checker: this.checker,
       shapes: this.shapes,

@@ -70,7 +70,16 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
     case "set":
       return `${t.weak === true ? "WeakSet" : "Set"}<${formatIrType(t.elem, shapes, unions, seen)}>`;
     case "func":
-      return `(${t.params.map((p) => formatIrType(p, shapes, unions, seen)).join(", ")}) => ${formatIrType(t.ret, shapes, unions, seen)}`;
+      // A spelled rest (restAbi, types.ts) prints its last parameter as
+      // the rest it is: a typed rest's array or tuple (GH #725), or the
+      // island rest's engine array (`unknown[]`/`any[]`, and a tuple rest
+      // whose elements only the engine holds).
+      return `(${t.params
+        .map((p, i) => {
+          if (t.restAbi === undefined || i !== t.params.length - 1) return formatIrType(p, shapes, unions, seen);
+          return t.restAbi === "jsval" ? "...any[]" : `...${formatIrType(p, shapes, unions, seen)}`;
+        })
+        .join(", ")}) => ${formatIrType(t.ret, shapes, unions, seen)}`;
     case "object":
       // Runtime-provided error classes carry '%'-prefixed IR names
       // ("%Error") so user classes can never collide; diagnostics show the
@@ -90,7 +99,7 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
           const byIndex = [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name));
           return `[${byIndex.map((f) => formatIrType(f.type, shapes, unions, seen)).join(", ")}]`;
         }
-        const members = shape.fields.map((f) => {
+        const members = shape.fields.filter((f) => f.added !== true).map((f) => {
           // Accessor slots print in TS's accessor spelling, not the
           // reserved '%'-field encoding.
           const slot = accessorSlotProp(f.name);

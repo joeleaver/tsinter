@@ -72,6 +72,10 @@ export interface VecDeps {
     pushMessage: (c: Code) => void,
     codeLit: string | null,
   ) => void;
+  /** End the program at a named run-time fence (SEMANTICS.md S122): the
+   * message `pushMessage` leaves on the stack, then the trap. Absent, the
+   * fence is a bare trap. */
+  fence?: (c: Code, pushMessage: (c: Code) => void) => void;
   /** Unit U (SEMANTICS.md S119): elements can hold their kind's undefined
    * — a read past the end answers it, a write past the end grows the
    * array with holes, and an absent ref slot reads as undefined. */
@@ -79,8 +83,8 @@ export interface VecDeps {
   /** Unit U: the module's "a hole was made" flag (an i32 global set by
    * the first write past an array's end). */
   holesFlag?: () => number;
-  /** Unit U: the reserved-tag union instance (unions.ts), a union vector's
-   * hole — every union observer reads it as undefined. */
+  /** Unit U: every union's one undefined box (unions.ts), and a union
+   * vector's hole. */
   unionUndefGlobal?: () => number;
   /** Object keys (docs/design/object-keys.md): vectors carry the
    * identity-hash slot (VEC_IDH). */

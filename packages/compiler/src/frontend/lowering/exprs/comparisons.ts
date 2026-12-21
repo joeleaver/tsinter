@@ -52,8 +52,8 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
         };
         return { kind: "logical", op: negated ? "||" : "&&", left: evalOnce, right: answer, type: BOOL, loc };
       }
-      // Unit U (SEMANTICS.md S119): an undefined-armed union can also hold
-      // the reserved-tag undefined (an array's hole) — isUndef tests both.
+      // Unit U (SEMANTICS.md S119): a union's undefined is one box, with or
+      // without an undefined arm, and isUndef is its test.
       if (unit.unit === "undefined") return isUndefExpr(other, negated, loc);
       return {
         kind: "unionIsTag",

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3206-dyn-number-hint-symbol-bigint.ts"
+ ],
+ "diags": []
+}

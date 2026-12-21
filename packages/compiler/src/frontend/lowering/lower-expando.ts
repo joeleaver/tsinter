@@ -30,6 +30,7 @@
  *   (foldedStringKeyOf's contract), or statically-resolvable
  *   unique-symbol consts (uniqueSymbolKeyOf — the class symbol-field
  *   precedent); runtime-valued keys keep their fences. */
+import { constantGuard } from "./exprs/literal-key.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { IrExpr, IrGlobal, IrStmt, IrType } from "../../ir/nodes.js";
@@ -64,6 +65,13 @@ function memberKeyOf(L: Lowerer, expr: ts.PropertyAccessExpression | ts.ElementA
   const sym = L.uniqueSymbolKeyOf(expr.argumentExpression);
   if (sym) return sym.sym;
   return L.foldedStringKeyOf(expr.argumentExpression);
+}
+
+/** A function member is one global of one name: a key that may hold
+ * another name stops there (SEMANTICS.md S162). */
+function keyGuard(L: Lowerer, access: ts.PropertyAccessExpression | ts.ElementAccessExpression, key: string | ts.Symbol | null): IrStmt[] {
+  return ts.isElementAccessExpression(access) && typeof key === "string"
+    ? constantGuard(L, access.argumentExpression, key, "a function member accessed with a key") : [];
 }
 
 /** The module-level function-ish symbol a receiver expression resolves
@@ -271,7 +279,9 @@ export function expandoMemberRead(
       `reading the function member '${name}' above its first assignment (JS answers undefined there, which the member's type cannot hold — move the read below the assignment)`,
     );
   }
-  return { kind: "varRef", localId: member.global.id, type: member.global.type, loc: locOf(access) };
+  const read: IrExpr = { kind: "varRef", localId: member.global.id, type: member.global.type, loc: locOf(access) };
+  const guard = keyGuard(L, access, key);
+  return guard.length === 0 ? read : { kind: "seqExpr", stmts: guard, result: read, type: read.type, loc: read.loc };
 }
 
 /** The statement lowering for `<fn>.<key> = <value>`: an ordinary global
@@ -283,5 +293,7 @@ export function lowerExpandoAssignStmt(L: Lowerer, expr: ts.BinaryExpression): I
   const target = expandoWritableTarget(L, left);
   if (!target) return null;
   const value = L.lowerExprExpecting(expr.right, target.type);
-  return { kind: "assign", localId: target.id, value, loc: locOf(expr) };
+  const write: IrStmt = { kind: "assign", localId: target.id, value, loc: locOf(expr) };
+  const guard = keyGuard(L, left, memberKeyOf(L, left));
+  return guard.length === 0 ? write : { kind: "block", body: [...guard, write], loc: write.loc };
 }

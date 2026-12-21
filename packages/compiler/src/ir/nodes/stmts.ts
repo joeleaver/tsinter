@@ -14,7 +14,13 @@ export type IrStmt =
    * `assign`. */
   | { kind: "varDecl"; localId: string; init: IrExpr | null; loc: SrcLoc }
   | { kind: "assign"; localId: string; value: IrExpr; loc: SrcLoc }
-  | { kind: "exprStmt"; expr: IrExpr; loc: SrcLoc }
+  /** `gives`: the function ends here and `expr` is what it returned, though
+   * its type is void (`() => p`, `return p`, an adapter's call). The value
+   * is dropped, and only the void-results pass reads the mark
+   * (frontend/lowering/thenables/void-results.ts). `resolves`: JavaScript
+   * resolves a promise with the dropped value here, one of nothing in the
+   * types (thenables/settle-points.ts). */
+  | { kind: "exprStmt"; expr: IrExpr; gives?: true; resolves?: true; loc: SrcLoc }
   | { kind: "if"; cond: IrExpr; then: IrStmt[]; else_: IrStmt[] | null; loc: SrcLoc }
   /** `labels` (here and on doWhile/for/forOf/switch/block): the JS label
    * names of the enclosing `lbl:` statements, outermost first — the targets
@@ -142,14 +148,20 @@ export type IrStmt =
    * delete with its GH #132 order note: that many leading operand
    * declarations, then the note and the write, which the integrity pass
    * (frontend/lowering/integrity-writes.ts) guards together so a refused
-   * write leaves the note unwritten too. */
-  | { kind: "block"; body: IrStmt[]; labels?: string[]; writePrefix?: number; loc: SrcLoc }
+   * write leaves the note unwritten too. `otherKeyWrite` (S162) marks the
+   * store of a key its type did not name, with the record shape stored
+   * into, until the frontend's settleOtherKeys decides whether it may run. */
+  | { kind: "block"; body: IrStmt[]; labels?: string[]; writePrefix?: number; otherKeyWrite?: string; loc: SrcLoc }
   /** `throw v`. Any non-void value type can be thrown; ownership of a
    * refcounted value MOVES into the runtime's exception cell. Terminates
    * the path like `return`: control unwinds to the innermost enclosing
    * tryCatch handler, or out of the function (backends release the frames
    * and scopes the unwind exits — exactly the release-on-jump discipline). */
-  | { kind: "throw"; value: IrExpr; loc: SrcLoc }
+  /** `lift` (GH #683) names the interned `%thrown.lift.<n>(value): jsval`
+   * that makes a typed value's dynamic form when a reader of the caught
+   * value needs one (frontend/lowering/stmts/throw-value.ts); absent for a
+   * value the exception cell keeps by its own kind. */
+  | { kind: "throw"; value: IrExpr; lift?: string; loc: SrcLoc }
   /** A DEFERRED compile fence (JavaScript sources only): the statement's
    * construct has no static lowering, and JS carries no annotations to
    * change that — so the fence fires when the statement RUNS instead of
@@ -161,6 +173,22 @@ export type IrStmt =
    * trap (appendImplicitUndefinedReturn's SC9002) — their construct fences
    * stay compile errors. */
   | { kind: "runtimeFence"; code: string; message: string;
+      /** The line the fence names, when only the run knows it (an f64):
+       * a helper shared by several sites is passed its caller's line
+       * (SEMANTICS.md S162). The text is then `<message> [<code> at
+       * <loc's file>:<line>]`, made by the backend (locateRuntimeFences
+       * leaves the message alone). */
+      line?: IrExpr;
+      /** With `line` only: the message in pieces, whose concatenation is
+       * `message`. The backend keeps each distinct list of pieces once per
+       * program and each piece's text once (GH #751), so a piece many
+       * fences share (S162's tail, the file) costs its bytes once. At
+       * most one piece is `held`: a string the program holds when the
+       * fence runs, always equal to its `text` there (the key a helper's
+       * field arm compared with the field's name), so that fences that
+       * differ only in it share one list. Without `parts` the message is
+       * one piece. */
+      parts?: readonly (string | { held: IrExpr; text: string })[];
       /** What runs instead in a program that uses class unions (GH #171,
        * class-unions.ts): there a box sits under its most derived arm, so a
        * value this fence ruled out by its static type may be the slot's. */

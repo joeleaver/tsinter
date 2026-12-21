@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3018-typed-array-set-numbers.ts"
+ ],
+ "diags": []
+}

@@ -1,5 +1,6 @@
 /* Destructuring-assignment targets: one target, one object-pattern
  * piece, and the array-pattern walk. */
+import { unprovenName } from "../exprs/literal-key.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -9,6 +10,9 @@ import { strCharsCall } from "../containers/array-from.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { tupleTailValue, undefArmDefault, arrayPositionDefaultValue } from "./binding-defaults.js";
 import { patternKeyNameOf } from "./destructure-common.js";
+import { dynamicWalkMayClose } from "../class-view-iter.js";
+import { asDynOperand } from "../exprs/unary.js";
+import { lowerPatternWalk } from "./dynamic-walk.js";
 import { destructuringAssignInto } from "./destructuring-assign.js";
 
 /** A destructuring-ASSIGNMENT target that is not a plain variable:
@@ -147,6 +151,7 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
           L.unsupported("SC1031", prop, "destructuring assignment with computed keys that do not fold to one property name");
         }
       }
+      else if (islandSource && unprovenName(L, prop.name, folded)) keyExpr = prop.name.expression;
       fieldName = folded ?? "";
       bindTo = prop.initializer;
       // `{ a: x = 1 }` parses as the assignment `x = 1` in the target slot.
@@ -221,6 +226,24 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
     const shape = srcType.kind === "record" ? L.shapes.get(srcType.shapeId) : undefined;
     const isTuple = shape?.tuple === true;
     let elemsRef: (() => IrExpr) | null = null;
+    if ((srcType.kind === "dyn" || srcType.kind === "jsval") && dynamicWalkMayClose(L)) {
+      // The source may be an instance of an iterable class (GH #655): its
+      // iterator steps at each position, after the assignments before it.
+      lowerPatternWalk(L, asDynOperand(tmpRef()), "", false, out, loc, (walk, into) => {
+        if (elements !== target.elements) {
+          // `[...[a, b]] = d`: the rest drains the iterator first.
+          const all = walk.rest(0, into, loc);
+          lowerArrayAssignInto(L, into, (target.elements[0] as ts.SpreadElement).expression as ts.ArrayLiteralExpression, () => all, blame, loc);
+          return;
+        }
+        const step = (i: number, at: ts.Node): IrExpr => {
+          const v = walk.step(i, into, locOf(at));
+          return srcType.kind === "dyn" ? v : { kind: "jsMarshal", value: v, type: JSVAL, loc: locOf(at) };
+        };
+        assignElements(into, step, true);
+      });
+      return;
+    }
     if (srcType.kind === "dyn" || srcType.kind === "jsval") {
       // GetIterator + the pattern's width, V8's exact TypeErrors
       // (dynIterN — the engine's real iterator protocol on the island
@@ -278,106 +301,115 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
       const elemType = (srcType as IrType & { kind: "array" }).elem;
       return { kind: "arrayGet", arr: tmpRef(), index: { kind: "numLit", value: i, type: F64, loc: locOf(at) }, type: elemType, loc: locOf(at) };
     };
-    elements.forEach((el, i) => {
-      if (ts.isOmittedExpression(el)) return; // elision: position consumed, nothing assigned
-      let targetNode: ts.Expression = el;
-      let defaultNode: ts.Expression | null = null;
-      let isRest = false;
-      if (ts.isSpreadElement(el)) {
-        // `[a, ...rest]`: the tail packs FRESH (JS's surplus packing
-        // builds a new array) — array slices, tuple tails under the
-        // target's own type. Checked-dynamic sources keep the fence (the
-        // engine's iterator would have to drain into a compiled array).
-        if (elemsRef) {
-          L.unsupported("SC1031", el, "rest elements in destructuring assignment from checked-dynamic sources (collect with .slice() instead)");
+    assignElements(out, elemRead, false);
+
+    /** Each element's assignment into `out`, its value read by `elemRead`;
+     * `steps`: a read is a step an elision takes too. */
+    function assignElements(out: IrStmt[], elemRead: (i: number, at: ts.Node) => IrExpr, steps: boolean): void {
+      elements.forEach((el, i) => {
+        if (ts.isOmittedExpression(el)) {
+          if (steps) elemRead(i, el);
+          return; // elision: position consumed, nothing assigned
         }
-        isRest = true;
-        targetNode = el.expression;
-      } else if (ts.isBinaryExpression(el) && el.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-        // `[x = 1]` in assignment position parses as the assignment
-        // `x = 1` in the element slot.
-        targetNode = el.left;
-        defaultNode = el.right;
-      }
-      while (ts.isParenthesizedExpression(targetNode)) targetNode = targetNode.expression;
-      // The element's (defaulted) value at the target's own type — shared
-      // by variable, property/element, and nested-pattern targets (the
-      // latter receive null: no single binding type exists there, and
-      // defaults on nested targets fence in the shared machinery).
-      const readOf = (targetT: IrType | null): IrExpr => {
-        if (isRest) {
-          if (srcType.kind === "bytes") {
-            const all: IrExpr = {
-              kind: "bytesIntrinsic",
-              method: "toArray",
-              receiver: tmpRef(),
-              args: [],
-              type: arrayOf(F64),
-              loc: locOf(el),
-            };
-            return {
-              kind: "arrIntrinsic",
-              method: "slice",
-              receiver: all,
-              args: [{ kind: "numLit", value: i, type: F64, loc: locOf(el) }],
-              type: arrayOf(F64),
-              loc: locOf(el),
-            };
+        let targetNode: ts.Expression = el;
+        let defaultNode: ts.Expression | null = null;
+        let isRest = false;
+        if (ts.isSpreadElement(el)) {
+          // `[a, ...rest]`: the tail packs FRESH (JS's surplus packing
+          // builds a new array) — array slices, tuple tails under the
+          // target's own type. Checked-dynamic sources keep the fence (the
+          // engine's iterator would have to drain into a compiled array).
+          if (srcType.kind === "dyn" || srcType.kind === "jsval") {
+            L.unsupported("SC1031", el, "rest elements in destructuring assignment from checked-dynamic sources (collect with .slice() instead)");
           }
-          return isTuple
-            ? tupleTailValue(L, el, tmpRef, srcType as IrType & { kind: "record" }, shape!, i, targetT)
-            : { kind: "arrIntrinsic", method: "slice", receiver: tmpRef(), args: [{ kind: "numLit", value: i, type: F64, loc: locOf(el) }], type: srcType, loc: locOf(el) };
+          isRest = true;
+          targetNode = el.expression;
+        } else if (ts.isBinaryExpression(el) && el.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
+          // `[x = 1]` in assignment position parses as the assignment
+          // `x = 1` in the element slot.
+          targetNode = el.left;
+          defaultNode = el.right;
         }
-        if (isTuple && defaultNode !== null && targetT !== null && !shape!.fields.some((f) => f.name === String(i))) {
-          // Past the tuple's end the read is always undefined — the default
-          // IS the assignment (JS evaluates it unconditionally there).
-          return L.lowerExprExpecting(defaultNode, targetT);
-        }
-        // Defaults: JS applies the default ONLY when the element reads
-        // undefined. A checked-dynamic element tests at runtime; a tuple
-        // position tests its undefined arm (a never-undefined field makes
-        // the default dead — JS would not evaluate it either); an array
-        // position carries the bounds test (past the end JS reads
-        // undefined where the plain read would trap).
-        let read = elemRead(i, el);
-        if (defaultNode !== null) {
-          if (read.type.kind === "dyn" || read.type.kind === "jsval") {
-            const elemTmp = L.declareHiddenLocal("%destrElem", read.type);
-            out.push({ kind: "varDecl", localId: elemTmp.id, init: read, loc: locOf(el) });
-            read = undefArmDefault(L, el, defaultNode, { kind: "varRef", localId: elemTmp.id, type: read.type, loc: locOf(el) }, read.type, out);
-          } else if (targetT !== null) {
-            read = isTuple
-              ? undefArmDefault(L, el, defaultNode, read, targetT, out)
-              : arrayPositionDefaultValue(
-                  L,
-                  el,
-                  defaultNode,
-                  read,
-                  tmpRef,
-                  i,
-                  srcType.kind === "bytes"
-                    ? F64
-                    : (srcType as IrType & { kind: "array" }).elem,
-                  targetT,
-                  out,
-                );
+        while (ts.isParenthesizedExpression(targetNode)) targetNode = targetNode.expression;
+        // The element's (defaulted) value at the target's own type — shared
+        // by variable, property/element, and nested-pattern targets (the
+        // latter receive null: no single binding type exists there, and
+        // defaults on nested targets fence in the shared machinery).
+        const readOf = (targetT: IrType | null): IrExpr => {
+          if (isRest) {
+            if (srcType.kind === "bytes") {
+              const all: IrExpr = {
+                kind: "bytesIntrinsic",
+                method: "toArray",
+                receiver: tmpRef(),
+                args: [],
+                type: arrayOf(F64),
+                loc: locOf(el),
+              };
+              return {
+                kind: "arrIntrinsic",
+                method: "slice",
+                receiver: all,
+                args: [{ kind: "numLit", value: i, type: F64, loc: locOf(el) }],
+                type: arrayOf(F64),
+                loc: locOf(el),
+              };
+            }
+            return isTuple
+              ? tupleTailValue(L, el, tmpRef, srcType as IrType & { kind: "record" }, shape!, i, targetT)
+              : { kind: "arrIntrinsic", method: "slice", receiver: tmpRef(), args: [{ kind: "numLit", value: i, type: F64, loc: locOf(el) }], type: srcType, loc: locOf(el) };
           }
+          if (isTuple && defaultNode !== null && targetT !== null && !shape!.fields.some((f) => f.name === String(i))) {
+            // Past the tuple's end the read is always undefined — the default
+            // IS the assignment (JS evaluates it unconditionally there).
+            return L.lowerExprExpecting(defaultNode, targetT);
+          }
+          // Defaults: JS applies the default ONLY when the element reads
+          // undefined. A checked-dynamic element tests at runtime; a tuple
+          // position tests its undefined arm (a never-undefined field makes
+          // the default dead — JS would not evaluate it either); an array
+          // position carries the bounds test (past the end JS reads
+          // undefined where the plain read would trap).
+          let read = elemRead(i, el);
+          if (defaultNode !== null) {
+            if (read.type.kind === "dyn" || read.type.kind === "jsval") {
+              const elemTmp = L.declareHiddenLocal("%destrElem", read.type);
+              out.push({ kind: "varDecl", localId: elemTmp.id, init: read, loc: locOf(el) });
+              read = undefArmDefault(L, el, defaultNode, { kind: "varRef", localId: elemTmp.id, type: read.type, loc: locOf(el) }, read.type, out);
+            } else if (targetT !== null) {
+              read = isTuple
+                ? undefArmDefault(L, el, defaultNode, read, targetT, out)
+                : arrayPositionDefaultValue(
+                    L,
+                    el,
+                    defaultNode,
+                    read,
+                    tmpRef,
+                    i,
+                    srcType.kind === "bytes"
+                      ? F64
+                      : (srcType as IrType & { kind: "array" }).elem,
+                    targetT,
+                    out,
+                  );
+            }
+          }
+          return read;
+        };
+        if (!ts.isIdentifier(targetNode)) {
+          lowerAssignTargetInto(L, out, targetNode, el, defaultNode, readOf);
+          return;
         }
-        return read;
-      };
-      if (!ts.isIdentifier(targetNode)) {
-        lowerAssignTargetInto(L, out, targetNode, el, defaultNode, readOf);
-        return;
-      }
-      const targetBinding = L.resolveWritable(targetNode);
-      if (!targetBinding) {
-        L.rejectUnresolved(targetNode, `assignment to '${targetNode.text}' (not a writable local or module global)`);
-      }
-      out.push({
-        kind: "assign",
-        localId: targetBinding.id,
-        value: L.coerceInto(el, readOf(targetBinding.type), targetBinding.type),
-        loc: locOf(el),
+        const targetBinding = L.resolveWritable(targetNode);
+        if (!targetBinding) {
+          L.rejectUnresolved(targetNode, `assignment to '${targetNode.text}' (not a writable local or module global)`);
+        }
+        out.push({
+          kind: "assign",
+          localId: targetBinding.id,
+          value: L.coerceInto(el, readOf(targetBinding.type), targetBinding.type),
+          loc: locOf(el),
+        });
       });
-    });
+    }
   }

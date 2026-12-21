@@ -17,6 +17,8 @@ export const buildersDynPart = {
   get dyn(): DynBuilder {
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
+      // ctorPlaceholderHelper's boxes; run() builds what needs them last
+      builtinCtorBoxes: true,
       ...(this.extrasLive.arrays.size > 0 || this.extrasLive.shapes.size > 0 ? { extras: { of: () => this.extrasOfHelper(), ensure: () => this.extrasEnsureHelper(), count: () => this.extrasCountHelper() } } : {}),
       ...(this.symModule
         ? {
@@ -206,6 +208,7 @@ export const buildersDynPart = {
       ...(this.viewsLive ? { views: true as const } : {}),
       ...(this.viewIntegLive ? { viewInteg: true as const } : {}),
       ...(this.viewInhLive ? { viewInh: true as const } : {}),
+      ...(this.iterCursorsLive ? { iterCursors: true as const } : {}),
       ...(this.nullProtoLive
         ? {
             nullProtoToStr: (c: Code): void => {
@@ -282,6 +285,7 @@ export const buildersDynPart = {
     }
     // GH #238: the Error-family prototype objects (identity only)
     if (this.objModelLive) this.dynField.errProtoLive = true;
+    if (this.fnAdaptersLive) this.dynField.fnIdentOf = () => this.universalUnwrapFn();
     // the object store's reserved-key check (dyn.storeKeyGuard)
     if (this.reservedKeysLive) this.dynField.storeGuardLive = true;
     return this.dynField;
