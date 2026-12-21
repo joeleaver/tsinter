@@ -17,7 +17,8 @@
  * it as Node does (GR-04), a `.next()`, `.return()` or `.throw()` the
  * program writes answers with it (GR-R1..R3), and another generator of the
  * same type is untouched (GR-06). A value the result record has no arm
- * for stops by name where a written resume reads it (GR-F2). A dynamic
+ * for stops by name where a written resume reads it (GR-F2); a union
+ * value decides by its run-time arm (S163: GR-08, GR-F3). A dynamic
  * `yield*` closed by a `.return()` of the undefined matches Node; one
  * closed by `.return(value)` stops by name (GR-05, GR-F1). */
 import { describe, test } from "vitest";
@@ -247,6 +248,23 @@ const k2 = un(undefined); console.log(k2.next(), k2.next());
     },
   },
   {
+    id: "GR-08 a union value some of whose arms fit the result record parks by its run-time arm: a value that fits reaches .next()",
+    files: {
+      "main.ts": `function* u(s: string | null): Generator<string> { yield "u"; return s; }
+const a = u("w"); console.log(a.next(), a.next(), a.next());
+console.log([...u(null)]);
+for (const v of u(null)) console.log(v);
+function* c(flag: boolean): Generator<number> { yield 1; return flag ? null : undefined; }
+const b = c(false); console.log(b.next(), b.next());
+console.log([...c(true)]);
+function* m(v: number | string | undefined): Generator<number> { yield 0; return v; }
+const m5 = m(5); m5.next(); console.log(m5.next());
+const mu = m(undefined); mu.next(); console.log(mu.next());
+console.log([...m("s")]);
+`,
+    },
+  },
+  {
     id: "GR-05 a dynamic yield* in an any generator closed by return(undefined) or a break answers as in Node",
     files: {
       "main.ts": STEPS + `function* d(x: any): Generator<any> { yield* x; }
@@ -333,6 +351,16 @@ describe("an any generator's return value (GH #677)", () => {
       files: { "main.ts": `const anyS: any = "x";\nfunction* a(): Generator<number, void> { yield 1; return anyS; }\nconsole.log([...a()]);\nconst it = a(); console.log(it.next());\nconsole.log(it.next());\n` },
     };
     await checkFenced(scratch, dyn, "wasm-native", "[ 1 ]\n{ value: 1, done: false }\n", "expected number | undefined at $, got string");
+  });
+  test("GR-F3 one generator's union return value: the value that fits reaches .next(), the one that does not stops there by name", async () => {
+    const row: Row = {
+      id: "GR-F3",
+      files: { "main.ts": `function* u(s: string | null): Generator<string> { yield "u"; return s; }\nconst a = u("w"); a.next(); console.log(a.next());\nconst b = u(null); console.log(b.next());\nconsole.log(b.next());\n` },
+    };
+    const prefix = "{ value: 'w', done: true }\n{ value: 'u', done: false }\n";
+    const fence = "reading the result of '.next()' on a generator whose body returned a value its type cannot carry";
+    await checkFenced(scratch, row, "wasm", prefix, fence);
+    await checkFenced(scratch, row, "wasm-native", prefix, fence);
   });
   test("GR-F1 a dynamic yield* in an any generator closed by return(value) stops by name", async () => {
     const row: Row = {

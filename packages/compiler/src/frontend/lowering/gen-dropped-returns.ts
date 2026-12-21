@@ -9,7 +9,9 @@
  *   generator's `retPark` slot, which a VOID channel never uses for
  *   anything else): the value itself when the result record's value type
  *   has an arm for it (`return 7` beside number yields) or it is dynamic,
- *   else the "self" mark. Every other `return` of that body clears the
+ *   else the "self" mark. A union value some of whose arms fit decides
+ *   by its run-time arm (parkByArm): `return s` with `s: string | null`
+ *   beside string yields parks the string, or the mark for null. Every other `return` of that body clears the
  *   slot, so the last `return` that ran decides — a `finally`'s `return;`
  *   overrides, as in Node.
  * - for-of, spread, `yield*` and the dynamic walks never look at the
@@ -27,7 +29,7 @@
  * `dropRead`, and such programs pay nothing. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, typeEquals, typeKey, DYN, VOID } from "../../ir/nodes.js";
+import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, isUnitType, typeEquals, typeKey, BOOL, DYN, VOID } from "../../ir/nodes.js";
 import { genResultRecord } from "../types/generators.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -50,14 +52,48 @@ export function droppedValueType(L: Lowerer, yieldT: IrType): IrType {
   return L.shapes.get(rec.shapeId)!.fields.find((f) => f.name === "value")!.type;
 }
 
-/** Does a value of type `t` have an arm of the record's value union? */
-function carries(L: Lowerer, valueT: IrType, t: IrType): boolean {
-  if (t.kind === "dyn") return true;
-  if (valueT.kind !== "union") return false;
-  const arms = L.unions.get(valueT.unionId)?.arms ?? [];
+/** The arms of the record's value union (empty when it is none). */
+function valueArms(L: Lowerer, valueT: IrType): readonly IrType[] {
+  return valueT.kind === "union" ? (L.unions.get(valueT.unionId)?.arms ?? []) : [];
+}
+
+/** Which values of type `t` have an arm of the record's value union:
+ * "all" (or `t` is dyn), "some" (a union with arms of both kinds) or
+ * "none". */
+function fit(L: Lowerer, valueT: IrType, t: IrType): "all" | "some" | "none" {
+  if (t.kind === "dyn") return "all";
+  const arms = valueArms(L, valueT);
   const has = (a: IrType): boolean => arms.some((b) => typeEquals(a, b));
-  if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? []).every(has);
-  return has(t);
+  if (t.kind !== "union") return has(t) ? "all" : "none";
+  const own = L.unions.get(t.unionId)?.arms ?? [];
+  return own.every(has) ? "all" : own.some(has) ? "some" : "none";
+}
+
+/** S163 is about the VALUE: for a union `t` some of whose arms the
+ * record's value union has and some not (`string | null` beside string
+ * yields, `null | undefined`), the returns that test the value's run-time
+ * arm and park the value itself on an arm that fits, else the "self"
+ * mark. */
+function parkByArm(L: Lowerer, valueT: IrType, t: IrType & { kind: "union" }, read: () => IrExpr, loc: SrcLoc): IrStmt[] {
+  const unionId = t.unionId;
+  const fits = valueArms(L, valueT);
+  const out: IrStmt[] = [];
+  (L.unions.get(unionId)?.arms ?? []).forEach((a, tag) => {
+    if (!fits.some((b) => typeEquals(a, b))) return;
+    // A unit arm parks its unit (V's own unit arm; nothing to read).
+    const value: IrExpr = isUnitType(a)
+      ? { kind: "unitLit", unit: a.kind === "nullT" ? "null" : "undefined", type: a, loc }
+      : { kind: "unionNarrow", unionId, tag, value: read(), type: a, loc };
+    out.push({
+      kind: "if",
+      cond: { kind: "unionIsTag", unionId, tag, negated: false, value: read(), type: BOOL, loc },
+      then: [{ kind: "return", value: null, park: value, loc }],
+      else_: null,
+      loc,
+    });
+  });
+  out.push({ kind: "return", value: null, park: "self", loc });
+  return out;
 }
 
 /** The statements that evaluate a returned value nobody reads, for its
@@ -75,10 +111,14 @@ export function lowerDroppingReturn(L: Lowerer, expr: ts.Expression, loc: SrcLoc
   // An 'any' value held as an engine value parks as the dyn it wraps to.
   const e: IrExpr = lowered.type.kind === "jsval" ? { kind: "dynFromJsval", value: lowered, type: DYN, loc } : lowered;
   const valueT = droppedValueType(L, L.ctx.generator!.yieldT);
-  if (e.type.kind !== "void" && carries(L, valueT, e.type)) {
-    const tmp = L.declareHiddenLocal("%genret", e.type);
-    const read: IrExpr = { kind: "varRef", localId: tmp.id, type: e.type, loc };
-    return { kind: "block", body: [{ kind: "varDecl", localId: tmp.id, init: e, loc }, { kind: "return", value: null, park: read, loc }], loc };
+  const t = e.type;
+  const fits = t.kind === "void" ? "none" : fit(L, valueT, t);
+  if (fits !== "none") {
+    const tmp = L.declareHiddenLocal("%genret", t);
+    const read = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: t, loc });
+    const decl: IrStmt = { kind: "varDecl", localId: tmp.id, init: e, loc };
+    if (fits === "all" || t.kind !== "union") return { kind: "block", body: [decl, { kind: "return", value: null, park: read(), loc }], loc };
+    return { kind: "block", body: [decl, ...parkByArm(L, valueT, t, read, loc)], loc };
   }
   return { kind: "block", body: [...droppedValueEffect(e, loc), { kind: "return", value: null, park: "self", loc }], loc };
 }

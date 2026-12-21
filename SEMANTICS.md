@@ -15211,6 +15211,12 @@ Under a defaulted TReturn (`Generator<T>` is `Generator<T, any, any>`), a
 written resume (`.next()`, `.return()`, `.throw()`) that finishes a
 generator whose `return` value has no arm in `T | undefined` ends the
 program (SC1071); for-of, spread and `yield*` drop it as Node does
-(GH #677).
+(GH #677). The value decides, at run time, not its static type: with
+`s: string | null`, `return s` beside string yields finishes as
+`{ value: 'w', done: true }` for `"w"` and stops for `null`, and
+`return flag ? null : undefined` finishes with `undefined` when it
+returns `undefined`.
 
-**Tested by:** GR-F2 in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
+**Tested by:** GR-F2 and GR-F3 (the stops), GR-08 (values that fit,
+read by `.next()`, and values that do not, dropped by for-of and
+spread), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
