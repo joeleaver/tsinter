@@ -40,6 +40,26 @@ function channelUndefined(L: Lowerer, channel: IrType, loc: SrcLoc): IrExpr | nu
   return null;
 }
 
+/** `return e` in a generator body whose return channel carries no value
+ * (VOID): genChannels gives a defaulted TReturn (any/unknown) that channel
+ * when the yield channel is concrete (`Generator<number>` is
+ * Generator<number, any, any>; a dyn done-value beside number yields has
+ * no result-record representation), and a `return anyValue` slips past
+ * tsc under a void TReturn. Node hands that value to the consumer as the
+ * final `{ value, done: true }`; dropping it would print undefined, so
+ * the statement stops by name unless the value is undefined by type. */
+export function fenceDroppedGeneratorReturn(L: Lowerer, stmt: ts.ReturnStatement & { expression: ts.Expression }): void {
+  if (!L.ctx.generator || L.ctx.returnType.kind !== "void") return;
+  const UNDEFINED_BY_TYPE = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Never;
+  if (L.typeOf(stmt.expression).flags & UNDEFINED_BY_TYPE) return;
+  L.unsupported(
+    "SC1071",
+    stmt,
+    "returning a value from a generator whose declared return type carries none here " +
+      "(Generator<T> defaults TReturn to any: declare it, as in Generator<T, R>, or yield the value)",
+  );
+}
+
 /** `yield e` / `yield;` — only inside a generator body the signature
  * collection accepted (L.ctx.generator carries the channels). `yield*`
  * lowers in STATEMENT position only (lowerYieldStarStatement — the value

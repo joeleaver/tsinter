@@ -20,6 +20,7 @@ import {
   typeKey,
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
+import { dynUndefinedExpr } from "../binding-types.js";
 import { isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../../types/type-queries.js";
 import {
   exitIsConsumedCopy,
@@ -469,6 +470,23 @@ export const lwExpectingPart = {
         ],
         loc,
       };
+    }
+    if (expected.kind === "dyn" && !this.ctx.isAsync && this.typeOf(node).flags & ts.TypeFlags.Void) {
+      // `return log(x)` into a dyn slot (a `Generator<any, void>` body's
+      // return channel is dyn, genChannels): the call runs for its
+      // effects and the slot gets the undefined it answers.
+      const e = this.lowerExpr(node);
+      if (e.type.kind === "void") {
+        return {
+          kind: "block",
+          body: [
+            { kind: "exprStmt", expr: e, gives: true, loc },
+            { kind: "return", value: dynUndefinedExpr(loc), loc },
+          ],
+          loc,
+        };
+      }
+      return { kind: "return", value: this.coerceInto(node, e, expected), loc };
     }
     return { kind: "return", value: this.lowerReturnValue(node), loc };
   },

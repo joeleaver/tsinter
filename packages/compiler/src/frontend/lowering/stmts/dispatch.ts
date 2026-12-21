@@ -7,6 +7,7 @@ import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { stmtUsesIsland } from "../lower-api.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
+import { fenceDroppedGeneratorReturn } from "../lower-generators.js";
 import { DYN, IrExpr, IrStmt, JSVAL } from "../../../ir/nodes.js";
 import { lowerSpecDecl, lowerSpecSplit } from "../dyn-arm-spec.js";
 import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
@@ -272,6 +273,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       let value: IrExpr | null = null;
       if (stmt.expression) {
         noteNeverReturn(L, stmt);
+        fenceDroppedGeneratorReturn(L, stmt as ts.ReturnStatement & { expression: ts.Expression });
         // `[Symbol.iterator]() { return this.items.values(); }` declared
         // IterableIterator<T>: the array iterator as a generator (see
         // lower-iterables' header for why that is exact there only).

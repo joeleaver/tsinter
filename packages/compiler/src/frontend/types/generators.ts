@@ -13,12 +13,19 @@ import { unitOnlyUnion } from "./type-queries.js";
  * - yield: `never` (a generator that never yields) rides the VOID
  *   sentinel; any/unknown ride dyn; undefined-only yields have no C value
  *   form (null); else the mapped type.
- * - return: void/undefined/never carry no value (VOID — the done-value is
- *   the undefined arm); any/unknown are DEFAULTS (`Generator<number>` is
- *   Generator<number, any, any>), and a defaulted return channel means
- *   "no modeled return value" — VOID, not dyn (a dyn return channel would
- *   force the yield channel dyn too; bodies that `return v` under a
- *   defaulted TReturn keep their fence at the return site).
+ * - return: beside a dyn yield channel (`Generator<any>`,
+ *   `Generator<unknown, unknown>`, `Generator<any, void>`) every
+ *   any/unknown/void/undefined/never TReturn rides dyn — ONE representation,
+ *   so a generator inferred `Generator<any, void>` still flows into a
+ *   `Generator<any>` slot, and a returned value reaches the consumer as the
+ *   final `{ value, done: true }` (GH #677; the result record's value slot
+ *   is dyn either way). Elsewhere void/undefined/never carry no value
+ *   (VOID — the done-value is the undefined arm), and any/unknown are
+ *   DEFAULTS (`Generator<number>` is Generator<number, any, any>) that mean
+ *   "no modeled return value" — VOID too, not dyn (a dyn return channel
+ *   would force the yield channel dyn); a body that `return v`s there stops
+ *   by name at the return site (lower-generators.ts's
+ *   fenceDroppedGeneratorReturn).
  * - next: void/undefined/never mean valueless resumes (the undefined
  *   unit); any/unknown ride dyn; else the mapped type (`.next(v)` then
  *   requires its argument — fenced at the call site).
@@ -42,7 +49,7 @@ export function genChannels(
   }
   if (!yieldT) return null;
   const retT = retTs === undefined || retTs.flags & (UNITISH | ANYISH)
-    ? VOID
+    ? yieldT.kind === "dyn" ? DYN : VOID
     : mapType(retTs, ctx);
   if (!retT || (retT.kind !== "void" && isUnitType(retT))) return null;
   const nextT = nextTs === undefined || nextTs.flags & UNITISH

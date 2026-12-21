@@ -276,10 +276,15 @@ export const exprGeneratorsRegexPart = {
             // DISCARDED (lower-generators.ts's own comment: "the .return()
             // result record is dropped"), never read, so this is not yet
             // exercised where it would be visible. Flagged here rather
-            // than silently assumed correct.
-            if (e.arg !== null) {
+            // than silently assumed correct. A dyn return channel
+            // (`Generator<any>`, GH #677) does hold undefined: park the dyn
+            // undefined, so the done-value reads as Node's.
+            const parked: WExpr | null = e.arg ?? (e.gen.type.kind === "generator" && e.gen.type.retT.kind === "dyn"
+              ? { kind: "dynFrom", value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc: e.loc }, type: DYN, loc: e.loc }
+              : null);
+            if (parked !== null) {
               code.localGet(g);
-              this.walkExpr(e.arg);
+              this.walkExpr(parked);
               code.structSet(info.struct, info.idx.retPark);
             }
             code.localGet(g);
