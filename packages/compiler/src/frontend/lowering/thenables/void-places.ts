@@ -103,6 +103,31 @@ function slotIn(checker: ts.TypeChecker, of: ts.Type, key: ts.Node | string | un
   return name === undefined ? undefined : { field: name };
 }
 
+/** The type of what the read `e` reads where it is kept: a variable's or a
+ * field's declared type, an array's or a tuple's element type. Not the type
+ * flow narrowing gives the read: inside `if (o.r !== undefined)`
+ * TypeScript reads a void field as `never`, and the field still holds what
+ * the function returned. Any other expression: its own type. */
+export function keptTypeOf(checker: ts.TypeChecker, e: ts.Expression): ts.Type {
+  const n = inner(e);
+  if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n)) {
+    let sym = checker.getSymbolAtLocation(ts.isIdentifier(n) ? n : n.name);
+    if (sym !== undefined && (sym.flags & ts.SymbolFlags.Alias) !== 0) sym = checker.getAliasedSymbol(sym);
+    if (sym !== undefined && (sym.flags & (ts.SymbolFlags.Variable | ts.SymbolFlags.Property)) !== 0) return checker.getTypeOfSymbol(sym);
+  }
+  if (ts.isElementAccessExpression(n)) {
+    const of = checker.getNonNullableType(checker.getTypeAtLocation(n.expression));
+    const tuple = checker.isTupleType(of);
+    if (tuple || checker.isArrayType(of)) {
+      const args = checker.getTypeArguments(of as ts.TypeReference);
+      const key = keyText(n.argumentExpression);
+      const at = !tuple ? args[0] : key === undefined ? undefined : args[Number(key)];
+      if (at !== undefined) return at;
+    }
+  }
+  return checker.getTypeAtLocation(n);
+}
+
 const slotKey = (s: VoidSlot): string => (s === "element" ? "[]" : "field" in s ? `.${s.field}` : `#${s.tuple}`);
 
 /** The slot the value `at` is stored into: a literal's property or element,
@@ -169,7 +194,7 @@ export function buildVoidPlaces(checker: ts.TypeChecker, files: readonly ts.Sour
         return;
       }
       // A void value stored in a `void | Promise<void>`, wherever it is written.
-      const t = typeOf(n);
+      const t = keptTypeOf(checker, n);
       if (!unions && parts(t).some(isVoid) && parts(t).every((p) => (p.flags & UNIT) !== 0)) unions = isVoidPromiseUnion(checker, placeTypeOf(checker, n));
       if (ts.isCallExpression(n)) bindArguments(n);
       const slot = storedSlotOf(checker, n);
@@ -219,7 +244,9 @@ export function buildVoidPlaces(checker: ts.TypeChecker, files: readonly ts.Sour
       if (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) queue.push(e.left, e.right);
       if (op === ts.SyntaxKind.CommaToken || op === ts.SyntaxKind.EqualsToken) queue.push(e.right);
     }
-    if (!hasUnit(typeOf(e))) continue;
+    // (The kept type: a read narrowed to `never` still holds the value.)
+    const kept = keptTypeOf(checker, e);
+    if (!hasUnit(kept)) continue;
     if (ts.isIdentifier(e)) {
       const sym = ts.isShorthandPropertyAssignment(e.parent) && e.parent.name === e ? checker.getShorthandAssignmentValueSymbol(e.parent) : checker.getSymbolAtLocation(e);
       if (sym === undefined || seenVars.has(sym)) continue;
@@ -234,7 +261,7 @@ export function buildVoidPlaces(checker: ts.TypeChecker, files: readonly ts.Sour
       continue;
     }
     // (Only a slot of type void holds the unit-only union.)
-    if (!parts(typeOf(e)).every(isVoid)) continue;
+    if (!parts(kept).every(isVoid)) continue;
     const slot = ts.isPropertyAccessExpression(e) ? { field: e.name.text }
       : ts.isElementAccessExpression(e) ? slotIn(checker, typeOf(e.expression), e.argumentExpression) : undefined;
     if (slot !== undefined) reach(slot);

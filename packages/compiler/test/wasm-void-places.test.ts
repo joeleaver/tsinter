@@ -227,3 +227,76 @@ test("missed flows, no then: an element popped matches Node on both lanes", asyn
   await checkRow(lanes, r, "wasm");
   await checkRow(lanes, r, "wasm-native");
 });
+
+/* #785's third review. A promise returned by a `() => void` function,
+ * kept in a void field or element and awaited inside a branch that tests
+ * it against undefined: TypeScript narrows the read to `never` there, so
+ * the place is found by the slot's declared type, not the read's. A cast
+ * out of void is refused by name (lost-void.ts). Node prints `in p a` and
+ * `p a`. */
+const PROMISE_PRELUDE = `
+const pr = (): Promise<number> => new Promise((res) => setTimeout(() => { console.log("p"); res(1); }, 10));
+const g: () => void = () => pr();
+`;
+const promiseRow = (id: string, body: string): Row => ({ id: `VP${++rowNo} ${id}`, files: { "main.ts": `${PROMISE_PRELUDE}${body}\nexport {};\n` } });
+async function nodeSaysOf(row: Row): Promise<string> {
+  const entry = join(scratch, `node-${row.id.replaceAll(/\W+/g, "-")}.ts`);
+  await writeFile(entry, row.files["main.ts"]!);
+  return nodeSays(entry);
+}
+
+test.each<[string, string]>([
+  ["a field", "const o = { r: g() }; if (o.r !== undefined) { console.log('in'); await o.r; } console.log('a');"],
+  ["an element", "const xs = [g()]; if (xs[0] !== undefined) { console.log('in'); await xs[0]; } console.log('a');"],
+  ["a tuple element", "const tp: [number, void] = [1, g()]; if (tp[1] !== undefined) { console.log('in'); await tp[1]; } console.log('a');"],
+  ["a field fed from a void variable", "const x = g(); const o = { r: x }; if (o.r !== undefined) { console.log('in'); await o.r; } console.log('a');"],
+  ["a field read copied to a variable", "const o = { r: g() }; const k = o.r; if (k !== undefined) { console.log('in'); await k; } console.log('a');"],
+])("narrowed reads match Node on both lanes: %s", async (id, body) => {
+  const r = promiseRow(`narrowed ${id}`, body);
+  expect(await nodeSaysOf(r)).toBe("in\np\na\n");
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
+});
+
+/* The same, read through a type whose field has no place for the object
+ * (`{ r: void | number }`): narrowed to `number` inside the branch, and
+ * refused by the type of the field it is read from (lost-void.ts). */
+test("narrowed read through a wider type: refused by name on both lanes", async () => {
+  const r = promiseRow("narrowed through a wider type", "const box = { r: g() }; const b: { r: void | number } = box; if (b.r !== undefined) { console.log('in'); await b.r; } console.log('a');");
+  expect(await nodeSaysOf(r)).toBe("in\np\na\n");
+  await checkRefuses(lanes, r, `SC1090 ${LOST_ADOPTED}`, undefined, "wasm");
+  await checkRefuses(lanes, r, `SC1090 ${LOST_ADOPTED}`, undefined, "wasm-native");
+});
+
+/* A cast out of void (`as undefined`, `<undefined>`) keeps no place for the
+ * object or promise: refused by name where it is written (lost-void.ts).
+ * Node's type stripping does not take `<T>e`, so that row's Node run is of
+ * the same program spelled with `as`. */
+const CAST = (to: string): string => `SC1090 a cast of a 'void' to '${to}', which may hold what a '() => void' function returned and keeps no place for it`;
+test.each<[string, string, string, string?]>([
+  ["a variable", "const x = g() as undefined; await x; console.log('a');", CAST("undefined")],
+  ["a field", "const o = { r: g() as undefined }; await o.r; console.log('a');", CAST("undefined")],
+  ["an old-style assertion", "const x = <undefined>g(); await x; console.log('a');", CAST("undefined"), "const x = g() as undefined; await x; console.log('a');"],
+  ["through void, in a field", "const o = { r: g() as void as undefined }; await o.r; console.log('a');", CAST("undefined")],
+  ["a void variable", "const v = g(); const x = v as undefined; await x; console.log('a');", CAST("undefined")],
+  ["to undefined | Promise<void>, untyped", "const x = g() as undefined | Promise<void>; await x; console.log('a');", CAST("Promise<void> | undefined")],
+])("casts out of void, refused by name on both lanes: %s", async (id, body, message, nodeBody) => {
+  const r = promiseRow(`cast ${id}`, body);
+  expect(await nodeSaysOf(nodeBody === undefined ? r : promiseRow(`cast ${id} (as)`, nodeBody))).toBe("p\na\n");
+  await checkRefuses(lanes, r, message, undefined, "wasm");
+  await checkRefuses(lanes, r, message, undefined, "wasm-native");
+});
+
+/* Casts that keep the value or hold no void result build and match Node:
+ * no void operand (`undefined as void as undefined`), into a
+ * `void | Promise<void>` place, and to `unknown`. */
+test.each<[string, string, string]>([
+  ["undefined through void", "const u = undefined as void as undefined; console.log(u); const r: void | Promise<void> = g(); await r; console.log('a');", "undefined\np\na\n"],
+  ["into an undefined | Promise<void>", "const r: undefined | Promise<void> = g() as undefined; await r; console.log('a');", "p\na\n"],
+  ["into a { r: undefined | Promise<void> } field", "const o: { r: undefined | Promise<void> } = { r: g() as undefined }; await o.r; console.log('a');", "p\na\n"],
+])("casts that keep the value match Node on both lanes: %s", async (id, body, node) => {
+  const r = promiseRow(`cast kept ${id}`, body);
+  expect(await nodeSaysOf(r)).toBe(node);
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
+});
