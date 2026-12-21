@@ -3980,8 +3980,9 @@ declared), and a spread literal that its shape's one order cannot answer (two li
 two orders, a declared type in another order, a conditional spread, a source that may be null, a source
 whose records keep their own order) gives the shape the order slot above, with or without an optional
 field. The shapes such a record is spread or copied into get the slot too, and so does the shape of a
-record built in another order than its shape's when a spread or an `Object.assign` reads it, whatever the
-copy lands in: a record, an index-signature record (`const r: Record<string, number> = { ...b }`), an
+record built in another order than its shape's when a spread or an `Object.assign` reads it, or when the
+shape's one order is a spread literal's (the first type of that shape mapped was a spread literal's, so
+its order belongs to that literal alone), whatever the copy lands in: a record, an index-signature record (`const r: Record<string, number> = { ...b }`), an
 `any` or `unknown` slot, a dynamic object. A spread of a dynamic value may read any record dynamic code
 sees through a view (S115), so in a program with one those shapes get the slot as well. Into an
 index-signature record a spread copies its source's keys and values where it stands (a later member that
@@ -3995,10 +3996,11 @@ typed record: the operand that is a literal is the dynamic object, and the opera
 bound elsewhere stays that record (S115). On all of these a plain literal answers its spelling, and a checked conversion (the `structuredClone` round trip, `JSON.parse(s) as T`)
 keeps the source's order. A spread literal whose shape can have no slot (a get/set accessor, an optional
 field that only ever holds undefined) and whose order is not the shape's refuses by name (SC1090). What
-stays of this entry: a literal WITHOUT spreads, of a shape with no slot that no spread reads, answers the
-shape's order, and a checked conversion into a shape this amendment did not mark takes the declared
+stays of this entry: a literal WITHOUT spreads, of a shape with no slot that no spread reads and whose one order is
+no spread literal's, answers the shape's order, and a checked conversion into a shape this amendment did not mark takes the declared
 order, also when a spread reads the converted record. **Tested by:** corpus 3236 and 3237,
-`packages/compiler/test/wasm-top10-rea-spread-after-props.test.ts`.
+`packages/compiler/test/wasm-top10-rea-spread-after-props.test.ts`, and the `rv-s9-plain-literal-order*`
+rows of `wasm-undef-observers.test.ts` (a spread literal, then a plain literal of its shape in another order).
 
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose

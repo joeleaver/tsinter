@@ -59,9 +59,15 @@ export function noteNeedsOrder(L: object, shape: IrRecordShape): void {
 }
 
 /** A record of `shape` is built in another order than the shape's, by
- * something other than a spread literal. */
-export function noteContestedOrder(L: object, shape: IrRecordShape): void {
-  notesOf(L).contested.add(orderShapeKey(shape.fields));
+ * something other than a spread literal. When the shape's one order is a
+ * spread literal's (ShapeRegistry.spreadOrdered), that order is that
+ * literal's alone: the record needs its own, as Node keeps every literal's.
+ * Otherwise S041's stance holds, unless a spread reads the shape. */
+export function noteContestedOrder(L: Lowerer, shape: IrRecordShape): void {
+  const n = notesOf(L);
+  const key = orderShapeKey(shape.fields);
+  if (L.shapes.spreadOrdered.has(shape.id)) n.needed.add(key);
+  else n.contested.add(key);
 }
 
 /** A record of `to` takes the key order of one of `from`: by a spread, or

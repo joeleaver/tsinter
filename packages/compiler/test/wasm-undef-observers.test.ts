@@ -514,6 +514,43 @@ const plain = { z: 5, host: "y", port: 4 };
 console.log(JSON.stringify(plain));
 console.log(Object.keys(plain).join(","));`,
   },
+  // GH #633: a spread literal's key order is its own. A later literal of the
+  // same shape built in another order keeps Node's order, wherever it is.
+  {
+    id: "rv-s9-plain-literal-order-fns",
+    src: `function merge() {
+  const a = { port: 1, z: 2 };
+  const b = { host: "x", port: 3 };
+  return { ...a, ...b };
+}
+function outer() {
+  function inner() { return { z: 5, host: "y", port: 4 }; }
+  return inner();
+}
+const m = merge();
+const p = outer();
+console.log(Object.keys(m).join(","), JSON.stringify(p), Object.keys(p).join(","));`,
+  },
+  {
+    id: "rv-s9-plain-literal-order-loop",
+    src: `const a = { w: 1, q: 2 };
+const b = { r: "x", w: 3 };
+const m = { ...a, ...b };
+const outs: { q: number; r: string; w: number }[] = [];
+for (let i = 0; i < 2; i++) outs.push({ q: i, r: "y", w: i * 2 });
+console.log(Object.keys(m).join(","), JSON.stringify(outs));
+for (const o of outs) console.log(Object.keys(o).join(","));`,
+  },
+  {
+    id: "rv-s9-plain-literal-order-computed",
+    src: `const k = "e" as const;
+const a = { d: 1, e: 2 };
+const b = { f: "x", d: 3 };
+const m = { ...a, ...b };
+const plain = { [k]: 5, f: "y", d: 4 };
+console.log(Object.keys(m).join(","), JSON.stringify(plain), Object.keys(plain).join(","));
+for (const key in plain) console.log("in", key);`,
+  },
   {
     id: "rv-reduce-order",
     src: `function log<T>(s: string, v: T): T { console.log("eval", s); return v; }

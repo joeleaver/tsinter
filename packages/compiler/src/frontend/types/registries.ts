@@ -16,6 +16,11 @@ export class ShapeRegistry {
    * #633, found by a previous lowering pass: LowererMode.orderLive). Set
    * before the first type maps. */
   orderLive: ReadonlySet<string> = new Set();
+  /** The shapes whose one order (declaredOrder) is the order a spread
+   * literal creates its keys in (GH #633): first construction wins, so a
+   * record of the shape built in another order cannot answer by it
+   * (record-order/live.ts noteContestedOrder). */
+  readonly spreadOrdered = new Set<string>();
   /** All interned shapes in first-seen (`r0`, `r1`, ...) order. */
   readonly shapes: IrRecordShape[] = [];
   /** ts.Types currently being mapped — a BACK-REFERENCE to one of these is
@@ -108,7 +113,7 @@ export class ShapeRegistry {
    * registers the structural key (first writer wins — the key may already
    * belong to a structurally identical shape; the recursive id stays
    * authoritative for its own checker type either way). */
-  finalizeRecursive(t: ts.Type, fields: { name: string; type: IrType; optional?: true; internal?: true }[], indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true): string {
+  finalizeRecursive(t: ts.Type, fields: { name: string; type: IrType; optional?: true; internal?: true }[], indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
     const id = this.recIds.get(t);
     if (id === undefined) throw new Error("shape registry bug: finalizeRecursive without a placeholder");
     if (this.pendingRec.has(id)) {
@@ -116,6 +121,7 @@ export class ShapeRegistry {
       shape.fields = fields;
       if (indexValue) shape.indexValue = indexValue;
       if (declaredOrder) shape.declaredOrder = declaredOrder;
+      if (declaredOrder && spreadOrder) this.spreadOrdered.add(id);
       if (memberOrder) shape.memberOrder = memberOrder;
       const key = this.keyOf(fields, false, indexValue);
       // GH #235: like declaredOrder, first construction wins — a shape
@@ -135,7 +141,7 @@ export class ShapeRegistry {
    * value type (`indexValue`) is part of the identity too: the same
    * declared fields with and without an overflow portion — or with
    * differently-typed ones — are different structs. */
-  intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true): string {
+  intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
     const key = this.keyOf(fields, tuple, indexValue);
     let id = this.byKey.get(key);
     if (id !== undefined) this.mergeOptional(id, fields);
@@ -155,6 +161,7 @@ export class ShapeRegistry {
         ...(literalKeys === true && !tuple ? { literalKeys: true as const } : {}),
       };
       if (this.keepsOrder(shape)) shape.literalKeys = true;
+      if (declaredOrder && spreadOrder && !tuple) this.spreadOrdered.add(id);
       this.byKey.set(key, id);
       this.byId.set(id, shape);
       this.shapes.push(shape);
@@ -182,6 +189,7 @@ export class ShapeRegistry {
     for (const [k, id] of from.byKey) this.byKey.set(k, id);
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
     for (const id of from.pendingRec) this.pendingRec.add(id);
+    for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
   }
 
   /** Gives the order slot to every settled shape `orderLive` names. A shape

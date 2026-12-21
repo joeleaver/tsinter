@@ -18,10 +18,8 @@ import * as ts from "../ts7/adapter.js";
  * place after the ones it does. */
 export function inSpreadOrder(t: ts.Type, props: readonly ts.Symbol[], checker: ts.TypeChecker, walking: ReadonlySet<ts.Node> = new Set()): readonly ts.Symbol[] {
   if (props.length < 2) return props;
-  const sym = t.getSymbol();
-  const lit = sym === undefined ? undefined : checker.declarationsOf(sym).find((d) => ts.isObjectLiteralExpression(d));
-  if (lit === undefined || !ts.isObjectLiteralExpression(lit) || walking.has(lit)) return props;
-  if (!lit.properties.some((p) => ts.isSpreadAssignment(p))) return props;
+  const lit = spreadLiteralOf(t, checker);
+  if (lit === null || walking.has(lit)) return props;
   const rank = new Map<string, number>();
   const add = (n: string): void => {
     if (!rank.has(n)) rank.set(n, rank.size);
@@ -46,4 +44,13 @@ export function inSpreadOrder(t: ts.Type, props: readonly ts.Symbol[], checker: 
   }
   const at = (s: ts.Symbol): number => rank.get(s.name) ?? rank.size;
   return props.map((s, i) => ({ s, i })).sort((a, b) => at(a.s) - at(b.s) || a.i - b.i).map((x) => x.s);
+}
+
+/** The object literal with spread members behind `t`, whose key order
+ * inSpreadOrder gives `t`'s properties, or null. */
+export function spreadLiteralOf(t: ts.Type, checker: ts.TypeChecker): ts.ObjectLiteralExpression | null {
+  const sym = t.getSymbol();
+  const lit = sym === undefined ? undefined : checker.declarationsOf(sym).find((d) => ts.isObjectLiteralExpression(d));
+  if (lit === undefined || !ts.isObjectLiteralExpression(lit)) return null;
+  return lit.properties.some((p) => ts.isSpreadAssignment(p)) ? lit : null;
 }
