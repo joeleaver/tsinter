@@ -228,8 +228,8 @@ export function emitterEvents(L: Lowerer): Map<string, EventSig> {
  * TYPE: const bindings and literal unions of one member count), or a
  * pointed fence. `proven` is false where the program text does not prove
  * the argument holds that name (S162 item 8): only the families the
- * family rule keeps static reach here so (stream-rooted ones, and those an
- * emit override pins per name, dynamic.ts), and their sites stop by name
+ * family rule keeps static reach here so (stream-rooted ones, and those
+ * dynamic mode cannot lower, dyn-family.ts), and their sites stop by name
  * unless it does (eventNameGuard). */
 export function eventNameOf(L: Lowerer, member: string, arg: ts.Expression): { name: string; proven: boolean } {
   const lit = literalArgOf(L, arg);
