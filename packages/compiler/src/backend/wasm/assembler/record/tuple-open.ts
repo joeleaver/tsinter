@@ -112,14 +112,20 @@ export const tupleOpenPart = {
     return g;
   },
 
-  /** [] → [tuple ref]: a closed tuple, every element at its default. */
-  emitTupleOpenAlloc(c: Code, o: TupleOpenLayout): void {
+  /** [] → [a closed tuple's own fields], what comes before its elements
+   * in `struct.new`. */
+  emitTupleOpenHeader(c: Code, o: TupleOpenLayout): void {
     c.i32Const(CLOSED);
     c.globalGet(this.tupleEmptyBuf(o.vec));
     // The identity-hash and level slots, then the extras table.
     const zeros = o.base - 2 - (o.vec.extras !== null ? 1 : 0);
     for (let i = 0; i < zeros; i++) c.i32Const(0);
     if (o.vec.extras !== null) c.refNull(EQ_HEAP);
+  },
+
+  /** [] → [tuple ref]: a closed tuple, every element at its default. */
+  emitTupleOpenAlloc(c: Code, o: TupleOpenLayout): void {
+    this.emitTupleOpenHeader(c, o);
     for (const t of o.elemVals) pushDefault(c, t);
     c.structNew(o.ext);
   },
@@ -136,6 +142,11 @@ export const tupleOpenPart = {
   emitTupleExt(c: Code, o: TupleOpenLayout, pushRef: () => void): void {
     pushRef();
     if (o.either) c.refCast(o.ext);
+  },
+
+  /** [ext ref, known to be closed] → [element]. */
+  emitTupleClosedGet(c: Code, o: TupleOpenLayout, name: string): void {
+    c.structGet(o.ext, o.base + position(name));
   },
 
   /** `%w.tup.fit.<shape>`: (vector) → (). Stops the program by name when
@@ -333,7 +344,9 @@ declare module "../../emitter.js" {
     tupleOpenFields: Part["tupleOpenFields"];
     tupleOpenRef: Part["tupleOpenRef"];
     tupleEmptyBuf: Part["tupleEmptyBuf"];
+    emitTupleOpenHeader: Part["emitTupleOpenHeader"];
     emitTupleOpenAlloc: Part["emitTupleOpenAlloc"];
+    emitTupleClosedGet: Part["emitTupleClosedGet"];
     emitTupleClosed: Part["emitTupleClosed"];
     emitTupleExt: Part["emitTupleExt"];
     emitTupleOpenGet: Part["emitTupleOpenGet"];

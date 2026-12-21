@@ -251,6 +251,7 @@ export const recordLayoutPart = {
         const access = open === null ? null : {
           get: (c: Code, name: string) => c.call(this.tupleOpenGetFn(open, name)),
           set: (c: Code, name: string) => c.call(this.tupleOpenSetFn(open, name)),
+          init: (c: Code, name: string) => c.structSet(open.ext, open.base + Number(name)),
           alloc: (c: Code) => this.emitTupleOpenAlloc(c, open),
         };
         return { tuple: true, open, struct: refStruct, elems: new TupleElems(shape, struct, access), overflow: null, order: null, idh: this.idKeys ? VEC_IDH : null, level: open?.vec.level ?? null };

@@ -88,6 +88,10 @@ export interface FnState {
    * SAME "%init." module-init function — never meaningful, and never
    * read, outside one. */
   topStmtIndex: number;
+  /** Inside a statement emitted under one closed test (record/
+   * tuple-regions.ts): the locals known to hold a closed tuple → the slot
+   * to read it from, empty in the copy that knows nothing. Null outside. */
+  closedTuples: Map<string, number> | null;
 }
 
 /** A resolved record shape's wasm representation: `struct`, the slots of

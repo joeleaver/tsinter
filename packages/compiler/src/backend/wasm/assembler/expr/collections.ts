@@ -8,7 +8,7 @@ import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { inInt32 } from "../../i32.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
-import { emitRecordFieldGet, emitRecordFieldSet, emitRecordNewDefault, recordHasField } from "../record/fields.js";
+import { emitRecordFieldGet, emitRecordFieldInit, emitRecordNewDefault, recordAllocStruct, recordHasField } from "../record/fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -335,9 +335,21 @@ export const exprCollectionsPart = {
           code.unreachable();
           return;
         }
+        // A tuple that can open, written out in order: like an array
+        // literal's, its elements go straight from the stack into the new
+        // struct.
+        if (info.tuple && info.open !== null && e.fields.every((f, i) => f.name === String(i) && f.drop !== true && f.overflow !== true)) {
+          this.emitTupleOpenHeader(code, info.open);
+          for (const f of e.fields) {
+            this.walkValue(f.value);
+            this.emitNoteExplicitUndef(f.value as WExpr, f.value.type, e.loc);
+          }
+          code.structNew(info.open.ext);
+          return;
+        }
         // Allocate with defaults, fill in SOURCE order (JS evaluation
         // order) — canonical struct layout never reorders effects.
-        const recRef: ValType = { kind: "ref", nullable: true, typeIndex: info.struct };
+        const recRef: ValType = { kind: "ref", nullable: true, typeIndex: recordAllocStruct(info) };
         const rec = this.acquireScratch(recRef);
         emitRecordNewDefault(code, info);
         code.localSet(rec);
@@ -382,7 +394,7 @@ export const exprCollectionsPart = {
           code.localGet(rec);
           this.walkValue(f.value);
           this.emitNoteExplicitUndef(f.value as WExpr, f.value.type, e.loc);
-          emitRecordFieldSet(code, info, f.name);
+          emitRecordFieldInit(code, info, f.name);
         }
         code.localGet(rec);
         this.releaseScratch(recRef, rec);
@@ -396,6 +408,12 @@ export const exprCollectionsPart = {
           return;
         }
         if (!recordHasField(info, e.field)) throw new Error(`recordGet field ${e.field} not on shape ${e.shapeId}`);
+        const closed = info.tuple ? this.closedTupleSlot(e.obj as WExpr) : null;
+        if (closed !== null && info.tuple && info.open !== null) {
+          code.localGet(closed);
+          this.emitTupleClosedGet(code, info.open, e.field);
+          return;
+        }
         this.walkExpr(e.obj);
         if (e.spreadCopy === true && this.undefSlots && !this.recvProven(e.obj as WExpr)) {
           // `{ ...r }` over a slot holding undefined copies nothing: JS's

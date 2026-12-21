@@ -23,6 +23,7 @@ import type { RecordInfo } from "../state.js";
 export interface OpenTupleAccess {
   get(c: Code, name: string): void;
   set(c: Code, name: string): void;
+  init(c: Code, name: string): void;
   alloc(c: Code): void;
 }
 
@@ -62,7 +63,20 @@ export class TupleElems {
     else c.structSet(this.#struct, slot);
   }
 
-  /** [] → [tuple ref], every element at its storage's default. */
+  /** The struct a new tuple is allocated as; what `init` takes. */
+  get allocated(): number {
+    return this.#struct;
+  }
+
+  /** [tuple ref as `allocated`, element] → []: stores one in a tuple known
+   * to be closed, with no test: one being built, which nothing else holds
+   * yet, or one tuple-regions.ts tested. */
+  init(c: Code, name: string): void {
+    if (this.#open !== null) this.#open.init(c, name);
+    else c.structSet(this.#struct, this.#slotOf(name));
+  }
+
+  /** [] → [new tuple ref], every element at its storage's default. */
   allocDefault(c: Code): void {
     if (this.#open !== null) this.#open.alloc(c);
     else c.structNewDefault(this.#struct);
@@ -96,6 +110,18 @@ export function emitRecordFieldSet(c: Code, info: RecordInfo, name: string): voi
     return;
   }
   c.structSet(info.struct, plainSlot(info.fieldIndex, name));
+}
+
+/** The struct type of a record just allocated (emitRecordNewDefault). */
+export function recordAllocStruct(info: RecordInfo): number {
+  return info.tuple ? info.elems.allocated : info.struct;
+}
+
+/** [record ref, value] → []: emitRecordFieldSet for a record still being
+ * built or a tuple known to be closed, as recordAllocStruct types it. */
+export function emitRecordFieldInit(c: Code, info: RecordInfo, name: string): void {
+  if (info.tuple) info.elems.init(c, name);
+  else emitRecordFieldSet(c, info, name);
 }
 
 /** [] → [record ref] with every slot at its default (a hybrid's overflow

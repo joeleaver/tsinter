@@ -6,7 +6,7 @@ import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr, WStmt } from "../../smb/wir.js";
 import { ANY_REF } from "../consts/layout.js";
-import { emitRecordFieldSet, recordHasField } from "../record/fields.js";
+import { emitRecordFieldInit, emitRecordFieldSet, recordHasField } from "../record/fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -23,10 +23,13 @@ export const stmtStoresThrowPart = {
         const info = this.recordInfo(s.shapeId, s.loc, false);
         if (info === null) return; // shape refusal already recorded
         if (!recordHasField(info, s.field)) throw new Error(`recordSet field ${s.field} not on shape ${s.shapeId}`);
-        this.walkExpr(s.obj);
+        const closed = info.tuple ? this.closedTupleSlot(s.obj as WExpr) : null;
+        if (closed !== null) code.localGet(closed);
+        else this.walkExpr(s.obj);
         this.walkValue(s.value);
         this.emitNoteExplicitUndef(s.value as WExpr, s.value.type, s.loc);
-        if (info.tuple) this.emitTupleSetInline(info, s.field);
+        if (closed !== null) emitRecordFieldInit(code, info, s.field);
+        else if (info.tuple) this.emitTupleSetInline(info, s.field);
         else emitRecordFieldSet(code, info, s.field);
         return;
       }

@@ -244,10 +244,12 @@ export class AssemblerCoreState extends AssemblerConstructed {
    * distinct signature over LLVM's per-site inlining. */
 
   readonly recordKeyGetFns = new Map<string, number>();
-  /** Opening tuples (record/tuple-open.ts): the helpers by name, and the
-   * shared empty buffer by buffer type. */
+  /** Whether the module has an opening tuple (record/tuple-open.ts). */
+  tuplesOpen = false;
   /** Inside a rec group: the index reserved for each member's vector. */
   readonly tupleSupers = new Map<string, number>();
+  /** Opening tuples: their layouts by shape id, the helpers by name, and
+   * the shared empty buffer by buffer type. */
   readonly tupleOpenLayouts = new Map<string, TupleOpenLayout>();
   readonly tupleOpenFns = new Map<string, number>();
   readonly tupleEmptyBufs = new Map<number, number>();
