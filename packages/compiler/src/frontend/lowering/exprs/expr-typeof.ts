@@ -16,6 +16,7 @@ import { droppableStatic, bindOnce } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { typeofAnswer } from "./typeof.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { viewVoid } from "../thenables/void-narrow.js";
 
 /** `typeof x`. Undefined for any other expression. */
 export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -126,7 +127,7 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
     // operands too — but primitives here are side-effect-free varRefs/
     // literals after lowering, so folding away the value is safe only
     // when the operand is trivial; otherwise keep it simple and reject).
-    let operand = L.lowerExpr(expr.expression);
+    let operand = viewVoid(L, L.lowerExpr(expr.expression));
     if (operand.type.kind === "jsval") {
       return { kind: "jsOp", op: "typeof", args: [operand], type: STRING, loc };
     }

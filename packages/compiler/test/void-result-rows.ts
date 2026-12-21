@@ -1,0 +1,97 @@
+/* The void-result matrix (SEMANTICS.md S083; thenables/void-narrow.ts):
+ * every way a `() => void` function's value can be used, each row run
+ * against Node by wasm-void-result-matrix.test.ts.
+ *
+ * Each row runs twice: with the PAYLOAD prelude, whose `g` returns a promise
+ * (Node awaits it where the value is adopted, so "p" prints before "a"), and
+ * with the NOTHING prelude, whose `g` returns nothing (so every read of the
+ * value is undefined, as for any void function). An outcome is "match" (the
+ * program prints what Node prints), a stop by name at run time (`stop`, the
+ * text after "tsinter: unsupported: ") or a refusal at compile time
+ * (`refuse`, a diagnostic text). */
+
+export type Outcome = "match" | { stop: string } | { refuse: string };
+
+export interface MatrixRow {
+  id: string;
+  body: string;
+  /** What Node prints with the payload prelude. */
+  node: string;
+  payload: Outcome;
+  /** With the nothing prelude; Node then prints `nothingNode`, or `node`
+   * without its "p" lines. */
+  nothing: Outcome;
+  nothingNode?: string;
+  /** The row's own prelude in place of both (`nothing` is then unused). */
+  prelude?: string;
+}
+
+const PR = `const pr = (): Promise<number> => new Promise((res) => setTimeout(() => { console.log("p"); res(1); }, 10));\n`;
+export const PAYLOAD = `${PR}const g: () => void = () => pr();\n`;
+export const NOTHING = `${PR}const g: () => void = () => {};\n`;
+
+export const READ_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned a promise or an object, which Node reads there, is not supported yet [SC1090 at a read of the result]";
+export const READ_PROMISE = "a '() => void' function's result read as a 'Promise<void>' where the function returned nothing is not supported yet [SC1090 at a read of the result]";
+const LATE = "resolving a promise with a '{ n: number; then: ((number) => void) => void | undefined }' a callback returned, an object with a 'then' method not typed PromiseLike, is not supported yet";
+
+const M = "match" as const;
+const stopRead = { stop: READ_UNDEFINED };
+
+export const ROWS: readonly MatrixRow[] = [
+  // Adopting the value: await, an async return, a then body.
+  { id: "F01", body: "await g();", node: "p\na\n", payload: M, nothing: M },
+  { id: "F02", body: "const v = g(); await v;", node: "p\na\n", payload: M, nothing: M },
+  { id: "F03", body: "let v: void = undefined; v = g(); await v;", node: "p\na\n", payload: M, nothing: M },
+  { id: "F15", body: "const v = g(); const f = async () => { await v; }; await f();", node: "p\na\n", payload: M, nothing: M },
+  { id: "F16", body: "const c = Math.random() < 2; const v = c ? g() : undefined; await v;", node: "p\na\n", payload: M, nothing: M },
+  { id: "F17", body: "async function h(x: void) { await x; } await h(g());", node: "p\na\n", payload: M, nothing: M },
+  { id: "F22", body: "const v: void | Promise<void> = g(); await v;", node: "p\na\n", payload: M, nothing: M },
+  // Containers PR 1 changes: an `any` tuple rest and a destructured element.
+  { id: "F12", body: "const [x] = [g()]; await x;", node: "p\na\n", payload: { stop: "expected null | undefined at $, got Promise [SC1100]" }, nothing: M },
+  { id: "F21", body: "const t: [number, ...void[]] = [1, g()]; await t[1];", node: "p\na\n", payload: M, nothing: M },
+  // Casts out of void: read as undefined, checked.
+  { id: "S01", body: "const x = g() as undefined; await x;", node: "p\na\n", payload: stopRead, nothing: M },
+  { id: "S02", body: "const x = g() as void as undefined; await x;", node: "p\na\n", payload: stopRead, nothing: M },
+  { id: "S03", body: "const x = g() as unknown as undefined; await x;", node: "p\na\n", payload: stopRead, nothing: M },
+  { id: "S04", body: "function h(): void {} console.log(h() as undefined);", node: "undefined\na\n", payload: M, nothing: M },
+  { id: "S05", body: "console.log(undefined as void as undefined);", node: "undefined\na\n", payload: M, nothing: M },
+  { id: "S06", body: "const h = g as () => undefined; await h();", node: "p\na\n", payload: M, nothing: M },
+  { id: "S07", body: "const h = g as () => Promise<void>; await h();", node: "p\na\n", payload: M, nothing: { stop: READ_PROMISE } },
+  // Dynamic values keep it (#795).
+  { id: "U01", body: "const x: unknown = g(); await x;", node: "p\na\n", payload: M, nothing: M },
+  { id: "U02", body: "const x: any = g(); await x;", node: "p\na\n", payload: M, nothing: M },
+  { id: "U03", body: "const x = g() as unknown; await x;", node: "p\na\n", payload: M, nothing: M },
+  { id: "U04", body: "const o: { r: unknown } = { r: g() }; await o.r;", node: "p\na\n", payload: M, nothing: M },
+  { id: "U05", body: "const f: () => unknown = g; await f();", node: "p\na\n", payload: M, nothing: M },
+  { id: "U06", body: 'const v: void = JSON.parse("5"); console.log(v === undefined);', node: "false\na\n", payload: { stop: "expected null | undefined at $, got number [SC1100]" }, nothing: { stop: "expected null | undefined at $, got number [SC1100]" } },
+  // Returned through.
+  { id: "R01", body: "function h(): void { return g(); } await h();", node: "p\na\n", payload: M, nothing: M },
+  { id: "R02", body: "async function h() { return g(); } await h();", node: "p\na\n", payload: M, nothing: M },
+  { id: "R03", body: "await Promise.resolve().then(() => g());", node: "p\na\n", payload: M, nothing: M },
+  // Returned as a dynamic value (`unknown`, `any`): it keeps it.
+  { id: "RU1", body: "const h = (): unknown => g(); await h();", node: "p\na\n", payload: M, nothing: M },
+  { id: "RU2", body: "const h = (): unknown => g(); const x = h(); console.log(typeof x);", node: "object\na\np\n", payload: M, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "RU3", body: "const h = async (): Promise<unknown> => g(); await h();", node: "p\na\n", payload: M, nothing: M },
+  { id: "RU4", body: "function h(): any { return g(); } await h();", node: "p\na\n", payload: M, nothing: M },
+  { id: "RU5", body: "await Promise.resolve().then((): unknown => g());", node: "p\na\n", payload: M, nothing: M },
+  // Observed: tag tests see what it gave; reading it as undefined is checked.
+  { id: "O01", body: "const v = g(); console.log(v === undefined);", node: "false\na\np\n", payload: M, nothing: M, nothingNode: "true\na\n" },
+  { id: "O03", body: "const v = g(); console.log(typeof v);", node: "object\na\np\n", payload: M, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "O04", body: "const v = g(); console.log(`${v}`);", node: "[object Promise]\na\np\n", payload: stopRead, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "O06", body: "console.log(g());", node: "Promise { <pending> }\na\np\n", payload: stopRead, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "O07", body: "const v = g(); console.log(v ?? 1);", node: "Promise { <pending> }\na\np\n", payload: stopRead, nothing: M, nothingNode: "1\na\n" },
+  // The program as a whole.
+  {
+    id: "P03",
+    body: "const r = f(); o.then = (done) => { console.log('then'); done(1); }; await r;",
+    prelude: "type Then = (done: (x: number) => void) => void;\ninterface P { n: number; then?: Then }\nconst o: P = { n: 1 };\nconst f: () => void = () => o;\n",
+    node: "then\na\n",
+    payload: { stop: LATE },
+    nothing: M,
+  },
+  { id: "P04", body: "g(); [1].forEach(() => g());", node: "a\np\np\n", payload: M, nothing: M },
+  { id: "P06", body: 'const v = g(); console.log("x");', node: "x\na\np\n", payload: M, nothing: M },
+];
+
+/** The program of `row` under `prelude`: the body, then `console.log("a")`. */
+export const programOf = (prelude: string, body: string): string => `${prelude}${body}\nconsole.log("a");\nexport {};\n`;

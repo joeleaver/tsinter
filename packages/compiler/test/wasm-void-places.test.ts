@@ -268,22 +268,23 @@ test("narrowed read through a wider type: refused by name on both lanes", async 
   await checkRefuses(lanes, r, `SC1090 ${LOST_ADOPTED}`, undefined, "wasm-native");
 });
 
-/* A cast out of void (`as undefined`, `<undefined>`) keeps no place for the
- * object or promise: refused by name where it is written (lost-void.ts).
+/* A cast out of void (`as undefined`, `<undefined>`) of a call's or a
+ * variable's value reads it as undefined: checked where the cast is, and a
+ * stop by name at run time when the function gave more (void-narrow.ts).
  * Node's type stripping does not take `<T>e`, so that row's Node run is of
  * the same program spelled with `as`. */
-const CAST = (to: string): string => `SC1090 a cast of a 'void' to '${to}', which may hold what a '() => void' function returned and keeps no place for it`;
-test.each<[string, string, string, string?]>([
-  ["a variable", "const x = g() as undefined; await x; console.log('a');", CAST("undefined")],
-  ["a field", "const o = { r: g() as undefined }; await o.r; console.log('a');", CAST("undefined")],
-  ["an old-style assertion", "const x = <undefined>g(); await x; console.log('a');", CAST("undefined"), "const x = g() as undefined; await x; console.log('a');"],
-  ["through void, in a field", "const o = { r: g() as void as undefined }; await o.r; console.log('a');", CAST("undefined")],
-  ["a void variable", "const v = g(); const x = v as undefined; await x; console.log('a');", CAST("undefined")],
-])("casts out of void, refused by name on both lanes: %s", async (id, body, message, nodeBody) => {
+const READ_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned a promise or an object, which Node reads there, is not supported yet [SC1090 at a read of the result]";
+test.each<[string, string, string?]>([
+  ["a variable", "const x = g() as undefined; await x; console.log('a');"],
+  ["a field", "const o = { r: g() as undefined }; await o.r; console.log('a');"],
+  ["an old-style assertion", "const x = <undefined>g(); await x; console.log('a');", "const x = g() as undefined; await x; console.log('a');"],
+  ["through void, in a field", "const o = { r: g() as void as undefined }; await o.r; console.log('a');"],
+  ["a void variable", "const v = g(); const x = v as undefined; await x; console.log('a');"],
+])("casts out of void stop by name on both lanes: %s", async (id, body, nodeBody) => {
   const r = promiseRow(`cast ${id}`, body);
   expect(await nodeSaysOf(nodeBody === undefined ? r : promiseRow(`cast ${id} (as)`, nodeBody))).toBe("p\na\n");
-  await checkRefuses(lanes, r, message, undefined, "wasm");
-  await checkRefuses(lanes, r, message, undefined, "wasm-native");
+  await checkFenced(lanes, r, "wasm", "", READ_UNDEFINED);
+  await checkFenced(lanes, r, "wasm-native", "", READ_UNDEFINED);
 });
 
 /* Casts that keep the value or hold no void result build and match Node:
@@ -317,14 +318,14 @@ test.each<[string, string]>([
 });
 
 /* The same cast in a program that drops an awaitable void result (`g()`
- * wrapped into a `number | void` element) is refused by name. */
-test("a cast out of void in a program that drops an awaitable result is refused on both lanes", async () => {
+ * wrapped into a `number | void` element): the value it reads is undefined
+ * (h returns nothing), so it matches Node. */
+test("a cast out of void in a program that drops an awaitable result matches Node on both lanes", async () => {
   const body = "function h(): void {} const q = h() as undefined; console.log(q); const xs: (number | void)[] = [g()]; console.log(xs.length);";
   const r = promiseRow("cast dropping", body);
   expect(await nodeSaysOf(r)).toBe("undefined\n1\np\n");
-  const message = `${CAST("undefined")} (a promise asks the object it returned for a 'then'; keep it in a 'void' variable, field or element, or a 'void | Promise<void>', and adopt it from there) is not supported yet`;
-  await checkRefuses(lanes, r, message, undefined, "wasm");
-  await checkRefuses(lanes, r, message, undefined, "wasm-native");
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
 });
 
 /* A generator's `void` return makes `next().value` a `number | void`: a cast

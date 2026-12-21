@@ -8,6 +8,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { objectIsDisjointFalse } from "./object-static-helpers.js";
+import { viewVoid } from "../thenables/void-narrow.js";
 
 // Object.is — the spec's SameValue over the static kinds. Number
 // pairs take the runtime SameValue (NaN equals NaN, +0 differs from
@@ -33,8 +34,10 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   const loc = locOf(call);
   const leftNode = call.arguments[0]!;
   const rightNode = call.arguments[1]!;
-  const left = L.lowerExpr(leftNode);
-  const right = L.lowerExpr(rightNode);
+  // (A `() => void` call's value: what it gave is compared,
+  // thenables/void-narrow.ts.)
+  const left = viewVoid(L, L.lowerExpr(leftNode));
+  const right = viewVoid(L, L.lowerExpr(rightNode));
   const lk = left.type.kind;
   const rk = right.type.kind;
   refuseVoidOperand(L, leftNode, left);

@@ -26,6 +26,7 @@ import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { refuseStatsRecast } from "../lower-bigint.js";
 import { noteVoidCast } from "../thenables/lost-void.js";
+import { voidCast, voidCastOperand } from "../thenables/void-narrow.js";
 import { assertedRecvGuard } from "./narrowing.js";
 import { asDynOperand } from "./unary.js";
 
@@ -220,7 +221,12 @@ export function jsonDocCopyDrops(L: Lowerer, value: ts.Expression, target: IrTyp
           ((narrowed.kind === "dyn" || (L.sharedDynamic && narrowed.kind === "jsval")) && isJsSourceFile(expr.getSourceFile())));
       if (!bridged) L.unsupported("SC1063", expr);
     }
-    const inner = L.lowerExpr(expr.expression);
+    const inner0 = L.lowerExpr(voidCastOperand(L, expr));
+    // A `() => void` call's value cast out of `void` (S083): what it gave
+    // goes where the target type puts it — a dynamic value keeps it, a
+    // scalar reads it as undefined, checked (thenables/void-narrow.ts).
+    const inner = voidCast(L, inner0, expr);
+    if (inner.type.kind === "voidResult") return inner;
     if (inner.type.kind !== "dyn" && inner.type.kind !== "jsval") {
       // A STATIC value cast `as any` is the explicit island entrance.
       const targetTs0 = L.checker.getTypeFromTypeNode(expr.type);

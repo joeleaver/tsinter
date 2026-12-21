@@ -19,12 +19,19 @@ import { type IrType, typeEquals } from "../../../ir/nodes.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { givenType } from "./given-value.js";
 import { storedInGiven } from "./void-places.js";
+import { voidBindingType } from "./void-narrow.js";
 
 type UnionT = IrType & { kind: "union" };
 
 /** The slot of the binding `name`, whose type is `type`. */
 export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   const own = L.typeOf(name);
+  // In void mode a void variable keeps what the function gave, always
+  // (void-narrow.ts).
+  if (type.kind === "void") {
+    const kept = voidBindingType(L, own, type);
+    if (kept !== type) return kept;
+  }
   if (type.kind === "union") return ts.isIdentifier(name) ? unionPlace(L, name, own, type) : type;
   if (type.kind !== "void" || !isUnitOnlyTsType(own)) return type;
   return (own.flags & ts.TypeFlags.Void) !== 0 && ts.isIdentifier(name) && isAdopted(L, name) ? givenType(L) : unitOnlyUnion(L.unions);

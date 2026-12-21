@@ -16,6 +16,7 @@ import { type IrType, isUnitType } from "./types.js";
 export function isSupportedMapKey(t: IrType): boolean {
   switch (t.kind) {
     case "void":
+    case "voidResult":
     case "undefinedT":
     case "nullT":
     case "caught":
@@ -183,6 +184,7 @@ export function typeKey(t: IrType): string {
     case "jsval":
     case "caught":
     case "void":
+    case "voidResult":
       return t.kind;
     case "undefinedT":
       return "undefined";

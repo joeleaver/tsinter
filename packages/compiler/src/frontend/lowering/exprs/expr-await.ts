@@ -15,6 +15,7 @@ import { unitOnlyUnion } from "../../types/type-queries.js";
 import { dtsAwaitedResult } from "../lower-dts.js";
 import { promiseOfThenable, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
+import { viewVoid } from "../thenables/void-narrow.js";
 
 /** `await x`. Undefined for any other expression. */
 export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -26,7 +27,9 @@ export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): Ir
       // boundary for malformed/upstream ASTs.
       L.unsupported("SC1090", expr, "top-level await (await outside async functions)");
     }
-    let value = L.lowerExpr(expr.expression);
+    // (A `() => void` call's value kept as a value: the union it is laid
+    // out as, which a promise adopts, thenables/void-narrow.ts.)
+    let value = viewVoid(L, L.lowerExpr(expr.expression));
     value = promiseOfThenable(L, expr.expression, value) ?? value;
     if (value.type.kind !== "promise") refuseOtherThenable(L, expr.expression, L.typeOf(expr.expression), value.type, "awaiting");
     noteAdoptedVoid(L, expr.expression, L.typeOf(expr.expression), value, "awaiting");

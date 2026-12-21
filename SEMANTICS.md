@@ -8304,7 +8304,17 @@ type-checks, and Node waits for the promise wherever one adopts the call's resul
 in an async function (through a `finally` too), a `then`, `catch` or `finally` callback, `Promise.try(f)`,
 and a variable that held it (`const r = f(); await r`). So does this tier: in a module where such a function
 can return something to adopt, the result travels beside the call (`thenables/void-results.ts`), whether the
-function is passed along, a method, or one from dynamic code. A void function that returned a promise
+function is passed along, a method, or one from dynamic code. In a program that uses a void call's value
+as a value (`const v = f()`, an argument, `f() === undefined`, a return of a dynamic type), and has a
+function that can return something (`thenables/void-mode.ts` decides this once, before any type is mapped),
+the value is kept as what the function returned in variables and parameters typed `void`, in `unknown` and
+`any` values, across closures and through returns of a dynamic type, and `await`, an async function's
+`return`, a then callback, `===`/`!==` against undefined or null, `== null`, `typeof` and `Object.is` see
+what it returned (`thenables/void-narrow.ts`). Where such a value is read as undefined (a cast to
+`undefined`, `console.log`, a template, `String()`, `??`), the program stops by name at run time (SC1090)
+when the function returned a promise or an object: Node shows the object there. A void function called
+through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it returned, and
+stops by name when it returned nothing. A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
 in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
 variable or parameter, and a dynamic object: a `then` deleted before then is not called. The same
@@ -8325,8 +8335,9 @@ identifier's, a dotted field's `o.r`, an array or tuple element's `xs[0]`), wher
 (`await`, an async function's `return`, a then callback's result); a value holding only undefined, where
 it is copied into a place that keeps the result; and a cast out of `void`: `e as T` or `<T>e` whose
 innermost operand (under parentheses, `as`, `<T>`, `!` and `satisfies`) has `void` in its type, read the
-same way, and whose target has no `void` and is not `unknown` or `any` (`f() as undefined`,
-`<undefined>f()`, `f() as void as undefined`, `v as undefined` of a void variable), unless its value goes
+same way, and whose target has no `void` and is not `unknown` or `any` (`o.r as undefined` of a void
+field; a cast of a call's or a variable's value, `f() as undefined`, `<undefined>f()`, `f() as unknown as
+undefined`, is checked at run time instead, as above), unless its value goes
 into a place that keeps the result (a `void | Promise<void>` or `undefined | Promise<void>` the program
 keeps void results in, or a void field or element a promise may adopt from). That covers a tuple's rest
 elements, and a tuple or record seen through a wider type (`(number | void)[]`, `{ r: void | number }`,
@@ -8339,9 +8350,7 @@ where Node prints `5`); that is #686, outside this guard. Not covered, and
 able to give a wrong answer (#806, https://github.com/joeleaver/tsinter/issues/806): a narrowed read
 through a string-key index (`o['r']`, `o[k]`), whose declared type the guard does not look up, and a cast
 of a whole object, array or tuple holding the result (`{ r: g() } as { r: undefined }`,
-`[g()] as undefined[]`), whose operand's type has no `void` at its top. A result kept in `unknown` or
-`any` (`f() as unknown`, a variable or field of either type) and later awaited is not checked by the
-guard either (#795).
+`[g()] as undefined[]`), whose operand's type has no `void` at its top.
 Void fields are told apart by name, void tuple elements by position, and array elements all together:
 every other void field and element holds undefined and prints as before, while a void field of the same
 name elsewhere (or any void array element, where one is adopted from) holds the given type too, and a

@@ -17,6 +17,7 @@ import { lowerAssignmentExpr } from "./binary-assign.js";
 import { lowerDynBinary, lowerJsvalBinary } from "./binary-dynamic.js";
 import { lowerLogicalAndOr } from "./binary-logical.js";
 import { lowerLooseEquality, lowerStaticBinary } from "./binary-static.js";
+import { readVoid, viewVoid } from "../thenables/void-narrow.js";
 
 export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     const loc = locOf(expr);
@@ -90,6 +91,11 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
  * element-update.ts) passes its own BinaryExpression with the compound
  * operator's binary twin. */
 export function lowerBinaryValues(L: Lowerer, expr: ts.BinaryExpression, op: ts.SyntaxKind, loc: SrcLoc, left: IrExpr, right: IrExpr): IrExpr {
+    // A `() => void` call's value (thenables/void-narrow.ts): strict
+    // equality tests what it gave; every other operator reads undefined.
+    const strict = op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken;
+    left = strict ? viewVoid(L, left) : readVoid(L, left);
+    right = strict ? viewVoid(L, right) : readVoid(L, right);
     // One world (U1a): beside a checked-dynamic operand, an island operand
     // is the same \$dyn value — the dyn arms (binary-dynamic.ts) answer the pair.
     if (L.sharedDynamic && (left.type.kind === "dyn" || right.type.kind === "dyn")) {

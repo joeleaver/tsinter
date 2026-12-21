@@ -17,6 +17,9 @@ import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
+import { voidModeOn } from "../thenables/void-narrow.js";
+import { verifyVoidResults } from "../thenables/void-verify.js";
+import { eraseVoidResults } from "../thenables/void-erase.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -153,6 +156,13 @@ export const lwLowerProgramPart = {
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
+    // S083: in void mode, every voidResult read is a taught one; then it is
+    // the given union (thenables/void-verify.ts, void-erase.ts).
+    if (voidModeOn(this)) {
+      const lowered = [...functions, ...this.liftedFns, ...this.implicitFns];
+      verifyVoidResults(this, lowered);
+      eraseVoidResults(this, [lowered, this.globalsList, this.shapes.shapes, this.unions.unions]);
+    }
     // S083: what a `() => void` function really returned, where a promise
     // adopts it. (Before the view pass, which then sees its crossings.)
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
@@ -322,6 +332,7 @@ export const lwLowerProgramPart = {
     // slots), uniformly across params/locals/globals/fields/body types so
     // every producer and consumer agrees. Programs with no unregistered
     // reference are untouched — byte-stability holds.
+    if (voidModeOn(this)) eraseVoidResults(this, [functions, this.globalsList, artifacts.classes, artifacts.records, artifacts.unions]);
     if (this.diags.length === 0) {
       this.sanitizeUnregisteredClassTypes([functions, this.globalsList, artifacts.classes, artifacts.records, artifacts.unions]);
     }
