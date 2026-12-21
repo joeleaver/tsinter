@@ -177,7 +177,11 @@ export function validateFunction(
     checkStmt,
   };
 
+  /** The `return` value being checked: the one place an asyncDelegate may stand. */
+  let returned: IrExpr | null = null;
+
   function checkExpr(e: IrExpr): void {
+    if (e.kind === "asyncDelegate" && (e !== returned || fn.async !== true)) err("asyncDelegate must be the whole value of an async function's return", e.loc);
     switch (e.kind) {
       case "numLit":
       case "strLit":
@@ -255,6 +259,7 @@ export function validateFunction(
       case "arrExtras":
       case "typedDefined":
       case "recordProto":
+      case "copyOrigin":
       case "recordOvfKeys":
       case "dynFrom":
       case "dynFromJsval":
@@ -288,6 +293,8 @@ export function validateFunction(
       case "genResume":
       case "awaitUnionExpr":
       case "newPromise":
+      case "asyncDelegate":
+      case "voidResolve":
       case "promiseWithResolvers":
       case "jsMarshal":
       case "jsOp":
@@ -296,6 +303,7 @@ export function validateFunction(
       case "jsFits":
       case "jsUnview":
       case "jsViewOfClass":
+      case "jsHoldsPromise":
       case "jsBridgePromise":
         checkAsyncJsExprs(cx, e);
         return;
@@ -578,6 +586,7 @@ export function validateFunction(
           err(`return inside a finally body (frontend must reject)`, s.loc);
         }
         if (s.value) {
+          returned = s.value;
           checkExpr(s.value);
           expectType(s.value, fn.returnType, "return value");
         } else if (!typeEquals(fn.returnType, VOID)) {

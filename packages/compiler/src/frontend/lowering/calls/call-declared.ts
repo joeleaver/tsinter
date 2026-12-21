@@ -14,7 +14,7 @@ import { expandoMemberRead } from "../lower-expando.js";
 import { widthSpecializedCall } from "../width-instances.js";
 import { armBindingCall } from "./arm-binding-calls.js";
 import { reconcileOverloadReturn } from "./call.js";
-import { omittedArgFor } from "./params.js";
+import { valueCallArgs } from "./call-value.js";
 import { spreadNeedsRuntimeArity } from "./spread-args.js";
 import { lowerCaughtPredicateCall } from "./type-tests.js";
 
@@ -130,15 +130,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     const callee = expandoMemberRead(L, expr.expression);
     if (callee) {
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-      const params = callee.type.params;
-      const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-      for (let i = args.length; i < params.length; i++) {
-        const absent = omittedArgFor(L, params[i]!, loc);
-        if (!absent) {
-          L.unsupported("SC1090", expr, "calls omitting a non-optional parameter of the callee's type");
-        }
-        args.push(absent);
-      }
+      const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
       return { kind: "callValue", callee, args, type: callee.type.ret, loc };
     }
   }
@@ -191,15 +183,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       let callee = L.lowerExpr(nsMember);
       if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-      const params = callee.type.params;
-      const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-      for (let i = args.length; i < params.length; i++) {
-        const absent = omittedArgFor(L, params[i]!, loc);
-        if (!absent) {
-          L.unsupported("SC1090", expr, "calls omitting a non-optional parameter of the callee's type");
-        }
-        args.push(absent);
-      }
+      const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
       return { kind: "callValue", callee, args, type: callee.type.ret, loc };
     }
     // An AMBIENT namespace callee (`M.f()` where only `declare
@@ -251,15 +235,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     let callee = L.lowerExpr(nameId);
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
     if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-    const params = callee.type.params;
-    const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-    for (let i = args.length; i < params.length; i++) {
-      const absent = omittedArgFor(L, params[i]!, loc);
-      if (!absent) {
-        L.unsupported("SC1090", expr, "calls omitting a non-optional parameter of the callee's type");
-      }
-      args.push(absent);
-    }
+    const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
     return { kind: "callValue", callee, args, type: callee.type.ret, loc };
   }
   // A member a module added to its computed whole export after the
@@ -274,13 +250,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       }
       if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-      const params = callee.type.params;
-      const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-      for (let i = args.length; i < params.length; i++) {
-        const absent = omittedArgFor(L, params[i]!, loc);
-        if (!absent) L.unsupported("SC1090", expr, "calls omitting a non-optional parameter of the callee's type");
-        args.push(absent);
-      }
+      const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
       return { kind: "callValue", callee, args, type: callee.type.ret, loc };
     }
   }

@@ -38,6 +38,7 @@ import { lowerStreamStateProperty } from "../stream/properties.js";
 import { lowerExpr, lowerStreamObjectProperty } from "./dispatch.js";
 import { checkedDynKeyGet } from "./keyed-reads.js";
 import { isRequireMainFilename, lowerReplacedExportsRead, lowerCjsExportTableThisMember, realSourcePath } from "./module-reads.js";
+import { lowerDynChainTail } from "./dyn-chain.js";
 import { chainTailClaimed } from "./optional-chain.js";
 import { lowerMatchGroupsRead } from "./regex-groups.js";
 import { argumentsCountIsStatic } from "./this-arguments.js";
@@ -130,6 +131,8 @@ export function lowerMemberSpecialForm(
   if (!expr.questionDotToken && chainTailClaimed(L, expr)) {
     return L.lowerOptionalChain(expr);
   }
+  const dynTail = lowerDynChainTail(L, expr);
+  if (dynTail !== null) return dynTail;
   // Island receiver: o.x is an engine property read (getProp may throw
   // — reading off null/undefined — bridged catchably like everything
   // at the boundary). `o?.x` arrives here too, through the chain

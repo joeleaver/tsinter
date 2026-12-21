@@ -187,6 +187,10 @@ export const PENDING_NORMAL = 0;
 export const PENDING_RETURN = 1;
 export const PENDING_THROW = 2;
 export const PENDING_GENRET = 3;
+/** `return <asyncDelegate>`: `%pending.delegate` holds its executor, which
+ * runs once no finally is left. */
+export const PENDING_DELEGATE = 4;
+export const PENDING_DELEGATE_FIELD = "%pending.delegate";
 
 export function slotOf(localId: string): string {
   return `%l_${localId}`;

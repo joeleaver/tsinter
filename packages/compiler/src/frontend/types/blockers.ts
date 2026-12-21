@@ -10,6 +10,7 @@ import {
   isSupportedSetElem,
 } from "../../ir/nodes.js";
 import { mapType } from "./map-type.js";
+import { typedRestParamType } from "./map-type-callable.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isMappedShape, isGenericCallableMemberType } from "./record-type.js";
 import { bodyReadsArgumentsLocal, unitOnlyUnion, isUnitOnlyTsType } from "./type-queries.js";
@@ -224,7 +225,9 @@ export function describeComponentBlocker(widened: ts.Type, ctx: TypeMapperCtx): 
     for (const p of sig.getParameters()) {
       const decl = checker.valueDeclarationOf(p);
       if (decl !== undefined && ts.isParameter(decl) && decl.dotDotDotToken !== undefined) {
-        return `the function shape is supported, but its rest parameter '${p.name}' has no compiled calling convention yet (a compiled signature is fixed-arity)`;
+        const restTs = checker.getTypeOfSymbol(p);
+        if (typedRestParamType(restTs, ctx, decl) !== null) continue;
+        return `the function shape is supported, but its rest parameter '${p.name}' has type '${text(restTs)}', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)`;
       }
       const pTs = checker.getTypeOfSymbol(p);
       if (!mapType(pTs, ctx)) {

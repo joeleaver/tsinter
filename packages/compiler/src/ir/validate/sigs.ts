@@ -67,6 +67,7 @@ export const REGEX_INTRINSIC_SIGS: Record<
   match: { receiver: STRING, argTypes: [REGEX], result: VOID },
   matchAll: { receiver: STRING, argTypes: [REGEX], result: arrayOf(arrayOf(STRING)) },
   matchAllInto: { receiver: STRING, argTypes: [REGEX, arrayOf(F64)], result: arrayOf(arrayOf(STRING)) },
+  groupNames: { receiver: REGEX, argTypes: [], result: arrayOf(STRING) },
   search: { receiver: STRING, argTypes: [REGEX], result: F64 },
   source: { receiver: REGEX, argTypes: [], result: STRING },
   flags: { receiver: REGEX, argTypes: [], result: STRING },

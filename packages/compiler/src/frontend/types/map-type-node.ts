@@ -13,6 +13,7 @@ import {
 import { isNodeTypesPath } from "../program.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isDeclaredInAmbientModule, isDeclaredInAmbientNamespace } from "./provenance.js";
+import { canFulfilThenable, thenableSlot } from "./thenable-slot.js";
 import { withUndefinedArm } from "./type-queries.js";
 import { mapType } from "./map-type.js";
 
@@ -442,6 +443,13 @@ export function mapNodeStreamType(
     const inner = mapType(arg, ctx);
     if (!inner) return null;
     return { kind: "promise", inner };
+  }
+  // PromiseLike<T>: a promise or a hand-written thenable (thenable-slot.ts).
+  if (isStdlibInterface("PromiseLike")) {
+    const arg = checker.getTypeArguments(widened as ts.TypeReference)[0];
+    const inner = arg === undefined ? null : mapType(arg, ctx);
+    if (inner === null || !canFulfilThenable(inner)) return null;
+    return thenableSlot(ctx, inner).union;
   }
   return undefined;
 }

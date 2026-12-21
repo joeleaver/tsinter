@@ -109,48 +109,50 @@ component-fences.ts:25:13 - error SC2004: uses of 'report' inherit the blocker o
 
   hint: the declaration of 'report' did not compile — fix the diagnostic reported there and these sites clear with it
 
-component-fences.ts:28:7 - error SC2009: values of type '(...xs: number[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'xs' has no compiled calling convention yet (a compiled signature is fixed-arity)
+component-fences.ts:28:7 - error SC2009: values of type '(...ms: Map<string, number>[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'ms' has type 'Map<string, number>[]', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)
 
-  27 | // A rest parameter has no compiled calling convention.
-  28 | const sum = (...xs: number[]): number => xs.length;
-     |       ^~~
-  29 | const storedSum = sum;
-
-  hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
-
-component-fences.ts:28:13 - error SC1090: functions with rest parameters as values (call them directly) are not supported yet
-
-  27 | // A rest parameter has no compiled calling convention.
-  28 | const sum = (...xs: number[]): number => xs.length;
-     |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  29 | const storedSum = sum;
-
-component-fences.ts:29:7 - error SC2009: values of type '(...xs: number[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'xs' has no compiled calling convention yet (a compiled signature is fixed-arity)
-
-  28 | const sum = (...xs: number[]): number => xs.length;
-  29 | const storedSum = sum;
+  27 | // A rest parameter of uncompilable elements has no calling convention.
+  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
      |       ^~~~~~~~~
-  30 | console.log(storedSum(1, 2));
+  29 | const storedCount = countMaps;
 
   hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
 
-component-fences.ts:29:19 - error SC2004: uses of 'sum' inherit the blocker on its declaration
+component-fences.ts:28:23 - error SC2009: values of type 'Map<string, number>[]' cannot be compiled: the array shape is supported, but 'Map<string, number>' elements have no array representation yet
 
-  28 | const sum = (...xs: number[]): number => xs.length;
-  29 | const storedSum = sum;
-     |                   ^~~
-  30 | console.log(storedSum(1, 2));
+  27 | // A rest parameter of uncompilable elements has no calling convention.
+  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
+     |                       ^~
+  29 | const storedCount = countMaps;
 
-  hint: the declaration of 'sum' did not compile — fix the diagnostic reported there and these sites clear with it
+  hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
 
-component-fences.ts:30:13 - error SC2004: uses of 'storedSum' inherit the blocker on its declaration
+component-fences.ts:29:7 - error SC2009: values of type '(...ms: Map<string, number>[]) => number' cannot be compiled: the function shape is supported, but its rest parameter 'ms' has type 'Map<string, number>[]', which has no compiled calling convention (a rest parameter compiles as an array or a tuple of compilable elements)
 
-  29 | const storedSum = sum;
-  30 | console.log(storedSum(1, 2));
-     |             ^~~~~~~~~
+  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
+  29 | const storedCount = countMaps;
+     |       ^~~~~~~~~~~
+  30 | console.log(storedCount(new Map()));
+
+  hint: the outer shape is supported — the named component is the blocker; restate it inside the compilable set (number, string, boolean, arrays, Maps, Sets, RegExp, functions, classes, records, unions of those, and 'unknown')
+
+component-fences.ts:29:21 - error SC2004: uses of 'countMaps' inherit the blocker on its declaration
+
+  28 | const countMaps = (...ms: Map<string, number>[]): number => ms.length;
+  29 | const storedCount = countMaps;
+     |                     ^~~~~~~~~
+  30 | console.log(storedCount(new Map()));
+
+  hint: the declaration of 'countMaps' did not compile — fix the diagnostic reported there and these sites clear with it
+
+component-fences.ts:30:13 - error SC2004: uses of 'storedCount' inherit the blocker on its declaration
+
+  29 | const storedCount = countMaps;
+  30 | console.log(storedCount(new Map()));
+     |             ^~~~~~~~~~~
   31 | 
 
-  hint: the declaration of 'storedSum' did not compile — fix the diagnostic reported there and these sites clear with it
+  hint: the declaration of 'storedCount' did not compile — fix the diagnostic reported there and these sites clear with it
 
 component-fences.ts:35:7 - error SC2009: values of type '() => WeakMap<object, unknown>' cannot be compiled: the function shape is supported, but its return type 'WeakMap<object, unknown>' does not compile
 

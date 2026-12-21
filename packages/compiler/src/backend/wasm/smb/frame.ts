@@ -14,6 +14,7 @@ import {
   PENDING_KIND_FIELD,
   PENDING_VALUE_FIELD,
   PENDING_EXC_FIELD,
+  PENDING_DELEGATE_FIELD,
   slotOf,
 } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
@@ -65,6 +66,14 @@ export const smbFramePart = {
     this.frameFields.push({ name: PENDING_KIND_FIELD, type: F64 });
     this.frameFields.push({ name: PENDING_VALUE_FIELD, type: this.fn.returnType });
     this.frameFields.push({ name: PENDING_EXC_FIELD, type: CAUGHT });
+  },
+
+  /** The frame field of a parked delegation's executor, the same type
+   * wherever one function delegates. */
+  pendingDelegate(type: IrType): void {
+    if (this.pendingDelegateType !== null) return;
+    this.pendingDelegateType = type;
+    this.frameFields.push({ name: PENDING_DELEGATE_FIELD, type });
   },
 
   /** A dedicated frame field for ONE suspension site's pre-suspend operand
@@ -167,6 +176,7 @@ declare module "./function-lowering.js" {
   interface FunctionLowering {
     buildFrameFields: (typeof smbFramePart)["buildFrameFields"];
     pendingFields: (typeof smbFramePart)["pendingFields"];
+    pendingDelegate: (typeof smbFramePart)["pendingDelegate"];
     awaitSlot: (typeof smbFramePart)["awaitSlot"];
     frameRef: (typeof smbFramePart)["frameRef"];
     genRef: (typeof smbFramePart)["genRef"];

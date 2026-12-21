@@ -167,11 +167,18 @@ export type IrExprLibIsland =
       /** A CLASS slot (type is object:C): the view's token must be an
        * instance of C or a subclass (a class-instance view, class-views.ts),
        * not a view of exactly typeKey. */
-      classTest?: true }
+      classTest?: true;
+      /** Any other value answers the slot's null instead of throwing: a
+       * test that never throws (GH #656's matchAll iterator, kept as an
+       * extras table, regex/match-iterator.ts). */
+      orNull?: true }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
    * dynamic side of `v instanceof C` for a program class C (class-views.ts). */
   | { kind: "jsViewOfClass"; value: IrExpr; className: string; type: IrType; loc: SrcLoc }
+  /** Does the dynamic value hold a promise? `type` is bool; never throws. A
+   * jsUnview into a promise<void> then answers that promise itself. */
+  | { kind: "jsHoldsPromise"; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Unit U2b (docs/design/dynamic-values.md §4.3 step 2): does the island
    * value `value` fit the typed composite `target` EXACTLY — every record
    * holding exactly its type's keys, in the order the typed record lists

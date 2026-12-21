@@ -27,6 +27,7 @@ import { isIndexSignatureShape, lowerIndexSignatureMergeLiteral } from "./object
 import { lowerSpreadMember } from "./object-literal-spread.js";
 import { spreadLiteralKeyOrder } from "./object-literal-key-order.js";
 import { resolveObjectLiteralTarget } from "./object-literal-target.js";
+import { lowerThenMember, thenMemberSlot } from "../thenables/literal.js";
 
 export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
   return checkedExecEncodingLiteral(L, expr, lowerObjectLiteralCore);
@@ -311,6 +312,14 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
         lowerIteratorLiteralMember(L, prop as ts.MethodDeclaration | ts.PropertyAssignment, fieldTypes.get(ITERATOR_SLOT), type, fields);
         continue;
       }
+      const thenable = thenMemberSlot(L, prop, type);
+      if (thenable !== null) {
+        const at = fields.findIndex((f) => f.name === "then");
+        const entry = { name: "then", value: lowerThenMember(L, prop, tsType, thenable) };
+        if (at >= 0) fields[at] = entry;
+        else fields.push(entry);
+        continue;
+      }
       lowerPlainMember(L, cx, prop);
     }
     // Optional fields (undefined-armed union slots) may be omitted: the
@@ -355,5 +364,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       }
     }
     const spreads = expr.properties.some((p) => ts.isSpreadAssignment(p));
-    return { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
+    const written: IrExpr = { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
+    L.writtenRecords.add(written);
+    return written;
   }

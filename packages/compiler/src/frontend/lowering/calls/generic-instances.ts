@@ -3,8 +3,8 @@
  * generic function and instance records, and a generic call's instance. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { IrExpr, IrType } from "../../../ir/nodes.js";
-import { locOf } from "../../program.js";
+import { IrExpr, IrType, JSVAL } from "../../../ir/nodes.js";
+import { isJsSourceFile, locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { keyofConstrainedTypeParams } from "./generic-bindings.js";
@@ -267,7 +267,15 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
       const mapped = L.mapTypeOf(pt);
       if (!mapped || mapped.kind === "void") L.badType(expr.arguments[i] ?? expr, pt);
       if (declParam.dotDotDotToken) {
-        if (mapped.kind !== "array") L.badType(expr.arguments[i] ?? expr, pt);
+        // The rest forms paramShape gives a TS-source declaration: an
+        // `any[]`/`unknown[]` rest is the island rest on a dynamic world,
+        // a tuple rest packs positionally, an array rest packs its surplus.
+        if (mapped.kind === "jsval" && (L.engine || (L.dynamic && !isJsSourceFile(declParam.getSourceFile())))) {
+          params.push({ type: JSVAL, mode: "islandRest" });
+          return;
+        }
+        const tupleRest = mapped.kind === "record" && L.shapes.get(mapped.shapeId)?.tuple === true;
+        if (mapped.kind !== "array" && !tupleRest) L.badType(expr.arguments[i] ?? expr, pt);
         params.push({ type: mapped, mode: "rest" });
       } else if (declParam.initializer) {
         if (mapped.kind === "dyn" || mapped.kind === "jsval") {

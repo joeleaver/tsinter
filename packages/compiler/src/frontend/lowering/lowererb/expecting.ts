@@ -31,6 +31,7 @@ import {
 } from "../island-views/exits.js";
 import { exitIsFresh } from "../island-views/freshness.js";
 import { viewOf } from "../island-views/view-of.js";
+import { matchCrossing, mayHoldRow } from "../regex/match-crossing.js";
 import { exitFromArm, noteDynArmExit } from "../dyn-arm-exits.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { islandFuncValueFence } from "../island/marshal-in.js";
@@ -38,17 +39,25 @@ import { classUnionInto } from "../lower-class-unions.js";
 import { captureAssignValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
+import { intoNullSlot } from "../exprs/non-null.js";
 import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
 import { esFuncNameOf } from "../fn-names.js";
 import { flagProvableBuffer } from "../bytes-view-mark.js";
+import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
-    let e = this.coerceToExpected(expr, expected);
+    const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));
+    if (asserted !== null) return asserted;
+    // A match result or matchAll's iterator shared with dynamic code
+    // (GH #656, regex/match-crossing.ts): a printed one does not count.
+    let e = (expected.kind === "jsval" || expected.kind === "dyn") && ts.isExpression(node)
+      ? matchCrossing(this, node, expr, () => this.coerceToExpected(expr, expected))
+      : this.coerceToExpected(expr, expected);
     // Unit H (SEMANTICS.md S115): an island value leaving into typed
     // storage is a COPY — allowed only when the value is FRESH (built right
     // here, held by nothing else); everything else refuses by name.
@@ -333,6 +342,12 @@ export const lwExpectingPart = {
     if (value.type.kind === "jsval") {
       return { kind: "dynFromJsval", value, type: DYN, loc: value.loc };
     }
+    // GH #656: in matchRows mode a value that may hold a match row (with
+    // its named members) or a drain (the iterator) enters as its view
+    // (regex/match-crossing.ts); the copy has no named members.
+    if (this.matchRows && this.sharedDynamic && this.copiesOnCrossing(value.type) && mayHoldRow(this, value.type, new Set())) {
+      return { kind: "dynFromJsval", value: this.jsvalLiftExpr(value, value.loc), type: DYN, loc: value.loc };
+    }
     if (this.dynConvertible(value.type)) return { kind: "dynFrom", value, type: DYN, loc: value.loc };
     // One world: a class instance (or a union carrying some) enters as its
     // live view, identity kept — SEMANTICS.md S115's class amendment,
@@ -377,10 +392,22 @@ export const lwExpectingPart = {
     const expected = this.ctx.returnType;
     const e = this.lowerExpr(node);
     if (expected.kind === "void" && e.kind === "unitLit") return null;
+    const delegated = this.resolvedByThenable(node, e);
+    if (delegated !== null) return delegated;
     if (this.ctx.isAsync && e.type.kind === "promise" && expected.kind !== "promise") {
       return this.coerceInto(node, this.adoptPromise(e), expected);
     }
     return this.coerceInto(node, e, expected);
+  },
+
+  /** `return e` in an async function whose `e` is a thenable: the function's
+   * promise is resolved with it (thenables/settle.ts). Null for any other
+   * value; an object with a `then` of no thenable slot is refused. */
+  resolvedByThenable(node: ts.Expression, e: IrExpr): IrExpr | null {
+    if (!this.ctx.isAsync) return null;
+    const delegated = delegateTo(this, node, e);
+    if (delegated === null && e.type.kind !== "promise") refuseOtherThenable(this, node, this.typeOf(node), e.type, "an async function returning");
+    return delegated;
   },
 
   /** A promise RESOLVING the current async function's own promise (board
@@ -429,13 +456,15 @@ export const lwExpectingPart = {
     const expected = this.ctx.returnType;
     if (expected.kind === "void") {
       let e = this.lowerExpr(node);
+      const delegated = this.resolvedByThenable(node, e);
+      if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
       if (e.kind === "unitLit") return { kind: "return", value: null, loc };
       if (e.type.kind === "void") return { kind: "return", value: e, loc };
       return {
         kind: "block",
         body: [
-          { kind: "exprStmt", expr: e, loc },
+          { kind: "exprStmt", expr: e, gives: true, loc },
           { kind: "return", value: null, loc },
         ],
         loc,
@@ -482,6 +511,7 @@ declare module "../lowerer.js" {
     dynConvertible: (typeof lwExpectingPart)["dynConvertible"];
     lowerReturnValue: (typeof lwExpectingPart)["lowerReturnValue"];
     adoptPromise: (typeof lwExpectingPart)["adoptPromise"];
+    resolvedByThenable: (typeof lwExpectingPart)["resolvedByThenable"];
     lowerReturnStmt: (typeof lwExpectingPart)["lowerReturnStmt"];
     maybeNarrow: (typeof lwExpectingPart)["maybeNarrow"];
     lowerUnitComparison: (typeof lwExpectingPart)["lowerUnitComparison"];

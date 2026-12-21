@@ -14,6 +14,7 @@ import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { typeKey } from "../../ir/nodes/type-rules.js";
 import { classUnionExitHelper, classUnview, viewableClass } from "./class-views.js";
 import { unviewWhat } from "./island-views/exits.js";
+import { exitsAsThenable, thenableExit } from "./thenables/island.js";
 import { soleValueArm, unitArmsExitHelper } from "./unit-arm-exit.js";
 
 /** A heap type the own-view exit takes as itself. */
@@ -34,7 +35,7 @@ export function crossesAsOwnView(L: Lowerer, t: IrType): boolean {
   if (!L.sharedDynamic) return false;
   if (isViewArm(L, t)) return true;
   if (t.kind !== "union") return false;
-  if (soleViewArm(L, t.unionId) !== null) return true;
+  if (soleViewArm(L, t.unionId) !== null || exitsAsThenable(L, t)) return true;
   // classUnionExitHelper's union: a class arm, beside unit and scalar arms only.
   const arms = L.unions.get(t.unionId)?.arms ?? [];
   return arms.some((a) => viewableClass(L, a) !== null) &&
@@ -52,6 +53,9 @@ function unview(L: Lowerer, value: IrExpr, t: IrType, loc: SrcLoc): IrExpr {
 export function ownViewExit(L: Lowerer, value: IrExpr, t: IrType): IrExpr {
   const loc = value.loc;
   if (t.kind !== "union") return unview(L, value, t, loc);
+  // A `PromiseLike<void>`: its promise, or its thenable's view.
+  const thenable = thenableExit(L, value, t);
+  if (thenable !== null) return thenable;
   const arm = soleViewArm(L, t.unionId);
   // A record/array arm with `undefined`/`null` (unit-arm-exit.ts): unit
   // values take their arms, anything else the arm's own-view exit.

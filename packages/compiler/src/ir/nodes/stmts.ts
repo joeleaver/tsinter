@@ -14,7 +14,13 @@ export type IrStmt =
    * `assign`. */
   | { kind: "varDecl"; localId: string; init: IrExpr | null; loc: SrcLoc }
   | { kind: "assign"; localId: string; value: IrExpr; loc: SrcLoc }
-  | { kind: "exprStmt"; expr: IrExpr; loc: SrcLoc }
+  /** `gives`: the function ends here and `expr` is what it returned, though
+   * its type is void (`() => p`, `return p`, an adapter's call). The value
+   * is dropped, and only the void-results pass reads the mark
+   * (frontend/lowering/thenables/void-results.ts). `resolves`: JavaScript
+   * resolves a promise with the dropped value here, one of nothing in the
+   * types (thenables/settle-points.ts). */
+  | { kind: "exprStmt"; expr: IrExpr; gives?: true; resolves?: true; loc: SrcLoc }
   | { kind: "if"; cond: IrExpr; then: IrStmt[]; else_: IrStmt[] | null; loc: SrcLoc }
   /** `labels` (here and on doWhile/for/forOf/switch/block): the JS label
    * names of the enclosing `lbl:` statements, outermost first — the targets

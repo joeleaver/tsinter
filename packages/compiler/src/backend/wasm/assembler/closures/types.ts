@@ -55,16 +55,20 @@ export const closuresTypesPart = {
    * surplus itself). Every fixed-arity caller (static-API callbacks,
    * listeners, the dynCheck adapter) keeps the refusal — calling the
    * closure positionally there would bind a plain argument to the rest
-   * slot. */
+   * slot. The TYPED rest (restAbi "array", GH #725) is spelled the same
+   * way — its last declared parameter is the rest array or tuple — and
+   * admitted by the same `jsvalRest` callers, each of which packs that
+   * slot itself (callValue's args carry the frontend's pack; the thunk
+   * packs the surplus of a dynamic call), under its own refusal key. */
   closSigFor(
     t: IrType & { kind: "func" },
     loc: SrcLoc | undefined,
     optIn = false,
     jsvalRest = false,
   ): { clos: number; fn: number } | null {
-    if (t.rest === true && t.restAbi === "jsval") {
+    if (t.rest === true && t.restAbi !== undefined) {
       if (!jsvalRest) {
-        this.refuse("type:func-rest-jsval", loc);
+        this.refuse(t.restAbi === "jsval" ? "type:func-rest-jsval" : "type:func-rest-array", loc);
         return null;
       }
       const jparams: ValType[] = [];

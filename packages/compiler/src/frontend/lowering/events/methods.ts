@@ -10,6 +10,7 @@ import { arrayOf, BOOL, DYN, F64, IrExpr, IrType, STRING, VOID } from "../../../
 import { streamForcedTuple, streamSidesOf } from "../stream/shared.js";
 import { isDynamicEmitter, lowerDynamicEmitterCall } from "./dynamic.js";
 import { emitOverrideComparable, emitDispatchExpr } from "./emit-overrides.js";
+import { noteListener } from "../thenables/dropped-arguments.js";
 import { dynListenerFlavor, lowerDynListenerCall, lowerListenerArg } from "./listeners.js";
 import { REGISTER_MEMBERS, META_EVENTS, emitterEvents, eventNameOf, strLit, boolLit, tupleOf } from "./shared.js";
 
@@ -221,7 +222,7 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
       kind: "libCall",
       fn: registering ? "emitter.on" : "emitter.off",
       args: registering
-        ? [receiver, strLit(name, loc), cb, boolLit(once, loc), boolLit(prepend, loc)]
+        ? [receiver, strLit(name, loc), noteListener(cb, tuple), boolLit(once, loc), boolLit(prepend, loc)]
         : [receiver, strLit(name, loc), cb],
       type: receiver.type,
       loc,

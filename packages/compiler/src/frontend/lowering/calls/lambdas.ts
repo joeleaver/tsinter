@@ -2,7 +2,7 @@
  * `arguments` captures, and lowering. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { THIS_BINDING, lexThisEntry, newFnCtx } from "../fn-ctx.js";
@@ -10,11 +10,13 @@ import { isIteratorLambda, markIteratorMethodCtx } from "../lower-iterables.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { isStreamUndefCallExpr } from "../server/http-req.js";
-import { lowerVoidTernaryStatement } from "../stmts/expr-statement.js";
+import { takesGiven } from "../thenables/given-value.js";
+import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
-import type { ParamShape } from "./params.js";
+import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
+import { isThenableMethod } from "../thenables/literal.js";
 
 /** Signature checks + param shapes + IR func type for any lambda-like
    * node. The func type's params are the ABI types, so a lambda with
@@ -29,7 +31,7 @@ import { appendImplicitUndefinedReturn } from "./signatures.js";
     ) {
       L.unsupported("SC1071", node, "async generators (async function*)");
     }
-    if (node.typeParameters) {
+    if (node.typeParameters && !isThenableMethod(node)) {
       // Generic function-like forms monomorphize only where a static home
       // exists: top-level generic function declarations, generic methods
       // (class and object-literal), and module-scope never-reassigned
@@ -146,7 +148,6 @@ import { appendImplicitUndefinedReturn } from "./signatures.js";
     const armRet = ret.kind !== "void" ? dynArmResultType(L, node) : null;
     if (armRet !== null) ret = armRet;
     const hasDynRest = shapes.some((s) => s.mode === "dynRest");
-    const hasIslandRest = shapes.some((s) => s.mode === "islandRest");
     const usesArguments =
       !hasDynRest &&
       !ts.isArrowFunction(node) &&
@@ -159,20 +160,10 @@ import { appendImplicitUndefinedReturn } from "./signatures.js";
         "'arguments' in functions with declared parameters (use a rest parameter: (...args))",
       );
     }
-    return {
-      shapes,
-      funcType: {
-        kind: "func",
-        // dynRest is EXCLUDED (the boxed thunk fills the trailing dyn
-        // array — no spelled slot); islandRest is INCLUDED (the trailing
-        // jsval param IS the engine arguments array, the REST host-call
-        // adapter's one uniform shape).
-        params: shapes.filter((s) => s.mode !== "dynRest").map((s) => s.type),
-        ret,
-        ...(hasDynRest || usesArguments || hasIslandRest ? { rest: true as const } : {}),
-        ...(hasIslandRest ? { restAbi: "jsval" as const } : {}),
-      },
-    };
+    // dynRest is EXCLUDED from the params (the boxed thunk fills the
+    // trailing dyn array — no spelled slot); islandRest and a typed rest
+    // are INCLUDED (the trailing param IS the rest array — funcTypeOfShapes).
+    return { shapes, funcType: funcTypeOfShapes(shapes, ret, usesArguments) };
   }
 
 /** Does this function's OWN body read `arguments`? Nested plain functions
@@ -348,7 +339,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
       // The VARIADIC `arguments` form (rest-marked with no declared rest
       // param): a synthetic trailing dyn-array param carries the call's
       // arguments; `arguments` reads resolve to it (identifier lowering).
-      if (funcType.rest && !shapes.some((s) => s.mode === "dynRest" || s.mode === "islandRest")) {
+      if (funcType.rest && !shapes.some((s) => s.mode === "dynRest" || s.mode === "islandRest" || s.mode === "rest")) {
         const argsLocal = L.declareHiddenLocal("%arguments", DYN);
         params.push({ localId: argsLocal.id, name: "%arguments", type: DYN });
         fnCtx.argumentsLocal = argsLocal;
@@ -384,17 +375,19 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
           if (ts.isVoidExpression(stripped)) {
             body = [L.lowerExprStatement(stripped)];
           } else if (voidTernary) {
-            body = [voidTernary];
+            body = [returned(voidTernary)];
           } else {
             let value = L.lowerExpr(bodyExpr);
+            const delegated = L.resolvedByThenable(bodyExpr, value);
             // `async (): Promise<void> => p`: the function's promise is
             // RESOLVED with p, so it adopts p (Lowerer.adoptPromise) —
             // dropping the value would settle before p does.
             if (isAsync && value.type.kind === "promise") value = L.adoptPromise(value);
-            body = value.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }];
+            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : value.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
           }
         } else {
           let value = L.lowerExpr(bodyExpr);
+          const delegated = L.resolvedByThenable(bodyExpr, value);
           // An async concise body whose value is itself a promise
           // (`async () => p`): the async machinery RESOLVES the returned
           // thenable into the function's own promise — lowerReturnValue's
@@ -403,7 +396,9 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             value = L.adoptPromise(value);
           }
           body =
-            value.type.kind === "void" && L.wrappedUndefined(bodyReturn, locOf(node.body!))
+            delegated !== null
+              ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }]
+              : value.type.kind === "void" && !takesGiven(L, bodyReturn) && L.wrappedUndefined(bodyReturn, locOf(node.body!))
               ? [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }]
               : [
                   {
@@ -471,7 +466,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
       // closure-signature check trips (SC9001). Island rest types SPELL
       // their trailing engine-array param, so funcType.params already
       // covers those.
-      if (funcType.rest === true && funcType.restAbi !== "jsval") {
+      if (hidesRest(funcType)) {
         params.push({ localId: "%pfrest", name: "%pfrest", type: DYN });
       }
       const lifted: IrFunction = {

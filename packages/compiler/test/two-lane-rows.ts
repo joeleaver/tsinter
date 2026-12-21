@@ -30,6 +30,8 @@ export interface Row {
   fence?: { text: RegExp; stdout: string };
   /** The build stops with a diagnostic matching this. */
   refuses?: RegExp;
+  /** With refuses: what the diagnostics' messages must say. */
+  refusesText?: RegExp;
   /** With refuses: what each diagnostic's message must match. */
   refusesWith?: RegExp;
   /** Built in narrowing assert mode (CompileOptions.narrowingAssert). */
@@ -79,6 +81,7 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
   if (row.refuses !== undefined) {
     expect(res.ok).toBe(false);
     expect(res.ok ? "" : res.diagnostics.map((d) => d.code).join(" ")).toMatch(row.refuses);
+    if (row.refusesText !== undefined) expect(res.ok ? "" : res.diagnostics.map((d) => d.message).join("\n")).toMatch(row.refusesText);
     if (row.refusesWith !== undefined) for (const d of res.ok ? [] : res.diagnostics) expect(d.message).toMatch(row.refusesWith);
     return;
   }

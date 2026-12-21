@@ -33,6 +33,8 @@ async function nativeRun(id: string, file: string, dynamic = false): Promise<Out
 }
 
 const SC1100 = (t: string): string => `tsinter: unsupported: ${t} [SC1100]\n`;
+const ARRAY_KEY_WRITE = (index: string): string =>
+  `tsinter: unsupported: an array element write at index ${index} (negative, fractional or past this compiler's array limit of 2^31 - 2; Node accepts it, as a named property or an element — SEMANTICS.md S122) [SC1090]\n`;
 const PLUS_NAN = (line: number): RegExp => new RegExp(`^tsinter: unsupported: .*\\[SC1090 at <ROW>:${line}\\]\\n$`);
 
 interface Row {
@@ -1670,6 +1672,41 @@ function rep(s, c) { return s.repeat(c); }
 t(() => rep("a", -1)); t(() => rep("a", "x")); t(() => rep("a", "3")); t(() => rep("a", Infinity)); t(() => rep("ab", 2 ** 30));
 t(() => rep("a", null)); t(() => rep("a", undefined)); t(() => rep("a", true));
 t(() => "a".repeat("x")); t(() => "a".repeat("2"));`,
+  },
+  {
+    // GH #726: a plain array write at a negative, fractional or too-large
+    // index is a named property (or, up to 2^32 - 2, an element) in Node,
+    // which the array's typed storage cannot hold: a named stop (S122), not a trap or a lost write. The
+    // valid-index path pays one combined compare.
+    id: "gh726-negative-index-write",
+    ext: "ts",
+    src: `const a: number[] = [1, 2];
+const i = Number(process.argv.length > 99 ? "0" : "-1");
+console.log(String(a[i]), String(a[1.5]));
+a[i + 1] = 7;
+a[i] = 5;
+console.log("after", a[i]);`,
+    fence: { stdout: "undefined undefined\n", stderr: ARRAY_KEY_WRITE("-1") },
+  },
+  {
+    id: "gh726-fractional-index-compound",
+    ext: "ts",
+    src: `const a: number[] = [1, 2];
+const k = process.argv.length > 99 ? 0 : 1.5;
+a[k - 0.5] += 10;
+console.log(a.join(","));
+a[k] += 1;
+console.log("after", a[k]);`,
+    fence: { stdout: "1,12\n", stderr: ARRAY_KEY_WRITE("1.5") },
+  },
+  {
+    id: "gh726-huge-index-write",
+    ext: "ts",
+    src: `const a: string[] = [];
+const big = process.argv.length > 99 ? 0 : 2 ** 32;
+a[big] = "x";
+console.log("after", a.length);`,
+    fence: { stdout: "", stderr: ARRAY_KEY_WRITE("4294967296") },
   },
 ];
 

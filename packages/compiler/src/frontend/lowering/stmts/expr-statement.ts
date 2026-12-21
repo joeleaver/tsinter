@@ -21,6 +21,7 @@ import { lowerProcessExitCodeWrite } from "../builtins/process-properties.js";
 import { boundTargetParts, abstractPropertyDeclOf } from "../exprs/dispatch.js";
 import { probeLower } from "../exprs/probes.js";
 import { symbolFieldInfo } from "../exprs/field-target.js";
+import { elementUpdateTarget, lowerElementUpdateStmt } from "../exprs/element-update.js";
 import { lowerArrayLengthWrite } from "../stdlib-members/array-length-fill.js";
 import { canonicalBuiltinModule, isRelativeSpecifier, stubBuiltinModuleOf } from "../../shared.js";
 import { probeNodeRequireRefusal } from "../../npm.js";
@@ -59,6 +60,14 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
     const arm = (e: ts.Expression): IrStmt[] => [lowerExprStatement(L, e)];
     if (cond.kind === "boolLit") return { kind: "block", body: arm(cond.value ? expr.whenTrue : expr.whenFalse), loc: locOf(expr) };
     return { kind: "if", cond, then: arm(expr.whenTrue), else_: arm(expr.whenFalse), loc: locOf(expr) };
+  }
+
+  /** Such a statement as the function's result: its arms give their values
+   * (exprStmt's `gives`). */
+  export function returned(s: IrStmt): IrStmt {
+    if (s.kind === "exprStmt") return { ...s, gives: true };
+    if (s.kind === "if") return { ...s, then: s.then.map(returned), else_: s.else_?.map(returned) ?? null };
+    return s.kind === "block" && s.body.length === 1 ? { ...s, body: s.body.map(returned) } : s;
   }
 
   /** Expression-position statements: assignments, calls. Shared with
@@ -508,6 +517,8 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
         if (!ts.isIdentifier(expr.left)) {
           const viaMember = lowerMemberNullishAssign(L, expr);
           if (viaMember) return viaMember;
+          // GH #726: an element the pure-chain form above does not take.
+          if (elementUpdateTarget(expr) !== null) return lowerElementUpdateStmt(L, expr);
           L.unsupported(
             "SC1090",
             expr.left,
@@ -565,7 +576,8 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
           if (symbolFieldInfo(L, expr.left)) {
             return L.lowerFieldCompound(expr.left, compound, expr.right, locOf(expr));
           }
-          L.unsupported("SC1090", expr.left, "compound array-element assignment (a[i] += v)");
+          // GH #726: every other element target (exprs/element-update.ts).
+          return lowerElementUpdateStmt(L, expr);
         }
         if (ts.isPropertyAccessExpression(expr.left)) {
           // `N.x += v` — the namespace-qualified spelling of a module-
@@ -591,7 +603,9 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
         opKind >= ts.SyntaxKind.FirstCompoundAssignment &&
         opKind <= ts.SyntaxKind.LastCompoundAssignment
       ) {
-        // Everything else is covered above; what remains is &&= and ||=.
+        // Everything else is covered above; what remains is &&= and ||=:
+        // on an element, the update lowering (GH #726).
+        if (elementUpdateTarget(expr) !== null) return lowerElementUpdateStmt(L, expr);
         L.unsupported("SC1090", expr, "logical assignment (&&=, ||=) — write the if out");
       }
     }
@@ -627,6 +641,8 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
           locOf(expr),
         );
       }
+      // GH #726: `a[i]++` / `--a[i]` (exprs/element-update.ts).
+      if (elementUpdateTarget(expr) !== null) return lowerElementUpdateStmt(L, expr);
       if (!ts.isIdentifier(expr.operand)) {
         L.unsupported("SC1090", expr.operand, "increment/decrement of non-variables");
       }
