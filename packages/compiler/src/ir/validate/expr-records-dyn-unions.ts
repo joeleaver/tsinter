@@ -10,6 +10,7 @@ import {
   typeEquals,
   typeKey,
 } from "../nodes.js";
+import { keyedReadSurface } from "../keyed-read-surface.js";
 import { litHolesProblem } from "../lit-holes.js";
 import type { CheckCx } from "./context.js";
 
@@ -92,20 +93,12 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         if (shape.tuple) err(`recordKeyGet on tuple shape ${e.shapeId}`, e.loc);
         expectType(e.obj, { kind: "record", shapeId: e.shapeId }, "recordKeyGet receiver");
         expectType(e.key, STRING, "recordKeyGet key");
-        // Every reachable value must SURFACE as the result type: identity,
-        // an arm of a union result, a union every arm of which is one (a
-        // re-tag: a union index value read at its undefined-armed type,
-        // GH #773), or (dyn results) a dyn conversion — the frontend's
-        // recordKeyResultOk mirror. overflowOnly reads (a literal key
+        // Every reachable value must SURFACE as the result type — the one
+        // rule the frontend's recordKeyResultOk and the emitter also ask
+        // (keyed-read-surface.ts). overflowOnly reads (a literal key
         // naming no declared field) skip the declared check and require
         // the overflow to exist.
-        const resultArms = e.type.kind === "union" ? unions.get(e.type.unionId)?.arms ?? [] : [];
-        const isArm = (t: IrType): boolean => resultArms.some((a) => typeEquals(a, t));
-        const surfaces = (t: IrType): boolean =>
-          typeEquals(t, e.type) ||
-          isArm(t) ||
-          (t.kind === "union" && resultArms.length > 0 && (unions.get(t.unionId)?.arms.every(isArm) ?? false)) ||
-          e.type.kind === "dyn";
+        const surfaces = (t: IrType): boolean => keyedReadSurface(t, e.type, (id) => unions.get(id)?.arms) !== null;
         if (e.overflowOnly && !shape.indexValue) {
           err(`recordKeyGet on ${e.shapeId}: overflowOnly read of a shape without an index signature`, e.loc);
         }
