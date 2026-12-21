@@ -273,7 +273,7 @@ import { builtinEventName } from "../events/builtin-names.js";
             "chaining process listener registration (the result is void here — register each listener as its own statement)",
           );
         }
-        const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name");
+        const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name", isOff);
         const cb = dcSubscriberArg(L, call.arguments[1]!);
         const onceArg: IrExpr = { kind: "boolLit", value: member === "once", type: BOOL, loc };
         const fn: IrLibFn = event === "unhandledRejection"
@@ -292,7 +292,7 @@ import { builtinEventName } from "../events/builtin-names.js";
             "chaining process listener registration (the result is void here — register each listener as its own statement)",
           );
         }
-        const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name");
+        const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name", isOff);
         const cb = dcSubscriberArg(L, call.arguments[1]!);
         return named({
           kind: "libCall",
@@ -316,7 +316,7 @@ import { builtinEventName } from "../events/builtin-names.js";
           "chaining process listener registration (the result is void here — register each listener as its own statement)",
         );
       }
-      const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name");
+      const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name", isOff);
       let cb = L.lowerExpr(call.arguments[1]!);
       // The checked-dynamic listener (test/common's `process.on('exit',
       // runCallChecks)` — an implicit-any JS function, func(dyn)=>dyn, or

@@ -11,18 +11,33 @@
  *   - a name Node emits on some builtin emitter (nodeEventName), or one of
  *     the listener meta-events: a stop by name, since its registration
  *     would need that event's own lowering;
- *   - any other name: nothing. Node files the listener under a name no
- *     builtin emitter ever emits, so it never runs, and none of these
- *     receivers lowers anything that could see it (no listenerCount,
- *     listeners or eventNames; the one emit, a net server's, stops on any
- *     name but "connection").
+ *   - any other name: nothing, as in Node: its listener, filed under a
+ *     name no builtin emitter ever emits, never runs, and none of these
+ *     receivers lowers listenerCount, listeners or eventNames (the one
+ *     emit, a net server's, stops on any name but "connection"). One
+ *     thing still sees it: Node's listener limit. The registration past
+ *     an emitter's maxListeners for one name (10, or events'
+ *     defaultMaxListeners) emits a MaxListenersExceededWarning, which a
+ *     process 'warning' listener prints. So each kind of receiver counts
+ *     these registrations, every name and receiver of the kind together
+ *     (unknownCount), never down (an `off` neither counts nor uncounts),
+ *     and stops by name at the one that would pass the lower of 10 and
+ *     the default. The count is never below Node's own for one receiver
+ *     and name, and no receiver here can be given a limit of its own (its
+ *     setMaxListeners has no lowering), so the stop comes at or before
+ *     Node's warning. A raised default does not move it. The literal's own
+ *     registrations are not counted: they miss the warning too (GH #835).
+ * Reading `process.stdin` has no operation of its own anywhere in the
+ * compiler, so a guarded `process.stdin.on` evaluates none before the
+ * name; what Node's getter does to the descriptor (a pipe turns
+ * non-blocking) is missing from every use of it, whatever the name.
  * A proven name keeps the site's code, and its bytes. */
 import type * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { BOOL, STRING, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, F64, STRING, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { ARG_S162, evaluatedArg, literalArgOf } from "../exprs/literal-arg.js";
-import { elseStop, keyIs, strIs } from "../exprs/literal-key.js";
+import { elseStop, keyIs } from "../exprs/literal-key.js";
 import { rebindArgs } from "./shared.js";
 
 /** Every event name Node's own code emits on the builtin emitters these
@@ -60,30 +75,61 @@ export const NODE_EVENT_NAMES: readonly string[] = [
   "change", "changed", "empty", "event", "reset", "stop", "write",
 ];
 
+/** The list, joined by commas (no name holds one), as one string. */
+const JOINED = `,${NODE_EVENT_NAMES.join(",")},`;
+
 /** Does the name `k` (a string) name an event Node emits (NODE_EVENT_NAMES,
- * or "SIG…")? One function for the whole program. */
+ * or "SIG…")? One function for the whole program: `k` starts "SIG", or
+ * holds no comma and, between commas, is in the joined list. */
 function nodeEventName(L: Lowerer, k: IrExpr, loc: SrcLoc): IrExpr {
   let callee = L.keyStops.get("\0nodeEvent");
   if (callee === undefined) {
     callee = `%event.node.${L.keyStops.size}`;
     L.keyStops.set("\0nodeEvent", callee);
     const q: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
-    const yes: IrStmt = { kind: "return", value: { kind: "boolLit", value: true, type: BOOL, loc }, loc };
-    const sig: IrExpr = {
-      kind: "strIntrinsic", method: "startsWith", receiver: q,
-      args: [{ kind: "strLit", value: "SIG", type: STRING, loc }], type: BOOL, loc,
-    };
+    const str = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
+    const has = (receiver: IrExpr, s: IrExpr, method: "startsWith" | "includes"): IrExpr =>
+      ({ kind: "strIntrinsic", method, receiver, args: [s], type: BOOL, loc });
+    const and = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc });
+    const cat = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "strConcat", left, right, type: STRING, loc });
+    const listed = and(
+      { kind: "unary", op: "!", operand: has(q, str(","), "includes"), type: BOOL, loc },
+      has(str(JOINED), cat(cat(str(","), q), str(",")), "includes"),
+    );
     L.liftedFns.push({
       name: callee, params: [{ localId: "k.0", name: "k", type: STRING }], returnType: BOOL,
       locals: [{ id: "k.0", name: "k", type: STRING, mutable: false }], loc,
-      // One test and return per name: fewer bytes than one `||` chain.
-      body: [
-        ...NODE_EVENT_NAMES.map((n): IrStmt => ({ kind: "if", cond: strIs(q, n, loc), then: [yes], else_: null, loc })),
-        { kind: "return", value: sig, loc },
-      ],
+      body: [{ kind: "return", value: { kind: "logical", op: "||", left: has(q, str("SIG"), "startsWith"), right: listed, type: BOOL, loc }, loc }],
     });
   }
   return { kind: "call", callee, args: [k], type: BOOL, loc };
+}
+
+/** The statements counting one registration under a name no builtin
+ * emits on a receiver of the kind `what` names, and stopping by name at
+ * the one Node's listener limit would warn of (the header). */
+function unknownCount(L: Lowerer, what: string, loc: SrcLoc): IrStmt[] {
+  const id = `%g.%eventUnknown.${what}`;
+  if (!L.globalsList.some((g) => g.id === id)) L.globalsList.push({ id, name: `%eventUnknown.${what}`, type: F64, mutable: true });
+  const n = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+  const g: IrExpr = { kind: "varRef", localId: id, type: F64, loc };
+  const cmp = (op: "<=" | "===", left: IrExpr, right: IrExpr): IrExpr => ({ kind: "bin", op, left, right, type: BOOL, loc });
+  const or = (left: IrExpr, right: IrExpr): IrExpr => ({ kind: "logical", op: "||", left, right, type: BOOL, loc });
+  const d = L.declareHiddenLocal("%event.max", F64);
+  const dRef: IrExpr = { kind: "varRef", localId: d.id, type: F64, loc };
+  // Node warns once a name's count passes a nonzero maxListeners.
+  const within: IrExpr = {
+    kind: "logical", op: "&&", left: cmp("<=", g, n(10)), right: or(cmp("===", dRef, n(0)), cmp("<=", g, dRef)), type: BOOL, loc,
+  };
+  return [
+    { kind: "assign", localId: id, value: { kind: "bin", op: "+", left: g, right: n(1), type: F64, loc }, loc },
+    { kind: "varDecl", localId: d.id, init: { kind: "libCall", fn: "emitter.getDefaultMax", args: [], type: F64, loc }, loc },
+    {
+      kind: "exprStmt",
+      expr: elseStop(L, within, `${what} that no builtin emits, registered past Node's listener limit (10, or events' defaultMaxListeners) on one kind of emitter, where Node warns MaxListenersExceededWarning`, loc, ARG_S162),
+      loc,
+    },
+  ];
 }
 
 /** The wrapper for a builtin emitter site's lowered registration: the
@@ -92,8 +138,9 @@ function nodeEventName(L: Lowerer, k: IrExpr, loc: SrcLoc): IrExpr {
  * of the header. `leading` counts the call's arguments Node evaluates
  * before the name (1, the receiver; 0 for `process`). `what` names the
  * name in the stop ("a child process event name"). The wrapped call is
- * a statement's (every such site lowers in statement position only). */
-export function builtinEventName(L: Lowerer, arg: ts.Expression, event: string | null, leading: number, what: string): (call: IrExpr) => IrExpr {
+ * a statement's (every such site lowers in statement position only).
+ * `removes` marks a removal (`process.off`), which counts nothing. */
+export function builtinEventName(L: Lowerer, arg: ts.Expression, event: string | null, leading: number, what: string, removes = false): (call: IrExpr) => IrExpr {
   if (event === null || literalArgOf(L, arg).proven) return (call) => call;
   const loc = locOf(arg);
   const name = evaluatedArg(L, arg);
@@ -105,7 +152,10 @@ export function builtinEventName(L: Lowerer, arg: ts.Expression, event: string |
       kind: "if",
       cond: keyIs(name.value, event, loc),
       then: [{ kind: "exprStmt", expr: rebound, loc: call.loc }],
-      else_: [{ kind: "exprStmt", expr: elseStop(L, other, `${what} whose value is not '${event}'`, loc, ARG_S162), loc }],
+      else_: [
+        { kind: "exprStmt", expr: elseStop(L, other, `${what} whose value is not '${event}'`, loc, ARG_S162), loc },
+        ...(removes ? [] : unknownCount(L, what, loc)),
+      ],
       loc,
     });
     return { kind: "seqExpr", stmts, result: { kind: "boolLit", value: true, type: BOOL, loc }, type: BOOL, loc };

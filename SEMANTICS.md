@@ -15377,9 +15377,20 @@ really differs from the literal and the tier cannot give Node's answer:
    before the listener, and then: the literal registers as before; a
    name no builtin emitter emits (`NODE_EVENT_NAMES`: every name Node
    24's own code emits, the listener meta-events, and any name starting
-   `SIG`) registers nothing, which is Node's answer, since a listener
-   under such a name never runs and none of these receivers lowers
-   `listenerCount`, `listeners` or `eventNames`; any other name stops
+   `SIG`) registers nothing, since a listener under such a name never
+   runs and none of these receivers lowers `listenerCount`, `listeners`
+   or `eventNames`. Node's listener limit still sees it: the eleventh
+   listener under one name emits a `MaxListenersExceededWarning`, which
+   a `process.on('warning', …)` listener prints. So these registrations
+   are counted, all names and receivers of one kind of emitter together
+   and `off` never lowering the count, and the one past 10 (or past
+   `events`' default limit, where that is lower and not 0) stops by name
+   ("a process event name that no builtin emits, registered past Node's
+   listener limit (10, or events' defaultMaxListeners) on one kind of
+   emitter, where Node warns MaxListenersExceededWarning"). The stop may
+   come where Node does not warn (names or receivers that differ, a
+   listener removed, a raised limit), never after Node warns. Any other
+   name stops
    ("a child process event name whose value is not 'exit'", and so "a
    process event name", "a stdin event name", "a child stream event
    name", "a readline event name", "a dgram socket event name", "an
@@ -15441,8 +15452,10 @@ each builtin receiver kind, a name holding its literal and one holding a
 name Node never emits, each matching Node, and a name holding another
 event's name stopping at its line, with a signal and a meta-event for
 `process`, a net server's `emit`, the evaluation order of the receiver,
-the name and the listener, and proven names compiling to the literal's
-bytes).
+the name and the listener, ten registrations under names nothing emits
+running and the eleventh stopping on `process`, a child process and a
+dgram socket, the same under a lowered and a raised default limit, and
+proven names compiling to the literal's bytes).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 

@@ -11,6 +11,10 @@
  *           meta-event, or a signal) stops by name, after Node's prefix,
  *           having evaluated the receiver, the name and the listener once
  *           in Node's order;
+ *   limit   a name no builtin emits, registered on one kind of emitter
+ *           past Node's listener limit (10, or a lowered
+ *           defaultMaxListeners), stops by name where Node warns
+ *           MaxListenersExceededWarning; ten registrations run (`right`);
  *   bytes   names the text proves keep develop's code: the same binary as
  *           the literal, and an unproven one does not.
  * An http2 session's or stream's `on` and a net server's `emit` are
@@ -97,6 +101,14 @@ s.listen(0, () => {
   r.on(stale('error', 'err'), (e: Error) => console.log('never', e.message));
   r.end('hello');
 });` },
+  // ten registrations under names nothing emits, within Node's limit: no warning, nothing stops
+  { id: "limit-ten", src: `${DGRAM}\n${STALE}\nprocess.on('warning', (w: Error) => console.log('warning:', w.name));
+const f = (): void => console.log('never');
+for (let i = 0; i < 10; i++) process.on(stale('exit', 'foo'), f);
+const s = dgram.createSocket('udp4');
+for (let i = 0; i < 10; i++) s.on(stale('close', 'zz'), f);
+s.close();
+console.log('main');` },
 ];
 
 /** The stop's text, for the line of `src` marked `/*stop*\/`. */
@@ -181,6 +193,50 @@ process.on((console.log('name'), stale('exit', 'nosuch')), f());
 process.on((console.log('name'), stale('exit', 'message')), f()); /*stop*/` },
 ];
 
+/** The listener-limit stop's text, for the line marked `/*stop*\/`. */
+function limitOf(src: string, what: string): RegExp {
+  const line = src.split("\n").findIndex((l) => l.includes("/*stop*/")) + 1;
+  return new RegExp(`^tsinter: unsupported: ${what} that no builtin emits, registered past Node's listener limit \\(10, or events' defaultMaxListeners\\) on one kind of emitter, where Node warns MaxListenersExceededWarning \\(the argument's type names one value, but the program holds another — SEMANTICS\\.md S162\\) \\[SC1090 at [^\\]]*main\\.ts:${line}\\]$`);
+}
+
+/** events' defaultMaxListeners, set from a JavaScript module (the
+ * TypeScript surface types it read-only). */
+const LIM = (n: number): Pick<Row, "files" | "tsconfig"> => ({
+  tsconfig: `{ "compilerOptions": { "strict": true, "allowJs": true, "module": "nodenext", "target": "es2022" } }`,
+  files: { "lim.js": `import { EventEmitter } from "node:events";\nEventEmitter.setMaxListeners(${n});\n` },
+});
+const WARN = `process.on('warning', (w: Error) => console.log('warning:', w.name));\nconst f = (): void => console.log('never');`;
+
+const LIMITS: { id: string; src: string; stdout: string; what: string; lanes?: Lane[]; lim?: number }[] = [
+  { id: "process", what: "a process event name", stdout: "before\n", src: `${STALE}\n${WARN}
+console.log('before');
+for (let i = 0; i < 11; i++) process.on(stale('exit', 'foo'), f); /*stop*/
+console.log('main');` },
+  // once counts too; off neither counts nor uncounts
+  { id: "process-once", what: "a process event name", stdout: "before\n", src: `${STALE}\n${WARN}
+for (let i = 0; i < 5; i++) { process.on(stale('SIGINT', 'foo'), f); process.off(stale('SIGINT', 'foo'), f); }
+console.log('before');
+for (let i = 0; i < 6; i++) process.once(stale('exit', 'foo'), f); /*stop*/` },
+  { id: "child", lanes: NATIVE, what: "a child process event name", stdout: "before\n", src: `${CP}\n${STALE}\n${WARN}
+const c = spawn('true', [], { stdio: 'ignore' }); console.log('before');
+for (let i = 0; i < 11; i++) c.on(stale('exit', 'zzz'), f); /*stop*/
+c.on('exit', (code: number | null) => console.log('exit', code));` },
+  { id: "dgram", what: "a dgram socket event name", stdout: "before\n", src: `${DGRAM}\n${STALE}\n${WARN}
+const s = dgram.createSocket('udp4'); console.log('before');
+for (let i = 0; i < 11; i++) s.on(stale('close', 'zz'), f); /*stop*/
+s.close();` },
+  // a lowered default: Node warns at the third
+  { id: "lowered", lim: 2, what: "a process event name", stdout: "before\n", src: `import './lim.js';\n${STALE}\n${WARN}
+console.log('before');
+for (let i = 0; i < 3; i++) process.on(stale('exit', 'foo'), f); /*stop*/
+console.log('main');` },
+  // a raised default: Node would not warn at the eleventh; the count stops at 10 regardless
+  { id: "raised", lim: 20, what: "a process event name", stdout: "before\n", src: `import './lim.js';\n${STALE}\n${WARN}
+console.log('before');
+for (let i = 0; i < 11; i++) process.on(stale('exit', 'foo'), f); /*stop*/
+console.log('main');` },
+];
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   for (const overlay of [false, true]) {
     const on = (r: Row): Row => (overlay ? { ...r, narrowingOverlay: true } : r);
@@ -188,6 +244,10 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       for (const r of RIGHT.filter((x) => (x.lanes ?? [backend]).includes(backend))) test(`right: ${r.id}`, () => check(on({ id: `be-${r.id}`, src: r.src }), backend), 120_000);
       for (const r of STOPS.filter((x) => (x.lanes ?? [backend]).includes(backend))) {
         test(`stop: ${r.id}`, () => check(on({ id: `be-stop-${r.id}`, src: r.src, fence: { text: stopOf(r.src, r.what, r.lit), stdout: r.stdout } }), backend), 120_000);
+      }
+      for (const r of LIMITS.filter((x) => (x.lanes ?? [backend]).includes(backend))) {
+        const lim = r.lim === undefined ? {} : LIM(r.lim);
+        test(`limit: ${r.id}`, () => check(on({ id: `be-limit-${r.id}`, src: r.src, ...lim, fence: { text: limitOf(r.src, r.what), stdout: r.stdout } }), backend), 120_000);
       }
     });
   }
