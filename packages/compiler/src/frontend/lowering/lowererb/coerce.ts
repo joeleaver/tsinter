@@ -6,6 +6,7 @@ import { getterRecordIntoDynamic } from "../lower-dts.js";
 import { classFuncBox, classLiftIn, classViewOf, viewableClass } from "../class-views.js";
 import { dynExitToClassSlot, entersAsClassView } from "../dyn-class-exit.js";
 import { funcUnionExit } from "../unit-arm-exit.js";
+import { isUnitSeq, sinkIntoUnitSeq } from "../unit-values.js";
 import {
   type IrExpr,
   type IrType,
@@ -38,6 +39,9 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwCoercePart = {
   coerceToExpected(expr0: IrExpr, expected: IrType): IrExpr {
+    // GH #163: a unit value with effects (`(log(), undefined)`) converts
+    // as its unit literal does, after its statements (unit-values.ts).
+    if (isUnitSeq(expr0)) return sinkIntoUnitSeq(expr0, (unit) => this.coerceToExpected(unit, expected));
     const asserted = intoNullSlot(this, expr0, expected, (value) => this.coerceToExpected(value, expected));
     if (asserted !== null) return asserted;
     // S125 A4: a declared function crossing into a dynamic slot boxes its
@@ -113,8 +117,9 @@ export const lwCoercePart = {
       if (live !== null) return live;
     }
     if (expected.kind === "jsval" && expr.type.kind !== "jsval") {
-      // Bare unit literals: the engine's own undefined/null (units have no
-      // other producers, so dropping the operand loses nothing).
+      // Bare unit literals: the engine's own undefined/null (a unit with
+      // effects was sunk into its sequence above, so the operand here is
+      // the literal and dropping it loses nothing).
       if (isUnitType(expr.type)) {
         return { kind: "jsOp", op: expr.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: expr.loc };
       }

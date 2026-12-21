@@ -65,7 +65,8 @@
  * unobservable and they are skipped. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, F64, IrExpr, IrGlobal, IrLocal, IrStmt, IrType, SrcLoc, VOID, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrGlobal, IrLocal, IrStmt, IrType, SrcLoc, VOID, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { unitEffects } from "./unit-values.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { iteratorChannelsOf, stdlibTypeName } from "../types/iterator-slot.js";
@@ -219,7 +220,8 @@ function literalIterator(L: Lowerer, lit: ts.ObjectLiteralExpression, genT: GenT
     } else if (!isFnLiteral(value)) {
       // Never read through the protocol, but its initializer runs.
       const v = L.lowerExpr(value as ts.Expression);
-      if (v.kind !== "unitLit") stmts.push({ kind: "exprStmt", expr: v, loc: locOf(value) });
+      if (isUnitType(v.type)) stmts.push(...unitEffects(v, locOf(value)));
+      else stmts.push({ kind: "exprStmt", expr: v, loc: locOf(value) });
     }
   }
   const next = slots.get("next");

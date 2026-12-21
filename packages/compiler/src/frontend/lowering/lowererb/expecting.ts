@@ -14,12 +14,14 @@ import {
   type SrcLoc,
   canConvertToDyn,
   DYN,
+  isUnitType,
   JSVAL,
   typeEquals,
   VOID,
   typeKey,
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
+import { isUnitSeq, sinkIntoUnitSeq, unitEffects, unitLitOf } from "../unit-values.js";
 import { isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../../types/type-queries.js";
 import {
   exitIsConsumedCopy,
@@ -333,10 +335,15 @@ export const lwExpectingPart = {
   intoIndexValueSlot(this: Lowerer, value: IrExpr, indexValue: IrType, node: ts.Node): IrExpr {
     if (indexValue.kind !== "dyn") return this.coerceInto(node, value, indexValue);
     if (value.type.kind === "dyn") return value;
-    // Bare `undefined`/`null` literals store the dyn unit values (JS keeps
-    // the key; JSON.stringify drops an undefined-valued one, like Node).
+    // `undefined`/`null` literals store the dyn unit values (JS keeps the
+    // key; JSON.stringify drops an undefined-valued one, like Node); one
+    // reached through a comma expression (`(f(), undefined)`, GH #163)
+    // stores it after the sequence's statements.
     if (value.kind === "unitLit") {
       return { kind: "dynFrom", value, type: DYN, loc: value.loc };
+    }
+    if (isUnitSeq(value) && unitLitOf(value) !== null) {
+      return sinkIntoUnitSeq(value, (unit) => ({ kind: "dynFrom", value: unit, type: DYN, loc: unit.loc }));
     }
     // An ISLAND ('any') value: the by-reference jsval→dyn wrap — the same
     // edge coerceToExpected converts (dyn slots accept engine values).
@@ -460,7 +467,13 @@ export const lwExpectingPart = {
       const delegated = this.resolvedByThenable(node, e);
       if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
-      if (e.kind === "unitLit") return { kind: "return", value: null, loc };
+      // A unit has no value to drop; one with effects (`return (f(),
+      // undefined)`, GH #163) runs them first.
+      if (isUnitType(e.type)) {
+        const effects = unitEffects(e, loc);
+        const bare: IrStmt = { kind: "return", value: null, loc };
+        return effects.length === 0 ? bare : { kind: "block", body: [...effects, bare], loc };
+      }
       if (e.type.kind === "void") return { kind: "return", value: e, loc };
       return {
         kind: "block",
