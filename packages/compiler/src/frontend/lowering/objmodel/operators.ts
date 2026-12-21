@@ -6,7 +6,7 @@ import { boxFactsOf, fnProtoOfValueNode } from "../fn-box-facts.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, JSVAL, STRING, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { v8CallSpelling } from "../calls/v8-spelling.js";
+import { calleeNameOf } from "../calls/call-printer.js";
 import { lowerDynChainDelete } from "../exprs/dyn-chain.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { typedErrorAsJsval } from "../typed-error-dyn.js";
@@ -148,14 +148,14 @@ export function lowerObjModelNew(L: Lowerer, expr: ts.NewExpression): IrExpr | n
   const args = expr.arguments ?? [];
   if (args.some((a) => ts.isSpreadElement(a))) return null;
   const loc = locOf(expr);
-  const spelling = v8CallSpelling(expr.expression);
+  const spelling = calleeNameOf(L, expr.expression);
   if (fnProtoOfValueNode(L, expr.expression) === 2) {
     // An arrow, method or async function: Node evaluates the callee and
     // the arguments, then throws its TypeError.
     const stmts: IrStmt[] = [expr.expression, ...args].map((a) => ({ kind: "exprStmt", expr: L.lowerExpr(a), loc: locOf(a) }) as IrStmt);
-    return { kind: "seqExpr", stmts, result: nodeThrowExpr(1, "", `${spelling ?? "value"} is not a constructor`, JSVAL, loc), type: JSVAL, loc } as IrExpr;
+    return { kind: "seqExpr", stmts, result: nodeThrowExpr(1, "", `${spelling} is not a constructor`, JSVAL, loc), type: JSVAL, loc } as IrExpr;
   }
-  return { kind: "jsOp", op: "construct", args: [js(L, expr.expression), ...args.map((a) => js(L, a))], type: JSVAL, loc, ...(spelling !== undefined ? { spelling } : {}) } as IrExpr;
+  return { kind: "jsOp", op: "construct", args: [js(L, expr.expression), ...args.map((a) => js(L, a))], type: JSVAL, loc, spelling } as IrExpr;
 }
 
 /** The keys a for-in over a dynamic value visits (a fresh dynamic array),

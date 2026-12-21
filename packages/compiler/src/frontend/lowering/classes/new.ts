@@ -11,7 +11,7 @@ import { PoisonError } from "../lower-errors.js";
 import { own } from "../own.js";
 import { isIntlDtfNew, lowerIntlDtfNew } from "../lower-intl-dtf.js";
 import { IrExpr, JSVAL } from "../../../ir/nodes.js";
-import { v8CallSpelling } from "../calls/v8-spelling.js";
+import { calleeNameOf } from "../calls/call-printer.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { requiresDynamicPackageDiag } from "../../../diagnostics/registry/dynamic.js";
 import { lowerHttpAgentNew, lowerHttpServerNew } from "../server/http-server.js";
@@ -53,8 +53,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
       const callee = L.lowerExpr(expr.expression);
       const args = (expr.arguments ?? []).map((a) => L.jsvalIn(L.lowerExpr(a), a));
       // "<x> is not a constructor" names the callee as V8 does.
-      const spelling = v8CallSpelling(expr.expression);
-      return { kind: "jsOp", op: "construct", args: [callee, ...args], type: JSVAL, loc, ...(spelling !== undefined ? { spelling } : {}) };
+      return { kind: "jsOp", op: "construct", args: [callee, ...args], type: JSVAL, loc, spelling: calleeNameOf(L, expr.expression) };
     }
     // `new events.EventEmitter()` — the namespace-member (and CJS
     // `require('events').EventEmitter`) construction form: the property's

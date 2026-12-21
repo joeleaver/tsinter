@@ -38,7 +38,7 @@ const ref = (id: string, type: IrType, loc: SrcLoc): IrExpr => ({ kind: "varRef"
  * prototypes calls that literal's method, as Node's lookup does, or, where
  * that method's signature is not P's (sig null), stops by name at the
  * call site (`site`). With `unrendered` (a call site whose receiver V8's
- * spelling is not rendered: v8MemberSpelling), the miss stops by name
+ * spelling is not printed: v8Callee), the miss stops by name
  * there instead, as S043's unrendered sources do, rather than name the
  * receiver wrongly. A helper that stops by name is the site's own. */
 export function protoCheckedCallee(

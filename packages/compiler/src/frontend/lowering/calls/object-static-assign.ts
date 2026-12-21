@@ -16,11 +16,12 @@ import {
 import { locOf } from "../../program.js";
 import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
 import { evaluateArgsFirst, droppableStatic } from "../exprs/operands.js";
+import { noteAssignedOrder } from "../exprs/object-literal-order.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { recordAssignHelper, lowerObjectAssignHybrid, assignSourceDyn } from "./object-static-helpers.js";
-import { v8SpreadSpelling } from "./v8-spelling.js";
+import { v8Source } from "./call-printer.js";
 
 // Object.assign: the forms below, tried in order; null keeps the spread
 // hint (stdlibMemberFence).
@@ -76,6 +77,7 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
       const target = asDynOperand(L.lowerExpr(call.arguments[0]!));
       const source = assignSourceDyn(L, asDynOperand(L.lowerExpr(call.arguments[1]!)), call.arguments[1]!);
       if (target.type.kind === "dyn" && source.type.kind === "dyn") {
+        noteAssignedOrder(L, call);
         return { kind: "libCall", fn: "dyn.assign", args: [target, source], type: DYN, loc };
       }
     }
@@ -227,7 +229,7 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
                 ? {
                     kind: "libCall",
                     fn: "dyn.packPushSpread",
-                    args: [pRef(), src, { kind: "strLit", value: v8SpreadSpelling(srcNode.getText()), type: STRING, loc: argLoc }],
+                    args: [pRef(), src, { kind: "strLit", value: v8Source(srcNode) ?? "", type: STRING, loc: argLoc }],
                     type: VOID,
                     loc: argLoc,
                   }
@@ -237,6 +239,7 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
           });
         }
         if (ok) {
+          noteAssignedOrder(L, call);
           return {
             kind: "seqExpr",
             stmts,

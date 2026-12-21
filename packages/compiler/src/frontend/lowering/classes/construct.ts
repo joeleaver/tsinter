@@ -4,7 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc } from "../../../ir/nodes.js";
-import { undefinedAsAbsent } from "../exprs/undef-values.js";
+import { optionalArmOf, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { inheritsBuiltinStreamCtor } from "./builtin-bases.js";
 import type { ClassInfo } from "./class-info.js";
 import { fenceDecorationThrows } from "./decorators.js";
@@ -23,8 +23,11 @@ import { fenceUnknownU8Text } from "../u8-view-text.js";
     if (args.length === 0) return { kind: "strLit", value: "", type: STRING, loc };
     const value = L.lowerExpr(args[0]!);
     // GH #102 (SEMANTICS.md S119): a message slot holding undefined is an
-    // absent message — `new Error(u).message` is "".
-    if (value.type.kind === "string") return undefinedAsAbsent(L, value, { kind: "strLit", value: "", type: STRING, loc });
+    // absent message — `new Error(u).message` is "" — as is a `string |
+    // undefined` message's undefined arm (GH #632).
+    if (value.type.kind === "string" || optionalArmOf(L, value.type)?.kind === "string") {
+      return undefinedAsAbsent(L, value, { kind: "strLit", value: "", type: STRING, loc });
+    }
     if (value.kind === "unitLit" && value.unit === "undefined") {
       return { kind: "strLit", value: "", type: STRING, loc };
     }

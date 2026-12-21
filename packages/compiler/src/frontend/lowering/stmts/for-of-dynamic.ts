@@ -3,7 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { v8ForOfMessage } from "../calls/v8-spelling.js";
+import { v8ForOfMessage } from "../calls/call-printer.js";
 import { dynWalk, lowerGuardedWalk } from "./dynamic-walk.js";
 import { lowerDestructuringAssign } from "./destructuring-assign.js";
 import { forOfVarTarget } from "./hoisting.js";

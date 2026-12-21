@@ -13,11 +13,10 @@ import {
 import { isJsSourceFile } from "../../program.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { slotTakesAbsent } from "../fn-value-arity.js";
-import { calleeSpelling } from "./call.js";
 import { omittedArgFor, type ParamShape } from "./params.js";
 import { lowerPrimitiveProtoCall } from "./proto-methods.js";
 import { lowerSpreadArgsCall, spreadNeedsRuntimeArity } from "./spread-args.js";
-import { elementCallOf, v8CallSpelling } from "./v8-spelling.js";
+import { calleeNameOf, elementCallBindsThis, v8Callee } from "./call-printer.js";
 
 /** The last forms: the element spelling of a primitive method call, then the
  * callee evaluated as a value and called through it (func values, hybrids,
@@ -72,10 +71,10 @@ export function lowerCallThroughValue(L: Lowerer, expr: ts.CallExpression, loc: 
       if (spreadServed) return spreadServed;
       L.unsupported("SC1090", expr, "spread arguments in calls through 'unknown' values");
     }
+    const calleeName = calleeNameOf(L, expr.expression);
     const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
     // GH #133: an element callee binds `this` to its receiver.
-    const { recvThis, elemSpelling } = elementCallOf(expr, callee);
-    const calleeName = elemSpelling ?? v8CallSpelling(expr.expression) ?? "value";
+    const recvThis = elementCallBindsThis(expr, callee);
     return { kind: "dynCall", callee, calleeName, args, ...(recvThis ? { recvThis: true as const } : {}), type: DYN, loc };
   }
   if (callee.type.kind !== "func") {
@@ -88,7 +87,7 @@ export function lowerCallThroughValue(L: Lowerer, expr: ts.CallExpression, loc: 
   // the runtime-arity lane below.
   if (spellsRest(callee.type) && !spreadNeedsRuntimeArity(valueCallShapes(L, callee.type), expr.arguments)) {
     const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-    const spelled = calleeSpelling(expr.expression);
+    const spelled = v8Callee(expr.expression);
     const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
     return { kind: "callValue", callee: checked, args, type: callee.type.ret, loc };
   }
@@ -113,16 +112,16 @@ export function lowerCallThroughValue(L: Lowerer, expr: ts.CallExpression, loc: 
     !expr.arguments.some((a) => ts.isSpreadElement(a)) &&
     canBoxFuncIntoDyn(callee.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))
   ) {
+    const calleeName = calleeNameOf(L, expr.expression);
     const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
-    const calleeName = v8CallSpelling(expr.expression) ?? "value";
     const boxed: IrExpr = { kind: "dynFrom", value: callee, type: DYN, loc };
     return { kind: "dynCall", callee: boxed, calleeName, args, type: DYN, loc };
   }
   const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
   // Unit U (S119 (a)): a function-typed value holding undefined, called —
-  // Node's catchable `TypeError: <f> is not a function` (V8's spelling
-  // of a plain callee; anything else meets the named fence).
-  const spelled = calleeSpelling(expr.expression);
+  // Node's catchable `TypeError: <f> is not a function`, the callee as
+  // V8 prints it (a callee it does not print meets the named fence).
+  const spelled = v8Callee(expr.expression);
   const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
   return { kind: "callValue", callee: checked, args, type: callee.type.ret, loc };
 }

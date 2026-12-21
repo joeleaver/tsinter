@@ -211,9 +211,11 @@ export const opsDynOperatorsPart = {
   },
 
   /** `%w.big.dynCmp:<op>(a, b) -> i32` — a relational operator with a
-   * BIGINT operand: against a BigInt, or a number/boolean/null/undefined
-   * operand's ToNumber (NaN false); a string operand (StringToBigInt) is
-   * fenced by name. */
+   * BIGINT operand (both ToPrimitive answers): against a BigInt; against a
+   * string, its StringToBigInt (IsLessThan steps 3–4, GH #625: text that
+   * is not a StringIntegerLiteral is undefined, every relation false);
+   * else a number/boolean/null/undefined operand's ToNumber, compared by
+   * mathematical value (NaN false). */
   bigDynCmpFn(op: string): number {
     const key = `cmp:${op}`;
     const hit = this.bigDynFns.get(key);
@@ -237,14 +239,30 @@ export const opsDynOperatorsPart = {
       c.i32Const(k);
       c.i32Eq();
     };
-    // a string operand: fenced
-    kindIs(0, DK.STR);
-    kindIs(1, DK.STR);
-    c.i32Or();
-    c.ifVoid();
-    this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, "comparing a BigInt with a string held in a dynamic value is not supported yet"), null);
-    c.unreachable();
-    c.end();
+    // a string operand (the other one is the BigInt): StringToBigInt
+    const P = 2;
+    for (const s of [0, 1]) {
+      c.localGet(s);
+      c.call(this.jsIsStrLikeHelper());
+      c.ifVoid();
+      c.localGet(s);
+      c.call(this.dyn.toStr());
+      c.call(big.fromStrOrNull());
+      c.localTee(P);
+      c.refIsNull();
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
+      if (s === 0) c.localGet(P);
+      else payload(0);
+      if (s === 0) payload(1);
+      else c.localGet(P);
+      c.call(big.cmp());
+      emitBigRel(c, rel);
+      c.return_();
+      c.end();
+    }
     kindIs(0, DK.BIGINT);
     kindIs(1, DK.BIGINT);
     c.i32And();
@@ -269,7 +287,7 @@ export const opsDynOperatorsPart = {
     c.call(this.jsToNumberHelper());
     c.call(big.cmpF64());
     emitBigRel(c, mirror[rel]!);
-    this.mb.setBody(idx, [], c.bytes());
+    this.mb.setBody(idx, [big.bigRef()], c.bytes());
     return idx;
   },
 } satisfies ThisType<Assembler> & PartMethods;

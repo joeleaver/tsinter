@@ -4,7 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, STRING, SrcLoc, canBoxFuncIntoDyn, canConvertToDyn } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import type { ParamShape } from "./params.js";
-import { v8SpreadSpelling, v8CallSpelling } from "./v8-spelling.js";
+import { calleeNameOf, v8Source } from "./call-printer.js";
 
 /** An island call result the .d.ts DECLARES as a primitive exits eagerly
  * to that static type — the member-read rule's call sibling (see the
@@ -49,7 +49,7 @@ export function islandPrimitiveExit(L: Lowerer, call: ts.CallExpression, result:
     if (!isJsSourceFile(expr.getSourceFile())) return null;
     if (!expr.arguments.some((a) => ts.isSpreadElement(a))) return null;
     if (callee.type.kind !== "dyn" && callee.type.kind !== "func" && callee.type.kind !== "jsval") return null;
-    const calleeName = v8CallSpelling(expr.expression) ?? "value";
+    const calleeName = calleeNameOf(L, expr.expression);
     // Lower every argument ONCE, in source order (the IR nests them in
     // exactly this order, so runtime evaluation order is JS's).
     const parts = expr.arguments.map((a) =>
@@ -72,7 +72,7 @@ export function islandPrimitiveExit(L: Lowerer, call: ts.CallExpression, result:
         if (p.spreadOf !== null) {
           // The spelling rides along for V8's nullish spread-call
           // TypeError ("v is not iterable (cannot read property ...)").
-          spreads.push({ arg: args.length, what: v8SpreadSpelling(p.spreadOf.getText()) });
+          spreads.push({ arg: args.length, what: v8Source(p.spreadOf) ?? "" });
           args.push(L.coerceInto(p.spreadOf, p.v, DYN));
         } else {
           args.push(L.coerceInto(p.node!, p.v, DYN));
@@ -100,8 +100,9 @@ export function islandPrimitiveExit(L: Lowerer, call: ts.CallExpression, result:
       const preArr: IrExpr = { kind: "jsOp", op: "arrLit", args: pre, type: JSVAL, loc };
       const last = parts[parts.length - 1]!;
       // The spelling rides in `name` for V8's nullish spread-call
-      // TypeError ("v is not iterable (cannot read property ...)").
-      return { kind: "jsOp", op: "callSpread", name: v8SpreadSpelling(last.spreadOf!.getText()), args: [f, preArr, last.v], type: JSVAL, loc };
+      // TypeError ("v is not iterable (cannot read property ...)"), the
+      // callee's in `spelling` for "<f> is not a function".
+      return { kind: "jsOp", op: "callSpread", name: v8Source(last.spreadOf!) ?? "", spelling: calleeName, args: [f, preArr, last.v], type: JSVAL, loc };
     }
     // No lane fits (a spread source outside both tiers, a callee neither
     // boxable nor marshalable, mixed dyn/jsval spreads): fence HERE — the
@@ -135,7 +136,6 @@ export function islandMethodSpreadCall(
   expr: ts.CallExpression,
   receiver: IrExpr,
   method: string,
-  calleeText: string,
   loc: SrcLoc,
 ): IrExpr {
   const args = expr.arguments;
@@ -151,17 +151,17 @@ export function islandMethodSpreadCall(
   const leading = args.slice(0, -1).map((a) => L.jsvalIn(L.lowerExpr(a), a));
   const spreadV = L.jsvalIn(L.lowerExpr(spread.expression), spread.expression);
   const str = (value: string): IrExpr => ({ kind: "jsMarshal", value: { kind: "strLit", value, type: STRING, loc }, type: JSVAL, loc });
-  const calleeName = v8SpreadSpelling(calleeText);
+  const calleeName = calleeNameOf(L, expr.expression);
   const result: IrExpr = {
     kind: "jsOp",
     op: "callSpread",
-    name: v8SpreadSpelling(spread.expression.getText()),
+    name: v8Source(spread.expression) ?? "",
     args: [
       receiver,
       { kind: "jsOp", op: "arrLit", args: leading, type: JSVAL, loc },
       spreadV,
       str(method),
-      str(calleeName === "" ? "value" : calleeName),
+      str(calleeName),
     ],
     type: JSVAL,
     loc,

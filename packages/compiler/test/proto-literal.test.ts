@@ -26,6 +26,24 @@ const THING = Object.freeze({
 
 const RUNS: Row[] = [
   row(
+    // GH #790: V8's spelling of a conditional receiver is printed now
+    // ("(intermediate value)(intermediate value)(intermediate value).get"),
+    // so the miss throws Node's own TypeError where it used to stop by name.
+    "PL-S2b a call that finds no method through a conditional receiver throws Node's TypeError, V8's spelling and all",
+    `${THING}const d: Data = { a: 1 };
+Object.setPrototypeOf(d, THING);
+const plain = { a: 2 } as Data as Thing;
+const pick = (first: boolean): number => (first ? (d as Thing) : plain).get();
+console.log(pick(true));
+try {
+  console.log(pick(false));
+} catch (e) {
+  console.log(String(e));
+}
+console.log("reached");
+`,
+  ),
+  row(
     "PL-01 through a live view: own keys for printing, keys, JSON and hasOwn; the literal's methods for in and for-in once the prototype is set",
     `${THING}const d: Data = { a: 1 };
 const before: any = d;
@@ -91,21 +109,6 @@ const mixed: A[] = [a, b, mkA({ n: 7 })];
 console.log(mixed.map((r) => r.twice()).join(","));
 const fromView: A[] = [viewB as A];
 console.log(fromView[0]!.twice());
-`,
-  ),
-  row(
-    "PL-04 a call that finds no method on a plain record throws V8's TypeError with Node's spelling of the receiver, a conditional's included",
-    `${THING}const d: Data = { a: 1 };
-Object.setPrototypeOf(d, THING);
-const plain = { a: 2 } as Data as Thing;
-const pick = (first: boolean): number => (first ? (d as Thing) : plain).get();
-console.log(pick(true));
-try {
-  console.log(pick(false));
-} catch (e) {
-  console.log(String(e));
-}
-console.log("after");
 `,
   ),
 ];

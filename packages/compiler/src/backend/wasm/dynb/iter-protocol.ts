@@ -22,7 +22,7 @@ export const dynIterProtocolPart = {
    * It is the FALLBACK, not the whole story: where V8 can render the
    * source expression it says "arr[0] is not iterable" instead, and
    * iterPack takes a compile-time spelling for exactly that reason (V8's
-   * CallPrinter rendering, calls/v8-spelling.ts); a head it does not
+   * CallPrinter rendering, calls/call-printer.ts); a head it does not
    * render takes iterPackStop instead, never this text (SEMANTICS.md
    * S017). Leaves the TypeError in the cell; the caller unwinds. */
   iterFail(): number {

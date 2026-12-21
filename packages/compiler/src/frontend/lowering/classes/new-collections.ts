@@ -17,7 +17,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import { lowerMapSeedArrayNew } from "../containers/map-seed.js";
-import { undefinedAsAbsent } from "../exprs/undef-values.js";
+import { optionalArmOf, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { lowerSetFromIterable } from "../stdlib-members/iterables.js";
 import { lowerTypedNewArray } from "../typed-new-array.js";
 import { dynArrayTarget, lowerDynArrayNew } from "../dyn-array-make.js";
@@ -312,9 +312,12 @@ export function lowerSetFamilyNew(
         return { kind: "setNew", seed, type: mapped, loc };
       }
       if (!ts.isSpreadElement(argNode)) {
-        const argIr = L.mapTypeOf(L.typeOf(argNode));
+        // GH #632: a `T[] | undefined` seed's undefined arm is no seed.
+        const declared = L.mapTypeOf(L.typeOf(argNode));
+        const argIr = declared !== null ? (optionalArmOf(L, declared) ?? declared) : null;
         if (argIr?.kind === "array" && typeEquals(argIr.elem, mapped.elem)) {
           let seed = L.lowerExpr(argNode);
+          if (optionalArmOf(L, seed.type) !== null) seed = undefinedAsAbsent(L, seed, (t) => ({ kind: "arrayLit", elems: [], type: t, loc }));
           // A T[]-DECLARED seed whose value is an island handle (a
           // package's exported array — the binding never held a
           // static array): the VALIDATED exit copies the engine

@@ -17,7 +17,7 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, type IrExpr, type IrLocal, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
-import { undefinedAsAbsent, undefinedAsText } from "../exprs/undef-values.js";
+import { optionalArmOf, undefinedAsAbsent, undefinedAsText } from "../exprs/undef-values.js";
 import { undefRecvGuard } from "../exprs/undef-guards.js";
 
 /* ── IR spelling helpers ─────────────────────────────────────────────── */
@@ -106,12 +106,7 @@ export function optionalNumber(L: Lowerer, node: ts.Expression, absent: IrExpr):
     if (droppableStatic(v)) return absent;
     return { kind: "seqExpr", stmts: [exprStmt(v, v.loc)], result: absent, type: F64, loc: v.loc };
   }
-  if (v.type.kind === "union") {
-    const arms = L.unions.get(v.type.unionId)?.arms ?? [];
-    if (arms.length === 2 && arms.some((a) => a.kind === "f64") && arms.some((a) => a.kind === "undefinedT")) {
-      return { kind: "nullish", left: v, right: absent, type: F64, loc: v.loc };
-    }
-  }
+  if (optionalArmOf(L, v.type)?.kind === "f64") return undefinedAsAbsent(L, v, absent);
   return null;
 }
 

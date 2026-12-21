@@ -14,7 +14,7 @@ import { codePointAtOn } from "../stdlib-members/strings.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { probeLowerHeld, holdProbe } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { v8MethodCallee } from "./v8-spelling.js";
+import { calleeNameOf } from "./call-printer.js";
 
 /** METHOD calls on dyn receivers (`pkg.name.replace(...)`, `rawName.split`,
  * `ws.packages.filter(...)` — JSON.parse-derived values): validate the
@@ -128,7 +128,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       const args = call.arguments.map((a) => dynCallArg(L, a));
       // The result crosses into the declared return type at the use: a
       // declared primitive (`error.format(): string`) checks its kind.
-      return L.maybeNarrow({ kind: "dynInvoke", recv, method: access.name.text, calleeName: v8MethodCallee(access), args, type: DYN, loc: locOf(call) }, call);
+      return L.maybeNarrow({ kind: "dynInvoke", recv, method: access.name.text, calleeName: calleeNameOf(L, access), args, type: DYN, loc: locOf(call) }, call);
     }
     // Typed-destination filter first (validated extraction into a real
     // T[]); an untyped destination falls through to the runtime dispatch
@@ -149,7 +149,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     ) {
       const loc = locOf(call);
       const args = call.arguments.map((a) => dynCallArg(L, a));
-      return { kind: "call", callee: dynLocaleCompareHelper(L, v8MethodCallee(access), args.length, loc), args: [recv, ...args], type: DYN, loc };
+      return { kind: "call", callee: dynLocaleCompareHelper(L, calleeNameOf(L, access), args.length, loc), args: [recv, ...args], type: DYN, loc };
     }
     // String methods claim only names NO other dyn-representable kind's
     // prototype declares (Array carries includes/indexOf/slice too): for
@@ -193,7 +193,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
         args: [
           r!,
           { kind: "strLit", value: enc.canonical, type: STRING, loc: at },
-          { kind: "strLit", value: v8MethodCallee(access), type: STRING, loc: at },
+          { kind: "strLit", value: calleeNameOf(L, access), type: STRING, loc: at },
         ],
         type: STRING,
         loc: at,
@@ -217,7 +217,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     // iterates exactly as the iterator does. Any other use keeps the
     // runtime's named fence (an iterator object has no dynamic form).
     if (containerMethod && /^(keys|values|entries)$/.test(access.name.text) && call.arguments.length === 0 && onlyIterated(call)) {
-      return { kind: "dynInvoke", recv, method: `%${access.name.text}`, calleeName: v8MethodCallee(access), args: [], type: DYN, loc: locOf(call) };
+      return { kind: "dynInvoke", recv, method: `%${access.name.text}`, calleeName: calleeNameOf(L, access), args: [], type: DYN, loc: locOf(call) };
     }
     // String.prototype's legacy HTML methods (`pc.bold(s)` over picocolors'
     // color table) join the dispatch on the WasmGC lanes, whose ladder
@@ -232,7 +232,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
         kind: "dynInvoke",
         recv,
         method: access.name.text,
-        calleeName: v8MethodCallee(access),
+        calleeName: calleeNameOf(L, access),
         args,
         type: DYN,
         loc: locOf(call),
@@ -274,11 +274,11 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     // (a JavaScript function stored on the object may read `this`).
     // JavaScript sources keep the plain call (SEMANTICS.md S042).
     if (L.sharedDynamic && !isJsSourceFile(call.getSourceFile())) {
-      return { kind: "dynInvoke", recv, method: access.name.text, calleeName: v8MethodCallee(access), args, type: DYN, loc };
+      return { kind: "dynInvoke", recv, method: access.name.text, calleeName: calleeNameOf(L, access), args, type: DYN, loc };
     }
     // A JavaScript source binds `this` too, through the element-call form
     // (GH #133's recvThis; GH #145, the U2 review): S042's JS residue retires.
-    return { kind: "dynCall", callee: member, calleeName: v8MethodCallee(access), args, ...(L.sharedDynamic ? { recvThis: true as const } : {}), type: DYN, loc };
+    return { kind: "dynCall", callee: member, calleeName: calleeNameOf(L, access), args, ...(L.sharedDynamic ? { recvThis: true as const } : {}), type: DYN, loc };
   }
 
 /** Prototype method names of the checked-dynamic tree-representable kinds (String, Array,

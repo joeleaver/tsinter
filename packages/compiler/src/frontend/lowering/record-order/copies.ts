@@ -4,23 +4,31 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
-import { NUMS, num, ref, isUndef, not, bin, at, ifThen, decl, ret, ordOf } from "./ir.js";
+import { NUMS, emptyOrder, num, ref, isUndef, not, bin, at, ifThen, decl, ret, ordOf } from "./ir.js";
+import { canKeepOrder, noteContestedOrder, noteOrderFlow } from "./live.js";
 import { orderNoteSpread } from "./literals.js";
 import { testable, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
 import { materializeHelper } from "./writes.js";
 
 /** The order snapshots spreads take at their own position (the spread's
  * AST node → the hidden local holding it), read by the literal's order note
- * (exprs/object-literal-members.ts withLiteralOrder): Node reads a spread source's own keys
+ * (exprs/object-literal-order.ts withLiteralOrder): Node reads a spread source's own keys
  * where the spread stands, so a later property that deletes, adds or clears
  * one of them must not change the result. A snapshot names its own pass's
  * hidden local and shape, so each pass (one Lowerer) keeps its own map, and
  * a literal forgets its spreads' entries before it lowers (forgetSpreadSnapshots):
  * a function lowered again in the same pass (a width instance) must not read
  * the other instance's local. */
-const snapshotsByPass = new WeakMap<Lowerer, WeakMap<object, { snap: IrExpr; shapeId: string }>>();
+const snapshotsByPass = new WeakMap<Lowerer, WeakMap<object, SpreadNote>>();
 
-export function spreadSnapshots(L: Lowerer): WeakMap<object, { snap: IrExpr; shapeId: string }> {
+/** What a lowered spread left for its literal's order note: the source's
+ * shape and the snapshot of its keys (null when the result keeps no order;
+ * `maybe`: the source may be null or undefined, which spreads nothing), or
+ * a conditional spread's test (a pure read; null when the result keeps no
+ * order). */
+export type SpreadNote = { shapeId: string; snap: IrExpr | null; maybe?: true } | { when: IrExpr | null };
+
+export function spreadSnapshots(L: Lowerer): WeakMap<object, SpreadNote> {
   let m = snapshotsByPass.get(L);
   if (m === undefined) snapshotsByPass.set(L, (m = new WeakMap()));
   return m;
@@ -49,20 +57,45 @@ function snapshotHelper(L: Lowerer, shape: IrRecordShape, loc: SrcLoc): string {
   });
 }
 
-/** The recordLit entry that snapshots spread source `src` (a pure read of
- * shape `srcShapeId`) at the spread's own position, for a literal of
- * ordered shape `resultShapeId`: a dropped entry assigning the snapshot to
- * a hidden local, recorded under `node` for the literal's order note. Null
- * when the result keeps no order. */
-export function spreadSnapshotEntry(L: Lowerer, node: object, src: IrExpr, srcShapeId: string, resultShapeId: string, loc: SrcLoc): { name: string; value: IrExpr; drop: true } | null {
-  if (orderedShape(L, resultShapeId) === null) return null;
+/** Records spread `node` of a source of shape `srcShapeId` for its
+ * literal's order note, and answers the recordLit entry that snapshots the
+ * source's keys at the spread's own position, for a literal of ordered shape
+ * `resultShapeId`: a dropped entry assigning the snapshot to a hidden local.
+ * `src` is a pure read of the source; `present`, for a source that may be
+ * null or undefined, a pure test that it holds the record. Null when the
+ * result keeps no order. */
+export function spreadSnapshotEntry(L: Lowerer, node: object, src: IrExpr, srcShapeId: string, resultShapeId: string, loc: SrcLoc, present: IrExpr | null = null): { name: string; value: IrExpr; drop: true } | null {
   const srcShape = L.shapes.get(srcShapeId);
   if (!srcShape || srcShape.tuple === true || srcShape.indexValue !== undefined) return null;
+  const maybe = present === null ? {} : { maybe: true as const };
+  if (orderedShape(L, resultShapeId) === null) {
+    spreadSnapshots(L).set(node, { snap: null, shapeId: srcShapeId, ...maybe });
+    return null;
+  }
   const t = L.declareHiddenLocal("%ordsnap", NUMS);
   t.mutable = true; // assigned by the dropped entry, in place
-  const snap: IrExpr = { kind: "call", callee: snapshotHelper(L, srcShape, loc), args: [src], type: NUMS, loc };
-  spreadSnapshots(L).set(node, { snap: ref(t.id, NUMS, loc), shapeId: srcShapeId });
+  const keys: IrExpr = { kind: "call", callee: snapshotHelper(L, srcShape, loc), args: [src], type: NUMS, loc };
+  const snap: IrExpr = present === null
+    ? keys
+    : { kind: "ternary", cond: present, then: keys, else_: emptyOrder(orderFields(srcShape).length, loc), type: NUMS, loc };
+  spreadSnapshots(L).set(node, { snap: ref(t.id, NUMS, loc), shapeId: srcShapeId, ...maybe });
   return { name: `%ordsnap.${t.id}`, value: { kind: "assignExpr", localId: t.id, value: snap, type: NUMS, loc } as IrExpr, drop: true };
+}
+
+/** Records conditional spread `node` (`...(c ? { k: v } : {})`, or its
+ * mirror) for its literal's order note. Answers the test to lower in `cond`'s
+ * place: one that keeps its answer in a hidden local when the result shape
+ * keeps an order. */
+export function conditionalSpreadTest(L: Lowerer, node: object, cond: IrExpr, whenTrue: boolean, resultShapeId: string, loc: SrcLoc): IrExpr {
+  if (orderedShape(L, resultShapeId) === null) {
+    spreadSnapshots(L).set(node, { when: null });
+    return cond;
+  }
+  const t = L.declareHiddenLocal("%ordcond", BOOL);
+  t.mutable = true; // assigned where the test stands
+  const held = ref(t.id, BOOL, loc);
+  spreadSnapshots(L).set(node, { when: whenTrue ? held : not(held, loc) });
+  return { kind: "assignExpr", localId: t.id, value: cond, type: BOOL, loc };
 }
 
 /** Does the record `o` have the own key `f` (which may hold undefined)? Its
@@ -97,15 +130,21 @@ export function hasOwnField(L: Lowerer, o: IrExpr, shapeId: string, name: string
  * without the keys `taken` by the pattern: the rest's shape may have a slot
  * of that name all the same (GH #307's added keys), which stays absent. */
 export function orderNoteCopy(L: Lowerer, copy: IrExpr, toId: string, src: IrExpr, fromId: string, loc: SrcLoc, taken?: ReadonlySet<string>): IrExpr {
-
-  const to = orderedShape(L, toId);
+  const to = L.shapes.get(toId);
   const from = L.shapes.get(fromId);
-  if (to === null || !from) return copy;
+  if (!to || !from) return copy;
   const tf = orderFields(to);
   const sf = orderFields(from);
+  noteOrderFlow(L, from, to, "copy");
   const left = sf.filter((f) => taken?.has(f.name) !== true);
   const shared = left.map((f) => tf.findIndex((g) => g.name === f.name)).filter((i) => i >= 0);
   const sameOrder = shared.every((v, k) => k === 0 || v > shared[k - 1]!);
+  if (orderedShape(L, toId) === null) {
+    // the copy answers in its own shape's order (SEMANTICS.md S041), unless
+    // a spread's keys reach it (live.ts)
+    if (canKeepOrder(to) && (!sameOrder || orderedShape(L, fromId) !== null)) noteContestedOrder(L, to);
+    return copy;
+  }
   const leftOutDyn = tf.some((f) => f.optional === true && (f.type.kind === "dyn" || f.type.kind === "jsval") && !left.some((g) => g.name === f.name));
   // A source field the source always has as a key (required) but whose
   // value may be undefined, landing in a field the copy makes optional: the

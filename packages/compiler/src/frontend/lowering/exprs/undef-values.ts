@@ -2,7 +2,7 @@
  * text, number or absent, and the numeric canonicalizations. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
 
 /** Unit U (SEMANTICS.md S119): a value TypeScript types as a plain `T`
@@ -212,18 +212,53 @@ export function boolCanon(e: IrExpr): IrExpr {
 /** Unit U (SEMANTICS.md S119): an OPTIONAL builtin argument holding its
  * slot's undefined is an ABSENT argument in JS (`s.slice(0, undefined)`
  * slices to the end) — `dflt` (the lowering's own completion of the
- * omitted argument) replaces it at run time. */
-export function undefinedAsAbsent(L: Lowerer, e: IrExpr, dflt: IrExpr): IrExpr {
-  if (!mayHoldSlotUndef(e)) return e;
+ * omitted argument) replaces it at run time.
+ *
+ * GH #632: an argument TypeScript types `T | undefined` is the union of
+ * those two arms; its undefined arm is the absent argument the same way,
+ * and the result is the plain `T` — the narrowed `nullish` shape (the
+ * union has no other unit arm, so only undefined takes the default; null
+ * is a value: `join(null)` joins with "null"). `nullish` tests the
+ * union's reserved undefined tag, which its undefined arm and its slot's
+ * undefined share (backend unions.ts), so both take the default. Every
+ * other union — more arms (`string | null | undefined`), no undefined
+ * arm (`string | number`, which still holds the reserved tag after an
+ * out-of-bounds read), or a `T | undefined` whose `T` is not `dflt`'s
+ * type — comes back UNCHANGED, still typed as that union: the caller
+ * tests it (join's separator, by undefElse) or refuses it by name (a
+ * string slice end's or pad fill's type check). `dflt` may be built from
+ * the argument's present type (an empty array of the seed's own array
+ * type). */
+export function undefinedAsAbsent(L: Lowerer, e: IrExpr, dflt: IrExpr | ((present: IrType) => IrExpr)): IrExpr {
   const loc = e.loc;
+  const present = optionalArmOf(L, e.type);
+  if (present !== null) {
+    const right = typeof dflt === "function" ? dflt(present) : dflt;
+    if (!typeEquals(right.type, present)) return e;
+    return { kind: "nullish", left: e, right, type: present, loc };
+  }
+  if (e.type.kind === "union" || !mayHoldSlotUndef(e)) return e;
+  const then = typeof dflt === "function" ? dflt(e.type) : dflt;
   return bindOnce(L, e, loc, (read) => ({
     kind: "ternary",
     cond: isUndefExpr(read, false, loc),
-    then: dflt,
+    then,
     else_: read,
     type: e.type,
     loc,
   }));
+}
+
+/** GH #632: the arm of an optional value's type — `T` for the union
+ * `T | undefined` (exactly those two arms, `T` no unit) — or null. */
+export function optionalArmOf(L: Lowerer, t: IrType): IrType | null {
+  if (t.kind !== "union") return null;
+  const arms = L.unions.get(t.unionId)?.arms;
+  if (arms === undefined || arms.length !== 2) return null;
+  const i = arms.findIndex((a) => a.kind === "undefinedT");
+  if (i < 0) return null;
+  const other = arms[1 - i]!;
+  return isUnitType(other) ? null : other;
 }
 
 /** True iff `e` is the identifier `undefined` naming the GLOBAL value — not

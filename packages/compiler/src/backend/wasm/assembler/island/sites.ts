@@ -59,24 +59,10 @@ export const islandSitesPart = {
     }
     return slot || !later;
   },
-
-  /** The callee spelling V8 puts in an island spread call's "<x> is not
-   * a function" (unit A1): a bare identifier names itself — a local, a
-   * parameter or a module global, possibly behind the marshal that boxes
-   * a static closure — and every other shape says "value", the fallback
-   * S018 registers. */
-  islandCalleeSpelling(callee: WExpr): string {
-    const v = callee.kind === "jsMarshal" ? callee.value : callee;
-    if (v.kind !== "varRef") return "value";
-    const global = this.globalById.get(v.localId);
-    if (global !== undefined) return global.name;
-    return this.fn.localById.get(v.localId)?.name ?? "value";
-  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
   interface Assembler {
     islandGetterInOrder: (typeof islandSitesPart)["islandGetterInOrder"];
-    islandCalleeSpelling: (typeof islandSitesPart)["islandCalleeSpelling"];
   }
 }
