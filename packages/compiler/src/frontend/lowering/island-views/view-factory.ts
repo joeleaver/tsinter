@@ -8,7 +8,7 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { noteViewed } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import type { Lowerer } from "../lowerer.js";
-import { tupleArity } from "../tuple-length.js";
+import { tupleArity, tupleCheckStmt } from "../tuple-length.js";
 import {
   BOOL,
   F64,
@@ -123,7 +123,7 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
       else_: null,
       loc,
     }));
-    getBody.push({ kind: "exprStmt", expr: { kind: "tupleCheck", tuple: x(), type: x().type, loc }, loc }, { kind: "return", value: undef(loc), loc });
+    getBody.push(tupleCheckStmt(x(), loc), { kind: "return", value: undef(loc), loc });
     impls.push({ suffix: "get", params: [{ id: "i.0", type: F64 }], ret: JSVAL, body: getBody });
     const setBody: IrStmt[] = [];
     const locals: { id: string; type: IrType }[] = [];

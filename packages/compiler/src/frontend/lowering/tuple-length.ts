@@ -34,7 +34,7 @@
  * is evaluated after all, by module-tdz-guards.ts, so Node's ReferenceError
  * throws. GH #274. */
 import * as ts from "../ts7/adapter.js";
-import { F64, type IrExpr, type SrcLoc } from "../../ir/nodes.js";
+import { F64, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -43,6 +43,13 @@ import type { Lowerer } from "./lowerer.js";
 export function tupleArity(L: Lowerer, tuple: IrExpr, loc: SrcLoc): IrExpr {
   if (tuple.type.kind !== "record") throw new Error("lowerer bug: the arity of a non-tuple");
   return { kind: "numLit", value: L.shapes.get(tuple.type.shapeId)!.fields.length, tupleOf: tuple, type: F64, loc };
+}
+
+/** Stops the program when the tuple's length is not its arity: ahead of an
+ * answer the lowering takes from the type alone. Gone again where the
+ * tuple's shape does not open (tuple-open-pass.ts). */
+export function tupleCheckStmt(tuple: IrExpr, loc: SrcLoc): IrStmt {
+  return { kind: "exprStmt", expr: { kind: "tupleCheck", tuple, type: tuple.type, loc }, loc };
 }
 
 /** The value of `expr` (`<recv>.length`) when `recv` is a tuple of

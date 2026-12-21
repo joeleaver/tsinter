@@ -26,6 +26,7 @@
  * integrity pass and S125's judgement read the shapes' `opens`. */
 import { type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, typeEquals } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
+import { pureReemittable } from "./exprs/operands.js";
 import { openedAs } from "./tuple-pairs.js";
 import { isCopyHelper } from "./width-copy-tables.js";
 
@@ -111,8 +112,23 @@ function settle(L: Lowerer, functions: IrFunction[]): void {
     return shape?.opens === undefined ? null : shape;
   };
   const lengthOf = (tuple: IrExpr, at: IrExpr): IrExpr => ({ kind: "tupleLength", tuple, type: at.type, loc: at.loc });
+  /** Is `s` the check of a tuple that never opens, reading it for nothing
+   * else? */
+  const idle = (s: unknown): boolean => {
+    const x = s as IrStmt;
+    return x?.kind === "exprStmt" && x.expr.kind === "tupleCheck" && opens(x.expr.tuple) === null && pureReemittable(x.expr.tuple);
+  };
+  const dropIdle = (list: unknown[]): boolean => {
+    const before = list.length;
+    for (let i = before - 1; i >= 0; i--) if (idle(list[i])) list.splice(i, 1);
+    return list.length < before;
+  };
+  for (const f of functions) dropIdle(f.body);
   eachNode(functions, (node) => {
+    let dropped = false;
+    for (const list of Object.values(node)) if (Array.isArray(list)) dropped = dropIdle(list) || dropped;
     const e = node as unknown as IrExpr;
+    if (dropped && e.kind === "seqExpr" && e.stmts.length === 0) become(node, e.result);
     switch (e.kind) {
       case "numLit":
         if (e.tupleOf !== undefined && opens(e.tupleOf) !== null) become(node, lengthOf(e.tupleOf, e));

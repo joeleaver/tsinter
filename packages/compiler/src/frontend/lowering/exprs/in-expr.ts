@@ -4,6 +4,7 @@ import { otherKeyIn } from "./other-key.js";
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
 import type { Lowerer } from "../lowerer.js";
+import { tupleCheckStmt } from "../tuple-length.js";
 import { orderedPresence } from "../record-order/key-walk.js";
 import {
   BOOL,
@@ -437,8 +438,10 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     // Unit U (SEMANTICS.md S119): a slot holding undefined is no object:
     // Node's TypeError, ahead of the statically decided answer.
     const inGuard = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
+    // A tuple's keys are its type's while its length is (SEMANTICS.md S164).
     const guardedIn = (answer: IrExpr): IrExpr =>
-      inGuard === recv ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: inGuard, loc }], result: answer, type: BOOL, loc };
+      shape.tuple === true ? { kind: "seqExpr", stmts: [tupleCheckStmt(inGuard, loc)], result: answer, type: BOOL, loc }
+      : inGuard === recv ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: inGuard, loc }], result: answer, type: BOOL, loc };
     const field = shape.fields.find((f) => f.name === key);
     if (field) {
       if (field.type.kind === "union" && L.armTag(field.type.unionId, UNDEFINED_T) >= 0) {

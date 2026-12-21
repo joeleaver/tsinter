@@ -2,6 +2,7 @@
  * formatValue over a static type (empty composites, the depth budget,
  * and the runtime frame engine for everything else). */
 import type { Lowerer } from "../lowerer.js";
+import { tupleCheckStmt } from "../tuple-length.js";
 import {
   BOOL,
   BYTES_U8,
@@ -243,7 +244,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           body = [ret(str("[]", loc))];
           break;
         }
-        body = [{ kind: "exprStmt", expr: { kind: "tupleCheck", tuple: v(), type: t, loc }, loc }, depthGate("[Array]"), ...begin()];
+        body = [tupleCheckStmt(v(), loc), depthGate("[Array]"), ...begin()];
         for (const f of shape.fields) {
           body.push(entry(child(f.type, get(f.name, f.type)), isNumberFlag(L, f.type, () => get(f.name, f.type), loc)));
         }
