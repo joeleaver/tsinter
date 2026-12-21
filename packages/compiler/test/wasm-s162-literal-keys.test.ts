@@ -10,7 +10,7 @@
  *           prefix;
  *   bytes   a key the program text proves keeps develop's code: the same
  *           binary as the plain field read, and an unproven one does not. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
@@ -398,10 +398,15 @@ for (const backend of ["wasm", "wasm-native"] as const) {
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-s162-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
+/** Each program in its own directory under one name: a wasm-native executable's symbol table names
+ * the C file it was built from, so programs named apart differ by that name alone whenever the
+ * executable is not reused from the cache (SCRIPTC_NO_CACHE=1, as the landing run sets). */
 async function binary(id: string, src: string, backend: "wasm" | "wasm-native"): Promise<Buffer> {
-  const entry = join(scratch, `${id}-${backend}.ts`);
+  const dir = join(scratch, `${id}-${backend}`);
+  mkdirSync(dir);
+  const entry = join(dir, "main.ts");
   writeFileSync(entry, src + "\n");
-  const res = await compile(entry, { outPath: join(scratch, `${id}-${backend}.out`), outDir: scratch, backend });
+  const res = await compile(entry, { outPath: join(dir, "main.out"), outDir: dir, backend });
   if (!res.ok) throw new Error(`${id}: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   return readFileSync(res.binaryPath!);
 }

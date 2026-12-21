@@ -12,6 +12,13 @@ function report(path: string, opts: { dynamic?: boolean } = {}): string {
   return renderCoverage({ ...coverage, file: coverage.file.replace(repoRoot + "/", "") });
 }
 
+test("a promise-typed module analyzes without lowering a function (S083 settle checks)", () => {
+  // analyze() lowers no function bodies here; the S083 settle-check scan must
+  // not need one (it read functions[0].loc and crashed).
+  const { coverage } = analyze(join(repoRoot, "tests/corpus/1369-promise-union.ts"), { backend: "wasm" });
+  expect(coverage.diagnostics).toEqual([]);
+});
+
 test("mixed program: percentage and grouped blockers", async () => {
   await expect(report(fixture("mixed.ts"))).toMatchFileSnapshot(
     "__snapshots__/coverage-mixed.txt",
