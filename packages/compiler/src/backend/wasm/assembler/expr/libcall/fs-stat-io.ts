@@ -432,7 +432,7 @@ export const libCallFsStatIoPart = {
             throw new Error("wasm emitter bug: fs.readdirTypesSync result is not a record array");
           }
           const recT = e.type.elem;
-          const recInfo = this.recordInfo(recT.shapeId, e.loc, false);
+          const recInfo = this.plainRecordInfo(recT.shapeId, e.loc, false);
           if (recInfo === null) {
             code.unreachable();
             return;

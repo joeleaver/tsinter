@@ -5,7 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
-import { tupleAsArray } from "../containers/tuple-receivers.js";
+import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8SpreadSpelling } from "../calls/v8-spelling.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
@@ -74,9 +74,17 @@ export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, lo
  * check. */
 export function lowerMemberRecv(L: Lowerer, access: ts.PropertyAccessExpression): IrExpr {
   if (L.tupleArrayRecv.has(access)) {
-    const want = L.mapTypeOf(L.typeOf(access.expression));
-    const recv = tupleAsArray(L, L.lowerExpr(access.expression), locOf(access), want?.kind === "array" ? want.elem : undefined);
-    return access.questionDotToken ? recv : undefRecvGuardFor(L, access, recv);
+    const value = L.lowerExpr(access.expression);
+    const shape = value.type.kind === "record" ? L.shapes.get(value.type.shapeId) : undefined;
+    if (shape?.tuple === true && shape.fields.length > 0) {
+      // The tuple is checked here, where Node reads the method off it; its
+      // positions are copied once the arguments have run.
+      const want = L.mapTypeOf(L.typeOf(access.expression));
+      const tuple = access.questionDotToken ? value : undefRecvGuardFor(L, access, value);
+      return tupleRecvCopy(L, access, tuple, want?.kind === "array" ? want.elem : undefined);
+    }
+    const receiver = tupleUnderArrayType(L, access.expression, value);
+    return access.questionDotToken ? receiver : undefRecvGuardFor(L, access, receiver);
   }
   const receiver = tupleUnderArrayType(L, access.expression, L.lowerExpr(access.expression));
   if (access.questionDotToken) return receiver;
