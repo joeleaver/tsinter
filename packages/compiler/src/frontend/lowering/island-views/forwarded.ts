@@ -8,10 +8,13 @@
  * to where each value is made, and a literal found there is built as the
  * dynamic object of its slot (view-of.ts). One rule, at the one place every
  * crossing passes, so the answer does not depend on the slot (a property, an
- * element, an argument, a return, a default), on how many literals enclose
- * the expression, or on the type an enclosing literal was lowered at. */
+ * element, an argument, an `any` result, a default), on how many literals
+ * enclose the expression, or on the type an enclosing literal was lowered
+ * at. The one value that never moves inward is a typed function result
+ * crossing into its dynamic arm: it is the program's own value (ownResult). */
+import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { JSVAL, type IrExpr, type SrcLoc } from "../../../ir/nodes.js";
+import { JSVAL, type IrExpr, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { orderNotedValue } from "../fresh-literal-keys.js";
 import { isTypedComposite } from "./shared.js";
 import { isIslandLit } from "../width-copy-tables.js";
@@ -25,14 +28,33 @@ function exitedLiteral(e: IrExpr): IrExpr | null {
   return v.type.kind === "jsval" && (isIslandLit(v) || handsOnLiteral(v)) ? v : null;
 }
 
-/** Is `e` a literal, typed or dynamic, whose dynamic object differs from
- * the whole value's view? A typed array literal counts only while one of
- * its elements does: an array of plain values crosses as its view, as it
- * did before GH #633, which a call through an ambient global takes back by
- * reference (GH #713, corpus 3268's `(b ? keep : [1])`). */
+/** Is `e` a literal, typed or dynamic? */
 function isLiteral(e: IrExpr): boolean {
-  if (e.kind === "arrayLit") return e.elems.some((x) => isLiteral(x) || exitedLiteral(x) !== null || handsOnLiteral(x));
-  return e.kind === "recordLit" || isIslandLit(e) || orderNotedValue(e)?.kind === "recordLit";
+  return e.kind === "recordLit" || e.kind === "arrayLit" || isIslandLit(e) || orderNotedValue(e)?.kind === "recordLit";
+}
+
+/** The results that cross as the program's own value (ownResult). */
+const ownResults = new WeakSet<IrExpr>();
+
+/** `value`, the result `node` gives its function, about to cross into the
+ * dynamic result `expected`: marked to cross whole, as its view, when the
+ * function's result is typed. Such a function is on the dynamic arm only
+ * so that its result keeps its identity there (judge-dyn-sites.ts), and a
+ * call through its ambient declaration takes that result back by
+ * reference, which only the program's own view allows (GH #713,
+ * view-results.ts): a literal it hands on is built typed, as a literal
+ * returned directly is, so either kind of caller gets the one value, its
+ * keys in their own order (record-order/). A function whose result is
+ * `any` or `unknown` hands its literals on as built for that slot. */
+export function ownResult(L: Lowerer, node: ts.Node, value: IrExpr, expected: IrType): IrExpr {
+  if ((expected.kind !== "jsval" && expected.kind !== "dyn") || !isTypedComposite(L, value.type)) return value;
+  let fn: ts.Node | undefined = node.parent;
+  while (fn !== undefined && !ts.isFunctionLike(fn)) fn = fn.parent;
+  const sig = fn !== undefined ? L.checker.getSignatureFromDeclaration(fn) : undefined;
+  if (sig === undefined) return value;
+  const declared = L.checker.getReturnTypeOfSignature(sig);
+  if ((declared.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0) ownResults.add(value);
+  return value;
 }
 
 /** The helpers that fit a value to a typed slot: a union's arms renamed to
@@ -79,7 +101,7 @@ function operandInto(L: Lowerer, x: IrExpr, loc: SrcLoc): IrExpr {
  * its own. Null for any other expression, and where an operand has no
  * dynamic form (the whole value's own crossing then says so). */
 export function liftForwarded(L: Lowerer, e: IrExpr, loc: SrcLoc): IrExpr | null {
-  if (!L.sharedDynamic || L.engine || e.type.kind === "jsval" || e.type.kind === "dyn" || e.type.kind === "void") return null;
+  if (!L.sharedDynamic || L.engine || e.type.kind === "jsval" || e.type.kind === "dyn" || e.type.kind === "void" || ownResults.has(e)) return null;
   const exited = exitedLiteral(e);
   if (exited !== null) return exited;
   if (!handsOnLiteral(e)) return null;
