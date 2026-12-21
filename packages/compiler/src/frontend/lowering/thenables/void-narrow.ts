@@ -38,7 +38,7 @@ import { PoisonError } from "../lower-errors.js";
 import { thenableSlot } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
 import { givenInto, givenType, takesGiven } from "./given-value.js";
-import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptValue, noteVoidParameter, voidModeOn } from "./void-kept.js";
+import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptValue, noteVoidCast, noteVoidParameter, voidModeOn } from "./void-kept.js";
 import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { hasVoidPart, isUnitOnly, voidCallUsed } from "./void-mode.js";
 import { noteVoidCoercion } from "./lost-void.js";
@@ -117,7 +117,7 @@ export function voidSource(L: Lowerer, node: ts.CallExpression, e: IrExpr): IrEx
  * result is built of the given union only (no voidResult is left). */
 export function voidCallAsPromise(L: Lowerer, call: IrExpr, to: IrType): IrExpr | null {
   if (call.type.kind !== "void" || to.kind !== "promise" || to.inner.kind !== "void") return null;
-  return voidAsPromise(L, sourceOf(L, call));
+  return givenAsPromise(L, voidModeOn(L) ? adoptVoid(L, sourceOf(L, call)) : { ...sourceIn(L, call, givenType(L)), type: givenType(L) });
 }
 
 /** `e as T` (as-expression.ts) over `e`, with `to` the target's TypeScript
@@ -130,7 +130,9 @@ export function voidCast(L: Lowerer, e: IrExpr, cast: ts.AsExpression | ts.TypeA
   if (target === null) return e;
   // (`undefined` alone maps to VOID. A cast converts nothing: the value
   // stays what the function gave, whatever reads it next.)
-  return target.kind === "void" || isUnitType(target) ? e : L.coerceToExpected(e, target);
+  if (target.kind !== "void" && !isUnitType(target)) return L.coerceToExpected(e, target);
+  noteVoidCast(L);
+  return e;
 }
 
 /** The operand `e as T` lowers: in void mode, under a cast to a type of
@@ -153,10 +155,11 @@ export function voidCastOperand(L: Lowerer, expr: ts.AsExpression | ts.TypeAsser
 
 const isCall = (e: IrExpr): boolean => e.kind === "call" || e.kind === "callValue" || e.kind === "virtualCall";
 
-function sourceOf(L: Lowerer, e: IrExpr): IrExpr {
-  const kept = keptType(L);
-  return { kind: "unionWrap", unionId: kept.unionId, tag: L.armTag(kept.unionId, UNDEFINED_T), value: e, given: true, type: VOID_RESULT, loc: e.loc };
-}
+/** The void call `e` marked as a source of a value of `type`, the kept type
+ * (or with void mode off the given one), for void-results.ts. */
+const sourceIn = (L: Lowerer, e: IrExpr, type: UnionT): IrExpr & { kind: "unionWrap" } =>
+  ({ kind: "unionWrap", unionId: type.unionId, tag: L.armTag(type.unionId, UNDEFINED_T), value: e, given: true, type, loc: e.loc });
+const sourceOf = (L: Lowerer, e: IrExpr): IrExpr => ({ ...sourceIn(L, e, keptType(L)), type: VOID_RESULT });
 
 function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
   L.pushDiag(unsupportedDiag("SC1090", loc, feature));
@@ -182,8 +185,10 @@ function voidNarrow(L: Lowerer, e: IrExpr, to: IrType): IrExpr {
 
 /** voidResult `e` as a Promise<void>: a promise passes, a thenable is
  * adopted through its slot; anything else stops the program by name. */
-function voidAsPromise(L: Lowerer, e: IrExpr): IrExpr {
-  const { loc } = e;
+const voidAsPromise = (L: Lowerer, e: IrExpr): IrExpr => givenAsPromise(L, adoptVoid(L, e));
+
+function givenAsPromise(L: Lowerer, given: IrExpr): IrExpr {
+  const { loc } = given;
   const slot = thenableSlot(L, VOID);
   const name = defineHelper(L, "void.promise:", loc, { params: [givenType(L)], ret: slot.promise }, (_, held) => [
     ...whenArm(L, held!, UNDEFINED_T, () => [{
@@ -194,7 +199,7 @@ function voidAsPromise(L: Lowerer, e: IrExpr): IrExpr {
     }]),
     { kind: "return", value: promiseOfGiven(L, held!), loc },
   ]);
-  return L.coerceToExpected({ kind: "call", callee: name, args: [adoptVoid(L, e)], type: slot.promise, loc }, { kind: "promise", inner: VOID });
+  return L.coerceToExpected({ kind: "call", callee: name, args: [given], type: slot.promise, loc }, { kind: "promise", inner: VOID });
 }
 
 /** `expr` converted to `expected` where either is voidResult (void mode). */

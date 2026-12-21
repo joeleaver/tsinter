@@ -32,6 +32,7 @@ import { opaqueView } from "../stmts/throw-value.js";
 import { unitEffects } from "../unit-values.js";
 import { asGiven, givenIntoDynamic, givenType } from "./given-value.js";
 import { defineHelper } from "./helper-fn.js";
+import { thenableSlot } from "../../types/thenable-slot.js";
 import { eachNode } from "./settle-points.js";
 import { undefinedLit, whenArm, wrapArm } from "./settle.js";
 
@@ -179,10 +180,16 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true, forms = true): I
       if (v.type.kind === "func") return [give(g, { kind: "dynFrom", value: boolLit(true, loc), type: DYN, loc }, "function")];
       return [give(g, opaque(), "plain")];
     };
-    // (A given value is what an earlier function gave, kept by a place of
-    // the given type.)
+    // A given value is what an earlier function gave, kept by a place of
+    // the given type (a field, an element). Its thenable may stand for an
+    // object asked for its `then` later (late-given.ts), so it is seen but
+    // not read.
     if (typeEquals(type, given)) {
-      return [...whenArm(L, held!, UNDEFINED_T, () => [none]), give(held!, givenIntoDynamic(L, held!, DYN), "plain")];
+      return [
+        ...whenArm(L, held!, UNDEFINED_T, () => [none]),
+        ...whenArm(L, held!, thenableSlot(L, VOID).record, (r) => [give(held!, { kind: "dynFromJsval", value: opaqueView(L, r, loc, "returned"), type: DYN, loc }, "plain")]),
+        give(held!, givenIntoDynamic(L, held!, DYN), "plain"),
+      ];
     }
     // A plain slot may hold its undefined (SEMANTICS.md S119).
     const absent: IrStmt[] = [{ kind: "if", cond: { kind: "isUndef", operand: held!, type: BOOL, loc }, then: [none], else_: null, loc }];
@@ -283,17 +290,22 @@ export function keptCheck(L: Lowerer, name: string, held: IrExpr, message: strin
 
 /* ── places that do not keep the value ──────────────────────────────── */
 
-type Drops = { bodies: { stmts: IrStmt[]; stop: () => IrStmt[] }[]; bindsVoid: boolean };
+type Drops = { bodies: { stmts: IrStmt[]; any: () => IrStmt[]; adoptable: () => IrStmt[] }[]; bindsVoid: boolean; castsVoid: boolean };
 const drops = new WeakMap<Lowerer, Drops>();
 function dropsOf(L: Lowerer): Drops {
   let d = drops.get(L);
-  if (d === undefined) drops.set(L, (d = { bodies: [], bindsVoid: false }));
+  if (d === undefined) drops.set(L, (d = { bodies: [], bindsVoid: false, castsVoid: false }));
   return d;
 }
 
 /** Notes a `void` parameter (`(x: void) => …`). */
 export function noteVoidParameter(L: Lowerer): void {
   dropsOf(L).bindsVoid = true;
+}
+
+/** Notes a cast of a void value to `undefined` (`g() as undefined`). */
+export function noteVoidCast(L: Lowerer): void {
+  dropsOf(L).castsVoid = true;
 }
 
 /** Whether `callee` is `keptDrop`'s helper for a place that keeps nothing. */
@@ -309,8 +321,11 @@ export const isDropHelper = (callee: string): boolean => callee.startsWith("%voi
  * `void` parameter reads what it did before void mode existed, where the
  * value is often never read at all (`[g()].length`), and one with a `void`
  * parameter, which had no build before, stops by name instead (finishDrops
- * writes the stop). That is a rule about which programs exist, not a guess
- * about what `held` is: what stops is decided where it runs. */
+ * writes the stop). So does one that casts a void value to `undefined`,
+ * where a promise or a thenable is lost: the type of the place no longer
+ * says `void`, so lost-void.ts cannot see that a promise may adopt from it.
+ * Those are rules about which programs exist, not guesses about what `held`
+ * is: what stops is decided where it runs. */
 export function keptDrop(L: Lowerer, held: IrExpr, adopted: boolean): IrExpr {
   const { loc } = held;
   const callee = defineHelper(L, `void.drop${adopted ? "Other" : ""}:`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => {
@@ -318,7 +333,8 @@ export function keptDrop(L: Lowerer, held: IrExpr, adopted: boolean): IrExpr {
     const stop = fence("a '() => void' function's result kept in a union, a field or an element that has no place for the value it returned is not supported yet (SEMANTICS.md S083)", loc);
     dropsOf(L).bodies.push({
       stmts,
-      stop: () => whenArm(L, k!, recordType(L), () => (adopted ? whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [stop]) : [stop])),
+      any: () => whenArm(L, k!, recordType(L), () => (adopted ? whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [stop]) : [stop])),
+      adoptable: () => (adopted ? [] : [...whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [{ kind: "return", value: null, loc }]), stop]),
     });
     return stmts;
   });
@@ -326,10 +342,10 @@ export function keptDrop(L: Lowerer, held: IrExpr, adopted: boolean): IrExpr {
 }
 
 /** Writes the stops of `keptDrop`'s helpers, in a program that has a `void`
- * parameter. Once everything is lowered. */
+ * parameter or a cast to `undefined`. Once everything is lowered. */
 export function finishDrops(L: Lowerer): void {
   const d = drops.get(L);
-  if (d?.bindsVoid !== true) return;
-  for (const { stmts, stop } of d.bodies.splice(0)) stmts.unshift(...stop());
+  if (d === undefined || !(d.bindsVoid || d.castsVoid)) return;
+  for (const { stmts, any, adoptable } of d.bodies.splice(0)) stmts.unshift(...(d.bindsVoid ? any() : adoptable()));
 }
 

@@ -10,12 +10,12 @@ import { afterAll, describe, expect, test } from "vitest";
 import * as ad from "../src/frontend/ts7/adapter.js";
 import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
 import { buildVoidMode } from "../src/frontend/lowering/thenables/void-mode.js";
-import { verifyVoidResults } from "../src/frontend/lowering/thenables/void-verify.js";
+import { untaughtReads } from "../src/frontend/lowering/thenables/void-verify.js";
 import type { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { F64, type IrExpr, type IrFunction, type IrType, UNDEFINED_T, VOID, VOID_RESULT } from "../src/ir/nodes.js";
 import { options7 } from "./ts7/harness.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
-import { type MatrixRow, NOTHING, type Outcome, PAYLOAD, programOf, ROWS } from "./void-result-rows.js";
+import { type MatrixRow, NOTHING, type Outcome, OWN_ROWS, PAYLOAD, programOf, ROWS } from "./void-result-rows.js";
 
 const lanes = scratchDir("void-result-matrix");
 const LANES = ["wasm", "wasm-native"] as const;
@@ -34,7 +34,7 @@ async function check(row: Row, outcome: Outcome, lane: (typeof LANES)[number]): 
   return checkRefuses(lanes, row, outcome.refuse, undefined, lane);
 }
 
-const cases = ROWS.flatMap((r: MatrixRow) => [
+const cases = [...ROWS, ...OWN_ROWS].flatMap((r: MatrixRow) => [
   [`${r.id} payload`, r, r.prelude ?? r.payloadPrelude ?? PAYLOAD, r.node, r.payload] as const,
   ...(r.prelude === undefined ? [[`${r.id} nothing`, r, NOTHING, r.nothingNode ?? r.node.replaceAll("p\n", ""), r.nothing] as const] : []),
 ]);
@@ -72,6 +72,9 @@ describe("the void-mode gate", () => {
     ["returned where the register serves it (R01, R02, R03)", `${pre}function h(): void { return g(); } async function k() { return g(); } await h(); await k(); await Promise.resolve().then(() => g());`, false],
     ["through a logical operator in a statement", `${pre}const c = Math.random() < 2; c && g(); c ? g() : g();`, false],
     ["kept, where no function gives anything (gate b)", "function h(): void {} const v = h(); console.log(v);", false],
+    ["kept, from a function declared void that returns an any", "function h(x: any): void { return x; } const v = h(5); console.log(v);", true],
+    ["kept, from a void arrow whose body is an any", "const h = (x: any): void => x; const v = h(5); console.log(v);", true],
+    ["kept, where a void function returns another void call", "function h(): void {} function k(): void { return h(); } const v = k(); console.log(v);", false],
     ["async functions and void callbacks, values never used (P05)", "async function run(): Promise<void> { await null; } const cbs: (() => void)[] = [() => { void run(); }]; for (const cb of cbs) cb();", false],
     ["a kept call typed undefined (U07)", `${pre}const h = g as () => undefined; const x = h(); console.log(x === undefined);`, true],
   ])("%s", (_, src, on) => {
@@ -107,9 +110,9 @@ describe("the void verifier", () => {
       { kind: "exprStmt", expr: { kind: "new", className: "C", args: [source], type: { kind: "object", className: "C" }, loc }, loc },
       { kind: "exprStmt", expr: { kind: "virtualCall", className: "C", method: "m", args: [self, source], type: VOID, loc }, loc },
     ] as unknown as IrFunction["body"];
-    expect(() => verifyVoidResults(L, [fn(body), ctor, m])).not.toThrow();
+    expect(untaughtReads(L, [fn(body), ctor, m])).toEqual([]);
     const wrong = [{ kind: "exprStmt", expr: { kind: "virtualCall", className: "C", method: "m", args: [source, source], type: VOID, loc }, loc }] as unknown as IrFunction["body"];
-    expect(() => verifyVoidResults(L, [fn(wrong), ctor, m])).toThrow(/void verifier/);
+    expect(untaughtReads(L, [fn(wrong), ctor, m])).toHaveLength(1);
   });
 
   test("passes the places that carry it", () => {
@@ -121,7 +124,7 @@ describe("the void verifier", () => {
       { kind: "varDecl", localId: "v", init: { kind: "seqExpr", stmts: [], result: source, type: VOID_RESULT, loc }, loc },
       { kind: "varDecl", localId: "v", init: { kind: "ternary", cond: { kind: "boolLit", value: true, type: VOID, loc }, then: source, else_: source, type: VOID_RESULT, loc }, loc },
     ] as unknown as IrFunction["body"];
-    expect(() => verifyVoidResults(L, [fn(body, [["v", VOID_RESULT]]), g, h])).not.toThrow();
+    expect(untaughtReads(L, [fn(body, [["v", VOID_RESULT]]), g, h])).toEqual([]);
   });
 
   test.each<[string, unknown, [string, IrType][]]>([
@@ -131,6 +134,6 @@ describe("the void verifier", () => {
     ["a sequence whose result is no voidResult", { kind: "exprStmt", expr: { kind: "seqExpr", stmts: [], result: source, type: VOID, loc }, loc }, []],
     ["a return", { kind: "return", value: source, loc }, []],
   ])("refuses %s", (_, stmt, locals) => {
-    expect(() => verifyVoidResults(L, [fn([stmt] as IrFunction["body"], locals), g, h])).toThrow(/void verifier/);
+    expect(untaughtReads(L, [fn([stmt] as IrFunction["body"], locals), g, h])).not.toEqual([]);
   });
 });

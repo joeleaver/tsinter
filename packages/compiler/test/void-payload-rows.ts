@@ -9,11 +9,16 @@ export interface Payload {
   /** The expression `g` returns; the program may name `setup`'s bindings. */
   expr: string;
   setup?: string;
-  /** The reads that stop by name instead of matching, with part of the text. */
-  stops?: Partial<Record<keyof typeof READS, string>>;
+  /** The reads that stop by name instead of matching, with the start of
+   * the text. */
+  stops?: Partial<Record<Read, string>>;
+  /** Where adopting it stops by name: the start of the text. */
+  adoptStop?: string;
 }
 
-const SHARED = "instance shared with dynamic code is not supported yet";
+/** An object with no dynamic form, or whose dynamic form would be a copy
+ * the program could tell from it (S125), is seen without being read. */
+const unread = (type: string): Payload["stops"] => ({ print: `printing a '${type}' instance shared with dynamic code`, text: `reading a '() => void' function's result that has no dynamic form (a returned '${type}')` });
 
 /** The reads of what `v` holds. */
 export const READS = {
@@ -21,6 +26,7 @@ export const READS = {
   fallback: 'console.log(typeof (v ?? "fallback"));',
   text: "try { console.log(`${v}`, String(v)); } catch (e) { console.log((e as Error).message); }",
 } as const;
+export type Read = keyof typeof READS;
 
 /** One of each kind. */
 export const PAYLOADS: readonly Payload[] = [
@@ -36,15 +42,16 @@ export const PAYLOADS: readonly Payload[] = [
   { name: "true", expr: "true" },
   { name: "bigint", expr: "7n" },
   { name: "symbol", expr: "sym", setup: 'const sym = Symbol("q");' },
-  { name: "plain object", expr: "obj", setup: "const obj = { n: 1 };" },
-  { name: "array", expr: "arr", setup: "const arr = [1, 2];" },
+  { name: "plain object", expr: "obj", setup: "const obj = { n: 1 };", stops: unread("{ n: number }") },
+  { name: "array", expr: "arr", setup: "const arr = [1, 2];", stops: unread("number[]") },
   { name: "function", expr: "fn", setup: "const fn = (a: number): number => a + 1;", stops: { text: "converting a compiled function to a string" } },
-  { name: "class instance", expr: "new Box(3)", setup: "class Box { n: number; constructor(n: number) { this.n = n; } }", stops: { print: SHARED } },
-  { name: "object whose then is absent", expr: "late", setup: "type Then = (done: (x: number) => void) => void;\nconst late: { n: number; then?: Then } = { n: 1 };", stops: { print: SHARED } },
+  { name: "class instance", expr: "new Box(3)", setup: "class Box { n: number; constructor(n: number) { this.n = n; } }", stops: { print: "printing a 'Box' instance shared with dynamic code" } },
+  { name: "object whose then is absent", expr: "late", setup: "type Then = (done: (x: number) => void) => void;\nconst late: { n: number; then?: Then } = { n: 1 };", stops: unread("{ n: number; then: ((number) => void) => void | undefined }") },
   { name: "promise", expr: 'new Promise<number>((r) => setTimeout(() => { console.log("p"); r(1); }, 5))', stops: { print: "util.inspect of a promise value" } },
-  { name: "thenable", expr: "thenable", setup: 'const thenable = { then(done: (x: number) => void) { console.log("then"); done(1); } };' },
-  { name: "Map", expr: "new Map([[1, 2]])", stops: { print: SHARED } },
-  { name: "generator", expr: "gen()", setup: "function* gen() { yield 1; }", stops: { print: SHARED } },
+  { name: "thenable", expr: "thenable", setup: 'const thenable = { then(done: (x: number) => void) { console.log("then"); done(1); } };', stops: unread("{ then: ((number) => void) => void }"), adoptStop: "resolving a promise with a '{ then: ((number) => void) => void }' a callback returned, an object with a 'then' method not typed PromiseLike" },
+  { name: "PromiseLike", expr: "like", setup: 'const like: PromiseLike<number> = Promise.resolve(1);', stops: { print: "util.inspect of a promise value" } },
+  { name: "Map", expr: "new Map([[1, 2]])", stops: unread("Map<number, number>") },
+  { name: "generator", expr: "gen()", setup: "function* gen() { yield 1; }", stops: unread("Generator<number, void, unknown>") },
 ];
 
 /** Statements that look at `v`, a void value, without reading into it. */
@@ -99,4 +106,5 @@ console.log("e");
 export {};
 `;
 
-export const readProgram = (p: Payload, read: keyof typeof READS): string => `${prelude(p)}const v = g();\n${READS[read]}\nexport {};\n`;
+/** The program that makes `reads`, one after the other. */
+export const readProgram = (p: Payload, reads: readonly Read[]): string => `${prelude(p)}const v = g();\n${reads.map((r) => READS[r]).join("\n")}\nexport {};\n`;
