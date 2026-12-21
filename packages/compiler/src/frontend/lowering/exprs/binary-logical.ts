@@ -17,6 +17,7 @@ import { boolArmOnlyFalse } from "./conditional.js";
 import { bindOnce } from "./operands.js";
 import { andOfUnion } from "./logical-union.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { isUnitSeq, unitEffects } from "../unit-values.js";
 
 // `&&` / `||` in VALUE position: JS value semantics, the result an
 // operand value.
@@ -95,8 +96,11 @@ export function lowerLogicalAndOr(
   // (GH #248: the same unit behind its receiver guard — a JavaScript
   // source's read of a key its record lacks, `o.w || 2` over a `{}`
   // instance: the guard's statements run, then the fold.)
-  if (left.kind === "seqExpr" && left.result.kind === "unitLit" && op === ts.SyntaxKind.BarBarToken) {
-    return { kind: "seqExpr", stmts: left.stmts, result: right, type: right.type, loc };
+  // GH #163: likewise any unit with effects (`(f(), (g(), undefined)) ||
+  // x`); `&&` keeps the unit, its effects and all.
+  if (isUnitSeq(left)) {
+    if (op !== ts.SyntaxKind.BarBarToken) return left;
+    return { kind: "seqExpr", stmts: unitEffects(left, loc), result: right, type: right.type, loc };
   }
   if (left.type.kind === "dyn" || right.type.kind === "dyn") {
     // A checked-dynamic operand (`fn.name || '<anonymous>'` —

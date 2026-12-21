@@ -14,12 +14,14 @@ import {
   type SrcLoc,
   canConvertToDyn,
   DYN,
+  isUnitType,
   JSVAL,
   typeEquals,
   VOID,
   typeKey,
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
+import { unitEffects } from "../unit-values.js";
 import { isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../../types/type-queries.js";
 import {
   exitIsConsumedCopy,
@@ -459,7 +461,13 @@ export const lwExpectingPart = {
       const delegated = this.resolvedByThenable(node, e);
       if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
-      if (e.kind === "unitLit") return { kind: "return", value: null, loc };
+      // A unit has no value to drop; one with effects (`return (f(),
+      // undefined)`, GH #163) runs them first.
+      if (isUnitType(e.type)) {
+        const effects = unitEffects(e, loc);
+        const bare: IrStmt = { kind: "return", value: null, loc };
+        return effects.length === 0 ? bare : { kind: "block", body: [...effects, bare], loc };
+      }
       if (e.type.kind === "void") return { kind: "return", value: e, loc };
       return {
         kind: "block",

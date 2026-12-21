@@ -19,6 +19,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, isUnitType, typeKey } from "../../../ir/nodes.js";
+import { unitEffects } from "../unit-values.js";
 import { liftersLive } from "../../../ir/thrown-lift.js";
 import { unseenThrows } from "../../../ir/thrown-unseen.js";
 import { locOf } from "../../program.js";
@@ -271,8 +272,8 @@ export function lowerThrow(L: Lowerer, stmt: ts.ThrowStatement): IrStmt {
   // operand runs for its effects first.
   if (isUnitType(value.type)) {
     const thrown = unitThrow(value.type, loc);
-    if (value.kind === "unitLit") return thrown;
-    return { kind: "block", body: [{ kind: "exprStmt", expr: value, loc }, thrown], loc };
+    const effects = unitEffects(value, loc);
+    return effects.length === 0 ? thrown : { kind: "block", body: [...effects, thrown], loc };
   }
   const throwOf = (v: IrExpr): IrStmt => throwStmt(L, v, loc);
   // GH #104 (SEMANTICS.md S119): a plain slot holding undefined throws
