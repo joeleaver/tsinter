@@ -160,6 +160,17 @@ console.log(b.fire(stale('a')), b.fire(stale('b')));` },
   { id: "root-optional-listeners", src: `${EE}\n${STALE}\nconst e = new EventEmitter();
 const maybe: EventEmitter | undefined = Math.random() < 2 ? e : undefined;
 e.on('a', () => console.log('A')); e.emit(stale('a')); console.log(maybe?.listeners('a').length);` },
+  // calls the family walk does not place, beside a candidate: a specialized generic body's (the lowering's own receiver
+  // check keeps the candidate static in the next pass). A generic class's `this.listeners`, and a shape-constrained
+  // parameter bound to the root type: that call, taken at the root while Bus alone were dynamic, would register where
+  // Bus's emit does not look
+  { id: "generic-this-listeners", src: `${EE}\n${STALE}\nclass Box<T> extends EventEmitter { v: T; constructor(v: T) { super(); this.v = v; } names(): number { return this.listeners('a').length; } }
+const b = new Box<number>(1); b.on('a', (x: number) => console.log('box a', x));
+console.log(b.emit(stale('a'), 1)); console.log(b.names());` },
+  { id: "generic-shape-root", src: `${EE}\n${STALE}\nclass Bus extends EventEmitter { tag = 1; }
+function hook<T extends { on(n: 'error', f: (x: Error) => void): unknown }>(r: T): void { r.on('error', (x: Error) => console.log('hooked', x.message)); }
+const bus = new Bus(); bus.on('a', () => console.log('bus a')); console.log(bus.emit(stale('a')));
+hook<EventEmitter>(bus); bus.emit('error', new Error('E1'));` },
 ];
 
 /** The stop's line: "tsinter: unsupported: <what> (S162's argument text) [SC1090 at …main.ts:<line>]". */
@@ -196,6 +207,12 @@ r().on((console.log('name'), stale('b')), f());`, stdout: "receiver\nname\nliste
 console.log(e.listeners('a').length);
 e.emit(stale('a'));
 e.emit(stale('b'));`, stdout: "1\ngot a\n", line: 7 },
+  // an emitter use the family walk cannot place (an `any` receiver's 'on') keeps every candidate static, as a
+  // listeners() use does
+  { id: "unplaced-any", src: `${EE}\n${STALE}\nconst e = new EventEmitter(); const o: any = JSON.parse('{"on":1}');
+e.on('a', () => console.log('got a')); console.log(typeof o.on);
+e.emit(stale('a'));
+e.emit(stale('b'));`, stdout: "number\ngot a\n", line: 7 },
   { id: "order-emit", src: `${EE}\n${STALE}\nclass Logged extends EventEmitter { emit(event: string, ...args: unknown[]): boolean { return super.emit(event, ...args); } }
 const l = new Logged(); l.on('a', (x: number) => console.log('got', x));
 const r = (): Logged => { console.log('receiver'); return l; }; const v = (n: number): number => { console.log('arg', n); return n; };
