@@ -849,7 +849,7 @@ test("HO05 HOLES: B-i: Array.from of strings", async () => {
 
 test("HO06 HOLES: B-i: Array.from of a union without undefined", async () => {
   const { diagnostics, survey } = await refuseRow("HO06", "const a = Array.from<string | number>({ length: 2 } as ArrayLike<string | number>);\nconsole.log(a.length, typeof a[0]);", "ts");
-  expect(diagnostics).toEqual(["SC1090:Array.from over an 'ArrayLike' value (read it by index, or build a typed array with new Float32Array(xs)) is not supported yet", "SC1090:typeof expressions on statically-typed values are not supported yet"]);
+  expect(diagnostics).toEqual(["SC1090:Array.from over an 'ArrayLike' value (read it by index, or build a typed array with new Float32Array(xs)) is not supported yet"]);
 });
 
 test("HO07 HOLES: new Array(n) of a union with undefined (Step 2B, S119)", async () => {
