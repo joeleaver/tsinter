@@ -20,6 +20,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { requireStatementPosition, lowerMessageArg } from "./common.js";
+import { unitEffects } from "../unit-values.js";
 
 /** The equality quartet. Scalars (number/string/boolean) compare with
  * Object.is in the runtime (strictEqual and deepStrictEqual agree there —
@@ -271,14 +272,18 @@ export function lowerAssertEqual(
     );
   }
   if (isUnitType(a.type)) {
-    // undefined vs undefined / null vs null: trivially deep-equal.
-    return {
+    // undefined vs undefined / null vs null: trivially deep-equal, after
+    // the operands' effects (`(f(), undefined)`, GH #797) and before the
+    // message's.
+    const result: IrExpr = {
       kind: "libCall",
       fn: "assert.deepResult",
       args: [flag(true), flag(negated), msg, hasMsg],
       type: VOID,
       loc,
     };
+    const effects = [...unitEffects(a, loc), ...unitEffects(b, loc)];
+    return effects.length === 0 ? result : { kind: "seqExpr", stmts: effects, result, type: VOID, loc };
   }
   const unsupported = deepUnsupportedReason(L, a.type, new Set());
   if (unsupported !== null) {

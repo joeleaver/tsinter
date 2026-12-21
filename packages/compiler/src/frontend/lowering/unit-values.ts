@@ -13,7 +13,12 @@
  *  - run it for its effects alone: the statements, without the literal
  *    (unitEffects — throw, Promise.reject, a return into a void channel,
  *    a void concise body, a console argument, a truthiness test, which
- *    folds to false after them). */
+ *    folds to false after them).
+ *
+ * A site that builds an effect-only `exprStmt` or a unionWrap/dynFrom
+ * around a unit value needs neither: unit-seq-normalize.ts rewrites those
+ * two shapes once, over the finished IR. The helpers are for the sites
+ * that FOLD a unit (drop it for a constant) while lowering. */
 import { isUnitType, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 
 /** `e` is a unit-typed seqExpr: statements, then (possibly nested) a unit. */

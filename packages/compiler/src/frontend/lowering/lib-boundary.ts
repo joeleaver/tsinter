@@ -39,6 +39,7 @@
 import { PoisonError } from "./lower-errors.js";
 import { type Lowerer } from "./lowerer.js";
 import { padOmittedArgs } from "./fn-value-arity.js";
+import { unitEffects } from "./unit-values.js";
 import { canAdaptDynFuncTo, canMarshalTypedFuncIntoIsland, DYN, IrExpr, IrType, JSVAL, SrcLoc, STRING, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { LIB_FN_SIGS, REGEX_INTRINSIC_SIGS, STR_INTRINSIC_SIGS } from "../../ir/validate/sigs.js";
 import { unionMismatchDiag } from "../../diagnostics/registry/type-rules.js";
@@ -209,7 +210,11 @@ export function enforceLibBoundary(L: Lowerer, node: unknown): void {
     e.args.forEach((a, i) => {
       if (a.type.kind === "jsval") return;
       if (isUnitType(a.type)) {
-        e.args[i] = { kind: "jsOp", op: a.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: a.loc };
+        // The engine's own unit, after the value's effects (`(f(),
+        // undefined)`, GH #797): they stay at the argument's position.
+        const unit: IrExpr = { kind: "jsOp", op: a.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: a.loc };
+        const effects = unitEffects(a, a.loc);
+        e.args[i] = effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: JSVAL, loc: a.loc };
         return;
       }
       // One world (U1a): a checked-dynamic value IS the island value, and
