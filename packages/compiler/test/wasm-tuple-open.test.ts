@@ -4,6 +4,11 @@
  * byte for byte on the wasm and wasm-native lanes (u3u4-rows.ts). Once the
  * array's length changes, a reader of the whole tuple stops by name; the
  * copies that stay are S125's to refuse. */
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
 import { defineRows, type Row } from "./u3u4-rows.js";
 
 const ts = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, entry: "main.ts", src: `${src}\nexport {};`, ...more });
@@ -286,6 +291,30 @@ const a: number[] = t;
 a[0] = 7;
 console.log(w, t); w[1] = 8;
 console.log(a);`),
+  ts("T79 a named member only the tuple has", `type T = [number, number] & { tag?: string };
+const t: T = [1, 2]; t.tag = "x";
+const a: number[] = t;
+a[0] = 3;
+console.log(t.tag, t[0]);`),
+  ts("T80 the length of a union that may hold the tuple", `const t: [string, string] = ["a", "b"];
+const a: string[] = t;
+a.push("c");
+function f(u: number[] | [string, string]) { console.log(u.length); } f(t); f([1]);`),
+  ts("T81 the keys of a tuple with a named member, after a push", `type T = [number, number] & { tag?: string };
+const t: T = [1, 2]; t.tag = "x";
+const a: number[] = t;
+a.push(3);
+console.log(Object.keys(t));`),
+  ts("T82 the length read through a static field and a getter", `const t: [number, number] = [1, 2];
+const w: { k: readonly number[] } = { k: t };
+const a = w.k as number[];
+a.push(1);
+class Z { static t: [number, number] = t; get g(): [number, number] { return Z.t; } } console.log(Z.t.length, new Z().g.length, (t).length, t!.length);`),
+  ts("T83 the length as a loop's bound", `const t: [number, number] = [1, 2];
+const a: number[] = t;
+const g = () => t.length;
+let i = 0;
+while (i < t.length) { if (i === 1 && a.length < 4) a.push(i); i++; } console.log(i, g());`),
 ];
 
 const LENGTH_CHANGED: Row[] = [
@@ -431,8 +460,44 @@ console.log(q);`),
 const r: readonly (number | string)[] = t;
 const a: readonly number[] = t; (a as number[])[0] = 5;
 console.log(r, t);`),
+  refuses("T84 a tuple's copy opened, then compared with the original", `const src: [number, number] = [1, 2];
+const c: readonly [number | string, number | string] = src;
+const arr: readonly (number | string)[] = c;
+console.log((arr as unknown) === (src as unknown));`),
+  refuses("T85 the array copied, the tuple written in a function", `const t: [number, number] = [1, 2];
+const a: number[] = t;
+const r: readonly (number | string)[] = a;
+function w(): void { t[0] = 5; } w();
+console.log(r[0]);`),
+  refuses("T86 class fields: the array copied, the tuple written", `class H { t: [number, number] = [1, 2]; a: number[] = this.t; } const h = new H();
+const r: readonly (number | string)[] = h.a; h.t[0] = 5;
+console.log(r[0]);`),
 ];
 
 defineRows("S164 one object", ONE_OBJECT);
 defineRows("S164 the length changed", LENGTH_CHANGED);
 defineRows("S164 the copies that stay", COPIES);
+
+/** The tuple shapes of `src` that are laid out as arrays, by their `opens`. */
+async function opening(src: string): Promise<string[]> {
+  const dir = mkdtempSync(join(tmpdir(), "tsinter-tuple-open-"));
+  try {
+    const entry = join(dir, "main.ts");
+    writeFileSync(entry, `${src}\nexport {};\n`);
+    const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
+    expect(res.diagnostics.map((d) => d.message)).toEqual([]);
+    const ir = JSON.parse(readFileSync(res.irPath!, "utf8")) as { records?: { opens?: string }[] };
+    return (ir.records ?? []).flatMap((r) => r.opens ?? []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+describe("S164 which shapes open", () => {
+  test("a tuple that is only spread keeps its own layout", async () => {
+    expect(await opening("const t: [number, number] = [1, 2];\nconst b: number[] = [0, ...t];\nconsole.log(b, t);")).toEqual([]);
+  });
+  test("a tuple held as an array opens", async () => {
+    expect(await opening("const t: [number, number] = [1, 2];\nconst a: number[] = t;\na[0] = 3;\nconsole.log(t);")).toEqual(["tuple"]);
+  });
+});

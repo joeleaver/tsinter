@@ -58,12 +58,10 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
   let fresh = 0;
   const nodeOf = new Map<unknown, string>();
   const isDyn = (e: IrExpr | undefined): boolean => e !== undefined && tracked(e.type);
-  /** The node of a record's field: a tuple's that is also an array, that
-   * array's elements'. */
-  const recordNode = (shapeId: string, field: string): string => {
-    const array = cx.pairs.arrayOf.get(shapeId);
-    return array === undefined ? `r:${shapeId}:${field}` : `c:${array}`;
-  };
+  /** The node of a record's field. A tuple's that is also an array is
+   * written through the array too, whose elements this walk does not
+   * follow. */
+  const recordNode = (shapeId: string, field: string): string => (cx.pairs.arrayOf.has(shapeId) ? UNKNOWN : `r:${shapeId}:${field}`);
   /** The nodes of the dynamic fields a typed value of type `t` carries. */
   const dynFields = (t: IrType, out: string[] = [], seen = new Set<string>()): string[] => {
     const k = tkey(t);
