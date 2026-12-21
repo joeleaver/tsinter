@@ -252,11 +252,21 @@ export const eventNameGuard = (L: Lowerer, arg: ts.Expression, name: string, pro
  * on what they evaluated. `call` itself where there is no guard. */
 export function guardedEmitterCall(L: Lowerer, guard: ArgGuard | null, call: IrExpr, at: ts.Node): IrExpr {
   if (guard === null) return call;
+  const { stmts, call: rebound } = rebindArgs(L, call, 1, guard.bind, at);
+  stmts.push(...guard.check);
+  return { kind: "seqExpr", stmts, result: rebound, type: call.type, loc: call.loc };
+}
+
+/** `call`'s arguments evaluated once each, in order, into hidden locals,
+ * with `bind` (an event name's evaluation) after the first `leading` of
+ * them (the receiver, where the call has one): the statements, and the
+ * call on what they evaluated. */
+export function rebindArgs(L: Lowerer, call: IrExpr, leading: number, bind: IrStmt[], at: ts.Node): { stmts: IrStmt[]; call: IrExpr } {
   if (call.kind !== "libCall" && call.kind !== "call" && call.kind !== "virtualCall") {
     L.noLowering("an EventEmitter call whose event name the program text does not prove", at, "the name is checked before a direct call only");
   }
   const loc = call.loc;
-  const stmts: IrStmt[] = [];
+  const stmts: IrStmt[] = leading === 0 ? [...bind] : [];
   const args = call.args.map((a, i): IrExpr => {
     let out = a;
     if (isUnitType(a.type)) {
@@ -267,11 +277,10 @@ export function guardedEmitterCall(L: Lowerer, guard: ArgGuard | null, call: IrE
       stmts.push({ kind: "varDecl", localId: t.id, init: a, loc });
       out = { kind: "varRef", localId: t.id, type: a.type, loc };
     }
-    if (i === 0) stmts.push(...guard.bind);
+    if (i === leading - 1) stmts.push(...bind);
     return out;
   });
-  stmts.push(...guard.check);
-  return { kind: "seqExpr", stmts, result: { ...call, args }, type: call.type, loc };
+  return { stmts, call: { ...call, args } };
 }
 
 export const strLit = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });

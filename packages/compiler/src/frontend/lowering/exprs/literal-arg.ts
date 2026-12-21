@@ -76,18 +76,24 @@ export interface ArgGuard {
 export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]], what: string): ArgGuard | null {
   if (constantValueOf(L, node) === accepted[0]) return null;
   const loc = locOf(node);
-  const raw = lowerKeyValue(L, node);
-  const bind: IrStmt[] = [];
-  let value = raw;
-  if (!droppableStatic(raw)) {
-    const t = L.declareHiddenLocal("%argv", raw.type);
-    bind.push({ kind: "varDecl", localId: t.id, init: raw, loc });
-    value = { kind: "varRef", localId: t.id, type: raw.type, loc };
-  }
+  const { bind, value } = evaluatedArg(L, node);
   const cond = accepted.slice(1).reduce<IrExpr>(
     (left, a) => ({ kind: "logical", op: "||", left, right: keyIs(value, String(a), loc), type: left.type, loc }),
     keyIs(value, String(accepted[0]), loc),
   );
   const stop = elseStop(L, cond, `${what} whose value is not '${accepted[0]}'`, loc, ARG_S162);
   return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }] };
+}
+
+/** An unproven argument evaluated once (ArgGuard's `bind` and `value`),
+ * for a site that decides itself what the held value does. */
+export function evaluatedArg(L: Lowerer, node: ts.Expression): Omit<ArgGuard, "check"> {
+  const loc = locOf(node);
+  const raw = lowerKeyValue(L, node);
+  if (droppableStatic(raw)) return { bind: [], value: raw };
+  const t = L.declareHiddenLocal("%argv", raw.type);
+  return {
+    bind: [{ kind: "varDecl", localId: t.id, init: raw, loc }],
+    value: { kind: "varRef", localId: t.id, type: raw.type, loc },
+  };
 }

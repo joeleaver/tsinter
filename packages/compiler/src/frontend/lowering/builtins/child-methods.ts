@@ -3,6 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { isChildSurfaceMember } from "../surfaces/provenance.js";
+import { builtinEventName } from "../events/builtin-names.js";
 import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
 
 /** Method calls on ChildProcess receivers: `child.on("exit"|"error", cb)`
@@ -54,6 +55,7 @@ import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
           `chaining child.${name}(...) (the result is void here — register each listener as its own statement)`,
         );
       }
+      const named = builtinEventName(L, call.arguments[0]!, event, 1, "a child process event name");
       const receiver = L.lowerExpr(access.expression);
       const cb = L.lowerExpr(call.arguments[1]!);
       if (cb.type.kind !== "func" || cb.type.params.length > (event === "exit" ? 2 : 1)) {
@@ -117,7 +119,7 @@ import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
             `exit listeners whose signal parameter is not 'Signals | null' (got '${L.fmt(sigParam!)}')`,
           );
         }
-        return { kind: "libCall", fn: "child.onExit", args: [receiver, cb], type: VOID, loc };
+        return named({ kind: "libCall", fn: "child.onExit", args: [receiver, cb], type: VOID, loc });
       }
       if (param !== undefined && !(param.kind === "object" && param.className === "%Error")) {
         L.unsupported(
@@ -126,7 +128,7 @@ import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
           `error listeners whose parameter is not 'Error' (got '${L.fmt(param)}')`,
         );
       }
-      return { kind: "libCall", fn: "child.onError", args: [receiver, cb], type: VOID, loc };
+      return named({ kind: "libCall", fn: "child.onError", args: [receiver, cb], type: VOID, loc });
     }
     // child.kill(signal?) — Node's semantics exactly: the name resolves
     // through Node's signal table (unknown names throw the ERR_UNKNOWN_SIGNAL
@@ -207,6 +209,7 @@ import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
           "chaining stream listener registration (the result is void here — register each listener as its own statement)",
         );
       }
+      const named = builtinEventName(L, call.arguments[0]!, event, 1, "a child stream event name");
       const receiver = L.lowerExpr(access.expression);
       const cb = L.lowerExpr(call.arguments[1]!);
       const once: IrExpr = { kind: "boolLit", value: name === "once", type: BOOL, loc };
@@ -221,7 +224,7 @@ import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
         );
       }
       if (event === "end") {
-        return { kind: "libCall", fn: "stream.onEnd", args: [receiver, cb, once], type: VOID, loc };
+        return named({ kind: "libCall", fn: "stream.onEnd", args: [receiver, cb, once], type: VOID, loc });
       }
       const param = cb.type.params[0];
       const unionOk = (p: IrType): boolean => {
@@ -236,7 +239,7 @@ import { BOOL, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
           `data listeners whose parameter is not 'Buffer' (or a Buffer-armed union; got '${L.fmt(param)}')`,
         );
       }
-      return { kind: "libCall", fn: "stream.onData", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "stream.onData", args: [receiver, cb, once], type: VOID, loc });
     }
     L.noLowering(
       `ReadableStream.${name}`,
