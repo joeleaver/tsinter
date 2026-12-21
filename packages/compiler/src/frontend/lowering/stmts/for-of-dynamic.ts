@@ -1,7 +1,7 @@
 /* for-of over dynamic values and island (JS engine) iterables. */
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/v8-spelling.js";
 import { dynWalk, lowerGuardedWalk } from "./dynamic-walk.js";
@@ -40,23 +40,24 @@ import { forOfVarTarget } from "./hoisting.js";
    * generators/Maps/Sets step exactly once like Node; every other kind
    * throws V8's not-iterable TypeError, the identifier spelling when the
    * head has one), and the loop binds each element as a dyn value. */
-  /** V8's text for a for...of over `head` that is not iterable
-   * (v8ForOfMessage); "" where V8 describes the value instead: the
-   * runtime's kind wording. The runtime uses the spelling VERBATIM when
-   * non-empty. A head the printer does not render refuses the build by
-   * name (SEMANTICS.md S017): the kind wording would not be Node's. */
-  function forOfSpelling(L: Lowerer, head: ts.Expression): string {
+  /** The stop of a for...of over a head forOfSource does not spell. */
+  const UNSPELLED_HEAD = "a for...of over a dynamic value that is not iterable, whose head V8's TypeError names in a form this tier does not spell (SEMANTICS.md S017)";
+
+  /** The for-of source over `iterable` (dyn.iterLive) with V8's text for
+   * a head that is not iterable (v8ForOfMessage); "" where V8 describes
+   * the value instead: the runtime's kind wording. The runtime uses the
+   * spelling VERBATIM when non-empty. A head the printer does not render
+   * walks the same where its value is iterable, and where it is not stops
+   * by name (dyn.iterLiveStop, SEMANTICS.md S017): the kind wording would
+   * not be Node's. */
+  function forOfSource(head: ts.Expression, iterable: IrExpr, loc: SrcLoc): IrExpr {
     const spelled = v8ForOfMessage(head);
-    if (spelled === null) {
-      L.unsupported("SC1090", head, "a for...of over a dynamic value whose head V8's not-iterable TypeError names in a form this tier does not spell (SEMANTICS.md S017)");
-      return "";
-    }
-    return spelled;
+    const text = spelled ?? `${UNSPELLED_HEAD} [SC1090 at ${locOf(head).file}:${ts.getLineAndCharacterOfPosition(head.getSourceFile(), head.getStart()).line + 1}]`;
+    return { kind: "libCall", fn: spelled === null ? "dyn.iterLiveStop" : "dyn.iterLive", args: [iterable, { kind: "strLit", value: text, type: STRING, loc }], type: DYN, loc };
   }
 
   export function lowerForOfDyn(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr, labels?: string[], arrayEntries = false): IrStmt {
     const loc = locOf(stmt);
-    const spell = forOfSpelling(L, stmt.expression);
     const pack = L.declareHiddenLocal("%dofpack", DYN);
     const idx = L.declareHiddenLocal("%dofi", F64);
     idx.mutable = true;
@@ -167,7 +168,7 @@ import { forOfVarTarget } from "./hoisting.js";
       const walk = lowerGuardedWalk(L, () => L.lowerScopedBlock(stmt.statement), labels, loc, (body, walkLabels, guard) =>
         dynWalk(
           { pack: pack.id, idx: idx.id, raw: rawLocal.id },
-          { kind: "libCall", fn: "dyn.iterLive", args: [iterable, { kind: "strLit", value: spell, type: STRING, loc }], type: DYN, loc },
+          forOfSource(stmt.expression, iterable, loc),
           [...binds, ...body],
           loc,
           walkLabels,
@@ -245,13 +246,7 @@ import { forOfVarTarget } from "./hoisting.js";
           body: lowerGuardedWalk(L, () => L.lowerScopedBlock(stmt.statement), labels, loc, (body, walkLabels, guard) =>
             dynWalk(
               { pack: packL.id, idx: iL.id, raw: rawL.id },
-              {
-                kind: "libCall",
-                fn: "dyn.iterLive",
-                args: [{ kind: "dynFromJsval", value: iterable, type: DYN, loc }, { kind: "strLit", value: forOfSpelling(L, stmt.expression), type: STRING, loc }],
-                type: DYN,
-                loc,
-              },
+              forOfSource(stmt.expression, { kind: "dynFromJsval", value: iterable, type: DYN, loc }, loc),
               [{ kind: "varDecl", localId: rLocal.id, init: { kind: "jsMarshal", value: raw, type: JSVAL, loc }, loc }, ...binds, ...body],
               loc,
               walkLabels,

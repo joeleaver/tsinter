@@ -79,12 +79,37 @@ const ROWS: Row[] = ([
     dynRow(`dyn-assignment-${name}`, (s) => `t(() => { let a: any; ({ a } = ${s}); return a; });`, [...list]),
   ].map((r) => ({ ...r, src: MORE_PRE + r.src }))),
   {
-    // A head the printer does not render (a key holding a lone surrogate)
-    // refuses by name rather than say the value's kind (S017) ...
+    // The review's two programs (#787): an optional chain ending in a call
+    // and a key holding a lone surrogate, over values that iterate.
+    id: "dyn-for-of-review-787",
+    src: String.raw`const o: any = { f() { return { g() { return [1, 2]; } }; } };
+for (const z of o?.f().g()) console.log(z);
+const d: any = { "\uD800": [3] };
+for (const z of d["\uD800"]) console.log(z);`,
+  },
+  {
+    // A head the printer does not render (the lone surrogate) stops by name
+    // where its value is not iterable, rather than say the value's kind
+    // (S017).
     id: "dyn-for-of-unspelled",
-    src: String.raw`const o: any = { u: [] }; for (const z of o.u["\uD800"]) console.log(z);`,
-    refuses: /SC1090/,
-    refusesText: /S017/,
+    src: String.raw`const o: any = { u: [] }; console.log(1); t(() => { for (const z of o.u["\uD800"]) return z; return 0; });`,
+    fence: { text: /for\.\.\.of over a dynamic value that is not iterable.*S017.*\[SC1090 at .*main\.ts:2\]/, stdout: "1\n" },
+  },
+  {
+    // A call ending an optional chain names its callee link by link, a
+    // call inside it as `(...)` (review of #787).
+    id: "dyn-for-of-optional-calls",
+    src: `const mk = (v: any): any => ({ f() { return { g() { return v; }, z: () => () => v }; } });
+const k = (): string => "g";
+for (const z of mk([1, 2])?.f().g()) console.log(z);
+for (const v of [5, undefined, null, {}]) {
+  const o = mk(v); const n: any = v === null ? null : undefined;
+  t(() => { for (const z of o?.f().g()) return z; return 0; });
+  t(() => { for (const z of o?.f()[k()]()) return z; return 0; });
+  t(() => { for (const z of o?.f().z()()) return z; return 0; });
+  t(() => { for (const z of o?.["f"]().g()) return z; return 0; });
+  t(() => { for (const z of n?.f().g()) return z; return 0; });
+}`,
   },
   {
     // ... and an object pattern over one stops by name on a nullish value.
@@ -152,6 +177,18 @@ const nullable = (p: readonly C[] | null, q: readonly [number[], number[]] | nul
 nullable([], [[1], [2]]);`,
   },
 ] satisfies Row[]).map((r) => ({ ...r, src: PRE + r.src }));
+
+// A JavaScript file alike: the loop runs, the stop waits for a value that
+// is not iterable.
+ROWS.push({
+  id: "dyn-for-of-unspelled-js",
+  entry: "main.js",
+  src: String.raw`const d = JSON.parse('{"b":5}'); d["\uD800"] = [3];
+for (const z of d["\uD800"]) console.log(z);
+console.log(1);
+try { for (const z of d["\uDC00"]) console.log(z); } catch (e) { console.log(e.message); }`,
+  fence: { text: /for\.\.\.of over a dynamic value that is not iterable.*S017.*\[SC1090 at .*main\.js:4\]/, stdout: "3\n1\n" },
+});
 
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`V8's spelling of a not-iterable or destructured source (${backend})`, () => {

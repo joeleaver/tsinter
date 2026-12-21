@@ -1452,8 +1452,9 @@ parser folds them (`calls/v8-fold.ts`: `o[1 + 2]` as `o[3]`, `o[~1]` as
 `o[-2]`, `o["a" + "b"]` as `o["ab"]`, `o[i + 1 + 2]` as `o[(i + 1 + 2)]`,
 `o[i !== 1]` as `o[(!(i === 1))]`), parentheses and TypeScript's
 wrappers, calls (`g()[0]` as `g[0]`, a head call as "f is not a function
-or its return value is not iterable", an optional call's "o?.f is not
-iterable (cannot read property Symbol(Symbol.iterator))"), `new`, array
+or its return value is not iterable", a call ending an optional chain's
+"o?.f is not iterable (cannot read property Symbol(Symbol.iterator))",
+with a call inside it as `(...)`: `o?.f().g()` as "o?.f(...).g …"), `new`, array
 and object literals (`{ q: n5 }.q` as `{(intermediate value)}.q`),
 assignments as their target (`(x = n5)` as `x`), conditionals and logical
 operators. Where V8 describes the value instead (an optional chain as the
@@ -1462,11 +1463,13 @@ whole head), the description names the nullish value it holds
 pattern's source ("Cannot destructure property 'a' of 'SRC' as it is
 undefined."), on dynamic values, typed slots and values an array
 predicate narrowed alike. What remains is a head it does not print — a
-string literal holding a lone surrogate, JSX, a call further down an
-optional chain (`o?.f().g()`). Such a head never takes another text: a
-dynamic for...of over it refuses the build (SC1090), a typed head meets
-the backend's named fence where the value is undefined, and an object
-pattern over it stops by name (SC1031) where the value is nullish.
+string literal holding a lone surrogate, JSX. Such a head never takes
+another text, and runs as in Node wherever no error is due: a dynamic
+for...of over it walks an iterable value as any other head does and
+stops by name at run time (SC1090) where the value is not iterable, a
+typed head meets the backend's named fence where the value is undefined,
+and an object pattern over it stops by name (SC1031) where the value is
+nullish.
 DESTRUCTURING by an ARRAY pattern is unaffected — V8 itself falls back to the kind wording for any
 member access there (`const [z] = arr[0]` says "number 5 is not iterable
 …" in Node too). Everything else about the message is byte-exact, the
@@ -1475,8 +1478,8 @@ kind wording included: "undefined", "object null", "boolean true",
 **Rationale:** inherited — the spelling is a compile-time string the
 lowering passes to the runtime's pack helper; a printer that answers null
 for a shape it does not reproduce never guesses, and a null spelling
-refuses or stops by name rather than fall back to a text Node would not
-print. Widening it further means teaching the printer the remaining
+stops by name, only where Node throws, rather than fall back to a text
+Node would not print. Widening it further means teaching the printer the remaining
 shapes. **Tested by:** the wasm emitter unit test,
 which pins the diverging shapes beside the ones that agree, and
 `wasm-v8-source-spelling.test.ts`, which holds the printed shapes to Node

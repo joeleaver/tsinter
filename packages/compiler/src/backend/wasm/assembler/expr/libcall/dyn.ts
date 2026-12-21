@@ -425,12 +425,17 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
-        if (e.fn === "dyn.iterLive" || e.fn === "dyn.delegateSrc" || e.fn === "dyn.iterOpen") {
+        if (e.fn === "dyn.iterLive" || e.fn === "dyn.iterLiveStop" || e.fn === "dyn.delegateSrc" || e.fn === "dyn.iterOpen") {
           // GH #119: the for-of source — a dyn array itself, read live.
-          // `yield*` takes the same source, other objects fenced (GH #613).
+          // `yield*` takes the same source, other objects fenced (GH #613);
+          // iterLiveStop, a head the lowering does not spell (S017).
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);
-          code.call(e.fn === "dyn.iterLive" ? this.dyn.iterLive() : e.fn === "dyn.iterOpen" ? this.dyn.iterOpen() : this.dyn.delegateSrc());
+          code.call(
+            e.fn === "dyn.iterLive" ? this.dyn.iterLive()
+              : e.fn === "dyn.iterLiveStop" ? this.dyn.iterLiveStop()
+              : e.fn === "dyn.iterOpen" ? this.dyn.iterOpen() : this.dyn.delegateSrc(),
+          );
           this.emitPendingCheck();
           return;
         }

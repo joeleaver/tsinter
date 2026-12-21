@@ -244,7 +244,7 @@ export const isComposite = (t: IrType | undefined): boolean =>
 
 /** Runtime readers of dynamic values: inspection, JSON, and the dynamic
  * helpers that only read or that build a fresh value. */
-export const DYN_READER = /^(insp\.|json\.|dyn\.(argStr|arrAt|arrLen|delegateSrc|errInstanceof|hasKey|hasOwn|iterLive|iterPack|packPush|packPushSpread|packPushSpreadIter|structuredClone|cloneMissing|cloneTransferFail|this|toNumber|toString|toStringCoerce|typeof|objCreateNullProto)$)/;
+export const DYN_READER = /^(insp\.|json\.|dyn\.(argStr|arrAt|arrLen|delegateSrc|errInstanceof|hasKey|hasOwn|iterLive|iterLiveStop|iterPack|packPush|packPushSpread|packPushSpreadIter|structuredClone|cloneMissing|cloneTransferFail|this|toNumber|toString|toStringCoerce|typeof|objCreateNullProto)$)/;
 
 /** Runtime helpers that write their first (dynamic) argument. */
 export const DYN_WRITER = /^dyn\.(keySet|assign|assignAll|defineProps)$/;

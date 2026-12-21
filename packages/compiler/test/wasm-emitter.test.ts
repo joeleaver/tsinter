@@ -2115,8 +2115,9 @@ test("S017: for-of over a dynamic value names its source as V8 prints it", async
 
 test("S017: a dynamic for-of head the printer does not render stops by name", async () => {
   // A key holding a lone surrogate: V8 names the source, which the printer
-  // does not render, so the loop stops by name (a JavaScript file's
-  // refusal waits for run time) rather than say the value's kind.
+  // does not render, so where the value is not iterable the loop stops by
+  // name at run time rather than say the value's kind (an iterable value
+  // walks as in Node: wasm-v8-source-spelling.test.ts).
   const res = await buildWasm(
     "dyn-iter-unspelled.js",
     ["'use strict';", "const o = JSON.parse('{\"u\":{}}');", "console.log(1);", "for (const v of o.u['\\uD800']) { console.log(v); }", ""].join("\n"),

@@ -163,8 +163,8 @@ export function v8MemberSpelling(access: ts.PropertyAccessExpression): string | 
  * (v8ForOfMessage). v8Render folds literals as V8's parser does
  * (`o[1 + 2]` reads `o[3]`), prints an assignment as its target and an
  * object literal as one "(intermediate value)" per property. Null for any
- * shape not rendered here (a string holding a lone surrogate, JSX, a call
- * further down an optional chain): never a guess. */
+ * shape not rendered here (a string holding a lone surrogate, JSX): never
+ * a guess. */
 export function v8SourceSpelling(e: ts.Expression, iter: boolean): string | null {
   let n = e;
   while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertion(n)) n = n.expression;
@@ -186,16 +186,18 @@ export function v8ForOfMessage(e: ts.Expression): string | null {
   let n = e;
   while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertion(n)) n = n.expression;
   if (ts.isCallExpression(n)) {
-    // The callee in its own place: `(o?.f)()` reads "(intermediate value)".
-    const callee = v8Render(n.expression, true, ".", true);
-    if (callee === null) return null;
-    if (!chainGuardedByQuestionDot(n)) return `${callee} is not a function or its return value is not iterable`;
-    // An optional call (`o?.f()`, `o.f?.()`) names its callee, link by
-    // link, with the value's hint, whatever it answered; a call further
-    // down a chain (`o?.f().g()`) is not rendered.
-    const own = n.questionDotToken !== undefined ||
-      ((ts.isPropertyAccessExpression(n.expression) || ts.isElementAccessExpression(n.expression)) && n.expression.questionDotToken !== undefined);
-    return own ? `${callee} is not iterable (cannot read property Symbol(Symbol.iterator))` : null;
+    if (!chainGuardedByQuestionDot(n)) {
+      // The callee in its own place: `(o?.f)()` reads "(intermediate
+      // value)", a call inside it its callee alone (`g().h()` reads `g.h`).
+      const callee = v8Render(n.expression, true, ".", true);
+      return callee === null ? null : `${callee} is not a function or its return value is not iterable`;
+    }
+    // A call ending an optional chain (`o?.f()`, `o.f?.()`, `o?.f().g()`)
+    // names its callee link by link with the value's hint, whatever it
+    // answered, a call inside it printed `(...)` (`o?.f(...).g`, measured
+    // on Node 24).
+    const callee = v8Render(n.expression, true, ".");
+    return callee === null ? null : `${callee} is not iterable (cannot read property Symbol(Symbol.iterator))`;
   }
   const src = v8SourceSpelling(n, true);
   return src === null || src === "" ? src : `${src} is not iterable`;
