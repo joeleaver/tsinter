@@ -59,12 +59,14 @@ export function checkChainStringExprs(cx: CheckCx, e: IrExpr): void {
           break;
         }
         const rest = def.arms.filter((a) => !isUnitType(a));
-        if (rest.length !== 1 || rest.length === def.arms.length) {
-          err("optChain receiver must have unit arms and exactly one non-unit arm", e.loc);
+        if (rest.length === 0 || rest.length === def.arms.length) {
+          err("optChain receiver must have unit arms and a non-unit arm", e.loc);
           break;
         }
         if (activeChains.has(e.id)) err(`optChain id "${e.id}" shadows an active chain`, e.loc);
-        activeChains.set(e.id, rest[0]!);
+        // One non-unit arm binds as that arm; several bind as the whole
+        // union (the guard proved its unit arms away).
+        activeChains.set(e.id, rest.length === 1 ? rest[0]! : e.receiver.type);
         checkExpr(e.body);
         activeChains.delete(e.id);
         if (e.type.kind === "void") {
