@@ -18,7 +18,9 @@ import {
   SrcLoc,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { bufEncoding } from "../containers/buffer-instance.js";
+import { bufEncoding } from "../containers/buf-encoding.js";
+import { guardedOperands } from "../exprs/literal-arg.js";
+import { textDecoderLabelGuard } from "../builtins/text-codec.js";
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
 import { lowerSearchParamsNew, lowerUrlBaseArgs } from "../builtins/url.js";
 import { fencedValue } from "../class-views.js";
@@ -232,18 +234,18 @@ export function lowerBuiltinNew(
     if (args.length > 1) {
       L.noLowering("new StringDecoder with 2 arguments", expr, undefined, symbol);
     }
-    const encName = args.length === 1 ? bufEncoding(L, "new StringDecoder", args[0]!) : "utf8";
+    const enc = args.length === 1 ? bufEncoding(L, "new StringDecoder", args[0]!, true) : { canonical: "utf8", guard: null };
     const decT = L.mapTypeOf(L.typeOf(expr));
     if (decT?.kind !== "record") L.badType(expr, L.typeOf(expr));
-    return {
+    return guardedOperands(L, enc.guard, [], [], () => ({
       kind: "recordLit",
       fields: [
-        { name: "%enc", value: { kind: "strLit", value: encName, type: STRING, loc } },
+        { name: "%enc", value: { kind: "strLit", value: enc.canonical, type: STRING, loc } },
         { name: "%pending", value: { kind: "numLit", value: 0, type: F64, loc } },
       ],
       type: decT,
       loc,
-    };
+    }), loc);
   }
   // `new TextEncoder()` / `new TextDecoder()` (default utf-8): the
   // codec is its one-field record (types.ts), the encoding name the
@@ -260,8 +262,9 @@ export function lowerBuiltinNew(
     const codecT = L.mapTypeOf(L.typeOf(expr));
     if (codecT?.kind !== "record") L.badType(expr, L.typeOf(expr));
     // The options bag is a literal of literals (checkTextCodecCtor):
-    // nothing in it evaluates observably.
-    return {
+    // nothing in it evaluates observably. An unproven label is checked.
+    const label = symbol.name === "TextDecoder" ? textDecoderLabelGuard(L, expr) : null;
+    return guardedOperands(L, label, [], [], () => ({
       kind: "recordLit",
       fields: [
         { name: "%enc", value: { kind: "strLit", value: "utf-8", type: STRING, loc } },
@@ -269,7 +272,7 @@ export function lowerBuiltinNew(
       ],
       type: codecT,
       loc,
-    };
+    }), loc);
   }
   // `new Uint8Array(...)` / `new Uint32Array(...)` / `new
   // Float32Array(...)`: the typed-array constructors with a runtime

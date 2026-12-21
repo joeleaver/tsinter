@@ -1,0 +1,211 @@
+/* A Buffer encoding's TYPE is not its value (SEMANTICS.md S162 item 8, GH
+ * #722, containers/buf-encoding.ts). An encoding typed 'hex' may hold
+ * 'base64' by the time `b.toString(e)` runs; before #722 every such site
+ * lowered 'hex' and never evaluated the argument. Each row, on both
+ * WasmGC lanes with the narrowing overlay off and on:
+ *
+ *   right   equals Node: a spelling Node folds to the same encoding (an
+ *           alias, another case, '' where the site reads it as utf8)
+ *           runs, and so do literal spellings in any case; a number
+ *           needle's encoding is evaluated, never checked (Node ignores
+ *           it);
+ *   stop    any other value stops by name after Node's prefix, having
+ *           evaluated the receiver and every argument once in Node's
+ *           order: another encoding Node knows, one it rejects, a
+ *           TextDecoder label of another encoding, an ArrayBuffer length
+ *           the type does not name;
+ *   bytes   encodings the text proves keep develop's code: the same
+ *           binary as the literal, and an unproven one does not. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+/** `as<'hex'>(v)` answers v while its type says 'hex': a cast the type checker takes on trust. `calls` counts
+ * them, which a right row prints last: develop never evaluated the argument. */
+const AS = "let calls = 0; const as = <K extends string>(v: string): K => { calls++; return v as K; }; const asn = <N extends number>(v: number): N => { calls++; return v as N; };";
+const CALLS = "\nconsole.log('calls', calls);";
+
+/** The issue's kind: a write through a looser alias of the record the value is read from. */
+const ALIAS = `const o: { e: 'latin1' } = { e: 'latin1' }; const al: { e: string } = o; al.e = 'binary';`;
+
+const SD = `import { StringDecoder } from "node:string_decoder";`;
+const RS = `import { Readable } from "node:stream";`;
+
+const RIGHT: { id: string; src: string; files?: Record<string, string>; dynamic?: true }[] = [
+  // the issue's kind: 'binary' held where the type says 'latin1', at every Buffer site
+  { id: "alias", src: `let calls = 0; ${ALIAS} const e = (): 'latin1' => { calls++; return o.e; };\nconst b = Buffer.from([104, 233]);
+console.log(b.toString(e()), [...Buffer.from('hé', e())], Buffer.byteLength('hé', e()));
+console.log(b.indexOf('é', e()), b.includes('é', 0, e()), b.lastIndexOf('h', e()));
+const w = Buffer.alloc(3); console.log(w.write('é', e()), w.write('h', 1, e()), w.write('é', 2, 1, e()), [...w]);
+console.log([...Buffer.alloc(2).fill('é', e())], [...Buffer.alloc(2, 'é', e())], b.toString(e(), 1));${CALLS}` },
+  // other spellings of the same encoding, in other cases, through casts
+  { id: "spellings", src: `${AS}\nconst b = Buffer.from('hi');
+console.log(b.toString(as<'hex'>('HEX')), b.toString(as<'utf8'>('UTF-8')), b.toString(as<'ucs2'>('UTF-16LE')), b.toString(as<'latin1'>('Binary')));
+console.log([...Buffer.from('aGk', as<'base64'>('BASE64'))], Buffer.byteLength('hi', as<'utf16le'>('ucs-2')), b.toString(as<'base64url'>('Base64URL')));
+console.log(b.indexOf('i', as<'ascii'>('ASCII')), Buffer.alloc(4).write('6869', as<'hex'>('Hex')));${CALLS}` },
+  // '' is utf8 where Node reads it so: from, byteLength, write, fill, alloc, StringDecoder, setEncoding
+  { id: "empty", src: `${AS}\n${SD}\n${RS}\nconst u = (): 'utf8' => as<'utf8'>('');
+console.log([...Buffer.from('hé', u())], Buffer.byteLength('hé', u()), Buffer.alloc(3).write('é', u()), [...Buffer.alloc(2).fill('a', u())], [...Buffer.alloc(2, 'a', u())]);
+console.log(new StringDecoder(u()).write(Buffer.from('é')));
+const r = new Readable({ read() {} }); r.setEncoding(u()); r.on('data', (c: string) => console.log(typeof c, c)); r.push(Buffer.from('ok')); r.push(null);${CALLS}` },
+  // StringDecoder, setEncoding, the Readable option and TextDecoder fold their names too
+  { id: "decoders", src: `${AS}\n${SD}\n${RS}
+const d = new StringDecoder(as<'ucs2'>('UCS-2')); console.log(d.encoding, d.write(Buffer.from([104, 0])));
+const r = new Readable({ read() {}, encoding: as<'hex'>('HEX') }); r.on('data', (c: string) => console.log('r', c)); r.push(Buffer.from('hi')); r.push(null);
+const s = new Readable({ read() {} }); s.setEncoding(as<'hex'>('hEx')); s.on('data', (c: string) => console.log('s', c)); s.push(Buffer.from('hi')); s.push(null);
+const t = new TextDecoder(as<'utf8'>('Utf-8')); console.log(new TextDecoder(as<'utf-8'>('UNICODE-1-1-UTF-8')).decode(Buffer.from('é')), t.decode(Buffer.from('ok')));${CALLS}` },
+  // literal spellings in any case, which only a JavaScript source can write, lower as Node folds them (develop
+  // refused them, or threw Unknown encoding for the Readable option); '' there is no encoding at all
+  { id: "literal-case", src: `import { run } from "./h.js";\nrun();`, files: { "h.js": `import { Readable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
+export function run() {
+  const b = Buffer.from('hi');
+  console.log(b.toString('HEX'), [...Buffer.from('aGk', 'Base64')], Buffer.byteLength('hi', 'UCS-2'), new StringDecoder('UTF-8').encoding);
+  console.log(new TextDecoder('UNICODE11UTF8').decode(b), new TextDecoder(' utf-8\\n').decode(b));
+  const r = new Readable({ read() {}, encoding: 'HEX' }); r.on('data', (c) => console.log(c)); r.push(Buffer.from([233])); r.push(null);
+  const q = new Readable({ read() {}, encoding: '' }); q.on('data', (c) => console.log(typeof c)); q.push('x'); q.push(null);
+}
+` } },
+  // a number needle's encoding is evaluated (once, in order) but Node never reads it
+  { id: "number-needle", src: `${AS}\nconst b = Buffer.from([1, 2, 3]);
+const e = (): 'utf8' => { console.log('enc'); return as<'utf8'>('bogus'); };
+console.log(b.indexOf(2, e()), b.lastIndexOf(3, 0, e()), b.includes(9, e()));` },
+  // each operand once, in Node's order, then the call
+  { id: "order", src: `${AS}\nconst log = <T>(s: string, v: T): T => { console.log(s); return v; };
+const b = Buffer.from('hi'); const r = (): Buffer => log('recv', b);
+console.log(r().toString(log('enc', as<'hex'>('Hex')), log('start', 1)));
+console.log(r().write(log('str', 'a'), log('off', 0), log('enc', as<'latin1'>('binary'))));
+console.log([...Buffer.from(log('str', 'hi'), log('enc', as<'utf8'>('UTF-8')))]);
+const hw = (): number => log('hwm', 4); const ad = (): boolean => log('auto', true);
+import { Readable } from "node:stream";
+const s = new Readable({ highWaterMark: hw(), read() {}, encoding: log('enc', as<'utf8'>('utf-8')), autoDestroy: ad() });
+s.on('data', (c: string) => console.log(c)); s.push(Buffer.from('x')); s.push(null);` },
+  // an ArrayBuffer length that holds what its type says
+  { id: "length", src: `${AS}\nlet n: 8 = 8; n = 8;
+console.log(new Int32Array(new SharedArrayBuffer(n)).length, new Uint8Array(new SharedArrayBuffer(asn<4>(4))).length);${CALLS}` },
+  // the same where the buffer is no value (--dynamic, a program with a JavaScript source)
+  { id: "length-js", dynamic: true, src: `import { k } from "./h.js";\n${AS}\nlet n: 8 = 8; n = 8;
+console.log(k, new Uint8Array(new ArrayBuffer(n)).length, new DataView(new ArrayBuffer(asn<4>(4))).byteLength);${CALLS}`, files: { "h.js": "export const k = 1;\n" } },
+];
+
+/** The stop's line: "tsinter: unsupported: <what> whose value is not '<lit>' (S162's argument text) [SC1090 at …main.ts:<line>]". */
+const stop = (what: string, lit: string, line: number): RegExp => new RegExp(
+  `^tsinter: unsupported: ${what.replace(/[.()]/g, "\\$&")} whose value is not '${lit}' \\(the argument's type names one value, but the program holds another — SEMANTICS\\.md S162\\) \\[SC1090 at [^\\]]*main\\.ts:${line}\\]$`,
+);
+
+// Each stop follows a site of the same kind on an earlier line whose value Node folds the same and runs.
+const STOPS: { id: string; src: string; stdout: string; what: string; lit: string; line: number; files?: Record<string, string>; dynamic?: true }[] = [
+  // another encoding Node knows
+  { id: "toString", what: "the encoding of Buffer.toString", lit: "hex", line: 4, stdout: "6869\n",
+    src: `${AS}\nconst b = Buffer.from('hi');\nconsole.log(b.toString(as<'hex'>('HEX')));\nconsole.log(b.toString(as<'hex'>('base64')));` },
+  // one Node rejects (its ERR_UNKNOWN_ENCODING)
+  { id: "from", what: "the encoding of Buffer.from", lit: "utf8", line: 3, stdout: "2\n",
+    src: `${AS}\nconsole.log(Buffer.from('hi', as<'utf8'>('UTF-8')).length);\ntry { console.log(Buffer.from('hi', as<'utf8'>('bogus')).length); } catch (e) { console.log((e as Error).message); }` },
+  { id: "write", what: "the encoding of Buffer.write", lit: "hex", line: 4, stdout: "1\nmid\n",
+    src: `${AS}\nconst w = Buffer.alloc(2); console.log(w.write('ff', 0, as<'hex'>('hex')));\nconsole.log('mid');\nconsole.log(w.write('ff', 0, as<'hex'>('utf8')));` },
+  { id: "fill", what: "the encoding of .fill", lit: "latin1", line: 4, stdout: "233\nmid\n",
+    src: `${AS}\nconst w = Buffer.alloc(1); console.log(w.fill('é', as<'latin1'>('binary'))[0]);\nconsole.log('mid');\nconsole.log(w.fill('é', as<'latin1'>('utf8'))[0]);` },
+  { id: "indexOf", what: "the encoding of .indexOf", lit: "utf16le", line: 4, stdout: "2\nmid\n",
+    src: `${AS}\nconst b = Buffer.from('hi', 'ucs2'); console.log(b.indexOf('i', as<'utf16le'>('UCS2')));\nconsole.log('mid');\nconsole.log(b.indexOf('i', as<'utf16le'>('utf8')));` },
+  { id: "byteLength", what: "the encoding of Buffer.byteLength", lit: "base64", line: 4, stdout: "2\nmid\n",
+    src: `${AS}\nconsole.log(Buffer.byteLength('aGk=', as<'base64'>('Base64')));\nconsole.log('mid');\nconsole.log(Buffer.byteLength('aGk=', as<'base64'>('hex')));` },
+  { id: "alloc", what: "the encoding of Buffer.alloc", lit: "hex", line: 4, stdout: "255\nmid\n",
+    src: `${AS}\nconsole.log(Buffer.alloc(1, 'ff', as<'hex'>('HEX'))[0]);\nconsole.log('mid');\nconsole.log(Buffer.alloc(1, 'ff', as<'hex'>('latin1'))[0]);` },
+  { id: "StringDecoder", what: "the encoding of new StringDecoder", lit: "utf8", line: 5, stdout: "utf8\nmid\n",
+    src: `${AS}\n${SD}\nconsole.log(new StringDecoder(as<'utf8'>('UTF8')).encoding);\nconsole.log('mid');\nconsole.log(new StringDecoder(as<'utf8'>('hex')).encoding);` },
+  { id: "setEncoding", what: "the encoding of setEncoding", lit: "utf8", line: 5, stdout: "ok\nmid\n",
+    src: `${AS}\n${RS}\nconst r = new Readable({ read() {} }); r.setEncoding(as<'utf8'>('UTF-8')); console.log('ok');\nconsole.log('mid');\nr.setEncoding(as<'utf8'>('base64'));` },
+  { id: "readable-option", what: "the encoding of the Readable option 'encoding'", lit: "utf8", line: 5, stdout: "a\nmid\n",
+    src: `${AS}\n${RS}\nconst a = new Readable({ read() {}, encoding: as<'utf8'>('Utf8') }); console.log('a');\nconsole.log('mid');\nconst b = new Readable({ read() {}, encoding: as<'utf8'>('hex') }); console.log(b === a);` },
+  // '' is no encoding for the Readable option: one held where the type says '' stops
+  { id: "TextDecoder", what: "the label of new TextDecoder", lit: "utf-8", line: 4, stdout: "hi\nmid\n",
+    src: `${AS}\nconsole.log(new TextDecoder(as<'utf-8'>('UTF8')).decode(Buffer.from('hi')));\nconsole.log('mid');\nconsole.log(new TextDecoder(as<'utf-8'>('utf-16le')).decode(Buffer.from('hi')));` },
+  { id: "TextDecoder-value", what: "the label of new TextDecoder", lit: "utf8", line: 4, stdout: "hi\nmid\n",
+    src: `${AS}\nconst a = new TextDecoder(as<'utf8'>('x-unicode20utf8')); console.log(a.decode(Buffer.from('hi')));\nconsole.log('mid');\nconst d = new TextDecoder(as<'utf8'>('latin1')); console.log(d.decode(Buffer.from('hi')));` },
+  { id: "SharedArrayBuffer", what: "the byte length of new SharedArrayBuffer", lit: "8", line: 4, stdout: "2\nmid\n",
+    src: `${AS}\nconsole.log(new Int32Array(new SharedArrayBuffer(asn<8>(8))).length);\nconsole.log('mid');\nconsole.log(new Int32Array(new SharedArrayBuffer(asn<8>(12))).length);` },
+  // where the buffer is no value (--dynamic, a program with a JavaScript source)
+  { id: "ArrayBuffer", dynamic: true, what: "the byte length of new ArrayBuffer", lit: "8", stdout: "8\nmid\n", files: { "h.js": "export const k = 1;\n" },
+    src: `import { k } from "./h.js";\n${AS}\nconsole.log(new Uint8Array(new ArrayBuffer(asn<8>(8 * k))).length);\nconsole.log('mid');\nconsole.log(new Uint8Array(new ArrayBuffer(asn<8>(12))).length);`, line: 5 },
+  { id: "DataView", dynamic: true, what: "the byte length of new ArrayBuffer", lit: "4", stdout: "4\nmid\n", files: { "h.js": "export const k = 1;\n" },
+    src: `import { k } from "./h.js";\n${AS}\nconsole.log(new DataView(new ArrayBuffer(asn<4>(4 * k))).byteLength);\nconsole.log('mid');\nconsole.log(new DataView(new ArrayBuffer(asn<4>(2)), 1).byteLength);`, line: 5 },
+  // an options literal followed through a const: its encoding is read off the binding, never evaluated again
+  { id: "options-const", what: "the encoding of the Readable option 'encoding'", lit: "utf8", line: 4, stdout: "enc\nmade\n",
+    src: `${AS}\n${RS}\nconst e = (): 'utf8' => { console.log('enc'); return as<'utf8'>('hex'); };
+const opts = { read() {}, encoding: e() }; console.log('made');
+const r = new Readable(opts); r.on('data', (c: string) => console.log(c)); r.push(Buffer.from('ok')); r.push(null);` },
+  // every operand once, in Node's order, before the check
+  { id: "order", what: "the encoding of Buffer.write", lit: "hex", line: 5,
+    stdout: "recv\nstr\noff\nenc\n1\nrecv\nstr\noff\nenc\n",
+    src: `${AS}\nconst log = <T>(s: string, v: T): T => { console.log(s); return v; };
+const w = Buffer.alloc(2); const r = (): Buffer => log('recv', w);
+console.log(r().write(log('str', 'ff'), log('off', 0), log('enc', as<'hex'>('HEX'))));
+console.log(r().write(log('str', 'ff'), log('off', 0), log('enc', as<'hex'>('base64'))));` },
+  // the operands after the encoding too: toString's start and end
+  { id: "order-after", what: "the encoding of Buffer.toString", lit: "hex", line: 5,
+    stdout: "recv\nenc\nstart\nend\n69\nrecv\nenc\nstart\nend\n",
+    src: `${AS}\nconst log = <T>(s: string, v: T): T => { console.log(s); return v; };
+const b = Buffer.from('hi'); const r = (): Buffer => log('recv', b);
+console.log(r().toString(log('enc', as<'hex'>('Hex')), log('start', 1), log('end', 2)));
+console.log(r().toString(log('enc', as<'hex'>('base64')), log('start', 1), log('end', 2)));` },
+];
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  for (const overlay of [false, true]) {
+    const on = (r: Row): Row => (overlay ? { ...r, narrowingOverlay: true } : r);
+    describe(`S162 Buffer encodings (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
+      for (const r of RIGHT) test(`right: ${r.id}`, () => check(on({ id: `enc-${r.id}`, src: r.src, files: r.files, dynamic: r.dynamic }), backend), 120_000);
+      for (const r of STOPS) {
+        test(`stop: ${r.id}`, () => check(on({ id: `enc-stop-${r.id}`, src: r.src, files: r.files, dynamic: r.dynamic, fence: { text: stop(r.what, r.lit, r.line), stdout: r.stdout } }), backend), 120_000);
+      }
+    });
+  }
+}
+
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-s162-enc-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** The program's binary, built at one path per test and lane (`at`): stop
+ * texts, error locations and a wasm-native executable's symbol table name
+ * the file built, so the programs compared are built one after the other
+ * from the same file. */
+async function binary(at: string, src: string, backend: "wasm" | "wasm-native"): Promise<Buffer> {
+  const dir = join(scratch, `${at}-${backend}`);
+  mkdirSync(dir, { recursive: true });
+  const entry = join(dir, "main.ts");
+  writeFileSync(entry, src + "\n");
+  const res = await compile(entry, { outPath: join(dir, "main.out"), outDir: dir, backend });
+  if (!res.ok) throw new Error(`${at}: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
+  return readFileSync(res.binaryPath!);
+}
+
+/** Every guarded site, its encoding spelled by `h` (hex), `u` (utf8), `l` (utf-8 label), `n` (a length) and `o` (the
+ * Readable option: a member of a fixed literal is not proven there, as it is no key inside an object literal). */
+const USES = (h: string, u: string, l: string, n: string, o = u): string => `import { StringDecoder } from "node:string_decoder";
+import { Readable } from "node:stream";
+const b = Buffer.from('hi');
+console.log(b.toString(${h}), b.toString(${h}, 1), [...Buffer.from('6869', ${h})], Buffer.byteLength('6869', ${h}));
+console.log(b.indexOf('69', ${h}), b.includes(105, ${h}), Buffer.alloc(2).write('ff', ${h}), [...Buffer.alloc(1).fill('ff', ${h})], [...Buffer.alloc(1, 'ff', ${h})]);
+const td = new TextDecoder(${l});
+console.log(new StringDecoder(${u}).encoding, new TextDecoder(${l}).decode(b), td.decode(b), new Int32Array(new SharedArrayBuffer(${n})).length);
+const r = new Readable({ read() {}, encoding: ${o} }); r.setEncoding(${h}); r.on('data', (c: string) => console.log(c)); r.push(b); r.push(null);`;
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`S162 proven encodings keep their bytes (${backend})`, () => {
+    test("a const, a const of a const, a member of a fixed literal, a cast", async () => {
+      const decls = "const H = 'hex'; const HH = H; const K = { U: 'utf8', L: 'utf-8' } as const; const N = 8; const U = 'utf8';";
+      const a = await binary("proven", `${decls}\n${USES("HH", "K.U", "(K.L as 'utf-8')", "N", "U")}`, backend);
+      const b = await binary("proven", `${decls}\n${USES("'hex'", "'utf8'", "'utf-8'", "8")}`, backend);
+      expect(a.equals(b)).toBe(true);
+    }, 120_000);
+    test("a `let` is not proven: its site is compared", async () => {
+      const decls = "let w: 'hex' = 'hex'; w = 'hex';";
+      const a = await binary("let", `${decls}\n${USES("w", "'utf8'", "'utf-8'", "8")}`, backend);
+      const b = await binary("let", `${decls}\n${USES("'hex'", "'utf8'", "'utf-8'", "8")}`, backend);
+      expect(a.equals(b)).toBe(false);
+    }, 120_000);
+  });
+}

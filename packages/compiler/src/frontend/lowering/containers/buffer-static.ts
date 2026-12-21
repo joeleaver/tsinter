@@ -7,7 +7,8 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { withEsFnName } from "../fn-names.js";
-import { bufEncoding } from "./buffer-instance.js";
+import { bufEncoding, type BufEnc } from "./buf-encoding.js";
+import { guardedOperands } from "../exprs/literal-arg.js";
 import { arrayBufferView } from "./bytes-new.js";
 import { checkedBufferSize } from "./node-validators.js";
 
@@ -60,30 +61,31 @@ import { checkedBufferSize } from "./node-validators.js";
           const srcIr = L.mapTypeOf(L.typeOf(argNode));
           if (srcIr?.kind === "string") {
             const encNode = args[1];
-            const encName = encNode ? bufEncoding(L, "Buffer.from", encNode) : "utf8";
-            const s = L.lowerExprExpecting(argNode, STRING);
-            const enc: IrExpr = { kind: "strLit", value: encName, type: STRING, loc };
-            if (mayHoldSlotUndef(s)) {
+            const enc = encNode ? bufEncoding(L, "Buffer.from", encNode, true) : { canonical: "utf8", guard: null };
+            const encLit: IrExpr = { kind: "strLit", value: enc.canonical, type: STRING, loc };
+            // Node looks at the string's type first, then the encoding.
+            return guardedOperands(L, enc.guard, [L.lowerExprExpecting(argNode, STRING)], [], ([s], _, checked) => {
+              const fromStr = (v: IrExpr): IrExpr => checked({ kind: "libCall", fn: "buffer.fromStr", args: [v, encLit], type: BYTES_U8, loc });
+              if (!mayHoldSlotUndef(s!)) return fromStr(s!);
               // Unit U (SEMANTICS.md S119): a string slot holding undefined
               // is Node's type error, not a read of a null.
               const tmp = L.declareHiddenLocal("%bufFromStr", STRING);
               const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: STRING, loc };
               return {
                 kind: "seqExpr",
-                stmts: [{ kind: "varDecl", localId: tmp.id, init: s, loc }],
+                stmts: [{ kind: "varDecl", localId: tmp.id, init: s!, loc }],
                 result: {
                   kind: "ternary",
                   cond: isUndefExpr(ref, false, loc),
                   then: nodeThrowExpr(1, "ERR_INVALID_ARG_TYPE", "The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received undefined", BYTES_U8, loc),
-                  else_: { kind: "libCall", fn: "buffer.fromStr", args: [ref, enc], type: BYTES_U8, loc },
+                  else_: fromStr(ref),
                   type: BYTES_U8,
                   loc,
                 },
                 type: BYTES_U8,
                 loc,
               };
-            }
-            return { kind: "libCall", fn: "buffer.fromStr", args: [s, enc], type: BYTES_U8, loc };
+            }, loc, true);
           }
           if (args.length === 1 && srcIr?.kind === "bytes" && srcIr.elem === "u8") {
             return { kind: "bytesNew", source: L.lowerExpr(argNode), type: BYTES_U8, loc };
@@ -123,10 +125,11 @@ import { checkedBufferSize } from "./node-validators.js";
       const fillT = L.mapTypeOf(L.typeOf(args[1]!));
       let fill: IrExpr;
       let how: BufferAllocFill;
+      let allocEnc: BufEnc = { canonical: "utf8", guard: null };
       if (fillT?.kind === "string") {
-        const encName = args[2] ? bufEncoding(L, "Buffer.alloc", args[2]) : "utf8";
+        allocEnc = args[2] ? bufEncoding(L, "Buffer.alloc", args[2], true) : allocEnc;
         fill = L.lowerExprExpecting(args[1]!, STRING);
-        how = { method: "fillStr", enc: encName };
+        how = { method: "fillStr", enc: allocEnc.canonical };
       } else {
         if (args.length > 2) {
           L.noLowering("Buffer.alloc with an encoding on a non-string fill", args[2]!);
@@ -145,7 +148,11 @@ import { checkedBufferSize } from "./node-validators.js";
           );
         }
       }
-      return { kind: "call", callee: bufferAllocHelper(L, size.type, { ...how, type: fill.type }, loc), args: [size, fill], type: BYTES_U8, loc };
+      // An unproven encoding is checked before the helper runs: where Node
+      // would first reject the size, or skip the fill of an empty buffer,
+      // a held encoding the fill would not use stops instead.
+      const helper = bufferAllocHelper(L, size.type, { ...how, type: fill.type }, loc);
+      return guardedOperands(L, allocEnc.guard, [size, fill], [], (a) => ({ kind: "call", callee: helper, args: a, type: BYTES_U8, loc }), loc);
     }
     if (member === "concat") {
       if (args.length < 1 || args.length > 2 || args.some(ts.isSpreadElement)) {
@@ -230,14 +237,14 @@ import { checkedBufferSize } from "./node-validators.js";
       if (args.length >= 1 && args.length <= 2 && !ts.isSpreadElement(args[0]!)) {
         const srcIr = L.mapTypeOf(L.typeOf(args[0]!));
         if (srcIr?.kind === "string") {
-          const encName = args[1] ? bufEncoding(L, "Buffer.byteLength", args[1]) : "utf8";
-          const s = L.lowerExprExpecting(args[0]!, STRING);
-          const enc: IrExpr = { kind: "strLit", value: encName, type: STRING, loc };
+          const enc = args[1] ? bufEncoding(L, "Buffer.byteLength", args[1], true) : { canonical: "utf8", guard: null };
+          const encLit: IrExpr = { kind: "strLit", value: enc.canonical, type: STRING, loc };
           // GH #104 (SEMANTICS.md S119): a string slot holding undefined is
-          // Node's type error.
-          return undefElse(L, s, loc,
-            () => nodeThrowExpr(1, "ERR_INVALID_ARG_TYPE", 'The "string" argument must be of type string or an instance of Buffer or ArrayBuffer. Received undefined', F64, loc),
-            (read) => ({ kind: "libCall", fn: "buffer.byteLenStr", args: [read, enc], type: F64, loc }));
+          // Node's type error, which Node finds before it reads the encoding.
+          return guardedOperands(L, enc.guard, [L.lowerExprExpecting(args[0]!, STRING)], [], ([s], _, checked) =>
+            undefElse(L, s!, loc,
+              () => nodeThrowExpr(1, "ERR_INVALID_ARG_TYPE", 'The "string" argument must be of type string or an instance of Buffer or ArrayBuffer. Received undefined', F64, loc),
+              (read) => checked({ kind: "libCall", fn: "buffer.byteLenStr", args: [read, encLit], type: F64, loc })), loc, true);
         }
         if (srcIr?.kind === "bytes" && args.length === 1) {
           const receiver = L.lowerExpr(args[0]!);

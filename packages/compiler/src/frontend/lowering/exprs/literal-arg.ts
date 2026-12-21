@@ -11,8 +11,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
-import { constantValueOf, constDecl, elseStop, keyIs, lowerKeyValue, symbolOf } from "./literal-key.js";
+import { STRING, isUnitType, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+import { constantValueOf, constDecl, elseStop, keyIs, keyText, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
 import { droppableStatic } from "./operands.js";
 
 /** The literal an argument's TYPE names (null where it names none), and
@@ -76,18 +76,90 @@ export interface ArgGuard {
 export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]], what: string): ArgGuard | null {
   if (constantValueOf(L, node) === accepted[0]) return null;
   const loc = locOf(node);
-  const raw = lowerKeyValue(L, node);
-  const bind: IrStmt[] = [];
-  let value = raw;
-  if (!droppableStatic(raw)) {
-    const t = L.declareHiddenLocal("%argv", raw.type);
-    bind.push({ kind: "varDecl", localId: t.id, init: raw, loc });
-    value = { kind: "varRef", localId: t.id, type: raw.type, loc };
-  }
+  const { bind, value } = evaluated(L, node, loc);
   const cond = accepted.slice(1).reduce<IrExpr>(
     (left, a) => ({ kind: "logical", op: "||", left, right: keyIs(value, String(a), loc), type: left.type, loc }),
     keyIs(value, String(accepted[0]), loc),
   );
   const stop = elseStop(L, cond, `${what} whose value is not '${accepted[0]}'`, loc, ARG_S162);
   return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }] };
+}
+
+/** An unproven argument evaluated where it sits: into a hidden local,
+ * unless it is a literal (a later argument may write what it read). */
+function evaluated(L: Lowerer, node: ts.Expression, loc: SrcLoc, read?: () => IrExpr): { bind: IrStmt[]; value: IrExpr } {
+  const raw = read ? read() : lowerKeyValue(L, node);
+  if (droppableStatic(raw)) return { bind: [], value: raw };
+  const t = L.declareHiddenLocal("%argv", raw.type);
+  return {
+    bind: [{ kind: "varDecl", localId: t.id, init: raw, loc }],
+    value: { kind: "varRef", localId: t.id, type: raw.type, loc },
+  };
+}
+
+/** argGuard for a site that folds names as Node does before it looks them
+ * up (String.prototype.toLowerCase: an encoding, a decoder label): the
+ * check passes when the value held, lowercased, is one of `folded` (the
+ * lower-case spellings the site lowers as it lowers `literal`, the
+ * argument's literal type; the literal's own lower case is always one).
+ * A value that is no string (one a cast let through) is its text, which
+ * names no encoding. Null where the text proves the argument. `read`
+ * lowers the value where `node` is not the place to evaluate it (an
+ * options literal followed through a `const`: its member, read off the
+ * binding, is what the program holds). */
+export function foldedArgGuard(L: Lowerer, node: ts.Expression, literal: string, folded: readonly string[], what: string,
+  read?: () => IrExpr): ArgGuard | null {
+  if (constantValueOf(L, node) === literal) return null;
+  const loc = locOf(node);
+  const { bind, value } = evaluated(L, node, loc, read);
+  const lower = L.declareHiddenLocal("%argl", STRING);
+  const lowerRef: IrExpr = { kind: "varRef", localId: lower.id, type: STRING, loc };
+  const text = keyText(L, value, node, loc);
+  const names = [...new Set([literal.toLowerCase(), ...folded])];
+  const cond = names.slice(1).reduce<IrExpr>(
+    (left, a) => ({ kind: "logical", op: "||", left, right: strIs(lowerRef, a, loc), type: left.type, loc }),
+    strIs(lowerRef, names[0]!, loc),
+  );
+  const stop = elseStop(L, cond, `${what} whose value is not '${literal}'`, loc, ARG_S162);
+  return {
+    bind,
+    value,
+    check: [
+      { kind: "varDecl", localId: lower.id, init: { kind: "strIntrinsic", method: "toLowerCase", receiver: text, args: [], type: STRING, loc }, loc },
+      { kind: "exprStmt", expr: stop, loc },
+    ],
+  };
+}
+
+/** A library call over operands with one guarded argument between them:
+ * `before` (the receiver and the arguments ahead of the guarded one) and
+ * `after` (the arguments behind it) are lowered operands in source order.
+ * With a guard each operand is evaluated into a hidden local, the guarded
+ * argument where it sits, the check after the last of them, and `build`
+ * makes the call over the locals; without one, `build` takes the operands
+ * as they are (the site's code and bytes are develop's). `lateCheck`: the
+ * site has a check of its own that Node makes first (an argument's type),
+ * so `build` places the guard's with `checked(e)`, which runs it before `e`
+ * (and is `e` itself without a guard). */
+export function guardedOperands(L: Lowerer, guard: ArgGuard | null, before: readonly IrExpr[], after: readonly IrExpr[],
+  build: (before: IrExpr[], after: IrExpr[], checked: (e: IrExpr) => IrExpr) => IrExpr, loc: SrcLoc, lateCheck = false): IrExpr {
+  if (guard === null) return build([...before], [...after], (e) => e);
+  const stmts: IrStmt[] = [];
+  const hoist = (a: IrExpr): IrExpr => {
+    if (isUnitType(a.type)) {
+      if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
+      return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
+    }
+    if (droppableStatic(a)) return a;
+    const t = L.declareHiddenLocal("%eva", a.type);
+    stmts.push({ kind: "varDecl", localId: t.id, init: a, loc });
+    return { kind: "varRef", localId: t.id, type: a.type, loc };
+  };
+  const b = before.map(hoist);
+  stmts.push(...guard.bind);
+  const a = after.map(hoist);
+  if (!lateCheck) stmts.push(...guard.check);
+  const checked = (e: IrExpr): IrExpr => (lateCheck ? { kind: "seqExpr", stmts: guard.check, result: e, type: e.type, loc } : e);
+  const result = build(b, a, checked);
+  return { kind: "seqExpr", stmts, result, type: result.type, loc };
 }

@@ -15378,6 +15378,35 @@ really differs from the literal and the tier cannot give Node's answer:
    beside a dynamic family therefore registers where that family's
    `emit('error')` looks, also beside a family a computed name makes
    dynamic, where develop answered `Uncaught Error`.
+   A Buffer encoding, a decoder label and a fresh buffer's byte length
+   are arguments of the same kind (`containers/buf-encoding.ts`,
+   `exprs/literal-arg.ts`). Their stops: "the encoding of" `Buffer.toString`,
+   `Buffer.from`, `Buffer.write`, `Buffer.fill`, `Buffer.indexOf`,
+   `Buffer.lastIndexOf`, `Buffer.includes`, `Buffer.byteLength`,
+   `Buffer.alloc`, `new StringDecoder`, `readable.setEncoding`, "the
+   Readable option 'encoding'" and `toString` on a dynamic receiver; "the
+   label of new TextDecoder"; "the byte length of new ArrayBuffer" and
+   "of new SharedArrayBuffer" where the buffer is no value (a `--dynamic`
+   build with a JavaScript source; a SharedArrayBuffer always). The
+   value is lower-cased as Node does (String.prototype.toLowerCase), and
+   runs when it is any spelling of the literal's encoding: utf8/utf-8,
+   ucs2/ucs-2/utf16le/utf-16le, latin1/binary, in any case, and `''` where
+   Node reads it as utf8 (from, byteLength, write, fill, alloc,
+   StringDecoder, setEncoding); a TextDecoder label runs when it is any
+   WHATWG utf-8 label, ASCII whitespace trimmed. Literal spellings in
+   another case, which only a JavaScript source can write, now lower as
+   Node folds them where develop refused them or threw `Unknown
+   encoding`. A number needle's encoding is evaluated and never checked:
+   Node ignores it. Every other value stops after the receiver and every
+   argument are evaluated once, in Node's order (toString's start and end
+   after the encoding; `Buffer.from` and `byteLength` after their string
+   checks), also where Node would run: another encoding the tier lowers
+   differently, `byteLength`'s fallback to utf8 for an unknown name,
+   `Buffer.alloc(0, fill, e)` and a size Node rejects, and undefined held
+   where the type names an encoding. A Readable's options followed
+   through a const read the encoding off the record, never evaluating it
+   again. Proven encodings (a const, a const of a const, a member of a
+   fixed literal, a cast-free literal) compile to the literal's bytes.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15414,7 +15443,17 @@ each also beside a computed-name family, `this` in a method,
 place caught at lowering (`generic-shape-root`), a generic class's
 `this.listeners()` (`generic-this-listeners`), an unplaced `any`
 receiver keeping every candidate family static (`unplaced-any`), and
-proven names compiling to the literal's bytes).
+proven names compiling to the literal's bytes), and
+`packages/compiler/test/wasm-s162-encodings.test.ts` (the issue's
+'binary' held where the type says 'latin1' at every Buffer site, other
+spellings and cases through casts, `''` where Node reads utf8, the
+decoders and TextDecoder labels, literal spellings in any case from a
+JavaScript source, a number needle's encoding evaluated once, options
+read through a const, evaluation order before and after the encoding,
+fresh-buffer lengths on SharedArrayBuffer and, under `--dynamic`,
+ArrayBuffer and DataView; a stop at each site above after an earlier
+site that runs; and proven encodings keeping the literal's bytes while
+a `let` does not).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 
