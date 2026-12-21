@@ -16,8 +16,8 @@ Sources:
 - **Census:** saturated. 1280 of 1283 corpus programs are claimed; the 3 left are `module:embedded`. It
   no longer says what to build next.
   It remains a regression check, and CLAUDE.md used to call it the work queue. It runs on every PR
-  (`SCRIPTC_WASM_REFUSALS=1` on `tests/harness/wasm-differential.test.ts`, which prints the
-  first-refusal histogram). A new refusal there is a regression to fix, not a work item. Run it
+  (`tests/harness/wasm-differential.test.ts` prints the first-refusal histogram; with
+  `SCRIPTC_WASM_REFUSALS=1` it also lists every program behind each refusal). A new refusal there is a regression to fix, not a work item. Run it
   locally only to check a change against it.
 - **Top-10:** **0 of 10 run** (none builds). The last end-to-end number, from the session notes and not re-measured, is from 2026-11-26: paperclip's build had
   about 624 diagnostics. S125 copy refusals were the largest family. Since 12-03 the work has gone to
@@ -149,7 +149,7 @@ would guess at what T1b settles. Its design can still be written in parallel, an
 
 ## 4. Order of goals
 
-Proposed, for Joe to confirm (Q1):
+Decided 2026-12-21 (Q1, approved as recommended):
 1. **Playweft keeps its own track** (one lead plus units). It is closest to done: 12 errors, with the
    design work running.
 2. **The general track switches to D1 and D2 designs now**, then their units.
