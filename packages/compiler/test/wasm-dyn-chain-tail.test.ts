@@ -4,7 +4,8 @@
  * `x.a` is. Each row equals Node on both WasmGC lanes.
  *
  *   tail-*    the forms a tail takes, over `any` from a parameter, a
- *             property, an element, JSON.parse and a rethrown value;
+ *             property, an element, JSON.parse and a rethrown value, and
+ *             over an element an array predicate left `any`;
  *   uses-*    chains inside `??`, `typeof`, conditions and statements;
  *   once-*    receivers, keys and arguments evaluate once and in order;
  *   delete-*  a delete at the end of a chain;
@@ -35,6 +36,12 @@ const ROWS: Row[] = ([
   { id: "tail-element", src: `const m: any[] = [full, null];\nfor (const i of [0, 1, 2]) {\n${tails("m[i]")}\n}` },
   { id: "tail-json", src: `for (const s of [text, 'null', '[]']) { const x = JSON.parse(s);\n${tails("x")}\nt(() => 'p' + x?.s.trim());\n}` },
   { id: "tail-caught", src: `for (const v of [full, undefined, null]) { try { throw v; } catch (err) { const x: any = err;\n${tails("x")}\n} }` },
+  {
+    id: "tail-narrowed-array",
+    src: `type T = { a: { b: { c: number } }; l: (number[] | { q: number })[]; n: number; s: string; z?: { b?: { c: { d: number } } } | null; zz?: { c: number } };
+const o: T = { a: { b: { c: 3 } }, l: [[1, 2], { q: 4 }], n: 5, s: ' hi ', z: null };
+const go = (p: readonly T[], i: number): void => { if (!Array.isArray(p)) return;\n${["p[i]", "p.at(i)", "p.find((v) => v.n === 5 + i)"].map(tails).join("\n")}\n};\ngo([o], 0); go([o], 1);`,
+  },
   {
     id: "uses-operators",
     src: `for (const x of [full, undefined, null] as any[]) {

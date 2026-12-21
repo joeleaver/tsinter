@@ -21,12 +21,10 @@ export const dynIterProtocolPart = {
    *
    * It is the FALLBACK, not the whole story: where V8 can render the
    * source expression it says "arr[0] is not iterable" instead, and
-   * iterPack takes a compile-time spelling for exactly that reason. The
-   * lowering supplies one for an identifier and a dotted member but not
-   * for a computed access, so a `for...of` over `arr[0]` lands here and
-   * answers the kind wording where Node names the source —
-   * SEMANTICS.md S017. Leaves the TypeError in the cell; the caller
-   * unwinds. */
+   * iterPack takes a compile-time spelling for exactly that reason (V8's
+   * CallPrinter rendering, calls/v8-spelling.ts); a head it does not
+   * render takes iterPackStop instead, never this text (SEMANTICS.md
+   * S017). Leaves the TypeError in the cell; the caller unwinds. */
   iterFail(): number {
     return this.cached("iterFail", [this.dynRef()], [], (idx) => {
       const c = new Code();
@@ -349,7 +347,23 @@ export const dynIterProtocolPart = {
    * destructuring form, which names the SOURCE spelling) and falls back
    * to iterFail's value wording when that string is empty. */
   iterPack(): number {
-    return this.cached("iterPack", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
+    return this.packOf(false);
+  },
+
+  /** %w.dyn.iterPackStop(d, stop) → iterPack's drain over a source whose
+   * not-iterable TypeError names it in a form the lowering does not spell
+   * (SEMANTICS.md S017): an iterable source drains exactly as iterPack's
+   * does; one that is not iterable ENDS the program at the named stop
+   * `stop` (its text carries its code and place) instead of throwing a
+   * text Node would not print. */
+  iterPackStop(): number {
+    return this.packOf(true);
+  },
+
+  /** iterPack (`stop` false) or iterPackStop (true): one body, the
+   * not-iterable branch apart. */
+  packOf(stop: boolean): number {
+    return this.cached(stop ? "iterPackStop" : "iterPack", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
       const dynT = this.dynT();
       const c = new Code();
       const K = 2;
@@ -383,23 +397,29 @@ export const dynIterProtocolPart = {
       c.i32Or();
       c.i32Eqz();
       c.ifVoid();
-      // `msg != NULL && msg->len > 0` — the length read must not run on a
-      // null reference, and wasm's i32.and does NOT short-circuit, so the
-      // two tests NEST (jsonb/cursor.ts's pushCurOr0, same trap avoided).
-      c.localGet(1);
-      c.refIsNull();
-      c.i32Eqz();
-      c.ifVoid();
-      c.localGet(1);
-      c.arrayLen();
-      c.ifVoid();
-      this.deps.throwTypeError(c, (x) => x.localGet(1));
-      c.refNull(dynT);
-      c.return_();
-      c.end();
-      c.end();
-      c.localGet(0);
-      c.call(this.iterFail());
+      if (stop) {
+        // The stop's text is rendered whole by the lowering ("" code).
+        this.deps.fence(c, (x) => x.localGet(1), "");
+      } else {
+        // `msg != NULL && msg->len > 0` — the length read must not run on
+        // a null reference, and wasm's i32.and does NOT short-circuit, so
+        // the two tests NEST (jsonb/cursor.ts's pushCurOr0, same trap
+        // avoided).
+        c.localGet(1);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        c.localGet(1);
+        c.arrayLen();
+        c.ifVoid();
+        this.deps.throwTypeError(c, (x) => x.localGet(1));
+        c.refNull(dynT);
+        c.return_();
+        c.end();
+        c.end();
+        c.localGet(0);
+        c.call(this.iterFail());
+      }
       c.refNull(dynT);
       c.return_();
       c.end();
@@ -419,7 +439,19 @@ export const dynIterProtocolPart = {
    * (GH #655, iter-cursor.ts), which the loop steps and closes. Every other
    * kind drains through iterPack (strings are immutable). */
   iterLive(): number {
-    return this.cached("iterLive", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
+    return this.liveOf(false);
+  },
+
+  /** %w.dyn.iterLiveStop(d, stop) → iterLive's source, draining through
+   * iterPackStop: a source that is not iterable ends the program at the
+   * named stop `stop` (SEMANTICS.md S017). */
+  iterLiveStop(): number {
+    return this.liveOf(true);
+  },
+
+  /** iterLive (`stop` false) or iterLiveStop (true). */
+  liveOf(stop: boolean): number {
+    return this.cached(stop ? "iterLiveStop" : "iterLive", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
       const c = new Code();
       const S = 2;
       this.cursorWalk(c, 0, S, () => c.localGet(S), () => c.refNull(this.dynT()));
@@ -451,7 +483,7 @@ export const dynIterProtocolPart = {
       c.end();
       c.localGet(0);
       c.localGet(1);
-      c.call(this.iterPack());
+      c.call(stop ? this.iterPackStop() : this.iterPack());
       this.mb.setBody(idx, [this.dynRef()], c.bytes());
     });
   },
@@ -522,7 +554,11 @@ declare module "../dyn.js" {
     iterLocalTypes: (typeof dynIterProtocolPart)["iterLocalTypes"];
     iterN: (typeof dynIterProtocolPart)["iterN"];
     iterPack: (typeof dynIterProtocolPart)["iterPack"];
+    iterPackStop: (typeof dynIterProtocolPart)["iterPackStop"];
+    packOf: (typeof dynIterProtocolPart)["packOf"];
     iterLive: (typeof dynIterProtocolPart)["iterLive"];
+    iterLiveStop: (typeof dynIterProtocolPart)["iterLiveStop"];
+    liveOf: (typeof dynIterProtocolPart)["liveOf"];
     iterOpen: (typeof dynIterProtocolPart)["iterOpen"];
     delegateSrc: (typeof dynIterProtocolPart)["delegateSrc"];
   }

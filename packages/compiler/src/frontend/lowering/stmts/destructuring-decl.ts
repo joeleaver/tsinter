@@ -2,6 +2,7 @@
  * stdlib-global token destructure. */
 import { guardPatternKey } from "./pattern-key.js";
 import * as ts from "../../ts7/adapter.js";
+import { lowerArraySource } from "../isarray-narrowing.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { BOOL, DYN, IrExpr, IrGlobal, IrStmt, JSVAL, STRING, isUnitType } from "../../../ir/nodes.js";
@@ -45,7 +46,7 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       const tokenBound = stdlibGlobalTokenDestructure(L, decl, isLet);
       if (tokenBound !== null) return tokenBound;
     }
-    let init = L.lowerExpr(decl.initializer);
+    let init = lowerArraySource(L, decl.initializer);
     // A TS `any`-origin source whose lowered value is NOT a destructurable
     // shape (`var { x } = <any>0` — the cast erases to the f64; a dyn
     // value — the checked-dynamic tree has no destructure): JS reads the properties off
@@ -179,7 +180,8 @@ import { enginePatternSpec } from "./jsval-patterns.js";
     // GH #86 review: a checked-dynamic source holding undefined or null —
     // Node's own destructuring TypeError (V8's text, where the pattern and
     // source shapes render), before any member read could throw the
-    // member-read text instead. Other shapes keep the member reads' path.
+    // member-read text instead; an object pattern whose text is not known
+    // here stops by name instead (S017).
     if (isJsSourceFile(decl.getSourceFile()) && isUnitType(init.type) && ts.isObjectBindingPattern(decl.name)) {
       init = L.coerceToExpected(init, DYN); // `const { a } = undefined`
     }
@@ -189,7 +191,9 @@ import { enginePatternSpec } from "./jsval-patterns.js";
     if ((isJsSourceFile(decl.getSourceFile()) && init.type.kind === "dyn") || islandSrc) {
       const msgU = destructureNullishMessage(decl, "undefined");
       const msgN = destructureNullishMessage(decl, "null");
-      if (msgU !== null && msgN !== null) {
+      // An object pattern whose text is not known here stops by name on a
+      // nullish source: the member reads would throw another text.
+      if ((msgU !== null && msgN !== null) || ts.isObjectBindingPattern(decl.name)) {
         const dtmp = L.declareHiddenLocal("%destrD", init.type);
         out.push({ kind: "varDecl", localId: dtmp.id, init, loc });
         const dref: IrExpr = { kind: "varRef", localId: dtmp.id, type: init.type, loc };
@@ -197,7 +201,12 @@ import { enginePatternSpec } from "./jsval-patterns.js";
           out.push({
             kind: "if",
             cond: { kind: "dynTest", test, value: asDynOperand(dref), type: BOOL, loc },
-            then: [{
+            then: [msg === null ? {
+              kind: "runtimeFence",
+              code: "SC1031",
+              message: `destructuring a dynamic value holding ${test} (Node throws a catchable TypeError naming the source, which this tier does not spell here — SEMANTICS.md S017)`,
+              loc,
+            } : {
               kind: "throw",
               value: {
                 kind: "libCall",
