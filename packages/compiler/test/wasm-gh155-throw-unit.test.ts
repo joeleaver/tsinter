@@ -407,6 +407,17 @@ console.log(g() + ((L("pl"), undefined) || 2));
 const b = g() > 5;
 console.log(b && (L("skipped"), undefined) === undefined, !b || (L("skipped"), null) == null);`,
   },
+  {
+    id: "GH797-1 a (f(), unit) argument of console.log / util.format / util.inspect runs f under %s, %j, %O, %o, a rest slot and inspect",
+    src: `import * as util from "util";
+function L(s: string): void { console.log(s); }
+console.log("%s", 1, (L("rest"), undefined));
+console.log("x%sy", (L("s1"), null));
+console.log("%s", (L("s2"), undefined), 3);
+console.log(util.format("%s-%s", (L("u1"), undefined), "x"));
+console.log(util.inspect((L("i1"), null)));
+console.log(util.format("%j %O %o", (L("j1"), undefined), (L("O1"), null), (L("o2"), undefined)));`,
+  },
 ];
 
 /* GH #683: a typed value that is thrown keeps its contents
