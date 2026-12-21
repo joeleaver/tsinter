@@ -4,12 +4,12 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { lowerOptionsValue } from "../child-options/shared.js";
+import { isUtf8Spelling, lowerOptionsValue } from "../child-options/shared.js";
 import { spawnValueCall } from "../child-options/spawn.js";
 import { BOOL, CHILD_T, F64, IrExpr, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { spawnOptionsAtRuntime } from "./exec-file.js";
-import { OptionGuards, literalMembersProven } from "./child-option-guards.js";
+import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
 import { literalArgOf } from "../exprs/literal-arg.js";
 
 /** The child-process args list: one string[] value. An omitted list
@@ -165,14 +165,14 @@ import { literalArgOf } from "../exprs/literal-arg.js";
         switch (m.name) {
           case "encoding": {
             const t = L.typeOf(m.value);
-            if (!t.isStringLiteralType() || (t.value !== "utf8" && t.value !== "utf-8")) {
+            if (!t.isStringLiteralType() || !isUtf8Spelling(t.value)) {
               L.noLowering(
                 "spawnSync with a non-utf8 encoding",
                 m.value,
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
-            g.guard(m.value, [t.value, t.value === "utf8" ? "utf-8" : "utf8"], "a spawnSync encoding");
+            g.guard(m.value, utf8Accepted(t.value), "a spawnSync encoding");
             break;
           }
           case "timeout":

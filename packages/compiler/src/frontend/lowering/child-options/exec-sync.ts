@@ -22,6 +22,7 @@ import {
   bool,
   ref,
   strEq,
+  utf8Test,
   or,
   assign,
   ifs,
@@ -30,7 +31,10 @@ import {
   type ArmHandler,
   onArms,
   optionsRecordOf,
+  isUtf8Spelling,
 } from "./shared.js";
+import { optionMember } from "../builtins/args.js";
+import { literalArgOf } from "../exprs/literal-arg.js";
 
 /* ── execSync / execFileSync ──────────────────────────────────────────── */
 
@@ -126,8 +130,8 @@ function execSyncMemberStmts(L: Lowerer, rec: IrExpr, shapeId: string, shell: bo
         sawEncoding = true;
         out.push(...onArms(L, read, field.type, {
           // A dropped result may be a Buffer: the raw echo is Node's then.
-          string: (s) => [ifs(or(or(strEq(s, str("utf8", loc), loc), strEq(s, str("utf-8", loc), loc), loc), discarded ? strEq(s, str("buffer", loc), loc) : bool(false, loc), loc), [],
-            [optionFence(`${fam} with an encoding other than "utf8" or "utf-8" (outputs are captured as utf8)`, loc)], loc)],
+          string: (s) => [ifs(or(utf8Test(L, s, loc), discarded ? strEq(s, str("buffer", loc), loc) : bool(false, loc), loc), [],
+            [optionFence(`${fam} with an encoding other than "utf8" or "utf-8" in any letter case (outputs are captured as utf8)`, loc)], loc)],
           nullT: () => (discarded ? [] : [optionFence(`${fam} without an encoding (Node returns a Buffer)`, loc)]),
           undefinedT: () => (discarded ? [] : [optionFence(`${fam} without an encoding (Node returns a Buffer)`, loc)]),
         }, blame, what("encoding"), loc));
@@ -267,10 +271,22 @@ function resultDiscarded(expr: ts.CallExpression): boolean {
   return at.parent !== undefined && ts.isExpressionStatement(at.parent);
 }
 
-/** Can the reader type this call's result: a string (the utf8 encoding),
- * or a statement that drops it? */
-export function execSyncValueTakes(L: Lowerer, expr: ts.CallExpression): boolean {
-  return L.mapTypeOf(L.typeOf(expr))?.kind === "string" || resultDiscarded(expr);
+/** Can the reader take the options literal `obj` of the call `expr` as
+ * the literal path would lower it: a statement that drops the result, or
+ * a literal with an `encoding` member whose type is a utf8 spelling (the
+ * literal path lowers no other), so that the result is a string?
+ * Decided on the literal's own members, never the call's declared type:
+ * a declaration that answers `string` for every execSync (the shipped
+ * one) would send an encoding-less literal here, which the reader stops
+ * at its "without an encoding" fence where the literal path runs. */
+export function execSyncReaderTakes(L: Lowerer, expr: ts.CallExpression, obj: ts.ObjectLiteralExpression): boolean {
+  if (resultDiscarded(expr)) return true;
+  return obj.properties.some((p) => {
+    const m = optionMember(p);
+    if (m === null || m.name !== "encoding") return false;
+    const v = literalArgOf(L, m.value).value;
+    return typeof v === "string" && isUtf8Spelling(v);
+  });
 }
 
 /** execSync/execFileSync(…, <options value>) → the interned reader's call.
@@ -278,7 +294,7 @@ export function execSyncValueTakes(L: Lowerer, expr: ts.CallExpression): boolean
  * call is a statement whose result is dropped. */
 export function execSyncValueCall(L: Lowerer, expr: ts.CallExpression, file: IrExpr, argv: IrExpr, shell: boolean, opts: IrExpr, blame: ts.Node, loc: SrcLoc): IrExpr {
   const discarded = resultDiscarded(expr);
-  if (!execSyncValueTakes(L, expr)) {
+  if (L.mapTypeOf(L.typeOf(expr))?.kind !== "string" && !discarded) {
     L.noLowering(
       `${shell ? "execSync" : "execFileSync"} with an options value whose result is not typed as a string (without a utf8 encoding, Node returns a Buffer)`,
       expr,

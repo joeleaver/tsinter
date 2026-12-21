@@ -4,11 +4,11 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
-import { lowerOptionsValue } from "../child-options/shared.js";
+import { isUtf8Spelling, lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { execSyncOptionsAtRuntime, execSyncTypedMembers } from "./exec-file.js";
-import { OptionGuards, literalMembersProven } from "./child-option-guards.js";
+import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
    * → the ONE cp.execSync libCall. execSync wraps the command in
@@ -231,14 +231,14 @@ import { OptionGuards, literalMembersProven } from "./child-option-guards.js";
         switch (member) {
           case "encoding": {
             const t = L.typeOf(m.value);
-            if (!t.isStringLiteralType() || (t.value !== "utf8" && t.value !== "utf-8")) {
+            if (!t.isStringLiteralType() || !isUtf8Spelling(t.value)) {
               L.noLowering(
                 `${shell ? "execSync" : "execFileSync"} with a non-utf8 encoding`,
                 m.value,
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
-            g.guard(m.value, [t.value, t.value === "utf8" ? "utf-8" : "utf8"], `${fam} encoding`);
+            g.guard(m.value, utf8Accepted(t.value), `${fam} encoding`);
             hasEncoding = true;
             break;
           }

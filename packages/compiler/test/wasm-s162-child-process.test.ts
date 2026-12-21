@@ -10,8 +10,8 @@
  *           its call's run-time reader (child-options/), which reads the
  *           value held, and every member evaluates in Node's order;
  *   stop    where there is no reader (spawnSync) or the reader cannot take
- *           the call (a conditional spread, a piped spawn slot, an
- *           encoding-less execSync result), the call stops by name unless
+ *           the call (a conditional spread, a piped spawn slot, a used
+ *           execSync result without an encoding member), the call stops by name unless
  *           each such member holds what its type says, after evaluating
  *           every operand in Node's order; a reader stops by its own name
  *           at a held value it does not implement;
@@ -42,7 +42,7 @@ const execFileAsync = promisify(execFile);
 ${AS}\n${ASB}\n${STALE}\n${SAY}\nconst c = process.argv.length > 100;`;
 const TYPES = JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true } });
 
-const RIGHT: { id: string; src: string }[] = [
+const RIGHT: { id: string; src: string; untyped?: true }[] = [
   // execSync with a stale stdio: the reader inherits, as Node does
   { id: "execsync-stdio", src: `${CP}
 execSync("echo one", { stdio: as<"pipe">("inherit"), encoding: "utf8" });
@@ -65,6 +65,26 @@ async function main(): Promise<void> {
   } catch (e) {
     if (e instanceof Error) console.log((e as ExecFileException).signal);
   }
+}
+void main();` },
+  // an encoding-less execSync whose stdio or killSignal is unproven and whose Buffer is decoded: the literal path, as
+  // develop, though the shipped declarations answer `string` for every execSync (the reader would stop "without an
+  // encoding"); with @types/node this shape is GH #38 on develop too
+  { id: "execsync-encodingless", untyped: true, src: `import { execSync } from "node:child_process";
+let s: "pipe" = "pipe";
+console.log(execSync("echo one", { stdio: s }).toString());
+function f(k: "SIGTERM"): void { console.log(execSync("echo two", { killSignal: k, timeout: 5000 }).toString()); }
+f("SIGTERM");` },
+  // every letter case of "utf8" and "utf-8" is Node's utf8, on every route: the execSync and execFile readers, and
+  // the checked literal paths of spawnSync, execFileSync and the conditional spreads
+  { id: "utf8-spellings", src: `${CP}
+console.log(execSync("echo a", { encoding: as<"utf8">("UTF8"), stdio: as<"pipe">("pipe") }));
+console.log(execSync("echo b", { encoding: as<"utf8">("uTf-8"), ...(c ? { env: { ...process.env } } : {}) }));
+console.log(JSON.stringify(spawnSync("echo", ["c"], { encoding: as<"utf8">("UTF-8") }).stdout));
+console.log(execFileSync("echo", ["d"], { encoding: as<"utf-8">("Utf8"), ...(c ? { env: { ...process.env } } : {}) }));
+async function main(): Promise<void> {
+  console.log((await execFileAsync("echo", ["e"], { encoding: as<"utf8">("UTF8") })).stdout);
+  console.log((await execFileAsync("echo", ["f"], { encoding: as<"utf8">("utF-8"), ...(c ? { env: { ...process.env } } : {}) })).stdout);
 }
 void main();` },
   // values that hold their literal run, every operand evaluated once in Node's order
@@ -118,6 +138,14 @@ console.log(execSync("echo two", { encoding: stale("latin1"), ...(c ? { env: { .
   { id: "execsync-tostring", src: `import { execSync } from "node:child_process";\n${AS}
 console.log(execSync("echo one", { stdio: [as<"pipe">("pipe"), "pipe", "pipe"] }).toString());
 console.log(execSync("echo two", { stdio: [as<"pipe">("inherit"), "pipe", "pipe"] }).toString());`, stdout: "one\n\n", text: stop("execSync stdio entry", "'pipe'", 4), untyped: true },
+  // execFileSync's boolean shell beside the conditional env spread (the literal path): a held false runs, a held true stops
+  { id: "execfilesync-shell-spread", src: `${CP}
+console.log(execFileSync("echo", ["one"], { shell: asB<false>(false), encoding: "utf8", ...(c ? { env: { ...process.env } } : {}) }));
+console.log(execFileSync("echo", ["two"], { shell: asB<false>(true), encoding: "utf8", ...(c ? { env: { ...process.env } } : {}) }));`, stdout: "one\n\n", text: stop("execFileSync shell", "false", 11) },
+  // the conditional spread's env evaluates in its place, between the condition and the later members
+  { id: "execsync-spread-order", src: `${CP}
+console.log(execSync(say("cmd", "echo one"), { encoding: stale("utf-8"), ...(say("cond", !c) ? { env: { ...process.env, X: say("env", "1") } } : {}), timeout: say("t", 5000) }));
+console.log(execSync(say("cmd", "echo two"), { encoding: stale("latin1"), ...(say("cond", !c) ? { env: { ...process.env, X: say("env", "1") } } : {}), timeout: say("t", 5000) }));`, stdout: "cmd\ncond\nenv\nt\none\n\ncmd\ncond\nenv\nt\n", text: stop("execSync encoding", "'utf8'", 11) },
   // the promisified execFile beside the conditional env spread
   { id: "execfile-spread", src: `${CP}
 async function main(): Promise<void> {
@@ -147,7 +175,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     const on = (r: Row): Row => (overlay ? { ...r, narrowingOverlay: true } : r);
     describe(`S162 child_process options (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
       for (const r of RIGHT) {
-        const row = on(typed({ id: `cp-${r.id}`, src: r.src }));
+        const row = on(typed({ id: `cp-${r.id}`, src: r.src }, r.untyped));
         test(`right: ${r.id}`, () => (backend === "wasm" ? builds(row, backend) : check(row, backend)), 120_000);
       }
       for (const r of STOPS) {

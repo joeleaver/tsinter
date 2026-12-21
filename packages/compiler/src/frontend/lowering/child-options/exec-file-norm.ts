@@ -24,7 +24,7 @@ import {
   bool,
   ref,
   strEq,
-  or,
+  utf8Test,
   assign,
   ifs,
   lib,
@@ -134,7 +134,7 @@ function execFileMemberStmts(L: Lowerer, rec: IrExpr, shapeId: string, encPresen
           // other valid encoding and answers Buffers for an invalid one —
           // not built: the run-time fence.
           string: (s) => [
-            ifs(or(strEq(s, str("utf8", loc), loc), strEq(s, str("utf-8", loc), loc), loc),
+            ifs(utf8Test(L, s, loc),
               [assign(v.enc!, num(0, loc), loc)],
               [ifs(strEq(s, str("buffer", loc), loc), [assign(v.enc!, num(1, loc), loc)], [optionFence("the promisified execFile with an encoding other than \"utf8\", \"utf-8\", \"buffer\" or null", loc)], loc)],
               loc),

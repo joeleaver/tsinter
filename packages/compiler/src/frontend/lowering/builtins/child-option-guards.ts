@@ -17,6 +17,11 @@ import { argGuard, literalArgOf } from "../exprs/literal-arg.js";
 import { droppableStatic } from "../exprs/operands.js";
 import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
+import { UTF8_SPELLINGS } from "../child-options/shared.js";
+
+/** A guard's accepted values for an encoding member typed `typed` (a utf8
+ * spelling): every spelling Node reads as utf8, the typed one first. */
+export const utf8Accepted = (typed: string): [string, ...string[]] => [typed, ...UTF8_SPELLINGS.filter((w) => w !== typed)];
 
 /** Does the program text prove every member of the options literal `obj`
  * named in `keys` whose type names one literal (each element of an array

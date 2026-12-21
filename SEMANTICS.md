@@ -15362,15 +15362,19 @@ really differs from the literal and the tier cannot give Node's answer:
    (`child-options/`), which reads the held value as Node does and
    stops a value it cannot take with its own named fence (SC2020,
    S122), wherever that reader handles every member the literal has.
-   Elsewhere (a conditional spread, an encoding-less `execSync` result
-   used as a `Buffer`, a slot typed `"pipe"` that a later read pipes)
+   For `execSync`/`execFileSync` that is a literal with a utf8
+   `encoding` member, or a call whose result is dropped, decided on the
+   literal's own members, never on the call's declared result type.
+   Elsewhere (a conditional spread, a used `execSync` result with no
+   `encoding` member, a slot typed `"pipe"` that a later read pipes)
    every option is evaluated in source order and the program stops by
    name before the child runs (texts "a spawnSync stdio", "a spawnSync
    stdio entry", "a spawnSync encoding", "a spawnSync killSignal",
    "a spawn stdio", "a spawn stdio entry", "an execSync stdio", "an
    execSync encoding", "an execFileSync shell", "a promisified execFile
-   encoding" and the like); an encoding holding either spelling of the
-   one it is typed as (`utf8`/`utf-8`) runs. A `spawnSync` stdio typed
+   encoding" and the like). An encoding holding any spelling Node reads
+   as utf8 (`utf8` or `utf-8` in any letter case, as Buffer's
+   `normalizeEncoding` does) runs, on every route. A `spawnSync` stdio typed
    as a union of `"pipe" | "ignore" | "inherit"` holding another string
    now stops by name ("…whose value is not 'pipe', 'ignore' or
    'inherit'"), where develop silently picked a mode by the string's
@@ -15416,8 +15420,12 @@ proven names compiling to the literal's bytes), and
 `packages/compiler/test/wasm-s162-child-process.test.ts` (GH #722 part
 3: held `stdio`, slot and `killSignal` values read by the run-time
 readers matching Node; the stops above with their evaluation order,
-including a union-typed `spawnSync` stdio, a conditional spread, an
-encoding-less `.toString()` and the readers' own fences; proven
+including a union-typed `spawnSync` stdio, a conditional spread, its
+`env` evaluated in place, `execFileSync`'s boolean `shell` beside it,
+an encoding-less `.toString()` and the readers' own fences; an
+encoding-less `execSync` with an unproven `stdio` or `killSignal` under
+the shipped declarations running as Node; every letter case of `utf8`
+and `utf-8` on each route; proven
 spellings, `const`s, casts and parentheses compiling to the literal's
 bytes, a `let` not; run on wasm-native, built on wasm, whose test host
 runs no child, with the narrowing overlay off and on).

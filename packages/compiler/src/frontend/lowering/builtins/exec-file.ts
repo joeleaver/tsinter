@@ -6,12 +6,12 @@ import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import { execFileAsyncValueCall } from "../child-options/exec-file-async.js";
 import { execNormLiteral } from "../child-options/exec-file-norm.js";
-import { lowerOptionsValue } from "../child-options/shared.js";
+import { isUtf8Spelling, lowerOptionsValue } from "../child-options/shared.js";
 import { registerHttpClientFnBinding } from "../server/client-fn.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
-import { OptionGuards, hasSpread, literalMembersProven } from "./child-option-guards.js";
-import { execSyncValueTakes } from "../child-options/exec-sync.js";
+import { OptionGuards, hasSpread, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
+import { execSyncReaderTakes } from "../child-options/exec-sync.js";
 import { literalArgOf } from "../exprs/literal-arg.js";
 
 /** `const execFileAsync = promisify(execFile)` — the ONE lowered
@@ -162,14 +162,14 @@ import { literalArgOf } from "../exprs/literal-arg.js";
         switch (m.name) {
           case "encoding": {
             const t = L.typeOf(m.value);
-            if (!t.isStringLiteralType() || (t.value !== "utf8" && t.value !== "utf-8")) {
+            if (!t.isStringLiteralType() || !isUtf8Spelling(t.value)) {
               L.noLowering(
                 "the promisified execFile with a non-utf8 encoding",
                 m.value,
                 'outputs are captured as utf8 — pass { encoding: "utf8" } (Node\'s own default here)',
               );
             }
-            g.guard(m.value, [t.value, t.value === "utf8" ? "utf-8" : "utf8"], "a promisified execFile encoding");
+            g.guard(m.value, utf8Accepted(t.value), "a promisified execFile encoding");
             break;
           }
           case "cwd":
@@ -216,12 +216,13 @@ import { literalArgOf } from "../exprs/literal-arg.js";
    * lowerExecSyncRuntimeOptions's one interned record), a literal with
    * a spread other than the conditional `env` one the literal path
    * takes, or a spread-free literal whose stdio, encoding, killSignal or
-   * (execFileSync) shell the text does not prove, where the reader can
-   * type the call's result (S162 item 8: the reader reads the value held;
-   * elsewhere the literal path checks it). */
+   * (execFileSync) shell the text does not prove, where the reader takes
+   * the literal as the literal path lowers it (execSyncReaderTakes; S162
+   * item 8: the reader reads the value held; elsewhere the literal path
+   * checks it). */
   export function execSyncOptionsAtRuntime(L: Lowerer, node: ts.Expression, call: ts.CallExpression, shell: boolean): boolean {
     if (!ts.isObjectLiteralExpression(node)) return true;
-    if (!hasSpread(node) && !literalMembersProven(L, node, execSyncTypedMembers(shell)) && execSyncValueTakes(L, call)) return true;
+    if (!hasSpread(node) && !literalMembersProven(L, node, execSyncTypedMembers(shell)) && execSyncReaderTakes(L, call, node)) return true;
     return node.properties.some((p) => {
       if (!ts.isSpreadAssignment(p)) return false;
       const cs = conditionalSpreadOf(p.expression);
@@ -295,7 +296,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
         case "windowsHide":
           continue;
         case "encoding":
-          if (lit.isStringLiteralType() && (lit.value === "utf8" || lit.value === "utf-8")) continue;
+          if (lit.isStringLiteralType() && isUtf8Spelling(lit.value)) continue;
           return true;
         case "killSignal":
           if (lit.isStringLiteralType() && lit.value === "SIGTERM") continue;
