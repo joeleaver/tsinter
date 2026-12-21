@@ -121,12 +121,13 @@ export type IrExprOperator =
    * node's type is the one other arm. */
   | { kind: "orDefault"; left: IrExpr; right: IrExpr; retag?: string; falseArm?: true; type: IrType; loc: SrcLoc }
   /** Optional chaining `a?.b` / `a?.m(...)` / `f?.()` / `a?.[i]` — the
-   * `nullish` test inverted: `receiver` is a unit-armed union with exactly
-   * ONE non-unit arm, evaluated exactly once; when its runtime tag is a
+   * `nullish` test inverted: `receiver` is a unit-armed union with a
+   * non-unit arm, evaluated exactly once; when its runtime tag is a
    * unit arm the result is the interned undefined arm of `type` (JS-exact:
    * a null receiver still yields undefined) and `body` never evaluates —
    * argument side effects included. Otherwise the narrowed receiver binds
-   * to `id` (read via chainRecv inside `body`, +1 per read for ref kinds)
+   * to `id` — the one non-unit arm's payload, or the union itself when it
+   * has several (read via chainRecv inside `body`, +1 per read for ref kinds)
    * and `body` produces the result: `type` when non-void (an
    * undefined-armed union; the frontend pre-wraps the member value into
    * it), or nothing (`type` void — the `cb?.()` statement form, where the
