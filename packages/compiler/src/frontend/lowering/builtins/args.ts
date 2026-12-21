@@ -6,10 +6,11 @@ import type { Lowerer } from "../lowerer.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { BuiltinModuleFn } from "../surfaces/module-fns.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { holdOperands } from "../exprs/operand-hold.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, STRING, SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, STRING, SrcLoc } from "../../../ir/nodes.js";
 
 /** The literal `{ flag: true/false }` options shape: every property a
  * plain assignment with an identifier name from `allowed` and a boolean
@@ -132,14 +133,8 @@ export function optionMember(p: ts.ObjectLiteralElementLike): { name: string; va
     const isCheck = (e: IrExpr): e is IrExpr & { kind: "libCall" } => e.kind === "libCall" && e.fn === "dyn.argStr";
     const first = args.findIndex(isCheck);
     if (first < 0 || args.slice(first + 1).every((a) => isCheck(a) ? droppableStatic(a.args[0]!) : droppableStatic(a))) return build(args);
-    const stmts: IrStmt[] = [];
-    const bind = (e: IrExpr): IrExpr => {
-      if (droppableStatic(e)) return e;
-      const t = L.declareHiddenLocal("%arg", e.type);
-      stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
-      return { kind: "varRef", localId: t.id, type: e.type, loc };
-    };
-    const out = args.map((a) => (isCheck(a) ? { ...a, args: [bind(a.args[0]!), ...a.args.slice(1)] } : bind(a)));
+    const { stmts, values } = holdOperands(L, args.map((a) => (isCheck(a) ? a.args[0]! : a)), "%arg", loc);
+    const out = args.map((a, i) => (isCheck(a) ? { ...a, args: [values[i]!, ...a.args.slice(1)] } : values[i]!));
     const result = build(out);
     return { kind: "seqExpr", stmts, result, type: result.type, loc };
   }

@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, canBoxFuncIntoDyn } from "../../../ir/nodes.js";
 import { typeKey } from "../../../ir/nodes.js";
-import { droppableStatic } from "../exprs/operands.js";
+import { readableLater } from "../exprs/operand-hold.js";
 import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
 
 /** setTimeout invokes its callback with NO arguments, but @types/node's
@@ -228,12 +228,12 @@ import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
 
   /** `setTimeout(cb, ms, ...args)` / setInterval's: JS evaluates the
    * callback, then the delay, then the trailing arguments — the callback
-   * and delay bind first (when they have effects), the thunk's arguments
+   * and delay bind first (unless nothing can change them), the thunk's arguments
    * evaluate after them. */
   function timerWithArgs(L: Lowerer, expr: ts.CallExpression, what: string, loc: SrcLoc, build: (cb: IrExpr, ms: IrExpr) => IrExpr): IrExpr {
     const stmts: IrStmt[] = [];
     const bind = (e: IrExpr): IrExpr => {
-      if (droppableStatic(e)) return e;
+      if (readableLater(L, e)) return e;
       const t = L.declareHiddenLocal("%targ", e.type);
       stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
       return { kind: "varRef", localId: t.id, type: e.type, loc };

@@ -15327,7 +15327,9 @@ really differs from the literal and the tier cannot give Node's answer:
    boolean by `provenBoolean`: the keyword, or a `const` of a proven
    one, through the same casts); a proven one compiles to the same code
    and bytes as before. An unproven one is evaluated once, where it
-   sits (after the receiver, before later arguments), and where the
+   sits (after the receiver, before later arguments), and keeps the value
+   it had there, as the receiver and every argument do, whatever a later
+   argument then writes (GH #839, `exprs/operand-hold.ts`); where the
    lowering can take the real value it does: an EventEmitter family
    (a user class family, or the plain `EventEmitter` objects) with an
    unproven event name at any `on`/`once`/`prepend…`/`off`/
@@ -15435,8 +15437,10 @@ each also beside a computed-name family, `this` in a method,
 `listeners()` through `?.`, a type-parameter receiver the walk cannot
 place caught at lowering (`generic-shape-root`), a generic class's
 `this.listeners()` (`generic-this-listeners`), an unplaced `any`
-receiver keeping every candidate family static (`unplaced-any`), and
-proven names compiling to the literal's bytes), and
+receiver keeping every candidate family static (`unplaced-any`), a name,
+receiver or argument a later operand reassigns, a match overwritten
+running and a mismatch overwritten stopping (`held, …`), and proven
+names compiling to the literal's bytes), and
 `packages/compiler/test/wasm-s162-builtin-events.test.ts` (part 2: for
 each builtin receiver kind, a name holding its literal and one holding a
 name Node never emits, each matching Node, and a name holding another
@@ -15444,7 +15448,8 @@ event's name stopping at its line, with a signal and a meta-event for
 `process`, a net server's `emit`, the evaluation order of the receiver,
 the name and the listener, ten registrations under names nothing emits
 running and the eleventh stopping on `process`, a child process and a
-dgram socket, the same under a lowered and a raised default limit, and
+dgram socket, the same under a lowered and a raised default limit, a
+name or receiver the listener's evaluation reassigns (`held-…`), and
 proven names compiling to the literal's bytes).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*

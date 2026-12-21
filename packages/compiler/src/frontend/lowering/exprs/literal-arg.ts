@@ -13,7 +13,7 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
 import { constantValueOf, constDecl, elseStop, keyIs, lowerKeyValue, symbolOf } from "./literal-key.js";
-import { droppableStatic } from "./operands.js";
+import { readableLater } from "./operand-hold.js";
 
 /** The literal an argument's TYPE names (null where it names none), and
  * whether the program text proves the argument holds it. */
@@ -90,7 +90,7 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
 export function evaluatedArg(L: Lowerer, node: ts.Expression): Omit<ArgGuard, "check"> {
   const loc = locOf(node);
   const raw = lowerKeyValue(L, node);
-  if (droppableStatic(raw)) return { bind: [], value: raw };
+  if (readableLater(L, raw)) return { bind: [], value: raw };
   const t = L.declareHiddenLocal("%argv", raw.type);
   return {
     bind: [{ kind: "varDecl", localId: t.id, init: raw, loc }],
