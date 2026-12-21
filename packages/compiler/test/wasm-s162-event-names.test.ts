@@ -116,6 +116,15 @@ e.emit("ready", 5);` },
 e.on("a", () => {});
 let n: "z" = "z"; e.emit(n);
 console.log(e.listeners("a").length, e.rawListeners("a").length);` },
+  // a JavaScript source's listener may read `this`, and listeners() in a JavaScript source has no dynamic-mode lowering:
+  // the family stays static, decided before lowering (a JavaScript statement's refusal would be a run-time stop)
+  { id: "js-listener", files: { "h.js": `${EE}\nexport const e = new EventEmitter();\nconst cbs = [(v) => console.log("js", v)];\ne.on("a", cbs[0]);\n` },
+    src: `import { e } from "./h.js";\n${STALE}\ne.on("a", (v: number) => console.log("ts", v));\ne.emit(stale("a"), 1);` },
+  { id: "js-listeners", files: { "h.js": `${EE}\nexport const e = new EventEmitter();\nexport const count = () => e.listeners("a").length;\n` },
+    src: `import { e, count } from "./h.js";\n${STALE}\ne.on("a", (v: number) => console.log("ts", v));\nconsole.log(count());\ne.emit(stale("a"), 1);` },
+  // a JavaScript source's arrow listener never reads `this`: the family takes dynamic mode and answers the name held
+  { id: "js-arrow-held", files: { "h.js": `${EE}\nexport const e = new EventEmitter();\ne.on("b", (v) => console.log("js b", v));\n` },
+    src: `import { e } from "./h.js";\n${STALE}\ne.on("a", (v: number) => console.log("ts a", v));\ne.emit(stale("b"), 1);` },
 ];
 
 /** The stop's line: "tsinter: unsupported: <what> (S162's argument text) [SC1090 at …main.ts:<line>]". */

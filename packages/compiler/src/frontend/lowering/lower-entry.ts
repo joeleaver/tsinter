@@ -132,7 +132,9 @@ function lowerSetUp(
   let reachable = discovery().discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   // S162 item 8 (events/dyn-family.ts): the emitter families every later
-  // pass keeps static, grown by passes whose dynamic mode refused them.
+  // pass keeps static, grown by passes whose dynamic mode refused them
+  // where the family rule could not know it would (it only grows, so the
+  // passes it adds end).
   let emitterStatic: ReadonlySet<string> = new Set();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
@@ -173,8 +175,11 @@ function lowerSetUp(
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
       // A family dynamic only through unproven event names whose dynamic
-      // mode refused a use: lower again with it static.
-      if (r.module === null && [...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
+      // mode refused a use the family rule could not judge before lowering
+      // (events/dyn-family.ts): lower again with it static. Whether the
+      // module built does not matter — a JavaScript statement's refusal is
+      // a run-time stop in a module that builds (stmts/dispatch.ts).
+      if ([...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
         emitterStatic = new Set([...emitterStatic, ...l.emitterStaticRetry]);
         continue;
       }

@@ -15213,7 +15213,8 @@ really differs from the literal and the tier cannot give Node's answer:
    plain `EventEmitter`, which has no dynamic value to be it, or any
    other use dynamic mode refuses, the family's own or one through the
    root type that dynamic mode would reach), the family stays static
-   and the build never refuses for it. A listener may read `this` only
+   and the build never refuses or stops for it, JavaScript sources'
+   uses included. A listener may read `this` only
    through a plain function's ambient receiver: a `this` typed `any`
    (noImplicitThis off), a JavaScript source's function or an object
    literal's method; TypeScript refuses every other plain-function
@@ -15254,5 +15255,7 @@ turning dynamic beside a static one, names read from a property and a
 evaluation order, listeners passed as a parameter, held in a `let` or
 a class arrow field (dynamic mode takes them, and keeps them static
 beside an object literal's method that reads `this`), plain families
-kept static by `listeners()`/`rawListeners()`, with their stop, and
-proven names compiling to the literal's bytes).
+kept static by `listeners()`/`rawListeners()`, with their stop, a
+JavaScript source's listener or `listeners()` keeping its family static
+and its arrow listener taking dynamic mode, and proven names compiling
+to the literal's bytes).

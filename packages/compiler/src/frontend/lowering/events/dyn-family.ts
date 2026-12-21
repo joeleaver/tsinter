@@ -27,19 +27,35 @@
  * S162 item 8 (GH #722): a name whose literal TYPE the text does not
  * prove (exprs/literal-arg.ts) may hold another name, so it is a
  * CANDIDATE for dynamic mode, not a forced one. A family that is dynamic
- * only through candidates must lower every use it has in dynamic mode; a
- * dynamic-mode site of such a family that refuses (an emit override,
- * listeners(), a listener that may read `this` on a plain emitter, a type
- * that does not cross as a dynamic value, ...) names the candidates that
- * made it dynamic (noteStaticRetry), and the build lowers again with them
- * static (lower-entry.ts). A static family's unproven names stop by name
- * unless they hold their literal (shared.ts eventNameGuard), so a program
- * develop ran keeps running. Forced families keep develop's verdicts. */
+ * only through candidates must lower every use it has in dynamic mode,
+ * and the rule decides that before lowering, from what the family does:
+ * each of its sites (every emitter-API call whose receiver types to it,
+ * in TypeScript and JavaScript sources alike, root-typed receivers
+ * included once every family is dynamic) is judged by what dynamic mode
+ * refuses there (dyn-refusals.ts): an emit override, listeners() /
+ * rawListeners(), a spread or an argument count beyond Node's, a listener
+ * that may read `this` on a plain emitter, a name not typed string, a
+ * value whose type does not cross as a dynamic value. A site that would
+ * refuse keeps the candidates that made its family dynamic static, and
+ * the rule closes again until no judged site refuses (the candidates only
+ * shrink, so it ends).
+ *
+ * What only the lowering knows is the type a value LOWERS to and the
+ * refusals lowering a value in dynamic mode makes (a listener lowers
+ * there without the static path's listener type); and a site whose
+ * receiver the rule could not type is not judged. A refusal of either
+ * kind names the candidates (noteStaticRetry), and the build lowers again
+ * with them static (lower-entry.ts), whether or not the module built (a
+ * JavaScript statement's refusal is a run-time stop, stmts/dispatch.ts).
+ * A static family's unproven names stop by name unless they hold their
+ * literal (shared.ts eventNameGuard), so a program develop ran keeps
+ * running. Forced families keep develop's verdicts. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { EMITTER_API_MEMBERS } from "../classes/builtin-bases.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { literalArgOf } from "../exprs/literal-arg.js";
+import { dynamicShapeRefusal, dynamicValueRefusalLikely } from "./dyn-refusals.js";
 import { emitterRooted, REGISTER_MEMBERS } from "./shared.js";
 
 interface DynModes {
@@ -55,6 +71,16 @@ interface EmitterDynModes {
   /** The candidate families taken (family keys; the root's own included). */
   candidates: Set<string>;
   rootKey: string | null;
+  /** The sites the rule judged, with their receiver's class. */
+  judged: Map<ts.CallExpression, ClassInfo>;
+}
+
+/** An emitter-API call the rule saw, with its receiver's class. */
+interface FamilySite {
+  call: ts.CallExpression;
+  member: string;
+  info: ClassInfo;
+  key: string;
 }
 
 /** The topmost class below the runtime root on `info`'s chain (the root
@@ -88,6 +114,7 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
   let candidateRoot = false;
   let rootSite = false;
   let rootKey: string | null = null;
+  const sites: FamilySite[] = [];
   for (const sf of L.program.getSourceFiles()) {
     if (sf.isDeclarationFile) continue;
     const walk = (node: ts.Node): void => {
@@ -117,6 +144,7 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
         return; // checker trouble is the lowering's business
       }
       const key = familyKey(info);
+      sites.push({ call: node, member, info, key });
       if (info.builtinEmitter) {
         rootSite = true;
         rootKey = key;
@@ -132,12 +160,61 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
     walk(sf);
   }
   const forced = closeModes(forcedFamilies, forcedRoot, rootSite);
-  const candidates = new Set([...candidateFamilies].filter((k) => !forcedFamilies.has(k)));
-  if (candidateRoot && !forcedRoot && rootKey !== null) candidates.add(rootKey);
-  const dyn = closeModes(new Set([...forcedFamilies, ...candidateFamilies]), forcedRoot || candidateRoot, rootSite);
-  const modes: EmitterDynModes = { dyn, forced, candidates, rootKey };
-  holder.emitterDynModes = modes;
-  return modes;
+  // The candidates dynamic mode lowers all of: drop those a judged site
+  // refuses, until none does.
+  const candidateKeys = new Set([...candidateFamilies].filter((k) => !forcedFamilies.has(k)));
+  if (candidateRoot && !forcedRoot && rootKey !== null) candidateKeys.add(rootKey);
+  const judged = new Map<ts.CallExpression, ClassInfo>();
+  for (const s of sites) judged.set(s.call, s.info);
+  const refused = new Map<FamilySite, boolean>();
+  const refuses = (s: FamilySite): boolean => {
+    let r = refused.get(s);
+    if (r === undefined) {
+      try {
+        r = dynamicShapeRefusal(L, s.call, s.member, s.info) !== null || dynamicValueRefusalLikely(L, s.call, s.member);
+      } catch {
+        r = true; // checker trouble: no proof dynamic mode lowers it
+      }
+      refused.set(s, r);
+    }
+    return r;
+  };
+  for (;;) {
+    const modes = familyModes(forcedFamilies, candidateFamilies, forcedRoot, rootSite, forced, candidateKeys, rootKey);
+    let dropped = false;
+    for (const s of sites) {
+      if (!inModes(modes.dyn, s.key) || inModes(forced, s.key) || !refuses(s)) continue;
+      for (const k of staticKeysFor(modes, s.key)) dropped = candidateKeys.delete(k) || dropped;
+    }
+    if (!dropped) {
+      const out: EmitterDynModes = { ...modes, judged };
+      holder.emitterDynModes = out;
+      return out;
+    }
+  }
+}
+
+/** The modes with `candidates` the candidacies still taken. */
+function familyModes(
+  forcedFamilies: Set<string>, candidateFamilies: Set<string>, forcedRoot: boolean, rootSite: boolean,
+  forced: DynModes, candidates: Set<string>, rootKey: string | null,
+): Omit<EmitterDynModes, "judged"> {
+  const families = new Set([...forcedFamilies, ...[...candidateFamilies].filter((k) => candidates.has(k))]);
+  const candidateRoot = rootKey !== null && candidates.has(rootKey);
+  return { dyn: closeModes(families, forcedRoot || candidateRoot, rootSite), forced, candidates: new Set(candidates), rootKey };
+}
+
+/** The candidacies a refusing use of family `key` (dynamic, not forced)
+ * keeps static: the family's own, and whichever candidacy put every
+ * family in dynamic mode through the root type. */
+function staticKeysFor(modes: Omit<EmitterDynModes, "judged">, key: string): string[] {
+  const out: string[] = [];
+  if (modes.candidates.has(key)) out.push(key);
+  if (modes.dyn.all && !modes.forced.all) {
+    if (modes.rootKey !== null && modes.candidates.has(modes.rootKey)) out.push(modes.rootKey);
+    else out.push(...modes.candidates);
+  }
+  return out;
 }
 
 /** `super.emit(event, ...)` inside a method `emit(event, ...args)`: the
@@ -168,17 +245,17 @@ export function isDynamicEmitter(L: Lowerer, info: ClassInfo | undefined | null)
   return inModes(emitterDynModes(L).dyn, familyKey(info));
 }
 
-/** A dynamic-mode site of `info` refused: when candidates alone made its
- * family dynamic, name them for the next pass to keep static — the
- * family's own candidacy, and whichever candidacy put every family in
- * dynamic mode through the root type. */
+/** Did the family rule judge `call`, with `info` its receiver's class? */
+export function judgedDynamicSite(L: Lowerer, call: ts.CallExpression, info: ClassInfo): boolean {
+  return emitterDynModes(L).judged.get(call) === info;
+}
+
+/** A dynamic-mode site of `info` refused where the family rule could not
+ * know it would (the header above): when candidates alone made its family
+ * dynamic, name them for the next pass to keep static. */
 export function noteStaticRetry(L: Lowerer, info: ClassInfo): void {
   const modes = emitterDynModes(L);
   const key = familyKey(info);
   if (inModes(modes.forced, key)) return; // develop's verdict
-  if (modes.candidates.has(key)) L.emitterStaticRetry.add(key);
-  if (modes.dyn.all && !modes.forced.all) {
-    if (modes.rootKey !== null && modes.candidates.has(modes.rootKey)) L.emitterStaticRetry.add(modes.rootKey);
-    else for (const k of modes.candidates) L.emitterStaticRetry.add(k);
-  }
+  for (const k of staticKeysFor(modes, key)) L.emitterStaticRetry.add(k);
 }

@@ -20,104 +20,10 @@ import {
   UNDEFINED_T,
   VOID,
 } from "../../../ir/nodes.js";
-import { emitOverrideComparable } from "./emit-overrides.js";
 import { PoisonError } from "../lower-errors.js";
-import { noteStaticRetry } from "./dyn-family.js";
+import { judgedDynamicSite, noteStaticRetry } from "./dyn-family.js";
+import { dynamicShapeRefusal, nameIndependentMember, raiseShapeRefusal, rootEmitter } from "./dyn-refusals.js";
 import { REGISTER_MEMBERS, strLit, boolLit } from "./shared.js";
-
-/** Is `info` the runtime root, a plain `new EventEmitter()` (no class
- * view, so no dynamic value to be a listener's `this`)? */
-const rootEmitter = (L: Lowerer, info: ClassInfo): boolean => info.builtinEmitter === true;
-
-/** Can the listener `node` never observe its `this`? In this tier a
- * listener reads the `this` it is called with only through a plain
- * function's ambient receiver: TypeScript refuses `this` in a plain
- * function under noImplicitThis (SC1080, an explicit `this` parameter
- * included) and a detached method (`h.hit`, a bound method reference,
- * SC1090), but a `this` the checker types `any` (noImplicitThis off), a
- * JavaScript source's function and an object literal's method read it.
- * So: an arrow function, or a function expression or declaration
- * (through a `const` or a name) whose body reads no `this` of its own;
- * otherwise any closure (a function type) when no function of the
- * program reads its own `this` (programThisFree). */
-function listenerIgnoresThis(L: Lowerer, node: ts.Expression): boolean {
-  if (visiblyIgnoresThis(L, node)) return true;
-  if (!programThisFree(L)) return false;
-  try {
-    return L.mapTypeOf(L.typeOf(node))?.kind === "func";
-  } catch {
-    return false;
-  }
-}
-
-function visiblyIgnoresThis(L: Lowerer, node: ts.Expression, depth = 0): boolean {
-  if (depth > 8) return false;
-  while (ts.isParenthesizedExpression(node)) node = node.expression;
-  if (ts.isArrowFunction(node)) return true;
-  if (ts.isFunctionExpression(node)) return !readsOwnThis(node);
-  if (!ts.isIdentifier(node)) return false;
-  const sym = L.resolveValueSymbol(node);
-  const decls = sym ? L.checker.declarationsOf(sym) : [];
-  const decl = decls.length === 1 ? decls[0]! : null;
-  if (decl !== null && ts.isFunctionDeclaration(decl)) return !readsOwnThis(decl);
-  if (decl === null || !ts.isVariableDeclaration(decl) || !decl.initializer || !ts.isVariableDeclarationList(decl.parent) ||
-    (decl.parent.flags & ts.NodeFlags.Const) === 0) return false;
-  return visiblyIgnoresThis(L, decl.initializer, depth + 1);
-}
-
-/** No function of the program can read the `this` it is called with: no
- * JavaScript source, and no `this` whose own function (arrows are
- * transparent) is a function declaration or expression, or an object
- * literal's method or accessor. A class member's `this` is its instance;
- * class members are never detached as values (field-read.ts). */
-function programThisFree(L: Lowerer): boolean {
-  const holder = L as unknown as { emitterProgramThisFree?: boolean };
-  if (holder.emitterProgramThisFree !== undefined) return holder.emitterProgramThisFree;
-  let free = true;
-  const ownsThis = (n: ts.Node): boolean =>
-    ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) ||
-    ((ts.isMethodDeclaration(n) || ts.isGetAccessor(n) || ts.isSetAccessor(n)) && ts.isObjectLiteralExpression(n.parent));
-  const visit = (n: ts.Node, own: boolean): void => {
-    if (!free) return;
-    if (n.kind === ts.SyntaxKind.ThisKeyword && own) {
-      free = false;
-      return;
-    }
-    const next = ts.isArrowFunction(n) ? own
-      : ts.isFunctionLike(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n) || ts.isClassStaticBlockDeclaration(n) || ts.isPropertyDeclaration(n) ? ownsThis(n)
-      : own;
-    n.forEachChild((c) => visit(c, next));
-  };
-  for (const sf of L.program.getSourceFiles()) {
-    if (sf.isDeclarationFile || L.isStdlibFile(sf)) continue;
-    if (/\.[cm]?jsx?$/.test(sf.fileName)) {
-      free = false;
-      break;
-    }
-    visit(sf, false);
-    if (!free) break;
-  }
-  holder.emitterProgramThisFree = free;
-  return free;
-}
-
-/** Does the function `fn` read its own `this` (in its body or its
- * arrows; not in nested functions or classes, which have their own)? */
-function readsOwnThis(fn: ts.FunctionLikeDeclaration): boolean {
-  let found = false;
-  const visit = (n: ts.Node): void => {
-    if (found) return;
-    if (n.kind === ts.SyntaxKind.ThisKeyword) {
-      found = true;
-      return;
-    }
-    if ((ts.isFunctionLike(n) && !ts.isArrowFunction(n)) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return;
-    n.forEachChild(visit);
-  };
-  fn.parameters.forEach(visit);
-  if (fn.body) visit(fn.body);
-  return found;
-}
 
 /** A run-time fence statement (SC1090). */
 function emitterFence(message: string, loc: SrcLoc): IrStmt {
@@ -185,16 +91,32 @@ export function lowerDynamicEmitterCall(
   lowerReceiver: () => IrExpr,
   loc: SrcLoc,
 ): IrExpr | null {
+  if (nameIndependentMember(member)) return null;
+  // The site's shape: the family rule judged it before lowering
+  // (dyn-family.ts), so a family dynamic only through unproven names
+  // never reaches these refusals — unless the rule could not judge this
+  // site (its receiver's type was not known before lowering).
+  const shape = dynamicShapeRefusal(L, call, member, info);
+  if (shape !== null) {
+    if (!judgedDynamicSite(L, call, info)) noteStaticRetry(L, info);
+    raiseShapeRefusal(L, shape);
+  }
   try {
     return lowerDynamicSite(L, call, member, info, lowerReceiver, loc);
   } catch (e) {
-    // A refusal at a family dynamic only through unproven names: the
-    // next pass keeps it static (dyn-family.ts).
+    // A refusal while lowering the site's values: the receiver, the name,
+    // the listener (its body included: dynamic mode lowers it without the
+    // static path's listener type, so its refusals can be this mode's
+    // own) and the emitted arguments, or a value whose lowered type does
+    // not cross as a dynamic value. Only the lowering knows these; the
+    // next pass keeps a family dynamic only through unproven names static
+    // (dyn-family.ts noteStaticRetry).
     if (e instanceof PoisonError) noteStaticRetry(L, info);
     throw e;
   }
 }
 
+/** The site's values, after its shape passed (dynamicShapeRefusal). */
 function lowerDynamicSite(
   L: Lowerer,
   call: ts.CallExpression,
@@ -204,42 +126,10 @@ function lowerDynamicSite(
   loc: SrcLoc,
 ): IrExpr | null {
   const args = call.arguments;
-  const nameIndependent = member === "eventNames" || member === "setMaxListeners" || member === "getMaxListeners";
-  if (nameIndependent) return null;
-  if (args.some(ts.isSpreadElement)) {
-    L.noLowering(`${member} with a spread argument`, call);
-  }
-  const ov = emitOverrideComparable(info);
-  if (ov) {
-    L.noLowering(
-      `'${member}' on an emitter class family with dynamic event names while '${ov.def.jsName || ov.def.name}' overrides emit`,
-      call,
-      "emit overrides are lowered per literal event name only",
-    );
-  }
-  if (member === "listeners" || member === "rawListeners") {
-    L.noLowering(
-      `${member}() on an emitter whose class family uses dynamic event names`,
-      call,
-      "the listener array is not built for dynamic-mode emitters (GH #208) — listenerCount(name) counts",
-    );
-  }
   const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
   if (REGISTER_MEMBERS.has(member) || member === "off" || member === "removeListener") {
-    const extrasPure = args.slice(2).every((a) => ts.isIdentifier(a) || ts.isLiteralExpression(a));
-    if (args.length < 2 || !extrasPure) {
-      L.noLowering(`${member} with ${args.length} arguments`, call, "the supported form is (eventName, listener)");
-    }
     const registering = REGISTER_MEMBERS.has(member);
     const selfless = rootEmitter(L, info);
-    if (registering && selfless && !listenerIgnoresThis(L, args[1]!)) {
-      L.unsupported(
-        "SC1090",
-        args[1]!,
-        `listeners that may read 'this' registered by '${member}' on a plain EventEmitter with dynamic event names`,
-        "a plain EventEmitter has no dynamic value to be the listener's 'this'; an arrow function, or a function that does not read 'this', registers",
-      );
-    }
     const receiver = lowerReceiver();
     const name = emitterNameExpr(L, member, args[0]!);
     const cbRaw = L.lowerExpr(args[1]!);
@@ -276,7 +166,7 @@ function lowerDynamicSite(
         // `this` inside the listener: the emitter as a dynamic value (a
         // class view), or undefined where the class has none (a plain
         // EventEmitter: its sites register only listeners that never
-        // read it, above).
+        // read it, dynamicShapeRefusal).
         const self = (selfless ? null : emitterToDyn(L, call, ref("r.0", recvT))) ??
           { kind: "dynFrom", value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: DYN, loc };
         body.push({
@@ -311,7 +201,6 @@ function lowerDynamicSite(
   }
 
   if (member === "emit") {
-    if (args.length === 0) L.noLowering("emit without an event name", call);
     const receiver = lowerReceiver();
     const name = emitterNameExpr(L, member, args[0]!);
     const payload = args.slice(1).map((a) => {
@@ -418,7 +307,6 @@ function lowerDynamicSite(
   }
 
   if (member === "removeAllListeners") {
-    if (args.length > 1) L.noLowering(`removeAllListeners with ${args.length} arguments`, call);
     const receiver = lowerReceiver();
     const all = args.length === 0;
     const name = all ? strLit("", loc) : emitterNameExpr(L, member, args[0]!);
@@ -426,7 +314,6 @@ function lowerDynamicSite(
   }
 
   if (member === "listenerCount") {
-    if (args.length !== 1 && args.length !== 2) L.noLowering(`listenerCount with ${args.length} arguments`, call);
     const receiver = lowerReceiver();
     const name = emitterNameExpr(L, member, args[0]!);
     if (args.length === 2) {
