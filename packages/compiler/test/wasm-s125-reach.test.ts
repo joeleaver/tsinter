@@ -270,7 +270,8 @@ console.log(T[0], T.length);` },
     src: `const t: [number, number] = [1, 2];
 (t as unknown as number[])[0] = 9;
 console.log(t[0]);` },
-  { id: "S125-J-32 an element incremented through a cast refuses by name (Node: 2; `++` of an element is refused for every array)", entry: "main.ts", refused: /SC1090 increment\/decrement of non-variables/,
+  // since GH #726 `++` of an element reaches the element write, so it refuses as S125-J-31's write does
+  { id: "S125-J-32 an element incremented through `as unknown as number[]` refuses (Node: 2)", entry: "main.ts", refused: COPY,
     src: `const t: [number, number] = [1, 2];
 (t as unknown as number[])[0]++;
 console.log(t[0]);` },
