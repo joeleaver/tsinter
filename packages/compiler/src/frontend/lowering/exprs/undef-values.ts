@@ -3,7 +3,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
-import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
+import { bindOnce, pureReemittable } from "./operands.js";
+import { readableLater } from "./operand-hold.js";
 
 /** Unit U (SEMANTICS.md S119): a value TypeScript types as a plain `T`
  * can still hold its slot kind's undefined — an array read past the end,
@@ -86,7 +87,7 @@ export function undefTextSubject(L: Lowerer, recv: IrExpr, s: IrExpr, loc: SrcLo
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
   };
-  const r = droppableStatic(recv) ? recv : bind(recv);
+  const r = readableLater(L, recv, [s]) ? recv : bind(recv);
   const sr = pureReemittable(s) ? s : bind(s);
   const yes = build(r, { kind: "strLit", value: "undefined", type: STRING, loc });
   const no = build(r, sr);
