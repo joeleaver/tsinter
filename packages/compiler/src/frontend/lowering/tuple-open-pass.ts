@@ -28,7 +28,7 @@ import { type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrT
 import type { Lowerer } from "./lowerer.js";
 import { pureReemittable } from "./exprs/operands.js";
 import { openedAs } from "./tuple-pairs.js";
-import { isCopyHelper } from "./width-copy-tables.js";
+import { isCopyHelper, spreadSources } from "./width-copy-tables.js";
 
 const TUPLE_COPY = /^%tup\.arr\.\d+$/;
 /** The helpers that rebuild a value around the part they convert. */
@@ -86,8 +86,7 @@ function openFlows(functions: IrFunction[], helpers: ReadonlyMap<string, IrRecor
   eachNode(functions, (node, fn) => {
     const e = node as unknown as IrExpr;
     if (e.kind === "unionWrap") copied.add(e.value);
-    else if (e.kind === "arrayLit") for (const i of e.spreads ?? []) copied.add(e.elems[i]);
-    else if (e.kind === "arrIntrinsic" && e.method === "pushSpread") copied.add(e.args[0]);
+    for (const source of spreadSources(e)) copied.add(source);
     if (e.kind !== "call" || !helpers.has(e.callee)) return;
     const tuple = e.args[0]!;
     if (tuple.kind === "recordLit" || copied.has(e) || isCopyHelper(fn.name) || RETAG_HELPER.test(fn.name)) {

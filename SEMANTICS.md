@@ -12474,7 +12474,8 @@ a host import's result (never fresh: the host may keep it).
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
 both lanes); `packages/compiler/test/wasm-s125-reach.test.ts` (S125-J-*,
-both lanes); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
+both lanes); `packages/compiler/test/wasm-s125-tuple-copies.test.ts`
+(TC-*, both lanes: a tuple into a slot that still copies it); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
 both lanes); `packages/compiler/test/wasm-s125-l-reach.test.ts` (S125-L-*,
 both lanes); `packages/compiler/test/wasm-s125-m.test.ts` (S125-M-*, both
 lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B)),
@@ -15445,7 +15446,10 @@ refuses where the program could tell:
   `(number | string)[]`, any tuple into `any[]`);
 - a tuple inside a value that is itself rebuilt: a list of tuples into a
   list of arrays, a record's field in a wider record, the array arm of a
-  union (`number[] | string`, an optional `xs?: number[]`).
+  union (`number[] | string`, an optional `xs?: number[]`);
+- a tuple spread where it is converted (`[...(t as number[])]`): only its
+  elements go on, so no program can tell and nothing refuses, unless the
+  elements are copied too.
 
 **The divergence.** `a.push(3)` leaves `t` with three elements, and its
 type still says two. Node goes on. Here these go on too, and match Node:

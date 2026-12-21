@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
+import { deserializeModule } from "../src/ir/serialize.js";
 import { defineRows, type Row } from "./u3u4-rows.js";
 
 const ts = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, entry: "main.ts", src: `${src}\nexport {};`, ...more });
@@ -485,9 +486,8 @@ async function opening(src: string): Promise<string[]> {
     const entry = join(dir, "main.ts");
     writeFileSync(entry, `${src}\nexport {};\n`);
     const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm", emitIr: true });
-    expect(res.diagnostics.map((d) => d.message)).toEqual([]);
-    const ir = JSON.parse(readFileSync(res.irPath!, "utf8")) as { records?: { opens?: string }[] };
-    return (ir.records ?? []).flatMap((r) => r.opens ?? []);
+    if (!res.ok || res.irPath === undefined) throw new Error("refused");
+    return (deserializeModule(readFileSync(res.irPath, "utf8")).records ?? []).flatMap((r) => r.opens ?? []);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -495,7 +495,10 @@ async function opening(src: string): Promise<string[]> {
 
 describe("S164 which shapes open", () => {
   test("a tuple that is only spread keeps its own layout", async () => {
-    expect(await opening("const t: [number, number] = [1, 2];\nconst b: number[] = [0, ...t];\nconsole.log(b, t);")).toEqual([]);
+    expect(await opening("const t: [number, number] = [1, 2];\nconst b: number[] = [0, ...(t as readonly number[])];\nconsole.log(b, t);")).toEqual([]);
+  });
+  test("a tuple pushed by spread keeps its own layout", async () => {
+    expect(await opening("const t: [number, number] = [1, 2];\nconst b: number[] = [0];\nb.push(...(t as readonly number[]));\nconsole.log(b, t);")).toEqual([]);
   });
   test("a tuple held as an array opens", async () => {
     expect(await opening("const t: [number, number] = [1, 2];\nconst a: number[] = t;\na[0] = 3;\nconsole.log(t);")).toEqual(["tuple"]);

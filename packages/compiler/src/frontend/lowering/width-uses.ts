@@ -4,7 +4,7 @@
  * its child — the binding uses, exposed parts, dynamic and ownership uses
  * the judgements read. */
 import type { IrExpr, IrType } from "../../ir/nodes.js";
-import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
+import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER, spreadSources } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
 import type { Lowerer } from "./lowerer.js";
 import { pairedWrites } from "./tuple-pairs.js";
@@ -456,6 +456,12 @@ export function holderAt(cx: WidthCx, i: number): { key: string; list: unknown[]
   const index = list ? list.indexOf(decl) : -1;
   if (!list || index < 0) return undefined;
   return { key: bkey(cx, cx.curFn, decl["localId"] as string), list, index };
+}
+
+/** Is the copy `r` spread into another array where it is made (its parent on
+ * top of the stack, a spread's iterable guard at most between them)? */
+export function isSpread(cx: WidthCx, r: Record<string, unknown>): boolean {
+  return cx.stack.slice(-2).some(([up]) => spreadSources(up as unknown as IrExpr).includes(r as unknown as IrExpr));
 }
 
 /** Does the out-crossing whose parent sits at stack index `i` build

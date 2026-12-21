@@ -9,7 +9,9 @@
  *
  * An exact row equals Node (spawned at test time) on the wasm and
  * wasm-native lanes; a `refused` row compiles to SC1090 naming S125 on
- * both. The helpers are wasm-undef-observers.test.ts's. */
+ * both. A tuple held as an array is that array (S164), so those rows are
+ * exact; wasm-s125-tuple-copies.test.ts has the same programs over a slot
+ * that still copies. The helpers are wasm-undef-observers.test.ts's. */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -342,7 +344,6 @@ const a: A = { n: 0 }; const b: B = a; b.n = 2; console.log(a.n);`,
   {
     id: "tuple-into-array-write",
     src: `const t: [number, number] = [1, 2]; const a: number[] = t; a[0] = 9; console.log(t[0]);`,
-    refused: 1,
   },
   {
     id: "index-signature-param",
@@ -421,7 +422,6 @@ console.log(d.a, d["b"]);`,
 const a: number[] = t;
 t[0] = 5;
 console.log(a[0], a);`,
-    refused: "some",
   },
   {
     id: "review-ctor-cb-nonfresh-sole",
@@ -487,7 +487,6 @@ show(cfg, () => { cfg.retries = 3; });`,
     src: `const t: [number, number] = [1, 2];
 function each(xs: number[], f: () => void) { f(); console.log(xs[0]); }
 each(t, () => { t[0] = 9; });`,
-    refused: "some",
   },
   {
     id: "review-r01-push-then-sum",
@@ -672,7 +671,6 @@ setTimeout(() => console.log(d["a"]), 5);`,
 Promise.resolve().then(() => { t[0] = 9; });
 const a: number[] = t;
 Promise.resolve().then(() => {}).then(() => console.log(a[0]));`,
-    refused: "some",
   },
   {
     id: "recheck-a4-loop",
@@ -683,7 +681,6 @@ for (let i = 0; i < 2; i++) {
   if (i === 0) a = t;
 }
 console.log(a[0]);`,
-    refused: "some",
   },
   {
     id: "recheck-a6-earlier-stmt-write-in-init",
@@ -701,7 +698,6 @@ it.next();
 const a: number[] = t;
 it.next();
 console.log(a[0]);`,
-    refused: "some",
   },
   {
     id: "recheck-a8-inline-gen-earlier",
@@ -711,7 +707,6 @@ it.next();
 const a: number[] = t;
 it.next();
 console.log(a[0]);`,
-    refused: "some",
   },
   {
     id: "recheck-a9-try",
@@ -720,7 +715,6 @@ let a: number[] = [];
 try { a = t; throw new Error("x"); } catch { }
 t[0] = 9;
 console.log(a[0]);`,
-    refused: "some",
   },
   {
     id: "recheck-s2-static-block",
@@ -728,7 +722,6 @@ console.log(a[0]);`,
 const a: number[] = t;
 class K { static { t[0] = 9; } }
 console.log(a[0]);`,
-    refused: "some",
   },
   {
     id: "recheck-s3-tla",
@@ -738,7 +731,6 @@ const a: number[] = t;
 await null;
 t[1] = 8;
 console.log(a[1]);`,
-    refused: "some",
   },
   {
     id: "recheck-s4-tla-timer",
@@ -765,7 +757,6 @@ console.log(a[0]);`,
 const a: number[] = t;
 namespace N { t[0] = 9; }
 console.log(a[0]);`,
-    refused: "some",
   },
   {
     id: "recheck-s7-decl-order",
@@ -1125,7 +1116,6 @@ console.log(view.length, orig.length, view.map((v) => v.n).join(","));`,
     src: `const t: [number, number] = [1, 2];
 class Svc { show(xs: number[], f: (v: number) => void) { [1].forEach(f); console.log(xs[0]); } }
 new Svc().show(t, (v) => { t[0] = 9 + v; });`,
-    refused: "some",
   },
   {
     id: "recheck-ze5-transient-async-inner",
@@ -1135,7 +1125,6 @@ function kick() { later(); }
 class Svc { show(xs: number[]) { kick(); return xs; } }
 const r = new Svc().show(t);
 setTimeout(() => console.log(r[0]), 5);`,
-    refused: "some",
   },
   // ── GH #118: a call that hands out an array nothing else holds ───────
   {

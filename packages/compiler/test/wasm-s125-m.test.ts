@@ -5,6 +5,9 @@
  * run that one function (width-fresh-callee.ts). Every binding that could
  * hold another function at the call, and every function that hands out an
  * array something else still holds, keeps the copy's refusal by name.
+ * (These rows' tuples now ARE the array they are iterated as, S164, so
+ * they match Node; wasm-s125-tuple-copies.test.ts has the refusals, over a
+ * slot that still copies.)
  * Part A: an array literal at the head of a `const` for-of, holding the
  * dynamic arrays a boxed typed function was passed, is built as the island
  * array Node builds (dyn-arm-forof.ts), under a plain or destructuring
@@ -25,9 +28,6 @@
  * shape, with a program function in place of the host call).
  * Each row runs against Node on both lanes. */
 import { defineRows } from "./u3u4-rows.js";
-
-/** The width copy's refusal (S125 (b)), whose type is written elsewhere. */
-const COPY = /SC1090 a '\[number, number, number\]' value where 'number\[\]' is expected: the slot would hold a COPY where JavaScript shares the object, and the program writes to values of the slot's type.*SEMANTICS\.md S125/;
 
 /** The iterated conditional of coin-rush physics.ts:68, `call` standing for
  * the tuple-returning call under test. */
@@ -71,14 +71,14 @@ xs.push(9);
 const c: number[] = Math.random() < 2 ? fill(4) : [1];
 c.push(1);
 console.log(enc(xs, false), enc(xs, true), c, fill(4));` },
-  { id: "S125-M-B03 a let arrow, never reassigned, keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B03 a let arrow, never reassigned, shares the tuple (S164)", entry: "main.ts",
     src: `type V3 = [number, number, number];
 let mk = (): V3 => [1, 2, 3];
 ${enc("mk()")}
 const scratch: number[] = [0];
 scratch[0] = 4;
 console.log(enc(false), scratch);` },
-  { id: "S125-M-B04 a let arrow reassigned to one answering a shared tuple keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B04 a let arrow reassigned to one answering a shared tuple shares the tuple (S164)", entry: "main.ts",
     src: `type V3 = [number, number, number];
 const shared: V3 = [1, 2, 3];
 let mk = (): V3 => [1, 2, 3];
@@ -87,7 +87,7 @@ ${enc("mk()")}
 const r = enc(false);
 shared[0] = 9;
 console.log(r, shared);` },
-  { id: "S125-M-B05 a const arrow answering a module-level tuple keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B05 a const arrow answering a module-level tuple shares the tuple (S164)", entry: "main.ts",
     src: `type V3 = [number, number, number];
 const shared: V3 = [1, 2, 3];
 const mk = (): V3 => shared;
@@ -95,7 +95,7 @@ ${enc("mk()")}
 const scratch: number[] = [0];
 scratch[0] = 4;
 console.log(enc(false), shared);` },
-  { id: "S125-M-B06 a const arrow answering a tuple it captured from its enclosing function keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B06 a const arrow answering a tuple it captured from its enclosing function shares the tuple (S164)", entry: "main.ts",
     src: `type V3 = [number, number, number];
 function run(): void {
   const held: V3 = [1, 2, 3];
@@ -108,7 +108,7 @@ function run(): void {
 run();
 const scratch: number[] = [0];
 scratch[0] = 4;` },
-  { id: "S125-M-B07 a const arrow that keeps the tuple it returns (stored in a module array) keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B07 a const arrow that keeps the tuple it returns (stored in a module array) shares the tuple (S164)", entry: "main.ts",
     src: `type V3 = [number, number, number];
 const kept: V3[] = [];
 const mk = (): V3 => {
@@ -120,7 +120,7 @@ ${enc("mk()")}
 const scratch: number[] = [0];
 scratch[0] = 4;
 console.log(enc(false), kept);` },
-  { id: "S125-M-B08 an exported let arrow another module replaces keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B08 an exported let arrow another module replaces shares the tuple (S164)", entry: "main.ts",
     files: {
       "mk.ts": `export type V3 = [number, number, number];
 export let mk = (): V3 => [1, 2, 3];
@@ -135,14 +135,14 @@ ${enc("mk()")}
 const r = enc(false);
 shared[0] = 9;
 console.log(r, shared);` },
-  { id: "S125-M-B09 an arrow held in a record field keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B09 an arrow held in a record field shares the tuple (S164)", entry: "main.ts",
     src: `type V3 = [number, number, number];
 const o = { mk: (): V3 => [1, 2, 3] };
 ${enc("o.mk()")}
 const scratch: number[] = [0];
 scratch[0] = 4;
 console.log(enc(false), scratch);` },
-  { id: "S125-M-B10 a module-level const arrow called from a function that runs before its declaration keeps the copy's refusal (Node: the early call throws a ReferenceError, a later one succeeds)", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B10 a module-level const arrow called from a function that runs before its declaration shares the tuple (S164) (Node: the early call throws a ReferenceError, a later one succeeds)", entry: "main.ts",
     src: `type V3 = [number, number, number];
 ${enc("vec3()")}
 try {
@@ -154,7 +154,7 @@ const vec3 = (): V3 => [1, 2, 3];
 const scratch: number[] = [0];
 scratch[0] = 4;
 console.log(enc(false), scratch);` },
-  { id: "S125-M-B11 a const arrow answering a module-level tuple, imported through a re-export, keeps the copy's refusal", entry: "main.ts", refused: COPY,
+  { id: "S125-M-B11 a const arrow answering a module-level tuple, imported through a re-export, shares the tuple (S164)", entry: "main.ts",
     files: {
       "mk.ts": `export type V3 = [number, number, number];
 export const shared: V3 = [1, 2, 3];

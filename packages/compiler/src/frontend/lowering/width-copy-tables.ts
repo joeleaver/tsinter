@@ -30,6 +30,19 @@ export const HOF_HELPER = /^%arr\.(map|filter|forEach|reduce|reduceRight|find|fi
  * writes construct it (no one else holds it yet). */
 export const BUILDER = /^%(object\.groupBy|map\.groupBy|obj\.(fromEntries|keys|values|entries))\./;
 
+/** The guard around a spread's source ("x is not iterable"): it answers the
+ * array it is given. */
+const ITERABLE_GUARD = /^%undef\.iter\.\d+$/;
+
+/** The arrays `e` spreads into another one, their iterable guards taken
+ * off: only their elements go on, read there and then. */
+export function spreadSources(e: IrExpr): IrExpr[] {
+  const from = e.kind === "arrayLit" ? (e.spreads ?? []).map((i) => e.elems[i]!)
+    : e.kind === "arrIntrinsic" && e.method === "pushSpread" ? e.args.slice(0, 1)
+    : [];
+  return from.map((x) => (x.kind === "call" && ITERABLE_GUARD.test(x.callee) ? x.args[0]! : x));
+}
+
 /** Array helpers that MUTATE their array argument (sort, reverse, ...):
  * the write is noted at the call; their own bodies are not writes. */
 export const ARG_MUTATOR = /^%arr\.(sort|reverse|fill|copyWithin|unshift|splice|push|pop|shift)\.\d+$/;

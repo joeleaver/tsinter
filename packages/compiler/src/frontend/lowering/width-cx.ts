@@ -23,6 +23,9 @@ export interface Site {
   /** Where the copy lands: a binding (and whether it is a parameter, which
    * no statement assigns), or null. */
   dest: { key: string; param: boolean } | null;
+  /** The copy is spread into another array where it is made: its elements
+   * go on, the copy itself is gone. */
+  spread?: boolean;
 }
 
 /** A dynamic crossing (S125 (c)): "in" copies typed `t` into a dynamic
