@@ -5,9 +5,12 @@
  * type, so they learn it through the pairs here.
  *
  * One array type may pair with tuples of several arities. Such tuples are
- * never each other: an array only ever comes from the tuple, so a value two
- * of them share does not exist, and a pairing goes one step. */
-import { type IrRecordShape, type IrType, typeKey } from "../../ir/nodes.js";
+ * never each other while an array only ever comes from the tuple: a value two
+ * of them share does not exist, and a pairing goes one step. Once a slot of
+ * one of them also takes a plain array (`opens: "either"`), it takes one
+ * another of them opened as, and all of them pair with each other. */
+import { type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
+import type { Lowerer } from "./lowerer.js";
 
 export interface TuplePairs {
   /** Per typeKey, of a tuple or an array: its partners' typeKeys. */
@@ -16,6 +19,17 @@ export interface TuplePairs {
   readonly arrayOf: ReadonlyMap<string, string>;
   /** Per array typeKey: the shapes it pairs with. */
   readonly shapesOf: ReadonlyMap<string, readonly string[]>;
+  /** Per opening tuple shape's id: the other shapes that can be the same
+   * object as it (`opens: "either"`), when there are any. */
+  readonly siblings: ReadonlyMap<string, readonly string[]>;
+}
+
+/** A tuple type that can be laid out as an array: its shape and the one type
+ * of its elements (no `any`: a dynamic array is another storage), or null. */
+export function tupleOverArray(L: Lowerer, t: IrType): { shape: IrRecordShape; elem: IrType } | null {
+  const shape = t.kind === "record" ? L.shapes.get(t.shapeId) : undefined;
+  const elem = shape?.tuple === true ? shape.fields[0]?.type : undefined;
+  return shape !== undefined && elem !== undefined && elem.kind !== "jsval" && shape.fields.every((f) => typeEquals(f.type, elem)) ? { shape, elem } : null;
 }
 
 /** The array type an opening tuple shape also is, or null. */
@@ -32,6 +46,7 @@ export function tuplePairs(shapes: readonly IrRecordShape[]): TuplePairs {
     if (at === undefined) m.set(k, [v]);
     else at.push(v);
   };
+  const either = new Set<string>();
   for (const shape of shapes) {
     const array = openedAs(shape);
     if (array === null) continue;
@@ -41,8 +56,18 @@ export function tuplePairs(shapes: readonly IrRecordShape[]): TuplePairs {
     add(keys, t, a);
     arrayOf.set(shape.id, a);
     add(shapesOf, a, shape.id);
+    if (shape.opens === "either") either.add(a);
   }
-  return { keys, arrayOf, shapesOf };
+  const siblings = new Map<string, readonly string[]>();
+  for (const a of either) {
+    const ids = shapesOf.get(a)!;
+    for (const id of ids) {
+      const others = ids.filter((x) => x !== id);
+      siblings.set(id, others);
+      for (const x of others) add(keys, typeKey({ kind: "record", shapeId: id }), typeKey({ kind: "record", shapeId: x }));
+    }
+  }
+  return { keys, arrayOf, shapesOf, siblings };
 }
 
 /** A set of typeKeys in which a type stands with its partners. */
@@ -66,7 +91,7 @@ export function pairedWrites(pairs: TuplePairs, key: string): string[] {
   const shape = /^record:([^:]+):/.exec(key)?.[1];
   if (shape !== undefined) {
     const a = pairs.arrayOf.get(shape);
-    return a === undefined ? [] : [a];
+    return a === undefined ? [] : [a, ...(pairs.siblings.get(shape) ?? []).map((id) => `record:${id}:*`)];
   }
   return (pairs.shapesOf.get(key) ?? []).map((id) => `record:${id}:*`);
 }

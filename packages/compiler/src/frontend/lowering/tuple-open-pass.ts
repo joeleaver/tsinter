@@ -15,6 +15,7 @@
  *     record's field, a union's arm): the outer value is rebuilt there, so
  *     opening the inner one would share only half of it;
  *   - a tuple spread into another array, whose elements are only read.
+ * The other way in is through dynamic code (openViews, below).
  * A shape no flow names is left as it was, so a program without one
  * compiles to what it always did.
  *
@@ -24,10 +25,10 @@
  *
  * It runs before every pass that asks what a type's values share: the
  * integrity pass and S125's judgement read the shapes' `opens`. */
-import { type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, typeEquals } from "../../ir/nodes.js";
+import { type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { pureReemittable } from "./exprs/operands.js";
-import { openedAs } from "./tuple-pairs.js";
+import { openedAs, tupleOverArray } from "./tuple-pairs.js";
 import { isCopyHelper, spreadSources } from "./width-copy-tables.js";
 
 const TUPLE_COPY = /^%tup\.arr\.\d+$/;
@@ -38,11 +39,9 @@ const RETAG_HELPER = /^%(union|nullish|narrow)\./;
 function sameElements(L: Lowerer, f: IrFunction): IrRecordShape | null {
   const from = f.params[0]?.type;
   const to = f.returnType;
-  if (from?.kind !== "record" || to.kind !== "array") return null;
-  const shape = L.shapes.get(from.shapeId);
-  if (shape?.tuple !== true || shape.fields.length === 0) return null;
-  const elem: IrType = to.elem;
-  return elem.kind !== "jsval" && shape.fields.every((x) => typeEquals(x.type, elem)) ? shape : null;
+  if (from === undefined || to.kind !== "array") return null;
+  const tuple = tupleOverArray(L, from);
+  return tuple !== null && typeEquals(tuple.elem, to.elem) ? tuple.shape : null;
 }
 
 /** Calls `f` on every node once, a node's children after it. */
@@ -76,6 +75,7 @@ export function tupleOpenPass(L: Lowerer, functions: IrFunction[]): void {
     if (shape !== null) helpers.set(f.name, shape);
   }
   if (helpers.size > 0) openFlows(functions, helpers);
+  openViews(L, functions);
   settle(L, functions);
 }
 
@@ -99,6 +99,33 @@ function openFlows(functions: IrFunction[], helpers: ReadonlyMap<string, IrRecor
   for (let i = functions.length - 1; i >= 0; i--) {
     const name = functions[i]!.name;
     if (helpers.has(name) && !kept.has(name)) functions.splice(i, 1);
+  }
+}
+
+/** The flows through dynamic code. A typed value there is a view of itself
+ * (S115), and a typed slot takes its own type's view by reference. The
+ * view of a tuple also fits a slot of its array type, which opens it; the
+ * view of an array fits a slot of a tuple type over it, whose slots then
+ * hold plain arrays as well (`opens: "either"`, GH #727). Which value
+ * reaches which slot is a run-time matter, so a shape opens when the
+ * program has both ends: something viewed as the one type, and an exit into
+ * the other (backend expr/js-exit-undef.ts, `jsUnview`). */
+function openViews(L: Lowerer, functions: IrFunction[]): void {
+  const viewed = new Map<string, IrType>();
+  const taken = new Map<string, IrType>();
+  eachNode(functions, (node) => {
+    const e = node as unknown as IrExpr;
+    if (e.kind === "jsView") viewed.set(typeKey(e.value.type), e.value.type);
+    else if (e.kind === "jsUnview" && e.classTest !== true) taken.set(typeKey(e.type), e.type);
+  });
+  const arrayKey = (elem: IrType): string => typeKey({ kind: "array", elem });
+  for (const t of viewed.values()) {
+    const tuple = tupleOverArray(L, t);
+    if (tuple !== null && taken.has(arrayKey(tuple.elem))) tuple.shape.opens ??= "tuple";
+  }
+  for (const t of taken.values()) {
+    const tuple = tupleOverArray(L, t);
+    if (tuple !== null && viewed.has(arrayKey(tuple.elem))) tuple.shape.opens = "either";
   }
 }
 

@@ -10,6 +10,7 @@
  * such a call with. */
 import type { Lowerer } from "../lowerer.js";
 import { typeKey, type IrExpr, type IrFunction, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { tupleOverArray } from "../tuple-pairs.js";
 import { viewFactory } from "./view-factory.js";
 import { carriesAccessors, nestsNodeClassShape } from "./view-of.js";
 
@@ -29,6 +30,24 @@ export function askForView(L: Lowerer, value: IrExpr, t: IrType): IrExpr {
   return { ...value, viewResult: true };
 }
 
+/** The result types a marked call takes: its own, and the array type or the
+ * tuple types that are the same object as it (tuple-open-pass.ts). */
+function takenBy(L: Lowerer): (t: IrType) => boolean {
+  const own = L.viewResultTypes;
+  const arrays = new Set<string>();
+  for (const shape of L.shapes.shapes) {
+    const type: IrType = { kind: "record", shapeId: shape.id };
+    const tuple = own.has(typeKey(type)) ? tupleOverArray(L, type) : null;
+    if (tuple !== null) arrays.add(typeKey({ kind: "array", elem: tuple.elem }));
+  }
+  return (t) => {
+    const key = typeKey(t);
+    if (own.has(key) || arrays.has(key)) return true;
+    const tuple = tupleOverArray(L, t);
+    return tuple !== null && own.has(typeKey({ kind: "array", elem: tuple.elem }));
+  };
+}
+
 /** Can a result of type `t` cross as its view (a union: each composite arm
  * as its own), with nothing in it refused? */
 function viewable(L: Lowerer, t: IrType): boolean {
@@ -41,6 +60,7 @@ function viewable(L: Lowerer, t: IrType): boolean {
  * finishes the lifts' bodies. Null when there is none. */
 export function buildViewResults(L: Lowerer, functions: readonly IrFunction[]): Record<string, string> | null {
   if (L.viewResultTypes.size === 0) return null;
+  const taken = takenBy(L);
   const rets = new Map<string, { t: IrType; loc: SrcLoc }>();
   const seen = new WeakSet<object>();
   // Every function value starts as a closure; a conversion that retypes one
@@ -54,7 +74,7 @@ export function buildViewResults(L: Lowerer, functions: readonly IrFunction[]): 
     }
     const n = x as IrExpr;
     const f = n.kind === "closure" ? n.type : n.kind === "dynFrom" || n.kind === "jsMarshal" ? n.value.type : null;
-    if (f?.kind === "func" && compositeArms(L, f.ret).some((a) => L.viewResultTypes.has(typeKey(a)))) {
+    if (f?.kind === "func" && compositeArms(L, f.ret).some(taken)) {
       rets.set(typeKey(f.ret), { t: f.ret, loc: n.loc });
     }
     for (const [k, v] of Object.entries(x)) if (k !== "type" && k !== "loc") walk(v);

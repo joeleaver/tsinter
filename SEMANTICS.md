@@ -10446,9 +10446,12 @@ function; a member named `constructor`, `__proto__` or by an index; a
 `toUpperCase`, `toLowerCase`, `split` or non-promise `then` member).
 Before, a fresh result reached the exit as that copy and ended the program
 at this note's fence. The result's view is of the function's own result
-type, so a result of another type still ends there: a `number[]` result
-behind a tuple declaration (`[number, number, number]`, another layout),
-another element type, or an `any` result dynamic code built. A function
+type, so a result of another type still ends there: another element type, a
+tuple of another length, or an `any` result dynamic code built. A tuple
+and an array of its element type are one object (S164), so a `number[]`
+result behind a tuple declaration (`[number, number, number]`, GH #727)
+is that array, and a tuple result behind a `number[]` declaration that
+tuple. A function
 whose result type has no view (a record with accessors) keeps the copy and
 the fence. **Tested by:** corpus `3268-ambient-call-array-result`;
 `packages/compiler/test/wasm-ambient-globals.test.ts` (the GH #713 rows);
@@ -15492,6 +15495,14 @@ refuses where the program could tell:
   elements go on, so no program can tell and nothing refuses, unless the
   elements are copied too.
 
+Through dynamic code it holds the same way: where S115 hands a typed slot
+the value a view stands for, the view of a tuple also fits a slot of its
+array type, and the view of an array fits a slot of a tuple type over it
+(`declare function vec(): [number, number, number]` implemented by a
+function returning `number[]`, GH #727). An array of another length fits
+too, as in Node, and then counts as one whose length changed. A tuple of
+another length does not: S115's stop.
+
 **The divergence.** `a.push(3)` leaves `t` with three elements, and its
 type still says two. Node goes on. Here these go on too, and match Node:
 
@@ -15513,4 +15524,6 @@ value typed as the tuple meets S115's stop.
 object through bindings, closures, fields, class members, generics,
 callbacks, Maps, generators and dynamic views; freezes, seals and named
 members from either side; each way of observing a tuple after the array
-grew or shrank; the copies that stay, and S125's refusal of each).
+grew or shrank; the copies that stay, and S125's refusal of each);
+`wasm-tuple-views.test.ts` (both directions through dynamic code);
+`wasm-tuple-regions.test.ts` (statements that test a tuple once).

@@ -360,3 +360,29 @@ console.log(h.t.length);` },
     src: `class H { t = ["a", "b"] as const; run(): number { const ro: readonly string[] | undefined = this.t; (ro as string[]).push("z"); return this.t.length; } }
 console.log(new H().run());` },
 ]);
+
+/** The counterparts of S125-J-02, J-11, J-21 and J-30..32: the write goes
+ * through the cast itself, or through a rest list's element. */
+defineRows("S125 tuple copies: writes through a cast into a union slot", [
+  { id: "TC-49 a cast alias of the tuple that is then written", entry: "main.ts", refused: COPY,
+    src: MODES + `const w = MODES as unknown as string[] | undefined;
+w!.push("third");
+console.log(MODES.length);` },
+  { id: "TC-50 a rest parameter written through a cast", entry: "main.ts", refused: COPY,
+    src: MODES + `function g<T extends string>(...rest: (readonly T[] | undefined)[]): number { (rest[0] as T[]).push("z" as T); return rest[0]!.length; }
+console.log(g<Mode>(MODES), MODES.length);` },
+  { id: "TC-51 the tuple itself written through a cast, with no binding", entry: "main.ts", refused: COPY,
+    src: `const MODES = ["a", "b"] as const; (MODES as unknown as string[] | undefined)!.push("z"); console.log(MODES.length);` },
+  { id: "TC-52 `.sort()` through a cast", entry: "main.ts", refused: COPY,
+    src: `const T = ["b", "a"] as const;
+(T as unknown as string[] | undefined)!.sort();
+console.log(T[0], T.length);` },
+  { id: "TC-53 an element written through a cast", entry: "main.ts", refused: COPY,
+    src: `const t: [number, number] = [1, 2];
+(t as unknown as number[] | undefined)![0] = 9;
+console.log(t[0]);` },
+  { id: "TC-54 an element incremented through a cast", entry: "main.ts", refused: COPY,
+    src: `const t: [number, number] = [1, 2];
+(t as unknown as number[] | undefined)![0]++;
+console.log(t[0]);` },
+]);
