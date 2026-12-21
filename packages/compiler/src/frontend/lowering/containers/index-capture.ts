@@ -19,6 +19,7 @@ import {
 } from "../../../ir/nodes.js";
 import { orderFromKeys, ownKeysHelper } from "../record-order/own-keys.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
+import { noteSpreadRead } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
 import { locOf } from "../../program.js";
@@ -337,6 +338,7 @@ import { WidthLift } from "../width-lift.js";
         if (ovfLift === null) return null;
       }
       plans.push({ fromId: srcIr.shapeId, fields, ovfLift });
+      noteSpreadRead(L, srcIr);
     }
     const helperFor = (plan: SourcePlan): string => {
       const key = `assign:${targetIr.shapeId}:${plan.fromId}`;
@@ -387,20 +389,17 @@ import { WidthLift } from "../width-lift.js";
         ordLocals.push({ id, name: lname.slice(1), type, mutable: true });
         return id;
       };
-      if (addedKeyWalk(L, plan.fromId, tIv) === "ordered") {
-        // GH #307: a source with keys its type does not declare writes the
-        // keys it has, in its own order.
-        const declared = body.splice(0, body.length);
-        body.push(...orderedFieldStmts(L, sRef, plan.fromId, declared, (f) => [eachWrite.get(f.name)!], ordLocal, loc));
-      } else if (plan.ovfLift !== null && fromShape.indexValue && orderedShape(L, plan.fromId) !== null) {
-        // GH #227: a hybrid source copies its own keys in its own order.
+      if (orderedShape(L, plan.fromId) !== null) {
+        // GH #227, GH #633, GH #307: a source whose records keep their own
+        // order copies its keys in it (keys its type does not declare
+        // included), a hybrid its added keys among them.
         const fIv = fromShape.indexValue;
         const ovfLift = plan.ovfLift;
         const declared = body.splice(0, body.length);
         body.push(...orderedFieldStmts(L, sRef, plan.fromId, declared, (f) => {
           const w0 = eachWrite.get(f.name);
           return w0 === undefined ? [] : [w0];
-        }, ordLocal, loc, (key) => [{
+        }, ordLocal, loc, fIv === undefined || ovfLift === null ? undefined : (key) => [{
           kind: "recordKeySet",
           obj: tRef,
           shapeId: targetIr.shapeId,

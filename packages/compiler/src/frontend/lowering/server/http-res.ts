@@ -2,6 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
+import { builtinEventName } from "../events/builtin-names.js";
 import {
   arrayOf,
   BOOL,
@@ -384,10 +385,11 @@ export function lowerHttpResMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "an http response event name");
     const receiver = handleReceiver(L, access.expression, HTTPRES_T);
     if (event === "close") {
       const { cb } = lowerCallbackArg(L, args[1]!, "close listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "http.resOnClose", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.resOnClose", args: [receiver, cb, once], type: VOID, loc });
     }
     L.noLowering(
       `res.${name}(${event === null ? "non-literal event" : `"${event}"`}, ...)`,

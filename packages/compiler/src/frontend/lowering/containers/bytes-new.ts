@@ -18,7 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { optionalNumber } from "../stdlib-members/shared.js";
-import { droppableStatic } from "../exprs/operands.js";
+import { readableLater } from "../exprs/operand-hold.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typedNewCrossKind } from "../typed-ctor-value.js";
@@ -188,7 +188,7 @@ export function arrayBufferView(L: Lowerer, args: readonly ts.Expression[], what
     );
   const stmts: IrStmt[] = [];
   const bind = (e: IrExpr, tag: string): IrExpr => {
-    if (droppableStatic(e)) return e;
+    if (readableLater(L, e)) return e;
     const t = L.declareHiddenLocal(tag, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
@@ -246,7 +246,7 @@ function viewIndexArgs(
 function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expression[], loc: SrcLoc): IrExpr {
   const stmts: IrStmt[] = [];
   const bind = (e: IrExpr, tag: string): IrExpr => {
-    if (droppableStatic(e)) return e;
+    if (readableLater(L, e)) return e;
     const t = L.declareHiddenLocal(tag, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };

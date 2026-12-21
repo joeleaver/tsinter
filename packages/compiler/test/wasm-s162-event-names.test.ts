@@ -15,6 +15,10 @@
  *           once in Node's order;
  *   refuse  what develop refuses too: a plain function's `this`, and a
  *           `this`-reading listener at a computed name;
+ *   held    GH #839: a name, receiver, listener or argument a later operand
+ *           reassigns is used as it was at its own place, both ways: a
+ *           match overwritten runs, a mismatch overwritten stops; and an
+ *           operand nothing can change takes no hidden local;
  *   bytes   names the text proves keep develop's code: the same binary as
  *           the literal, and an unproven one does not. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -173,6 +177,51 @@ const bus = new Bus(); bus.on('a', () => console.log('bus a')); console.log(bus.
 hook<EventEmitter>(bus); bus.emit('error', new Error('E1'));` },
 ];
 
+/** A family kept static by listeners(), so that each unproven name is
+ * guarded; `as` as above. Lines 1 to 4 of its rows. */
+const HELD = `${EE}\n${AS}\nclass K extends EventEmitter {} const k = new K(); console.log(k.listeners('a').length);
+k.on('a', (x: number) => console.log('a', x)); k.on('b', (x: number) => console.log('b', x));`;
+
+/** GH #839: the name holds 'a' at its place, and a later operand writes 'b'. */
+const HELD_RIGHT: { id: string; src: string }[] = [
+  // the issue's second program
+  { id: "issue-false-stop", src: `${HELD}\nlet n: 'a' = 'a'; k.emit(n, ((n = as<'a'>('zz')), 1));` },
+  { id: "called-function", src: `${HELD}\nlet n: 'a' = 'a'; function g(): number { n = as<'a'>('b'); return 1; } k.emit(n, g());` },
+  { id: "called-closure", src: `${HELD}\nfunction go(): void { let n: 'a' = 'a'; const g = (): number => { n = as<'a'>('b'); return 1; }; k.emit(n, g()); } go();` },
+  { id: "param", src: `${HELD}\nfunction go(n: 'a'): void { k.emit(n, ((n = as<'a'>('b')), 1)); } go('a');` },
+  // read and written through captures of the parameter
+  { id: "param-captured", src: `${HELD}\nfunction go(n: 'a'): void { const g = (): number => { n = as<'a'>('b'); return 1; }; (() => { k.emit(n, g()); })(); } go('a');` },
+  { id: "var", src: `${HELD}\nvar n: 'a' = 'a'; k.emit(n, ((n = as<'a'>('b')), 1));` },
+  { id: "destructuring-array", src: `${HELD}\nlet n: 'a' = 'a'; k.emit(n, (([n] = [as<'a'>('b')]), 1));` },
+  { id: "destructuring-object", src: `${HELD}\nlet n: 'a' = 'a'; const o: { n: 'a' } = { n: as<'a'>('b') }; const g = (): number => { ({ n } = o); return 1; }; k.emit(n, g());` },
+  { id: "for-of-target", src: `${HELD}\nlet n: 'a' = 'a'; const g = (): number => { for (n of [as<'a'>('b')]) { } return 1; }; k.emit(n, g());` },
+  { id: "property", src: `${HELD}\nconst o: { n: 'a' } = { n: 'a' }; const g = (): number => { o.n = as<'a'>('b'); return 1; }; k.emit(o.n, g());` },
+  { id: "this-property", src: `${HELD}\nclass C { n: 'a' = 'a'; go(): void { k.emit(this.n, ((this.n = as<'a'>('b')), 1)); } } new C().go();` },
+  { id: "across-await", src: `${HELD}\nasync function go(): Promise<void> { let n: 'a' = 'a'; const p = (async (): Promise<number> => { await null; n = as<'a'>('b'); return 1; })(); k.emit(n, await p); } void go();` },
+  // the receiver, written by the name's own evaluation and by an argument's
+  { id: "receiver", src: `${HELD}\nconst k2 = new K(); k2.on('a', (x: number) => console.log('k2', x)); let r = k; r.emit(as<'a'>('a'), ((r = k2), 1));
+r = k; const nm = (): 'a' => { r = k2; return 'a'; }; r.emit(nm(), 2);` },
+  // an argument, incremented by the one after it
+  { id: "argument-increment", src: `${EE}\n${AS}\nclass K extends EventEmitter {} const k = new K(); console.log(k.listeners('a').length);
+k.on('a', (x: number, y: number) => console.log('a', x, y)); let v = 1; k.emit(as<'a'>('a'), v, v++); k.emit(as<'a'>('a'), v, ++v);` },
+  // a listener passed as an event's argument, reassigned by the next one
+  { id: "argument-listener", src: `${EE}\n${AS}\nclass K extends EventEmitter {} const k = new K(); console.log(k.listeners('a').length);
+k.on('a', (g: () => void, y: number) => { g(); console.log(y); }); let f = (): void => console.log('first'); k.emit(as<'a'>('a'), f, ((f = (): void => console.log('second')), 1));` },
+  // a name read before its initializer ran throws at its place, before the later argument's effect
+  { id: "before-initializer", src: `${HELD}\nfunction go(): void { try { k.emit(q, (console.log('argument'), 1)); } catch (e) { console.log((e as Error).message); } }
+go(); const q = as<'a'>('a'); go();` },
+];
+
+/** GH #839: the name holds 'b' at its place, and a later operand writes the literal 'a'. */
+const HELD_STOPS: { id: string; src: string; stdout: string; line: number }[] = [
+  // the issue's first program
+  { id: "issue-wrong-answer", src: `${HELD}\nlet n = as<'a'>('b'); k.emit(n, ((n = 'a'), 1));`, stdout: "0\n", line: 5 },
+  { id: "called-function", src: `${HELD}\nlet n = as<'a'>('b'); function g(): number { n = 'a'; return 1; }\nk.emit(n, g());`, stdout: "0\n", line: 6 },
+  { id: "param", src: `${HELD}\nfunction go(n: 'a'): void { k.emit(n, ((n = 'a'), 1)); } go(as<'a'>('b'));`, stdout: "0\n", line: 5 },
+  { id: "property", src: `${HELD}\nconst o: { n: 'a' } = { n: as<'a'>('b') }; const g = (): number => { o.n = 'a'; return 1; };\nk.emit(o.n, g());`, stdout: "0\n", line: 6 },
+  { id: "destructuring", src: `${HELD}\nlet n = as<'a'>('b'); k.emit(n, (([n] = ['a']), 1));`, stdout: "0\n", line: 5 },
+];
+
 /** The stop's line: "tsinter: unsupported: <what> (S162's argument text) [SC1090 at …main.ts:<line>]". */
 const stop = (line: number): RegExp => new RegExp(`^tsinter: unsupported: an EventEmitter event name whose value is not 'a' \\(the argument's type names one value, but the program holds another — SEMANTICS\\.md S162\\) \\[SC1090 at [^\\]]*main\\.ts:${line}\\]$`);
 
@@ -227,6 +276,10 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       for (const r of RIGHT) test(`right: ${r.id}`, () => check(on({ id: `en-${r.id}`, src: r.src, files: r.files }), backend), 120_000);
       for (const r of STOPS) {
         test(`stop: ${r.id}`, () => check(on({ id: `en-stop-${r.id}`, src: r.src, fence: { text: stop(r.line), stdout: r.stdout } }), backend), 120_000);
+      }
+      for (const r of HELD_RIGHT) test(`held, runs: ${r.id}`, () => check(on({ id: `en-held-${r.id}`, src: r.src }), backend), 120_000);
+      for (const r of HELD_STOPS) {
+        test(`held, stops: ${r.id}`, () => check(on({ id: `en-held-stop-${r.id}`, src: r.src, fence: { text: stop(r.line), stdout: r.stdout } }), backend), 120_000);
       }
       test("refuse: a listener that reads `this` (a TypeScript plain function's this: SC1080, as on develop)", () => check(on({
         id: "en-this",
@@ -286,3 +339,29 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     }, 120_000);
   });
 }
+
+/** The hidden locals that hold guarded operands, in the lowered program. */
+async function holds(id: string, src: string): Promise<string[]> {
+  const dir = join(scratch, `ir-${id}`);
+  mkdirSync(dir);
+  const entry = join(dir, "main.ts");
+  writeFileSync(entry, src + "\n");
+  const res = await compile(entry, { outPath: join(dir, "main.wasm"), outDir: dir, backend: "wasm", emitIr: true });
+  if (!res.ok) throw new Error(`${id}: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
+  return [...new Set(readFileSync(res.irPath!, "utf8").match(/%(argv|eva)\.\d+/g) ?? [])].sort();
+}
+
+describe("GH #839: only an operand something may change takes a hidden local", () => {
+  const g = "function g(): number { console.log('g'); return 1; }";
+  const NONE: Record<string, string> = {
+    const: `const n = as<'a'>('a'); k.emit(n, g());`,
+    "const-captured": `function go(): void { const n = as<'a'>('a'); (() => { k.emit(n, g()); })(); } go();`,
+    "const-destructured": `const { n } = { n: as<'a'>('a') }; k.emit(n, g());`,
+    "let-never-written": `let n = as<'a'>('a'); k.emit(n, g());`,
+    "param-never-written": `function go(n: 'a', r: K): void { r.emit(n, g()); } go('a', k);`,
+  };
+  // the last argument's own local (it has an effect) is the one %eva
+  for (const [id, use] of Object.entries(NONE)) test(`none: ${id}`, async () => expect(await holds(id, `${HELD}\n${g}\n${use}`)).toEqual(["%eva.0"]), 120_000);
+  test("held: a `let` written anywhere", async () =>
+    expect(await holds("let-written", `${HELD}\n${g}\nlet n = as<'a'>('a'); k.emit(n, g()); n = 'a';`)).toEqual(["%argv.0", "%eva.0"]), 120_000);
+});

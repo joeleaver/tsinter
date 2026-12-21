@@ -4,6 +4,9 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { argGuard } from "../exprs/literal-arg.js";
+import { builtinEventName } from "../events/builtin-names.js";
+import { guardedEmitterCall } from "../events/shared.js";
 import {
   DYN,
   F64,
@@ -339,6 +342,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "a server event name");
     const receiver = handleReceiver(L, access.expression, NETSERVER_T);
     if (event === "connection" || event === "secureConnection") {
       // 'secureConnection' rides the same list: a TLS server's
@@ -354,7 +358,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
         [NETSOCKET_T],
       );
       const fn: IrLibFn = event === "connection" ? "net.serverOnConnection" : "net.serverOnSecureConnection";
-      return { kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "error") {
       const { cb } = lowerCallbackArg(
@@ -363,18 +367,18 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (err) or ()",
         [ERROR_T],
       );
-      return { kind: "libCall", fn: "net.serverOnError", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "net.serverOnError", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "close") {
       const { cb } = lowerCallbackArg(L, args[1]!, "close listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "net.serverOnClose", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "net.serverOnClose", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "listening") {
       // The deferred bind emit — listen(port, cb)'s event twin: fires
       // once after a successful listen; late registrations on an
       // already-listening server never fire (Node's once-per-listen).
       const { cb } = lowerCallbackArg(L, args[1]!, "listening listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "net.serverOnListening", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "net.serverOnListening", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "request") {
       // The 'request' event — http.createServer(handler)'s event twin, and
@@ -383,14 +387,14 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
       // server with no HTTP parser (net.createServer) the registration is
       // Node-honest dead weight: the event never fires there either.
       const cb = lowerRequestHandlerArg(L, args[1]!);
-      return { kind: "libCall", fn: "http.serverOnRequest", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.serverOnRequest", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "stream") {
       // The h2c server's request event: (stream, headers, flags). The
       // adapter builds the headers record from the pairs the runtime
       // hands over. Dead weight on a non-h2 server (never fires).
       const cb = h2HeadersCallbackAdapter(L, args[1]!, "stream listeners", "http2Stream", false, loc);
-      return { kind: "libCall", fn: "http2.serverOnStream", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.serverOnStream", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "session") {
       // The h2c server's per-connection session event: (session). The
@@ -401,7 +405,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (session) or ()",
         [HTTP2SESSION_T],
       );
-      return { kind: "libCall", fn: "http2.serverOnSession", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.serverOnSession", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "connect") {
       // HTTP CONNECT — the tunneling handover: (req, socket, head), fired
@@ -447,7 +451,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
           "connect listeners whose parameters are not (req: IncomingMessage, socket: Socket — or a union carrying the Socket arm, the h2 compat shape, head: Buffer)",
         );
       }
-      return { kind: "libCall", fn: "http.serverOnConnect", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.serverOnConnect", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "upgrade") {
       // The WebSocket handover: (req, socket, head) — Node fires it
@@ -482,7 +486,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
           "upgrade listeners whose parameters are not (req: IncomingMessage, socket: Socket, head: Buffer)",
         );
       }
-      return { kind: "libCall", fn: "http.serverOnUpgrade", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.serverOnUpgrade", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "sessionError") {
       // 'sessionError' is an HTTP/2 SESSION event — the allowHTTP1
@@ -499,7 +503,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
           "sessionError listeners returning a value (make the callback body a block)",
         );
       }
-      return { kind: "libCall", fn: "http2.serverOnSessionError", args: [receiver, cb], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.serverOnSessionError", args: [receiver, cb], type: VOID, loc });
     }
     L.noLowering(
       `server.${name}(${event === null ? "non-literal event" : `"${event}"`}, ...)`,
@@ -522,6 +526,9 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
         'emit("connection", socket) is the supported emit form (the demux route)',
       );
     }
+    // A held name other than "connection" stops, whatever it is: a listener
+    // the program filed under it (builtin-names.ts lowers none) would run.
+    const guard = argGuard(L, args[0]!, ["connection"], "a server event name");
     const receiver = handleReceiver(L, access.expression, NETSERVER_T);
     const sock = L.lowerExpr(args[1]!);
     if (sock.type.kind !== "netSocket") {
@@ -531,7 +538,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
         "the second argument must be a net socket",
       );
     }
-    return { kind: "libCall", fn: "net.serverEmitConnection", args: [receiver, sock], type: VOID, loc };
+    return guardedEmitterCall(L, guard, { kind: "libCall", fn: "net.serverEmitConnection", args: [receiver, sock], type: VOID, loc }, call);
   }
   if (name === "address") {
     // The full AddressInfo record (the dgram.address materialization).

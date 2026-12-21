@@ -73,10 +73,11 @@ export const bigStringsPart = {
     });
   },
 
-  /** BigInt(string): StringToBigInt, SyntaxError when it is not one. */
-  fromStr(): number {
+  /** StringToBigInt(string) -> the value, or null when the text is not a
+   * StringIntegerLiteral (the spec's undefined: `1n < "1.5"` is false). */
+  fromStrOrNull(): number {
     const S = this.deps.strRef();
-    return this.def("fromStr", [S], [this.bigRef()], [this.iaRef()], (c) => {
+    return this.def("fromStrOrNull", [S], [this.bigRef()], [this.iaRef()], (c) => {
       const R = 1;
       c.localGet(0);
       c.call(this.strToIa());
@@ -86,6 +87,24 @@ export const bigStringsPart = {
       c.localTee(R);
       c.arrayLen();
       c.i32Eqz();
+      c.ifVoid();
+      c.refNull(this.bigType);
+      c.return_();
+      c.end();
+      c.localGet(R);
+      c.call(this.fromIa());
+    });
+  },
+
+  /** BigInt(string): StringToBigInt, SyntaxError when it is not one. */
+  fromStr(): number {
+    const S = this.deps.strRef();
+    return this.def("fromStr", [S], [this.bigRef()], [this.bigRef()], (c) => {
+      const R = 1;
+      c.localGet(0);
+      c.call(this.fromStrOrNull());
+      c.localTee(R);
+      c.refIsNull();
       c.ifVoid();
       this.deps.throwError(c, "%SyntaxError", "SyntaxError", (c2) => {
         this.deps.lit(c2, "Cannot convert ");
@@ -98,7 +117,6 @@ export const bigStringsPart = {
       c.return_();
       c.end();
       c.localGet(R);
-      c.call(this.fromIa());
     });
   },
 
@@ -178,6 +196,7 @@ declare module "../bigint.js" {
   interface BigBuilder {
     strToIa: (typeof bigStringsPart)["strToIa"];
     iaToStr: (typeof bigStringsPart)["iaToStr"];
+    fromStrOrNull: (typeof bigStringsPart)["fromStrOrNull"];
     fromStr: (typeof bigStringsPart)["fromStr"];
     toStr: (typeof bigStringsPart)["toStr"];
     toStr10: (typeof bigStringsPart)["toStr10"];
