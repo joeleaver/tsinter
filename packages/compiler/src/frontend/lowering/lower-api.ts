@@ -208,9 +208,6 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
-  /** The record shapes (record-order/live.ts orderShapeKey) a previous
-   * pass found to need each record's own key order. */
-  orderLive?: ReadonlySet<string>;
   /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
    * for a subclass's keys, and the slots; this pass lowers with them. */
   restKeys?: RestKeys | null;
