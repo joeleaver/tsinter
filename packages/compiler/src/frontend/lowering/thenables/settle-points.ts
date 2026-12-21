@@ -117,8 +117,8 @@ export function noteSettledTypes(L: Lowerer, functions: readonly IrFunction[], c
     if (fn.async === true) note(fn.returnType, fn);
     scan(fn, fn);
   }
-  // With no function lowered (analyze() of a module whose bodies it does not
-  // lower), nothing can resolve a promise, so no check is needed.
+  // Only the coverage remainder (analyze()) lowers no function, and it emits
+  // no module, so no check is consumed.
   const at = functions[0];
   if (at === undefined) return;
   scan([L.shapes.shapes, L.unions.unions, [...L.classes.values()].map((c) => c.def.fields), L.globalsList], at);

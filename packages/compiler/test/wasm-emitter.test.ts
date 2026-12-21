@@ -2326,7 +2326,7 @@ test("S018: the not-a-function TypeError names the callee's SOURCE text", async 
   // One of these eight disagrees with Node, and it is the one the register
   // names: V8 names a callee with no reference "(intermediate value)",
   // where the lowering threads a compile-time spelling through. Whitespace
-  // in the callee is normalized as V8 does (#760).
+  // in a directly called chain is normalized as V8 does (#760).
   // The others agree exactly: a parenthesized callee is spelled without
   // its parens, as V8 does (v8CallSpelling, unit N3), and `o['f']()` is a
   // method call since board #243 and spells V8's dotted `o.f`.
