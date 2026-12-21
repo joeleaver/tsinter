@@ -108,9 +108,40 @@ function dynamicForm(L: Lowerer, value: IrExpr): IrExpr | null {
   return fenced ? null : lifted;
 }
 
+/** What to do when the copy judge (judge-dyn-sites.ts) refuses a dynamic
+ * form made here, by each node of the form. */
+const fallbacks = new WeakMap<object, () => void>();
+
+/** Notes that `form` becomes `instead()` when it is refused. */
+function orInstead(form: IrExpr, instead: () => IrExpr): IrExpr {
+  let done = false;
+  const fall = (): void => {
+    if (done) return;
+    done = true;
+    const node = form as unknown as Record<string, unknown>;
+    const other = instead();
+    for (const k of Object.keys(node)) delete node[k];
+    Object.assign(node, other);
+  };
+  eachNode(form, (n) => fallbacks.set(n, fall));
+  return form;
+}
+
+/** A kept value's dynamic form is a copy where it is an object's own data,
+ * and one the program could tell from the object is refused (SEMANTICS.md
+ * S125). The program never asked for this copy, so it is not the program
+ * that is refused: the value is kept without one. Whether `node` was such
+ * a form. */
+export function keepWithoutForm(node: unknown): boolean {
+  const fall = typeof node === "object" && node !== null ? fallbacks.get(node) : undefined;
+  fall?.();
+  return fall !== undefined;
+}
+
 /** `value`, what a function returned, kept. With `lifts` off (a program
- * that reads no kept value itself) its `%value` only stands for it. */
-export function asKept(L: Lowerer, value: IrExpr, lifts = true): IrExpr {
+ * that reads no kept value itself) its `%value` only stands for it; with
+ * `forms` off a function is kept without a dynamic form. */
+export function asKept(L: Lowerer, value: IrExpr, lifts = true, forms = true): IrExpr {
   const kept = keptType(L);
   const { loc, type } = value;
   if (typeEquals(type, kept)) return value;
@@ -122,12 +153,13 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true): IrExpr {
   }
   // A function's dynamic form carries its name and length, which only the
   // returned expression shows (lowererb/presence.ts).
-  if (type.kind === "func" && lifts) {
+  if (type.kind === "func" && lifts && forms) {
     const form = dynamicForm(L, value);
-    if (form !== null) return asKept(L, form);
+    if (form !== null) return orInstead(asKept(L, form), () => asKept(L, value, true, false));
   }
   const given = givenType(L);
-  const name = defineHelper(L, `void.kept:${lifts || isDynamic(type) ? "" : "unread:"}${typeKey(type)}`, loc, { params: [type], ret: kept }, (_, held) => {
+  const how = isDynamic(type) ? "" : !lifts ? "unread:" : forms ? "" : "formless:";
+  const name = defineHelper(L, `void.kept:${how}${typeKey(type)}`, loc, { params: [type], ret: kept }, (_, held) => {
     const none: IrStmt = { kind: "return", value: keptNothing(L, loc), loc };
     const give = (g: IrExpr, v: IrExpr, kind: Kind): IrStmt => ({ kind: "return", value: keptRecord(L, g, v, kind, loc), loc });
     if (isDynamic(type)) {
@@ -141,10 +173,11 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true): IrExpr {
       if (v.type.kind === "undefinedT") return [none];
       const g = v.type.kind === "nullT" ? wrapArm(L, undefinedLit(loc), given) : asGiven(L, v);
       if (!lifts) return [give(g, { kind: "dynFrom", value: boolLit(true, loc), type: DYN, loc }, "plain")];
-      const form = dynamicForm(L, v);
-      if (form !== null) return [give(g, form, "plain")];
+      const form = v.type.kind === "func" ? null : dynamicForm(L, v);
+      const opaque = (): IrExpr => ({ kind: "dynFromJsval", value: opaqueView(L, v, loc, "returned"), type: DYN, loc });
+      if (form !== null) return [give(g, orInstead(form, opaque), "plain")];
       if (v.type.kind === "func") return [give(g, { kind: "dynFrom", value: boolLit(true, loc), type: DYN, loc }, "function")];
-      return [give(g, { kind: "dynFromJsval", value: opaqueView(L, v, loc, "returned"), type: DYN, loc }, "plain")];
+      return [give(g, opaque(), "plain")];
     };
     // (A given value is what an earlier function gave, kept by a place of
     // the given type.)

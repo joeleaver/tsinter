@@ -9,6 +9,7 @@ import * as ts from "../ts7/adapter.js";
 import { dynArmKey } from "./dyn-arm.js";
 import { isJsSourceFileName } from "../shared.js";
 import { armFailureNote } from "./arm-failures.js";
+import { keepWithoutForm } from "./thenables/void-kept.js";
 import { dynAliasClasses } from "./dyn-alias-classes.js";
 import { dynDeepFresh, onlyValue, ownedTyped, resultOnArm, rootKey, uniqueDyn, unwrap } from "./dyn-copy-fresh.js";
 import { anyIdentity, anyWritten, copyWindow, dynDestReadOnly, dynWritten, holderBinding, lastUse, origWrittenWhileHeld, ownedLocal, typedSideWritten } from "./dyn-copy-written.js";
@@ -379,6 +380,9 @@ export function judgeDynSites(base: WidthCx): void {
       if (k !== undefined && (widthOnly || !k.startsWith("ret:")) && !isJsSourceFileName(k.replace(/:\d+:\d+$/, ""))) cx.L.dynArmSoft.add(k);
       continue;
     }
+    // A `() => void` function's kept result (SEMANTICS.md S083) does
+    // without the copy.
+    if (keepWithoutForm(s.node)) continue;
     // Unit U2a (dyn-arm.ts): a refused crossing at a contained slot
     // takes the dynamic arm in the next pass.
     if (s.dir === "out") {
