@@ -61,53 +61,46 @@ inheritance.ts:66:7 - error SC1090: super() calls anywhere but as a top-level co
      |       ^~~~~~~
   67 |     }
 
-inheritance.ts:73:13 - error SC1090: 'instanceof' on values other than class instances (narrow union-typed values first) are not supported yet
+inheritance.ts:77:13 - error SC1090: statically-decided 'instanceof' on computed operands (bind the value to a variable first) are not supported yet
 
-  72 | const rec = { name: "r" };
-  73 | console.log(rec instanceof Animal);
-     |             ^~~~~~~~~~~~~~~~~~~~~
-  74 | 
-
-inheritance.ts:80:13 - error SC1090: statically-decided 'instanceof' on computed operands (bind the value to a variable first) are not supported yet
-
-  79 | }
-  80 | console.log(new Point() instanceof Point);
+  76 | }
+  77 | console.log(new Point() instanceof Point);
      |             ^~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  81 | 
+  78 | 
 
-inheritance.ts:89:15 - error SC2004: uses of 'GenericAbstract' inherit the blocker on its declaration
+inheritance.ts:86:15 - error SC2004: uses of 'GenericAbstract' inherit the blocker on its declaration
 
-  88 | new Impl().usesLimit();
-  89 | const gaRef = GenericAbstract;
+  85 | new Impl().usesLimit();
+  86 | const gaRef = GenericAbstract;
      |               ^~~~~~~~~~~~~~~
-  90 | new Aliased();
+  87 | new Aliased();
 
   hint: the declaration of 'GenericAbstract' did not compile — fix the diagnostic reported there and these sites clear with it
 
+inheritance.ts:87:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  86 | const gaRef = GenericAbstract;
+  87 | new Aliased();
+     | ^~~~~~~~~~~~~
+  88 | new BareRepeat();
+
+inheritance.ts:88:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  87 | new Aliased();
+  88 | new BareRepeat();
+     | ^~~~~~~~~~~~~~~~
+  89 | new RetypedRepeat();
+
+inheritance.ts:89:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
+
+  88 | new BareRepeat();
+  89 | new RetypedRepeat();
+     | ^~~~~~~~~~~~~~~~~~~
+  90 | new Bivariant();
+
 inheritance.ts:90:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
 
-  89 | const gaRef = GenericAbstract;
-  90 | new Aliased();
-     | ^~~~~~~~~~~~~
-  91 | new BareRepeat();
-
-inheritance.ts:91:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
-
-  90 | new Aliased();
-  91 | new BareRepeat();
-     | ^~~~~~~~~~~~~~~~
-  92 | new RetypedRepeat();
-
-inheritance.ts:92:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
-
-  91 | new BareRepeat();
-  92 | new RetypedRepeat();
-     | ^~~~~~~~~~~~~~~~~~~
-  93 | new Bivariant();
-
-inheritance.ts:93:1 - error SC1090: constructing through a class value whose class has no lowering (the class declaration itself was rejected — see its own diagnostic) is not supported yet
-
-  92 | new RetypedRepeat();
-  93 | new Bivariant();
+  89 | new RetypedRepeat();
+  90 | new Bivariant();
      | ^~~~~~~~~~~~~~~
-  94 | 
+  91 | 

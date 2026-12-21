@@ -17,6 +17,7 @@ import {
   isUnitType,
 } from "../../../ir/nodes.js";
 import { boundaryIntoIslandMsg } from "../surfaces/island.js";
+import { liftForwarded } from "../island-views/forwarded.js";
 import { symbolsLiftByValue } from "../island-views/view-of.js";
 import { classLiftIn, fencedValue, flushUnviewableClasses } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -122,6 +123,8 @@ import { crossesGivingThenable } from "../thenables/island.js";
 
   export function jsvalIn(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     if (e.type.kind === "jsval") return e;
+    const forwarded = liftForwarded(L, e, e.loc);
+    if (forwarded !== null) return forwarded;
     // Bare unit literals (`undefined` / `null` in an 'any' slot): the
     // engine's own units — unit-typed expressions are literals (units have
     // no other producers), so dropping the operand loses nothing.

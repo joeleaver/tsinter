@@ -1,7 +1,8 @@
 /* The real key of an access whose type named another one (literal-key.ts).
  *
  * `%rec.other.<n>(r, k)` reads the field the key really names, at the type
- * the access was compiled for: the field's value where it fits, undefined
+ * the access was compiled for (a receiver holding its slot's undefined
+ * throws Node's TypeError naming the key): the field's value where it fits, undefined
  * where the record has no such key, and a stop by name (SEMANTICS.md S162)
  * where Node's answer cannot be given: the field's type does not fit, the
  * name is an Object.prototype member's, or the record may be a copy that
@@ -24,6 +25,7 @@ import { OBJECT_PROTO_NAMES } from "./in-proto.js";
 import { type FencePart, literalKeyFence, siteLine, stopStmt, strIs } from "./literal-key.js";
 import { isUndefExpr, undefinedAsText } from "./undef-values.js";
 import { checkAnswers, convertAnswer, unitIn } from "./other-key-answer.js";
+import { undefKeyGuard } from "./undef-guards.js";
 
 const ret = (value: IrExpr, loc: SrcLoc): IrStmt => ({ kind: "return", value, loc });
 const bool = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
@@ -69,7 +71,7 @@ function surfaced(L: Lowerer, e: IrExpr, t: IrType, loc: SrcLoc, done: (v: IrExp
 }
 
 function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: string, type: IrType, loc: SrcLoc,
-  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string): string {
+  fieldAnswer: (read: IrExpr) => IrStmt[], accessorAnswer: (slot: string) => IrStmt[], miss: IrExpr | null, what: string, undef: "get" | "in"): string {
   // One helper per file: each stop names the file, and the line the
   // calling read passes.
   const key = `${key0}@${loc.file}`;
@@ -82,7 +84,13 @@ function internOther(L: Lowerer, key0: string, shape: IrRecordShape, first: stri
   const k: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
   // The key's text (a string slot's undefined is "undefined") is made
   // here, once for every read that shares the helper (atHelper).
-  const body: IrStmt[] = [{ kind: "varDecl", localId: "k.0", init: undefinedAsText({ kind: "varRef", localId: "q.0", type: STRING, loc }, loc), loc }];
+  const q: IrExpr = { kind: "varRef", localId: "q.0", type: STRING, loc };
+  const body: IrStmt[] = [
+    // A receiver holding its slot's undefined throws Node's TypeError,
+    // naming the key, before the key meets a field (GH #772).
+    undefKeyGuard(L, r, undef, q, loc, true),
+    { kind: "varDecl", localId: "k.0", init: undefinedAsText(q, loc), loc },
+  ];
   for (const f of [...shape.fields].sort((x, y) => Number(y.name === first) - Number(x.name === first))) {
     const accessor = accessorSlotProp(f.name)?.prop ?? null;
     if (isInternalField(shape, f.name) && accessor === null) continue;
@@ -162,7 +170,7 @@ export function otherKeyRead(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key:
   const callee = internOther(L, `get:${shape.id}:${first}:${typeKey(t)}`, shape, first, t, loc,
     (read) => surfaced(L, read, t, loc, (v) => [ret(v, loc)], unfit(read.kind === "recordGet" ? { held: keyParam(loc), text: read.field } : "of the index signature")),
     (slot) => [unfit(slot)],
-    unitIn(L, UNDEFINED_T, t, loc), what);
+    unitIn(L, UNDEFINED_T, t, loc), what, "get");
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: t, loc };
 }
 
@@ -172,7 +180,7 @@ export function otherKeyIn(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key: I
   const callee = internOther(L, `in:${shape.id}`, shape, "", BOOL, loc,
     (read) => [ret(has(read), loc)],
     () => [ret(bool(true, loc), loc)],
-    bool(false, loc), "'in' with");
+    bool(false, loc), "'in' with", "in");
   return { kind: "call", callee, args: [obj, atHelper(key), siteLine(L, loc)], type: BOOL, loc };
 }
 

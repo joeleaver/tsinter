@@ -9,7 +9,8 @@ import type { MapInfo } from "../../maps.js";
 import { addNullTailType, addZeroTailType } from "../../codeb/state.js";
 import { F64, I32, type ValType } from "../../module.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
-import { type RecordInfo, recordOrderSlot } from "../state.js";
+import { type PlainRecordInfo, type RecordInfo, recordOrderSlot } from "../state.js";
+import { TupleElems } from "./fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -190,14 +191,7 @@ export const recordLayoutPart = {
     }
     for (const { id, overflow } of built) {
       const shape = this.recordShapes.get(id)!;
-      this.recordInfos.set(id, {
-        struct: this.recordReserved.get(id)!,
-        fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])),
-        overflow,
-        order: recordOrderSlot(shape),
-        idh: this.recordIdhSlot(shape),
-        level: this.recordLevelSlot(shape),
-      });
+      this.recordInfos.set(id, this.makeRecordInfo(shape, this.recordReserved.get(id)!, overflow));
       this.recordReserved.delete(id);
     }
   },
@@ -225,6 +219,20 @@ export const recordLayoutPart = {
     return shape.fields.length + (shape.indexValue !== undefined ? 1 : 0) + (recordOrderSlot(shape) !== null ? 2 : 0);
   },
 
+  /** The record's info over its struct. A tuple's element slots go into
+   * `TupleElems`, the one accessor for them (record/fields.ts); a plain
+   * record's into `fieldIndex`. Slots follow the shape's field order. */
+  makeRecordInfo(shape: IrRecordShape, struct: number, overflow: MapInfo | null): RecordInfo {
+    const idh = this.recordIdhSlot(shape);
+    const level = this.recordLevelSlot(shape);
+    if (shape.tuple === true) {
+      if (overflow !== null) throw new Error(`wasm emitter bug: tuple shape ${shape.id} with an overflow map`);
+      return { tuple: true, struct, elems: new TupleElems(shape, struct), overflow: null, order: null, idh, level };
+    }
+    const fieldIndex = new Map(shape.fields.map((f, i) => [f.name, i]));
+    return { tuple: false, struct, fieldIndex, overflow, order: recordOrderSlot(shape), idh, level };
+  },
+
   recordInfo(shapeId: string, loc: SrcLoc | undefined, soft: boolean): RecordInfo | null {
     const cached = this.recordInfos.get(shapeId);
     if (cached !== undefined) {
@@ -241,7 +249,7 @@ export const recordLayoutPart = {
     if (reserved !== undefined) {
       const shape = this.recordShapes.get(shapeId);
       if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
-      return { struct: reserved, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow: null, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape), level: this.recordLevelSlot(shape) };
+      return this.makeRecordInfo(shape, reserved, null);
     }
     const shape = this.recordShapes.get(shapeId);
     if (shape === undefined) throw new Error(`unknown record shape ${shapeId}`);
@@ -297,11 +305,20 @@ export const recordLayoutPart = {
     const struct = shapeId.startsWith(FRAME_SHAPE_PREFIX)
       ? this.mb.subStructType(`frame:${shapeId}`, fields, this.frameBaseType())
       : this.recordTailN(shape) > 0 || refTail ? this.mb.idSlotStructType(fields, this.recordTailN(shape), refTail) : this.mb.structType(fields);
-    const made: RecordInfo = { struct, fieldIndex: new Map(shape.fields.map((f, i) => [f.name, i])), overflow, order: recordOrderSlot(shape), idh: this.recordIdhSlot(shape), level: this.recordLevelSlot(shape) };
+    const made = this.makeRecordInfo(shape, struct, overflow);
     if (this.recordTailN(shape) > 0) addZeroTailType(struct, this.recordTailN(shape));
     if (refTail) addNullTailType(struct);
     this.recordInfos.set(shapeId, made);
     return made;
+  },
+
+  /** `recordInfo` for a shape the compiler synthesizes as a plain record
+   * (a runtime result record, a frame): never a tuple, whose elements only
+   * `TupleElems` reaches (record/fields.ts). */
+  plainRecordInfo(shapeId: string, loc: SrcLoc | undefined, soft: boolean): PlainRecordInfo | null {
+    const info = this.recordInfo(shapeId, loc, soft);
+    if (info !== null && info.tuple) throw new Error(`wasm emitter bug: shape ${shapeId} is a tuple where a plain record is required`);
+    return info;
   },
 
   /** The generic "this shape's cached answer is null" refuser — reached
@@ -334,7 +351,9 @@ declare module "../../emitter.js" {
     resolveRecGroup: (typeof recordLayoutPart)["resolveRecGroup"];
     overflowInfoFor: (typeof recordLayoutPart)["overflowInfoFor"];
     recordIdhSlot: (typeof recordLayoutPart)["recordIdhSlot"];
+    makeRecordInfo: (typeof recordLayoutPart)["makeRecordInfo"];
     recordInfo: (typeof recordLayoutPart)["recordInfo"];
+    plainRecordInfo: (typeof recordLayoutPart)["plainRecordInfo"];
     refuseRecord: (typeof recordLayoutPart)["refuseRecord"];
   }
 }

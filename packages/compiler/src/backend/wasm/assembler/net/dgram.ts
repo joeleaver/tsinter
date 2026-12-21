@@ -27,7 +27,7 @@ export const netDgramPart = {
         return null;
       }
       const info = this.recordInfo(p1.shapeId, loc, false);
-      if (info === null || info.overflow !== null) {
+      if (info === null || info.tuple || info.overflow !== null) {
         this.refuse("libCall:dgram.onMessage:callback-shape", loc);
         return null;
       }
@@ -149,7 +149,7 @@ export const netDgramPart = {
           return unreach();
         }
         const info = this.recordInfo(e.type.shapeId, e.loc, false);
-        if (info === null || info.overflow !== null) return unreach();
+        if (info === null || info.tuple || info.overflow !== null) return unreach();
         const U = this.acquireScratch(d.udpRef());
         const R = this.acquireScratch({ kind: "ref", nullable: true, typeIndex: info.struct });
         arg(0);

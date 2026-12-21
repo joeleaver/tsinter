@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3276-spread-order-through-expressions.ts"
+ ],
+ "diags": []
+}

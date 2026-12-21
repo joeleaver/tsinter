@@ -5,6 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, typeEquals, typeKey } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
+import { emitRecordFieldGet, emitRecordFieldSet } from "./fields.js";
 import { I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -87,14 +88,13 @@ export const recordKeyedAccessPart = {
 
     if (!overflowOnly) {
       for (const f of shape.fields) {
-        const slot = info.fieldIndex.get(f.name)!;
         c.localGet(K);
         this.pushStrLitInto(c, f.name);
         c.call(this.strEqHelper());
         c.ifVoid();
         this.emitKeyedReadSurface(c, f.type, t, loc, () => {
           c.localGet(R);
-          c.structGet(info.struct, slot);
+          emitRecordFieldGet(c, info, f.name);
         }, fail);
         c.return_();
         c.end();
@@ -214,7 +214,6 @@ export const recordKeyedAccessPart = {
     const validate = iv.kind === "dyn" && shape.indexValue !== undefined;
 
     for (const f of shape.fields) {
-      const slot = info.fieldIndex.get(f.name)!;
       c.localGet(K);
       this.pushStrLitInto(c, f.name);
       c.call(this.strEqHelper());
@@ -235,12 +234,12 @@ export const recordKeyedAccessPart = {
           this.emitWalkerPending(c, null);
           c.localGet(R);
           c.localGet(nv);
-          c.structSet(info.struct, slot);
+          emitRecordFieldSet(c, info, f.name);
         }
       } else {
         c.localGet(R);
         c.localGet(V);
-        c.structSet(info.struct, slot);
+        emitRecordFieldSet(c, info, f.name);
       }
       c.return_();
       c.end();

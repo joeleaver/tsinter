@@ -3949,10 +3949,8 @@ is then Node's.
   order, as they stand at the spread's position (a later property that deletes, adds or clears a source
   key does not change the result) — for every record-typed source the spread accepts: a binding, a
   property chain such as `{ ...holder.r }` or `{ ...this.r }`, and one under a cast, `!` or parentheses.
-  What keeps S123's shape order is a spread whose RESULT keeps no order (a shape with no optional field,
-  or an index-signature record), or whose source is an index-signature record. A computed source (`{
-  ...f() }`, `{ ...arr[0] }`) and a conditional spread are refused by the spread itself (SC1090), so they
-  cannot answer wrongly.
+  A literal whose result's shape had no slot is GH #633's amendment below. A computed source (`{ ...f()
+  }`, `{ ...arr[0] }`) is refused by the spread itself (SC1090), so it cannot answer wrongly.
 
 **Cost:** two slots per record of such a shape (a nullable number[] and an f64 high-water mark); a write
 that fills an optional field calls one helper per SHAPE (it compares the field's number with the
@@ -3975,6 +3973,32 @@ added later: a shape first interned from an interface or literal type of the sam
 shape order, and the checked conversions above (a `structuredClone` of one included) still take the
 declared order. **Tested by:**
 `packages/compiler/test/wasm-gh235-literal-key-order.test.ts` (wasm and wasm-native).
+
+**Amendment (GH #633): an object literal with spreads answers Node's order whatever its type.** The type
+of a spread literal lists its keys as Node creates them (the checker lists them by where each was
+declared), and a spread literal that its shape's one order cannot answer (two literals of one shape in
+two orders, a declared type in another order, a conditional spread, a source that may be null, a source
+whose records keep their own order) gives the shape the order slot above, with or without an optional
+field. The shapes such a record is spread or copied into get the slot too, and so does the shape of a
+record built in another order than its shape's when a spread or an `Object.assign` reads it, whatever the
+copy lands in: a record, an index-signature record (`const r: Record<string, number> = { ...b }`), an
+`any` or `unknown` slot, a dynamic object. A spread of a dynamic value may read any record dynamic code
+sees through a view (S115), so in a program with one those shapes get the slot as well. Into an
+index-signature record a spread copies its source's keys and values where it stands (a later member that
+writes the source changes nothing), and a conditional spread's key is there exactly when its condition
+held, an undefined value included. A spread literal lifted into an `any` slot, at the top or nested in
+another literal, is the dynamic object Node builds (S115 (a)), its keys created in the order the run
+finds; it is never a fixed-shape view, so it takes added keys. That holds through every expression that
+only hands a value on (`c ? { ...b } : null`, `x && { ...b }`, `x || { ...b }`, `x ?? { ...b }`, a comma's
+last operand, parentheses, a cast), in every such slot, also a property declared `any` or `unknown` of a
+typed record: the operand that is a literal is the dynamic object, and the operand that is a record
+bound elsewhere stays that record (S115). On all of these a plain literal answers its spelling, and a checked conversion (the `structuredClone` round trip, `JSON.parse(s) as T`)
+keeps the source's order. A spread literal whose shape can have no slot (a get/set accessor, an optional
+field that only ever holds undefined) and whose order is not the shape's refuses by name (SC1090). What
+stays of this entry: a literal WITHOUT spreads, of a shape with no slot that no spread reads, answers the
+shape's order, and a checked conversion into a shape this amendment did not mark takes the declared
+order, also when a spread reads the converted record. **Tested by:** corpus 3236 and 3237,
+`packages/compiler/test/wasm-top10-rea-spread-after-props.test.ts`.
 
 **Amendment (Playweft getters, PR 1; wasm and wasm-native): accessor entries take the same one order.**
 A record carrying get/set accessors (an object literal spelling them, or a record of an interface whose
@@ -11343,7 +11367,23 @@ own error path where Node runs on:
   assignment-narrowed, replaced value (`x = new A(); put(); [x]`) from
   running on to stopping. A program without one is compiled exactly as
   before, and unions with at most one class, records and plain class slots
-  are never checked this way, in any program;
+  are never checked this way, except as the next item says;
+- a value narrowed to a subclass, read out of a plain class slot or out of
+  a union's one class arm (`A | { r: string } | null` past `instanceof B`,
+  B extending A), in a program that answers a class question of a record,
+  a data interface or a mixed union (S157's amendment), a question develop
+  refused: a replacement the checker did not track, or a type guard that
+  lies, stops at the read with one of the two texts above. The run-time
+  class is compared, so a sibling of the same layout stops too. A use that
+  reads the value itself rather than a member of the subclass reads it
+  unnarrowed, as Node does, and is not checked: the operand of `typeof`,
+  `void`, `!`, `===`, `!==`, `==`, `!=` or `+`, the left of `instanceof`
+  or of a comma, a condition (of `if`, a loop, `?:`, or a `&&`, `||` or
+  `??` that is itself one), an expression statement, a switch's
+  discriminant or case, a template's substitution, and a slot whose type
+  takes every declared arm (`unknown`, `any`, that type, or a wider
+  union; `frontend/lowering/exprs/reads-whole.ts`). In any other
+  program such a read from a plain class slot stays unchecked (GH #301);
 - S033's `Cannot add property '<k>' to a fixed-shape object`;
 - S016's non-index member on a dynamic array (or any other receiver the
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
@@ -11391,26 +11431,14 @@ let through, against Node). The class-union checks:
 `packages/compiler/test/wasm-gh171-class-unions.test.ts` and
 `wasm-gh171-flows.test.ts`, corpus program 2965.
 
-## S123 — An object spread's keys take the shape's order, not the first contributor's *(every lane)*
+## S123 — *(retired by GH #633)* An object spread's and an `Object.assign`'s keys took the shape's order
 
-`{ ...over, ...base }`, with sources that list the same keys in different
-orders or overlap partly (`const d = { note: "d" }; { ...d, b: 2 }`-shaped
-sources), is a static record whose keys follow the checker's merged type,
-where Node keeps the order each key was first contributed in. So
-`{ ...over, ...base }` over `{ host, port }` and `{ port, host }` prints
-`{ port: 80, host: 'x' }` where Node prints `{ host: 'x', port: 80 }`, and the
-same order reaches `Object.keys`, `JSON.stringify` and printing. `Object.assign`
-over records takes the same order. The values are exact. **Rationale:** found
-by the GH #86 sweep, older than it and silent: a record's field order is part
-of its shape, so the merged order would need a reshape at the literal.
-Registered so the divergence is honest until that is built; it has no test
-that pins it as desired. **Tested by:** nothing pins this order; the review
-rows avoid it.
-
-*Amendment (GH #132):* on the wasm and wasm-native lanes a spread whose
-result is a plain declared record with an optional field takes the
-contributors' keys in contribution order (S041's GH #132 amendment), so this
-entry holds there only for index-signature results and sources.
+A spread literal answers Node's order, or refuses by name (S041's amendments
+GH #132 and GH #633), an index-signature result and an `any` or `unknown` slot
+included. `Object.assign` over records lists the target's keys, then each
+source's in that source's own order, as Node does: the record its result is
+checked into keeps that order in S041's order slot, and so do the sources'
+records. **Tested by:** corpus 3237.
 
 ## S124 — Code of an import cycle that reads a `var` binding, an enum or a JSON module's default before its module ran ends the program by name, where Node reads `undefined` *(every lane)*
 
@@ -14769,7 +14797,8 @@ interface, or an interface that extends it; the roots among them (no
 ancestor class implements it too) must be exactly one, a non-generic class.
 The rule applies only where the record copy cannot serve: C satisfies some
 member of the interface through a method or an accessor. A data-only
-interface over plain fields keeps its record. And where the interface has a
+interface over plain fields keeps its record, unless the program asks its
+values for their class (below). And where the interface has a
 record form, the rule applies only when the program converts an instance of
 C (or a subclass) into the interface somewhere: an argument, initializer,
 return, array element or assignment whose contextual type is the interface,
@@ -14781,6 +14810,35 @@ way (inferred through a generic call, a shorthand property `{ c }`, or an
 operand of `satisfies`) keeps the record too, and that conversion refuses
 as a copy, as before S157. A program interface declared
 in a `.d.ts` file is covered once that file is the program's own.
+
+A data-only interface is its sole class too where the program asks one of
+its values `x instanceof C`, with C that class, a subclass or an ancestor
+(amendment, Playweft's `parent instanceof Spawned`): a record copied from
+an instance cannot answer. This is decided once, from the source, before
+the program is lowered: the interface becomes its class unless an
+object literal, a value of another type or a dynamic value is seen
+converting into it (an argument, initializer, return, element or
+assignment whose contextual type names it, or a type guard `x is I` over
+another type). The lowering then proves it: where a value of another type
+does convert into it, by a way the source did not show (a `Map` of
+records into a `Map` of the interface, an array nested too deep, a dynamic
+value), the program is lowered once more with that interface kept as its
+record. A kept interface's record answers `instanceof` with `false`,
+exactly so for a value built as one, and a C instance converting to it is
+a copy whose class is asked, which refuses or stops by name (S125 (b),
+(c)), or is shared by a per-call instance (S125 (a)). A program that does
+not build with the class stored reports that lowering's errors, also where
+the record would have failed by fewer or other ones: the class refuses
+what its record allowed (`Object.entries`, a `keyof` element access,
+`JSON.stringify` of an instance), and the record refuses the copies of
+instances the class shares. The same answer serves any
+record, alone or as an arm of a union beside classes, arrays and
+primitives, and `#x in v`, which asks for the declaring class. A class
+with its own static `Symbol.hasInstance`, or one descending from a
+builtin, is still refused there. In a program that answers such a
+question a value narrowed to a subclass is checked when it is read: one
+replaced since by a write the checker did not track stops by name (S122),
+where Node reads the new value.
 
 The divergences, all stops by name where Node runs on:
 
@@ -14822,7 +14880,17 @@ on both lanes against Node, and
 `packages/compiler/test/wasm-sole-class-iface.test.ts` (each refusal and
 its message, the look-alike stop after a real instance crossed with its
 identity, on both lanes, the validator row, and a records-only program
-that keeps the record).
+that keeps the record); for `instanceof` on data interfaces and records,
+corpus `3220`–`3222` and
+`packages/compiler/test/wasm-instanceof-records.test.ts` (exact rows and
+every refused or stopped copy, on both lanes; its `b` rows are programs
+that built before the amendment, one per way a value enters the interface,
+its `l` rows type guards that lie, its `c` rows the interface stored as
+its class and the record kept after all, its `n` and `p` rows the checked
+subclass narrowings),
+and `packages/compiler/test/class-questions.test.ts` (which errors a
+program asking a question reports, and when the interface is lowered again
+as its record).
 
 ## S158 — Object.defineProperty onto an array or tuple with a run-time key that names an element or an inherited member stops by name *(wasm and wasm-native)*
 
@@ -15156,9 +15224,12 @@ any other property or element access (`rec[a]` with `const a = 'a'` reads
 whatever `rec.a` holds), and a call.
 
 Every other such key is evaluated once, in Node's order (the receiver, then
-the key, then a written value), and compared with the literal. On a match
-the access is the direct one; otherwise the key the program really holds
-decides, as in Node:
+the key, then a written value), and compared with the literal. A receiver
+holding undefined throws Node's TypeError once all three are evaluated and
+before the key is compared with any field, naming the key the program holds (`Cannot read properties of undefined (reading 'zzz')`, `Cannot set
+properties of …`, `Cannot use 'in' operator to search for 'zzz' in
+undefined`: GH #772). On a match the access is the direct one; otherwise
+the key the program really holds decides, as in Node:
 
 - **reads** (`m[k]`, `m?.[k]`, keyed calls, `k in m`, a union of literal
   keys, a tuple index of a union of literals, a computed key of a

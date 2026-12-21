@@ -2,10 +2,10 @@
  * argument or index (Unit U's guards). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { IrExpr, IrStmt, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
+import { IrExpr, IrStmt, STRING, SrcLoc, VOID, typeKey } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
-import { tupleAsArray } from "../containers/tuple-receivers.js";
+import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8SpreadSpelling } from "../calls/v8-spelling.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
@@ -65,6 +65,48 @@ export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, lo
   return { kind: "call", callee: name, args: [operand], type: t, loc };
 }
 
+/** Node's TypeError texts for a run-time key on undefined, around the key. */
+const KEY_THROWS = {
+  set: ["Cannot set properties of undefined (setting '", "')"],
+  get: ["Cannot read properties of undefined (reading '", "')"],
+  in: ["Cannot use 'in' operator to search for '", "' in undefined"],
+} as const;
+
+/** A call that throws Node's TypeError for the `what` of the run-time key
+ * `key` on undefined: one interned helper per message and key type,
+ * passed the key (a number key is spelled by ToString). `spell`: the
+ * helper also spells a string slot's undefined ("undefined"), so that a
+ * call passes the key as it is held. */
+export function undefKeyThrow(L: Lowerer, what: keyof typeof KEY_THROWS, key: IrExpr, loc: SrcLoc, spell = false): IrExpr {
+  const t = key.type;
+  const helper = `undef${what}${spell ? "t" : "k"}:${typeKey(t)}`;
+  let fn = L.retagHelpers.get(helper);
+  if (!fn) {
+    fn = `%undef.${what}.${L.retagHelpers.size}`;
+    L.retagHelpers.set(helper, fn);
+    const text = (s: string): IrExpr => ({ kind: "strLit", value: s, type: STRING, loc });
+    const k: IrExpr = { kind: "varRef", localId: "k.0", type: t, loc };
+    const kText: IrExpr = t.kind === "string" && !spell ? k : { kind: "toString", operand: k, type: STRING, loc };
+    const [head, tail] = KEY_THROWS[what];
+    const msg: IrExpr = { kind: "strConcat", left: { kind: "strConcat", left: text(head), right: kText, type: STRING, loc }, right: text(tail), type: STRING, loc };
+    L.liftedFns.push({
+      name: fn,
+      params: [{ localId: "k.0", name: "k0", type: t }],
+      returnType: VOID,
+      locals: [{ id: "k.0", name: "k0", type: t, mutable: false }],
+      body: [{ kind: "throw", value: { kind: "libCall", fn: "error.new", args: [msg], type: { kind: "object", className: "%TypeError" }, loc }, loc }],
+      loc,
+    });
+  }
+  return { kind: "call", callee: fn, args: [key], type: VOID, loc };
+}
+
+/** The S162 keyed access's receiver test (SEMANTICS.md S162): where `o`
+ * holds its slot's undefined, Node's TypeError naming the run-time key
+ * `key`, before any compare of the key with a field. */
+export const undefKeyGuard = (L: Lowerer, o: IrExpr, what: keyof typeof KEY_THROWS, key: IrExpr, loc: SrcLoc, spell = false): IrStmt =>
+  ({ kind: "if", cond: isUndefExpr(o, false, loc), then: [{ kind: "exprStmt", expr: undefKeyThrow(L, what, key, loc, spell), loc }], else_: null, loc });
+
 /** Unit U (SEMANTICS.md S119 (a)): the receiver of a member read or a
  * method call (`s.length`, `m[2].toUpperCase()`, `xs.push(…)`), lowered
  * behind the undefined check — a receiver holding its slot's undefined
@@ -74,9 +116,17 @@ export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, lo
  * check. */
 export function lowerMemberRecv(L: Lowerer, access: ts.PropertyAccessExpression): IrExpr {
   if (L.tupleArrayRecv.has(access)) {
-    const want = L.mapTypeOf(L.typeOf(access.expression));
-    const recv = tupleAsArray(L, L.lowerExpr(access.expression), locOf(access), want?.kind === "array" ? want.elem : undefined);
-    return access.questionDotToken ? recv : undefRecvGuardFor(L, access, recv);
+    const value = L.lowerExpr(access.expression);
+    const shape = value.type.kind === "record" ? L.shapes.get(value.type.shapeId) : undefined;
+    if (shape?.tuple === true && shape.fields.length > 0) {
+      // The tuple is checked here, where Node reads the method off it; its
+      // positions are copied once the arguments have run.
+      const want = L.mapTypeOf(L.typeOf(access.expression));
+      const tuple = access.questionDotToken ? value : undefRecvGuardFor(L, access, value);
+      return tupleRecvCopy(L, access, tuple, want?.kind === "array" ? want.elem : undefined);
+    }
+    const receiver = tupleUnderArrayType(L, access.expression, value);
+    return access.questionDotToken ? receiver : undefRecvGuardFor(L, access, receiver);
   }
   const receiver = tupleUnderArrayType(L, access.expression, L.lowerExpr(access.expression));
   if (access.questionDotToken) return receiver;

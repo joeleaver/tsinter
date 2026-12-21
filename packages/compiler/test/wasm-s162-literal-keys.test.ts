@@ -27,6 +27,12 @@ const stale = (v: string): 'a' => { set<string>(sl, v); return sl[0]!; };`;
 /** `as<'c'>(v)` answers v while its type says 'c': a cast the type checker takes on trust. */
 const AS = "const as = <K extends string>(v: string): K => v as K;";
 
+/** GH #772: `m` holds undefined, `n` null (a value the checker takes for an `M`), `o` a record; `z`, `za`, `zb`
+ * are keys the types below take for 'a'; `t` prints a callback's answer, or what it threw. */
+const U772 = `type M = { a: number; b: number }; let m!: M; const n: M = null as any; const o: M = { a: 1, b: 2 };
+const z: any = "zzz", za: any = "a", zb: any = "b";
+const t = (f: () => unknown): void => { try { console.log(f()); } catch (e) { console.log(String(e)); } };`;
+
 const RIGHT: { id: string; src: string; overlayOnly?: true }[] = [
   // #694: a stale array element used as a key (`m[t]`, t read from `o.l[0]` after a call rewrote it)
   { id: "694", src: `type A = { n: number; l: 'a'[] }; type B = { n: number; l: 'b'[] };
@@ -349,6 +355,42 @@ console.log("s", m[K.A]);` },
   { id: "rv2-tuple-unknown-let", src: `type M = { t: [number, string]; u?: unknown }; const m: M = { t: [1, "x"], u: 5 }; let k: "u" = "u"; const o: unknown = {}; console.log("f2", m[k], o === o, m.t[1]);` },
   { id: "rv2-record-unknown-same", src: `type M = { a: { x: number }; u?: unknown }; const m: M = { a: { x: 1 }, u: 5 }; function get(m: M, k: "u") { return m[k]; } const o: unknown = {}; console.log("f4", get(m, "u"), o === o);` },
   { id: "rv2-record-unknown-write", src: `type M = { a: { x: number }; u?: unknown }; const m: M = { a: { x: 1 }, u: 5 }; function get(m: M, k: "u") { return m[k]; } const o: any = { y: 1 }; o.y = 2; console.log("f6", get(m, "u"), o.y, m.a.x);` },
+  // GH #772: a receiver holding undefined throws Node's TypeError naming the key the program holds, before any
+  // compare of the key with a field: a key naming no field, the field the type names, and another field
+  { id: "772-read", src: `${U772}
+function f(k: "a"): void { t(() => m[k]); t(() => m?.[k]); t(() => n[k]); t(() => o[k]); }
+f(z); f(za); f(zb);` },
+  // the receiver read once, after the key, inside the helper (the key the type names is tested first there)
+  { id: "772-read-call", src: `${U772}
+const recv = (x: M): M => { console.log("recv"); return x; };
+const key = (v: any): "a" => { console.log("key", v); return v; };
+for (const v of [z, za, zb]) t(() => recv(m)[key(v)]);` },
+  { id: "772-write", src: `${U772}
+function f(k: "a"): void { t(() => { m[k] = 5; }); t(() => (m[k] = 6)); t(() => { n[k] = 7; }); }
+f(z); f(za); f(zb); const g = (k: "a"): void => { o[k] = 8; }; g(za); g(zb); console.log(o);` },
+  // Node's order: the receiver, the key, the value, then the throw; a key that throws throws first
+  { id: "772-order", src: `${U772}
+const recv = (x: M): M => { console.log("recv"); return x; };
+const key = (v: any): "a" => { console.log("key", v); return v; };
+const val = (): number => { console.log("val"); return 1; };
+const boom = (): "a" => { throw new Error("key threw"); };
+for (const v of [z, za]) { t(() => { recv(m)[key(v)] = val(); }); t(() => m[key(v)]); }
+t(() => m[boom()]); t(() => { m[boom()] = val(); });` },
+  { id: "772-in", src: `${U772}
+function f(k: "a"): void { t(() => k in m); t(() => k in n); t(() => k in o); }
+f(z); f(za); f(zb);` },
+  // a union of literal keys, and a tuple index of a union of literals (a number key, spelled as Node does)
+  { id: "772-union-keys", src: `${U772}
+type T = [number, number]; let tu!: T;
+function f(k: "a" | "b", i: 0 | 1): void {
+  t(() => m[k]); t(() => { m[k] = 1; }); t(() => tu[i]); t(() => { tu[i] = 2; }); t(() => m?.[k]); t(() => tu?.[i]);
+}
+f(z, 7 as any); f(za, 0); f(zb, 1);` },
+  // a record with an index signature beside its fields
+  { id: "772-index", src: `${U772}
+type X = { a: number; [k: string]: number }; let x!: X; const y: X = { a: 1 };
+function f(k: "a"): void { t(() => x[k]); t(() => { x[k] = 2; }); t(() => k in x); t(() => y[k]); }
+f(z); f(za); console.log(y);` },
 ];
 
 /** The stop's text, naming the read at `line` of the program: a helper
