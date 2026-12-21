@@ -93,6 +93,21 @@ const fromView: A[] = [viewB as A];
 console.log(fromView[0]!.twice());
 `,
   ),
+  row(
+    "PL-04 a call that finds no method on a plain record throws V8's TypeError with Node's spelling of the receiver, a conditional's included",
+    `${THING}const d: Data = { a: 1 };
+Object.setPrototypeOf(d, THING);
+const plain = { a: 2 } as Data as Thing;
+const pick = (first: boolean): number => (first ? (d as Thing) : plain).get();
+console.log(pick(true));
+try {
+  console.log(pick(false));
+} catch (e) {
+  console.log(String(e));
+}
+console.log("after");
+`,
+  ),
 ];
 
 /* SEMANTICS.md S161: what stops by name where Node runs on. */
@@ -115,14 +130,14 @@ console.log("unreached");
   },
   {
     row: row(
-      "PL-S2 a call that finds no method, where V8's spelling of the receiver is not rendered, stops by name",
+      "PL-S2 a call that finds no method, where V8's spelling of the receiver is not rendered (a key with a string holding a lone surrogate), stops by name",
       `${THING}const d: Data = { a: 1 };
 Object.setPrototypeOf(d, THING);
-const plain = { a: 2 } as Data as Thing;
-const pick = (first: boolean): number => (first ? (d as Thing) : plain).get();
-console.log(pick(true));
+const things: Thing[] = [{ a: 2 } as Data as Thing, d as Thing];
+const s: string = "ab";
+console.log(things[s.length - "\\uD800".length]!.get());
 try {
-  console.log(pick(false));
+  console.log(things[s.length - "\\uD800".length - 1]!.get());
 } catch (e) {
   console.log(String(e));
 }

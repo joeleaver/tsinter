@@ -15225,9 +15225,11 @@ Stopped by name at run time (SC1090, exit 1) where Node runs on:
   layout, whose method m has another signature (reached through a cast):
   the stop names both interfaces and the line;
 - `x.m(…)` on a record whose prototype is not P, where V8's spelling of the
-  receiver is not one this tier renders (a conditional receiver such as
-  `(c ? a : b).m()`, which V8 prints as "(intermediate value)…"): the
-  stop names the method and the line instead of a guessed message.
+  receiver is not one this tier renders (one holding a string literal
+  with a lone surrogate, such as `xs[n - "\uD800".length].m()`): the stop
+  names the method and the line instead of a guessed message. A
+  conditional receiver (`(c ? a : b).m()`) is rendered, as V8's
+  "(intermediate value)(intermediate value)(intermediate value).m".
 
 **Tested by:** corpus `3150`–`3151` (`proto-literal-*`: calls, printing,
 keys, JSON, `in`, hasOwn, frozen state, spread, `Object.assign` and
@@ -15235,7 +15237,8 @@ structuredClone copies, arrays, parameters, an unfrozen literal, the
 prototype set before and after a freeze) on both lanes against Node;
 `packages/compiler/test/proto-literal.test.ts` (the live view's own and
 inherited keys, setPrototypeOf on frozen, sealed and non-extensible
-records, two literals sharing a layout, each run-time stop); and
+records, two literals sharing a layout, a call that finds no method on a
+plain record through a conditional receiver, each run-time stop); and
 `tests/diagnostics/proto-literal-fences.ts`
 (each build-time refusal).
 
