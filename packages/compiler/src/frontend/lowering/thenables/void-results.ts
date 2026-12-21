@@ -83,41 +83,84 @@ const dropped = (n: Node): IrExpr | null => {
   return e.kind === "unionWrap" && e.given !== true && isVoid(e.value) ? e.value : null;
 };
 
+/** Whether a value of type `t`, returned through a `() => void` type, is
+ * one the given union has no place for (asGiven drops it to undefined): a
+ * number, a string, a boolean, null, an object that cannot be a thenable,
+ * or a dynamic value, which may be any of these (#686). */
+function hiddenBy(L: Lowerer, t: IrType): boolean {
+  switch (t.kind) {
+    case "void":
+    case "undefinedT":
+    case "promise":
+      return false;
+    // (Another void call's kept value: what it hides is its own sources'.)
+    case "voidResult":
+      return false;
+    case "union":
+      return (L.unions.get(t.unionId)?.arms ?? []).some((a) => hiddenBy(L, a));
+    case "dyn":
+    case "jsval":
+      return true;
+    default:
+      return !mayBeThenable(L, t);
+  }
+}
+
 /** The void calls the program adopts and drops, and which void functions
  * the calls at their ends can reach (`reach`): with whether one of those
- * returns something a promise adopts. */
+ * returns something a promise adopts (`gives`), and whether one returns
+ * something the given union has no place for (`hides`, `hiddenBy`; a
+ * generator reached through a void type returns its generator object).
+ * `sources` are the calls whose value a `given` unionWrap keeps (void
+ * mode's voidResult sources among them). */
 function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
   const byName = new Map(functions.map((f) => [f.name, f]));
-  const closures = new Set<string>();
+  /** Each closure's function, with the closure's type. */
+  const closures = new Map<string, IrType>();
   const adopters: IrExpr[] = [];
+  const sources: IrExpr[] = [];
   const drops: IrExpr[] = [];
   let fromDynamic = false;
   for (const fn of functions) {
     eachNode(fn.body, (n) => {
-      if (n["kind"] === "closure") closures.add(n["fnName"] as string);
+      if (n["kind"] === "closure" && !closures.has(n["fnName"] as string)) closures.set(n["fnName"] as string, n["type"] as IrType);
       fromDynamic ||= entersAsVoid(L, n);
       const e = adopted(n, fn);
       if (e !== null) adopters.push(e);
+      if (n["kind"] === "unionWrap" && n["given"] === true) sources.push(n["value"] as IrExpr);
       const d = dropped(n);
       if (d !== null) drops.push(d);
     });
   }
-  const reach = (starts: readonly IrExpr[]): { reached: Set<IrFunction>; gives: boolean } => {
+  /** `byArity`: a call through a function value reaches only the closures
+   * of its arity (a function value enters a slot of another arity through
+   * an adapter, itself a closure of the slot's arity: fn-value-arity.ts),
+   * where the register's own reach takes every closure. */
+  const reach = (starts: readonly IrExpr[], byArity = false): { reached: Set<IrFunction>; gives: boolean; hides: boolean } => {
     const reached = new Set<IrFunction>();
     const methods = new Set<string>();
+    const arities = new Set<string>();
     const pending: IrFunction[] = [];
     let anyClosure = false;
     let gives = false;
+    let hides = false;
     const add = (fn: IrFunction | undefined): void => {
+      if (fn?.generator !== undefined) hides = true;
       if (fn === undefined || !returnsVoid(fn) || reached.has(fn)) return;
       reached.add(fn);
       pending.push(fn);
     };
     const follow = (e: IrExpr): void => tails(e, (call) => {
       if (call.kind === "call") add(byName.get(call.callee));
-      if (call.kind === "callValue" && !anyClosure) {
+      if (call.kind === "callValue" && byArity) {
+        const key = arityOf(call.callee.type);
+        if (arities.has(key)) return;
+        arities.add(key);
         anyClosure = true;
-        for (const name of closures) add(byName.get(name));
+        for (const [name, type] of closures) if (key === "any" || arityOf(type) === "any" || arityOf(type) === key) add(byName.get(name));
+      } else if (call.kind === "callValue" && !anyClosure) {
+        anyClosure = true;
+        for (const name of closures.keys()) add(byName.get(name));
       }
       if (call.kind === "virtualCall" && !methods.has(call.method)) {
         methods.add(call.method);
@@ -131,12 +174,33 @@ function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
         const e = s.kind === "return" ? s.value : s.kind === "exprStmt" && s.gives ? s.expr : null;
         if (e === null) return;
         if (isVoid(e)) follow(e);
-        else gives ||= mayBeThenable(L, e.type);
+        else {
+          gives ||= mayBeThenable(L, e.type);
+          hides ||= hiddenBy(L, e.type);
+        }
       });
     }
-    return { reached, gives: gives || (fromDynamic && anyClosure) };
+    const dynamic = fromDynamic && anyClosure;
+    return { reached, gives: gives || dynamic, hides: hides || dynamic };
   };
-  return { adopters, drops, reach };
+  return { adopters, sources, drops, reach };
+}
+
+/** Whether a void call whose value the program keeps (a voidResult source
+ * in void mode, or a value #785 keeps in a place of the given type) can
+ * reach a function that returns, through its void type, a value the given
+ * union has no place for (`hiddenBy`, #686): that call's value then reads
+ * as undefined where Node has the value. Over the lowered program, before
+ * the register pass (void-hides.ts). */
+export function keptCallsMayHide(L: Lowerer, functions: readonly IrFunction[]): boolean {
+  const { sources, reach } = voidReach(L, functions);
+  return sources.length > 0 && reach(sources, true).hides;
+}
+
+/** A function type's arity, for a closure's reach: "any" where it is no
+ * plain func type or has the rest ABI. */
+function arityOf(t: IrType): string {
+  return t.kind === "func" && t.rest !== true ? String(t.params.length) : "any";
 }
 
 /** A dynamic value entering a type that holds a `() => void`: that function

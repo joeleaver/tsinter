@@ -31,7 +31,14 @@
  *                       then reads it);
  *                       anything else stops the program by name (SC1090):
  *                       Node would have the promise or the object there
- *   anything else       refused by name at compile time (SC1090). */
+ *   anything else       refused by name at compile time (SC1090).
+ *
+ * The given union has no place for a number, a string, null or an object
+ * that is no thenable (#686). Every observer's read (the tag tests and
+ * every reader of undefined) of any voidResult is noted (`observed`), and
+ * refused by name at compile time where a kept void call can reach a
+ * function that returns such a value (void-hides.ts); adoption, stores,
+ * the dynamic crossing and a `Promise<void>` read are not observers. */
 import type { Lowerer } from "../lowerer.js";
 import * as ts from "../../ts7/adapter.js";
 import { type IrExpr, type IrStmt, type IrType, F64, STRING, isUnitType, NULL_T, type SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID, VOID_RESULT } from "../../../ir/nodes.js";
@@ -43,6 +50,7 @@ import { defineHelper } from "./helper-fn.js";
 import { givenInto, givenIntoDynamic, givenType, takesGiven } from "./given-value.js";
 import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { hasVoidPart, isUnitOnly, voidCallUsed } from "./void-mode.js";
+import { noteObservedVoid } from "./void-hides.js";
 import { storedInGiven } from "./void-places.js";
 import { noteVoidCoercion } from "./lost-void.js";
 
@@ -77,8 +85,11 @@ function retyped(e: IrExpr, t: IrType): IrExpr {
 }
 
 /** `e`, of type voidResult, read as the given union it is laid out as: the
- * one way a taught consumer reads it. */
-export function givenView(L: Lowerer, e: IrExpr): IrExpr {
+ * one way anything reads it. Not exported: a consumer outside this file
+ * reads a voidResult through one of the doors below, each of which says
+ * what kind of read it is (adoption, a store, the dynamic crossing, or an
+ * observer, which `observed` notes for void-hides.ts). */
+function givenView(L: Lowerer, e: IrExpr): IrExpr {
   if (e.type.kind !== "voidResult") throw new Error(`void-narrow: a given view of a '${e.type.kind}'`);
   return retyped(e, givenType(L));
 }
@@ -90,69 +101,47 @@ export function adoptVoid(L: Lowerer, e: IrExpr): IrExpr {
 }
 
 /** `e` as a taught observer reads it: a voidResult through its given
- * view (a tag test: `===`, `==`, truthiness, `typeof`, `Object.is`). */
+ * view (a tag test: `===`, `==`, truthiness, `typeof`, `Object.is`), where
+ * noted by `observed`. */
 export function viewVoid(L: Lowerer, e: IrExpr): IrExpr {
-  return e.type.kind === "voidResult" ? givenView(L, observed(L, e, false)) : e;
+  return e.type.kind === "voidResult" ? givenView(L, observed(L, e)) : e;
 }
 
 /** `e` as a reader of undefined reads it (printing, string conversion,
- * `Number`, `??`, an operator): a voidResult through voidNarrow. `strict`
- * also refuses a variable's value where calls may hide one (`??`, refused
- * on any void value before void mode). */
-export function readVoid(L: Lowerer, e: IrExpr, strict = false): IrExpr {
-  return e.type.kind === "voidResult" ? voidNarrow(L, observed(L, e, strict), UNDEFINED_T) : e;
+ * `Number`, `??`, an operator): a voidResult through voidNarrow. */
+export function readVoid(L: Lowerer, e: IrExpr): IrExpr {
+  return e.type.kind === "voidResult" ? voidNarrow(L, e, UNDEFINED_T) : e;
 }
 
 /** `e`'s text (a template, `String(e)`): "undefined", once what it gave is
  * checked to be undefined. */
 export function voidText(L: Lowerer, e: IrExpr): IrExpr {
-  observed(L, e, false);
   const loc = e.loc;
   return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: voidNarrow(L, e, VOID), loc }], result: { kind: "strLit", value: "undefined", type: STRING, loc }, type: STRING, loc };
 }
 
-/** The call `e`, lowered from `node`: in void mode, a used call typed `void`
- * (void-mode.ts isVoidCallType) whose IR result is void is a source of
- * voidResult, what the function gave
- * (void-results.ts reads it from the register right after the call). */
+/** The call `e`, lowered from `node`: in void mode, a used call typed
+ * `void` or `undefined` (void-mode.ts isUnitOnly) whose IR result is void
+ * is a source of voidResult, what the function gave (void-results.ts reads
+ * it from the register right after the call). */
 export function voidSource(L: Lowerer, node: ts.CallExpression, e: IrExpr): IrExpr {
   if (!voidModeOn(L) || e.type.kind !== "void") return e;
-  const t = L.checker.getTypeAtLocation(node);
-  if (!isUnitOnly(t) || !voidCallUsed(L.checker, node)) return e;
-  const source = sourceOf(L, e);
-  if (hasVoidPart(t)) hiding(L).add(source);
-  return source;
+  if (!isUnitOnly(L.checker.getTypeAtLocation(node)) || !voidCallUsed(L.checker, node)) return e;
+  return sourceOf(L, e);
 }
 
-/** The sources whose call is typed `void` (a call TypeScript lets hide any
- * value), per lowering. */
-const hidingSources = new WeakMap<Lowerer, WeakSet<IrExpr>>();
-function hiding(L: Lowerer): WeakSet<IrExpr> {
-  let set = hidingSources.get(L);
-  if (set === undefined) hidingSources.set(L, (set = new WeakSet()));
-  return set;
-}
-
-/** Whether `e`'s value is, at one of its ends, a `void`-typed call's own. */
-function hidingAt(L: Lowerer, e: IrExpr): boolean {
-  switch (e.kind) {
-    case "seqExpr":
-      return hidingAt(L, e.result);
-    case "ternary":
-      return hidingAt(L, e.then) || hidingAt(L, e.else_);
-    default:
-      return hiding(L).has(e);
-  }
-}
-
-/** `e`, a voidResult read as a value on the spot. Where a function in the
- * program returns a value the given union has no place for (void-mode.ts
- * `buildVoidHides`), a `void`-typed call may hide it (#686), so reading the
- * call's value stays refused by name, as before void mode; with `strict`, a
- * void variable's too. */
-function observed(L: Lowerer, e: IrExpr, strict: boolean): IrExpr {
-  if (L.typeCtx.voidHides !== true || !(strict || hidingAt(L, e))) return e;
-  return refuse(L, e.loc, "reading a '() => void' call's value, in a program with a function that returns a value such a call would not keep (a number, a string, an object that is no promise; #686)");
+/** `e`, a voidResult an observer reads as a value (viewVoid, and through
+ * voidNarrow every reader of undefined: printing, templates, `String`,
+ * `Number`, `??`, operators, casts and coercions to `undefined` or
+ * `never`), noted as such whatever it came from (a call, a variable, a
+ * parameter, a ternary): void-hides.ts refuses it by name where a kept
+ * void call may hide a value the given union has no place for (#686).
+ * The doors that do not observe (adoption, stores into another voidResult
+ * or a given-type place, the dynamic crossing, a `Promise<void>` read) go
+ * through givenView without it. */
+function observed(L: Lowerer, e: IrExpr): IrExpr {
+  noteObservedVoid(L, e.loc);
+  return e;
 }
 
 /** The void call `call` (an adapter's, fn-adapters.ts) as a promise-typed
@@ -170,7 +159,6 @@ export function voidCallAsPromise(L: Lowerer, call: IrExpr, to: IrType): IrExpr 
  * still has `void` in it); any other `e` unchanged. */
 export function voidCast(L: Lowerer, e: IrExpr, cast: ts.AsExpression | ts.TypeAssertion): IrExpr {
   if (e.type.kind !== "voidResult") return e;
-  observed(L, e, false);
   // The cast's value stored into a place of the given type keeps what the
   // function gave (`const r: undefined | Promise<void> = g() as undefined`):
   // the voidResult goes on to that place's coercion.
@@ -223,6 +211,7 @@ function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
  * TypeScript's narrowing has ruled undefined out and the check always
  * stops. */
 export function voidNarrow(L: Lowerer, e: IrExpr, to: IrType): IrExpr {
+  observed(L, e);
   const { loc } = e;
   const never = to.kind === "f64";
   const check = checkGivenNothing(L, givenView(L, e), never);
@@ -319,12 +308,7 @@ function intoVoidResult(L: Lowerer, expr: IrExpr): IrExpr {
   const undef: IrExpr = { kind: "unionWrap", unionId: given.unionId, tag: L.armTag(given.unionId, UNDEFINED_T), value: undefinedLit(loc), type: VOID_RESULT, loc };
   if (expr.kind === "unitLit" && expr.type.kind === "undefinedT") return undef;
   // (A void call lowered by a path of its own: a source all the same.)
-  if (expr.type.kind === "void" && isCall(expr)) {
-    // (Its TypeScript type is not at hand: taken as one that may hide.)
-    const source = sourceOf(L, expr);
-    hiding(L).add(source);
-    return source;
-  }
+  if (expr.type.kind === "void" && isCall(expr)) return sourceOf(L, expr);
   let run: IrExpr = expr;
   if (expr.type.kind === "union" && L.armTag(expr.type.unionId, NULL_T) >= 0) {
     const name = defineHelper(L, `void.unit:${typeKey(expr.type)}`, loc, { params: [expr.type], ret: VOID }, (_, held) => [

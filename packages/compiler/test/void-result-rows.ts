@@ -33,12 +33,13 @@ export const PAYLOAD = `${PR}const g: () => void = () => pr();\n`;
 export const NOTHING = `${PR}const g: () => void = () => {};\n`;
 /** A `g` that returns a number, which the given union has no place for. */
 export const NUMBER = "const g: () => void = () => 5;\n";
+const STRING = 'const g: () => void = () => "s";\n';
 
 export const READ_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned a promise or an object, which Node reads there, is not supported yet [SC1090 at a read of the result]";
 export const READ_PROMISE = "a '() => void' function's result read as a 'Promise<void>' where the function returned nothing is not supported yet [SC1090 at a read of the result]";
 const LATE = "resolving a promise with a '{ n: number; then: ((number) => void) => void | undefined }' a callback returned, an object with a 'then' method not typed PromiseLike, is not supported yet";
 
-export const HIDES = "reading a '() => void' call's value, in a program with a function that returns a value such a call would not keep";
+export const HIDES = "reading a '() => void' function's result as a value, in a program where such a function may return a value that is not kept";
 const NEVER = "a '() => void' function's result read where TypeScript types it 'never' (a non-null assertion) is not supported yet [SC1090 at a read of the result]";
 
 const M = "match" as const;
@@ -110,8 +111,9 @@ export const ROWS: readonly MatrixRow[] = [
   { id: "U13", body: 'const v: void = JSON.parse("null"); console.log(v === undefined);', node: "false\na\n", payload: M, nothing: M },
   // `v!`: TypeScript types it never; read, it stops by name.
   { id: "U16", body: "const v = g(); const w = v!; console.log(typeof w);", node: "object\na\np\n", payload: { stop: NEVER }, nothing: { stop: NEVER }, nothingNode: "undefined\na\n" },
-  // A function returning a number: a void call's value read on the spot
-  // stays refused (#686); the nothing twin, with no such function, matches.
+  // A function returning a number through a void type: every observer's
+  // read of a void value is refused (#686), whatever the value came from;
+  // the nothing twin, with no such function, matches.
   { id: "H01", body: "console.log(g());", payloadPrelude: NUMBER, node: "5\na\n", payload: hides, nothing: M, nothingNode: "undefined\na\n" },
   { id: "H02", body: "console.log(g() ?? 1);", payloadPrelude: NUMBER, node: "5\na\n", payload: hides, nothing: M, nothingNode: "1\na\n" },
   { id: "H03", body: "console.log(`${g()}`, String(g()));", payloadPrelude: NUMBER, node: "5 5\na\n", payload: hides, nothing: M, nothingNode: "undefined undefined\na\n" },
@@ -119,6 +121,32 @@ export const ROWS: readonly MatrixRow[] = [
   { id: "H05", body: "const v = g(); console.log(v ?? 1);", payloadPrelude: NUMBER, node: "5\na\n", payload: hides, nothing: M, nothingNode: "1\na\n" },
   // A callback the library keeps to itself hides nothing from the program.
   { id: "H06", body: "[1].forEach((x) => x * 2); console.log(typeof g());", node: "object\na\np\n", payload: M, nothing: M, nothingNode: "undefined\na\n" },
+  // Stored first: a `void` parameter (of a function, a constructor, a
+  // method), a variable, a capture.
+  { id: "H07", body: "function s(x: void) { console.log(x === undefined); } s(g());", payloadPrelude: NUMBER, node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H08", body: "function s(x: void) { console.log(typeof x); } s(g());", payloadPrelude: NUMBER, node: "number\na\n", payload: hides, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "H09", body: "function s(x: void) { console.log(x); } s(g());", payloadPrelude: STRING, node: "s\na\n", payload: hides, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "H10", body: "function s(x: void) { console.log(x == null, Object.is(x, undefined)); } s(g());", payloadPrelude: STRING, node: "false false\na\n", payload: hides, nothing: M, nothingNode: "true true\na\n" },
+  { id: "H11", body: "class C { constructor(x: void) { console.log(x === undefined); } } new C(g());", payloadPrelude: NUMBER, node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H12", body: "const v = g(); console.log(Object.is(v, undefined));", payloadPrelude: NUMBER, node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H13", body: "const v = g(); console.log(v === undefined, v == null);", payloadPrelude: NUMBER, node: "false false\na\n", payload: hides, nothing: M, nothingNode: "true true\na\n" },
+  { id: "H14", body: "const v = g(); console.log(typeof v, String(v), `${v}`);", payloadPrelude: NUMBER, node: "number 5 5\na\n", payload: hides, nothing: M, nothingNode: "undefined undefined undefined\na\n" },
+  { id: "H15", body: "const v = g(); const f = () => v; console.log(f() === undefined);", payloadPrelude: NUMBER, node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H16", body: "let v: void = undefined; v = g(); console.log(Boolean(v), v as undefined);", payloadPrelude: NUMBER, node: "true 5\na\n", payload: hides, nothing: M, nothingNode: "false undefined\na\n" },
+  { id: "H17", body: "class A { m(x: void) { console.log(typeof x); } } new A().m(g());", payloadPrelude: NUMBER, node: "number\na\n", payload: hides, nothing: M, nothingNode: "undefined\na\n" },
+  // A void call that cannot reach the function returning a number reads
+  // as Node does.
+  { id: "H18", body: "function h(): void {} const r = h(); console.log(r === undefined, h() as undefined, typeof h(), typeof g);", payloadPrelude: NUMBER, node: "true undefined undefined function\na\n", payload: M, nothing: M },
+  // Where a value is dropped at a void boundary: a function value's
+  // adapter, a dropped null, a rest-parameter adapter, a void function
+  // returning another's call, dynamic code's function, a function an
+  // array hands back.
+  { id: "H19", body: "console.log(g() === undefined);", payloadPrelude: "const n = () => 6;\nconst g: () => void = n;\n", node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H20", body: "console.log(g() === undefined);", payloadPrelude: "const g: () => void = () => null;\n", node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H21", body: "const v = g(); console.log(typeof v);", payloadPrelude: "const r = (...xs: number[]) => xs.length;\nconst g: () => void = r;\n", node: "number\na\n", payload: hides, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "H22", body: "console.log(g() === undefined);", payloadPrelude: "const g5: () => void = () => 5;\nfunction g(): void { return g5(); }\n", node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H23", body: "console.log(g() === undefined);", payloadPrelude: "const d: any = () => 5;\nconst g: () => void = d;\n", node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
+  { id: "H24", body: "console.log(g() === undefined);", payloadPrelude: "const fs: (() => void)[] = [];\nfs.push(() => 5);\nconst g = fs[0]!;\n", node: "false\na\n", payload: hides, nothing: M, nothingNode: "true\na\n" },
   // The program as a whole.
   {
     id: "P03",

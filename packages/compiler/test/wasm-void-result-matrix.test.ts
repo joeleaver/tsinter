@@ -9,13 +9,13 @@ import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import * as ad from "../src/frontend/ts7/adapter.js";
 import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
-import { buildVoidHides, buildVoidMode } from "../src/frontend/lowering/thenables/void-mode.js";
+import { buildVoidMode } from "../src/frontend/lowering/thenables/void-mode.js";
 import { verifyVoidResults } from "../src/frontend/lowering/thenables/void-verify.js";
 import type { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { F64, type IrExpr, type IrFunction, type IrType, UNDEFINED_T, VOID, VOID_RESULT } from "../src/ir/nodes.js";
 import { options7 } from "./ts7/harness.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
-import { type MatrixRow, NOTHING, NUMBER, type Outcome, PAYLOAD, programOf, ROWS } from "./void-result-rows.js";
+import { type MatrixRow, NOTHING, type Outcome, PAYLOAD, programOf, ROWS } from "./void-result-rows.js";
 
 const lanes = scratchDir("void-result-matrix");
 const LANES = ["wasm", "wasm-native"] as const;
@@ -76,18 +76,6 @@ describe("the void-mode gate", () => {
     ["a kept call typed undefined (U07)", `${pre}const h = g as () => undefined; const x = h(); console.log(x === undefined);`, true],
   ])("%s", (_, src, on) => {
     expect(modeOf(src)).toBe(on);
-  });
-
-  // Whether a void call may hide a value the given union has no place for.
-  test.each<[string, string, boolean]>([
-    ["a function returning a number", `${NUMBER}console.log(g());`, true],
-    ["only promises, and a promise's executor (PAYLOAD)", `${pre}console.log(g());`, false],
-    ["a library's callback returning a number", `${pre}[1].forEach((x) => x * 2);`, false],
-    ["a function handed to a library that may give it back", `${pre}const fs: (() => void)[] = []; fs.push(() => 5);`, true],
-    ["a function returning unknown", `${pre}const k = (x: unknown): unknown => x;`, true],
-    ["a thenable object", `${pre}const k = () => ({ then(r: () => void) { r(); } });`, false],
-  ])("hides: %s", (_, src, hides) => {
-    expect(scan(src, buildVoidHides)).toBe(hides);
   });
 });
 

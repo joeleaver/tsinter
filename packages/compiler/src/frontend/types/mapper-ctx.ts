@@ -147,8 +147,4 @@ export interface TypeMapperCtx {
   /** Whether the program uses a `() => void` call's value as a value
    * (lowering/thenables/void-mode.ts): its void mode. */
   voidMode?: boolean;
-  /** In void mode, whether a `() => void` call may hide a value the given
-   * union has no place for (a number, a string, an object that is no
-   * thenable): void-mode.ts `buildVoidHides`. */
-  voidHides?: boolean;
 }

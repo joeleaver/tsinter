@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
-import { unitEffects } from "../unit-values.js";
+import { droppedUnit } from "../thenables/void-hides.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { THIS_BINDING, lexThisEntry, newFnCtx } from "../fn-ctx.js";
@@ -385,7 +385,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             // RESOLVED with p, so it adopts p (Lowerer.adoptPromise) —
             // dropping the value would settle before p does.
             if (isAsync && value.type.kind === "promise") value = L.adoptPromise(value);
-            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : isUnitType(value.type) ? unitEffects(value, locOf(node.body!)) : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
+            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : isUnitType(value.type) ? droppedUnit(L, value, locOf(node.body!)) : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
           }
         } else {
           let value = ownResult(L, bodyExpr, L.lowerExpr(bodyExpr), bodyReturn);

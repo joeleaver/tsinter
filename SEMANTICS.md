@@ -8298,14 +8298,19 @@ the object there; so does a read of `v!`, which TypeScript types `never`, whatev
 String concatenation of such a value (`v + ""`) is refused at compile time by name (SC1090). A `void`
 variable that only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a
 `null`. A void function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over
-the promise it returned, and stops by name when it returned nothing. Where some function in the program
-returns a value that is no promise or thenable (a number, a string, another object, an `unknown`, `any` or
-type-parameter result; a callback passed straight to a library function for a function-typed parameter,
-such as `forEach`'s or a promise executor, does not count), a void call may hide that value, which is not
-kept (#686). There, reading a `void`-typed call's value on the spot (printed, in a template, `String()`,
-`typeof`, a comparison, `Object.is`, a cast) and `??` on any void value are refused at compile time by name
-(SC1090), as they were before void mode; a hidden value read later through a variable or an `unknown`
-reads as undefined (#686). A void function that returned a promise
+the promise it returned, and stops by name when it returned nothing. A void function may also return a
+value that is no promise or thenable (a number, a string, a boolean, `null`, another object, a dynamic
+value, a generator's iterator), which is not kept (#686). Where a void call whose value the program keeps
+may reach such a function (followed, after lowering, through direct calls, calls through a function value
+of the same arity, methods of the same name, and the adapters and returns where a value is dropped at a
+void type; any function value dynamic code hands in counts), every read of a void value as a value is
+refused at compile time by name (SC1090, with a hint), whatever the value came from: a call, a variable,
+a `void` parameter of a function, constructor or method, a capture, a branch. A read is printing it,
+a template, `String()`, `typeof`, a comparison, `Object.is`, `??`, a truthiness test or a cast. A program
+where no kept void call can reach such a function reads its void values as Node does
+(`function h(): void {} const r = h(); r === undefined` is `true`). Not covered (#686): a hidden value
+that crosses into `unknown` or `any` (`const x: unknown = g()`) reads as undefined there, where Node
+gives the returned value. (Rows H01–H24 in `wasm-void-result-matrix.test.ts`.) A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
 in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
 variable or parameter, and a dynamic object: a `then` deleted before then is not called. The same
@@ -8335,9 +8340,9 @@ elements, and a tuple or record seen through a wider type (`(number | void)[]`, 
 also narrowed in a branch), even where no `then` is ever added. In a program that drops no such result,
 tsinter reads every such value as undefined, and nothing is refused: `function h(): void {} const q = h() as undefined`
 builds and prints `undefined`, and so does `undefined as void as undefined` anywhere. A void function that returns a primitive or a
-plain object rather than a promise is read as undefined too, with or without a cast, where Node gives
-the returned value (`const g2: () => void = () => 5; console.log(g2() as undefined)` prints `undefined`
-where Node prints `5`); that is #686, outside this guard. Not covered, and
+plain object rather than a promise is the void-mode refusal above, not this guard's
+(`const g2: () => void = () => 5; console.log(g2() as undefined)` is refused, where Node prints `5`);
+a hidden value read through `unknown` or `any` reads as undefined (#686). Not covered, and
 able to give a wrong answer (#806, https://github.com/joeleaver/tsinter/issues/806): a narrowed read
 through a string-key index (`o['r']`, `o[k]`), whose declared type the guard does not look up, and a cast
 of a whole object, array or tuple holding the result (`{ r: g() } as { r: undefined }`,

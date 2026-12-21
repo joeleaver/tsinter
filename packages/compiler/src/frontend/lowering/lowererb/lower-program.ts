@@ -20,6 +20,7 @@ import { voidResultsPass } from "../thenables/void-results.js";
 import { voidModeOn } from "../thenables/void-narrow.js";
 import { verifyVoidResults } from "../thenables/void-verify.js";
 import { eraseVoidResults } from "../thenables/void-erase.js";
+import { refuseHiddenReads } from "../thenables/void-hides.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -156,11 +157,14 @@ export const lwLowerProgramPart = {
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
-    // S083: in void mode, every voidResult read is a taught one; then it is
-    // the given union (thenables/void-verify.ts, void-erase.ts).
+    // S083: in void mode, every voidResult read is a taught one, and no
+    // observer reads one where a kept void call may hide a value; then it
+    // is the given union (thenables/void-verify.ts, void-hides.ts,
+    // void-erase.ts).
     if (voidModeOn(this)) {
       const lowered = [...functions, ...this.liftedFns, ...this.implicitFns];
       verifyVoidResults(this, lowered);
+      refuseHiddenReads(this, lowered);
       eraseVoidResults(this, [lowered, this.globalsList, this.shapes.shapes, this.unions.unions]);
     }
     // S083: what a `() => void` function really returned, where a promise

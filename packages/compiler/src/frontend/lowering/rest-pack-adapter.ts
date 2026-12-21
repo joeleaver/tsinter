@@ -113,8 +113,12 @@ export function restPackAdapter(
   };
   let body: IrStmt[];
   if (toT.ret.kind === "void") {
+    // (In void mode, what the function returned is what the adapter gives,
+    // as fn-adapters.ts marks it: thenables/void-hides.ts asks whether the
+    // given union has a place for it.)
+    const gives = L.typeCtx.voidMode === true && fromT.ret.kind !== "void";
     body = [
-      { kind: "exprStmt", expr: call, loc },
+      { kind: "exprStmt", expr: call, ...(gives ? { gives } : {}), loc },
       { kind: "return", value: null, loc },
     ];
   } else {
