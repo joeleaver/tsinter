@@ -6,7 +6,7 @@ import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { shapeHasIteratorSlot } from "../../ir/nodes.js";
 import { BUILDER, isScalar, KEYS, tkey, UNKNOWN } from "./width-copy-tables.js";
 import type { Binding, Site, UseSite, WidthCx } from "./width-cx.js";
-import { orderNotedValue } from "./fresh-literal-keys.js";
+import { orderNoted } from "./fresh-literal-keys.js";
 import { reachType } from "./width-reach.js";
 import { bkey, hasRef, rootOf } from "./width-uses.js";
 import { constClosureCallee } from "./width-fresh-callee.js";
@@ -117,7 +117,7 @@ export function fresh(cx: WidthCx, e: IrExpr | undefined): boolean {
   if (!e) return false;
   if (e.kind === "recordLit" || e.kind === "arrayLit") return true;
   // S125-J: GH #132's order note answers the literal it notes.
-  const noted = orderNotedValue(e);
+  const noted = orderNoted(e);
   if (noted !== null) return fresh(cx, noted);
   // An array a typed-array method builds (bytes hold numbers, never an
   // existing array).
@@ -155,14 +155,13 @@ export function deepFresh(cx: WidthCx, e: IrExpr | undefined): boolean {
     case "call": {
       if (/^%(union|nullish)\.retag\.\d+$/.test(e.callee) && e.args.length === 1) return deepFresh(cx, e.args[0]);
       // (GH #132's order note answers the literal it notes.)
-      const noted = orderNotedValue(e);
+      const noted = orderNoted(e);
       return noted !== null ? deepFresh(cx, noted) : isScalar(e.type);
     }
     case "arrayLit":
       return !(e.spreads?.length) && e.elems.every((x) => deepFresh(cx, x));
     case "recordLit":
-      // (a dropped entry is evaluated, and held by nothing)
-      return e.fields.every((f) => f.drop === true || deepFresh(cx, f.value));
+      return e.fields.every((f) => deepFresh(cx, f.value));
     default:
       // S125-J (M2): a scalar (`label` read from a string binding) holds
       // no reference, so nothing else can reach it through the literal.

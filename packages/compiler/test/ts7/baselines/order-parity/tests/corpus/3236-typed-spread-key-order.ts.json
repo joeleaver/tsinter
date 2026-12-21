@@ -1,6 +1,0 @@
-{
- "order": [
-  "<repo>/tests/corpus/3236-typed-spread-key-order.ts"
- ],
- "diags": []
-}

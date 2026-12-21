@@ -50,7 +50,6 @@ import { esFuncNameOf } from "../fn-names.js";
 import { flagProvableBuffer } from "../bytes-view-mark.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
-import { ownResult } from "../island-views/forwarded.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -400,7 +399,7 @@ export const lwExpectingPart = {
    * nothing evaluates; unit-typed non-literals keep the fences. */
   lowerReturnValue(node: ts.Expression): IrExpr | null {
     const expected = this.ctx.returnType;
-    const e = ownResult(this, node, this.lowerExpr(node), expected);
+    const e = this.lowerExpr(node);
     if (expected.kind === "void" && e.kind === "unitLit") return null;
     const delegated = this.resolvedByThenable(node, e);
     if (delegated !== null) return delegated;

@@ -48,7 +48,6 @@ import {
   type IrType,
   type SrcLoc,
 } from "../../../ir/nodes.js";
-import { plainFieldPresent } from "../exprs/holes.js";
 import { type Field, isUndef, not, getF } from "./ir.js";
 
 /** Can this field type be asked "do you hold undefined"? */
@@ -89,21 +88,17 @@ export function orderFields(shape: IrRecordShape): Field[] {
 export const declaredFields = orderFields;
 
 /** The fast path's presence of `f` on `o` (the S091 key rule), or null for
- * an always-present field. A required field may lack its key only where a
- * checked dynamic value did (SEMANTICS.md S119 (i)), which the module's
- * flags answer. */
+ * an always-present (required) field. */
 export function fastPresent(f: Field, o: IrExpr, shapeId: string, loc: SrcLoc): IrExpr | null {
-  if (f.optional !== true) return plainFieldPresent(getF(o, shapeId, f, loc), loc);
+  if (f.optional !== true) return null;
   if (!testable(f.type)) return { kind: "boolLit", value: false, type: BOOL, loc };
   return not(undefTest(getF(o, shapeId, f, loc), loc), loc);
 }
 
-/** The interned helper `key` names, built once: `%ord.<n>`, or
- * `<family>.<n>` for one the copy judgements must tell from those. */
-export function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], locals: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[], family = "%ord"): string {
+export function lift(L: Lowerer, key: string, params: { id: string; type: IrType }[], locals: { id: string; type: IrType }[], retT: IrType, loc: SrcLoc, build: () => IrStmt[]): string {
   const hit = L.retagHelpers.get(key);
   if (hit !== undefined) return hit;
-  const name = `${family}.${L.retagHelpers.size}`;
+  const name = `%ord.${L.retagHelpers.size}`;
   L.retagHelpers.set(key, name);
   L.liftedFns.push({
     name,
