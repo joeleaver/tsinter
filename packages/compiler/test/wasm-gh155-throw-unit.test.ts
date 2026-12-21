@@ -323,6 +323,47 @@ take((console.log("arg"), null));
 Promise.reject((console.log("r"), undefined)).catch((e) => console.log("rej", e));
 console.log("end");`,
   },
+  {
+    id: "GH163-06 (f(), unit) tested for truthiness: !, !!, a ternary, if, while, do-while and for conditions run f, then read false",
+    src: `function L(s: string): void { console.log(s); }
+console.log(!(L("not"), undefined));
+console.log(!!(L("nn"), null));
+console.log((L("c"), null) ? "T" : "F");
+console.log((L("n1"), (L("n2"), undefined)) ? 1 : 2);
+if ((L("if"), undefined)) {} else console.log("else");
+while ((L("wh"), null)) {}
+let i = 0;
+do { i++; } while ((L("dw"), undefined));
+for (; (L("for"), null);) {}
+console.log("i", i);`,
+  },
+  {
+    id: "GH163-07 (f(), unit) stored under an unknown-valued index signature, computed and literal keys, nested",
+    src: `function L(s: string): void { console.log(s); }
+const r: Record<string, unknown> = {};
+const k = "x";
+r[k] = (L("rk"), undefined);
+r["y"] = (L("ry"), null);
+r[k + "z"] = (L("r1"), (L("r2"), undefined));
+console.log(Object.keys(r), JSON.stringify(r), r.x, r.y);`,
+  },
+  {
+    id: "GH163-08 nested (f(), (g(), unit)) operands of === and !== run every operand, in order",
+    src: `function L(s: string): void { console.log(s); }
+console.log((L("f"), (L("g"), null)) === null);
+console.log((L("h"), undefined) === (L("i"), (L("j"), undefined)));
+console.log((L("k"), (L("l"), null)) !== undefined);`,
+  },
+  {
+    id: "GH163-09 JavaScript: a comma expression ending in an absent key's read, nested, under ??, and a unit in a condition",
+    entry: "main.js",
+    src: `function L(s) { console.log(s); }
+const o = {};
+console.log((L("q1"), o.w) ?? "d1");
+console.log((L("q2"), (L("q3"), o.w)) ?? "d2");
+if ((L("if"), null)) console.log("then"); else console.log("else");
+const r = {}; r["a"] = (L("ja"), undefined); console.log(Object.keys(r));`,
+  },
 ];
 
 /* GH #683: a typed value that is thrown keeps its contents

@@ -25,6 +25,7 @@ import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "../fn-box-facts.js";
 import { esFuncNameOf } from "../fn-names.js";
 import { regexCrossingChecked } from "../regex/crossing.js";
 import { crossesGivingThenable } from "../thenables/island.js";
+import { unitEffects } from "../unit-values.js";
 
 /** Marshal a static value into the island (--dynamic): primitives by
    * value, JSON-safe composites as a deep copy (the documented aliasing
@@ -122,11 +123,13 @@ import { crossesGivingThenable } from "../thenables/island.js";
 
   export function jsvalIn(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     if (e.type.kind === "jsval") return e;
-    // Bare unit literals (`undefined` / `null` in an 'any' slot): the
-    // engine's own units — unit-typed expressions are literals (units have
-    // no other producers), so dropping the operand loses nothing.
+    // Unit values (`undefined` / `null` in an 'any' slot): the engine's own
+    // units, after the value's effects (a comma expression ending in one,
+    // `(f(), undefined)`, GH #163); a literal has none.
     if (isUnitType(e.type)) {
-      return { kind: "jsOp", op: e.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: e.loc };
+      const unit: IrExpr = { kind: "jsOp", op: e.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: e.loc };
+      const effects = unitEffects(e, e.loc);
+      return effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: JSVAL, loc: e.loc };
     }
     // The one-world lanes without the engine: a function crosses as the
     // checked-dynamic box (named, one box per closure identity — what an

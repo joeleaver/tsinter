@@ -21,7 +21,7 @@ import {
   typeKey,
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
-import { unitEffects } from "../unit-values.js";
+import { isUnitSeq, sinkIntoUnitSeq, unitEffects, unitLitOf } from "../unit-values.js";
 import { isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../../types/type-queries.js";
 import {
   exitIsConsumedCopy,
@@ -334,10 +334,15 @@ export const lwExpectingPart = {
   intoIndexValueSlot(this: Lowerer, value: IrExpr, indexValue: IrType, node: ts.Node): IrExpr {
     if (indexValue.kind !== "dyn") return this.coerceInto(node, value, indexValue);
     if (value.type.kind === "dyn") return value;
-    // Bare `undefined`/`null` literals store the dyn unit values (JS keeps
-    // the key; JSON.stringify drops an undefined-valued one, like Node).
+    // `undefined`/`null` literals store the dyn unit values (JS keeps the
+    // key; JSON.stringify drops an undefined-valued one, like Node); one
+    // reached through a comma expression (`(f(), undefined)`, GH #163)
+    // stores it after the sequence's statements.
     if (value.kind === "unitLit") {
       return { kind: "dynFrom", value, type: DYN, loc: value.loc };
+    }
+    if (isUnitSeq(value) && unitLitOf(value) !== null) {
+      return sinkIntoUnitSeq(value, (unit) => ({ kind: "dynFrom", value: unit, type: DYN, loc: unit.loc }));
     }
     // An ISLAND ('any') value: the by-reference jsval→dyn wrap — the same
     // edge coerceToExpected converts (dyn slots accept engine values).

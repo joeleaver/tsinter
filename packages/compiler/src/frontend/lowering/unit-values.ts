@@ -12,7 +12,8 @@
  *    it for every union, `unknown` and `any` slot);
  *  - run it for its effects alone: the statements, without the literal
  *    (unitEffects — throw, Promise.reject, a return into a void channel,
- *    a void concise body, a console argument). */
+ *    a void concise body, a console argument, a truthiness test, which
+ *    folds to false after them). */
 import { isUnitType, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 
 /** `e` is a unit-typed seqExpr: statements, then (possibly nested) a unit. */
@@ -25,6 +26,14 @@ export function isUnitSeq(e: IrExpr): e is Extract<IrExpr, { kind: "seqExpr" }> 
 export function sinkIntoUnitSeq(e: Extract<IrExpr, { kind: "seqExpr" }>, wrap: (unit: IrExpr) => IrExpr): IrExpr {
   const result = isUnitSeq(e.result) ? sinkIntoUnitSeq(e.result, wrap) : wrap(e.result);
   return { ...e, result, type: result.type };
+}
+
+/** The unit literal `e` ends in — `e` itself, or the innermost result of a
+ * (possibly nested) unit sequence — or null when it ends in some other
+ * unit-typed value. */
+export function unitLitOf(e: IrExpr): Extract<IrExpr, { kind: "unitLit" }> | null {
+  if (e.kind === "unitLit") return e;
+  return isUnitSeq(e) ? unitLitOf(e.result) : null;
 }
 
 /** The statements that evaluate unit-typed `e` for its effects: none for a
