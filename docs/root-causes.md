@@ -1,6 +1,6 @@
 # Root causes behind the open bugs (survey, 2026-12-17)
 
-Status: **a survey for Joe's review.** It is not binding until Joe agrees. It feeds
+Status: **a survey.** The roadmap built on it was approved by Joe on 2026-12-21. It feeds
 [roadmap.md](./roadmap.md), which orders the designs proposed here.
 
 Sources:
