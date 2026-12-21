@@ -11174,7 +11174,14 @@ own error path where Node runs on:
   undefined (`null is not representable in a '…' slot`, `a 'number' value
   is not representable in the target union`: a plain slot has no null, and
   a lying cast's value has no arm; `!` and `as` let undefined through on
-  the wasm and wasm-native lanes, S119, and `e!.m` / `e![0]` throw Node's
+  the wasm and wasm-native lanes, S119; `x!` lets null through too, into a
+  slot whose type is a union with a null member (an argument, a variable, a
+  field, an element, a return, the other side of `===`), and stops in every
+  other use: a plain, `unknown` or `any` slot, `console.log(x!)`,
+  `JSON.stringify(x!)`, a condition, `!`, `??`, `||`, an arm of a
+  conditional whose arms are all of the plain type. A read the checker
+  narrowed by the store stops too, as a narrowed value holding another
+  member, below: `y = x!; console.log(y)`. `e!.m` / `e![0]` throw Node's
   `Cannot read properties of null (reading 'm')` themselves), an
   empty-array reshape whose source is not empty, and a call through a function-typed slot the checker
   admitted but this build cannot lower (`… the call has no exact lowering`);
@@ -11528,8 +11535,30 @@ pushes onto the array its function adapter copies on every call (a caller
 holding an earlier copy would not see the push; the refusal is pinned in the
 test file below).
 
-Spreads, `Object.assign` and `structuredClone` copy in JavaScript too and
-are not affected. **Rationale:** sharing needs one representation for both
+This pass judges the copies it makes. Other places build a record anew
+where JavaScript hands over an object it has, and nothing here judges
+them: a class value in a record slot (`const r: { x: number } = C`) is a
+record built of the class's statics (GH #670), so `r === C` and a write to
+either side can give a wrong answer; `process.env`, `match.groups` and an
+argument passed through an EventEmitter's `emit` come out as a new record
+each time (GH #706).
+
+So `===` between two different union types compares a record arm
+only when every source of that record type in the program is on a closed
+list of nodes known to hand over the reference
+(frontend/lowering/across-records.ts): reads and writes of locals, fields,
+array, Map and Set elements, calls of the program's own functions, the
+program's own object literals, and a few more. Anything else that could
+produce such a record (a node, method or statement not on the list, a
+record literal the compiler made, a dynamic value checked into a type that
+holds it, a function only the runtime can call with one) refuses that
+comparison by name (SC1090). The refusal for the three sources above goes
+away with GH #706.
+
+The width pass leaves spreads, `Object.assign` and `structuredClone`
+alone: they copy in JavaScript too. (A comparison across unions still
+refuses a `structuredClone`, or an `Object.assign` with a fresh target,
+as a source off the list.) **Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed

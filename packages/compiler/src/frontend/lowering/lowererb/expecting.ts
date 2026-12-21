@@ -39,6 +39,7 @@ import { classUnionInto } from "../lower-class-unions.js";
 import { captureAssignValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
+import { intoNullSlot } from "../exprs/non-null.js";
 import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
@@ -50,6 +51,8 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
+    const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));
+    if (asserted !== null) return asserted;
     // A match result or matchAll's iterator shared with dynamic code
     // (GH #656, regex/match-crossing.ts): a printed one does not count.
     let e = (expected.kind === "jsval" || expected.kind === "dyn") && ts.isExpression(node)

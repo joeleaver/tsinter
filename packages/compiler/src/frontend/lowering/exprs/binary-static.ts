@@ -9,7 +9,6 @@ import {
   F64,
   IrExpr,
   IrStmt,
-  IrType,
   STRING,
   SrcLoc,
   typeEquals,
@@ -20,6 +19,7 @@ import { lowerLooseNullCompare } from "./comparisons.js";
 import { evaluateArgsFirst, afterArgs } from "./operands.js";
 import { ensureConcatString } from "./to-string.js";
 import { undefPlusGuard } from "./undef-values.js";
+import { lowerUnionEquality } from "./union-equality.js";
 
 // `==` / `!=`: the loose null compare, then same-kind loose equality
 // (which IS strict equality); mixed kinds refuse.
@@ -144,29 +144,9 @@ export function lowerStaticBinary(
       const unitTest = L.lowerUnitComparison(left, right, negated, loc);
       if (unitTest) return unitTest;
       if (left.type.kind === "union" || right.type.kind === "union") {
-        // JS strict equality of the ARM values, per union tag (a
-        // per-union helper): equal tags compare payloads (f64 ==, string
-        // bytes, bool ==, ref-arm POINTER identity), different tags are
-        // never equal. Two shapes lower: same union on both sides, and
-        // union vs plain arm value (`u === "text"` where the checker
-        // didn't narrow) — the plain side wraps into the union, which
-        // preserves payload identity. Different unions (tsc admits
-        // partially-overlapping ones) still need narrowing first.
-        const ut = left.type.kind === "union" ? left.type : (right.type as IrType & { kind: "union" });
-        const bothUnion = left.type.kind === "union" && right.type.kind === "union";
-        const sameUnion = bothUnion && typeEquals(left.type, right.type);
-        if ((sameUnion || !bothUnion) && L.eqComparableUnion(ut.unionId)) {
-          return {
-            kind: "unionEq",
-            unionId: ut.unionId,
-            negated,
-            sameValue: false,
-            left: L.coerceInto(expr.left, left, ut),
-            right: L.coerceInto(expr.right, right, ut),
-            type: BOOL,
-            loc,
-          };
-        }
+        // JS strict equality of the ARM values (union-equality.ts).
+        const equal = lowerUnionEquality(L, [expr.left, left], [expr.right, right], negated, loc);
+        if (equal !== null) return equal;
         L.unsupported(
           "SC1090",
           expr,
