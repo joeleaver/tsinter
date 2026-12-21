@@ -1,5 +1,6 @@
 /* Optional chains (`a?.b`, `a?.[k]`, `a?.()`). */
 import * as ts from "../../ts7/adapter.js";
+import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
@@ -9,7 +10,7 @@ import { valueCallArgs } from "../calls/call-value.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
-   * lowers once; when it is a unit-armed union with ONE non-unit arm, the
+   * lowers once; when it is a unit-armed union, the
    * member/call lowers exactly as its non-optional spelling would — the
    * receiver node reads back as the chain's bound narrowed value
    * (chainRecv) and types as its non-nullish type — and the whole thing
@@ -21,8 +22,8 @@ import { valueCallArgs } from "../calls/call-value.js";
    * ??'s fold). Multi-step TAILS (`a?.b.c`, `x?.trim().toLowerCase()`)
    * short-circuit whole: the guarded member step is the chain's dot and
    * every later step lowers inside the guard, checker-narrowed non-nullish
-   * (see chainTailDot); sub-union receivers are fenced with rewrite
-   * hints.
+   * (see chainTailDot). A receiver with several non-unit arms binds as
+   * its whole union, the unit arms proved away by the guard.
    *
    * Lowering the tail inside the guard is also what keeps the chain's
    * undefined apart from a link's own: the body never sees the first, so a
@@ -124,11 +125,15 @@ import { valueCallArgs } from "../calls/call-value.js";
  * link's own, which throws, and nothing in the value tells them apart: the
  * read must be lowered as the chain's tail (lowerOptionalChain). A read of
  * a dynamic value whose tail lowerDynChainTail does not take answers
- * undefined for undefined instead. False inside the guard of a chain being
- * lowered, whose test has passed. */
+ * undefined for undefined instead. A chain being lowered marks its own
+ * step handled; the receiver it binds needs no test of its own here: the
+ * guard proved it non-nullish, whether it binds as its one non-unit arm,
+ * as a whole union of several, or as a dynamic value. */
 export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
   let cur: ts.Expression = recv;
   for (;;) {
+    // A chain's bound receiver (`g?.()` in `g?.()?.tag`) is a leaf: the
+    // guard proved it non-nullish, even when it binds as a whole union.
     if (L.chainRecvByNode.has(cur)) return false;
     if (ts.isNonNullExpression(cur)) {
       cur = cur.expression;
@@ -202,7 +207,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       dotNode = tail;
       recvNode = tail.expression;
     }
-    const receiver = L.lowerExpr(recvNode);
+    const receiver = lowerReceiver(L, recvNode);
     if (receiver.type.kind === "dyn") {
       // `pkg?.name` / `pkg?.scripts?.[k]` on a JSON.parse result: dyn
       // represents undefined directly, so the chain step IS the keyed
@@ -383,14 +388,15 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       }
     }
     const rest = def.arms.filter((a) => !isUnitType(a));
-    if (rest.length !== 1) {
-      L.unsupported(
-        "SC1090",
-        expr,
-        `'?.' on '${L.fmt(receiver.type)}' (the guarded receiver is a sub-union; check a discriminant field first)`,
-      );
+    if (rest.length === 0) {
+      L.unsupported("SC1090", expr, `'?.' on '${L.fmt(receiver.type)}' (the receiver is always null or undefined)`);
     }
-    const narrowed = rest[0]!;
+    // Several non-unit arms (`u?.v` on `A | B | undefined`): the guard binds
+    // the whole union, as control-flow narrowing to a sub-union does (a
+    // sub-union keeps its declaration's tags, exprs/narrowing.ts). The body
+    // reads it as a union receiver; the unit arms it would throw on are the
+    // ones the guard proved away.
+    const narrowed = rest.length === 1 ? rest[0]! : receiver.type;
     const id = `chain.${L.chainCounter++}`;
     const recvRef: IrExpr = { kind: "chainRecv", id, type: narrowed, loc: locOf(recvNode) };
 

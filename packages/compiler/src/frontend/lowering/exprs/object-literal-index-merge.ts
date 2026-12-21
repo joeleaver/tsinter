@@ -4,6 +4,7 @@ import { provenComputedKey } from "./computed-member.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
+  BOOL,
   IrExpr,
   IrType,
   STRING,
@@ -12,9 +13,11 @@ import {
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
-import { IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
+import { indexMergeArgs, IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
+import { noteSpreadRead } from "../record-order/live.js";
 import { propNameText } from "./object-literal-keys.js";
 import { fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
+import { droppableStatic } from "./operands.js";
 import { undefinedAsText } from "./undef-values.js";
 
 /** A record shape with an index signature: the merge path's target. */
@@ -58,6 +61,8 @@ export function lowerIndexSignatureMergeLiteral(
           );
         }
         const csProp = cs.props[0]!;
+        const when = L.declareHiddenLocal("%spreadIf", BOOL);
+        const held: IrExpr = { kind: "varRef", localId: when.id, type: BOOL, loc: locOf(prop) };
         const cond = L.lowerCondition(cs.cond);
         const vNode: ts.Node = ts.isPropertyAssignment(csProp) ? csProp.initializer : csProp;
         const v = L.intoIndexValueSlot(
@@ -66,13 +71,20 @@ export function lowerIndexSignatureMergeLiteral(
           vNode,
         );
         contributors.push({
-          kind: "field",
+          kind: "condField",
           name: csProp.name.text,
+          when: {
+            kind: "seqExpr",
+            stmts: [{ kind: "varDecl", localId: when.id, init: cs.whenTrue ? cond : { kind: "unary", op: "!", operand: cond, type: BOOL, loc: locOf(prop) }, loc: locOf(prop) }],
+            result: held,
+            type: BOOL,
+            loc: locOf(prop),
+          },
           value: {
             kind: "ternary",
-            cond,
-            then: cs.whenTrue ? v : absent,
-            else_: cs.whenTrue ? absent : v,
+            cond: held,
+            then: v,
+            else_: absent,
             type: shape.indexValue,
             loc: locOf(prop),
           },
@@ -88,6 +100,7 @@ export function lowerIndexSignatureMergeLiteral(
         );
       }
       fenceAccessorSpreadSource(L, prop, L.shapes.get(src.type.shapeId));
+      noteSpreadRead(L, src.type);
       contributors.push({ kind: "spread", shapeId: src.type.shapeId, value: src });
       continue;
     }
@@ -131,6 +144,7 @@ export function lowerIndexSignatureMergeLiteral(
     break;
   }
   if (mergeable) {
+    spreadsCopyInPlace(L, type, contributors);
     const helper = lowerIndexMergeHelper(L, type.shapeId, contributors, loc);
     if (helper === null) {
       L.unsupported(
@@ -142,10 +156,28 @@ export function lowerIndexSignatureMergeLiteral(
     return {
       kind: "call",
       callee: helper,
-      args: contributors.flatMap((c) => (c.kind === "keyedField" ? [c.key, c.value] : [c.value])),
+      args: indexMergeArgs(contributors),
       type,
       loc,
     };
   }
   return undefined;
+}
+
+/** JavaScript copies a spread's keys before it evaluates the members after
+ * it, and the merge helper reads its sources once every argument is
+ * evaluated. So a spread that a later member's own code could write to
+ * (`{ ...m, k: (m.x = 1) }`, `{ ...m, k: f() }`) is copied where it stands,
+ * by a merge of its own. */
+function spreadsCopyInPlace(L: Lowerer, type: IrType & { kind: "record" }, contributors: IndexMergeContributor[]): void {
+  let inert = true;
+  for (let i = contributors.length - 1; i >= 0; i--) {
+    const c = contributors[i]!;
+    if (c.kind === "spread" && !inert) {
+      const copy = lowerIndexMergeHelper(L, type.shapeId, [c], c.value.loc);
+      // (null: a source the whole literal refuses by name just after)
+      if (copy !== null) contributors[i] = { kind: "spread", shapeId: type.shapeId, value: { kind: "call", callee: copy, args: [c.value], type, loc: c.value.loc } };
+    }
+    inert = inert && indexMergeArgs([c]).every(droppableStatic);
+  }
 }

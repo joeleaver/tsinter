@@ -19,7 +19,6 @@ import {
   VOID,
   shapeHasAccessorSlots,
   typeEquals,
-  typeKey,
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { THIS_BINDING } from "../fn-ctx.js";
@@ -33,6 +32,7 @@ import { pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
+import { undefKeyGuard, undefKeyThrow } from "./undef-guards.js";
 
 /** An element write's parts: the target `a[i]`, the node whose lowering is
  * the stored value (`right`), and the node the write's location comes from
@@ -478,8 +478,18 @@ function unprovenKeyWrite(
   const k = bind("%rkk", key);
   const v = bind("%rkv", value);
   const other = otherKeyWrite(L, o, shape, keyText(L, k, keyNode, loc), v, [name], loc, (field, value) => store(o, field, value));
-  body.push({ kind: "if", cond: keyIs(k, name, loc), then: [same(o, v)], else_: [other], loc });
+  body.push(...keyWriteGuard(L, obj, o, k, loc), { kind: "if", cond: keyIs(k, name, loc), then: [same(o, v)], else_: [other], loc });
   return { kind: "block", body, loc };
+}
+
+/** The receiver test of a write by a key its type may not name
+ * (SEMANTICS.md S162), after the receiver, the key and the value
+ * evaluated: where `obj` (held in `o`) may hold its slot's undefined,
+ * Node's TypeError naming the key `k`, before the key meets a field. `this` never holds it. */
+export function keyWriteGuard(L: Lowerer, obj: IrExpr, o: IrExpr, k: IrExpr, loc: SrcLoc): IrStmt[] {
+  if (!mayHoldSlotUndef(obj) || (obj.kind === "varRef" && obj.localId === L.bindingIn(L.ctx, THIS_BINDING)?.id)) return [];
+  // (the shared helper spells the key: none of that code at each write)
+  return [undefKeyGuard(L, o, "set", k, loc, true)];
 }
 
 export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSet" }, receiverGuard: boolean): IrStmt {
@@ -540,37 +550,22 @@ export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
   if (write.kind === "arraySet") key = once(write.index);
   if (write.kind === "recordKeySet") key = once(write.key);
   const value = once(write.value);
-  const helperOf = (name: string, params: IrExpr[], message: IrExpr, paramTypes: IrType[]): string => {
+  let call: IrExpr;
+  const staticKey = write.kind === "recordSet" || write.kind === "fieldSet" ? write.field : key?.kind === "numLit" ? String(key.value) : key?.kind === "strLit" ? key.value : null;
+  if (staticKey !== null) {
+    const name = `undefset:${staticKey}`;
     let fn = L.retagHelpers.get(name);
     if (!fn) {
       fn = `%undef.set.${L.retagHelpers.size}`;
       L.retagHelpers.set(name, fn);
+      const message: IrExpr = { kind: "strLit", value: `Cannot set properties of undefined (setting '${staticKey}')`, type: STRING, loc };
       L.liftedFns.push({
-        name: fn,
-        params: paramTypes.map((t, i) => ({ localId: `k.${i}`, name: `k${i}`, type: t })),
-        returnType: VOID,
-        locals: paramTypes.map((t, i) => ({ id: `k.${i}`, name: `k${i}`, type: t, mutable: false })),
+        name: fn, params: [], returnType: VOID, locals: [], loc,
         body: [{ kind: "throw", value: { kind: "libCall", fn: "error.new", args: [message], type: { kind: "object", className: "%TypeError" }, loc }, loc }],
-        loc,
       });
     }
-    void params;
-    return fn;
-  };
-  const text = (s: string): IrExpr => ({ kind: "strLit", value: s, type: STRING, loc });
-  let call: IrExpr;
-  const staticKey = write.kind === "recordSet" || write.kind === "fieldSet" ? write.field : key?.kind === "numLit" ? String(key.value) : key?.kind === "strLit" ? key.value : null;
-  if (staticKey !== null) {
-    const fn = helperOf(`undefset:${staticKey}`, [], text(`Cannot set properties of undefined (setting '${staticKey}')`), []);
     call = { kind: "call", callee: fn, args: [], type: VOID, loc };
-  } else {
-    const t = key!.type;
-    const k: IrExpr = { kind: "varRef", localId: "k.0", type: t, loc };
-    const kText: IrExpr = t.kind === "string" ? k : { kind: "toString", operand: k, type: STRING, loc };
-    const msg: IrExpr = { kind: "strConcat", left: { kind: "strConcat", left: text("Cannot set properties of undefined (setting '"), right: kText, type: STRING, loc }, right: text("')"), type: STRING, loc };
-    const fn = helperOf(`undefsetk:${typeKey(t)}`, [k], msg, [t]);
-    call = { kind: "call", callee: fn, args: [key!], type: VOID, loc };
-  }
+  } else call = undefKeyThrow(L, "set", key!, loc);
   stmts.push({ kind: "if", cond: isUndefExpr(o, false, loc), then: [{ kind: "exprStmt", expr: call, loc }], else_: null, loc });
   if (write.kind === "arraySet") stmts.push({ ...write, arr: o, index: key!, value });
   else if (write.kind === "recordKeySet") stmts.push({ ...write, obj: o, key: key!, value });

@@ -12,6 +12,8 @@ import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
+import type { Code } from "../../code.js";
+import { emitRecordFieldGet, recordHasField } from "../record/fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -433,7 +435,8 @@ export const exprUnionsPart = {
           return;
         }
         const overClasses = this.classUnions && isClassUnion(def.arms);
-        const plan: { struct: number; rec: number; field: number }[] = [];
+        // `read`: [the arm's payload] → [the field].
+        const plan: { struct: number; read: (c: Code) => void }[] = [];
         for (let i = 0; i < def.arms.length; i++) {
           const armT = def.arms[i]!;
           if (overClasses && armT.kind === "object") {
@@ -443,7 +446,7 @@ export const exprUnionsPart = {
               code.unreachable();
               return;
             }
-            plan.push({ struct: st, rec: at.info.struct, field: at.index });
+            plan.push({ struct: st, read: (c) => c.structGet(at.info.struct, at.index) });
             continue;
           }
           if (armT.kind !== "record") {
@@ -458,9 +461,8 @@ export const exprUnionsPart = {
             code.unreachable();
             return;
           }
-          const field = info.fieldIndex.get(e.field);
-          if (field === undefined) throw new Error(`unionDisc field ${e.field} not on shape ${armT.shapeId}`);
-          plan.push({ struct: st, rec: info.struct, field });
+          if (!recordHasField(info, e.field)) throw new Error(`unionDisc field ${e.field} not on shape ${armT.shapeId}`);
+          plan.push({ struct: st, read: (c) => emitRecordFieldGet(c, info, e.field) });
         }
         const u = this.acquireScratch(this.unions.baseRef());
         this.walkExpr(e.value);
@@ -479,7 +481,7 @@ export const exprUnionsPart = {
           code.localGet(u);
           code.refCast(p.struct);
           code.structGet(p.struct, 1);
-          code.structGet(p.rec, p.field);
+          p.read(code);
           code.else_();
         }
         this.emitNoArmRead(e.value as WExpr, e.field);
@@ -511,7 +513,7 @@ export const exprUnionsPart = {
         const literal = e.key.kind === "strLit" ? e.key.value : null;
         type ArmPlan =
           | { kind: "null" }
-          | { kind: "read"; struct: number; rec: number; field: number; wrap: { tag: number; struct: number } | null }
+          | { kind: "read"; struct: number; read: (c: Code) => void; wrap: { tag: number; struct: number } | null }
           | { kind: "keyed"; struct: number; helper: number };
         const plan: ({ tag: number } & ArmPlan)[] = [];
         for (let i = 0; i < def.arms.length; i++) {
@@ -553,10 +555,10 @@ export const exprUnionsPart = {
             code.unreachable();
             return;
           }
-          const field = info.fieldIndex.get(declared.name);
-          if (field === undefined) throw new Error(`unionKeyGet field ${declared.name} not on shape ${armT.shapeId}`);
+          if (!recordHasField(info, declared.name)) throw new Error(`unionKeyGet field ${declared.name} not on shape ${armT.shapeId}`);
+          const read = (c: Code): void => emitRecordFieldGet(c, info, declared.name);
           if (typeEquals(declared.type, e.type)) {
-            plan.push({ tag: i, kind: "read", struct: st, rec: info.struct, field, wrap: null });
+            plan.push({ tag: i, kind: "read", struct: st, read, wrap: null });
             continue;
           }
           if (resultUnionId === null || isUnitType(declared.type)) {
@@ -569,7 +571,7 @@ export const exprUnionsPart = {
             code.unreachable();
             return;
           }
-          plan.push({ tag: i, kind: "read", struct: st, rec: info.struct, field, wrap: { tag: wtag, struct: wstruct } });
+          plan.push({ tag: i, kind: "read", struct: st, read, wrap: { tag: wtag, struct: wstruct } });
         }
         const u = this.acquireScratch(this.unions.baseRef());
         this.walkExpr(e.value);
@@ -603,7 +605,7 @@ export const exprUnionsPart = {
             code.localGet(u);
             code.refCast(p.struct);
             code.structGet(p.struct, 1);
-            code.structGet(p.rec, p.field);
+            p.read(code);
             if (p.wrap !== null) this.emitSlotBox(code, resultUnionId!, this.unionDef(resultUnionId!).arms, p.wrap.tag, p.wrap.struct);
           } else {
             code.localGet(u);

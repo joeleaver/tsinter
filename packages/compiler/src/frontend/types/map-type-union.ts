@@ -13,7 +13,7 @@ import {
 import { dynSubsumableUnionArm, isStdlibBufferPart } from "./blockers.js";
 import { isUninhabitedRecordArm } from "./generic-forms.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
-import { thenableSlotOf, thenableUnionArms } from "./thenable-slot.js";
+import { givenUnion, thenableSlotOf, thenableUnionArms } from "./thenable-slot.js";
 import { contextResolutions, bumpMapRecordBackRefs, mapType } from "./map-type.js";
 
 /** Unions: deduplicated arms, tagged and named recursive unions (a
@@ -122,7 +122,13 @@ export function mapUnionType(
         }
         byKey.set(typeKey(mapped), mapped);
       }
-      const arms = [...byKey.values()];
+      let arms = [...byKey.values()];
+      // `void | Promise<void>` in a program that keeps a `() => void`
+      // function's result in one: the given type, which has an arm for the
+      // object too (lowering/thenables/void-places.ts).
+      if (ctx.voidPlaces?.unions === true && arms.length === 2 && arms.some((a) => a.kind === "undefinedT") && arms.some((a) => a.kind === "promise" && a.inner.kind === "void")) {
+        arms = unions.get(givenUnion(ctx).unionId)!.arms.slice();
+      }
       const thenable = thenableUnionArms(ctx, arms);
       if (thenable !== undefined) {
         if (thenable === null || unions.recursivePending(widened)) return null;

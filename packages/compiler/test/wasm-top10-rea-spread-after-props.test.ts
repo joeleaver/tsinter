@@ -5,11 +5,9 @@
  * spread would overwrite earlier keys ("object spread after explicit
  * properties", 35 sites in rea's past-gate census). A spread whose source is
  * a known record sharing no field name with the explicit properties before
- * it overwrites nothing, so it now compiles when the record's type orders
- * its keys exactly as JS does (records print, serialize and list keys in
- * their TYPE's order; an unannotated `{ kind, ...proof }` types the
- * spread's keys first, so it keeps the refusal). An overlap keeps the
- * refusal too.
+ * it overwrites nothing, so it compiles, and its keys are listed in the order
+ * JS creates them whatever its type lists (GH #633). An overlap keeps the
+ * refusal.
  *
  * Exact rows equal Node (spawned at test time); the refused row pins the
  * named refusal. Both lanes. No third-party code. */
@@ -73,12 +71,11 @@ const ROWS: Row[] = [
       "console.log(a, b, JSON.stringify([a, b]), Object.keys(a), Object.keys(b));",
   },
   {
-    id: "REA-SPREADAFTER-05 an unannotated literal whose type orders the spread's keys first refuses by name",
+    id: "REA-SPREADAFTER-05 an unannotated literal lists the explicit key first (GH #633)",
     src:
       PROOF +
       'const r = { kind: "k", ...proof };\n' +
       "console.log(r);",
-    refused: /object spread after explicit properties/,
   },
   {
     id: "REA-SPREADAFTER-04 a spread overlapping an earlier explicit property still refuses",
@@ -89,17 +86,16 @@ const ROWS: Row[] = [
     refused: /object spread after explicit properties/,
   },
   {
-    id: "REA-SPREADAFTER-06 (review) a spread source's absent optional key written later refuses (JS puts it at the later position)",
+    id: "REA-SPREADAFTER-06 (review) a spread source's absent optional key written later takes the later position (GH #633)",
     src:
       "interface S { p?: number; q: number }\n" +
       "interface T { a: number; p: number; q: number }\n" +
       "const s: S = { q: 1 };\n" +
       "const t: T = { a: 0, ...s, p: 5 };\n" +
       "console.log(t, JSON.stringify(t), Object.keys(t));",
-    refused: /object spread after explicit properties/,
   },
   {
-    id: "REA-SPREADAFTER-07 (review) the same key added to the source after it was built refuses",
+    id: "REA-SPREADAFTER-07 (review) the same key added to the source after it was built keeps the source's place (GH #633)",
     src:
       "interface S { p?: number; q: number }\n" +
       "interface T { a: number; p: number; q: number }\n" +
@@ -107,10 +103,9 @@ const ROWS: Row[] = [
       "s.p = 2;\n" +
       "const t: T = { a: 0, ...s, p: 5 };\n" +
       "console.log(t, Object.keys(t));",
-    refused: /object spread after explicit properties/,
   },
   {
-    id: "REA-SPREADAFTER-08 (review) an optional key a later SPREAD writes refuses too",
+    id: "REA-SPREADAFTER-08 (review) an optional key a later SPREAD writes takes that spread's place (GH #633)",
     src:
       "interface S1 { p: number }\n" +
       "interface S2 { p?: number; q: number }\n" +
@@ -119,7 +114,18 @@ const ROWS: Row[] = [
       "const s2: S2 = { q: 2 };\n" +
       "const t: T = { x: 0, ...s2, ...s1 };\n" +
       "console.log(t, Object.keys(t));",
-    refused: /object spread after explicit properties/,
+  },
+  {
+    id: "REA-SPREADAFTER-09 (GH #633) a required key the JSON text lacked is no key of the spread, and comes last when filled",
+    src:
+      "type R = { a: number; note: string };\n" +
+      "const w = JSON.parse('{\"a\":1}') as R;\n" +
+      'const d0 = { note: "d" };\n' +
+      "const both = { ...d0, ...w };\n" +
+      "const c = { ...w };\n" +
+      "console.log(both.note, c, Object.keys(c));\n" +
+      'c.note = "x";\n' +
+      "console.log(c, Object.keys(c));",
   },
 ];
 

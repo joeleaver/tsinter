@@ -5,6 +5,7 @@
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import type { TestedInterfaces } from "../types/sole-class.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
@@ -105,6 +106,10 @@ export interface LowerResult {
   narrowingAssert?: NarrowingAssertStats;
   /** LowerOptions.narrowingOverlay only: what the overlay widened. */
   narrowingOverlay?: OverlayStats;
+  /** The data interfaces asked `instanceof` that the first lowering stored
+   * as their class and a conflict kept as records, by name: the program was
+   * lowered again without them (types/sole-class.ts TestedInterfaces). */
+  recordsKept?: readonly string[];
 }
 
 export interface LowerOptions {
@@ -188,6 +193,14 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
+  /** SEMANTICS.md S122: every subclass downcast of a narrowing
+   * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
+   * answered a class question of a record, a data interface or a mixed
+   * union (Lowerer.answeredClassQuestion): one develop refused. */
+  subclassChecks?: boolean;
+  /** The data interfaces stored as their class for a class question, and
+   * the conflicts seen (types/sole-class.ts); left out, a fresh one. */
+  testedInterfaces?: TestedInterfaces;
   /** The core types (typeKeys) a previous pass gave named members
    * (array-extras/live.ts): their printers and key lists read the table. */
   extrasLive?: ReadonlySet<string>;
@@ -199,6 +212,9 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
+  /** The record shapes (record-order/live.ts orderShapeKey) a previous
+   * pass found to need each record's own key order. */
+  orderLive?: ReadonlySet<string>;
   /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
    * for a subclass's keys, and the slots; this pass lowers with them. */
   restKeys?: RestKeys | null;

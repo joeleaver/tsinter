@@ -3,7 +3,8 @@
  * chain that short-circuited before the read answers undefined: the read
  * throws on its null and undefined arms (exprs/field-read.ts
  * lowerUnionKeyedRead), and a chain's tail lowers inside its guard
- * (exprs/optional-chain.ts). `R` is read through a re-tag per arm, `S`
+ * (exprs/optional-chain.ts), a guarded receiver of several record arms
+ * bound as its whole union. `R` is read through a re-tag per arm, `S`
  * through the keyed join, `on` is one type on every arm, and `O` is no
  * union without its undefined. Both WasmGC lanes; every answer is Node's. */
 import { describe, test } from "vitest";
@@ -153,6 +154,28 @@ say("gr", () => gr()); say("gr", () => gr(() => undefined)); say("gr", () => gr(
 say("go", () => go()); say("go", () => go(() => undefined)); say("go", () => go(() => r1));
 say("gs", () => gs()); say("gs", () => gs(() => undefined)); say("gs", () => gs(() => s1));
 say("gn", () => gn()); say("gn", () => gn(() => null)); say("gn", () => gn(() => s1));`,
+  },
+  {
+    // A guarded receiver with several non-unit arms was refused (SC1090,
+    // "the guarded receiver is a sub-union"): it binds as the whole union.
+    id: "record-union-receivers",
+    src: `${PRE}
+type A = { tag: "a"; v: number; k: string[]; f?: () => A | B; n?: { w: number } };
+type B = { tag: "b"; v: string; k: string[]; f?: () => A | B; n?: { w: number } };
+const ua: A = { tag: "a", v: 1, k: ["x"], n: { w: 2 } };
+const ub: B = { tag: "b", v: "s", k: [], f: () => ua };
+let calls = 0; const side = (): number => { calls++; return 0; };
+for (const u of [undefined, null, ua, ub] as (A | B | null | undefined)[]) {
+  say("x", () => u?.v); say("tag", () => u?.tag.toUpperCase()); say("k", () => u?.k[side()]); say("k!", () => u?.k[0]!.length);
+  say("ek", () => u?.["k"][0]); say("len", () => u?.k.length); say("join", () => u?.k.join("|"));
+  say("call", () => u?.f?.().tag); say("call!", () => u?.f?.()!.v); say("nest", () => u?.f?.()?.n?.w); say("nest!", () => u?.f?.()!.n!.w);
+  say("n", () => u?.n?.w); say("n!", () => u?.n!.w); say("paren", () => (u?.f)?.()?.tag);
+  u?.k.push("z");
+  say("or", () => String(u?.v ?? "none")); console.log("calls", calls);
+}
+const g1 = (g?: () => A | B) => g?.()?.tag; const g2 = (x?: { m?: A | B }) => x?.m?.tag; const g3 = (x?: { [k: string]: A | B }, s = "q") => x?.[s]?.v;
+say("g1", () => g1()); say("g1", () => g1(() => ub)); say("g2", () => g2()); say("g2", () => g2({})); say("g2", () => g2({ m: ua }));
+say("g3", () => g3()); say("g3", () => g3({})); say("g3", () => g3({ q: ub }));`,
   },
 ];
 

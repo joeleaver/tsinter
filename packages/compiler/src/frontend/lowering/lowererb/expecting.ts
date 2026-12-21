@@ -14,12 +14,15 @@ import {
   type SrcLoc,
   canConvertToDyn,
   DYN,
+  isUnitType,
   JSVAL,
   typeEquals,
   VOID,
   typeKey,
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
+import { dynUndefinedExpr } from "../binding-types.js";
+import { isUnitSeq, sinkIntoUnitSeq, unitEffects, unitLitOf } from "../unit-values.js";
 import { isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../../types/type-queries.js";
 import {
   exitIsConsumedCopy,
@@ -46,6 +49,8 @@ import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain
 import { esFuncNameOf } from "../fn-names.js";
 import { flagProvableBuffer } from "../bytes-view-mark.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
+import { noteAdoptedVoid } from "../thenables/lost-void.js";
+import { ownResult } from "../island-views/forwarded.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -332,10 +337,15 @@ export const lwExpectingPart = {
   intoIndexValueSlot(this: Lowerer, value: IrExpr, indexValue: IrType, node: ts.Node): IrExpr {
     if (indexValue.kind !== "dyn") return this.coerceInto(node, value, indexValue);
     if (value.type.kind === "dyn") return value;
-    // Bare `undefined`/`null` literals store the dyn unit values (JS keeps
-    // the key; JSON.stringify drops an undefined-valued one, like Node).
+    // `undefined`/`null` literals store the dyn unit values (JS keeps the
+    // key; JSON.stringify drops an undefined-valued one, like Node); one
+    // reached through a comma expression (`(f(), undefined)`, GH #163)
+    // stores it after the sequence's statements.
     if (value.kind === "unitLit") {
       return { kind: "dynFrom", value, type: DYN, loc: value.loc };
+    }
+    if (isUnitSeq(value) && unitLitOf(value) !== null) {
+      return sinkIntoUnitSeq(value, (unit) => ({ kind: "dynFrom", value: unit, type: DYN, loc: unit.loc }));
     }
     // An ISLAND ('any') value: the by-reference jsval→dyn wrap — the same
     // edge coerceToExpected converts (dyn slots accept engine values).
@@ -390,7 +400,7 @@ export const lwExpectingPart = {
    * nothing evaluates; unit-typed non-literals keep the fences. */
   lowerReturnValue(node: ts.Expression): IrExpr | null {
     const expected = this.ctx.returnType;
-    const e = this.lowerExpr(node);
+    const e = ownResult(this, node, this.lowerExpr(node), expected);
     if (expected.kind === "void" && e.kind === "unitLit") return null;
     const delegated = this.resolvedByThenable(node, e);
     if (delegated !== null) return delegated;
@@ -407,6 +417,7 @@ export const lwExpectingPart = {
     if (!this.ctx.isAsync) return null;
     const delegated = delegateTo(this, node, e);
     if (delegated === null && e.type.kind !== "promise") refuseOtherThenable(this, node, this.typeOf(node), e.type, "an async function returning");
+    if (delegated === null) noteAdoptedVoid(this, node, this.typeOf(node), e, "an async function returning");
     return delegated;
   },
 
@@ -459,7 +470,13 @@ export const lwExpectingPart = {
       const delegated = this.resolvedByThenable(node, e);
       if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
-      if (e.kind === "unitLit") return { kind: "return", value: null, loc };
+      // A unit has no value to drop; one with effects (`return (f(),
+      // undefined)`, GH #163) runs them first.
+      if (isUnitType(e.type)) {
+        const effects = unitEffects(e, loc);
+        const bare: IrStmt = { kind: "return", value: null, loc };
+        return effects.length === 0 ? bare : { kind: "block", body: [...effects, bare], loc };
+      }
       if (e.type.kind === "void") return { kind: "return", value: e, loc };
       return {
         kind: "block",
@@ -469,6 +486,23 @@ export const lwExpectingPart = {
         ],
         loc,
       };
+    }
+    if (expected.kind === "dyn" && !this.ctx.isAsync && this.typeOf(node).flags & ts.TypeFlags.Void) {
+      // `return log(x)` into a dyn slot (a `Generator<any, void>` body's
+      // return channel is dyn, genChannels): the call runs for its
+      // effects and the slot gets the undefined it answers.
+      const e = this.lowerExpr(node);
+      if (e.type.kind === "void") {
+        return {
+          kind: "block",
+          body: [
+            { kind: "exprStmt", expr: e, gives: true, loc },
+            { kind: "return", value: dynUndefinedExpr(loc), loc },
+          ],
+          loc,
+        };
+      }
+      return { kind: "return", value: this.coerceInto(node, e, expected), loc };
     }
     return { kind: "return", value: this.lowerReturnValue(node), loc };
   },

@@ -1,6 +1,6 @@
 # Root causes behind the open bugs (survey, 2026-12-17)
 
-Status: **a survey for Joe's review.** It is not binding until Joe agrees. It feeds
+Status: **a survey.** The roadmap built on it was approved by Joe on 2026-12-21. It feeds
 [roadmap.md](./roadmap.md), which orders the designs proposed here.
 
 Sources:
@@ -63,8 +63,8 @@ span several PRs fail only on develop. The landing tier caught all of them, so t
 a revert each time.
 
 The census is saturated: 1280 of 1283 programs are claimed, and only `module:embedded` refuses (PR-tier
-log, 2026-12-18). CLAUDE.md still calls it "the work queue". That line is out of date. See
-[roadmap.md](./roadmap.md) Q7.
+log, 2026-12-18). CLAUDE.md no longer calls it the work queue ([roadmap.md](./roadmap.md) Q7, done
+2026-12-21).
 
 ---
 
@@ -256,7 +256,7 @@ time the value is something else:
 - `typeof` folded on an `unknown`.
 
 **Issues.**
-- Narrowing: #292 #301 #302 #303 #306 #629 #686 #693 #694 #695 #717 #718 #719 #720 #755.
+- Narrowing: #292 #301 #302 #303 #306 #629 #686 #693 #694 #695 #718 #719 #720.
 - Literal types: #716 #722.
 - Layout-as-member: #293 #314 #659 #660.
 - Folds: #96 (the identifier `undefined`, about 25 sites) #262 #577 #680 #699.
@@ -366,8 +366,8 @@ work is mostly *building* those operations for representations that lack them, a
 
 **R7, async and microtask ordering.**
 - Issues: #3 (`.finally` returning a promise), #5, #41, #46 (`return promise` in async try), #54, #58
-  (nextTick vs queueMicrotask in CJS), #59 (dynamic import), #717 and #755 (awaiting a void value that
-  later gains `then`).
+  (nextTick vs queueMicrotask in CJS), #59 (dynamic import). (#717 and #755, awaiting a void value that later
+  gains `then`, are fixed: SEMANTICS.md S083.)
 - No recent PRs. These are wrong answers, independent of R1–R6.
 - Answer: an audit of the job-queue model against the ES spec's job steps: `PromiseResolveThenableJob`,
   await on thenables, `finally`, nextTick ordering. Then one PR.

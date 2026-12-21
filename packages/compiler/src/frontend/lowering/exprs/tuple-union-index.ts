@@ -12,6 +12,7 @@ import { BOOL, F64, type IrExpr, type IrRecordShape, type IrStmt, type SrcLoc } 
 import type { ElementWriteSite } from "./element-write.js";
 import { keyText, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead, otherKeyWrite } from "./other-key.js";
+import { keyWriteGuard } from "./element-write.js";
 
 /** The element indices `node`'s type allows when it is a union of
  * integer literals naming fields of `shape` (sorted), else null. */
@@ -80,6 +81,7 @@ export function lowerTupleUnionWrite(L: Lowerer, expr: ElementWriteSite, target:
       { kind: "varDecl", localId: o.id, init: obj, loc },
       { kind: "varDecl", localId: i.id, init: index, loc },
       { kind: "varDecl", localId: v.id, init: value, loc },
+      ...keyWriteGuard(L, obj, oRef, iRef, loc),
       chain,
     ],
     loc,

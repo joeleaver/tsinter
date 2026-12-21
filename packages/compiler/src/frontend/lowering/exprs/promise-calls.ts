@@ -2,6 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrType, VOID, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { unitEffects } from "../unit-values.js";
 import { locOf } from "../../program.js";
 import { errorRootedObjectOf } from "./typeof.js";
 
@@ -42,7 +43,8 @@ import { errorRootedObjectOf } from "./typeof.js";
     // settles with (a non-literal operand runs for its effects first).
     if (isUnitType(reason.type)) {
       const unit: IrExpr = { kind: "dynFrom", value: { kind: "unitLit", unit: reason.type.kind === "nullT" ? "null" : "undefined", type: reason.type, loc }, type: DYN, loc };
-      reason = reason.kind === "unitLit" ? unit : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: reason, loc }], result: unit, type: DYN, loc };
+      const effects = unitEffects(reason, loc);
+      reason = effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: DYN, loc };
     }
     if (reason.type.kind === "dyn") {
       // The result only ever REJECTS, so the inner type is unobservable:

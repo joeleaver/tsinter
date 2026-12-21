@@ -124,9 +124,15 @@ function collectLiterals(cx: WidthCx, e: IrExpr, k: string, out: FoundLit[], ord
  * the literal itself, with its spelling noted as its key order. Answers
  * the noted value, or null when `e` is not such a note. */
 export function orderNoted(e: IrExpr): IrExpr | null {
-  if (e.kind !== "call" || !/^%ord\.\d+$/.test(e.callee) || e.args.length !== 1) return null;
-  const v = e.args[0]!;
-  return e.type.kind === "record" && v.type.kind === "record" && tkey(e.type) === tkey(v.type) ? v : null;
+  return e.kind === "call" && e.args.length === 1 ? orderNotedValue(e) : null;
+}
+
+/** As orderNoted, a spread's or a copy's note (`%ord.<n>(record, …sources)`)
+ * included: the record it answers, whatever order it stores. */
+export function orderNotedValue(e: IrExpr): IrExpr | null {
+  if (e.kind !== "call" || !/^%ord\.\d+$/.test(e.callee)) return null;
+  const v = e.args[0];
+  return v !== undefined && e.type.kind === "record" && v.type.kind === "record" && tkey(e.type) === tkey(v.type) ? v : null;
 }
 
 /** The key orders an order note may store: each order vector it sets

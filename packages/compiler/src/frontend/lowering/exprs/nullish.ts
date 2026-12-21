@@ -15,6 +15,7 @@ import {
 } from "../../../ir/nodes.js";
 import { droppableStatic, bindOnce } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { unitEffects, unitLitOf } from "../unit-values.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -61,9 +62,11 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
       const whole = L.mapTypeOf(L.typeOf(expr));
       const right = whole !== null && whole.kind !== "void" ? L.lowerExprExpecting(expr.right, whole) : L.lowerExpr(expr.right);
       if (left.kind === "unitLit" || droppableStatic(left)) return right;
-      // (The guarded form: the receiver check's statements, then the unit.)
-      if (left.kind === "seqExpr" && left.result.kind === "unitLit") {
-        return { kind: "seqExpr", stmts: left.stmts, result: right, type: right.type, loc };
+      // (The guarded form: the receiver check's statements, then the unit;
+      // likewise a comma expression ending in one, nested or not —
+      // `(f(), (g(), undefined)) ?? x`, GH #163.)
+      if (unitLitOf(left) !== null) {
+        return { kind: "seqExpr", stmts: unitEffects(left, loc), result: right, type: right.type, loc };
       }
       L.unsupported("SC1090", expr, "'??' whose left operand is always nullish but has effects");
     }

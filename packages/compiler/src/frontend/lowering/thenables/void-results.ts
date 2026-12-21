@@ -27,6 +27,7 @@ import { defineHelper } from "./helper-fn.js";
 import { asGiven, givenInto, givenIntoDynamic, givenType, mayBeThenable } from "./given-value.js";
 import { eachNode, type Node } from "./settle-points.js";
 import { delegateExpr, promiseOfGiven, undefinedLit, whenArm, wrapArm } from "./settle.js";
+import { droppedGiven, refuseLostVoid } from "./lost-void.js";
 
 type UnionT = IrType & { kind: "union" };
 
@@ -74,33 +75,22 @@ function adopted(n: Node, fn: IrFunction): IrExpr | null {
   return e.kind === "exprStmt" && e.gives && isVoid(e.expr) ? e.expr : null;
 }
 
-/** The void functions whose result an adopter can read, or null when none
- * of them returns anything to adopt. */
-function observable(L: Lowerer, functions: readonly IrFunction[]): Set<IrFunction> | null {
-  const reached = new Set<IrFunction>();
+/** A void call's value kept in a union by its undefined arm alone
+ * (`{ r: f() }` where `r` keeps undefined): what the function gave is
+ * dropped there (lost-void.ts). */
+const dropped = (n: Node): IrExpr | null => {
+  const e = n as unknown as IrExpr;
+  return e.kind === "unionWrap" && e.given !== true && isVoid(e.value) ? e.value : null;
+};
+
+/** The void calls the program adopts and drops, and which void functions
+ * the calls at their ends can reach (`reach`): with whether one of those
+ * returns something a promise adopts. */
+function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
   const byName = new Map(functions.map((f) => [f.name, f]));
   const closures = new Set<string>();
-  const methods = new Set<string>();
-  const pending: IrFunction[] = [];
-  let anyClosure = false;
-  let gives = false;
-  const reach = (fn: IrFunction | undefined): void => {
-    if (fn === undefined || !returnsVoid(fn) || reached.has(fn)) return;
-    reached.add(fn);
-    pending.push(fn);
-  };
-  const follow = (e: IrExpr): void => tails(e, (call) => {
-    if (call.kind === "call") reach(byName.get(call.callee));
-    if (call.kind === "callValue" && !anyClosure) {
-      anyClosure = true;
-      for (const name of closures) reach(byName.get(name));
-    }
-    if (call.kind === "virtualCall" && !methods.has(call.method)) {
-      methods.add(call.method);
-      for (const fn of functions) if (fn.name.endsWith(`.${call.method}`)) reach(fn);
-    }
-  });
   const adopters: IrExpr[] = [];
+  const drops: IrExpr[] = [];
   let fromDynamic = false;
   for (const fn of functions) {
     eachNode(fn.body, (n) => {
@@ -108,19 +98,45 @@ function observable(L: Lowerer, functions: readonly IrFunction[]): Set<IrFunctio
       fromDynamic ||= entersAsVoid(L, n);
       const e = adopted(n, fn);
       if (e !== null) adopters.push(e);
+      const d = dropped(n);
+      if (d !== null) drops.push(d);
     });
   }
-  adopters.forEach(follow);
-  for (let fn = pending.pop(); fn !== undefined; fn = pending.pop()) {
-    eachNode(fn.body, (n) => {
-      const s = n as unknown as IrStmt;
-      const e = s.kind === "return" ? s.value : s.kind === "exprStmt" && s.gives ? s.expr : null;
-      if (e === null) return;
-      if (isVoid(e)) follow(e);
-      else gives ||= mayBeThenable(L, e.type);
+  const reach = (starts: readonly IrExpr[]): { reached: Set<IrFunction>; gives: boolean } => {
+    const reached = new Set<IrFunction>();
+    const methods = new Set<string>();
+    const pending: IrFunction[] = [];
+    let anyClosure = false;
+    let gives = false;
+    const add = (fn: IrFunction | undefined): void => {
+      if (fn === undefined || !returnsVoid(fn) || reached.has(fn)) return;
+      reached.add(fn);
+      pending.push(fn);
+    };
+    const follow = (e: IrExpr): void => tails(e, (call) => {
+      if (call.kind === "call") add(byName.get(call.callee));
+      if (call.kind === "callValue" && !anyClosure) {
+        anyClosure = true;
+        for (const name of closures) add(byName.get(name));
+      }
+      if (call.kind === "virtualCall" && !methods.has(call.method)) {
+        methods.add(call.method);
+        for (const fn of functions) if (fn.name.endsWith(`.${call.method}`)) add(fn);
+      }
     });
-  }
-  return gives || (fromDynamic && anyClosure) ? reached : null;
+    starts.forEach(follow);
+    for (let fn = pending.pop(); fn !== undefined; fn = pending.pop()) {
+      eachNode(fn.body, (n) => {
+        const s = n as unknown as IrStmt;
+        const e = s.kind === "return" ? s.value : s.kind === "exprStmt" && s.gives ? s.expr : null;
+        if (e === null) return;
+        if (isVoid(e)) follow(e);
+        else gives ||= mayBeThenable(L, e.type);
+      });
+    }
+    return { reached, gives: gives || (fromDynamic && anyClosure) };
+  };
+  return { adopters, drops, reach };
 }
 
 /** A dynamic value entering a type that holds a `() => void`: that function
@@ -325,8 +341,12 @@ class Rewriter {
  * `L.liftedFns`. Answers the one the backend calls with what a dynamic
  * function returned (IrModule.dynamicGiven). */
 export function voidResultsPass(L: Lowerer, functions: readonly IrFunction[]): string | null {
-  const reached = observable(L, functions);
-  if (reached === null) return null;
+  const { adopters, drops, reach } = voidReach(L, functions);
+  const adopt = reach(adopters);
+  // (Before the register, which turns the drops into reads of it.)
+  refuseLostVoid(L, reach(drops).gives || (adopt.gives && droppedGiven(L)));
+  if (!adopt.gives) return null;
+  const { reached } = adopt;
   const type = givenType(L);
   for (const id of [GIVEN, HELD]) L.globalsList.push({ id, name: id.slice(3), type, mutable: true });
   for (const fn of functions) new Rewriter(L, fn, reached.has(fn)).run();

@@ -7,7 +7,7 @@ import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../
 import { pureReemittable } from "../exprs/operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { inspectHelper } from "./helper.js";
-import { str, boolLit } from "./shared.js";
+import { constAfter, str, boolLit } from "./shared.js";
 import { isErrorClass } from "./support.js";
 
 /* ── the per-type rendering expression ───────────────────────────────── */
@@ -81,10 +81,12 @@ function inspectExprRaw(
       return { kind: "libCall", fn: "insp.str", args: [value], type: STRING, loc };
     case "bool":
       return { kind: "toString", operand: value, type: STRING, loc };
+    // A unit value renders its constant text; its effects still run
+    // first (`(f(), undefined)`, GH #797).
     case "undefinedT":
-      return str("undefined", loc);
+      return constAfter(value, "undefined", loc);
     case "nullT":
-      return str("null", loc);
+      return constAfter(value, "null", loc);
     case "regex":
       return { kind: "libCall", fn: "insp.regex", args: [value], type: STRING, loc };
     case "symbol":

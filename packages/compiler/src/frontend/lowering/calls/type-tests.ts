@@ -5,11 +5,12 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, IrExpr, IrLocal, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { isArrayKind } from "../isarray-narrowing.js";
 
 /** `Array.isArray(v)` — a real runtime test on `unknown` values (the checked-dynamic tree's
  * array kind: dyn arrays answer true, bytes/objects/scalars false — exactly
  * JS, Uint8Array included), a compile-time constant on statically-typed
- * ones (an `T[]` value IS an array, every other static kind is not; folded
+ * ones (an `T[]` value IS an array, and so is a tuple, a record here; every other static kind is not; folded
  * only over side-effect-free reads, the `in`-operator discipline; unions
  * fence with the narrow-first hint). Null when the callee isn't THE
  * stdlib Array.isArray, so the chain keeps trying. */
@@ -32,7 +33,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
     }
     if (arg.type.kind === "union") {
       // A union answers by its RUNTIME TAG: true iff the active arm is an
-      // array kind (bytes arms answer false — Array.isArray(new Uint8Array)
+      // array kind, a tuple among them (bytes arms answer false — Array.isArray(new Uint8Array)
       // is false in JS too). One array arm compiles to the plain tag test
       // (`Array.isArray(tlds)` on `string | readonly string[]` — the
       // narrowing test tsc's control flow then builds on); several array
@@ -42,7 +43,7 @@ import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
       // static tag answer and keep the narrow-first fence.
       const def = L.unions.get(arg.type.unionId);
       const opaque = !def || def.arms.some((a) => a.kind === "dyn" || a.kind === "caught" || a.kind === "jsval");
-      const arrayTags = def ? def.arms.flatMap((a, i) => (a.kind === "array" ? [i] : [])) : [];
+      const arrayTags = def ? def.arms.flatMap((a, i) => (isArrayKind(L, a) ? [i] : [])) : [];
       const freeRead = arg.kind === "varRef" || arg.kind === "recordGet" || arg.kind === "fieldGet";
       if (!opaque && arrayTags.length === 1) {
         return { kind: "unionIsTag", unionId: arg.type.unionId, tag: arrayTags[0]!, negated: false, value: arg, type: BOOL, loc };
@@ -64,9 +65,10 @@ import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
     if (arg.type.kind === "caught") return null;
     // GH #101 (SEMANTICS.md S119): an array slot holding undefined is no
     // array — the test is on the value, evaluated once.
-    if (arg.type.kind === "array" && mayHoldSlotUndef(arg)) return isUndefExpr(arg, true, loc);
+    const isArray = isArrayKind(L, arg.type);
+    if (isArray && mayHoldSlotUndef(arg)) return isUndefExpr(arg, true, loc);
     if (arg.kind === "varRef" || arg.kind === "recordGet" || arg.kind === "fieldGet") {
-      return { kind: "boolLit", value: arg.type.kind === "array", type: BOOL, loc };
+      return { kind: "boolLit", value: isArray, type: BOOL, loc };
     }
     L.unsupported(
       "SC1090",

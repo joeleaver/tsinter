@@ -2,7 +2,10 @@
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
+import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
+import { noteLiteralExits } from "./record-order/exits.js";
+import { grownOrderShapes } from "./record-order/live.js";
 import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -16,6 +19,7 @@ import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
+import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -61,6 +65,32 @@ export function lowerToIr(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions = {},
 ): LowerResult {
+  // The inadmissible cycles of the modules only a dynamic import() reaches:
+  // the first lowering adds those modules to the shared moduleOrder, once,
+  // and a second one gets the same diagnostics.
+  const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
+  // SEMANTICS.md S157: a data interface the program asks for its class is
+  // stored as that class where the source shows nothing else entering it
+  // (types/sole-class.ts). A lowering that meets another type's value
+  // entering one anyway lowers again with it kept as its record; the kept
+  // set only grows, so this ends.
+  const kept = new Map<string, string>();
+  for (;;) {
+    const tested = new TestedInterfaces(new Set(kept.keys()));
+    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested);
+    if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
+    for (const [key, name] of tested.conflicts) kept.set(key, name);
+  }
+}
+
+function lowerNarrowed(
+  program: ts.Program,
+  entry: ts.SourceFile,
+  moduleOrder: ts.SourceFile[],
+  options: LowerOptions,
+  cycles: { diags: ScrDiagnostic[] | null },
+  tested: TestedInterfaces,
+): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
   // the widened reads made of the code lowers again with the reads behind
@@ -76,11 +106,12 @@ export function lowerToIr(
   // added subgraph are minted here and handed to the EMIT pass: the
   // discovery pass's diagnostics are discarded by design, and after this
   // extension of the shared array no later pass re-walks the subgraph —
-  // nor does a later lowering round (the overlay's program shares the
+  // nor does a second lowering (lowerToIr; the overlay's program shares the
   // original's source files, so the subgraph is the same in every round),
   // which gets these same diagnostics.
-  const dynamicCycleDiags: ScrDiagnostic[] = [];
-  if (options.dynamic ?? false) {
+  const extend = cycles.diags === null && (options.dynamic ?? false);
+  const dynamicCycleDiags = (cycles.diags ??= []);
+  if (extend) {
     try {
       appendDynamicImportModules(narrowing.program, moduleOrder, (cycle, reason) => {
         dynamicCycleDiags.push(
@@ -95,7 +126,7 @@ export function lowerToIr(
   for (;;) {
     let back: PutBack = new Map();
     try {
-      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options);
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
       if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
@@ -106,12 +137,19 @@ export function lowerToIr(
   }
 }
 
+/** Does the emitter check class unions in `m` (usesClassUnions, over every
+ * function, which holds the reachable ones it asks about)? */
+function checksClassUnions(m: NonNullable<LowerResult["module"]>): boolean {
+  return usesClassUnions(m, () => new Set(m.functions.map((f) => f.name)));
+}
+
 function lowerSetUp(
   narrowing: NarrowingSetup,
   entry: ts.SourceFile,
   moduleOrder: ts.SourceFile[],
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
+  testedInterfaces: TestedInterfaces,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -127,6 +165,7 @@ function lowerSetUp(
   const narrowingFacts = narrowing.facts;
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
+    testedInterfaces,
   });
   const reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
@@ -136,6 +175,9 @@ function lowerSetUp(
   // where the family rule could not know it would (it only grows, so the
   // passes it adds end).
   let emitterStatic: ReadonlySet<string> = new Set();
+  // The shapes found to need each record's own key order (GH #633), kept
+  // across the arm rounds: a choice of layout, right for every round.
+  let orderLive: ReadonlySet<string> = new Set();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -144,6 +186,9 @@ function lowerSetUp(
     // the emitter checks class unions is known only from the lowered
     // program, and every fold already happened in it.
     let classUnionChecks = false;
+    // A program that answered a class question develop refused checks its
+    // subclass downcasts too (S122), from a lowering that marks them.
+    let subclassChecks = false;
     let extrasLive: ReadonlySet<string> = new Set();
     let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
@@ -159,6 +204,7 @@ function lowerSetUp(
         extrasLive,
         matchRows,
         keyedLive,
+        orderLive,
         restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
@@ -171,6 +217,8 @@ function lowerSetUp(
         armFailures,
         emitterStatic,
         externalFns: options.libRoots ?? [],
+        subclassChecks,
+        testedInterfaces,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
@@ -197,7 +245,17 @@ function lowerSetUp(
       // holds the reachable ones it asks about: a program it checks is
       // always one lowered for it.
       const lowered = r.module;
-      if (!classUnionChecks && lowered !== null && usesClassUnions(lowered, () => new Set(lowered.functions.map((f) => f.name)))) {
+      // The marks add class-union constructs, never take one away: a
+      // program checked already stays checked.
+      // An interface stored as its class for a question answers it too: a
+      // subclass narrowed out of it is a downcast of that class.
+      const answered = l.answeredClassQuestion || (l.typeCtx.soleClass?.storedByTest.size ?? 0) > 0;
+      if (!subclassChecks && lowered !== null && answered) {
+        subclassChecks = true;
+        classUnionChecks ||= checksClassUnions(lowered);
+        continue;
+      }
+      if (!classUnionChecks && lowered !== null && checksClassUnions(lowered)) {
         classUnionChecks = true;
         continue;
       }
@@ -223,6 +281,15 @@ function lowerSetUp(
           continue;
         }
       }
+      // A spread literal whose key order its shape cannot answer
+      // (record-order/live.ts): lower again with the order slot.
+      // (the module's list copies the shapes of prototype literals)
+      if (l.sharedDynamic && !l.engine && lowered !== null) noteLiteralExits(l, lowered);
+      const grown = grownOrderShapes(l, orderLive, [...l.shapes.shapes, ...(lowered?.records ?? [])], (s) => orderedShape(l, s.id) !== null);
+      if (grown !== null) {
+        orderLive = grown;
+        continue;
+      }
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
@@ -239,6 +306,8 @@ function lowerSetUp(
     }
   };
   const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
+  testedInterfaces.conflicts.clear();
+  for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
   if (options.coverage !== true) return { result, unchecked };
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
@@ -249,12 +318,15 @@ function lowerSetUp(
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
+    orderLive: emit.orderLive,
     sharedDynamic,
     dynArmSites,
     noSpec,
     exactSites,
     armFailures,
     emitterStatic,
+    subclassChecks: emit.subclassChecks,
+    testedInterfaces,
   });
   const rem = remainder.run();
   const uncounted = FenceLedger.uncountedRejections(

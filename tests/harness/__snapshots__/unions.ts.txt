@@ -37,7 +37,7 @@ unions.ts:71:19 - error SC1090: '== null' / '!= null' on a 'null | string | unde
      |                   ^~~~~~~~~~~~~~~~~~~
   72 | 
 
-unions.ts:102:10 - error SC1090: '?.' on 'number | string | undefined' (the guarded receiver is a sub-union; check a discriminant field first) is not supported yet
+unions.ts:102:10 - error SC1090: reading 'valueOf' on a union-typed value (every arm must be an object/record with a same-typed field 'valueOf'; narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) is not supported yet
 
   101 | function chainSubUnion(x: number | string | undefined): number {
   102 |   return x?.valueOf === undefined ? 0 : 1;

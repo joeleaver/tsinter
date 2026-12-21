@@ -261,6 +261,65 @@ console.log("after", sorter.sort(cmp).length);
 `,
     expect: { stdout: 'cmp [3,"c"]\n', stderr: SHARED_FENCE("number[]"), exitCode: 1 },
   },
+  // GH #633 × #713: a typed result handing on a literal (a conditional,
+  // `&&`, `||`) crosses whole, as the program's own view, so the call
+  // through the declaration takes back either operand by reference, and a
+  // caller through 'any' sees the same object, its keys in their order
+  // (not Node-oracled by the corpus: no ambient declaration runs there).
+  {
+    id: "typed-result-record-array-conditional",
+    src: `type R = { a: number; b: number };
+declare function pickR(b: boolean): R[];
+const G = globalThis as any;
+const keepR: R[] = [{ a: 0, b: 0 }];
+G.pickR = (b: boolean): R[] => (b ? keepR : [{ a: 1, b: 2 }]);
+const r1 = pickR(true);
+r1.push({ a: 9, b: 9 });
+const r2 = pickR(false);
+r2.push({ a: 3, b: 3 });
+console.log(r1 === keepR, keepR.length, JSON.stringify(r2), JSON.stringify(G.pickR(false)));
+`,
+    expect: { stdout: 'true 2 [{"a":1,"b":2},{"a":3,"b":3}] [{"a":1,"b":2}]\n', stderr: "", exitCode: 0 },
+  },
+  {
+    id: "typed-result-record-array-and-or",
+    src: `type R = { a: number; b: number };
+declare function orR(b: boolean): R[];
+const G = globalThis as any;
+const keepR: R[] = [{ a: 0, b: 0 }];
+G.orR = (b: boolean): R[] => (b && keepR) || [{ a: 3, b: 4 }];
+const r1 = orR(true);
+r1.push({ a: 9, b: 9 });
+console.log(r1 === keepR, keepR.length, JSON.stringify(orR(false)), JSON.stringify(G.orR(false)));
+`,
+    expect: { stdout: 'true 2 [{"a":3,"b":4}] [{"a":3,"b":4}]\n', stderr: "", exitCode: 0 },
+  },
+  {
+    // A spread over a record built in another order than its type: Node's
+    // order through either caller, and the copy is its own object.
+    id: "typed-result-spread-conditional",
+    src: `type R = { a: number; b: number };
+declare function spR(b: boolean): R[];
+declare function spO(b: boolean): R;
+const G = globalThis as any;
+const keepR: R[] = [{ a: 0, b: 0 }];
+const keepO: R = { a: 5, b: 5 };
+const src: R = { b: 7, a: 8 };
+G.spR = (b: boolean): R[] => (b ? keepR : [{ ...src }]);
+G.spO = (b: boolean): R => (b ? keepO : { ...src });
+const r1 = spR(true);
+r1.push({ a: 9, b: 9 });
+const s = spR(false);
+src.a = 1;
+console.log(r1 === keepR, keepR.length, JSON.stringify(s), Object.keys(s[0]!).join(), JSON.stringify(G.spR(false)));
+console.log(spO(true) === keepO, JSON.stringify(spO(false)), JSON.stringify(G.spO(false)));
+`,
+    expect: {
+      stdout: 'true 2 [{"b":7,"a":8}] b,a [{"b":7,"a":1}]\ntrue {"b":7,"a":1} {"b":7,"a":1}\n',
+      stderr: "",
+      exitCode: 0,
+    },
+  },
 ];
 
 for (const lane of ["wasm", "wasm-native"] as const) {

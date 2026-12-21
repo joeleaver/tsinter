@@ -109,6 +109,103 @@ console.log(n.join(), n.includes(2), n.indexOf(3), n.at(-1), n.concat([3]));
 `,
   ),
   row(
+    "PWT-07b plain readers on a mutable tuple take record fields as arguments: a data field read runs no code (GH #712)",
+    `const s: [string, string] = ["a", "b"];
+const o = { k: "a" };
+type P = { at: number; name: string };
+const p: P = { at: 1, name: "b" };
+console.log(s.indexOf(o.k), s.includes(p.name), s.at(p.at), s.indexOf(p.name));
+`,
+  ),
+  row(
+    "PWT-07c a readonly tuple's callbacks and plain readers see writes made through a mutable alias (GH #712)",
+    `const m: [number, number] = [1, 2];
+const r: readonly [number, number] = m;
+r.forEach((v, i) => { if (i === 0) m[1] = 9; console.log("fe", v); });
+console.log(r.map((v, i) => { if (i === 0) m[1] = 4; return v; }), r.some((v) => v === 4), r.reduce((a, v) => a + v, 0));
+m[0] = 5;
+console.log(r.includes(5), r.indexOf(4), r.join("-"), r.at(0), r.concat([7]));
+const g = <T extends readonly number[]>(t: T): number => t.reduce((a, v) => { m[1] = 20; return a + v; }, 0);
+console.log(g(r), g(m));
+`,
+  ),
+  row(
+    "PWT-07d plain readers read the tuple after their arguments run: a getter or call argument that writes it is seen (GH #712)",
+    `const s: [string, string] = ["a", "b"];
+type O = { k: string };
+const g: O = { get k() { s[0] = "k"; return "k"; } };
+console.log(s.indexOf(g.k), s);
+const m: [number, number, number] = [1, 2, 3];
+const r: readonly [number, number, number] = m;
+let n = 0;
+function w(i: 0 | 1 | 2, v: number): number { if (i === 0) m[0] = v; else if (i === 1) m[1] = v; else m[2] = v; n++; return v; }
+console.log(r.includes(w(0, 10)), r.indexOf(w(1, 20)), r.at(w(2, 30) - 31), r.join(String(w(0, 5))), r.concat([w(1, 6)], w(2, 7)), m, n);
+interface Holder { v: number }
+class Writes implements Holder { get v(): number { m[0] = 77; return 77; } }
+const viaInterface: Holder = new Writes();
+console.log(r.includes(viaInterface.v));
+m[0] = 1;
+console.log(m.indexOf(new Writes().v));
+type Lazy = { v: number };
+const lazy: Lazy = { get v() { m[1] = m[1] + 10; return 1; } };
+console.log(r.includes(lazy.v), r.slice(lazy.v), m);
+const box: { t: [number, number] } = { t: [1, 2] };
+function recv(): [number, number] { console.log("recv"); return box.t; }
+console.log(recv().includes((console.log("arg"), 2)));
+const none: [number, number][] = [];
+try { console.log(none[0].includes((console.log("not run"), 1))); } catch (e) { console.log((e as Error).message); }
+`,
+  ),
+  row(
+    "PWT-07e a generic argument whose constraint declares a data member may still be bound to a getter (review of GH #712)",
+    `const m: [number, number] = [1, 2];
+const r: readonly [number, number] = m;
+class K { v = 1; }
+function f<T extends K>(x: T): number { return m.indexOf(x.v); }
+console.log(f(new K()));
+console.log(f({ get v() { m[0] = 7; return 7; } }), m);
+const o = { v: 1 };
+function f2<T extends typeof o>(x: T): number { return m.indexOf(x.v); }
+console.log(f2(o), f2({ get v() { m[0] = 8; return 8; } }), m);
+function g<T extends typeof o>(x: T): boolean { return r.includes(x.v); }
+console.log(g(o), g({ get v() { m[1] = 9; return 9; } }), m);
+function h<T extends K>(x: T): boolean { return r.includes(x.v); }
+console.log(h(new K()), h({ get v() { m[0] = 6; return 6; } }), m);
+`,
+  ),
+  row(
+    "PWT-07f arguments that read host and library members: process.platform against an as-const list, Math.PI, Number.MAX_SAFE_INTEGER",
+    `const OSES = ["linux", "darwin", "win32"] as const;
+console.log(OSES.includes(process.platform as "linux"));
+const PIS = [3, Math.PI] as const;
+console.log(PIS.includes(Math.PI), PIS.indexOf(Number.MAX_SAFE_INTEGER as 3));
+`,
+  ),
+  row(
+    "PWT-07g a tuple cast to an array type is read after the method's arguments run (GH #766)",
+    `const t: [number, number] = [1, 2];
+const o = { get v() { t[0] = 9; return 9; } };
+console.log((t as readonly number[]).includes(o.v), t[0]);
+const u: [number, number] = [1, 2];
+let k = 0;
+function bump(): number { u[1] = 50 + k++; return 51; }
+console.log((u as readonly number[]).indexOf(bump()), (u as number[]).join(String(bump())), u);
+`,
+  ),
+  row(
+    "PWT-07h a let receiver reassigned by an argument: the method reads the tuple the receiver evaluated to, not the new one",
+    `let t: [number, number, number] = [1, 2, 3];
+function re(): number { t = [7, 8, 9]; return 0; }
+console.log(t.slice(re()), t);
+let u: [number, number, number] = [1, 2, 3];
+const o = { get v() { u = [4, 5, 6]; return 1; } };
+console.log(u.slice(o.v), u);
+let c: [number, number] = [1, 2];
+function rc(): number { c = [3, 4]; return 9; }
+console.log(c.concat([rc()]), c.includes((c = [5, 6], 1)), c.indexOf((c = [7, 8], 5)), c);
+`,
+  ),
+  row(
     "PWT-08 a flatMap callback returning a tuple with an optional position flattens the positions it has (GH #613)",
     `const t: [number, number] = [1, 2];
 console.log(t.flatMap((x): [number, number?] => [x]));
@@ -209,13 +306,6 @@ const REFUSALS: { row: Row; expected: string }[] = [
       `const t: [number, number] = [1, 2];\nconst keep: number[][] = [];\nconsole.log(t.reduce((a, v, i, arr) => { keep.push(arr); return a + v; }, 0));\n`,
     ),
     expected: "'[number, number].reduce with a callback that takes the array'",
-  },
-  {
-    row: row(
-      "PWT-R4 a plain reader on a mutable tuple with an argument that reads a member stays refused (a getter could write the tuple)",
-      `const s: [string, string] = ["a", "b"];\nconst o = { k: "a" };\nconsole.log(s.indexOf(o.k));\n`,
-    ),
-    expected: "'[string, string].indexOf'",
   },
   {
     row: row(

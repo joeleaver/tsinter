@@ -6,6 +6,7 @@ import { getterRecordIntoDynamic } from "../lower-dts.js";
 import { classFuncBox, classLiftIn, classViewOf, viewableClass } from "../class-views.js";
 import { dynExitToClassSlot, entersAsClassView } from "../dyn-class-exit.js";
 import { funcUnionExit } from "../unit-arm-exit.js";
+import { isUnitSeq, sinkIntoUnitSeq } from "../unit-values.js";
 import {
   type IrExpr,
   type IrType,
@@ -24,8 +25,10 @@ import {
 import { isJsSourceFile } from "../../program.js";
 import { soleClassCoerceCheck } from "../sole-class-diags.js";
 import { carriesAccessors, symbolsLiftByValue } from "../island-views/view-of.js";
+import { liftForwarded } from "../island-views/forwarded.js";
 import { thenableExit } from "../thenables/island.js";
 import { takesGiven } from "../thenables/given-value.js";
+import { noteVoidCoercion } from "../thenables/lost-void.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
@@ -37,6 +40,9 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwCoercePart = {
   coerceToExpected(expr0: IrExpr, expected: IrType): IrExpr {
+    // GH #163: a unit value with effects (`(log(), undefined)`) converts
+    // as its unit literal does, after its statements (unit-values.ts).
+    if (isUnitSeq(expr0)) return sinkIntoUnitSeq(expr0, (unit) => this.coerceToExpected(unit, expected));
     const asserted = intoNullSlot(this, expr0, expected, (value) => this.coerceToExpected(value, expected));
     if (asserted !== null) return asserted;
     // S125 A4: a declared function crossing into a dynamic slot boxes its
@@ -47,6 +53,12 @@ export const lwCoercePart = {
     // GH #656: a typed value entering dynamic code, for a pass that
     // refuses (regex/match-crossing.ts).
     if ((expected.kind === "dyn" || expected.kind === "jsval") && expr.type.kind !== "dyn" && expr.type.kind !== "jsval") noteDynCrossing(this);
+    // A literal behind a ternary, `||` or the like enters a dynamic slot as
+    // the dynamic object it is there (GH #633).
+    if (expected.kind === "jsval" || expected.kind === "dyn") {
+      const forwarded = liftForwarded(this, expr, expr.loc);
+      if (forwarded !== null) return expected.kind === "jsval" ? forwarded : { kind: "dynFromJsval", value: forwarded, type: DYN, loc: expr.loc };
+    }
     // `await Promise.all([p, q])` / `await Promise.allSettled([p, q])` over
     // a uniform literal: the combinator builds a fresh ARRAY of the one
     // element type (lowerPromiseStaticCall), where the checker types the
@@ -106,8 +118,9 @@ export const lwCoercePart = {
       if (live !== null) return live;
     }
     if (expected.kind === "jsval" && expr.type.kind !== "jsval") {
-      // Bare unit literals: the engine's own undefined/null (units have no
-      // other producers, so dropping the operand loses nothing).
+      // Bare unit literals: the engine's own undefined/null (a unit with
+      // effects was sunk into its sequence above, so the operand here is
+      // the literal and dropping it loses nothing).
       if (isUnitType(expr.type)) {
         return { kind: "jsOp", op: expr.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: expr.loc };
       }
@@ -503,6 +516,8 @@ export const lwCoercePart = {
       return expr;
     }
     if (expr.type.kind === "union") {
+      // (Into or out of the place a promise adopts a void result from.)
+      noteVoidCoercion(this, expr, expected);
       // A DIFFERENT union flowing into this slot: re-tag at runtime when
       // every arm maps (unionRetagHelper); anything unmappable falls
       // through to requireExactShape's SC2003.

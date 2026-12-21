@@ -19,9 +19,8 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
-import { orderedShape } from "../record-order/shape.js";
+import { fastPresent, orderFields, orderedShape } from "../record-order/shape.js";
 import { addedKeyWalk } from "../rest-keys.js";
-import { recordOrderFields } from "../../../ir/nodes.js";
 import { WidthLift } from "../width-lift.js";
 
 /** One contributor of a pure-index-record MERGE literal: a full spread of
@@ -36,14 +35,16 @@ export type IndexMergeContributor =
    * caller (ToPropertyKey). */
   | { kind: "keyedField"; key: IrExpr; value: IrExpr }
   /** `...(cond ? { k: v } : {})` at its literal position: the key writes
-   * ONLY when the value isn't the undefined arm (overflow entries model
-   * presence — an absent key stays absent, exactly JS's empty-arm spread).
-   * The caller builds `value` as `cond ? v : <interned undefined arm of
-   * the target's value slot>` — cond evaluates once, `v` lazily — so the
-   * target's index-value type must carry an undefined arm. The explicit
-   * `{ k: undefined }` true-arm collapses to absence, divergence 56's
-   * documented stance. */
-  | { kind: "condField"; name: string; value: IrExpr };
+   * only when the spread's condition held, an undefined value included (a
+   * key left out stays out). Two helper arguments, like keyedField's: the
+   * condition, then the value (`cond ? v : <any value of the slot>`, so `v`
+   * evaluates lazily). */
+  | { kind: "condField"; name: string; when: IrExpr; value: IrExpr };
+
+/** The merge helper's arguments, in evaluation order. */
+export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] {
+  return contributors.flatMap((c) => (c.kind === "keyedField" ? [c.key, c.value] : c.kind === "condField" ? [c.when, c.value] : [c.value]));
+}
 
 /** The interned merge helper behind `{ ...a, ...b, K: v }` literals whose
    * TARGET shape is a PURE index-signature record (no declared fields) —
@@ -73,11 +74,6 @@ export type IndexMergeContributor =
     // decline (a spread would need the getter's computed value).
     const srcPlans: { shapeId: string; wrapTag: number; retag: string | null; fields: Map<string, WidthLift | "dyn"> | null }[] = [];
     for (const c of contributors) {
-      // A conditional spread needs the undefined arm as its "absent"
-      // value — a target slot without one can't carry the empty arm.
-      if (c.kind === "condField" && (tIv.kind !== "union" || L.armTag(tIv.unionId, UNDEFINED_T) < 0)) {
-        return null;
-      }
       if (c.kind !== "spread") continue;
       const from = L.shapes.get(c.shapeId);
       if (!from || from.tuple) return null;
@@ -135,6 +131,12 @@ export type IndexMergeContributor =
     const body: IrStmt[] = [
       { kind: "varDecl", localId: "out.0", init: { kind: "recordLit", fields: [], type: toT, loc }, loc },
     ];
+    // A key walk's scratch locals, one set per contributor.
+    const contributorLocal = (ci: number) => (lname: string, type: IrType): string => {
+      const id = `${lname.slice(1)}.${ci}`;
+      locals.push({ id, name: `${lname.slice(1)}${ci}`, type, mutable: true });
+      return id;
+    };
     let spreadNo = 0;
     contributors.forEach((c, ci) => {
       if (c.kind === "keyedField") {
@@ -169,19 +171,11 @@ export type IndexMergeContributor =
           overflowOnly: true,
           loc,
         };
-        if (c.kind === "condField" && tIv.kind === "union") {
-          // The key writes only when the spread's condition held (its
-          // value arg holds the interned undefined arm otherwise) — an
-          // absent key STAYS absent, presence being the observable.
-          // (The pre-pass above guaranteed the undefined arm exists.)
-          const undefTag = L.armTag(tIv.unionId, UNDEFINED_T);
-          body.push({
-            kind: "if",
-            cond: { kind: "unionIsTag", unionId: tIv.unionId, tag: undefTag, negated: true, value: ref(pid, tIv), type: BOOL, loc },
-            then: [write],
-            else_: null,
-            loc,
-          });
+        if (c.kind === "condField") {
+          const wid = `w.${ci}`;
+          params.splice(-1, 0, { localId: wid, name: `w${ci}`, type: BOOL });
+          locals.push({ id: wid, name: `w${ci}`, type: BOOL, mutable: false });
+          body.push({ kind: "if", cond: ref(wid, BOOL), then: [write], else_: null, loc });
           return;
         }
         body.push(write);
@@ -195,19 +189,15 @@ export type IndexMergeContributor =
       params.push({ localId: sid, name: `s${ci}`, type: fromT });
       locals.push({ id: sid, name: `s${ci}`, type: fromT, mutable: false });
       const sRef = ref(sid, fromT);
-      // A FIXED-shape source: each declared field keyed-writes through its
-      // own planned lift (absent optionals skip — the unset convention);
-      // no overflow exists to walk. One with keys its type does not declare
-      // (GH #307) writes the keys it has, in its own order.
+      // A FIXED-shape source: its own keys, in its own order (the shape's,
+      // or the record's where the shape keeps one per record, keys its type
+      // does not declare (GH #307) included), each keyed-writing through its
+      // field's planned lift. No overflow exists to walk.
       if (plan.fields !== null) {
-        const ordered = addedKeyWalk(L, plan.shapeId, tIv) === "ordered";
-        const declared: IrStmt[] = [];
-        const each = new Map<string, IrStmt>();
-        for (const ff of ordered ? recordOrderFields(from) : from.fields) {
-          const lift = plan.fields.get(ff.name)!;
+        const each = (ff: { name: string; type: IrType }): IrStmt[] => {
+          const lift = plan.fields!.get(ff.name)!;
           const raw: IrExpr = { kind: "recordGet", obj: sRef, shapeId: plan.shapeId, field: ff.name, type: ff.type, loc };
-          const utag = ff.type.kind === "union" ? L.armTag(ff.type.unionId, UNDEFINED_T) : -1;
-          const write: IrStmt = {
+          return [{
             kind: "recordKeySet",
             obj: outRef,
             shapeId: toId,
@@ -215,23 +205,13 @@ export type IndexMergeContributor =
             value: lift === "dyn" ? { kind: "dynFrom", value: raw, type: DYN, loc } : L.applyWidthLift(lift, raw, tIv, loc),
             overflowOnly: true,
             loc,
-          };
-          each.set(ff.name, write);
-          declared.push(
-            utag >= 0 && ff.type.kind === "union"
-              ? { kind: "if", cond: { kind: "unionIsTag", unionId: ff.type.unionId, tag: utag, negated: true, value: raw, type: BOOL, loc }, then: [write], else_: null, loc }
-              : write,
-          );
-        }
-        if (!ordered) {
-          body.push(...declared);
-          return;
-        }
-        body.push(...orderedFieldStmts(L, sRef, plan.shapeId, declared, (f) => [each.get(f.name)!], (lname, type) => {
-          const id = `${lname.slice(1)}.${ci}`;
-          locals.push({ id, name: `${lname.slice(1)}${ci}`, type, mutable: true });
-          return id;
-        }, loc));
+          }];
+        };
+        const fast = orderFields(from).flatMap((ff): IrStmt[] => {
+          const has = fastPresent(ff, sRef, plan.shapeId, loc);
+          return has === null ? each(ff) : [{ kind: "if", cond: has, then: each(ff), else_: null, loc }];
+        });
+        body.push(...orderedFieldStmts(L, sRef, plan.shapeId, fast, each, contributorLocal(ci), loc));
         return;
       }
       const fIv = from.indexValue!;
@@ -268,11 +248,7 @@ export type IndexMergeContributor =
         body.push(...orderedFieldStmts(L, sRef, plan.shapeId, srcDeclared, (f) => {
           const w0 = srcEach.get(f.name);
           return w0 === undefined ? [] : [w0];
-        }, (lname, type) => {
-          const id = `${lname.slice(1)}.${ci}`;
-          locals.push({ id, name: `${lname.slice(1)}${ci}`, type, mutable: true });
-          return id;
-        }, loc, (key) => [{
+        }, contributorLocal(ci), loc, (key) => [{
           kind: "recordKeySet",
           obj: outRef,
           shapeId: toId,

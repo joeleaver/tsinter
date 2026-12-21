@@ -36,6 +36,7 @@ export const LIB_FN_SIGS_BASICS = {
   "dyn.keySet": { argTypes: [DYN, STRING, DYN], result: VOID },
   "dyn.iterPack": { argTypes: [DYN, STRING], result: DYN },
   "dyn.iterLive": { argTypes: [DYN, STRING], result: DYN },
+  "dyn.iterLiveStop": { argTypes: [DYN, STRING], result: DYN },
   "dyn.delegateSrc": { argTypes: [DYN, STRING], result: DYN },
   "dyn.iterOpen": { argTypes: [DYN, STRING], result: DYN },
   "dyn.iterClose": { argTypes: [DYN, F64, DYN], result: VOID },

@@ -6,7 +6,9 @@
  * the same; `Promise.reject(undefined)` / `Promise.reject(null)` reject
  * with it; and an uncaught one exits 1 after reporting `Uncaught
  * undefined` (SEMANTICS.md S007: Node's own stderr is its source-line
- * report, so stdout and the exit code are what match).
+ * report, so stdout and the exit code are what match). GH #163: the same
+ * units reached through a comma expression, `(f(), undefined)`, run f
+ * first in every position.
  *
  * Every row equals Node (spawned at test time), on the wasm lane and, in
  * the second describe, on the wasm-native lane. */
@@ -243,6 +245,178 @@ try { throw new W(); } catch (e: any) { console.log(\`\${e}\`, e + 1, Number(e))
 try { throw new V(); } catch (e: any) { console.log(\`\${e}\`, e + 1, Number(e)); }
 const w: any = new W(); const v: any = new V();
 console.log(\`\${w}\`, w + 1, Number(w), \`\${v}\`, v + 1, Number(v));`,
+  },
+  /* GH #163: a comma expression ending in undefined / null is a unit WITH
+   * effects: every position runs its left operands, then takes the unit
+   * (they were dropped, or failed with SC9001). */
+  {
+    id: "GH163-01 the issue's repro: (f(), undefined) into unknown / any runs f, and throw (f(), undefined / null) throws the unit",
+    src: `const a: unknown = (console.log("s"), undefined); console.log(a);
+const b: any = (console.log("s2"), null); console.log(b);
+try { throw (console.log("side"), undefined); } catch (e) { console.log("c", e); }
+try { throw (console.log("side2"), null); } catch (e) { console.log("c2", e, e === null); }`,
+  },
+  {
+    id: "GH163-02 (f(), unit) in a union slot, Promise.reject, &&, ||, a ternary, call arguments, elements and fields",
+    src: `function log(s: string): void { console.log(s); }
+function t(): boolean { log("t"); return true; }
+function f(): boolean { log("f"); return false; }
+const c: string | undefined = (log("u1"), undefined); console.log(c);
+Promise.reject((log("r"), undefined)).catch((e) => console.log("rej", e));
+const q = t() && (log("and"), undefined); console.log(q);
+const o1 = f() || (log("or"), null); console.log(o1);
+const o2 = (log("n1"), (log("n2"), undefined)) || "dflt"; console.log(o2);
+const o3 = t() ? (log("then"), undefined) : 3; console.log(o3);
+const o4 = f() ? 3 : (log("else"), null); console.log(o4);
+const o5: unknown = (log("a"), (log("b"), undefined)); console.log(o5);
+function takesOpt(x?: number): void { console.log("opt", x); }
+takesOpt((log("arg"), undefined));
+function takesU(x: unknown): void { console.log("u", x); }
+takesU((log("arg2"), null));
+const arr: (number | undefined)[] = [1, (log("el"), undefined)]; console.log(arr);
+const obj: { a?: number | null } = { a: (log("fld"), null) }; console.log(obj);`,
+  },
+  {
+    id: "GH163-03 return (f(), unit): typed, unknown and void returns, concise bodies, a generator's and an async function's",
+    src: `function log(s: string): void { console.log(s); }
+function r1(): number | undefined { return (log("ret"), undefined); }
+console.log(r1());
+function r2(): unknown { return (log("ret2"), null); }
+console.log(r2());
+const r3 = (): string | null => (log("arrow"), null);
+console.log(r3());
+const vf = (): void => (log("vbody"), undefined);
+vf();
+const vf2: () => void = () => (log("vbody2"), null);
+vf2();
+function* g1(): Generator<number, undefined> { yield 1; return (log("gret"), undefined); }
+const it = g1(); console.log(it.next()); console.log(it.next());
+for (const v of g1()) console.log("v", v);
+function* g2(): Generator<number, number | null> { yield 2; return (log("gret2"), null); }
+const it2 = g2(); console.log(it2.next()); console.log(it2.next());
+class L {
+  list = [1, 2];
+  [Symbol.iterator](): Iterator<number> {
+    let i = 0;
+    return { throw: (log("member"), undefined), next: () => i < this.list.length ? { value: this.list[i++]!, done: false } : { value: undefined, done: true } };
+  }
+}
+for (const v of new L()) console.log("l", v);
+async function af(): Promise<undefined> { return (log("async"), undefined); }
+af().then(() => console.log("af done"));`,
+  },
+  {
+    id: "GH163-04 (f(), unit) as a statement, a console.log argument and an operand of ===",
+    src: `function log(s: string): void { console.log(s); }
+(log("stmt"), undefined);
+(log("stmt2"), (log("stmt3"), null));
+console.log((log("cl"), undefined));
+console.log(String(1), (log("mid"), null), String(2));
+console.log((log("eq"), undefined) === undefined, (log("eq2"), null) === undefined);`,
+  },
+  {
+    id: "GH163-05 JavaScript: (f(), unit) thrown, rejected and passed to a function",
+    entry: "main.js",
+    src: `function take(x) { console.log("took", x); }
+try { throw (console.log("side"), undefined); } catch (e) { console.log("c", e); }
+take((console.log("arg"), null));
+Promise.reject((console.log("r"), undefined)).catch((e) => console.log("rej", e));
+console.log("end");`,
+  },
+  {
+    id: "GH163-06 (f(), unit) tested for truthiness: !, !!, a ternary, if, while, do-while and for conditions run f, then read false",
+    src: `function L(s: string): void { console.log(s); }
+console.log(!(L("not"), undefined));
+console.log(!!(L("nn"), null));
+console.log((L("c"), null) ? "T" : "F");
+console.log((L("n1"), (L("n2"), undefined)) ? 1 : 2);
+if ((L("if"), undefined)) {} else console.log("else");
+while ((L("wh"), null)) {}
+let i = 0;
+do { i++; } while ((L("dw"), undefined));
+for (; (L("for"), null);) {}
+console.log("i", i);`,
+  },
+  {
+    id: "GH163-07 (f(), unit) stored under an unknown-valued index signature, computed and literal keys, nested",
+    src: `function L(s: string): void { console.log(s); }
+const r: Record<string, unknown> = {};
+const k = "x";
+r[k] = (L("rk"), undefined);
+r["y"] = (L("ry"), null);
+r[k + "z"] = (L("r1"), (L("r2"), undefined));
+console.log(Object.keys(r), JSON.stringify(r), r.x, r.y);`,
+  },
+  {
+    id: "GH163-08 nested (f(), (g(), unit)) operands of === and !== run every operand, in order",
+    src: `function L(s: string): void { console.log(s); }
+console.log((L("f"), (L("g"), null)) === null);
+console.log((L("h"), undefined) === (L("i"), (L("j"), undefined)));
+console.log((L("k"), (L("l"), null)) !== undefined);`,
+  },
+  {
+    id: "GH163-09 JavaScript: a comma expression ending in an absent key's read, nested, under ??, and a unit in a condition",
+    entry: "main.js",
+    src: `function L(s) { console.log(s); }
+const o = {};
+console.log((L("q1"), o.w) ?? "d1");
+console.log((L("q2"), (L("q3"), o.w)) ?? "d2");
+if ((L("if"), null)) console.log("then"); else console.log("else");
+const r = {}; r["a"] = (L("ja"), undefined); console.log(Object.keys(r));`,
+  },
+  {
+    id: "GH163-10 (f(), unit) == null / != null run f before the fold",
+    src: `function L(s: string): void { console.log(s); }
+console.log((L("le"), null) == null, (L("le2"), undefined) != null);`,
+  },
+  {
+    id: "GH163-11 (f(), unit) crossing into an any array element and an any object's property runs f",
+    src: `function L(s: string): void { console.log(s); }
+const arr: any[] = [(L("e"), null)];
+const o: any = { p: (L("f"), undefined) };
+console.log(arr, o);`,
+  },
+  {
+    id: "GH163-12 (f(), undefined) as an argument the lowering evaluates for effect alone: split's limit, lastIndexOf's position, after the receiver",
+    src: `function L(s: string): void { console.log(s); }
+function s(): string { L("s"); return "a,b"; }
+console.log(s().split(",", (L("sp"), undefined)).length);
+console.log(s().lastIndexOf(",", (L("li"), (L("li2"), undefined))));`,
+  },
+  {
+    id: "GH163-13 process.exitCode = (f(), unit) and assert.deepStrictEqual of two (f(), undefined) run every f, in order",
+    src: `import assert from "node:assert";
+function L(s: string): void { console.log(s); }
+process.exitCode = 3;
+process.exitCode = (L("ec"), undefined);
+assert.deepStrictEqual((L("de1"), undefined), (L("de2"), undefined));
+console.log("done");`,
+  },
+  {
+    id: "GH163-14 evaluation order around (f(), unit): a keyed store's key first, a ternary arm and a loop condition each time, an operand after another",
+    src: `function L(s: string): void { console.log(s); }
+function g(): number { L("g"); return 1; }
+function k(): string { L("k"); return "key"; }
+const r: Record<string, unknown> = {};
+r[k()] = (L("v"), null);
+console.log(JSON.stringify(r));
+console.log(g() === 2 ? (L("no"), undefined) : (L("yes"), null));
+let i = 0;
+while ((L("w" + i), undefined) || i++ < 2) { L("body"); }
+console.log(g() + ((L("pl"), undefined) || 2));
+const b = g() > 5;
+console.log(b && (L("skipped"), undefined) === undefined, !b || (L("skipped"), null) == null);`,
+  },
+  {
+    id: "GH797-1 a (f(), unit) argument of console.log / util.format / util.inspect runs f under %s, %j, %O, %o, a rest slot and inspect",
+    src: `import * as util from "util";
+function L(s: string): void { console.log(s); }
+console.log("%s", 1, (L("rest"), undefined));
+console.log("x%sy", (L("s1"), null));
+console.log("%s", (L("s2"), undefined), 3);
+console.log(util.format("%s-%s", (L("u1"), undefined), "x"));
+console.log(util.inspect((L("i1"), null)));
+console.log(util.format("%j %O %o", (L("j1"), undefined), (L("O1"), null), (L("o2"), undefined)));`,
   },
 ];
 

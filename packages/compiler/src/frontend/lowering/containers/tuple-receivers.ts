@@ -1,125 +1,139 @@
-/* Tuples as array-method receivers: when a fresh array copy of the tuple is
- * unobservable, and the read-only tuple methods (slice here; the callback
- * methods walk the positions live in tuple-hofs.ts). */
+/* Tuples as array-method receivers: the array copy the plain methods read,
+ * taken after their arguments run, and the read-only tuple methods (slice
+ * here; the callback methods walk the positions live in tuple-hofs.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { IrExpr, IrType, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
-import { afterArgs, evaluateArgsFirst, bindOnce, pureReemittable } from "../exprs/operands.js";
+import { IrExpr, IrStmt, IrType, SrcLoc, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { afterArgs, bindOnce, pureReemittable } from "../exprs/operands.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { isTupleWalkMethod, lowerTupleWalk } from "./tuple-hofs.js";
 
-/** Ambient array method calls. `push`/`pop`/`indexOf`/`includes`/`join`
-   * lower to arrIntrinsic; the HOF family — `map`/`filter`/`forEach`/
-   * `find`/`some`/`every`/`flatMap`/`reduce`/`reduceRight` — desugars to a
-   * direct call of a synthetic loop function (see lowerArrayHofCall and
-   * friends). Null when this isn't an ambient array method call. tsc has
-   * already checked arity and argument types against ambient/scriptc.d.ts. */
-  /* Array methods a READONLY tuple receiver (`const S = ["a", "b"] as
-   * const; S.join(",")`) runs on a fresh array copy of its positions. The
-   * copy is unobservable only when nothing can write the tuple between
-   * the copy and the method's reads: a readonly tuple has no writes the
-   * checker admits, none of these methods mutates or returns its
-   * receiver, the arguments are side-effect-free (a call argument could
-   * still run first in JS), and a callback is an inline arrow that does
-   * not declare the array parameter. A MUTABLE tuple takes the copy only
-   * for the plain methods, with arguments that run no code at all (no
-   * member reads: a getter could write the tuple) and, for join, elements
-   * whose string conversion runs no program code; its callback methods
-   * read it live (tuple-hofs.ts, GH #117's f22-f24), and so does slice. */
-  const TUPLE_PLAIN_METHODS = new Set(["join", "includes", "indexOf", "lastIndexOf", "at", "slice", "concat"]);
+/* Array methods a tuple receiver (`const S = ["a", "b"] as const;
+ * S.join(",")`) runs on a fresh array copy of its positions: the plain
+ * methods below, which neither mutate nor return their receiver. The copy
+ * must be unobservable, so it is taken where Node's method reads the
+ * positions: AFTER the arguments run (deferTupleRecvCopy), in source order.
+ * An argument may run program code (a getter, a call) that writes the tuple
+ * through another name; the method then sees that write, as in Node. This
+ * holds for READONLY tuples too: `readonly` bars writes through that name
+ * only (GH #712). The callback methods read the tuple live
+ * (tuple-hofs.ts, GH #117's f22-f24), and so does slice. */
+const TUPLE_PLAIN_METHODS = new Set(["join", "includes", "indexOf", "lastIndexOf", "at", "slice", "concat"]);
 
-  const TUPLE_CALLBACK_METHODS = new Map<string, number>([
-    ["map", 2], ["filter", 2], ["forEach", 2], ["some", 2], ["every", 2], ["find", 2], ["findIndex", 2],
-    ["findLast", 2], ["findLastIndex", 2], ["flatMap", 2], ["reduce", 3], ["reduceRight", 3],
-  ]);
+/** True when `method` runs on a tuple receiver's deferred array copy. */
+export function tupleCopyMethod(method: string): boolean {
+  return TUPLE_PLAIN_METHODS.has(method);
+}
 
-  /** The array element type a tuple receiver's copy reads as for
-   * `method`, or null (positions of differing IR types, or a call form
-   * whose copy could be observed — see TUPLE_PLAIN_METHODS). */
-  export function tupleArrayElem(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, method: string): IrType | null {
-    const checkerT = L.typeOf(access.expression);
-    const tuple = L.checker.isTupleType(checkerT);
-    const mutable = tuple && !tupleIsReadonly(checkerT);
-    if (mutable) {
-      if (!TUPLE_PLAIN_METHODS.has(method) || method === "slice" || !call.arguments.every((a) => pureTupleArg(a, false))) return null;
-    } else if (!tuple) {
-      // A type parameter constrained to a READONLY array (`<T extends
-      // readonly number[]>(presets: T)`, paperclip's presetSchema) that
-      // this instantiation binds to a tuple: the checker admits no write
-      // through `T`, so the copy is as unobservable as a readonly tuple's.
-      if (!(checkerT.flags & ts.TypeFlags.TypeParameter) || L.typeParamTsResolver(checkerT) === null) return null;
-      const tpSym = checkerT.getSymbol();
-      const decl = tpSym === undefined ? undefined : L.checker.declarationsOf(tpSym).find(ts.isTypeParameterDeclaration);
-      const c = decl?.constraint;
-      if (c === undefined || !ts.isTypeOperatorNode(c) || c.operator !== ts.SyntaxKind.ReadonlyKeyword ||
-          !(ts.isArrayTypeNode(c.type) || ts.isTupleTypeNode(c.type))) return null;
-    }
-    const t = L.mapTypeOf(checkerT);
-    if (t?.kind !== "record") return null;
-    const shape = L.shapes.get(t.shapeId);
-    if (!shape?.tuple || shape.fields.length === 0) return null;
-    const elem = shape.fields[0]!.type;
-    if (!shape.fields.every((f) => f.optional !== true && typeEquals(f.type, elem))) return null;
-    if (mutable) return method !== "join" || elem.kind === "f64" || elem.kind === "string" || elem.kind === "bool" ? elem : null;
-    return tupleCopyUnobservable(call, method, true) ? elem : null;
+/** The array element type a tuple receiver's copy reads as for
+ * `method`, or null (positions of differing IR types, a method that is
+ * no plain reader, or a join whose element conversion could run code). */
+export function tupleArrayElem(L: Lowerer, access: ts.PropertyAccessExpression, method: string): IrType | null {
+  const checkerT = L.typeOf(access.expression);
+  if (!L.checker.isTupleType(checkerT)) {
+    // A type parameter constrained to a READONLY array (`<T extends
+    // readonly number[]>(presets: T)`, paperclip's presetSchema) that
+    // this instantiation binds to a tuple.
+    if (!(checkerT.flags & ts.TypeFlags.TypeParameter) || L.typeParamTsResolver(checkerT) === null) return null;
+    const tpSym = checkerT.getSymbol();
+    const decl = tpSym === undefined ? undefined : L.checker.declarationsOf(tpSym).find(ts.isTypeParameterDeclaration);
+    const c = decl?.constraint;
+    if (c === undefined || !ts.isTypeOperatorNode(c) || c.operator !== ts.SyntaxKind.ReadonlyKeyword ||
+        !(ts.isArrayTypeNode(c.type) || ts.isTupleTypeNode(c.type))) return null;
   }
+  if (method === "slice" || !tupleCopyMethod(method)) return null;
+  const t = L.mapTypeOf(checkerT);
+  if (t?.kind !== "record") return null;
+  const shape = L.shapes.get(t.shapeId);
+  if (!shape?.tuple || shape.fields.length === 0) return null;
+  const elem = shape.fields[0]!.type;
+  if (!shape.fields.every((f) => f.optional !== true && typeEquals(f.type, elem))) return null;
+  return method !== "join" || elem.kind === "f64" || elem.kind === "string" || elem.kind === "bool" ? elem : null;
+}
 
-  /** Whether a tuple type is readonly, from the checker's tuple target
-   * (an alias such as `type RP = readonly [number, number]` prints as
-   * `RP`, so the printed name cannot tell). */
-  function tupleIsReadonly(t: ts.Type): boolean {
-    const ref = t as ts.TupleTypeReference;
-    const shape = (ref.elementFlags as ts.ElementFlags[] | undefined) !== undefined ? ref : (ref.getTarget() as ts.TupleType | undefined);
-    return shape?.readonly === true;
-  }
+/** lowerMemberRecv's receiver for a tuple read as an array
+ * (L.tupleArrayRecv): `tuple`, the receiver's lowered (and checked) value,
+ * is bound to a hidden local, and the array copy of its positions reads
+ * that local. The pair is registered for deferTupleRecvCopy, which moves
+ * the copy after the call's arguments. */
+export function tupleRecvCopy(L: Lowerer, access: ts.PropertyAccessExpression, tuple: IrExpr, elem?: IrType): IrExpr {
+  const loc = locOf(access);
+  const t = L.declareHiddenLocal("%tuprecv", tuple.type);
+  const read: IrExpr = { kind: "varRef", localId: t.id, type: tuple.type, loc };
+  const copy = tupleAsArray(L, read, loc, elem);
+  const bound: IrExpr = { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: tuple, loc }], result: copy, type: copy.type, loc };
+  L.tupleRecvCopies.set(access, bound);
+  return bound;
+}
 
-  /** A side-effect-free argument: a literal, an identifier, a negated
-   * numeric literal, an array literal of those; with `members`, also a
-   * member read off one (readonly receivers only — a getter cannot write
-   * a readonly tuple). */
-  function pureTupleArg(a: ts.Expression, members = true): boolean {
-    let e = a;
-    // a type assertion is no evaluation of its own (`opts.source as T`)
-    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
-    // a member read off a plain binding (`opts.source`, `d.phase`): no
-    // write to a readonly tuple can come out of it
-    if (members && ts.isPropertyAccessExpression(e) && !e.questionDotToken) return pureTupleArg(e.expression);
-    if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.MinusToken) e = e.operand;
-    if (ts.isArrayLiteralExpression(e)) return e.elements.every((x) => !ts.isSpreadElement(x) && pureTupleArg(x, members));
-    return ts.isIdentifier(e) || ts.isStringLiteral(e) || ts.isNumericLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e) ||
-      e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword;
-  }
+/** The method call `x` lowered over `access`'s tuple receiver copy
+ * (tupleRecvCopy), rebuilt so the receiver is evaluated first, then the
+ * arguments in order, and only then the copy of the positions — Node's
+ * order: the method reads the tuple when it runs. `x` is the call itself,
+ * as the array method lowerings build it: an arrIntrinsic whose receiver
+ * holds the copy, or a helper call whose first argument does (possibly
+ * through a hole fence's pass-through call). */
+export function deferTupleRecvCopy(L: Lowerer, access: ts.PropertyAccessExpression, x: IrExpr): IrExpr {
+  const bound = L.tupleRecvCopies.get(access);
+  if (bound === undefined) return x;
+  L.tupleRecvCopies.delete(access);
+  if (bound.kind !== "seqExpr") throw new Error("lowerer bug: tuple receiver copy is not bound");
+  const unbind = (r: IrExpr): IrExpr | null => {
+    if (r === bound) return bound.result;
+    if (r.kind !== "call" || r.args.length === 0) return null;
+    const inner = unbind(r.args[0]!);
+    return inner === null ? null : { ...r, args: [inner, ...r.args.slice(1)] };
+  };
+  const rebuild = (recv: IrExpr | null, args: IrExpr[], make: (recv: IrExpr, args: IrExpr[]) => IrExpr): IrExpr | null => {
+    if (recv === null) return null;
+    const stmts: IrStmt[] = [...bound.stmts];
+    const values = args.map((v) => bindArg(L, v, stmts));
+    return afterArgs(stmts, make(recv, values), x.loc);
+  };
+  const out =
+    x.kind === "arrIntrinsic"
+      ? rebuild(unbind(x.receiver), x.args, (receiver, args) => ({ ...x, receiver, args }))
+      : x.kind === "call" && x.args.length > 0
+        ? rebuild(unbind(x.args[0]!), x.args.slice(1), (recv, args) => ({ ...x, args: [recv, ...args] }))
+        : null;
+  if (out === null) throw new Error(`lowerer bug: '.${access.name.text}' on a tuple receiver lowered to no call over its copy`);
+  return out;
+}
 
-  /** True when `method` called this way cannot observe that its receiver
-   * is a copy (see TUPLE_PLAIN_METHODS); `callbacks` admits the callback
-   * methods (readonly tuples only). */
-  export function tupleCopyUnobservable(call: ts.CallExpression, method: string, callbacks: boolean): boolean {
-    if (TUPLE_PLAIN_METHODS.has(method)) return call.arguments.every((a) => pureTupleArg(a));
-    const maxParams = callbacks ? TUPLE_CALLBACK_METHODS.get(method) : undefined;
-    if (maxParams === undefined) return false;
-    const [cb, ...rest] = call.arguments;
-    return cb !== undefined && ts.isArrowFunction(cb) && cb.parameters.length <= maxParams && rest.every((a) => pureTupleArg(a));
+/** `v`, evaluated now into `stmts`: a literal stays, anything else is bound
+ * to a hidden local. Every non-literal is bound, a field read included: a
+ * dual member's read (types/dual-members.ts) is a plain field read until
+ * the dual pass makes it call the getter. */
+function bindArg(L: Lowerer, v: IrExpr, stmts: IrStmt[]): IrExpr {
+  if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return v;
+  if (isUnitType(v.type)) {
+    stmts.push({ kind: "exprStmt", expr: v, loc: v.loc });
+    return { kind: "unitLit", unit: v.type.kind === "nullT" ? "null" : "undefined", type: v.type, loc: v.loc };
   }
+  const t = L.declareHiddenLocal("%argfirst", v.type);
+  stmts.push({ kind: "varDecl", localId: t.id, init: v, loc: v.loc });
+  return { kind: "varRef", localId: t.id, type: v.type, loc: v.loc };
+}
 
-  /** A tuple receiver's fresh array copy (its positions in order). */
-  /** `elem`, when given, is the array element type the use site expects
-   * (a tuple cast to `readonly string[]`): each position coerces to it. */
-  export function tupleAsArray(L: Lowerer, receiver: IrExpr, loc: SrcLoc, elem?: IrType): IrExpr {
-    if (receiver.type.kind !== "record") return receiver;
-    const shape = L.shapes.get(receiver.type.shapeId);
-    if (!shape?.tuple || shape.fields.length === 0) return receiver;
-    const elemT = elem ?? shape.fields[0]!.type;
-    const recT = receiver.type;
-    return bindOnce(L, receiver, loc, (read) => ({
-      kind: "arrayLit",
-      elems: shape.fields.map((f) =>
-        L.coerceToExpected({ kind: "recordGet", obj: read, shapeId: recT.shapeId, field: f.name, type: f.type, loc }, elemT),
-      ),
-      type: arrayOf(elemT),
-      loc,
-    }));
-  }
+/** A tuple receiver's fresh array copy (its positions in order). */
+/** `elem`, when given, is the array element type the use site expects
+ * (a tuple cast to `readonly string[]`): each position coerces to it. */
+export function tupleAsArray(L: Lowerer, receiver: IrExpr, loc: SrcLoc, elem?: IrType): IrExpr {
+  if (receiver.type.kind !== "record") return receiver;
+  const shape = L.shapes.get(receiver.type.shapeId);
+  if (!shape?.tuple || shape.fields.length === 0) return receiver;
+  const elemT = elem ?? shape.fields[0]!.type;
+  const recT = receiver.type;
+  return bindOnce(L, receiver, loc, (read) => ({
+    kind: "arrayLit",
+    elems: shape.fields.map((f) =>
+      L.coerceToExpected({ kind: "recordGet", obj: read, shapeId: recT.shapeId, field: f.name, type: f.type, loc }, elemT),
+    ),
+    type: arrayOf(elemT),
+    loc,
+  }));
+}
 
 /** READ-ONLY array methods on TUPLE receivers — `t.slice(...)` and the
    * callback methods (`t.map(f)`, `t.every(f)`, `t.reduce(f, z)`, ...): a
@@ -173,9 +187,13 @@ import { isTupleWalkMethod, lowerTupleWalk } from "./tuple-hofs.js";
         if (rawArgs[i]!.type.kind !== "f64") L.badType(call.arguments[i]!, L.typeOf(call.arguments[i]!));
       }
       // The positions are read when slice runs — after its arguments,
-      // which may write the tuple (GH #119 sweep).
-      const bound = evaluateArgsFirst(L, [receiver, ...rawArgs], loc);
-      const recv = bound.values[0]!;
+      // which may write the tuple (GH #119 sweep), a dual member's getter
+      // included (bindArg). The receiver is saved first, a variable
+      // included: an argument may reassign the variable, and slice still
+      // reads the tuple the receiver evaluated to.
+      const stmts: IrStmt[] = [];
+      const recv = bindArg(L, receiver, stmts);
+      const args = rawArgs.map((v) => bindArg(L, v, stmts));
       const snapshot: IrExpr = {
         kind: "arrayLit",
         elems: byIndex.map((f) => {
@@ -185,7 +203,7 @@ import { isTupleWalkMethod, lowerTupleWalk } from "./tuple-hofs.js";
         type: arrayOf(snapshotElem),
         loc,
       };
-      return afterArgs(bound.stmts, { kind: "arrIntrinsic", method: "slice", receiver: snapshot, args: bound.values.slice(1), type: arrayOf(snapshotElem), loc }, loc);
+      return afterArgs(stmts, { kind: "arrIntrinsic", method: "slice", receiver: snapshot, args, type: arrayOf(snapshotElem), loc }, loc);
     }
     return lowerTupleWalk(L, call, access, name, { receiver, shapeId: receiverIr.shapeId, byIndex, elemT: snapshotElem });
   }

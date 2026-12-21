@@ -3,51 +3,74 @@
  * fixed-shape write's missing key.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, typeEquals, typeKey } from "../../../../ir/nodes.js";
+import { type IrType, type SrcLoc, isUnitType, typeEquals, typeKey } from "../../../../ir/nodes.js";
+import { keyedReadSurface } from "../../../../ir/keyed-read-surface.js";
 import { Code } from "../../code.js";
+import { emitRecordFieldGet, emitRecordFieldSet } from "./fields.js";
 import { I32, type ValType } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const recordKeyedAccessPart = {
   /** Surfaces a value of type `vt` (already on the stack via `pushRaw`)
-   * as the target type `t` — IDENTITY when they already agree, a
-   * `dynFrom` conversion when `t` is `dyn`, or an arm-into-union wrap
-   * when `t` is a union `vt` is one arm of. Shared by recordKeyGetHelper
-   * (a declared field or an overflow hit) — mirrors C's inline `surface`
-   * closure in `recordKeyGetHelper` (emit-walkers.ts:1785-1804) exactly.
-   * `ok` (the caller's success flag) goes false on an out-of-tier
-   * conversion; nothing after that point matters, since the caller
-   * discards the half-built body via `walkerDead`. */
+   * as the target type `t`. WHICH conversion applies is the IR's rule
+   * (keyed-read-surface.ts — the frontend and the validator ask the same
+   * one): IDENTITY when they already agree, a `dynFrom` conversion when
+   * `t` is `dyn`, a re-tag when `vt` is a union each arm of which is one
+   * of `t`'s, or an arm-into-union wrap when `t` is a union `vt` is one
+   * arm of. This method owns only the codegen of each. Shared by
+   * recordKeyGetHelper (a declared field or an overflow hit) — mirrors C's
+   * inline `surface` closure in `recordKeyGetHelper`
+   * (emit-walkers.ts:1785-1804) exactly. `ok` (the caller's success flag)
+   * goes false on an out-of-tier conversion; nothing after that point
+   * matters, since the caller discards the half-built body via
+   * `walkerDead`. */
   emitKeyedReadSurface(c: Code, vt: IrType, t: IrType, loc: SrcLoc | undefined, pushRaw: () => void, fail: () => void): void {
-    if (typeEquals(vt, t)) {
-      pushRaw();
-      return;
-    }
-    if (t.kind === "dyn") {
-      const inner = this.dynFromHelper(vt, loc);
-      if (inner === null) {
-        fail();
+    const how = keyedReadSurface(vt, t, (id) => this.unionDef(id).arms);
+    if (how === null) throw new Error(`emitter bug: keyed read cannot surface ${typeKey(vt)} as ${typeKey(t)}`);
+    switch (how.kind) {
+      case "same":
+        pushRaw();
+        return;
+      case "dyn": {
+        const inner = this.dynFromHelper(vt, loc);
+        if (inner === null) {
+          fail();
+          return;
+        }
+        pushRaw();
+        c.call(inner);
         return;
       }
-      pushRaw();
-      c.call(inner);
-      return;
-    }
-    if (t.kind === "union") {
-      const def = this.unionDef(t.unionId);
-      const tag = def.arms.findIndex((a) => typeEquals(a, vt));
-      if (tag < 0) throw new Error(`emitter bug: keyed read arm for ${typeKey(vt)} in ${typeKey(t)}`);
-      const st = this.unionArmStruct(t.unionId, tag, loc);
-      if (st === null) {
-        fail();
+      case "retag": {
+        // The box re-tagged, its payload passed on (GH #773).
+        if (vt.kind !== "union" || t.kind !== "union") throw new Error(`emitter bug: keyed read re-tag of ${typeKey(vt)} as ${typeKey(t)}`);
+        const def = this.unionDef(t.unionId);
+        const from = this.unionDef(vt.unionId).arms;
+        if (from.some((a, i) => !isUnitType(a) && this.unionArmStruct(t.unionId, how.tags[i]!, loc) === null)) {
+          fail();
+          return;
+        }
+        const toTag = (a: IrType): number => def.arms.findIndex((x) => typeEquals(x, a));
+        const retag = this.unions.retag(vt.unionId, from, t.unionId, toTag, (x) => this.mapTypeSoft(x),
+          (tTag) => this.unionClasses.refine(t.unionId, def.arms, tTag));
+        pushRaw();
+        c.call(retag);
         return;
       }
-      pushRaw();
-      this.emitSlotBox(c, t.unionId, def.arms, tag, st);
-      return;
+      case "arm": {
+        if (t.kind !== "union") throw new Error(`emitter bug: keyed read arm wrap into ${typeKey(t)}`);
+        const def = this.unionDef(t.unionId);
+        const st = this.unionArmStruct(t.unionId, how.tag, loc);
+        if (st === null) {
+          fail();
+          return;
+        }
+        pushRaw();
+        this.emitSlotBox(c, t.unionId, def.arms, how.tag, st);
+        return;
+      }
     }
-    throw new Error(`emitter bug: keyed read cannot surface ${typeKey(vt)} as ${typeKey(t)}`);
   },
 
   /** %w.rkg.<n> — the dynamic-keyed record READ helper for one (shape,
@@ -87,14 +110,13 @@ export const recordKeyedAccessPart = {
 
     if (!overflowOnly) {
       for (const f of shape.fields) {
-        const slot = info.fieldIndex.get(f.name)!;
         c.localGet(K);
         this.pushStrLitInto(c, f.name);
         c.call(this.strEqHelper());
         c.ifVoid();
         this.emitKeyedReadSurface(c, f.type, t, loc, () => {
           c.localGet(R);
-          c.structGet(info.struct, slot);
+          emitRecordFieldGet(c, info, f.name);
         }, fail);
         c.return_();
         c.end();
@@ -214,7 +236,6 @@ export const recordKeyedAccessPart = {
     const validate = iv.kind === "dyn" && shape.indexValue !== undefined;
 
     for (const f of shape.fields) {
-      const slot = info.fieldIndex.get(f.name)!;
       c.localGet(K);
       this.pushStrLitInto(c, f.name);
       c.call(this.strEqHelper());
@@ -235,12 +256,12 @@ export const recordKeyedAccessPart = {
           this.emitWalkerPending(c, null);
           c.localGet(R);
           c.localGet(nv);
-          c.structSet(info.struct, slot);
+          emitRecordFieldSet(c, info, f.name);
         }
       } else {
         c.localGet(R);
         c.localGet(V);
-        c.structSet(info.struct, slot);
+        emitRecordFieldSet(c, info, f.name);
       }
       c.return_();
       c.end();
