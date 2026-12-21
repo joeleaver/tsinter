@@ -19,7 +19,7 @@ import { type IrType, typeEquals, VOID_RESULT } from "../../../ir/nodes.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { givenType } from "./given-value.js";
 import { storedInGiven } from "./void-places.js";
-import { voidModeOn } from "./void-narrow.js";
+import { voidModeOn } from "./void-kept.js";
 
 type UnionT = IrType & { kind: "union" };
 

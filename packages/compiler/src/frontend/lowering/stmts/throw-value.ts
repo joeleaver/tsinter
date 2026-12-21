@@ -132,11 +132,14 @@ export const SET_MEMBERS: readonly string[] = [...OBJECT_MEMBERS, "has", "add", 
  * view (so `typeof`, truthiness, `===` and a class test answer by the
  * value's identity, S115) whose every accessor stops by name — listing
  * its keys, reading, writing or testing a member, printing it, converting
- * it to JSON. */
-function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc): IrExpr {
+ * it to JSON. A `() => void` function's kept result (`from` "returned",
+ * thenables/void-kept.ts) with no dynamic form is seen the same way. */
+export function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc, from: "thrown" | "returned" = "thrown"): IrExpr {
   const t = x.type;
   const label = L.fmt(t);
-  const message = `reading a caught value that has no dynamic form (a thrown '${label}') is not supported yet (SEMANTICS.md S022)`;
+  const message = from === "thrown"
+    ? `reading a caught value that has no dynamic form (a thrown '${label}') is not supported yet (SEMANTICS.md S022)`
+    : `reading a '() => void' function's result that has no dynamic form (a returned '${label}') is not supported yet (SEMANTICS.md S083)`;
   const undef: IrExpr = { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc };
   const fence: IrStmt = { kind: "runtimeFence", code: "SC1090", message, loc } as IrStmt;
   const ret = (value: IrExpr | null): IrStmt => ({ kind: "return", value, loc });
@@ -159,10 +162,10 @@ function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc): IrExpr {
     return [{ kind: "if", cond: isMember(members), then: [fence, ret(undef)], else_: null, loc }, ret(undef)];
   };
   const fnOf = (suffix: string, params: IrType[], ret: IrType): IrExpr => {
-    const key = `thrownOpaque:${typeKey(t)}:${suffix}`;
+    const key = `${from}Opaque:${typeKey(t)}:${suffix}`;
     let name = L.jsinHelpers.get(key);
     if (name === undefined) {
-      name = `%thrown.opaque.${L.jsinHelpers.size}.${suffix}`;
+      name = `%${from}.opaque.${L.jsinHelpers.size}.${suffix}`;
       L.jsinHelpers.set(key, name);
       const ps = params.map((type, i) => ({ localId: `p${i}.0`, name: `p${i}`, type }));
       L.liftedFns.push({
@@ -179,7 +182,7 @@ function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc): IrExpr {
   return {
     kind: "jsView",
     value: x,
-    typeKey: `thrown-opaque:${typeKey(t)}`,
+    typeKey: `${from}-opaque:${typeKey(t)}`,
     record: true,
     opaque: true,
     label,

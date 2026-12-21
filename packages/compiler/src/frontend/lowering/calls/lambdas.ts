@@ -3,7 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
-import { droppedUnit } from "../thenables/void-hides.js";
+import { droppedUnit } from "../thenables/void-results.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { THIS_BINDING, lexThisEntry, newFnCtx } from "../fn-ctx.js";

@@ -21,7 +21,7 @@ import { ensureConcatString } from "./to-string.js";
 import { undefPlusGuard } from "./undef-values.js";
 import { lowerUnionEquality } from "./union-equality.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
-import { viewVoid } from "../thenables/void-narrow.js";
+import { readVoid } from "../thenables/void-narrow.js";
 
 // `==` / `!=`: the loose null compare, then same-kind loose equality
 // (which IS strict equality); mixed kinds refuse.
@@ -39,8 +39,8 @@ export function lowerLooseEquality(
   // kinds (where == coerces) keep the fence.
   {
     const negated = op === ts.SyntaxKind.ExclamationEqualsToken;
-    const left = viewVoid(L, L.lowerExpr(expr.left));
-    const right = viewVoid(L, L.lowerExpr(expr.right));
+    const left = readVoid(L, L.lowerExpr(expr.left));
+    const right = readVoid(L, L.lowerExpr(expr.right));
     if (left.type.kind === "string" && right.type.kind === "string") {
       return { kind: "strEq", negated, left, right, type: BOOL, loc };
     }

@@ -8,8 +8,8 @@ import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { objectIsDisjointFalse } from "./object-static-helpers.js";
-import { checkGivenNothing, viewVoid } from "../thenables/void-narrow.js";
-import { mayBeThenable } from "../thenables/given-value.js";
+import { readVoid } from "../thenables/void-narrow.js";
+import { dynSameValue } from "../thenables/void-kept.js";
 
 // Object.is — the spec's SameValue over the static kinds. Number
 // pairs take the runtime SameValue (NaN equals NaN, +0 differs from
@@ -143,34 +143,16 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
 }
 
 /** Object.is with a `() => void` call's value on a side (voidResult,
- * thenables/void-narrow.ts): what the function gave is compared. Against
- * another such value, the given union's own equality; against a value that
- * cannot be the promise or object it gave, whether both are undefined;
- * against one that can, checked to have given nothing (void-narrow.ts
- * `checkGivenNothing`). Both evaluated once, in order. */
+ * thenables/void-narrow.ts), both evaluated once, in order: against a unit,
+ * a test of what the function gave; against anything else, SameValue over
+ * the two as dynamic values. */
 function voidIs(L: Lowerer, call: ts.CallExpression, left0: IrExpr, right0: IrExpr, loc: SrcLoc): IrExpr {
-  const left = viewVoid(L, left0);
-  const right = viewVoid(L, right0);
-  const voidLeft = left0.type.kind === "voidResult";
-  const given = (voidLeft ? left : right).type as IrType & { kind: "union" };
-  if (voidLeft && right0.type.kind === "voidResult") {
-    if (!L.eqComparableUnion(given.unionId)) L.noLowering("Object.is over two '() => void' call values", call, "compare each with undefined");
-    return { kind: "unionEq", unionId: given.unionId, negated: false, sameValue: false, left, right, type: BOOL, loc };
-  }
-  const other = voidLeft ? right : left;
-  const ops = evaluateArgsFirst(L, [left, right], loc, true);
-  const [l, r] = ops.values as [IrExpr, IrExpr];
-  const held = voidLeft ? l : r;
-  const plain = voidLeft ? r : l;
-  const undef: IrExpr = { kind: "unitLit", unit: "undefined", type: { kind: "undefinedT" }, loc };
-  const plainUndefined = unitIs(L, plain, unitOf(plain), undef, "undefined", loc);
-  // A side that may hold the very promise or object it gave (a dynamic
-  // value, a promise): compared only where it gave nothing, checked.
-  if (other.type.kind === "dyn" || other.type.kind === "jsval" || mayBeThenable(L, other.type)) {
-    return afterArgs([...ops.stmts, { kind: "exprStmt", expr: checkGivenNothing(L, held), loc }], plainUndefined, loc);
-  }
-  const gaveNothing = L.lowerUnitComparison(held, undef, false, loc)!;
-  return afterArgs(ops.stmts, { kind: "logical", op: "&&", left: gaveNothing, right: plainUndefined, type: BOOL, loc }, loc);
+  const [left, right] = [readVoid(L, left0), readVoid(L, right0)];
+  const lu = unitOf(left);
+  const ru = unitOf(right);
+  if (lu !== null || ru !== null) return unitIs(L, left, lu, right, ru, loc);
+  const dynamic = (value: IrExpr, node: ts.Expression): IrExpr => asDynOperand(value.type.kind === "dyn" ? value : L.jsvalIn(value, node));
+  return dynSameValue(L, dynamic(left, call.arguments[0]!), dynamic(right, call.arguments[1]!));
 }
 
 type Unit = "undefined" | "null";

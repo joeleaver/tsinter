@@ -31,8 +31,7 @@ import { readVoid } from "../thenables/void-narrow.js";
    * results (several non-unit arms) and defaults that change the result
    * type are fenced with narrow-first hints. */
   export function lowerNullishCoalesce(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
-    // (A `() => void` call's value reads as undefined, checked:
-    // thenables/void-narrow.ts.)
+    // (A `() => void` call's value: thenables/void-narrow.ts.)
     const left = readVoid(L, L.lowerExpr(expr.left));
     if (left.type.kind === "dyn") {
       // `a ?? b` on a CHECKED-DYNAMIC left: the deciding test is the

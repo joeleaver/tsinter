@@ -17,10 +17,9 @@ import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
-import { voidModeOn } from "../thenables/void-narrow.js";
+import { finishDrops, voidModeOn } from "../thenables/void-kept.js";
 import { verifyVoidResults } from "../thenables/void-verify.js";
 import { eraseVoidResults } from "../thenables/void-erase.js";
-import { refuseHiddenReads } from "../thenables/void-hides.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -157,14 +156,11 @@ export const lwLowerProgramPart = {
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
-    // S083: in void mode, every voidResult read is a taught one, and no
-    // observer reads one where a kept void call may hide a value; then it
-    // is the given union (thenables/void-verify.ts, void-hides.ts,
-    // void-erase.ts).
+    // S083: in void mode, every voidResult read is a taught one; then it is
+    // the kept type (thenables/void-verify.ts, void-kept.ts, void-erase.ts).
     if (voidModeOn(this)) {
       const lowered = [...functions, ...this.liftedFns, ...this.implicitFns];
       verifyVoidResults(this, lowered);
-      refuseHiddenReads(this, lowered);
       eraseVoidResults(this, [lowered, this.globalsList, this.shapes.shapes, this.unions.unions]);
     }
     // S083: what a `() => void` function really returned, where a promise
@@ -172,6 +168,7 @@ export const lwLowerProgramPart = {
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicResolve = droppedArgumentsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    if (voidModeOn(this)) finishDrops(this);
     lateGivenPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     // GH #713: after the S083 passes, so that it sees the closures they add.

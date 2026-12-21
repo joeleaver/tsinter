@@ -106,8 +106,7 @@ export function lowerConsoleInspectArg(
   surface: string,
   loc: SrcLoc,
 ): IrExpr {
-  // A `() => void` call's value prints as undefined, checked
-  // (thenables/void-narrow.ts).
+  // A `() => void` call's value (thenables/void-narrow.ts).
   if (value.type.kind === "voidResult") return lowerConsoleInspectArg(L, node, readVoid(L, value), surface, loc);
   const t = value.type;
   if (t.kind === "undefinedT" || t.kind === "nullT") {

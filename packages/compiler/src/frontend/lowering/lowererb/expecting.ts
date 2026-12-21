@@ -23,7 +23,7 @@ import {
 import { isJsSourceFile } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { isUnitSeq, sinkIntoUnitSeq, unitLitOf } from "../unit-values.js";
-import { droppedUnit } from "../thenables/void-hides.js";
+import { droppedUnit } from "../thenables/void-results.js";
 import { isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../../types/type-queries.js";
 import {
   exitIsConsumedCopy,
@@ -476,7 +476,7 @@ export const lwExpectingPart = {
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
       // A unit has no value to drop; one with effects (`return (f(),
       // undefined)`, GH #163) runs them first. (In void mode a null is
-      // what it gives: thenables/void-hides.ts.)
+      // what it gives: thenables/void-results.ts.)
       if (isUnitType(e.type)) {
         const effects = droppedUnit(this, e, loc);
         const bare: IrStmt = { kind: "return", value: null, loc };

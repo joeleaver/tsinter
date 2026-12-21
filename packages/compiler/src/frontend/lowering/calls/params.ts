@@ -8,7 +8,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { dynArmParam } from "../dyn-arm.js";
 import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
-import { voidBindingType } from "../thenables/void-narrow.js";
+import { voidParameterType } from "../thenables/void-narrow.js";
 
 /** How a parameter participates in CALL-SITE COMPLETION (the frontend
  * completes every call to the one full signature, so the IR and backends
@@ -231,7 +231,7 @@ export function funcTypeOfShapes(
     }
     // S083: in void mode a `void` parameter keeps what a `() => void`
     // function gave (thenables/void-narrow.ts).
-    const type = param.questionToken ? L.irTypeOf(param.name) : voidBindingType(L, L.typeOf(param.name), L.irTypeOf(param.name));
+    const type = param.questionToken ? L.irTypeOf(param.name) : voidParameterType(L, L.typeOf(param.name), L.irTypeOf(param.name));
     if (param.questionToken && !L.bareUndefinedArmedUnion(type) && type.kind !== "dyn" && type.kind !== "jsval") {
       // `x?: unknown` where unknown came from an annotation: undefined is
       // absorbed into the hole type, so no undefined ARM exists — but a

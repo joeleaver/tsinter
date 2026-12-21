@@ -11,7 +11,7 @@ import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
 import { isArrayKind } from "../isarray-narrowing.js";
-import { viewVoid } from "../thenables/void-narrow.js";
+import { voidTruthy } from "../thenables/void-narrow.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -341,7 +341,8 @@ import { viewVoid } from "../thenables/void-narrow.js";
    * tested. */
   export function ensureBool(L: Lowerer, e0: IrExpr, node: ts.Expression): IrExpr {
     // (A `() => void` call's value: the truthiness of what it gave.)
-    const e = viewVoid(L, e0);
+    if (e0.type.kind === "voidResult") return voidTruthy(L, e0);
+    const e = e0;
     if (e.type.kind === "bool") return e;
     if (e.type.kind === "f64" || e.type.kind === "string" || e.type.kind === "bigint") {
       return { kind: "toBool", operand: e, type: BOOL, loc: e.loc };

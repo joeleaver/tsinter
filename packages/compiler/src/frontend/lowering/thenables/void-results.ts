@@ -18,14 +18,20 @@
  * the same with the value dropped. This pass, last over the lowered
  * functions, follows the calls the adopters make, and leaves the module
  * alone unless a function they can reach returns something a promise
- * adopts. Only the functions they can reach write the register. */
+ * adopts. Only the functions they can reach write the register.
+ *
+ * In void mode (void-mode.ts) a used void call's value is read from the
+ * register too, and the register holds the value itself (void-kept.ts): any
+ * function that returns something writes it. */
 import type { Lowerer } from "../lowerer.js";
 import { type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, type SrcLoc, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
+import { unitEffects } from "../unit-values.js";
 import { thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
 import { asGiven, givenInto, givenIntoDynamic, givenType, mayBeThenable } from "./given-value.js";
 import { eachNode, type Node } from "./settle-points.js";
+import { asKept, isDropHelper, keptDrop, keptGiven, keptNothing, keptType, keptValue, noteValueRead, readsValues, voidModeOn } from "./void-kept.js";
 import { delegateExpr, promiseOfGiven, undefinedLit, whenArm, wrapArm } from "./settle.js";
 import { droppedGiven, refuseLostVoid } from "./lost-void.js";
 
@@ -80,87 +86,54 @@ function adopted(n: Node, fn: IrFunction): IrExpr | null {
  * dropped there (lost-void.ts). */
 const dropped = (n: Node): IrExpr | null => {
   const e = n as unknown as IrExpr;
+  if (e.kind === "call" && isDropHelper(e.callee)) {
+    const kept = e.args[0]!;
+    return kept.kind === "unionWrap" && isVoid(kept.value) ? kept.value : null;
+  }
   return e.kind === "unionWrap" && e.given !== true && isVoid(e.value) ? e.value : null;
 };
 
-/** Whether a value of type `t`, returned through a `() => void` type, is
- * one the given union has no place for (asGiven drops it to undefined): a
- * number, a string, a boolean, null, an object that cannot be a thenable,
- * or a dynamic value, which may be any of these (#686). */
-function hiddenBy(L: Lowerer, t: IrType): boolean {
-  switch (t.kind) {
-    case "void":
-    case "undefinedT":
-    case "promise":
-      return false;
-    // (Another void call's kept value: what it hides is its own sources'.)
-    case "voidResult":
-      return false;
-    case "union":
-      return (L.unions.get(t.unionId)?.arms ?? []).some((a) => hiddenBy(L, a));
-    case "dyn":
-    case "jsval":
-      return true;
-    default:
-      return !mayBeThenable(L, t);
-  }
-}
+/** Whether a value of type `t` a void function returned is one the register
+ * has to hold: what a promise adopts, or in void mode anything at all. */
+const isGiven = (L: Lowerer, t: IrType): boolean => (voidModeOn(L) ? t.kind !== "undefinedT" : mayBeThenable(L, t));
 
 /** The void calls the program adopts and drops, and which void functions
  * the calls at their ends can reach (`reach`): with whether one of those
- * returns something a promise adopts (`gives`), and whether one returns
- * something the given union has no place for (`hides`, `hiddenBy`; a
- * generator reached through a void type returns its generator object).
- * `sources` are the calls whose value a `given` unionWrap keeps (void
- * mode's voidResult sources among them). */
+ * returns something the register holds (`gives`), and something a promise
+ * adopts (`adoptable`). */
 function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
   const byName = new Map(functions.map((f) => [f.name, f]));
-  /** Each closure's function, with the closure's type. */
-  const closures = new Map<string, IrType>();
+  const closures = new Set<string>();
   const adopters: IrExpr[] = [];
-  const sources: IrExpr[] = [];
   const drops: IrExpr[] = [];
   let fromDynamic = false;
   for (const fn of functions) {
     eachNode(fn.body, (n) => {
-      if (n["kind"] === "closure" && !closures.has(n["fnName"] as string)) closures.set(n["fnName"] as string, n["type"] as IrType);
+      if (n["kind"] === "closure") closures.add(n["fnName"] as string);
       fromDynamic ||= entersAsVoid(L, n);
       const e = adopted(n, fn);
       if (e !== null) adopters.push(e);
-      if (n["kind"] === "unionWrap" && n["given"] === true) sources.push(n["value"] as IrExpr);
       const d = dropped(n);
       if (d !== null) drops.push(d);
     });
   }
-  /** `byArity`: a call through a function value reaches only the closures
-   * of its arity (a function value enters a slot of another arity through
-   * an adapter, itself a closure of the slot's arity: fn-value-arity.ts),
-   * where the register's own reach takes every closure. */
-  const reach = (starts: readonly IrExpr[], byArity = false): { reached: Set<IrFunction>; gives: boolean; hides: boolean } => {
+  const reach = (starts: readonly IrExpr[]): { reached: Set<IrFunction>; gives: boolean; adoptable: boolean } => {
     const reached = new Set<IrFunction>();
     const methods = new Set<string>();
-    const arities = new Set<string>();
     const pending: IrFunction[] = [];
     let anyClosure = false;
     let gives = false;
-    let hides = false;
+    let adoptable = false;
     const add = (fn: IrFunction | undefined): void => {
-      if (fn?.generator !== undefined) hides = true;
       if (fn === undefined || !returnsVoid(fn) || reached.has(fn)) return;
       reached.add(fn);
       pending.push(fn);
     };
     const follow = (e: IrExpr): void => tails(e, (call) => {
       if (call.kind === "call") add(byName.get(call.callee));
-      if (call.kind === "callValue" && byArity) {
-        const key = arityOf(call.callee.type);
-        if (arities.has(key)) return;
-        arities.add(key);
+      if (call.kind === "callValue" && !anyClosure) {
         anyClosure = true;
-        for (const [name, type] of closures) if (key === "any" || arityOf(type) === "any" || arityOf(type) === key) add(byName.get(name));
-      } else if (call.kind === "callValue" && !anyClosure) {
-        anyClosure = true;
-        for (const name of closures.keys()) add(byName.get(name));
+        for (const name of closures) add(byName.get(name));
       }
       if (call.kind === "virtualCall" && !methods.has(call.method)) {
         methods.add(call.method);
@@ -175,32 +148,23 @@ function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
         if (e === null) return;
         if (isVoid(e)) follow(e);
         else {
-          gives ||= mayBeThenable(L, e.type);
-          hides ||= hiddenBy(L, e.type);
+          gives ||= isGiven(L, e.type);
+          adoptable ||= mayBeThenable(L, e.type);
         }
       });
     }
     const dynamic = fromDynamic && anyClosure;
-    return { reached, gives: gives || dynamic, hides: hides || dynamic };
+    return { reached, gives: gives || dynamic, adoptable: adoptable || dynamic };
   };
-  return { adopters, sources, drops, reach };
+  return { adopters, drops, reach };
 }
 
-/** Whether a void call whose value the program keeps (a voidResult source
- * in void mode, or a value #785 keeps in a place of the given type) can
- * reach a function that returns, through its void type, a value the given
- * union has no place for (`hiddenBy`, #686): that call's value then reads
- * as undefined where Node has the value. Over the lowered program, before
- * the register pass (void-hides.ts). */
-export function keptCallsMayHide(L: Lowerer, functions: readonly IrFunction[]): boolean {
-  const { sources, reach } = voidReach(L, functions);
-  return sources.length > 0 && reach(sources, true).hides;
-}
-
-/** A function type's arity, for a closure's reach: "any" where it is no
- * plain func type or has the rest ABI. */
-function arityOf(t: IrType): string {
-  return t.kind === "func" && t.rest !== true ? String(t.params.length) : "any";
+/** The statements a void function's dropped unit result `value` becomes
+ * (`() => null` seen as `() => void`): its effects. In void mode a null is
+ * what the function gives. */
+export function droppedUnit(L: Lowerer, value: IrExpr, loc: SrcLoc): IrStmt[] {
+  if (value.type.kind === "nullT" && voidModeOn(L)) return [{ kind: "exprStmt", expr: value, gives: true, loc }];
+  return unitEffects(value, loc);
 }
 
 /** A dynamic value entering a type that holds a `() => void`: that function
@@ -234,12 +198,15 @@ function entersAsVoid(L: Lowerer, n: Node): boolean {
 }
 
 class Rewriter {
-  private readonly given: UnionT;
+  /** The register's type: the given union, or void mode's kept type. */
+  private readonly held: UnionT;
+  private readonly keeps: boolean;
   private readonly seen = new Set<object>();
   private count = 0;
 
   constructor(private readonly L: Lowerer, private readonly fn: IrFunction, private readonly writes: boolean) {
-    this.given = givenType(L);
+    this.keeps = voidModeOn(L);
+    this.held = this.keeps ? keptType(L) : givenType(L);
   }
 
   run(): void {
@@ -250,7 +217,17 @@ class Rewriter {
   }
 
   private nothing(loc: SrcLoc): IrExpr {
-    return wrapArm(this.L, undefinedLit(loc), this.given);
+    return this.keeps ? keptNothing(this.L, loc) : wrapArm(this.L, undefinedLit(loc), this.held);
+  }
+
+  /** `value`, which the function returns, as the register holds it. */
+  private returned(value: IrExpr): IrExpr {
+    return this.keeps ? asKept(this.L, value, readsValues(this.L)) : asGiven(this.L, value);
+  }
+
+  /** What a promise adopts of the register's value `r`. */
+  private given(r: IrExpr): IrExpr {
+    return this.keeps ? keptGiven(this.L, r) : r;
   }
 
   private set(global: string, value: IrExpr): IrStmt {
@@ -258,7 +235,7 @@ class Rewriter {
   }
 
   private read(global: string, loc: SrcLoc): IrExpr {
-    return { kind: "varRef", localId: global, type: this.given, loc };
+    return { kind: "varRef", localId: global, type: this.held, loc };
   }
 
   private bind(init: IrExpr, out: IrStmt[]): IrExpr {
@@ -362,10 +339,12 @@ class Rewriter {
     const stmts: IrStmt[] = [];
     const r = this.take(call, stmts);
     if (e.kind === "unionWrap") {
-      return { kind: "seqExpr", stmts, result: givenInto(this.L, r, e.type as UnionT), type: e.type, loc };
+      if (typeKey(e.type) === typeKey(this.held)) return { kind: "seqExpr", stmts, result: r, type: e.type, loc };
+      if (this.keeps) stmts.push({ kind: "exprStmt", expr: keptDrop(this.L, r, true), loc });
+      return { kind: "seqExpr", stmts, result: givenInto(this.L, this.given(r), e.type as UnionT), type: e.type, loc };
     }
     if (e.kind === "seqExpr") stmts.push(...e.stmts.slice(1));
-    return { kind: "seqExpr", stmts, result: { kind: "awaitExpr", value: promiseOfGiven(this.L, r), type: VOID, loc }, type: VOID, loc };
+    return { kind: "seqExpr", stmts, result: { kind: "awaitExpr", value: promiseOfGiven(this.L, this.given(r)), type: VOID, loc }, type: VOID, loc };
   }
 
   /** The statements `s` becomes, or null: itself. */
@@ -385,7 +364,7 @@ class Rewriter {
     if (value === undefined) return null;
     if (value === null) return [this.set(GIVEN, this.nothing(loc)), s];
     const out: IrStmt[] = [];
-    const r = isVoid(value) ? this.take(value, out) : asGiven(this.L, value);
+    const r = isVoid(value) ? this.take(value, out) : this.returned(value);
     return [...out, this.set(GIVEN, r), bareReturn(loc)];
   }
 
@@ -393,12 +372,24 @@ class Rewriter {
    * promise is resolved with. */
   private adopts(call: IrExpr, loc: SrcLoc): IrStmt[] {
     const out: IrStmt[] = [];
-    const r = this.take(call, out);
-    if (isDynamic(this.fn.returnType)) return [...out, { kind: "return", value: givenIntoDynamic(this.L, r, this.fn.returnType), loc }];
+    const held = this.take(call, out);
+    if (isDynamic(this.fn.returnType)) {
+      const value = this.keeps ? this.L.coerceToExpected(keptValue(this.L, held), this.fn.returnType) : givenIntoDynamic(this.L, held, this.fn.returnType);
+      return [...out, { kind: "return", value, loc }];
+    }
+    const r = this.keeps ? this.bind(this.given(held), out) : held;
     out.push(...whenArm(this.L, r, UNDEFINED_T, () => [bareReturn(loc)]));
     out.push({ kind: "return", value: delegateExpr(this.L, thenableSlotOf(this.L, r.type)!, r), loc });
     return out;
   }
+}
+
+function givesVoidCall(fn: IrFunction): boolean {
+  let gives = false;
+  eachNode(fn.body, (n) => {
+    gives ||= n["kind"] === "exprStmt" && n["gives"] === true && isVoid(n["expr"] as IrExpr);
+  });
+  return gives;
 }
 
 /** Applies the pass to `functions`; the helpers it lifts land in
@@ -408,16 +399,19 @@ export function voidResultsPass(L: Lowerer, functions: readonly IrFunction[]): s
   const { adopters, drops, reach } = voidReach(L, functions);
   const adopt = reach(adopters);
   // (Before the register, which turns the drops into reads of it.)
-  refuseLostVoid(L, reach(drops).gives || (adopt.gives && droppedGiven(L)));
+  refuseLostVoid(L, reach(drops).adoptable || (adopt.adoptable && droppedGiven(L)));
   if (!adopt.gives) return null;
   const { reached } = adopt;
-  const type = givenType(L);
+  const keeps = voidModeOn(L);
+  const type = keeps ? keptType(L) : givenType(L);
+  // (A dynamic function that returns a void call reads its value.)
+  if (keeps && functions.some((fn) => fn.async !== true && isDynamic(fn.returnType) && givesVoidCall(fn))) noteValueRead(L);
   for (const id of [GIVEN, HELD]) L.globalsList.push({ id, name: id.slice(3), type, mutable: true });
   for (const fn of functions) new Rewriter(L, fn, reached.has(fn)).run();
   if (!L.sharedDynamic) return null;
   const { loc } = functions[0]!;
   return defineHelper(L, "thenable.dynamicGiven:void", loc, { params: [JSVAL], ret: VOID }, (_, v) => [
-    { kind: "assign", localId: GIVEN, value: asGiven(L, v!), loc },
+    { kind: "assign", localId: GIVEN, value: keeps ? asKept(L, v!) : asGiven(L, v!), loc },
     bareReturn(loc),
   ]);
 }
