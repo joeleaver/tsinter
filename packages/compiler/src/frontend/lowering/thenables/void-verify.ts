@@ -4,7 +4,8 @@
  * In void mode a used void call's value, and a `void` variable or
  * parameter, have the IR kind voidResult (void-narrow.ts). This pass walks
  * the lowered program before voidResult is erased (void-erase.ts) and
- * refuses (SC1090) any voidResult-typed expression whose parent is not one of the places that carry it as it is:
+ * refuses (SC1090) any voidResult-typed expression whose parent is not one
+ * of the places that carry it as it is:
  *
  *   a store into a voidResult place   a variable's initializer or an
  *                                     assignment to it, an argument for a
