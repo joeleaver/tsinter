@@ -59,7 +59,7 @@ Playweft is done when all of these hold:
    - P5: snapshot and restore of the whole guest state, GC heap included (#168). It is measured first,
      as Joe ruled.
    - Reactor modules (#167).
-   - P6 compile time: under a target Joe names for a one-file edit (Q4).
+   - P6 compile time: a one-file edit recompiles under the hot-reload target in Q4 (0.5 s, warm).
 5. **It is fast enough.** The T1b speed gate holds: a tight vec3 loop no more than 1.5x develop's, and
    whole vector functions within about 5%.
 
@@ -179,6 +179,12 @@ original wording, and the recommendation in italics is now the decision.
   *Recommend:* library modules first (Playweft needs it; it is a small host), general programs
   later. Ask the Playweft session for the compile-time number its hot reload needs; today it is
   2.4–4.5 s.
+  **Playweft's hot-reload target** (a product default Joe may adjust, recorded 2026-12-21):
+  - In a warm compiler process on beastie, a one-file edit in a script set of about 10 files
+    compiles in **under 0.5 s**, measured from save to the new module.
+  - A cold first build may stay at several seconds.
+  - It is reached in the order Joe already ruled (`docs/design/wasm-library-mode.md` §9.2a, item 7):
+    pipeline speedups first, then a warm compile server, then the stdlib cache.
 - **Q5. macOS and Windows native hosts:** in done for the native target, or deferred?
   *Recommend deferred* until the top-10 reaches 3 of 10. Linux proves the design; the ports are
   mostly host work (#83).
