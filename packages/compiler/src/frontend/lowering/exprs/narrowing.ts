@@ -3,7 +3,9 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { readsWhole } from "./reads-whole.js";
 import { checkedBridge } from "../narrowing-checked.js";
+import { soleAncestorArm } from "../lower-class-unions.js";
 import { owedCheck } from "../narrowing-owed.js";
 import { asDynOperand } from "./unary.js";
 
@@ -78,7 +80,11 @@ import { asDynOperand } from "./unary.js";
         narrowed.className !== expr.type.className &&
         L.isSubclassOf(narrowed.className, expr.type.className)
       ) {
-        return checkFresh(L, node, { kind: "downcast", value: expr, type: narrowed, loc: expr.loc });
+        // Checked (S122) in a program that answers class questions of more
+        // than class instances (LowererMode.subclassChecks); there a use
+        // that reads the value itself (reads-whole.ts) reads it as declared.
+        if (L.subclassChecks && readsWhole(L, node, expr.type)) return expr;
+        return checkFresh(L, node, { kind: "downcast", value: expr, type: narrowed, ...(L.subclassChecks ? { classUnion: true } : {}), loc: expr.loc });
       }
       return expr;
     }
@@ -127,7 +133,21 @@ import { asDynOperand } from "./unary.js";
       return expr;
     }
     const tag = L.armTag(expr.type.unionId, narrowed);
-    if (tag < 0) return expr;
+    if (tag < 0) {
+      // `x: Base | { … }` past `x instanceof Derived`: the one class arm's
+      // payload, then the class narrowing above, both checked (S122): a
+      // write the checker did not track, or a type guard that lies, may
+      // have put another arm's value or another class's instance there. A
+      // use that reads the value itself (reads-whole.ts: `typeof`, a
+      // comparison, a condition, a slot that takes the union) reads it
+      // unnarrowed, as before: Node hands on the value whatever it is. (A union of two or more classes narrows where it is used:
+      // lower-class-unions.ts.)
+      const arm = narrowed.kind === "object" ? soleAncestorArm(L, expr.type.unionId, narrowed.className) : null;
+      if (arm === null || readsWhole(L, node, expr.type)) return expr;
+      L.answeredClassQuestion = true;
+      const payload = checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arm.tag, value: expr, type: arm.type, classUnion: true, loc: expr.loc });
+      return checkFresh(L, node, { kind: "downcast", value: payload, type: narrowed, classUnion: true, loc: expr.loc });
+    }
     return checkFresh(L, node, {
       kind: "unionNarrow",
       unionId: expr.type.unionId,

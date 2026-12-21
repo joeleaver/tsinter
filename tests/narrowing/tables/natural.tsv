@@ -998,7 +998,7 @@ cls-null|string|asg|call|natural	refused	eef8c4ae
 cls-null|keys|this|call|natural	refused	2ea837a6
 cls-null|keys|asg|call|natural	refused	76ac5a43
 cls-null|in|this|call|natural	refused	93d67437
-cls-null|in|asg|call|natural	refused	b61f6e14
+cls-null|in|asg|call|natural	right	b61f6e14
 cls-null|in-raw|this|call|natural	refused	6dc17a3c
 cls-null|in-raw|asg|call|natural	refused	0c1410df
 cls-null|spread|this|call|natural	refused	ed82e2c4
@@ -2998,7 +2998,7 @@ cls-fn|set|this|call|natural	refused	6e7bece0
 cls-fn|set|asg|call|natural	refused	77ce2e71
 cls-fn|map|this|call|natural	refused	17590e46
 cls-fn|map|asg|call|natural	refused	d4fcbc9e
-cls-fn|map-T|this|call|natural	refused	06e020b4
+cls-fn|map-T|this|call|natural	right	06e020b4
 cls-fn|map-T|asg|call|natural	right	c6b35627
 cls-fn|map-cb|this|call|natural	refused	eeacdc44
 cls-fn|map-cb|asg|call|natural	right	a82f8e43

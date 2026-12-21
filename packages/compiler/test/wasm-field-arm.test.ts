@@ -130,7 +130,7 @@ all[0].addOnce({ name: "a" }, 1);`,
     refused: { code: "SC1090", text: /typed '\{ name: string \}' slot.*SEMANTICS\.md S115/ },
   },
   {
-    id: "FA-07 a class's method over a typed object, its instance viewed by dynamic code but the method called only by typed code, builds and matches Node (S115: class-view method parameters are fenced at the call)",
+    id: "FA-07 a class's method over a typed object, its instance viewed by dynamic code but the method called only by typed code, builds and matches Node",
     src: `interface PwField { readonly comp: number; readonly name: string }
 interface PwObj { readonly index: number; addOnce(f: PwField, n: number): void }
 class GObj implements PwObj { readonly index: number; constructor(i: number) { this.index = i; } addOnce(f: PwField, n: number): void { console.log(f.name + n + this.index); } }

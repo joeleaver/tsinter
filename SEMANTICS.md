@@ -11310,7 +11310,23 @@ own error path where Node runs on:
   assignment-narrowed, replaced value (`x = new A(); put(); [x]`) from
   running on to stopping. A program without one is compiled exactly as
   before, and unions with at most one class, records and plain class slots
-  are never checked this way, in any program;
+  are never checked this way, except as the next item says;
+- a value narrowed to a subclass, read out of a plain class slot or out of
+  a union's one class arm (`A | { r: string } | null` past `instanceof B`,
+  B extending A), in a program that answers a class question of a record,
+  a data interface or a mixed union (S157's amendment), a question develop
+  refused: a replacement the checker did not track, or a type guard that
+  lies, stops at the read with one of the two texts above. The run-time
+  class is compared, so a sibling of the same layout stops too. A use that
+  reads the value itself rather than a member of the subclass reads it
+  unnarrowed, as Node does, and is not checked: the operand of `typeof`,
+  `void`, `!`, `===`, `!==`, `==`, `!=` or `+`, the left of `instanceof`
+  or of a comma, a condition (of `if`, a loop, `?:`, or a `&&`, `||` or
+  `??` that is itself one), an expression statement, a switch's
+  discriminant or case, a template's substitution, and a slot whose type
+  takes every declared arm (`unknown`, `any`, that type, or a wider
+  union; `frontend/lowering/exprs/reads-whole.ts`). In any other
+  program such a read from a plain class slot stays unchecked (GH #301);
 - S033's `Cannot add property '<k>' to a fixed-shape object`;
 - S016's non-index member on a dynamic array (or any other receiver the
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
@@ -14736,7 +14752,8 @@ interface, or an interface that extends it; the roots among them (no
 ancestor class implements it too) must be exactly one, a non-generic class.
 The rule applies only where the record copy cannot serve: C satisfies some
 member of the interface through a method or an accessor. A data-only
-interface over plain fields keeps its record. And where the interface has a
+interface over plain fields keeps its record, unless the program asks its
+values for their class (below). And where the interface has a
 record form, the rule applies only when the program converts an instance of
 C (or a subclass) into the interface somewhere: an argument, initializer,
 return, array element or assignment whose contextual type is the interface,
@@ -14748,6 +14765,35 @@ way (inferred through a generic call, a shorthand property `{ c }`, or an
 operand of `satisfies`) keeps the record too, and that conversion refuses
 as a copy, as before S157. A program interface declared
 in a `.d.ts` file is covered once that file is the program's own.
+
+A data-only interface is its sole class too where the program asks one of
+its values `x instanceof C`, with C that class, a subclass or an ancestor
+(amendment, Playweft's `parent instanceof Spawned`): a record copied from
+an instance cannot answer. This is decided once, from the source, before
+the program is lowered: the interface becomes its class unless an
+object literal, a value of another type or a dynamic value is seen
+converting into it (an argument, initializer, return, element or
+assignment whose contextual type names it, or a type guard `x is I` over
+another type). The lowering then proves it: where a value of another type
+does convert into it, by a way the source did not show (a `Map` of
+records into a `Map` of the interface, an array nested too deep, a dynamic
+value), the program is lowered once more with that interface kept as its
+record. A kept interface's record answers `instanceof` with `false`,
+exactly so for a value built as one, and a C instance converting to it is
+a copy whose class is asked, which refuses or stops by name (S125 (b),
+(c)), or is shared by a per-call instance (S125 (a)). A program that does
+not build with the class stored reports that lowering's errors, also where
+the record would have failed by fewer or other ones: the class refuses
+what its record allowed (`Object.entries`, a `keyof` element access,
+`JSON.stringify` of an instance), and the record refuses the copies of
+instances the class shares. The same answer serves any
+record, alone or as an arm of a union beside classes, arrays and
+primitives, and `#x in v`, which asks for the declaring class. A class
+with its own static `Symbol.hasInstance`, or one descending from a
+builtin, is still refused there. In a program that answers such a
+question a value narrowed to a subclass is checked when it is read: one
+replaced since by a write the checker did not track stops by name (S122),
+where Node reads the new value.
 
 The divergences, all stops by name where Node runs on:
 
@@ -14789,7 +14835,17 @@ on both lanes against Node, and
 `packages/compiler/test/wasm-sole-class-iface.test.ts` (each refusal and
 its message, the look-alike stop after a real instance crossed with its
 identity, on both lanes, the validator row, and a records-only program
-that keeps the record).
+that keeps the record); for `instanceof` on data interfaces and records,
+corpus `3220`–`3222` and
+`packages/compiler/test/wasm-instanceof-records.test.ts` (exact rows and
+every refused or stopped copy, on both lanes; its `b` rows are programs
+that built before the amendment, one per way a value enters the interface,
+its `l` rows type guards that lie, its `c` rows the interface stored as
+its class and the record kept after all, its `n` and `p` rows the checked
+subclass narrowings),
+and `packages/compiler/test/class-questions.test.ts` (which errors a
+program asking a question reports, and when the interface is lowered again
+as its record).
 
 ## S158 — Object.defineProperty onto an array or tuple with a run-time key that names an element or an inherited member stops by name *(wasm and wasm-native)*
 

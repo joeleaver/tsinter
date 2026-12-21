@@ -121,11 +121,10 @@ console.log(show(u));`,
     fence: { text: /a 'Leaf' value is not representable in the target union/, stdout: "" },
   },
   {
-    id: "GH171-42 a union with one class keeps its refusal of instanceof",
+    id: "GH171-42 instanceof over a union with one class",
     src: `class A { a = 1; }
 const f = (v: A | number): boolean => v instanceof A;
 console.log(f(new A()), f(1));`,
-    refuses: /SC1090/,
   },
   {
     id: "GH171-48 a null test of an assignment-narrowed class union that kept its value",
