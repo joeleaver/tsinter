@@ -11,6 +11,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BYTES_U8, F64, FILEHANDLE_T, STATS_T, STRING, VOID, type IrExpr, type IrLibFn, type IrType } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
+import { CallGuards, argProven, sameOpenFlags } from "./builtins/option-guards.js";
 
 const NOT_YET = new Set(["createReadStream", "createWriteStream", "readableWebStream", "readLines"]);
 
@@ -48,16 +49,25 @@ export function lowerFspOpenCall(L: Lowerer, call: ts.CallExpression, module: st
   if (args.some((a) => ts.isSpreadElement(a)) || args.length < 1 || args.length > 3) {
     return L.noLowering(`open with ${args.length} arguments`, call);
   }
-  const path = L.lowerExprExpecting(args[0]!, STRING);
+  // Flags typed as one string the text does not prove: the backend opens
+  // with the type's flag (a strLit), so the held value is evaluated after
+  // the path and checked before the open; a flag string with the same
+  // disposition ('xw' for 'wx') runs.
+  const f = args[1];
+  const ft = f !== undefined ? L.typeOf(f) : null;
+  const heldFlag = f !== undefined && !isNullish(f) && !ts.isStringLiteral(f) && !ts.isNoSubstitutionTemplateLiteral(f) &&
+    ft!.isStringLiteralType() ? ft!.value : null;
+  const g = new CallGuards(L, heldFlag !== null && !argProven(L, f!, sameOpenFlags(heldFlag)));
+  const path = g.hold(L.lowerExprExpecting(args[0]!, STRING));
   if (path.type.kind !== "string") return L.noLowering(`open of a '${L.fmt(path.type)}' path`, args[0]!, "a string path is the lowered form");
   let fn: IrLibFn = "fsp.open";
   let flags: IrExpr = { kind: "strLit", value: "r", type: STRING, loc };
-  const f = args[1];
   if (f !== undefined && !isNullish(f)) {
-    const ft = L.typeOf(f);
     if (ts.isStringLiteral(f) || ts.isNoSubstitutionTemplateLiteral(f)) flags = { kind: "strLit", value: f.text, type: STRING, loc };
-    else if (ft.isStringLiteralType()) flags = { kind: "strLit", value: ft.value, type: STRING, loc };
-    else if ((ft.flags & ts.TypeFlags.NumberLike) !== 0) {
+    else if (heldFlag !== null) {
+      g.guard(f, sameOpenFlags(heldFlag), "an fs.promises.open flags argument");
+      flags = { kind: "strLit", value: heldFlag, type: STRING, loc };
+    } else if ((ft!.flags & ts.TypeFlags.NumberLike) !== 0) {
       fn = "fsp.openNum";
       flags = L.lowerExprExpecting(f, F64);
     } else {
@@ -72,7 +82,7 @@ export function lowerFspOpenCall(L: Lowerer, call: ts.CallExpression, module: st
     }
     mode = { kind: "numLit", value: Number(m.text), type: F64, loc };
   }
-  return { kind: "libCall", fn, args: [path, flags, mode], type: promiseOf(FILEHANDLE_T), loc };
+  return g.wrap({ kind: "libCall", fn, args: [path, flags, mode], type: promiseOf(FILEHANDLE_T), loc });
 }
 
 function isFileHandle(L: Lowerer, e: ts.Expression): boolean {

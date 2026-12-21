@@ -15354,6 +15354,26 @@ really differs from the literal and the tier cannot give Node's answer:
    beside a dynamic family therefore registers where that family's
    `emit('error')` looks, also beside a family a computed name makes
    dynamic, where develop answered `Uncaught Error`.
+   The `node:fs` and `node:readline` options
+   (`builtins/option-guards.ts`): an encoding typed `"utf8"` or
+   `"utf-8"` (`writeFileSync`, `readFileSync` by path and by descriptor,
+   `readdirSync`, and `fs/promises`' `writeFile` and `readFile`, bare or
+   as the `encoding` member), a write's `flag` typed `"w"` or `"wx"`,
+   `readdirSync`'s `withFileTypes` typed `true`, `fs/promises` `open`'s
+   flags typed as one string, and `createInterface`'s `terminal` typed
+   `false`. Every operand of the call is evaluated once in source order
+   (the path, the data, then each option member in property order), and
+   the program stops by name before the call (texts "a writeFileSync
+   encoding", "a writeFileSync flag", "a readFileSync encoding", "an
+   fs.promises.writeFile encoding", "an fs.promises.writeFile flag", "an
+   fs.promises.readFile encoding", "a readdirSync withFileTypes", "a
+   readdirSync encoding", "an fs.promises.open flags argument", "a
+   createInterface terminal") unless the value is one Node treats the
+   same: `utf8` or `utf-8` in any letter case, and `""` where a write or
+   `readdirSync` takes it as the default (a read decodes `""` as a
+   `Buffer`, so it stops there), or a flag of the same open(2)
+   disposition (`"xw"` for `"wx"`). Before #722 most of these arguments
+   were not evaluated at all: a call written there never ran.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15390,7 +15410,16 @@ each also beside a computed-name family, `this` in a method,
 place caught at lowering (`generic-shape-root`), a generic class's
 `this.listeners()` (`generic-this-listeners`), an unplaced `any`
 receiver keeping every candidate family static (`unplaced-any`), and
-proven names compiling to the literal's bytes).
+proven names compiling to the literal's bytes), and
+`packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
+other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for
+`"wx"` and `let`s holding their literal matching Node, each operand
+evaluated in order; the stops above, each after its operands in order,
+`""` at a read among them; proven spellings, `const`s, casts,
+parentheses and `satisfies` compiling to the literal's bytes, and a
+proven default to the call without it, a `let` not; run on wasm-native, built on wasm, whose test host performs no fs
+operation and reads no stdin, where the stops also run, with the
+narrowing overlay off and on).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 

@@ -5,6 +5,7 @@ import { locOf } from "../../program.js";
 import { FS_READDIR_DOCUMENTED_OPTIONS, FS_WATCH_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "../surfaces/options.js";
 import { BOOL, F64, FSWATCHER_T, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
+import { CallGuards, argProven, utf8Proven } from "./option-guards.js";
 
 /** `fs.watch(path[, options][, listener])` → the fs.watch libCall
    * (wasm-native's host is wn_watch.c; an unopenable
@@ -173,6 +174,7 @@ import { optionMember } from "./args.js";
       );
     }
     let sawWithFileTypes = false;
+    let active = false;
     for (const p of optsNode.properties) {
       const m = optionMember(p);
       if (!m) {
@@ -192,6 +194,7 @@ import { optionMember } from "./args.js";
           );
         }
         sawWithFileTypes = true;
+        active ||= !argProven(L, m.value, [true]);
       } else if (m.name === "encoding") {
         const t = L.typeOf(m.value);
         if (!t.isStringLiteralType() || (t.value !== "utf8" && t.value !== "utf-8")) {
@@ -201,6 +204,7 @@ import { optionMember } from "./args.js";
             "names decode as utf8 (the default); encoding: 'buffer' has no lowering",
           );
         }
+        active ||= !utf8Proven(L, m.value, true);
       } else {
         // The options-record stance: recursive (a documented knob with
         // no lowering) fences by name; undocumented keys drop like Node.
@@ -235,8 +239,17 @@ import { optionMember } from "./args.js";
     ) {
       fence();
     }
-    const path = L.lowerExprExpecting(call.arguments[0]!, STRING);
-    return { kind: "libCall", fn: "fs.readdirTypesSync", args: [path], type: result, loc };
+    // The members the lowering is built around (withFileTypes: true, a
+    // UTF-8 encoding), where the text does not prove them: evaluated
+    // after the path, in property order, and checked before the read.
+    const g = new CallGuards(L, active);
+    const path = g.hold(L.lowerExprExpecting(call.arguments[0]!, STRING));
+    for (const p of optsNode.properties) {
+      const m = optionMember(p)!;
+      if (m.name === "withFileTypes") g.guard(m.value, [true], "a readdirSync withFileTypes");
+      else if (m.name === "encoding") g.utf8(m.value, "a readdirSync encoding", true);
+    }
+    return g.wrap({ kind: "libCall", fn: "fs.readdirTypesSync", args: [path], type: result, loc });
   }
 
 /** `d.isFile()` / `d.isDirectory()` / `d.isSymbolicLink()` on a Dirent-
