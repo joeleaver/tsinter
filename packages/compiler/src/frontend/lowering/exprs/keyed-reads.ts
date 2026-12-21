@@ -20,6 +20,7 @@ import { locOf } from "../../program.js";
 import { isJsSourceFileName } from "../../shared.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter, receiverThenKey } from "./literal-key.js";
 import { otherKeyRead } from "./other-key.js";
+import { keyedReadSurface } from "../../../ir/keyed-read-surface.js";
 import { undefinedAsText } from "./undef-values.js";
 import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
 
@@ -195,17 +196,18 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
   }
 
   /** Can every value a dynamic key can reach (declared fields + the
-   * overflow) surface as the read's result type? dyn results need
-   * dyn-convertible fields (JSON-safe, with the undefined arm allowed at
-   * the top — an optional field's undefined becomes the undefined dyn
-   * value, exactly what the missing-key path produces); typed results need
-   * each field to be the type itself or one of its arms, and the overflow
-   * value to be the type or wrappable into it. */
+   * overflow) surface as the read's result type? The surfacing rule is
+   * the IR's own (keyed-read-surface.ts — the validator and the emitter
+   * ask the same one); the frontend adds only its dyn fence: a dyn
+   * conversion needs a dyn-convertible field (JSON-safe, with the
+   * undefined arm allowed at the top — an optional field's undefined
+   * becomes the undefined dyn value, exactly what the missing-key path
+   * produces), and a dyn result needs a dyn overflow value. */
   export function recordKeyResultOk(L: Lowerer, shape: IrRecordShape, type: IrType): boolean {
-    const surfaces = (t: IrType): boolean =>
-      typeEquals(t, type) ||
-      (type.kind === "union" && L.armTag(type.unionId, t) >= 0) ||
-      (type.kind === "dyn" && L.dynConvertible(t));
+    const surfaces = (t: IrType): boolean => {
+      const s = keyedReadSurface(t, type, (id) => L.unions.get(id)?.arms);
+      return s !== null && (s.kind !== "dyn" || L.dynConvertible(t));
+    };
     if (!shape.fields.every((f) => surfaces(f.type))) return false;
     if (shape.indexValue) {
       if (type.kind === "dyn") return shape.indexValue.kind === "dyn";

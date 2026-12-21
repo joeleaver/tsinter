@@ -437,6 +437,46 @@ for (const backend of ["wasm", "wasm-native"] as const) {
   }
 }
 
+/** GH #773: an index signature whose value is a union is read at that
+ * union with the undefined arm (a key the record may not have): the value
+ * re-tags into it. That read used to stop the build (SC9001). `k(want,
+ * real)` answers `real` while its type says `want`. */
+const K773 = `${AS}\nconst k = <W extends string>(_: W, real: string): W => as<W>(real);
+type M = { a: number; [k: string]: number | string | boolean };
+const m: M = { a: 1, z: 'q', n: 7, b: true };`;
+const UNCHECKED = JSON.stringify({ compilerOptions: { strict: true, noUncheckedIndexedAccess: true } });
+const GH773: Row[] = [
+  // the issue's read, then each other key a key typed 'z' or 'a' may hold, through `as` and other consumers
+  { id: "773-stale", src: `${K773}
+console.log(m[k('z', 'z')], m[k('z', 'z')] as string, "s" + (m[k('z', 'z')] as string));
+console.log(m[k('z', 'a')] as number, m[k('z', 'b')] as boolean, m[k('z', 'n')], m[k('z', 'none')]);
+console.log(m[k('a', 'a')], m[k('a', 'n')], m[k('a', 'none')]);
+const any_: any = m[k('z', 'n')] as number; console.log(any_);
+const kz = k('zz', 'z'); if (kz in m) console.log("in", m[kz]); console.log(k('zz', 'none') in m, k('a', 'b') in m);
+let kv = 'z'; const kf = (): string => 'b'; console.log(m[kv] as string, m[kf()] as boolean);
+m.z = 5; console.log(m[k('z', 'z')], m[kv]);` },
+  // a declared field whose union is part of the index value's
+  { id: "773-field-union", src: `${K773}
+type D = { a: number | string; [k: string]: number | string | boolean };
+const d: D = { a: 's', t: true }; for (const key of ['a', 't', 'none']) console.log(d[key]);
+console.log(d[k('zz', 'a')], d[k('zz', 't')], d[k('a', 'a')]);` },
+  // under noUncheckedIndexedAccess every overflow read is the undefined-armed union
+  { id: "773-unchecked", tsconfig: UNCHECKED, src: `${K773}
+type D = { a: number | string; [k: string]: number | string | boolean };
+const d: D = { a: 's', t: true };
+let kv = 'z'; console.log(m.z, m.nope, m[kv], m[k('z', 'n')], m['q'] ?? 'dflt', d.t, d.nope);
+for (const key of ['a', 't', 'none']) console.log(d[key]);` },
+  // the issue's program: the asserted number slot cannot hold 'q', so it stops by name (no SC9001)
+  { id: "773-number-slot", src: `${K773}\nconst n: number = m[k('z', 'z')] as number;\nconsole.log(n);`,
+    fence: { text: /a 'string' value is not representable in the target union .*\[SC1090 at a narrowed value's conversion\]$/, stdout: "" } },
+];
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  describe(`GH #773 union index values (${backend})`, () => {
+    for (const r of GH773) test(r.id, () => check(r, backend), 120_000);
+  });
+}
+
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-s162-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 

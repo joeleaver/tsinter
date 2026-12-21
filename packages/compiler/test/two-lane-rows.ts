@@ -25,6 +25,8 @@ export interface Row {
   /** The entry's source (written as main.ts unless `entry` names another). */
   src: string;
   entry?: string;
+  /** A tsconfig.json written beside the entry (its compiler options). */
+  tsconfig?: string;
   /** Ends at a run-time fence whose message matches, after printing
    * exactly `stdout` (a prefix of Node's). */
   fence?: { text: RegExp; stdout: string };
@@ -47,6 +49,7 @@ function write(row: Row, backend: string): string {
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, row.entry ?? "main.ts");
   writeFileSync(entry, row.src + "\n");
+  if (row.tsconfig !== undefined) writeFileSync(join(dir, "tsconfig.json"), row.tsconfig + "\n");
   return entry;
 }
 
