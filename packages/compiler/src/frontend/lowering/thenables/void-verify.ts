@@ -9,7 +9,9 @@
  *
  *   a store into a voidResult place   a variable's initializer or an
  *                                     assignment to it, an argument for a
- *                                     voidResult parameter
+ *                                     voidResult parameter (of a function,
+ *                                     a function value, a constructor or
+ *                                     a method)
  *   a value passing it through        a sequence's result, a ternary's
  *                                     branch, both typed voidResult
  *   a statement that drops it         an expression statement (one marked
@@ -39,6 +41,11 @@ export function verifyVoidResults(L: Lowerer, functions: readonly IrFunction[]):
     /** The parameter type `args[i]` of `parent` is passed for, if known. */
     const paramType = (parent: Node, i: number): IrType | undefined => {
       if (parent["kind"] === "call") return byName.get(parent["callee"] as string)?.params[i]?.type;
+      // A constructor's own parameters follow `this`; a method's receiver
+      // is its first argument as its first parameter (a `super(...)` is a
+      // plain call of the base constructor, `this` first).
+      if (parent["kind"] === "new") return byName.get(`%${parent["className"] as string}.constructor`)?.params[i + 1]?.type;
+      if (parent["kind"] === "virtualCall") return byName.get(`%${parent["className"] as string}.${parent["method"] as string}`)?.params[i]?.type;
       if (parent["kind"] === "callValue") {
         const t = (parent["callee"] as IrExpr).type;
         return t.kind === "func" ? t.params[i] : undefined;
@@ -59,6 +66,8 @@ export function verifyVoidResults(L: Lowerer, functions: readonly IrFunction[]):
           return true;
         case "call":
         case "callValue":
+        case "new":
+        case "virtualCall":
           return key === "args" && isVoidResult(paramType(parent, index));
         default:
           return false;

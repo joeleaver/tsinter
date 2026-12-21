@@ -24,17 +24,25 @@ export interface MatrixRow {
   nothingNode?: string;
   /** The row's own prelude in place of both (`nothing` is then unused). */
   prelude?: string;
+  /** The row's own prelude in place of PAYLOAD only. */
+  payloadPrelude?: string;
 }
 
 const PR = `const pr = (): Promise<number> => new Promise((res) => setTimeout(() => { console.log("p"); res(1); }, 10));\n`;
 export const PAYLOAD = `${PR}const g: () => void = () => pr();\n`;
 export const NOTHING = `${PR}const g: () => void = () => {};\n`;
+/** A `g` that returns a number, which the given union has no place for. */
+export const NUMBER = "const g: () => void = () => 5;\n";
 
 export const READ_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned a promise or an object, which Node reads there, is not supported yet [SC1090 at a read of the result]";
 export const READ_PROMISE = "a '() => void' function's result read as a 'Promise<void>' where the function returned nothing is not supported yet [SC1090 at a read of the result]";
 const LATE = "resolving a promise with a '{ n: number; then: ((number) => void) => void | undefined }' a callback returned, an object with a 'then' method not typed PromiseLike, is not supported yet";
 
+export const HIDES = "reading a '() => void' call's value, in a program with a function that returns a value such a call would not keep";
+const NEVER = "a '() => void' function's result read where TypeScript types it 'never' (a non-null assertion) is not supported yet [SC1090 at a read of the result]";
+
 const M = "match" as const;
+const hides = { refuse: HIDES };
 const stopRead = { stop: READ_UNDEFINED };
 
 export const ROWS: readonly MatrixRow[] = [
@@ -80,6 +88,37 @@ export const ROWS: readonly MatrixRow[] = [
   { id: "O04", body: "const v = g(); console.log(`${v}`);", node: "[object Promise]\na\np\n", payload: stopRead, nothing: M, nothingNode: "undefined\na\n" },
   { id: "O06", body: "console.log(g());", node: "Promise { <pending> }\na\np\n", payload: stopRead, nothing: M, nothingNode: "undefined\na\n" },
   { id: "O07", body: "const v = g(); console.log(v ?? 1);", node: "Promise { <pending> }\na\np\n", payload: stopRead, nothing: M, nothingNode: "1\na\n" },
+  // A call typed `undefined` (a cast `() => void`) keeps what it gave.
+  { id: "U07", body: "const h = g as () => undefined; const x = h(); console.log(x === undefined);", node: "false\na\np\n", payload: M, nothing: M, nothingNode: "true\na\n" },
+  { id: "U08", body: "const h = g as () => undefined; console.log(typeof h());", node: "object\na\np\n", payload: M, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "U09", body: "const h = g as () => undefined; console.log(h());", node: "Promise { <pending> }\na\np\n", payload: stopRead, nothing: M, nothingNode: "undefined\na\n" },
+  // Object.is sees what it gave; against a value that may be that promise, checked.
+  { id: "U14", body: "console.log(Object.is(g(), undefined), Object.is(1, g()));", node: "false false\na\np\np\n", payload: M, nothing: M, nothingNode: "true false\na\n" },
+  { id: "U15", body: "const s: unknown = undefined; console.log(Object.is(s, g()));", node: "false\na\np\n", payload: stopRead, nothing: M, nothingNode: "true\na\n" },
+  // Void parameters of constructors and methods.
+  { id: "U10", body: 'class C { constructor(x: void) { console.log("c", typeof x); } } new C(g());', node: "c object\na\np\n", payload: M, nothing: M, nothingNode: "c undefined\na\n" },
+  {
+    id: "U11",
+    body: 'class A { m(x: void) { console.log("A", typeof x); } } class B extends A { m(x: void) { console.log("B", typeof x); } } for (const a of [new A(), new B()] as A[]) a.m(g());',
+    node: "A object\nB object\na\np\np\n",
+    payload: M,
+    nothing: M,
+    nothingNode: "A undefined\nB undefined\na\n",
+  },
+  { id: "U12", body: 'class A { constructor(x: void) { console.log("A", typeof x); } } class B extends A { constructor() { super(g()); } } new B();', node: "A object\na\np\n", payload: M, nothing: M, nothingNode: "A undefined\na\n" },
+  // A void variable that only holds a dynamic value keeps its null.
+  { id: "U13", body: 'const v: void = JSON.parse("null"); console.log(v === undefined);', node: "false\na\n", payload: M, nothing: M },
+  // `v!`: TypeScript types it never; read, it stops by name.
+  { id: "U16", body: "const v = g(); const w = v!; console.log(typeof w);", node: "object\na\np\n", payload: { stop: NEVER }, nothing: { stop: NEVER }, nothingNode: "undefined\na\n" },
+  // A function returning a number: a void call's value read on the spot
+  // stays refused (#686); the nothing twin, with no such function, matches.
+  { id: "H01", body: "console.log(g());", payloadPrelude: NUMBER, node: "5\na\n", payload: hides, nothing: M, nothingNode: "undefined\na\n" },
+  { id: "H02", body: "console.log(g() ?? 1);", payloadPrelude: NUMBER, node: "5\na\n", payload: hides, nothing: M, nothingNode: "1\na\n" },
+  { id: "H03", body: "console.log(`${g()}`, String(g()));", payloadPrelude: NUMBER, node: "5 5\na\n", payload: hides, nothing: M, nothingNode: "undefined undefined\na\n" },
+  { id: "H04", body: "console.log(typeof g(), g() === undefined);", payloadPrelude: NUMBER, node: "number false\na\n", payload: hides, nothing: M, nothingNode: "undefined true\na\n" },
+  { id: "H05", body: "const v = g(); console.log(v ?? 1);", payloadPrelude: NUMBER, node: "5\na\n", payload: hides, nothing: M, nothingNode: "1\na\n" },
+  // A callback the library keeps to itself hides nothing from the program.
+  { id: "H06", body: "[1].forEach((x) => x * 2); console.log(typeof g());", node: "object\na\np\n", payload: M, nothing: M, nothingNode: "undefined\na\n" },
   // The program as a whole.
   {
     id: "P03",

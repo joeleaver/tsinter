@@ -14,7 +14,8 @@
  * Found by a scan over the AST before anything maps a type. Void mode is on
  * when both of these hold:
  *
- *   (a) a call whose type is `void` (after generic instantiation) is
+ *   (a) a call whose type is `void` or `undefined` (after generic
+ *       instantiation: a call whose IR result is void) is
  *       used: it is in no discard context (the closed
  *       list in `voidCallUsed`); a context not on the list counts as used,
  *       so a missed one costs size, never correctness;
@@ -30,12 +31,10 @@ const parts = (t: ts.Type): readonly ts.Type[] => (t.isUnionType() ? t.getTypes(
  * void value as undefined). */
 export const isUnitOnly = (t: ts.Type): boolean => parts(t).every((p) => (p.flags & UNIT) !== 0);
 
-/** A void call's own result, as TypeScript types it: `void`, or `void` with
- * `undefined`. (A call typed `undefined` alone returns undefined: only a
- * cast of the function could hide something else in it, #686.) */
-export function isVoidCallType(t: ts.Type): boolean {
-  return isUnitOnly(t) && parts(t).some((p) => (p.flags & ts.TypeFlags.Void) !== 0);
-}
+/** A unit-only type with a `void` part: what a call TypeScript lets hide
+ * any value is typed (a call typed `undefined` alone hides one only through
+ * a cast of the function). */
+export const hasVoidPart = (t: ts.Type): boolean => parts(t).some((p) => (p.flags & ts.TypeFlags.Void) !== 0);
 
 const isAsync = (fn: ts.SignatureDeclaration): boolean => (ts.getCombinedModifierFlags(fn as ts.Declaration) & ts.ModifierFlags.Async) !== 0;
 
@@ -126,17 +125,93 @@ function someFunctionGives(checker: ts.TypeChecker, files: readonly ts.SourceFil
   return false;
 }
 
-/** Whether a used void call is written in `files` (gate (a)). */
+/** Whether a used void call (typed `void` or `undefined`) is written in
+ * `files` (gate (a)). */
 function someVoidCallUsed(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): boolean {
   let used = false;
   for (const sf of files) {
     if (sf.isDeclarationFile) continue;
     walkPreorder(sf, (n) => {
-      if (!ts.isCallExpression(n) || !isVoidCallType(checker.getTypeAtLocation(n)) || !voidCallUsed(checker, n)) return;
+      if (!ts.isCallExpression(n) || !isUnitOnly(checker.getTypeAtLocation(n)) || !voidCallUsed(checker, n)) return;
       used = true;
       return "stop";
     });
     if (used) return true;
+  }
+  return false;
+}
+
+/** A part of a function's return type that the given union has no place
+ * for: not a unit, `never` or a thenable (a promise, or an object with a
+ * `then`). `any`, `unknown` and a type parameter may be anything. */
+function hidesPart(checker: ts.TypeChecker, p: ts.Type): boolean {
+  if ((p.flags & (UNIT | ts.TypeFlags.Never)) !== 0) return false;
+  if ((p.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.TypeParameter)) !== 0) return true;
+  if ((p.flags & ts.TypeFlags.Object) === 0) return true;
+  const then = checker.getPropertyOfType(p, "then");
+  return then === undefined;
+}
+
+/** Whether `fn` is a function expression passed straight to a library
+ * function (one declared in a declaration file) for a parameter whose
+ * declared type is a function type (`setTimeout(() => …)`, a promise's
+ * executor, `forEach`'s callback): the library calls it and keeps it to
+ * itself. A parameter of a type parameter's type (`push(item: T)`,
+ * `Map.set`) may hand it back, so does not count. */
+function libraryCallback(checker: ts.TypeChecker, fn: ts.Node): boolean {
+  if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return false;
+  let arg: ts.Node = fn;
+  while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent;
+  const call = arg.parent;
+  if (!ts.isCallExpression(call) && !ts.isNewExpression(call)) return false;
+  const index = ((call.arguments ?? []) as readonly ts.Node[]).indexOf(arg);
+  if (index < 0) return false;
+  const sig = checker.getResolvedSignature(call);
+  const decl = sig === undefined ? undefined : checker.signatureDeclaration(sig);
+  if (decl === undefined || !ts.isFunctionLike(decl) || !decl.getSourceFile().isDeclarationFile) return false;
+  const params = (decl as ts.SignatureDeclaration).parameters;
+  const param = params[index] ?? (params.at(-1)?.dotDotDotToken !== undefined ? params.at(-1) : undefined);
+  if (param?.type === undefined || param.dotDotDotToken !== undefined) return false;
+  return functionTyped(checker, param.type);
+}
+
+/** Whether the type node `t` is a function type, or a union with one, and
+ * names no type parameter. */
+function functionTyped(checker: ts.TypeChecker, t: ts.TypeNode): boolean {
+  if (ts.isParenthesizedTypeNode(t)) return functionTyped(checker, t.type);
+  if (ts.isFunctionTypeNode(t)) return true;
+  if (ts.isUnionTypeNode(t)) return t.types.some((p) => functionTyped(checker, p));
+  if (!ts.isTypeReferenceNode(t)) return false;
+  const named = checker.getSymbolAtLocation(t.typeName);
+  if (named === undefined || (named.flags & ts.SymbolFlags.TypeParameter) !== 0) return false;
+  return checker.getCallSignatures(checker.getTypeFromTypeNode(t)).length > 0;
+}
+
+/** Whether some function-like in `files` (gate (b)'s) returns something
+ * the given union has no place for (`hidesPart`): through a `() => void`
+ * it would reach a void call as a value that call cannot keep (#686). In
+ * such a program a void call's value read on the spot as a value, where
+ * the program was refused before void mode, stays refused
+ * (void-narrow.ts `observed`). Which functions flow into a `() => void`
+ * is not followed, so any counts, but for a callback the library itself
+ * calls (`libraryCallback`): what it returns reaches no call in the
+ * program. */
+export function buildVoidHides(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): boolean {
+  let hides = false;
+  for (const sf of files) {
+    if (sf.isDeclarationFile) continue;
+    walkPreorder(sf, (n) => {
+      if (!ts.isFunctionLike(n) || (n as { body?: ts.Node }).body === undefined || ts.isConstructorDeclaration(n) || ts.isSetAccessorDeclaration(n)) return;
+      if (libraryCallback(checker, n)) return;
+      const sig = checker.getSignatureFromDeclaration(n);
+      const ret = sig === undefined ? undefined : checker.getReturnTypeOfSignature(sig);
+      if (ret === undefined) return;
+      if (parts(ret).some((p) => hidesPart(checker, p))) {
+        hides = true;
+        return "stop";
+      }
+    });
+    if (hides) return true;
   }
   return false;
 }

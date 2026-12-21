@@ -52,7 +52,7 @@ import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
-import { viewVoid } from "../thenables/void-narrow.js";
+import { adoptVoid } from "../thenables/void-narrow.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
@@ -468,7 +468,7 @@ export const lwExpectingPart = {
     if (expected.kind === "void") {
       // (A `() => void` call's value: an async function's promise adopts
       // what it gave; a void one hands it to its caller, gives below.)
-      let e = this.ctx.isAsync ? viewVoid(this, this.lowerExpr(node)) : this.lowerExpr(node);
+      let e = this.ctx.isAsync ? adoptVoid(this, this.lowerExpr(node)) : this.lowerExpr(node);
       const delegated = this.resolvedByThenable(node, e);
       if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);

@@ -69,7 +69,7 @@ import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
-import { buildVoidMode } from "./thenables/void-mode.js";
+import { buildVoidHides, buildVoidMode } from "./thenables/void-mode.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
 
 /* ── the island boundary, in one voice ────────────────────────────────
@@ -266,7 +266,10 @@ export class Lowerer extends LowererTypeState {
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
     // Whether a void call's value is used as a value (thenables/void-mode.ts).
     // Decided before anything maps a type.
-    (this.typeCtx as { voidMode?: boolean }).voidMode = buildVoidMode(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    const voidFiles = this.moduleOrder.length > 0 ? this.moduleOrder : [entry];
+    const voidMode = buildVoidMode(this.checker, voidFiles);
+    (this.typeCtx as { voidMode?: boolean }).voidMode = voidMode;
+    (this.typeCtx as { voidHides?: boolean }).voidHides = voidMode && buildVoidHides(this.checker, voidFiles);
     this.registerBuiltinErrorClasses();
     registerBuiltinEmitterClass(this);
     registerBuiltinStreamClasses(this);

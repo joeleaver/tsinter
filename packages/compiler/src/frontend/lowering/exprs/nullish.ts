@@ -33,7 +33,7 @@ import { readVoid } from "../thenables/void-narrow.js";
   export function lowerNullishCoalesce(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
     // (A `() => void` call's value reads as undefined, checked:
     // thenables/void-narrow.ts.)
-    const left = readVoid(L, L.lowerExpr(expr.left));
+    const left = readVoid(L, L.lowerExpr(expr.left), true);
     if (left.type.kind === "dyn") {
       // `a ?? b` on a CHECKED-DYNAMIC left: the deciding test is the
       // runtime kind (scr_dyn_is_nullish — UNDEF/NULL take the default;

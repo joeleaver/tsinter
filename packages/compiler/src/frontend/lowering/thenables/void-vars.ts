@@ -15,22 +15,27 @@
  * promise and such an object beside its own arms, and is refused by name. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { type IrType, typeEquals } from "../../../ir/nodes.js";
+import { type IrType, typeEquals, VOID_RESULT } from "../../../ir/nodes.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { givenType } from "./given-value.js";
 import { storedInGiven } from "./void-places.js";
-import { voidBindingType } from "./void-narrow.js";
+import { voidModeOn } from "./void-narrow.js";
 
 type UnionT = IrType & { kind: "union" };
 
 /** The slot of the binding `name`, whose type is `type`. */
 export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   const own = L.typeOf(name);
-  // In void mode a void variable keeps what the function gave, always
-  // (void-narrow.ts).
-  if (type.kind === "void") {
-    const kept = voidBindingType(L, own, type);
-    if (kept !== type) return kept;
+  // In void mode a variable a void call's value is stored in keeps what
+  // the function gave (void-narrow.ts): one of type `void`, or `undefined`
+  // that a call typed so is stored in (`const x = h()`, `h` a cast
+  // `() => void`). One that only ever holds other values (`const v: void =
+  // JSON.parse(s)`) keeps the unit-only union below, its null included.
+  if (type.kind === "void" && voidModeOn(L) && !own.isUnionType() && (own.flags & UNIT_PART) !== 0) {
+    // (A destructured `void` binding holds a void element's value.)
+    const declared = ts.isIdentifier(name) && ts.isVariableDeclaration(name.parent);
+    const keeps = declared ? takesVoidCall(L, name) : (own.flags & ts.TypeFlags.Void) !== 0;
+    if (keeps) return VOID_RESULT;
   }
   if (type.kind === "union") return ts.isIdentifier(name) ? unionPlace(L, name, own, type) : type;
   if (type.kind !== "void" || !isUnitOnlyTsType(own)) return type;
@@ -57,19 +62,34 @@ function unionPlace(L: Lowerer, name: ts.Identifier, own: ts.Type, type: UnionT)
 }
 
 const takers = new WeakMap<Lowerer, Set<ts.Symbol>>();
+const callTakers = new WeakMap<Lowerer, Set<ts.Symbol>>();
 
 /** The variables a void value is stored in: a declaration's initializer or
  * an assignment's right side typed void (under parentheses, `as`, `!` or
- * `satisfies`). Found once per program. */
+ * `satisfies`), and with `calls` a call typed `undefined` too. Found once
+ * per program. */
 function takersOfVoid(L: Lowerer): Set<ts.Symbol> {
-  const known = takers.get(L);
+  return storers(L, takers, false);
+}
+
+/** Whether the variable `name` is one a void value or the value of a call
+ * typed `undefined` is stored in (void mode's voidResult variables). */
+function takesVoidCall(L: Lowerer, name: ts.Identifier): boolean {
+  const sym = L.checker.getSymbolAtLocation(name);
+  return sym !== undefined && storers(L, callTakers, true).has(sym);
+}
+
+function storers(L: Lowerer, cache: WeakMap<Lowerer, Set<ts.Symbol>>, calls: boolean): Set<ts.Symbol> {
+  const known = cache.get(L);
   if (known !== undefined) return known;
   const found = new Set<ts.Symbol>();
-  takers.set(L, found);
+  cache.set(L, found);
   const isVoidValue = (e: ts.Expression): boolean => {
     while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
     const t = L.typeOf(e);
-    return (t.isUnionType() ? t.getTypes() : [t]).some((p) => (p.flags & ts.TypeFlags.Void) !== 0);
+    const ps = t.isUnionType() ? t.getTypes() : [t];
+    if (ps.some((p) => (p.flags & ts.TypeFlags.Void) !== 0)) return true;
+    return calls && ts.isCallExpression(e) && ps.every((p) => (p.flags & UNIT_PART) !== 0);
   };
   const note = (to: ts.Node, value: ts.Expression | undefined): void => {
     if (value === undefined || !ts.isIdentifier(to) || !isVoidValue(value)) return;

@@ -8259,14 +8259,27 @@ can return something to adopt, the result travels beside the call (`thenables/vo
 function is passed along, a method, or one from dynamic code. In a program that uses a void call's value
 as a value (`const v = f()`, an argument, `f() === undefined`, a return of a dynamic type), and has a
 function that can return something (`thenables/void-mode.ts` decides this once, before any type is mapped),
-the value is kept as what the function returned in variables and parameters typed `void`, in `unknown` and
-`any` values, across closures and through returns of a dynamic type, and `await`, an async function's
-`return`, a then callback, `===`/`!==` against undefined or null, `== null`, `typeof` and `Object.is` see
-what it returned (`thenables/void-narrow.ts`). Where such a value is read as undefined (a cast to
-`undefined`, `console.log`, a template, `String()`, `??`), the program stops by name at run time (SC1090)
-when the function returned a promise or an object: Node shows the object there. A void function called
-through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it returned, and
-stops by name when it returned nothing. A void function that returned a promise
+the value is kept as what the function returned. That holds for a call typed `void`, and for one typed
+`undefined` (`const h = g as () => undefined; h()`), in variables a void call's value is stored in (typed
+`void`, or `undefined` from such a call), in parameters typed `void` (of functions, constructors and
+methods), in `unknown` and `any` values, across closures and through returns of a dynamic type. `await`, an
+async function's `return`, a then callback, `===`/`!==` against undefined or null, `== null`, `typeof` and
+`Object.is` see what it returned (`thenables/void-narrow.ts`; `Object.is` against a value that may be that
+very promise, a dynamic value or a promise, is checked as below). Where such a value is read as undefined
+(a cast to `undefined`, `console.log`, a template, `String()`, `Number()`, `??`, an arithmetic operator), the
+program stops by name at run time (SC1090) when the function returned a promise or an object: Node shows
+the object there; so does a read of `v!`, which TypeScript types `never`, whatever the function returned.
+String concatenation of such a value (`v + ""`) is refused at compile time by name (SC1090). A `void`
+variable that only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a
+`null`. A void function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over
+the promise it returned, and stops by name when it returned nothing. Where some function in the program
+returns a value that is no promise or thenable (a number, a string, another object, an `unknown`, `any` or
+type-parameter result; a callback passed straight to a library function for a function-typed parameter,
+such as `forEach`'s or a promise executor, does not count), a void call may hide that value, which is not
+kept (#686). There, reading a `void`-typed call's value on the spot (printed, in a template, `String()`,
+`typeof`, a comparison, `Object.is`, a cast) and `??` on any void value are refused at compile time by name
+(SC1090), as they were before void mode; a hidden value read later through a variable or an `unknown`
+reads as undefined (#686). A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
 in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
 variable or parameter, and a dynamic object: a `then` deleted before then is not called. The same
