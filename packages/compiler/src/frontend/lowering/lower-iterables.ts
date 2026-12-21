@@ -31,7 +31,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { FnCtx } from "./fn-ctx.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, DYN, F64, ITERATOR_SLOT, ITER_CURSOR, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, DYN, F64, ITERATOR_SLOT, ITER_CURSOR, IrExpr, type IrGlobal, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
@@ -507,8 +507,19 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
       mayClose ? resumed : undefined,
     );
     // A delegating generator with a return value of its own would answer
-    // .return(x) with what the iterator's return() answers, not with x.
-    const returnsValue: IrExpr = { kind: "dynFrom", value: { kind: "boolLit", value: L.ctx.returnType.kind !== "void" && L.ctx.returnType.kind !== "undefinedT", type: BOOL, loc }, type: DYN, loc };
+    // .return(x) with what the iterator's return() answers, not with x. A
+    // dyn return channel (`Generator<any>`, GH #677) holds the undefined
+    // every internal close parks, so only once the program has passed a
+    // value to `.return(v)` of such a generator (returnArgGlobal).
+    const rt = L.ctx.returnType;
+    const returnsValue: IrExpr = {
+      kind: "dynFrom",
+      value: rt.kind === "dyn"
+        ? { kind: "bin", op: ">", left: { kind: "varRef", localId: returnArgGlobal(L).id, type: F64, loc }, right: { kind: "numLit", value: 0, type: F64, loc }, type: BOOL, loc }
+        : { kind: "boolLit", value: rt.kind !== "void" && rt.kind !== "undefinedT", type: BOOL, loc },
+      type: DYN,
+      loc,
+    };
     return {
       kind: "block",
       body: [
@@ -537,4 +548,20 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
   } finally {
     L.scopes.pop();
   }
+}
+
+/** The module global a program-written `.return(v)` on a generator with a
+ * dyn return channel sets to 1 before it resumes: from then on the value a
+ * generator returns may be one the consumer passed, and a dynamic
+ * `yield*` closed that way answers with its iterator's return() result
+ * instead (Node), which lowerYieldStarDyn's close then refuses. Never
+ * reset: one such call makes every later close check. */
+export function returnArgGlobal(L: Lowerer): IrGlobal {
+  const id = "%g.%genreturnarg";
+  let g = L.globalsList.find((x) => x.id === id);
+  if (g === undefined) {
+    g = { id, name: "%genreturnarg", type: F64, mutable: true };
+    L.globalsList.push(g);
+  }
+  return g;
 }

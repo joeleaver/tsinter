@@ -199,8 +199,10 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
       const body = [...declared.prologue, ...L.lowerStmts(block.statements)];
       // GH #126: a body the checker proved always returns can still complete
       // when a value lied about its type (an exhaustive switch over a bad
-      // discriminant) — the plain functions' completion, for methods too.
-      if (genCh === null) appendImplicitUndefinedReturn(L, body, bodyReturn, locOf(fnLike));
+      // discriminant) — the plain functions' completion, for methods too,
+      // generator methods included (a dyn return channel — `Generator<any>`
+      // — completes with the dyn undefined, as a function* declaration's).
+      appendImplicitUndefinedReturn(L, body, bodyReturn, locOf(fnLike));
       const fn: IrFunction = {
         name: as?.fnName ?? `%${className}.${mName}`,
         params,

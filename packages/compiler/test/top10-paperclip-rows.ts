@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, expect } from "vitest";
 import { compile } from "../src/index.js";
-import { runWasm } from "./wasm-host.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
 const nodeTypes = join(import.meta.dirname, "../../../tests/fixtures/node-types/node_modules");
@@ -131,15 +131,19 @@ export async function checkBuilds(scratch: string, row: Row, backend: "wasm" | "
 /** A row whose program runs as Node does up to a construct this build
  * stops at by name (SEMANTICS.md S122): our stdout is Node's up to the
  * fence (`nodeStdoutPrefix`, checked against Node's own run), stderr
- * names the fence, and the exit code is 1. */
-export async function checkFenced(scratch: string, row: Row, backend: "wasm-native", nodeStdoutPrefix: string, fence: string): Promise<void> {
+ * names the fence, and the exit code is 1 (on the wasm lane: the program
+ * traps after writing that stderr line). */
+export async function checkFenced(scratch: string, row: Row, backend: "wasm" | "wasm-native", nodeStdoutPrefix: string, fence: string): Promise<void> {
   const entry = write(scratch, row, `${backend}-fence`);
   const dir = join(entry, "..");
-  const res = await compile(entry, { outPath: join(dir, "program"), outDir: dir, backend, ...(row.npmStatic !== undefined ? { npmStatic: row.npmStatic } : {}) });
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic !== undefined ? { npmStatic: row.npmStatic } : {}) });
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   const node = nodeRun(entry, []);
   expect(node.stdout.startsWith(nodeStdoutPrefix), `${row.id}: Node's stdout ${JSON.stringify(node.stdout)}`).toBe(true);
-  const got = await nativeRun(res.binaryPath!, []);
+  // On the wasm lane the fence is a trap, the tier's exit-1 channel.
+  const got: Out = backend === "wasm"
+    ? await runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 }))
+    : await nativeRun(res.binaryPath!, []);
   expect(got.stdout, row.id).toBe(nodeStdoutPrefix);
   expect(got.stderr, row.id).toContain(`tsinter: unsupported: ${fence}`);
   expect(got.exitCode, row.id).toBe(1);

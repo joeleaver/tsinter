@@ -15318,3 +15318,23 @@ shorthand property, answers that would enter `unknown` as a copy,
 `f(JSON.parse(text))` into a typed parameter, and proven keys compiling
 to the plain field read's bytes), on both lanes with the narrowing
 overlay off and on.
+
+## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
+
+Under a defaulted TReturn (`Generator<T>` is `Generator<T, any, any>`), a
+written resume (`.next()`, `.return()`, `.throw()`) that finishes a
+generator whose `return` value has no arm in `T | undefined` ends the
+program (SC1071); for-of, spread and `yield*` drop it as Node does
+(GH #677). The value decides, at run time, not its static type: with
+`s: string | null`, `return s` beside string yields finishes as
+`{ value: 'w', done: true }` for `"w"` and stops for `null`, and
+`return flag ? null : undefined` finishes with `undefined` when it
+returns `undefined`. A subclass instance takes its base class's arm (the
+same object). A record with fields beyond a record arm's takes none:
+the arm could hold it only as a width copy, which S125 refuses for a
+yielded value too, so a written resume that reads it stops (SC1071) and
+for-of and spread still drop it as Node does.
+
+**Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
+fit, read by `.next()`, and values that do not, dropped by for-of and
+spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.

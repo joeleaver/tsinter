@@ -83,7 +83,13 @@ export type IrStmt =
    * binding per iteration holding the element (for refcounted elements: an
    * owned +1 reference, released when the iteration's scope exits). */
   | { kind: "forOf"; localId: string; iterable: IrExpr; body: IrStmt[]; labels?: string[]; loc: SrcLoc }
-  | { kind: "return"; value: IrExpr | null; loc: SrcLoc }
+  /** `park`, only in a generator body whose return channel is VOID (GH
+   * #677): before completing, write the generator object's parked return
+   * value — the value itself (a local read: the result record's value
+   * type, or dyn), "self" for one no arm of that type carries, or null to
+   * clear it. A written resume that finishes the generator answers with
+   * it (genResume `dropRead`); the internal drivers ignore it. */
+  | { kind: "return"; value: IrExpr | null; park?: IrExpr | "self" | null; loc: SrcLoc }
   /** Field write `obj.f = v` — statement-only, like `assign`/`arraySet`.
    * Evaluation order: obj, then value. The old value is released; ownership
    * of a refcounted new value MOVES into the object. */
