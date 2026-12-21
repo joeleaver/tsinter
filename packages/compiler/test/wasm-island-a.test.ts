@@ -156,26 +156,35 @@ test("A1-SPREAD-04 a spread call on an any-typed callee is a real spread, not ap
   expect(exitCode).toBe(0);
 });
 
-test("A1-SPREAD-05 a nullish spread source with no known V8 rendering refuses by name on the checked-dynamic call path", async () => {
-  const { stdout, stderr } = await runRowTrap("A1-SPREAD-05", "// @dynamic\n\"use strict\";\n/** @type {*} */\nconst o = { x: null };\nconst id = (...a) => a.length;\ntry {\n  id(...o?.x);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\ntry {\n  id(...o[99999999999999999999]);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\ntry {\n  id(...o[7]);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\n/** @param {*} g */\nfunction cs(g) {\n  try {\n    g(...o?.x);\n  } catch (e) {\n    console.log(`${e.name}: ${e.message}`);\n  }\n}\ncs((...a) => a.length);\nconsole.log(`${id(...(o?.y ?? [1, 2]))}`);", "js");
-  // Node: "TypeError: (intermediate value) is not iterable (cannot read
-  // property null)" — GH #86 (SEMANTICS.md S122): a fence ends the program: the first refusal stops it (the rest of the
-  // program is A1-SPREAD-05b's).
-  expect(stdout).toBe("");
+test("A1-SPREAD-05 a nullish spread source names itself as V8's CallPrinter prints it, an optional chain included", async () => {
+  const { stdout, stderr, exitCode } = await runRow("A1-SPREAD-05", "// @dynamic\n\"use strict\";\n/** @type {*} */\nconst o = { x: null };\nconst id = (...a) => a.length;\ntry {\n  id(...o?.x);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\ntry {\n  id(...o[99999999999999999999]);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\ntry {\n  id(...o[7]);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\n/** @param {*} g */\nfunction cs(g) {\n  try {\n    g(...o?.x);\n  } catch (e) {\n    console.log(`${e.name}: ${e.message}`);\n  }\n}\ncs((...a) => a.length);\nconsole.log(`${id(...(o?.y ?? [1, 2]))}`);", "js");
+  // Node's output, line for line: the optional chain is V8's "(intermediate
+  // value)" on the checked-dynamic call path and on the island callSpread
+  // alike (GH #790; both fenced before), and a numeric key prints its VALUE.
+  expect(stdout).toBe(
+    "TypeError: (intermediate value) is not iterable (cannot read property null)\n" +
+      "TypeError: o[100000000000000000000] is not iterable (cannot read property undefined)\n" +
+      "TypeError: o[7] is not iterable (cannot read property undefined)\n" +
+      "TypeError: (intermediate value) is not iterable (cannot read property null)\n" +
+      "2\n",
+  );
+  expect(stderr).toBe("");
+  expect(exitCode).toBe(0);
+});
+
+test("A1-SPREAD-05b a nullish spread source the printer does not print refuses by name on the checked-dynamic call path", async () => {
+  const { stdout, stderr } = await runRowTrap("A1-SPREAD-05b", "// @dynamic\n\"use strict\";\n/** @type {*} */\nconst o = { x: null };\nconst id = (...a) => a.length;\nconsole.log(\"before\");\ntry {\n  id(...o[\"\\uD800\"]);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}", "js");
+  // Node: "TypeError: o.\uD800 is not iterable (cannot read property
+  // undefined)". A string holding a lone surrogate is the shape the printer
+  // does not print (S043's A1 amendment, S018); the fence ends the program
+  // (GH #86, SEMANTICS.md S122).
+  expect(stdout).toBe("before\n");
   expect(stderr).toBe("tsinter: unsupported: spreading null or undefined from this expression into a call is not supported yet [SC1090]\n");
 });
 
-test("A1-SPREAD-05b a numeric key renders its value; the island callSpread refuses by name", async () => {
-  const { stdout, stderr } = await runRowTrap("A1-SPREAD-05b", "// @dynamic\n\"use strict\";\n/** @type {*} */\nconst o = { x: null };\nconst id = (...a) => a.length;\ntry {\n  id(...o[99999999999999999999]);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\ntry {\n  id(...o[7]);\n} catch (e) {\n  console.log(`${e.name}: ${e.message}`);\n}\n/** @param {*} g */\nfunction cs(g) {\n  try {\n    g(...o?.x);\n  } catch (e) {\n    console.log(`${e.name}: ${e.message}`);\n  }\n}\ncs((...a) => a.length);\nconsole.log(`${id(...(o?.y ?? [1, 2]))}`);", "js");
-  // Node: the index lines as here (V8 prints a numeric key's VALUE, which
-  // the front end now renders the same way); "(intermediate value)" for
-  // the any-callee spread, then 2. The static callee's two ride the
-  // checked-dynamic call path (an `any` source), the any-callee one the
-  // island callSpread, whose refusal ends the program (GH #86 (SEMANTICS.md S122): a fence ends the program).
-  expect(stdout).toBe(
-    "TypeError: o[100000000000000000000] is not iterable (cannot read property undefined)\n" +
-      "TypeError: o[7] is not iterable (cannot read property undefined)\n",
-  );
+test("A1-SPREAD-05c the same source refuses by name on the island callSpread", async () => {
+  const { stdout, stderr } = await runRowTrap("A1-SPREAD-05c", "// @dynamic\n\"use strict\";\n/** @type {*} */\nconst o = { x: null };\n/** @param {*} g */\nfunction cs(g) {\n  try {\n    g(...o[\"\\uD800\"]);\n  } catch (e) {\n    console.log(`${e.name}: ${e.message}`);\n  }\n}\nconsole.log(\"before\");\ncs((...a) => a.length);", "js");
+  expect(stdout).toBe("before\n");
   expect(stderr).toBe("tsinter: unsupported: spreading null or undefined from this expression into an island call is not supported yet [SC1090]\n");
 });
 

@@ -4,7 +4,7 @@ import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { v8CallSpelling } from "../calls/v8-spelling.js";
+import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { valueCallArgs } from "../calls/call-value.js";
 
@@ -152,8 +152,7 @@ export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
 function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: SrcLoc): IrExpr {
   if (callee.type.kind === "jsval") {
     const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
-    const spelling = v8CallSpelling(expr.expression);
-    return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [callee, ...args], type: JSVAL, loc };
+    return { kind: "jsOp", op: "callFn", spelling: calleeNameOf(L, expr.expression), args: [callee, ...args], type: JSVAL, loc };
   }
   if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
   const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);

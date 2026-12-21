@@ -6,13 +6,12 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { neverTaintedJsType, jsMixedObjectUnion } from "../binding-types.js";
 import { lowerDynArrLit } from "../dyn-array-make.js";
 import { strCharsCall } from "../containers/array-from.js";
-import { v8SpreadSpelling } from "../calls/v8-spelling.js";
+import { v8ArraySpreadMessage, v8Source } from "../calls/call-printer.js";
 import { underConstAssertion } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { lowerTernary } from "./conditional.js";
 import { bindOnce } from "./operands.js";
 import { undefIterGuard } from "./undef-guards.js";
-import { chainGuardedByQuestionDot } from "./optional-chain.js";
 import { freshLiteralSlotType } from "../../types/fresh-literal-slot.js";
 import { genDrainCall } from "../gen-drain.js";
 import { genIterableOpenCall } from "../lower-iterables.js";
@@ -247,7 +246,7 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         // interned helper as Array.from(s); the result rides the array
         // machinery below like any string[] source.
         if (src.type.kind === "string") {
-          src = strCharsCall(L, undefIterGuard(L, src, arraySpreadSpelling(el.expression) || null, locOf(el)), locOf(el));
+          src = strCharsCall(L, undefIterGuard(L, src, v8ArraySpreadMessage(el.expression), locOf(el)), locOf(el));
         }
         // `[...typedArray]`: represented typed arrays are dense numeric
         // iterables, so drain their elements into the fresh number[] that
@@ -306,7 +305,7 @@ import { genIterableOpenCall } from "../lower-iterables.js";
             fn: "dyn.iterPack",
             args: [
               { kind: "dynFromJsval", value: src, type: DYN, loc: sloc },
-              { kind: "strLit", value: arraySpreadSpelling(el.expression), type: STRING, loc: sloc },
+              { kind: "strLit", value: arraySpreadText(L, el.expression), type: STRING, loc: sloc },
             ],
             type: DYN,
             loc: sloc,
@@ -323,7 +322,7 @@ import { genIterableOpenCall } from "../lower-iterables.js";
                 {
                   kind: "exprStmt",
                   expr: {
-                    kind: "jsOp", op: "callSpread", name: v8SpreadSpelling(el.expression.getText()),
+                    kind: "jsOp", op: "callSpread", name: v8Source(el.expression) ?? "",
                     args: [accRef(), { kind: "jsOp", op: "arrLit", args: [], type: JSVAL, loc: sloc }, { kind: "jsMarshal", value: pack, type: JSVAL, loc: sloc }, mstr("push"), mstr("push")],
                     type: JSVAL, loc: sloc,
                   },
@@ -344,7 +343,7 @@ import { genIterableOpenCall } from "../lower-iterables.js";
           );
         }
         spreads.push(i);
-        return undefIterGuard(L, src, arraySpreadSpelling(el.expression) || null, locOf(el));
+        return undefIterGuard(L, src, v8ArraySpreadMessage(el.expression), locOf(el));
       }
       // A HOLE (`[,]` — an elision): the slot materializes the undefined
       // arm — reads, length, and JSON answer exactly Node (JSON.stringify
@@ -394,46 +393,10 @@ import { genIterableOpenCall } from "../lower-iterables.js";
     return { kind: "arrayLit", elems, ...(spreads.length > 0 ? { spreads } : {}), ...(holes ? { holes: true as const } : {}), type, loc };
   }
 
-/** V8's CallPrinter rendering for a non-iterable ARRAY-literal spread
- * source: the printed source — a name, a property chain, an element
- * access, a literal (`5`, `true`, `null`, `{}`) — then "is not iterable";
- * a call with a printable callee "<callee> is not a function or its return
- * value is not iterable". A shape this printer does not render answers ""
- * and the runtime's kind wording applies. */
-export function arraySpreadSpelling(e: ts.Expression): string {
-  const strip = (n: ts.Expression): ts.Expression => {
-    let x = n;
-    while (ts.isParenthesizedExpression(x) || ts.isAsExpression(x) || ts.isNonNullExpression(x) || ts.isSatisfiesExpression(x)) {
-      x = x.expression;
-    }
-    return x;
-  };
-  const print = (n0: ts.Expression): string | null => {
-    const n = strip(n0);
-    if (chainGuardedByQuestionDot(n)) return "(intermediate value)";
-    if (ts.isIdentifier(n)) return n.text;
-    if (n.kind === ts.SyntaxKind.NullKeyword) return "null";
-    if (n.kind === ts.SyntaxKind.TrueKeyword) return "true";
-    if (n.kind === ts.SyntaxKind.FalseKeyword) return "false";
-    if (n.kind === ts.SyntaxKind.ThisKeyword) return "this";
-    if (ts.isNumericLiteral(n)) return n.getText();
-    if (ts.isObjectLiteralExpression(n) && n.properties.length === 0) return "{}";
-    if (ts.isPropertyAccessExpression(n) && !n.questionDotToken && ts.isIdentifier(n.name)) {
-      const b = print(n.expression);
-      return b !== null ? `${b}.${n.name.text}` : null;
-    }
-    if (ts.isElementAccessExpression(n) && !n.questionDotToken) {
-      const b = print(n.expression);
-      const k = print(n.argumentExpression);
-      return b !== null && k !== null ? `${b}[${k}]` : null;
-    }
-    return null;
-  };
-  const x = strip(e);
-  if (ts.isCallExpression(x) && !chainGuardedByQuestionDot(x)) {
-    const callee = print(x.expression);
-    return callee !== null ? `${callee} is not a function or its return value is not iterable` : "";
-  }
-  const head = print(x);
-  return head !== null ? `${head} is not iterable` : "";
+/** V8's TypeError for an array literal's spread of `e` that is not
+ * iterable (v8ArraySpreadMessage), or a named refusal (SC1090, SEMANTICS.md
+ * S017) for a source the printer does not print: the runtime's kind
+ * wording would not be Node's text. */
+export function arraySpreadText(L: Lowerer, e: ts.Expression): string {
+  return v8ArraySpreadMessage(e) ?? L.unsupported("SC1090", e, "an array spread whose source V8's not-iterable TypeError names in a form this tier does not print, such as a string holding a lone surrogate (SEMANTICS.md S017)");
 }

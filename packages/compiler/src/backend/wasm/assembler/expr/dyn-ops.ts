@@ -564,7 +564,7 @@ export const exprDynOpsPart = {
             return;
           }
           // The apply-path nullish text names the source as V8's
-          // CallPrinter renders it (the front end's v8SpreadSpelling); a
+          // CallPrinter prints it (the front end's v8Source); a
           // shape with no known rendering arrives EMPTY and refuses by
           // name when nullish.
           const spelling = iterPath || what !== "" ? what : null;

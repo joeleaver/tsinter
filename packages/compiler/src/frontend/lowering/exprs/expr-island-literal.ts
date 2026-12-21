@@ -21,9 +21,9 @@ import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "../fn-box-facts.js";
 import { islandHoleStep, islandLitElems } from "../dyn-array-make.js";
 import { armBag, bagPart } from "../dyn-arm-bag.js";
 import { armForOfLiteral } from "../dyn-arm-forof.js";
-import { v8SpreadSpelling } from "../calls/v8-spelling.js";
+import { v8Source } from "../calls/call-printer.js";
 import { underConstAssertion } from "../../types/const-assertion.js";
-import { arraySpreadSpelling } from "./array-literal.js";
+import { arraySpreadText } from "./array-literal.js";
 import { pureCondExpr } from "./conditional.js";
 import { stdlibAnyArgument } from "./dispatch.js";
 import { literalComputedKey } from "./object-literal-keys.js";
@@ -79,7 +79,7 @@ export function lowerIslandLiteral(L: Lowerer, expr: ts.Expression, loc: SrcLoc)
             fn: "dyn.iterPack",
             args: [
               { kind: "dynFromJsval", value: src, type: DYN, loc },
-              { kind: "strLit", value: arraySpreadSpelling(el.expression), type: STRING, loc },
+              { kind: "strLit", value: arraySpreadText(L, el.expression), type: STRING, loc },
             ],
             type: DYN,
             loc,
@@ -89,7 +89,7 @@ export function lowerIslandLiteral(L: Lowerer, expr: ts.Expression, loc: SrcLoc)
             expr: {
               kind: "jsOp",
               op: "callSpread",
-              name: v8SpreadSpelling(el.expression.getText()),
+              name: v8Source(el.expression) ?? "",
               args: [
                 accRef(),
                 { kind: "jsOp", op: "arrLit", args: [], type: JSVAL, loc },

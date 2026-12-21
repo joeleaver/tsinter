@@ -17,7 +17,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { v8SourceSpelling } from "../calls/v8-spelling.js";
+import { v8Source } from "../calls/call-printer.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 
@@ -57,30 +57,14 @@ export function undefDestrGuard(L: Lowerer, init: IrExpr, msg: string | null, lo
   return { kind: "call", callee: name, args: [init], type: t, loc };
 }
 
-/** A source expression as V8 spells it in these messages
- * (v8SourceSpelling: CallPrinter's rendering, "(intermediate value)" for an
- * optional chain, three of them for a conditional); null for a shape it
- * does not render (the caller stops by name). */
+/** A source expression as V8 spells it in these messages (v8Source:
+ * CallPrinter's printing, "(intermediate value)" for an optional chain,
+ * three of them for a conditional); null for a shape it does not print
+ * (the caller stops by name). A pattern's default, where it stands for the
+ * source (the header's last form), prints the same way (`= 5` reads `5`,
+ * `= {}` reads `{}`, `= () => 1` reads "(intermediate value)"). */
 export function renderDestrSource(e: ts.Expression): string | null {
-  return v8SourceSpelling(e, false);
-}
-
-/** A pattern's default as V8 spells it where it stands for the source (the
- * header's last form); null where its spelling is not reproduced. */
-function renderDestrDefault(e: ts.Expression): string | null {
-  if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) return renderDestrDefault(e.expression);
-  if (ts.isNumericLiteral(e)) return String(Number(e.text));
-  if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) return `"${e.text}"`;
-  if (e.kind === ts.SyntaxKind.TrueKeyword) return "true";
-  if (e.kind === ts.SyntaxKind.FalseKeyword) return "false";
-  if (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(e.operand)) return String(-Number(e.operand.text));
-  if (ts.isFunctionExpression(e) || ts.isArrowFunction(e) || ts.isClassExpression(e) || ts.isNewExpression(e)) return "(intermediate value)";
-  if (ts.isObjectLiteralExpression(e)) return `{${"(intermediate value)".repeat(e.properties.length)}}`;
-  if (ts.isArrayLiteralExpression(e)) {
-    const parts = e.elements.map((x) => (ts.isOmittedExpression(x) ? "(intermediate value)" : ts.isSpreadElement(x) ? null : renderDestrDefault(x)));
-    return parts.includes(null) ? null : `[${parts.join(",")}]`;
-  }
-  return renderDestrSource(e);
+  return v8Source(e);
 }
 
 /** What these messages ask of a pattern's first element. */
@@ -146,7 +130,7 @@ export function nullishPatternText(pat: ts.ObjectBindingPattern | ts.ObjectLiter
   if (first === null) return null;
   const ofSource = (what: string, of: string | null): NullishText | null => (of === null ? null : { head: `Cannot destructure ${what}'${of}' as it is `, tail: "." });
   if (first.kind === "whole") return ofSource("", src);
-  if (first.dflt !== null && first.intoObject) return ofSource(`property '${first.key}' of `, renderDestrDefault(first.dflt));
+  if (first.dflt !== null && first.intoObject) return ofSource(`property '${first.key}' of `, renderDestrSource(first.dflt));
   if (first.dflt !== null || first.member) return { head: "Cannot read properties of ", tail: ` (reading '${first.key}')` };
   return ofSource(`property '${first.key}' of `, src);
 }

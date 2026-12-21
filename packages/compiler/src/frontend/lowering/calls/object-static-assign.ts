@@ -20,7 +20,7 @@ import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { recordAssignHelper, lowerObjectAssignHybrid, assignSourceDyn } from "./object-static-helpers.js";
-import { v8SpreadSpelling } from "./v8-spelling.js";
+import { v8Source } from "./call-printer.js";
 
 // Object.assign: the forms below, tried in order; null keeps the spread
 // hint (stdlibMemberFence).
@@ -227,7 +227,7 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
                 ? {
                     kind: "libCall",
                     fn: "dyn.packPushSpread",
-                    args: [pRef(), src, { kind: "strLit", value: v8SpreadSpelling(srcNode.getText()), type: STRING, loc: argLoc }],
+                    args: [pRef(), src, { kind: "strLit", value: v8Source(srcNode) ?? "", type: STRING, loc: argLoc }],
                     type: VOID,
                     loc: argLoc,
                   }

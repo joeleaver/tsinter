@@ -205,7 +205,7 @@ export const libCallDynPart = {
           const what = e.args[2];
           if (!iterPath && what?.kind === "strLit" && what.value === "") {
             // No CallPrinter rendering for this source (the front end's
-            // v8SpreadSpelling): a nullish one refuses by name.
+            // v8Source): a nullish one refuses by name.
             const src = this.acquireScratch(this.dyn.dynRef());
             code.localTee(src);
             code.structGet(this.dyn.dynT(), DYN_KIND);

@@ -1,7 +1,7 @@
 /* GH #734: the source V8 names in "<src> is not iterable" (a for...of head)
  * and "Cannot destructure property 'a' of '<src>' as it is undefined." (an
  * object pattern's source), as its CallPrinter prints it
- * (calls/v8-spelling.ts, v8SourceSpelling / v8ForOfMessage), on every path
+ * (calls/call-printer.ts, v8Source / v8ForOfMessage), on every path
  * that throws them: a dynamic value, a typed slot holding undefined, and a
  * value an array predicate narrowed. Each row equals Node on both WasmGC
  * lanes.
