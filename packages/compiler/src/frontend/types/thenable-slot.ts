@@ -12,9 +12,10 @@
  * give a promise or a thenable (`A | PromiseLike<A>`), which the result
  * adopts. A use of the result at another type is refused by name where it
  * is written (lowering/thenables/then-call.ts). */
-import type * as ts from "../ts7/adapter.js";
+import * as ts from "../ts7/adapter.js";
 import { DYN, type IrType, JSVAL, NULL_T, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../ir/nodes.js";
 import type { ShapeRegistry, UnionRegistry } from "./registries.js";
+import { unitOnlyUnion } from "./type-queries.js";
 
 type FuncT = IrType & { kind: "func" };
 type UnionT = IrType & { kind: "union" };
@@ -80,6 +81,20 @@ export function thenableSlot(ctx: Registries, inner: IrType): ThenableSlot {
   const slot: ThenableSlot = { inner, union: unionOf(ctx, [promise, record]), promise, record, then, done, failed, reason };
   slotsOf(ctx.shapes).set(typeKey(inner), slot);
   return slot;
+}
+
+/** What a `() => void` function gave: undefined | Promise<void> | a void
+ * thenable (lowering/thenables/given-value.ts). */
+export function givenUnion(ctx: Registries): UnionT {
+  const slot = thenableSlot(ctx, VOID);
+  return unionOf(ctx, [UNDEFINED_T, slot.promise, slot.record]);
+}
+
+/** A unit-only field or element's type (type-queries.ts unitOnlyUnion), or
+ * the given type for a void one where a promise may adopt it
+ * (lowering/thenables/void-places.ts). */
+export function unitSlotType(ctx: Registries & { voidPlaces?: { readonly slots: boolean } | undefined }, t: ts.Type): IrType {
+  return ctx.voidPlaces?.slots === true && (t.flags & ts.TypeFlags.Void) !== 0 ? givenUnion(ctx) : unitOnlyUnion(ctx.unions);
 }
 
 /** Whether `PromiseLike<t>` has a slot: the dynamic values keep theirs (a

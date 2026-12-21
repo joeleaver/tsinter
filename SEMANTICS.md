@@ -8249,9 +8249,16 @@ can return something to adopt, the result travels beside the call (`thenables/vo
 function is passed along, a method, or one from dynamic code. A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
 in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
-variable or parameter, and a dynamic object: a `then` deleted before then is not called. A `then`
+variable or parameter, and a dynamic object: a `then` deleted before then is not called. The same
+holds where the result is kept before a promise adopts it: a `void | Promise<void>` (or `undefined |
+Promise<void>`) variable, parameter or function result, a field or element typed void (`{ r: f() }`,
+`[f()]`, `xs.push(f())`, a tuple's), each of which holds the object and the promise
+(`thenables/void-places.ts`; GH #717, #755), and a promise the function returned is waited for there.
+A variable of another union with undefined in it (`void | number`, `void | Promise<number>`) that a
+void result is stored in and a promise may adopt has no place for both, and is refused by name where
+it is declared; so is `await (c && f())` (logical operators on a void operand). A `then`
 assigned after it returned (`const r = f(); o.then = …; await r`), which Node calls, stops the program
-by name here. A
+by name here, wherever the result was kept. A
 promise of such an object is adopted as the promise, and the value it fulfils with is asked in turn.
 Elsewhere the object reads as undefined (`console.log(r)`, `r === undefined` of a typed union), as it
 did. The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
@@ -8260,7 +8267,7 @@ thenable it settles its promise as Node does, waiting for it, and rejects with N
 given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
 value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
 difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
-`wasm-thenable-stops.test.ts`.)
+`wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
 register the typed adoption cells. Node adopts a promise resolved with a promise through the spec's thenable

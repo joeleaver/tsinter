@@ -140,4 +140,7 @@ export interface TypeMapperCtx {
    * parameter of a viewed record's function field takes (in the field's
    * declaration and in every literal stored into it), or null. */
   dynArmParamType?: (decl: ts.ParameterDeclaration) => IrType | null;
+  /** Where the program keeps what a `() => void` function gave
+   * (lowering/thenables/void-places.ts). */
+  voidPlaces?: { readonly unions: boolean; readonly slots: boolean };
 }

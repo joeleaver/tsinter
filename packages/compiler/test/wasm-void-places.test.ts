@@ -1,0 +1,111 @@
+/* Where a `() => void` function's result is kept before a promise adopts it
+ * (SEMANTICS.md S083; thenables/void-places.ts, void-vars.ts): a
+ * `void | Promise<void>` variable, parameter or result, and a void field or
+ * element. The place holds the object, so it is asked for a `then` when the
+ * promise adopts it (GH #717, #755), and the promise, which is waited for.
+ *
+ * `node` is what Node prints. A row whose object gets its `then` after it
+ * was kept is one where Node calls it; this tier stops by name there, as
+ * for a void variable (wasm-thenable-stops.test.ts). */
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
+
+let scratch: string;
+beforeAll(async () => {
+  scratch = await mkdtemp(join(tmpdir(), "tsinter-void-places-"));
+  await writeFile(join(scratch, "package.json"), '{"type":"module"}\n');
+});
+afterAll(async () => {
+  await rm(scratch, { recursive: true, force: true });
+});
+
+const PRELUDE = `
+const log = (s: string): void => { console.log(s); };
+type Then = (done: (x: number) => void) => void;
+interface P { n: number; then?: Then }
+const o: P = { n: 1 };
+const f: () => void = () => o;
+const t: Then = (done) => { log("then"); done(1); };
+const g: () => void = async () => { await null; await null; await null; log("in"); };
+const ticks = (): void => { void Promise.resolve().then(() => log("1")).then(() => log("2")).then(() => log("3")).then(() => log("4")).then(() => log("5")); };
+`;
+
+async function build(id: string, body: string): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
+  const entry = join(scratch, `${id.replaceAll(/\W+/g, "-")}.ts`);
+  await writeFile(entry, `${PRELUDE}${body}\nexport {};\n`);
+  const res = await compile(entry, { outPath: entry.replace(".ts", ".wasm"), outDir: scratch, backend: "wasm" });
+  return res.ok ? { ok: true, path: res.binaryPath } : { ok: false, message: res.diagnostics.map((d) => d.message).join(" | ") };
+}
+
+/* Node prints `node`; this tier prints it too, or stops by name where
+ * `node` is null (Node calls a `then` added after the value was kept). */
+async function matches(id: string, body: string, node: string | null): Promise<void> {
+  const built = await build(id, body);
+  if (!built.ok) throw new Error(`${id} refused: ${built.message}`);
+  if (node !== null) return void expect((await runWasm(built.path)).stdout).toBe(node);
+  const run = await runWasmToTrap(built.path);
+  expect(run.stdout).toBe("");
+  expect(run.stderr).toContain("an object with a 'then' method not typed PromiseLike, is not supported yet");
+}
+
+const WAITED = "1\n2\nin\n3\na\n4\n5\n";
+const NONE = "a\n1\n2\n3\n4\n5\n";
+
+test.each<[string, string, string | null]>([
+  // #717
+  ["then added after", "const r: void | Promise<void> = f(); o.then = t; void (async () => { await r; log('a'); })();", null],
+  ["no then", "const r: void | Promise<void> = f(); void (async () => { await r; log('a'); })(); ticks();", NONE],
+  ["a promise", "const r: void | Promise<void> = g(); void (async () => { await r; log('a'); })(); ticks();", WAITED],
+  ["assigned later", "let r: void | Promise<void>; r = f(); o.then = t; void (async () => { await r; log('a'); })();", null],
+  ["a local", "void (async () => { const r: void | Promise<void> = f(); o.then = t; await r; log('a'); })();", null],
+  ["returned from an async function", "void (async (): Promise<void> => { const r: void | Promise<void> = f(); o.then = t; return r; })().then(() => log('a'));", null],
+  ["undefined | Promise<void>", "const r: undefined | Promise<void> = f() as undefined; o.then = t; void (async () => { await r; log('a'); })();", null],
+  ["undefined | Promise<void>, a promise", "const r: undefined | Promise<void> = g() as undefined; void (async () => { await r; log('a'); })(); ticks();", WAITED],
+  ["a parameter", "const h = async (x: void | Promise<void>): Promise<void> => { o.then = t; await x; log('a'); }; void h(f());", null],
+  ["a parameter, a promise", "const h = async (x: void | Promise<void>): Promise<void> => { await x; log('a'); }; void h(g()); ticks();", WAITED],
+  ["a parameter, no then", "const h = async (x: void | Promise<void>): Promise<void> => { await x; log('a'); }; void h(f()); ticks();", NONE],
+  ["a result", "const k = (): void | Promise<void> => f(); const r = k(); o.then = t; void (async () => { await r; log('a'); })();", null],
+  ["a result, a promise", "function k(): void | Promise<void> { return g(); } void (async () => { await k(); log('a'); })(); ticks();", WAITED],
+])("a void | Promise<void> place: %s", async (id, body, node) => {
+  await matches(`union-${id}`, body, node);
+});
+
+test.each<[string, string, string | null]>([
+  // #755
+  ["a field", "const box = { r: f() }; o.then = t; void (async () => { await box.r; log('a'); })();", null],
+  ["a field, no then", "const box = { r: f() }; void (async () => { await box.r; log('a'); })(); ticks();", NONE],
+  ["a field, a promise", "const box = { r: g() }; void (async () => { await box.r; log('a'); })(); ticks();", WAITED],
+  ["a field assigned", "const box: { r: void } = { r: undefined }; box.r = f(); o.then = t; void (async () => { await box.r; log('a'); })();", null],
+  ["an optional chain", "const box: { r: void } | undefined = { r: f() }; o.then = t; void (async () => { await box?.r; log('a'); })();", null],
+  ["a then callback's result", "const box = { r: f() }; o.then = t; void Promise.resolve().then(() => box.r).then(() => log('a'));", null],
+  ["an element", "const arr = [f()]; o.then = t; void (async () => { await arr[0]; log('a'); })();", null],
+  ["an element, a promise", "const arr = [g()]; void (async () => { await arr[0]; log('a'); })(); ticks();", WAITED],
+  ["an element pushed", "const arr: void[] = []; arr.push(f()); o.then = t; void (async () => { await arr[0]; log('a'); })();", null],
+  ["a tuple element", "const tp: [number, void] = [1, f()]; o.then = t; void (async () => { await tp[1]; log('a'); })();", null],
+  ["a variable stored in a field", "const r = f(); const box = { r }; o.then = t; void (async () => { await box.r; log('a'); })();", null],
+])("a void field or element: %s", async (id, body, node) => {
+  await matches(`slot-${id}`, body, node);
+});
+
+/* Unions with no place for both a promise and an object beside their own
+ * arms, and `c && f()`, refuse by name where they are written. */
+test.each<[string, string, string]>([
+  ["void | number", "const r: void | number = f(); o.then = t; void (async () => { await r; log('a'); })();", "function results kept in a 'number | undefined' that a promise adopts"],
+  ["void | Promise<number>", "const r: void | Promise<number> = g(); void (async () => { await r; log('a'); })();", "function results kept in a 'Promise<number> | undefined' that a promise adopts"],
+  ["void | string, assigned", "let r: void | string = 's'; r = f(); void (async () => { await r; log('a'); })();", "function results kept in a 'string | undefined' that a promise adopts"],
+  ["a logical expression", "const c = true; o.then = t; void (async () => { await (c && f()); log('a'); })();", "logical operators on mixed operand types"],
+])("refused by name: %s", async (id, body, message) => {
+  const built = await build(`refused-${id}`, body);
+  expect(built.ok).toBe(false);
+  if (!built.ok) expect(built.message).toContain(message);
+});
+
+/* A union of the program's that never takes a void value, beside one that
+ * does, keeps its own arms. */
+test("void | number without a void value is a plain union", async () => {
+  await matches("plain-union", "const n: void | number = 3; const r: void | Promise<void> = f(); void (async () => { await n; await r; log('a'); })(); ticks();", "1\na\n2\n3\n4\n5\n");
+});
