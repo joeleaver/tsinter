@@ -2065,16 +2065,13 @@ test("S016 (GH #214 H2): Object.assign onto an array writes index keys through; 
   );
 });
 
-test("S017: for-of over a source V8 prints but the lowering does not names the value", async () => {
+test("S017: for-of over a dynamic value names its source as V8 prints it", async () => {
   // V8 renders the source expression in a for-of head whenever it can, and
   // so does the lowering (calls/v8-spelling.ts, GH #734): computed and
-  // literal keys, parentheses and casts all read as in Node below. What it
-  // does not render (an assignment, a non-empty object literal, among
-  // others) falls back to the value's kind: Node's answers for the two
-  // divergent lines are "x is not iterable" and "{(intermediate
-  // value)}.q is not iterable". DESTRUCTURING position is not affected: V8
-  // itself uses the kind wording for any member access there, which the
-  // last two lines pin as agreeing.
+  // literal keys, parentheses and casts, an assignment (its target) and an
+  // object literal all read as in Node below. DESTRUCTURING position is not
+  // affected: V8 itself uses the kind wording for any member access there,
+  // which the last two lines pin as agreeing.
   const res = await buildWasm(
     "dyn-iter-spelling.js",
     [
@@ -2107,13 +2104,27 @@ test("S017: for-of over a source V8 prints but the lowering does not names the v
       "n5 is not iterable", // exact
       "o.p is not iterable", // exact
       "n5 is not iterable", // exact
-      "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // Node: x is not iterable
-      "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // Node: {(intermediate value)}.q is not iterable
+      "x is not iterable", // exact
+      "{(intermediate value)}.q is not iterable", // exact
       "number 5 is not iterable (cannot read property Symbol(Symbol.iterator))", // exact
       "n5 is not iterable", // exact
       "",
     ].join("\n"),
   );
+});
+
+test("S017: a dynamic for-of head the printer does not render stops by name", async () => {
+  // A key holding a lone surrogate: V8 names the source, which the printer
+  // does not render, so the loop stops by name (a JavaScript file's
+  // refusal waits for run time) rather than say the value's kind.
+  const res = await buildWasm(
+    "dyn-iter-unspelled.js",
+    ["'use strict';", "const o = JSON.parse('{\"u\":{}}');", "console.log(1);", "for (const v of o.u['\\uD800']) { console.log(v); }", ""].join("\n"),
+  );
+  if (!res.ok) throw new Error(`refused: ${res.diagnostics[0]?.message}`);
+  const { stdout, stderr } = await runWasmToTrap(res.binaryPath);
+  expect(stdout.toString("utf8")).toBe("1\n");
+  expect(stderr.toString("utf8")).toMatch(/^tsinter: unsupported: a for\.\.\.of over a dynamic value .*S017.*\[SC1090 at /);
 });
 
 test("dyn ??, ?. and strict equality against each scalar kind", async () => {

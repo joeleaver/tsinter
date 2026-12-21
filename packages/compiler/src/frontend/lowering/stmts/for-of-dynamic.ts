@@ -41,16 +41,22 @@ import { forOfVarTarget } from "./hoisting.js";
    * throws V8's not-iterable TypeError, the identifier spelling when the
    * head has one), and the loop binds each element as a dyn value. */
   /** V8's text for a for...of over `head` that is not iterable
-   * (v8ForOfMessage); "" where V8 describes the value instead, or where the
-   * head is not rendered (SEMANTICS.md S017): the runtime's kind wording.
-   * The runtime uses the spelling VERBATIM when non-empty. */
-  function forOfSpelling(head: ts.Expression): string {
-    return v8ForOfMessage(head) ?? "";
+   * (v8ForOfMessage); "" where V8 describes the value instead: the
+   * runtime's kind wording. The runtime uses the spelling VERBATIM when
+   * non-empty. A head the printer does not render refuses the build by
+   * name (SEMANTICS.md S017): the kind wording would not be Node's. */
+  function forOfSpelling(L: Lowerer, head: ts.Expression): string {
+    const spelled = v8ForOfMessage(head);
+    if (spelled === null) {
+      L.unsupported("SC1090", head, "a for...of over a dynamic value whose head V8's not-iterable TypeError names in a form this tier does not spell (SEMANTICS.md S017)");
+      return "";
+    }
+    return spelled;
   }
 
   export function lowerForOfDyn(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr, labels?: string[], arrayEntries = false): IrStmt {
     const loc = locOf(stmt);
-    const spell = forOfSpelling(stmt.expression);
+    const spell = forOfSpelling(L, stmt.expression);
     const pack = L.declareHiddenLocal("%dofpack", DYN);
     const idx = L.declareHiddenLocal("%dofi", F64);
     idx.mutable = true;
@@ -242,7 +248,7 @@ import { forOfVarTarget } from "./hoisting.js";
               {
                 kind: "libCall",
                 fn: "dyn.iterLive",
-                args: [{ kind: "dynFromJsval", value: iterable, type: DYN, loc }, { kind: "strLit", value: forOfSpelling(stmt.expression), type: STRING, loc }],
+                args: [{ kind: "dynFromJsval", value: iterable, type: DYN, loc }, { kind: "strLit", value: forOfSpelling(L, stmt.expression), type: STRING, loc }],
                 type: DYN,
                 loc,
               },

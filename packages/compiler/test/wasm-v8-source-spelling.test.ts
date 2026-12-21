@@ -40,10 +40,73 @@ const dynRow = (id: string, use: (s: string) => string, sources = DYN_SOURCES): 
  * refuses (SC2011, before and after #734), so those rows leave it out. */
 const DECL_SOURCES = DYN_SOURCES.filter((s) => s !== "o.f()");
 
+/** V8's parser folds literals before CallPrinter prints them (review
+ * of #787, B1): arithmetic, bitwise and unary `+ - ~ !` on literals and
+ * string concatenation, never comparisons; a run of one operator prints as
+ * one n-ary operation. */
+const FOLD_SOURCES = [
+  "o.u[1 + 2]", "o.u[+1]", "o.u[~1]", "o.u[-(1)]", "o.u[- -1]", "o.u[!true as any]", "o.u[!0 as any]",
+  "o.u[2 ** 3 * 1.5]", "o.u[7 / 2]", "o.u[7 % 4]", "o.u[1 / 0]", "o.u[-8 >>> 1]", "o.u[1 << 3 | 1]", "o.u[0.1 + 0.2]", "o.u[(1 + 2) * 3]",
+  "o.u['a' + 'b']", "o.u['' + 'a']", "o.u['a' + 'b' + 'c']", "o.u['a' + ('b' + 'c')]", "o.u['a' + 1]", "o.u[1 + 2 + i]",
+  "o.u[i + 1 + 2]", "o.u[(i + 1) + 2]", "o.u[i * 2 + 1]", "o.u[i - 1 + 2]", "o.u[(i !== 1) as any]",
+  "o.u[(1 < 2) as any]", "o.u[i || 1 || 2]", "o.u[!(1 < 2) as any]", "o.u[(i ** 2 ** 3)]",
+];
+
+/** A string key prints its cooked value; a string operand prints quoted,
+ * its characters as they are (B2). */
+const ESCAPE_SOURCES = [
+  String.raw`o.u["a\"b"]`, String.raw`o.u["a\nb"]`, String.raw`o.u["\u00e9"]`, String.raw`o.u["a\\b"]`, String.raw`o.u['it\'s']`,
+  "o.u[\"é\"]", String.raw`o.u["\x41"]`, String.raw`o.u["a\"b" + i]`, "o.u[\"é\" + i]", String.raw`o.u["a\tb" + "c"]`,
+];
+
+/** Sources the printer once left unrendered (B4): an assignment prints as
+ * its target, an object literal as one "(intermediate value)" per
+ * property, a function or a spread as CallPrinter visits it. */
+const ASSIGN_SOURCES = [
+  "(x = o.q)", "(o.u[0] = o.q)", "o.u[x = 1]", "{ q: o.q }.q", "{ q: o.q, r: 1 }.q", "[o.q][0]",
+  "o.u[[...o.u] as any]", "o.u[`a${i}`]",
+];
+
+const MORE_PRE = "let x: any;\n";
+
 const ROWS: Row[] = ([
   dynRow("dyn-for-of", (s) => `t(() => { for (const z of ${s}) return z; return 0; });`),
   dynRow("dyn-declaration", (s) => `t(() => { const { a } = ${s}; return a; });`, DECL_SOURCES),
   dynRow("dyn-assignment", (s) => `t(() => { let a: any; ({ a } = ${s}); return a; });`),
+  ...([["fold", FOLD_SOURCES], ["escape", ESCAPE_SOURCES], ["assign", ASSIGN_SOURCES]] as const).flatMap(([name, list]) => [
+    dynRow(`dyn-for-of-${name}`, (s) => `t(() => { for (const z of ${s}) return z; return 0; });`, [...list]),
+    dynRow(`dyn-declaration-${name}`, (s) => `t(() => { const { a } = ${s}; return a; });`, [...list]),
+    dynRow(`dyn-assignment-${name}`, (s) => `t(() => { let a: any; ({ a } = ${s}); return a; });`, [...list]),
+  ].map((r) => ({ ...r, src: MORE_PRE + r.src }))),
+  {
+    // A head the printer does not render (a key holding a lone surrogate)
+    // refuses by name rather than say the value's kind (S017) ...
+    id: "dyn-for-of-unspelled",
+    src: String.raw`const o: any = { u: [] }; for (const z of o.u["\uD800"]) console.log(z);`,
+    refuses: /SC1090/,
+    refusesText: /S017/,
+  },
+  {
+    // ... and an object pattern over one stops by name on a nullish value.
+    id: "dyn-declaration-unspelled",
+    src: String.raw`const o: any = { u: [] }; console.log(1); t(() => { const { a } = o.u["\uD800"]; return a; });`,
+    fence: { text: /S017/, stdout: "1\n" },
+  },
+  {
+    // B1, B4 on typed slots; B3: a head V8 describes says which nullish.
+    id: "typed-review-787",
+    src: `type C = { a: number };
+type O = { xs?: number[] | string[] | null };
+const cs: C[] = []; const zs: number[][] = []; let x: C | undefined;
+const on: O = { xs: null }; const ou: O = {};
+t(() => { const { a } = cs[0 + 1]!; return a; });
+t(() => { for (const z of zs[1 + 2]!) return z; return 0; });
+t(() => { const { a } = (x = cs[0])!; return a; });
+t(() => { let a = 0; ({ a } = (x = cs[0])!); return a; });
+t(() => { for (const v of on?.xs!) return v; return 0; });
+t(() => { for (const v of ou?.xs!) return v; return 0; });
+t(() => { for (const v of on.xs!) return v; return 0; });`,
+  },
   {
     id: "typed-slots",
     src: `type C = { a: number };

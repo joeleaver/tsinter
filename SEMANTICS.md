@@ -1440,39 +1440,44 @@ Node's catchable `TypeError: Cannot convert a Symbol value to a string`
 (`wasm-symbol-u1.test.ts` B-ii row5, corpus 3204). **Tested by:**
 `packages/compiler/test/wasm-symbol-keys.test.ts` (SYMK-*, both lanes).
 
-## S017 — `for...of` over a source the lowering does not print names the value, not the source *(inherited, narrowed by GH #734)*
+## S017 — `for...of` or an object pattern over a source the lowering does not print stops by name *(inherited, narrowed by GH #734)*
 
 V8's not-iterable TypeError names the source expression whenever it can
 render one, and since GH #734 the lowering renders it the way V8's
 CallPrinter does (`v8ForOfMessage` / `v8SourceSpelling` in
 `calls/v8-spelling.ts`) for every head it can print: identifiers, dotted,
 computed and optional chains (`arr[0]`, `o[k]`, `o['p']` as `o.p`,
-`o[0x10]` as `o[16]`, `o[i + 1]` as `o[(i + 1)]`), parentheses and
-TypeScript's wrappers, calls (`g()[0]` as `g[0]`, a head call as "f is
-not a function or its return value is not iterable", an optional call's
-"o?.f is not iterable (cannot read property Symbol(Symbol.iterator))"),
-`new`, array literals, conditionals and logical operators. The same
-printer spells an object pattern's source ("Cannot destructure property
-'a' of 'SRC' as it is undefined."), on dynamic values, typed slots and
-values an array predicate narrowed alike. What remains is a head it does
-not print — an assignment (`(x = n5)`, Node: "x is not iterable"), a
-non-empty object literal (`{ q: n5 }.q`, Node: "{(intermediate
-value)}.q"), a function or class expression, a key with an escape or a
-non-ASCII character, a call further down an optional chain
-(`o?.f().g()`). Over a checked-dynamic value those fall back to the kind
-wording ("number 5 is not iterable (cannot read property
-Symbol(Symbol.iterator))"); a typed head or an object pattern with such a
-source keeps its named fence (SC1090) instead. DESTRUCTURING by an ARRAY
-pattern is unaffected — V8 itself falls back to the kind wording for any
+`o["a\"b"]` as `o.a"b`, `o[0x10]` as `o[16]`), keys and operands as V8's
+parser folds them (`calls/v8-fold.ts`: `o[1 + 2]` as `o[3]`, `o[~1]` as
+`o[-2]`, `o["a" + "b"]` as `o["ab"]`, `o[i + 1 + 2]` as `o[(i + 1 + 2)]`,
+`o[i !== 1]` as `o[(!(i === 1))]`), parentheses and TypeScript's
+wrappers, calls (`g()[0]` as `g[0]`, a head call as "f is not a function
+or its return value is not iterable", an optional call's "o?.f is not
+iterable (cannot read property Symbol(Symbol.iterator))"), `new`, array
+and object literals (`{ q: n5 }.q` as `{(intermediate value)}.q`),
+assignments as their target (`(x = n5)` as `x`), conditionals and logical
+operators. Where V8 describes the value instead (an optional chain as the
+whole head), the description names the nullish value it holds
+("undefined …", "object null …"). The same printer spells an object
+pattern's source ("Cannot destructure property 'a' of 'SRC' as it is
+undefined."), on dynamic values, typed slots and values an array
+predicate narrowed alike. What remains is a head it does not print — a
+string literal holding a lone surrogate, JSX, a call further down an
+optional chain (`o?.f().g()`). Such a head never takes another text: a
+dynamic for...of over it refuses the build (SC1090), a typed head meets
+the backend's named fence where the value is undefined, and an object
+pattern over it stops by name (SC1031) where the value is nullish.
+DESTRUCTURING by an ARRAY pattern is unaffected — V8 itself falls back to the kind wording for any
 member access there (`const [z] = arr[0]` says "number 5 is not iterable
 …" in Node too). Everything else about the message is byte-exact, the
 kind wording included: "undefined", "object null", "boolean true",
 "number 5", "function", and bare "object" for a plain `{}`.
 **Rationale:** inherited — the spelling is a compile-time string the
 lowering passes to the runtime's pack helper; a printer that answers null
-for a shape it does not reproduce never guesses, and the runtime's own
-kind renderer is the fallback. Widening it further means teaching the
-printer the remaining shapes. **Tested by:** the wasm emitter unit test,
+for a shape it does not reproduce never guesses, and a null spelling
+refuses or stops by name rather than fall back to a text Node would not
+print. Widening it further means teaching the printer the remaining
+shapes. **Tested by:** the wasm emitter unit test,
 which pins the diverging shapes beside the ones that agree, and
 `wasm-v8-source-spelling.test.ts`, which holds the printed shapes to Node
 on both lanes. No corpus program can pin the divergence — one whose

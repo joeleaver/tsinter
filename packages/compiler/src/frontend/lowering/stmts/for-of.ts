@@ -81,14 +81,15 @@ import { numericIteratorSourceOf } from "./var-statement.js";
    * return value is not iterable", or the value's own description where V8
    * prints no source), a named fence where the head is not rendered. */
   export function notIterableCheck(x: IrExpr, src: ts.Expression, loc: SrcLoc): IrStmt {
-    return { kind: "if", cond: { kind: "isUndef", operand: x, type: BOOL, loc }, then: [notIterableThrow(src, loc)], else_: null, loc };
+    return { kind: "if", cond: { kind: "isUndef", operand: x, type: BOOL, loc }, then: [notIterableThrow(src, loc, "undefined")], else_: null, loc };
   }
 
   /** notIterableCheck's throw (or named fence) for the source `src`, whose
-   * value is undefined. */
-  export function notIterableThrow(src: ts.Expression, loc: SrcLoc): IrStmt {
+   * value is `unit`. Where V8 describes the value instead of naming the
+   * source, the description is the unit's ("undefined", "object null"). */
+  export function notIterableThrow(src: ts.Expression, loc: SrcLoc, unit: "undefined" | "null"): IrStmt {
     const spelled = v8ForOfMessage(src);
-    const text = spelled === "" ? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" : spelled;
+    const text = spelled === "" ? `${unit === "null" ? "object null" : "undefined"} is not iterable (cannot read property Symbol(Symbol.iterator))` : spelled;
     return text !== null
       ? {
           kind: "throw",

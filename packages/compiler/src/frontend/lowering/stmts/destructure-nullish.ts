@@ -58,9 +58,9 @@ export function undefDestrGuard(L: Lowerer, init: IrExpr, msg: string | null, lo
 }
 
 /** A source expression as V8 spells it in these messages
- * (v8SourceSpelling: an identifier, `this`, member, element and call chains,
- * "(intermediate value)" for an optional chain, three of them for a
- * conditional); null for anything else (the caller keeps a fence). */
+ * (v8SourceSpelling: CallPrinter's rendering, "(intermediate value)" for an
+ * optional chain, three of them for a conditional); null for a shape it
+ * does not render (the caller stops by name). */
 export function renderDestrSource(e: ts.Expression): string | null {
   return v8SourceSpelling(e, false);
 }
