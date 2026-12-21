@@ -8,6 +8,7 @@ import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
+import { refuseDroppedReturnReads } from "../gen-dropped-returns.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
@@ -161,6 +162,8 @@ export const lwLowerProgramPart = {
     // GH #713: after the S083 passes, so that it sees the closures they add.
     const viewResults = buildViewResults(this, [...functions, ...this.implicitFns, ...this.liftedFns]);
     islandViewPass(this, [...functions, ...this.implicitFns]);
+    // GH #677: a generator's dropped return value read by a written resume.
+    refuseDroppedReturnReads(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
     // Dual members (dual-pass.ts): reads and writes of a member an

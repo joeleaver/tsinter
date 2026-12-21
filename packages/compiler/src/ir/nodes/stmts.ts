@@ -83,7 +83,12 @@ export type IrStmt =
    * binding per iteration holding the element (for refcounted elements: an
    * owned +1 reference, released when the iteration's scope exits). */
   | { kind: "forOf"; localId: string; iterable: IrExpr; body: IrStmt[]; labels?: string[]; loc: SrcLoc }
-  | { kind: "return"; value: IrExpr | null; loc: SrcLoc }
+  /** `dropsValue`: a generator body's `return v` whose value its return
+   * channel cannot carry (VOID: `Generator<number>` defaults TReturn to
+   * any) — v was evaluated and dropped. Internal drivers drop it as Node
+   * does; a program-written resume that could read it is refused after
+   * lowering (gen-dropped-returns.ts). */
+  | { kind: "return"; value: IrExpr | null; dropsValue?: true; loc: SrcLoc }
   /** Field write `obj.f = v` — statement-only, like `assign`/`arraySet`.
    * Evaluation order: obj, then value. The old value is released; ownership
    * of a refcounted new value MOVES into the object. */

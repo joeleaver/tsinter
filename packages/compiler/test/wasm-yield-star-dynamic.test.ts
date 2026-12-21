@@ -12,7 +12,12 @@
  * finish with the returned value, as Node's do, and one typed
  * `Generator<any, void>` still flows into a `Generator<any>` slot. A
  * value returned beside a concrete yield channel whose TReturn is
- * defaulted (`Generator<number>`) stops the build by name. */
+ * defaulted (`Generator<number>`) is evaluated and dropped: for-of, spread
+ * and `yield*` drop it as Node does (GR-04), and a `.next()`, `.return()`
+ * or `.throw()` the program writes on that generator type stops the build
+ * by name (GR-R1..R3). A dynamic `yield*` closed by a `.return()` of the
+ * undefined matches Node; one closed by `.return(value)` stops by name
+ * (GR-05, GR-F1). */
 import { describe, test } from "vitest";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -124,6 +129,17 @@ describe("yield* over a dynamic value (GH #613)", () => {
   }
 });
 
+const STEPS = `class Steps {
+  [Symbol.iterator]() {
+    let i = 0;
+    return {
+      next(): { value: number; done: boolean } { return i < 3 ? { value: i++, done: false } : { value: 9, done: true }; },
+      return(): { value: number | undefined; done: boolean } { console.log("return"); return { value: undefined, done: true }; },
+    };
+  }
+}
+`;
+
 const RETURNS: Row[] = [
   {
     id: "GR-01 an any generator finishes with its returned value: next(), a loop on done, return(v), return(), no return, bare return",
@@ -189,9 +205,39 @@ for (const v of new Bag()) console.log(v);
 `,
     },
   },
+  {
+    id: "GR-04 a value returned beside a concrete yield channel is dropped by for-of, spread and yield*, as in Node",
+    files: {
+      "main.ts": `function* g(): Generator<number> { yield 1; yield 2; return 7; }
+for (const v of g()) console.log(v);
+console.log([...g()]);
+let side = 0;
+function anyVal(): any { side++; return "x"; }
+function* h(): Generator<number, void> { yield 3; return anyVal(); }
+console.log([...h()], side);
+class Bag {
+  items = ["a", "b"];
+  *[Symbol.iterator](): Generator<string> { for (const s of this.items) yield s; return 9; }
+}
+for (const s of new Bag()) console.log(s);
+console.log([...new Bag()]);
+function* outer(): Generator<number> { yield* g(); yield 5; }
+console.log([...outer()]);
+`,
+    },
+  },
+  {
+    id: "GR-05 a dynamic yield* in an any generator closed by return(undefined) or a break answers as in Node",
+    files: {
+      "main.ts": STEPS + `function* d(x: any): Generator<any> { yield* x; }
+const a = d(new Steps()); console.log(a.next()); console.log(a.return(undefined));
+for (const v of d(new Steps())) { console.log(v); break; }
+`,
+    },
+  },
 ];
 
-const DROPPED = "returning a value from a generator whose declared return type carries none here";
+const DROPPED = "on a generator whose body returns a value its type cannot carry";
 
 describe("an any generator's return value (GH #677)", () => {
   for (const row of RETURNS) {
@@ -215,5 +261,30 @@ describe("an any generator's return value (GH #677)", () => {
     };
     await checkRefuses(scratch, row, DROPPED, undefined, "wasm");
     await checkRefuses(scratch, row, DROPPED, undefined, "wasm-native");
+  });
+  test("GR-R3 a written .throw() or .return() on a generator type with a dropped return value stops by name", async () => {
+    const row: Row = {
+      id: "GR-R3",
+      files: {
+        "main.ts": `function* g(): Generator<number> { try { yield 1; } catch { return 4; } finally { console.log("f"); } }
+for (const v of g()) console.log(v);
+const it = g(); it.next(); console.log(it.throw(new Error("e")));
+const two: any = 2;
+function* k(): Generator<string, void> { yield "a"; return two; }
+const j = k(); j.next(); console.log(j.return());
+`,
+      },
+    };
+    for (const backend of ["wasm", "wasm-native"] as const) {
+      await checkRefuses(scratch, row, `SC1071 reading the result of '.throw()' ${DROPPED} (the 'return' at line 1;`, undefined, backend);
+      await checkRefuses(scratch, { ...row, id: "GR-R3b" }, `SC1071 reading the result of '.return()' ${DROPPED} (the 'return' at line 5;`, undefined, backend);
+    }
+  });
+  test("GR-F1 a dynamic yield* in an any generator closed by return(value) stops by name", async () => {
+    const row: Row = {
+      id: "GR-F1",
+      files: { "main.ts": STEPS + `function* d(x: any): Generator<any> { yield* x; }\nconst b = d(new Steps()); console.log(b.next()); console.log(b.return(5));\n` },
+    };
+    await checkFenced(scratch, row, "wasm-native", "{ value: 0, done: false }\nreturn\n", "'yield*' over a 'Steps' instance held in a dynamic value whose iterator answers '.return()' with a value");
   });
 });

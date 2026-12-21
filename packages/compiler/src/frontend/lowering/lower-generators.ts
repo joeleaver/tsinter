@@ -8,11 +8,11 @@
  * g.next()` binds and reads flow. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
-import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead } from "./lower-iterables.js";
+import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead, returnArgGlobal } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
 
@@ -40,24 +40,21 @@ function channelUndefined(L: Lowerer, channel: IrType, loc: SrcLoc): IrExpr | nu
   return null;
 }
 
-/** `return e` in a generator body whose return channel carries no value
- * (VOID): genChannels gives a defaulted TReturn (any/unknown) that channel
- * when the yield channel is concrete (`Generator<number>` is
- * Generator<number, any, any>; a dyn done-value beside number yields has
- * no result-record representation), and a `return anyValue` slips past
- * tsc under a void TReturn. Node hands that value to the consumer as the
- * final `{ value, done: true }`; dropping it would print undefined, so
- * the statement stops by name unless the value is undefined by type. */
-export function fenceDroppedGeneratorReturn(L: Lowerer, stmt: ts.ReturnStatement & { expression: ts.Expression }): void {
-  if (!L.ctx.generator || L.ctx.returnType.kind !== "void") return;
+/** Does `return e` in a generator body drop a value its return channel
+ * cannot carry? The channel is VOID there when genChannels gives a
+ * defaulted TReturn (any/unknown) beside a concrete yield channel
+ * (`Generator<number>` is Generator<number, any, any>; a dyn done-value
+ * beside number yields has no result-record representation), and a
+ * `return anyValue` slips past tsc under a void TReturn. The value is
+ * evaluated and dropped (lowerReturnStmt's void path), and the statement
+ * is marked: for-of, spread and `yield*` drop it as Node does, and a
+ * program-written `.next()`/`.return()`/`.throw()` that could read it is
+ * refused after lowering (gen-dropped-returns.ts). A value undefined by
+ * type is what the done result carries anyway. */
+export function dropsGeneratorReturnValue(L: Lowerer, stmt: ts.ReturnStatement & { expression: ts.Expression }): boolean {
+  if (!L.ctx.generator || L.ctx.returnType.kind !== "void") return false;
   const UNDEFINED_BY_TYPE = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Never;
-  if (L.typeOf(stmt.expression).flags & UNDEFINED_BY_TYPE) return;
-  L.unsupported(
-    "SC1071",
-    stmt,
-    "returning a value from a generator whose declared return type carries none here " +
-      "(Generator<T> defaults TReturn to any: declare it, as in Generator<T, R>, or yield the value)",
-  );
+  return (L.typeOf(stmt.expression).flags & UNDEFINED_BY_TYPE) === 0;
 }
 
 /** `yield e` / `yield;` — only inside a generator body the signature
@@ -159,6 +156,17 @@ export function lowerGenMethodCall(
       );
     } else {
       arg = L.lowerExprExpecting(argNode, genT.retT);
+      // A value that may not be undefined becomes the parked return value
+      // (returnArgGlobal says why a dynamic `yield*` must know).
+      if (genT.retT.kind === "dyn" && (L.typeOf(argNode).flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) === 0) {
+        arg = {
+          kind: "seqExpr",
+          stmts: [{ kind: "assign", localId: returnArgGlobal(L).id, value: { kind: "numLit", value: 1, type: F64, loc }, loc }],
+          result: arg,
+          type: arg.type,
+          loc,
+        };
+      }
     }
   } else {
     if (argNode === undefined) {
@@ -177,10 +185,10 @@ export function lowerGenMethodCall(
       );
     }
     const thrown = thrownArgument(L, arg);
-    if (thrown.lift !== undefined) return noteThrownLift<IrExpr & { kind: "genResume" }>(L, { kind: "genResume", mode: name, gen, arg: thrown.arg, lift: thrown.lift, type: recT, loc });
+    if (thrown.lift !== undefined) return noteThrownLift<IrExpr & { kind: "genResume" }>(L, { kind: "genResume", mode: name, gen, arg: thrown.arg, lift: thrown.lift, written: true, type: recT, loc });
     arg = thrown.arg;
   }
-  return { kind: "genResume", mode: name, gen, arg, type: recT, loc };
+  return { kind: "genResume", mode: name, gen, arg, written: true, type: recT, loc };
 }
 
 /** Extraction of a suspended resume's yield value out of the result

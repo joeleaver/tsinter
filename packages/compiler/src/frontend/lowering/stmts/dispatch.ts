@@ -7,7 +7,7 @@ import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { stmtUsesIsland } from "../lower-api.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
-import { fenceDroppedGeneratorReturn } from "../lower-generators.js";
+import { dropsGeneratorReturnValue } from "../lower-generators.js";
 import { DYN, IrExpr, IrStmt, JSVAL } from "../../../ir/nodes.js";
 import { lowerSpecDecl, lowerSpecSplit } from "../dyn-arm-spec.js";
 import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
@@ -273,13 +273,20 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       let value: IrExpr | null = null;
       if (stmt.expression) {
         noteNeverReturn(L, stmt);
-        fenceDroppedGeneratorReturn(L, stmt as ts.ReturnStatement & { expression: ts.Expression });
         // `[Symbol.iterator]() { return this.items.values(); }` declared
         // IterableIterator<T>: the array iterator as a generator (see
         // lower-iterables' header for why that is exact there only).
         const itRet = iteratorMethodReturn(L, stmt.expression);
         if (itRet) return { kind: "return", value: itRet, loc: locOf(stmt) };
-        return L.lowerReturnStmt(stmt.expression, locOf(stmt));
+        const lowered = L.lowerReturnStmt(stmt.expression, locOf(stmt));
+        if (!dropsGeneratorReturnValue(L, stmt as ts.ReturnStatement & { expression: ts.Expression })) return lowered;
+        // The value is evaluated and dropped (the void path): mark the
+        // completing `return` (gen-dropped-returns.ts).
+        if (lowered.kind === "return") return { ...lowered, dropsValue: true };
+        if (lowered.kind === "block" && lowered.body.at(-1)?.kind === "return") {
+          return { ...lowered, body: [...lowered.body.slice(0, -1), { ...(lowered.body.at(-1) as IrStmt & { kind: "return" }), dropsValue: true }] };
+        }
+        throw new Error("lowerer bug: a generator's dropped return lowered to no return statement");
       } else if (L.ctx.returnType.kind === "union") {
         value = L.wrappedUndefined(L.ctx.returnType, locOf(stmt));
         if (value === null) {
