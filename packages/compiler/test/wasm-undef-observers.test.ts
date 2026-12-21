@@ -16,6 +16,7 @@ import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { type Row, ROWS_632 } from "./undef-observers-632-rows.js";
 
 const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-undef-observers-"));
@@ -56,14 +57,6 @@ async function nativeRun(id: string, file: string): Promise<Out> {
 
 const PROTO_FENCE = /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the object does not own \(Node answers true through the prototype chain, which this tier does not model — SEMANTICS\.md S015\) \[SC1090( at <ROW>:\d+)?\]\n$/;
 
-interface Row {
-  id: string;
-  src: string;
-  /** absent: the row equals Node */
-  fence?: { stdout: string; stderr: RegExp };
-  /** the build refuses by name (a diagnostic of this code), never SC9001 */
-  refuse?: { code: string; message: RegExp };
-}
 
 const ROWS: Row[] = [
   {
@@ -532,61 +525,7 @@ console.log(log("recv2", [1, 2]).reduce(log("fn2", (a: number, b: number) => a +
 Promise.resolve(1).then(fs[0]).then((v) => console.log("then passes", v));`,
     fence: { stdout: "", stderr: /^tsinter: unsupported: a promise handler holding undefined \(Node treats it as absent and passes the settlement through — SEMANTICS\.md S119\) \[SC1090 at <ROW>:2\]\n$/ },
   },
-  {
-    // GH #632: a `string | undefined` separator is the union of those
-    // arms; its undefined arm is the absent separator (","), evaluated once.
-    id: "632-join-optional-separator",
-    src: `function pick(b: boolean): string | undefined { return b ? "-" : undefined; }
-console.log([1, 2].join(pick(false)), [1, 2].join(pick(true)), ["a"].join(pick(false)), [].join(pick(true)));
-const arr: string[] = []; const s: string | undefined = arr[3]; console.log([1, 2].join(s));
-let calls = 0; function sep(): string | undefined { calls++; return calls > 1 ? "/" : undefined; }
-console.log([3, 4].join(sep()), [3, 4].join(sep()), calls);`,
-  },
-  {
-    // GH #632: the other optional arguments a `T | undefined` union reaches.
-    id: "632-optional-union-args",
-    src: `function u<T>(b: boolean, v: T): T | undefined { return b ? v : undefined; }
-const e = u(false, 1), e2 = u(true, 2), f = u(false, "*"), f2 = u(true, "*");
-console.log("abcd".slice(1, e), "abcd".slice(1, e2), "abcd".substring(1, e), "abcd".substr(1, e), "hello".startsWith("he", e));
-console.log("ab".padStart(5, f) + "|" + "ab".padEnd(5, f2));
-console.log([1, 2, 3].slice(1, e).join("-"), [1, 2, 3].slice(e, e2).join("-"), [1, 2, 3].slice(e2).join("-"));
-console.log(JSON.stringify(new Error(u(false, "boom")).message), new Error(u(true, "x")).message);
-console.log(new Map(u(false, [[1, "a"]] as [number, string][])).size, new Map(u(true, [[1, "a"]] as [number, string][])).size);
-console.log(new Set(u(false, [1, 2])).size, new Set(u(true, [1, 2, 2])).size);`,
-  },
-  {
-    // GH #632: a separator union wider than `string | undefined` (only a
-    // suppressed error lets it through): undefined is ",", the other arms
-    // ToString — null joins with "null" — the argument evaluated once.
-    id: "632-join-wider-union",
-    src: `function u<T>(k: number, v: T): T | null | undefined { return k === 0 ? undefined : k === 1 ? null : v; }
-function w(b: boolean): string | number { return b ? "s" : 5; }
-let n = 0; function once(): string | null | undefined { n++; return n === 1 ? null : undefined; }
-const xs: number[] = [];
-// @ts-expect-error null is no separator to TypeScript
-console.log([1, 2].join(u(0, "-")), [1, 2].join(u(1, "-")), [1, 2].join(u(2, "-")), [3].join(u(1, "x")), [].join(u(1, "x")));
-// @ts-expect-error a boolean is no separator to TypeScript
-console.log([1, 2].join(once()), [1, 2].join(once()), n, ["a", "b"].join(u(2, true)));
-// @ts-expect-error a number is no separator to TypeScript
-console.log([1, 2].join(w(true)), [1, 2].join(w(false)), [1, 2].join(xs[3]));`,
-  },
-  {
-    // GH #632: a wider union at another optional argument (a string
-    // slice's end) has no lowering there: it refuses by name.
-    id: "632-slice-end-wider-union-refusal",
-    src: `function u<T>(k: number, v: T): T | null | undefined { return k === 0 ? undefined : k === 1 ? null : v; }
-// @ts-expect-error null is no end to TypeScript
-console.log("abcd".slice(1, u(0, 3)));`,
-    refuse: { code: "SC2003", message: /expected 'number', got 'number \| null \| undefined'/ },
-  },
-  {
-    // GH #632: the same for a pad fill.
-    id: "632-pad-fill-wider-union-refusal",
-    src: `function u<T>(k: number, v: T): T | null | undefined { return k === 0 ? undefined : k === 1 ? null : v; }
-// @ts-expect-error null is no fill to TypeScript
-console.log("ab".padStart(5, u(1, "*")));`,
-    refuse: { code: "SC2003", message: /expected 'string', got 'null \| string \| undefined'/ },
-  },
+  ...ROWS_632,
   // S015 (lead ruling): `in` with a key naming an Object.prototype member
   // the object does not own stops by name — Node answers true.
   {

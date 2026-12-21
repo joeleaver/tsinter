@@ -218,14 +218,17 @@ export function boolCanon(e: IrExpr): IrExpr {
  * those two arms; its undefined arm is the absent argument the same way,
  * and the result is the plain `T` — the narrowed `nullish` shape (the
  * union has no other unit arm, so only undefined takes the default; null
- * is a value: `join(null)` joins with "null"). Every other union — more
- * arms (`string | null | undefined`), or a `T | undefined` whose `T` is
- * not `dflt`'s type — comes back UNCHANGED, still typed as that union:
- * only the caller knows how its remaining arms convert (join's ToString)
- * or which named stop refuses them. (A union holds undefined in its own
- * arm, never as a slot undefined, so there is no slot test to build.)
- * `dflt` may be built from the argument's present type (an empty array
- * of the seed's own array type). */
+ * is a value: `join(null)` joins with "null"). `nullish` tests the
+ * union's reserved undefined tag, which its undefined arm and its slot's
+ * undefined share (backend unions.ts), so both take the default. Every
+ * other union — more arms (`string | null | undefined`), no undefined
+ * arm (`string | number`, which still holds the reserved tag after an
+ * out-of-bounds read), or a `T | undefined` whose `T` is not `dflt`'s
+ * type — comes back UNCHANGED, still typed as that union: the caller
+ * tests it (join's separator, by undefElse) or refuses it by name (a
+ * string slice end's or pad fill's type check). `dflt` may be built from
+ * the argument's present type (an empty array of the seed's own array
+ * type). */
 export function undefinedAsAbsent(L: Lowerer, e: IrExpr, dflt: IrExpr | ((present: IrType) => IrExpr)): IrExpr {
   const loc = e.loc;
   const present = optionalArmOf(L, e.type);
