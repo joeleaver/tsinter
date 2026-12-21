@@ -4,6 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
+import { builtinEventName } from "../events/builtin-names.js";
 import { BOOL, DYN, HTTPREQ_T, IrExpr, IrLibFn, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import {
   NARROW_DATA_HINT,
@@ -67,6 +68,7 @@ export function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "an http request event name");
     const receiver = L.lowerExpr(access.expression);
     if (event === "response") {
       const { cb } = lowerCallbackArg(
@@ -75,7 +77,7 @@ export function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (res) or ()",
         [HTTPREQ_T],
       );
-      return { kind: "libCall", fn: "http.clientOnResponse", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.clientOnResponse", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "error") {
       const { cb } = lowerCallbackArg(
@@ -84,12 +86,12 @@ export function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (err) or ()",
         [ERROR_T],
       );
-      return { kind: "libCall", fn: "http.clientOnError", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.clientOnError", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "timeout" || event === "close") {
       const { cb } = lowerCallbackArg(L, args[1]!, `${event} listeners`, 0, () => false, "use ()", []);
       const fn: IrLibFn = event === "timeout" ? "http.clientOnTimeout" : "http.clientOnClose";
-      return { kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "upgrade") {
       // The client half of the WebSocket handover: a 101 response fires
@@ -122,7 +124,7 @@ export function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
           "upgrade listeners whose parameters are not (res: IncomingMessage, socket: Socket, head: Buffer)",
         );
       }
-      return { kind: "libCall", fn: "http.clientOnUpgrade", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.clientOnUpgrade", args: [receiver, cb, once], type: VOID, loc });
     }
     L.noLowering(
       `request.${name}(${event === null ? "non-literal event" : `"${event}"`}, ...)`,
@@ -277,6 +279,7 @@ export function lowerHttpReqMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "an http request event name");
     const receiver = handleReceiver(L, access.expression, HTTPREQ_T);
     if (event === "data") {
       const { cb } = lowerCallbackArg(
@@ -285,11 +288,11 @@ export function lowerHttpReqMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (chunk: Buffer) or ()",
         [DYN],
       );
-      return { kind: "libCall", fn: "http.reqOnData", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.reqOnData", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "end") {
       const { cb } = lowerCallbackArg(L, args[1]!, "end listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "http.reqOnEnd", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.reqOnEnd", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "error") {
       const { cb } = lowerCallbackArg(
@@ -298,17 +301,17 @@ export function lowerHttpReqMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (err) or ()",
         [ERROR_T],
       );
-      return { kind: "libCall", fn: "http.reqOnError", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.reqOnError", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "close") {
       const { cb } = lowerCallbackArg(L, args[1]!, "close listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "http.reqOnClose", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.reqOnClose", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "aborted") {
       // The h2 compat event (Http2ServerRequest 'aborted'); an http/1
       // request registers too and never fires — the parser lane's story.
       const { cb } = lowerCallbackArg(L, args[1]!, "aborted listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "http.reqOnAborted", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http.reqOnAborted", args: [receiver, cb, once], type: VOID, loc });
     }
     L.noLowering(
       `req.${name}(${event === null ? "non-literal event" : `"${event}"`}, ...)`,

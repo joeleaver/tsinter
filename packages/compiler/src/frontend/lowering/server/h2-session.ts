@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
+import { builtinEventName } from "../events/builtin-names.js";
 import {
   arrayOf,
   BOOL,
@@ -209,6 +210,7 @@ export function lowerH2SessionMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "an http2 session event name");
     if (event === "localSettings" || event === "remoteSettings") {
       // The settings payload crosses as a dyn value: dyn (mustCall)
       // listeners fire with the settings record; zero-arg typed
@@ -216,30 +218,30 @@ export function lowerH2SessionMethodCall(L: Lowerer, call: ts.CallExpression,
       const local = boolLit(event === "localSettings", loc);
       const cbV = L.lowerExpr(args[1]!);
       if (cbV.type.kind === "dyn") {
-        return { kind: "libCall", fn: "http2.sessionOnSettingsDyn", args: [receiver(), cbV, once, local], type: VOID, loc };
+        return named({ kind: "libCall", fn: "http2.sessionOnSettingsDyn", args: [receiver(), cbV, once, local], type: VOID, loc });
       }
       const { cb } = lowerCallbackArg(L, args[1]!, `${event} listeners`, 0,
         () => false, "use () — or a dynamic (mustCall-wrapped) listener for the (settings) payload", []);
-      return { kind: "libCall", fn: "http2.sessionOnSettings0", args: [receiver(), cb, once, local], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.sessionOnSettings0", args: [receiver(), cb, once, local], type: VOID, loc });
     }
     if (event === "close") {
       const { cb } = lowerCallbackArg(L, args[1]!, "close listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "http2.sessionOnClose", args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.sessionOnClose", args: [receiver(), cb, once], type: VOID, loc });
     }
     if (event === "error") {
       const { cb } = lowerCallbackArg(L, args[1]!, "error listeners", 1,
         (p) => p.kind === "object" && p.className === "%Error", "use (err) or ()", [ERROR_T]);
-      return { kind: "libCall", fn: "http2.sessionOnError", args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.sessionOnError", args: [receiver(), cb, once], type: VOID, loc });
     }
     if (event === "connect") {
       const { cb } = lowerCallbackArg(L, args[1]!, "connect listeners", 2,
         (p) => p.kind === "http2Session" || p.kind === "netSocket", "use (session, socket) or ()",
         [HTTP2SESSION_T, NETSOCKET_T]);
-      return { kind: "libCall", fn: "http2.sessionOnConnect", args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.sessionOnConnect", args: [receiver(), cb, once], type: VOID, loc });
     }
     if (event === "stream") {
       const cb = h2HeadersCallbackAdapter(L, args[1]!, "stream listeners", "http2Stream", false, loc);
-      return { kind: "libCall", fn: "http2.sessionOnStream", args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.sessionOnStream", args: [receiver(), cb, once], type: VOID, loc });
     }
     if (event === "goaway") {
       const cb = L.lowerExpr(args[1]!);
@@ -249,7 +251,7 @@ export function lowerH2SessionMethodCall(L: Lowerer, call: ts.CallExpression,
       if (cb.type.params.some((p) => p.kind !== "f64" && p.kind !== "bytes")) {
         L.unsupported("SC1090", args[1]!, "goaway listeners whose parameters are not (errorCode, lastStreamID, opaqueData?)");
       }
-      return { kind: "libCall", fn: "http2.sessionOnGoaway", args: [receiver(), voidizedCallback(L, cb, loc), once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.sessionOnGoaway", args: [receiver(), voidizedCallback(L, cb, loc), once], type: VOID, loc });
     }
     L.noLowering(`session.${name}("${event ?? "?"}", ...)`, args[0]!,
       '"close", "error", "connect", "stream", and "goaway" are the supported session events');
@@ -334,25 +336,26 @@ export function lowerH2StreamMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "an http2 stream event name");
     if (event === "data") {
       const { cb } = lowerCallbackArg(L, args[1]!, "data listeners", 1,
         (p) => (p.kind === "bytes" && p.elem === "u8") || p.kind === "string" || p.kind === "dyn",
         "use (chunk) or ()", [BYTES_U8]);
-      return { kind: "libCall", fn: "http2.streamOnData", args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.streamOnData", args: [receiver(), cb, once], type: VOID, loc });
     }
     if (event === "end" || event === "close" || event === "aborted") {
       const { cb } = lowerCallbackArg(L, args[1]!, `${event} listeners`, 0, () => false, "use ()", []);
       const fn: IrLibFn = event === "end" ? "http2.streamOnEnd" : event === "close" ? "http2.streamOnClose" : "http2.streamOnAborted";
-      return { kind: "libCall", fn, args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn, args: [receiver(), cb, once], type: VOID, loc });
     }
     if (event === "error") {
       const { cb } = lowerCallbackArg(L, args[1]!, "error listeners", 1,
         (p) => p.kind === "object" && p.className === "%Error", "use (err) or ()", [ERROR_T]);
-      return { kind: "libCall", fn: "http2.streamOnError", args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.streamOnError", args: [receiver(), cb, once], type: VOID, loc });
     }
     if (event === "response") {
       const cb = h2HeadersCallbackAdapter(L, args[1]!, "response listeners", null, true, loc);
-      return { kind: "libCall", fn: "http2.streamOnResponse", args: [receiver(), cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "http2.streamOnResponse", args: [receiver(), cb, once], type: VOID, loc });
     }
     L.noLowering(`stream.${name}("${event ?? "?"}", ...)`, args[0]!,
       '"data", "end", "close", "aborted", "error", and "response" are the supported stream events');
