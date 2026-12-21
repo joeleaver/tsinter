@@ -133,13 +133,14 @@ console.log("unreached");
   },
   {
     row: row(
-      "PL-S2 a call that finds no method, where V8's spelling of the receiver is not printed, stops by name",
+      "PL-S2 a call that finds no method, where V8's spelling of the receiver is not rendered (a key with a string holding a lone surrogate), stops by name",
       `${THING}const d: Data = { a: 1 };
 Object.setPrototypeOf(d, THING);
-const tbl: Record<string, Thing> = { "\\uD800": { a: 2 } as Data as Thing, ok: d as Thing };
-console.log(tbl["ok"].get());
+const things: Thing[] = [{ a: 2 } as Data as Thing, d as Thing];
+const s: string = "ab";
+console.log(things[s.length - "\\uD800".length]!.get());
 try {
-  console.log(tbl["\\uD800"].get());
+  console.log(things[s.length - "\\uD800".length - 1]!.get());
 } catch (e) {
   console.log(String(e));
 }

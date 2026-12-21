@@ -23,7 +23,6 @@ import { armBag, bagPart } from "../dyn-arm-bag.js";
 import { armForOfLiteral } from "../dyn-arm-forof.js";
 import { v8Source } from "../calls/call-printer.js";
 import { underConstAssertion } from "../../types/const-assertion.js";
-import { noteSpreadRead } from "../record-order/live.js";
 import { arraySpreadText } from "./array-literal.js";
 import { pureCondExpr } from "./conditional.js";
 import { stdlibAnyArgument } from "./dispatch.js";
@@ -452,9 +451,7 @@ export function lowerIslandObjectLiteralForm(
             "object spread after explicit properties (or mixed with a conditional spread) in an 'any'-typed object literal — spreads must come first",
           );
         }
-        const src = L.lowerExpr(prop.expression);
-        noteSpreadRead(L, src.type);
-        spreadSrcs.push(L.jsvalIn(src, prop.expression));
+        spreadSrcs.push(L.jsvalIn(L.lowerExpr(prop.expression), prop.expression));
         continue;
       }
       L.unsupported(

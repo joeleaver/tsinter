@@ -16,7 +16,6 @@ import {
 import { locOf } from "../../program.js";
 import { lowerObjectAssignIndexShape } from "../containers/index-capture.js";
 import { evaluateArgsFirst, droppableStatic } from "../exprs/operands.js";
-import { noteAssignedOrder } from "../exprs/object-literal-order.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -77,7 +76,6 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
       const target = asDynOperand(L.lowerExpr(call.arguments[0]!));
       const source = assignSourceDyn(L, asDynOperand(L.lowerExpr(call.arguments[1]!)), call.arguments[1]!);
       if (target.type.kind === "dyn" && source.type.kind === "dyn") {
-        noteAssignedOrder(L, call);
         return { kind: "libCall", fn: "dyn.assign", args: [target, source], type: DYN, loc };
       }
     }
@@ -239,7 +237,6 @@ export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr |
           });
         }
         if (ok) {
-          noteAssignedOrder(L, call);
           return {
             kind: "seqExpr",
             stmts,
