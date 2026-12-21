@@ -212,3 +212,151 @@ const b: { n: number }[] = [...(t as readonly { n: number }[])];
 b[0]!.n = 9;
 console.log(t[0].n, b.length);` },
 ]);
+
+defineRows("S125 tuple copies: more tuple-returning calls", [
+  { id: "TC-34 a let arrow reassigned to one answering a shared tuple", entry: "main.ts", refused: COPY,
+    src: `type V3 = [number, number, number];
+const shared: V3 = [1, 2, 3];
+let mk = (): V3 => [1, 2, 3];
+if (Math.random() < 2) mk = (): V3 => shared;
+function enc(overlap: boolean): number[] {
+  const out: number[] = [];
+  const got: number[] | string = overlap ? "" : mk();
+  if (typeof got !== "string") for (const v of got) out.push(v);
+  return out;
+}
+const r = enc(false);
+shared[0] = 9;
+console.log(r, shared);` },
+  { id: "TC-35 a const arrow answering a tuple it captured", entry: "main.ts", refused: COPY,
+    src: `type V3 = [number, number, number];
+function run(): void {
+  const held: V3 = [1, 2, 3];
+  const mk = (): V3 => held;
+  const out: number[] = [];
+  const got: number[] | string = Math.random() > 2 ? "" : mk();
+  if (typeof got !== "string") for (const v of got) out.push(v);
+  held[1] = 7;
+  console.log(out, held);
+}
+run();
+const scratch: number[] = [0];
+scratch[0] = 4;` },
+  { id: "TC-36 a const arrow that keeps the tuple it returns", entry: "main.ts", refused: COPY,
+    src: `type V3 = [number, number, number];
+const kept: V3[] = [];
+const mk = (): V3 => {
+  const r: V3 = [1, 2, 3];
+  kept.push(r);
+  return r;
+};
+function enc(overlap: boolean): number[] {
+  const out: number[] = [];
+  const got: number[] | string = overlap ? "" : mk();
+  if (typeof got !== "string") for (const v of got) out.push(v);
+  return out;
+}
+const scratch: number[] = [0];
+scratch[0] = 4;
+console.log(enc(false), kept);` },
+  { id: "TC-37 an exported let arrow another module replaces", entry: "main.ts", refused: COPY,
+    files: { "mk.ts": `export type V3 = [number, number, number];
+export let mk = (): V3 => [1, 2, 3];
+export function setMk(f: () => V3): void { mk = f; }`, "other.ts": `import { setMk, type V3 } from "./mk.ts";
+export const shared: V3 = [4, 5, 6];
+setMk(() => shared);` },
+    src: `import { mk } from "./mk.ts";
+import { shared } from "./other.ts";
+function enc(overlap: boolean): number[] {
+  const out: number[] = [];
+  const got: number[] | string = overlap ? "" : mk();
+  if (typeof got !== "string") for (const v of got) out.push(v);
+  return out;
+}
+const r = enc(false);
+shared[0] = 9;
+console.log(r, shared);` },
+  { id: "TC-38 an arrow held in a record field", entry: "main.ts", refused: COPY,
+    src: `type V3 = [number, number, number];
+const o = { mk: (): V3 => [1, 2, 3] };
+function enc(overlap: boolean): number[] {
+  const out: number[] = [];
+  const got: number[] | string = overlap ? "" : o.mk();
+  if (typeof got !== "string") for (const v of got) out.push(v);
+  return out;
+}
+const scratch: number[] = [0];
+scratch[0] = 4;
+console.log(enc(false), scratch);` },
+  { id: "TC-39 a const arrow called before its declaration runs", entry: "main.ts", refused: COPY,
+    src: `type V3 = [number, number, number];
+function enc(overlap: boolean): number[] {
+  const out: number[] = [];
+  const got: number[] | string = overlap ? "" : vec3();
+  if (typeof got !== "string") for (const v of got) out.push(v);
+  return out;
+}
+try {
+  enc(false);
+} catch (e) {
+  console.log((e as Error).name);
+}
+const vec3 = (): V3 => [1, 2, 3];
+const scratch: number[] = [0];
+scratch[0] = 4;
+console.log(enc(false), scratch);` },
+  { id: "TC-40 a const arrow answering a module-level tuple, through a re-export", entry: "main.ts", refused: COPY,
+    files: { "mk.ts": `export type V3 = [number, number, number];
+export const shared: V3 = [1, 2, 3];
+export const mk = (): V3 => shared;`, "re.ts": `export { mk } from "./mk.ts";` },
+    src: `import { mk } from "./re.ts";
+import { shared } from "./mk.ts";
+function enc(overlap: boolean): number[] {
+  const out: number[] = [];
+  const got: number[] | string = overlap ? "" : mk();
+  if (typeof got !== "string") for (const v of got) out.push(v);
+  return out;
+}
+const r = enc(false);
+shared[0] = 9;
+console.log(r, shared);` },
+]);
+
+defineRows("S125 tuple copies: more ways the tuple is still seen", [
+  { id: "TC-41 a mutable tuple written while the parameter holds it", entry: "main.ts", refused: COPY,
+    src: `const MODES: [string, string] = ["local", "cloud"];
+function check(raw: string, allowed: readonly string[] | undefined, during: () => void): boolean { during(); return allowed!.includes(raw); }
+console.log(check("third", MODES, () => { MODES[0] = "third"; }), MODES);` },
+  { id: "TC-42 `===` on the array type", entry: "main.ts", refused: COPY,
+    src: `const MODES = ["local", "cloud"] as const;
+function same(a: readonly string[] | undefined, b: readonly string[] | undefined): boolean { return a === b; }
+function parseEnum<T extends string>(raw: string, allowed: readonly T[]): T | null { return allowed.includes(raw as T) ? (raw as T) : null; }
+console.log(same(MODES, MODES), parseEnum<"local" | "cloud">("cloud", MODES));` },
+  { id: "TC-43 `satisfies` and then a cast", entry: "main.ts", refused: COPY,
+    src: MODES + `function g<T extends string>(xs: readonly T[] | undefined): number { ((xs satisfies readonly T[] | undefined) as T[]).push("z" as T); return xs!.length; }
+console.log(g<Mode>(MODES), MODES.length);` },
+  { id: "TC-44 a namespace member's length read after", entry: "main.ts", refused: COPY,
+    src: `namespace NS { export const T = ["a", "b"] as const; }
+const ro: readonly string[] | undefined = NS.T;
+(ro as string[]).push("z");
+console.log(NS.T.length);` },
+  { id: "TC-45 a module namespace import's length read after", entry: "main.ts", refused: COPY,
+    files: { "modes.ts": `export const T = ["a", "b"] as const;` },
+    src: `import * as ns from "./modes.ts";
+const ro: readonly string[] | undefined = ns.T;
+(ro as string[]).push("z");
+console.log(ns.T.length);` },
+  { id: "TC-46 a static class field's length read after", entry: "main.ts", refused: COPY,
+    src: `class C { static readonly T = ["a", "b"] as const; }
+const ro: readonly string[] | undefined = C.T;
+(ro as string[]).push("z");
+console.log(C.T.length);` },
+  { id: "TC-47 an object property's length read after", entry: "main.ts", refused: COPY,
+    src: `const h = { t: ["a", "b"] as const };
+const ro: readonly string[] | undefined = h.t;
+(ro as string[]).push("z");
+console.log(h.t.length);` },
+  { id: "TC-48 `this.t.length` read after", entry: "main.ts", refused: COPY,
+    src: `class H { t = ["a", "b"] as const; run(): number { const ro: readonly string[] | undefined = this.t; (ro as string[]).push("z"); return this.t.length; } }
+console.log(new H().run());` },
+]);
