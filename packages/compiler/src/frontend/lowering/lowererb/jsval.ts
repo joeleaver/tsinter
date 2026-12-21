@@ -24,7 +24,6 @@ import {
   JSON_SAFE_DEPTH_BUDGET,
   typeKey,
 } from "../../../ir/nodes.js";
-import { liftForwarded } from "../island-views/forwarded.js";
 import { exitsAsThenable, thenIntoDynamic } from "../thenables/island.js";
 import { viewOf } from "../island-views/view-of.js";
 import { isTypedComposite } from "../island-views/shared.js";
@@ -142,8 +141,6 @@ export const lwJsvalPart = {
    * always evaluated exactly once (as the helper's argument). */
   jsvalLiftExpr(e: IrExpr, loc: SrcLoc): IrExpr {
     if (e.type.kind === "jsval") return e;
-    const forwarded = liftForwarded(this, e, loc);
-    if (forwarded !== null) return forwarded;
     // A RegExp shares by reference: the island box of the SAME value
     // (identity and lastIndex shared, SEMANTICS.md S043's unit F1
     // amendment, as amended for shared RegExps).
