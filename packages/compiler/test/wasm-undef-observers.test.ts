@@ -529,6 +529,28 @@ console.log(log("recv2", [1, 2]).reduce(log("fn2", (a: number, b: number) => a +
 Promise.resolve(1).then(fs[0]).then((v) => console.log("then passes", v));`,
     fence: { stdout: "", stderr: /^tsinter: unsupported: a promise handler holding undefined \(Node treats it as absent and passes the settlement through — SEMANTICS\.md S119\) \[SC1090 at <ROW>:2\]\n$/ },
   },
+  {
+    // GH #632: a `string | undefined` separator is the union of those
+    // arms; its undefined arm is the absent separator (","), evaluated once.
+    id: "632-join-optional-separator",
+    src: `function pick(b: boolean): string | undefined { return b ? "-" : undefined; }
+console.log([1, 2].join(pick(false)), [1, 2].join(pick(true)), ["a"].join(pick(false)), [].join(pick(true)));
+const arr: string[] = []; const s: string | undefined = arr[3]; console.log([1, 2].join(s));
+let calls = 0; function sep(): string | undefined { calls++; return calls > 1 ? "/" : undefined; }
+console.log([3, 4].join(sep()), [3, 4].join(sep()), calls);`,
+  },
+  {
+    // GH #632: the other optional arguments a `T | undefined` union reaches.
+    id: "632-optional-union-args",
+    src: `function u<T>(b: boolean, v: T): T | undefined { return b ? v : undefined; }
+const e = u(false, 1), e2 = u(true, 2), f = u(false, "*"), f2 = u(true, "*");
+console.log("abcd".slice(1, e), "abcd".slice(1, e2), "abcd".substring(1, e), "abcd".substr(1, e), "hello".startsWith("he", e));
+console.log("ab".padStart(5, f) + "|" + "ab".padEnd(5, f2));
+console.log([1, 2, 3].slice(1, e).join("-"), [1, 2, 3].slice(e, e2).join("-"), [1, 2, 3].slice(e2).join("-"));
+console.log(JSON.stringify(new Error(u(false, "boom")).message), new Error(u(true, "x")).message);
+console.log(new Map(u(false, [[1, "a"]] as [number, string][])).size, new Map(u(true, [[1, "a"]] as [number, string][])).size);
+console.log(new Set(u(false, [1, 2])).size, new Set(u(true, [1, 2, 2])).size);`,
+  },
   // S015 (lead ruling): `in` with a key naming an Object.prototype member
   // the object does not own stops by name — Node answers true.
   {

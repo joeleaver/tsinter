@@ -19,7 +19,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { ARRAY_METHODS } from "../surfaces/methods.js";
-import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
+import { mayHoldSlotUndef, optionalArmOf, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { bindOnce } from "../exprs/operands.js";
 import { ensureString } from "../exprs/to-string.js";
@@ -417,11 +417,18 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
       // is the result type.
       const receiver = lowerMemberRecv(L, access);
       const args = call.arguments.map((a) => L.lowerExpr(a));
+      // GH #632: a `number | undefined` start's undefined arm is an absent
+      // start (0). (A plain number's slot undefined is NaN to the
+      // backend's ToIntegerOrInfinity, which is 0 already.)
+      if (args.length >= 1 && optionalArmOf(L, args[0]!.type) !== null) {
+        args[0] = undefinedAsAbsent(L, args[0]!, { kind: "numLit", value: 0, type: F64, loc });
+      }
+      // Unit U (SEMANTICS.md S119): an undefined end is an absent one,
+      // as is a `number | undefined` end's undefined arm (GH #632).
+      if (args.length === 2) args[1] = undefinedAsAbsent(L, args[1]!, { kind: "numLit", value: Infinity, type: F64, loc });
       for (let i = 0; i < args.length; i++) {
         if (args[i]!.type.kind !== "f64") L.badType(call.arguments[i]!, L.typeOf(call.arguments[i]!));
       }
-      // Unit U (SEMANTICS.md S119): an undefined end is an absent one.
-      if (args.length === 2) args[1] = undefinedAsAbsent(L, args[1]!, { kind: "numLit", value: Infinity, type: F64, loc });
       return { kind: "arrIntrinsic", method: "slice", receiver, args, type: receiverIr, loc };
     }
     if (name === "splice") {

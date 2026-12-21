@@ -14,7 +14,7 @@ import {
   VOID,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { undefinedAsAbsent } from "../exprs/undef-values.js";
+import { optionalArmOf, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { locOf } from "../../program.js";
 import { typeKey } from "../../../ir/nodes.js";
@@ -32,7 +32,12 @@ import { getElemExpr } from "./loop-builders.js";
   export function lowerMapSeedArrayNew(L: Lowerer, argNode: ts.Expression,
     mapT: IrType & { kind: "map" },): IrExpr | null {
     if (ts.isSpreadElement(argNode)) return null;
-    const seed = L.lowerExpr(argNode);
+    // GH #632: a `[K, V][] | undefined` seed's undefined arm is no seed.
+    // (A plain seed's slot undefined is tested where the seed is passed.)
+    const lowered = L.lowerExpr(argNode);
+    const seed = optionalArmOf(L, lowered.type) !== null
+      ? undefinedAsAbsent(L, lowered, (t) => ({ kind: "arrayLit", elems: [], type: t, loc: locOf(argNode) }))
+      : lowered;
     if ((seed.type.kind === "jsval" || seed.type.kind === "dyn") && L.sharedDynamic &&
         (mapT.value.kind === "dyn" || mapT.value.kind === "f64" || mapT.value.kind === "string" || mapT.value.kind === "bool") &&
         (mapT.key.kind === "string" || mapT.key.kind === "f64")) {
