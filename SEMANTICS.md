@@ -15343,7 +15343,55 @@ really differs from the literal and the tier cannot give Node's answer:
    class's members, the rest's keys and the function's members are fixed
    at that name;
 7. `in` with a key that is not the literal, on a receiver that is not a
-   plain record, an index-signature record or a dynamic value.
+   plain record, an index-signature record or a dynamic value;
+8. a library event name or option argument whose type names one literal
+   the lowering is built around, when the argument holds another value
+   the lowering does not treat the same (GH #722). Such an argument is
+   proven as a key is (`literalArgOf` in `exprs/literal-arg.ts`; a
+   boolean by `provenBoolean`: the keyword, or a `const` of a proven
+   one, through the same casts); a proven one compiles to the same code
+   and bytes as before. An unproven one is evaluated once, where it
+   sits (after the receiver, before later arguments), and where the
+   lowering can take the real value it does: an EventEmitter family
+   (a user class family, or the plain `EventEmitter` objects) with an
+   unproven event name at any `on`/`once`/`prepend…`/`off`/
+   `removeListener`/`emit` site goes to the dynamic mode a computed
+   name gives it, whose table is keyed by the name the program holds —
+   but only when dynamic mode lowers every use the family has
+   (`events/dyn-family.ts`). Where it does not (an emit override,
+   `listeners()`/`rawListeners()`, a listener that may read `this` on a
+   plain `EventEmitter`, which has no dynamic value to be it, or any
+   other use dynamic mode refuses, the family's own or one through the
+   root type that dynamic mode would reach), the family stays static
+   and the build never refuses or stops for it, JavaScript sources'
+   uses included. A listener may read `this` only
+   through a plain function's ambient receiver: a `this` typed `any`
+   (noImplicitThis off), a JavaScript source's function or an object
+   literal's method; TypeScript refuses every other plain-function
+   `this` (SC1080) and every detached method (SC1090), so any closure
+   registers on a plain `EventEmitter` while no function of the program
+   reads its own `this`. Elsewhere every later argument is evaluated
+   too, and the program stops by name before the call unless the value
+   is one the site lowers as it lowers the literal, with the text "…
+   whose value is not '<literal>' (the argument's type names one value,
+   but the program holds another — SEMANTICS.md S162)". The stops: the
+   event name ("an EventEmitter event name") of a stream-rooted family
+   or of a family kept static as above. A name that holds its literal
+   never stops, so a program that ran before keeps running. A name that
+   holds another value in a family that stays static now stops by name
+   where develop, which used the literal, sometimes printed Node's
+   output by luck (a stream's `prependListener(name, f)` whose listener
+   neither name ever fires).
+   Which family a receiver is of is read from its checker type, the
+   same for the family rule and the lowering (`events/receiver-family.ts`):
+   null and undefined removed (`?.`, `!`), aliases resolved, a type
+   parameter by its constraint, a class's `this` by its class, a union
+   by its arms (several families: the root type). A use the rule cannot place (a receiver typed `any`,
+   a member taken as a value) keeps every family static that only
+   unproven names would make dynamic. A root-typed `r?.on('error', f)`
+   beside a dynamic family therefore registers where that family's
+   `emit('error')` looks, also beside a family a computed name makes
+   dynamic, where develop answered `Uncaught Error`.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15363,7 +15411,24 @@ line after an earlier read through the same helper, `K` named by a
 shorthand property, answers that would enter `unknown` as a copy,
 `f(JSON.parse(text))` into a typed parameter, and proven keys compiling
 to the plain field read's bytes), on both lanes with the narrowing
-overlay off and on.
+overlay off and on. Item 8: `packages/compiler/test/wasm-s162-event-names.test.ts`
+(GH #722's program, stale names at `on`, `once`, `prependListener`,
+`off`, `removeListener`, `emit` and `listenerCount`, a subclass family
+turning dynamic beside a static one, names read from a property and a
+`let`, the stops of stream and emit-override families with their
+evaluation order, listeners passed as a parameter, held in a `let` or
+a class arrow field (dynamic mode takes them, and keeps them static
+beside an object literal's method that reads `this`), plain families
+kept static by `listeners()`/`rawListeners()`, with their stop, a
+JavaScript source's listener or `listeners()` keeping its family static
+and its arrow listener taking dynamic mode, root-typed receivers through
+`?.` on `| undefined` and on `| null` and through a type parameter,
+each also beside a computed-name family, `this` in a method,
+`listeners()` through `?.`, a type-parameter receiver the walk cannot
+place caught at lowering (`generic-shape-root`), a generic class's
+`this.listeners()` (`generic-this-listeners`), an unplaced `any`
+receiver keeping every candidate family static (`unplaced-any`), and
+proven names compiling to the literal's bytes).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 

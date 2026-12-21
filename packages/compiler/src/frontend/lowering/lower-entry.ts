@@ -173,6 +173,11 @@ function lowerSetUp(
   // The shapes found to need each record's own key order (GH #633), kept
   // across the arm rounds: a choice of layout, right for every round.
   let orderLive: ReadonlySet<string> = new Set();
+  // S162 item 8 (events/dyn-family.ts): the emitter families every later
+  // pass keeps static, grown by passes whose dynamic mode refused them
+  // where the family rule could not know it would (it only grows, so the
+  // passes it adds end).
+  let emitterStatic: ReadonlySet<string> = new Set();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -210,12 +215,22 @@ function lowerSetUp(
         noSpec,
         exactSites,
         armFailures,
+        emitterStatic,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
+      // A family dynamic only through unproven event names whose dynamic
+      // mode refused a use the family rule could not judge before lowering
+      // (events/dyn-family.ts): lower again with it static. Whether the
+      // module built does not matter — a JavaScript statement's refusal is
+      // a run-time stop in a module that builds (stmts/dispatch.ts).
+      if ([...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
+        emitterStatic = new Set([...emitterStatic, ...l.emitterStaticRetry]);
+        continue;
+      }
       // The pass referenced a body discovery never reached: discovery
       // lowers with no arm, so a class instance stored into an armed slot
       // reaches its members only through the slot's class view (S125
@@ -309,6 +324,7 @@ function lowerSetUp(
     noSpec,
     exactSites,
     armFailures,
+    emitterStatic,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });
