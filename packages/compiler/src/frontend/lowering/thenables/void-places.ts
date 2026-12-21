@@ -128,6 +128,9 @@ export function storedSlotOf(checker: ts.TypeChecker, at: ts.Expression): VoidSl
   return undefined;
 }
 
+/** The array methods that give one of the array's elements. */
+const ELEMENT_METHODS = new Set(["pop", "shift", "at", "find", "findLast"]);
+
 /** Where a value comes from: an expression, or every value stored in a slot. */
 type Source = ts.Expression | { readonly slot: VoidSlot };
 
@@ -222,6 +225,12 @@ export function buildVoidPlaces(checker: ts.TypeChecker, files: readonly ts.Sour
       if (sym === undefined || seenVars.has(sym)) continue;
       seenVars.add(sym);
       queue.push(...(varStores.get(sym) ?? []));
+      continue;
+    }
+    // An element an array method gives (`arr.pop()`, `arr.at(-1)`).
+    if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && ELEMENT_METHODS.has(e.expression.name.text)) {
+      const slot = slotIn(checker, typeOf(e.expression.expression), undefined);
+      if (slot !== undefined) reach(slot);
       continue;
     }
     // (Only a slot of type void holds the unit-only union.)

@@ -8266,8 +8266,15 @@ holds where the result is kept before a promise adopts it: a `void | Promise<voi
 Promise<void>`) variable, parameter or function result, however the value is written into it (a branch,
 an element or property of a literal, an argument), and a field or element typed void (`{ r: f() }`,
 `[f()]`, `xs.push(f())`, a tuple's) that a promise may adopt from, followed back from the adoption through
-variables, parameters, copies and destructuring. Each holds the object and the promise
-(`thenables/void-places.ts`; GH #717, #755), and a promise the function returned is waited for there.
+branches, variables, parameters, copies, destructuring, `for…of` and `pop()`/`shift()`/`at()`/`find()`. Each
+holds the object and the promise (`thenables/void-places.ts`; GH #717, #755), and a promise the function
+returned is waited for there. A flow that is not followed is refused by name at compile time, never read as
+undefined (`thenables/lost-void.ts`): in a program that drops the result of a void function that may return
+an object or a promise into a place holding only undefined, a value whose TypeScript type has `void` in it,
+held where the result is not kept, is refused where a promise adopts it (`await`, an async function's
+`return`, a then callback's result) or where it is copied into a place that keeps it. That covers a tuple's
+rest elements, and a tuple or record seen through a wider type (`(number | void)[]`, `{ r: void | number }`),
+even where no `then` is ever added. A result kept in `unknown` or `any` is not covered yet (#795).
 Void fields are told apart by name, void tuple elements by position, and array elements all together:
 every other void field and element holds undefined and prints as before, while a void field of the same
 name elsewhere (or any void array element, where one is adopted from) holds the given type too, and a

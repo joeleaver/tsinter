@@ -12,6 +12,7 @@ import { locOf } from "../../program.js";
 import { type ThenableSlot, thenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn } from "./helper-fn.js";
 import { delegateExpr, delegateTo, reasonOf, refuseOtherThenable, undefinedLit, whenArm, wrapArm } from "./settle.js";
+import { noteAdoptedVoid } from "./lost-void.js";
 
 type UnionT = IrType & { kind: "union" };
 const VOID_PROMISE: IrType = { kind: "promise", inner: VOID };
@@ -149,6 +150,7 @@ export function settleWithHandlerResult(L: Lowerer, call: ts.CallExpression, giv
   if (delegated !== null) return [{ kind: "return", value: delegated, loc }];
   for (const sig of L.checker.getCallSignatures(L.typeOf(handler))) {
     refuseOtherThenable(L, handler, L.checker.getReturnTypeOfSignature(sig), given.type, "a then callback returning");
+    noteAdoptedVoid(L, handler, L.checker.getReturnTypeOfSignature(sig), given, "a then callback returning");
   }
   if (R.kind === "void") {
     // (What a void callback really gave: void-results.ts.)

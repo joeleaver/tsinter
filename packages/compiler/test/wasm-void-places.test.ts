@@ -7,13 +7,14 @@
  * `node` is what Node prints. A row whose object gets its `then` after it
  * was kept is one where Node calls it; this tier stops by name there, as
  * for a void variable (wasm-thenable-stops.test.ts). */
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
-import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -156,4 +157,73 @@ test.each<[string, string]>([
 ])("stops by name on both lanes: %s", async (id, body) => {
   await matches(`late-${id}`, body, null);
   await checkFenced(lanes, laneRow(`late-${id}`, body), "wasm-native", "", LATE);
+});
+
+/* Flows the follow-back of void-places.ts does not see (#785's second
+ * review): an array method, a tuple's rest elements, and the same tuple or
+ * record seen through a wider type. Node prints `then\na\n` in each. The
+ * pop rows are followed and stop by name like any late `then`; the others
+ * are refused by name where they are written (thenables/lost-void.ts): the
+ * place the result was dropped in never held the object. */
+const MODULE_A = "const f: () => void = () => o;\ninterface P { n: number; then?: (d: (x: number) => void) => void }\nexport const o: P = { n: 1 };\nexport const arr = [f()];\nexport const pushed: void[] = [];\npushed.push(f());\n";
+const MAIN = (read: string): string => `import { o, arr, pushed } from "./a.ts";\no.then = (d) => { console.log("then"); d(1); };\nvoid (async () => { await ${read}; console.log("a"); })();\n`;
+const nodeSays = (entry: string): string => execFileSync(process.execPath, [entry], { encoding: "utf8" });
+async function writeEntry(id: string, body: string): Promise<string> {
+  const entry = join(scratch, `node-${id.replaceAll(/\W+/g, "-")}.ts`);
+  await writeFile(entry, `${PRELUDE}${body}\nexport {};\n`);
+  return entry;
+}
+
+test.each<[string, string]>([
+  ["an element popped", "const arr = [f()]; o.then = t; void (async () => { await arr.pop(); log('a'); })();"],
+  ["an element pushed, then popped", "const arr: void[] = []; arr.push(f()); o.then = t; void (async () => { await arr.pop(); log('a'); })();"],
+  ["an element popped in a then callback", "const arr = [f()]; o.then = t; void Promise.resolve().then(() => arr.pop()).then(() => log('a'));"],
+])("missed flows, followed: stops by name on both lanes: %s", async (id, body) => {
+  const row = laneRow(`flow-${id}`, body);
+  expect(nodeSays(await writeEntry(`flow-${id}`, body))).toBe("then\na\n");
+  await matches(`flow-${id}`, body, null);
+  await checkFenced(lanes, row, "wasm-native", "", LATE);
+});
+
+test.each<[string, string]>([
+  ["an exported element popped", "arr.pop()"],
+  ["an exported element pushed", "pushed[0]"],
+])("missed flows through an export: stops by name on both lanes: %s", async (id, read) => {
+  const files = { "a.ts": MODULE_A, "main.ts": MAIN(read) };
+  const dir = join(scratch, `export-${id.replaceAll(/\W+/g, "-")}`);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "package.json"), '{"type":"module"}\n');
+  for (const [name, text] of Object.entries(files)) await writeFile(join(dir, name), text);
+  expect(nodeSays(join(dir, "main.ts"))).toBe("then\na\n");
+  const res = await compile(join(dir, "main.ts"), { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
+  if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join(" | "));
+  const run = await runWasmToTrap(res.binaryPath);
+  expect(run.stdout).toBe("");
+  expect(run.stderr).toContain("an object with a 'then' method not typed PromiseLike, is not supported yet");
+  await checkFenced(lanes, { id: `VP${++rowNo} export ${id}`, files }, "wasm-native", "", LATE);
+});
+
+const LOST = "a 'void | number' that may hold what a '() => void' function returned, from a place that does not keep it";
+const LOST_ADOPTED = `awaiting ${LOST}`;
+const LOST_COPIED = "a void value copied into a place a promise may adopt it from, out of a place that does not keep what a '() => void' function returned";
+test.each<[string, string, string]>([
+  ["a tuple's rest element", "const tp: [number, void] = [1, f()]; const [, ...rs] = tp; o.then = t; void (async () => { await rs[0]; log('a'); })();", LOST_COPIED],
+  ["a tuple seen as a wider array", "const tp: [number, void] = [1, f()]; const xs: (number | void)[] = tp; o.then = t; void (async () => { await xs[1]; log('a'); })();", LOST_ADOPTED],
+  ["a record seen through a wider type", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void (async () => { await b.r; log('a'); })();", LOST_ADOPTED],
+  ["a record seen through a wider type, returned from an async function", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void (async () => { return b.r; })().then(() => log('a'));", `an async function returning ${LOST}`],
+  ["a record seen through a wider type, given back by a then callback", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void Promise.resolve().then(() => b.r).then(() => log('a'));", `a then callback returning ${LOST}`],
+])("missed flows, refused by name on both lanes: %s", async (id, body, message) => {
+  expect(nodeSays(await writeEntry(`lost-${id}`, body))).toBe("then\na\n");
+  const row = laneRow(`lost-${id}`, body);
+  await checkRefuses(lanes, row, `SC1090 ${message}`, undefined, "wasm");
+  await checkRefuses(lanes, row, `SC1090 ${message}`, undefined, "wasm-native");
+});
+
+/* The same flows with no `then` ever added: an element popped prints
+ * Node's output; the others are refused all the same (the tier cannot
+ * tell the object is never given one). */
+test("missed flows, no then: an element popped matches Node on both lanes", async () => {
+  const r = laneRow("flow no then: an element popped", "const arr = [f()]; void (async () => { await arr.pop(); log('a'); })(); ticks();");
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
 });
