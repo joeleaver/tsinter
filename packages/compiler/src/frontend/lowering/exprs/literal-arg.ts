@@ -13,6 +13,7 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, STRING, isUnitType, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { constantValueOf, constDecl, elseStop, keyIs, keyText, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
+import { readableLater } from "./operand-hold.js";
 import { droppableStatic } from "./operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
@@ -77,7 +78,7 @@ export interface ArgGuard {
 export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]], what: string): ArgGuard | null {
   if (constantValueOf(L, node) === accepted[0]) return null;
   const loc = locOf(node);
-  const { bind, value } = evaluated(L, node, loc);
+  const { bind, value } = evaluatedArg(L, node);
   const cond = accepted.slice(1).reduce<IrExpr>(
     (left, a) => ({ kind: "logical", op: "||", left, right: keyIs(value, String(a), loc), type: left.type, loc }),
     keyIs(value, String(accepted[0]), loc),
@@ -86,13 +87,17 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
   return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }] };
 }
 
-/** An unproven argument evaluated where it sits: into a hidden local,
- * unless it is a literal (a later argument may write what it read). */
-function evaluated(L: Lowerer, node: ts.Expression, loc: SrcLoc, read?: () => IrExpr): { bind: IrStmt[]; value: IrExpr; mayBeUndefined: boolean } {
+/** An unproven argument evaluated once (ArgGuard's `bind` and `value`),
+ * for a site that decides itself what the held value does. It is read
+ * after the later operands ran, whatever they write, so it goes into a
+ * hidden local unless nothing can change it (readableLater).
+ * `mayBeUndefined`: a string slot that may hold undefined (S119: `e!`
+ * over an optional parameter). `read`: FoldedGuardRules'. */
+export function evaluatedArg(L: Lowerer, node: ts.Expression, read?: () => IrExpr): Omit<ArgGuard, "check"> & { mayBeUndefined: boolean } {
+  const loc = locOf(node);
   const raw = read ? read() : lowerKeyValue(L, node);
-  // A string slot's undefined (S119): `e!` over an optional parameter.
   const mayBeUndefined = raw.type.kind === "string" && mayHoldSlotUndef(raw);
-  if (droppableStatic(raw)) return { bind: [], value: raw, mayBeUndefined };
+  if (readableLater(L, raw)) return { bind: [], value: raw, mayBeUndefined };
   const t = L.declareHiddenLocal("%argv", raw.type);
   return {
     bind: [{ kind: "varDecl", localId: t.id, init: raw, loc }],
@@ -129,7 +134,7 @@ export function foldedArgGuard(L: Lowerer, node: ts.Expression, literal: string,
   rules: FoldedGuardRules = {}): ArgGuard | null {
   if (constantValueOf(L, node) === literal) return null;
   const loc = locOf(node);
-  const { bind, value, mayBeUndefined } = evaluated(L, node, loc, rules.read);
+  const { bind, value, mayBeUndefined } = evaluatedArg(L, node, rules.read);
   const lower = L.declareHiddenLocal("%argl", STRING);
   const lowerRef: IrExpr = { kind: "varRef", localId: lower.id, type: STRING, loc };
   const text = keyText(L, value, node, loc);
@@ -179,33 +184,46 @@ function asciiTrimmed(L: Lowerer, str: IrExpr, stmts: IrStmt[], loc: SrcLoc): { 
   return { name: { kind: "varRef", localId: t.id, type: STRING, loc }, onlyAscii };
 }
 
+/** The operands of one call, lowered, evaluated once each in Node's order
+ * around an argument `bind` evaluates (ArgGuard's; the empty list where it
+ * already ran): `before` it, then `bind`, then `after` it. The statements,
+ * and the operands to use after them: each in a hidden local, unless
+ * nothing evaluated behind it can change it (readableLater), and a unit
+ * its literal. */
+export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: readonly IrStmt[], after: readonly IrExpr[],
+  loc: SrcLoc): { stmts: IrStmt[]; before: IrExpr[]; after: IrExpr[] } {
+  const stmts: IrStmt[] = [];
+  const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : []));
+  const hold = (a: IrExpr, later: readonly IrExpr[]): IrExpr => {
+    if (isUnitType(a.type)) {
+      if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
+      return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
+    }
+    if (readableLater(L, a, later)) return a;
+    const t = L.declareHiddenLocal("%eva", a.type);
+    stmts.push({ kind: "varDecl", localId: t.id, init: a, loc });
+    return { kind: "varRef", localId: t.id, type: a.type, loc };
+  };
+  const b = before.map((e, i) => hold(e, [...before.slice(i + 1), ...bound, ...after]));
+  stmts.push(...bind);
+  const a = after.map((e, i) => hold(e, after.slice(i + 1)));
+  return { stmts, before: b, after: a };
+}
+
 /** A library call over operands with one guarded argument between them:
  * `before` (the receiver and the arguments ahead of the guarded one) and
  * `after` (the arguments behind it) are lowered operands in source order.
- * With a guard each operand is evaluated into a hidden local, the guarded
- * argument where it sits, the check after the last of them, and `build`
- * makes the call over the locals; without one, `build` takes the operands
- * as they are (the site's code and bytes are develop's). `lateCheck`: the
- * site has a check of its own that Node makes first (an argument's type),
+ * With a guard each operand is evaluated at its place (evaluatedAround),
+ * the guarded argument where it sits, the check after the last of them,
+ * and `build` makes the call over what they evaluated; without one,
+ * `build` takes the operands as they are (the site's code and bytes are
+ * develop's). `lateCheck`: the site has a check of its own that Node makes first (an argument's type),
  * so `build` places the guard's with `checked(e)`, which runs it before `e`
  * (and is `e` itself without a guard). */
 export function guardedOperands(L: Lowerer, guard: ArgGuard | null, before: readonly IrExpr[], after: readonly IrExpr[],
   build: (before: IrExpr[], after: IrExpr[], checked: (e: IrExpr) => IrExpr) => IrExpr, loc: SrcLoc, lateCheck = false): IrExpr {
   if (guard === null) return build([...before], [...after], (e) => e);
-  const stmts: IrStmt[] = [];
-  const hoist = (a: IrExpr): IrExpr => {
-    if (isUnitType(a.type)) {
-      if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
-      return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
-    }
-    if (droppableStatic(a)) return a;
-    const t = L.declareHiddenLocal("%eva", a.type);
-    stmts.push({ kind: "varDecl", localId: t.id, init: a, loc });
-    return { kind: "varRef", localId: t.id, type: a.type, loc };
-  };
-  const b = before.map(hoist);
-  stmts.push(...guard.bind);
-  const a = after.map(hoist);
+  const { stmts, before: b, after: a } = evaluatedAround(L, before, guard.bind, after, loc);
   if (!lateCheck) stmts.push(...guard.check);
   const checked = (e: IrExpr): IrExpr => (lateCheck ? { kind: "seqExpr", stmts: guard.check, result: e, type: e.type, loc } : e);
   const result = build(b, a, checked);

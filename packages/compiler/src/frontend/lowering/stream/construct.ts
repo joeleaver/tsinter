@@ -10,7 +10,7 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { foldedArgGuard, guardedOperands, type ArgGuard } from "../exprs/literal-arg.js";
-import { droppableStatic } from "../exprs/operands.js";
+import { readableLater } from "../exprs/operand-hold.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
@@ -413,11 +413,13 @@ function parseStreamOptions(
 
 /** An unproven encoding's place in the options: every option value
  * lowered ahead of it is evaluated first, in source order, into a local
- * the construction reads, then the encoding (the guard's bind). */
+ * the construction reads (unless nothing the encoding or a later option
+ * runs can change it: readableLater), then the encoding (the guard's
+ * bind). */
 function hoistAhead(L: Lowerer, out: StreamOptions, present: Map<string, IrExpr>, lowered: IrExpr[], loc: SrcLoc): void {
   const refs = new Map<IrExpr, IrExpr>();
   for (const e of lowered) {
-    if (droppableStatic(e) || refs.has(e)) continue;
+    if (readableLater(L, e) || refs.has(e)) continue;
     const t = L.declareHiddenLocal("%sopt", e.type);
     out.pre.push({ kind: "varDecl", localId: t.id, init: e, loc });
     refs.set(e, { kind: "varRef", localId: t.id, type: e.type, loc });

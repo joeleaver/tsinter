@@ -15327,7 +15327,9 @@ really differs from the literal and the tier cannot give Node's answer:
    boolean by `provenBoolean`: the keyword, or a `const` of a proven
    one, through the same casts); a proven one compiles to the same code
    and bytes as before. An unproven one is evaluated once, where it
-   sits (after the receiver, before later arguments), and where the
+   sits (after the receiver, before later arguments), and keeps the value
+   it had there, as the receiver and every argument do, whatever a later
+   argument then writes (GH #839, `exprs/operand-hold.ts`); where the
    lowering can take the real value it does: an EventEmitter family
    (a user class family, or the plain `EventEmitter` objects) with an
    unproven event name at any `on`/`once`/`prepend…`/`off`/
@@ -15358,6 +15360,38 @@ really differs from the literal and the tier cannot give Node's answer:
    where develop, which used the literal, sometimes printed Node's
    output by luck (a stream's `prependListener(name, f)` whose listener
    neither name ever fires).
+   A builtin emitter's registration (`process.on`/`once`/`off`,
+   `process.stdin.on`, a child process's and its streams', a readline
+   interface's, a dgram socket's, an http request's or response's, a net
+   or http server's, a net socket's, an http2 session's or stream's:
+   `events/builtin-names.ts`) lowers one runtime registration per event
+   it supports. Its unproven name is evaluated after the receiver and
+   before the listener, and then: the literal registers as before; a
+   name no builtin emitter emits (`NODE_EVENT_NAMES`: every name Node
+   24's own code emits, the listener meta-events, and any name starting
+   `SIG`) registers nothing, since a listener under such a name never
+   runs and none of these receivers lowers `listenerCount`, `listeners`
+   or `eventNames`. Node's listener limit still sees it: the eleventh
+   listener under one name emits a `MaxListenersExceededWarning`, which
+   a `process.on('warning', …)` listener prints. So these registrations
+   are counted, all names and receivers of one kind of emitter together
+   and `off` never lowering the count, and the one past 10 (or past
+   `events`' default limit, where that is lower and not 0) stops by name
+   ("a process event name that no builtin emits, registered past Node's
+   listener limit (10, or events' defaultMaxListeners) on one kind of
+   emitter, where Node warns MaxListenersExceededWarning"). The stop may
+   come where Node does not warn (names or receivers that differ, a
+   listener removed, a raised limit), never after Node warns. Any other
+   name stops
+   ("a child process event name whose value is not 'exit'", and so "a
+   process event name", "a stdin event name", "a child stream event
+   name", "a readline event name", "a dgram socket event name", "an
+   http request event name", "an http response event name", "a server
+   event name", "a net socket event name", "an http2 session event
+   name", "an http2 stream event name"). A net server's
+   `emit("connection", socket)` stops on any other name held ("a server
+   event name"), since a listener filed under a name nothing emits would
+   then run.
    Which family a receiver is of is read from its checker type, the
    same for the family rule and the lowering (`events/receiver-family.ts`):
    null and undefined removed (`?.`, `!`), aliases resolved, a type
@@ -15437,7 +15471,19 @@ each also beside a computed-name family, `this` in a method,
 `listeners()` through `?.`, a type-parameter receiver the walk cannot
 place caught at lowering (`generic-shape-root`), a generic class's
 `this.listeners()` (`generic-this-listeners`), an unplaced `any`
-receiver keeping every candidate family static (`unplaced-any`), and
+receiver keeping every candidate family static (`unplaced-any`), a name,
+receiver or argument a later operand reassigns, a match overwritten
+running and a mismatch overwritten stopping (`held, …`), and proven
+names compiling to the literal's bytes),
+`packages/compiler/test/wasm-s162-builtin-events.test.ts` (part 2: for
+each builtin receiver kind, a name holding its literal and one holding a
+name Node never emits, each matching Node, and a name holding another
+event's name stopping at its line, with a signal and a meta-event for
+`process`, a net server's `emit`, the evaluation order of the receiver,
+the name and the listener, ten registrations under names nothing emits
+running and the eleventh stopping on `process`, a child process and a
+dgram socket, the same under a lowered and a raised default limit, a
+name or receiver the listener's evaluation reassigns (`held-…`), and
 proven names compiling to the literal's bytes), and
 `packages/compiler/test/wasm-s162-encodings.test.ts` (the issue's
 'binary' held where the type says 'latin1' at every Buffer site, other
@@ -15449,7 +15495,10 @@ JavaScript source, a number needle's encoding evaluated once, options
 read through a const, evaluation order before and after the encoding,
 fresh-buffer lengths on SharedArrayBuffer and, under `--dynamic`,
 ArrayBuffer and DataView; a stop at each site above after an earlier
-site that runs; and proven encodings keeping the literal's bytes while
+site that runs; a receiver, an operand, a stream option or the encoding
+itself that a later operand reassigns, directly or in a function it
+calls, on Buffer methods, `new` streams and stream subclasses (`held,
+…`); and proven encodings keeping the literal's bytes while
 a `let` does not).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*

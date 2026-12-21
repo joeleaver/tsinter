@@ -14,6 +14,10 @@
  *           order: another encoding Node knows, one it rejects, a
  *           TextDecoder label of another encoding, an ArrayBuffer length
  *           the type does not name;
+ *   held    GH #839: a receiver, an operand or the encoding itself that a
+ *           later operand reassigns, directly or in a function it calls,
+ *           keeps the value it had at its place: Node's answer where the
+ *           encoding held its literal there, a stop where it did not;
  *   bytes   encodings the text proves keep develop's code: the same
  *           binary as the literal, and an unproven one does not. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -194,6 +198,88 @@ console.log(r().toString(log('enc', as<'hex'>('Hex')), log('start', 1), log('end
 console.log(r().toString(log('enc', as<'hex'>('base64')), log('start', 1), log('end', 2)));` },
 ];
 
+/** GH #839: `g` is typed 'hex' and unproven; `zz` and `hi` are two contents; `x` runs f, then answers v.
+ * Lines 1 to 6 of its rows. */
+const HELD = `${AS}\n${RS}\nimport { Duplex, Transform } from "node:stream";
+const hi = (): Buffer => Buffer.from('hi'); const zz = (): Buffer => Buffer.from('zz');
+let g: 'hex' = 'hex'; const x = <T>(f: () => void, v: T): T => { f(); return v; };
+const show = (r: Readable): void => { r.on('data', (c: string) => console.log(c)); r.push(hi()); r.push(null); };`;
+
+/** Each value is read at its place and written by a later operand (develop, and this file's sites before #839's rule
+ * reached them, read the later one, or stopped for an encoding that held its literal). */
+const HELD_RIGHT: { id: string; src: string }[] = [
+  // a Buffer method's receiver
+  { id: "receiver", src: `${HELD}\nlet b = hi(); console.log(b.toString(((b = zz()), g)));
+b = hi(); console.log(b.toString(g, ((b = zz()), 0))); b = hi(); console.log(b.write('ff', ((b = zz()), g)), [...b]);` },
+  { id: "receiver-called", src: `${HELD}\nlet b = hi(); const e = (): 'hex' => { b = zz(); return g; }; console.log(b.toString(e()));
+b = hi(); console.log(b.indexOf('69', e())); b = hi(); console.log([...b.fill('ff', e())], b.toString());` },
+  // an ordinary operand: a string, an offset, an end, a size
+  { id: "operand", src: `${HELD}\nlet s = 'ff'; console.log([...Buffer.from(s, ((s = '6869'), g))]);
+s = 'ff'; console.log(Buffer.byteLength(s, ((s = '6869'), g))); let o = 0; console.log(hi().toString(g, o, ((o = 1), 2)));` },
+  { id: "operand-called", src: `${HELD}\nlet b = hi(); let s = 'ff'; let o = 0; let z = 2; let n = 2;
+const e = (): 'hex' => { s = '6869'; o = 1; z = 1; n = 4; return g; };
+const reset = (): void => { b = hi(); s = 'ff'; o = 0; z = 2; n = 2; };
+console.log([...Buffer.from(s, e())]); reset(); console.log(Buffer.byteLength(s, e())); reset(); console.log(b.write(s, e()), [...b]);
+reset(); console.log(b.write(s, o, e()), [...b]); reset(); console.log(Buffer.alloc(3).write('ffffff', 0, z, e()));
+reset(); console.log([...b.fill(s, e())]); reset(); console.log([...b.fill('ff', o, e())]); reset(); console.log([...b.fill('ff', 0, z, e())]);
+reset(); console.log([...Buffer.alloc(n, 'ff', e())]); reset(); console.log([...Buffer.alloc(2, s, e())]); reset();
+const f = Buffer.from([1, 0xff, 0xff]); console.log(f.indexOf(s, e())); reset(); console.log(f.lastIndexOf(s, e())); reset(); console.log(f.includes(s, e()));
+reset(); console.log(Buffer.from([0xff, 0xff]).indexOf('ff', o, e())); reset(); console.log(b.indexOf(z, e()), z);` },
+  // the encoding held 'hex' when it was read
+  { id: "encoding", src: `${HELD}\nconst b = hi(); console.log(b.toString(g, ((g = as<'hex'>('utf8')), 0)));
+g = 'hex'; console.log(b.toString(g, 0, ((g = as<'hex'>('utf8')), 1)));` },
+  { id: "encoding-called", src: `${HELD}\nconst late = (): number => { g = as<'hex'>('utf8'); return 0; }; console.log(hi().toString(g, late()));
+function go(p: 'hex'): void { const w = (): number => { p = as<'hex'>('utf8'); return 0; }; console.log(hi().toString(p, w())); } go('hex');` },
+  // setEncoding's receiver
+  { id: "setEncoding-receiver", src: `${HELD}\nconst r1 = new Readable({ read() {} }); const r2 = new Readable({ read() {} });
+let r = r1; r.setEncoding(((r = r2), g)); r1.on('data', (c: unknown) => console.log('r1', typeof c)); r2.on('data', (c: unknown) => console.log('r2', typeof c)); r1.push(hi()); r2.push(hi());` },
+  { id: "setEncoding-receiver-called", src: `${HELD}\nconst r1 = new Readable({ read() {} }); const r2 = new Readable({ read() {} });
+let r = r1; const e = (): 'hex' => { r = r2; return g; }; r.setEncoding(e()); r1.on('data', (c: unknown) => console.log('r1', typeof c)); r2.on('data', (c: unknown) => console.log('r2', typeof c)); r1.push(hi()); r2.push(hi());` },
+  // `new`: an option ahead of the encoding, and one behind it
+  { id: "new-option", src: `${HELD}\nlet hw = 5; console.log(new Readable({ highWaterMark: hw, encoding: ((hw = 9), g), read() {} }).readableHighWaterMark);
+hw = 5; console.log(new Readable({ encoding: g, highWaterMark: hw, autoDestroy: ((hw = 9), true), read() {} }).readableHighWaterMark);` },
+  { id: "new-option-called", src: `${HELD}\nlet hw = 5; let fl = true; const e = (): 'hex' => { hw = 9; fl = false; return g; };
+console.log(new Readable({ highWaterMark: hw, encoding: e(), read() {} }).readableHighWaterMark); hw = 5;
+console.log(new Duplex({ writableHighWaterMark: hw, encoding: e(), read() {}, write(_c, _e, cb) { cb(); } }).writableHighWaterMark); fl = true;
+console.log(new Duplex({ allowHalfOpen: fl, encoding: e(), read() {}, write(_c, _e, cb) { cb(); } }).allowHalfOpen); hw = 5;
+console.log(new Transform({ highWaterMark: hw, encoding: e(), transform(c, _e, cb) { cb(null, c); } }).readableHighWaterMark);` },
+  { id: "new-encoding", src: `${HELD}\nshow(new Readable({ encoding: g, emitClose: ((g = as<'hex'>('utf8')), true), read() {} }));` },
+  { id: "new-encoding-called", src: `${HELD}\nshow(new Readable({ encoding: g, emitClose: x(() => { g = as<'hex'>('utf8'); }, true), read() {} }));` },
+  // super(options) in a subclass
+  { id: "subclass-option", src: `${HELD}\nlet hw = 5; class R extends Readable { constructor() { super({ highWaterMark: hw, encoding: ((hw = 9), g), read() {} }); } }
+console.log(new R().readableHighWaterMark);` },
+  { id: "subclass-option-called", src: `${HELD}\nlet hw = 5; let fl = true; const e = (): 'hex' => { hw = 9; fl = false; return g; };
+class R extends Readable { constructor() { super({ highWaterMark: hw, encoding: e(), read() {} }); } }
+class D extends Duplex { constructor() { super({ readableHighWaterMark: hw, allowHalfOpen: fl, encoding: e(), read() {}, write(_c, _e, cb) { cb(); } }); } }
+class T extends Transform { constructor() { super({ highWaterMark: hw, encoding: e(), transform(c, _e, cb) { cb(null, c); } }); } }
+console.log(new R().readableHighWaterMark); hw = 5; fl = true; const d = new D(); console.log(d.readableHighWaterMark, d.allowHalfOpen); hw = 5; console.log(new T().readableHighWaterMark);` },
+  { id: "subclass-encoding", src: `${HELD}\nclass R extends Readable { constructor(p: 'hex') { super({ encoding: p, emitClose: ((p = as<'hex'>('utf8')), true), read() {} }); } }
+show(new R(g));` },
+  { id: "subclass-encoding-called", src: `${HELD}\nconst w = (): boolean => { g = as<'hex'>('utf8'); return true; };
+class R extends Readable { constructor() { super({ encoding: g, emitClose: w(), read() {} }); } }
+class D extends Duplex { constructor() { super({ encoding: g, allowHalfOpen: w(), read() {}, write(_c, _e, cb) { cb(); } }); } }
+class T extends Transform { constructor() { super({ encoding: g, autoDestroy: w(), transform(c, _e, cb) { cb(null, c); } }); } }
+show(new R()); g = 'hex'; show(new D()); g = 'hex'; const t = new T(); t.on('data', (c: string) => console.log(c)); t.end('ab');` },
+];
+
+/** GH #839: the encoding holds 'utf8' at its place, and a later operand writes the literal 'hex'. */
+const HELD_STOPS: { id: string; src: string; stdout: string; what: string; line: number }[] = [
+  { id: "encoding", what: "the encoding of Buffer.toString", line: 8, stdout: "6869\n",
+    src: `${HELD}\nconsole.log(hi().toString(g, 0)); g = as<'hex'>('utf8');\nconsole.log(hi().toString(g, ((g = 'hex'), 0)));` },
+  { id: "encoding-called", what: "the encoding of Buffer.toString", line: 8, stdout: "6869\n",
+    src: `${HELD}\nconsole.log(hi().toString(g, 0)); g = as<'hex'>('utf8'); const w = (): number => { g = 'hex'; return 0; };\nconsole.log(hi().toString(g, w()));` },
+  { id: "new-encoding", what: "the encoding of the Readable option 'encoding'", line: 8, stdout: "a\n",
+    src: `${HELD}\nnew Readable({ encoding: g, read() {} }); console.log('a'); g = as<'hex'>('utf8');\nshow(new Readable({ encoding: g, emitClose: ((g = 'hex'), true), read() {} }));` },
+  { id: "new-encoding-called", what: "the encoding of the Readable option 'encoding'", line: 8, stdout: "a\n",
+    src: `${HELD}\nnew Readable({ encoding: g, read() {} }); console.log('a'); g = as<'hex'>('utf8');\nshow(new Readable({ encoding: g, emitClose: x(() => { g = 'hex'; }, true), read() {} }));` },
+  { id: "subclass-encoding", what: "the encoding of the Readable option 'encoding'", line: 7, stdout: "a\n",
+    src: `${HELD}\nclass R extends Readable { constructor(p: 'hex') { super({ encoding: p, emitClose: ((p = 'hex'), true), read() {} }); } }
+new R(g); console.log('a'); show(new R(as<'hex'>('utf8')));` },
+  { id: "subclass-encoding-called", what: "the encoding of the Transform option 'encoding'", line: 7, stdout: "a\n",
+    src: `${HELD}\nclass T extends Transform { constructor() { super({ encoding: g, autoDestroy: x(() => { g = 'hex'; }, true), transform(c, _e, cb) { cb(null, c); } }); } }
+new T(); console.log('a'); g = as<'hex'>('utf8'); const t = new T(); t.on('data', (c: string) => console.log(c)); t.end('ab');` },
+];
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   for (const overlay of [false, true]) {
     const on = (r: Row): Row => (overlay ? { ...r, narrowingOverlay: true } : r);
@@ -201,6 +287,10 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       for (const r of RIGHT) test(`right: ${r.id}`, () => check(on({ id: `enc-${r.id}`, src: r.src, files: r.files, dynamic: r.dynamic }), backend), 120_000);
       for (const r of STOPS) {
         test(`stop: ${r.id}`, () => check(on({ id: `enc-stop-${r.id}`, src: r.src, files: r.files, dynamic: r.dynamic, fence: { text: stop(r.what, r.lit, r.line), stdout: r.stdout } }), backend), 120_000);
+      }
+      for (const r of HELD_RIGHT) test(`held, runs: ${r.id}`, () => check(on({ id: `enc-held-${r.id}`, src: r.src }), backend), 120_000);
+      for (const r of HELD_STOPS) {
+        test(`held, stops: ${r.id}`, () => check(on({ id: `enc-held-stop-${r.id}`, src: r.src, fence: { text: stop(r.what, "hex", r.line), stdout: r.stdout } }), backend), 120_000);
       }
     });
   }
