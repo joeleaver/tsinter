@@ -29,8 +29,8 @@
  * adopts, every such value is undefined, and nothing is refused.
  *
  * A cast out of `void` (`f() as undefined`) hides the value from both: its
- * type has no `void` left. Such casts are refused in every program
- * (refuseVoidCast). */
+ * type has no `void` left. Such casts are noted too (noteVoidCast), and
+ * refused under the same condition. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrType, SrcLoc } from "../../../ir/nodes.js";
@@ -109,7 +109,7 @@ export function refuseLostVoid(L: Lowerer, drops: boolean): void {
   for (const s of n.sites) L.pushDiag(unsupportedDiag("SC1090", s.loc, s.feature));
 }
 
-/** `e as T` and `<T>e` whose operand holds what a `() => void` function
+/** Notes `e as T` and `<T>e` whose operand holds what a `() => void` function
  * returned (its innermost operand's type, under parentheses, `as`, `!` and
  * `satisfies`, has `void` in it) and whose target has no `void`: the cast's
  * value is no void value, so nothing above sees it again, and a promise
@@ -119,7 +119,7 @@ export function refuseLostVoid(L: Lowerer, drops: boolean): void {
  * adopts from), which keeps it. `undefined as void as undefined` has no
  * void operand and passes; `unknown` and `any` targets are dynamic values,
  * which keep it (#795). */
-export function refuseVoidCast(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion): void {
+export function noteVoidCast(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion): void {
   let operand = expr.expression;
   while (ts.isParenthesizedExpression(operand) || ts.isAsExpression(operand) || ts.isTypeAssertion(operand) || ts.isNonNullExpression(operand) || ts.isSatisfiesExpression(operand)) operand = operand.expression;
   const from = keptTypeOf(L.checker, operand);
@@ -128,9 +128,8 @@ export function refuseVoidCast(L: Lowerer, expr: ts.AsExpression | ts.TypeAssert
   if (hasVoid(to) || (to.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return;
   const places = L.typeCtx.voidPlaces;
   if (storedInGiven(L.checker, places, expr) || (places?.unions === true && isVoidPromiseUnion(L.checker, to))) return;
-  L.unsupported(
-    "SC1090",
-    expr,
-    `a cast of a '${L.checker.typeToString(from)}' to '${L.checker.typeToString(to)}', which may hold what a '() => void' function returned and keeps no place for it (a promise asks the object it returned for a 'then'; keep it in a 'void' variable, field or element, or a 'void | Promise<void>', and adopt it from there)`,
-  );
+  notesOf(L).sites.push({
+    loc: locOf(expr),
+    feature: `a cast of a '${L.checker.typeToString(from)}' to '${L.checker.typeToString(to)}', which may hold what a '() => void' function returned and keeps no place for it (a promise asks the object it returned for a 'then'; keep it in a 'void' variable, field or element, or a 'void | Promise<void>', and adopt it from there)`,
+  });
 }

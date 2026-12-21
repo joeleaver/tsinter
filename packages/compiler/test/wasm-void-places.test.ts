@@ -279,7 +279,6 @@ test.each<[string, string, string, string?]>([
   ["an old-style assertion", "const x = <undefined>g(); await x; console.log('a');", CAST("undefined"), "const x = g() as undefined; await x; console.log('a');"],
   ["through void, in a field", "const o = { r: g() as void as undefined }; await o.r; console.log('a');", CAST("undefined")],
   ["a void variable", "const v = g(); const x = v as undefined; await x; console.log('a');", CAST("undefined")],
-  ["to undefined | Promise<void>, untyped", "const x = g() as undefined | Promise<void>; await x; console.log('a');", CAST("Promise<void> | undefined")],
 ])("casts out of void, refused by name on both lanes: %s", async (id, body, message, nodeBody) => {
   const r = promiseRow(`cast ${id}`, body);
   expect(await nodeSaysOf(nodeBody === undefined ? r : promiseRow(`cast ${id} (as)`, nodeBody))).toBe("p\na\n");
@@ -289,14 +288,50 @@ test.each<[string, string, string, string?]>([
 
 /* Casts that keep the value or hold no void result build and match Node:
  * no void operand (`undefined as void as undefined`), into a
- * `void | Promise<void>` place, and to `unknown`. */
+ * `void | Promise<void>` place. */
 test.each<[string, string, string]>([
   ["undefined through void", "const u = undefined as void as undefined; console.log(u); const r: void | Promise<void> = g(); await r; console.log('a');", "undefined\np\na\n"],
   ["into an undefined | Promise<void>", "const r: undefined | Promise<void> = g() as undefined; await r; console.log('a');", "p\na\n"],
+  ["to undefined | Promise<void>, untyped (the program drops nothing)", "const x = g() as undefined | Promise<void>; await x; console.log('a');", "p\na\n"],
   ["into a { r: undefined | Promise<void> } field", "const o: { r: undefined | Promise<void> } = { r: g() as undefined }; await o.r; console.log('a');", "p\na\n"],
 ])("casts that keep the value match Node on both lanes: %s", async (id, body, node) => {
   const r = promiseRow(`cast kept ${id}`, body);
   expect(await nodeSaysOf(r)).toBe(node);
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
+});
+
+/* The cast refusal fires only where the guard does: in a program that drops
+ * what a void function returning something a promise adopts gave. Here no
+ * void function returns anything, so the cast is plain `undefined`. */
+const plainRow = (id: string, body: string): Row => ({ id: `VP${++rowNo} ${id}`, files: { "main.ts": `${body}\nexport {};\n` } });
+test.each<[string, string]>([
+  ["empty body", "function h(): void {} const q = h() as undefined; console.log(q);"],
+  ["bare return", "function h(): void { return; } const q = h() as undefined; console.log(q);"],
+  ["through unknown", "function h(): void {} const q = (h() as unknown) as undefined; console.log(q);"],
+])("a cast out of void in a program that drops nothing adoptable matches Node on both lanes: %s", async (id, body) => {
+  const r = plainRow(`cast nodrop ${id}`, body);
+  expect(await nodeSaysOf(r)).toBe("undefined\n");
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
+});
+
+/* The same cast in a program that drops an awaitable void result (`g()`
+ * wrapped into a `number | void` element) is refused by name. */
+test("a cast out of void in a program that drops an awaitable result is refused on both lanes", async () => {
+  const body = "function h(): void {} const q = h() as undefined; console.log(q); const xs: (number | void)[] = [g()]; console.log(xs.length);";
+  const r = promiseRow("cast dropping", body);
+  expect(await nodeSaysOf(r)).toBe("undefined\n1\np\n");
+  const message = `${CAST("undefined")} (a promise asks the object it returned for a 'then'; keep it in a 'void' variable, field or element, or a 'void | Promise<void>', and adopt it from there) is not supported yet`;
+  await checkRefuses(lanes, r, message, undefined, "wasm");
+  await checkRefuses(lanes, r, message, undefined, "wasm-native");
+});
+
+/* A generator's `void` return makes `next().value` a `number | void`: a cast
+ * of it to `number` is no void function's result, and builds (corpus 2012). */
+test("a cast of a generator's number | void value matches Node on both lanes", async () => {
+  const r = plainRow("cast generator value", "function* gen(): Generator<number, void> { yield 1; } const it = gen(); console.log(it.next().value as number);");
+  expect(await nodeSaysOf(r)).toBe("1\n");
   await checkRow(lanes, r, "wasm");
   await checkRow(lanes, r, "wasm-native");
 });
