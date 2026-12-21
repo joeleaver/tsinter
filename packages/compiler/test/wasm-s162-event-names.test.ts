@@ -5,13 +5,16 @@
  *
  *   right   equals Node: a name the text does not prove puts its emitter
  *           family in dynamic mode, whose table is keyed by the name the
- *           program holds (events/dynamic.ts);
- *   stop    a family dynamic mode does not take (a stream subclass, an
- *           emit override) stops by name unless the name holds its
- *           literal, after Node's prefix, having evaluated the receiver,
- *           the name and every later argument once in Node's order;
- *   refuse  a plain EventEmitter in dynamic mode takes no listener that
- *           may read `this` (it has no dynamic value to be one);
+ *           program holds (events/dynamic.ts), where dynamic mode lowers
+ *           every use of the family, and keeps it static otherwise
+ *           (events/dyn-family.ts);
+ *   stop    a static family (a stream subclass, an emit override, a
+ *           family dynamic mode cannot lower) stops by name unless the
+ *           name holds its literal, after Node's prefix, having
+ *           evaluated the receiver, the name and every later argument
+ *           once in Node's order;
+ *   refuse  what develop refuses too: a plain function's `this`, and a
+ *           `this`-reading listener at a computed name;
  *   bytes   names the text proves keep develop's code: the same binary as
  *           the literal, and an unproven one does not. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -31,7 +34,7 @@ const AS = "const as = <K extends string>(v: string): K => v as K;";
 
 const EE = `import { EventEmitter } from "node:events";`;
 
-const RIGHT: { id: string; src: string }[] = [
+const RIGHT: { id: string; src: string; files?: Record<string, string> }[] = [
   // the issue's program, as filed
   { id: "722", src: `${EE}\n${STALE}\nconst e = new EventEmitter(); const n = stale('b');
 e.on('b', () => console.log('got b')); e.on('a', () => console.log('got a'));
@@ -71,6 +74,48 @@ e.emit(o.ev); e.emit(l);` },
 function hear(x: number): void { console.log('heard', x); }
 e.on(stale('b'), hear); e.on('b', function (x: number) { console.log('fn', x); });
 e.emit('b', 4);` },
+  // listeners the text does not show: a parameter, a `let`, a class arrow field (no function of the program reads its own `this`)
+  { id: "param-listener", src: `${EE}\nconst e = new EventEmitter();
+function hook(cb: (v: number) => void): void { e.on("ready", cb); }
+hook((v) => console.log("ready", v));
+let n: "z" = "z"; e.emit(n);
+e.emit("ready", 5);` },
+  { id: "let-listener", src: `${EE}\nconst e = new EventEmitter();
+let cb = (v: number): void => console.log("let", v); cb = (v: number): void => console.log("let2", v);
+e.on("ready", cb);
+let n: "z" = "z"; e.emit(n);
+e.emit("ready", 5);` },
+  { id: "field-listener", src: `${EE}\nconst e = new EventEmitter();
+class Box { onGo = (v: number): void => console.log("go", v); hook(): void { e.on("go", this.onGo); } }
+new Box().hook();
+let n: "z" = "z"; e.emit(n);
+e.emit("go", 5);` },
+  // the same with a name held that is not its literal: only dynamic mode answers it
+  { id: "param-listener-held", src: `${EE}\n${STALE}\nconst e = new EventEmitter();
+function hook(cb: (v: number) => void): void { e.on("b", cb); }
+hook((v) => console.log("b", v)); e.on("a", (v: number) => console.log("a", v));
+e.emit(stale("b"), 6);` },
+  // a plain family beside an emit override: dynamic mode through the root type would reach the override, so both stay static
+  { id: "beside-override", src: `${EE}\n${STALE}\nclass Logged extends EventEmitter { emit(event: string, ...args: unknown[]): boolean { console.log('emit', event); return super.emit(event, ...args); } }
+const e = new EventEmitter(); e.on('a', () => console.log('got a')); e.emit(stale('a'));
+const l = new Logged(); l.on('x', () => console.log('got x')); l.emit('x');` },
+  // the same beside a subclass family's listeners(), which dynamic mode through the root type would reach
+  { id: "beside-listeners", src: `${EE}\n${STALE}\nclass Bus extends EventEmitter {}
+const e = new EventEmitter(); e.on('a', () => console.log('got a')); e.emit(stale('a'));
+const b = new Bus(); b.on('x', () => console.log('got x')); console.log(b.listeners('x').length);` },
+  // with noImplicitThis off a plain function reads its own `this`: the parameter's listener may be one, so the family stays static
+  { id: "param-listener-this-beside", files: { "tsconfig.json": '{ "compilerOptions": { "strict": true, "noImplicitThis": false } }' },
+    src: `${EE}\nconst e = new EventEmitter();
+function kind(): string { return typeof this; } console.log(kind());
+function hook(cb: (v: number) => void): void { e.on("ready", cb); }
+hook((v) => console.log("ready", v));
+let n: "z" = "z"; e.emit(n);
+e.emit("ready", 5);` },
+  // listeners() and rawListeners() have no dynamic-mode lowering: the family stays static
+  { id: "listeners", src: `${EE}\nconst e = new EventEmitter();
+e.on("a", () => {});
+let n: "z" = "z"; e.emit(n);
+console.log(e.listeners("a").length, e.rawListeners("a").length);` },
 ];
 
 /** The stop's line: "tsinter: unsupported: <what> (S162's argument text) [SC1090 at …main.ts:<line>]". */
@@ -102,6 +147,11 @@ const f = (): (() => void) => { console.log('listener'); return () => console.lo
 r().on((console.log('name'), stale('a')), f()); s.emit('a');
 r().on((console.log('name'), stale('b')), f());`, stdout: "receiver\nname\nlistener\ngot\nreceiver\nname\nlistener\n", line: 8 },
   // the same for emit and its arguments
+  // a plain family kept static by listeners() stops when its unproven name holds another
+  { id: "listeners", src: `${EE}\n${STALE}\nconst e = new EventEmitter(); e.on('a', () => console.log('got a'));
+console.log(e.listeners('a').length);
+e.emit(stale('a'));
+e.emit(stale('b'));`, stdout: "1\ngot a\n", line: 7 },
   { id: "order-emit", src: `${EE}\n${STALE}\nclass Logged extends EventEmitter { emit(event: string, ...args: unknown[]): boolean { return super.emit(event, ...args); } }
 const l = new Logged(); l.on('a', (x: number) => console.log('got', x));
 const r = (): Logged => { console.log('receiver'); return l; }; const v = (n: number): number => { console.log('arg', n); return n; };
@@ -113,15 +163,20 @@ for (const backend of ["wasm", "wasm-native"] as const) {
   for (const overlay of [false, true]) {
     const on = (r: Row): Row => (overlay ? { ...r, narrowingOverlay: true } : r);
     describe(`S162 event names (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
-      for (const r of RIGHT) test(`right: ${r.id}`, () => check(on({ id: `en-${r.id}`, src: r.src }), backend), 120_000);
+      for (const r of RIGHT) test(`right: ${r.id}`, () => check(on({ id: `en-${r.id}`, src: r.src, files: r.files }), backend), 120_000);
       for (const r of STOPS) {
         test(`stop: ${r.id}`, () => check(on({ id: `en-stop-${r.id}`, src: r.src, fence: { text: stop(r.line), stdout: r.stdout } }), backend), 120_000);
       }
-      test("refuse: a listener that may read `this` on a plain EventEmitter in dynamic mode", () => check(on({
+      test("refuse: a listener that reads `this` (a TypeScript plain function's this: SC1080, as on develop)", () => check(on({
         id: "en-this",
         src: `${EE}\n${STALE}\nconst e = new EventEmitter();\ne.on(stale('b'), function (this: EventEmitter) { console.log(this === e); });\ne.emit('b');`,
-        refuses: /SC/,
-        refusesText: /'on' on a plain EventEmitter with dynamic event names and a listener that may read 'this'/,
+        refuses: /SC1080/,
+      }), backend), 120_000);
+      test("refuse: a listener that may read `this` on a plain EventEmitter with a computed name", () => check(on({
+        id: "en-this-computed",
+        src: `${EE}\nconst e = new EventEmitter(); const names: string[] = ['b'];\ne.on(names[0]!, function (this: EventEmitter) { console.log(this === e); });\ne.emit('b');`,
+        refuses: /SC1090/,
+        refusesText: /^listeners that may read 'this' registered by 'on' on a plain EventEmitter with dynamic event names are not supported yet/m,
       }), backend), 120_000);
     });
   }

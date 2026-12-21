@@ -15206,18 +15206,27 @@ really differs from the literal and the tier cannot give Node's answer:
    (a user class family, or the plain `EventEmitter` objects) with an
    unproven event name at any `on`/`once`/`prepend…`/`off`/
    `removeListener`/`emit` site goes to the dynamic mode a computed
-   name gives it, whose table is keyed by the name the program holds
-   (a plain `EventEmitter` there takes only listeners that never read
-   `this`, which has no dynamic value: any other refuses by name at
-   compile time). Elsewhere every later argument is evaluated too, and
-   the program stops by name before the call unless the value is one
-   the site lowers as it lowers the literal, with the text "… whose
-   value is not '<literal>' (the argument's type names one value, but
-   the program holds another — SEMANTICS.md S162)". The stops: the
+   name gives it, whose table is keyed by the name the program holds —
+   but only when dynamic mode lowers every use the family has
+   (`events/dyn-family.ts`). Where it does not (an emit override,
+   `listeners()`/`rawListeners()`, a listener that may read `this` on a
+   plain `EventEmitter`, which has no dynamic value to be it, or any
+   other use dynamic mode refuses, the family's own or one through the
+   root type that dynamic mode would reach), the family stays static
+   and the build never refuses for it. A listener may read `this` only
+   through a plain function's ambient receiver: a `this` typed `any`
+   (noImplicitThis off), a JavaScript source's function or an object
+   literal's method; TypeScript refuses every other plain-function
+   `this` (SC1080) and every detached method (SC1090), so any closure
+   registers on a plain `EventEmitter` while no function of the program
+   reads its own `this`. Elsewhere every later argument is evaluated
+   too, and the program stops by name before the call unless the value
+   is one the site lowers as it lowers the literal, with the text "…
+   whose value is not '<literal>' (the argument's type names one value,
+   but the program holds another — SEMANTICS.md S162)". The stops: the
    event name ("an EventEmitter event name") of a stream-rooted family
-   or of a family an emit override pins per name (dynamic mode takes
-   neither; the plain `EventEmitter`'s sites stop so too while the
-   program has an emit override class).
+   or of a family kept static as above. A name that holds its literal
+   never stops, so a program that ran before keeps running.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15242,5 +15251,8 @@ overlay off and on. Item 8: `packages/compiler/test/wasm-s162-event-names.test.t
 `off`, `removeListener`, `emit` and `listenerCount`, a subclass family
 turning dynamic beside a static one, names read from a property and a
 `let`, the stops of stream and emit-override families with their
-evaluation order, the `this`-reading listener's refusal, and proven
-names compiling to the literal's bytes).
+evaluation order, listeners passed as a parameter, held in a `let` or
+a class arrow field (dynamic mode takes them, and keeps them static
+beside an object literal's method that reads `this`), plain families
+kept static by `listeners()`/`rawListeners()`, with their stop, and
+proven names compiling to the literal's bytes).

@@ -50,7 +50,7 @@ import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } 
 import { argGuard, literalArgOf, type ArgGuard } from "../exprs/literal-arg.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { streamForcedTuple } from "../stream/shared.js";
-import { isDynamicEmitter } from "./dynamic.js";
+import { isDynamicEmitter } from "./dyn-family.js";
 
 /** True when the class descends from (or is) the runtime emitter. */
 export function emitterRooted(L: Lowerer, info: ClassInfo | undefined | null): boolean {

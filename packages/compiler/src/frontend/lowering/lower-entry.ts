@@ -131,6 +131,9 @@ function lowerSetUp(
   const reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
   const armFailures: ArmFailures = new Map();
+  // S162 item 8 (events/dyn-family.ts): the emitter families every later
+  // pass keeps static, grown by passes whose dynamic mode refused them.
+  let emitterStatic: ReadonlySet<string> = new Set();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -164,10 +167,17 @@ function lowerSetUp(
         noSpec,
         exactSites,
         armFailures,
+        emitterStatic,
         externalFns: options.libRoots ?? [],
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
+      // A family dynamic only through unproven event names whose dynamic
+      // mode refused a use: lower again with it static.
+      if (r.module === null && [...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
+        emitterStatic = new Set([...emitterStatic, ...l.emitterStaticRetry]);
+        continue;
+      }
       // The pass referenced a body discovery never reached: discovery
       // lowers with no arm, so a class instance stored into an armed slot
       // reaches its members only through the slot's class view (S125
@@ -239,6 +249,7 @@ function lowerSetUp(
     noSpec,
     exactSites,
     armFailures,
+    emitterStatic,
   });
   const rem = remainder.run();
   const uncounted = FenceLedger.uncountedRejections(
