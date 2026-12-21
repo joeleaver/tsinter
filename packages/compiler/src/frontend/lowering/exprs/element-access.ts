@@ -277,6 +277,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
           obj,
           shapeId: receiverIr.shapeId,
           field: String(idx),
+          single: true,
           type: fieldType,
           loc: locOf(expr),
         };

@@ -251,6 +251,8 @@ export function validateFunction(
         checkCallClassExprs(cx, e);
         return;
       case "tupleOpen":
+      case "tupleLength":
+      case "tupleCheck":
       case "recordLit":
       case "recordGet":
       case "recordKeyGet":

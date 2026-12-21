@@ -4,6 +4,7 @@
  * pass's closure state, its mutable cursors included. */
 import type { IrExpr, IrFunction, IrGlobal, IrType, SrcLoc } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
+import { PairedKeys, type TuplePairs, tuplePairs } from "./tuple-pairs.js";
 
 export type Mode = "t" | "r" | "w";
 
@@ -111,6 +112,9 @@ export interface WidthCx {
   /** The finished function list the pass runs over. */
   readonly functions: IrFunction[];
   readonly byName: Map<string, IrFunction>;
+  /** The types that are one object with another (a tuple that opens as an
+   * array): the sets of typeKeys below hold both or neither. */
+  readonly pairs: TuplePairs;
   /** `%<class>.`: the name prefix of each class's methods. */
   readonly classPrefixes: string[];
   /** The program's globals by id (bkey keys them program-wide). */
@@ -250,17 +254,20 @@ export interface DynJudgeCx extends WidthCx {
 /** A fresh state for one run of the pass over `functions` (`byName`
  * indexes them). */
 export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<string, IrFunction>): WidthCx {
-  const reach = new Set<string>();
+  const pairs = tuplePairs(L.shapes.shapes);
+  const typeKeys = (): Set<string> => new PairedKeys(pairs);
+  const reach = typeKeys();
   return {
     L,
     functions,
     byName,
+    pairs,
     classPrefixes: [...L.classes.keys()].map((c) => `%${c}.`),
     globals: new Map(L.globalsList.map((g) => [g.id, g])),
     sites: [],
     written: new Map<string, { fn: string; top: number }[]>(),
     ctorWritten: new Set<string>(),
-    identity: new Set<string>(),
+    identity: typeKeys(),
     escaped: [],
     escapedKeys: new Set<string>(),
     dynSites: [],
@@ -269,7 +276,7 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     recordRests: [],
     dynWrites: [],
     dynIdentity: false,
-    islandEntered: new Set<string>(),
+    islandEntered: typeKeys(),
     dynIdentityOps: [],
     adapterArgs: new Map<string, { e: IrExpr; fn: string }[]>(),
     opaqueCalls: L.engine,
@@ -286,14 +293,14 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     curBody: [],
     building: false,
     stack: [],
-    foldedKeys: new Set<string>(),
-    foldedClass: new Set<string>(),
+    foldedKeys: typeKeys(),
+    foldedClass: typeKeys(),
     reach,
-    reachW: new Set<string>(),
+    reachW: typeKeys(),
     into: reach,
-    reachNoSpec: new Set<string>(),
+    reachNoSpec: typeKeys(),
     viewWritesLive: false,
-    reachWDyn: new Set<string>(),
+    reachWDyn: typeKeys(),
     ctorLeaks: new Set<string>(),
     siteInCtor: new Set<string>(),
     judgingDyn: false,

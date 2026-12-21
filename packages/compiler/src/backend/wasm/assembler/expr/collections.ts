@@ -320,9 +320,12 @@ export const exprCollectionsPart = {
         return;
 
       case "tupleOpen":
-        if (e.tuple.type.kind !== "record") throw new Error("tupleOpen of a non-tuple");
+      case "tupleLength":
+      case "tupleCheck":
+        if (e.tuple.type.kind !== "record") throw new Error(`${e.kind} of a non-tuple`);
         this.walkExpr(e.tuple);
-        this.emitTupleOpen(e.tuple.type.shapeId, e.loc);
+        if (e.kind === "tupleLength") this.emitUndefRecvFence(e.tuple, "length", code);
+        this.emitTupleOp(e.kind, e.tuple.type.shapeId, e.loc);
         return;
 
       case "recordLit": {
@@ -421,7 +424,7 @@ export const exprCollectionsPart = {
           return;
         }
         this.emitUndefRecvFence(e.obj, e.field, code);
-        if (info.tuple) this.emitTupleGetInline(info, e.field);
+        if (info.tuple) this.emitTupleGetInline(info, e.field, e.single === true);
         else emitRecordFieldGet(code, info, e.field);
         return;
       }

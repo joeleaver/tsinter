@@ -52,6 +52,16 @@ export function openedArrayType(shape: IrRecordShape): (IrType & { kind: "array"
   return shape.opens === undefined ? null : (arrayOf(shape.fields[0]!.type) as IrType & { kind: "array" });
 }
 
+/** The opening tuple shapes of a module, by id, with those array types. */
+export function openedArrayTypes(mod: { records?: readonly IrRecordShape[] }): Map<string, IrType & { kind: "array" }> {
+  const out = new Map<string, IrType & { kind: "array" }>();
+  for (const shape of mod.records ?? []) {
+    const t = openedArrayType(shape);
+    if (t !== null) out.set(shape.id, t);
+  }
+  return out;
+}
+
 /** An element's position, which is its field's name. */
 function position(name: string): number {
   return Number(name);
@@ -128,14 +138,34 @@ export const tupleOpenPart = {
     if (o.either) c.refCast(o.ext);
   },
 
-  /** [] → [element]: reads one, `pushRef` leaving the tuple (twice). */
-  emitTupleOpenGet(c: Code, o: TupleOpenLayout, name: string, pushRef: () => void): void {
+  /** `%w.tup.fit.<shape>`: (vector) → (). Stops the program by name when
+   * an OPENED tuple's length is no longer its arity (SEMANTICS.md S164). */
+  tupleFitFn(o: TupleOpenLayout): number {
+    return this.tupleOpenFn(`fit:${o.shapeId}`, [this.vecs.vecRef(o.vec)], [], (c) => {
+      c.localGet(0);
+      c.structGet(o.vec.struct, LEN);
+      c.i32Const(o.elemVals.length);
+      c.i32Ne();
+      c.ifVoid();
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `reading a whole tuple of ${o.elemVals.length} elements whose length an array alias changed is not supported yet (SEMANTICS.md S164)`));
+      c.end();
+    });
+  },
+
+  /** [] → [element]: reads one, `pushRef` leaving the tuple (up to three
+   * times). Unless `single`, the reader counts on the arity: a resized
+   * tuple stops. */
+  emitTupleOpenGet(c: Code, o: TupleOpenLayout, name: string, single: boolean, pushRef: () => void): void {
     const i = position(name);
     this.emitTupleClosed(c, o, pushRef);
     c.ifResult(o.elemVals[i]!);
     this.emitTupleExt(c, o, pushRef);
     c.structGet(o.ext, o.base + i);
     c.else_();
+    if (!single) {
+      pushRef();
+      c.call(this.tupleFitFn(o));
+    }
     // The array's own read: past a shortened end it answers undefined (S119).
     pushRef();
     c.f64Const(i);
@@ -154,6 +184,13 @@ export const tupleOpenPart = {
     c.structSet(o.ext, o.base + i);
     c.else_();
     pushRef();
+    c.structGet(o.vec.struct, LEN);
+    c.i32Const(i);
+    c.i32LeS();
+    c.ifVoid();
+    this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, `writing position ${i} of a tuple an array alias made shorter is not supported yet (SEMANTICS.md S164)`));
+    c.end();
+    pushRef();
     c.f64Const(i);
     pushValue();
     c.call(this.vecs.set(o.vec));
@@ -161,10 +198,11 @@ export const tupleOpenPart = {
   },
 
   /** `%w.tup.get.<shape>.<i>`: (tuple) → element, for the readers outside
-   * a function body being lowered, which have no scratch local. */
+   * a function body being lowered, which have no scratch local. They read
+   * whole tuples (JSON, a dynamic copy): a resized one stops. */
   tupleOpenGetFn(o: TupleOpenLayout, name: string): number {
     return this.tupleOpenFn(`get:${o.shapeId}:${name}`, [this.tupleOpenRef(o)], [o.elemVals[position(name)]!], (c) =>
-      this.emitTupleOpenGet(c, o, name, () => c.localGet(0)));
+      this.emitTupleOpenGet(c, o, name, false, () => c.localGet(0)));
   },
 
   /** `%w.tup.set.<shape>.<i>`: (tuple, element) → (). */
@@ -214,7 +252,7 @@ export const tupleOpenPart = {
 
   /** In a function body being lowered: [tuple ref] → [element], the
    * closed/open branch inline. */
-  emitTupleGetInline(info: TupleRecordInfo, name: string): void {
+  emitTupleGetInline(info: TupleRecordInfo, name: string, single: boolean): void {
     const o = info.open;
     const code = this.fn.code;
     if (o === null) {
@@ -224,7 +262,7 @@ export const tupleOpenPart = {
     const ref = this.tupleOpenRef(o);
     const r = this.acquireScratch(ref);
     code.localSet(r);
-    this.emitTupleOpenGet(code, o, name, () => code.localGet(r));
+    this.emitTupleOpenGet(code, o, name, single, () => code.localGet(r));
     this.releaseScratch(ref, r);
   },
 
@@ -247,15 +285,44 @@ export const tupleOpenPart = {
     this.releaseScratch(val, v);
   },
 
-  /** `tupleOpen`: the tuple as its array type, the same object. */
-  emitTupleOpen(shapeId: string, loc: SrcLoc): void {
+  /** `%w.tup.len.<shape>`: (tuple) → f64, the arity while closed. */
+  tupleOpenLenFn(o: TupleOpenLayout): number {
+    return this.tupleOpenFn(`len:${o.shapeId}`, [this.tupleOpenRef(o)], [{ kind: "f64" }], (c) => {
+      this.emitTupleClosed(c, o, () => c.localGet(0));
+      c.ifResult({ kind: "f64" });
+      c.f64Const(o.elemVals.length);
+      c.else_();
+      c.localGet(0);
+      c.structGet(o.vec.struct, LEN);
+      c.f64ConvertI32S();
+      c.end();
+    });
+  },
+
+  /** `%w.tup.check.<shape>`: (tuple) → the tuple, its length its arity. */
+  tupleCheckFn(o: TupleOpenLayout): number {
+    return this.tupleOpenFn(`check:${o.shapeId}`, [this.tupleOpenRef(o)], [this.tupleOpenRef(o)], (c) => {
+      this.emitTupleClosed(c, o, () => c.localGet(0));
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(0);
+      c.call(this.tupleFitFn(o));
+      c.end();
+      c.localGet(0);
+    });
+  },
+
+  /** `tupleOpen` (the tuple as its array type, the same object),
+   * `tupleLength` and `tupleCheck`: [tuple ref] → their value. */
+  emitTupleOp(kind: "tupleOpen" | "tupleLength" | "tupleCheck", shapeId: string, loc: SrcLoc): void {
     const info = this.recordInfo(shapeId, loc, false);
     if (info === null) {
       this.fn.code.unreachable();
       return;
     }
-    if (!info.tuple || info.open === null) throw new Error(`wasm emitter bug: tupleOpen of shape ${shapeId}, which is not laid out as an array`);
-    this.fn.code.call(this.tupleOpenHelper(info.open));
+    if (!info.tuple || info.open === null) throw new Error(`wasm emitter bug: ${kind} of shape ${shapeId}, which is not laid out as an array`);
+    const o = info.open;
+    this.fn.code.call(kind === "tupleOpen" ? this.tupleOpenHelper(o) : kind === "tupleLength" ? this.tupleOpenLenFn(o) : this.tupleCheckFn(o));
   },
 } satisfies ThisType<Assembler> & PartMethods;
 
@@ -277,6 +344,9 @@ declare module "../../emitter.js" {
     tupleOpenFn: Part["tupleOpenFn"];
     emitTupleGetInline: Part["emitTupleGetInline"];
     emitTupleSetInline: Part["emitTupleSetInline"];
-    emitTupleOpen: Part["emitTupleOpen"];
+    tupleFitFn: Part["tupleFitFn"];
+    tupleOpenLenFn: Part["tupleOpenLenFn"];
+    tupleCheckFn: Part["tupleCheckFn"];
+    emitTupleOp: Part["emitTupleOp"];
   }
 }

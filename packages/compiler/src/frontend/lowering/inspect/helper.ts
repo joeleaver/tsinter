@@ -243,7 +243,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           body = [ret(str("[]", loc))];
           break;
         }
-        body = [depthGate("[Array]"), ...begin()];
+        body = [{ kind: "exprStmt", expr: { kind: "tupleCheck", tuple: v(), type: t, loc }, loc }, depthGate("[Array]"), ...begin()];
         for (const f of shape.fields) {
           body.push(entry(child(f.type, get(f.name, f.type)), isNumberFlag(L, f.type, () => get(f.name, f.type), loc)));
         }

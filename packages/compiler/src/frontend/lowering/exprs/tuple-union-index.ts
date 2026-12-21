@@ -42,7 +42,7 @@ export function lowerTupleUnionRead(L: Lowerer, expr: ts.ElementAccessExpression
   return receiverThenKey(L, expr, obj, index, (o, i) => {
     const elem = (n: number): IrExpr => {
       const f = shape.fields.find((x) => x.name === String(n))!;
-      return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc }, resultT);
+      return L.coerceInto(expr, { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, single: true, type: f.type, loc }, resultT);
     };
     let chain = otherKeyRead(L, o, shape, keyText(L, i, expr.argumentExpression, loc), resultT, loc);
     for (let k = indices.length - 1; k >= 0; k--) {

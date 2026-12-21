@@ -45,6 +45,8 @@ export const exprDispatchPart = {
       case "setNew":
       case "setIntrinsic":
       case "tupleOpen":
+      case "tupleLength":
+      case "tupleCheck":
       case "recordLit":
       case "recordGet":
       case "recordKeyGet":

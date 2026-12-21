@@ -12,7 +12,8 @@ export interface LiveWalk {
   source: IrExpr;
   /** Statements ahead of the loop, over the evaluated source. */
   check?: (source: IrExpr) => IrStmt[];
-  /** The walk's length, read before every step; 0 for a walk of nothing. */
+  /** The walk's length, read before every step: a tuple source's arity,
+   * 0 for a walk of nothing. */
   length: number | ((source: IrExpr) => IrExpr);
   readAt: (source: IrExpr, i: IrExpr) => IrExpr;
 }
@@ -39,7 +40,7 @@ export function finishLiveWalk(L: Lowerer, s: IrStmt): IrStmt {
   i.mutable = true;
   const iRef: IrExpr = { kind: "varRef", localId: i.id, type: F64, loc };
   const sRef: IrExpr = { kind: "varRef", localId: src.id, type: live.source.type, loc };
-  const length: IrExpr = typeof live.length === "number" ? { kind: "numLit", value: live.length, type: F64, loc } : live.length(sRef);
+  const length: IrExpr = typeof live.length === "number" ? { kind: "numLit", value: live.length, tupleOf: sRef, type: F64, loc } : live.length(sRef);
   const loop: IrStmt = {
     kind: "for",
     init: { kind: "varDecl", localId: i.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },

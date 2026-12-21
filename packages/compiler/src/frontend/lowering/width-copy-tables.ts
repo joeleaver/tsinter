@@ -104,6 +104,8 @@ export const TRANSPARENT: Record<string, readonly string[]> = {
   isUndef: ["operand"],
   optChain: ["receiver", "body"],
   upcast: ["value"],
+  tupleOpen: ["tuple"],
+  tupleCheck: ["tuple"],
   downcast: ["value"],
   callValue: ["args"],
   virtualCall: ["args"],

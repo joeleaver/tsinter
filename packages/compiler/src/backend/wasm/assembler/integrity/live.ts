@@ -32,6 +32,7 @@
  * that it freezes one (dynamic code's queries then observe it too). */
 import { typeKey, type IrType } from "../../../../ir/nodes.js";
 import type { WModule } from "../../smb/wir.js";
+import { openedArrayTypes } from "../record/tuple-open.js";
 
 /** The live representations: record shape ids and class hierarchy roots. */
 export interface IntegrityLive {
@@ -69,7 +70,10 @@ export function typedIntegrityLive(mod: WModule): IntegrityLive {
   const bases = new Map<string, string | undefined>((mod.classes ?? []).map((c) => [c.name, c.base]));
   const arrayTypes = new Map<string, IrType & { kind: "array" }>();
   const mapTypes = new Map<string, IrType & { kind: "map" | "set" }>();
-  const keyOf = (t: IrType): string | null => {
+  // A tuple that is also an array keeps its level on that array's vector.
+  const opened = openedArrayTypes(mod);
+  const keyOf = (at: IrType): string | null => {
+    const t = (at.kind === "record" ? opened.get(at.shapeId) : undefined) ?? at;
     if (t.kind === "record") return `r:${t.shapeId}`;
     if (t.kind === "object") return `c:${classRoot(bases, t.className)}`;
     if (t.kind === "bytes") return "b:";

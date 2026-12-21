@@ -22,8 +22,13 @@ export type IrExprLiteral =
        * it was read from. Nothing evaluates it; it keeps the read visible
        * to the analyses that ask who still observes a value (S125: a copy
        * written through a cast alias is observable while the original's
-       * length is read). */
+       * length is read), and lets the arity become a live read where the
+       * tuple turns out to be an array too (frontend tuple-open-pass.ts). */
       tupleOf?: IrExpr;
+      /** The same constant after a receiver that had to be evaluated: the
+       * tuple is the value of the last statement of the `seqExpr` this is
+       * the result of. */
+      tupleBefore?: true;
       type: IrType;
       loc: SrcLoc;
     }

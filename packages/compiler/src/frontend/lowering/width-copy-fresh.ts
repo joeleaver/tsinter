@@ -10,6 +10,7 @@ import { orderNotedValue } from "./fresh-literal-keys.js";
 import { reachType } from "./width-reach.js";
 import { bkey, hasRef, rootOf } from "./width-uses.js";
 import { constClosureCallee } from "./width-fresh-callee.js";
+import { PairedKeys } from "./tuple-pairs.js";
 
 /** The own keys of a value of this type: its declared fields in render
  * order, and whether an index signature's overflow follows them (null:
@@ -457,7 +458,7 @@ function contains(cx: WidthCx, t: IrType, inner: IrType): boolean {
   let set = cx.containsMemo.get(tkey(t));
   if (!set) {
     const saved = cx.into;
-    cx.into = new Set<string>();
+    cx.into = new PairedKeys(cx.pairs);
     reachType(cx, t);
     set = cx.into;
     cx.into = saved;

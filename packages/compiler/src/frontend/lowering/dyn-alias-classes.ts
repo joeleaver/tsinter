@@ -58,6 +58,12 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
   let fresh = 0;
   const nodeOf = new Map<unknown, string>();
   const isDyn = (e: IrExpr | undefined): boolean => e !== undefined && tracked(e.type);
+  /** The node of a record's field: a tuple's that is also an array, that
+   * array's elements'. */
+  const recordNode = (shapeId: string, field: string): string => {
+    const array = cx.pairs.arrayOf.get(shapeId);
+    return array === undefined ? `r:${shapeId}:${field}` : `c:${array}`;
+  };
   /** The nodes of the dynamic fields a typed value of type `t` carries. */
   const dynFields = (t: IrType, out: string[] = [], seen = new Set<string>()): string[] => {
     const k = tkey(t);
@@ -66,7 +72,7 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
     if (t.kind === "record") {
       const sh = cx.L.shapes.get(t.shapeId);
       for (const f of sh?.fields ?? []) {
-        if (tracked(f.type)) out.push(`r:${t.shapeId}:${f.name}`);
+        if (tracked(f.type)) out.push(recordNode(t.shapeId, f.name));
         else dynFields(f.type, out, seen);
       }
       if (sh?.indexValue) {
@@ -101,11 +107,11 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
   const TYPED_PRODUCERS = new Set([
     "varRef", "recordLit", "arrayLit", "recordGet", "fieldGet", "arrayGet", "recordKeyGet", "unionWrap", "unionNarrow",
     "upcast", "downcast", "ternary", "logical", "nullish", "orDefault", "seqExpr", "dynCheck", "call", "new",
-    "virtualCall", "callValue", "closure", "arrIntrinsic",
+    "virtualCall", "callValue", "closure", "arrIntrinsic", "tupleOpen", "tupleCheck",
   ]);
   const fieldNode = (e: Record<string, unknown>): string | null => {
     const k = e["kind"];
-    if (k === "recordGet" || k === "recordSet") return `r:${e["shapeId"] as string}:${e["field"] as string}`;
+    if (k === "recordGet" || k === "recordSet") return recordNode(e["shapeId"] as string, e["field"] as string);
     if (k === "recordKeyGet" || k === "recordKeySet") return `r:${e["shapeId"] as string}:*`;
     if (k === "fieldGet" || k === "fieldSet") return `o:${rootOf(cx, e["className"] as string)}:${e["field"] as string}`;
     return null;
@@ -342,7 +348,7 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
       case "recordLit": {
         const shapeId = (r["type"] as IrType & { shapeId?: string }).shapeId;
         for (const f of (r["fields"] as { name: string; value: IrExpr }[]) ?? []) {
-          walk(f.value, fn, shapeId !== undefined ? `r:${shapeId}:${f.name}` : null);
+          walk(f.value, fn, shapeId !== undefined ? recordNode(shapeId, f.name) : null);
         }
         return;
       }

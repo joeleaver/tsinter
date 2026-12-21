@@ -13,6 +13,15 @@ export type IrExprClass =
    * expression that turns a tuple into an array without copying it. A
    * slot's undefined passes through. */
   | { kind: "tupleOpen"; tuple: IrExpr; type: IrType; loc: SrcLoc }
+  /** The live length (f64) of a tuple whose shape `opens`: its arity, or
+   * what the array it also is was resized to. */
+  | { kind: "tupleLength"; tuple: IrExpr; type: IrType; loc: SrcLoc }
+  /** The tuple itself, once its length is known to be its arity: a tuple
+   * resized through the array it also is stops the program by name
+   * (SEMANTICS.md S164). For readers that take the arity from the type and
+   * read no element; `recordGet` checks for itself. Exists only over a
+   * shape that `opens` (frontend tuple-open-pass.ts drops the others). */
+  | { kind: "tupleCheck"; tuple: IrExpr; type: IrType; loc: SrcLoc }
   /** `new C(args)`: allocate (fields zeroed), then call `%C.constructor`
    * with the new object as arg 0 (retained — the ctor owns and releases its
    * `this` param like any callee). Result is owned (+1). */
@@ -221,8 +230,12 @@ export type IrExprClass =
    * shape's order instead. */
   | { kind: "recordLit"; fields: { name: string; value: IrExpr; overflow?: true; drop?: true; live?: true }[]; spreadKeys?: string[] | null; type: IrType; loc: SrcLoc }
   /** Record field read `r.f` — mirrors `fieldGet`: refcounted fields come
-   * out retained (+1). */
-  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; type: IrType; loc: SrcLoc }
+   * out retained (+1). `single`: the program's own `t[1]`, which asks for
+   * one position and answers undefined past the end. Any other read of a
+   * tuple's position belongs to a reader that takes the arity from the
+   * type, so where the shape `opens` it stops when the length differs
+   * (SEMANTICS.md S164). */
+  | { kind: "recordGet"; obj: IrExpr; shapeId: string; field: string; spreadCopy?: true; single?: true; type: IrType; loc: SrcLoc }
   /** Dynamic-keyed record read `r[k]` (string key, evaluated at runtime).
    * Declared fields are tried FIRST (an emitted string-switch — field
    * access exactness is preserved: a declared name always answers from the

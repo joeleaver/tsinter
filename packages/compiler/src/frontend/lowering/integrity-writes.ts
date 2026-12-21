@@ -37,6 +37,7 @@ import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
+import { tuplePairs } from "./tuple-pairs.js";
 import { presencePass } from "./integrity-presence.js";
 import { addIntegrityViews, dynIntegrityUse, guardViewAdds, viewSites } from "./integrity-views.js";
 import { cloneArguments, copyCarryingLevel, dynFrozenViews, type CopyCx } from "./integrity-crossing.js";
@@ -157,6 +158,17 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
         frozen.templateOnly.delete(typeKey(t));
       }
     }
+  }
+  // A tuple that is also an array is frozen as either type. (A template's
+  // strings array is never such a tuple.)
+  const pairs = tuplePairs(L.shapes.shapes);
+  for (const [shape, array] of pairs.arrayOf) {
+    if (!frozen.shapes.has(shape)) continue;
+    frozen.arrays.add(array);
+    frozen.templateOnly.delete(array);
+  }
+  for (const [array, shapes] of pairs.shapesOf) {
+    if (frozen.arrays.has(array) && !frozen.templateOnly.has(array)) for (const s of shapes) frozen.shapes.add(s);
   }
   const presence = presencePass(L, functions, frozen.roots);
   const strictCache = new Map<string, boolean>();

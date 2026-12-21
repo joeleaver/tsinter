@@ -23,6 +23,7 @@ import * as ts from "../../ts7/adapter.js";
 import { fencedValue } from "../class-views.js";
 import { isArrayKind } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
+import { tupleArity } from "../tuple-length.js";
 import { bindOnce } from "./operands.js";
 import {
   BOOL, F64, STRING, isUnitType, typeEquals, typeKey, unionFuncSetArmsOk,
@@ -211,7 +212,7 @@ function helper(
 export function arrayUnionLength(L: Lowerer, au: ArrayUnion, value: IrExpr, loc: SrcLoc): IrExpr {
   const callee = helper(L, au, "len", F64, { kind: "strLit", value: "length", type: STRING, loc }, loc, (arr) => (
     arr.type.kind === "record"
-      ? { kind: "numLit", value: L.shapes.get(arr.type.shapeId)!.fields.length, type: F64, loc }
+      ? tupleArity(L, arr, loc)
       : { kind: "arrIntrinsic", method: "length", receiver: arr, args: [], type: F64, loc }));
   return { kind: "call", callee, args: [strayChecked(L, au, value, "reading 'length'", loc)], type: F64, loc };
 }

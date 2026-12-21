@@ -14,6 +14,7 @@
  * node also note their core here (noteExtrasCore) and lower-entry.ts
  * reads the notes of a failed pass. */
 import { typeKey, type IrModule, type IrType } from "../../../ir/nodes.js";
+import { tuplePairs } from "../tuple-pairs.js";
 
 const noted = new WeakMap<object, Set<string>>();
 
@@ -47,6 +48,9 @@ export function extrasCoreKeys(mod: IrModule): Set<string> {
   };
   scan(mod.functions);
   scan(mod.globals);
+  // One table under both names of a tuple that is also an array.
+  const { keys: partners } = tuplePairs(mod.records ?? []);
+  for (const k of [...keys]) for (const p of partners.get(k) ?? []) keys.add(p);
   return keys;
 }
 

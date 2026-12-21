@@ -68,6 +68,14 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         }
         break;
       }
+      case "tupleLength":
+      case "tupleCheck": {
+        checkExpr(e.tuple);
+        const shape = e.tuple.type.kind === "record" ? records.get(e.tuple.type.shapeId) : undefined;
+        if (shape?.opens === undefined) err(`${e.kind} of a type that is not an opening tuple`, e.loc);
+        else expectType(e, e.kind === "tupleLength" ? { kind: "f64" } : e.tuple.type, `${e.kind} result`);
+        break;
+      }
       case "tupleOpen": {
         // The one way a tuple becomes an array: its own element type's.
         checkExpr(e.tuple);
