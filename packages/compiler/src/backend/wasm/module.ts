@@ -228,6 +228,22 @@ export class ModuleBuilder {
     this.closureStructs.add(index);
   }
 
+  /** The fields of a struct type already defined. */
+  structFields(index: number): FieldType[] {
+    const entry = this.types[index];
+    if (entry === undefined || entry.kind !== "struct" || this.reservedTypes.has(index)) throw new Error(`structFields(${index}): not a defined struct type`);
+    return entry.fields;
+  }
+
+  /** Lets a struct type already defined be extended: a vector's, by the
+   * tuple types laid out over it (record/tuple-open.ts). */
+  openStruct(index: number): void {
+    const entry = this.types[index];
+    if (entry === undefined || entry.kind !== "struct") throw new Error(`openStruct(${index}): not a struct type`);
+    if (entry.sub === undefined) this.types[index] = { ...entry, sub: { supers: [], final: false } };
+    else if (entry.sub.final) this.types[index] = { ...entry, sub: { ...entry.sub, final: false } };
+  }
+
   /** A keyed OPEN struct — non-final with no supertype, the root other
    * declarations subtype (the union base). Keyed by meaning like
    * subStructType, never by shape. */

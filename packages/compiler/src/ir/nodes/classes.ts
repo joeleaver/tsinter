@@ -174,6 +174,12 @@ export interface IrRecordShape {
    * part of the shape's interned identity, keeping tuples distinct from
    * numeric-keyed object records (which serialize as objects). */
   tuple?: true;
+  /** A tuple whose elements all have one type E, of a program where it also
+   * serves as an E[] (`tupleOpen`): it is laid out as that array (backend
+   * record/tuple-open.ts), so both names are one object. "either": its
+   * slots can also hold a plain array. Not identity; set once, on the
+   * finished module (frontend lowering/tuple-open-pass.ts). */
+  opens?: "tuple" | "either";
   /** A STRING INDEX SIGNATURE's value type (`{ input?: string;
    * [key: string]: unknown }`, `Record<string, string>`): the shape is a
    * HYBRID — declared fields keep their static struct slots (field access

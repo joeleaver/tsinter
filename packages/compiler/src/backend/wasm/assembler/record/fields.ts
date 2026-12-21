@@ -16,14 +16,26 @@ import type { IrRecordShape } from "../../../../ir/nodes.js";
 import type { Code } from "../../code.js";
 import type { RecordInfo } from "../state.js";
 
+/** The element access of a tuple laid out over its array type
+ * (record/tuple-open.ts), which the accessor hands over to: each emits a
+ * call of the element's helper. A function body being lowered reads and
+ * writes through emitTupleGetInline and emitTupleSetInline instead. */
+export interface OpenTupleAccess {
+  get(c: Code, name: string): void;
+  set(c: Code, name: string): void;
+  alloc(c: Code): void;
+}
+
 /** A tuple's element slots, by element name ("0".."n-1"). */
 export class TupleElems {
+  readonly #open: OpenTupleAccess | null;
   readonly #struct: number;
   readonly #slot: ReadonlyMap<string, number>;
 
-  constructor(shape: IrRecordShape, struct: number) {
+  constructor(shape: IrRecordShape, struct: number, open: OpenTupleAccess | null) {
     if (shape.tuple !== true) throw new Error(`wasm emitter bug: TupleElems for non-tuple shape ${shape.id}`);
     this.#struct = struct;
+    this.#open = open;
     this.#slot = new Map(shape.fields.map((f, i) => [f.name, i]));
   }
 
@@ -38,17 +50,22 @@ export class TupleElems {
 
   /** [tuple ref] → [element]. */
   get(c: Code, name: string): void {
-    c.structGet(this.#struct, this.#slotOf(name));
+    const slot = this.#slotOf(name);
+    if (this.#open !== null) this.#open.get(c, name);
+    else c.structGet(this.#struct, slot);
   }
 
   /** [tuple ref, element] → []. */
   set(c: Code, name: string): void {
-    c.structSet(this.#struct, this.#slotOf(name));
+    const slot = this.#slotOf(name);
+    if (this.#open !== null) this.#open.set(c, name);
+    else c.structSet(this.#struct, slot);
   }
 
   /** [] → [tuple ref], every element at its storage's default. */
   allocDefault(c: Code): void {
-    c.structNewDefault(this.#struct);
+    if (this.#open !== null) this.#open.alloc(c);
+    else c.structNewDefault(this.#struct);
   }
 
   #slotOf(name: string): number {

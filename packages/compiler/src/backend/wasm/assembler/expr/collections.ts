@@ -319,6 +319,12 @@ export const exprCollectionsPart = {
         this.emitSetIntrinsic(e);
         return;
 
+      case "tupleOpen":
+        if (e.tuple.type.kind !== "record") throw new Error("tupleOpen of a non-tuple");
+        this.walkExpr(e.tuple);
+        this.emitTupleOpen(e.tuple.type.shapeId, e.loc);
+        return;
+
       case "recordLit": {
         if (e.type.kind !== "record") throw new Error("recordLit with a non-record type");
         const info = this.recordInfo(e.type.shapeId, e.loc, false);
@@ -415,7 +421,8 @@ export const exprCollectionsPart = {
           return;
         }
         this.emitUndefRecvFence(e.obj, e.field, code);
-        emitRecordFieldGet(code, info, e.field);
+        if (info.tuple) this.emitTupleGetInline(info, e.field);
+        else emitRecordFieldGet(code, info, e.field);
         return;
       }
 

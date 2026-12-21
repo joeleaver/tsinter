@@ -6,11 +6,15 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrRecordShape, type IrType, type SrcLoc, arrayOf, F64 as IR_F64 } from "../../../../ir/nodes.js";
 import type { MapInfo } from "../../maps.js";
+import type { VecInfo } from "../../arrays.js";
+import type { Code } from "../../code.js";
 import { addNullTailType, addZeroTailType } from "../../codeb/state.js";
 import { F64, I32, type ValType } from "../../module.js";
+import { VEC_IDH } from "../../vec/layout.js";
 import { FRAME_SHAPE_PREFIX } from "../consts/layout.js";
 import { type PlainRecordInfo, type RecordInfo, recordOrderSlot } from "../state.js";
 import { TupleElems } from "./fields.js";
+import { openedArrayType, type TupleOpenLayout } from "./tuple-open.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -124,6 +128,10 @@ export const recordLayoutPart = {
     }
     this.recGroupOpen = true;
     this.mb.beginRecGroup();
+    // An opening tuple extends its array's vector struct, and a supertype
+    // must come first in the type section: those claim their indices ahead
+    // of every member (the vector's fields may name the members).
+    const supers = members.filter((id) => this.recordShapes.get(id)!.opens !== undefined).map((id) => this.mb.reserveType(`vec-super:${id}`));
     for (const id of members) {
       // A frame shape subtypes frameBase, and a reservation cannot carry
       // a supertype — no corpus program puts a frame on a cycle, so this
@@ -133,9 +141,14 @@ export const recordLayoutPart = {
       }
       this.recordReserved.set(id, this.mb.reserveType(`record:${id}`));
     }
+    this.defineOpenTuples(members, supers);
     const built: { id: string; fields: { storage: ValType; mutable: boolean }[]; overflow: MapInfo | null }[] = [];
     for (const id of members) {
       const shape = this.recordShapes.get(id)!;
+      if (shape.opens !== undefined) {
+        built.push({ id, fields: [], overflow: null }); // defineOpenTuples
+        continue;
+      }
       // The in-SCC members now resolve to their reservations, and the
       // vector types an array field needs intern HERE — inside the span,
       // which is where they belong: a vec of an SCC member is on the
@@ -156,6 +169,7 @@ export const recordLayoutPart = {
       built.push({ id, fields, overflow });
     }
     for (const { id, fields } of built) {
+      if (this.recordShapes.get(id)!.opens !== undefined) continue;
       this.mb.defineType(this.recordReserved.get(id)!, { kind: "struct", fields });
       const tail = this.recordTailN(this.recordShapes.get(id)!);
       if (tail > 0) addZeroTailType(this.recordReserved.get(id)!, tail);
@@ -227,10 +241,61 @@ export const recordLayoutPart = {
     const level = this.recordLevelSlot(shape);
     if (shape.tuple === true) {
       if (overflow !== null) throw new Error(`wasm emitter bug: tuple shape ${shape.id} with an overflow map`);
-      return { tuple: true, struct, elems: new TupleElems(shape, struct), overflow: null, order: null, idh, level };
+      const open = this.tupleOpenLayouts.get(shape.id) ?? null;
+      if (shape.opens !== undefined) {
+        // Mid-group, before the vector exists, only the reference type is
+        // read (recordInfo's reservation answer).
+        const vecStruct = open?.vec.struct ?? this.tupleSupers.get(shape.id);
+        if (shape.opens === "either" && vecStruct === undefined) throw new Error(`wasm emitter bug: opening tuple ${shape.id} named before its vector`);
+        const refStruct = shape.opens === "either" ? vecStruct! : struct;
+        const access = open === null ? null : {
+          get: (c: Code, name: string) => c.call(this.tupleOpenGetFn(open, name)),
+          set: (c: Code, name: string) => c.call(this.tupleOpenSetFn(open, name)),
+          alloc: (c: Code) => this.emitTupleOpenAlloc(c, open),
+        };
+        return { tuple: true, open, struct: refStruct, elems: new TupleElems(shape, struct, access), overflow: null, order: null, idh: this.idKeys ? VEC_IDH : null, level: open?.vec.level ?? null };
+      }
+      return { tuple: true, open: null, struct, elems: new TupleElems(shape, struct, null), overflow: null, order: null, idh, level };
     }
     const fieldIndex = new Map(shape.fields.map((f, i) => [f.name, i]));
     return { tuple: false, struct, fieldIndex, overflow, order: recordOrderSlot(shape), idh, level };
+  },
+
+  /** Inside a rec group's span, every member reserved: the opening tuples'
+   * vectors, at the indices reserved ahead of the members, then the tuples
+   * themselves. */
+  defineOpenTuples(members: readonly string[], supers: readonly number[]): void {
+    const spare = [...supers];
+    const opening = members.map((id) => this.recordShapes.get(id)!).filter((s) => s.opens !== undefined);
+    const byKey = new Map<string, number>();
+    for (const shape of opening) {
+      const key = this.vecKeyFor(openedArrayType(shape)!);
+      if (!byKey.has(key)) byKey.set(key, spare.shift()!);
+      this.tupleSupers.set(shape.id, byKey.get(key)!);
+    }
+    for (const [key, idx] of byKey) this.vecs.claims.set(key, idx);
+    for (const shape of opening) {
+      const vec = this.vecInfoFor(openedArrayType(shape)!, undefined);
+      if (vec === null || vec.struct !== this.tupleSupers.get(shape.id)) throw new Error(`wasm emitter bug: opening tuple ${shape.id}'s vector is not at its reserved index`);
+      this.defineOpenTuple(shape, vec, this.recordReserved.get(shape.id)!);
+    }
+    // Two tuple types over one vector leave a reservation over.
+    for (const idx of spare) this.mb.defineType(idx, { kind: "struct", fields: [] });
+  },
+
+  /** Defines an opening tuple's struct, a subtype of its vector's, at a
+   * reserved index or a new one, and keeps its layout. */
+  defineOpenTuple(shape: IrRecordShape, vec: VecInfo, reserved: number | null): TupleOpenLayout {
+    const { fields, layout } = this.tupleOpenFields(shape, vec);
+    let ext: number;
+    if (reserved === null) ext = this.mb.subStructType(`tuple-open:${shape.id}`, fields, vec.struct);
+    else {
+      ext = reserved;
+      this.mb.defineType(reserved, { kind: "struct", fields, sub: { supers: [vec.struct], final: true } });
+    }
+    const made = { ...layout, ext };
+    this.tupleOpenLayouts.set(shape.id, made);
+    return made;
   },
 
   recordInfo(shapeId: string, loc: SrcLoc | undefined, soft: boolean): RecordInfo | null {
@@ -264,6 +329,17 @@ export const recordLayoutPart = {
       this.recordInfos.set(shapeId, null);
       if (!soft) this.refuseRecord(shapeId, loc);
       return null;
+    }
+    const opened = openedArrayType(shape);
+    if (opened !== null) {
+      const vec = this.vecInfoFor(opened, loc);
+      if (vec === null) {
+        this.recordInfos.set(shapeId, null);
+        return null;
+      }
+      const made = this.makeRecordInfo(shape, this.defineOpenTuple(shape, vec, null).ext, null);
+      this.recordInfos.set(shapeId, made);
+      return made;
     }
     this.recordInFlight.add(shapeId);
     const fields = shape.fields.map((f) => ({ storage: this.mapTypeSoft(f.type), mutable: true }));
@@ -351,6 +427,8 @@ declare module "../../emitter.js" {
     resolveRecGroup: (typeof recordLayoutPart)["resolveRecGroup"];
     overflowInfoFor: (typeof recordLayoutPart)["overflowInfoFor"];
     recordIdhSlot: (typeof recordLayoutPart)["recordIdhSlot"];
+    defineOpenTuples: (typeof recordLayoutPart)["defineOpenTuples"];
+    defineOpenTuple: (typeof recordLayoutPart)["defineOpenTuple"];
     makeRecordInfo: (typeof recordLayoutPart)["makeRecordInfo"];
     recordInfo: (typeof recordLayoutPart)["recordInfo"];
     plainRecordInfo: (typeof recordLayoutPart)["plainRecordInfo"];

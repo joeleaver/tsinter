@@ -127,6 +127,9 @@ export interface VecInfo {
 export class VecBuilder {
   readonly infos = new Map<string, VecInfo>();
   readonly fns = new Map<string, number>();
+  /** Type indices reserved inside an open rec group for the vector structs
+   * its tuples extend (record/layout.ts defineOpenTuples), by key. */
+  readonly claims = new Map<string, number>();
 
   constructor(
     readonly mb: ModuleBuilder,
@@ -158,7 +161,12 @@ export class VecBuilder {
     ];
     // Interned apart (module.ts idSlotStructType) so the zero tail rewrites
     // no other struct.new of an identical layout.
-    const struct = tail > 0 || extras ? this.mb.idSlotStructType(fields, tail, extras) : this.mb.structType(fields);
+    const claim = this.claims.get(key);
+    if (claim !== undefined) {
+      this.claims.delete(key);
+      this.mb.defineType(claim, { kind: "struct", fields });
+    }
+    const struct = claim !== undefined ? claim : tail > 0 || extras ? this.mb.idSlotStructType(fields, tail, extras) : this.mb.structType(fields);
     if (tail > 0) addZeroTailType(struct, tail);
     if (extras) addNullTailType(struct);
     const made: VecInfo = {

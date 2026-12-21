@@ -16,6 +16,7 @@ import { EQ_HEAP } from "../../dynb/layout.js";
 import { I32, type FieldType } from "../../module.js";
 import { Code } from "../../code.js";
 import type { WExpr } from "../../smb/wir.js";
+import { openedArrayType } from "../record/tuple-open.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 import { LEVEL_SHIFT, plainVecKey } from "../integrity/typed-integrity.js";
@@ -58,6 +59,8 @@ export const extrasPart = {
   /** A tuple record shape's extras slot: its struct's last field, past
    * every other (recordTailN's i32 slots included), on a live shape only. */
   recordExtrasSlot(shape: IrRecordShape): number | null {
+    // An opening tuple's is its vector's own.
+    if (shape.opens !== undefined) return this.vecInfoFor(openedArrayType(shape)!, undefined)?.extras ?? null;
     if (!this.extrasLive.shapes.has(shape.id)) return null;
     return shape.fields.length + (shape.indexValue !== undefined ? 1 : 0) + (recordOrderSlot(shape) !== null ? 2 : 0) + this.recordTailN(shape);
   },

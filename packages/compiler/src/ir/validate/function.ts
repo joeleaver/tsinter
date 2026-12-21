@@ -250,6 +250,7 @@ export function validateFunction(
       case "virtualCall":
         checkCallClassExprs(cx, e);
         return;
+      case "tupleOpen":
       case "recordLit":
       case "recordGet":
       case "recordKeyGet":

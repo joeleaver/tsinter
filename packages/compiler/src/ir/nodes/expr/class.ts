@@ -8,6 +8,11 @@ import type { IrType, SrcLoc } from "../types.js";
 import type { NarrowingAssertMark, IrExpr } from "../expr.js";
 
 export type IrExprClass =
+  /** A tuple as the array it is: the SAME object, its `type` the array of
+   * the tuple's one element type (the shape's `opens` is set). The only
+   * expression that turns a tuple into an array without copying it. A
+   * slot's undefined passes through. */
+  | { kind: "tupleOpen"; tuple: IrExpr; type: IrType; loc: SrcLoc }
   /** `new C(args)`: allocate (fields zeroed), then call `%C.constructor`
    * with the new object as arg 0 (retained — the ctor owns and releases its
    * `this` param like any callee). Result is owned (+1). */

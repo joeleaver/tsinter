@@ -10,6 +10,7 @@ import type { WFunction } from "../../smb/wir.js";
 import type { RecordInfo } from "../state.js";
 import type { ThrownLifts } from "../errors/thrown-lift.js";
 import { AssemblerConstructed } from "./constructed.js";
+import type { TupleOpenLayout } from "../record/tuple-open.js";
 
 export class AssemblerCoreState extends AssemblerConstructed {
   readonly globalById = new Map<string, IrGlobal>();
@@ -243,6 +244,13 @@ export class AssemblerCoreState extends AssemblerConstructed {
    * distinct signature over LLVM's per-site inlining. */
 
   readonly recordKeyGetFns = new Map<string, number>();
+  /** Opening tuples (record/tuple-open.ts): the helpers by name, and the
+   * shared empty buffer by buffer type. */
+  /** Inside a rec group: the index reserved for each member's vector. */
+  readonly tupleSupers = new Map<string, number>();
+  readonly tupleOpenLayouts = new Map<string, TupleOpenLayout>();
+  readonly tupleOpenFns = new Map<string, number>();
+  readonly tupleEmptyBufs = new Map<number, number>();
   readonly recordKeySetFns = new Map<string, number>();
   /* ── the resumable lowering's runtime ───────────────────────────────────
    *

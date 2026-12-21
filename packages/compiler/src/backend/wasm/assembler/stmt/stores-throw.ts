@@ -26,7 +26,8 @@ export const stmtStoresThrowPart = {
         this.walkExpr(s.obj);
         this.walkValue(s.value);
         this.emitNoteExplicitUndef(s.value as WExpr, s.value.type, s.loc);
-        emitRecordFieldSet(code, info, s.field);
+        if (info.tuple) this.emitTupleSetInline(info, s.field);
+        else emitRecordFieldSet(code, info, s.field);
         return;
       }
 
