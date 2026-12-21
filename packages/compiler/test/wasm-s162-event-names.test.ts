@@ -125,6 +125,41 @@ console.log(e.listeners("a").length, e.rawListeners("a").length);` },
   // a JavaScript source's arrow listener never reads `this`: the family takes dynamic mode and answers the name held
   { id: "js-arrow-held", files: { "h.js": `${EE}\nexport const e = new EventEmitter();\ne.on("b", (v) => console.log("js b", v));\n` },
     src: `import { e } from "./h.js";\n${STALE}\ne.on("a", (v: number) => console.log("ts a", v));\ne.emit(stale("b"), 1);` },
+  // receivers the family rule types as the program text does (events/receiver-family.ts): each is a root-typed
+  // site, so the 'error' listener it registers is in the table the dynamic family's emit reads
+  // `?.` on `EventEmitter | undefined`
+  { id: "root-optional", src: `${EE}\n${STALE}\nclass Bus extends EventEmitter { tag = 1; }
+const bus = new Bus(); const r: EventEmitter | undefined = Math.random() < 2 ? bus : undefined;
+bus.on('a', () => console.log('direct')); console.log(bus.emit(stale('a')));
+r?.on('error', (x: Error) => console.log('root handled', x.message)); bus.emit('error', new Error('E1'));` },
+  // `?.` through parentheses on `EventEmitter | null`
+  { id: "root-optional-null", src: `${EE}\n${STALE}\nclass Bus extends EventEmitter { tag = 1; }
+const bus = new Bus(); const r: EventEmitter | null = Math.random() < 2 ? bus : null;
+bus.on('a', () => console.log('direct')); console.log(bus.emit(stale('a')));
+(r)?.on('error', (x: Error) => console.log('root handled', x.message)); bus.emit('error', new Error('E1'));` },
+  // a type parameter bounded by EventEmitter, instantiated at the root type
+  { id: "root-generic", src: `${EE}\n${STALE}\nclass Bus extends EventEmitter { tag = 1; }
+const bus = new Bus(); bus.on('a', () => console.log('direct')); console.log(bus.emit(stale('a')));
+function attach<T extends EventEmitter>(r: T): void { r.on('error', (x: Error) => console.log('root handled', x.message)); }
+const rr: EventEmitter = bus; attach(rr); bus.emit('error', new Error('E1'));` },
+  // the same type parameter, and the same `?.` site, beside a family a computed name makes dynamic (develop answered
+  // Uncaught Error for both: these the next pass cannot keep static)
+  { id: "root-generic-computed", src: `${EE}\nclass Bus extends EventEmitter { tag = 1; }
+const bus = new Bus(); const n: string = ['a'][0]!; bus.on('a', () => console.log('direct')); console.log(bus.emit(n));
+function attach<T extends EventEmitter>(r: T): void { r.on('error', (x: Error) => console.log('root handled', x.message)); }
+const rr: EventEmitter = bus; attach(rr); bus.emit('error', new Error('E1'));` },
+  { id: "root-optional-computed", src: `${EE}\nclass Bus extends EventEmitter { tag = 1; }
+const bus = new Bus(); const r: EventEmitter | undefined = Math.random() < 2 ? bus : undefined; const n: string = ['a'][0]!;
+bus.on('a', () => console.log('direct')); console.log(bus.emit(n));
+r?.on('error', (x: Error) => console.log('root handled', x.message)); bus.emit('error', new Error('E1'));` },
+  // `this` in a method: the class's `this` type is its class, and only dynamic mode answers the name held
+  { id: "this-receiver", src: `${EE}\n${STALE}\nclass Bus extends EventEmitter { fire(n: 'a'): boolean { return this.emit(n, 1); } }
+const b = new Bus(); b.on('a', (x: number) => console.log('a', x)); b.on('b', (x: number) => console.log('b', x));
+console.log(b.fire(stale('a')), b.fire(stale('b')));` },
+  // listeners() through `?.` keeps the plain family static (decided before lowering; 17187a9d reached it by a second pass)
+  { id: "root-optional-listeners", src: `${EE}\n${STALE}\nconst e = new EventEmitter();
+const maybe: EventEmitter | undefined = Math.random() < 2 ? e : undefined;
+e.on('a', () => console.log('A')); e.emit(stale('a')); console.log(maybe?.listeners('a').length);` },
 ];
 
 /** The stop's line: "tsinter: unsupported: <what> (S162's argument text) [SC1090 at …main.ts:<line>]". */

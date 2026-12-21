@@ -15227,7 +15227,21 @@ really differs from the literal and the tier cannot give Node's answer:
    but the program holds another — SEMANTICS.md S162)". The stops: the
    event name ("an EventEmitter event name") of a stream-rooted family
    or of a family kept static as above. A name that holds its literal
-   never stops, so a program that ran before keeps running.
+   never stops, so a program that ran before keeps running. A name that
+   holds another value in a family that stays static now stops by name
+   where develop, which used the literal, sometimes printed Node's
+   output by luck (a stream's `prependListener(name, f)` whose listener
+   neither name ever fires).
+   Which family a receiver is of is read from its checker type, the
+   same for the family rule and the lowering (`events/receiver-family.ts`):
+   null and undefined removed (`?.`, `!`), aliases resolved, a type
+   parameter by its constraint, a class's `this` by its class, a union
+   by its arms (several families: the root type). A use the rule cannot place (a receiver typed `any`,
+   a member taken as a value) keeps every family static that only
+   unproven names would make dynamic. A root-typed `r?.on('error', f)`
+   beside a dynamic family therefore registers where that family's
+   `emit('error')` looks, also beside a family a computed name makes
+   dynamic, where develop answered `Uncaught Error`.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15257,5 +15271,8 @@ a class arrow field (dynamic mode takes them, and keeps them static
 beside an object literal's method that reads `this`), plain families
 kept static by `listeners()`/`rawListeners()`, with their stop, a
 JavaScript source's listener or `listeners()` keeping its family static
-and its arrow listener taking dynamic mode, and proven names compiling
-to the literal's bytes).
+and its arrow listener taking dynamic mode, root-typed receivers through
+`?.` on `| undefined` and on `| null` and through a type parameter,
+each also beside a computed-name family, `this` in a method,
+`listeners()` through `?.`, and proven
+names compiling to the literal's bytes).

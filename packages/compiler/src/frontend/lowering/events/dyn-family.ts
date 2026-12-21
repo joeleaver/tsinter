@@ -29,33 +29,51 @@
  * CANDIDATE for dynamic mode, not a forced one. A family that is dynamic
  * only through candidates must lower every use it has in dynamic mode,
  * and the rule decides that before lowering, from what the family does:
- * each of its sites (every emitter-API call whose receiver types to it,
- * in TypeScript and JavaScript sources alike, root-typed receivers
- * included once every family is dynamic) is judged by what dynamic mode
- * refuses there (dyn-refusals.ts): an emit override, listeners() /
- * rawListeners(), a spread or an argument count beyond Node's, a listener
- * that may read `this` on a plain emitter, a name not typed string, a
- * value whose type does not cross as a dynamic value. A site that would
- * refuse keeps the candidates that made its family dynamic static, and
- * the rule closes again until no judged site refuses (the candidates only
- * shrink, so it ends).
+ * each of its sites (every emitter-API call whose receiver is of the
+ * family, in TypeScript and JavaScript sources alike, root-typed
+ * receivers included once every family is dynamic) is judged by what
+ * dynamic mode refuses there (dyn-refusals.ts): an emit override,
+ * listeners() / rawListeners(), a spread or an argument count beyond
+ * Node's, a listener that may read `this` on a plain emitter, a name not
+ * typed string, a value whose type does not cross as a dynamic value. A
+ * site that would refuse keeps the candidates that made its family
+ * dynamic static, and the rule closes again until no judged site refuses
+ * (the candidates only shrink, so it ends).
+ *
+ * Which family a receiver is of, the rule and the lowering read through
+ * one function, from checker types alone (receiver-family.ts), so the
+ * rule, which runs where the lowering first asks for a family's mode,
+ * places `r?.on` (r: `EventEmitter | undefined`) and a receiver typed
+ * `T extends EventEmitter` at the root type wherever that is (typed by
+ * the lowering, they were the root inside the optional chain's guard or
+ * the instantiation, and missed outside). An emitter-API use the
+ * rule cannot place (a receiver typed `any`, a member taken as a value)
+ * keeps every candidate family static, and the lowering checks each call
+ * it takes against the family the rule placed it in (checkLoweredSite):
+ * a missed call costs a stop by name, never a wrong answer.
  *
  * What only the lowering knows is the type a value LOWERS to and the
  * refusals lowering a value in dynamic mode makes (a listener lowers
- * there without the static path's listener type); and a site whose
- * receiver the rule could not type is not judged. A refusal of either
- * kind names the candidates (noteStaticRetry), and the build lowers again
- * with them static (lower-entry.ts), whether or not the module built (a
- * JavaScript statement's refusal is a run-time stop, stmts/dispatch.ts).
+ * there without the static path's listener type). Such a refusal names
+ * the candidates (noteStaticRetry), and the build lowers again with them
+ * static (lower-entry.ts), whether or not the module built (a JavaScript
+ * statement's refusal is a run-time stop, stmts/dispatch.ts). Programs
+ * reach it (a listener `console.log`, `f.bind(null)`, a listener that
+ * logs a Uint8Array); each found refuses in the static pass too, so the
+ * pass keeps the static path's own diagnostics.
+ *
  * A static family's unproven names stop by name unless they hold their
  * literal (shared.ts eventNameGuard), so a program develop ran keeps
- * running. Forced families keep develop's verdicts. */
+ * running. Forced families keep develop's rule, over the sites placed
+ * here: develop missed `r?.on('error', f)` beside a family a computed
+ * name made dynamic, and its 'error' then never reached f. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { EMITTER_API_MEMBERS } from "../classes/builtin-bases.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { literalArgOf } from "../exprs/literal-arg.js";
-import { dynamicShapeRefusal, dynamicValueRefusalLikely } from "./dyn-refusals.js";
+import { dynamicShapeRefusal, dynamicValueRefusalLikely, nameIndependentMember } from "./dyn-refusals.js";
+import { emitterMemberAccess, emitterReceiverFamily, familyKey, streamRootedInfo } from "./receiver-family.js";
 import { emitterRooted, REGISTER_MEMBERS } from "./shared.js";
 
 interface DynModes {
@@ -73,6 +91,9 @@ interface EmitterDynModes {
   rootKey: string | null;
   /** The sites the rule judged, with their receiver's class. */
   judged: Map<ts.CallExpression, ClassInfo>;
+  /** Every emitter-API call the rule saw: its receiver's class, or null
+   * where the rule could not place it (emitterReceiverFamily). */
+  recorded: Map<ts.CallExpression, ClassInfo | null>;
 }
 
 /** An emitter-API call the rule saw, with its receiver's class. */
@@ -81,22 +102,6 @@ interface FamilySite {
   member: string;
   info: ClassInfo;
   key: string;
-}
-
-/** The topmost class below the runtime root on `info`'s chain (the root
- * itself for the root). */
-function emitterFamilyOf(info: ClassInfo): ClassInfo {
-  let c = info;
-  while (c.base !== null && !c.base.builtinEmitter) c = c.base;
-  return c;
-}
-
-/** A family's key: the same across a build's passes. */
-const familyKey = (info: ClassInfo): string => emitterFamilyOf(info).def.name;
-
-function streamRootedInfo(info: ClassInfo): boolean {
-  for (let c: ClassInfo | null = info; c; c = c.base) if (c.builtinStream !== undefined) return true;
-  return false;
 }
 
 /** The family rule's closure over the families with a non-literal name
@@ -115,36 +120,59 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
   let rootSite = false;
   let rootKey: string | null = null;
   const sites: FamilySite[] = [];
+  // An emitter-API use the rule cannot place in a family (its receiver
+  // may hold one the types do not name, or the member is taken as a
+  // value): every candidate family stays static, as a root-typed site's
+  // refusal would keep them. A use the rule misses then costs a stop by
+  // name, never a wrong answer (checkLoweredSite).
+  let unplaced = false;
+  const recorded = new Map<ts.CallExpression, ClassInfo | null>();
   for (const sf of L.program.getSourceFiles()) {
     if (sf.isDeclarationFile) continue;
     const walk = (node: ts.Node): void => {
       ts.forEachChild(node, walk);
-      if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
-      const member = node.expression.name.text;
-      if (!EMITTER_API_MEMBERS.has(member)) return;
-      let info: ClassInfo | undefined;
+      if (ts.isBindingElement(node)) {
+        // `const { on } = e`: a member taken as a value.
+        const key = node.propertyName ?? node.name;
+        if (key !== undefined && ts.isIdentifier(key) && EMITTER_API_MEMBERS.has(key.text) && ts.isObjectBindingPattern(node.parent) &&
+          emitterReceiverFamily(L, node.parent).kind !== "none") unplaced = true;
+        return;
+      }
+      const access = emitterMemberAccess(node);
+      if (access === null) return;
+      const { recv, member } = access;
+      const call = node.parent;
+      const fam = emitterReceiverFamily(L, recv);
+      if (fam.kind === "none") return;
+      if (!ts.isCallExpression(call) || call.expression !== node) {
+        unplaced = true; // `e.on.bind(e)`, `(e.on)(...)`: taken as a value
+        return;
+      }
+      if (fam.kind === "unknown") {
+        unplaced = true;
+        recorded.set(call, null);
+        return;
+      }
+      const info = fam.info;
       let name: "literal" | "unproven" | "computed" = "literal";
       try {
-        const recvT = L.mapTypeOf(L.typeOf(node.expression.expression));
-        if (recvT?.kind !== "object") return;
-        info = L.classes.get(recvT.className);
-        if (!info || !emitterRooted(L, info) || streamRootedInfo(info)) return;
-        // The class VALUE's statics are not instance sites.
-        if (L.checker.getConstructSignatures(L.typeOf(node.expression.expression)).length > 0) return;
-        const arg0 = node.arguments[0];
+        const arg0 = call.arguments[0];
         // An emit override's own forward (`super.emit(event, ...args)`,
         // event = the override's first parameter) is pinned per event by
         // the override's specialization — not a computed name.
         if (arg0 && (REGISTER_MEMBERS.has(member) || member === "off" || member === "removeListener" || member === "emit") &&
-          !isOverrideForwardName(L, node, arg0)) {
+          !isOverrideForwardName(L, call, arg0)) {
           const lit = literalArgOf(L, arg0);
           name = typeof lit.value !== "string" ? "computed" : lit.proven ? "literal" : "unproven";
         }
       } catch {
-        return; // checker trouble is the lowering's business
+        unplaced = true; // checker trouble: no proof which name it holds
+        recorded.set(call, null);
+        return;
       }
+      recorded.set(call, info);
       const key = familyKey(info);
-      sites.push({ call: node, member, info, key });
+      sites.push({ call, member, info, key });
       if (info.builtinEmitter) {
         rootSite = true;
         rootKey = key;
@@ -164,6 +192,7 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
   // refuses, until none does.
   const candidateKeys = new Set([...candidateFamilies].filter((k) => !forcedFamilies.has(k)));
   if (candidateRoot && !forcedRoot && rootKey !== null) candidateKeys.add(rootKey);
+  if (unplaced) candidateKeys.clear();
   const judged = new Map<ts.CallExpression, ClassInfo>();
   for (const s of sites) judged.set(s.call, s.info);
   const refused = new Map<FamilySite, boolean>();
@@ -187,7 +216,7 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
       for (const k of staticKeysFor(modes, s.key)) dropped = candidateKeys.delete(k) || dropped;
     }
     if (!dropped) {
-      const out: EmitterDynModes = { ...modes, judged };
+      const out: EmitterDynModes = { ...modes, judged, recorded };
       holder.emitterDynModes = out;
       return out;
     }
@@ -198,7 +227,7 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
 function familyModes(
   forcedFamilies: Set<string>, candidateFamilies: Set<string>, forcedRoot: boolean, rootSite: boolean,
   forced: DynModes, candidates: Set<string>, rootKey: string | null,
-): Omit<EmitterDynModes, "judged"> {
+): Omit<EmitterDynModes, "judged" | "recorded"> {
   const families = new Set([...forcedFamilies, ...[...candidateFamilies].filter((k) => candidates.has(k))]);
   const candidateRoot = rootKey !== null && candidates.has(rootKey);
   return { dyn: closeModes(families, forcedRoot || candidateRoot, rootSite), forced, candidates: new Set(candidates), rootKey };
@@ -207,7 +236,7 @@ function familyModes(
 /** The candidacies a refusing use of family `key` (dynamic, not forced)
  * keeps static: the family's own, and whichever candidacy put every
  * family in dynamic mode through the root type. */
-function staticKeysFor(modes: Omit<EmitterDynModes, "judged">, key: string): string[] {
+function staticKeysFor(modes: Omit<EmitterDynModes, "judged" | "recorded">, key: string): string[] {
   const out: string[] = [];
   if (modes.candidates.has(key)) out.push(key);
   if (modes.dyn.all && !modes.forced.all) {
@@ -245,9 +274,40 @@ export function isDynamicEmitter(L: Lowerer, info: ClassInfo | undefined | null)
   return inModes(emitterDynModes(L).dyn, familyKey(info));
 }
 
-/** Did the family rule judge `call`, with `info` its receiver's class? */
+/** Did the family rule judge `call` as dynamic mode lowers it with
+ * `info` its receiver's class: with that class, or with the root (whose
+ * judgment refuses whatever any family's would: dyn-refusals.ts)? */
 export function judgedDynamicSite(L: Lowerer, call: ts.CallExpression, info: ClassInfo): boolean {
-  return emitterDynModes(L).judged.get(call) === info;
+  const j = emitterDynModes(L).judged.get(call);
+  return j === info || j?.builtinEmitter === true;
+}
+
+/** The lowering's half of the shared receiver rule (receiver-family.ts):
+ * `call`, an emitter-API call the lowering takes with `info` its
+ * receiver's class, must be one the family rule placed in `info`'s family
+ * or at the root type. A call it missed (the lowering types a receiver
+ * where the checker could not: a binding the lowering resolves, a
+ * narrowing it checks) keeps every candidate family static in the next
+ * pass; with none taken, a root-typed call while some family but not
+ * every one is dynamic would reach a table that family's objects do not
+ * use, so it stops by name at compile time. */
+export function checkLoweredSite(L: Lowerer, call: ts.CallExpression, member: string, info: ClassInfo): void {
+  if (nameIndependentMember(member)) return;
+  const modes = emitterDynModes(L);
+  const r = modes.recorded.get(call);
+  if (r && (r.builtinEmitter === true || familyKey(r) === familyKey(info))) return;
+  if (modes.candidates.size > 0) {
+    for (const k of modes.candidates) L.emitterStaticRetry.add(k);
+    return;
+  }
+  if (info.builtinEmitter === true && !modes.dyn.all && modes.dyn.families.size > 0) {
+    L.unsupported(
+      "SC1090",
+      call,
+      `'${member}' through an 'EventEmitter'-typed receiver whose type the emitter family rule could not read, while another emitter class family uses dynamic event names`,
+      "type the receiver by its own class, or as the plain 'EventEmitter' it holds",
+    );
+  }
 }
 
 /** A dynamic-mode site of `info` refused where the family rule could not

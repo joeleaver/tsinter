@@ -9,7 +9,7 @@ import { locOf } from "../../program.js";
 import { arrayOf, BOOL, DYN, F64, IrExpr, IrType, STRING, VOID } from "../../../ir/nodes.js";
 import { streamForcedTuple, streamSidesOf } from "../stream/shared.js";
 import { lowerDynamicEmitterCall } from "./dynamic.js";
-import { isDynamicEmitter } from "./dyn-family.js";
+import { checkLoweredSite, isDynamicEmitter } from "./dyn-family.js";
 import { emitOverrideComparable, emitDispatchExpr } from "./emit-overrides.js";
 import { noteListener } from "../thenables/dropped-arguments.js";
 import { dynListenerFlavor, lowerDynListenerCall, lowerListenerArg } from "./listeners.js";
@@ -128,6 +128,9 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
       "instance emitters lower this member; the class-value statics have no lowering yet",
     );
   }
+  // The family rule placed this call where the lowering takes it, or the
+  // next pass keeps the candidates static (receiver-family.ts).
+  checkLoweredSite(L, call, member, info);
   if (isDynamicEmitter(L, info)) {
     const dynamic = lowerDynamicEmitterCall(L, call, member, info, lowerReceiver, loc);
     if (dynamic !== null) return dynamic;
