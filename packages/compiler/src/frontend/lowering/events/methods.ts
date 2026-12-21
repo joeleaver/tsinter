@@ -12,7 +12,9 @@ import { isDynamicEmitter, lowerDynamicEmitterCall } from "./dynamic.js";
 import { emitOverrideComparable, emitDispatchExpr } from "./emit-overrides.js";
 import { noteListener } from "../thenables/dropped-arguments.js";
 import { dynListenerFlavor, lowerDynListenerCall, lowerListenerArg } from "./listeners.js";
-import { REGISTER_MEMBERS, META_EVENTS, emitterEvents, eventNameOf, strLit, boolLit, tupleOf } from "./shared.js";
+import {
+  REGISTER_MEMBERS, META_EVENTS, emitterEvents, eventNameGuard, eventNameOf, guardedEmitterCall, strLit, boolLit, tupleOf,
+} from "./shared.js";
 
 /** `recv.<member>(...)` over an emitter-rooted receiver — the whole
  * EventEmitter method surface. Returns null only for members this spoke
@@ -139,7 +141,7 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     if (args.length < 2 || !extrasPure) {
       L.noLowering(`${member} with ${args.length} arguments`, call, "the supported form is (eventName, listener)");
     }
-    const name = eventNameOf(L, member, args[0]!);
+    const { name, proven } = eventNameOf(L, member, args[0]!);
     const registering = REGISTER_MEMBERS.has(member);
     // The runtime fires the meta events INTERNALLY (scr_ee_emit_meta —
     // Node calls this.emit, which would dispatch through an emit
@@ -157,6 +159,8 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
       }
     }
     const receiver = lowerReceiver();
+    const guard = eventNameGuard(L, args[0]!, name, proven);
+    const guarded = (e: IrExpr): IrExpr => guardedEmitterCall(L, guard, e, call);
     const once = member === "once" || member === "prependOnceListener";
     const prepend = member === "prependListener" || member === "prependOnceListener";
     // Stream 'data' rides its own two-slot payload ABI (bytes + string —
@@ -167,9 +171,9 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     if (name === "data" && (sides === "r" || sides === "rw")) {
       const dynFlavor = dynListenerFlavor(L, args[1]!);
       if (dynFlavor !== null) {
-        return lowerDynListenerCall(
+        return guarded(lowerDynListenerCall(
           L, member, name, [DYN], receiver, args[1]!, dynFlavor, registering, once, prepend, loc, true,
-        );
+        ));
       }
       const cb = L.lowerExpr(args[1]!);
       if (cb.type.kind !== "func") {
@@ -191,21 +195,21 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
         );
       }
       if (!registering) {
-        return {
+        return guarded({
           kind: "libCall",
           fn: "emitter.off",
           args: [receiver, strLit(name, loc), cb],
           type: receiver.type,
           loc,
-        };
+        });
       }
-      return {
+      return guarded({
         kind: "libCall",
         fn: "emitter.onData",
         args: [receiver, strLit(name, loc), cb, boolLit(once, loc), boolLit(prepend, loc)],
         type: receiver.type,
         loc,
-      };
+      });
     }
     // Stream-rooted receivers consult the per-base FORCED tuples first
     // (runtime-emitted 'end'/'pipe'/... payloads); the dyn-listener check
@@ -213,12 +217,12 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     const tuple = streamForcedTuple(L, info, name) ?? tupleOf(L, table, name, call);
     const dynFlavor = dynListenerFlavor(L, args[1]!);
     if (dynFlavor !== null) {
-      return lowerDynListenerCall(
+      return guarded(lowerDynListenerCall(
         L, member, name, tuple, receiver, args[1]!, dynFlavor, registering, once, prepend, loc, false,
-      );
+      ));
     }
     const cb = lowerListenerArg(L, member, name, args[1]!, tuple);
-    return {
+    return guarded({
       kind: "libCall",
       fn: registering ? "emitter.on" : "emitter.off",
       args: registering
@@ -226,15 +230,17 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
         : [receiver, strLit(name, loc), cb],
       type: receiver.type,
       loc,
-    };
+    });
   }
 
   if (member === "emit") {
     if (args.length === 0) {
       L.noLowering("emit without an event name", call);
     }
-    const name = eventNameOf(L, member, args[0]!);
+    const { name, proven } = eventNameOf(L, member, args[0]!);
     const receiver = lowerReceiver();
+    const guard = eventNameGuard(L, args[0]!, name, proven);
+    const guarded = (e: IrExpr): IrExpr => guardedEmitterCall(L, guard, e, call);
     if (name === "error") {
       // The special event: exactly one %Error-rooted payload; no listener
       // means the runtime THROWS it (emitter.emitError, may-throw).
@@ -260,10 +266,10 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
           "the supported payload is an Error-hierarchy instance",
         );
       }
-      return emitDispatchExpr(
+      return guarded(emitDispatchExpr(
         L, info, name, [{ kind: "object", className: "%Error" }],
         receiver, [L.upcastTo(err, "%Error")], superRecv?.cls, loc,
-      );
+      ));
     }
     // Stream 'data' rides the two-slot payload ABI: a user emit fills
     // the chunk's slot (bytes or string), NULLs the other.
@@ -276,13 +282,13 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
       if (!(chunk.type.kind === "bytes" && chunk.type.elem === "u8") && chunk.type.kind !== "string") {
         L.noLowering(`emit('data') with a '${L.fmt(chunk.type)}' chunk`, args[1]!, "chunks are Buffers or strings");
       }
-      return {
+      return guarded({
         kind: "libCall",
         fn: "emitter.emitData",
         args: [receiver, strLit(name, loc), chunk],
         type: BOOL,
         loc,
-      };
+      });
     }
     const tuple = streamForcedTuple(L, info, name) ?? tupleOf(L, table, name, call);
     if (args.length - 1 !== tuple.length) {
@@ -293,7 +299,7 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
       );
     }
     const payload = args.slice(1).map((a, i) => L.lowerExprExpecting(a, tuple[i]));
-    return emitDispatchExpr(L, info, name, tuple, receiver, payload, superRecv?.cls, loc);
+    return guarded(emitDispatchExpr(L, info, name, tuple, receiver, payload, superRecv?.cls, loc));
   }
 
   // The pure-introspection members take ANY string-typed name — no tuple
@@ -352,7 +358,7 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     if (args.length !== 1) {
       L.noLowering(`${member} with ${args.length} arguments`, call, "the supported form is (eventName)");
     }
-    const name = eventNameOf(L, member, args[0]!);
+    const { name, proven } = eventNameOf(L, member, args[0]!);
     const sig = table.get(name);
     if (sig?.dynListener) {
       // A dyn-adapted registration means the runtime bucket can hold
@@ -365,13 +371,13 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     }
     const tuple = tupleOf(L, table, name, call);
     const receiver = lowerReceiver();
-    return {
+    return guardedEmitterCall(L, eventNameGuard(L, args[0]!, name, proven), {
       kind: "libCall",
       fn: "emitter.listeners",
       args: [receiver, strLit(name, loc)],
       type: arrayOf({ kind: "func", params: tuple, ret: { kind: "void" } }),
       loc,
-    };
+    }, call);
   }
 
   if (member === "eventNames") {

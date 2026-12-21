@@ -23,6 +23,7 @@ import {
   VOID,
 } from "../../../ir/nodes.js";
 import { emitOverrideComparable } from "./emit-overrides.js";
+import { literalArgOf } from "../exprs/literal-arg.js";
 import { emitterRooted, REGISTER_MEMBERS, strLit, boolLit } from "./shared.js";
 
 /* ── dynamic-mode emitters (computed event names) ─────────────────────
@@ -93,8 +94,15 @@ function emitterDynModes(L: Lowerer): EmitterDynModes {
         if (arg0 && (REGISTER_MEMBERS.has(member) || member === "off" || member === "removeListener" || member === "emit")) {
           // An emit override's own forward (`super.emit(event, ...args)`,
           // event = the override's first parameter) is pinned per event by
-          // the override's specialization — not a computed name.
-          nameIsLiteral = L.typeOf(arg0).isStringLiteralType() || isOverrideForwardName(L, node, arg0);
+          // the override's specialization — not a computed name. A name
+          // whose literal TYPE the text does not prove may hold another
+          // (S162 item 8): it is a computed name, but where an emit
+          // override pins the family per name (dynamic mode refuses
+          // those), the site keeps the static path and stops by name
+          // unless it holds the literal (eventNameGuard).
+          const lit = literalArgOf(L, arg0);
+          nameIsLiteral = (typeof lit.value === "string" && (lit.proven || emitOverrideComparable(info) !== null)) ||
+            isOverrideForwardName(L, node, arg0);
         }
       } catch {
         return; // checker trouble is the lowering's business
@@ -136,6 +144,46 @@ export function isDynamicEmitter(L: Lowerer, info: ClassInfo | undefined | null)
   if (!info || !emitterRooted(L, info) || streamRootedInfo(info)) return false;
   const modes = emitterDynModes(L);
   return modes.all || modes.families.has(emitterFamilyOf(info));
+}
+
+/** Is `info` the runtime root, a plain `new EventEmitter()` (no class
+ * view, so no dynamic value to be a listener's `this`)? */
+const rootEmitter = (L: Lowerer, info: ClassInfo): boolean => info.builtinEmitter === true;
+
+/** Can the listener `node` never observe its `this`? An arrow function,
+ * a function expression or declaration (through a `const` or a name)
+ * whose body reads no `this` of its own. Anything else may. */
+function listenerIgnoresThis(L: Lowerer, node: ts.Expression, depth = 0): boolean {
+  if (depth > 8) return false;
+  while (ts.isParenthesizedExpression(node)) node = node.expression;
+  if (ts.isArrowFunction(node)) return true;
+  if (ts.isFunctionExpression(node)) return !readsOwnThis(node);
+  if (!ts.isIdentifier(node)) return false;
+  const sym = L.resolveValueSymbol(node);
+  const decls = sym ? L.checker.declarationsOf(sym) : [];
+  const decl = decls.length === 1 ? decls[0]! : null;
+  if (decl !== null && ts.isFunctionDeclaration(decl)) return !readsOwnThis(decl);
+  if (decl === null || !ts.isVariableDeclaration(decl) || !decl.initializer || !ts.isVariableDeclarationList(decl.parent) ||
+    (decl.parent.flags & ts.NodeFlags.Const) === 0) return false;
+  return listenerIgnoresThis(L, decl.initializer, depth + 1);
+}
+
+/** Does the function `fn` read its own `this` (in its body or its
+ * arrows; not in nested functions or classes, which have their own)? */
+function readsOwnThis(fn: ts.FunctionLikeDeclaration): boolean {
+  let found = false;
+  const visit = (n: ts.Node): void => {
+    if (found) return;
+    if (n.kind === ts.SyntaxKind.ThisKeyword) {
+      found = true;
+      return;
+    }
+    if ((ts.isFunctionLike(n) && !ts.isArrowFunction(n)) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return;
+    n.forEachChild(visit);
+  };
+  fn.parameters.forEach(visit);
+  if (fn.body) visit(fn.body);
+  return found;
 }
 
 /** A run-time fence statement (SC1090). */
@@ -231,6 +279,15 @@ export function lowerDynamicEmitterCall(
     if (args.length < 2 || !extrasPure) {
       L.noLowering(`${member} with ${args.length} arguments`, call, "the supported form is (eventName, listener)");
     }
+    const registering = REGISTER_MEMBERS.has(member);
+    const selfless = rootEmitter(L, info);
+    if (registering && selfless && !listenerIgnoresThis(L, args[1]!)) {
+      L.noLowering(
+        `'${member}' on a plain EventEmitter with dynamic event names and a listener that may read 'this'`,
+        args[1]!,
+        "a plain EventEmitter has no dynamic value to be such a listener's 'this' — an arrow function, or a function that does not read 'this', registers",
+      );
+    }
     const receiver = lowerReceiver();
     const name = emitterNameExpr(L, member, args[0]!);
     const cbRaw = L.lowerExpr(args[1]!);
@@ -242,7 +299,6 @@ export function lowerDynamicEmitterCall(
         "a listener of an emitter with dynamic event names crosses as a dynamic value; this type does not",
       );
     }
-    const registering = REGISTER_MEMBERS.has(member);
     const recvT = receiver.type;
     const key = `${registering ? "emitter.onGen" : "emitter.offGen"}:${typeKey(recvT)}`;
     let helper = L.arrHofHelpers.get(key);
@@ -266,8 +322,10 @@ export function lowerDynamicEmitterCall(
       ];
       if (registering) {
         // `this` inside the listener: the emitter as a dynamic value (a
-        // class view), or undefined where the class has none.
-        const self = emitterToDyn(L, call, ref("r.0", recvT)) ??
+        // class view), or undefined where the class has none (a plain
+        // EventEmitter: its sites register only listeners that never
+        // read it, above).
+        const self = (selfless ? null : emitterToDyn(L, call, ref("r.0", recvT))) ??
           { kind: "dynFrom", value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: DYN, loc };
         body.push({
           kind: "return",

@@ -46,7 +46,9 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { dynFallbackType } from "../binding-types.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { BOOL, IrExpr, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { argGuard, literalArgOf, type ArgGuard } from "../exprs/literal-arg.js";
+import { droppableStatic } from "../exprs/operands.js";
 import { streamForcedTuple } from "../stream/shared.js";
 import { isDynamicEmitter } from "./dynamic.js";
 
@@ -222,17 +224,54 @@ export function emitterEvents(L: Lowerer): Map<string, EventSig> {
   return table;
 }
 
-/** The compile-time event name of the first argument, or a pointed fence
- * (string-literal TYPE, so const bindings and literal unions of one
- * member count — the staticHeaderKeyOf stance). */
-export function eventNameOf(L: Lowerer, member: string, arg: ts.Expression): string {
-  const t = L.typeOf(arg);
-  if (t.isStringLiteralType()) return t.value;
+/** The compile-time event name of the first argument (its string-literal
+ * TYPE: const bindings and literal unions of one member count), or a
+ * pointed fence. `proven` is false where the program text does not prove
+ * the argument holds that name (S162 item 8): only the families the
+ * family rule keeps static reach here so (stream-rooted ones, and those an
+ * emit override pins per name, dynamic.ts), and their sites stop by name
+ * unless it does (eventNameGuard). */
+export function eventNameOf(L: Lowerer, member: string, arg: ts.Expression): { name: string; proven: boolean } {
+  const lit = literalArgOf(L, arg);
+  if (typeof lit.value === "string") return { name: lit.value, proven: lit.proven };
   L.noLowering(
     `${member} with a non-literal event name`,
     arg,
     "event names must be compile-time string literals (each event's argument tuple is unified statically; symbol names have no lowering)",
   );
+}
+
+/** The guard of an unproven event name (eventNameOf), lowered where it
+ * sits: after the receiver. Null where the name is proven. */
+export const eventNameGuard = (L: Lowerer, arg: ts.Expression, name: string, proven: boolean): ArgGuard | null =>
+  proven ? null : argGuard(L, arg, [name], "an EventEmitter event name");
+
+/** `call`, an emitter site's call (the receiver its first argument), with
+ * an unproven name's guard: the receiver, the name, then every later
+ * argument evaluated once in source order, then the check, then the call
+ * on what they evaluated. `call` itself where there is no guard. */
+export function guardedEmitterCall(L: Lowerer, guard: ArgGuard | null, call: IrExpr, at: ts.Node): IrExpr {
+  if (guard === null) return call;
+  if (call.kind !== "libCall" && call.kind !== "call" && call.kind !== "virtualCall") {
+    L.noLowering("an EventEmitter call whose event name the program text does not prove", at, "the name is checked before a direct call only");
+  }
+  const loc = call.loc;
+  const stmts: IrStmt[] = [];
+  const args = call.args.map((a, i): IrExpr => {
+    let out = a;
+    if (isUnitType(a.type)) {
+      if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
+      out = { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
+    } else if (!droppableStatic(a)) {
+      const t = L.declareHiddenLocal("%eva", a.type);
+      stmts.push({ kind: "varDecl", localId: t.id, init: a, loc });
+      out = { kind: "varRef", localId: t.id, type: a.type, loc };
+    }
+    if (i === 0) stmts.push(...guard.bind);
+    return out;
+  });
+  stmts.push(...guard.check);
+  return { kind: "seqExpr", stmts, result: { ...call, args }, type: call.type, loc };
 }
 
 export const strLit = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });

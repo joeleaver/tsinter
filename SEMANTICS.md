@@ -15193,7 +15193,31 @@ really differs from the literal and the tier cannot give Node's answer:
    class's members, the rest's keys and the function's members are fixed
    at that name;
 7. `in` with a key that is not the literal, on a receiver that is not a
-   plain record, an index-signature record or a dynamic value.
+   plain record, an index-signature record or a dynamic value;
+8. a library event name or option argument whose type names one literal
+   the lowering is built around, when the argument holds another value
+   the lowering does not treat the same (GH #722). Such an argument is
+   proven as a key is (`literalArgOf` in `exprs/literal-arg.ts`; a
+   boolean by `provenBoolean`: the keyword, or a `const` of a proven
+   one, through the same casts); a proven one compiles to the same code
+   and bytes as before. An unproven one is evaluated once, where it
+   sits (after the receiver, before later arguments), and where the
+   lowering can take the real value it does: an EventEmitter family
+   (a user class family, or the plain `EventEmitter` objects) with an
+   unproven event name at any `on`/`once`/`prepend…`/`off`/
+   `removeListener`/`emit` site goes to the dynamic mode a computed
+   name gives it, whose table is keyed by the name the program holds
+   (a plain `EventEmitter` there takes only listeners that never read
+   `this`, which has no dynamic value: any other refuses by name at
+   compile time). Elsewhere every later argument is evaluated too, and
+   the program stops by name before the call unless the value is one
+   the site lowers as it lowers the literal, with the text "… whose
+   value is not '<literal>' (the argument's type names one value, but
+   the program holds another — SEMANTICS.md S162)". The stops: the
+   event name ("an EventEmitter event name") of a stream-rooted family
+   or of a family an emit override pins per name (dynamic mode takes
+   neither; the plain `EventEmitter`'s sites stop so too while the
+   program has an emit override class).
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15213,4 +15237,10 @@ line after an earlier read through the same helper, `K` named by a
 shorthand property, answers that would enter `unknown` as a copy,
 `f(JSON.parse(text))` into a typed parameter, and proven keys compiling
 to the plain field read's bytes), on both lanes with the narrowing
-overlay off and on.
+overlay off and on. Item 8: `packages/compiler/test/wasm-s162-event-names.test.ts`
+(GH #722's program, stale names at `on`, `once`, `prependListener`,
+`off`, `removeListener`, `emit` and `listenerCount`, a subclass family
+turning dynamic beside a static one, names read from a property and a
+`let`, the stops of stream and emit-override families with their
+evaluation order, the `this`-reading listener's refusal, and proven
+names compiling to the literal's bytes).
