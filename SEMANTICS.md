@@ -8331,8 +8331,11 @@ into a place that keeps the result (a `void | Promise<void>` or `undefined | Pro
 keeps void results in, or a void field or element a promise may adopt from). That covers a tuple's rest
 elements, and a tuple or record seen through a wider type (`(number | void)[]`, `{ r: void | number }`,
 also narrowed in a branch), even where no `then` is ever added. In a program that drops no such result,
-every such value is undefined, and nothing is refused: `function h(): void {} const q = h() as undefined`
-builds and prints `undefined`, and so does `undefined as void as undefined` anywhere. Not covered, and
+tsinter reads every such value as undefined, and nothing is refused: `function h(): void {} const q = h() as undefined`
+builds and prints `undefined`, and so does `undefined as void as undefined` anywhere. A void function that returns a primitive or a
+plain object rather than a promise is read as undefined too, with or without a cast, where Node gives
+the returned value (`const g2: () => void = () => 5; console.log(g2() as undefined)` prints `undefined`
+where Node prints `5`); that is #686, outside this guard. Not covered, and
 able to give a wrong answer (#806, https://github.com/joeleaver/tsinter/issues/806): a narrowed read
 through a string-key index (`o['r']`, `o[k]`), whose declared type the guard does not look up, and a cast
 of a whole object, array or tuple holding the result (`{ r: g() } as { r: undefined }`,
