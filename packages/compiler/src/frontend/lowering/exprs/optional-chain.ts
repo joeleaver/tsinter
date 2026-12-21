@@ -172,16 +172,24 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     // The node CARRYING the ?. token and the receiver expression it guards.
     let dotNode: ts.Node;
     let recvNode: ts.Expression;
-    if (ts.isCallExpression(expr) && expr.questionDotToken) {
+    // A call whose callee is a member step carrying its own token — `a?.m()`,
+    // `a?.[k]()`, and `a?.m?.()` before its callee's guard — is that step's
+    // chain: a nullish `a` skips the key, the call and its arguments, and
+    // past the guard the call lowers as the plain method call over the
+    // bound `a` (its `this`). `a?.m?.()` re-enters below as `f?.()` with
+    // the callee's token handled.
+    const callee = ts.isCallExpression(expr) ? expr.expression : undefined;
+    if (
+      callee !== undefined &&
+      (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
+      callee.questionDotToken &&
+      !L.chainHandled.has(callee)
+    ) {
+      dotNode = callee; // a?.m() / a?.[k]() / a?.m?.()
+      recvNode = callee.expression;
+    } else if (ts.isCallExpression(expr) && expr.questionDotToken) {
       dotNode = expr; // f?.()
       recvNode = expr.expression;
-    } else if (
-      ts.isCallExpression(expr) &&
-      ts.isPropertyAccessExpression(expr.expression) &&
-      expr.expression.questionDotToken
-    ) {
-      dotNode = expr.expression; // a?.m()
-      recvNode = expr.expression.expression;
     } else if (
       (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) &&
       expr.questionDotToken
@@ -296,11 +304,13 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
         // `a` and short-circuits a nullish member — exactly the engine's
         // own `o.name?.()` (optCallMethod: the RECEIVER is `a`, evaluated
         // once through the chain; a nullish `a` itself short-circuits
-        // earlier like any optional chain). Computed members keep a fence.
+        // earlier like any optional chain; `a?.m?.()` binds `a` first, so
+        // its member step arrives here handled). Computed members keep a
+        // fence.
         if (ts.isPropertyAccessExpression(recvNode) || ts.isElementAccessExpression(recvNode)) {
           if (
             ts.isPropertyAccessExpression(recvNode) &&
-            !recvNode.questionDotToken
+            (!recvNode.questionDotToken || L.chainHandled.has(recvNode))
           ) {
             const obj = L.lowerExpr(recvNode.expression);
             if (obj.type.kind !== "jsval") L.badType(recvNode.expression, L.typeOf(recvNode.expression));

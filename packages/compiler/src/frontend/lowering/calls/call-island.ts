@@ -206,7 +206,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     // the read, and the backend keeps it for the call. Only the bare
     // keyed reads carry it (the validator checks the shape); `a?.[k]()`
     // and `a[k]?.()` keep their own lowerings.
-    const recvThis = elementCallBindsThis(expr, callee);
+    const recvThis = elementCallBindsThis(expr, callee, L.chainHandled);
     // A checker-`any` callee that LOWERED checked-dynamic (a dyn member
     // chain's stored function): the checked-dynamic tree's own call — dynCall reads and
     // calls the stored member with Node's is-not-a-function TypeError
