@@ -7,7 +7,7 @@ import { lowerForOfGenerator } from "../lower-generators.js";
 import { classGenIteratorOf, classGenIteratorOpenCall, genIterableOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { v8ForOfMessage } from "../calls/v8-spelling.js";
+import { v8ForOfMessage } from "../calls/call-printer.js";
 import { lowerArraySource } from "../isarray-narrowing.js";
 import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from "../containers/for-of-iters.js";
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";

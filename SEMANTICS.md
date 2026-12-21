@@ -1440,12 +1440,12 @@ Node's catchable `TypeError: Cannot convert a Symbol value to a string`
 (`wasm-symbol-u1.test.ts` B-ii row5, corpus 3204). **Tested by:**
 `packages/compiler/test/wasm-symbol-keys.test.ts` (SYMK-*, both lanes).
 
-## S017 — `for...of` or an object pattern over a source the lowering does not print stops by name *(inherited, narrowed by GH #734)*
+## S017 — `for...of`, an object pattern or an array spread over a source the lowering does not print stops by name *(inherited, narrowed by GH #734 and GH #790)*
 
 V8's not-iterable TypeError names the source expression whenever it can
-render one, and since GH #734 the lowering renders it the way V8's
-CallPrinter does (`v8ForOfMessage` / `v8SourceSpelling` in
-`calls/v8-spelling.ts`) for every head it can print: identifiers, dotted,
+render one, and the lowering renders it the way V8's CallPrinter does
+(`v8ForOfMessage` / `v8ArraySpreadMessage` / `v8Source` in
+`calls/call-printer.ts`) for every head it can print: identifiers, dotted,
 computed and optional chains (`arr[0]`, `o[k]`, `o['p']` as `o.p`,
 `o["a\"b"]` as `o.a"b`, `o[0x10]` as `o[16]`), keys and operands as V8's
 parser folds them (`calls/v8-fold.ts`: `o[1 + 2]` as `o[3]`, `o[~1]` as
@@ -1458,18 +1458,22 @@ with a call inside it as `(...)`: `o?.f().g()` as "o?.f(...).g …"), `new`, arr
 and object literals (`{ q: n5 }.q` as `{(intermediate value)}.q`),
 assignments as their target (`(x = n5)` as `x`), conditionals and logical
 operators. Where V8 describes the value instead (an optional chain as the
-whole head), the description names the nullish value it holds
+whole for-of head), the description names the nullish value it holds
 ("undefined …", "object null …"). The same printer spells an object
 pattern's source ("Cannot destructure property 'a' of 'SRC' as it is
-undefined."), on dynamic values, typed slots and values an array
-predicate narrowed alike. What remains is a head it does not print — a
-string literal holding a lone surrogate, JSX. Such a head never takes
-another text, and runs as in Node wherever no error is due: a dynamic
-for...of over it walks an iterable value as any other head does and
-stops by name at run time (SC1090) where the value is not iterable, a
-typed head meets the backend's named fence where the value is undefined,
-and an object pattern over it stops by name (SC1031) where the value is
-nullish.
+undefined.") and, since GH #790, an array spread's ("[...o?.f]" says
+"(intermediate value) is not iterable", `[...(a || b)]` "(a || b) is not
+iterable", `[...o.g()]` "o.g is not a function or its return value is not
+iterable"), on dynamic values, typed slots and values an array predicate
+narrowed alike. What remains is a source it does not print — a string
+literal holding a lone surrogate, JSX. Such a source never takes another
+text. A dynamic for...of over it walks an iterable value as any other
+head does and stops by name at run time (SC1090) where the value is not
+iterable, a typed head meets the backend's named fence where the value is
+undefined, and an object pattern over it stops by name (SC1031) where the
+value is nullish; an array spread over it refuses the build by name
+(SC1090, naming this entry), as the spread's text is packed at compile
+time.
 DESTRUCTURING by an ARRAY pattern is unaffected — V8 itself falls back to the kind wording for any
 member access there (`const [z] = arr[0]` says "number 5 is not iterable
 …" in Node too). Everything else about the message is byte-exact, the
@@ -1478,79 +1482,52 @@ kind wording included: "undefined", "object null", "boolean true",
 **Rationale:** inherited — the spelling is a compile-time string the
 lowering passes to the runtime's pack helper; a printer that answers null
 for a shape it does not reproduce never guesses, and a null spelling
-stops by name, only where Node throws, rather than fall back to a text
-Node would not print. Widening it further means teaching the printer the remaining
-shapes. **Tested by:** the wasm emitter unit test,
-which pins the diverging shapes beside the ones that agree, and
-`wasm-v8-source-spelling.test.ts`, which holds the printed shapes to Node
-on both lanes. No corpus program can pin the divergence — one whose
-output observed it would fail the differential on every lane by
-construction.
+stops by name rather than fall back to a text Node would not print.
+Widening it further means teaching the printer the remaining shapes.
+**Tested by:** `wasm-v8-source-spelling.test.ts` and
+`wasm-call-printer.test.ts` (the array-spread rows and the refusal), which
+hold the printed shapes to Node on both lanes. No corpus program can pin
+the divergence — one whose output observed it would fail the differential
+on every lane by construction.
 
-**See also S018**, the same lowering habit at the call site: a spelling
-where one is cheap to lift from the source, a fixed fallback otherwise.
-The two entries differ in which shapes fall back and in what the
-fallback says, but they have one cause and one fix — the V8 printer in
-`calls/v8-spelling.ts`, which now spells this entry's sources, would close
-S018 too if the call site used it.
+**See also S018**, the same printer at the call site.
 
-## S018 — `<x> is not a function` names the callee's SOURCE TEXT, not V8's re-rendering *(inherited)*
+## S018 — `<x> is not a function` over a callee the lowering does not print stops by name *(inherited, narrowed by GH #790)*
 
-Calling a checked-dynamic value that is not a function throws Node's
-catchable TypeError, and the name in it is a compile-time string the
-lowering threads through: the identifier's text for a bare identifier,
-`getText()` for a property or element access, and the literal word
-"value" for every other callee shape. Parentheses and TypeScript's
-wrappers around the callee (`as`, `satisfies`, `!`, `<T>`) are stripped
-first, as V8 strips parentheses, so `(g)(1)` and `(g as any)(1)` say
-"g is not a function" as in Node; the same holds for `new` and a tagged
-template whose callee is a bare identifier (`v8CallSpelling`, since unit
-N3; it said "value" for any
-parenthesized callee before). V8 instead re-renders the callee from its
-own AST, so the two part company where the source text and V8's rendering
-differ:
-- a dotted chain written with spaces keeps them when it is parenthesized,
-  wrapped or the callee of `new`: `(o . a . b)(1)`, `(o . a . b as any)(1)`
-  and `new o . a . b()` say "o.a.b" there and "o . a . b" here (a direct
-  call agrees, since #760: `o . a . b (1)` says "o.a.b" and `o?. a . b (1)`
-  says "o?.a.b" in both);
-- a wrapper inside a member chain keeps its source: `((x as any).m)()` says
-  "x.m" there and "(x as any).m" here;
-- a tagged template's tag that is a member chain, and a literal-key callee
-  written with spaces, name only the last key: `` o.a.b`x` `` and
-  `o . a ["b"](1)` say "o.a.b" there and "b" here;
-- a callee with no referenceable spelling at all, such as `(c ? g : g)(1)`,
-  says "(intermediate value)(intermediate value)(intermediate value)" there
-  and "value" here.
-
-The shapes that AGREE are the common ones: a bare identifier, a
-parenthesized or wrapped one, a directly called dotted chain, a computed access with a variable key
-(`o[k]`), an element index (`o.arr[0]`), and — since board #243 made a
-literal-key callee a method call — a callee ending in a literal key
-(`o["f"]()` says "o.f" and `o["list"][0]()` says "o.list[0]", V8's
-re-rendering of the whole callee; they said `o["f"]` and `o["list"][0]`
-before). A literal-key call with SPREAD arguments (`o["f"](...xs)`) agrees too ("o.f"). Argument EVALUATION order
-is unaffected and exact — arguments run, in source order, before the
-callability test, so their side effects appear in Node's order on every
-lane. A callee CAST to a function type never reaches this message at all: `(g as F)(1)`
-validates `g` against `F` first and raises S009's "expected function at
-$, got number" instead, which is a different divergence with a different
+Calling a checked-dynamic value (or a typed function slot holding
+undefined) that is not a function throws Node's catchable TypeError, and
+the name in it is a compile-time string the lowering prints the way V8's
+CallPrinter does (`calleeNameOf` in `calls/call-printer.ts`, since GH
+#790), for every call, `new`, tagged template and spread call: parentheses
+and TypeScript's wrappers stripped (`(g as any)(1)` says "g"), whitespace
+normalized (`(o . a . b)(1)` and `new o . a . b()` say "o.a.b"), literal
+keys dotted (`o . a ["b"](1)` and `` o.a.b`x` `` say "o.a.b"), keys and
+operands folded as V8's parser folds them (`o[1 + 2]()` says "o[3]",
+`(i++, o.f)()` "((i++) , o.f)"), a call inside the callee as `(...)`
+(`o.g()()` says "o.g(...)"), an assignment as its target, and what V8 does
+not print as "(intermediate value)" (`(c ? g : g)(1)` says it three times,
+`(o?.a).b()` once). A spread call's nullish source is printed the same way
+("o?.f" spreads as "(intermediate value) is not iterable (cannot read
+property undefined)"). What remains is a callee it does not print — a
+string literal holding a lone surrogate (`o["\uD800"]()`), JSX. Such a
+callee never takes another text: a TypeScript build refuses it by name
+(SC1090, naming this entry), and a JavaScript program stops by name at
+that statement (S122). Argument EVALUATION order is unaffected and exact
+— arguments run, in source order, before the callability test, so their
+side effects appear in Node's order on every lane. A callee CAST to a
+function type never reaches this message at all: `(g as F)(1)` validates
+`g` against `F` first and raises S009's "expected function at $, got
+number" instead, which is a different divergence with a different
 rationale.
 
-**Rationale:** inherited, and S017's divergence one node over: the same
-lowering habit (a compile-time spelling where it is cheap, a fixed
-fallback otherwise), the same runtime consuming it (`scr_dyn_call`'s
-`what`), reproduced identically on the C lane message for message.
-Closing it means teaching the lowering to re-render arbitrary expression
-source the way V8 does, which is a source-mapping feature rather than a
-runtime one — and because S017 has the same cause, one frontend
-re-renderer closes both entries. Since GH #734 that re-renderer exists
-(`calls/v8-spelling.ts`, which now spells S017's sources); this entry
-closes when the call site's spelling goes through it too. **Tested by:** the wasm emitter unit test, which
-pins the diverging spellings beside the agreeing ones. No corpus program
-can pin it — one whose output observed the divergence would fail the
-differential on every lane by construction;
-`1667-dyn-fn-not-callable.cjs` covers the agreeing spellings
+**Rationale:** inherited, and S017's divergence one node over: the name is
+a compile-time string the runtime's call helpers consume, and one printer
+now spells both entries' texts. A null spelling stops by name rather than
+fall back to a text Node would not print (the old fallbacks — the source
+text, or the word "value" — are gone). **Tested by:**
+`wasm-call-printer.test.ts` (both lanes, TypeScript and JavaScript
+programs, the refusals), `wasm-callee-spelling.test.ts`, and the wasm
+emitter unit test; `1667-dyn-fn-not-callable.cjs` covers the spellings
 differentially.
 
 ## S019 — `String(f)` on a boxed function renders the native-code form, not the source *(inherited)*
@@ -4287,20 +4264,18 @@ a spread call on an `any`-typed callee, which used to be a non-spread
 name, measured against Node v24.18.1:
 - **A nullish spread source V8 renders in a way this tier does not
   model**: the nullish spread-call TypeError names the source as V8's
-  CallPrinter renders it (`f(1)` → `f(...)`, `o["x"]` → `o.x`, parentheses
-  dropped). The front end renders it for every lane (board #242: the lanes
-  printed the source text verbatim) for identifiers, `this` and
-  parenthesized rendered expressions followed by `.name` / `[name]` / call
-  chains, a numeric-literal key printed as its VALUE (`o[0x10]` reads
-  `o[16]`, `o[99999999999999999999]` reads `o[100000000000000000000]`,
-  `o[1_000]` reads `o[1000]`, as V8 prints them) and a string-literal key without escapes printed as
-  `.content` (`o["0"]` reads `o.0`, `o["a-b"]` reads `o.a-b`, measured).
-  Any other shape (`o?.x` — Node's "(intermediate value)" — `(void 0)`,
-  an escaped string key, whitespace, other operators) throws a catchable
-  Error instead: "spreading null or undefined from this expression into a
-  call is not supported yet" on the checked-dynamic call path (a dynamic
-  source), "spreading null or undefined from this expression into an
-  island call is not supported yet" on the island's callSpread. A
+  CallPrinter renders it (`f(1)` → `f(...)`, `o["x"]` → `o.x`, `o?.x` →
+  `(intermediate value)`, parentheses dropped). The front end renders it
+  for every lane (board #242: the lanes printed the source text verbatim;
+  GH #790: with the one printer in `calls/call-printer.ts`, which prints
+  every shape V8's parser produces — whitespace, escaped keys, folded
+  operators, conditionals and optional chains as "(intermediate value)").
+  A source it does not print — a string literal holding a lone surrogate,
+  JSX — throws a catchable Error instead: "spreading null or undefined
+  from this expression into a call is not supported yet" on the
+  checked-dynamic call path (a dynamic source), "spreading null or
+  undefined from this expression into an island call is not supported
+  yet" on the island's callSpread. A
   non-nullish source of any shape is exact.
 - **Spreading an error value** — ANY object carrying the reserved `%error`
   key, a caught error held in an `any` or user data spelling the key
@@ -4435,8 +4410,9 @@ holds on these lanes: `this` is the receiver (`a[i]()` over `[function ()
 Node's `7 7 7`). A non-callable element throws V8's catchable
 "<callee> is not a function", the callee spelled as V8's CallPrinter
 spells it for the computed keys it renders (`a[(i + 7)]`, `a[(k + "x")]`,
-`a[f(...)]`, `a[(-i)]`, `a[-1]`, `"abc"[i]`); a key shape neither this
-rendering nor A3's covers keeps its source text, as before. Still
+`a[f(...)]`, `a[(-i)]`, `a[-1]`, `"abc"[i]`); since GH #790 every key
+shape is spelled by the one printer (`calls/call-printer.ts`), and one it
+does not print stops by name (S018). Still
 different, each as before:
 - spread arguments (`a[i](...xs)`) keep the plain call, `this` undefined;
 - the optional forms `a?.[k]()` and `a[k]?.()` keep their own lowerings

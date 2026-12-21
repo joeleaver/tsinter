@@ -9,7 +9,7 @@ import { fenceEarlyAliasUse } from "../namespaces/order-fences.js";
 import { reconcileOverloadReturn } from "./call.js";
 import { implicitTagInstance } from "./implicit-instances.js";
 import { completeArgs } from "./params.js";
-import { v8CallSpelling } from "./v8-spelling.js";
+import { calleeNameOf } from "./call-printer.js";
 
 /** Escape validity of a TAGGED template span's raw text: an invalid
    * escape is legal syntax in a tagged template (ES2018) but cooks to
@@ -120,7 +120,7 @@ import { v8CallSpelling } from "./v8-spelling.js";
         ...values.map((a) => L.jsvalIn(L.lowerExpr(a), a)),
       ];
       return {
-        kind: "jsOp", op: "callMethod", name: expr.tag.name.text,
+        kind: "jsOp", op: "callMethod", name: expr.tag.name.text, spelling: calleeNameOf(L, expr.tag),
         args: [receiver, ...args], type: JSVAL, loc,
       };
     }
@@ -130,8 +130,7 @@ import { v8CallSpelling } from "./v8-spelling.js";
         islandStrings(),
         ...values.map((a) => L.jsvalIn(L.lowerExpr(a), a)),
       ];
-      const spelling = v8CallSpelling(expr.tag);
-      return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [callee, ...args], type: JSVAL, loc };
+      return { kind: "jsOp", op: "callFn", spelling: calleeNameOf(L, expr.tag), args: [callee, ...args], type: JSVAL, loc };
     }
 
     // Direct call of a top-level declared function — the plain-call fast
@@ -199,7 +198,7 @@ import { v8CallSpelling } from "./v8-spelling.js";
         L.coerceInto(expr.template, strings, DYN),
         ...values.map((a) => L.lowerExprExpecting(a, DYN)),
       ];
-      const calleeName = v8CallSpelling(expr.tag) ?? "value";
+      const calleeName = calleeNameOf(L, expr.tag);
       return { kind: "dynCall", callee, calleeName, args, type: DYN, loc };
     }
     L.unsupported(

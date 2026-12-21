@@ -7,6 +7,7 @@ import { JSVAL, STRING, type IrExpr, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { omActive, strip, js, lib } from "./shared.js";
+import { calleeNameOf } from "../calls/call-printer.js";
 
 /* ── builtins as dynamic values: Error, Object, globalThis ─────────── */
 
@@ -159,5 +160,5 @@ export function lowerBuiltinBoxCall(L: Lowerer, call: ts.CallExpression): IrExpr
   // the member read off the value, then called (these statics ignore
   // their receiver)
   const fn: IrExpr = { kind: "jsOp", op: "getProp", name: callee.name.text, args: [box], type: JSVAL, loc } as IrExpr;
-  return { kind: "jsOp", op: "callFn", args: [fn, ...call.arguments.map((a) => js(L, a))], type: JSVAL, loc, spelling: callee.getText() } as IrExpr;
+  return { kind: "jsOp", op: "callFn", args: [fn, ...call.arguments.map((a) => js(L, a))], type: JSVAL, loc, spelling: calleeNameOf(L, callee) } as IrExpr;
 }
