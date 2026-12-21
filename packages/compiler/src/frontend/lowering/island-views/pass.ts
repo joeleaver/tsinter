@@ -8,6 +8,7 @@ import { DYN, JSVAL, type IrExpr, type IrFunction, type IrStmt, type IrType, typ
 import { finishedFnCtx } from "../fn-ctx.js";
 import { s115Diag, exitRefusal } from "./exits.js";
 import { isTypedComposite, fmtS } from "./shared.js";
+import { liftForwarded } from "./forwarded.js";
 import { viewOf } from "./view-of.js";
 import { recordFieldArm } from "./field-arm.js";
 import { viewResultFactory } from "./wrappers.js";
@@ -37,6 +38,9 @@ export function islandViewPass(L: Lowerer, functions: IrFunction[]): void {
       if (value.kind === "templateStrings" && L.sharedDynamic && isJsSourceFileName(value.loc.file)) {
         return { ...node, value: { kind: "dynFrom", value, type: DYN, loc: value.loc } };
       }
+      const forwarded = liftForwarded(L, value, node["loc"] as SrcLoc);
+      // (its operands' own crossings are marshals of their own)
+      if (forwarded !== null) return rewrite(forwarded as unknown as Record<string, unknown>);
       if (value.type.kind === "array" || value.type.kind === "record") {
         return viewOf(L, value, node["loc"] as SrcLoc) as unknown as Record<string, unknown>;
       }
