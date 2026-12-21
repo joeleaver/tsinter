@@ -6,6 +6,7 @@ import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
+import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
@@ -145,6 +146,7 @@ function lowerSetUp(
     // program, and every fold already happened in it.
     let classUnionChecks = false;
     let extrasLive: ReadonlySet<string> = new Set();
+    let matchRows = false;
     let keyedLive: ReadonlySet<string> = new Set();
     // GH #307 (rest-keys.ts): the slots the last pass's object rests asked
     // for, the pass lowered with none, and how many passes had some.
@@ -156,6 +158,7 @@ function lowerSetUp(
         reachable,
         classUnionChecks,
         extrasLive,
+        matchRows,
         keyedLive,
         orderLive,
         restKeys,
@@ -193,6 +196,12 @@ function lowerSetUp(
       // A core given named members that this pass's printers and key
       // lists did not know (array-extras/live.ts): lower again with it.
       if (sharedDynamic) {
+        // A match shared with dynamic code (regex/match-extras.ts): every
+        // match row then carries its named members.
+        if (!matchRows && matchRowsNoted(l, lowered)) {
+          matchRows = true;
+          continue;
+        }
         const found = new Set([...(lowered !== null ? extrasCoreKeys(lowered) : []), ...notedExtrasCores(l)]);
         if (extrasGrew(extrasLive, found)) {
           extrasLive = new Set([...extrasLive, ...found]);
@@ -239,6 +248,7 @@ function lowerSetUp(
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
     extrasLive: emit.extrasLive,
+    matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
     orderLive: emit.orderLive,
     sharedDynamic,

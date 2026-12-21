@@ -54,6 +54,9 @@ export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, 
   if (/^%view\./.test(cx.curFn)) return;
   // The dynamic Object.fromEntries writes only the fresh object it builds.
   if (/^%obj\.fromEntries\.dyn\./.test(cx.curFn)) return;
+  // GH #656: a match row's table helper writes only the `groups` object
+  // it builds (regex/match-extras.ts).
+  if (/^%regex\.mrow\./.test(cx.curFn)) return;
   cx.dynWrites.push({ fn: cx.curFn, top: cx.curTop, recv, anc: cx.stack.map((e) => e[0]), ...(method !== undefined ? { method } : {}), ...(key !== undefined ? { key } : {}) });
 }
 
@@ -164,6 +167,8 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
   switch (pk) {
     // GH #132: the own-key order slot is bookkeeping, not a field.
     case "recordOrder":
+    // S083: nor are a copy's hidden slots, which no program reads.
+    case "copyOrigin":
       return "read";
     case "recordGet":
       return key === "obj" && !parent["spreadCopy"] ? "read" : "other";

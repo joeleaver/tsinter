@@ -8,7 +8,8 @@ import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { IrExpr, IrStmt, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { genericCallInstance } from "../calls/generic-instances.js";
-import { omittedArgFor, type ParamShape } from "../calls/params.js";
+import { funcTypeOfShapes, type ParamShape } from "../calls/params.js";
+import { valueCallArgs } from "../calls/call-value.js";
 import { cjsClassExprWholeExportOf, isCjsJsFile, isModuleExportsAccess, locOf } from "../../program.js";
 import { inheritsBuiltinStreamCtor } from "./builtin-bases.js";
 import { propertyAssignedClassInfoOf } from "./class-expressions.js";
@@ -116,12 +117,7 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
     sig: { params: ParamShape[]; ret: IrType }, blame: ts.Expression, loc: SrcLoc): IrExpr {
     const fnName = `%${declarer.def.name}.static:${name}`;
     L.noteEdge(fnName);
-    const funcType: IrType = {
-      kind: "func",
-      params: sig.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
-      ret: sig.ret,
-      ...(sig.params.some((p) => p.mode === "dynRest") ? { rest: true as const } : {}),
-    };
+    const funcType: IrType = funcTypeOfShapes(sig.params, sig.ret);
     L.admitFunctionValue(blame, blame, sig.params, funcType);
     return { kind: "closure", fnName, captures: [], type: funcType, loc };
   }
@@ -401,15 +397,7 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
       // call through the value (the ctor-assigned-callback pattern).
       if (found.field.type.kind !== "func") return null;
       const callee: IrExpr = { kind: "varRef", localId: found.field.globalId, type: found.field.type, loc };
-      const params = found.field.type.params;
-      const args = call.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-      for (let i = args.length; i < params.length; i++) {
-        const absent = omittedArgFor(L, params[i]!, loc);
-        if (!absent) {
-          L.unsupported("SC1090", call, "calls omitting a non-optional parameter of the callee's type");
-        }
-        args.push(absent);
-      }
+      const args = valueCallArgs(L, found.field.type, call.arguments, loc, call);
       return { kind: "callValue", callee, args, type: found.field.type.ret, loc };
     }
     const fnName = `%${found.declarer.def.name}.static:${access.name.text}`;

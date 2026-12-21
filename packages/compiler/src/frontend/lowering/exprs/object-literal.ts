@@ -27,6 +27,7 @@ import { isIndexSignatureShape, lowerIndexSignatureMergeLiteral } from "./object
 import { lowerSpreadMember } from "./object-literal-spread.js";
 import { spreadLiteralKeyOrder } from "./object-literal-key-order.js";
 import { resolveObjectLiteralTarget } from "./object-literal-target.js";
+import { lowerThenMember, thenMemberSlot } from "../thenables/literal.js";
 
 export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
   return checkedExecEncodingLiteral(L, expr, lowerObjectLiteralCore);
@@ -309,6 +310,14 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       }
       if (isIteratorLiteralMember(L, prop)) {
         lowerIteratorLiteralMember(L, prop as ts.MethodDeclaration | ts.PropertyAssignment, fieldTypes.get(ITERATOR_SLOT), type, fields);
+        continue;
+      }
+      const thenable = thenMemberSlot(L, prop, type);
+      if (thenable !== null) {
+        const at = fields.findIndex((f) => f.name === "then");
+        const entry = { name: "then", value: lowerThenMember(L, prop, tsType, thenable) };
+        if (at >= 0) fields[at] = entry;
+        else fields.push(entry);
         continue;
       }
       lowerPlainMember(L, cx, prop);

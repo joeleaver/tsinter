@@ -177,7 +177,11 @@ export function validateFunction(
     checkStmt,
   };
 
+  /** The `return` value being checked: the one place an asyncDelegate may stand. */
+  let returned: IrExpr | null = null;
+
   function checkExpr(e: IrExpr): void {
+    if (e.kind === "asyncDelegate" && (e !== returned || fn.async !== true)) err("asyncDelegate must be the whole value of an async function's return", e.loc);
     switch (e.kind) {
       case "numLit":
       case "strLit":
@@ -255,6 +259,7 @@ export function validateFunction(
       case "arrExtras":
       case "typedDefined":
       case "recordProto":
+      case "copyOrigin":
       case "recordOvfKeys":
       case "dynFrom":
       case "dynFromJsval":
@@ -288,6 +293,8 @@ export function validateFunction(
       case "genResume":
       case "awaitUnionExpr":
       case "newPromise":
+      case "asyncDelegate":
+      case "voidResolve":
       case "promiseWithResolvers":
       case "jsMarshal":
       case "jsOp":
@@ -296,6 +303,7 @@ export function validateFunction(
       case "jsFits":
       case "jsUnview":
       case "jsViewOfClass":
+      case "jsHoldsPromise":
       case "jsBridgePromise":
         checkAsyncJsExprs(cx, e);
         return;
@@ -489,6 +497,17 @@ export function validateFunction(
           checkExpr(s.line);
           if (s.line.type.kind !== "f64") err(`runtimeFence whose line is a ${s.line.type.kind}, not a number`, s.loc);
         }
+        if (s.parts !== undefined) {
+          const held = s.parts.filter((p) => typeof p !== "string");
+          for (const p of held) {
+            checkExpr(p.held);
+            if (p.held.type.kind !== "string") err(`runtimeFence whose held piece is a ${p.held.type.kind}, not a string`, s.loc);
+          }
+          const text = s.parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
+          if (s.line === undefined || held.length > 1 || text !== s.message) {
+            err(`runtimeFence whose parts are not its message's pieces (with at most one held), or that has no line`, s.loc);
+          }
+        }
         break;
       case "rethrow": {
         // `throw e` of a catch binding: re-raises the saved snapshot.
@@ -567,6 +586,7 @@ export function validateFunction(
           err(`return inside a finally body (frontend must reject)`, s.loc);
         }
         if (s.value) {
+          returned = s.value;
           checkExpr(s.value);
           expectType(s.value, fn.returnType, "return value");
         } else if (!typeEquals(fn.returnType, VOID)) {

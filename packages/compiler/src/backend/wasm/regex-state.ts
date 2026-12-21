@@ -40,6 +40,7 @@ import { reStateViewsPart } from "./regex-stateb/views.js";
 import { reStateMatchPart } from "./regex-stateb/match.js";
 import { reStateReplacePart } from "./regex-stateb/replace.js";
 import { reStateSplitPart } from "./regex-stateb/split.js";
+import { reStateGroupsPart } from "./regex-stateb/groups.js";
 
 export interface RegexStateDeps {
   mb: ModuleBuilder;
@@ -127,3 +128,4 @@ installPart(RegexStateBuilder, reStateViewsPart);
 installPart(RegexStateBuilder, reStateMatchPart);
 installPart(RegexStateBuilder, reStateReplacePart);
 installPart(RegexStateBuilder, reStateSplitPart);
+installPart(RegexStateBuilder, reStateGroupsPart);

@@ -25,10 +25,13 @@ import { isJsSourceFile } from "../../program.js";
 import { soleClassCoerceCheck } from "../sole-class-diags.js";
 import { carriesAccessors, symbolsLiftByValue } from "../island-views/view-of.js";
 import { liftForwarded } from "../island-views/forwarded.js";
+import { thenableExit } from "../thenables/island.js";
+import { takesGiven } from "../thenables/given-value.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
 import { bindOnce } from "../exprs/operands.js";
+import { mayHoldRow, noteDynCrossing } from "../regex/match-crossing.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -39,6 +42,9 @@ export const lwCoercePart = {
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;
     // SEMANTICS.md S157: another implementation of a class-represented interface refuses here, by name.
     soleClassCoerceCheck(this, expr.type, expected, expr.loc);
+    // GH #656: a typed value entering dynamic code, for a pass that
+    // refuses (regex/match-crossing.ts).
+    if ((expected.kind === "dyn" || expected.kind === "jsval") && expr.type.kind !== "dyn" && expr.type.kind !== "jsval") noteDynCrossing(this);
     // A literal behind a ternary, `||` or the like enters a dynamic slot as
     // the dynamic object it is there (GH #633).
     if (expected.kind === "jsval" || expected.kind === "dyn") {
@@ -210,6 +216,8 @@ export const lwCoercePart = {
       ) {
         return { kind: "jsBridgePromise", value: expr, type: expected, loc: expr.loc };
       }
+      const thenable = thenableExit(this, expr, expected);
+      if (thenable !== null) return thenable;
       // The exit set: everything round-trippable, plus bare undefined-armed
       // unions of JSON-safe data arms (the engine's undefined takes the
       // undefined arm before the JSON detour) — canExitIslandToType.
@@ -283,6 +291,12 @@ export const lwCoercePart = {
       if (this.sharedDynamic && this.engine && expr.type.kind === "func" &&
           canMarshalTypedFuncIntoIsland(expr.type, (id) => this.shapes.get(id), (id) => this.unions.get(id))) {
         return { kind: "dynFromJsval", value: { kind: "jsMarshal", value: expr, type: JSVAL, loc: expr.loc }, type: DYN, loc: expr.loc };
+      }
+      // GH #656: in matchRows mode a value that may hold a match row (with
+      // its named members) or a drain (the iterator) enters as its view,
+      // as into `any`; the checked-dynamic copy has no named members.
+      if (this.matchRows && this.sharedDynamic && this.copiesOnCrossing(expr.type) && mayHoldRow(this, expr.type, new Set())) {
+        return { kind: "dynFromJsval", value: this.jsvalLiftExpr(expr, expr.loc), type: DYN, loc: expr.loc };
       }
       if (expr.kind === "unitLit" || this.dynConvertible(expr.type)) {
         return { kind: "dynFrom", value: expr, type: DYN, loc: expr.loc };
@@ -511,7 +525,7 @@ export const lwCoercePart = {
       // (the unionWrap void-payload rule).
       const undefTag = this.armTag(expected.unionId, UNDEFINED_T);
       if (undefTag >= 0) {
-        return { kind: "unionWrap", unionId: expected.unionId, tag: undefTag, value: expr, type: expected, loc: expr.loc };
+        return { kind: "unionWrap", unionId: expected.unionId, tag: undefTag, value: expr, ...(takesGiven(this, expected) ? { given: true as const } : {}), type: expected, loc: expr.loc };
       }
       return expr;
     }

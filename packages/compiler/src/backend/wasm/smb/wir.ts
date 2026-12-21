@@ -116,6 +116,10 @@ export type AsyncStmt =
   | { kind: "%async.subscribeUnion"; value: WExpr; promiseTag: number; frame: WExpr; resume: WExpr; loc: SrcLoc }
   /** Fulfill my own promise (`value: null` = a void fulfillment). */
   | { kind: "%async.settle"; promise: WExpr; value: WExpr | null; loc: SrcLoc }
+  /** `return <asyncDelegate>`: call the executor with the resolve and
+   * reject closures of my own promise, which stays pending until one of
+   * them runs. The executor's own throw rejects it. */
+  | { kind: "%async.delegate"; promise: WExpr; executor: WExpr; settles: IrType; loc: SrcLoc }
   /** Reject my own promise with a caught-typed payload. */
   | { kind: "%async.reject"; promise: WExpr; caught: WExpr; loc: SrcLoc }
   /** If the awaited promise REJECTED: copy its payload into the

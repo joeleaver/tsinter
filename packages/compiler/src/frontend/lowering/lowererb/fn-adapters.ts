@@ -19,10 +19,13 @@ import {
   typeEquals,
   UNDEFINED_T,
   typeKey,
+  hidesRest,
 } from "../../../ir/nodes.js";
+import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteDropped } from "../thenables/dropped-arguments.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwFnAdaptersPart = {
@@ -195,7 +198,10 @@ export const lwFnAdaptersPart = {
    * (===, refEqFn, deepStrictEqual, EventEmitter's off() family) answers
    * for the wrapped function, without altering calling behavior. */
   funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc): string | null {
-    if (fromT.rest === true && fromT.restAbi !== "jsval" && toT.rest !== true) {
+    // A TYPED rest (restAbi "array", GH #725) packs the slot's surplus
+    // parameters into its own rest array: no dynamic crossing.
+    if (fromT.restAbi === "array" && toT.rest !== true) return restPackAdapter(this, fromT, toT, loc, false);
+    if (hidesRest(fromT) && toT.rest !== true) {
       // Only all-primitive slots adapt here: a composite argument crosses
       // into the rest array as a COPY (S014), and with no view of the
       // callback's body nothing proves the copy is never observed
@@ -271,27 +277,27 @@ export const lwFnAdaptersPart = {
       // A transparent adapter: the wrapped function runs with the
       // adapter's own receiver (a dynamic method call through the box binds
       // it), never the plain-call bracket's undefined.
-      const call: IrExpr = {
+      const call = noteDropped({
         kind: "callValue",
         callee: { kind: "varRef", localId: "f.0", type: fromT, loc },
         args,
         type: fromT.ret,
         keepThis: true,
         loc,
-      };
+      }, toT.params.length === 0 ? undefined : { kind: "varRef", localId: "a.0", type: toT.params[0]!, loc });
       if (toT.ret.kind === "void") {
         body = [
-          { kind: "exprStmt", expr: call, loc },
+          { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: null, loc },
         ];
       } else if (voidRet === "dyn") {
         body = [
-          { kind: "exprStmt", expr: call, loc },
+          { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: dynUndefinedExpr(loc), loc },
         ];
       } else if (voidRet === "jsval") {
         body = [
-          { kind: "exprStmt", expr: call, loc },
+          { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, loc },
         ];
       } else if (voidRet === "strand") {
@@ -384,7 +390,7 @@ export const lwFnAdaptersPart = {
     let body: IrStmt[];
     if (toT.ret.kind === "void") {
       body = [
-        { kind: "exprStmt", expr: call, loc },
+        { kind: "exprStmt", expr: call, gives: true, loc },
         { kind: "return", value: null, loc },
       ];
     } else {

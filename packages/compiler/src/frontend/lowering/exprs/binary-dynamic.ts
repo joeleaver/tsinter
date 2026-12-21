@@ -201,6 +201,20 @@ export function lowerDynBinary(
   ) {
     L.anyOpFence(`the '${ts.tokenToString(op) ?? ts.SyntaxKind[op]}' operator`, expr);
   }
+  // A string-context `+` over a dynamic operand tsc typed by its static
+  // result (`lvl + " " + args.map(str).join(" ")` with `args: unknown[]` —
+  // the dynamic value on the one-world lanes, so the join answers dyn):
+  // with a string on the other side JS's answer is that string beside
+  // String(ToPrimitive(v, default)) whatever v holds — the JS-exact dyn
+  // walker the JavaScript-source branch above uses (GH #725).
+  if (op === ts.SyntaxKind.PlusToken) {
+    const other = left.type.kind === "dyn" ? right : left;
+    if (other.type.kind === "string") {
+      const strOf = (e: IrExpr): IrExpr =>
+        e.type.kind === "dyn" ? { kind: "toString", operand: e, hint: "default", type: STRING, loc: e.loc } : e;
+      return { kind: "strConcat", left: strOf(left), right: strOf(right), type: STRING, loc };
+    }
+  }
   // tsc allows ===/!== on unknown (arithmetic/comparisons it rejects
   // itself); a dynamic equality would need a dyn walk — validate first.
   L.unsupported("SC1100", expr, "operators on 'unknown' values");

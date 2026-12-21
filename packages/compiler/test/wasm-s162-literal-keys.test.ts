@@ -375,6 +375,12 @@ const STOPS: { id: string; src: string; stdout: string; what: RegExp; line: numb
   // a class built around the member's name
   { id: "716-rest", src: `${STALE}\nclass B { n = 1; s = "bs"; t = "bt"; }\nclass D extends B { d = 2; }\nconst b: B = new D();\nconst { n, ...r } = b;\nconst j = (): string => "d";\nconst k = j() as "s";\nconsole.log(n, r[(() => "s")() as "s"]);\nconsole.log(r[k]);`, stdout: "1 bs\n", line: 10, what: /a keyed read with a key this record may have lost in a copy \(S125\)/ },
   { id: "class", src: `${STALE}\nconst p = stale('a'); class C { [p](): number { return 1; } } console.log(new C().a());\nconst q = stale('b'); class D { [q](): number { return 2; } } try { console.log(new D().a()); } catch { console.log("none"); }`, stdout: "1\n", line: 4, what: /a computed class member name whose value is not 'a'/ },
+  // a key holding undefined names the field 'undefined': the stop names its text, not the raw key
+  { id: "undef-key", src: `${STALE}\nconst m = { a: 1, undefined: 'x' }; console.log(m[stale('a')]);\nconsole.log(m[stale(undefined as unknown as string)]);`, stdout: "1\n", line: 4, what: /a keyed read with a key naming the field 'undefined', which does not fit the type of the read/ },
+  // every name on Object.prototype (in-proto.ts OBJECT_PROTO_NAMES), each read with an unproven key
+  ...["constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__",
+    "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString"].map((name) => (
+    { id: `proto-${name}`, src: `${STALE}\nconst m = { a: 1 }; console.log(m[stale('a')]);\nconsole.log(typeof m[stale('${name}')]);`, stdout: "1\n", line: 4, what: /a keyed read with a key naming an Object.prototype member the record does not own/ })),
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {

@@ -14,7 +14,7 @@ import { STREAM_API_MEMBERS, streamSidesOf } from "../stream/shared.js";
 import { lowerStreamMethodCall } from "../stream/methods.js";
 import { classViewOf, viewableClass } from "../class-views.js";
 import { reconcileOverloadReturn } from "./call.js";
-import { omittedArgFor } from "./params.js";
+import { valueCallArgs } from "./call-value.js";
 
   export function lowerRecordFieldCall(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
@@ -28,8 +28,7 @@ import { omittedArgFor } from "./params.js";
     // `.bold` (the chalk shape).
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
     if (callee.type.kind !== "func") L.badType(access, L.typeOf(access));
-    const params = callee.type.params;
-    const args = call.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
+    const args = valueCallArgs(L, callee.type, call.arguments, locOf(call), call);
     return { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
   }
 
@@ -126,12 +125,7 @@ import { omittedArgFor } from "./params.js";
               });
             }
             const callee: IrExpr = { kind: "call", callee: helper, args: [read], type: fnT, loc };
-            const args = call.arguments.map((a, i) => L.lowerExprExpecting(a, fnT.params[i]));
-            for (let i = args.length; i < fnT.params.length; i++) {
-              const absent = omittedArgFor(L, fnT.params[i]!, loc);
-              if (!absent) L.unsupported("SC1090", call, "calls omitting a non-optional parameter of the callee's type");
-              args.push(absent);
-            }
+            const args = valueCallArgs(L, fnT, call.arguments, loc, call);
             return { kind: "callValue", callee, args, type: fnT.ret, loc };
           }
         }
@@ -140,15 +134,7 @@ import { omittedArgFor } from "./params.js";
         const target = L.fieldTarget(access);
         const callee = target ? L.fieldGetExpr(target, locOf(access), access) : null;
         if (callee?.type.kind === "func") {
-          const params = callee.type.params;
-          const args = call.arguments.map((a, i) => L.lowerExprExpecting(a, params[i]));
-          for (let i = args.length; i < params.length; i++) {
-            const absent = omittedArgFor(L, params[i]!, locOf(call));
-            if (!absent) {
-              L.unsupported("SC1090", call, "calls omitting a non-optional parameter of the callee's type");
-            }
-            args.push(absent);
-          }
+          const args = valueCallArgs(L, callee.type, call.arguments, locOf(call), call);
           return { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
         }
         if (callee?.type.kind === "dyn") {

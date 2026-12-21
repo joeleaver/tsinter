@@ -20,7 +20,42 @@ import {
   typeKey,
 } from "../nodes.js";
 import { litHolesProblem } from "../lit-holes.js";
+import type { SrcLoc } from "../nodes.js";
 import type { CheckCx } from "./context.js";
+
+/** The executor of a newPromise or an asyncDelegate settling with `inner`:
+ * (resolve?, reject?) => void over closures of the settled type. */
+function checkExecutor(cx: CheckCx, exec: IrType, inner: IrType, what: "newPromise" | "asyncDelegate" | "voidResolve", loc: SrcLoc): void {
+  const { err } = cx;
+  if (exec.kind !== "func" || exec.params.length > 2) {
+    err(`${what} executor must be (resolve?, reject?) => void`, loc);
+    return;
+  }
+  if (exec.params.length === 2) {
+    // The reject closure's shapes: (reason: %Error) => void, what a
+    // program's executor declares, and the synthesized thenable job's
+    // (reason: unknown) => void.
+    const rj = exec.params[1]!;
+    const reason = rj.kind === "func" && rj.ret.kind === "void" && rj.params.length === 1 ? rj.params[0]! : null;
+    if (reason === null || (reason.kind !== "dyn" && reason.kind !== "jsval" && !(reason.kind === "object" && reason.className === "%Error"))) {
+      err(`${what} reject param must be (%Error) => void or (unknown) => void`, loc);
+    }
+  }
+  if (exec.params.length >= 1) {
+    const rp = exec.params[0]!;
+    if (rp.kind !== "func" || rp.ret.kind !== "void") {
+      err(`${what} resolve must be a void-returning function`, loc);
+      return;
+    }
+    const expectsArg = inner.kind !== "void";
+    if (expectsArg && (rp.params.length !== 1 || !typeEquals(rp.params[0]!, inner))) {
+      err(`${what} resolve param must be (${inner.kind}) => void`, loc);
+    }
+    if (!expectsArg && rp.params.length !== 0) {
+      err(`${what}<void> resolve takes no argument`, loc);
+    }
+  }
+}
 
 /** checkExpr's JSON, dynamic checks, async/generator expressions, promises
  * and JS-island bridges (jsonStringify … jsBridgePromise). */
@@ -194,45 +229,27 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         if (!fn.async) err("await outside an async function", e.loc);
         break;
       }
-      case "newPromise": {
+      case "newPromise":
         checkExpr(e.executor);
         if (e.type.kind !== "promise") {
           err("newPromise must have promise type", e.loc);
           break;
         }
-        const inner = e.type.inner;
-        const exec = e.executor.type;
-        if (exec.kind !== "func" || exec.params.length > 2) {
-          err("newPromise executor must be (resolve?, reject?) => void", e.loc);
-          break;
-        }
-        if (exec.params.length === 2) {
-          // The reject closure's one shape: (reason: %Error) => void.
-          const rj = exec.params[1]!;
-          if (
-            rj.kind !== "func" ||
-            rj.ret.kind !== "void" ||
-            rj.params.length !== 1 ||
-            rj.params[0]!.kind !== "object" ||
-            rj.params[0]!.className !== "%Error"
-          ) {
-            err("newPromise reject param must be (%Error) => void", e.loc);
-          }
-        }
-        if (exec.params.length >= 1) {
-          const rp = exec.params[0]!;
-          if (rp.kind !== "func" || rp.ret.kind !== "void") {
-            err("newPromise resolve must be a void-returning function", e.loc);
-            break;
-          }
-          const expectsArg = inner.kind !== "void";
-          if (expectsArg && (rp.params.length !== 1 || !typeEquals(rp.params[0]!, inner))) {
-            err(`newPromise resolve param must be (${inner.kind}) => void`, e.loc);
-          }
-          if (!expectsArg && rp.params.length !== 0) {
-            err("newPromise<void> resolve takes no argument", e.loc);
-          }
-        }
+        checkExecutor(cx, e.executor.type, e.type.inner, e.kind, e.loc);
+        break;
+      case "asyncDelegate":
+        checkExpr(e.executor);
+        checkExecutor(cx, e.executor.type, e.type, e.kind, e.loc);
+        break;
+      case "voidResolve": {
+        checkExpr(e.fn);
+        if (e.fn.type.kind !== "func" || e.fn.type.params.length !== 0 || e.fn.type.ret.kind !== "void") err(`voidResolve of a ${e.fn.type.kind}, not a () => void`, e.loc);
+        const type = e.op === "is" ? "bool" : e.op === "promise" ? "promise" : "void";
+        if (e.type.kind !== type) err(`voidResolve ${e.op} of type ${e.type.kind}`, e.loc);
+        if ((e.op === "with") !== (e.executor !== undefined)) err(`voidResolve ${e.op}: only \`with\` has an executor`, e.loc);
+        if (e.executor === undefined) break;
+        checkExpr(e.executor);
+        checkExecutor(cx, e.executor.type, e.type, e.kind, e.loc);
         break;
       }
       case "promiseWithResolvers": {
@@ -392,10 +409,12 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         if (e.opaque === true && !e.record) err("an opaque jsView is a record view", e.loc);
         expectType(e, JSVAL, "jsView result");
         // A class instance's record view adds a fourth: has(k), its
-        // prototype's members (class-views.ts); so does an opaque view.
+        // prototype's members (class-views.ts); so does an opaque view, and
+        // a record standing for a built-in object with prototype methods
+        // (matchAll's iterator, frontend regex/match-iterator.ts).
         const recordFns = e.value.type.kind === "object" || e.opaque === true ? 4 : 3;
-        const ok = e.record ? e.fns.length === recordFns : e.fns.length === 4;
-        if (!ok) err("jsView takes 4 array / 3 record / 4 class-instance functions", e.loc);
+        const ok = e.record ? e.fns.length === recordFns || (e.value.type.kind === "record" && e.fns.length === 4) : e.fns.length === 4;
+        if (!ok) err("jsView takes 4 array / 3 or 4 record (4: with has(k)) / 4 class-instance / 4 opaque functions", e.loc);
         for (const f of e.fns) {
           checkExpr(f);
           expectType(f, JSVAL, "jsView function");
@@ -426,7 +445,13 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
       case "jsUnview": {
         checkExpr(e.value);
         expectType(e.value, JSVAL, "jsUnview operand");
-        if (e.classTest === true ? e.type.kind !== "object" : e.type.kind !== "array" && e.type.kind !== "record") err(`jsUnview to a ${e.type.kind}`, e.loc);
+        if (e.classTest === true ? e.type.kind !== "object" : e.type.kind !== "array" && e.type.kind !== "record" && !(e.type.kind === "promise" && e.type.inner.kind === "void")) err(`jsUnview to a ${e.type.kind}`, e.loc);
+        break;
+      }
+      case "jsHoldsPromise": {
+        checkExpr(e.value);
+        expectType(e.value, JSVAL, "jsHoldsPromise operand");
+        expectType(e, BOOL, "jsHoldsPromise result");
         break;
       }
       case "jsViewOfClass": {

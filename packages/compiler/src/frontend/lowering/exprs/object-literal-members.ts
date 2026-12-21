@@ -12,6 +12,7 @@ import {
 import { locOf } from "../../program.js";
 import { stubModuleOf, stubTouch } from "../stub-builtins.js";
 import { propNameText } from "./object-literal-keys.js";
+import { funcTypeOfShapes } from "../calls/params.js";
 
 /** Spreading a source whose shape carries accessor slots: Node's copy
  * invokes each getter exactly once in insertion order — even for keys a
@@ -202,15 +203,7 @@ export function literalUnionArmOf(
         (ts.isSourceFile(decl.parent) || L.nsBlocks.get(decl.parent) === "flattened")
       ) {
         L.noteEdge(sig.name);
-        const funcType: IrType = {
-          kind: "func",
-          params: sig.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
-          ret: sig.returnType,
-          ...(sig.params.some((p) => p.mode === "dynRest" || p.mode === "islandRest") ? { rest: true as const } : {}),
-          // An island rest (`...args: any[]`): the last declared slot IS the
-          // rest array — a boxed call packs the surplus into it (U1b).
-          ...(sig.params.some((p) => p.mode === "islandRest") ? { restAbi: "jsval" as const } : {}),
-        };
+        const funcType: IrType = funcTypeOfShapes(sig.params, sig.returnType);
         L.admitFunctionValue(prop, propName, sig.params, funcType);
         return { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc };
       }

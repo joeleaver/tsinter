@@ -376,7 +376,10 @@ export const opsArrayPart = {
     }
     const ct = f.type;
     if (ct.kind !== "func") throw new Error("sort comparator is not a function");
-    const pair = this.closSigFor(ct, loc, false, true);
+    // The comparator is called with two positional arguments: a typed
+    // rest (restAbi "array") would bind the second to its rest array, so
+    // it keeps closSigFor's refusal (the lowering adapts one first).
+    const pair = this.closSigFor(ct, loc, false, ct.restAbi !== "array");
     if (pair === null) return null;
     // Every union shares one vector and closure representation; their undefined arms
     // differ, so the classifier is part of what an instance is.

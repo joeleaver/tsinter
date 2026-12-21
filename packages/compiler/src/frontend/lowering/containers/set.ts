@@ -1,6 +1,7 @@
 /* Set methods: forEach, and the set-combining methods (union and friends). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteDropped } from "../thenables/dropped-arguments.js";
 import {
   BOOL,
   F64,
@@ -160,7 +161,7 @@ import { receiverResult } from "./map.js";
     }
     visitBody.push({
       kind: "exprStmt",
-      expr: { kind: "callValue", callee: ref("f.0", fnT), args: callArgs, type: fnRet, loc },
+      expr: noteDropped({ kind: "callValue", callee: ref("f.0", fnT), args: callArgs, type: fnRet, loc }, iter("iterKey", [ref("i.0", F64)], elem)),
       loc,
     });
     const loop: IrStmt = {

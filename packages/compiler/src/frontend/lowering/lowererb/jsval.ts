@@ -25,6 +25,7 @@ import {
   typeKey,
 } from "../../../ir/nodes.js";
 import { liftForwarded } from "../island-views/forwarded.js";
+import { exitsAsThenable, thenIntoDynamic } from "../thenables/island.js";
 import { viewOf } from "../island-views/view-of.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { boundaryIntoIslandMsg } from "../surfaces/island.js";
@@ -76,7 +77,7 @@ export const lwJsvalPart = {
     // value refuses by name at its use), never a stack overflow.
     if (depth > JSON_SAFE_DEPTH_BUDGET) return false;
     if (t.kind === "jsval") return true;
-    if (this.boundarySafe(t)) return true;
+    if (this.boundarySafe(t) || exitsAsThenable(this, t)) return true;
     // A RegExp shares by reference on the engine-free lanes (jsvalLiftExpr).
     if (t.kind === "regex") return this.regexSharesIntoDynamic();
     // Typed arrays and URLs marshal IN without joining the round-trip
@@ -156,7 +157,8 @@ export const lwJsvalPart = {
     if (this.boundarySafe(e.type)) {
       return { kind: "jsMarshal", value: e, type: JSVAL, loc };
     }
-    if (e.type.kind === "bytes" || e.type.kind === "url") {
+    // A promise shares by reference (a PromiseLike<void>'s promise arm).
+    if (e.type.kind === "bytes" || e.type.kind === "url" || (e.type.kind === "promise" && e.type.inner.kind === "void")) {
       return { kind: "jsMarshal", value: e, type: JSVAL, loc };
     }
     // A symbol (an element of a fresh literal, GH #627): on the engine-free
@@ -174,6 +176,8 @@ export const lwJsvalPart = {
     // Checked-dynamic values and marshalable closures ride jsMarshal
     // directly (the checked-dynamic tree deep copy / the host-function wrap).
     if (e.type.kind === "func" && this.sharedDynamic) {
+      const then = thenIntoDynamic(this, e, loc);
+      if (then !== null) return then;
       const boxedFn = classFuncBox(this, e, loc);
       if (boxedFn !== null) return boxedFn;
       // A signature the host box cannot marshal: the all-dynamic adapter,
