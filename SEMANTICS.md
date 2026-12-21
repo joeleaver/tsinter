@@ -8300,7 +8300,8 @@ values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
 *Stop by name at run time (SC1090), never a wrong answer.* An object with no dynamic form here (a `Map`, a
 generator), or whose dynamic form would be a copy the program could tell from it (S125), is only looked at:
-printing it, converting it to a string and reading into it through `unknown` stop. So does printing a promise
+printing it, converting it to a string, and reading into it or awaiting it through
+`unknown` (which asks for its `then`; #795) stop. So does printing a promise
 or a class instance, as for any `unknown` value. A value read where TypeScript says `undefined` or `never`
 (`v!`) in a place that can hold only undefined stops when the function returned something else. A void
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
