@@ -176,6 +176,10 @@ export interface LowererMode {
   /** Unit S125-J, M0: the failed share attempts by site, one map for every
    * arm round of a build (arm-failures.ts). */
   armFailures?: ArmFailures;
+  /** S162 item 8 (events/dyn-family.ts): the emitter families whose
+   * unproven names do not make them dynamic, after a pass where dynamic
+   * mode refused one of their uses. */
+  emitterStatic?: ReadonlySet<string>;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */
@@ -208,9 +212,6 @@ export interface LowererMode {
    * pass's Object.defineProperty onto an index-signature record named
    * (record-attrs/live.ts): their shapes take the keyed layout. */
   keyedLive?: ReadonlySet<string>;
-  /** The record shapes (record-order/live.ts orderShapeKey) a previous
-   * pass found to need each record's own key order. */
-  orderLive?: ReadonlySet<string>;
   /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
    * for a subclass's keys, and the slots; this pass lowers with them. */
   restKeys?: RestKeys | null;

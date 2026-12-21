@@ -153,12 +153,11 @@ if (!(x instanceof Other)) { console.log(f(x)); put(new Leaf2()); console.log(f(
     fence: { text: /./, stdout: "1\n1\n" },
   },
   {
-    id: "GH171-39 optional chaining over a nullable class union keeps its refusal",
+    id: "GH171-39 optional chaining over a nullable class union short-circuits as Node does (#652)",
     src: `class A { readonly k = "a"; n = 1; }
 class B { readonly k = "b"; n = 2; }
 const f = (v: A | B | null | undefined): string => String(v?.k) + String(v?.n);
 console.log(f(new A()), f(new B()), f(null), f(undefined));`,
-    refuses: /SC1090/,
   },
   {
     id: "GH171-50 narrowed to either of two descendants of one arm",

@@ -30,7 +30,6 @@ import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isNodeOptionRecordType, isNodeOptionMember, nodeOptionMemberSlot, slotOfMember } from "./node-options.js";
 import { isCjsExportLiteral } from "./provenance.js";
 import { keyedIndexShape } from "./keyed-index.js";
-import { inSpreadOrder } from "./spread-key-order.js";
 import { hookDepth, frameHookDepth } from "./record-groups.js";
 import { esOwnKeyOrder, unitOnlyUnion, isUnitOnlyTsType } from "./type-queries.js";
 import { unitSlotType } from "./thenable-slot.js";
@@ -278,8 +277,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     // methods live on the literal (proto-literal.ts), behind the record's
     // hidden prototype id, so they take no field.
     const proto = widenedSym === undefined || computed ? undefined : ctx.protoLiterals?.ofIface(widenedSym);
-    // (a spread literal's in the order Node creates them, GH #633)
-    const props = inSpreadOrder(widened, checker.getPropertiesOfType(widened), checker).filter((p) => proto === undefined || !proto.methods.has(p.name));
+    const props = checker.getPropertiesOfType(widened).filter((p) => proto === undefined || !proto.methods.has(p.name));
     // A computed shape with NO members is not a real empty record: inside a
     // generic body `Partial<T>` resolves to no members at all (keyof T is
     // still unknown there) — interning `{}` would be silently wrong. The

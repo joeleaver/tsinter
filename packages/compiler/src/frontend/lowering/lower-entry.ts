@@ -2,10 +2,7 @@
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
-import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
-import { noteLiteralExits } from "./record-order/exits.js";
-import { grownOrderShapes } from "./record-order/live.js";
 import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -170,9 +167,11 @@ function lowerSetUp(
   const reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
   const armFailures: ArmFailures = new Map();
-  // The shapes found to need each record's own key order (GH #633), kept
-  // across the arm rounds: a choice of layout, right for every round.
-  let orderLive: ReadonlySet<string> = new Set();
+  // S162 item 8 (events/dyn-family.ts): the emitter families every later
+  // pass keeps static, grown by passes whose dynamic mode refused them
+  // where the family rule could not know it would (it only grows, so the
+  // passes it adds end).
+  let emitterStatic: ReadonlySet<string> = new Set();
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -199,7 +198,6 @@ function lowerSetUp(
         extrasLive,
         matchRows,
         keyedLive,
-        orderLive,
         restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
@@ -210,12 +208,22 @@ function lowerSetUp(
         noSpec,
         exactSites,
         armFailures,
+        emitterStatic,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
+      // A family dynamic only through unproven event names whose dynamic
+      // mode refused a use the family rule could not judge before lowering
+      // (events/dyn-family.ts): lower again with it static. Whether the
+      // module built does not matter — a JavaScript statement's refusal is
+      // a run-time stop in a module that builds (stmts/dispatch.ts).
+      if ([...l.emitterStaticRetry].some((k) => !emitterStatic.has(k))) {
+        emitterStatic = new Set([...emitterStatic, ...l.emitterStaticRetry]);
+        continue;
+      }
       // The pass referenced a body discovery never reached: discovery
       // lowers with no arm, so a class instance stored into an armed slot
       // reaches its members only through the slot's class view (S125
@@ -266,15 +274,6 @@ function lowerSetUp(
           continue;
         }
       }
-      // A spread literal whose key order its shape cannot answer
-      // (record-order/live.ts): lower again with the order slot.
-      // (the module's list copies the shapes of prototype literals)
-      if (l.sharedDynamic && !l.engine && lowered !== null) noteLiteralExits(l, lowered);
-      const grown = grownOrderShapes(l, orderLive, [...l.shapes.shapes, ...(lowered?.records ?? [])], (s) => orderedShape(l, s.id) !== null);
-      if (grown !== null) {
-        orderLive = grown;
-        continue;
-      }
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
@@ -303,12 +302,12 @@ function lowerSetUp(
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
-    orderLive: emit.orderLive,
     sharedDynamic,
     dynArmSites,
     noSpec,
     exactSites,
     armFailures,
+    emitterStatic,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });

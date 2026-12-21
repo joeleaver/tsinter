@@ -15,7 +15,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { STRING, VOID, type IrExpr, type IrType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { v8MemberSpelling } from "../calls/v8-spelling.js";
+import { v8Callee } from "../calls/call-printer.js";
 import type { CallThroughMember } from "../calls/call-callee.js";
 import type { FnSig } from "../calls/params.js";
 import { isObjectStatic, type ProtoLiteral } from "../../types/proto-literal.js";
@@ -88,7 +88,7 @@ function lowerProtoMethodCall(L: Lowerer, expr: CallThroughMember, lit: ProtoLit
       L.noteEdge(other.sig.name);
       return { lit: o, sig: other.sig };
     });
-  const spelled = v8MemberSpelling(access);
+  const spelled = v8Callee(access) ?? undefined;
   const callee = protoCheckedCallee(L, lit, sig, alts, recv.type, loc, expr, spelled === undefined);
   const args = L.completeArgs(expr.arguments, sig.params, loc, expr);
   const message: IrExpr[] = spelled === undefined ? [] : [{ kind: "strLit", value: `${spelled} is not a function`, type: STRING, loc }];

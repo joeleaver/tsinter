@@ -465,8 +465,8 @@ With the switch off nothing here runs, and the build is main's, byte for byte.
   #223's sweep (`source-world.test.ts`).
 - **The callee's name, everywhere.** A widened read can make a call dynamic, and V8's "x is not a function"
   then names a callee that main spelled `value` when it was parenthesized or wrapped (`(x as any)()`, `new
-  (x as any)()`, a tagged template, `this.x()` from an island). `v8CallSpelling` (lower-calls.ts) strips
-  parentheses and TypeScript's wrappers as V8 does, for every call, `new` and tag, with or without the
+  (x as any)()`, a tagged template, `this.x()` from an island). `v8CallSpelling` (now `calleeNameOf` in
+  `calls/call-printer.ts`, GH #790) strips parentheses and TypeScript's wrappers as V8 does, for every call, `new` and tag, with or without the
   switch (`test/wasm-callee-spelling.test.ts`). It moved 27 `slots` rows from wrong to right in the tables.
 - **Limits, for N4.** A put-back read narrowed to a literal or a boolean (`x === "a"` on a `string`) has no
   bridge to check: the representation is the same, so nothing stops if it was replaced. Destructuring a

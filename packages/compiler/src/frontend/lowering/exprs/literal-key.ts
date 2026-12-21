@@ -70,13 +70,13 @@ export function constantValueOf(L: Lowerer, node: ts.Expression, depth = 0): str
   return decl === null ? null : inner(decl.initializer!);
 }
 
-function symbolOf(L: Lowerer, node: ts.Node): ts.Symbol | undefined {
+export function symbolOf(L: Lowerer, node: ts.Node): ts.Symbol | undefined {
   const sym = L.checker.getSymbolAtLocation(node);
   return sym && (sym.flags & ts.SymbolFlags.Alias) !== 0 ? L.checker.getAliasedSymbol(sym) : sym;
 }
 
 /** The one declaration of `sym`, where it is a `const` with an initializer. */
-function constDecl(L: Lowerer, sym: ts.Symbol): ts.VariableDeclaration | null {
+export function constDecl(L: Lowerer, sym: ts.Symbol): ts.VariableDeclaration | null {
   const decls = L.checker.declarationsOf(sym);
   const decl = decls.length === 1 ? decls[0]! : null;
   if (decl === null || !ts.isVariableDeclaration(decl) || !ts.isIdentifier(decl.name) || !decl.initializer ||
@@ -237,7 +237,9 @@ export function receiverThenKey(L: Lowerer, at: ts.ElementAccessExpression, obj:
   return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: result.type, loc };
 }
 
-const S162 = "(the key's type names one value, but the program holds another — SEMANTICS.md S162)";
+/** The text every key stop ends with; an argument's stop (literal-arg.ts)
+ * has its own (S162 item 8). */
+export const S162 = "(the key's type names one value, but the program holds another — SEMANTICS.md S162)";
 
 /** The source line of `loc` (1-based), as a number the program passes to
  * a shared helper so that its stop names the read that called it. */
@@ -253,8 +255,8 @@ export function siteLine(L: Lowerer, loc: SrcLoc): IrExpr {
  * it (a field's name, held by the key) varies between stops that share
  * the rest: the backend keeps each list of pieces, and each piece's
  * text, once per program (GH #751), S162's own text among them. */
-export function literalKeyFence(what: string | readonly FencePart[], loc: SrcLoc, line: IrExpr): IrStmt {
-  const parts = [...(typeof what === "string" ? [what] : what), ` ${S162}`];
+export function literalKeyFence(what: string | readonly FencePart[], loc: SrcLoc, line: IrExpr, suffix = S162): IrStmt {
+  const parts = [...(typeof what === "string" ? [what] : what), ` ${suffix}`];
   const message = parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
   return { kind: "runtimeFence", code: "SC1090", message, parts, line, loc };
 }
@@ -265,8 +267,8 @@ export type FencePart = string | { held: IrExpr; text: string };
 /** The stop by name as a call of a function that only stops, for the
  * places that take an expression or a straight-line statement. One
  * function per message and file, passed the read's line. */
-function stopCall(L: Lowerer, what: string, loc: SrcLoc): IrExpr {
-  const key = `${what}\0${loc.file}`;
+function stopCall(L: Lowerer, what: string, loc: SrcLoc, suffix: string): IrExpr {
+  const key = suffix === S162 ? `${what}\0${loc.file}` : `${what}\0${loc.file}\0${suffix}`;
   let callee = L.keyStops.get(key);
   if (callee === undefined) {
     callee = `%key.stop.${L.keyStops.size}`;
@@ -274,18 +276,18 @@ function stopCall(L: Lowerer, what: string, loc: SrcLoc): IrExpr {
     const line: IrExpr = { kind: "varRef", localId: "s.0", type: F64, loc };
     L.liftedFns.push({
       name: callee, params: [{ localId: "s.0", name: "line", type: F64 }], returnType: BOOL,
-      locals: [{ id: "s.0", name: "line", type: F64, mutable: false }], body: [literalKeyFence(what, loc, line)], loc,
+      locals: [{ id: "s.0", name: "line", type: F64, mutable: false }], body: [literalKeyFence(what, loc, line, suffix)], loc,
     });
   }
   return { kind: "call", callee, args: [siteLine(L, loc)], type: BOOL, loc };
 }
 
-/** `cond`, or the stop by name. */
-export const elseStop = (L: Lowerer, cond: IrExpr, what: string, loc: SrcLoc): IrExpr =>
-  ({ kind: "logical", op: "||", left: cond, right: stopCall(L, what, loc), type: BOOL, loc });
+/** `cond`, or the stop by name (ending with `suffix`). */
+export const elseStop = (L: Lowerer, cond: IrExpr, what: string, loc: SrcLoc, suffix = S162): IrExpr =>
+  ({ kind: "logical", op: "||", left: cond, right: stopCall(L, what, loc, suffix), type: BOOL, loc });
 
 /** The stop by name as a statement a write used as a value can hold. */
-export const stopStmt = (L: Lowerer, what: string, loc: SrcLoc): IrStmt => ({ kind: "exprStmt", expr: stopCall(L, what, loc), loc });
+export const stopStmt = (L: Lowerer, what: string, loc: SrcLoc): IrStmt => ({ kind: "exprStmt", expr: stopCall(L, what, loc, S162), loc });
 
 /** The statements that stop the program unless `node` holds the constant
  * its type names, for a place whose answer is built around that constant

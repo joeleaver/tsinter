@@ -88,7 +88,7 @@ import { soleValueArm } from "./unit-arm-exit.js";
 import { omActive } from "./objmodel/shared.js";
 import { viewableClass } from "./class-views.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
-import { v8CallSpelling, v8SpreadSpelling } from "./calls/v8-spelling.js";
+import { calleeNameOf, v8Source } from "./calls/call-printer.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
 import { crossesAsOwnView, ownViewExit } from "./ambient-own-view.js";
 import { askForView } from "./island-views/view-results.js";
@@ -468,13 +468,11 @@ function lowerChain(L: Lowerer, c: Chain): IrExpr {
   if (c.base.kind === "get" && ts.isPropertyAccessExpression(callee)) {
     const recv = lowerChain(L, c.base.base);
     const args = c.node.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
-    const spelling = v8SpreadSpelling(callee.getText());
-    return { kind: "jsOp", op: "callMethod", name: c.base.name, ...(spelling !== "" ? { spelling } : {}), args: [recv, ...args], type: JSVAL, loc };
+    return { kind: "jsOp", op: "callMethod", name: c.base.name, spelling: calleeNameOf(L, callee), args: [recv, ...args], type: JSVAL, loc };
   }
   const fn = lowerChain(L, c.base);
   const args = c.node.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
-  const spelling = v8CallSpelling(callee);
-  return { kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}), args: [fn, ...args], type: JSVAL, loc };
+  return { kind: "jsOp", op: "callFn", spelling: calleeNameOf(L, callee), args: [fn, ...args], type: JSVAL, loc };
 }
 
 /** A chain call whose last argument is a spread: jsOp callSpread, the
@@ -493,18 +491,17 @@ function lowerSpreadChainCall(L: Lowerer, c: Chain & { kind: "call" }, callee: t
     type: JSVAL,
     loc,
   });
-  const name = v8SpreadSpelling(last.expression.getText());
+  const name = v8Source(last.expression) ?? "";
   if (c.base.kind === "get" && ts.isPropertyAccessExpression(callee)) {
     const recv = lowerChain(L, c.base.base);
     const leading = pre();
     const spread = L.jsvalIn(L.lowerExpr(last.expression), last.expression);
-    const calleeName = v8SpreadSpelling(callee.getText());
-    return { kind: "jsOp", op: "callSpread", name, args: [recv, leading, spread, jsStr(c.base.name, loc), jsStr(calleeName === "" ? "value" : calleeName, loc)], type: JSVAL, loc };
+    return { kind: "jsOp", op: "callSpread", name, args: [recv, leading, spread, jsStr(c.base.name, loc), jsStr(calleeNameOf(L, callee), loc)], type: JSVAL, loc };
   }
   const fn = lowerChain(L, c.base);
   const leading = pre();
   const spread = L.jsvalIn(L.lowerExpr(last.expression), last.expression);
-  return { kind: "jsOp", op: "callSpread", name, args: [fn, leading, spread], type: JSVAL, loc };
+  return { kind: "jsOp", op: "callSpread", name, spelling: calleeNameOf(L, callee), args: [fn, leading, spread], type: JSVAL, loc };
 }
 
 /** `e` when it is a use of an ambient global this lane reads off the global

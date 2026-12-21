@@ -241,11 +241,12 @@ export const exprChainsAsyncPart = {
         return;
 
       case "optChain": {
-        // `a?.b`: the receiver (a unit-armed union with ONE non-unit arm)
-        // evaluates once; a unit tag short-circuits to the result's
-        // interned undefined arm WITHOUT evaluating the body (argument
-        // effects included); otherwise the narrowed receiver binds to the
-        // chain id and the body produces the result.
+        // `a?.b`: the receiver (a unit-armed union) evaluates once; a unit
+        // tag short-circuits to the result's interned undefined arm
+        // WITHOUT evaluating the body (argument effects included);
+        // otherwise the narrowed receiver binds to the chain id and the
+        // body produces the result. ONE non-unit arm binds as its payload,
+        // several as the union itself.
         const recvT = e.receiver.type;
         if (recvT.kind === "jsval") {
           // An island-handle receiver (jsval ≡ dyn, increment 21): the
@@ -323,9 +324,10 @@ export const exprChainsAsyncPart = {
         const unitTags = def.arms.flatMap((a, i) => (isUnitType(a) ? [boxTag(def.arms, i)] : []));
         const nonUnit = def.arms.findIndex((a) => !isUnitType(a));
         if (unitTags.length === 0 || nonUnit < 0) throw new Error("optChain receiver union shape");
-        const armVal = this.mapType(def.arms[nonUnit]!, e.loc);
-        const recvStruct = this.unionArmStruct(recvT.unionId, nonUnit, e.loc);
-        if (armVal === null || recvStruct === null) {
+        const wholeUnion = def.arms.filter((a) => !isUnitType(a)).length > 1;
+        const armVal = wholeUnion ? this.unions.baseRef() : this.mapType(def.arms[nonUnit]!, e.loc);
+        const recvStruct = wholeUnion ? null : this.unionArmStruct(recvT.unionId, nonUnit, e.loc);
+        if (armVal === null || (!wholeUnion && recvStruct === null)) {
           code.unreachable();
           return;
         }
@@ -374,8 +376,10 @@ export const exprChainsAsyncPart = {
         const bind = this.acquireScratch(armVal);
         const emitBind = (): void => {
           code.localGet(u);
-          code.refCast(recvStruct);
-          code.structGet(recvStruct, 1);
+          if (recvStruct !== null) {
+            code.refCast(recvStruct);
+            code.structGet(recvStruct, 1);
+          }
           code.localSet(bind);
           this.fn.chainBinds.set(e.id, bind);
           this.walkExpr(e.body);

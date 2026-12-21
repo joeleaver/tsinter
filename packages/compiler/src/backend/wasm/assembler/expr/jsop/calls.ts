@@ -133,16 +133,11 @@ export const jsOpCallsPart = {
             if (bracket) code.call(this.dyn.thisPush());
             code.localGet(fn);
             code.localGet(argsVec);
-            // `what`: callFn's own IR (nodes.ts jsOp doc) carries no
-            // source spelling for a bare call target (unlike getProp/
-            // callMethod's `name`) — no measured corpus call reaches
-            // the non-callable path through this op, so this is a
-            // reasonable placeholder, not a pinned text. An island TAG
-            // call (unit A2: its first argument is the tplStrings array)
-            // names a bare-identifier tag the way Node does ("tag is not
-            // a function").
-            const tagCall = e.args[1]?.kind === "jsOp" && e.args[1].op === "tplStrings";
-            this.pushStrLit(e.spelling ?? (tagCall ? this.islandCalleeSpelling(e.args[0]!) : "value"));
+            // `what`: the front end's V8 spelling of a program's callee
+            // (call-printer.ts). The calls the lowering makes itself carry
+            // none (a helper, `fetch`, a thenable's `then`): their callee
+            // is a function by construction, so this text is never shown.
+            this.pushStrLit(e.spelling ?? "value");
             this.emitAskingView(code, e.viewResult, fn, () => code.call(this.dyn.callFn()));
             if (bracket) code.call(this.dyn.thisPop());
             if (recvT >= 0) this.releaseScratch(this.dyn.dynRef(), recvT);
@@ -283,12 +278,13 @@ export const jsOpCallsPart = {
           // `<s>` is V8's CallPrinter rendering of the source expression,
           // not its source text (`f(1)` prints `f(...)`, `o["x"]` prints
           // `o.x`, parentheses drop) — rendered by the front end for every
-          // lane (lowering/calls/v8-spelling.ts's v8SpreadSpelling), which leaves `name`
-          // EMPTY for a shape with no known rendering: a nullish source
-          // there refuses by name instead of naming itself wrongly (the
-          // iterable and non-iterable cases never print it). The callee's own spelling (a non-callable
-          // callee's "<f> is not a function") names a bare identifier and
-          // says "value" otherwise, S018's fallback.
+          // lane (lowering/calls/call-printer.ts's v8Source), which leaves `name`
+          // EMPTY for a shape it does not print: a nullish source there
+          // refuses by name instead of naming itself wrongly (the
+          // iterable and non-iterable cases never print it). The callee's
+          // own spelling (a non-callable callee's "<f> is not a
+          // function") is the front end's too: `spelling` in the function
+          // form, the last argument in the method form.
           case "callSpread": {
             const pre = e.args[1]!;
             if (pre.kind !== "jsOp" || pre.op !== "arrLit") {
@@ -362,9 +358,10 @@ export const jsOpCallsPart = {
               this.releaseScratch(this.dyn.arrRef(), argsVec);
               return;
             }
+            if (e.spelling === undefined) throw new Error("emitter bug: jsOp callSpread's function form without a callee spelling");
             code.localGet(fn);
             code.localGet(argsVec);
-            this.pushStrLit(this.islandCalleeSpelling(e.args[0]!));
+            this.pushStrLit(e.spelling);
             code.call(this.dyn.callFn());
             this.emitPendingCheck();
             this.releaseScratch(this.dyn.dynRef(), src);

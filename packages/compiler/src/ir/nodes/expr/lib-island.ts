@@ -106,11 +106,13 @@ export type IrExprLibIsland =
       kind: "jsOp";
       op: IrJsOp;
       name?: string;
-      /** callMethod and callFn: V8's rendering of the callee (`o.zz`,
-       * `o[16]`, `num`, board #243 review), for "<x> is not a function"
-       * where the backend builds that text itself; absent when the source
-       * has no rendered form (the backend then names the method, or the
-       * callee binding). */
+      /** callMethod, callFn, construct and callSpread's function form:
+       * V8's printing of the callee (`o.zz`, `o[16]`, `num`, board #243
+       * review; calls/call-printer.ts), for "<x> is not a function" where
+       * the backend builds that text itself. A program's callee always
+       * carries it (callSpread's function form must); only a call the
+       * lowering makes itself, whose callee is a function by
+       * construction, leaves it out. */
       spelling?: string;
       /** callFn only (GH #133, the element call `handlers[0](4)`): the
        * callee (args[0]) is a keyed read (`keyedReadRecv`) and the call

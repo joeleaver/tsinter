@@ -27,6 +27,8 @@ export interface Row {
   entry?: string;
   /** A tsconfig.json written beside the entry (its compiler options). */
   tsconfig?: string;
+  /** Other files written beside the entry (a tsconfig.json, a module), by name. */
+  files?: Record<string, string>;
   /** Ends at a run-time fence whose message matches, after printing
    * exactly `stdout` (a prefix of Node's). */
   fence?: { text: RegExp; stdout: string };
@@ -50,6 +52,7 @@ function write(row: Row, backend: string): string {
   const entry = join(dir, row.entry ?? "main.ts");
   writeFileSync(entry, row.src + "\n");
   if (row.tsconfig !== undefined) writeFileSync(join(dir, "tsconfig.json"), row.tsconfig + "\n");
+  for (const [name, text] of Object.entries(row.files ?? {})) writeFileSync(join(dir, name), text);
   return entry;
 }
 

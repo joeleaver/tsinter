@@ -1,6 +1,6 @@
 /* The literal V8's parser makes of an expression, as its CallPrinter then
  * prints it in "<x> is not iterable" / "Cannot destructure … of '<x>'" /
- * "<x> is not a function" (v8-spelling.ts). V8 folds before printing, so
+ * "<x> is not a function" (call-printer.ts). V8 folds before printing, so
  * `o[1 + 2]` reads `o[3]` and `o["a" + "b"]` reads `o["ab"]` (all measured
  * on Node 24):
  *   - Parser::BuildUnaryExpression: `!` on ANY literal is the boolean of
