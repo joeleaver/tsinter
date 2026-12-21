@@ -218,10 +218,14 @@ export function boolCanon(e: IrExpr): IrExpr {
  * those two arms; its undefined arm is the absent argument the same way,
  * and the result is the plain `T` — the narrowed `nullish` shape (the
  * union has no other unit arm, so only undefined takes the default; null
- * is a value: `join(null)` joins with "null"). A union that is not
- * exactly `dflt`'s type and undefined comes back unchanged, for the
- * caller's own type check to judge. `dflt` may be built from the
- * argument's present type (an empty array of the seed's own array type). */
+ * is a value: `join(null)` joins with "null"). Every other union — more
+ * arms (`string | null | undefined`), or a `T | undefined` whose `T` is
+ * not `dflt`'s type — comes back UNCHANGED, still typed as that union:
+ * only the caller knows how its remaining arms convert (join's ToString)
+ * or which named stop refuses them. (A union holds undefined in its own
+ * arm, never as a slot undefined, so there is no slot test to build.)
+ * `dflt` may be built from the argument's present type (an empty array
+ * of the seed's own array type). */
 export function undefinedAsAbsent(L: Lowerer, e: IrExpr, dflt: IrExpr | ((present: IrType) => IrExpr)): IrExpr {
   const loc = e.loc;
   const present = optionalArmOf(L, e.type);
@@ -230,7 +234,7 @@ export function undefinedAsAbsent(L: Lowerer, e: IrExpr, dflt: IrExpr | ((presen
     if (!typeEquals(right.type, present)) return e;
     return { kind: "nullish", left: e, right, type: present, loc };
   }
-  if (!mayHoldSlotUndef(e)) return e;
+  if (e.type.kind === "union" || !mayHoldSlotUndef(e)) return e;
   const then = typeof dflt === "function" ? dflt(e.type) : dflt;
   return bindOnce(L, e, loc, (read) => ({
     kind: "ternary",

@@ -19,7 +19,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { ARRAY_METHODS } from "../surfaces/methods.js";
-import { mayHoldSlotUndef, optionalArmOf, undefinedAsAbsent } from "../exprs/undef-values.js";
+import { isUndefExpr, mayHoldSlotUndef, optionalArmOf, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { bindOnce } from "../exprs/operands.js";
 import { ensureString } from "../exprs/to-string.js";
@@ -591,7 +591,28 @@ function indexOfHelper(L: Lowerer, elem: IrType, arrT: IrType, loc: SrcLoc): str
 function joinSeparator(L: Lowerer, e: IrExpr, node: ts.Node, loc: SrcLoc): IrExpr {
   const comma: IrExpr = { kind: "strLit", value: ",", type: STRING, loc };
   const d = asDynOperand(e);
-  if (d.type.kind !== "dyn") return undefinedAsAbsent(L, e, comma);
+  if (d.type.kind !== "dyn") {
+    const sep = undefinedAsAbsent(L, e, comma);
+    if (sep.type.kind === "string") return sep;
+    // GH #632: a separator TypeScript only lets through by a suppressed
+    // error — a wider union (`string | null | undefined`) or another
+    // static kind: its undefined (the union's arm, or the slot's) is
+    // ",", the rest ToString — `join(null)` joins with "null". A value
+    // with no text stops by ensureString's own named fence.
+    const t = e.type;
+    const undefArm = t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []).findIndex((a) => a.kind === "undefinedT") : -1;
+    if (undefArm < 0 && (t.kind === "union" || !mayHoldSlotUndef(e))) return ensureString(L, e, node);
+    return bindOnce(L, e, loc, (read) => ({
+      kind: "ternary",
+      cond: t.kind === "union"
+        ? { kind: "unionIsTag", unionId: t.unionId, tag: undefArm, negated: false, value: read, type: BOOL, loc }
+        : isUndefExpr(read, false, loc),
+      then: comma,
+      else_: ensureString(L, read, node),
+      type: STRING,
+      loc,
+    }));
+  }
   return bindOnce(L, d, loc, (read) => ({
     kind: "ternary",
     cond: { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc },

@@ -5,7 +5,8 @@
  * `as`, returns, bindings, closures, generators and async). An exact row
  * equals Node (spawned at test time) on the wasm and wasm-native lanes; a
  * `fence` row is one where Node answers and this tier stops by name
- * (SEMANTICS.md S015, S119, S122). The helpers are
+ * (SEMANTICS.md S015, S119, S122); a `refuse` row is one whose build stops
+ * by a named diagnostic on both lanes. The helpers are
  * wasm-review-repros.test.ts's. */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -60,6 +61,8 @@ interface Row {
   src: string;
   /** absent: the row equals Node */
   fence?: { stdout: string; stderr: RegExp };
+  /** the build refuses by name (a diagnostic of this code), never SC9001 */
+  refuse?: { code: string; message: RegExp };
 }
 
 const ROWS: Row[] = [
@@ -551,6 +554,39 @@ console.log(JSON.stringify(new Error(u(false, "boom")).message), new Error(u(tru
 console.log(new Map(u(false, [[1, "a"]] as [number, string][])).size, new Map(u(true, [[1, "a"]] as [number, string][])).size);
 console.log(new Set(u(false, [1, 2])).size, new Set(u(true, [1, 2, 2])).size);`,
   },
+  {
+    // GH #632: a separator union wider than `string | undefined` (only a
+    // suppressed error lets it through): undefined is ",", the other arms
+    // ToString — null joins with "null" — the argument evaluated once.
+    id: "632-join-wider-union",
+    src: `function u<T>(k: number, v: T): T | null | undefined { return k === 0 ? undefined : k === 1 ? null : v; }
+function w(b: boolean): string | number { return b ? "s" : 5; }
+let n = 0; function once(): string | null | undefined { n++; return n === 1 ? null : undefined; }
+const xs: number[] = [];
+// @ts-expect-error null is no separator to TypeScript
+console.log([1, 2].join(u(0, "-")), [1, 2].join(u(1, "-")), [1, 2].join(u(2, "-")), [3].join(u(1, "x")), [].join(u(1, "x")));
+// @ts-expect-error a boolean is no separator to TypeScript
+console.log([1, 2].join(once()), [1, 2].join(once()), n, ["a", "b"].join(u(2, true)));
+// @ts-expect-error a number is no separator to TypeScript
+console.log([1, 2].join(w(true)), [1, 2].join(w(false)), [1, 2].join(xs[3]));`,
+  },
+  {
+    // GH #632: a wider union at another optional argument (a string
+    // slice's end) has no lowering there: it refuses by name.
+    id: "632-slice-end-wider-union-refusal",
+    src: `function u<T>(k: number, v: T): T | null | undefined { return k === 0 ? undefined : k === 1 ? null : v; }
+// @ts-expect-error null is no end to TypeScript
+console.log("abcd".slice(1, u(0, 3)));`,
+    refuse: { code: "SC2003", message: /expected 'number', got 'number \| null \| undefined'/ },
+  },
+  {
+    // GH #632: the same for a pad fill.
+    id: "632-pad-fill-wider-union-refusal",
+    src: `function u<T>(k: number, v: T): T | null | undefined { return k === 0 ? undefined : k === 1 ? null : v; }
+// @ts-expect-error null is no fill to TypeScript
+console.log("ab".padStart(5, u(1, "*")));`,
+    refuse: { code: "SC2003", message: /expected 'string', got 'null \| string \| undefined'/ },
+  },
   // S015 (lead ruling): `in` with a key naming an Object.prototype member
   // the object does not own stops by name — Node answers true.
   {
@@ -614,10 +650,22 @@ function expectRow(row: Row, got: Out, node: Out): void {
   expect(stderr).toMatch(row.fence.stderr);
 }
 
+/** A `refuse` row: Node answers, and this lane's build stops by name. */
+async function expectRefusal(row: Row & { refuse: NonNullable<Row["refuse"]> }, file: string, backend: "wasm" | "wasm-native"): Promise<void> {
+  expect(nodeRun(file).exitCode).toBe(0);
+  const dir = join(scratch, `${row.id}-${backend}-refuse`);
+  const res = await compile(file, { outPath: join(dir, "program"), outDir: dir, backend });
+  expect(res.ok).toBe(false);
+  if (res.ok) return;
+  expect(res.diagnostics.map((d) => d.code)).not.toContain("SC9001");
+  expect(res.diagnostics.some((d) => d.code === row.refuse.code && row.refuse.message.test(d.message))).toBe(true);
+}
+
 describe("GH #101-#105: undefined-slot observers (wasm lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}.ts`);
     writeFileSync(file, row.src + "\n");
+    if (row.refuse) return expectRefusal({ ...row, refuse: row.refuse }, file, "wasm");
     expectRow(row, await wasmRun(id, file, row.fence !== undefined), nodeRun(file));
   });
 });
@@ -626,6 +674,7 @@ describe("GH #101-#105: undefined-slot observers (wasm-native lane vs Node)", ()
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}-n.ts`);
     writeFileSync(file, row.src + "\n");
+    if (row.refuse) return expectRefusal({ ...row, refuse: row.refuse }, file, "wasm-native");
     expectRow(row, await nativeRun(id, file), nodeRun(file));
   }, 600_000);
 });
