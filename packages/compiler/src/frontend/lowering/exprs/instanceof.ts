@@ -442,8 +442,8 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
     // && flags instanceof Option` on its string-flags instance.
     const primFalse = declaresHasInstance(target) ? null : primitiveInstanceofFalse(left, loc);
     if (primFalse !== null) return primFalse;
-    // GH #171: a class union's tags (and one ancestor arm's run-time test)
-    // answer.
+    // GH #171: a union's tags (and one ancestor arm's run-time test) answer;
+    // a record is no instance.
     const overUnion = declaresHasInstance(target) ? null : classUnionInstanceOf(L, left, target, loc);
     if (overUnion !== null) return overUnion;
     if (left.type.kind !== "object") {

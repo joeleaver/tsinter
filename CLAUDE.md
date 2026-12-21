@@ -11,6 +11,4 @@ absolute:
    Node's observable behavior gets an `S###` entry in
    [SEMANTICS.md](./SEMANTICS.md) *before* the change merges.
 
-Current focus: the WasmGC backend (`packages/compiler/src/backend/wasm/`).
-The work queue is the census histogram from
-`tests/harness/wasm-differential.test.ts` — run it to see what to build next.
+Current focus and what to build next: [docs/roadmap.md](./docs/roadmap.md).

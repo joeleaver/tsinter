@@ -7,7 +7,7 @@ import { type IrRecordShape, recordOrderFields, type SrcLoc } from "../../../../
 import type { VecInfo } from "../../arrays.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
-import type { RecordInfo, WalkerCtx } from "../state.js";
+import type { PlainRecordInfo, WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -98,7 +98,7 @@ export const recordKeyWalkPart = {
   emitOrderedRecordWalk(
     c: Code,
     w: WalkerCtx,
-    info: RecordInfo,
+    info: PlainRecordInfo,
     shape: IrRecordShape,
     loc: SrcLoc | undefined,
     fast: () => boolean,

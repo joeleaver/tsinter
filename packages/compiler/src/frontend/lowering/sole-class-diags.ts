@@ -12,13 +12,18 @@
  *     cannot become that record.
  * A dynamic value converting to C goes through the class unview instead
  * (class-views.ts): a C instance passes and anything else stops by name
- * when the program runs. */
+ * when the program runs.
+ *
+ * Where the interface is its class only because the program asks its
+ * values `instanceof` (types/sole-class.ts storedByTest), either is a
+ * conflict instead (noteSoleClassConflict): the program is lowered again
+ * with that interface kept as its record, which such a value can enter. */
 import * as ts from "../ts7/adapter.js";
 import { basename } from "node:path";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
-import type { IrType, SrcLoc } from "../../ir/nodes.js";
+import { typeEquals, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 const where = (n: ts.Node): string => {
   const sf = n.getSourceFile();
@@ -49,9 +54,23 @@ function representedBy(L: Lowerer, t: IrType): Set<ts.Symbol> | undefined {
   return set !== undefined && set.size > 0 ? set : undefined;
 }
 
+/** A value of another type converts into the interfaces `ifaces`
+ * represent as their class: a conflict for those stored so only for a
+ * class question (the file header). */
+export function noteSoleClassConflict(L: Lowerer, ifaces: Iterable<ts.Symbol>): void {
+  L.typeCtx.soleClass?.noteConflict(ifaces);
+}
+
+/** A refusal's message, with the interfaces whose class representation it
+ * is about. */
+interface Mismatch {
+  text: string;
+  ifaces?: Set<ts.Symbol>;
+}
+
 /** The message for a value of another implementation converting to a
  * class-represented interface, or null when `actual` belongs in `expected`. */
-function representedMismatch(L: Lowerer, actual: IrType, expected: IrType): string | null {
+function representedMismatch(L: Lowerer, actual: IrType, expected: IrType): Mismatch | null {
   const ifaces = representedBy(L, expected);
   if (ifaces === undefined || expected.kind !== "object") return null;
   if (actual.kind !== "object" && actual.kind !== "record") return null;
@@ -59,16 +78,16 @@ function representedMismatch(L: Lowerer, actual: IrType, expected: IrType): stri
   const cls = expected.className.replace(/^%m\d+\./, "");
   const src = describeSource(L, actual);
   const [first] = ifaces;
-  return (
+  const text =
     `${src} where interface ${ifaceNames(ifaces)} is expected (SEMANTICS.md S157: an interface implemented by one class is ` +
     `represented as that class, here '${cls}', so its slots hold only '${cls}' instances; implementations: ` +
-    `${implementationList(L, first!, src.startsWith("class ") ? src : null)})`
-  );
+    `${implementationList(L, first!, src.startsWith("class ") ? src : null)})`;
+  return { text, ifaces };
 }
 
 /** The message for a class instance converting to the record of an
  * interface that has several implementations, or null. */
-function mixedMismatch(L: Lowerer, actual: IrType, expected: IrType): string | null {
+function mixedMismatch(L: Lowerer, actual: IrType, expected: IrType): Mismatch | null {
   if (expected.kind !== "record" || actual.kind !== "object") return null;
   const iface = L.typeCtx.soleClass?.mixedShapes.get(expected.shapeId);
   if (iface === undefined) return null;
@@ -76,31 +95,126 @@ function mixedMismatch(L: Lowerer, actual: IrType, expected: IrType): string | n
   // members the class keeps as plain fields, or none), the copy stays.
   if (L.objToRecordPlan(actual.className, expected.shapeId) !== null) return null;
   const src = describeSource(L, actual);
-  return (
+  const text =
     `${src} where interface '${iface.name}' is expected (SEMANTICS.md S157: an interface is represented as its one ` +
     `implementing class, and a class instance with methods or accessors cannot become a record; '${iface.name}' has ` +
-    `several implementations: ${implementationList(L, iface, src)})`
-  );
+    `several implementations: ${implementationList(L, iface, src)})`;
+  return { text };
 }
 
 /** coerceToExpected's check: a value of another implementation flowing
  * into a class-represented interface (or a mixed interface's record)
  * refuses at the value's own location. */
 export function soleClassCoerceCheck(L: Lowerer, actual: IrType, expected: IrType, loc: SrcLoc): void {
-  const msg = representedMismatch(L, actual, expected) ?? mixedMismatch(L, actual, expected);
-  if (msg === null) return;
-  L.pushDiag(unsupportedDiag("SC1090", loc, msg));
+  const m = representedMismatch(L, actual, expected) ?? mixedMismatch(L, actual, expected);
+  if (m === null) return;
+  if (m.ifaces !== undefined) noteSoleClassConflict(L, m.ifaces);
+  L.pushDiag(unsupportedDiag("SC1090", loc, m.text));
   throw new PoisonError();
 }
 
 /** requireExactShape's check: the same, where the mismatch sits inside a
- * container or union (an array element, a record field, a union arm). */
+ * container or union (an array element, a record field, a union arm).
+ * Every conversion that reaches it refuses, by this message or another:
+ * where the refused conversion would put a value of another type into an
+ * interface stored as its class for a class question, at any depth, that
+ * is a conflict. */
 export function soleClassShapeCheck(L: Lowerer, node: ts.Node, actual: IrType, expected: IrType): void {
-  const msg = nestedMismatch(L, actual, expected, 0);
-  if (msg !== null) L.unsupported("SC1090", node, msg);
+  if ((L.typeCtx.soleClass?.storedByTest.size ?? 0) > 0) {
+    const found = new Set<ts.Symbol>();
+    storedConflicts(L, actual, expected, 0, found);
+    noteSoleClassConflict(L, found);
+  }
+  const m = nestedMismatch(L, actual, expected, 0);
+  if (m !== null) L.unsupported("SC1090", node, m.text);
 }
 
-function nestedMismatch(L: Lowerer, actual: IrType, expected: IrType, depth: number): string | null {
+/** The interfaces stored as their class for a class question (`expected`
+ * is that class) that `actual`, a value of another type, would enter. */
+function storedEntered(L: Lowerer, actual: IrType, expected: IrType): ts.Symbol[] {
+  if (expected.kind !== "object") return [];
+  if (actual.kind === "object" && (actual.className === expected.className || L.isSubclassOf(actual.className, expected.className))) return [];
+  const stored = L.typeCtx.soleClass?.storedByTest;
+  return [...(L.typeCtx.soleClass?.represented.get(expected.className) ?? [])].filter((s) => stored?.has(s) === true);
+}
+
+/** The values a type holds, by place: the elements, keys and values of
+ * containers, a promise's result, a function's result and parameters, a
+ * record's fields (the arms of unions are the caller's). */
+function parts(L: Lowerer, t: IrType): IrType[] {
+  switch (t.kind) {
+    case "array":
+    case "set":
+      return [t.elem];
+    case "map":
+      return [t.key, t.value];
+    case "promise":
+      return [t.inner];
+    case "func":
+      return [t.ret, ...t.params];
+    case "record":
+      return (L.shapes.get(t.shapeId)?.fields ?? []).map((f) => f.type);
+    default:
+      return [];
+  }
+}
+
+/** Every interface stored as its class for a class question anywhere in
+ * `t`: what a dynamic value converting to `t` could enter. */
+function storedWithin(L: Lowerer, t: IrType, depth: number, out: Set<ts.Symbol>): void {
+  if (depth > 8) return;
+  if (t.kind === "union") {
+    for (const arm of L.unions.get(t.unionId)?.arms ?? []) storedWithin(L, arm, depth + 1, out);
+    return;
+  }
+  for (const s of storedEntered(L, { kind: "dyn" }, t)) out.add(s);
+  for (const p of parts(L, t)) storedWithin(L, p, depth + 1, out);
+}
+
+/** Collects into `out` storedEntered at every place a conversion from
+ * `actual` to `expected` moves values: the elements, keys and values of
+ * containers, a promise's result, a function's result and parameters (a
+ * parameter takes what the slot's callers pass, so the two sides swap), a
+ * record's fields and the arms of unions. A dynamic value may hold
+ * anything, so every such interface `expected` holds is one. */
+function storedConflicts(L: Lowerer, actual: IrType, expected: IrType, depth: number, out: Set<ts.Symbol>): void {
+  if (depth > 8 || typeEquals(actual, expected)) return;
+  if (actual.kind === "dyn" || actual.kind === "jsval") {
+    storedWithin(L, expected, depth, out);
+    return;
+  }
+  if (actual.kind === "union") {
+    for (const arm of L.unions.get(actual.unionId)?.arms ?? []) storedConflicts(L, arm, expected, depth + 1, out);
+    return;
+  }
+  if (expected.kind === "union") {
+    const arms = L.unions.get(expected.unionId)?.arms ?? [];
+    if (arms.some((arm) => typeEquals(arm, actual))) return;
+    for (const arm of arms) storedConflicts(L, actual, arm, depth + 1, out);
+    return;
+  }
+  for (const s of storedEntered(L, actual, expected)) out.add(s);
+  const pairs: [IrType, IrType][] = [];
+  if ((actual.kind === "array" && expected.kind === "array") || (actual.kind === "set" && expected.kind === "set")) pairs.push([actual.elem, expected.elem]);
+  else if (actual.kind === "map" && expected.kind === "map") pairs.push([actual.key, expected.key], [actual.value, expected.value]);
+  else if (actual.kind === "promise" && expected.kind === "promise") pairs.push([actual.inner, expected.inner]);
+  else if (actual.kind === "func" && expected.kind === "func") {
+    pairs.push([actual.ret, expected.ret]);
+    expected.params.forEach((p, i) => {
+      const q = actual.params[i];
+      if (q !== undefined) pairs.push([p, q]);
+    });
+  } else if (actual.kind === "record" && expected.kind === "record") {
+    const a = L.shapes.get(actual.shapeId);
+    for (const f of L.shapes.get(expected.shapeId)?.fields ?? []) {
+      const af = a?.fields.find((x) => x.name === f.name);
+      if (af !== undefined) pairs.push([af.type, f.type]);
+    }
+  }
+  for (const [a, e] of pairs) storedConflicts(L, a, e, depth + 1, out);
+}
+
+function nestedMismatch(L: Lowerer, actual: IrType, expected: IrType, depth: number): Mismatch | null {
   if (depth > 8) return null;
   const direct = representedMismatch(L, actual, expected) ?? mixedMismatch(L, actual, expected);
   if (direct !== null) return direct;

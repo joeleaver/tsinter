@@ -180,15 +180,14 @@ export const jsonWritePart = {
         // position is required (an undefined-armed position takes the
         // ARRAY rule, so the frontend fences it), which keeps the commas
         // static.
-        if (shape.tuple) {
+        if (info.tuple) {
           this.pushStrLitInto(c, "[");
           c.call(json.jbPuts());
           const byIndex = this.tupleFieldOrder(shape);
           for (let i = 0; i < byIndex.length; i++) {
             const f = byIndex[i]!;
             const inner = this.jsonWriteHelper(f.type, loc);
-            const slot = info.fieldIndex.get(f.name);
-            if (inner === null || slot === undefined) return false;
+            if (inner === null || !info.elems.has(f.name)) return false;
             if (i > 0) {
               c.i32Const(0x2c);
               c.call(json.jbPutc());
@@ -198,7 +197,7 @@ export const jsonWritePart = {
               c.call(json.jbEdgeIdx());
             }
             c.localGet(0);
-            c.structGet(info.struct, slot);
+            info.elems.get(c, f.name);
             c.call(inner);
           }
           this.pushStrLitInto(c, "]");

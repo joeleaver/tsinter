@@ -28,7 +28,7 @@ import {
   locOf,
   workspacePackageOfPath,
 } from "../program.js";
-import { buildSoleClassIndex, type SoleClassIndex } from "../types/sole-class.js";
+import { buildSoleClassIndex, TestedInterfaces, type SoleClassIndex } from "../types/sole-class.js";
 import { buildProtoLiteralIndex, type ProtoLiteralIndex } from "../types/proto-literal.js";
 import { withMapperHook } from "../types/record-groups.js";
 import { type TypeMapperCtx } from "../types/mapper-ctx.js";
@@ -132,12 +132,25 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.classUnionChecks: class-union narrowings are checks,
    * never dropped. */
   readonly classUnionChecks: boolean;
+  /** LowererMode.subclassChecks: subclass downcasts are checked (S122). */
+  readonly subclassChecks: boolean;
+  /** LowererMode.testedInterfaces (types/sole-class.ts). */
+  readonly testedInterfaces: TestedInterfaces;
+  /** This lowering answered a class question of a record, a data interface
+   * or a mixed union, where develop refused (lower-class-unions.ts,
+   * exprs/private-in.ts, exprs/in-class-arm.ts, exprs/narrowing.ts; an
+   * interface stored as its class for a question is the other way, read
+   * from the sole-class index): lowerToIr then lowers it with
+   * subclassChecks. */
+  answeredClassQuestion = false;
   /** LowererMode.extrasLive: the cores whose values may carry named members. */
   readonly extrasLive: ReadonlySet<string>;
   /** LowererMode.matchRows: match rows carry their named members. */
   readonly matchRows: boolean;
   /** LowererMode.keyedLive: the index values whose shapes are keyed. */
   readonly keyedLive: ReadonlySet<string>;
+  /** LowererMode.orderLive: the shapes whose records keep their own key order. */
+  readonly orderLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
@@ -172,9 +185,13 @@ export class Lowerer extends LowererTypeState {
     this.remainder = mode.remainder ?? false;
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
     this.classUnionChecks = mode.classUnionChecks ?? false;
+    this.subclassChecks = mode.subclassChecks ?? false;
+    this.testedInterfaces = mode.testedInterfaces ?? new TestedInterfaces();
     this.extrasLive = mode.extrasLive ?? new Set();
     this.matchRows = mode.matchRows ?? false;
     this.keyedLive = mode.keyedLive ?? new Set();
+    this.orderLive = mode.orderLive ?? new Set();
+    this.shapes.orderLive = this.orderLive;
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true, mode.narrowingOwed) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.dynArmSites = mode.dynArmSites ?? new Set();
@@ -232,7 +249,7 @@ export class Lowerer extends LowererTypeState {
     // SEMANTICS.md S157: an interface implemented by one program class is
     // that class. Built before anything maps a type, so no interface is
     // memoized in its record form first.
-    (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    (this.typeCtx as { soleClass?: SoleClassIndex }).soleClass = buildSoleClassIndex(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.testedInterfaces);
     // SEMANTICS.md S161: prototype literals. Built before anything maps a
     // type, so their interfaces map to their data records from the start.
     (this.typeCtx as { protoLiterals?: ProtoLiteralIndex }).protoLiterals = buildProtoLiteralIndex(this.checker, this.isStdlibFile, this.isNpmFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3275-spread-order-into-any-slots.ts"
+ ],
+ "diags": []
+}

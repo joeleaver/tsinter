@@ -1,7 +1,7 @@
-# tsinter roadmap (proposal, 2026-12-17)
+# tsinter roadmap (written 2026-12-17, approved 2026-12-21)
 
-Status: **a proposal for Joe.** Nothing here is decided until Joe agrees. Decisions he needs to make
-are marked **Q** with a recommendation (section 5).
+Status: **approved by Joe on 2026-12-21.** He approved all eight section 5 recommendations as
+written, which includes the order in sections 3 and 4. Section 5 records the decisions.
 
 Companion: [root-causes.md](./root-causes.md), which groups the open bugs into clusters R1–R8. This
 file says what "done" means for each goal, then orders the clusters' designs against those goals.
@@ -15,6 +15,10 @@ Sources:
 
 - **Census:** saturated. 1280 of 1283 corpus programs are claimed; the 3 left are `module:embedded`. It
   no longer says what to build next.
+  It remains a regression check, and CLAUDE.md used to call it the work queue. It runs on every PR
+  (`tests/harness/wasm-differential.test.ts` prints the first-refusal histogram; with
+  `SCRIPTC_WASM_REFUSALS=1` it also lists every program behind each refusal). A new refusal there is a regression to fix, not a work item. Run it
+  locally only to check a change against it.
 - **Top-10:** **0 of 10 run** (none builds). The last end-to-end number, from the session notes and not re-measured, is from 2026-11-26: paperclip's build had
   about 624 diagnostics. S125 copy refusals were the largest family. Since 12-03 the work has gone to
   Playweft, the narrowing series, the N4 native switch, and the oversize-file splits. The top-10 has
@@ -55,7 +59,7 @@ Playweft is done when all of these hold:
    - P5: snapshot and restore of the whole guest state, GC heap included (#168). It is measured first,
      as Joe ruled.
    - Reactor modules (#167).
-   - P6 compile time: under a target Joe names for a one-file edit (Q4).
+   - P6 compile time: a one-file edit recompiles under the hot-reload target in Q4 (0.5 s, warm).
 5. **It is fast enough.** The T1b speed gate holds: a tight vec3 loop no more than 1.5x develop's, and
    whole vector functions within about 5%.
 
@@ -145,7 +149,7 @@ would guess at what T1b settles. Its design can still be written in parallel, an
 
 ## 4. Order of goals
 
-Proposed, for Joe to confirm (Q1):
+Decided 2026-12-21 (Q1, approved as recommended):
 1. **Playweft keeps its own track** (one lead plus units). It is closest to done: 12 errors, with the
    design work running.
 2. **The general track switches to D1 and D2 designs now**, then their units.
@@ -154,9 +158,10 @@ Proposed, for Joe to confirm (Q1):
 4. **The browser host** is a small separate unit, after Playweft's P5, unless Joe wants it sooner.
 5. **macOS and Windows native hosts** come after the top-10 reaches M4.
 
-## 5. Decisions for Joe
+## 5. Decisions (decided 2026-12-21, approved as recommended)
 
-Each has a recommendation. None blocks the tracks already in flight.
+Joe approved every recommendation below as written ("Approve all eight"). Each question keeps its
+original wording, and the recommendation in italics is now the decision.
 
 - **Q1. The order.** Approve sections 3 and 4 (D1 and D2 designs now, D3 after T1b, top-10 re-measure
   after D1's first unit)?
@@ -174,13 +179,20 @@ Each has a recommendation. None blocks the tracks already in flight.
   *Recommend:* library modules first (Playweft needs it; it is a small host), general programs
   later. Ask the Playweft session for the compile-time number its hot reload needs; today it is
   2.4–4.5 s.
+  **Playweft's hot-reload target** (a product default Joe may adjust, recorded 2026-12-21):
+  - In a warm compiler process on beastie, a one-file edit in a script set of about 10 files
+    compiles in **under 0.5 s**, measured from save to the new module.
+  - A cold first build may stay at several seconds.
+  - It is reached in the order Joe already ruled (`docs/design/wasm-library-mode.md` §9.2a, item 7):
+    pipeline speedups first, then a warm compile server, then the stdlib cache.
 - **Q5. macOS and Windows native hosts:** in done for the native target, or deferred?
   *Recommend deferred* until the top-10 reaches 3 of 10. Linux proves the design; the ports are
   mostly host work (#83).
 - **Q6. A "playweft" issue label**, so Playweft's done criterion 2 can be checked by a query?
-  *Recommend yes.*
+  *Recommend yes.* The label was created on 2026-12-21.
 - **Q7. CLAUDE.md's "current focus"** says the census is the work queue. Replace it with a one-line
   pointer to this roadmap, in a follow-up docs PR?
-  *Recommend yes*, once Joe approves the roadmap.
+  *Recommend yes*, once Joe approves the roadmap. Done: CLAUDE.md now points here, and the census's
+  remaining role is in section 1.
 - **Q8. Each design's done criterion includes its test matrix** (root-causes.md section 9)?
   *Recommend yes.* It is how reviews stop finding the next site one at a time.

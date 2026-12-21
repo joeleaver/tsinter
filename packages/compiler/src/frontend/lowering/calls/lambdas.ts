@@ -18,6 +18,7 @@ import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
 import { isThenableMethod } from "../thenables/literal.js";
+import { ownResult } from "../island-views/forwarded.js";
 
 /** Signature checks + param shapes + IR func type for any lambda-like
    * node. The func type's params are the ABI types, so a lambda with
@@ -387,7 +388,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : isUnitType(value.type) ? unitEffects(value, locOf(node.body!)) : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
           }
         } else {
-          let value = L.lowerExpr(bodyExpr);
+          let value = ownResult(L, bodyExpr, L.lowerExpr(bodyExpr), bodyReturn);
           const delegated = L.resolvedByThenable(bodyExpr, value);
           // An async concise body whose value is itself a promise
           // (`async () => p`): the async machinery RESOLVES the returned

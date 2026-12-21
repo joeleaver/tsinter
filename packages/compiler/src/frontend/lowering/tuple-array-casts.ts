@@ -17,9 +17,10 @@
  *   - a `.length` or element READ straight off the cast (no assignment,
  *     ++/--, delete or destructuring target): the inline copy
  *     (tupleAsArray) is read once and discarded;
- *   - a receiver containers/array-method.ts already proved a read-only method
- *     cannot betray (tupleArrayRecv): lowerMemberRecv makes that same
- *     inline copy.
+ *   - the receiver of a plain reader (includes, indexOf, join, at, concat,
+ *     slice; containers/array-method.ts marks it tupleArrayRecv):
+ *     lowerMemberRecv makes that same inline copy, taken after the call's
+ *     arguments run, where Node's method reads the tuple.
  *
  * A union that may hold a tuple has no one array rebuilding every arm,
  * and refuses by name. */

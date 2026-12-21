@@ -2,6 +2,7 @@
  * (lowerCondition, ensureBool), and the union-comparison checks. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { orderNotedValue } from "../fresh-literal-keys.js";
 import { BOOL, DYN, IrExpr, IrType, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { unitEffects } from "../unit-values.js";
@@ -209,7 +210,7 @@ import { aliasTypeofNarrows } from "./typeof.js";
       const dynish = (e: IrExpr): boolean =>
         e.type.kind === "dyn" ||
         e.kind === "unitLit" ||
-        ((e.kind === "recordLit" || e.kind === "arrayLit") && L.dynConvertible(e.type));
+        ((e.kind === "recordLit" || e.kind === "arrayLit" || orderNotedValue(e)?.kind === "recordLit") && L.dynConvertible(e.type));
       const dynJoin =
         own === null &&
         !(useCtx && ctxMapped) &&
