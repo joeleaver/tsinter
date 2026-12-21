@@ -313,8 +313,9 @@ export const isDropHelper = (callee: string): boolean => callee.startsWith("%voi
 
 /** `held`, whose value goes to a union, field or element that has no place
  * for it and holds undefined instead (`[g()]`, `{ a: g() }`): a void call.
- * With `adopted` the place keeps what a promise adopts, and only another
- * value is lost.
+ * With `lost` "other" the place keeps what a promise adopts, and only
+ * another value is lost; "cast" says that `held` may have been cast to
+ * `undefined`.
  *
  * Reading undefined there is wrong, and still to be fixed: the containers
  * are to hold the value itself (#806). Until then a program without a
@@ -322,19 +323,20 @@ export const isDropHelper = (callee: string): boolean => callee.startsWith("%voi
  * value is often never read at all (`[g()].length`), and one with a `void`
  * parameter, which had no build before, stops by name instead (finishDrops
  * writes the stop). So does one that casts a void value to `undefined`,
- * where a promise or a thenable is lost: the type of the place no longer
- * says `void`, so lost-void.ts cannot see that a promise may adopt from it.
+ * where such a value loses a promise or a thenable: the type of the place
+ * no longer says `void`, so lost-void.ts cannot see that a promise may
+ * adopt from it.
  * Those are rules about which programs exist, not guesses about what `held`
  * is: what stops is decided where it runs. */
-export function keptDrop(L: Lowerer, held: IrExpr, adopted: boolean): IrExpr {
+export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast"): IrExpr {
   const { loc } = held;
-  const callee = defineHelper(L, `void.drop${adopted ? "Other" : ""}:`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => {
+  const callee = defineHelper(L, lost === "other" ? "void.dropOther:" : `void.drop:${lost}`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => {
     const stmts: IrStmt[] = [{ kind: "return", value: null, loc }];
     const stop = fence("a '() => void' function's result kept in a union, a field or an element that has no place for the value it returned is not supported yet (SEMANTICS.md S083)", loc);
     dropsOf(L).bodies.push({
       stmts,
-      any: () => whenArm(L, k!, recordType(L), () => (adopted ? whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [stop]) : [stop])),
-      adoptable: () => (adopted ? [] : [...whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [{ kind: "return", value: null, loc }]), stop]),
+      any: () => whenArm(L, k!, recordType(L), () => (lost === "other" ? whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [stop]) : [stop])),
+      adoptable: () => (lost !== "cast" ? [] : [...whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [{ kind: "return", value: null, loc }]), stop]),
     });
     return stmts;
   });

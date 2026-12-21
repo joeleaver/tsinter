@@ -250,7 +250,7 @@ test.each<[string, string]>([
   ["a field", "const o = { r: g() }; if (o.r !== undefined) { console.log('in'); await o.r; } console.log('a');"],
   ["an element", "const xs = [g()]; if (xs[0] !== undefined) { console.log('in'); await xs[0]; } console.log('a');"],
   ["a tuple element", "const tp: [number, void] = [1, g()]; if (tp[1] !== undefined) { console.log('in'); await tp[1]; } console.log('a');"],
-  ["a field with an object, copied to a variable", "const q: { n: number; then?: () => void } = { n: 1 }; const h: () => void = () => q; const o = { r: h() }; const k = o.r; if (k !== undefined) console.log('in'); await g(); console.log('a');"],
+  ["a field with an object, copied to a variable", "const q: { n: number; then?: () => void } = { n: 1 }; const h: () => void = () => q; const o = { r: h() }; const k = o.r; if (k !== undefined) console.log('in'); await k; await g(); console.log('a');"],
   ["a field fed from a void variable", "const x = g(); const o = { r: x }; if (o.r !== undefined) { console.log('in'); await o.r; } console.log('a');"],
   ["a field read copied to a variable", "const o = { r: g() }; const k = o.r; if (k !== undefined) { console.log('in'); await k; } console.log('a');"],
 ])("narrowed reads match Node on both lanes: %s", async (id, body) => {

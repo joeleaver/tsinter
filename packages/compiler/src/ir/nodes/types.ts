@@ -397,11 +397,11 @@ export type IrType =
    * S083; frontend/lowering/thenables/void-mode.ts). A FRONTEND-ONLY kind:
    * in a program whose void mode is on, a variable or parameter of
    * TypeScript type `void` and a used void call's value have it, so a
-   * consumer the frontend has not taught about it fails to compile or
-   * fails the void verifier (thenables/void-verify.ts) instead of reading
-   * it as undefined. Its layout is the given union (undefined |
-   * Promise<void> | a void thenable, thenables/given-value.ts givenType):
-   * the frontend erases every voidResult to that union before the module
+   * consumer the frontend has not taught about it refuses the program
+   * (thenables/void-verify.ts) instead of reading it as undefined. Its
+   * layout is the kept type (undefined, or a record of the value and of
+   * what a promise adopts of it, thenables/void-kept.ts keptType): the
+   * frontend erases every voidResult to that union before the module
    * leaves it (thenables/void-erase.ts), so no backend and no validator
    * ever sees one. */
   | { kind: "voidResult" };

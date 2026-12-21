@@ -65,8 +65,8 @@ const takers = new WeakMap<Lowerer, Set<ts.Symbol>>();
 const callTakers = new WeakMap<Lowerer, Set<ts.Symbol>>();
 
 /** The variables a void value is stored in: a declaration's initializer or
- * an assignment's right side typed void (under parentheses, `as`, `!` or
- * `satisfies`), and with `calls` a call typed `undefined` too. Found once
+ * an assignment's right side typed void (under parentheses, `as`, `<T>`,
+ * `!` or `satisfies`), and with `calls` a call typed `undefined` too. Found once
  * per program. */
 function takersOfVoid(L: Lowerer): Set<ts.Symbol> {
   return storers(L, takers, false);
@@ -85,7 +85,7 @@ function storers(L: Lowerer, cache: WeakMap<Lowerer, Set<ts.Symbol>>, calls: boo
   const found = new Set<ts.Symbol>();
   cache.set(L, found);
   const isVoidValue = (e: ts.Expression): boolean => {
-    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
     const t = L.typeOf(e);
     const ps = t.isUnionType() ? t.getTypes() : [t];
     if (ps.some((p) => (p.flags & ts.TypeFlags.Void) !== 0)) return true;

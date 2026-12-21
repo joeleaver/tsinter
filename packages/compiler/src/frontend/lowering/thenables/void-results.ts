@@ -340,7 +340,7 @@ class Rewriter {
     const r = this.take(call, stmts);
     if (e.kind === "unionWrap") {
       if (typeKey(e.type) === typeKey(this.held)) return { kind: "seqExpr", stmts, result: r, type: e.type, loc };
-      if (this.keeps) stmts.push({ kind: "exprStmt", expr: keptDrop(this.L, r, true), loc });
+      if (this.keeps) stmts.push({ kind: "exprStmt", expr: keptDrop(this.L, r, "other"), loc });
       return { kind: "seqExpr", stmts, result: givenInto(this.L, this.given(r), e.type as UnionT), type: e.type, loc };
     }
     if (e.kind === "seqExpr") stmts.push(...e.stmts.slice(1));

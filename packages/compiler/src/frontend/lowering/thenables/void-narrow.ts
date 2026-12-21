@@ -120,6 +120,18 @@ export function voidCallAsPromise(L: Lowerer, call: IrExpr, to: IrType): IrExpr 
   return givenAsPromise(L, voidModeOn(L) ? adoptVoid(L, sourceOf(L, call)) : { ...sourceIn(L, call, givenType(L)), type: givenType(L) });
 }
 
+/** The voidResults a cast to `undefined` answered. */
+const casts = new WeakSet<IrExpr>();
+
+/** Whether `e` may have come through a cast to `undefined`: it is no void
+ * call's own value. */
+function mayBeCast(e: IrExpr): boolean {
+  if (casts.has(e)) return true;
+  if (e.kind === "ternary") return mayBeCast(e.then) || mayBeCast(e.else_);
+  if (e.kind === "seqExpr") return mayBeCast(e.result);
+  return !(e.kind === "unionWrap" && e.given === true);
+}
+
 /** `e as T` (as-expression.ts) over `e`, with `to` the target's TypeScript
  * type: a voidResult `e` converted to what `T` maps to (itself where `T`
  * still has `void` in it, or is `undefined`); any other `e` unchanged. */
@@ -132,7 +144,9 @@ export function voidCast(L: Lowerer, e: IrExpr, cast: ts.AsExpression | ts.TypeA
   // stays what the function gave, whatever reads it next.)
   if (target.kind !== "void" && !isUnitType(target)) return L.coerceToExpected(e, target);
   noteVoidCast(L);
-  return e;
+  const same = { ...e };
+  casts.add(same);
+  return same;
 }
 
 /** The operand `e as T` lowers: in void mode, under a cast to a type of
@@ -228,11 +242,11 @@ function dropping(L: Lowerer, expr: IrExpr, adopted: boolean, into: (held: IrExp
   const { loc } = expr;
   if (!adopted) {
     const result = into(expr);
-    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: keptDrop(L, keptView(L, expr), false), loc }], result, type: result.type, loc };
+    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: keptDrop(L, keptView(L, expr), mayBeCast(expr) ? "cast" : "all"), loc }], result, type: result.type, loc };
   }
   const type = into(expr).type;
   const callee = defineHelper(L, `void.into:${typeKey(type)}`, loc, { params: [keptType(L)], ret: type }, (_, held) => [
-    { kind: "exprStmt", expr: keptDrop(L, held!, true), loc },
+    { kind: "exprStmt", expr: keptDrop(L, held!, "other"), loc },
     { kind: "return", value: into(held!), loc },
   ]);
   return { kind: "call", callee, args: [keptView(L, expr)], type, loc };
