@@ -2,6 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
+import { builtinEventName } from "../events/builtin-names.js";
 import { BYTES_U8, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 
 /** True when `node`'s checker type is readline's Interface (stdlib
@@ -75,6 +76,7 @@ import { BYTES_U8, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../
           "chaining readline listener registration (the result is void here — register each listener as its own statement)",
         );
       }
+      const named = builtinEventName(L, call.arguments[0]!, event, 1, "a readline event name");
       const receiver = L.lowerExprExpecting(access.expression, F64);
       const cb = L.lowerExpr(call.arguments[1]!);
       if (cb.type.kind !== "func" || cb.type.ret.kind !== "void" || cb.type.params.length > 0) {
@@ -84,7 +86,7 @@ import { BYTES_U8, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../
           "close listeners with parameters or a return value (use ())",
         );
       }
-      return { kind: "libCall", fn: "rl.onClose", args: [receiver, cb], type: VOID, loc };
+      return named({ kind: "libCall", fn: "rl.onClose", args: [receiver, cb], type: VOID, loc });
     }
     L.noLowering(
       `readline.Interface.${name}`,

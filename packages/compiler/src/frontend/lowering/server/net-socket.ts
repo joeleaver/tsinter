@@ -3,6 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { builtinEventName } from "../events/builtin-names.js";
 import {
   BOOL,
   BYTES_U8,
@@ -216,6 +217,7 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "a net socket event name");
     const receiver = handleReceiver(L, access.expression, NETSOCKET_T);
     if (event === "data") {
       const { cb } = lowerCallbackArg(
@@ -224,7 +226,7 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (chunk: Buffer) or ()",
         [DYN],
       );
-      return { kind: "libCall", fn: "net.sockOnData", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "net.sockOnData", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "error") {
       const { cb } = lowerCallbackArg(
@@ -233,7 +235,7 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (err) or ()",
         [ERROR_T],
       );
-      return { kind: "libCall", fn: "net.sockOnError", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "net.sockOnError", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "end" || event === "close" || event === "connect" || event === "timeout" ||
         event === "readable") {
@@ -244,13 +246,13 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
         : event === "timeout" ? "net.sockOnTimeout"
         : event === "readable" ? "net.sockOnReadable"
         : "net.sockOnConnect";
-      return { kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "finish") {
       // Fires once when the FIN goes out — once either way (the event
       // happens at most once per socket).
       const { cb } = lowerCallbackArg(L, args[1]!, "finish listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "net.sockOnFinish", args: [receiver, cb], type: VOID, loc };
+      return named({ kind: "libCall", fn: "net.sockOnFinish", args: [receiver, cb], type: VOID, loc });
     }
     if (event === "secureConnect") {
       // The TLS client's post-handshake event: on a TLS socket the
@@ -258,7 +260,7 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
       // runtime's transport pump); the runtime gates on the transport so a
       // plain socket's registration never fires — Node's exact split.
       const { cb } = lowerCallbackArg(L, args[1]!, "secureConnect listeners", 0, () => false, "use ()", []);
-      return { kind: "libCall", fn: "tls.sockOnSecureConnect", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "tls.sockOnSecureConnect", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "session") {
       // The received-ticket event: fires once per TLS client socket with
@@ -269,7 +271,7 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
         "use (session: Buffer) or ()",
         [DYN],
       );
-      return { kind: "libCall", fn: "tls.sockOnSession", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "tls.sockOnSession", args: [receiver, cb, once], type: VOID, loc });
     }
     L.noLowering(
       `socket.${name}(${event === null ? "non-literal event" : `"${event}"`}, ...)`,
