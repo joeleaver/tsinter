@@ -24,9 +24,9 @@ import { unitOnlyUnion } from "./type-queries.js";
  *   DEFAULTS (`Generator<number>` is Generator<number, any, any>) that mean
  *   "no modeled return value" — VOID too, not dyn (a dyn return channel
  *   would force the yield channel dyn); a body that `return v`s there
- *   evaluates v and drops it, as for-of and spread do in Node, and a
- *   written `.next()`/`.return()`/`.throw()` on that generator type stops
- *   by name (gen-dropped-returns.ts).
+ *   parks v on its own generator object, which for-of and spread ignore
+ *   as Node's do and a written `.next()`/`.return()`/`.throw()` answers
+ *   with (gen-dropped-returns.ts).
  * - next: void/undefined/never mean valueless resumes (the undefined
  *   unit); any/unknown ride dyn; else the mapped type (`.next(v)` then
  *   requires its argument — fenced at the call site).

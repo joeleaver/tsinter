@@ -12,6 +12,7 @@ import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUn
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
+import { dropReadOf } from "./gen-dropped-returns.js";
 import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead, returnArgGlobal } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -38,23 +39,6 @@ function channelUndefined(L: Lowerer, channel: IrType, loc: SrcLoc): IrExpr | nu
   }
   if (channel.kind === "union") return L.wrappedUndefined(channel, loc);
   return null;
-}
-
-/** Does `return e` in a generator body drop a value its return channel
- * cannot carry? The channel is VOID there when genChannels gives a
- * defaulted TReturn (any/unknown) beside a concrete yield channel
- * (`Generator<number>` is Generator<number, any, any>; a dyn done-value
- * beside number yields has no result-record representation), and a
- * `return anyValue` slips past tsc under a void TReturn. The value is
- * evaluated and dropped (lowerReturnStmt's void path), and the statement
- * is marked: for-of, spread and `yield*` drop it as Node does, and a
- * program-written `.next()`/`.return()`/`.throw()` that could read it is
- * refused after lowering (gen-dropped-returns.ts). A value undefined by
- * type is what the done result carries anyway. */
-export function dropsGeneratorReturnValue(L: Lowerer, stmt: ts.ReturnStatement & { expression: ts.Expression }): boolean {
-  if (!L.ctx.generator || L.ctx.returnType.kind !== "void") return false;
-  const UNDEFINED_BY_TYPE = ts.TypeFlags.Void | ts.TypeFlags.Undefined | ts.TypeFlags.Never;
-  return (L.typeOf(stmt.expression).flags & UNDEFINED_BY_TYPE) === 0;
 }
 
 /** `yield e` / `yield;` — only inside a generator body the signature
@@ -185,10 +169,28 @@ export function lowerGenMethodCall(
       );
     }
     const thrown = thrownArgument(L, arg);
-    if (thrown.lift !== undefined) return noteThrownLift<IrExpr & { kind: "genResume" }>(L, { kind: "genResume", mode: name, gen, arg: thrown.arg, lift: thrown.lift, written: true, type: recT, loc });
+    if (thrown.lift !== undefined) return writtenResume(L, genT, { kind: "genResume", mode: name, gen, arg: thrown.arg, lift: thrown.lift, type: recT, loc }, true);
     arg = thrown.arg;
   }
-  return { kind: "genResume", mode: name, gen, arg, written: true, type: recT, loc };
+  return writtenResume(L, genT, { kind: "genResume", mode: name, gen, arg, type: recT, loc }, false);
+}
+
+/** A resume the program wrote: one on a VOID return channel answers with
+ * a value its body parked (gen-dropped-returns.ts), reading `gen` twice —
+ * so `gen` is first held in a local of its own. */
+function writtenResume(L: Lowerer, genT: GenType, node: IrExpr & { kind: "genResume" }, lifted: boolean): IrExpr {
+  const recT = node.type as IrType & { kind: "record" };
+  const valueT = L.shapes.get(recT.shapeId)!.fields.find((f) => f.name === "value")!.type;
+  const dropRead = dropReadOf(genT, valueT, node.mode, node.loc);
+  let out: IrExpr & { kind: "genResume" } = node;
+  let hold: IrStmt[] = [];
+  if (dropRead !== null) {
+    const g = L.declareHiddenLocal("%genrd", genT);
+    hold = [{ kind: "varDecl", localId: g.id, init: node.gen, loc: node.loc }];
+    out = { ...node, gen: { kind: "varRef", localId: g.id, type: genT, loc: node.loc }, dropRead };
+  }
+  const resume: IrExpr = lifted ? noteThrownLift<IrExpr & { kind: "genResume" }>(L, out) : out;
+  return hold.length === 0 ? resume : { kind: "seqExpr", stmts: hold, result: resume, type: resume.type, loc: node.loc };
 }
 
 /** Extraction of a suspended resume's yield value out of the result

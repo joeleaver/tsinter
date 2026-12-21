@@ -86,7 +86,7 @@ export const smbStatesPart = {
     if (s.kind === "return") {
       const susp = s.value === null ? null : classifySuspension(s.value);
       if (susp !== null) return this.lowerSuspension(s, cur, susp);
-      this.emit(cur, ...this.completeOrPark(cur, s.value));
+      this.emit(cur, ...this.parkReturn(s), ...this.completeOrPark(cur, s.value));
       return null;
     }
     if (s.kind === "break" || s.kind === "continue") {
@@ -189,7 +189,7 @@ export const smbStatesPart = {
   rewriteReturns(s: IrStmt): WStmt {
     const list = (body: IrStmt[]): IrStmt[] => widenBody(body.flatMap((st) => rewriteOne(st)));
     const rewriteOne = (st: IrStmt): WStmt[] => {
-      if (st.kind === "return") return this.completion(st.value);
+      if (st.kind === "return") return [...this.parkReturn(st), ...this.completion(st.value)];
       if (!hasReturn(st)) return [st];
       switch (st.kind) {
         case "if":

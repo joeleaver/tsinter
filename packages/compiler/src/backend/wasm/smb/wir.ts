@@ -212,6 +212,14 @@ export type AsyncStmt =
    * `completion()`/`fellThrough()`'s generator branches emit ONLY this
    * plus a bare `return`, nothing else. */
   | { kind: "%gen.complete"; gen: WExpr; value: WExpr | null; loc: SrcLoc }
+  /** GH #677: write $gen.retPark of a generator whose return channel is
+   * VOID — the slot carries the value a body returned anyway (the IR
+   * `return`'s `park`): `value` (V-typed, retagged into V like
+   * `%gen.complete`'s, or a dyn kept as it is), "self" (the generator
+   * itself: the mark of a value V has no arm for), or null (cleared).
+   * Emitted just ahead of the return's own completion or finally detour,
+   * so the last `return` that runs decides. */
+  | { kind: "%gen.park"; gen: WExpr; value: WExpr | "self" | null; loc: SrcLoc }
   /** Set `$gen.state = DONE` alone — `out` UNTOUCHED, unlike `%gen.complete`.
    * catchArm's ONLY caller: the routing-table default's real-exception exit
    * (design doc: "real exception → state=DONE, LEAVE THE CELL SET, return"

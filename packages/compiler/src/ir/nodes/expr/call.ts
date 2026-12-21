@@ -6,6 +6,7 @@
  * namespace. */
 import type { IrType, SrcLoc } from "../types.js";
 import type { IrExpr } from "../expr.js";
+import type { IrStmt } from "../stmts.js";
 
 export type IrExprCall =
   /** Call of a user function declared in this module, by name. */
@@ -67,11 +68,18 @@ export type IrExprCall =
    * MAY-THROW SEED: a body exception (or the injected throw) propagates
    * into the caller synchronously. */
   /** `lift`: a throw-mode argument's lifter, as on the `throw` statement.
-   * `written`: the program wrote this `.next()`/`.return()`/`.throw()`, so
-   * its result reaches program code (for-of, spread and the other
-   * internal drivers leave it unset: they never read a done result's
-   * value). */
-  | { kind: "genResume"; mode: "next" | "return" | "throw"; gen: IrExpr; arg: IrExpr | null; lift?: string; written?: true; type: IrType; loc: SrcLoc }
+   * `dropRead`: a `.next()`/`.return()`/`.throw()` the program wrote on a
+   * generator whose return channel is VOID while some body of its type
+   * returns a value anyway (GH #677: `Generator<number>` defaults TReturn
+   * to any). Such a body parks the value on its own generator object
+   * (the `return` statement's `park`); a resume that finishes the
+   * generator answers with it — `valueT` is the result record's value
+   * type, a dynamic value is checked into it (S009), and `fence` is the
+   * named stop for a value no arm of `valueT` carries. `gen` is then a
+   * plain local read, so the backend may read it twice. The internal
+   * drivers (for-of, spread, `yield*`) leave this unset: they never read
+   * a done result's value, as Node's do not. */
+  | { kind: "genResume"; mode: "next" | "return" | "throw"; gen: IrExpr; arg: IrExpr | null; lift?: string; dropRead?: { valueT: IrType; fence: IrStmt & { kind: "runtimeFence" } }; type: IrType; loc: SrcLoc }
   /** Await a promise: parks the current fiber until it settles; a rejected
    * promise re-throws into the awaiter (may-throw seed). Result is the
    * promise's inner value (+1 for refcounted kinds). Only inside async fns. */

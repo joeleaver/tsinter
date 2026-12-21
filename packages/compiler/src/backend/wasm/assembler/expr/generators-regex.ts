@@ -3,7 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { typeEquals, typeKey, DYN, UNDEFINED_T, arrayOf, STRING } from "../../../../ir/nodes.js";
-import { GEN_DONE, GEN_RUNNING, GEN_SUSPENDED, INJECT_GENRET, INJECT_NEXT, INJECT_THROW } from "../../generators.js";
+import { EQ_HEAP, GEN_DONE, GEN_RUNNING, GEN_SUSPENDED, INJECT_GENRET, INJECT_NEXT, INJECT_THROW } from "../../generators.js";
 import { foldRegexLiteral } from "../../regex-fold.js";
 import { RE_HEADER_REGISTER_COUNT } from "../../regex-opcodes.js";
 import { F64, I32, type ValType } from "../../module.js";
@@ -237,7 +237,7 @@ export const exprGeneratorsRegexPart = {
             code.localGet(g);
             code.i32Const(INJECT_NEXT);
             code.structSet(info.struct, info.idx.inject);
-            this.emitResumeCallAndResult(g, info, recInfo);
+            this.emitResumeCallAndResult(g, info, recInfo, e.dropRead);
             this.close();
             break;
           }
@@ -286,11 +286,17 @@ export const exprGeneratorsRegexPart = {
               code.localGet(g);
               this.walkExpr(parked);
               code.structSet(info.struct, info.idx.retPark);
+            } else if (e.dropRead !== undefined) {
+              // GH #677: `.return()` overrides a value a VOID channel's
+              // body still has parked (`return v` whose finally yielded).
+              code.localGet(g);
+              code.refNull(EQ_HEAP);
+              code.structSet(info.struct, info.idx.retPark);
             }
             code.localGet(g);
             code.i32Const(INJECT_GENRET);
             code.structSet(info.struct, info.idx.inject);
-            this.emitResumeCallAndResult(g, info, recInfo);
+            this.emitResumeCallAndResult(g, info, recInfo, e.dropRead);
             this.close();
             break;
           }
@@ -334,7 +340,7 @@ export const exprGeneratorsRegexPart = {
             code.localGet(g);
             code.i32Const(INJECT_THROW);
             code.structSet(info.struct, info.idx.inject);
-            this.emitResumeCallAndResult(g, info, recInfo);
+            this.emitResumeCallAndResult(g, info, recInfo, e.dropRead);
             break;
           }
           default: {
