@@ -5,7 +5,6 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, JSVAL, STRING } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { noteSpreadRead } from "../record-order/live.js";
 
 /** USER-code `fetch(url)` / `fetch(url, init)` — the island-backed ambient
    * global (provenance, not the name: a user's own `fetch` never matches).
@@ -75,9 +74,7 @@ import { noteSpreadRead } from "../record-order/live.js";
         if (sawProp) {
           L.unsupported("SC1090", prop, "an object spread after explicit properties in an island-built object literal (spreads must come first)");
         }
-        const src = L.lowerExpr(prop.expression);
-        noteSpreadRead(L, src.type);
-        spreadSrcs.push(L.jsvalIn(src, prop.expression));
+        spreadSrcs.push(L.jsvalIn(L.lowerExpr(prop.expression), prop.expression));
         continue;
       }
       sawProp = true;

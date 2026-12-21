@@ -3,10 +3,9 @@
  * value, or throw the path-annotated TypeError.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
+import { recordOrderFields, type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_SIG, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedExit } from "../../dyn-typed.js";
-import { emitCheckedOrder } from "./check-order.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { I32, type ValType } from "../../module.js";
 import type { WalkerCtx } from "../state.js";
@@ -331,13 +330,112 @@ export const dynCheckPart = {
             c.br(0);
             c.end();
             c.end();
-          }
-          // The checked record keeps its source's key order where its shape's
-          // records keep their own (index signatures, GH #227; GH #235 and
-          // GH #633's shapes); a shape with the slot only for its optional
-          // fields takes the declared order (SEMANTICS.md S041).
-          if (info.order !== null && (shape.indexValue !== undefined || shape.literalKeys === true)) {
-            if (!emitCheckedOrder(this, w, shape, { ...info, order: info.order }, o, r, loc)) return false;
+            if (info.order !== null) {
+              // GH #227: the captured record's own keys take the source's
+              // order when it is not the fast path's (an added key before a
+              // declared one, or declared keys out of declared order): a
+              // presence flag and a field number per declared key, a marker
+              // per non-index added key, in the source's entry order.
+              const ordVec = this.vecInfoFor({ kind: "array", elem: { kind: "f64" } }, loc);
+              if (ordVec === null) return false;
+              const ofields = recordOrderFields(shape);
+              const nf = ofields.length;
+              const A = this.wlocal(w, this.vecs.vecRef(ordVec));
+              const saw = this.wlocal(w, I32);
+              const re = this.wlocal(w, I32);
+              const last = this.wlocal(w, I32);
+              c.f64Const(nf);
+              c.call(this.vecs.newLen(ordVec));
+              c.localSet(A);
+              c.i32Const(0);
+              c.localSet(saw);
+              c.i32Const(0);
+              c.localSet(re);
+              c.i32Const(-1);
+              c.localSet(last);
+              c.i32Const(0);
+              c.localSet(oI);
+              c.block();
+              c.loop();
+              c.localGet(oI);
+              c.localGet(oN);
+              c.i32GeU();
+              c.brIf(1);
+              c.localGet(o);
+              c.structGet(objT, OBJ_ENTRIES);
+              c.localGet(oI);
+              c.arrayGet(entries);
+              c.localSet(oE);
+              c.block(); // $next
+              ofields.forEach((f, j) => {
+                c.localGet(oE);
+                c.structGet(entryT, ENTRY_KEY);
+                this.pushStrLitInto(c, f.name);
+                c.call(this.strEqHelper());
+                c.ifVoid();
+                // first sighting: flag, append, note a reorder
+                c.localGet(A);
+                c.structGet(ordVec.struct, 1);
+                c.i32Const(j);
+                this.vecs.emitElemRead(c, ordVec);
+                c.f64Const(0);
+                c.f64Eq();
+                c.ifVoid();
+                c.localGet(A);
+                c.structGet(ordVec.struct, 1);
+                c.i32Const(j);
+                c.f64Const(1);
+                c.arraySet(ordVec.bufType);
+                c.localGet(A);
+                c.f64Const(j);
+                c.call(this.vecs.pushOne(ordVec));
+                c.localGet(saw);
+                c.localGet(last);
+                c.i32Const(j);
+                c.i32GtS();
+                c.i32Or();
+                c.ifVoid();
+                c.i32Const(1);
+                c.localSet(re);
+                c.end();
+                c.i32Const(j);
+                c.localSet(last);
+                c.end();
+                c.br(1); // $next
+                c.end();
+              });
+              // an added key: a marker unless it is an index key
+              c.localGet(oE);
+              c.structGet(entryT, ENTRY_KEY);
+              c.call(this.dyn.idxKey());
+              c.f64Const(0);
+              c.f64Lt();
+              c.ifVoid();
+              c.localGet(A);
+              c.f64Const(-1);
+              c.call(this.vecs.pushOne(ordVec));
+              c.i32Const(1);
+              c.localSet(saw);
+              c.else_();
+              // an index added key: the fast path holds none
+              c.i32Const(1);
+              c.localSet(re);
+              c.end();
+              c.end(); // $next
+              c.localGet(oI);
+              c.i32Const(1);
+              c.i32Add();
+              c.localSet(oI);
+              c.br(0);
+              c.end();
+              c.end();
+              c.localGet(re);
+              c.ifVoid();
+              c.localGet(r);
+              c.localGet(A);
+              c.structSet(info.struct, info.order);
+              c.end();
+            }
           }
           c.localGet(r);
         }

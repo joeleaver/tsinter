@@ -207,9 +207,6 @@ export function adoptRestKeys(L: Lowerer, keys: RestKeys): void {
     shape.fields.push({ name: w.name, type: want, optional: true, added: true });
     shape.fields.sort((x, y) => (x.name < y.name ? -1 : 1));
   }
-  // The adopted shapes were built against the earlier pass's order set
-  // (record-order/live.ts), which may have grown since.
-  L.shapes.keepLiveOrders();
 }
 
 /** The walk of a record's own keys for a copy into an index signature of

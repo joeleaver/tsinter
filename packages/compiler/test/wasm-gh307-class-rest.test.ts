@@ -235,9 +235,7 @@ const ROWS: Row[] = [
   stops("assign-fresh", `${REST}console.log(Object.assign({}, r));`),
   stops("structured-clone", `${REST}console.log(structuredClone(r));`),
   stops("keyed", `${REST}for (const k in r) console.log(r[k as keyof typeof r]);`),
-  // An added key spread after a literal's own: the literal's records keep
-  // their own key order (GH #633), so the key lands where Node puts it.
-  runs("spread-unordered", `${REST}const first = { d: 5, w: 1 }; const o = { ...first, ...r }; console.log(o, Object.keys(o), JSON.stringify(o));`),
+  stops("spread-unordered", `${REST}const first = { d: 5, w: 1 }; const o = { ...first, ...r }; console.log(o);`),
   stops("spread-other-type", `${REST}const first = { d: "first" }; const o = { ...first, ...r }; console.log(o);`),
   stops("spread-optional-record", `${CLASSES}const f = (u: { s: string; t: string } | undefined, b: B) => { const { n, ...q } = b; console.log({ ...q, ...u }); }; const { n, ...r } = mk(); f(r, new B());`),
   stops("copy-other-type", `${REST}const w: { s: string; d?: string } = r; console.log(w.d);`),

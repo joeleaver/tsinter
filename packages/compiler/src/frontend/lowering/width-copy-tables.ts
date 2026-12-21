@@ -297,16 +297,8 @@ export const JS_SCALAR_METHODS = new Set([
   "getTime", "toISOString", "valueOf", "some", "every", "findIndex", "findLastIndex",
 ]);
 
-/** GH #633's spread literal built in an order the run finds
- * (record-order/fresh-object.ts): `%ordobj.<n>(order, ...values)`, a new
- * object holding the values. */
-export const ORDERED_LITERAL = /^%ordobj\.\d+$/;
-
 /** An island-native literal (the one-world lanes' `{...}` / `[...]`). */
-export const isIslandLit = (e: IrExpr): boolean =>
-  (e.kind === "jsOp" && (e.op === "objLit" || e.op === "arrLit" || e.op === "objSpread")) ||
-  (e.kind === "call" && ORDERED_LITERAL.test(e.callee)) ||
-  (e.kind === "seqExpr" && isIslandLit(e.result));
+export const isIslandLit = (e: IrExpr): boolean => e.kind === "jsOp" && (e.op === "objLit" || e.op === "arrLit" || e.op === "objSpread");
 
 export const isDynType = (t: IrType | undefined): boolean => t !== undefined && (t.kind === "dyn" || t.kind === "jsval");
 

@@ -2,7 +2,7 @@
  * order, and the order a literal with spreads takes from its
  * contributors. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, F64, isArrayIndexKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { F64, isArrayIndexKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import {
   NUMS,
   type Field,
@@ -106,61 +106,14 @@ export function orderNoteLiteral(L: Lowerer, lit: IrExpr, shapeId: string, names
   return { kind: "call", callee: helper, args: [lit], type: recT, loc };
 }
 
-/** A record literal without the spreads' key snapshots (copies.ts
- * spreadSnapshotEntry: pure reads), for one that stores no order. */
-export function withoutSnapshots<T extends IrExpr>(e: T): T {
-  return e.kind === "recordLit" ? { ...e, fields: e.fields.filter((f) => !f.name.startsWith("%ordsnap.")) } : e;
-}
-
-/** The record literal inside an order note (`%ord.<n>(lit, …)`, of a
- * literal this file or a spread noted), free of the spreads' key snapshots,
- * when its own fields say its whole order: a spelling, or a spread literal
- * whose `spreadKeys` are known, of a shape with no optional field (where an
- * undefined value may or may not be a key). A caller that builds the fresh
- * object itself, in that order, needs no stored one. Else null. */
-export function notedFreshLiteral(L: Lowerer, e: IrExpr): (IrExpr & { kind: "recordLit" }) | null {
-  if (e.kind !== "call" || !/^%ord\.\d+$/.test(e.callee) || e.type.kind !== "record") return null;
-  const lit = e.args[0];
-  if (lit?.kind !== "recordLit" || lit.type.kind !== "record" || lit.type.shapeId !== e.type.shapeId || lit.spreadKeys === null) return null;
-  if (L.shapes.get(e.type.shapeId)?.fields.some((f) => f.optional === true) !== false) return null;
-  return withoutSnapshots(lit);
-}
-
-/** Per pass, the helper answering the key order a spread's note stores
- * (`%ord.<n>` → `%ord.<m>(...sources, ...tests) -> number[]`), made when
- * asked for. */
-const vectorsByPass = new WeakMap<Lowerer, Map<string, () => string>>();
-
-function orderVectors(L: Lowerer): Map<string, () => string> {
-  let m = vectorsByPass.get(L);
-  if (m === undefined) vectorsByPass.set(L, (m = new Map()));
-  return m;
-}
-
-/** The spread literal inside its order note, and the order vector that note
- * would store: for a caller that builds the fresh object itself and whose
- * keys only the run knows (a source whose records keep their own order, an
- * optional field, a conditional spread). The vector reads the snapshots and
- * tests the literal's fields take, so it evaluates after them. Null for
- * anything else. */
-export function runTimeFreshLiteral(L: Lowerer, e: IrExpr): { lit: IrExpr & { kind: "recordLit" }; order: IrExpr } | null {
-  if (e.kind !== "call" || e.type.kind !== "record") return null;
-  const vector = orderVectors(L).get(e.callee);
-  const lit = e.args[0];
-  if (vector === undefined || lit?.kind !== "recordLit") return null;
-  return { lit, order: { kind: "call", callee: vector(), args: e.args.slice(1), type: NUMS, loc: e.loc } };
-}
-
 /** An object literal with spreads (`{ ...o, k: v }`) of an ordered shape:
  * Node's result has the contributors' keys in contribution order — each
  * spread source's own keys in ITS order, each property's name — a key
  * keeping its first position, an undefined value included. The result
  * always takes that order (a spread copies anyway). Spread sources are
  * records (`shapeId`, a pure read); a source key the result shape lacks
- * drops, the spread's width rule, and so does one `without` names. A name
- * with `when` (a conditional spread's) enters only where that boolean, a
- * pure read, holds. */
-export type SpreadPart = { name: string; when?: IrExpr } | { spread: IrExpr; shapeId: string; snap?: true; without?: readonly string[] };
+ * drops, the spread's width rule, and so does one `without` names. */
+export type SpreadPart = { name: string } | { spread: IrExpr; shapeId: string; snap?: true; without?: readonly string[] };
 
 export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts: SpreadPart[], loc: SrcLoc, fastSkip = false, risky: string[] = []): IrExpr {
   const shape = orderedShape(L, shapeId);
@@ -170,87 +123,79 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
   const recT: IrType = { kind: "record", shapeId };
   const spreads = parts.filter((x): x is Exclude<SpreadPart, { name: string }> => "spread" in x);
   const params = [{ id: "t.0", type: recT }, ...spreads.map((x, k) => ({ id: `s${k}.0`, type: x.snap === true ? NUMS : { kind: "record", shapeId: x.shapeId } as IrType }))];
-  const whens = parts.flatMap((x) => ("name" in x && x.when !== undefined ? [x.when] : []));
-  params.push(...whens.map((_, k) => ({ id: `w${k}.0`, type: BOOL })));
-  const key = `ord.spr:${shapeId}:${parts.map((x) => ("name" in x ? `${x.when !== undefined ? "?" : ""}${JSON.stringify(x.name)}` : `...${x.snap === true ? "#" : ""}${x.shapeId}${x.without?.length ? `-${JSON.stringify(x.without)}` : ""}`)).join(",")}${fastSkip ? `:skip:${risky.join(",")}` : ""}`;
-  const locals = [{ id: "a.0", type: NUMS }, { id: "ks.0", type: NUMS }, { id: "k.0", type: F64 }, { id: "v.0", type: F64 }, { id: "c.0", type: F64 }, { id: "j.0", type: F64 }];
-  const t = ref("t.0", recT, loc);
-  // A copy that may keep its fast path: the test that answers it as it is.
-  const skip = (): IrStmt[] => {
-    // every source on the fast path: the copy's fast path already
-    // answers its keys in Node's order
-    // (a copy's sources are records, never snapshots)
-    const anyOrdered = spreads
-      .map((x, k) => (orderedShape(L, x.shapeId) === null ? null : not(isUndef(ordOf(ref(`s${k}.0`, params[k + 1]!.type, loc), x.shapeId, loc), loc), loc)))
-      .filter((e): e is IrExpr => e !== null);
-    // a source field holding undefined that the copy makes optional:
-    // only an order keeps its key
-    for (const name of risky) {
-      const srcShape = L.shapes.get(spreads[0]!.shapeId)!;
-      const sf = srcShape.fields.find((f) => f.name === name);
-      if (sf !== undefined && testable(sf.type)) anyOrdered.push(undefTest(getF(ref("s0.0", params[1]!.type, loc), spreads[0]!.shapeId, sf, loc), loc));
-    }
-    return [anyOrdered.length === 0 ? ret(t, loc) : ifThen(not(anyOrdered.reduce((x, y) => or(x, y, loc)), loc), [ret(t, loc)], loc)];
-  };
-  // The body that leaves the keys, in Node's order, in the vector `a`.
-  const collect = (): IrStmt[] => {
-    const a = ref("a.0", NUMS, loc);
-    const ks = ref("ks.0", NUMS, loc);
-    const k = ref("k.0", F64, loc);
-    const v = ref("v.0", F64, loc);
-    const add = (i: number): IrStmt[] => addKey(n, a, num(i, loc), num(isArrayIndexKey(fields[i]!.name) ? 1 : 0, loc), "c.0", "j.0", loc);
-    const body: IrStmt[] = [decl("a.0", emptyOrder(n, loc), loc)];
-    let sj = 0;
-    let wj = 0;
-    for (const part of parts) {
-      if ("name" in part) {
-        const i = fields.findIndex((f) => f.name === part.name);
-        const cond = part.when === undefined ? null : ref(`w${wj++}.0`, BOOL, loc);
-        if (i >= 0) body.push(...(cond === null ? add(i) : [ifThen(cond, add(i), loc)]));
-        continue;
+  const key = `ord.spr:${shapeId}:${parts.map((x) => ("name" in x ? x.name : `...${x.snap === true ? "#" : ""}${x.shapeId}${x.without?.length ? `-${JSON.stringify(x.without)}` : ""}`)).join(",")}${fastSkip ? `:skip:${risky.join(",")}` : ""}`;
+  const helper = lift(L, key, params,
+    [{ id: "a.0", type: NUMS }, { id: "ks.0", type: NUMS }, { id: "k.0", type: F64 }, { id: "v.0", type: F64 }, { id: "c.0", type: F64 }, { id: "j.0", type: F64 }], recT, loc, () => {
+      const t = ref("t.0", recT, loc);
+      const a = ref("a.0", NUMS, loc);
+      const ks = ref("ks.0", NUMS, loc);
+      const k = ref("k.0", F64, loc);
+      const v = ref("v.0", F64, loc);
+      const add = (i: number): IrStmt[] => addKey(n, a, num(i, loc), num(isArrayIndexKey(fields[i]!.name) ? 1 : 0, loc), "c.0", "j.0", loc);
+      const body: IrStmt[] = [];
+      if (fastSkip) {
+        // every source on the fast path: the copy's fast path already
+        // answers its keys in Node's order
+        // (a copy's sources are records, never snapshots)
+        const anyOrdered = spreads
+          .map((x, k) => (orderedShape(L, x.shapeId) === null ? null : not(isUndef(ordOf(ref(`s${k}.0`, params[k + 1]!.type, loc), x.shapeId, loc), loc), loc)))
+          .filter((e): e is IrExpr => e !== null);
+        // a source field holding undefined that the copy makes optional:
+        // only an order keeps its key
+        for (const name of risky) {
+          const srcShape = L.shapes.get(spreads[0]!.shapeId)!;
+          const sf = srcShape.fields.find((f) => f.name === name);
+          if (sf !== undefined && testable(sf.type)) anyOrdered.push(undefTest(getF(ref("s0.0", params[1]!.type, loc), spreads[0]!.shapeId, sf, loc), loc));
+        }
+        if (anyOrdered.length === 0) return [ret(t, loc)];
+        body.push(ifThen(not(anyOrdered.reduce((x, y) => or(x, y, loc)), loc), [ret(t, loc)], loc));
       }
-      const srcShape = L.shapes.get(part.shapeId)!;
-      const srcFields = orderFields(srcShape);
-      const target = (sf: Field): number => (part.without?.includes(sf.name) === true ? -1 : fields.findIndex((f) => f.name === sf.name));
-      const src = ref(`s${sj}.0`, params[sj + 1]!.type, loc);
-      const srcOrdered = part.snap === true || orderedShape(L, part.shapeId) !== null;
-      // the source's keys: the snapshot taken at the spread, its order, or
-      // the fast path's materialized
-      if (srcOrdered) {
-        body.push(
-          ...(part.snap === true
-            ? [assign("ks.0", src, loc)]
-            : [
-                assign("ks.0", ordOf(src, part.shapeId, loc), loc),
-                ifThen(isUndef(ks, loc), [assign("ks.0", { kind: "call", callee: materializeHelper(L, srcShape, loc), args: [src], type: NUMS, loc }, loc)], loc),
-              ]),
-          assign("k.0", num(srcFields.length, loc), loc),
-          whileLoop(bin("<", k, arrLen(ks, loc), loc), [
-            assign("v.0", at(ks, k, loc), loc),
-            assign("k.0", bin("+", k, num(1, loc), loc), loc),
-            ifThen(bin(">=", v, num(0, loc), loc), dispatch(v, srcFields.length, (si) => {
-              const ti = target(srcFields[si]!);
-              return ti >= 0 ? add(ti) : [];
-            }, loc), loc),
-          ], loc),
-        );
-      } else {
-        // a source that keeps no order: its declared fields, S091 rule
-        srcFields.forEach((sf) => {
-          const ti = target(sf);
-          if (ti < 0) return;
-          const has = fastPresent(sf, src, part.shapeId, loc);
-          body.push(...(has === null ? add(ti) : [ifThen(has, add(ti), loc)]));
-        });
+      body.push(decl("a.0", emptyOrder(n, loc), loc));
+      let sj = 0;
+      for (const part of parts) {
+        if ("name" in part) {
+          const i = fields.findIndex((f) => f.name === part.name);
+          if (i >= 0) body.push(...add(i));
+          continue;
+        }
+        const srcShape = L.shapes.get(part.shapeId)!;
+        const srcFields = orderFields(srcShape);
+        const target = (sf: Field): number => (part.without?.includes(sf.name) === true ? -1 : fields.findIndex((f) => f.name === sf.name));
+        const src = ref(`s${sj}.0`, params[sj + 1]!.type, loc);
+        const srcOrdered = part.snap === true || orderedShape(L, part.shapeId) !== null;
+        // the source's keys: the snapshot taken at the spread, its order, or
+        // the fast path's materialized
+        if (srcOrdered) {
+          body.push(
+            ...(part.snap === true
+              ? [assign("ks.0", src, loc)]
+              : [
+                  assign("ks.0", ordOf(src, part.shapeId, loc), loc),
+                  ifThen(isUndef(ks, loc), [assign("ks.0", { kind: "call", callee: materializeHelper(L, srcShape, loc), args: [src], type: NUMS, loc }, loc)], loc),
+                ]),
+            assign("k.0", num(srcFields.length, loc), loc),
+            whileLoop(bin("<", k, arrLen(ks, loc), loc), [
+              assign("v.0", at(ks, k, loc), loc),
+              assign("k.0", bin("+", k, num(1, loc), loc), loc),
+              ifThen(bin(">=", v, num(0, loc), loc), dispatch(v, srcFields.length, (si) => {
+                const ti = target(srcFields[si]!);
+                return ti >= 0 ? add(ti) : [];
+              }, loc), loc),
+            ], loc),
+          );
+        } else {
+          // a source that keeps no order: its declared fields, S091 rule
+          srcFields.forEach((sf) => {
+            const ti = target(sf);
+            if (ti < 0) return;
+            const has = fastPresent(sf, src, part.shapeId, loc);
+            body.push(...(has === null ? add(ti) : [ifThen(has, add(ti), loc)]));
+          });
+        }
+        sj++;
       }
-      sj++;
-    }
-    return body;
-  };
-  const a = ref("a.0", NUMS, loc);
-  const helper = lift(L, key, params, locals, recT, loc, () => [...(fastSkip ? skip() : []), ...collect(), setOrd(t, shapeId, a, loc), ret(t, loc)]);
-  // The same keys as a vector of their own, for a literal that becomes a
-  // dynamic object and not a record (runTimeFreshLiteral).
-  if (!fastSkip) orderVectors(L).set(helper, () => lift(L, `${key}:vector`, params.slice(1), locals, NUMS, loc, () => [...collect(), ret(a, loc)]));
-  return { kind: "call", callee: helper, args: [lit, ...spreads.map((x) => x.spread), ...whens], type: recT, loc };
+      body.push(setOrd(t, shapeId, a, loc), ret(t, loc));
+      return body;
+    });
+  return { kind: "call", callee: helper, args: [lit, ...spreads.map((x) => x.spread)], type: recT, loc };
 }

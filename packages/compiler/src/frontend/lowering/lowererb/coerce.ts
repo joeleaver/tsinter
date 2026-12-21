@@ -25,7 +25,6 @@ import {
 import { isJsSourceFile } from "../../program.js";
 import { soleClassCoerceCheck } from "../sole-class-diags.js";
 import { carriesAccessors, symbolsLiftByValue } from "../island-views/view-of.js";
-import { liftForwarded } from "../island-views/forwarded.js";
 import { thenableExit } from "../thenables/island.js";
 import { takesGiven } from "../thenables/given-value.js";
 import { noteVoidCoercion } from "../thenables/lost-void.js";
@@ -53,12 +52,6 @@ export const lwCoercePart = {
     // GH #656: a typed value entering dynamic code, for a pass that
     // refuses (regex/match-crossing.ts).
     if ((expected.kind === "dyn" || expected.kind === "jsval") && expr.type.kind !== "dyn" && expr.type.kind !== "jsval") noteDynCrossing(this);
-    // A literal behind a ternary, `||` or the like enters a dynamic slot as
-    // the dynamic object it is there (GH #633).
-    if (expected.kind === "jsval" || expected.kind === "dyn") {
-      const forwarded = liftForwarded(this, expr, expr.loc);
-      if (forwarded !== null) return expected.kind === "jsval" ? forwarded : { kind: "dynFromJsval", value: forwarded, type: DYN, loc: expr.loc };
-    }
     // `await Promise.all([p, q])` / `await Promise.allSettled([p, q])` over
     // a uniform literal: the combinator builds a fresh ARRAY of the one
     // element type (lowerPromiseStaticCall), where the checker types the
