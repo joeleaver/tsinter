@@ -178,6 +178,9 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
     // A folded tuple `t.length` (tuple-length.ts): the arity read.
     case "numLit":
       return key === "tupleOf" ? "read" : "other";
+    // The same read, live, of a tuple that is also an array.
+    case "tupleLength":
+      return "read";
     // A value evaluated for effect and discarded (a tuple `.length`
     // receiver that may run a getter, tuple-length.ts): read, never kept.
     case "exprStmt":
@@ -371,7 +374,7 @@ export function typedOwnUseAt(cx: WidthCx, i: number, t: IrType): { ok: boolean;
     return { ok: !hasRef(cx, anc["type"] as IrType) };
   }
   if ((ak === "recordSet" || ak === "fieldSet" || ak === "recordKeySet") && key === "obj") return { ok: true, stored: [anc["value"] as IrExpr] };
-  if ((ak === "fieldIncDec" && key === "obj") || ak === "toBool" || ak === "isUndef" || (ak === "numLit" && key === "tupleOf") || ak === "exprStmt") return { ok: true };
+  if ((ak === "fieldIncDec" && key === "obj") || ak === "toBool" || ak === "isUndef" || (ak === "numLit" && key === "tupleOf") || ak === "tupleLength" || ak === "exprStmt") return { ok: true };
   if (ak === "arraySet" && key === "arr") return { ok: true, stored: [anc["value"] as IrExpr] };
   if (ak === "arrIntrinsic" && key === "receiver") {
     const m = anc["method"] as string;

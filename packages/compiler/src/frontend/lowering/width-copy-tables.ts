@@ -105,6 +105,7 @@ export const TRANSPARENT: Record<string, readonly string[]> = {
   optChain: ["receiver", "body"],
   upcast: ["value"],
   tupleOpen: ["tuple"],
+  tupleLength: ["tuple"],
   tupleCheck: ["tuple"],
   downcast: ["value"],
   callValue: ["args"],

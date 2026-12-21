@@ -12117,7 +12117,10 @@ was tried (2026-11-24, unit S125-J of docs/design/s125-copy-family.md).**
   of those refuses by name (review of 97207d74 found the first fix
   recorded only the bare binding). The fold is the only place a tuple's
   arity becomes a constant: destructuring, spread, `.at()`, loops and
-  element reads all read the tuple itself. A tuple cast to an array type
+  element reads all read the tuple itself. (Since S164 a tuple that flows
+  straight into an array slot of its own element type is that array, no
+  copy; its `.length` is then read live. This amendment stands for the
+  tuple-into-array copies that remain, listed there.) A tuple cast to an array type
   (`MODES as readonly string[]`, `t as unknown as number[]`) is rebuilt as
   that array at the cast — the tuple-into-array copy every array slot
   makes, judged like them — instead of reaching array code as a tuple (an
@@ -15426,3 +15429,43 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 **Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
+
+## S164 — A tuple in an array slot of its own element type is that array; once the array's length changes, reading the tuple as a whole stops by name *(wasm and wasm-native)*
+
+`const t: [number, number] = [1, 2]; const a: number[] = t` is one object
+under two types, as in Node: a write, a sort, a freeze, a named member or
+an `===` through either name is seen through the other. It holds for a
+tuple whose positions all have the array's element type, flowing directly
+into the slot: a binding, an assignment, a field, an argument, a return
+value, an element. These still build a copy, which S125 judges, and
+refuses where the program could tell:
+
+- a tuple whose positions are stored otherwise in the array (`[string,
+  number]` into `(string | number)[]`, `[number, number]` into
+  `(number | string)[]`, any tuple into `any[]`);
+- a tuple inside a value that is itself rebuilt: a list of tuples into a
+  list of arrays, a record's field in a wider record, the array arm of a
+  union (`number[] | string`, an optional `xs?: number[]`).
+
+**The divergence.** `a.push(3)` leaves `t` with three elements, and its
+type still says two. Node goes on. Here these go on too, and match Node:
+
+- every operation on the array;
+- `t.length`, which reads the length the array has now;
+- one position by name, `t[1]`: undefined past the end;
+- a write to a position the array still has.
+
+Everything that takes the number of elements from the tuple's type stops
+the program instead, with a named error no `catch` receives, when the
+length is not the type's: printing, JSON, destructuring, spread, a loop
+over the tuple once it reaches an element, the array methods called on the
+tuple, `in`, a dynamic view's elements, and conversion into another type.
+So does a write to a position the array no longer has. A length changed and
+changed back is no difference. Dynamic code changing the length through a
+value typed as the tuple meets S115's stop.
+
+**Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
+object through bindings, closures, fields, class members, generics,
+callbacks, Maps, generators and dynamic views; freezes, seals and named
+members from either side; each way of observing a tuple after the array
+grew or shrank; the copies that stay, and S125's refusal of each).

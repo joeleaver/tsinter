@@ -102,6 +102,8 @@ function useLeavesIt(cx: WidthCx, u: UseSite, seen: Set<string>, depth: number):
     // A folded tuple `t.length` (tuple-length.ts) reads the arity.
     case "numLit":
       return u.key === "tupleOf";
+    case "tupleLength":
+      return true;
     // A value evaluated for effect and discarded (tuple-length.ts).
     case "exprStmt":
       return true;
