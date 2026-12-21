@@ -11,6 +11,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { ladderFenceExpr } from "./lower-errors.js";
 import { isJsSourceFile, locOf } from "../program.js";
+import { builtinEventName } from "./events/builtin-names.js";
 import { BOOL, canBoxFuncIntoDyn, DGRAMSOCK_T, DYN, F64, funcOf, IrExpr, IrLibFn, IrType, SrcLoc, STRING, UNDEFINED_T, VOID } from "../../ir/nodes.js";
 import { DNS_LOOKUP_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "./surfaces/options.js";
 
@@ -470,6 +471,7 @@ export function lowerDgramMethodCall(L: Lowerer, call: ts.CallExpression,
     const once = boolLit(name === "once", loc);
     const evT = L.typeOf(args[0]!);
     const event = evT.isStringLiteralType() ? evT.value : null;
+    const named = builtinEventName(L, args[0]!, event, 1, "a dgram socket event name");
     const receiver = L.lowerExpr(access.expression);
     if (event === "message") {
       const { cb } = lowerCallbackArg(
@@ -479,7 +481,7 @@ export function lowerDgramMethodCall(L: Lowerer, call: ts.CallExpression,
           : isRecordOfFields(L, p, RINFO_FIELDS),
         "use (msg: Buffer, rinfo) or (msg: Buffer) or ()",
       );
-      return { kind: "libCall", fn: "dgram.onMessage", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "dgram.onMessage", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "error") {
       const { cb } = lowerCallbackArg(
@@ -487,7 +489,7 @@ export function lowerDgramMethodCall(L: Lowerer, call: ts.CallExpression,
         (p) => p.kind === "object" && p.className === "%Error",
         "use (err) or ()",
       );
-      return { kind: "libCall", fn: "dgram.onError", args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn: "dgram.onError", args: [receiver, cb, once], type: VOID, loc });
     }
     if (event === "listening" || event === "close" || event === "connect") {
       const { cb } = lowerCallbackArg(L, args[1]!, `${event} listeners`, 0, () => false, "use ()");
@@ -495,7 +497,7 @@ export function lowerDgramMethodCall(L: Lowerer, call: ts.CallExpression,
         event === "listening" ? "dgram.onListening"
         : event === "close" ? "dgram.onClose"
         : "dgram.onConnect";
-      return { kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc };
+      return named({ kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc });
     }
     L.noLowering(
       `socket.${name}(${event === null ? "non-literal event" : `"${event}"`}, ...)`,

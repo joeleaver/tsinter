@@ -20,6 +20,7 @@ import {
 } from "../../../ir/nodes.js";
 import { dcSubscriberArg, dcTraceArgsArr } from "./diagnostics-channel.js";
 import { writeCallbackThunk } from "./process-properties.js";
+import { builtinEventName } from "../events/builtin-names.js";
 
 /** `process.exit(code)` / `process.cwd()` → libCall. The fallback
    * declaration makes exit's code required; @types/node declares it
@@ -118,6 +119,7 @@ import { writeCallbackThunk } from "./process-properties.js";
           "chaining stdin listener registration (the result is void here — register each listener as its own statement)",
         );
       }
+      const named = builtinEventName(L, call.arguments[0]!, event, 0, "a stdin event name");
       const cb = L.lowerExpr(call.arguments[1]!);
       if (cb.type.kind !== "func" || cb.type.ret.kind !== "void" || cb.type.params.length > 1) {
         L.unsupported(
@@ -136,13 +138,13 @@ import { writeCallbackThunk } from "./process-properties.js";
             `data listeners whose parameter is not 'Uint8Array' (got '${L.fmt(param)}')`,
           );
         }
-        return { kind: "libCall", fn: "stdin.onData", args: [cb, onceArg], type: VOID, loc };
+        return named({ kind: "libCall", fn: "stdin.onData", args: [cb, onceArg], type: VOID, loc });
       }
       if (event === "end") {
         if (param !== undefined) {
           L.unsupported("SC1090", call.arguments[1]!, "end listeners with parameters (use ())");
         }
-        return { kind: "libCall", fn: "stdin.onEnd", args: [cb, onceArg], type: VOID, loc };
+        return named({ kind: "libCall", fn: "stdin.onEnd", args: [cb, onceArg], type: VOID, loc });
       }
       if (param !== undefined && !(param.kind === "object" && param.className === "%Error")) {
         L.unsupported(
@@ -151,7 +153,7 @@ import { writeCallbackThunk } from "./process-properties.js";
           `error listeners whose parameter is not 'Error' (got '${L.fmt(param)}')`,
         );
       }
-      return { kind: "libCall", fn: "stdin.onError", args: [cb, onceArg], type: VOID, loc };
+      return named({ kind: "libCall", fn: "stdin.onError", args: [cb, onceArg], type: VOID, loc });
     }
     if (access.name.text === "write" && ts.isPropertyAccessExpression(access.expression)) {
       const stream = L.stdlibGlobalMember(access.expression, "process");
@@ -271,12 +273,13 @@ import { writeCallbackThunk } from "./process-properties.js";
             "chaining process listener registration (the result is void here — register each listener as its own statement)",
           );
         }
+        const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name");
         const cb = dcSubscriberArg(L, call.arguments[1]!);
         const onceArg: IrExpr = { kind: "boolLit", value: member === "once", type: BOOL, loc };
         const fn: IrLibFn = event === "unhandledRejection"
           ? (isOff ? "process.offUnhandledRejection" : "process.onUnhandledRejection")
           : (isOff ? "process.offRejectionHandled" : "process.onRejectionHandled");
-        return { kind: "libCall", fn, args: isOff ? [cb] : [cb, onceArg], type: VOID, loc };
+        return named({ kind: "libCall", fn, args: isOff ? [cb] : [cb, onceArg], type: VOID, loc });
       }
       // 'warning': the listener crosses as a dyn function; emitWarning
       // and the runtime deprecation sites dispatch synchronously
@@ -289,14 +292,15 @@ import { writeCallbackThunk } from "./process-properties.js";
             "chaining process listener registration (the result is void here — register each listener as its own statement)",
           );
         }
+        const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name");
         const cb = dcSubscriberArg(L, call.arguments[1]!);
-        return {
+        return named({
           kind: "libCall",
           fn: isOff ? "process.offWarning" : "process.onWarning",
           args: [cb],
           type: VOID,
           loc,
-        };
+        });
       }
       if (signo === undefined && event !== "exit") {
         L.noLowering(
@@ -312,6 +316,7 @@ import { writeCallbackThunk } from "./process-properties.js";
           "chaining process listener registration (the result is void here — register each listener as its own statement)",
         );
       }
+      const named = builtinEventName(L, call.arguments[0]!, event, 0, "a process event name");
       let cb = L.lowerExpr(call.arguments[1]!);
       // The checked-dynamic listener (test/common's `process.on('exit',
       // runCallChecks)` — an implicit-any JS function, func(dyn)=>dyn, or
@@ -363,9 +368,9 @@ import { writeCallbackThunk } from "./process-properties.js";
         }
         const sig: IrExpr = { kind: "numLit", value: signo, type: F64, loc };
         if (isOff) {
-          return { kind: "libCall", fn: "process.offSignal", args: [sig, cb], type: VOID, loc };
+          return named({ kind: "libCall", fn: "process.offSignal", args: [sig, cb], type: VOID, loc });
         }
-        return { kind: "libCall", fn: "process.onSignal", args: [sig, cb, onceArg], type: VOID, loc };
+        return named({ kind: "libCall", fn: "process.onSignal", args: [sig, cb, onceArg], type: VOID, loc });
       }
       if (param !== undefined && param.kind !== "f64") {
         L.unsupported(
@@ -375,9 +380,9 @@ import { writeCallbackThunk } from "./process-properties.js";
         );
       }
       if (isOff) {
-        return { kind: "libCall", fn: "process.offExit", args: [cb], type: VOID, loc };
+        return named({ kind: "libCall", fn: "process.offExit", args: [cb], type: VOID, loc });
       }
-      return { kind: "libCall", fn: "process.onExit", args: [cb, onceArg], type: VOID, loc };
+      return named({ kind: "libCall", fn: "process.onExit", args: [cb, onceArg], type: VOID, loc });
     }
     // process.emitWarning(...): the argument vector crosses as ONE dyn
     // array and the runtime applies Node's full grammar (string or Error
