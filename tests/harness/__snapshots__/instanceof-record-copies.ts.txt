@@ -1,0 +1,22 @@
+instanceof-record-copies.ts:13:21 - error SC1090: a 'Ship' value where '{ name: string }' is expected: the slot would hold a COPY where JavaScript shares the object, and the program prints, serializes, lists the keys of or tests the class of the copy, which carries only the slot's own fields and class (SEMANTICS.md S125) is not supported yet
+
+  12 | }
+  13 | const kept: Named = new Ship();
+     |                     ^~~~~~~~~~
+  14 | console.log(isShip(kept), isShip({ at: 1 }));
+
+  hint: give the slot the value's own type ('Ship'), or make the function generic over it (<T extends { name: string }>(x: T) keeps the object)
+
+instanceof-record-copies.ts:21:13 - error SC1090: 'instanceof' on values other than class instances (narrow union-typed values first) are not supported yet
+
+  20 | }
+  21 | console.log(kept instanceof Any);
+     |             ^~~~~~~~~~~~~~~~~~~
+  22 | 
+
+instanceof-record-copies.ts:26:30 - error SC1090: 'in' on 'Ship | { at: number }' receivers (only process.env, Error instances, record-typed values, program classes whose declaration decides the key, and unions of those answer; narrow first: check a discriminant field, or compare with '!== undefined'/'!== null' for unit arms) are not supported yet
+
+  25 | const fleet: (Ship | Placed)[] = [new Ship(), new Tug(), { at: 2 }];
+  26 | console.log(fleet.map((v) => "pull" in v));
+     |                              ^~~~~~~~~~~
+  27 | 

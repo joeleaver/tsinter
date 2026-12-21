@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3277-late-key-spread-into-any.ts"
+ ],
+ "diags": []
+}

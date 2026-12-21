@@ -1,6 +1,6 @@
 # Root causes behind the open bugs (survey, 2026-12-17)
 
-Status: **a survey for Joe's review.** It is not binding until Joe agrees. It feeds
+Status: **a survey.** The roadmap built on it was approved by Joe on 2026-12-21. It feeds
 [roadmap.md](./roadmap.md), which orders the designs proposed here.
 
 Sources:
@@ -63,8 +63,8 @@ span several PRs fail only on develop. The landing tier caught all of them, so t
 a revert each time.
 
 The census is saturated: 1280 of 1283 programs are claimed, and only `module:embedded` refuses (PR-tier
-log, 2026-12-18). CLAUDE.md still calls it "the work queue". That line is out of date. See
-[roadmap.md](./roadmap.md) Q7.
+log, 2026-12-18). CLAUDE.md no longer calls it the work queue ([roadmap.md](./roadmap.md) Q7, done
+2026-12-21).
 
 ---
 

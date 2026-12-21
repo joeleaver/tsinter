@@ -485,8 +485,8 @@ export const promiseAllPart = {
         code.unreachable();
         return;
       }
-      const fInfo = this.recordInfo(fT.shapeId, e.loc, false);
-      const rInfo = this.recordInfo(rT.shapeId, e.loc, false);
+      const fInfo = this.plainRecordInfo(fT.shapeId, e.loc, false);
+      const rInfo = this.plainRecordInfo(rT.shapeId, e.loc, false);
       const fArm = this.unionArmStruct(elem.unionId, fTag, e.loc);
       const rArm = this.unionArmStruct(elem.unionId, rTag, e.loc);
       const valueT = this.recordShapes.get(fT.shapeId)!.fields.find((f) => f.name === "value")!.type;

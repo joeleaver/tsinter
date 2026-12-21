@@ -2,6 +2,7 @@
  * definitions the type mapper builds and the backend emits. */
 import * as ts from "../ts7/adapter.js";
 import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../../ir/nodes.js";
+import { canKeepOrder, orderShapeKey } from "../lowering/record-order/live.js";
 
 /** The frontend's record-shape interner. Records are monomorphic structural
  * shapes: fields sorted by name form the canonical identity, and two types
@@ -11,6 +12,10 @@ import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../..
 export class ShapeRegistry {
   private readonly byKey = new Map<string, string>();
   private readonly byId = new Map<string, IrRecordShape>();
+  /** The shapes whose records keep their own key order (orderShapeKey; GH
+   * #633, found by a previous lowering pass: LowererMode.orderLive). Set
+   * before the first type maps. */
+  orderLive: ReadonlySet<string> = new Set();
   /** All interned shapes in first-seen (`r0`, `r1`, ...) order. */
   readonly shapes: IrRecordShape[] = [];
   /** ts.Types currently being mapped — a BACK-REFERENCE to one of these is
@@ -46,6 +51,10 @@ export class ShapeRegistry {
       // never collapses into the hybrid shape (nor "%dtype" into Dirent).
       JSON.stringify(fields.map((f) => (f.internal === true ? [f.name, typeKey(f.type), "internal"] : [f.name, typeKey(f.type)])))
     );
+  }
+
+  private keepsOrder(shape: Pick<IrRecordShape, "fields" | "tuple" | "indexValue">): boolean {
+    return this.orderLive.size > 0 && canKeepOrder(shape) && this.orderLive.has(orderShapeKey(shape.fields));
   }
 
   /** The shape id a back-reference to an in-progress type resolves to:
@@ -111,7 +120,7 @@ export class ShapeRegistry {
       const key = this.keyOf(fields, false, indexValue);
       // GH #235: like declaredOrder, first construction wins — a shape
       // never gains the order slot after code was lowered against it.
-      if (literalKeys === true && !this.byKey.has(key)) shape.literalKeys = true;
+      if ((literalKeys === true && !this.byKey.has(key)) || this.keepsOrder(shape)) shape.literalKeys = true;
       this.pendingRec.delete(id);
       if (!this.byKey.has(key)) this.byKey.set(key, id);
     }
@@ -145,6 +154,7 @@ export class ShapeRegistry {
         // GH #235: first construction wins, like declaredOrder.
         ...(literalKeys === true && !tuple ? { literalKeys: true as const } : {}),
       };
+      if (this.keepsOrder(shape)) shape.literalKeys = true;
       this.byKey.set(key, id);
       this.byId.set(id, shape);
       this.shapes.push(shape);
@@ -172,6 +182,17 @@ export class ShapeRegistry {
     for (const [k, id] of from.byKey) this.byKey.set(k, id);
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
     for (const id of from.pendingRec) this.pendingRec.add(id);
+  }
+
+  /** Gives the order slot to every settled shape `orderLive` names. A shape
+   * interned in this pass gets it at construction; one adopted from an
+   * earlier pass (GH #307's rest rounds, adopt) was built against that
+   * pass's set, and may have gained fields since, so the pass that adopts
+   * calls this once its shapes are complete and before it lowers any code. */
+  keepLiveOrders(): void {
+    for (const shape of this.shapes) {
+      if (!this.pendingRec.has(shape.id) && shape.tuple !== true && this.keepsOrder(shape)) shape.literalKeys = true;
+    }
   }
 
   /** Board #178: a structurally identical contribution's `?` flags OR into

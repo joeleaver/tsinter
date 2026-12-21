@@ -7,18 +7,18 @@ import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import type { ValType } from "../../module.js";
 import { MT_FRAME_SHAPE_ID, MT_CLOS_TYPE } from "../consts/microtask.js";
-import type { RecordInfo } from "../state.js";
+import type { PlainRecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const promiseMicrotaskPart = {
-  mtFrameInfo(): RecordInfo {
+  mtFrameInfo(): PlainRecordInfo {
     if (this.mtFrameInfoCache !== null) return this.mtFrameInfoCache;
     const id = MT_FRAME_SHAPE_ID;
     if (!this.recordShapes.has(id)) {
       this.recordShapes.set(id, { id, fields: [{ name: "clos", type: MT_CLOS_TYPE }] });
     }
-    const info = this.recordInfo(id, undefined, false);
+    const info = this.plainRecordInfo(id, undefined, false);
     if (info === null) throw new Error("wasm emitter bug: mtFrame's own synthesized shape failed to resolve");
     this.mtFrameInfoCache = info;
     return info;

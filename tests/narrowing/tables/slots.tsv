@@ -998,7 +998,7 @@ rec-same|slot:BinaryExpression.right:6|local|call	right	84c9f419
 rec-same|slot:BinaryExpression.right:6|this|call	right	cd8c3e03
 rec-other|slot:BinaryExpression.right:6|local|call	stop	bfe306e4
 rec-other|slot:BinaryExpression.right:6|this|call	stop	1a86230a
-cls-num|slot:BinaryExpression.right:6|local|call	refused	1a2ea26f
+cls-num|slot:BinaryExpression.right:6|local|call	stop	1a2ea26f
 cls-num|slot:BinaryExpression.right:6|this|call	refused	6781ba29
 lit|slot:BinaryExpression.right:6|local|call	right	d9392814
 lit|slot:BinaryExpression.right:6|this|call	right	5131f859
@@ -1998,7 +1998,7 @@ sub-same|slot:ArrayLiteralExpression.elements:2|local|call	right	3892c9c7
 sub-same|slot:ArrayLiteralExpression.elements:2|this|call	right	2a4eb2db
 sub-other|slot:ArrayLiteralExpression.elements:2|local|call	trap	11f2c0ea
 sub-other|slot:ArrayLiteralExpression.elements:2|this|call	trap	81ee4eb0
-subnull-null|slot:ArrayLiteralExpression.elements:2|local|call	refused	435e964f
+subnull-null|slot:ArrayLiteralExpression.elements:2|local|call	right	435e964f
 subnull-null|slot:ArrayLiteralExpression.elements:2|this|call	refused	fc5a0d91
 cls-null|slot:ArrayLiteralExpression.elements:2|local|call	stop	456a205c
 cls-null|slot:ArrayLiteralExpression.elements:2|this|call	stop	cafa275d

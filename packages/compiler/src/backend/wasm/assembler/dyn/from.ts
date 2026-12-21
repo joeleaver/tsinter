@@ -142,7 +142,7 @@ export const dynFromPart = {
         const shape = this.recordShapes.get(t.shapeId);
         const info = this.recordInfo(t.shapeId, loc, false);
         if (shape === undefined || info === null) return false;
-        if (shape.tuple) {
+        if (info.tuple) {
           // A tuple converts as the JSON ARRAY it is everywhere else.
           const a = this.wlocal(w, dyn.arrRef());
           c.f64Const(0);
@@ -150,11 +150,10 @@ export const dynFromPart = {
           c.localSet(a);
           for (const f of this.tupleFieldOrder(shape)) {
             const inner = this.dynFromHelper(f.type, loc);
-            const slot = info.fieldIndex.get(f.name);
-            if (inner === null || slot === undefined) return false;
+            if (inner === null || !info.elems.has(f.name)) return false;
             c.localGet(a);
             c.localGet(0);
-            c.structGet(info.struct, slot);
+            info.elems.get(c, f.name);
             c.call(inner);
             c.call(dyn.arrPush());
           }

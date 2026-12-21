@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/diagnostics/instanceof-record-copies.ts"
+ ],
+ "diags": []
+}

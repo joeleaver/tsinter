@@ -68,12 +68,9 @@ class Conditional extends Animal {
   }
 }
 
-// instanceof needs a class instance on the left...
-const rec = { name: "r" };
-console.log(rec instanceof Animal);
-
-// ...and folds statically for standalone classes, so a computed operand
-// whose effects would be dropped is rejected
+// instanceof folds statically for standalone classes, so a computed operand
+// whose effects would be dropped is rejected (a record on the left answers
+// false: corpus 3221)
 class Point {
   x: number = 0;
 }

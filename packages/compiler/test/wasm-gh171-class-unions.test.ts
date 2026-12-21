@@ -170,12 +170,11 @@ const f = (v: Base | Other): number => { if (v instanceof Leaf || v instanceof L
 console.log(f(new Leaf()), f(new Leaf2()), f(new Base()), f(new Other()));`,
   },
   {
-    id: "GH171-51 a class union with a record arm keeps its refusal of instanceof",
+    id: "GH171-51 instanceof over a class union with a record arm",
     src: `class A { a = 1; }
 class B { b = 2; }
 const f = (v: A | B | { r: number }): boolean => v instanceof A;
 console.log(f(new A()), f({ r: 1 }));`,
-    refuses: /SC1090/,
   },
   {
     id: "GH171-53 instanceof evaluates its operand once, also where no arm can answer true",

@@ -17,7 +17,7 @@ import {
 import { GEN_DONE, GEN_RUNNING, type GenInfo } from "../../generators.js";
 import type { ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
-import type { RecordInfo } from "../state.js";
+import type { PlainRecordInfo } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -117,7 +117,7 @@ export const genValuesPart = {
    * sorted storage, "done" < "value" today — read from `fieldIndex`
    * rather than assumed, the same discipline `recordLit`'s own emission
    * follows). */
-  emitIterResult(recInfo: RecordInfo, pushValue: () => void, pushDone: () => void): void {
+  emitIterResult(recInfo: PlainRecordInfo, pushValue: () => void, pushDone: () => void): void {
     const valueIdx = recInfo.fieldIndex.get("value");
     const doneIdx = recInfo.fieldIndex.get("done");
     if (valueIdx === undefined || doneIdx === undefined) {
@@ -148,7 +148,7 @@ export const genValuesPart = {
    * back verbatim (already V-shaped by construction — `emitGenOutValue`'s
    * job, write side only); `done` reads the POST-resume state directly,
    * never a value cached before the call. */
-  emitResumeCallAndResult(g: number, info: GenInfo, recInfo: RecordInfo): void {
+  emitResumeCallAndResult(g: number, info: GenInfo, recInfo: PlainRecordInfo): void {
     const code = this.fn.code;
     const pair = this.resumeClosPair();
     const closRef: ValType = { kind: "ref", nullable: true, typeIndex: pair.clos };

@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3220-instanceof-interface-values.ts"
+ ],
+ "diags": []
+}
