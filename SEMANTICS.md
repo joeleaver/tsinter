@@ -1491,7 +1491,8 @@ differ:
 - a dotted chain written with spaces keeps them when it is parenthesized,
   wrapped or the callee of `new`: `(o . a . b)(1)`, `(o . a . b as any)(1)`
   and `new o . a . b()` say "o.a.b" there and "o . a . b" here (a direct
-  call, `o . a . b (1)` or `o?. a . b (1)`, says "o.a.b" in both, since #760);
+  call agrees, since #760: `o . a . b (1)` says "o.a.b" and `o?. a . b (1)`
+  says "o?.a.b" in both);
 - a wrapper inside a member chain keeps its source: `((x as any).m)()` says
   "x.m" there and "(x as any).m" here;
 - a tagged template's tag that is a member chain, and a literal-key callee
@@ -1507,8 +1508,7 @@ parenthesized or wrapped one, a directly called dotted chain, a computed access 
 literal-key callee a method call — a callee ending in a literal key
 (`o["f"]()` says "o.f" and `o["list"][0]()` says "o.list[0]", V8's
 re-rendering of the whole callee; they said `o["f"]` and `o["list"][0]`
-before). A literal-key call with SPREAD arguments (`o["f"](...xs)`) keeps
-the stored-member path and its source spelling `o["f"]`. Argument EVALUATION order
+before). A literal-key call with SPREAD arguments (`o["f"](...xs)`) agrees too ("o.f"). Argument EVALUATION order
 is unaffected and exact — arguments run, in source order, before the
 callability test, so their side effects appear in Node's order on every
 lane. A callee CAST to a function type never reaches this message at all: `(g as F)(1)`
