@@ -1485,14 +1485,14 @@ first, as V8 strips parentheses, so `(g)(1)` and `(g as any)(1)` say
 "g is not a function" as in Node; the same holds for `new` and a tagged
 template's tag (`v8CallSpelling`, since unit N3; it said "value" for any
 parenthesized callee before). V8 instead re-renders the callee from its
-own AST, so the two part company in two places: `o . a . b (1)` says
-"o.a.b" there and "o . a . b" here (raw source keeps the spaces, as does
-a wrapper inside a member chain: `((x as any).m)()` says "(x as any).m");
-and a callee with no referenceable spelling at all, such as
+own AST, so the two part company in two places: a wrapper inside a member
+chain keeps its source here, so `((x as any).m)()` says "x.m" there and
+"(x as any).m" here; and a callee with no referenceable spelling at all, such as
 `(c ? g : g)(1)`, says "(intermediate value)(intermediate
 value)(intermediate value)" there and "value" here. The shapes that
 AGREE are the common ones: a bare identifier, a parenthesized or wrapped
-one, a dotted chain, a computed access with a variable key
+one, a dotted chain (with any spacing: `o . a . b (1)` says "o.a.b" in both,
+since #760), a computed access with a variable key
 (`o[k]`), an element index (`o.arr[0]`), and — since board #243 made a
 literal-key callee a method call — a callee ending in a literal key
 (`o["f"]()` says "o.f" and `o["list"][0]()` says "o.list[0]", V8's

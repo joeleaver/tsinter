@@ -2323,10 +2323,10 @@ test("dyn fn: JS ARITY through the thunk, and the adapter's result check (each c
 });
 
 test("S018: the not-a-function TypeError names the callee's SOURCE text", async () => {
-  // Two of these eight disagree with Node, and they are the two the
-  // register names: V8 re-renders the callee from its own AST (normalizing
-  // whitespace, and naming a callee with no reference "(intermediate
-  // value)") while the lowering threads a compile-time spelling through.
+  // One of these eight disagrees with Node, and it is the one the register
+  // names: V8 names a callee with no reference "(intermediate value)",
+  // where the lowering threads a compile-time spelling through. Whitespace
+  // in the callee is normalized as V8 does (#760).
   // The others agree exactly: a parenthesized callee is spelled without
   // its parens, as V8 does (v8CallSpelling, unit N3), and `o['f']()` is a
   // method call since board #243 and spells V8's dotted `o.f`.
@@ -2354,7 +2354,7 @@ test("S018: the not-a-function TypeError names the callee's SOURCE text", async 
       "g is not a function", // agrees
       "g is not a function", // agrees: the parens are stripped, as V8 does
       "o.a.b is not a function", // agrees
-      "o . a . b is not a function", // S018 — Node: "o.a.b"
+      "o.a.b is not a function", // agrees: the spelling is normalized, as V8 does
       "o.f is not a function", // agrees (board #243: a literal-key method call)
       "o[k] is not a function", // agrees — the KEY is not evaluated
       "o.arr[0] is not a function", // agrees
