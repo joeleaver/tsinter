@@ -28,6 +28,7 @@ import { carriesAccessors, symbolsLiftByValue } from "../island-views/view-of.js
 import { liftForwarded } from "../island-views/forwarded.js";
 import { thenableExit } from "../thenables/island.js";
 import { takesGiven } from "../thenables/given-value.js";
+import { noteVoidCoercion } from "../thenables/lost-void.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
@@ -515,6 +516,8 @@ export const lwCoercePart = {
       return expr;
     }
     if (expr.type.kind === "union") {
+      // (Into or out of the place a promise adopts a void result from.)
+      noteVoidCoercion(this, expr, expected);
       // A DIFFERENT union flowing into this slot: re-tag at runtime when
       // every arm maps (unionRetagHelper); anything unmappable falls
       // through to requireExactShape's SC2003.

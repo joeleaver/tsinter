@@ -126,7 +126,7 @@ export function lateGivenPass(L: Lowerer, functions: readonly IrFunction[]): voi
 
 /** Each read of a variable of the given type in `fn`: undefined where its
  * object has no `then`, unless the value goes on to another such variable, a
- * parameter included, or to a promise. */
+ * parameter, field or element included, or to a promise. */
 function showAsked(L: Lowerer, fn: IrFunction, given: string, globals: readonly string[], ask: (place: Place) => void): void {
   const own = [...fn.params, ...(fn.captures ?? [])].map((p) => ({ id: p.localId, type: p.type }));
   const held = new Set([...globals, ...[...own, ...fn.locals].filter((l) => typeKey(l.type) === given).map((l) => l.id)]);
@@ -143,6 +143,13 @@ function showAsked(L: Lowerer, fn: IrFunction, given: string, globals: readonly 
     if (e.kind === "assign" && held.has(e.localId)) keep(e.value);
     if (e.kind === "varDecl" && held.has(e.localId)) keep(e.init);
     if (e.kind === "call" || e.kind === "callValue" || e.kind === "virtualCall") e.args.forEach(keep);
+    // A field or an element of the given type (void-places.ts).
+    if (e.kind === "recordLit") e.fields.forEach((f) => keep(f.value));
+    if (e.kind === "arrayLit") e.elems.forEach(keep);
+    if (e.kind === "arrIntrinsic") e.args.forEach(keep);
+    if (e.kind === "recordSet" || e.kind === "fieldSet" || e.kind === "arraySet") keep(e.value);
+    // A function's result of the given type (`(): void | Promise<void> => f()`).
+    if (e.kind === "return" && typeKey(fn.returnType) === given) keep(e.value);
     // (Its arm was tested where the value was read.)
     if (e.kind === "unionNarrow") keep(e.value);
     if (e.kind === "unionIsTag" && e.value.kind === "varRef" && e.value.localId.startsWith("%given")) keep(e.value);

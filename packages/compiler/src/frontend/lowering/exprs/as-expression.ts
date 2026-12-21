@@ -25,6 +25,7 @@ import { exitIsFresh } from "../island-views/freshness.js";
 import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
 import { unitOnlyUnion } from "../../types/type-queries.js";
 import { refuseStatsRecast } from "../lower-bigint.js";
+import { noteVoidCast } from "../thenables/lost-void.js";
 import { assertedRecvGuard } from "./narrowing.js";
 import { asDynOperand } from "./unary.js";
 
@@ -168,6 +169,7 @@ export function jsonDocCopyDrops(L: Lowerer, value: ts.Expression, target: IrTyp
    * carry `.type` and `.expression`), one lowering. */
   export function lowerAsExpression(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion): IrExpr {
     refuseStatsRecast(L, expr);
+    noteVoidCast(L, expr);
     // `[] as const` — tsgo panics computing the expression's `readonly []`
     // type (the facade's fence answers `any`), but the syntax pins the
     // value exactly: the empty tuple, ridden as the unit-element array

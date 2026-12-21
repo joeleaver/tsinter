@@ -1,19 +1,81 @@
-/* A variable of type void (`const r = f()`). It holds undefined as far as
- * the types say, and takes the unit-only union, unless a promise may adopt
- * it (`await r`, `return r`): then it holds what the void function really
- * gave (void-results.ts). */
+/* A variable that holds what a `() => void` function gave.
+ *
+ * A variable of type void (`const r = f()`) holds undefined as far as the
+ * types say, and takes the unit-only union, unless a promise may adopt it
+ * (`await r`, `return r`): then it holds what the void function really
+ * gave (void-results.ts), the given type.
+ *
+ * So does a variable of a union with undefined in it (`const r: void |
+ * Promise<void> = f()`) that a void value is stored in and a promise may
+ * adopt: its own type has no place for an object, which would be asked for
+ * its `then` when it was stored, not when the promise adopts it. A union
+ * the given type holds becomes the given type (void-places.ts maps such
+ * unions so in a program that stores a void value in one). Any other
+ * (`void | number`, `void | Promise<number>`) has no place for both a
+ * promise and such an object beside its own arms, and is refused by name. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { IrType } from "../../../ir/nodes.js";
+import { type IrType, typeEquals } from "../../../ir/nodes.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { givenType } from "./given-value.js";
+import { storedInGiven } from "./void-places.js";
 
-/** The slot of the unit-only binding `name`, whose type is `type`; any other
- * type is itself. */
+type UnionT = IrType & { kind: "union" };
+
+/** The slot of the binding `name`, whose type is `type`. */
 export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   const own = L.typeOf(name);
+  if (type.kind === "union") return ts.isIdentifier(name) ? unionPlace(L, name, own, type) : type;
   if (type.kind !== "void" || !isUnitOnlyTsType(own)) return type;
   return (own.flags & ts.TypeFlags.Void) !== 0 && ts.isIdentifier(name) && isAdopted(L, name) ? givenType(L) : unitOnlyUnion(L.unions);
+}
+
+const UNIT_PART = ts.TypeFlags.Void | ts.TypeFlags.Undefined;
+
+/** `type`, or the given type where a void value stored in `name` would have
+ * no place in it. */
+function unionPlace(L: Lowerer, name: ts.Identifier, own: ts.Type, type: UnionT): IrType {
+  if (!own.isUnionType() || !own.getTypes().some((p) => (p.flags & UNIT_PART) !== 0)) return type;
+  const given = givenType(L);
+  if (typeEquals(type, given)) return type;
+  const sym = L.checker.getSymbolAtLocation(name);
+  if (sym === undefined || !takersOfVoid(L).has(sym) || !isAdopted(L, name)) return type;
+  const held = L.unions.get(given.unionId)!.arms;
+  if (L.unions.get(type.unionId)!.arms.every((a) => held.some((g) => typeEquals(a, g)))) return given;
+  return L.unsupported(
+    "SC1090",
+    name,
+    `'() => void' function results kept in a '${L.fmt(type)}' that a promise may adopt (awaited, returned, or kept in a place a promise adopts from; it has no place for a promise or an object such a function returns; type it 'void | Promise<void>')`,
+  );
+}
+
+const takers = new WeakMap<Lowerer, Set<ts.Symbol>>();
+
+/** The variables a void value is stored in: a declaration's initializer or
+ * an assignment's right side typed void (under parentheses, `as`, `!` or
+ * `satisfies`). Found once per program. */
+function takersOfVoid(L: Lowerer): Set<ts.Symbol> {
+  const known = takers.get(L);
+  if (known !== undefined) return known;
+  const found = new Set<ts.Symbol>();
+  takers.set(L, found);
+  const isVoidValue = (e: ts.Expression): boolean => {
+    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+    const t = L.typeOf(e);
+    return (t.isUnionType() ? t.getTypes() : [t]).some((p) => (p.flags & ts.TypeFlags.Void) !== 0);
+  };
+  const note = (to: ts.Node, value: ts.Expression | undefined): void => {
+    if (value === undefined || !ts.isIdentifier(to) || !isVoidValue(value)) return;
+    const sym = L.checker.getSymbolAtLocation(to);
+    if (sym !== undefined) found.add(sym);
+  };
+  const visit = (n: ts.Node): void => {
+    if (ts.isVariableDeclaration(n)) note(n.name, n.initializer);
+    else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) note(n.left, n.right);
+    ts.forEachChild(n, visit);
+  };
+  for (const sf of L.program.getSourceFiles()) if (!sf.isDeclarationFile) visit(sf);
+  return found;
 }
 
 /** Whether a promise may adopt what `name` holds, or a variable it is
@@ -27,12 +89,17 @@ function isAdopted(L: Lowerer, name: ts.Identifier, seen = new Set<ts.Symbol>())
       : ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.right === at ? p.left : undefined;
     return to !== undefined && ts.isIdentifier(to) && isAdopted(L, to, seen);
   };
+  // (Into a place of the given type: a field, element or union the program
+  // keeps void values in for a promise, void-places.ts.)
+  const kept = (n: ts.Identifier): boolean => storedInGiven(L.checker, L.typeCtx.voidPlaces, n);
+  const symbolAt = (n: ts.Identifier): ts.Symbol | undefined =>
+    ts.isShorthandPropertyAssignment(n.parent) ? L.checker.getShorthandAssignmentValueSymbol(n.parent) : L.checker.getSymbolAtLocation(n);
   const visit = (n: ts.Node): boolean => {
     if (ts.isIdentifier(n) && n.text === name.text && n !== name) {
       let at: ts.Node = n;
       while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
       const p = at.parent;
-      if ((ts.isAwaitExpression(p) || ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === at) || copiedOn(p, at)) && L.checker.getSymbolAtLocation(n) === sym) return true;
+      if (symbolAt(n) === sym && (ts.isAwaitExpression(p) || ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === at) || copiedOn(p, at) || kept(n))) return true;
     }
     return ts.forEachChild(n, (c) => visit(c) || undefined) === true;
   };

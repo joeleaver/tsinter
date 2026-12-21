@@ -49,6 +49,7 @@ import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain
 import { esFuncNameOf } from "../fn-names.js";
 import { flagProvableBuffer } from "../bytes-view-mark.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
+import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { ownResult } from "../island-views/forwarded.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -416,6 +417,7 @@ export const lwExpectingPart = {
     if (!this.ctx.isAsync) return null;
     const delegated = delegateTo(this, node, e);
     if (delegated === null && e.type.kind !== "promise") refuseOtherThenable(this, node, this.typeOf(node), e.type, "an async function returning");
+    if (delegated === null) noteAdoptedVoid(this, node, this.typeOf(node), e, "an async function returning");
     return delegated;
   },
 
