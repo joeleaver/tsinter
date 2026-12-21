@@ -205,6 +205,29 @@ const arr: number[] = three;
 const seen = new Set<unknown>([three]);
 const w = new Map<[number, number], number>([[get(), 1]]);
 console.log(seen.has(get()), w.has(get()), (get() as unknown) === (three as unknown));`),
+  ts("V30 an array, a longer tuple and a literal held as the tuple, then taken as an array", `type V = [number, number];
+declare function get(): V;
+declare function back(): number[];
+const list: number[] = [1, 2];
+(globalThis as any).get = (): number[] => list;
+const t: V = get();
+(globalThis as any).back = (): V => t;
+const b = back();
+b.push(3);
+console.log(list, b === list);
+const three: [number, number, number] = [7, 8, 9];
+const arr: number[] = three;
+(globalThis as any).get = (): number[] => arr;
+const u: V = get();
+(globalThis as any).back = (): V => u;
+const c = back();
+c[0] = 70;
+console.log(three, c.length);
+(globalThis as any).get = (): V => [5, 6];
+const w = get();
+(globalThis as any).back = (): V => w;
+back().push(1);
+console.log(w.length, back());`),
 ];
 
 defineRows("S164 an array in a tuple's slot, through dynamic code", ARRAY_AS_TUPLE);
