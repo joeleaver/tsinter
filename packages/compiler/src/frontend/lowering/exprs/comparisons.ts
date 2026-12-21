@@ -2,6 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, REF_TRUTHY_KINDS, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { unitEffects } from "../unit-values.js";
 import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
@@ -157,8 +158,11 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     // its nullish test is the checked-dynamic one.
     if (L.sharedDynamic) other = asDynOperand(other);
     if (isUnitType(other.type)) {
-      // `null == null`, `undefined == null`: units are mutually loose-equal.
-      return { kind: "boolLit", value: !negated, type: BOOL, loc };
+      // `null == null`, `undefined == null`: units are mutually loose-equal,
+      // after the operand's effects (`(f(), null) == null`, GH #163).
+      const value: IrExpr = { kind: "boolLit", value: !negated, type: BOOL, loc };
+      const effects = unitEffects(other, loc);
+      return effects.length === 0 ? value : { kind: "seqExpr", stmts: effects, result: value, type: BOOL, loc };
     }
     if (other.type.kind === "dyn") {
       // `v != null` on unknown: one dyn kind test covers both units.

@@ -364,6 +364,18 @@ console.log((L("q2"), (L("q3"), o.w)) ?? "d2");
 if ((L("if"), null)) console.log("then"); else console.log("else");
 const r = {}; r["a"] = (L("ja"), undefined); console.log(Object.keys(r));`,
   },
+  {
+    id: "GH163-10 (f(), unit) == null / != null run f before the fold",
+    src: `function L(s: string): void { console.log(s); }
+console.log((L("le"), null) == null, (L("le2"), undefined) != null);`,
+  },
+  {
+    id: "GH163-11 (f(), unit) crossing into an any array element and an any object's property runs f",
+    src: `function L(s: string): void { console.log(s); }
+const arr: any[] = [(L("e"), null)];
+const o: any = { p: (L("f"), undefined) };
+console.log(arr, o);`,
+  },
 ];
 
 /* GH #683: a typed value that is thrown keeps its contents
