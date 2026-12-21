@@ -18,10 +18,15 @@
  * program writes answers with it (GR-R1..R3), and another generator of the
  * same type is untouched (GR-06). A value the result record has no arm
  * for stops by name where a written resume reads it (GR-F2); a union
- * value decides by its run-time arm (S163: GR-08, GR-F3). A dynamic
+ * value decides by its run-time arm (S163: GR-08, GR-F3); a unit with
+ * effects runs them (GR-09), a subclass instance takes its base's arm
+ * (GR-10) and a wider record takes none (GR-F4). A dynamic
  * `yield*` closed by a `.return()` of the undefined matches Node; one
  * closed by `.return(value)` stops by name (GR-05, GR-F1). */
-import { describe, test } from "vitest";
+import { readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
 import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("wasm-yield-star-dynamic");
@@ -331,6 +336,25 @@ new Bag().run();
 `,
     },
   },
+  {
+    id: "GR-09 a unit with effects returned beside a concrete yield channel runs them: dropped by for-of and spread, read by .next()",
+    files: {
+      "main.ts": `let n = 0;
+function f(): void { n++; console.log("f", n); }
+function* a(): Generator<number> { yield 1; return (f(), null); }
+function* b(): Generator<number> { yield 2; return (f(), undefined); }
+function* d(): Generator<string | null> { yield "d"; return (f(), null); }
+function* e(): Generator<string | null> { yield "e"; return null; }
+console.log([...a()], [...b()], [...d()], [...e()]);
+for (const v of a()) console.log(v);
+for (const v of b()) console.log(v);
+const bi = b(); console.log(bi.next()); console.log(bi.next());
+const di = d(); console.log(di.next()); console.log(di.next());
+const ei = e(); console.log(ei.next()); console.log(ei.next());
+console.log(n);
+`,
+    },
+  },
 ];
 
 describe("an any generator's return value (GH #677)", () => {
@@ -361,6 +385,41 @@ describe("an any generator's return value (GH #677)", () => {
     const fence = "reading the result of '.next()' on a generator whose body returned a value its type cannot carry";
     await checkFenced(scratch, row, "wasm", prefix, fence);
     await checkFenced(scratch, row, "wasm-native", prefix, fence);
+  });
+  test("GR-F4 a record wider than the yield type's has no arm: dropped by for-of and spread, a written .next() stops by name", async () => {
+    const row: Row = {
+      id: "GR-F4",
+      files: {
+        "main.ts": `interface A { a: number }\ninterface AB { a: number; b: number }\nfunction* h(x: AB): Generator<A> { yield { a: 0 }; return x; }\nconsole.log([...h({ a: 3, b: 4 })]);\nfor (const v of h({ a: 5, b: 6 })) console.log(v);\nconst hi = h({ a: 1, b: 2 }); console.log(hi.next());\nconsole.log(hi.next());\n`,
+      },
+    };
+    const prefix = "[ { a: 0 } ]\n{ a: 0 }\n{ value: { a: 0 }, done: false }\n";
+    const fence = "reading the result of '.next()' on a generator whose body returned a value its type cannot carry";
+    await checkFenced(scratch, row, "wasm", prefix, fence);
+    await checkFenced(scratch, row, "wasm-native", prefix, fence);
+  });
+  test("GR-10 a subclass instance returned beside its base's yields parks as that base (no mark), and for-of and spread drop it", async () => {
+    // A written .next() on a class-typed generator that parks stops at
+    // build time today (GH #796), so this row reads the parked value in
+    // the IR: the instance itself, upcast to the arm, not the mark.
+    const src = `class Base { a = 1; }\nclass Derived extends Base { b = 2; }\nfunction* g(): Generator<Base> { yield new Base(); return new Derived(); }\nconsole.log([...g()].length);\nfor (const v of g()) console.log(v.a);\n`;
+    const row: Row = { id: "GR-10", files: { "main.ts": src } };
+    await checkRow(scratch, row, "wasm");
+    await checkRow(scratch, row, "wasm-native");
+    const entry = join(scratch, "gr10-ir.ts");
+    await writeFile(entry, src);
+    const res = await compile(entry, { outPath: join(scratch, "gr10-ir.wasm"), outDir: scratch, backend: "wasm", emitIr: true });
+    if (!res.ok || !res.irPath) throw new Error(`GR-10 refused: ${res.ok ? "no irPath" : res.diagnostics[0]?.message}`);
+    const parks: unknown[] = [];
+    const walk = (n: unknown): void => {
+      if (n === null || typeof n !== "object") return;
+      if (Array.isArray(n)) return n.forEach(walk);
+      const r = n as { kind?: unknown; park?: unknown };
+      if (r.kind === "return" && r.park !== undefined && r.park !== null) parks.push(r.park);
+      Object.values(r).forEach(walk);
+    };
+    walk(JSON.parse(await readFile(res.irPath, "utf8")));
+    expect(parks).toMatchObject([{ kind: "upcast", type: { kind: "object", className: "Base" } }]);
   });
   test("GR-F1 a dynamic yield* in an any generator closed by return(value) stops by name", async () => {
     const row: Row = {

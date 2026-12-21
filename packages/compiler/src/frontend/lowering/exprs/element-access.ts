@@ -1,5 +1,6 @@
 /* Element reads (`a[i]`, `o[k]`), island element reads and tuple indexes. */
 import { lowerTupleUnionRead, tupleUnionIndices } from "./tuple-union-index.js";
+import { isArrayNarrowed, lowerReceiver } from "../isarray-narrowing.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { isGlobalBox } from "../objmodel/builtin-box.js";
@@ -30,7 +31,7 @@ import { symbolFieldTarget } from "./field-target.js";
 import { lowerArrayExtrasSymbolRead } from "../array-extras/members.js";
 import { checkedDynKeyGet, inheritedKeyReadHelper } from "./keyed-reads.js";
 import { armKeyedRead } from "../dyn-arm-keyed.js";
-import { arrayUnionGet, arrayUnionLength, arrayUnionOf } from "./array-union.js";
+import { arrayUnionAt, arrayUnionGet, arrayUnionLength } from "./array-union.js";
 import { bindOnce } from "./operands.js";
 import { lowerDynChainTail } from "./dyn-chain.js";
 import { chainTailClaimed, chainPending } from "./optional-chain.js";
@@ -182,13 +183,13 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     if (receiverIr !== null && armKeyedRead(L, expr)) {
       return islandElementRead(L, expr, L.jsvalIn(L.lowerExpr(expr.expression), expr.expression));
     }
-    if (receiverIr?.kind === "jsval") {
+    if (receiverIr?.kind === "jsval" || (L.sharedDynamic && isArrayNarrowed(L, expr.expression))) {
       // Dispatch follows the RUNTIME world (383(d)): a checker-'any'
       // receiver whose value LOWERED checked-dynamic (`bag.list[0]` where
       // bag.list is a routed keyed read off a wrapped island value) takes
       // the dyn keyed read below — the routed JSVAL arm reads the real
       // engine element; a jsval-lowered receiver keeps the island read.
-      const recv = L.lowerExpr(expr.expression);
+      const recv = lowerReceiver(L, expr.expression);
       if (recv.type.kind !== "dyn") return islandElementRead(L, expr, recv);
       // An `ArrayLike<T>` member's dyn slot (`parts.positions[i]`): the
       // value is the caller's array or typed array itself, read as the
@@ -348,10 +349,11 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         if (L.unions.get(value.type.unionId)?.arms.some(isUnitType) && chainPending(L, expr.expression)) return L.lowerOptionalChain(expr);
         // A union of arrays: the arm the value holds answers, and a unit
         // arm is Node's TypeError.
-        const au = arrayUnionOf(L, value.type);
         const key = L.lowerExpr(expr.argumentExpression);
+        const read = key.kind === "strLit" && key.value === "length" ? "length" : tupleLiteralIndex(expr.argumentExpression);
+        const au = arrayUnionAt(L, expr.expression, value.type, read);
         if (au !== null) {
-          if (key.kind === "strLit" && key.value === "length") return arrayUnionLength(L, au, value, locOf(expr));
+          if (read === "length") return arrayUnionLength(L, au, value, locOf(expr));
           const index = wideIndex(L, key);
           if (index.type.kind === "f64") return L.maybeNarrow(arrayUnionGet(L, au, value, index, locOf(expr)), expr);
         }

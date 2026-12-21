@@ -8,6 +8,7 @@ import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { inInt32 } from "../../i32.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
+import { emitRecordFieldGet, emitRecordFieldSet, emitRecordNewDefault, recordHasField } from "../record/fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -329,7 +330,7 @@ export const exprCollectionsPart = {
         // order) — canonical struct layout never reorders effects.
         const recRef: ValType = { kind: "ref", nullable: true, typeIndex: info.struct };
         const rec = this.acquireScratch(recRef);
-        code.structNewDefault(info.struct);
+        emitRecordNewDefault(code, info);
         code.localSet(rec);
         if (info.overflow !== null) {
           // Hybrid shape: the overflow map is ALWAYS a fresh empty map at
@@ -368,12 +369,11 @@ export const exprCollectionsPart = {
             code.call(this.maps.set(info.overflow));
             continue;
           }
-          const idx = info.fieldIndex.get(f.name);
-          if (idx === undefined) throw new Error(`recordLit field ${f.name} not on shape ${e.type.shapeId}`);
+          if (!recordHasField(info, f.name)) throw new Error(`recordLit field ${f.name} not on shape ${e.type.shapeId}`);
           code.localGet(rec);
           this.walkValue(f.value);
           this.emitNoteExplicitUndef(f.value as WExpr, f.value.type, e.loc);
-          code.structSet(info.struct, idx);
+          emitRecordFieldSet(code, info, f.name);
         }
         code.localGet(rec);
         this.releaseScratch(recRef, rec);
@@ -386,8 +386,7 @@ export const exprCollectionsPart = {
           code.unreachable();
           return;
         }
-        const idx = info.fieldIndex.get(e.field);
-        if (idx === undefined) throw new Error(`recordGet field ${e.field} not on shape ${e.shapeId}`);
+        if (!recordHasField(info, e.field)) throw new Error(`recordGet field ${e.field} not on shape ${e.shapeId}`);
         this.walkExpr(e.obj);
         if (e.spreadCopy === true && this.undefSlots && !this.recvProven(e.obj as WExpr)) {
           // `{ ...r }` over a slot holding undefined copies nothing: JS's
@@ -410,13 +409,13 @@ export const exprCollectionsPart = {
           this.emitSlotUndef(e.type, e.loc);
           code.else_();
           code.localGet(o);
-          code.structGet(info.struct, idx);
+          emitRecordFieldGet(code, info, e.field);
           this.close();
           this.releaseScratch(rt, o);
           return;
         }
         this.emitUndefRecvFence(e.obj, e.field, code);
-        code.structGet(info.struct, idx);
+        emitRecordFieldGet(code, info, e.field);
         return;
       }
 

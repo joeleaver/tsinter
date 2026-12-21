@@ -1,6 +1,7 @@
 /* Member reads `recv.name`: the special forms, then the CommonJS, namespace
  * and field reads (lowerExprInner, exprs/expr-inner.ts, dispatches here). */
 import { lowerExecErrorMember } from "../child-options/exec-error.js";
+import { lowerReceiver } from "../isarray-narrowing.js";
 import * as ts from "../../ts7/adapter.js";
 import { dirname } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -160,7 +161,7 @@ export function lowerMemberSpecialForm(
   if (L.isIslandExpr(expr.expression)) {
     // (A typed class instance behind the checker's `any`: its live view,
     // made while lowering — liftClassReceiver.)
-    const receiver = liftClassReceiver(L, L.lowerExpr(expr.expression));
+    const receiver = liftClassReceiver(L, lowerReceiver(L, expr.expression));
     // The checker said 'any' but the VALUE lives in the checked-dynamic tree (`this`
     // in a plain JS function — dyn.this — or a checked-dynamic local
     // behind an any-typed spelling): the property read is the checked-dynamic tree's

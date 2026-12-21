@@ -7,6 +7,13 @@ import { type IrRecordShape, isNodeClassShape } from "./classes.js";
 import type { IrUnionDef } from "./module.js";
 import type { IrType } from "./types.js";
 
+/** Array.prototype's methods a dynamic array has no implementation of: a
+ * call stops the program by name, never with the "is not a function" Node
+ * would not throw. */
+export const DYN_ARRAY_UNSUPPORTED: ReadonlySet<string> = new Set([
+  "copyWithin", "keys", "values", "entries", "toSpliced", "toLocaleString",
+]);
+
 /** True when a type is a union with an undefined arm — the optional-flavored
  * slot marker shared by the frontend (record literals may omit such fields)
  * and backends (JSON serializers DROP such fields when they hold undefined,

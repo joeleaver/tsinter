@@ -27,7 +27,7 @@ import { findGenericMethodOn } from "../classes/hierarchy.js";
 import { objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver } from "../calls/generic-fn-bindings.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { recordKeyResultOk, checkedDynKeyGet } from "./keyed-reads.js";
-import { arrayUnionLength, arrayUnionOf } from "./array-union.js";
+import { arrayUnionAt, arrayUnionLength } from "./array-union.js";
 import { chainPending } from "./optional-chain.js";
 import { assertedRecvGuardFor } from "./narrowing.js";
 
@@ -228,7 +228,7 @@ export function isPackageAliasFieldInit(expr: ts.PropertyAccessExpression): bool
       return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: value, loc }], result, type: resultT, loc };
     }
     if (field === "length") {
-      const au = arrayUnionOf(L, value.type);
+      const au = arrayUnionAt(L, expr.expression, value.type, "length");
       if (au !== null) return arrayUnionLength(L, au, value, locOf(expr));
     }
     let common: IrType | null = null;

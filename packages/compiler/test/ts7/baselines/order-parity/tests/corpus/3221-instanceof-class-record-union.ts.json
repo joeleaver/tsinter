@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3221-instanceof-class-record-union.ts"
+ ],
+ "diags": []
+}

@@ -99,8 +99,8 @@ export const libCallOsPart = {
           const ipv6Arm = u2Def.arms[ipv6Tag]!;
           const ipv4Arm = u2Def.arms[ipv4Tag]!;
           if (ipv6Arm.kind !== "record" || ipv4Arm.kind !== "record") throw new Error("wasm emitter bug: os.networkInterfaces Info arms");
-          const ipv6Info = this.recordInfo(ipv6Arm.shapeId, e.loc, false);
-          const ipv4Info = this.recordInfo(ipv4Arm.shapeId, e.loc, false);
+          const ipv6Info = this.plainRecordInfo(ipv6Arm.shapeId, e.loc, false);
+          const ipv4Info = this.plainRecordInfo(ipv4Arm.shapeId, e.loc, false);
           if (ipv6Info === null || ipv4Info === null) {
             code.unreachable();
             return;

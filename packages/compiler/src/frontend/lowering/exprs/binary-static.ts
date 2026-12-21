@@ -20,6 +20,7 @@ import { evaluateArgsFirst, afterArgs } from "./operands.js";
 import { ensureConcatString } from "./to-string.js";
 import { undefPlusGuard } from "./undef-values.js";
 import { lowerUnionEquality } from "./union-equality.js";
+import { unitEffects, unitLitOf } from "../unit-values.js";
 
 // `==` / `!=`: the loose null compare, then same-kind loose equality
 // (which IS strict equality); mixed kinds refuse.
@@ -130,10 +131,13 @@ export function lowerStaticBinary(
       // GH #248: two operands that are each statically one unit (a
       // literal, or a JavaScript source's read of a key its record lacks
       // — the unit behind its receiver guard): strict equality is known,
-      // after both operands' statements.
+      // after both operands' statements (a nested comma expression's
+      // included, `(f(), (g(), null))`, GH #163).
       {
-        const unitOf = (e: IrExpr): { stmts: IrStmt[]; unit: string } | null =>
-          e.kind === "unitLit" ? { stmts: [], unit: e.unit } : e.kind === "seqExpr" && e.result.kind === "unitLit" ? { stmts: e.stmts, unit: e.result.unit } : null;
+        const unitOf = (e: IrExpr): { stmts: IrStmt[]; unit: string } | null => {
+          const lit = unitLitOf(e);
+          return lit === null ? null : { stmts: unitEffects(e, loc), unit: lit.unit };
+        };
         const lu = unitOf(left);
         const ru = unitOf(right);
         if (lu !== null && ru !== null && (lu.stmts.length > 0 || ru.stmts.length > 0)) {

@@ -274,7 +274,7 @@ export const promiseConstructorPart = {
       code.unreachable();
       return;
     }
-    const info = this.recordInfo(e.type.shapeId, e.loc, false);
+    const info = this.plainRecordInfo(e.type.shapeId, e.loc, false);
     const resolveParam = resolveT.params[0] ?? null;
     const rejectParam = rejectT.params[0]!;
     const resolveFn = this.settlerFor(resolveParam, 1, e.loc);

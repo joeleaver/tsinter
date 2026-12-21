@@ -244,7 +244,7 @@ export const isComposite = (t: IrType | undefined): boolean =>
 
 /** Runtime readers of dynamic values: inspection, JSON, and the dynamic
  * helpers that only read or that build a fresh value. */
-export const DYN_READER = /^(insp\.|json\.|dyn\.(argStr|arrAt|arrLen|delegateSrc|errInstanceof|hasKey|hasOwn|iterLive|iterPack|packPush|packPushSpread|packPushSpreadIter|structuredClone|cloneMissing|cloneTransferFail|this|toNumber|toString|toStringCoerce|typeof|objCreateNullProto)$)/;
+export const DYN_READER = /^(insp\.|json\.|dyn\.(argStr|arrAt|arrLen|delegateSrc|errInstanceof|hasKey|hasOwn|iterLive|iterLiveStop|iterPack|packPush|packPushSpread|packPushSpreadIter|structuredClone|cloneMissing|cloneTransferFail|this|toNumber|toString|toStringCoerce|typeof|objCreateNullProto)$)/;
 
 /** Runtime helpers that write their first (dynamic) argument. */
 export const DYN_WRITER = /^dyn\.(keySet|assign|assignAll|defineProps)$/;
@@ -297,8 +297,16 @@ export const JS_SCALAR_METHODS = new Set([
   "getTime", "toISOString", "valueOf", "some", "every", "findIndex", "findLastIndex",
 ]);
 
+/** GH #633's spread literal built in an order the run finds
+ * (record-order/fresh-object.ts): `%ordobj.<n>(order, ...values)`, a new
+ * object holding the values. */
+export const ORDERED_LITERAL = /^%ordobj\.\d+$/;
+
 /** An island-native literal (the one-world lanes' `{...}` / `[...]`). */
-export const isIslandLit = (e: IrExpr): boolean => e.kind === "jsOp" && (e.op === "objLit" || e.op === "arrLit" || e.op === "objSpread");
+export const isIslandLit = (e: IrExpr): boolean =>
+  (e.kind === "jsOp" && (e.op === "objLit" || e.op === "arrLit" || e.op === "objSpread")) ||
+  (e.kind === "call" && ORDERED_LITERAL.test(e.callee)) ||
+  (e.kind === "seqExpr" && isIslandLit(e.result));
 
 export const isDynType = (t: IrType | undefined): boolean => t !== undefined && (t.kind === "dyn" || t.kind === "jsval");
 

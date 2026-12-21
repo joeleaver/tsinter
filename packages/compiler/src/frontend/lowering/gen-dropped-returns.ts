@@ -31,6 +31,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, isUnitType, typeEquals, typeKey, BOOL, DYN, VOID } from "../../ir/nodes.js";
 import { genResultRecord } from "../types/generators.js";
+import { unitEffects } from "./unit-values.js";
 
 type GenType = IrType & { kind: "generator" };
 type ReturnStmt = IrStmt & { kind: "return" };
@@ -57,33 +58,56 @@ function valueArms(L: Lowerer, valueT: IrType): readonly IrType[] {
   return valueT.kind === "union" ? (L.unions.get(valueT.unionId)?.arms ?? []) : [];
 }
 
-/** Which values of type `t` have an arm of the record's value union:
- * "all" (or `t` is dyn), "some" (a union with arms of both kinds) or
- * "none". */
+/** How a value of the (non-union) type `a` takes an arm of the record's
+ * value union: its own arm as it is, else the one class arm it upcasts
+ * into (SEMANTICS.md S163: a `Derived` beside `Base` yields is a `Base`,
+ * the same object; the upcast is a pointer reinterpret, no copy) — or
+ * null when it has none (or several: ambiguous, as for coerceToExpected's
+ * liftWrap). A record with fields beyond a record arm's takes none: the
+ * arm holds it only as a width COPY, which a generator's channel refuses
+ * by name for a yielded value (S125) — parked, it would refuse programs
+ * that never read it, so it keeps the mark and stops only where read. A
+ * unit takes only its own arm. */
+function armFor(L: Lowerer, valueT: IrType, a: IrType): ((v: IrExpr) => IrExpr) | null {
+  const arms = valueArms(L, valueT);
+  if (arms.some((b) => typeEquals(a, b))) return (v) => v;
+  if (isUnitType(a)) return null;
+  const lifts = arms.flatMap((b) => {
+    if (isUnitType(b)) return [];
+    const lift = L.widthLiftPlan(a, b);
+    return lift?.how === "upcast" ? [{ b, lift }] : [];
+  });
+  if (lifts.length !== 1) return null;
+  const { b, lift } = lifts[0]!;
+  return (v) => L.applyWidthLift(lift, v, b, v.loc);
+}
+
+/** Which values of type `t` take an arm of the record's value union
+ * (armFor): "all" (or `t` is dyn), "some" (a union with arms of both
+ * kinds) or "none". */
 function fit(L: Lowerer, valueT: IrType, t: IrType): "all" | "some" | "none" {
   if (t.kind === "dyn") return "all";
-  const arms = valueArms(L, valueT);
-  const has = (a: IrType): boolean => arms.some((b) => typeEquals(a, b));
+  const has = (a: IrType): boolean => armFor(L, valueT, a) !== null;
   if (t.kind !== "union") return has(t) ? "all" : "none";
   const own = L.unions.get(t.unionId)?.arms ?? [];
   return own.every(has) ? "all" : own.some(has) ? "some" : "none";
 }
 
-/** S163 is about the VALUE: for a union `t` some of whose arms the
- * record's value union has and some not (`string | null` beside string
- * yields, `null | undefined`), the returns that test the value's run-time
- * arm and park the value itself on an arm that fits, else the "self"
+/** S163 is about the VALUE: for a union `t` some of whose arms take an
+ * arm of the record's value union and some not (`string | null` beside
+ * string yields, `null | undefined`), the returns that test the value's
+ * run-time arm and park the value on an arm that fits, else the "self"
  * mark. */
 function parkByArm(L: Lowerer, valueT: IrType, t: IrType & { kind: "union" }, read: () => IrExpr, loc: SrcLoc): IrStmt[] {
   const unionId = t.unionId;
-  const fits = valueArms(L, valueT);
   const out: IrStmt[] = [];
   (L.unions.get(unionId)?.arms ?? []).forEach((a, tag) => {
-    if (!fits.some((b) => typeEquals(a, b))) return;
+    const into = armFor(L, valueT, a);
+    if (into === null) return;
     // A unit arm parks its unit (V's own unit arm; nothing to read).
     const value: IrExpr = isUnitType(a)
       ? { kind: "unitLit", unit: a.kind === "nullT" ? "null" : "undefined", type: a, loc }
-      : { kind: "unionNarrow", unionId, tag, value: read(), type: a, loc };
+      : into({ kind: "unionNarrow", unionId, tag, value: read(), type: a, loc });
     out.push({
       kind: "if",
       cond: { kind: "unionIsTag", unionId, tag, negated: false, value: read(), type: BOOL, loc },
@@ -96,14 +120,6 @@ function parkByArm(L: Lowerer, valueT: IrType, t: IrType & { kind: "union" }, re
   return out;
 }
 
-/** The statements that evaluate a returned value nobody reads, for its
- * effects only: a unit literal (`null`, `undefined`, `void 0`) has none and
- * no representation outside a unionWrap, so it lowers to nothing. Shared by
- * a void-returning `return e` (lowerReturnStmt) and a parking one below. */
-export function droppedValueEffect(e: IrExpr, loc: SrcLoc): IrStmt[] {
-  return e.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: e, gives: true, loc }];
-}
-
 /** `return e` whose value a VOID channel drops (dropsGeneratorReturnValue):
  * evaluate e once and park it (see the header). */
 export function lowerDroppingReturn(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrStmt {
@@ -113,14 +129,32 @@ export function lowerDroppingReturn(L: Lowerer, expr: ts.Expression, loc: SrcLoc
   const valueT = droppedValueType(L, L.ctx.generator!.yieldT);
   const t = e.type;
   const fits = t.kind === "void" ? "none" : fit(L, valueT, t);
+  if (isUnitType(t)) {
+    // A unit (`null`, or `(f(), null)`, GH #163) has no standalone
+    // value to hold in a local: its effects run, then the return parks
+    // the unit itself (V's own arm) or the mark.
+    const unit: IrExpr = { kind: "unitLit", unit: t.kind === "nullT" ? "null" : "undefined", type: t, loc };
+    return { kind: "block", body: [...unitEffects(e, loc), { kind: "return", value: null, park: fits === "none" ? "self" : unit, loc }], loc };
+  }
   if (fits !== "none") {
     const tmp = L.declareHiddenLocal("%genret", t);
     const read = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: t, loc });
     const decl: IrStmt = { kind: "varDecl", localId: tmp.id, init: e, loc };
-    if (fits === "all" || t.kind !== "union") return { kind: "block", body: [decl, { kind: "return", value: null, park: read(), loc }], loc };
+    // A union all of whose arms are arms of the record's parks as it is
+    // (emitGenOutValue retags it); one whose arms need lifts parks by arm.
+    const arms = valueArms(L, valueT);
+    const exact = (a: IrType): boolean => arms.some((b) => typeEquals(a, b));
+    if (t.kind === "union" && fits === "all" && (L.unions.get(t.unionId)?.arms ?? []).every(exact)) {
+      return { kind: "block", body: [decl, { kind: "return", value: null, park: read(), loc }], loc };
+    }
+    if (t.kind !== "union") {
+      const park = t.kind === "dyn" ? read() : armFor(L, valueT, t)!(read());
+      return { kind: "block", body: [decl, { kind: "return", value: null, park, loc }], loc };
+    }
     return { kind: "block", body: [decl, ...parkByArm(L, valueT, t, read, loc)], loc };
   }
-  return { kind: "block", body: [...droppedValueEffect(e, loc), { kind: "return", value: null, park: "self", loc }], loc };
+  const effect: IrStmt = { kind: "exprStmt", expr: e, gives: true, loc };
+  return { kind: "block", body: [effect, { kind: "return", value: null, park: "self", loc }], loc };
 }
 
 /** genResume's `dropRead` for a written resume of `genT` (null when its

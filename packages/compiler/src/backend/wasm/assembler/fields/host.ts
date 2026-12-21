@@ -18,7 +18,7 @@ import { NextTickBuilder } from "../../nexttick.js";
 import { DcBuilder } from "../../dc.js";
 import { EventsBuilder } from "../../events.js";
 import { StreamBuilder } from "../../stream.js";
-import type { RecordInfo } from "../state.js";
+import type { PlainRecordInfo } from "../state.js";
 import { AssemblerCoreState } from "./core.js";
 
 export class AssemblerHostState extends AssemblerCoreState {
@@ -328,7 +328,7 @@ export class AssemblerHostState extends AssemblerCoreState {
    * loop never sees it — the SAME reason `this.recordShapes` is a plain
    * mutable `Map`, not a frozen snapshot: a late `.set()` here, BEFORE
    * the shape is ever looked up, is exactly as valid as an early one). */
-  mtFrameInfoCache: RecordInfo | null = null;
+  mtFrameInfoCache: PlainRecordInfo | null = null;
   mtResumeFunc: number | null = null;
   /** `%w.async.mtEnqueue(clos: <the user's zero-arg closure>) -> void`
    * — wraps `clos` in a fresh `mtFrame`, mints the ONE shared resume
