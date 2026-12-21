@@ -17,6 +17,7 @@ import {
   isUnitType,
 } from "../../../ir/nodes.js";
 import { boundaryIntoIslandMsg } from "../surfaces/island.js";
+import { liftForwarded } from "../island-views/forwarded.js";
 import { symbolsLiftByValue } from "../island-views/view-of.js";
 import { classLiftIn, fencedValue, flushUnviewableClasses } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -126,6 +127,8 @@ import { unitEffects } from "../unit-values.js";
     // A `() => void` call's value: what it gave, as the dynamic value
     // (thenables/void-narrow.ts).
     if (e.type.kind === "voidResult") return L.coerceToExpected(e, JSVAL);
+    const forwarded = liftForwarded(L, e, e.loc);
+    if (forwarded !== null) return forwarded;
     // Unit values (`undefined` / `null` in an 'any' slot): the engine's own
     // units, after the value's effects (a comma expression ending in one,
     // `(f(), undefined)`, GH #163); a literal has none.

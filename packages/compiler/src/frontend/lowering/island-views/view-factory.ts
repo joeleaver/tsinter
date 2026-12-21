@@ -5,6 +5,7 @@ import { isUndefExpr } from "../exprs/undef-values.js";
 import { orderedRecordWrite } from "../exprs/element-write.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
+import { noteViewed } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import type { Lowerer } from "../lowerer.js";
 import {
@@ -36,6 +37,7 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
   L.jsinHelpers.set(key, name);
   const shape = t.kind === "record" ? L.shapes.get(t.shapeId) : undefined;
   if (t.kind === "record" && !shape) throw new Error(`lowerer bug: view of unknown shape ${t.shapeId}`);
+  if (shape !== undefined) noteViewed(L, shape);
   const x = (): IrExpr => ref("x.0", t, loc);
   const cap = { localId: "x.0", name: "x", type: t };
   const capLocal = { id: "x.0", name: "x", type: t, mutable: false, boxed: true as const };
