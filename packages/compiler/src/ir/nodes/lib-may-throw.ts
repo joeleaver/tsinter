@@ -304,6 +304,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // the destructuring pack throws V8's TypeError on non-iterable dyn kinds
   "dyn.iterPack",
   "dyn.iterLive",
+  "dyn.iterLiveStop",
   "dyn.delegateSrc",
   "dyn.iterOpen",
   // GH #655: a class instance's own iterator runs here

@@ -7,6 +7,7 @@ import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { stmtUsesIsland } from "../lower-api.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
+import { dropsGeneratorReturnValue, lowerDroppingReturn } from "../gen-dropped-returns.js";
 import { DYN, IrExpr, IrStmt, JSVAL } from "../../../ir/nodes.js";
 import { lowerSpecDecl, lowerSpecSplit } from "../dyn-arm-spec.js";
 import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
@@ -277,6 +278,11 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         // lower-iterables' header for why that is exact there only).
         const itRet = iteratorMethodReturn(L, stmt.expression);
         if (itRet) return { kind: "return", value: itRet, loc: locOf(stmt) };
+        // GH #677: a value a VOID return channel drops is parked on the
+        // generator object (gen-dropped-returns.ts).
+        if (dropsGeneratorReturnValue(L, stmt as ts.ReturnStatement & { expression: ts.Expression })) {
+          return lowerDroppingReturn(L, stmt.expression, locOf(stmt));
+        }
         return L.lowerReturnStmt(stmt.expression, locOf(stmt));
       } else if (L.ctx.returnType.kind === "union") {
         value = L.wrappedUndefined(L.ctx.returnType, locOf(stmt));

@@ -148,7 +148,7 @@ export const genValuesPart = {
    * back verbatim (already V-shaped by construction — `emitGenOutValue`'s
    * job, write side only); `done` reads the POST-resume state directly,
    * never a value cached before the call. */
-  emitResumeCallAndResult(g: number, info: GenInfo, recInfo: PlainRecordInfo): void {
+  emitResumeCallAndResult(g: number, info: GenInfo, recInfo: PlainRecordInfo, dropRead?: DropRead): void {
     const code = this.fn.code;
     const pair = this.resumeClosPair();
     const closRef: ValType = { kind: "ref", nullable: true, typeIndex: pair.clos };
@@ -178,9 +178,15 @@ export const genValuesPart = {
     this.releaseScratch(closRef, c);
     this.emitPendingCheck();
 
+    const outRef = this.unions.baseRef();
+    const v = dropRead === undefined ? -1 : this.emitParkedOrOut(g, info, outRef, dropRead);
     this.emitIterResult(
       recInfo,
       () => {
+        if (v >= 0) {
+          code.localGet(v);
+          return;
+        }
         code.localGet(g);
         code.structGet(info.struct, info.idx.out);
       },
@@ -191,8 +197,72 @@ export const genValuesPart = {
         code.i32Eq();
       },
     );
+    if (v >= 0) this.releaseScratch(outRef, v);
+  },
+
+  /** GH #677: the value of a written resume's result on a VOID return
+   * channel (genResume `dropRead`), into a fresh scratch it returns:
+   * `out`, unless this resume finished the generator while its body had
+   * parked a value in $gen.retPark (wir.ts `%gen.park`). Then a $dyn is
+   * checked into V (S009's checked boundary: SC1100 on a value V has no
+   * arm for), a V value is taken as it is, and the generator itself — the
+   * mark of a value V cannot carry — stops by name. A resume that leaves
+   * the generator suspended answers `out` (a yield inside a `finally`
+   * after `return v`: the value stays parked for the resume that
+   * finishes). */
+  emitParkedOrOut(g: number, info: GenInfo, outRef: ValType, dropRead: DropRead): number {
+    const code = this.fn.code;
+    const v = this.acquireScratch(outRef);
+    code.localGet(g);
+    code.structGet(info.struct, info.idx.out);
+    code.localSet(v);
+    code.localGet(g);
+    code.structGet(info.struct, info.idx.state);
+    code.i32Const(GEN_DONE);
+    code.i32Eq();
+    this.openIf();
+    code.localGet(g);
+    code.structGet(info.struct, info.idx.retPark);
+    code.refIsNull();
+    code.i32Eqz();
+    this.openIf();
+    const dynT = this.dyn.dynT();
+    code.localGet(g);
+    code.structGet(info.struct, info.idx.retPark);
+    code.refTest(dynT);
+    this.openIf();
+    const h = this.dynCheckHelper(dropRead.valueT, dropRead.fence.loc);
+    if (h === null) {
+      code.unreachable();
+    } else {
+      code.localGet(g);
+      code.structGet(info.struct, info.idx.retPark);
+      code.refCast(dynT);
+      code.refNull(this.dyn.pathT()); // the ROOT path: `$`
+      code.call(h);
+      this.emitPendingCheck();
+      code.localSet(v);
+    }
+    code.else_();
+    code.localGet(g);
+    code.structGet(info.struct, info.idx.retPark);
+    code.refTest(info.struct);
+    this.openIf();
+    this.walkStmt(dropRead.fence);
+    code.else_();
+    code.localGet(g);
+    code.structGet(info.struct, info.idx.retPark);
+    code.refCast(outRef.kind === "ref" ? outRef.typeIndex : -1);
+    code.localSet(v);
+    this.close();
+    this.close();
+    this.close();
+    this.close();
+    return v;
   },
 } satisfies ThisType<Assembler> & PartMethods;
+
+type DropRead = NonNullable<(IrExpr & { kind: "genResume" })["dropRead"]>;
 
 declare module "../../emitter.js" {
   interface Assembler {
@@ -200,5 +270,6 @@ declare module "../../emitter.js" {
     emitGenOutValue: (typeof genValuesPart)["emitGenOutValue"];
     emitIterResult: (typeof genValuesPart)["emitIterResult"];
     emitResumeCallAndResult: (typeof genValuesPart)["emitResumeCallAndResult"];
+    emitParkedOrOut: (typeof genValuesPart)["emitParkedOrOut"];
   }
 }

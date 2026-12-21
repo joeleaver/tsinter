@@ -17,6 +17,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { v8SourceSpelling } from "../calls/v8-spelling.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 
@@ -56,36 +57,12 @@ export function undefDestrGuard(L: Lowerer, init: IrExpr, msg: string | null, lo
   return { kind: "call", callee: name, args: [init], type: t, loc };
 }
 
-/** A source expression as V8 spells it in these messages: an identifier,
- * `this`, a property-access chain of those, a call of one (`f(...)`), a
- * conditional; null for anything else (the caller keeps a fence). */
+/** A source expression as V8 spells it in these messages
+ * (v8SourceSpelling: CallPrinter's rendering, "(intermediate value)" for an
+ * optional chain, three of them for a conditional); null for a shape it
+ * does not render (the caller stops by name). */
 export function renderDestrSource(e: ts.Expression): string | null {
-  const render = renderDestrSource;
-    // `!` and `as` erase before V8 ever sees the source
-    if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isAsExpression(e) || ts.isSatisfiesExpression(e)) return render(e.expression);
-    if (ts.isConditionalExpression(e)) return "(intermediate value)(intermediate value)(intermediate value)";
-    if (ts.isIdentifier(e)) return e.text;
-    if (e.kind === ts.SyntaxKind.ThisKeyword) return "this";
-    if (e.kind === ts.SyntaxKind.NullKeyword) return "null";
-    if (ts.isPropertyAccessExpression(e) && !e.questionDotToken && ts.isIdentifier(e.name)) {
-      const base = render(e.expression);
-      return base === null || base.endsWith("(...)") ? null : `${base}.${e.name.text}`;
-    }
-    // V8 prints a string-literal element access as a member: o["p"] is o.p
-    if (ts.isElementAccessExpression(e) && !e.questionDotToken && ts.isStringLiteral(e.argumentExpression)) {
-      const base = render(e.expression);
-      return base === null || base.endsWith("(...)") ? null : `${base}.${e.argumentExpression.text}`;
-    }
-    // ...and any other key as it is spelled: o[0], o[k]
-    if (ts.isElementAccessExpression(e) && !e.questionDotToken && (ts.isNumericLiteral(e.argumentExpression) || ts.isIdentifier(e.argumentExpression))) {
-      const base = render(e.expression);
-      return base === null || base.endsWith("(...)") ? null : `${base}[${e.argumentExpression.getText()}]`;
-    }
-    if (ts.isCallExpression(e) && !e.questionDotToken) {
-      const callee = render(e.expression);
-      return callee === null || callee.endsWith("(...)") ? null : `${callee}(...)`;
-    }
-    return null;
+  return v8SourceSpelling(e, false);
 }
 
 /** A pattern's default as V8 spells it where it stands for the source (the

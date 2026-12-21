@@ -116,13 +116,6 @@ export const ARR_METHODS = new Set([
   "with", "splice", "fill", "toString",
 ]);
 
-/** Array.prototype names with NO arm here: an island array calling one
- * takes the loud named fence, never the is-not-a-function tail (a
- * TypeError Node would not throw). */
-export const ARR_UNSUPPORTED = new Set([
-  "copyWithin", "keys", "values", "entries", "toSpliced", "toLocaleString",
-]);
-
 /** String.prototype's legacy HTML methods (Annex B): a STR receiver
  * takes the loud named fence, never the is-not-a-function tail. Every
  * other kind (an OBJ owning the member — picocolors' `pc.bold`) takes

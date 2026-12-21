@@ -57,6 +57,18 @@ export const smbCompletionPart = {
     return out;
   },
 
+  /** GH #677: a `return` carrying `park` (a generator body whose return
+   * channel is VOID — frontend gen-dropped-returns.ts) writes the parked
+   * value at the return site itself, ahead of its completion or finally
+   * detour: a pending return re-dispatched after a finally carries no
+   * park, so the last `return` that RAN decides. */
+  parkReturn(s: IrStmt & { kind: "return" }): WStmt[] {
+    if (s.park === undefined) return [];
+    if (this.genType === null) throw new Error("smb bug: a parked return outside a generator");
+    const value = s.park === null || s.park === "self" ? s.park : widenExpr(s.park);
+    return [{ kind: "%gen.park", gen: this.genRef(), value, loc: s.loc }];
+  },
+
   /** Stage B: `completion()`'s own front door for a `return` reached
    * during the REAL linearization walk (lowerStmt's own return case,
    * and lowerSuspension's resumed continuation for `return await x`/
@@ -424,6 +436,7 @@ export const smbCompletionPart = {
 declare module "./function-lowering.js" {
   interface FunctionLowering {
     completion: (typeof smbCompletionPart)["completion"];
+    parkReturn: (typeof smbCompletionPart)["parkReturn"];
     completeOrPark: (typeof smbCompletionPart)["completeOrPark"];
     genretExit: (typeof smbCompletionPart)["genretExit"];
     genretRouting: (typeof smbCompletionPart)["genretRouting"];

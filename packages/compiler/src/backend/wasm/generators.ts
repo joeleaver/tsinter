@@ -24,7 +24,9 @@
  *   inject:  mut i32                     NEXT/THROW/GENRET — what this
  *                                         resume delivers on re-entry
  *   retPark: mut <retT>                  .return(v)'s parked value until
- *                                         the unwind completes
+ *                                         the unwind completes (a VOID
+ *                                         channel: eqref, the value a
+ *                                         body returned anyway — GH #677)
  *   frame:   mut (ref null %frameBase)
  *   resume:  mut (ref null $clos)        (frameBase) -> void, set once
  *
@@ -67,6 +69,9 @@ import { typeKey } from "../../ir/nodes.js";
 // eslint-disable-next-line no-restricted-imports
 import { computeGenResultArms, type GenResultArms } from "../../frontend/types/generators.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
+
+/** The abstract `eq` heap type (a negative s33 heap-type code). */
+export const EQ_HEAP = -0x13;
 
 /** `state` values. */
 export const GEN_UNSTARTED = 0;
@@ -183,7 +188,12 @@ export class GeneratorBuilder {
 
     const hasSent = genT.nextT.kind !== "undefinedT";
     const sentVal = hasSent ? this.deps.mapTypeSoft(genT.nextT) : null;
-    const retParkVal = this.deps.mapTypeSoft(genT.retT);
+    // A VOID return channel parks nothing of `.return()`'s; its slot holds
+    // the value a body returned anyway (GH #677, wir.ts `%gen.park`): a
+    // $dyn, a V value, or the generator itself as the no-arm mark — so an
+    // eqref, null while nothing is parked.
+    const retParkVal: ValType =
+      genT.retT.kind === "void" ? { kind: "ref", nullable: true, typeIndex: EQ_HEAP } : this.deps.mapTypeSoft(genT.retT);
 
     const frameRef: ValType = { kind: "ref", nullable: true, typeIndex: this.deps.frameBase() };
     const resumeRef: ValType = { kind: "ref", nullable: true, typeIndex: this.deps.resumeClos().clos };

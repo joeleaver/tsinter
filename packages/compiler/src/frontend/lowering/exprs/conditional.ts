@@ -5,10 +5,12 @@ import type { Lowerer } from "../lowerer.js";
 import { orderNotedValue } from "../fresh-literal-keys.js";
 import { BOOL, DYN, IrExpr, IrType, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { unitEffects } from "../unit-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
+import { isArrayKind } from "../isarray-narrowing.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -46,7 +48,7 @@ import { aliasTypeofNarrows } from "./typeof.js";
           const mapped = L.mapTypeOf(t);
           const armCount =
             mapped?.kind === "union"
-              ? (L.unions.get(mapped.unionId)?.arms.filter((a) => a.kind === "array").length ?? 0)
+              ? (L.unions.get(mapped.unionId)?.arms.filter((a) => isArrayKind(L, a)).length ?? 0)
               : 0;
           if (sym && nonArray.length === 1 && armCount === 1) {
             falseArmNarrowType = nonArray[0]!;
@@ -356,11 +358,14 @@ import { aliasTypeofNarrows } from "./typeof.js";
       // still evaluates (side effects), the test is constant.
       return { kind: "toBool", operand: e, type: BOOL, loc: e.loc };
     }
-    // Bare unit values (undefined/null literals, the capability-probe
-    // reads that answer them): ToBoolean is constantly false. Units have
-    // no effectful producers, so folding the read away loses nothing.
+    // Unit values (undefined/null literals, the capability-probe reads
+    // that answer them, a comma expression ending in one): ToBoolean is
+    // constantly false — after the value's effects (`(f(), undefined)`,
+    // GH #163), which unitEffects keeps; a literal has none.
     if (isUnitType(e.type)) {
-      return { kind: "boolLit", value: false, type: BOOL, loc: e.loc };
+      const value: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc: e.loc };
+      const effects = unitEffects(e, e.loc);
+      return effects.length === 0 ? value : { kind: "seqExpr", stmts: effects, result: value, type: BOOL, loc: e.loc };
     }
     L.badType(node, L.typeOf(node));
   }

@@ -34,8 +34,10 @@ export function mapLibResultType(
   //                    (a generator that never yields) rides the VOID
   //                    sentinel — the suspended branch is unreachable.
   //   return channel — void/undefined/never carry no value (VOID: the
-  //                    done-value is the undefined arm); any/unknown ride
-  //                    dyn; else the mapped type.
+  //                    done-value is the undefined arm); any/unknown
+  //                    are VOID too — except beside a dyn yield channel,
+  //                    where all of these ride dyn (genChannels says why);
+  //                    else the mapped type.
   //   next channel   — void/undefined/never mean valueless resumes (the
   //                    undefined UNIT: `.next()` sends nothing, yields are
   //                    statement-position); any/unknown ride dyn (`.next(v)`

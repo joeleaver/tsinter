@@ -56,6 +56,7 @@ export const stmtDispatchPart = {
       case "%async.rejectCheckUnion":
       case "%gen.suspend":
       case "%gen.complete":
+      case "%gen.park":
       case "%gen.injectCheck":
       case "%async.pendingUnwind":
       case "%gen.markDone":
@@ -125,6 +126,7 @@ export const stmtDispatchPart = {
       case "%gen.suspend":
       case "%gen.injectCheck":
       case "%gen.complete":
+      case "%gen.park":
       case "%gen.markDone":
         break;
       default: {

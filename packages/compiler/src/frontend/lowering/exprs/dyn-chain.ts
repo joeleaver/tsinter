@@ -9,6 +9,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { BOOL, DYN, JSVAL, type IrExpr } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
 import { chainTailDot } from "./optional-chain.js";
 
@@ -23,7 +24,7 @@ export function lowerDynChainTail(
   const recvNode = dot.expression;
   const kind = L.mapTypeOf(L.typeOf(recvNode))?.kind;
   if (kind !== "dyn" && kind !== "jsval") return null;
-  const value = L.lowerExpr(recvNode);
+  const value = lowerReceiver(L, recvNode);
   if (value.type.kind !== "dyn" && value.type.kind !== "jsval") return null;
   const receiver = L.jsvalIn(value, recvNode);
   const loc = locOf(expr);

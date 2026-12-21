@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3225-isarray-tuples-aliases.ts"
+ ],
+ "diags": []
+}

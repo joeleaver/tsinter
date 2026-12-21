@@ -4,7 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { typeKey } from "../../../../ir/nodes.js";
 import { PROM_OBSERVED, PROM_STATE } from "../../promisesb/fields.js";
-import { GEN_DONE, GEN_SUSPENDED, INJECT_GENRET } from "../../generators.js";
+import { EQ_HEAP, GEN_DONE, GEN_SUSPENDED, INJECT_GENRET } from "../../generators.js";
 import type { ValType } from "../../module.js";
 import type { WStmt } from "../../smb/wir.js";
 import { EXC_GENRET } from "../consts/layout.js";
@@ -256,6 +256,20 @@ export const stmtSeamsPart = {
         code.i32Const(GEN_DONE);
         code.structSet(info.struct, info.idx.state);
         this.releaseScratch(this.gens.genRef(info), g);
+        return;
+      }
+
+      /** GH #677: the parked return value of a VOID return channel
+       * (wir.ts). The slot is an eqref (GeneratorBuilder): a $dyn, a V
+       * value, or the generator itself as the no-arm mark. */
+      case "%gen.park": {
+        const info = this.genInfoFor(s.gen.type, s.loc);
+        this.walkExpr(s.gen);
+        if (s.value === null) code.refNull(EQ_HEAP);
+        else if (s.value === "self") this.walkExpr(s.gen);
+        else if (s.value.type.kind === "dyn") this.walkExpr(s.value);
+        else this.emitGenOutValue(s.value, info, `gen.out:${typeKey(s.gen.type)}`, s.loc);
+        code.structSet(info.struct, info.idx.retPark);
         return;
       }
 

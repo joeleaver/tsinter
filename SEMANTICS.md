@@ -1440,38 +1440,59 @@ Node's catchable `TypeError: Cannot convert a Symbol value to a string`
 (`wasm-symbol-u1.test.ts` B-ii row5, corpus 3204). **Tested by:**
 `packages/compiler/test/wasm-symbol-keys.test.ts` (SYMK-*, both lanes).
 
-## S017 — `for...of` over a COMPUTED member names the value, not the source *(inherited)*
+## S017 — `for...of` or an object pattern over a source the lowering does not print stops by name *(inherited, narrowed by GH #734)*
 
 V8's not-iterable TypeError names the source expression whenever it can
-render one, and the lowering threads that spelling through only for a
-syntactically BARE identifier or an unparenthesized dotted chain — a
-computed access, a parenthesized source, or an `as` cast all fall back
-to the kind wording. So `for (const v of arr[0])` over a number raises
-"number 5 is not iterable (cannot read property Symbol(Symbol.iterator))"
-where Node raises "arr[0] is not iterable"; the same holds for `o['p']`,
-`o[k]`, `(n5)`, `(deep.a).b` and `n5 as unknown[]`, while bare `n5`,
-`o.p` and `deep.a.b` render correctly. DESTRUCTURING position is
-unaffected — V8 itself falls back to the kind wording for any member
-access there (`const [z] = arr[0]` says "number 5 is not iterable …" in
-Node too), so the lanes agree. Everything else about the message is
-byte-exact, the kind wording included: "undefined", "object null",
-"boolean true", "number 5", "function", and bare "object" for a plain
-`{}`. **Rationale:** inherited — the spelling is a compile-time string
-the lowering passes to the runtime's pack helper, and it supplies one
-only where a simple source text is at hand; the fallback is the runtime's
-own kind renderer (`sc_dyn_iter_n`). Reproduced identically on the C
-lane, message for message. Widening it means teaching the lowering to
-re-render arbitrary expression source, which is a source-mapping feature
-rather than a runtime one. **Tested by:** the wasm emitter unit test,
-which pins the diverging shape beside the ones that agree. No corpus
-program can pin it — one whose output observed it would fail the
-differential on every lane by construction.
+render one, and since GH #734 the lowering renders it the way V8's
+CallPrinter does (`v8ForOfMessage` / `v8SourceSpelling` in
+`calls/v8-spelling.ts`) for every head it can print: identifiers, dotted,
+computed and optional chains (`arr[0]`, `o[k]`, `o['p']` as `o.p`,
+`o["a\"b"]` as `o.a"b`, `o[0x10]` as `o[16]`), keys and operands as V8's
+parser folds them (`calls/v8-fold.ts`: `o[1 + 2]` as `o[3]`, `o[~1]` as
+`o[-2]`, `o["a" + "b"]` as `o["ab"]`, `o[i + 1 + 2]` as `o[(i + 1 + 2)]`,
+`o[i !== 1]` as `o[(!(i === 1))]`), parentheses and TypeScript's
+wrappers, calls (`g()[0]` as `g[0]`, a head call as "f is not a function
+or its return value is not iterable", a call ending an optional chain's
+"o?.f is not iterable (cannot read property Symbol(Symbol.iterator))",
+with a call inside it as `(...)`: `o?.f().g()` as "o?.f(...).g …"), `new`, array
+and object literals (`{ q: n5 }.q` as `{(intermediate value)}.q`),
+assignments as their target (`(x = n5)` as `x`), conditionals and logical
+operators. Where V8 describes the value instead (an optional chain as the
+whole head), the description names the nullish value it holds
+("undefined …", "object null …"). The same printer spells an object
+pattern's source ("Cannot destructure property 'a' of 'SRC' as it is
+undefined."), on dynamic values, typed slots and values an array
+predicate narrowed alike. What remains is a head it does not print — a
+string literal holding a lone surrogate, JSX. Such a head never takes
+another text, and runs as in Node wherever no error is due: a dynamic
+for...of over it walks an iterable value as any other head does and
+stops by name at run time (SC1090) where the value is not iterable, a
+typed head meets the backend's named fence where the value is undefined,
+and an object pattern over it stops by name (SC1031) where the value is
+nullish.
+DESTRUCTURING by an ARRAY pattern is unaffected — V8 itself falls back to the kind wording for any
+member access there (`const [z] = arr[0]` says "number 5 is not iterable
+…" in Node too). Everything else about the message is byte-exact, the
+kind wording included: "undefined", "object null", "boolean true",
+"number 5", "function", and bare "object" for a plain `{}`.
+**Rationale:** inherited — the spelling is a compile-time string the
+lowering passes to the runtime's pack helper; a printer that answers null
+for a shape it does not reproduce never guesses, and a null spelling
+stops by name, only where Node throws, rather than fall back to a text
+Node would not print. Widening it further means teaching the printer the remaining
+shapes. **Tested by:** the wasm emitter unit test,
+which pins the diverging shapes beside the ones that agree, and
+`wasm-v8-source-spelling.test.ts`, which holds the printed shapes to Node
+on both lanes. No corpus program can pin the divergence — one whose
+output observed it would fail the differential on every lane by
+construction.
 
 **See also S018**, the same lowering habit at the call site: a spelling
 where one is cheap to lift from the source, a fixed fallback otherwise.
 The two entries differ in which shapes fall back and in what the
-fallback says, but they have one cause and one fix — a frontend that
-re-renders expression source the way V8 does would close both at once.
+fallback says, but they have one cause and one fix — the V8 printer in
+`calls/v8-spelling.ts`, which now spells this entry's sources, would close
+S018 too if the call site used it.
 
 ## S018 — `<x> is not a function` names the callee's SOURCE TEXT, not V8's re-rendering *(inherited)*
 
@@ -1523,8 +1544,9 @@ fallback otherwise), the same runtime consuming it (`scr_dyn_call`'s
 Closing it means teaching the lowering to re-render arbitrary expression
 source the way V8 does, which is a source-mapping feature rather than a
 runtime one — and because S017 has the same cause, one frontend
-re-renderer closes both entries. That is task-tracked as a single joint
-item rather than two. **Tested by:** the wasm emitter unit test, which
+re-renderer closes both entries. Since GH #734 that re-renderer exists
+(`calls/v8-spelling.ts`, which now spells S017's sources); this entry
+closes when the call site's spelling goes through it too. **Tested by:** the wasm emitter unit test, which
 pins the diverging spellings beside the agreeing ones. No corpus program
 can pin it — one whose output observed the divergence would fail the
 differential on every lane by construction;
@@ -10124,6 +10146,13 @@ leaving into typed storage follows (d)). So:
     name, S110 (f));
   - a tuple's length is fixed: any write changing it throws `Error: a
     '[...]' shared from typed code is a tuple: its length is fixed`;
+  - on a readonly array or tuple that an array predicate (`Array.isArray`)
+    narrowed to `any[]`, whose typed storage the compiler knows, a method
+    call no value could make fit is refused when the program is built
+    (SC1090) instead of stopping: `push` or `unshift` of a value whose type
+    no element holds, `push`, `unshift`, `pop` and `shift` on a tuple, and
+    the methods (a) lists as unsupported on a dynamic value (`entries`,
+    `keys`, `values`, `copyWithin`, `toSpliced`, `toLocaleString`);
   - a slot of a union type takes what the validated exit takes, and
     anything else throws its `expected <T> at $, got <kind>` TypeError; a
     slot of a type that cannot leave the island at all (a bytes-or-string
@@ -11307,11 +11336,15 @@ own error path where Node runs on:
   when filter keeps that element, before the result exists, where Node
   keeps the `null` in an array typed `string[]`. A predicate that answers
   true for `undefined` is no stop: the element's slot holds undefined
-  (S119), and the result prints as Node's does. An honest predicate is
+  (S119), and the result prints as Node's does. A predicate over arrays
+  (`v is readonly unknown[]`) that answers true for another member of a
+  union with several array or tuple arms stops at the `.length` or element
+  read (`reading 'length' of a value narrowed to an array that holds
+  another member of its union`), same code. An honest predicate is
   Node-exact. A lying predicate is a bug in the program, and stopping by
   name is the honest result. Rows:
   `packages/compiler/test/wasm-lying-type-predicate.test.ts`; honest
-  predicates, corpus 3191;
+  predicates, corpus 3191 and 3224;
 - a union of two or more classes (GH #171), in a program that uses a
   construct #171 added (below): a value the checker narrowed to one class
   while another function, a callback or a later turn replaced it, where the
@@ -15318,3 +15351,23 @@ shorthand property, answers that would enter `unknown` as a copy,
 `f(JSON.parse(text))` into a typed parameter, and proven keys compiling
 to the plain field read's bytes), on both lanes with the narrowing
 overlay off and on.
+
+## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
+
+Under a defaulted TReturn (`Generator<T>` is `Generator<T, any, any>`), a
+written resume (`.next()`, `.return()`, `.throw()`) that finishes a
+generator whose `return` value has no arm in `T | undefined` ends the
+program (SC1071); for-of, spread and `yield*` drop it as Node does
+(GH #677). The value decides, at run time, not its static type: with
+`s: string | null`, `return s` beside string yields finishes as
+`{ value: 'w', done: true }` for `"w"` and stops for `null`, and
+`return flag ? null : undefined` finishes with `undefined` when it
+returns `undefined`. A subclass instance takes its base class's arm (the
+same object). A record with fields beyond a record arm's takes none:
+the arm could hold it only as a width copy, which S125 refuses for a
+yielded value too, so a written resume that reads it stops (SC1071) and
+for-of and spread still drop it as Node does.
+
+**Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
+fit, read by `.next()`, and values that do not, dropped by for-of and
+spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.

@@ -1,6 +1,6 @@
-/* Reads of a union whose arms are all arrays (`A[] | B[]`, `readonly`
- * arrays alike): `x.length`, `x[i]`, and the two reads a `for…of` walk makes
- * per step (stmts/for-of-array-union.ts). Each is a call of an interned
+/* Reads of a union of arrays (`A[] | B[]`, `readonly` arrays alike) and
+ * tuples: `x.length`, `x[i]`, and, where every arm is an array, the two
+ * reads a `for…of` walk makes per step (stmts/for-of-array-union.ts). Each is a call of an interned
  * helper taking the union (and the index): the receiver evaluates once and
  * before the index, as a call's arguments do, and the helper answers from
  * the arm the value holds, by its tag. An element comes back as the union
@@ -11,22 +11,36 @@
  * The run-time union may still have null and undefined arms the checker
  * narrowed away (a sub-union keeps its declaration's tags, exprs/
  * narrowing.ts), or hold a slot's undefined: those throw Node's TypeError.
- * Any other arm (a string, a tuple, a typed array) is not this file's, and
- * the read keeps its refusal, as do element writes. */
+ *
+ * A tuple arm answers `.length` with its fixed length and `x[i]` at a
+ * literal position every tuple arm has. Any other arm (a string, a typed
+ * array) must be one the checker narrowed away at the read, as `v is
+ * readonly unknown[]` does to `T3 | T4 | string`: a value of it is there
+ * only because the predicate lied, or a write the checker did not track
+ * replaced it, and ends the program by name (S122). Every other union keeps
+ * its refusal, as do element writes. */
+import * as ts from "../../ts7/adapter.js";
+import { fencedValue } from "../class-views.js";
+import { isArrayKind } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
+import { bindOnce } from "./operands.js";
 import {
   BOOL, F64, STRING, isUnitType, typeEquals, typeKey, unionFuncSetArmsOk,
   type IrExpr, type IrStmt, type IrType, type SrcLoc,
 } from "../../../ir/nodes.js";
 
 type ArrayType = IrType & { kind: "array" };
+type TupleType = IrType & { kind: "record" };
 
-/** A union of arrays: its array arms by tag, and the type an element of
- * any of them reads as. */
+/** A union of arrays: its array and tuple arms by tag, the type an element
+ * of any of them reads as, and the tags of the arms narrowed away. `at` is
+ * the literal position an element read names, where an arm is a tuple. */
 export interface ArrayUnion {
   type: IrType & { kind: "union" };
-  arrays: readonly { tag: number; type: ArrayType }[];
+  arrays: readonly { tag: number; type: ArrayType | TupleType }[];
   elem: IrType;
+  strays?: readonly number[];
+  at?: number;
 }
 
 /** `t` as a union of two or more array types beside at most null and
@@ -42,6 +56,66 @@ export function arrayUnionOf(L: Lowerer, t: IrType): ArrayUnion | null {
   if (arrays.length < 2) return null;
   const elem = joinedElement(L, arrays.map((a) => a.type.elem));
   return elem === null ? null : { type: t, arrays, elem };
+}
+
+/** The arms of the union `unionId` the checker admits at `node`, when every
+ * one of them is an array or a tuple: their tags. */
+function admittedArrays(L: Lowerer, node: ts.Expression, unionId: string): Set<number> | null {
+  const t = L.typeOf(node);
+  const tags = new Set<number>();
+  for (const part of t.isUnionType() ? t.getTypes() : [t]) {
+    const arm = L.checker.isArrayType(part) || L.checker.isTupleType(part) ? L.mapTypeOf(part) : null;
+    const tag = arm === null || !isArrayKind(L, arm) ? -1 : L.armTag(unionId, arm);
+    if (tag < 0) return null;
+    tags.add(tag);
+  }
+  return tags;
+}
+
+/** arrayUnionOf at a read of `node`, where tuple arms count, and so do
+ * arms the checker narrowed away. `read` is the member read: `"length"`, or
+ * the index expression's literal position (null when it has none). */
+export function arrayUnionAt(L: Lowerer, node: ts.Expression, t: IrType, read: "length" | number | null): ArrayUnion | null {
+  const plain = arrayUnionOf(L, t);
+  if (plain !== null || t.kind !== "union") return plain;
+  const admitted = admittedArrays(L, node, t.unionId);
+  if (admitted === null || admitted.size < 2) return null;
+  const arrays: { tag: number; type: ArrayType | TupleType }[] = [];
+  const strays: number[] = [];
+  const elems: IrType[] = [];
+  for (const [tag, arm] of L.unions.get(t.unionId)!.arms.entries()) {
+    if (!admitted.has(tag)) {
+      if (!isUnitType(arm)) strays.push(tag);
+    } else if (arm.kind === "array") {
+      arrays.push({ tag, type: arm });
+      elems.push(arm.elem);
+    } else if (arm.kind === "record") {
+      arrays.push({ tag, type: arm });
+      if (read === "length") continue;
+      const field = L.shapes.get(arm.shapeId)?.fields.find((f) => f.name === String(read));
+      if (field === undefined) return null;
+      elems.push(field.type);
+    }
+  }
+  if (read === "length") return { type: t, arrays, elem: F64, strays };
+  const elem = elems.every((e) => typeEquals(e, elems[0]!)) ? elems[0]! : joinedElement(L, elems);
+  return elem === null ? null : { type: t, arrays, elem, strays, ...(read !== null && { at: read }) };
+}
+
+/** `value` past the arms `au` narrowed away: one of those ends the program
+ * by name. Null, undefined and a slot's undefined pass (readThrow answers). */
+function strayChecked(L: Lowerer, au: ArrayUnion, value: IrExpr, what: string, loc: SrcLoc): IrExpr {
+  const { type, strays = [] } = au;
+  if (strays.length === 0) return value;
+  const message = `${what} of a value narrowed to an array that holds another member of its union (a type predicate ('x is T') answered true for it, or a write the checker did not track replaced it — SEMANTICS.md S122)`;
+  return bindOnce(L, value, loc, (u) => {
+    const pick = (cond: IrExpr, then: IrExpr, else_: IrExpr): IrExpr => ({ kind: "ternary", cond, then, else_, type, loc });
+    const tested = strays.reduceRight<IrExpr>(
+      (rest, tag) => pick({ kind: "unionIsTag", unionId: type.unionId, tag, negated: false, value: u, type: BOOL, loc }, fencedValue(L, u, "SC1100", message, loc), rest),
+      u,
+    );
+    return pick({ kind: "isUndef", operand: u, type: BOOL, loc }, u, tested);
+  });
 }
 
 /** The union of `elems`, as the checker's `A | B` maps (types/
@@ -107,7 +181,7 @@ function helper(
   L: Lowerer, au: ArrayUnion, what: "len" | "get", returnType: IrType, key: IrExpr, loc: SrcLoc, answer: (arr: IrExpr) => IrExpr,
 ): string {
   const { unionId } = au.type;
-  const id = `arrunion:${what}:${unionId}`;
+  const id = ["arrunion", what, unionId, ...au.arrays.map((a) => a.tag), `at${au.at ?? ""}`].join(":");
   const known = L.retagHelpers.get(id);
   if (known !== undefined) return known;
   const name = `%arrunion.${what}.${L.retagHelpers.size}`;
@@ -136,14 +210,22 @@ function helper(
 /** `value.length`. */
 export function arrayUnionLength(L: Lowerer, au: ArrayUnion, value: IrExpr, loc: SrcLoc): IrExpr {
   const callee = helper(L, au, "len", F64, { kind: "strLit", value: "length", type: STRING, loc }, loc, (arr) => (
-    { kind: "arrIntrinsic", method: "length", receiver: arr, args: [], type: F64, loc }));
-  return { kind: "call", callee, args: [value], type: F64, loc };
+    arr.type.kind === "record"
+      ? { kind: "numLit", value: L.shapes.get(arr.type.shapeId)!.fields.length, type: F64, loc }
+      : { kind: "arrIntrinsic", method: "length", receiver: arr, args: [], type: F64, loc }));
+  return { kind: "call", callee, args: [strayChecked(L, au, value, "reading 'length'", loc)], type: F64, loc };
 }
 
 /** `value[index]`, `index` a number. */
 export function arrayUnionGet(L: Lowerer, au: ArrayUnion, value: IrExpr, index: IrExpr, loc: SrcLoc): IrExpr {
   const i: IrExpr = { kind: "varRef", localId: "i.0", type: F64, loc };
+  const element = (arr: IrExpr): IrExpr => {
+    if (arr.type.kind !== "record") return { kind: "arrayGet", arr, index: i, type: (arr.type as ArrayType).elem, loc };
+    const { shapeId } = arr.type;
+    const field = String(au.at);
+    return { kind: "recordGet", obj: arr, shapeId, field, type: L.shapes.get(shapeId)!.fields.find((f) => f.name === field)!.type, loc };
+  };
   const callee = helper(L, au, "get", au.elem, { kind: "toString", operand: i, type: STRING, loc }, loc, (arr) => (
-    intoElement(L, { kind: "arrayGet", arr, index: i, type: (arr.type as ArrayType).elem, loc }, au.elem, loc)));
-  return { kind: "call", callee, args: [value, index], type: au.elem, loc };
+    intoElement(L, element(arr), au.elem, loc)));
+  return { kind: "call", callee, args: [strayChecked(L, au, value, "reading an element", loc), index], type: au.elem, loc };
 }

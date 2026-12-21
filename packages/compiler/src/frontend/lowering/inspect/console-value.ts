@@ -7,6 +7,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { isUnitSeq, unitEffects } from "../unit-values.js";
 import { inspectExpr, undefGuard } from "./render-expr.js";
 import { str, num } from "./shared.js";
 import { inspectSupport } from "./support.js";
@@ -105,8 +106,12 @@ export function lowerConsoleInspectArg(
   const t = value.type;
   if (t.kind === "undefinedT" || t.kind === "nullT") {
     // The baked text ("undefined"/"null"): the operand is a literal or a
-    // pure read, so dropping its evaluation loses nothing. Effectful
-    // unit-typed operands keep a fence — a silent skip is banned.
+    // pure read, so dropping its evaluation loses nothing — or a unit with
+    // effects (`(f(), undefined)`, GH #163), whose statements run first.
+    // Other effectful unit-typed operands keep a fence — a silent skip is
+    // banned.
+    const text = str(t.kind === "undefinedT" ? "undefined" : "null", loc);
+    if (isUnitSeq(value)) return { kind: "seqExpr", stmts: unitEffects(value, loc), result: text, type: text.type, loc };
     if (value.kind !== "unitLit" && !pureReemittable(value)) {
       L.unsupported(
         "SC1090",
@@ -114,7 +119,7 @@ export function lowerConsoleInspectArg(
         `${surface} of an effectful '${L.fmt(t)}'-typed expression (evaluate it first: const v = ...; ${surface}(v))`,
       );
     }
-    return str(t.kind === "undefinedT" ? "undefined" : "null", loc);
+    return text;
   }
   if (t.kind === "bytes") {
     // One runtime representation serves Buffer AND Uint8Array; their
