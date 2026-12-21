@@ -11308,8 +11308,14 @@ own error path where Node runs on:
   refused: a replacement the checker did not track, or a type guard that
   lies, stops at the read with one of the two texts above. The run-time
   class is compared, so a sibling of the same layout stops too. A use that
-  takes the union itself (a comparison, or a slot of that union's type)
-  reads it unnarrowed, as Node does, and is not checked. In any other
+  reads the value itself rather than a member of the subclass reads it
+  unnarrowed, as Node does, and is not checked: the operand of `typeof`,
+  `void`, `!`, `===`, `!==`, `==`, `!=` or `+`, the left of `instanceof`
+  or of a comma, a condition (of `if`, a loop, `?:`, or a `&&`, `||` or
+  `??` that is itself one), an expression statement, a switch's
+  discriminant or case, a template's substitution, and a slot whose type
+  takes every declared arm (`unknown`, `any`, that type, or a wider
+  union; `frontend/lowering/exprs/reads-whole.ts`). In any other
   program such a read from a plain class slot stays unchecked (GH #301);
 - S033's `Cannot add property '<k>' to a fixed-shape object`;
 - S016's non-index member on a dynamic array (or any other receiver the

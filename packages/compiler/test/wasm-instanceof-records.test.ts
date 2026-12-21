@@ -173,6 +173,34 @@ const ROWS: Row[] = [
   // (p02).
   { id: "p01-plain-slot-guard", src: `${STALE}${PLAIN}function isB(v: A | R): v is B { return true; }\nfunction g(v: A | R): string { return isB(v) ? v.m() : "-"; }\nconsole.log(g(new B()));\nconsole.log(h(new A()));\nconsole.log(h(new B()));`, fence: { stdout: "B\n-\n", text: CLASS_STOP } },
   { id: "p02-plain-slot-union", src: `${STALE}${PLAIN}function u(v: A | R): string { return v instanceof A ? v.name : v.r; }\nconsole.log(u(new A()), u({ r: "r" }));\nconsole.log(h(new A()));\nconsole.log(h(new B()));`, fence: { stdout: "a r\n-\n", text: CLASS_STOP } },
+  // A use that reads the value itself, not a member of the narrowed
+  // class, reads it unnarrowed and answers as Node does after the write
+  // the checker did not track (frontend/lowering/exprs/reads-whole.ts):
+  // the union's arm-less subclass (w01-w12) and a plain class slot's
+  // subclass (w20-w26).
+  ...([
+    ["w01-typeof", `return typeof w;`],
+    ["w02-void", `return void w === undefined ? "v" : "x";`],
+    ["w03-not", `return String(!w);`],
+    ["w04-conditional", `return w ? "t" : "f";`],
+    ["w05-if", `if (w) return "t"; return "f";`],
+    ["w06-logical-condition", `let i = 0; while (w && i < 2) i++; for (; w && i < 4;) i++; if (!w || i > 9) return "x"; return String(i);`],
+    ["w07-unknown-slot", `const u: unknown = w; return typeof u;`],
+    ["w08-wider-slot", `return wide(w);`],
+    ["w09-instanceof", `return String(w instanceof A) + String(w instanceof B);`],
+    ["w10-statement", `w; return "ok";`],
+    ["w11-switch", `const s = "s" as V; switch (w) { case s: return "case"; default: return "default"; }`],
+    ["w12-typeof-compared", `return typeof w === "string" ? "str" : "obj";`],
+  ] as const).map(([id, use]): Row => ({ id, src: `${STALE}function wide(x: V | number): string { return typeof x; }\nfunction f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { put("s"); ${use} } return "-"; }\nconsole.log(f(new A()));\nconsole.log(f(new B()));` })),
+  ...([
+    ["w20-typeof", `return typeof w;`],
+    ["w21-not", `return String(!w) + (w ? "t" : "f");`],
+    ["w22-identity", `return String(w === a) + String(w !== a);`],
+    ["w23-instanceof", `return String(w instanceof B) + String(w instanceof A);`],
+    ["w24-unknown-slot", `const u: unknown = w; return String(u === a);`],
+    ["w25-declared-slot", `const d: A = w; return d.m();`],
+    ["w26-object-is", `return String(Object.is(w, a));`],
+  ] as const).map(([id, use]): Row => ({ id, src: `${STALE}function u(v: A | R): string { return v instanceof A ? v.name : v.r; }\nconst a = new A();\nfunction g(x: A): string { let w = x; const put = (n: A): void => { w = n; }; if (w instanceof B) { put(a); ${use} } return "-"; }\nconsole.log(u(new A()), u({ r: "r" }));\nconsole.log(g(new A()));\nconsole.log(g(new B()));` })),
   { id: "n06-same-class", src: `${STALE}function f(v: V): string { let w = v; const put = (n: V): void => { w = n; }; if (w instanceof B) { const n = new B(); n.b = 9; put(n); return w.m() + w.b; } return "-"; }\nconsole.log(f(new A()), f(new B()));` },
   // Still refused: the class's own Symbol.hasInstance decides (GH #68,
   // #230), and a class that extends a builtin.

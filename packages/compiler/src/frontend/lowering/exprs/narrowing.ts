@@ -2,32 +2,12 @@
  * narrowing or a cast owes. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { readsWhole } from "./reads-whole.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { soleAncestorArm } from "../lower-class-unions.js";
 import { owedCheck } from "../narrowing-owed.js";
 import { asDynOperand } from "./unary.js";
-
-const EQUALITY = new Set<ts.SyntaxKind>([
-  ts.SyntaxKind.EqualsEqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsEqualsToken,
-  ts.SyntaxKind.EqualsEqualsToken,
-  ts.SyntaxKind.ExclamationEqualsToken,
-]);
-
-/** Does the use of `node` take the union `u` itself: an operand of `===`,
- * `!==`, `==` or `!=` (identity, whatever the arm), or a value whose
- * contextual type is that union (`const t: A | R = v`, an argument or a
- * return of that type)? */
-function takesUnion(L: Lowerer, node: ts.Node, u: IrType): boolean {
-  let outer: ts.Node = node;
-  while (outer.parent.kind === ts.SyntaxKind.ParenthesizedExpression) outer = outer.parent;
-  const p = outer.parent;
-  if (ts.isBinaryExpression(p) && EQUALITY.has(p.operatorToken.kind)) return true;
-  const ct = L.checker.getContextualType(node as ts.Expression);
-  const mapped = ct === undefined ? null : L.mapTypeOf(ct);
-  return mapped !== null && typeEquals(mapped, u);
-}
 
 /** Checker-driven union narrowing. tsc's control-flow analysis narrows a
    * union-typed reference at use sites (`if (r.kind === "ok") { ...r... }`
@@ -101,7 +81,9 @@ function takesUnion(L: Lowerer, node: ts.Node, u: IrType): boolean {
         L.isSubclassOf(narrowed.className, expr.type.className)
       ) {
         // Checked (S122) in a program that answers class questions of more
-        // than class instances (LowererMode.subclassChecks).
+        // than class instances (LowererMode.subclassChecks); there a use
+        // that reads the value itself (reads-whole.ts) reads it as declared.
+        if (L.subclassChecks && readsWhole(L, node, expr.type)) return expr;
         return checkFresh(L, node, { kind: "downcast", value: expr, type: narrowed, ...(L.subclassChecks ? { classUnion: true } : {}), loc: expr.loc });
       }
       return expr;
@@ -156,12 +138,12 @@ function takesUnion(L: Lowerer, node: ts.Node, u: IrType): boolean {
       // payload, then the class narrowing above, both checked (S122): a
       // write the checker did not track, or a type guard that lies, may
       // have put another arm's value or another class's instance there. A
-      // use that takes the union itself (its contextual type is that union)
-      // reads it unnarrowed, as before: Node hands on the value whatever it
-      // is. (A union of two or more classes narrows where it is used:
+      // use that reads the value itself (reads-whole.ts: `typeof`, a
+      // comparison, a condition, a slot that takes the union) reads it
+      // unnarrowed, as before: Node hands on the value whatever it is. (A union of two or more classes narrows where it is used:
       // lower-class-unions.ts.)
       const arm = narrowed.kind === "object" ? soleAncestorArm(L, expr.type.unionId, narrowed.className) : null;
-      if (arm === null || takesUnion(L, node, expr.type)) return expr;
+      if (arm === null || readsWhole(L, node, expr.type)) return expr;
       L.answeredClassQuestion = true;
       const payload = checkFresh(L, node, { kind: "unionNarrow", unionId: expr.type.unionId, tag: arm.tag, value: expr, type: arm.type, classUnion: true, loc: expr.loc });
       return checkFresh(L, node, { kind: "downcast", value: payload, type: narrowed, classUnion: true, loc: expr.loc });
