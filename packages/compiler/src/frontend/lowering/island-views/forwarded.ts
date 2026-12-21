@@ -25,9 +25,14 @@ function exitedLiteral(e: IrExpr): IrExpr | null {
   return v.type.kind === "jsval" && (isIslandLit(v) || handsOnLiteral(v)) ? v : null;
 }
 
-/** Is `e` a literal, typed or dynamic? */
+/** Is `e` a literal, typed or dynamic, whose dynamic object differs from
+ * the whole value's view? A typed array literal counts only while one of
+ * its elements does: an array of plain values crosses as its view, as it
+ * did before GH #633, which a call through an ambient global takes back by
+ * reference (GH #713, corpus 3268's `(b ? keep : [1])`). */
 function isLiteral(e: IrExpr): boolean {
-  return e.kind === "recordLit" || e.kind === "arrayLit" || isIslandLit(e) || orderNotedValue(e)?.kind === "recordLit";
+  if (e.kind === "arrayLit") return e.elems.some((x) => isLiteral(x) || exitedLiteral(x) !== null || handsOnLiteral(x));
+  return e.kind === "recordLit" || isIslandLit(e) || orderNotedValue(e)?.kind === "recordLit";
 }
 
 /** The helpers that fit a value to a typed slot: a union's arms renamed to
