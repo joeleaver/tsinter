@@ -9,6 +9,7 @@ import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
+import { isArrayKind } from "../isarray-narrowing.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -46,7 +47,7 @@ import { aliasTypeofNarrows } from "./typeof.js";
           const mapped = L.mapTypeOf(t);
           const armCount =
             mapped?.kind === "union"
-              ? (L.unions.get(mapped.unionId)?.arms.filter((a) => a.kind === "array").length ?? 0)
+              ? (L.unions.get(mapped.unionId)?.arms.filter((a) => isArrayKind(L, a)).length ?? 0)
               : 0;
           if (sym && nonArray.length === 1 && armCount === 1) {
             falseArmNarrowType = nonArray[0]!;

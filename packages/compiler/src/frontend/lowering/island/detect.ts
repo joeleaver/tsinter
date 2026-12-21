@@ -10,6 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { moduleNsSourceFileOf } from "../namespaces/references.js";
 import { PoisonError } from "../lower-errors.js";
 import { own } from "../own.js";
+import { isArrayNarrowed } from "../isarray-narrowing.js";
 import { isLibArrayLikeType } from "../../types/array-like.js";
 
 /** A property or element read whose checker type is the standard
@@ -71,12 +72,17 @@ export function isArrayLikeMember(L: Lowerer, node: ts.Expression): boolean {
         base = base.expression;
         while (ts.isParenthesizedExpression(base)) base = base.expression;
       }
-      if (ts.isIdentifier(base) && base.text !== "arguments") {
+      // (Nor is a name an array predicate narrowed to `any[]`: it is read
+      // through its array's view, isarray-narrowing.ts.)
+      if (ts.isIdentifier(base) && base.text !== "arguments" && !isArrayNarrowed(L, base) && !isArrayNarrowed(L, node)) {
         const t = L.peekLocal(base)?.type;
         const islandElems = t?.kind === "array" && (t.elem.kind === "jsval" || t.elem.kind === "dyn");
         if (t !== undefined && !islandElems && !L.nestsJsval(t) && ["array", "record", "object", "f64", "string", "bool", "union", "map", "set"].includes(t.kind)) return false;
       }
     }
+    // (`readonly [A, B]` narrows to `readonly [A, B] & any[]`, which maps
+    // to no single type.)
+    if (L.sharedDynamic && isArrayNarrowed(L, node)) return true;
     const mapped = L.mapTypeOf(L.typeOf(node));
     if (mapped?.kind === "jsval") return true;
     if (mapped?.kind !== "promise" && ts.isIdentifier(node)) {

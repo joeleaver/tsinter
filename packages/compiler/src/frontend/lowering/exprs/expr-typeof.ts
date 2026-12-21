@@ -12,7 +12,7 @@ import { isNodeEsmFile } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { isTimerHandleTyped } from "../builtins/timers-console.js";
 import { lowerAmbientGlobalTypeof } from "../ambient-globals.js";
-import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
+import { droppableStatic, bindOnce } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { typeofAnswer } from "./typeof.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
@@ -197,31 +197,31 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
     // A union operand: every arm's typeof answer is static, so the value
     // form is a ternary chain over runtime TAG tests (arms grouped by
     // answer; the last group needs no test). The operand rides several
-    // tests, so only side-effect-free reads compose — and when every arm
-    // agrees the whole expression folds to that one string (dropping only
-    // the pure read, the trust-the-checker bet lowerUnitComparison makes).
-    if (operand.type.kind === "union" && pureReemittable(operand)) {
-      const def = L.unions.get(operand.type.unionId);
+    // tests: an effectful one is read once, into a hidden local. Arms that
+    // all agree need no test at all.
+    if (operand.type.kind === "union") {
+      const { unionId } = operand.type;
+      const def = L.unions.get(unionId);
       const answers = def?.arms.map((a) => typeofAnswer(L, a));
       if (def && answers && answers.every((s): s is string => s !== null)) {
         const groups = new Map<string, number[]>();
         answers.forEach((s, i) => groups.set(s, [...(groups.get(s) ?? []), i]));
         const ordered = [...groups.entries()];
-        let result: IrExpr = { kind: "strLit", value: ordered[ordered.length - 1]![0], type: STRING, loc };
-        for (const [answer, tags] of ordered.slice(0, -1).reverse()) {
-          let test: IrExpr = { kind: "unionIsTag", unionId: operand.type.unionId, tag: tags[0]!, negated: false, value: operand, type: BOOL, loc };
-          for (const t of tags.slice(1)) {
-            test = { kind: "logical", op: "||", left: test, right: { kind: "unionIsTag", unionId: operand.type.unionId, tag: t, negated: false, value: operand, type: BOOL, loc }, type: BOOL, loc };
+        return bindOnce(L, operand, loc, (read) => {
+          const isTag = (tag: number): IrExpr => ({ kind: "unionIsTag", unionId, tag, negated: false, value: read, type: BOOL, loc });
+          let result: IrExpr = { kind: "strLit", value: ordered[ordered.length - 1]![0], type: STRING, loc };
+          for (const [answer, tags] of ordered.slice(0, -1).reverse()) {
+            const test = tags.map(isTag).reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }));
+            result = { kind: "ternary", cond: test, then: { kind: "strLit", value: answer, type: STRING, loc }, else_: result, type: STRING, loc };
           }
-          result = { kind: "ternary", cond: test, then: { kind: "strLit", value: answer, type: STRING, loc }, else_: result, type: STRING, loc };
-        }
-        // Unit U (SEMANTICS.md S119): a union with no undefined arm
-        // still holds undefined on the WasmGC lanes (its reserved tag,
-        // which no arm test above matches).
-        if (!def.arms.some((a) => a.kind === "undefinedT")) {
-          result = { kind: "ternary", cond: isUndefExpr(operand, false, loc), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: result, type: STRING, loc };
-        }
-        return result;
+          // Unit U (SEMANTICS.md S119): a union with no undefined arm
+          // still holds undefined on the WasmGC lanes (its reserved tag,
+          // which no arm test above matches).
+          if (!def.arms.some((a) => a.kind === "undefinedT")) {
+            result = { kind: "ternary", cond: isUndefExpr(read, false, loc), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: result, type: STRING, loc };
+          }
+          return result;
+        });
       }
     }
     if (operand.type.kind === "dyn") {

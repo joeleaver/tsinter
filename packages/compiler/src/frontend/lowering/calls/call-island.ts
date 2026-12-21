@@ -1,6 +1,7 @@
 /* Island and checked-dynamic calls (lowerCallInner, calls/call-inner.ts,
  * dispatches here). */
 import * as ts from "../../ts7/adapter.js";
+import { lowerReceiver, narrowedArrayResult } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, SrcLoc } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
@@ -55,13 +56,13 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
       declaredOverDynamic(L.checker.getNonNullableType(recvTs0), L.typeCtx);
     if (L.sharedDynamic && recvDynamic && !(L.engine && recvAny)) {
       const served = lowerDynReceiverMethodCall(L, expr, expr.expression);
-      if (served) return served;
+      if (served) return narrowedArrayResult(L, expr, expr.expression, served);
     }
     // A typed class instance behind the checker's `any` (commander's
     // `this.parent?._findCommand(alias)` over a `Command | null` field):
     // its live view, made here while lowering — never the late boundary
     // pass, whose view factories would miss their method bodies.
-    const receiver = liftClassReceiver(L, L.lowerExpr(expr.expression.expression));
+    const receiver = liftClassReceiver(L, lowerReceiver(L, expr.expression.expression));
     // A checker-`any` receiver whose VALUE lives in the checked-dynamic tree (a
     // checked-dynamic local behind the any-typed spelling — the JS
     // WeakSet placeholder, rest-args arrays): the checked-dynamic

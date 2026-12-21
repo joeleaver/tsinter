@@ -1,7 +1,8 @@
 /* invokeRaw's ARR arm and the Array / String fences (dynb/invoke-raw.ts runs them after func.ts). */
 import { emitArrInvoke } from "../../dyn-arr-invoke.js";
 import { DK } from "../layout.js";
-import { ARR_METHODS, ARR_UNSUPPORTED, STR_UNSUPPORTED } from "../names.js";
+import { ARR_METHODS, STR_UNSUPPORTED } from "../names.js";
+import { DYN_ARRAY_UNSUPPORTED } from "../../../../ir/nodes.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame } from "./frame.js";
 
@@ -22,7 +23,7 @@ export function emitArrArms(this: DynBuilder, f: InvokeFrame): void {
     );
   }
 
-  if (ARR_UNSUPPORTED.has(method)) {
+  if (DYN_ARRAY_UNSUPPORTED.has(method)) {
     this.arm(c, K, [DK.ARR], () => throwUnsupported("Array"));
   }
   if (STR_UNSUPPORTED.has(method)) {

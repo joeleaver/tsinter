@@ -18,8 +18,9 @@ export function arrayUnionIterable(L: Lowerer, stmt: ts.ForOfStatement, iterable
   const loc = locOf(stmt.expression);
   return liveWalkPlaceholder({
     source: iterable,
-    // Node's words are the same for null and undefined.
-    check: (u): IrStmt[] => nullishGuards(L, u, au.type.unionId, loc, () => notIterableThrow(stmt.expression, loc)),
+    // A head V8 names reads the same for null and undefined; one it
+    // describes says which ("object null is not iterable …").
+    check: (u): IrStmt[] => nullishGuards(L, u, au.type.unionId, loc, (unit) => notIterableThrow(stmt.expression, loc, unit)),
     length: (u) => arrayUnionLength(L, au, u, loc),
     readAt: (u, i) => arrayUnionGet(L, au, u, i, loc),
   }, au.elem, loc);

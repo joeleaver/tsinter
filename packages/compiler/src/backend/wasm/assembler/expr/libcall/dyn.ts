@@ -425,12 +425,17 @@ export const libCallDynPart = {
           this.emitPendingCheck();
           return;
         }
-        if (e.fn === "dyn.iterLive" || e.fn === "dyn.delegateSrc" || e.fn === "dyn.iterOpen") {
+        if (e.fn === "dyn.iterLive" || e.fn === "dyn.iterLiveStop" || e.fn === "dyn.delegateSrc" || e.fn === "dyn.iterOpen") {
           // GH #119: the for-of source — a dyn array itself, read live.
-          // `yield*` takes the same source, other objects fenced (GH #613).
+          // `yield*` takes the same source, other objects fenced (GH #613);
+          // iterLiveStop, a head the lowering does not spell (S017).
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);
-          code.call(e.fn === "dyn.iterLive" ? this.dyn.iterLive() : e.fn === "dyn.iterOpen" ? this.dyn.iterOpen() : this.dyn.delegateSrc());
+          code.call(
+            e.fn === "dyn.iterLive" ? this.dyn.iterLive()
+              : e.fn === "dyn.iterLiveStop" ? this.dyn.iterLiveStop()
+              : e.fn === "dyn.iterOpen" ? this.dyn.iterOpen() : this.dyn.delegateSrc(),
+          );
           this.emitPendingCheck();
           return;
         }
@@ -562,6 +567,10 @@ export const libCallDynPart = {
           const recv = this.acquireScratch(recvT);
           this.walkExpr(e.args[0]!);
           code.localSet(recv);
+          // GH #285: undefined and null have no members at all.
+          code.localGet(recv);
+          code.call(this.dyn.nullishRecv("toString"));
+          this.emitPendingCheck();
           // GH #134: a `toString` member to find on an object or function
           // (own, or inherited through an A2 link) is the one called, with
           // `this` = the receiver (dyn.ts toStrMember). Its STRING answer

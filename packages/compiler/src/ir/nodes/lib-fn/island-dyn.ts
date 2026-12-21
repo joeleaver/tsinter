@@ -69,6 +69,12 @@ export type IrLibFnIslandDyn =
    * dyn.iterPack's drain. Same
    * arguments, refusals and may-throw status as dyn.iterPack. */
   | "dyn.iterLive"
+  /** dyn.iterLive over a for-of head whose not-iterable TypeError V8
+   * names in a form the lowering does not spell (SEMANTICS.md S017): the
+   * same walk of an iterable source, and where the source is not iterable
+   * a named stop whose whole text (code and place included) is the second
+   * argument, never a TypeError Node would not throw. */
+  | "dyn.iterLiveStop"
   /** The source of a `yield*` over a dynamic value: dyn.iterLive's answer
    * for an array, a string, an untyped Map or an instance of an iterable
    * class, and its TypeError for a nullish value, number, boolean or
