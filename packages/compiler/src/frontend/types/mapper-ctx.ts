@@ -6,6 +6,7 @@ import { ShapeRegistry, UnionRegistry } from "./registries.js";
 import type { SoleClassIndex } from "./sole-class.js";
 import type { ProtoLiteralIndex } from "./proto-literal.js";
 import type { DualMemberIndex } from "./dual-members.js";
+import type { VoidPlaces } from "./thenable-slot.js";
 
 /** ts.Type → IrType. Returns null for anything outside the supported
  * surface; the caller (badType) classifies the shape and reports the
@@ -142,5 +143,5 @@ export interface TypeMapperCtx {
   dynArmParamType?: (decl: ts.ParameterDeclaration) => IrType | null;
   /** Where the program keeps what a `() => void` function gave
    * (lowering/thenables/void-places.ts). */
-  voidPlaces?: { readonly unions: boolean; readonly slots: boolean };
+  voidPlaces?: VoidPlaces;
 }

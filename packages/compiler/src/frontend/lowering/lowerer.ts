@@ -68,7 +68,8 @@ import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
-import { buildVoidPlaces, type VoidPlaces } from "./thenables/void-places.js";
+import { buildVoidPlaces } from "./thenables/void-places.js";
+import type { VoidPlaces } from "../types/thenable-slot.js";
 
 /* ── the island boundary, in one voice ────────────────────────────────
  * Whether a value can cross between the static world and the island is

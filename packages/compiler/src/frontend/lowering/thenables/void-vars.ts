@@ -18,6 +18,7 @@ import type { Lowerer } from "../lowerer.js";
 import { type IrType, typeEquals } from "../../../ir/nodes.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { givenType } from "./given-value.js";
+import { storedInGiven } from "./void-places.js";
 
 type UnionT = IrType & { kind: "union" };
 
@@ -44,7 +45,7 @@ function unionPlace(L: Lowerer, name: ts.Identifier, own: ts.Type, type: UnionT)
   return L.unsupported(
     "SC1090",
     name,
-    `'() => void' function results kept in a '${L.fmt(type)}' that a promise adopts (it has no place for a promise or an object such a function returns; type it 'void | Promise<void>')`,
+    `'() => void' function results kept in a '${L.fmt(type)}' that a promise may adopt (awaited, returned, or kept in a place a promise adopts from; it has no place for a promise or an object such a function returns; type it 'void | Promise<void>')`,
   );
 }
 
@@ -88,9 +89,9 @@ function isAdopted(L: Lowerer, name: ts.Identifier, seen = new Set<ts.Symbol>())
       : ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.EqualsToken && p.right === at ? p.left : undefined;
     return to !== undefined && ts.isIdentifier(to) && isAdopted(L, to, seen);
   };
-  // (Into a field or an element, where the program keeps void values for a promise.)
-  const kept = (p: ts.Node, at: ts.Node): boolean => L.typeCtx.voidPlaces?.slots === true &&
-    (ts.isShorthandPropertyAssignment(p) || (ts.isPropertyAssignment(p) && p.initializer === at) || ts.isArrayLiteralExpression(p));
+  // (Into a place of the given type: a field, element or union the program
+  // keeps void values in for a promise, void-places.ts.)
+  const kept = (n: ts.Identifier): boolean => storedInGiven(L.checker, L.typeCtx.voidPlaces, n);
   const symbolAt = (n: ts.Identifier): ts.Symbol | undefined =>
     ts.isShorthandPropertyAssignment(n.parent) ? L.checker.getShorthandAssignmentValueSymbol(n.parent) : L.checker.getSymbolAtLocation(n);
   const visit = (n: ts.Node): boolean => {
@@ -98,7 +99,7 @@ function isAdopted(L: Lowerer, name: ts.Identifier, seen = new Set<ts.Symbol>())
       let at: ts.Node = n;
       while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
       const p = at.parent;
-      if ((ts.isAwaitExpression(p) || ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === at) || copiedOn(p, at) || kept(p, at)) && symbolAt(n) === sym) return true;
+      if (symbolAt(n) === sym && (ts.isAwaitExpression(p) || ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === at) || copiedOn(p, at) || kept(n))) return true;
     }
     return ts.forEachChild(n, (c) => visit(c) || undefined) === true;
   };

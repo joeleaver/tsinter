@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -94,9 +95,10 @@ test.each<[string, string, string | null]>([
 /* Unions with no place for both a promise and an object beside their own
  * arms, and `c && f()`, refuse by name where they are written. */
 test.each<[string, string, string]>([
-  ["void | number", "const r: void | number = f(); o.then = t; void (async () => { await r; log('a'); })();", "function results kept in a 'number | undefined' that a promise adopts"],
-  ["void | Promise<number>", "const r: void | Promise<number> = g(); void (async () => { await r; log('a'); })();", "function results kept in a 'Promise<number> | undefined' that a promise adopts"],
-  ["void | string, assigned", "let r: void | string = 's'; r = f(); void (async () => { await r; log('a'); })();", "function results kept in a 'string | undefined' that a promise adopts"],
+  ["void | number", "const r: void | number = f(); o.then = t; void (async () => { await r; log('a'); })();", "function results kept in a 'number | undefined' that a promise may adopt"],
+  ["void | Promise<number>", "const r: void | Promise<number> = g(); void (async () => { await r; log('a'); })();", "function results kept in a 'Promise<number> | undefined' that a promise may adopt"],
+  ["void | string, assigned", "let r: void | string = 's'; r = f(); void (async () => { await r; log('a'); })();", "function results kept in a 'string | undefined' that a promise may adopt"],
+  ["a field read in a branch", "const c = Math.random() < 2; const box = { r: f() }; o.then = t; void (async () => { await (c ? box.r : undefined); log('a'); })();", "union types must match exactly: expected 'void'"],
   ["a logical expression", "const c = true; o.then = t; void (async () => { await (c && f()); log('a'); })();", "logical operators on mixed operand types"],
 ])("refused by name: %s", async (id, body, message) => {
   const built = await build(`refused-${id}`, body);
@@ -108,4 +110,50 @@ test.each<[string, string, string]>([
  * does, keeps its own arms. */
 test("void | number without a void value is a plain union", async () => {
   await matches("plain-union", "const n: void | number = 3; const r: void | Promise<void> = f(); void (async () => { await n; await r; log('a'); })(); ticks();", "1\na\n2\n3\n4\n5\n");
+});
+
+/* Both lanes, each against Node's own run (checkRow, checkFenced). A void
+ * field or element takes the given type only where a promise may adopt a
+ * value from it (void-places.ts follows each adopted value back to the
+ * slots it was kept in); every other void field and element keeps the
+ * unit-only union, and prints as it does in a program with no adoption. */
+const lanes = scratchDir("void-places-lanes");
+let rowNo = 0;
+const laneRow = (id: string, body: string): Row => ({ id: `VP${++rowNo} ${id}`, files: { "main.ts": `${PRELUDE}${body}\nexport {};\n` } });
+const ADOPT = "const box = { r: f() }; void (async () => { await box.r; log('adopt'); })();";
+
+test.each<[string, string]>([
+  ["no adoption: void fields, elements and tuples print as undefined", "const q = { v: log('q') }; console.log(q.v, q); const arr: void[] = [undefined]; console.log(arr[0], arr); for (const x of arr) console.log(x); const tp: [number, void] = [1, undefined]; console.log(tp[1], tp); const w: { v: void } = { v: undefined }; const w2 = w; console.log(w2.v, String(w2.v), `${w2.v}`, w2.v === undefined, JSON.stringify(w2));"],
+  ["an unrelated void field beside an adopted one", `${ADOPT} const q = { v: log('q') }; console.log(q.v, q);`],
+  ["a void[] beside an adopted field", `${ADOPT} const arr: void[] = [undefined]; console.log(arr[0]); for (const x of arr) console.log(x);`],
+  ["a [number, void] beside an adopted field", `${ADOPT} const tp: [number, void] = [1, undefined]; console.log(tp[1], tp);`],
+  ["a { v: void } through a variable beside an adopted field", `${ADOPT} const w: { v: void } = { v: undefined }; const w2 = w; console.log(w2.v, String(w2.v), \`\${w2.v}\`, w2.v === undefined, JSON.stringify(w2));`],
+  ["an unrelated field and tuple beside an adopted element", "const arr = [f()]; void (async () => { await arr[0]; log('adopt'); })(); const q = { v: log('q') }; console.log(q.v, q); const tp: [number, void] = [1, undefined]; console.log(tp[1], tp);"],
+  ["a void | number field beside an adopted field", "const x: void | number = f(); const box: { s: void | number } = { s: x }; const b2 = { r: f() }; void (async () => { await b2.r; log('a'); })(); console.log(typeof box);"],
+  ["a branch's void value in a void | Promise<void>, no then", "const c = Math.random() < 2; const r: void | Promise<void> = c ? f() : Promise.resolve(); void (async () => { await r; log('a'); })(); ticks();"],
+  ["a branch's promise in a void | Promise<void>", "const c = Math.random() < 2; const r: void | Promise<void> = c ? g() : Promise.resolve(); void (async () => { await r; log('a'); })(); ticks();"],
+  ["a void value in a (void | Promise<void>)[] literal, no then", "const rs: (void | Promise<void>)[] = [f()]; void (async () => { await rs[0]; log('a'); })(); ticks();"],
+  ["a promise in a { r: void | Promise<void> } literal", "const box: { r: void | Promise<void> } = { r: g() }; void (async () => { await box.r; log('a'); })(); ticks();"],
+  ["a field read copied to a variable, a promise", "const box = { r: g() }; const k = box.r; void (async () => { await k; log('a'); })(); ticks();"],
+])("both lanes: %s", async (id, body) => {
+  const r = laneRow(id, body);
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
+});
+
+/* A `then` added after the value was kept, where the place is written
+ * through a branch, a literal or a copy: Node calls it; both lanes stop by
+ * name before anything prints. */
+const LATE = "resolving a promise with a '{ n: number; then: ((number) => void) => void | undefined }' a callback returned, an object with a 'then' method not typed PromiseLike, is not supported yet";
+test.each<[string, string]>([
+  ["a branch of a void | Promise<void>", "const c = Math.random() < 2; const r: void | Promise<void> = c ? f() : Promise.resolve(); o.then = t; void (async () => { await r; log('a'); })();"],
+  ["an element of a (void | Promise<void>)[] literal", "const rs: (void | Promise<void>)[] = [f()]; o.then = t; void (async () => { await rs[0]; log('a'); })();"],
+  ["a property of a { r: void | Promise<void> } literal", "const box: { r: void | Promise<void> } = { r: f() }; o.then = t; void (async () => { await box.r; log('a'); })();"],
+  ["a field read copied to a variable", "const box = { r: f() }; const k = box.r; o.then = t; void (async () => { await k; log('a'); })();"],
+  ["a field destructured", "const box = { r: f() }; const { r } = box; o.then = t; void (async () => { await r; log('a'); })();"],
+  ["an element iterated", "const arr = [f()]; o.then = t; void (async () => { for (const x of arr) await x; log('a'); })();"],
+  ["a void variable passed as a void | Promise<void>", "const r = f(); const h = async (x: void | Promise<void>): Promise<void> => { o.then = t; await x; log('a'); }; void h(r);"],
+])("stops by name on both lanes: %s", async (id, body) => {
+  await matches(`late-${id}`, body, null);
+  await checkFenced(lanes, laneRow(`late-${id}`, body), "wasm-native", "", LATE);
 });

@@ -8263,9 +8263,15 @@ nobody adopts is unaffected. An object it returned is asked for a `then` when a 
 in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
 variable or parameter, and a dynamic object: a `then` deleted before then is not called. The same
 holds where the result is kept before a promise adopts it: a `void | Promise<void>` (or `undefined |
-Promise<void>`) variable, parameter or function result, a field or element typed void (`{ r: f() }`,
-`[f()]`, `xs.push(f())`, a tuple's), each of which holds the object and the promise
+Promise<void>`) variable, parameter or function result, however the value is written into it (a branch,
+an element or property of a literal, an argument), and a field or element typed void (`{ r: f() }`,
+`[f()]`, `xs.push(f())`, a tuple's) that a promise may adopt from, followed back from the adoption through
+variables, parameters, copies and destructuring. Each holds the object and the promise
 (`thenables/void-places.ts`; GH #717, #755), and a promise the function returned is waited for there.
+Void fields are told apart by name, void tuple elements by position, and array elements all together:
+every other void field and element holds undefined and prints as before, while a void field of the same
+name elsewhere (or any void array element, where one is adopted from) holds the given type too, and a
+use that cannot take it, such as `console.log` of it, is refused by name at compile time.
 A variable of another union with undefined in it (`void | number`, `void | Promise<number>`) that a
 void result is stored in and a promise may adopt has no place for both, and is refused by name where
 it is declared; so is `await (c && f())` (logical operators on a void operand). A `then`

@@ -30,7 +30,7 @@ export function arrayCoreOf(elemTs: ts.Type, ctx: TypeMapperCtx): IrType | null 
   // `undefined[]` (sparse literals — `[,]` — and explicit annotations):
   // the element rides the unit-only union like a record field would; the
   // VOID mapping is a return-position artifact, not a value.
-  if (elem?.kind === "void" && isUnitOnlyTsType(elemTs)) elem = unitSlotType(ctx, elemTs);
+  if (elem?.kind === "void" && isUnitOnlyTsType(elemTs)) elem = unitSlotType(ctx, elemTs, "element");
   // A jsval element ABSORBS the array: `any[]` (and every array whose
   // element is an island value — `GeneratedFile[]`, `ModelMessage[]`,
   // `any[][]`) IS the island array, one engine value, every operation on
@@ -94,7 +94,7 @@ export function tupleCoreOf(args: readonly ts.Type[], ctx: TypeMapperCtx): IrTyp
     let et = slotOfMember(args[i]!, mapType(args[i]!, ctx), ctx);
     // A unit-only element (`[number, undefined]`) rides the unit-only
     // union, the record-field rule.
-    if (et?.kind === "void" && isUnitOnlyTsType(args[i]!)) et = unitSlotType(ctx, args[i]!);
+    if (et?.kind === "void" && isUnitOnlyTsType(args[i]!)) et = unitSlotType(ctx, args[i]!, { tuple: String(i) });
     // dyn ELEMENTS map now — `[string, unknown]`, the Object.entries
     // tuple over an `unknown`-valued index signature (the pricing-table
     // normalizer shape): the slot has the overflow map's RC/JSON/dyn

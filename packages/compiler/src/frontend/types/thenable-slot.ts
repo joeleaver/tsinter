@@ -90,11 +90,32 @@ export function givenUnion(ctx: Registries): UnionT {
   return unionOf(ctx, [UNDEFINED_T, slot.promise, slot.record]);
 }
 
+/** Where a program keeps what a `() => void` function gave for a promise to
+ * adopt (lowering/thenables/void-places.ts): `void | Promise<void>` unions,
+ * and the void fields (by name), tuple elements (by position, "*" for any)
+ * and array elements a promise may adopt a value from. */
+export interface VoidPlaces {
+  readonly unions: boolean;
+  readonly fields: ReadonlySet<string>;
+  readonly tupleElements: ReadonlySet<string>;
+  readonly elements: boolean;
+}
+
+/** A void field, tuple element or array element. */
+export type VoidSlot = { readonly field: string } | { readonly tuple: string } | "element";
+
+/** Whether the void `slot` holds the given type. */
+export function slotHoldsGiven(places: VoidPlaces | undefined, slot: VoidSlot): boolean {
+  if (places === undefined) return false;
+  if (slot === "element") return places.elements;
+  if ("field" in slot) return places.fields.has(slot.field);
+  return places.tupleElements.has(slot.tuple) || places.tupleElements.has("*");
+}
+
 /** A unit-only field or element's type (type-queries.ts unitOnlyUnion), or
- * the given type for a void one where a promise may adopt it
- * (lowering/thenables/void-places.ts). */
-export function unitSlotType(ctx: Registries & { voidPlaces?: { readonly slots: boolean } | undefined }, t: ts.Type): IrType {
-  return ctx.voidPlaces?.slots === true && (t.flags & ts.TypeFlags.Void) !== 0 ? givenUnion(ctx) : unitOnlyUnion(ctx.unions);
+ * the given type for a void one a promise may adopt a value from. */
+export function unitSlotType(ctx: Registries & { voidPlaces?: VoidPlaces | undefined }, t: ts.Type, slot: VoidSlot): IrType {
+  return (t.flags & ts.TypeFlags.Void) !== 0 && slotHoldsGiven(ctx.voidPlaces, slot) ? givenUnion(ctx) : unitOnlyUnion(ctx.unions);
 }
 
 /** Whether `PromiseLike<t>` has a slot: the dynamic values keep theirs (a
