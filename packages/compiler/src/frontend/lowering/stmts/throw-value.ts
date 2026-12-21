@@ -20,6 +20,7 @@ import type { Lowerer } from "../lowerer.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, isUnitType, typeKey } from "../../../ir/nodes.js";
 import { unitEffects } from "../unit-values.js";
+import { readVoid } from "../thenables/void-narrow.js";
 import { liftersLive } from "../../../ir/thrown-lift.js";
 import { unseenThrows } from "../../../ir/thrown-unseen.js";
 import { locOf } from "../../program.js";
@@ -264,7 +265,9 @@ export function lowerThrow(L: Lowerer, stmt: ts.ThrowStatement): IrStmt {
   // Any supported value type can be thrown; ownership moves into the
   // runtime's exception cell. `throw f()` of a void call has no value —
   // rejected via the type fence.
-  const value = L.lowerExpr(stmt.expression);
+  // (A `() => void` call's value in void mode is the value it gave:
+  // thenables/void-narrow.ts.)
+  const value = readVoid(L, L.lowerExpr(stmt.expression));
   if (value.type.kind === "void") L.badType(stmt.expression, L.typeOf(stmt.expression));
   // GH #155: `throw undefined` / `throw null` (and `throw void 0`, a
   // value typed `undefined` / `null`, a call returning one) throws the

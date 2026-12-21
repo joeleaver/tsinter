@@ -4,9 +4,9 @@
  * TypeScript lets `() => Promise<number>` into `() => void`, and the call's
  * value is the promise all the same. In void mode that value is kept: a
  * used void call's value, and a variable or parameter of type `void`, have
- * the frontend-only IR kind voidResult (the given union's layout,
- * given-value.ts), and every conversion out of it is checked
- * (void-narrow.ts). A program whose void calls are all discarded or
+ * the frontend-only IR kind voidResult (what the function returned,
+ * void-kept.ts), and every conversion out of it is one void-narrow.ts
+ * knows. A program whose void calls are all discarded or
  * adopted on the spot (`g();`, `await g()`, `return g()` in a void or async
  * function, a concise arrow body) keeps void mode off and compiles as it
  * did before void mode existed, byte for byte.
@@ -19,9 +19,9 @@
  *       used: it is in no discard context (the closed
  *       list in `voidCallUsed`); a context not on the list counts as used,
  *       so a missed one costs size, never correctness;
- *   (b) some function-like in the program returns something other than
- *       undefined (its own return type is not `void`, `undefined` or
- *       `never`): only such a function can give a void call a value. */
+ *   (b) some function in the program can return something other than
+ *       undefined (`givesValue`): only such a function can give a void call
+ *       a value. */
 import * as ts from "../../ts7/adapter.js";
 import { walkPreorder } from "../../ts7/ast.js";
 
@@ -103,24 +103,44 @@ export function voidCallUsed(checker: ts.TypeChecker, call: ts.Expression): bool
   }
 }
 
-/** Whether some function-like in `files` returns something other than
- * undefined (gate (b)). */
+const gives = (t: ts.Type): boolean => !parts(t).every((p) => (p.flags & (UNIT | ts.TypeFlags.Never)) !== 0);
+
+/** Whether `n` can give a void call a value: a function-like whose own
+ * return type says so; a `return x` or a concise body with such an `x`,
+ * which a function declared `void` may have (`x` is `any`, or a function's
+ * result typed so); or a function TypeScript only declares (`Math.random`),
+ * used as a value. */
+function givesValue(checker: ts.TypeChecker, n: ts.Node): boolean {
+  if (ts.isReturnStatement(n)) return n.expression !== undefined && gives(checker.getTypeAtLocation(n.expression));
+  if (ts.isFunctionLike(n)) {
+    // (A signature with no body runs nothing; a constructor or a setter
+    // gives its caller nothing.)
+    const body = (n as { body?: ts.Node }).body;
+    if (body === undefined || ts.isConstructorDeclaration(n) || ts.isSetAccessorDeclaration(n)) return false;
+    const sig = checker.getSignatureFromDeclaration(n);
+    if (sig !== undefined && gives(checker.getReturnTypeOfSignature(sig))) return true;
+    return ts.isArrowFunction(n) && !ts.isBlock(n.body) && gives(checker.getTypeAtLocation(n.body));
+  }
+  if (!ts.isIdentifier(n) && !ts.isPropertyAccessExpression(n)) return false;
+  const p = n.parent;
+  if ((ts.isCallExpression(p) && p.expression === n) || (ts.isPropertyAccessExpression(p) && p.name === n)) return false;
+  return checker.getCallSignatures(checker.getTypeAtLocation(n)).some((sig) => {
+    const decl = checker.signatureDeclaration(sig);
+    return (decl === undefined || decl.getSourceFile().isDeclarationFile) && gives(checker.getReturnTypeOfSignature(sig));
+  });
+}
+
+/** Whether something in `files` can give a void call a value (gate (b)). */
 function someFunctionGives(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): boolean {
-  let gives = false;
+  let found = false;
   for (const sf of files) {
     if (sf.isDeclarationFile) continue;
     walkPreorder(sf, (n) => {
-      // (A signature with no body runs nothing; a constructor or a setter
-      // gives its caller nothing.)
-      if (!ts.isFunctionLike(n) || (n as { body?: ts.Node }).body === undefined || ts.isConstructorDeclaration(n) || ts.isSetAccessorDeclaration(n)) return;
-      const sig = checker.getSignatureFromDeclaration(n);
-      const ret = sig === undefined ? undefined : checker.getReturnTypeOfSignature(sig);
-      if (ret !== undefined && !parts(ret).every((p) => (p.flags & (UNIT | ts.TypeFlags.Never)) !== 0)) {
-        gives = true;
-        return "stop";
-      }
+      if (!givesValue(checker, n)) return;
+      found = true;
+      return "stop";
     });
-    if (gives) return true;
+    if (found) return true;
   }
   return false;
 }

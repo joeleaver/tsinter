@@ -4,8 +4,7 @@
  * In void mode a used void call's value, and a `void` variable or
  * parameter, have the IR kind voidResult (void-narrow.ts). This pass walks
  * the lowered program before voidResult is erased (void-erase.ts) and
- * fails the compilation, an internal error, on any voidResult-typed
- * expression whose parent is not one of the places that carry it as it is:
+ * refuses (SC1090) any voidResult-typed expression whose parent is not one of the places that carry it as it is:
  *
  *   a store into a voidResult place   a variable's initializer or an
  *                                     assignment to it, an argument for a
@@ -18,20 +17,30 @@
  *                                     `gives` hands it to the caller of a
  *                                     void function, void-results.ts)
  *
- * Every other consumer reads it through givenView or voidNarrow
- * (void-narrow.ts), whose results are no voidResult. So a consumer that was
- * never taught about voidResult fails here, in the tests and the census,
- * instead of reading what the function gave as undefined. */
+ * Every other consumer reads it through a door of void-narrow.ts, whose
+ * results are no voidResult. So a consumer that was never taught about
+ * voidResult refuses the program by name here, instead of reading what the
+ * function gave as undefined. */
 import type { Lowerer } from "../lowerer.js";
-import type { IrExpr, IrFunction, IrType } from "../../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrType, SrcLoc } from "../../../ir/nodes.js";
+import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 
 type Node = Record<string, unknown>;
 
 const isExpr = (v: unknown): v is IrExpr => typeof v === "object" && v !== null && !Array.isArray(v) && "kind" in v && "type" in v && "loc" in v;
 const isVoidResult = (t: IrType | undefined): boolean => t?.kind === "voidResult";
 
-/** Checks `functions` (the whole lowered program). */
+/** Refuses each untaught read in `functions` (the whole lowered program). */
 export function verifyVoidResults(L: Lowerer, functions: readonly IrFunction[]): void {
+  for (const { loc, by } of untaughtReads(L, functions)) {
+    L.pushDiag(unsupportedDiag("SC1090", loc, `a '() => void' function's result used by an operation that cannot take the value it returned ('${by}')`));
+  }
+}
+
+/** The voidResult expressions read by a place that was not taught to keep
+ * or to read one, with the IR kind and field of that place. */
+export function untaughtReads(L: Lowerer, functions: readonly IrFunction[]): { loc: SrcLoc; by: string }[] {
+  const found: { loc: SrcLoc; by: string }[] = [];
   const byName = new Map(functions.map((f) => [f.name, f]));
   const globals = new Map(L.globalsList.map((g) => [g.id, g.type]));
   for (const fn of functions) {
@@ -86,7 +95,7 @@ export function verifyVoidResults(L: Lowerer, functions: readonly IrFunction[]):
         const kids = Array.isArray(child) ? child : [child];
         kids.forEach((kid, index) => {
           if (isExpr(kid) && isVoidResult(kid.type) && !carries(parent, key, index)) {
-            throw new Error(`void verifier: a '() => void' function's result (a voidResult '${kid.kind}') read by a '${String(parent["kind"])}' (${key}) in ${fn.name}, which was not taught to keep it or to check it`);
+            found.push({ loc: kid.loc, by: `${String(parent["kind"])}.${key}` });
           }
         });
         visit(child);
@@ -94,4 +103,5 @@ export function verifyVoidResults(L: Lowerer, functions: readonly IrFunction[]):
     };
     visit(fn.body);
   }
+  return found;
 }

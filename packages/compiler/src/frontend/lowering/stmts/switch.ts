@@ -7,6 +7,9 @@ import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID }
 import { locOf } from "../../program.js";
 import { pureReemittable } from "../exprs/operands.js";
 import { sameUnionEquality } from "../exprs/union-equality.js";
+import { asDynOperand } from "../exprs/unary.js";
+import { mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { readVoid } from "../thenables/void-narrow.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
    * bodies, lazy source-order test evaluation, fall-through. tsc has already
@@ -354,6 +357,7 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
     // value, any other kind matching none of them (strict equality).
     const undefCase: { value: string | null } = { value: null };
     if (L.sharedDynamic && disc.type.kind === "dyn") disc = armSwitchDisc(L, stmt, disc, undefCase) ?? disc;
+    if (disc.type.kind === "voidResult") return lowerVoidSwitch(L, stmt, disc, labels);
     const dk = disc.type.kind;
     if (dk === "dyn") {
       L.unsupported("SC1100", stmt.expression, "switch statements on 'unknown' values");
@@ -394,6 +398,40 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
       });
       const sw: IrStmt = { kind: "switch", disc, cases, ...(labels && { labels }), loc: locOf(stmt) };
       return pre.length > 0 ? { kind: "block", body: [...pre, sw], loc: locOf(stmt) } : sw;
+    } finally {
+      L.scopes.pop();
+    }
+  }
+
+/** Switch on a `() => void` call's value (thenables/void-narrow.ts): each
+   * case test compares the value itself, in order and only until one
+   * matches, and the switch runs over that case's number. */
+  function lowerVoidSwitch(L: Lowerer, stmt: ts.SwitchStatement, disc: IrExpr, labels: ReturnType<Lowerer["takeLabels"]>): IrStmt {
+    const loc = locOf(stmt);
+    const value = L.declareHiddenLocal("%switch", DYN);
+    const init: IrStmt = { kind: "varDecl", localId: value.id, init: readVoid(L, disc), loc };
+    const num = (n: number): IrExpr => ({ kind: "numLit", value: n, type: F64, loc });
+    const matches = (clause: ts.CaseClause): IrExpr => {
+      const at = locOf(clause.expression);
+      const left: IrExpr = { kind: "varRef", localId: value.id, type: DYN, loc: at };
+      const test = readVoid(L, L.lowerExpr(clause.expression));
+      if (test.kind === "unitLit") return { kind: "dynTest", test: test.unit, value: left, type: BOOL, loc: at };
+      const scalar = test.type.kind === "f64" || test.type.kind === "string" || test.type.kind === "bool" || test.type.kind === "dyn";
+      const right = scalar && !mayHoldSlotUndef(test) ? test : asDynOperand(L.jsvalIn(test, clause.expression));
+      return { kind: "dynScalarEq", left, right, type: BOOL, loc: at };
+    };
+    const frame = new Map<ts.Symbol, IrLocal>();
+    L.scopes.push(frame);
+    try {
+      const hoisted = hoistSwitchFnDecls(L, stmt);
+      const clauses = stmt.caseBlock.clauses.map((clause) => ({
+        tests: ts.isCaseClause(clause) ? [matches(clause)] : [],
+        body: L.inCtl("switch", () => L.lowerStmts(clause.statements), labels),
+      }));
+      const pre = [init, ...hoisted, ...switchClauseTdz(L, stmt, frame, clauses)];
+      const chosen = clauses.reduceRight<IrExpr>((else_, c, i) => (c.tests.length === 0 ? else_ : { kind: "ternary", cond: c.tests[0]!, then: num(i), else_, type: F64, loc }), num(-1));
+      const cases = clauses.map((c, i) => ({ test: c.tests.length === 0 ? null : num(i), body: c.body }));
+      return { kind: "block", body: [...pre, { kind: "switch", disc: chosen, cases, ...(labels && { labels }), loc }], loc };
     } finally {
       L.scopes.pop();
     }
