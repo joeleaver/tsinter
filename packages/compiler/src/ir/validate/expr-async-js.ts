@@ -341,8 +341,8 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         if (named !== (e.name !== undefined)) {
           err(`jsOp ${e.op} ${named ? "requires" : "forbids"} a name`, e.loc);
         }
-        if (e.spelling !== undefined && e.op !== "callMethod" && e.op !== "callFn" && e.op !== "construct") {
-          err(`jsOp ${e.op} forbids a callee spelling (callMethod, callFn and construct only)`, e.loc);
+        if (e.spelling !== undefined && e.op !== "callMethod" && e.op !== "callFn" && e.op !== "construct" && !(e.op === "callSpread" && e.args.length === 3)) {
+          err(`jsOp ${e.op} forbids a callee spelling (callMethod, callFn, construct and callSpread's function form only)`, e.loc);
         }
         if (e.viewResult !== undefined && e.op !== "callMethod" && e.op !== "callFn") {
           err(`jsOp ${e.op} forbids viewResult (callMethod and callFn only)`, e.loc);

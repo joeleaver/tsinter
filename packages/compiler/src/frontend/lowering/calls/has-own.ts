@@ -27,7 +27,7 @@ import { droppableStatic } from "../exprs/operands.js";
 import { undefRecvGuard, undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { calleeSpelling } from "./call.js";
+import { v8Callee } from "./call-printer.js";
 
 /** `r.hasOwnProperty(k)` on a RECORD receiver, inherited from
    * Object.prototype (the shape declares no member of that name): the
@@ -58,7 +58,7 @@ import { calleeSpelling } from "./call.js";
       t.kind === "func" || t.kind === "dyn" || t.kind === "jsval" ||
       (t.kind === "union" && (L.unions.get(t.unionId)?.arms.some((a) => mayCall(a)) ?? true));
     if (iv && mayCall(iv)) return null;
-    const spelled = iv ? calleeSpelling(access) : "";
+    const spelled = iv ? v8Callee(access) : "";
     if (spelled === null) return null;
     const loc = locOf(call);
     const stmts: IrStmt[] = [];

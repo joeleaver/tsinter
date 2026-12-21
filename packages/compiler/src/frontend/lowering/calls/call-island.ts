@@ -10,7 +10,7 @@ import { probeLower } from "../exprs/probes.js";
 import { liftClassReceiver } from "../class-views.js";
 import { lowerDynReceiverMethodCall } from "./dyn-receiver.js";
 import { islandPrimitiveExit, lowerSpreadArgsCall, islandMethodSpreadCall } from "./spread-args.js";
-import { v8SpreadSpelling, elementCallOf, v8CallSpelling, v8MemberSpelling, v8MethodCallee } from "./v8-spelling.js";
+import { calleeNameOf, elementCallBindsThis, v8Source } from "./call-printer.js";
 
 /** Island and checked-dynamic calls: the composed Date forms, method calls on
  * an island or dynamic receiver (dot and literal-key element spellings), and
@@ -80,7 +80,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
           kind: "dynInvoke",
           recv: receiver,
           method: expr.expression.name.text,
-          calleeName: v8MethodCallee(expr.expression),
+          calleeName: calleeNameOf(L, expr.expression),
           args: expr.arguments.map((a) => L.lowerExprExpecting(a, DYN)),
           type: DYN,
           loc,
@@ -93,14 +93,13 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
       );
     }
     if (expr.arguments.some((a) => ts.isSpreadElement(a))) {
-      return islandMethodSpreadCall(L, expr, receiver, expr.expression.name.text, expr.expression.getText(), loc);
+      return islandMethodSpreadCall(L, expr, receiver, expr.expression.name.text, loc);
     }
     L.markIslandArrayCallbackParams(expr, expr.expression.expression);
     const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
-    const spelling = v8SpreadSpelling(expr.expression.getText()) || (v8MemberSpelling(expr.expression) ?? "");
     const result: IrExpr = {
       kind: "jsOp", op: "callMethod", name: expr.expression.name.text,
-      ...(spelling !== "" ? { spelling } : {}),
+      spelling: calleeNameOf(L, expr.expression),
       args: [receiver, ...args], type: JSVAL, loc,
     };
     return islandPrimitiveExit(L, expr, result);
@@ -142,13 +141,12 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     const recvProbe = probeLower(L, expr.expression.expression);
     if (recvProbe?.type.kind === "jsval") {
       if (expr.arguments.some((a) => ts.isSpreadElement(a))) {
-        return islandMethodSpreadCall(L, expr, recvProbe, key, expr.expression.getText(), loc);
+        return islandMethodSpreadCall(L, expr, recvProbe, key, loc);
       }
       const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
-      const spelling = v8SpreadSpelling(expr.expression.getText());
       const result: IrExpr = {
         kind: "jsOp", op: "callMethod", name: key,
-        ...(spelling !== "" ? { spelling } : {}),
+        spelling: calleeNameOf(L, expr.expression),
         args: [recvProbe, ...args], type: JSVAL, loc,
       };
       return islandPrimitiveExit(L, expr, result);
@@ -162,13 +160,8 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
         recv: recvProbe,
         method: key,
         // V8's spelling of the whole callee (`o['f']` reads `o.f`,
-        // `o["list"][0]` reads `o.list[0]`); a callee it does not render
-        // keeps the receiver's source text and the key's own form.
-        calleeName:
-          v8SpreadSpelling(expr.expression.getText()) ||
-          (ts.isNumericLiteral(keyNode)
-            ? `${expr.expression.expression.getText()}[${key}]`
-            : `${expr.expression.expression.getText()}.${key}`),
+        // `o . a ["b"]` reads `o.a.b`, `o["list"][0]` reads `o.list[0]`).
+        calleeName: calleeNameOf(L, expr.expression),
         args,
         type: DYN,
         loc,
@@ -197,7 +190,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
           kind: "dynInvoke",
           recv: recvProbe,
           method: expr.expression.name.text,
-          calleeName: v8MethodCallee(expr.expression),
+          calleeName: calleeNameOf(L, expr.expression),
           args,
           type: DYN,
           loc,
@@ -213,7 +206,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     // the read, and the backend keeps it for the call. Only the bare
     // keyed reads carry it (the validator checks the shape); `a?.[k]()`
     // and `a[k]?.()` keep their own lowerings.
-    const { recvThis, elemSpelling } = elementCallOf(expr, callee);
+    const recvThis = elementCallBindsThis(expr, callee);
     // A checker-`any` callee that LOWERED checked-dynamic (a dyn member
     // chain's stored function): the checked-dynamic tree's own call — dynCall reads and
     // calls the stored member with Node's is-not-a-function TypeError
@@ -227,8 +220,8 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
         const spreadServed = lowerSpreadArgsCall(L, expr, callee, loc);
         if (spreadServed) return spreadServed;
       }
+      const calleeName = calleeNameOf(L, expr.expression);
       const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
-      const calleeName = elemSpelling ?? v8CallSpelling(expr.expression) ?? "value";
       return { kind: "dynCall", callee, calleeName, args, ...(recvThis ? { recvThis: true as const } : {}), type: DYN, loc };
     }
     // `fn(...args)` — a TRAILING spread into an island call: the
@@ -250,7 +243,8 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
       const result: IrExpr = {
         kind: "jsOp",
         op: "callSpread",
-        name: v8SpreadSpelling(spread.expression.getText()),
+        name: v8Source(spread.expression) ?? "",
+        spelling: calleeNameOf(L, expr.expression),
         args: [callee, { kind: "jsOp", op: "arrLit", args: leading, type: JSVAL, loc }, spreadV],
         type: JSVAL,
         loc,
@@ -259,10 +253,9 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     }
     const args = expr.arguments.map((a) => L.jsvalIn(L.lowerExpr(a), a));
     // The callee as V8 spells it in "<x> is not a function" (dynCall's
-    // calleeName rule, v8CallSpelling).
-    const spelling = elemSpelling ?? v8CallSpelling(expr.expression);
+    // calleeName rule).
     const result: IrExpr = {
-      kind: "jsOp", op: "callFn", ...(spelling !== undefined ? { spelling } : {}),
+      kind: "jsOp", op: "callFn", spelling: calleeNameOf(L, expr.expression),
       ...(recvThis ? { recvThis: true as const } : {}),
       args: [callee, ...args], type: JSVAL, loc,
     };

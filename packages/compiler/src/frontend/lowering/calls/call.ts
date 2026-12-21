@@ -28,32 +28,6 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
   }
 }
 
-  /** V8's spelling of a simple callee (`f`, `a.b`, `this.f`) in "<x> is not
-   * a function"; null otherwise. */
-  export function calleeSpelling(e: ts.Expression): string | null {
-    let n = e;
-    while (ts.isParenthesizedExpression(n) || ts.isNonNullExpression(n) || ts.isAsExpression(n)) n = n.expression;
-    if (ts.isIdentifier(n)) return n.text;
-    if (n.kind === ts.SyntaxKind.ThisKeyword) return "this";
-    if (ts.isPropertyAccessExpression(n) && !n.questionDotToken && ts.isIdentifier(n.name)) {
-      const b = calleeSpelling(n.expression);
-      return b === null ? null : `${b}.${n.name.text}`;
-    }
-    // V8's CallPrinter: a string key prints as a member, a number or a name
-    // in brackets (`f[0]`, `f[i]`, `o["k"]` is `o.k`).
-    if (ts.isElementAccessExpression(n) && !n.questionDotToken) {
-      const b = calleeSpelling(n.expression);
-      if (b === null) return null;
-      const k = n.argumentExpression;
-      if (ts.isStringLiteral(k)) return `${b}.${k.text}`;
-      if (ts.isNumericLiteral(k) || ts.isIdentifier(k)) return `${b}[${k.text}]`;
-      // A member-chain key prints as its own spelling (`o[info.node]`).
-      const ks = ts.isPropertyAccessExpression(k) || ts.isElementAccessExpression(k) ? calleeSpelling(k) : null;
-      if (ks !== null) return `${b}[${ks}]`;
-    }
-    return null;
-  }
-
 /** Reconciles a direct call's recorded type with the checker's answer at
    * the site when the callee is OVERLOADED: tsc resolved the call against
    * one overload SIGNATURE, so every downstream lowering sees that

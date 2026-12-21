@@ -7,7 +7,7 @@ import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
-import { v8SpreadSpelling } from "../calls/v8-spelling.js";
+import { v8Source } from "../calls/call-printer.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 
@@ -156,7 +156,7 @@ export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpressio
 
 /** Unit U (SEMANTICS.md S119 (a)): a spread source (`[...xs]`) that may
  * hold its slot's undefined: Node throws `TypeError: <xs> is not iterable`
- * (`message`: arraySpreadSpelling's V8 text) — through an interned check helper (the
+ * (`message`: v8ArraySpreadMessage's V8 text) — through an interned check helper (the
  * spread copies anyway, so the call costs nothing in complexity); a source
  * V8's spelling does not cover meets a named fence. */
 export function undefIterGuard(L: Lowerer, src: IrExpr, spelling: string | null /* the whole V8 message */, loc: SrcLoc): IrExpr {
@@ -271,8 +271,8 @@ export function undefFnArgGuard(L: Lowerer, fn: IrExpr, loc: SrcLoc): IrExpr {
  * does not render meets the named fence. */
 export function undefCallSpreadGuard(L: Lowerer, src: IrExpr, spreadOf: ts.Expression, loc: SrcLoc): IrExpr {
   if (!mayHoldSlotUndef(src)) return src;
-  const spelled = v8SpreadSpelling(spreadOf.getText());
-  return undefIterGuard(L, src, spelled === "" ? null : `${spelled} is not iterable (cannot read property undefined)`, loc);
+  const spelled = v8Source(spreadOf);
+  return undefIterGuard(L, src, spelled === null ? null : `${spelled} is not iterable (cannot read property undefined)`, loc);
 }
 
 /** Unit U (SEMANTICS.md S119 (a)): the receiver of an index read `x[i]`
