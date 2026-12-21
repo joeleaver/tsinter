@@ -9,7 +9,7 @@ import { pureReemittable } from "../exprs/operands.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { isUnitSeq, unitEffects } from "../unit-values.js";
 import { inspectExpr, undefGuard } from "./render-expr.js";
-import { str, num } from "./shared.js";
+import { constAfter, str, num } from "./shared.js";
 import { inspectSupport } from "./support.js";
 
 /* ── the console/format top-level value rendering ────────────────────── */
@@ -39,10 +39,12 @@ function formatValueExprRaw(L: Lowerer, t: IrType, value: IrExpr, depth: number,
       return { kind: "libCall", fn: "insp.f64", args: [value], type: STRING, loc };
     case "bool":
       return { kind: "toString", operand: value, type: STRING, loc };
+    // A unit value renders its constant text; its effects still run
+    // first (`(f(), undefined)`, GH #797).
     case "undefinedT":
-      return str("undefined", loc);
+      return constAfter(value, "undefined", loc);
     case "nullT":
-      return str("null", loc);
+      return constAfter(value, "null", loc);
     case "symbol":
       return { kind: "libCall", fn: "sym.toString", args: [value], type: STRING, loc };
     case "dyn":

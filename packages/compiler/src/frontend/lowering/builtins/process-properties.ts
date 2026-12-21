@@ -5,6 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { exitCodeMessage } from "../containers/node-validators.js";
+import { unitEffects } from "../unit-values.js";
 import {
   BOOL,
   F64,
@@ -301,7 +302,10 @@ export function lowerProcessExitCodeWrite(L: Lowerer, left: ts.PropertyAccessExp
   if (left.questionDotToken || L.stdlibGlobalMember(left, "process") !== "exitCode") return null;
   const v = L.lowerExpr(right);
   if (isUnitType(v.type)) {
-    return { kind: "exprStmt", expr: { kind: "libCall", fn: "process.clearExitCode", args: [], type: VOID, loc }, loc };
+    // (After the value's effects: `process.exitCode = (f(), undefined)`, GH #797.)
+    const clear: IrStmt = { kind: "exprStmt", expr: { kind: "libCall", fn: "process.clearExitCode", args: [], type: VOID, loc }, loc };
+    const effects = unitEffects(v, loc);
+    return effects.length === 0 ? clear : { kind: "block", body: [...effects, clear], loc };
   }
   if (v.type.kind !== "f64") {
     L.unsupported("SC1090", right, `process.exitCode = <a '${L.fmt(v.type)}' value> (number codes, undefined and null are supported)`);
