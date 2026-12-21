@@ -4998,7 +4998,7 @@ cls-num|nonnull|mod|call	refused	4348d695
 cls-num|nonnull|this|call	refused	06c72ede
 cls-num|nonnull|asg|call	right	418f9e0b
 cls-num|comma|local|call	refused	a3d868e3
-cls-num|comma|mod|call	refused	3c016c86
+cls-num|comma|mod|call	right	3c016c86
 cls-num|comma|this|call	refused	3fe150ed
 cls-num|comma|asg|call	right	0032d640
 cls-num|gen-yield|local|call	refused	3aaae9ae
@@ -5998,7 +5998,7 @@ cls-fn|and-right|local|call	refused	bd1d2bd3
 cls-fn|and-right|mod|call	refused	f3add9ca
 cls-fn|and-right|this|call	refused	adbd76c4
 cls-fn|and-right|asg|call	refused	84a64102
-cls-fn|newgen|local|call	refused	0d67b431
+cls-fn|newgen|local|call	stop	0d67b431
 cls-fn|newgen|mod|call	refused	898b3b4b
 cls-fn|newgen|this|call	refused	0be7ce99
 cls-fn|newgen|asg|call	refused	5e910871

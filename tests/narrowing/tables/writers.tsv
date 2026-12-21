@@ -998,7 +998,7 @@ subnull-null|meth|this|default	refused	10181947
 subnull-null|meth|this|alias	refused	290ecdfb
 subnull-null|meth|obj|alias	refused	f0602543
 subnull-null|meth|chain|alias	refused	8dbd1861
-subnull-null|eq-null|live|call	refused	0964f946
+subnull-null|eq-null|live|call	right	0964f946
 subnull-null|eq-null|obj|call	refused	5fd01aa5
 subnull-null|eq-null|chain|call	refused	b3a52554
 subnull-null|eq-null|local|await	refused	8ee14052
