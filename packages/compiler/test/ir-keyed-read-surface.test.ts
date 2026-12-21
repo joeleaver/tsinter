@@ -12,6 +12,7 @@ const UNIONS: Record<string, readonly IrType[]> = {
   numStr: [F64, STRING], // number | string
   numStrUndef: [F64, STRING, UNDEFINED_T], // number | string | undefined
   numBool: [F64, BOOL], // number | boolean
+  strUndef: [STRING, UNDEFINED_T], // string | undefined
 };
 const armsOf = (id: string): readonly IrType[] | undefined => UNIONS[id];
 const surface = (vt: IrType, t: IrType) => keyedReadSurface(vt, t, armsOf);
@@ -35,6 +36,8 @@ describe("keyedReadSurface", () => {
 
   test("retag: a union each arm of which is one of the result's (GH #773)", () => {
     expect(surface(union("numStr"), union("numStrUndef"))).toEqual({ kind: "retag", tags: [0, 1] });
+    // Tags are the result's, not the value's arm positions.
+    expect(surface(union("strUndef"), union("numStrUndef"))).toEqual({ kind: "retag", tags: [1, 2] });
   });
 
   test("rejections", () => {
