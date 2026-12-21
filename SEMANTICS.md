@@ -15201,9 +15201,11 @@ Stopped by name at run time (SC1090, exit 1) where Node runs on:
   layout, whose method m has another signature (reached through a cast):
   the stop names both interfaces and the line;
 - `x.m(…)` on a record whose prototype is not P, where V8's spelling of the
-  receiver is not one this tier renders (a conditional receiver such as
-  `(c ? a : b).m()`, which V8 prints as "(intermediate value)…"): the
-  stop names the method and the line instead of a guessed message.
+  receiver is not one this tier prints (since GH #790 only a string
+  holding a lone surrogate, or JSX, in the receiver: S018; a conditional
+  receiver such as `(c ? a : b).m()` throws Node's own "(intermediate
+  value)…" TypeError): the stop names the method and the line instead of
+  a guessed message.
 
 **Tested by:** corpus `3150`–`3151` (`proto-literal-*`: calls, printing,
 keys, JSON, `in`, hasOwn, frozen state, spread, `Object.assign` and
