@@ -15419,8 +15419,11 @@ JavaScript source's listener or `listeners()` keeping its family static
 and its arrow listener taking dynamic mode, root-typed receivers through
 `?.` on `| undefined` and on `| null` and through a type parameter,
 each also beside a computed-name family, `this` in a method,
-`listeners()` through `?.`, and proven
-names compiling to the literal's bytes).
+`listeners()` through `?.`, a type-parameter receiver the walk cannot
+place caught at lowering (`generic-shape-root`), a generic class's
+`this.listeners()` (`generic-this-listeners`), an unplaced `any`
+receiver keeping every candidate family static (`unplaced-any`), and
+proven names compiling to the literal's bytes).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 
