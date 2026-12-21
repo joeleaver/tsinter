@@ -314,11 +314,11 @@ function parseStreamOptions(
         const read = viaBinding ? () => memberOfBinding(L, arg!, "encoding", prop) : undefined;
         const t = L.typeOf(value);
         if (t.isStringLiteralType() && t.value === "") {
-          out.encGuard = foldedArgGuard(L, value, "", [], what, read);
+          out.encGuard = foldedArgGuard(L, value, "", [], what, { read, undefinedOk: true });
         } else if (t.isStringLiteralType() && knownBufEncoding(t.value) === undefined) {
           out.badEncoding = t.value;
         } else {
-          const enc = bufEncoding(L, what, value, false, read);
+          const enc = bufEncoding(L, what, value, false, read, false);
           out.encoding = enc.canonical;
           out.encGuard = enc.guard;
         }

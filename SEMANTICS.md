@@ -15383,7 +15383,11 @@ really differs from the literal and the tier cannot give Node's answer:
    ucs2/ucs-2/utf16le/utf-16le, latin1/binary, in any case, and `''` where
    Node reads it as utf8 (from, byteLength, write, fill, alloc,
    StringDecoder, setEncoding); a TextDecoder label runs when it is any
-   WHATWG utf-8 label, ASCII whitespace trimmed. Literal spellings in
+   WHATWG utf-8 label, ASCII whitespace trimmed. A held undefined (`e!`
+   over an optional parameter) runs where Node's default for it is the
+   literal's encoding: utf8 at every Buffer site, StringDecoder,
+   setEncoding and TextDecoder, no encoding (`''`) for the Readable
+   option. Literal spellings in
    another case, which only a JavaScript source can write, now lower as
    Node folds them where develop refused them or threw `Unknown
    encoding`. A number needle's encoding is evaluated and never checked:
@@ -15392,8 +15396,9 @@ really differs from the literal and the tier cannot give Node's answer:
    after the encoding; `Buffer.from` and `byteLength` after their string
    checks), also where Node would run: another encoding the tier lowers
    differently, `byteLength`'s fallback to utf8 for an unknown name,
-   `Buffer.alloc(0, fill, e)` and a size Node rejects, and undefined held
-   where the type names an encoding. A Readable's options followed
+   and `Buffer.alloc(0, fill, e)` and a size Node rejects. A stream
+   subclass's `super(options)` evaluates and checks as `new` does, before
+   the stream initializes. A Readable's options followed
    through a const read the encoding off the record, never evaluating it
    again. Proven encodings (a const, a const of a const, a member of a
    fixed literal, a cast-free literal) compile to the literal's bytes.
@@ -15437,7 +15442,9 @@ proven names compiling to the literal's bytes), and
 `packages/compiler/test/wasm-s162-encodings.test.ts` (the issue's
 'binary' held where the type says 'latin1' at every Buffer site, other
 spellings and cases through casts, `''` where Node reads utf8, the
-decoders and TextDecoder labels, literal spellings in any case from a
+decoders and TextDecoder labels, one inside ASCII whitespace too,
+undefined held behind `!`, `super(options)` in Readable, Duplex and
+Transform subclasses, literal spellings in any case from a
 JavaScript source, a number needle's encoding evaluated once, options
 read through a const, evaluation order before and after the encoding,
 fresh-buffer lengths on SharedArrayBuffer and, under `--dynamic`,

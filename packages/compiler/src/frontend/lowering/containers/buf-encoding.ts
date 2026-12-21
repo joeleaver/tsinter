@@ -61,8 +61,12 @@ export interface BufEnc {
  * passes its check when it holds any spelling Node folds to the same
  * encoding, in any case; it stops by name for every other value: one
  * Node knows lowers differently here, and one Node rejects would throw
- * there (the stop stands for that throw). `read`: foldedArgGuard's. */
-export function bufEncoding(L: Lowerer, what: string, encNode: ts.Expression, emptyIsUtf8 = false, read?: () => IrExpr): BufEnc {
+ * there (the stop stands for that throw). A held undefined passes where
+ * the literal is utf8: every Buffer surface, StringDecoder and setEncoding
+ * read undefined as utf8 (`undefinedIsUtf8`, false for the Readable
+ * option, where undefined is no encoding). `read`: foldedArgGuard's. */
+export function bufEncoding(L: Lowerer, what: string, encNode: ts.Expression, emptyIsUtf8 = false, read?: () => IrExpr,
+  undefinedIsUtf8 = true): BufEnc {
   const t = L.typeOf(encNode);
   const canonical = !t.isStringLiteralType() ? undefined
     : t.value === "" ? (emptyIsUtf8 ? "utf8" : undefined)
@@ -74,6 +78,7 @@ export function bufEncoding(L: Lowerer, what: string, encNode: ts.Expression, em
       'a literal "utf8", "hex", "base64", "base64url", "latin1", "binary", "ascii", "utf16le", or "ucs2" spelling (in any case) is the lowered encoding surface',
     );
   }
-  const guard = foldedArgGuard(L, encNode, t.value, spellingsOf(canonical, emptyIsUtf8), `the encoding of ${what}`, read);
+  const guard = foldedArgGuard(L, encNode, t.value, spellingsOf(canonical, emptyIsUtf8), `the encoding of ${what}`,
+    { read, undefinedOk: undefinedIsUtf8 && canonical === "utf8" });
   return { canonical, guard };
 }

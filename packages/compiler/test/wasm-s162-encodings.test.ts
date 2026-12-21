@@ -83,6 +83,32 @@ const hw = (): number => log('hwm', 4); const ad = (): boolean => log('auto', tr
 import { Readable } from "node:stream";
 const s = new Readable({ highWaterMark: hw(), read() {}, encoding: log('enc', as<'utf8'>('utf-8')), autoDestroy: ad() });
 s.on('data', (c: string) => console.log(c)); s.push(Buffer.from('x')); s.push(null);` },
+  // super(options) in a stream subclass: the options ahead of the encoding (a side-effecting highWaterMark) and the
+  // encoding evaluated in order, the rest after, then the state initializes with them
+  { id: "subclass", src: `${AS}\n${RS}\nimport { Duplex, Transform } from "node:stream";
+const log = <T>(s: string, v: T): T => { console.log(s); return v; };
+class R extends Readable { constructor(e: 'hex') { super({ highWaterMark: log('hwm', 4), encoding: e, autoDestroy: log('auto', true), read() {} }); } }
+const r = new R(as<'hex'>('HEX')); r.on('data', (c: string) => console.log('r', c)); r.push(Buffer.from('hi')); r.push(null);
+console.log('r hwm', r.readableHighWaterMark);
+class D extends Duplex { constructor() { super({ readableHighWaterMark: log('rhwm', 3), encoding: log('enc', as<'hex'>('Hex')), read() {}, write(_c, _e, cb) { cb(); } }); } }
+const d = new D(); d.on('data', (c: string) => console.log('d', c)); d.push(Buffer.from('ok')); d.push(null);
+console.log('d hwm', d.readableHighWaterMark);
+class T extends Transform { constructor() { super({ highWaterMark: log('thwm', 8), encoding: log('enc', as<'hex'>('hEX')), transform(c, _e, cb) { cb(null, c); } }); } }
+const t = new T(); t.on('data', (c: string) => console.log('t', c)); t.end(Buffer.from('ab'));
+console.log('t hwm', t.readableHighWaterMark);${CALLS}` },
+  // undefined held behind a non-null assertion: every site that reads undefined as utf8 (or the Readable option as no encoding) runs
+  { id: "undefined", src: `${SD}\n${RS}
+function f(e?: 'utf8') { return Buffer.from('é', e!); }
+function g(b: Buffer, e?: 'utf8') { return [b.toString(e!), b.toString(e!, 0, 2)]; }
+function h(e?: 'utf8') { const w = Buffer.alloc(3); return [Buffer.byteLength('é', e!), w.write('é', e!), w.indexOf('é', e!), w.includes('é', 0, e!), [...Buffer.alloc(2, 'é', e!)], [...Buffer.alloc(2).fill('é', e!)], new StringDecoder(e!).encoding]; }
+function td(l?: 'utf-8') { return new TextDecoder(l!).decode(Buffer.from('é')); }
+function se(e?: 'utf8') { const r = new Readable({ read() {} }); r.setEncoding(e!); r.on('data', (c: string) => console.log(typeof c, c)); r.push(Buffer.from('ok')); r.push(null); }
+function ro(e?: '') { const r = new Readable({ read() {}, encoding: e! }); r.on('data', (c: unknown) => console.log(typeof c)); r.push(Buffer.from('ok')); r.push(null); }
+console.log([...f()], g(Buffer.from('é')), h(), td());
+se(); ro();` },
+  // a TextDecoder label inside ASCII whitespace (TAB, LF, FF, CR, SPACE), as the Encoding Standard trims one
+  { id: "label-whitespace", src: `${AS}
+console.log(new TextDecoder(as<'utf-8'>(' utf-8 ')).decode(Buffer.from('hi')), new TextDecoder(as<'utf8'>('\\t\\n\\f\\rUTF8 \\n')).decode(Buffer.from('ok')));${CALLS}` },
   // an ArrayBuffer length that holds what its type says
   { id: "length", src: `${AS}\nlet n: 8 = 8; n = 8;
 console.log(new Int32Array(new SharedArrayBuffer(n)).length, new Uint8Array(new SharedArrayBuffer(asn<4>(4))).length);${CALLS}` },
@@ -137,6 +163,21 @@ const STOPS: { id: string; src: string; stdout: string; what: string; lit: strin
     src: `${AS}\n${RS}\nconst e = (): 'utf8' => { console.log('enc'); return as<'utf8'>('hex'); };
 const opts = { read() {}, encoding: e() }; console.log('made');
 const r = new Readable(opts); r.on('data', (c: string) => console.log(c)); r.push(Buffer.from('ok')); r.push(null);` },
+  // super(options) in a subclass: the option ahead of the encoding evaluated first, then the stop, before the state
+  // initializes
+  { id: "subclass", what: "the encoding of the Readable option 'encoding'", lit: "hex", line: 4, stdout: "hwm\na 4\nmid\nhwm\n",
+    src: `${AS}\n${RS}\nconst log = <T>(s: string, v: T): T => { console.log(s); return v; };
+class R extends Readable { constructor(e: 'hex') { super({ highWaterMark: log('hwm', 4), encoding: e, read() {} }); } }
+const a = new R(as<'hex'>('HEX')); console.log('a', a.readableHighWaterMark);\nconsole.log('mid');
+const b = new R(as<'hex'>('base64')); console.log('b', b.readableHighWaterMark);` },
+  { id: "duplex-subclass", what: "the encoding of the Duplex option 'encoding'", lit: "hex", line: 4, stdout: "rhwm\na 3\nmid\nrhwm\n",
+    src: `${AS}\nimport { Duplex } from "node:stream";\nconst log = <T>(s: string, v: T): T => { console.log(s); return v; };
+class D extends Duplex { constructor(e: 'hex') { super({ readableHighWaterMark: log('rhwm', 3), encoding: e, read() {}, write(_c, _e, cb) { cb(); } }); } }
+const a = new D(as<'hex'>('hex')); console.log('a', a.readableHighWaterMark);\nconsole.log('mid');
+const b = new D(as<'hex'>('latin1')); console.log('b', b.readableHighWaterMark);` },
+  // white space the Encoding Standard does not trim (String.prototype.trim does): Node's RangeError
+  { id: "label-nbsp", what: "the label of new TextDecoder", lit: "utf-8", line: 4, stdout: "hi\nmid\n",
+    src: `${AS}\nconsole.log(new TextDecoder(as<'utf-8'>('\\r utf-8')).decode(Buffer.from('hi')));\nconsole.log('mid');\ntry { console.log(new TextDecoder(as<'utf-8'>('\\u00a0utf-8')).decode(Buffer.from('hi'))); } catch (e) { console.log((e as Error).message); }` },
   // every operand once, in Node's order, before the check
   { id: "order", what: "the encoding of Buffer.write", lit: "hex", line: 5,
     stdout: "recv\nstr\noff\nenc\n1\nrecv\nstr\noff\nenc\n",

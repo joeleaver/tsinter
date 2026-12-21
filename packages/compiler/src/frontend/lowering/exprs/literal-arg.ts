@@ -11,9 +11,10 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { STRING, isUnitType, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, STRING, isUnitType, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { constantValueOf, constDecl, elseStop, keyIs, keyText, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
 import { droppableStatic } from "./operands.js";
+import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
 /** The literal an argument's TYPE names (null where it names none), and
  * whether the program text proves the argument holds it. */
@@ -87,48 +88,95 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
 
 /** An unproven argument evaluated where it sits: into a hidden local,
  * unless it is a literal (a later argument may write what it read). */
-function evaluated(L: Lowerer, node: ts.Expression, loc: SrcLoc, read?: () => IrExpr): { bind: IrStmt[]; value: IrExpr } {
+function evaluated(L: Lowerer, node: ts.Expression, loc: SrcLoc, read?: () => IrExpr): { bind: IrStmt[]; value: IrExpr; mayBeUndefined: boolean } {
   const raw = read ? read() : lowerKeyValue(L, node);
-  if (droppableStatic(raw)) return { bind: [], value: raw };
+  // A string slot's undefined (S119): `e!` over an optional parameter.
+  const mayBeUndefined = raw.type.kind === "string" && mayHoldSlotUndef(raw);
+  if (droppableStatic(raw)) return { bind: [], value: raw, mayBeUndefined };
   const t = L.declareHiddenLocal("%argv", raw.type);
   return {
     bind: [{ kind: "varDecl", localId: t.id, init: raw, loc }],
     value: { kind: "varRef", localId: t.id, type: raw.type, loc },
+    mayBeUndefined,
   };
+}
+
+/** foldedArgGuard's site rules. `read` lowers the value where the
+ * argument node is not the place to evaluate it (an options literal
+ * followed through a `const`: its member, read off the binding, is what
+ * the program holds). `undefinedOk`: the site reads undefined as it
+ * reads the literal (a Buffer encoding's utf8 default; a Readable's ''
+ * no-encoding), so a held undefined passes (`e!` over an optional
+ * parameter). `trimAsciiWhitespace`: the site strips ASCII whitespace
+ * (TAB, LF, FF, CR, SPACE) from both ends before it looks the name up, as
+ * the WHATWG Encoding Standard's get-an-encoding does. */
+export interface FoldedGuardRules {
+  read?: (() => IrExpr) | undefined;
+  undefinedOk?: boolean;
+  trimAsciiWhitespace?: boolean;
 }
 
 /** argGuard for a site that folds names as Node does before it looks them
  * up (String.prototype.toLowerCase: an encoding, a decoder label): the
- * check passes when the value held, lowercased, is one of `folded` (the
- * lower-case spellings the site lowers as it lowers `literal`, the
- * argument's literal type; the literal's own lower case is always one).
- * A value that is no string (one a cast let through) is its text, which
- * names no encoding. Null where the text proves the argument. `read`
- * lowers the value where `node` is not the place to evaluate it (an
- * options literal followed through a `const`: its member, read off the
- * binding, is what the program holds). */
+ * check passes when the value held, lowercased (and trimmed, under
+ * `trimAsciiWhitespace`), is one of `folded` (the lower-case spellings the
+ * site lowers as it lowers `literal`, the argument's literal type; the
+ * literal's own lower case is always one). A value that is no string (one
+ * a cast let through) is its text, which names no encoding, unless it is
+ * undefined at a site that reads undefined as the literal
+ * (`undefinedOk`). Null where the text proves the argument. */
 export function foldedArgGuard(L: Lowerer, node: ts.Expression, literal: string, folded: readonly string[], what: string,
-  read?: () => IrExpr): ArgGuard | null {
+  rules: FoldedGuardRules = {}): ArgGuard | null {
   if (constantValueOf(L, node) === literal) return null;
   const loc = locOf(node);
-  const { bind, value } = evaluated(L, node, loc, read);
+  const { bind, value, mayBeUndefined } = evaluated(L, node, loc, rules.read);
   const lower = L.declareHiddenLocal("%argl", STRING);
   const lowerRef: IrExpr = { kind: "varRef", localId: lower.id, type: STRING, loc };
   const text = keyText(L, value, node, loc);
-  const names = [...new Set([literal.toLowerCase(), ...folded])];
-  const cond = names.slice(1).reduce<IrExpr>(
-    (left, a) => ({ kind: "logical", op: "||", left, right: strIs(lowerRef, a, loc), type: left.type, loc }),
-    strIs(lowerRef, names[0]!, loc),
+  const check: IrStmt[] = [
+    { kind: "varDecl", localId: lower.id, init: { kind: "strIntrinsic", method: "toLowerCase", receiver: text, args: [], type: STRING, loc }, loc },
+  ];
+  const trimmed = rules.trimAsciiWhitespace ? asciiTrimmed(L, lowerRef, check, loc) : null;
+  const name = trimmed?.name ?? lowerRef;
+  const names = [...new Set([trimmed ? trimAscii(literal.toLowerCase()) : literal.toLowerCase(), ...folded])];
+  const named = names.slice(1).reduce<IrExpr>(
+    (left, a) => ({ kind: "logical", op: "||", left, right: strIs(name, a, loc), type: left.type, loc }),
+    strIs(name, names[0]!, loc),
   );
+  const matches: IrExpr = trimmed ? { kind: "logical", op: "&&", left: named, right: trimmed.onlyAscii, type: BOOL, loc } : named;
+  const cond: IrExpr = rules.undefinedOk && mayBeUndefined
+    ? { kind: "logical", op: "||", left: isUndefExpr(value, false, loc), right: matches, type: BOOL, loc }
+    : matches;
   const stop = elseStop(L, cond, `${what} whose value is not '${literal}'`, loc, ARG_S162);
-  return {
-    bind,
-    value,
-    check: [
-      { kind: "varDecl", localId: lower.id, init: { kind: "strIntrinsic", method: "toLowerCase", receiver: text, args: [], type: STRING, loc }, loc },
-      { kind: "exprStmt", expr: stop, loc },
-    ],
-  };
+  check.push({ kind: "exprStmt", expr: stop, loc });
+  return { bind, value, check };
+}
+
+const trimAscii = (s: string): string => s.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
+
+/** The white space String.prototype.trim strips that the WHATWG ASCII
+ * whitespace (TAB, LF, FF, CR, SPACE) does not: VT, NBSP, the BOM, the
+ * line and paragraph separators and the other Unicode spaces (Zs). */
+const NON_ASCII_TRIM = "\v\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
+/** `str` (a pure read) with ASCII whitespace stripped from both ends, as
+ * the Encoding Standard strips a label, and the condition that the strip
+ * is that one: String.prototype.trim (into a local, on `stmts`), and none
+ * of the white space only it strips anywhere in `str` (the names compared
+ * hold none, so where one is inside the name the comparison fails
+ * anyway). Straight-line, as a check inside an expression must be. */
+function asciiTrimmed(L: Lowerer, str: IrExpr, stmts: IrStmt[], loc: SrcLoc): { name: IrExpr; onlyAscii: IrExpr } {
+  const t = L.declareHiddenLocal("%argt", STRING);
+  stmts.push({ kind: "varDecl", localId: t.id, init: { kind: "strIntrinsic", method: "trim", receiver: str, args: [], type: STRING, loc }, loc });
+  const lacks = (c: string): IrExpr => ({
+    kind: "unary", op: "!", type: BOOL, loc,
+    operand: { kind: "strIntrinsic", method: "includes", receiver: str, args: [{ kind: "strLit", value: c, type: STRING, loc }], type: BOOL, loc },
+  });
+  const onlyAscii = [...NON_ASCII_TRIM].slice(1).reduce<IrExpr>(
+    (left, c) => ({ kind: "logical", op: "&&", left, right: lacks(c), type: BOOL, loc }),
+    lacks(NON_ASCII_TRIM[0]!),
+  );
+  return { name: { kind: "varRef", localId: t.id, type: STRING, loc }, onlyAscii };
 }
 
 /** A library call over operands with one guarded argument between them:

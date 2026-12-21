@@ -67,15 +67,16 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
 
   /** The guard of a TextDecoder label the program text does not prove
    * (SEMANTICS.md S162 item 8): it passes when the value held is a utf-8
-   * label in any case (one inside whitespace stops, unless it is the
-   * type's own text); any other value stops by name where Node would
-   * decode another encoding or throw its RangeError. Null when proven, or
-   * when there is no label. Place it before the decoder is made: Node
-   * reads the label in the constructor. */
+   * label in any case, inside ASCII whitespace, or undefined (the
+   * constructor's 'utf-8' default); any other value stops by name where
+   * Node would decode another encoding or throw its RangeError. Null when
+   * proven, or when there is no label. Place it before the decoder is
+   * made: Node reads the label in the constructor. */
   export function textDecoderLabelGuard(L: Lowerer, recv: ts.NewExpression): ArgGuard | null {
     const label = recv.arguments?.[0];
     const lit = label === undefined ? null : utf8LabelOf(L, label);
-    return lit === null ? null : foldedArgGuard(L, label!, lit, UTF8_LABELS, "the label of new TextDecoder");
+    return lit === null ? null : foldedArgGuard(L, label!, lit, UTF8_LABELS, "the label of new TextDecoder",
+      { undefinedOk: true, trimAsciiWhitespace: true });
   }
 
   /** `decode(bytes)` under `{ fatal: true, ignoreBOM: true }`: the bytes'
