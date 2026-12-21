@@ -3,7 +3,7 @@
  * fixed-shape write's missing key.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, typeEquals, typeKey } from "../../../../ir/nodes.js";
+import { type IrType, type SrcLoc, isUnitType, typeEquals, typeKey } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
 import { emitRecordFieldGet, emitRecordFieldSet } from "./fields.js";
 import { I32, type ValType } from "../../module.js";
@@ -14,7 +14,8 @@ export const recordKeyedAccessPart = {
   /** Surfaces a value of type `vt` (already on the stack via `pushRaw`)
    * as the target type `t` — IDENTITY when they already agree, a
    * `dynFrom` conversion when `t` is `dyn`, or an arm-into-union wrap
-   * when `t` is a union `vt` is one arm of. Shared by recordKeyGetHelper
+   * when `t` is a union `vt` is one arm of, or a re-tag when `vt` is a
+   * union each arm of which is one of `t`'s. Shared by recordKeyGetHelper
    * (a declared field or an overflow hit) — mirrors C's inline `surface`
    * closure in `recordKeyGetHelper` (emit-walkers.ts:1785-1804) exactly.
    * `ok` (the caller's success flag) goes false on an out-of-tier
@@ -33,6 +34,24 @@ export const recordKeyedAccessPart = {
       }
       pushRaw();
       c.call(inner);
+      return;
+    }
+    if (t.kind === "union" && vt.kind === "union") {
+      // A union whose every arm is one of `t`'s (a union index value read
+      // at its undefined-armed type, GH #773): the box re-tagged, its
+      // payload passed on.
+      const def = this.unionDef(t.unionId);
+      const from = this.unionDef(vt.unionId).arms;
+      const toTag = (a: IrType): number => def.arms.findIndex((x) => typeEquals(x, a));
+      if (from.some((a) => toTag(a) < 0)) throw new Error(`emitter bug: keyed read union ${typeKey(vt)} has an arm ${typeKey(t)} lacks`);
+      if (from.some((a) => !isUnitType(a) && this.unionArmStruct(t.unionId, toTag(a), loc) === null)) {
+        fail();
+        return;
+      }
+      const retag = this.unions.retag(vt.unionId, from, t.unionId, toTag, (x) => this.mapTypeSoft(x),
+        (tTag) => this.unionClasses.refine(t.unionId, def.arms, tTag));
+      pushRaw();
+      c.call(retag);
       return;
     }
     if (t.kind === "union") {

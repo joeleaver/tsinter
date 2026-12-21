@@ -200,11 +200,15 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
    * the top — an optional field's undefined becomes the undefined dyn
    * value, exactly what the missing-key path produces); typed results need
    * each field to be the type itself or one of its arms, and the overflow
-   * value to be the type or wrappable into it. */
+   * value to be the type or wrappable into it — a union value re-tags into
+   * a union type holding each of its arms (a union index value read at
+   * its undefined-armed type, GH #773). */
   export function recordKeyResultOk(L: Lowerer, shape: IrRecordShape, type: IrType): boolean {
+    const isArm = (t: IrType): boolean => type.kind === "union" && L.armTag(type.unionId, t) >= 0;
     const surfaces = (t: IrType): boolean =>
       typeEquals(t, type) ||
-      (type.kind === "union" && L.armTag(type.unionId, t) >= 0) ||
+      isArm(t) ||
+      (t.kind === "union" && type.kind === "union" && (L.unions.get(t.unionId)?.arms.every(isArm) ?? false)) ||
       (type.kind === "dyn" && L.dynConvertible(t));
     if (!shape.fields.every((f) => surfaces(f.type))) return false;
     if (shape.indexValue) {
