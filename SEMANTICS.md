@@ -15204,3 +15204,13 @@ shorthand property, answers that would enter `unknown` as a copy,
 `f(JSON.parse(text))` into a typed parameter, and proven keys compiling
 to the plain field read's bytes), on both lanes with the narrowing
 overlay off and on.
+
+## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
+
+Under a defaulted TReturn (`Generator<T>` is `Generator<T, any, any>`), a
+written resume (`.next()`, `.return()`, `.throw()`) that finishes a
+generator whose `return` value has no arm in `T | undefined` ends the
+program (SC1071); for-of, spread and `yield*` drop it as Node does
+(GH #677).
+
+**Tested by:** GR-F2 in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.

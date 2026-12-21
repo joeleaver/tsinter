@@ -48,6 +48,7 @@ import { esFuncNameOf } from "../fn-names.js";
 import { flagProvableBuffer } from "../bytes-view-mark.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import type { Lowerer } from "../lowerer.js";
+import { droppedValueEffect } from "../gen-dropped-returns.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwExpectingPart = {
@@ -460,16 +461,10 @@ export const lwExpectingPart = {
       const delegated = this.resolvedByThenable(node, e);
       if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
-      if (e.kind === "unitLit") return { kind: "return", value: null, loc };
-      if (e.type.kind === "void") return { kind: "return", value: e, loc };
-      return {
-        kind: "block",
-        body: [
-          { kind: "exprStmt", expr: e, gives: true, loc },
-          { kind: "return", value: null, loc },
-        ],
-        loc,
-      };
+      if (e.type.kind === "void" && e.kind !== "unitLit") return { kind: "return", value: e, loc };
+      const effect = droppedValueEffect(e, loc);
+      if (effect.length === 0) return { kind: "return", value: null, loc };
+      return { kind: "block", body: [...effect, { kind: "return", value: null, loc }], loc };
     }
     if (expected.kind === "dyn" && !this.ctx.isAsync && this.typeOf(node).flags & ts.TypeFlags.Void) {
       // `return log(x)` into a dyn slot (a `Generator<any, void>` body's

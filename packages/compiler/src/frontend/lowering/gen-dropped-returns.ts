@@ -60,6 +60,14 @@ function carries(L: Lowerer, valueT: IrType, t: IrType): boolean {
   return has(t);
 }
 
+/** The statements that evaluate a returned value nobody reads, for its
+ * effects only: a unit literal (`null`, `undefined`, `void 0`) has none and
+ * no representation outside a unionWrap, so it lowers to nothing. Shared by
+ * a void-returning `return e` (lowerReturnStmt) and a parking one below. */
+export function droppedValueEffect(e: IrExpr, loc: SrcLoc): IrStmt[] {
+  return e.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: e, gives: true, loc }];
+}
+
 /** `return e` whose value a VOID channel drops (dropsGeneratorReturnValue):
  * evaluate e once and park it (see the header). */
 export function lowerDroppingReturn(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrStmt {
@@ -72,7 +80,7 @@ export function lowerDroppingReturn(L: Lowerer, expr: ts.Expression, loc: SrcLoc
     const read: IrExpr = { kind: "varRef", localId: tmp.id, type: e.type, loc };
     return { kind: "block", body: [{ kind: "varDecl", localId: tmp.id, init: e, loc }, { kind: "return", value: null, park: read, loc }], loc };
   }
-  return { kind: "block", body: [{ kind: "exprStmt", expr: e, gives: true, loc }, { kind: "return", value: null, park: "self", loc }], loc };
+  return { kind: "block", body: [...droppedValueEffect(e, loc), { kind: "return", value: null, park: "self", loc }], loc };
 }
 
 /** genResume's `dropRead` for a written resume of `genT` (null when its

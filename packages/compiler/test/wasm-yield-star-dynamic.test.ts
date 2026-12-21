@@ -229,6 +229,24 @@ console.log([...outer()]);
     },
   },
   {
+    id: "GR-07 null, undefined, void 0 and union values returned beside a concrete yield channel: dropped by for-of and spread, read by .next()",
+    files: {
+      "main.ts": `function* nl(): Generator<string> { yield "a"; return null; }
+function* nu(): Generator<string> { yield "b"; return undefined; }
+function* nv(): Generator<string> { yield "c"; return void 0; }
+function* us(s: string | null): Generator<string> { yield "d"; return s; }
+function* un(n: number | undefined): Generator<number> { yield 1; return n; }
+console.log([...nl()], [...nu()], [...nv()], [...us(null)], [...us("z")], [...un(undefined)], [...un(5)]);
+for (const v of nl()) console.log(v);
+for (const v of us("q")) console.log(v);
+const g = nu(); console.log(g.next(), g.next());
+const h = nv(); console.log(h.next(), h.next());
+const k = un(9); console.log(k.next(), k.next());
+const k2 = un(undefined); console.log(k2.next(), k2.next());
+`,
+    },
+  },
+  {
     id: "GR-05 a dynamic yield* in an any generator closed by return(undefined) or a break answers as in Node",
     files: {
       "main.ts": STEPS + `function* d(x: any): Generator<any> { yield* x; }
