@@ -376,6 +376,48 @@ const arr: any[] = [(L("e"), null)];
 const o: any = { p: (L("f"), undefined) };
 console.log(arr, o);`,
   },
+  {
+    id: "GH163-12 (f(), undefined) as an argument the lowering evaluates for effect alone: split's limit, lastIndexOf's position, after the receiver",
+    src: `function L(s: string): void { console.log(s); }
+function s(): string { L("s"); return "a,b"; }
+console.log(s().split(",", (L("sp"), undefined)).length);
+console.log(s().lastIndexOf(",", (L("li"), (L("li2"), undefined))));`,
+  },
+  {
+    id: "GH163-13 process.exitCode = (f(), unit) and assert.deepStrictEqual of two (f(), undefined) run every f, in order",
+    src: `import assert from "node:assert";
+function L(s: string): void { console.log(s); }
+process.exitCode = 3;
+process.exitCode = (L("ec"), undefined);
+assert.deepStrictEqual((L("de1"), undefined), (L("de2"), undefined));
+console.log("done");`,
+  },
+  {
+    id: "GH163-14 evaluation order around (f(), unit): a keyed store's key first, a ternary arm and a loop condition each time, an operand after another",
+    src: `function L(s: string): void { console.log(s); }
+function g(): number { L("g"); return 1; }
+function k(): string { L("k"); return "key"; }
+const r: Record<string, unknown> = {};
+r[k()] = (L("v"), null);
+console.log(JSON.stringify(r));
+console.log(g() === 2 ? (L("no"), undefined) : (L("yes"), null));
+let i = 0;
+while ((L("w" + i), undefined) || i++ < 2) { L("body"); }
+console.log(g() + ((L("pl"), undefined) || 2));
+const b = g() > 5;
+console.log(b && (L("skipped"), undefined) === undefined, !b || (L("skipped"), null) == null);`,
+  },
+  {
+    id: "GH797-1 a (f(), unit) argument of console.log / util.format / util.inspect runs f under %s, %j, %O, %o, a rest slot and inspect",
+    src: `import * as util from "util";
+function L(s: string): void { console.log(s); }
+console.log("%s", 1, (L("rest"), undefined));
+console.log("x%sy", (L("s1"), null));
+console.log("%s", (L("s2"), undefined), 3);
+console.log(util.format("%s-%s", (L("u1"), undefined), "x"));
+console.log(util.inspect((L("i1"), null)));
+console.log(util.format("%j %O %o", (L("j1"), undefined), (L("O1"), null), (L("o2"), undefined)));`,
+  },
 ];
 
 /* GH #683: a typed value that is thrown keeps its contents

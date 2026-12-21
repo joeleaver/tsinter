@@ -12,6 +12,7 @@ import { finishDroppedReturns } from "../gen-dropped-returns.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
+import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
@@ -215,6 +216,9 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    // GH #797: a unit value with effects in an effect-only statement or a
+    // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
+    normalizeUnitSeqs(functions);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no

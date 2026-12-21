@@ -15372,6 +15372,7 @@ same object). A record with fields beyond a record arm's takes none:
 the arm could hold it only as a width copy, which S125 refuses for a
 yielded value too, so a written resume that reads it stops (SC1071) and
 for-of and spread still drop it as Node does.
+Carrying that value waits for the D2 object-shape design (GH #802).
 
 **Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
 fit, read by `.next()`, and values that do not, dropped by for-of and

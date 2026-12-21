@@ -13,7 +13,7 @@ import { formatValueExpr } from "./console-value.js";
 import { inspectExpr } from "./render-expr.js";
 import { lowerRuntimeFormat } from "./runtime-format.js";
 import { reachesAttrs } from "../record-attrs/writes.js";
-import { str, num, concatAll } from "./shared.js";
+import { str, num, concatAll, constAfter } from "./shared.js";
 import { isErrorClass, inspectSupport } from "./support.js";
 
 /* ── util.format / util.formatWithOptions ────────────────────────────── */
@@ -30,8 +30,10 @@ export function formatSArg(L: Lowerer, node: ts.Expression, value: IrExpr, depth
   if (t.kind === "string") return value;
   if (t.kind === "f64") return { kind: "libCall", fn: "insp.f64", args: [value], type: STRING, loc };
   if (t.kind === "bool") return { kind: "toString", operand: value, type: STRING, loc };
-  if (t.kind === "undefinedT") return str("undefined", loc);
-  if (t.kind === "nullT") return str("null", loc);
+  // A unit argument prints its constant text; its effects still run first
+  // (`(f(), undefined)`, GH #797).
+  if (t.kind === "undefinedT") return constAfter(value, "undefined", loc);
+  if (t.kind === "nullT") return constAfter(value, "null", loc);
   // %s of a symbol prints inspect's text ("Symbol(foo)") — String(sym)'s
   // answer too, one runtime call either way.
   if (t.kind === "symbol") return { kind: "libCall", fn: "sym.toString", args: [value], type: STRING, loc };
@@ -113,18 +115,6 @@ function formatOArg(L: Lowerer, node: ts.Expression, value: IrExpr, depth: numbe
     );
   }
   return inspectExpr(L, value.type, value, num(0, loc), num(depth, loc), loc);
-}
-
-/** A constant conversion result whose operand the conversion never reads:
- * the operand still evaluates for its effects (literals and pure reads
- * fold away). */
-function constAfter(value: IrExpr, text: string, loc: SrcLoc): IrExpr {
-  const result = str(text, loc);
-  if (pureReemittable(value) || value.kind === "unitLit" || value.kind === "numLit" ||
-      value.kind === "strLit" || value.kind === "boolLit") {
-    return result;
-  }
-  return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: value, loc }], result, type: STRING, loc };
 }
 
 /** The format specifiers that consume an argument (formatWithOptions-

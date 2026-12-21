@@ -3,6 +3,7 @@
  * the compile-time renderings of strings and property names
  * (inspectQuote, inspectKey). */
 import { BOOL, F64, IrExpr, STRING, SrcLoc } from "../../../ir/nodes.js";
+import { pureReemittable } from "../exprs/operands.js";
 
 /* ── IR construction shorthand ───────────────────────────────────────── */
 
@@ -11,6 +12,18 @@ export const str = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", va
 export const num = (value: number, loc: SrcLoc): IrExpr => ({ kind: "numLit", value, type: F64, loc });
 
 export const boolLit = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
+
+/** A constant conversion result whose operand the conversion never reads:
+ * the operand still evaluates for its effects (literals and pure reads
+ * fold away). */
+export function constAfter(value: IrExpr, text: string, loc: SrcLoc): IrExpr {
+  const result = str(text, loc);
+  if (pureReemittable(value) || value.kind === "unitLit" || value.kind === "numLit" ||
+      value.kind === "strLit" || value.kind === "boolLit") {
+    return result;
+  }
+  return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: value, loc }], result, type: STRING, loc };
+}
 
 export function concatAll(parts: IrExpr[], loc: SrcLoc): IrExpr {
   if (parts.length === 0) return str("", loc);
