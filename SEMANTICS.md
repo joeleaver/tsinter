@@ -1483,22 +1483,32 @@ lowering threads through: the identifier's text for a bare identifier,
 wrappers around the callee (`as`, `satisfies`, `!`, `<T>`) are stripped
 first, as V8 strips parentheses, so `(g)(1)` and `(g as any)(1)` say
 "g is not a function" as in Node; the same holds for `new` and a tagged
-template's tag (`v8CallSpelling`, since unit N3; it said "value" for any
+template whose callee is a bare identifier (`v8CallSpelling`, since unit
+N3; it said "value" for any
 parenthesized callee before). V8 instead re-renders the callee from its
-own AST, so the two part company in two places: `o . a . b (1)` says
-"o.a.b" there and "o . a . b" here (raw source keeps the spaces, as does
-a wrapper inside a member chain: `((x as any).m)()` says "(x as any).m");
-and a callee with no referenceable spelling at all, such as
-`(c ? g : g)(1)`, says "(intermediate value)(intermediate
-value)(intermediate value)" there and "value" here. The shapes that
-AGREE are the common ones: a bare identifier, a parenthesized or wrapped
-one, a dotted chain, a computed access with a variable key
+own AST, so the two part company where the source text and V8's rendering
+differ:
+- a dotted chain written with spaces keeps them when it is parenthesized,
+  wrapped or the callee of `new`: `(o . a . b)(1)`, `(o . a . b as any)(1)`
+  and `new o . a . b()` say "o.a.b" there and "o . a . b" here (a direct
+  call agrees, since #760: `o . a . b (1)` says "o.a.b" and `o?. a . b (1)`
+  says "o?.a.b" in both);
+- a wrapper inside a member chain keeps its source: `((x as any).m)()` says
+  "x.m" there and "(x as any).m" here;
+- a tagged template's tag that is a member chain, and a literal-key callee
+  written with spaces, name only the last key: `` o.a.b`x` `` and
+  `o . a ["b"](1)` say "o.a.b" there and "b" here;
+- a callee with no referenceable spelling at all, such as `(c ? g : g)(1)`,
+  says "(intermediate value)(intermediate value)(intermediate value)" there
+  and "value" here.
+
+The shapes that AGREE are the common ones: a bare identifier, a
+parenthesized or wrapped one, a directly called dotted chain, a computed access with a variable key
 (`o[k]`), an element index (`o.arr[0]`), and — since board #243 made a
 literal-key callee a method call — a callee ending in a literal key
 (`o["f"]()` says "o.f" and `o["list"][0]()` says "o.list[0]", V8's
 re-rendering of the whole callee; they said `o["f"]` and `o["list"][0]`
-before). A literal-key call with SPREAD arguments (`o["f"](...xs)`) keeps
-the stored-member path and its source spelling `o["f"]`. Argument EVALUATION order
+before). A literal-key call with SPREAD arguments (`o["f"](...xs)`) agrees too ("o.f"). Argument EVALUATION order
 is unaffected and exact — arguments run, in source order, before the
 callability test, so their side effects appear in Node's order on every
 lane. A callee CAST to a function type never reaches this message at all: `(g as F)(1)`
