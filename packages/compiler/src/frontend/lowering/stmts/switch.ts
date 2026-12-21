@@ -6,6 +6,7 @@ import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { pureReemittable } from "../exprs/operands.js";
+import { sameUnionEquality } from "../exprs/union-equality.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
    * bodies, lazy source-order test evaluation, fall-through. tsc has already
@@ -400,8 +401,8 @@ import { pureReemittable } from "../exprs/operands.js";
 
 /** Switch on a UNION-typed discriminant (`switch (m.type)` over
    * `string | undefined`): desugared to an if/else-if chain of per-union
-   * strict-equality tests (unionEq — the case value wraps into the union,
-   * exactly `disc === test`), because the backend switch compares plain
+   * strict-equality tests (exprs/union-equality.ts — the case value wraps
+   * into the union, exactly `disc === test`), because the backend switch compares plain
    * primitives only. The desugar is JS-exact for the shape it accepts and
    * fences everything it cannot reproduce:
    * - the discriminant rides every test, so it must be a plain
@@ -515,16 +516,8 @@ import { pureReemittable } from "../exprs/operands.js";
               : null;
           testSlots[i] = { tests: pendingTests, at: pendingTests.length };
           pendingTests.push(
-            unitTest ?? {
-              kind: "unionEq",
-              unionId: unionType.unionId,
-              negated: false,
-              sameValue: false,
-              left: disc,
-              right: L.coerceInto(clause.expression, test, unionType),
-              type: BOOL,
-              loc: locOf(clause.expression),
-            },
+            unitTest ??
+              sameUnionEquality(L, unionType, disc, L.coerceInto(clause.expression, test, unionType), test.type.kind === "union" ? null : test.type, false, locOf(clause.expression)),
           );
         }
         const isDefault = ts.isDefaultClause(clause);

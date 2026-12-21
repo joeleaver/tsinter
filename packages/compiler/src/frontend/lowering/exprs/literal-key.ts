@@ -249,9 +249,18 @@ export function siteLine(L: Lowerer, loc: SrcLoc): IrExpr {
 
 /** The stop by name in a helper shared by the reads of one file: it
  * names the line `line` (the helper's parameter) holds, the calling
- * read's (IR runtimeFence.line). */
-export const literalKeyFence = (what: string, loc: SrcLoc, line: IrExpr): IrStmt =>
-  ({ kind: "runtimeFence", code: "SC1090", message: `${what} ${S162}`, line, loc });
+ * read's (IR runtimeFence.line). `what` comes in pieces where a part of
+ * it (a field's name, held by the key) varies between stops that share
+ * the rest: the backend keeps each list of pieces, and each piece's
+ * text, once per program (GH #751), S162's own text among them. */
+export function literalKeyFence(what: string | readonly FencePart[], loc: SrcLoc, line: IrExpr): IrStmt {
+  const parts = [...(typeof what === "string" ? [what] : what), ` ${S162}`];
+  const message = parts.map((p) => (typeof p === "string" ? p : p.text)).join("");
+  return { kind: "runtimeFence", code: "SC1090", message, parts, line, loc };
+}
+
+/** A piece of a stop's text (IR runtimeFence.parts). */
+export type FencePart = string | { held: IrExpr; text: string };
 
 /** The stop by name as a call of a function that only stops, for the
  * places that take an expression or a straight-line statement. One

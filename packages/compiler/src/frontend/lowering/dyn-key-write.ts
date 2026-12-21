@@ -17,11 +17,12 @@ import { DYN, STRING, VOID, type IrExpr, type IrStmt } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { Lowerer } from "./lowerer.js";
 import { recordKeyLiteralText } from "./exprs/keyed-reads.js";
+import type { ElementWriteSite } from "./exprs/element-write.js";
 
 /** `expr` (`target[key] = value`) written through `obj`, the lowered
  * checked-dynamic receiver. */
-export function dynKeyWrite(L: Lowerer, obj: IrExpr, target: ts.ElementAccessExpression, expr: ts.BinaryExpression): IrStmt {
-  const loc = locOf(expr);
+export function dynKeyWrite(L: Lowerer, obj: IrExpr, target: ts.ElementAccessExpression, expr: ElementWriteSite): IrStmt {
+  const loc = locOf(expr.at);
   const litKey = recordKeyLiteralText(target.argumentExpression);
   let key: IrExpr =
     litKey !== null

@@ -2,8 +2,9 @@
  * `const one = (...scopes: string[]) => [scopes.map(auth)]`
  * (packages/shared/src/google-workspace-connectors.ts) lowers like a
  * function declaration, with each call packing its surplus arguments into
- * the rest array (lowering/calls/generic-fn-bindings.ts bindingRestFnNodeOf). A function VALUE
- * with a rest convention keeps its named refusal.
+ * the rest array (lowering/calls/generic-fn-bindings.ts bindingRestFnNodeOf). Taken as a
+ * VALUE (GH #725) it keeps its typed rest: a call through the value packs
+ * the same way, and the `.length` read and an export work as in Node.
  *
  * Every row equals Node (spawned at test time), on the wasm lane and, in
  * the second describe, on the wasm-native lane, or is refused by name
@@ -41,7 +42,7 @@ interface Row {
   uncaught?: { exit: number; contains: string };
 }
 
-const VALUE_REFUSAL = "functions with rest parameters as values";
+const OMITTED_REFUSAL = "slot whose parameter 2 may be omitted";
 
 const ROWS: Row[] = [
   {
@@ -79,23 +80,21 @@ console.log(tag("spread", 1, ...more, 2));
 console.log(n);`,
   },
   {
-    id: "RA-03 a rest arrow taken as a value keeps the named refusal",
+    id: "RA-03 a rest arrow taken as a value and called through it (GH #725)",
     src: `const count = (...xs: string[]) => xs.length;
 const alias = count;
 console.log(alias("a", "b"));`,
-    refusedMsg: VALUE_REFUSAL,
   },
   {
-    id: "RA-04 a rest arrow whose length is read keeps the named refusal (the read takes it as a value)",
+    id: "RA-04 a rest arrow whose length is read through a Function value (the length counts the leading parameter only, GH #725)",
     src: `const count = (first: string, ...xs: string[]) => xs.length;
-console.log(count("a"), count.length);`,
-    refusedMsg: VALUE_REFUSAL,
+const asFn: Function = count;
+console.log(count("a"), count("a", "b", "c"), asFn.length);`,
   },
   {
-    id: "RA-05 an exported rest arrow keeps the named refusal (another module can take it as a value)",
+    id: "RA-05 an exported rest arrow (another module can take it as a value, GH #725)",
     src: `export const count = (...xs: string[]) => xs.length;
 console.log(count("a", "b"));`,
-    refusedMsg: VALUE_REFUSAL,
   },
   {
     id: "RA-06 an early call of a rest arrow throws Node's TDZ ReferenceError: from a function declaration, a const-arrow caller, a class method and an escaping callback, then runs once the binding is initialized",
@@ -132,6 +131,135 @@ console.log("never");`,
 try { console.log(early()); } catch (e) { console.log("threw", (e as Error).name, (e as Error).message); }
 const id = <T,>(x: T): T => x;
 console.log(early(), id("s"));`,
+  },
+  {
+    id: "RA-09 a rest arrow returned, stored and called from dynamic code with zero, one and many arguments (GH #725)",
+    src: `const mk = (k: number) => (...xs: number[]): number => xs.reduce((s, x) => s + x, k);
+const G = globalThis as any;
+G.sum = mk(1);
+const held: any = mk(10);
+const pair = [2, 3];
+const typed = mk(100);
+console.log(mk(1)(2, 3), G.sum(), G.sum(4), G.sum(4, 5, 6), typed(4, ...pair), held(1, 2), held.length);`,
+  },
+  {
+    id: "RA-10 a fixed-arity function into a rest-typed slot refuses by name (the slot's callers pass any number of arguments)",
+    src: `const pairSum = (a: number, b: number): number => a + b;
+const asRest: (...xs: number[]) => number = pairSum;
+console.log(asRest(1, 2));`,
+    refusedMsg: "'(number, number) => number' values where '(...number[]) => number' is expected",
+  },
+  {
+    id: "RA-11 a rest parameter whose elements do not compile refuses by name",
+    src: `const countMaps = (...ms: Map<string, number>[]): number => ms.length;
+const stored = countMaps;
+console.log(stored(new Map()));`,
+    refusedMsg: "has type 'Map<string, number>[]', which has no compiled calling convention",
+  },
+  {
+    id: "RA-12 a typed-rest callback cast past what a builtin passes refuses by name",
+    src: `const tag = (...xs: string[]): string => xs.join("|");
+console.log([1, 2].map(tag as unknown as (v: number) => string).join(","));`,
+    refusedMsg: "callbacks with a typed rest parameter whose elements cannot take every argument the builtin passes",
+  },
+  {
+    id: "RA-13 a rest of typed composite elements called from the global object refuses by name (each call would copy the caller's objects, S115)",
+    src: `const pts = (...ps: number[][]): number => ps.length;
+(globalThis as any).pts = pts;
+console.log((globalThis as any).pts([1], [2]));`,
+    refusedMsg: "with a rest parameter 'ps' of typed 'number[]' elements",
+  },
+  {
+    id: "RA-14 a rest of typed composite elements boxed into an any, whose elements the program writes, refuses by name (S125)",
+    src: `const pts = (...ps: number[][]): number => { ps[0]!.push(1); return ps.length; };
+const box: any = pts;
+const a = [1];
+console.log(box(a), a.length);`,
+    refusedMsg: "its rest parameter 'ps' with elements typed 'number[]'",
+  },  // GH #725 review: a func-typed slot passes `undefined` for an omitted
+  // optional argument, which a rest array cannot tell from an explicit
+  // `undefined` (Node's rest length differs), so a typed rest refuses any
+  // slot whose packed parameter may be omitted.
+  {
+    id: "RA-15 a typed rest in a slot with one optional parameter refuses by name: a binding and an argument (Node packs only the arguments passed)",
+    src: `type Cb = (msg: string, extra?: string) => void;
+const log = (...parts: (string | undefined)[]): void => console.log(parts.length, parts.join("/"));
+const cb: Cb = log;
+cb("hi");
+function useCb(f: Cb) { f("from-useCb"); }
+useCb(log);`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-16 a typed rest in a slot with two optional parameters refuses by name",
+    src: `type Cb2 = (a: string, b?: string, c?: string) => void;
+const log = (...parts: (string | undefined)[]): void => console.log(parts.length);
+const two: Cb2 = log;
+two("x");`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-17 a typed rest in a slot typed from a function with a default parameter refuses by name",
+    src: `function withDef(a: string, b: number = 1): void { console.log(a, b); }
+withDef("w");
+const count = (...xs: (string | number | undefined)[]): void => console.log(xs.length);
+const d: typeof withDef = count;
+d("q");`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-18 a leading parameter and a rest of a union with undefined, in a slot whose second parameter is optional, refuses by name",
+    src: `type HOpt = (a: string, b?: number) => string;
+function uRest(a: string, ...xs: (number | undefined)[]): string { return a + xs.length; }
+const ho: HOpt = uRest;
+console.log(ho("o"), ho("o", undefined));`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-19 a typed rest stored in a record field, a class field and a Map whose slot has an optional parameter refuses by name",
+    src: `type Cb = (msg: string, extra?: string) => void;
+const log = (...parts: (string | undefined)[]): void => console.log(parts.length);
+const rec: { f: Cb } = { f: log };
+rec.f("r");
+class H { f: Cb; constructor(f: Cb) { this.f = f; } }
+new H(log).f("c");
+const m = new Map<string, Cb>();
+m.set("k", log);
+m.get("k")!("m");`,
+    refusedMsg: OMITTED_REFUSAL,
+  },
+  {
+    id: "RA-20 omitted versus explicit undefined through the value itself and from dynamic code; slots whose packed parameters are all required; builtin callbacks (forEach, map, filter, some, every, sort, find) over elements that may be undefined; a record field, a class field and a Record entry",
+    src: `const log = (...parts: (string | undefined)[]): string => parts.length + ":" + parts.join("/");
+console.log(log("hi"), log("hi", undefined), log());
+const lv = log;
+console.log(lv("hi"), lv("hi", undefined), lv(undefined, undefined, "z"));
+const sh = (...xs: (number | string)[]): string => xs.length + ":" + xs.join("/");
+const sa: any = sh;
+console.log(sa(1), sa(1, undefined), sa());
+type Two = (a: string, b: string) => string;
+const t2: Two = log;
+console.log(t2("p", "q"));
+function uRest(a: string, ...xs: (number | undefined)[]): string { return a + xs.length + "[" + xs.join(",") + "]"; }
+type H2 = (a: string, b: number, c: number) => string;
+const h2: H2 = uRest;
+console.log(h2("o", 1, 2));
+const words: (string | undefined)[] = ["a", undefined, "c"];
+const seen: string[] = [];
+words.forEach((...xs: (string | undefined | number | (string | undefined)[])[]) => { seen.push(String(xs.length) + (xs[0] === undefined ? "u" : "s")); });
+console.log(seen.join(","));
+console.log(words.map((...xs: unknown[]) => xs.length).join());
+console.log([1, 2, 3].map((...xs: (number | number[])[]) => xs.length + "@" + String(xs[1])).join());
+console.log([1, 2, 3].filter((...xs: (number | number[])[]) => xs.length === 3 && xs[1] !== 1).join());
+console.log([1, 2, 3].some((...xs: (number | number[])[]) => xs.length !== 3), [1, 2].every((...xs: (number | number[])[]) => xs.length === 3));
+console.log([3, 1, 2].sort((...xs: number[]) => xs.length === 2 ? xs[0]! - xs[1]! : 99).join());
+console.log([1, 2, 3].find((...xs: (number | number[])[]) => xs.length === 3 && xs[0] === 2));
+const r: { f: Two } = { f: log };
+console.log(r.f("r1", "r2"));
+class Holder { cb: H2; constructor(cb: H2) { this.cb = cb; } run(): string { return this.cb("k", 7, 8); } }
+console.log(new Holder(uRest).run());
+const recs: Record<string, Two> = { a: log };
+console.log(recs["a"]!("x", "y"));`,
   },
 ];
 

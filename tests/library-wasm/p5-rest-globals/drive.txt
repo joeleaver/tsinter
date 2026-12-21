@@ -1,0 +1,6 @@
+# rest-parameter functions made by a factory, installed on the global object, called with zero, one and many arguments (GH #725)
+call talk f64:0
+call talk f64:1
+call talk f64:4
+call sum f64:0 -> f64
+call sum f64:4 -> f64

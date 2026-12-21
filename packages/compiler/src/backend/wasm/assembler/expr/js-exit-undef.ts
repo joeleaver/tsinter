@@ -278,6 +278,13 @@ export const exprJsExitUndefPart = {
         }
         code.refCast(vt.typeIndex);
         code.else_();
+        if (e.orNull === true) {
+          // A test, not a check: anything else is the slot's null.
+          code.refNull(vt.typeIndex);
+          this.close();
+          this.releaseScratch(dynRef, d);
+          return;
+        }
         // Unit U (SEMANTICS.md S119): the typed slot holds undefined.
         code.localGet(d);
         code.structGet(this.dyn.dynT(), DYN_KIND);

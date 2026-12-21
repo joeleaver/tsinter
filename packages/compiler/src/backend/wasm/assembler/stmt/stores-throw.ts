@@ -220,7 +220,7 @@ export const stmtStoresThrowPart = {
           // A shared helper's fence: the line it names is its caller's
           // (IR runtimeFence.line).
           const line = s.line;
-          this.emitFenceFatalAt(s.message, s.code, s.loc.file, () => this.walkExpr(line));
+          this.emitFenceFatalAt(s.parts ?? [s.message], s.code, s.loc.file, () => this.walkExpr(line), (held) => this.walkExpr(held as WExpr));
           return;
         }
         this.emitFenceFatalLit(s.message);

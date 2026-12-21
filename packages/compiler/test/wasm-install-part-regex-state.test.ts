@@ -10,6 +10,7 @@ import { reStateViewsPart } from "../src/backend/wasm/regex-stateb/views.js";
 import { reStateMatchPart } from "../src/backend/wasm/regex-stateb/match.js";
 import { reStateReplacePart } from "../src/backend/wasm/regex-stateb/replace.js";
 import { reStateSplitPart } from "../src/backend/wasm/regex-stateb/split.js";
+import { reStateGroupsPart } from "../src/backend/wasm/regex-stateb/groups.js";
 
 describe("the RegexStateBuilder's parts", () => {
   const reStateParts: [string, object][] = [
@@ -18,6 +19,7 @@ describe("the RegexStateBuilder's parts", () => {
     ["reStateMatchPart", reStateMatchPart],
     ["reStateReplacePart", reStateReplacePart],
     ["reStateSplitPart", reStateSplitPart],
+    ["reStateGroupsPart", reStateGroupsPart],
   ];
 
   test("the parts listed here are exactly the parts regex-state.ts installs", () => {

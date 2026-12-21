@@ -31,6 +31,7 @@ import {
 } from "../island-views/exits.js";
 import { exitIsFresh } from "../island-views/freshness.js";
 import { viewOf } from "../island-views/view-of.js";
+import { matchCrossing, mayHoldRow } from "../regex/match-crossing.js";
 import { exitFromArm, noteDynArmExit } from "../dyn-arm-exits.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { islandFuncValueFence } from "../island/marshal-in.js";
@@ -38,6 +39,7 @@ import { classUnionInto } from "../lower-class-unions.js";
 import { captureAssignValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
+import { intoNullSlot } from "../exprs/non-null.js";
 import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
@@ -49,7 +51,13 @@ import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
-    let e = this.coerceToExpected(expr, expected);
+    const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));
+    if (asserted !== null) return asserted;
+    // A match result or matchAll's iterator shared with dynamic code
+    // (GH #656, regex/match-crossing.ts): a printed one does not count.
+    let e = (expected.kind === "jsval" || expected.kind === "dyn") && ts.isExpression(node)
+      ? matchCrossing(this, node, expr, () => this.coerceToExpected(expr, expected))
+      : this.coerceToExpected(expr, expected);
     // Unit H (SEMANTICS.md S115): an island value leaving into typed
     // storage is a COPY — allowed only when the value is FRESH (built right
     // here, held by nothing else); everything else refuses by name.
@@ -333,6 +341,12 @@ export const lwExpectingPart = {
     // edge coerceToExpected converts (dyn slots accept engine values).
     if (value.type.kind === "jsval") {
       return { kind: "dynFromJsval", value, type: DYN, loc: value.loc };
+    }
+    // GH #656: in matchRows mode a value that may hold a match row (with
+    // its named members) or a drain (the iterator) enters as its view
+    // (regex/match-crossing.ts); the copy has no named members.
+    if (this.matchRows && this.sharedDynamic && this.copiesOnCrossing(value.type) && mayHoldRow(this, value.type, new Set())) {
+      return { kind: "dynFromJsval", value: this.jsvalLiftExpr(value, value.loc), type: DYN, loc: value.loc };
     }
     if (this.dynConvertible(value.type)) return { kind: "dynFrom", value, type: DYN, loc: value.loc };
     // One world: a class instance (or a union carrying some) enters as its

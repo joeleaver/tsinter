@@ -66,7 +66,9 @@ JavaScript produces it — match Node"): RETIRED on the wasm and wasm-native
 lanes.** There an index naming no element (past the end, negative,
 fractional, NaN) reads the element kind's `undefined`, and a write past the
 end grows the array, leaving holes (S119 says how they are stored and which
-observers fence). The typed-array/Buffer amendment below is unchanged on
+observers fence). A write at a negative, fractional or too-large index
+(Node stores a named property, or past 2^31 - 2 an element, there) stops by S122's named fence since
+GH #726; it was a bare trap. The typed-array/Buffer amendment below is unchanged on
 every lane (a typed array element is still an unboxed number). The c and
 llvm lanes kept the plain-array stance below until they were deleted at N4,
 so it holds on no lane now; it stays here as history, because the
@@ -8022,7 +8024,7 @@ them: an element, `length` or `raw` is read-only, any other key cannot be added,
 `pop` throw. The same guard covers every write path: TypeScript code holding the array as `any` (or
 `any[]`, or in a typed binding that took S125's dynamic arm, which shares the object) and writing an
 element by a number, a variable or a string index, past the end or `length` (a compound `+=` or
-`++` on an `any` element still refuses at compile time, as everywhere), and `Object.assign` onto
+`++` on an `any` element writes through the same guard since GH #726), and `Object.assign` onto
 either array, which throws on the first key it copies as Node's [[Set]] does: the source's string
 keys come first, then its symbol keys, so a source holding only symbol keys throws naming the first
 one (`Cannot add property Symbol(s), object is not extensible`). A source with no own enumerable key
@@ -9786,8 +9788,30 @@ its own fix — the row has no slot for the properties, so the fix is a
 representation question (the companions are per binding, not per
 value).
 
+*GH #656 amendment (narrows (c)).* A program that makes a match and holds
+any dynamic value at all (some value of the program is `any`, `unknown`,
+a caught exception or another dynamic value, other than a value only
+handed to `console.log`, `util.inspect` or `util.format`:
+`frontend/lowering/regex/match-crossing.ts`) gives every match row its
+own `index`, `input` and `groups` from the moment it is made (the
+array-extras table, `frontend/lowering/regex/match-extras.ts`), and every
+`matchAll()` result is Node's one-shot RegExp String Iterator wherever
+dynamic code meets it, typed walks sharing its position
+(`match-iterator.ts`). No path a match takes to dynamic code (a member of
+a literal, an array element, a spread, a return, a field) is looked for:
+the match carries its members on every path. There, dynamic code sees
+Node's match arrays, and printing one, typed or dynamic, is Node's. A
+program with no dynamic value has no dynamic code for a match to reach;
+it keeps (c), and its size. Where the iterator cannot be shared, it
+stops by name: printing it, `String()` of it, a property added to it,
+`next()` called on another object, and a dynamic walk after a typed walk
+that may have stopped part way (a for-of left by `return`, `throw` or
+`break` out of an enclosing loop, or a typed array destructuring of it).
+
 **Tested by:** (a) the companion reads are exercised by corpus 2795 and
-the regex state fuzz; the global-match throw and (b)'s
+the regex state fuzz; the GH #656 amendment by corpus 3272 and 3273 and
+packages/compiler/test/wasm-matchall-dynamic.test.ts;
+the global-match throw and (b)'s
 throw were measured by hand on wasm, c and llvm (the crossing:
 `const re = /a/g; re.lastIndex = 3; f(re)` with an untyped JS `f` —
 Node 3, every lane the named Error). (c) is measured, not pinned (a
@@ -11157,7 +11181,14 @@ own error path where Node runs on:
   undefined (`null is not representable in a '…' slot`, `a 'number' value
   is not representable in the target union`: a plain slot has no null, and
   a lying cast's value has no arm; `!` and `as` let undefined through on
-  the wasm and wasm-native lanes, S119, and `e!.m` / `e![0]` throw Node's
+  the wasm and wasm-native lanes, S119; `x!` lets null through too, into a
+  slot whose type is a union with a null member (an argument, a variable, a
+  field, an element, a return, the other side of `===`), and stops in every
+  other use: a plain, `unknown` or `any` slot, `console.log(x!)`,
+  `JSON.stringify(x!)`, a condition, `!`, `??`, `||`, an arm of a
+  conditional whose arms are all of the plain type. A read the checker
+  narrowed by the store stops too, as a narrowed value holding another
+  member, below: `y = x!; console.log(y)`. `e!.m` / `e![0]` throw Node's
   `Cannot read properties of null (reading 'm')` themselves), an
   empty-array reshape whose source is not empty, and a call through a function-typed slot the checker
   admitted but this build cannot lower (`… the call has no exact lowering`);
@@ -11282,6 +11313,16 @@ own error path where Node runs on:
   dyn tree cannot store a member on) — `Cannot create property '<k>' on
   <kind> (the checked-dynamic tree has no member slot for it — SEMANTICS.md
   S016)`;
+- a plain array's element write (`number[]`, `string[]` and the like;
+  plain, compound or `++`) at an index that is negative, fractional or
+  above 2^31 - 2 (GH #726), where Node stores a named property (or, up to
+  2^32 - 2, an element) the array's typed storage cannot hold — `an array
+  element write at index <i> (negative, fractional or past this compiler's
+  array limit of 2^31 - 2; Node accepts it, as a named property or an
+  element — SEMANTICS.md S122)`. It was a bare trap. A valid index
+  pays one combined compare, the same check the bare trap made. Typed
+  arrays (Float64Array and the rest) are not fenced: their out-of-range
+  writes still trap bare under S003;
 
 Where one of these coincides with a throw Node makes at that same point, it
 is Node's error instead: a keyed write on `undefined`/`null` ("Cannot set
@@ -11501,8 +11542,30 @@ pushes onto the array its function adapter copies on every call (a caller
 holding an earlier copy would not see the push; the refusal is pinned in the
 test file below).
 
-Spreads, `Object.assign` and `structuredClone` copy in JavaScript too and
-are not affected. **Rationale:** sharing needs one representation for both
+This pass judges the copies it makes. Other places build a record anew
+where JavaScript hands over an object it has, and nothing here judges
+them: a class value in a record slot (`const r: { x: number } = C`) is a
+record built of the class's statics (GH #670), so `r === C` and a write to
+either side can give a wrong answer; `process.env`, `match.groups` and an
+argument passed through an EventEmitter's `emit` come out as a new record
+each time (GH #706).
+
+So `===` between two different union types compares a record arm
+only when every source of that record type in the program is on a closed
+list of nodes known to hand over the reference
+(frontend/lowering/across-records.ts): reads and writes of locals, fields,
+array, Map and Set elements, calls of the program's own functions, the
+program's own object literals, and a few more. Anything else that could
+produce such a record (a node, method or statement not on the list, a
+record literal the compiler made, a dynamic value checked into a type that
+holds it, a function only the runtime can call with one) refuses that
+comparison by name (SC1090). The refusal for the three sources above goes
+away with GH #706.
+
+The width pass leaves spreads, `Object.assign` and `structuredClone`
+alone: they copy in JavaScript too. (A comparison across unions still
+refuses a `structuredClone`, or an `Object.assign` with a fresh target,
+as a source off the list.) **Rationale:** sharing needs one representation for both
 types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed
@@ -12275,7 +12338,9 @@ cover three more callees:
   is on the arm. An index, a numeric string, `length` and an index past
   the end read as in Node. A key naming an array method (`"map"`) traps, as
   the island view's keyed read already did. Compound assignment, `++`,
-  `in` and `delete` with such a key stop by name. Each instance runs the
+  `in` and `delete` with such a key stop by name (since GH #726 compound
+  assignment and `++` reach the element write, whose key on the arm
+  refuses as the plain write `a[f.comp] = v` does). Each instance runs the
   same source as the typed original, so the program cannot tell them
   apart. Callees outside these shapes keep S125's copy refusal by name.
   **Tested by:** U2F-BIND-01, U2F-GEN-01, U2F-LOCAL-01, U2F-KEY-01,

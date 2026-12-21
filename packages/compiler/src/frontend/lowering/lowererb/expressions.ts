@@ -62,6 +62,7 @@ import { caughtRead, caughtLocalOf, caughtToString } from "../exprs/caught.js";
 import { lowerInstanceOf } from "../exprs/instanceof.js";
 import { markBufferCall } from "../bytes-view-mark.js";
 import { tagLowererBug } from "../lower-errors.js";
+import { typedMatchWalk } from "../regex/match-walks.js";
 import { fenceProtoMethodRead } from "../proto-literal/reads.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -75,7 +76,8 @@ export const lwExpressionsPart = {
     const held = takeHeldProbe(this, expr);
     if (held !== undefined) return held;
     try {
-      return this.lowerExprUntagged(expr);
+      // GH #656: a typed walk of what may be matchAll()'s iterator.
+      return typedMatchWalk(this, expr, this.lowerExprUntagged(expr));
     } catch (err) {
       throw tagLowererBug(err, expr);
     }

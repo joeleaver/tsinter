@@ -18,6 +18,7 @@ import { isRequireMainFilename } from "../exprs/module-reads.js";
 import { lowerReplaceCall } from "../regex/replace.js";
 import { locOf } from "../../program.js";
 import { own } from "../own.js";
+import { withMatchExtras } from "../regex/match-extras.js";
 
 /** Regex method calls, both directions: `re.test(s)` on a regex receiver,
    * and `s.replace(re, tpl)` / `s.replaceAll(re, tpl)` / `s.split(re)` on a
@@ -71,9 +72,9 @@ import { own } from "../own.js";
       const subject = L.lowerExprExpecting(call.arguments[0]!, STRING);
       const resultT: IrType = { kind: "union", unionId: L.unions.intern([arrayOf(STRING), { kind: "nullT" }]) };
       if (companion) {
-        return undefTextSubject(L, re, subject, loc, (r, s) => ({ kind: "regexIntrinsic", method: "execInto", receiver: r, args: [companion.subject(s), companion.pos()], type: resultT, loc }));
+        return undefTextSubject(L, re, subject, loc, (r, s) => withMatchExtras(L, { kind: "regexIntrinsic", method: "execInto", receiver: r, args: [companion.subject(s), companion.pos()], type: resultT, loc }));
       }
-      return undefTextSubject(L, re, subject, loc, (r, s) => ({ kind: "regexIntrinsic", method: "exec", receiver: r, args: [s], type: resultT, loc }));
+      return undefTextSubject(L, re, subject, loc, (r, s) => withMatchExtras(L, { kind: "regexIntrinsic", method: "exec", receiver: r, args: [s], type: resultT, loc }));
     }
     // `s.match(re)` for non-g/y regexes: Node's exec-shaped result reduced
     // to the honest slice — the `string[] | null` union holding
@@ -118,9 +119,9 @@ import { own } from "../own.js";
       const mapped = L.mapTypeOf(L.typeOf(call));
       const resultT: IrType = mapped && typeEquals(mapped, exactT) ? mapped : exactT;
       if (companion) {
-        return { kind: "regexIntrinsic", method: "matchInto", receiver: companion.subject(receiver), args: [re, companion.pos()], type: resultT, loc };
+        return withMatchExtras(L, { kind: "regexIntrinsic", method: "matchInto", receiver: companion.subject(receiver), args: [re, companion.pos()], type: resultT, loc });
       }
-      return { kind: "regexIntrinsic", method: "match", receiver, args: [re], type: resultT, loc };
+      return withMatchExtras(L, { kind: "regexIntrinsic", method: "match", receiver, args: [re], type: resultT, loc });
     }
     // `s.matchAll(re)` — the every-match iterator drained EAGERLY into a
     // string[][] (one honest match slice per row — match's rule). Lazy vs
@@ -137,14 +138,14 @@ import { own } from "../own.js";
       if (call.arguments.length !== 1) return null;
       const receiver = lowerReceiver();
       const re = L.lowerExpr(arg0);
-      return {
+      return withMatchExtras(L, {
         kind: "regexIntrinsic",
         method: "matchAll",
         receiver,
         args: [re],
         type: arrayOf(arrayOf(STRING)),
         loc,
-      };
+      });
     }
     // `s.search(re)` — the first match's UTF-16 index, or -1. No g/y fence
     // (unlike test/match): Symbol.search neither reads nor writes lastIndex

@@ -156,44 +156,31 @@ describe("board #85 F1: chained (depth-2/3) arity-drop identity, every loop arm"
   });
 });
 
-/* ── group 5: rest-fence coverage (rev-85's flagged gap) ─────────────── *
- * pureArityDrop's `src.rest !== true && dst.rest !== true` guard reads
- * defensively, but MEASURED (not assumed): a rest-carrying function used
- * as a VALUE on the SOURCE side refuses at admitFunctionValue
- * (fn-value-arity.ts, SC1090, "functions with rest parameters as values")
- * — fires on the function's OWN shape, independent of any destination
- * type. A rest-carrying func TYPE on the DESTINATION side refuses at
- * the type-mapping layer (SC2009, "its rest parameter ... has no
- * compiled calling convention yet") the moment it's used as a value
- * binding's type at all — independent of what's being assigned. BOTH
- * fire strictly BEFORE coerceToExpected or widthLiftPlan ever consult
- * pureArityDrop/funcCoerceAdapter. These two pins lock
- * in that upstream fencing so a future change to either upstream check
- * can't silently make pureArityDrop's own rest guard the only thing
- * standing between a rest-shaped pair and a miscompile — mutation-
- * checked (see FINDINGS.txt): removing pureArityDrop's rest checks
- * leaves BOTH these pins passing unchanged, confirming the guard is
- * currently redundant-but-correct, not load-bearing dead code masking a
- * live path. */
-describe("board #85: rest-param shapes refuse identically regardless of pureArityDrop's own rest guard", () => {
-  test("rest-carrying SOURCE used as a value refuses SC1090, base-identical", async () => {
-    const entry = join(scratch, "rest-src.ts");
-    await writeFile(
-      entry,
+/* ── group 5: rest-carrying shapes (rev-85's flagged gap) ────────────── *
+ * pureArityDrop's `src.rest !== true && dst.rest !== true` guard keeps
+ * every rest-carrying pair off the arity-drop path. Since GH #725 a
+ * typed-rest function is a value: on the SOURCE side, into a fixed-arity
+ * slot, it goes through the rest-pack adapter (rest-pack-adapter.ts),
+ * which packs the slot's surplus parameters into the rest array, as Node's
+ * call would. A fixed-arity function into a rest-carrying DESTINATION type
+ * refuses by name: the slot's callers pass any number of arguments. */
+describe("board #85: rest-param shapes never take the arity-drop path", () => {
+  test("rest-carrying SOURCE into a fixed-arity slot packs its surplus, as in Node", async () => {
+    const bin = await buildWasm(
+      "rest-src.ts",
       `
 type Handler = (a: string, b: number, c: number) => void;
-function withRest(a: string, ...nums: number[]): void { console.log(a, nums.length); }
+function withRest(a: string, ...nums: number[]): void { console.log(a, nums.length, nums.join("+")); }
 const h: Handler = withRest;
 h("x", 1, 2);
 `,
     );
-    const outPath = join(scratch, "rest-src");
-    const res = await compile(entry, { outPath, outDir: scratch, backend: "wasm" });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.diagnostics[0]?.code).toBe("SC1090");
+    const run = await runWasm(bin);
+    expect(run.stdout).toBe("x 2 1+2\n");
+    expect(run.exitCode).toBe(0);
   });
 
-  test("rest-carrying DESTINATION type refuses SC2009, base-identical", async () => {
+  test("fixed-arity SOURCE into a rest-carrying DESTINATION type refuses SC1090 by name", async () => {
     const entry = join(scratch, "rest-dst.ts");
     await writeFile(
       entry,
@@ -207,7 +194,10 @@ h("x", 1, 2, 3);
     const outPath = join(scratch, "rest-dst");
     const res = await compile(entry, { outPath, outDir: scratch, backend: "wasm" });
     expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.diagnostics[0]?.code).toBe("SC2009");
+    if (!res.ok) {
+      expect(res.diagnostics[0]?.code).toBe("SC1090");
+      expect(res.diagnostics[0]?.message).toContain("values where '(string, ...number[]) => void' is expected");
+    }
   });
 });
 

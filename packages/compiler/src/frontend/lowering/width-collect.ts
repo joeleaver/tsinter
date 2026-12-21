@@ -260,6 +260,16 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       }
       break;
     }
+    case "unionEq":
+      // Two unions compared arm by arm (exprs/union-equality.ts): a copy
+      // under any arm of either would answer false for JavaScript's one object.
+      if (r["across"] === true) {
+        const { unionId } = r as { unionId: string };
+        cx.identity.add(tkey({ kind: "union", unionId }));
+        for (const a of cx.L.unions.get(unionId)?.arms ?? []) cx.identity.add(tkey(a));
+        kids = ["left", "right"];
+      }
+      break;
     case "typedIntegrity":
     case "typedLevel":
     case "typedDefined":
