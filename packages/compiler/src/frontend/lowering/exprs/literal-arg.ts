@@ -11,7 +11,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
+import { BOOL, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { constantValueOf, constDecl, elseStop, keyIs, lowerKeyValue, symbolOf } from "./literal-key.js";
 import { droppableStatic } from "./operands.js";
 
@@ -69,14 +69,27 @@ export interface ArgGuard {
 }
 
 /** The guard of the argument `node` whose type names `accepted[0]`, or
- * null where the text proves it (the site keeps its code, and its bytes).
- * `accepted` is every value the site lowers as it lowers the literal (an
- * alias the runtime treats the same, say), so that only a value whose
- * answer would differ stops: "<what> whose value is not '<accepted[0]>'". */
-export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]], what: string): ArgGuard | null {
-  if (constantValueOf(L, node) === accepted[0]) return null;
+ * null where the text proves it holds an accepted value (the site keeps
+ * its code, and its bytes). `accepted` is every value the site lowers as
+ * it lowers the literal (an alias the runtime treats the same, say), so
+ * that only a value whose answer would differ stops: "<what> whose value
+ * is not '<accepted[0]>'". `set` names every accepted value in the text
+ * instead ("… is not 'a', 'b' or 'c'"): an argument typed as a union of
+ * them, whose value the site passes on to a runtime that trusts the type.
+ * A boolean is compared as itself (`false`, unquoted in the text) and
+ * proven by provenBoolean. */
+export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]] | readonly [boolean], what: string, set = false): ArgGuard | null {
+  const first = accepted[0];
   const loc = locOf(node);
-  const raw = lowerKeyValue(L, node);
+  let raw: IrExpr;
+  if (typeof first === "boolean") {
+    if (provenBoolean(L, node, first)) return null;
+    raw = L.lowerExprExpecting(node, BOOL);
+  } else {
+    const c = constantValueOf(L, node);
+    if (c !== null && (accepted as readonly (string | number)[]).includes(c)) return null;
+    raw = lowerKeyValue(L, node);
+  }
   const bind: IrStmt[] = [];
   let value = raw;
   if (!droppableStatic(raw)) {
@@ -84,10 +97,16 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
     bind.push({ kind: "varDecl", localId: t.id, init: raw, loc });
     value = { kind: "varRef", localId: t.id, type: raw.type, loc };
   }
+  const is = (a: string | number | boolean): IrExpr =>
+    typeof a !== "boolean" ? keyIs(value, String(a), loc) : a ? value : { kind: "unary", op: "!", operand: value, type: BOOL, loc };
   const cond = accepted.slice(1).reduce<IrExpr>(
-    (left, a) => ({ kind: "logical", op: "||", left, right: keyIs(value, String(a), loc), type: left.type, loc }),
-    keyIs(value, String(accepted[0]), loc),
+    (left, a) => ({ kind: "logical", op: "||", left, right: is(a), type: BOOL, loc }),
+    is(first),
   );
-  const stop = elseStop(L, cond, `${what} whose value is not '${accepted[0]}'`, loc, ARG_S162);
+  const spell = (a: string | number | boolean): string => (typeof a === "boolean" ? String(a) : `'${a}'`);
+  const named = set && accepted.length > 1
+    ? `${accepted.slice(0, -1).map(spell).join(", ")} or ${spell(accepted[accepted.length - 1]!)}`
+    : spell(first);
+  const stop = elseStop(L, cond, `${what} whose value is not ${named}`, loc, ARG_S162);
   return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }] };
 }

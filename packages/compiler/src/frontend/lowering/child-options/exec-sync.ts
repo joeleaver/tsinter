@@ -260,15 +260,25 @@ function execSyncValueHelper(L: Lowerer, shell: boolean, discarded: boolean, opt
   return name;
 }
 
+/** Is the call a statement whose result is dropped (in parentheses)? */
+function resultDiscarded(expr: ts.CallExpression): boolean {
+  let at: ts.Node = expr;
+  while (at.parent !== undefined && ts.isParenthesizedExpression(at.parent)) at = at.parent;
+  return at.parent !== undefined && ts.isExpressionStatement(at.parent);
+}
+
+/** Can the reader type this call's result: a string (the utf8 encoding),
+ * or a statement that drops it? */
+export function execSyncValueTakes(L: Lowerer, expr: ts.CallExpression): boolean {
+  return L.mapTypeOf(L.typeOf(expr))?.kind === "string" || resultDiscarded(expr);
+}
+
 /** execSync/execFileSync(…, <options value>) → the interned reader's call.
  * The result must be typed as a string (the utf8 encoding), unless the
  * call is a statement whose result is dropped. */
 export function execSyncValueCall(L: Lowerer, expr: ts.CallExpression, file: IrExpr, argv: IrExpr, shell: boolean, opts: IrExpr, blame: ts.Node, loc: SrcLoc): IrExpr {
-  const resT = L.mapTypeOf(L.typeOf(expr));
-  let at: ts.Node = expr;
-  while (at.parent !== undefined && ts.isParenthesizedExpression(at.parent)) at = at.parent;
-  const discarded = at.parent !== undefined && ts.isExpressionStatement(at.parent);
-  if (resT?.kind !== "string" && !discarded) {
+  const discarded = resultDiscarded(expr);
+  if (!execSyncValueTakes(L, expr)) {
     L.noLowering(
       `${shell ? "execSync" : "execFileSync"} with an options value whose result is not typed as a string (without a utf8 encoding, Node returns a Buffer)`,
       expr,

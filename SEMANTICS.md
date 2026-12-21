@@ -15354,6 +15354,28 @@ really differs from the literal and the tier cannot give Node's answer:
    beside a dynamic family therefore registers where that family's
    `emit('error')` looks, also beside a family a computed name makes
    dynamic, where develop answered `Uncaught Error`.
+   The `node:child_process` options (`spawn`, `spawnSync`, `execSync`,
+   `execFileSync`, `execFile` and its promisified form): an object
+   literal whose `stdio` (whole, or an entry), `encoding`, `killSignal`
+   or `execFileSync`'s `shell` is unproven goes to the run-time options
+   reader the site already has for a non-literal options value
+   (`child-options/`), which reads the held value as Node does and
+   stops a value it cannot take with its own named fence (SC2020,
+   S122), wherever that reader handles every member the literal has.
+   Elsewhere (a conditional spread, an encoding-less `execSync` result
+   used as a `Buffer`, a slot typed `"pipe"` that a later read pipes)
+   every option is evaluated in source order and the program stops by
+   name before the child runs (texts "a spawnSync stdio", "a spawnSync
+   stdio entry", "a spawnSync encoding", "a spawnSync killSignal",
+   "a spawn stdio", "a spawn stdio entry", "an execSync stdio", "an
+   execSync encoding", "an execFileSync shell", "a promisified execFile
+   encoding" and the like); an encoding holding either spelling of the
+   one it is typed as (`utf8`/`utf-8`) runs. A `spawnSync` stdio typed
+   as a union of `"pipe" | "ignore" | "inherit"` holding another string
+   now stops by name ("…whose value is not 'pipe', 'ignore' or
+   'inherit'"), where develop silently picked a mode by the string's
+   length and first character (`"peep"` piped; Node throws
+   `ERR_INVALID_ARG_VALUE`).
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15390,7 +15412,15 @@ each also beside a computed-name family, `this` in a method,
 place caught at lowering (`generic-shape-root`), a generic class's
 `this.listeners()` (`generic-this-listeners`), an unplaced `any`
 receiver keeping every candidate family static (`unplaced-any`), and
-proven names compiling to the literal's bytes).
+proven names compiling to the literal's bytes), and
+`packages/compiler/test/wasm-s162-child-process.test.ts` (GH #722 part
+3: held `stdio`, slot and `killSignal` values read by the run-time
+readers matching Node; the stops above with their evaluation order,
+including a union-typed `spawnSync` stdio, a conditional spread, an
+encoding-less `.toString()` and the readers' own fences; proven
+spellings, `const`s, casts and parentheses compiling to the literal's
+bytes, a `let` not; run on wasm-native, built on wasm, whose test host
+runs no child, with the narrowing overlay off and on).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 

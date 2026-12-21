@@ -2,7 +2,7 @@
  * (spawned at test time), stops at the named fence after printing Node's
  * prefix, or refuses the build. */
 import { execFile, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +11,7 @@ import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
+const nodeTypes = join(import.meta.dirname, "../../../tests/fixtures/node-types/node_modules");
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-rows-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -29,6 +30,9 @@ export interface Row {
   tsconfig?: string;
   /** Other files written beside the entry (a tsconfig.json, a module), by name. */
   files?: Record<string, string>;
+  /** Typed by @types/node (the vendored copy in tests/fixtures/node-types,
+   * linked as the project's node_modules), as most real programs are. */
+  nodeTypes?: true;
   /** Ends at a run-time fence whose message matches, after printing
    * exactly `stdout` (a prefix of Node's). */
   fence?: { text: RegExp; stdout: string };
@@ -53,6 +57,7 @@ function write(row: Row, backend: string): string {
   writeFileSync(entry, row.src + "\n");
   if (row.tsconfig !== undefined) writeFileSync(join(dir, "tsconfig.json"), row.tsconfig + "\n");
   for (const [name, text] of Object.entries(row.files ?? {})) writeFileSync(join(dir, name), text);
+  if (row.nodeTypes === true && !existsSync(join(dir, "node_modules"))) symlinkSync(nodeTypes, join(dir, "node_modules"));
   return entry;
 }
 

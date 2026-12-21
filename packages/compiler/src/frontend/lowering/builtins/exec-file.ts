@@ -10,6 +10,9 @@ import { lowerOptionsValue } from "../child-options/shared.js";
 import { registerHttpClientFnBinding } from "../server/client-fn.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
+import { OptionGuards, hasSpread, literalMembersProven } from "./child-option-guards.js";
+import { execSyncValueTakes } from "../child-options/exec-sync.js";
+import { literalArgOf } from "../exprs/literal-arg.js";
 
 /** `const execFileAsync = promisify(execFile)` — the ONE lowered
    * util.promisify shape. Returns true (and registers the declared symbol
@@ -73,9 +76,14 @@ import { optionMember } from "./args.js";
         "the supported form is execFileAsync(file, args?, options?)",
       );
     }
-    const cmd = L.lowerExprExpecting(expr.arguments[0]!, STRING);
-    const argv = L.lowerChildArgsArg(expr.arguments[1], loc);
     const optsNode = expr.arguments[2];
+    // A literal beside the conditional env spread (which the reader cannot
+    // take) whose encoding or killSignal the text does not prove: checked
+    // before the call (S162 item 8).
+    const g = new OptionGuards(L, optsNode !== undefined && ts.isObjectLiteralExpression(optsNode) && hasSpread(optsNode) &&
+      !literalMembersProven(L, optsNode, ["encoding", "killSignal"]));
+    const cmd = g.hold(L.lowerExprExpecting(expr.arguments[0]!, STRING));
+    const argv = g.hold(L.lowerChildArgsArg(expr.arguments[1], loc));
 
     const bool = (v: boolean): IrExpr => ({ kind: "boolLit", value: v, type: BOOL, loc });
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
@@ -127,14 +135,14 @@ import { optionMember } from "./args.js";
             const cond = L.lowerCondition(cs.cond);
             const carried = envRec(true, L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer));
             const absent = envRec(false, emptyPairs());
-            env = {
+            env = g.hold({
               kind: "ternary",
               cond,
               then: cs.whenTrue ? carried : absent,
               else_: cs.whenTrue ? absent : carried,
               type: envRecT,
               loc,
-            };
+            });
             continue;
           }
           L.noLowering(
@@ -161,16 +169,17 @@ import { optionMember } from "./args.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" } (Node\'s own default here)',
               );
             }
+            g.guard(m.value, [t.value, t.value === "utf8" ? "utf-8" : "utf8"], "a promisified execFile encoding");
             break;
           }
           case "cwd":
-            cwd = L.lowerExprExpecting(m.value, STRING);
+            cwd = g.hold(L.lowerExprExpecting(m.value, STRING));
             break;
           case "env":
-            env = envRec(true, L.recordToEnvPairs(m.value));
+            env = g.hold(envRec(true, L.recordToEnvPairs(m.value)));
             break;
           case "timeout":
-            timeout = L.lowerExprExpecting(m.value, F64);
+            timeout = g.hold(L.lowerExprExpecting(m.value, F64));
             break;
           case "maxBuffer":
             L.lowerExpr(m.value); // accepted, not enforced (divergence 50)
@@ -187,6 +196,7 @@ import { optionMember } from "./args.js";
                 "only the SIGTERM default is implemented for the timeout kill",
               );
             }
+            g.guard(m.value, ["SIGTERM"], "a promisified execFile killSignal");
             break;
           }
           default:
@@ -198,16 +208,20 @@ import { optionMember } from "./args.js";
         }
       }
     }
-    return execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc);
+    return g.wrap(execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc));
   }
 
   /** The WasmGC lanes' choice for an execSync/execFileSync options
    * argument: the run-time path for a non-literal (the native lanes keep
-   * lowerExecSyncRuntimeOptions's one interned record), or a literal with
+   * lowerExecSyncRuntimeOptions's one interned record), a literal with
    * a spread other than the conditional `env` one the literal path
-   * takes. */
-  export function execSyncOptionsAtRuntime(_L: Lowerer, node: ts.Expression): boolean {
+   * takes, or a spread-free literal whose stdio, encoding, killSignal or
+   * (execFileSync) shell the text does not prove, where the reader can
+   * type the call's result (S162 item 8: the reader reads the value held;
+   * elsewhere the literal path checks it). */
+  export function execSyncOptionsAtRuntime(L: Lowerer, node: ts.Expression, call: ts.CallExpression, shell: boolean): boolean {
     if (!ts.isObjectLiteralExpression(node)) return true;
+    if (!hasSpread(node) && !literalMembersProven(L, node, execSyncTypedMembers(shell)) && execSyncValueTakes(L, call)) return true;
     return node.properties.some((p) => {
       if (!ts.isSpreadAssignment(p)) return false;
       const cs = conditionalSpreadOf(p.expression);
@@ -216,15 +230,22 @@ import { optionMember } from "./args.js";
     });
   }
 
+  /** The options members whose literal type the exec literal path reads. */
+  export const execSyncTypedMembers = (shell: boolean): string[] =>
+    shell ? ["stdio", "encoding", "killSignal"] : ["stdio", "encoding", "killSignal", "shell"];
+
   /** The WasmGC lanes' choice for a spawn options argument: the run-time
    * path for a non-literal (whose type is not an args array — the
-   * two-argument `spawn(cmd, args)`), or a literal with a spread other
-   * than the conditional `detached` one the literal path takes. */
+   * two-argument `spawn(cmd, args)`), a literal with a spread other
+   * than the conditional `detached` one the literal path takes, or a
+   * spread-free literal whose stdio the text does not prove and whose
+   * slots the reader takes (it has no piped slot; S162 item 8). */
   export function spawnOptionsAtRuntime(L: Lowerer, node: ts.Expression): boolean {
     if (!ts.isObjectLiteralExpression(node)) {
       const t = L.mapTypeOf(L.typeOf(node));
       return t !== null && t.kind !== "array";
     }
+    if (!hasSpread(node) && !literalMembersProven(L, node, ["stdio"]) && !pipedStdio(L, node)) return true;
     return node.properties.some((p) => {
       if (!ts.isSpreadAssignment(p)) return false;
       const cs = conditionalSpreadOf(p.expression);
@@ -233,13 +254,27 @@ import { optionMember } from "./args.js";
     });
   }
 
+  /** Does a spawn options literal's stdio name "pipe" in its type (the
+   * whole stdio, or a slot)? The reader stops at a piped slot. */
+  function pipedStdio(L: Lowerer, node: ts.ObjectLiteralExpression): boolean {
+    const piped = (e: ts.Expression): boolean => literalArgOf(L, e).value === "pipe";
+    return node.properties.some((p) => {
+      const m = optionMember(p);
+      if (m === null || m.name !== "stdio") return false;
+      return ts.isArrayLiteralExpression(m.value) ? m.value.elements.some(piped) : piped(m.value);
+    });
+  }
+
   /** The WasmGC lanes' choice for a promisified execFile options argument:
    * the run-time path unless it is an object literal whose members the
    * literal checks take as they stand (utf8 encoding, cwd, env, timeout,
    * maxBuffer, windowsHide, the SIGTERM killSignal, and the conditional
-   * env spread). */
+   * env spread), and the text proves its encoding and killSignal (S162
+   * item 8: the reader reads the value held; beside the conditional
+   * spread, which the reader cannot take, the literal path checks it). */
   function execFileOptionsAtRuntime(L: Lowerer, node: ts.Expression): boolean {
     if (!ts.isObjectLiteralExpression(node)) return true;
+    if (!hasSpread(node) && !literalMembersProven(L, node, ["encoding", "killSignal"])) return true;
     for (const p of node.properties) {
       if (ts.isSpreadAssignment(p)) {
         const cs = conditionalSpreadOf(p.expression);

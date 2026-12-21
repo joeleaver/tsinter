@@ -89,9 +89,11 @@ export const cpSpawnSyncPart = {
   },
 
   /** `%w.cp.spawnSyncStdioStr(file, argv, timeout, killSignalName, stdio)`
-   * — the runtime stdio string ("pipe" | "ignore" | "inherit", proven by
-   * the call site's type) mapped to the three modes; "ignore" gives the
-   * child /dev/null on stdin (mode 3), Node-exact. */
+   * — the runtime stdio string ("pipe" | "ignore" | "inherit") mapped to
+   * the three modes; "ignore" gives the child /dev/null on stdin (mode 3),
+   * Node-exact. It tells the three apart by length and first character
+   * only: the call site (`builtins/spawn.ts`) stops by name on any other
+   * held string before it gets here (SEMANTICS.md S162 item 8). */
   spawnSyncStdioStrHelper(): number {
     return this.cached(
       "spawnSyncStdioStr",

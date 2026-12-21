@@ -7,7 +7,8 @@ import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
-import { execSyncOptionsAtRuntime } from "./exec-file.js";
+import { execSyncOptionsAtRuntime, execSyncTypedMembers } from "./exec-file.js";
+import { OptionGuards, literalMembersProven } from "./child-option-guards.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
    * → the ONE cp.execSync libCall. execSync wraps the command in
@@ -36,7 +37,16 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     if (expr.arguments.some(ts.isSpreadElement)) {
       L.noLowering(`${shell ? "execSync" : "execFileSync"} with a spread call`, expr);
     }
-    const cmd = L.lowerExprExpecting(expr.arguments[0]!, STRING);
+    // A literal the reader cannot take (beside the conditional env spread,
+    // or with a result it cannot type) whose stdio, encoding, killSignal
+    // or shell the text does not prove: every operand evaluates in Node's
+    // order and the call stops by name unless each holds what its type
+    // says (S162 item 8).
+    const opts0 = expr.arguments[shell ? 1 : 2];
+    const g = new OptionGuards(L, opts0 !== undefined && ts.isObjectLiteralExpression(opts0) &&
+      !literalMembersProven(L, opts0, execSyncTypedMembers(shell)) && !execSyncOptionsAtRuntime(L, opts0, expr, shell));
+    const fam = shell ? "an execSync" : "an execFileSync";
+    const cmd = g.hold(L.lowerExprExpecting(expr.arguments[0]!, STRING));
     // execSync: /bin/sh -c <command>; execFileSync: file + its args list.
     let argvExpr: IrExpr;
     let optsNode: ts.Expression | undefined;
@@ -58,7 +68,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
       if (expr.arguments.length > 3) {
         L.noLowering("execFileSync with this argument shape", expr, "the supported form is execFileSync(file, args?, options?)");
       }
-      argvExpr = L.lowerChildArgsArg(expr.arguments[1], loc);
+      argvExpr = g.hold(L.lowerChildArgsArg(expr.arguments[1], loc));
       optsNode = expr.arguments[2];
     }
     // The shell command itself is /bin/sh; the "command" string rides as
@@ -94,7 +104,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     // The WasmGC lanes: an options VALUE other than the interned
     // exec-options record below (a typed ExecSyncOptions, a spread with
     // overrides) is read at run time (child-options/exec-sync.ts).
-    if (optsNode && execSyncOptionsAtRuntime(L, optsNode)) {
+    if (optsNode && execSyncOptionsAtRuntime(L, optsNode, expr, shell)) {
       const opts = lowerOptionsValue(L, optsNode, shell ? "execSync" : "execFileSync");
       return execSyncValueCall(L, expr, cmdArg, argvExpr, shell, opts, optsNode, loc);
     }
@@ -160,6 +170,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           modeOf(t.value, 0);
           modeOf(t.value, 1);
           modeOf(t.value, 2);
+          g.guard(node, [t.value], `${fam} stdio`);
           return;
         }
         if (ts.isArrayLiteralExpression(node) && node.elements.length === 3) {
@@ -169,6 +180,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
               L.noLowering(`${shell ? "execSync" : "execFileSync"} stdio tuple entries beyond string literals`, el);
             }
             modeOf(et.value, i as 0 | 1 | 2);
+            g.guard(el, [et.value], `${fam} stdio entry`);
           });
           return;
         }
@@ -191,11 +203,14 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           const cs = conditionalSpreadOf(p.expression);
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
-            condEnvSpread = {
-              cond: L.lowerCondition(cs.cond),
-              pairs: L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer),
-              whenTrue: cs.whenTrue,
-            };
+            const cond = g.hold(L.lowerCondition(cs.cond));
+            let pairs = L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer);
+            // Guarded, the pairs build here, in their arm, so that each
+            // member evaluates in its place.
+            if (g.active) {
+              pairs = g.hold({ kind: "ternary", cond, then: cs.whenTrue ? pairs : emptyPairs, else_: cs.whenTrue ? emptyPairs : pairs, type: arrayOf(STRING), loc });
+            }
+            condEnvSpread = { cond, pairs, whenTrue: cs.whenTrue };
             continue;
           }
           L.noLowering(
@@ -223,11 +238,12 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
+            g.guard(m.value, [t.value, t.value === "utf8" ? "utf-8" : "utf8"], `${fam} encoding`);
             hasEncoding = true;
             break;
           }
           case "cwd":
-            cwd = L.lowerExprExpecting(m.value, STRING);
+            cwd = g.hold(L.lowerExprExpecting(m.value, STRING));
             break;
           case "input": {
             // string | undefined, Node's exact member semantics: the
@@ -251,7 +267,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
                   "the undefined test re-reads the expression — bind the input to a const first",
                 );
               }
-              const read = L.lowerExpr(m.value);
+              const read = g.hold(L.lowerExpr(m.value));
               hasInput = { kind: "unionIsTag", unionId: it.unionId, tag: uTag, negated: true, value: read, type: BOOL, loc };
               input = {
                 kind: "ternary",
@@ -263,13 +279,13 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
               };
               break;
             }
-            input = L.lowerExprExpecting(m.value, STRING);
+            input = g.hold(L.lowerExprExpecting(m.value, STRING));
             hasInput = bool(true);
             break;
           }
           case "env": {
             hasEnv = bool(true);
-            envPairs = L.recordToEnvPairs(m.value);
+            envPairs = g.hold(L.recordToEnvPairs(m.value));
             // A later inline env member overrides an earlier conditional
             // spread (JS object-literal order); an earlier member stays
             // the spread's false-arm fallback.
@@ -277,7 +293,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
             break;
           }
           case "timeout":
-            timeout = L.lowerExprExpecting(m.value, F64);
+            timeout = g.hold(L.lowerExprExpecting(m.value, F64));
             break;
           case "stdio":
             applyStdio(m.value);
@@ -296,6 +312,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
                 "only the SIGTERM default is implemented for the timeout kill",
               );
             }
+            g.guard(m.value, ["SIGTERM"], `${fam} killSignal`);
             break;
           }
           case "windowsHide":
@@ -308,6 +325,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
               const t = L.typeOf(m.value);
               if (t.flags & ts.TypeFlags.BooleanLiteral && L.checker.typeToString(t) === "false") {
                 // execFileSync's default — a no-op.
+                g.guard(m.value, [false], "an execFileSync shell");
               } else {
                 L.noLowering(
                   "execFileSync with shell enabled",
@@ -416,16 +434,16 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
       // (where the condition's narrowing holds).
       const withEnv = execCall(bool(true), condEnvSpread.pairs);
       const without = execCall(hasEnv, envPairs);
-      return {
+      return g.wrap({
         kind: "ternary",
         cond: condEnvSpread.cond,
         then: condEnvSpread.whenTrue ? withEnv : without,
         else_: condEnvSpread.whenTrue ? without : withEnv,
         type: STRING,
         loc,
-      };
+      });
     }
-    return execCall(hasEnv, envPairs);
+    return g.wrap(execCall(hasEnv, envPairs));
   }
 
 /** The RUNTIME half of the exec-options story: a non-literal options
