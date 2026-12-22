@@ -102,6 +102,17 @@ try { const r: string[] = p.filter((x: any) => true); console.log(r); } catch (e
 for (const v of [{ toString(r: any) { return "own" + r; } }, 255, true] as any[]) console.log(v.toString(16));`,
   },
   {
+    // An optional step over an unknown-rooted value (JSON.parse's result).
+    id: "unknown-optional-step",
+    src: `const u: unknown = JSON.parse('{"s":"a1,b","n":5,"o":{"trim":7}}');
+const j = u as { s?: unknown; n?: unknown; o?: unknown; z?: unknown };
+const own: { v: unknown } = { v: { trim: (x: string) => "own" + x, match: (x: string) => ["m", x] } };
+const say = (f: () => unknown): void => { try { console.log(f()); } catch (e) { console.log((e as Error).message); } };
+const m = JSON.parse('{"s":"a1,b","n":5,"o":{"trim":7}}');
+say(() => m.s?.match(/x/)); say(() => m.s?.split(",").length); say(() => m.z?.trim()); say(() => m.n?.trim()); say(() => m.o?.trim());
+say(() => (own.v as any)?.trim("q")); say(() => (own.v as any)?.match("q")); say(() => (j.s as any)?.trim().split("1")[0]);`,
+  },
+  {
     // Real strings keep the string methods, in and out of typed slots.
     id: "any-strings",
     src: `const J: any = JSON.parse('{"s":" a,b,c ","n":5,"name":"foo-1.2.3","arr":[1,2]}');
