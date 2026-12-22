@@ -16,6 +16,7 @@ import { VIEW_TOKEN } from "./layout.js";
 import { I32 } from "../module.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+import { argKeyText } from "./bytes-proto-text.js";
 
 export const dynViewExtrasPart = {
   /** Some core carries an extras table in this module. */
@@ -129,7 +130,7 @@ export const dynViewExtrasPart = {
     c.else_();
     c.globalGet(this.undefinedGlobal());
     c.end();
-    c.call(this.toStr());
+    c.call(argKeyText(this));
     c.localSet(K);
     c.globalGet(this.deps.excKind());
     c.ifVoid();

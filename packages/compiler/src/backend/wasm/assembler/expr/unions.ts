@@ -13,6 +13,8 @@ import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Code } from "../../code.js";
+import { bytesProtoLive } from "../../dynb/bytes-proto.js";
+import { bytesKeyText } from "../../dynb/bytes-proto-text.js";
 import { emitRecordFieldGet, recordHasField } from "../record/fields.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -111,6 +113,12 @@ export const exprUnionsPart = {
             code.call(this.dyn.toPrimitive("number"));
             this.emitPendingCheck();
             code.call(this.dyn.toStrUser());
+            this.emitPendingCheck();
+            return;
+          }
+          if (e.propertyKey !== undefined && bytesProtoLive(this.dyn)) {
+            // GH #914: a byte array's replaced toString may answer a symbol.
+            code.call(bytesKeyText(this.dyn, e.propertyKey));
             this.emitPendingCheck();
             return;
           }

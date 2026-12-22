@@ -35,6 +35,7 @@ import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { lowerProtoIn } from "../proto-literal/reads.js";
+import { asPropertyKey } from "./to-string.js";
 
 /** `"key" in v` — the key-presence test. Three lowered receivers:
    * process.env (getenv(3) presence — Node-exact, an empty value still
@@ -185,7 +186,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
           }
           let k = L.lowerExpr(expr.left); // JS order: the key evaluates first
           if (k.type.kind === "f64" || k.type.kind === "string" || k.type.kind === "dyn") {
-            k = undefinedAsText(L.ensureString(k, expr.left), loc);
+            k = undefinedAsText(asPropertyKey(L.ensureString(k, expr.left), "dynamic"), loc);
             const recvD0 = L.lowerExpr(expr.right);
             const recvD = L.sharedDynamic ? asDynOperand(recvD0) : recvD0;
             if (recvD.type.kind === "dyn") {

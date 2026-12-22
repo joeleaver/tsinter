@@ -227,6 +227,39 @@ export function emitBytesPropertyKey(d: DynBuilder, c: Code, result: number): vo
   c.end();
 }
 
+/** `%w.dyn.bytesKeyText:<holder>(v) → str`: a property key's text, or null
+ * with an error pending. A byte array with a replaced prototype whose
+ * conversion answers a symbol is that symbol's key; a typed value holds none
+ * and stops by name. Any other value converts as its caller did before:
+ * toStrUser, or toStr for an argument ("arg") of a dynamic call. */
+export function bytesKeyText(d: DynBuilder, holder: "dynamic" | "typed" | "arg"): number {
+  return d.cached(`bytesKeyText:${holder}`, [d.dynRef()], [d.deps.strRef()], (idx) => {
+    const c = new Code();
+    pushHasBytesLink(d, c, 0);
+    c.ifVoid();
+    emitBytesPropertyKey(d, c, d.deps.strType());
+    if (holder === "typed") {
+      pushKindIn(d, c, 0, [DK.SYMBOL]);
+      c.ifVoid();
+      d.deps.fence(c, (x) => d.deps.lit(x, "a symbol as the key of a typed object, from the toString of a typed array or Buffer held in a dynamic value whose prototype Object.setPrototypeOf replaced, is not supported yet"));
+      c.end();
+    }
+    c.localGet(0);
+    c.call(d.toPropertyKey());
+    c.return_();
+    c.end();
+    c.localGet(0);
+    c.call(holder === "arg" ? d.toStr() : d.toStrUser());
+    d.mb.setBody(idx, [], c.bytes());
+  });
+}
+
+/** The conversion of a key passed to `hasOwnProperty` or
+ * `propertyIsEnumerable` on a dynamic value. */
+export function argKeyText(d: DynBuilder): number {
+  return bytesProtoLive(d) ? bytesKeyText(d, "arg") : d.toStr();
+}
+
 /** In invoke("toString"), the receiver in local 0, where the callee lookup
  * found a built-in prototype's `toString`: answers for a byte array with a
  * replaced prototype. */

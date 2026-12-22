@@ -16,6 +16,7 @@ import { literalComputedKey } from "./object-literal-keys.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefinedAsText } from "./undef-values.js";
+import { asPropertyKey } from "./to-string.js";
 
 /** The runtime-keyed JS object literal (a computed key that doesn't fold):
    * builds a dyn object member-by-member. Keys evaluate before their values,
@@ -156,7 +157,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
           let k = L.lowerExpr(name.expression);
           if (L.sharedDynamic) k = asDynOperand(k);
           if (k.type.kind === "f64" || k.type.kind === "bool" || k.type.kind === "dyn") {
-            k = { kind: "toString", operand: k, type: STRING, loc: locOf(name) };
+            k = asPropertyKey({ kind: "toString", operand: k, type: STRING, loc: locOf(name) }, "dynamic");
           }
           if (k.type.kind !== "string") {
             L.unsupported(

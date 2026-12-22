@@ -38,6 +38,7 @@ import { chainTailClaimed, chainPending } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
 import { undefIndexRecv } from "./undef-guards.js";
 import { isArrayLikeMember } from "../island/detect.js";
+import { asPropertyKey } from "./to-string.js";
 
 /** A template piece's RAW text (String.raw's contract: escapes stay
  * characters). 7's client AST ships no rawText at runtime (the typing
@@ -204,7 +205,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
         rawKey.type.kind === "string"
           ? rawKey
           : rawKey.type.kind === "f64" || (jsKeys && (rawKey.type.kind === "bool" || rawKey.type.kind === "dyn"))
-            ? { kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }
+            ? asPropertyKey({ kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }, "dynamic")
             : null;
       if (key) {
         const opt = chainPending(L, expr.expression);
@@ -314,7 +315,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
           rawKey.type.kind === "string"
             ? rawKey
             : rawKey.type.kind === "f64" || rawKey.type.kind === "bool" || rawKey.type.kind === "dyn"
-              ? { kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }
+              ? asPropertyKey({ kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }, "dynamic")
               : null;
         if (key) {
           const opt = chainPending(L, expr.expression);

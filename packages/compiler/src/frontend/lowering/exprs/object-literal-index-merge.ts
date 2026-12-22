@@ -20,6 +20,7 @@ import { propNameText } from "./object-literal-keys.js";
 import { fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { droppableStatic } from "./operands.js";
 import { undefinedAsText } from "./undef-values.js";
+import { asPropertyKey } from "./to-string.js";
 
 /** A record shape with an index signature: the merge path's target. */
 export type IndexSignatureShape = IrRecordShape & { readonly indexValue: IrType };
@@ -127,7 +128,7 @@ export function lowerIndexSignatureMergeLiteral(
     if (ts.isPropertyAssignment(prop) && ts.isComputedPropertyName(prop.name)) {
       let k = L.lowerExpr(prop.name.expression);
       if (k.type.kind === "f64" || k.type.kind === "bool" || k.type.kind === "dyn") {
-        k = { kind: "toString", operand: k, type: STRING, loc: locOf(prop.name) };
+        k = asPropertyKey({ kind: "toString", operand: k, type: STRING, loc: locOf(prop.name) }, "typed");
       }
       if (k.type.kind !== "string") {
         L.unsupported(

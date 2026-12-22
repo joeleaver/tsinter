@@ -54,6 +54,13 @@ export function ensureStringCall(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
   return ensureString(L, e, node);
 }
 
+/** `text`, a key's ToString, marked as the property key of a dynamic or a
+ * typed value: ToPropertyKey keeps a symbol the key converts to. */
+export function asPropertyKey(text: IrExpr, holder: "dynamic" | "typed"): IrExpr {
+  if (text.kind !== "toString" || (text.operand.type.kind !== "dyn" && text.operand.type.kind !== "jsval")) return text;
+  return { ...text, propertyKey: holder };
+}
+
 export function ensureString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     fenceDynamicU8Text(L, e, node, "ToString");
     const k = e.type.kind;

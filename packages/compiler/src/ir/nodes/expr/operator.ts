@@ -80,8 +80,12 @@ export type IrExprOperator =
    * object protocol may ignore it. `stringCall` (dyn and caught operands, GH
    * #600): the conversion is `String(u)` itself, where a symbol answers
    * its descriptive text ("Symbol(desc)") — every other ToString of a
-   * symbol is a TypeError. */
-  | { kind: "toString"; operand: IrExpr; hint?: "default"; stringCall?: true; type: IrType; loc: SrcLoc }
+   * symbol is a TypeError. `propertyKey` (dyn operands, GH #914): the text
+   * is a property key of a dynamic value ("dynamic"), which holds symbol
+   * keys, or of a typed one ("typed"), which does not. A byte array with a
+   * replaced prototype whose `toString` answers a symbol is that symbol's
+   * key there, or a named stop. */
+  | { kind: "toString"; operand: IrExpr; hint?: "default"; stringCall?: true; propertyKey?: "dynamic" | "typed"; type: IrType; loc: SrcLoc }
   /** Lazily-branched conditional: exactly one arm evaluates. */
   | { kind: "ternary"; cond: IrExpr; then: IrExpr; else_: IrExpr; type: IrType; loc: SrcLoc }
   /** Nullish coalescing `a ?? b` — `logical`'s lazily-branched shape with

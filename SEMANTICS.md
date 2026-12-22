@@ -4569,8 +4569,19 @@ Object.prototype, save the conversions Node answers with `[object …]`;
 inspecting under an error, a Map, a URL, an object with a `Symbol.iterator`
 member or one with a function under
 `Symbol.for("nodejs.util.inspect.custom")`; `util.format`'s `%o`, which lists
-the prototype's members too; and naming the class of one whose `constructor`
-getter throws. Among them are programs that match Node only as
+the prototype's members too; naming the class of one whose `constructor`
+getter throws; `u.toString()` or `u?.toString()` with at most one argument,
+when the `toString` on the new prototype returns anything but a string, even
+if the result is unused (`u["toString"]()` answers, and so do conversions such
+as `String(u)`); a `toString` that calls a builtin prototype's method on
+`this` through `.call` or `.apply` (`Array.prototype.join.call(this)`), which
+stops on an ordinary object too; and, when that `toString` returns a Symbol,
+writing under the array as a key (`r[u] = 1`) on an object with a fixed shape
+or on an array. On a dynamic object that Symbol is the key, as in Node, for
+reads, writes, `in`, `delete`, `hasOwnProperty`, `Object.hasOwn` and computed
+names. The `toString` stops are
+[issue 951](https://github.com/joeleaver/tsinter/issues/951)
+(rows GH914-80..83). Among them are programs that match Node only as
 long as nobody looks at the text, such as `counts[u] = (counts[u] || 0) + 1`
 under a class with a `toString`.
 A failed assertion makes its message whether or not the program reads it, so

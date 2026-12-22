@@ -8,6 +8,7 @@ import { locOf } from "../../program.js";
 import { lowerHasOwnCall } from "../calls/has-own.js";
 import { symbolKeyOf } from "./keys.js";
 import { omActive, strip, isDynNode, js, undefJs, lib } from "./shared.js";
+import { asPropertyKey } from "../exprs/to-string.js";
 
 /** `Object.prototype` as a value. */
 export function lowerObjectPrototypeRead(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
@@ -74,7 +75,7 @@ export function lowerHasOwnPropertyCall(L: Lowerer, call: ts.CallExpression): Ir
   const recv = { kind: "dynFromJsval", value: js(L, call.arguments[0]!), type: DYN, loc } as IrExpr;
   const keyNode = call.arguments[1]!;
   const key0 = L.lowerExpr(keyNode);
-  const key: IrExpr = key0.type.kind === "string" ? key0 : ({ kind: "toString", operand: key0, type: STRING, loc: locOf(keyNode) } as IrExpr);
+  const key: IrExpr = key0.type.kind === "string" ? key0 : asPropertyKey({ kind: "toString", operand: key0, type: STRING, loc: locOf(keyNode) }, "dynamic");
   return { kind: "libCall", fn: "dyn.hasOwn", args: [recv, key], type: BOOL, loc } as IrExpr;
 }
 

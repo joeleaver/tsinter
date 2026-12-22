@@ -18,6 +18,7 @@ import { locOf } from "../program.js";
 import type { Lowerer } from "./lowerer.js";
 import { recordKeyLiteralText } from "./exprs/keyed-reads.js";
 import type { ElementWriteSite } from "./exprs/element-write.js";
+import { asPropertyKey } from "./exprs/to-string.js";
 
 /** `expr` (`target[key] = value`) written through `obj`, the lowered
  * checked-dynamic receiver. */
@@ -30,7 +31,7 @@ export function dynKeyWrite(L: Lowerer, obj: IrExpr, target: ts.ElementAccessExp
       : L.lowerExpr(target.argumentExpression);
   if (key.type.kind === "f64") key = L.ensureString(key, target.argumentExpression);
   if (key.type.kind === "bool" || key.type.kind === "dyn") {
-    key = { kind: "toString", operand: key, type: STRING, loc: locOf(target.argumentExpression) };
+    key = asPropertyKey({ kind: "toString", operand: key, type: STRING, loc: locOf(target.argumentExpression) }, "dynamic");
   }
   if (key.type.kind !== "string") {
     L.unsupported("SC1090", target.argumentExpression, "indexing checked-dynamic values with non-string or non-number keys");

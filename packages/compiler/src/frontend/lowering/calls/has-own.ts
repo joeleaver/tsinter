@@ -28,6 +28,7 @@ import { undefRecvGuard, undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { v8Callee } from "./call-printer.js";
+import { asPropertyKey } from "../exprs/to-string.js";
 
 /** `r.hasOwnProperty(k)` on a RECORD receiver, inherited from
    * Object.prototype (the shape declares no member of that name): the
@@ -73,7 +74,7 @@ import { v8Callee } from "./call-printer.js";
     const receiver = bind(lowered, "%hop.r");
     let key = L.lowerExpr(keyNode);
     if (key.type.kind === "f64" || key.type.kind === "bool" || key.type.kind === "dyn") {
-      key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
+      key = asPropertyKey({ kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) }, "typed");
     }
     if (key.type.kind !== "string") return null;
     key = bind(undefinedAsText(key, locOf(keyNode)), "%hop.k");
@@ -340,7 +341,7 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
       const receiver = asDynOperand(L.lowerExpr(recvNode));
       let key = asDynOperand(L.lowerExpr(keyNode));
       if (key.type.kind === "f64" || key.type.kind === "bool" || key.type.kind === "dyn") {
-        key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
+        key = asPropertyKey({ kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) }, "dynamic");
       }
       if (key.type.kind !== "string") return null;
       return { kind: "libCall", fn: "dyn.hasOwn", args: [receiver, key], type: BOOL, loc };
@@ -356,7 +357,7 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
     // Number/boolean/dyn keys stringify — ToPropertyKey, the keyed-write
     // path's rule; symbol and composite keys keep the fence.
     if (key.type.kind === "f64" || key.type.kind === "bool" || key.type.kind === "dyn") {
-      key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
+      key = asPropertyKey({ kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) }, "typed");
     }
     if (key.type.kind !== "string") return null;
     key = undefinedAsText(key, locOf(keyNode)); // GH #104: ToPropertyKey of undefined is "undefined"

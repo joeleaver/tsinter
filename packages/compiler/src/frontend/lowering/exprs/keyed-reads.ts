@@ -23,6 +23,7 @@ import { otherKeyRead } from "./other-key.js";
 import { keyedReadSurface } from "../../../ir/keyed-read-surface.js";
 import { undefinedAsText } from "./undef-values.js";
 import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
+import { asPropertyKey } from "./to-string.js";
 
 /** `r[k]` over a (non-tuple) record shape. A LITERAL key naming a declared
    * field is the bracket spelling of field access (the ONLY spelling tsc
@@ -68,7 +69,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
       // Number AND checked-dynamic keys ride the JS-exact formatter —
       // property keys ARE strings (o[k] is o[String(k)] in JS), and a dyn
       // key (agent.sockets[agent.getName(...)]) stringifies the same way.
-      if (dk.type.kind === "f64" || dk.type.kind === "dyn") dk = L.ensureString(dk, keyNode);
+      if (dk.type.kind === "f64" || dk.type.kind === "dyn") dk = asPropertyKey(L.ensureString(dk, keyNode), "dynamic");
       if (dk.type.kind !== "string") {
         L.unsupported("SC1090", keyNode, "indexing records with non-string or non-number keys");
       }

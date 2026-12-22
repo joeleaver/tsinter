@@ -5,6 +5,7 @@ import { OBJPROTO_METHODS } from "../names.js";
 import { fnOwnEnumerable } from "../fn-set.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame, ObjProtoForms } from "./frame.js";
+import { argKeyText } from "../bytes-proto-text.js";
 
 /** Object.prototype's call over receiver 0 (objProtoCall) and whether `method` is one of its
  * names (objProto); the OBJ arm and the inherited arms read both from InvokeProtoFrame. Emits
@@ -80,7 +81,7 @@ export function objProtoForms(this: DynBuilder, f: InvokeFrame): ObjProtoForms {
     }
     // hasOwnProperty / propertyIsEnumerable: ToPropertyKey(key).
     argAt(0);
-    c.call(this.toStr());
+    c.call(argKeyText(this));
     c.localSet(S);
     bailIfPending();
     if (method === "propertyIsEnumerable" && this.objModelLive) {

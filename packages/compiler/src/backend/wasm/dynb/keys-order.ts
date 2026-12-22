@@ -3,6 +3,7 @@
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
+import { bytesProtoLive } from "./bytes-proto.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_LEN, OBJ_ENTRIES } from "./layout.js";
@@ -456,6 +457,36 @@ export const dynKeysOrderPart = {
     c.call(this.storeKeyCheck());
   },
 
+  /** Returns what `push` leaves where the flat string in local `flat`,
+   * spelled as a reserved key, is a symbol's key: U+D800 '@' '@' '#' id-hi
+   * id-lo, the very string. */
+  emitSymbolKeyExit(c: Code, flat: number, push: () => void): void {
+    const s = this.deps.strType();
+    if (this.deps.sym !== undefined) {
+      c.localGet(flat);
+      c.arrayLen();
+      c.i32Const(6);
+      c.i32Eq();
+      c.ifResult(I32);
+      c.localGet(flat);
+      c.i32Const(3);
+      c.arrayGetU(s);
+      c.i32Const(0x23);
+      c.i32Eq();
+      c.else_();
+      c.i32Const(0);
+      c.end();
+      c.ifVoid();
+      c.localGet(flat);
+      c.call(this.deps.sym.isGenuineKey());
+      c.ifVoid();
+      push();
+      c.return_();
+      c.end();
+      c.end();
+    }
+  },
+
   storeKeyCheck(): number {
     return this.cached("storeKeyCheck", [this.deps.strRef()], [], (idx) => {
       const s = this.deps.strType();
@@ -470,29 +501,7 @@ export const dynKeysOrderPart = {
       c.localGet(0);
       emitFlatCast(c, s);
       c.localSet(F);
-      // a symbol's key: U+D800 '@' '@' '#' id-hi id-lo, the very string
-      if (this.deps.sym !== undefined) {
-        c.localGet(F);
-        c.arrayLen();
-        c.i32Const(6);
-        c.i32Eq();
-        c.ifResult(I32);
-        c.localGet(F);
-        c.i32Const(3);
-        c.arrayGetU(s);
-        c.i32Const(0x23);
-        c.i32Eq();
-        c.else_();
-        c.i32Const(0);
-        c.end();
-        c.ifVoid();
-        c.localGet(F);
-        c.call(this.deps.sym.isGenuineKey());
-        c.ifVoid();
-        c.return_();
-        c.end();
-        c.end();
-      }
+      this.emitSymbolKeyExit(c, F, () => {});
       // an internal named key (a well-known symbol's, the error mirror's
       // own-name marker): the interned literal itself
       for (const name of INTERNAL_RESERVED_KEYS) {
@@ -518,10 +527,18 @@ export const dynKeysOrderPart = {
       c.localGet(0);
       c.call(this.reservedKey());
       c.ifVoid();
+      // GH #914: a key converted from a byte array may be a symbol's own.
+      const converted = bytesProtoLive(this) && this.deps.sym !== undefined;
+      if (converted) {
+        c.localGet(0);
+        emitFlatCast(c, this.deps.strType());
+        c.localSet(1);
+        this.emitSymbolKeyExit(c, 1, () => c.localGet(0));
+      }
       this.deps.fence(c, (x) => this.deps.lit(x, "a property key beginning with U+D800 '@@' (the form this build reserves for symbol keys) is not supported yet"));
       c.end();
       c.localGet(0);
-      this.mb.setBody(idx, [], c.bytes());
+      this.mb.setBody(idx, converted ? [{ kind: "ref", nullable: true, typeIndex: this.deps.strType() }] : [], c.bytes());
     });
   },
 
@@ -578,6 +595,7 @@ declare module "../dyn.js" {
     storeKeyGuard: (typeof dynKeysOrderPart)["storeKeyGuard"];
     storeKeyCheck: (typeof dynKeysOrderPart)["storeKeyCheck"];
     keyGuard: (typeof dynKeysOrderPart)["keyGuard"];
+    emitSymbolKeyExit: (typeof dynKeysOrderPart)["emitSymbolKeyExit"];
     walkPush: (typeof dynKeysOrderPart)["walkPush"];
   }
 }

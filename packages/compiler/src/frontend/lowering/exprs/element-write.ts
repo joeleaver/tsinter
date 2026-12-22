@@ -33,6 +33,7 @@ import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { undefKeyGuard, undefKeyThrow } from "./undef-guards.js";
+import { asPropertyKey } from "./to-string.js";
 
 /** An element write's parts: the target `a[i]`, the node whose lowering is
  * the stored value (`right`), and the node the write's location comes from
@@ -100,7 +101,7 @@ export interface ElementWriteSite {
         const rawKey = L.lowerExpr(target.argumentExpression);
         const key: IrExpr =
           rawKey.type.kind === "f64" || rawKey.type.kind === "bool" || rawKey.type.kind === "dyn"
-            ? { kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }
+            ? asPropertyKey({ kind: "toString", operand: rawKey, type: STRING, loc: rawKey.loc }, "dynamic")
             : rawKey;
         if (key.type.kind !== "string") {
           L.unsupported("SC1090", target.argumentExpression, `'${L.fmt(key.type)}'-typed keys in keyed writes through 'unknown' values`);
@@ -304,7 +305,7 @@ export interface ElementWriteSite {
           // exactly the index-signature path's rule.
           if (key.type.kind === "f64") key = L.ensureString(key, target.argumentExpression);
           if (key.type.kind === "bool" || key.type.kind === "dyn") {
-            key = { kind: "toString", operand: key, type: STRING, loc: locOf(target.argumentExpression) };
+            key = asPropertyKey({ kind: "toString", operand: key, type: STRING, loc: locOf(target.argumentExpression) }, "typed");
           }
           if (key.type.kind !== "string") {
             L.unsupported("SC1090", target.argumentExpression, "indexing records with non-string or non-number keys");

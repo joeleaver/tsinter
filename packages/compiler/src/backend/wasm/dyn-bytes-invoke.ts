@@ -26,6 +26,7 @@ import type { BytesMethodDeps } from "./dynb/deps.js";
 import { invokeFrame, invokeLocals, type InvokeFrame } from "./dynb/invoke-rawb/frame.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { F64, I32 } from "./module.js";
+import { argKeyText } from "./dynb/bytes-proto-text.js";
 
 /** Methods whose first argument is called per element with the second as
  * its `this`. */
@@ -282,7 +283,7 @@ function emitOwnName(f: BytesFrame): void {
   }
   // The own keys are the indexes, all enumerable; `length` is inherited.
   f.argAt(0);
-  c.call(b.toStr());
+  c.call(argKeyText(b));
   c.localSet(f.S);
   f.bailIfPending();
   b.boxBool(c, (x) => {

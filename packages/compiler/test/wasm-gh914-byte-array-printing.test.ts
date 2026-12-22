@@ -5,7 +5,7 @@
  * answer with the new one.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
- * lanes; the GH914-7x rows pin named stops. */
+ * lanes; the GH914-7x and GH914-8x rows pin named stops. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -147,6 +147,44 @@ function U() {}
 const mk = () => { const o = {}; function Uint8Array() {} ; Uint8Array.prototype = o; o.constructor = Uint8Array; o[Symbol("s")] = 1; return o; };
 function f(u) { Object.setPrototypeOf(u, mk()); console.log({ a: { b: { c: u } } }); }
 f(new Uint8Array([7, 8]));` },
+  { id: "GH914-65 a nested toJSON that answers nothing", file: "main.js", src: `const set = (u, p) => Object.setPrototypeOf(u, p);
+const make = [() => new Uint8Array([7, 8]), () => Buffer.from([7]), () => new Float64Array([1.5])];
+const q = [];
+function t(name, f) { let v; try { v = f(); } catch (e) { v = "threw " + e.name + ": " + e.message; } console.log(name, typeof v, v, q.join("|")); q.length = 0; }
+function each(p, m) {
+  const mk = () => set(m(), p), o = JSON.parse('{"a":0,"b":0,"c":{"d":0,"e":[1,0]}}');
+  t("only", () => JSON.stringify({ a: mk() })); t("first", () => JSON.stringify({ a: mk(), z: 1 })); t("last", () => JSON.stringify({ z: 1, b: mk() })); t("mid", () => JSON.stringify({ x: 1, a: mk(), z: 2 }, null, 2));
+  t("arr", () => JSON.stringify([mk(), 1, [mk()]])); o.a = mk(); o.b = [mk()]; o.c.d = mk(); o.c.e[1] = mk();
+  t("deep", () => JSON.stringify(o)); t("deep2", () => JSON.stringify(o, null, "-")); t("root", () => String(JSON.stringify(mk())));
+}
+for (const m of make) {
+  each({ toJSON(k) { q.push("u" + k); } }, m); each({ toJSON(k) { q.push("f" + k); return () => 1; } }, m); each({ toJSON() { return Symbol("s"); } }, m); each({ toJSON() { return null; } }, m);
+  each({ toJSON(k) { if (k === "b") throw new RangeError("at " + k); return k; } }, m); each({ toJSON(k) { return { k, n: [this[0]] }; } }, m);
+  each({ get toJSON() { q.push("get"); return undefined; } }, m); each({ a: 1 }, m);
+}
+const rec = {}; rec.a = set(make[0](), { toJSON() {} }); rec.b = 1; rec["c"] = set(make[0](), { toJSON(k) { return k; } }); t("rec", () => JSON.stringify(rec));` },
+  { id: "GH914-66 a toString that answers a symbol, as a key", file: "main.js", src: `const set = (u, p) => Object.setPrototypeOf(u, p);
+const q = Symbol("q"); let n = 0;
+const mk = (b) => set(b, { toString() { n++; return q; } });
+function t(name, f) { let v; try { v = f(); } catch (e) { v = "threw " + e.name + ": " + e.message; } console.log(name, typeof v, String(v), n); n = 0; }
+function keys(u, o) {
+  t("absent", () => [o[u], u in o, o.hasOwnProperty(u), Object.hasOwn(o, u), o.propertyIsEnumerable(u), delete o[u]].join());
+  t("write", () => { o[u] = 1; return [Object.keys(o).length, o[q], q in o].join(); });
+  t("read", () => o[u]); t("in", () => u in o); t("own", () => o.hasOwnProperty(u)); t("hasOwn", () => Object.hasOwn(o, u)); t("enum", () => o.propertyIsEnumerable(u));
+  t("print", () => { console.log(o); return Object.getOwnPropertySymbols(o).length; });
+  t("add", () => (o[u] = o[u] + 1)); t("inc", () => o[u]++); t("value", () => o[q]);
+  t("delete", () => delete o[u]); t("after", () => [q in o, u in o, o.hasOwnProperty(u), Object.hasOwn(o, u), o[u]].join());
+  t("literal", () => { const z = { [u]: 7 }; return z[q]; }); t("define", () => { const z = {}; Object.defineProperty(z, u, { value: 3 }); return z[q]; });
+  t("method", () => { const z = JSON.parse("{}"); z[q] = (x) => x + 1; return z[u](4); });
+  t("text", () => String(u)); t("template", () => \`<\${u}>\`); t("plus", () => u + "!"); t("number", () => Number(u)); t("join", () => [u].join());
+}
+for (const m of [() => new Uint8Array([7]), () => Buffer.from([7]), () => new Float64Array([1])]) keys(mk(m()), JSON.parse('{"a":1}'));` },
+  { id: "GH914-67 a toString that throws, as a key", file: "main.js", src: `${HEAD}
+for (const m of make) {
+  const u = set(m(), { toString() { throw new RangeError("no text"); } }), o = JSON.parse('{"a":1}'), list = JSON.parse("[1]");
+  t("own", () => o.hasOwnProperty(u)); t("enum", () => o.propertyIsEnumerable(u)); t("hasOwn", () => Object.hasOwn(o, u)); t("in", () => u in o);
+  t("read", () => o[u]); t("write", () => { o[u] = 1; }); t("delete", () => delete o[u]); t("array", () => list.hasOwnProperty(u)); o.b = new Uint8Array(2); t("bytes", () => o.b.hasOwnProperty(u));
+}` },
 ];
 
 const STOPS: { id: string; src: string; stdout: string; stderr: string }[] = [
@@ -174,6 +212,16 @@ f(new Uint8Array([7]));`, stdout: "7\n", stderr: "a constructor getter that thro
   { id: "GH914-79 a class with an iterator", src: `class It { *[Symbol.iterator]() { yield 1; } }
 function f(u) { Object.setPrototypeOf(u, new It()); console.log(u[0]); console.log(u); }
 f(new Uint8Array([7]));`, stdout: "7\n", stderr: "replaced by an instance of a class with a Symbol.iterator member is not supported yet" },
+  { id: "GH914-80 toString() answering a number", src: `function f(u) { Object.setPrototypeOf(u, { toString() { return 5; } }); console.log(u["toString"]() + 1); console.log(u.toString()); }
+f(new Uint8Array([7]));`, stdout: "6\n", stderr: "a toString that answers a non-string value, called as a method of a typed array or Buffer" },
+  { id: "GH914-81 a builtin reached by call in the toString", src: `function f(u) { Object.setPrototypeOf(u, { toString() { return Array.prototype.join.call(this, "-"); } }); console.log(u[0]); console.log(String(u)); }
+f(new Uint8Array([7]));`, stdout: "7\n", stderr: "Function.prototype.call on a compiled function value" },
+  { id: "GH914-82 a symbol key on a typed object", src: `const q = Symbol("q"), set = (u, p) => Object.setPrototypeOf(u, p);
+function f(u) { const r = { a: 1, b: 2 }; console.log(u[0]); r[u] = 2; console.log(Object.keys(r).join()); }
+f(set(new Uint8Array([7]), { toString() { return q; } }));`, stdout: "7\n", stderr: "a symbol as the key of a typed object, from the toString of a typed array or Buffer" },
+  { id: "GH914-83 a symbol key on an array", src: `const q = Symbol("q"), set = (u, p) => Object.setPrototypeOf(u, p);
+function f(u) { const z = JSON.parse("[1]"); console.log(u in z); z[u] = 2; console.log("unreached"); }
+f(set(new Uint8Array([7]), { toString() { return q; } }));`, stdout: "false\n", stderr: "Cannot create property 'Symbol(q)' on array" },
 ];
 
 async function build(row: Pick<Row, "id" | "file" | "src">, backend: "wasm" | "wasm-native") {
