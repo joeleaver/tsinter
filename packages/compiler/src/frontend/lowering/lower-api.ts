@@ -198,6 +198,11 @@ export interface LowererMode {
    * (thenables/void-kept.ts). lowerToIr sets it for a program refused with
    * those forms, which the program never asked for. */
   keptOpaque?: boolean;
+  /** SEMANTICS.md S083: a used void call's value is checked to be undefined
+   * and then read as it was before void mode existed
+   * (thenables/void-checked.ts). lowerToIr sets it for a void-mode program
+   * refused without it. */
+  voidChecked?: boolean;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

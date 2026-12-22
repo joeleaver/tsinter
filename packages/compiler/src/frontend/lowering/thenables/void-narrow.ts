@@ -47,6 +47,7 @@ import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
 import { hasVoidPart, isUnitOnly, someNeverReturns, voidCallUsed } from "./void-mode.js";
 import { noteVoidCoercion } from "./lost-void.js";
+import { intoAdoptedPlace } from "./void-checked.js";
 
 type UnionT = IrType & { kind: "union" };
 
@@ -58,7 +59,7 @@ const isVoidResult = (t: IrType): boolean => t.kind === "voidResult";
 /** The IR type of a parameter of TypeScript type `own` that otherwise maps
  * to `type`: voidResult for a `void` one in void mode. */
 export function voidParameterType(L: Lowerer, own: ts.Type, type: IrType): IrType {
-  if (!voidModeOn(L) || (own.flags & ts.TypeFlags.Void) === 0 || own.isUnionType()) return type;
+  if (!voidModeOn(L) || L.voidChecked || (own.flags & ts.TypeFlags.Void) === 0 || own.isUnionType()) return type;
   return VOID_RESULT;
 }
 
@@ -136,7 +137,25 @@ export function voidSource(L: Lowerer, node: ts.CallExpression, e: IrExpr): IrEx
   const type = L.checker.getTypeAtLocation(node);
   const never = (type.flags & ts.TypeFlags.Never) !== 0;
   if (!(never ? neversGive(L) : isUnitOnly(type)) || !voidCallUsed(L.checker, node)) return e;
+  if (L.voidChecked) return checkedSource(L, node, e);
   return never ? markNever(sourceOf(L, e)) : sourceOf(L, e);
+}
+
+/** What a used void call's value is in a checked program (void-checked.ts):
+ * the undefined it was before void mode existed, stopping by name on
+ * anything else. A place a promise adopts from keeps what the promise
+ * adopts, as it did, and stops on a value the promise only fulfils with. */
+function checkedSource(L: Lowerer, node: ts.CallExpression, call: IrExpr): IrExpr {
+  const { loc } = call;
+  if (!intoAdoptedPlace(L, node)) return voidNarrow(L, sourceOf(L, call), VOID);
+  const local = L.declareHiddenLocal("%checked", VOID_RESULT);
+  const held = (): IrExpr => keptView(L, { kind: "varRef", localId: local.id, type: VOID_RESULT, loc });
+  const stmts: IrStmt[] = [
+    { kind: "varDecl", localId: local.id, init: sourceOf(L, call), loc },
+    { kind: "exprStmt", expr: keptCheck(L, "narrow", keptUnlessAdopted(L, held()), NOT_UNDEFINED), loc },
+  ];
+  const result = keptGiven(L, held());
+  return { kind: "seqExpr", stmts, result, type: result.type, loc };
 }
 
 /** The void call `call` (an adapter's, fn-adapters.ts) as a promise-typed
@@ -172,7 +191,7 @@ const uncast = new WeakSet<IrExpr>();
  * JavaScript, not what the place holds. Null where `node` is no such value,
  * and is not lowered yet. */
 export function keptApart(L: Lowerer, node: ts.Expression, to: IrType): { decl: IrStmt | null; stored: IrExpr; kept: IrExpr | null } | null {
-  if (!voidModeOn(L) || to.kind === "voidResult") return null;
+  if (!voidModeOn(L) || L.voidChecked || to.kind === "voidResult") return null;
   const type = L.typeOf(node);
   if (!isUnitOnly(type) && (type.flags & ts.TypeFlags.Never) === 0) return null;
   const e = L.lowerExpr(node);
@@ -236,6 +255,8 @@ function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
   throw new PoisonError();
 }
 
+const NOT_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned another value, which Node reads there, is not supported yet [SC1090 at a read of the result]";
+
 /** The undefined a voidResult `e` holds, read as `to`: a run-time check
  * that stops the program by name (SC1090) where it holds anything else,
  * which Node would read there. `to` takes undefined (VOID, a unit), or is
@@ -246,7 +267,7 @@ function voidNarrow(L: Lowerer, e: IrExpr, to: IrType): IrExpr {
   const never = to.kind === "f64";
   const check = never
     ? keptCheck(L, "never", keptView(L, e), "a '() => void' function's result read where TypeScript types it 'never' (a non-null assertion) is not supported yet [SC1090 at a read of the result]", true)
-    : keptCheck(L, "narrow", keptView(L, e), "a '() => void' function's result read as 'undefined' where the function returned another value, which Node reads there, is not supported yet [SC1090 at a read of the result]");
+    : keptCheck(L, "narrow", keptView(L, e), NOT_UNDEFINED);
   if (to.kind === "void") return check;
   const checked: IrStmt = { kind: "exprStmt", expr: check, loc };
   if (never) return { kind: "seqExpr", stmts: [checked], result: { kind: "numLit", value: 0, type: F64, loc }, type: F64, loc };

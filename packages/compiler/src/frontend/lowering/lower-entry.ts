@@ -1,7 +1,7 @@
 /* lowerToIr, the lowering's entry point: the narrowing set-up, then
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
-import { madeForms } from "./thenables/void-kept.js";
+import { madeForms, voidModeOn } from "./thenables/void-kept.js";
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
@@ -180,6 +180,7 @@ function lowerSetUp(
   // passes it adds end).
   let emitterStatic: ReadonlySet<string> = new Set();
   let keptOpaque = false;
+  let voidChecked = false;
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -219,6 +220,7 @@ function lowerSetUp(
         armFailures,
         emitterStatic,
         keptOpaque,
+        voidChecked,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -315,6 +317,14 @@ function lowerSetUp(
   // that is refused all the same keeps its first diagnostics.
   if (outcome.result.module === null && madeForms(outcome.emit)) {
     keptOpaque = true;
+    const again = runArmRounds(pass);
+    if (again.result.module !== null) outcome = again;
+  }
+  // Nor does void mode refuse a program that had a build without it: one
+  // still refused is lowered again with each used void call's value checked
+  // to be undefined (thenables/void-checked.ts), so nothing meets a kept one.
+  if (outcome.result.module === null && voidModeOn(outcome.emit)) {
+    voidChecked = true;
     const again = runArmRounds(pass);
     if (again.result.module !== null) outcome = again;
   }

@@ -23,6 +23,7 @@ import { mayHoldSlotUndef, optionalArmOf, undefElse, undefinedAsAbsent } from ".
 import { asDynOperand } from "../exprs/unary.js";
 import { bindOnce, droppableStatic } from "../exprs/operands.js";
 import { ensureString } from "../exprs/to-string.js";
+import { readVoid } from "../thenables/void-narrow.js";
 import { undefCallSpreadGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { holeFencedCall } from "../exprs/holes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -598,7 +599,9 @@ function indexOfHelper(L: Lowerer, elem: IrType, arrT: IrType, loc: SrcLoc): str
  * convert a Symbol value to a string" TypeError (GH #623). The receiver
  * is already evaluated, and the static elements' own conversions have no
  * effects, so converting here keeps Node's order. */
-function joinSeparator(L: Lowerer, e: IrExpr, node: ts.Node, loc: SrcLoc): IrExpr {
+function joinSeparator(L: Lowerer, sep0: IrExpr, node: ts.Node, loc: SrcLoc): IrExpr {
+  // (A `() => void` call's value: what the function returned, S083.)
+  const e = readVoid(L, sep0);
   const comma: IrExpr = { kind: "strLit", value: ",", type: STRING, loc };
   const d = asDynOperand(e);
   if (d.type.kind !== "dyn") {

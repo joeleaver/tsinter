@@ -1,5 +1,5 @@
-/* The void-result matrix (SEMANTICS.md S083; void-result-rows.ts and
- * void-kept-rows.ts): every
+/* The void-result matrix (SEMANTICS.md S083; void-result-rows.ts,
+ * void-kept-rows.ts and void-checked-rows.ts): every
  * row on both lanes, each against Node's own run, with the payload and the
  * nothing prelude. Then the void-mode gate (thenables/void-mode.ts) and the
  * void verifier (thenables/void-verify.ts) on their own. */
@@ -16,6 +16,7 @@ import type { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { F64, type IrExpr, type IrFunction, type IrType, UNDEFINED_T, VOID, VOID_RESULT } from "../src/ir/nodes.js";
 import { options7 } from "./ts7/harness.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { CHECKED_ROWS } from "./void-checked-rows.js";
 import { KEPT_ROWS } from "./void-kept-rows.js";
 import { type MatrixRow, NOTHING, type Outcome, OWN_ROWS, PAYLOAD, programOf, ROWS } from "./void-result-rows.js";
 
@@ -36,7 +37,7 @@ async function check(row: Row, outcome: Outcome, lane: (typeof LANES)[number]): 
   return checkRefuses(lanes, row, outcome.refuse, undefined, lane);
 }
 
-const cases = [...ROWS, ...OWN_ROWS, ...KEPT_ROWS].flatMap((r: MatrixRow) => [
+const cases = [...ROWS, ...OWN_ROWS, ...KEPT_ROWS, ...CHECKED_ROWS].flatMap((r: MatrixRow) => [
   [`${r.id} payload`, r, r.prelude ?? r.payloadPrelude ?? PAYLOAD, r.node, r.payload] as const,
   ...(r.prelude === undefined ? [[`${r.id} nothing`, r, NOTHING, r.nothingNode ?? r.node.replaceAll("p\n", ""), r.nothing] as const] : []),
 ]);

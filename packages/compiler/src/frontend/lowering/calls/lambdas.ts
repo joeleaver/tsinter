@@ -262,7 +262,7 @@ import { ownResult } from "../island-views/forwarded.js";
  * a void call hands out functions, and `g() === g()` asks whether two of
  * them are one (SEMANTICS.md S083). */
 function freshLiteral(L: Lowerer, node: ts.Node, lam: IrExpr): IrExpr {
-  if (!voidModeOn(L) || lam.kind !== "closure" || lam.captures.length > 0 || evaluatedOnce(node)) return lam;
+  if (!voidModeOn(L) || L.voidChecked || lam.kind !== "closure" || lam.captures.length > 0 || evaluatedOnce(node)) return lam;
   return { ...lam, fresh: true };
 }
 

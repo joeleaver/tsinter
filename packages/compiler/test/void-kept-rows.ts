@@ -25,7 +25,9 @@ const OTHER = "const o = { b: 2 }; const h: () => void = () => o;\n";
 const WIDE = "const o = { x: 1, y: 2 }; const f = (a: { x: number }) => a.x; const g: () => void = () => o;\n";
 const DYN_WRITE = 'const d: any = JSON.parse("{}"); d.x = 1;\n';
 const NARROW = "const vis: (p: { x: number; y: number }) => void = (p) => p; const q = { x: 2, y: 3, z: 4 };\n";
-const COPY_COMPARED = "the slot would hold a COPY where JavaScript shares the object";
+/** (Kept, the copy would be compared with the object: refused, so the
+ * program is a checked one, which stops where the value is not undefined.) */
+const COPY_STOPS = { stop: "a '() => void' function's result read as 'undefined' where the function returned another value" };
 /** Void mode, and functions of dynamic code that ask about a function. */
 const ASKS = 'const g: () => void = () => {}; const five = () => 5; five(); const r = g(); if (r === undefined) console.log("nothing");\nfunction arity(f: any) { return f.length; } function same(a: any, b: any) { return a === b; }\n';
 const COLLECT = "function collect(v: string, prev: string[] = []): string[] { return [...prev, v]; }";
@@ -73,8 +75,8 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KF14", "const vis: (p: { x: number }) => void = async (p) => p; const q = { x: 2, z: 4 }; const r = vis(q); await r; console.log(q.z);", "4"),
   row("KF20", "const q = { x: 2, z: 4 }; const p: { x: number } = q; const g: () => void = () => p; const v = g(); console.log(q.z, typeof v);", "4 object"),
   row("KF21", "const q = { x: 2, z: 4 }; const g: () => void = () => { const p: { x: number } = q; return p; }; const v = g(); console.log(q.z);", "4"),
-  row("KF15", `${NARROW}const r: unknown = vis(q); const xs: unknown[] = [q]; console.log(xs.includes(r));`, "true", { refuse: COPY_COMPARED }),
-  row("KF16", `${NARROW}const r: unknown = vis(q); console.log(r === (q as unknown));`, "true", { refuse: COPY_COMPARED }),
+  row("KF15", `${NARROW}const r: unknown = vis(q); const xs: unknown[] = [q]; console.log(xs.includes(r));`, "true", COPY_STOPS),
+  row("KF16", `${NARROW}const r: unknown = vis(q); console.log(r === (q as unknown));`, "true", COPY_STOPS),
   // Only the refused form is given up: another kept object is still read.
   row("KF17", `${OTHER}const S = Object.freeze({ a: 1 }); const g: () => void = () => S; const v = g(); const u: any = h(); console.log(S.a, u.b);`, "1 2"),
   row("KF18", `${OTHER}const fn = (a: { x: number }[]) => { a.push({ x: 2 }); a[0]!.x = 9; }; const g: () => void = () => fn; const v = g(); const u: any = h(); const q = [{ x: 1 }]; fn(q); console.log(q.length, u.b);`, "2 2"),

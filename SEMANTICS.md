@@ -8366,14 +8366,20 @@ parameter, a variable only `??=` tests, a parameter an async function overwrites
 variable overwritten inside an expression (`(x = "a", x)`).
 A sort's comparator that is a void result cast to `never` or `undefined` stops when the function returned something. A void
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
-returned, and stops when it returned none. An operator the compiler has not been taught about a void value is
-refused at compile time (`thenables/void-verify.ts`); so are the printing calls that take no dynamic value
-(`console.log("%s", f())`, `util.format`, `util.inspect`; SC2020).
+returned, and stops when it returned none.
 
-*Refused at compile time, as a copy (S125).* A function handed a width copy of an object and returning it
+An operation the compiler has not been taught about a void value (`thenables/void-verify.ts` finds it:
+`"abc".slice(f())`, a printing call that takes no dynamic value), or anything else that refuses a program using
+such values, does not refuse the program by itself: it is compiled once more as a *checked* program
+(`thenables/void-checked.ts`), where every used void call's value is checked where it is called. Undefined goes
+on as it did before the value was kept, a promise or a thenable that a promise adopts from a variable, field
+or element is still adopted, and any other value stops by name, anywhere in that program. Only a program that
+is refused that way too is refused, with the first diagnostics.
+
+*Stopped by name, as a copy (S125).* A function handed a width copy of an object and returning it
 (`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy. The program builds,
 and `typeof` and a test against undefined match Node, unless it compares dynamic values by identity (`===`, a
-Set, `includes`), where the copy would be another object.
+Set, `includes`), where the copy would be another object: that program is a checked one.
 
 *Known wrong answers, still to be fixed.* These read as undefined where Node gives the value; none is a chosen
 difference.

@@ -31,7 +31,7 @@ export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   // that a call typed so is stored in (`const x = h()`, `h` a cast
   // `() => void`). One that only ever holds other values (`const v: void =
   // JSON.parse(s)`) keeps the unit-only union below, its null included.
-  if (type.kind === "void" && voidModeOn(L) && !own.isUnionType() && (own.flags & UNIT_PART) !== 0) {
+  if (type.kind === "void" && voidModeOn(L) && !L.voidChecked && !own.isUnionType() && (own.flags & UNIT_PART) !== 0) {
     // (A destructured `void` binding holds a void element's value.)
     const declared = ts.isIdentifier(name) && ts.isVariableDeclaration(name.parent);
     const keeps = declared ? takesVoidCall(L, name) : (own.flags & ts.TypeFlags.Void) !== 0;
