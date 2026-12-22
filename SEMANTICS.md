@@ -8403,48 +8403,15 @@ A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
 in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
 variable or parameter, and a dynamic object: a `then` deleted before then is not called. The same
-holds where the result is kept before a promise adopts it: a `void | Promise<void>` (or `undefined |
-Promise<void>`) variable, parameter or function result, however the value is written into it (a branch,
-an element or property of a literal, an argument), and a field or element typed void (`{ r: f() }`,
-`[f()]`, `xs.push(f())`, a tuple's) that a promise may adopt from, followed back from the adoption through
-branches, variables, parameters, copies, destructuring, `for…of` and `pop()`/`shift()`/`at()`/`find()`. Each
-holds the object and the promise (`thenables/void-places.ts`; GH #717, #755), and a promise the function
-returned is waited for there. A read is followed by the declared type of the variable, field or element it
-reads, not the type flow narrowing gives it, so `if (o.r !== undefined) await o.r` (where TypeScript reads
-`o.r` as `never`) waits for the promise as Node does. Flows that are not followed are caught at compile time by a guard keyed on TypeScript's `void`
-(`thenables/lost-void.ts`), in a program that drops the result of a void function that may return an
-object or a promise into a place holding only undefined, or that adopts such a result somewhere and copies
-a value holding one into a place that does not keep it. In such a program it refuses by name: a value held
-where the result is not kept, whose TypeScript type has `void` in it or whose declared type has (an
-identifier's, a dotted field's `o.r`, an array or tuple element's `xs[0]`), where a promise adopts it
-(`await`, an async function's `return`, a then callback's result); a value holding only undefined, where
-it is copied into a place that keeps the result; and a cast out of `void`: `e as T` or `<T>e` whose
-innermost operand (under parentheses, `as`, `<T>`, `!` and `satisfies`) has `void` in its type, read the
-same way, and whose target has no `void` and is not `unknown` or `any` (`o.r as undefined` of a void
-field; a cast of a call's or a variable's value, `f() as undefined`, `<undefined>f()`, `f() as unknown as
-undefined`, keeps the value instead, as above), unless its value goes
-into a place that keeps the result (a `void | Promise<void>` or `undefined | Promise<void>` the program
-keeps void results in, or a void field or element a promise may adopt from). That covers a tuple's rest
-elements, and a tuple or record seen through a wider type (`(number | void)[]`, `{ r: void | number }`,
-also narrowed in a branch), even where no `then` is ever added. In a program that drops no such result,
-tsinter reads every such value as undefined, and nothing is refused: `function h(): void {} const q = h() as undefined`
-builds and prints `undefined`, and so does `undefined as void as undefined` anywhere. Not covered, and
-able to give a wrong answer (#806, https://github.com/joeleaver/tsinter/issues/806): a narrowed read
-through a string-key index (`o['r']`, `o[k]`), whose declared type the guard does not look up, and a cast
-of a whole object, array or tuple holding the result (`{ r: g() } as { r: undefined }`,
-`[g()] as undefined[]`), whose operand's type has no `void` at its top.
-Void fields are told apart by name, void tuple elements by position, and array elements all together:
-every other void field and element holds undefined and prints as before, while a void field of the same
-name elsewhere (or any void array element, where one is adopted from) holds the given type too, and a
-use that cannot take it, such as `console.log` of it, is refused by name at compile time.
-A variable of another union with undefined in it (`void | number`, `void | Promise<number>`) that a
-void result is stored in and a promise may adopt has no place for both, and is refused by name where
-it is declared; so is `await (c && f())` (logical operators on a void operand). A `then`
+holds where the result is kept before a promise adopts it, in any of the places above (GH #717, #755,
+#806), through copies, destructuring, `for…of`, `pop()`/`shift()`/`at()`/`find()` and wider types: the place
+holds the object and the promise, and a promise the function returned is waited for there. A program that
+uses no void call's value, or in which no function gives one, has nothing to keep: every void value in it
+reads as undefined. A `then`
 assigned after it returned (`const r = f(); o.then = …; await r`), which Node calls, stops the program
 by name here, wherever the result was kept. A
 promise of such an object is adopted as the promise, and the value it fulfils with is asked in turn.
-Read from a place of the given type (`r === undefined` of a `void | Promise<void>`), any other value the
-function returned is still undefined (#806). The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
+The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
 (`(v: PromiseLike<void>) => void`, `forEach`, an event listener, dynamic code): given a promise or
 thenable it settles its promise as Node does, waiting for it, and rejects with Node's TypeError when
 given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
