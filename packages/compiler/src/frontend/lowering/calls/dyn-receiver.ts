@@ -33,7 +33,7 @@ import { calleeNameOf } from "./call-printer.js";
  * (zod's `.datetime({ offset: true })` options) is built as the dynamic
  * object itself: nothing else holds it, so no copy is involved; its member
  * values cross one by one. */
-function dynCallArg(L: Lowerer, a: ts.Expression): IrExpr {
+export function dynCallArg(L: Lowerer, a: ts.Expression): IrExpr {
   if (L.sharedDynamic && !L.engine && ts.isObjectLiteralExpression(a) && freshDynLiteral(L, a)) {
     return lowerDynObjectLiteral(L, a);
   }

@@ -10,6 +10,7 @@ import {
   typeEquals,
   typeKey,
 } from "../nodes.js";
+import { BORROWED_CALL, borrowedMethodOf } from "../borrowed-call.js";
 import { keyedReadSurface } from "../keyed-read-surface.js";
 import { litHolesProblem } from "../lit-holes.js";
 import type { CheckCx } from "./context.js";
@@ -276,6 +277,10 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         checkExpr(e.recv);
         expectType(e.recv, DYN, "dynInvoke receiver");
         if (e.type.kind !== "dyn") err(`dynInvoke must be dyn-typed, got ${e.type.kind}`, e.loc);
+        if (e.method.startsWith(BORROWED_CALL)) {
+          if (borrowedMethodOf(e.method) === null) err(`dynInvoke of the unknown borrowed method '${e.method}'`, e.loc);
+          if (e.calleeName !== "call" && e.calleeName !== "apply") err(`borrowed dynInvoke through '${e.calleeName}' (must be call or apply)`, e.loc);
+        }
         for (const a of e.args) {
           checkExpr(a);
           if (a.type.kind !== "dyn") err(`dynInvoke argument of kind ${a.type.kind} (must be dyn)`, e.loc);

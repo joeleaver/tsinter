@@ -4,8 +4,10 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
+import { type BorrowedMethod, borrowedMethodOf } from "../../../../ir/borrowed-call.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
+import { borrowedArrayCall } from "../../dynb/borrow.js";
 import { bytesInstance, bytesProtoLive, invokeUnlooked } from "../../dynb/bytes-proto.js";
 import { callCacheableName } from "../../ic-call.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
@@ -16,6 +18,32 @@ import { EXC_F64, EXC_BOOL, EXC_STR, EXC_OBJ, DYNTHEN_THEN, DYNTHEN_CATCH, DYNTH
 import { PROMISE_REACTION_METHODS, DYN_TEST_KINDS } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+
+/** `[].slice.call(recv, ...args)` (GH #961): the receiver, the arguments,
+ * then the call, whose helper makes the nullish test. */
+function emitBorrowedCall(asm: Assembler, e: Extract<WExpr, { kind: "dynInvoke" }>, method: BorrowedMethod): void {
+  const { code } = asm.fn;
+  const dynRef = asm.dyn.dynRef();
+  const arrRef = asm.dyn.arrRef();
+  const d = asm.acquireScratch(dynRef);
+  asm.walkExpr(e.recv);
+  code.localSet(d);
+  const a = asm.acquireScratch(arrRef);
+  asm.newArgVec(code);
+  code.localSet(a);
+  for (const arg of e.args) {
+    code.localGet(a);
+    asm.walkExpr(arg);
+    code.call(asm.dyn.arrPush());
+  }
+  code.localGet(d);
+  code.localGet(a);
+  asm.pushStrLitInto(code, e.calleeName);
+  code.call(borrowedArrayCall(asm.dyn, method, asm.dynToNumberFn()));
+  asm.releaseScratch(arrRef, a);
+  asm.releaseScratch(dynRef, d);
+  asm.emitPendingCheck();
+}
 
 export const exprDynFieldsPart = {
   /** walkExprValue's arms for dyn method invocation, caught values into
@@ -39,6 +67,11 @@ export const exprDynFieldsPart = {
        * whole family — the nullish read, the is-not-a-function refusals,
        * an argument fence, a callback's own throw. */
       case "dynInvoke": {
+        const borrowed = borrowedMethodOf(e.method);
+        if (borrowed !== null) {
+          emitBorrowedCall(this, e, borrowed);
+          return;
+        }
         // `then`/`catch`/`finally` (INC-27 U4): a receiver that is a
         // PROMISE box takes the reaction trio (%w.dynthen.*, riding the
         // same waiter queue every await and combinator does); ANY other

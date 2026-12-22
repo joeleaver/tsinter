@@ -1264,6 +1264,40 @@ a string, a number or a symbol refuse at build time by name (SC1090).
 against Node, and `packages/compiler/test/array-iface-symbol.test.ts`
 (AIS-R1..R4).
 
+**Amendment (2026-12-22, GH #961, wasm and wasm-native): `[].join.call(x)`
+and `[].slice.call(x)`.** In JavaScript sources a call of Array.prototype's
+own `join` or `slice` on another value runs Node's method: over arrays, byte
+arrays, plain array-like objects, strings, functions, numbers and booleans,
+with Node's TypeError for null and undefined. The rule goes by spelling. The
+method is read from an empty array literal or from `Array.prototype`, by a
+fixed name, and called through `.call(this, …)`, `.apply(this)` or
+`.apply(this, [a, b])` with the list written out. The same holds for `m.call(…)`
+and `m.apply(…)` where `m` is a binding initialised with such a read, never
+written again, and used where that initialiser has certainly run. The method
+is still no value: `typeof [].slice`, `list.join.call(o)`,
+`[].push.call(…)`, `[].slice?.call(…)` and every other form answer as this
+entry says above. So does a name computed at run time: `list[name]` stays
+`undefined` for these two names as well.
+
+Before this every such call threw the TypeError `Cannot read properties of
+undefined (reading 'call')`, which a program can catch to run a loop of its
+own. That TypeError is kept, after the arguments are evaluated, where the
+answer is out of reach here; it is never one of this build's uncatchable
+stops. Kept for:
+- a `join` over more than 2^24 (16,777,216) elements, and a `slice` whose
+  result would be longer than that (Node runs both, up to its own limits);
+- an element, separator, position or `length` whose own kind has no
+  conversion here: a typed array other than Uint8Array, a DataView, a byte
+  array whose prototype was replaced, `Error.prototype` and its like, and a
+  function whose source text this build does not hold;
+- a `this` that is an Error object, a runtime handle (a socket, a stream), or
+  a function whose `length` this build does not know.
+
+A value nested deeper, an Int32Array inside a list inside the list being
+joined, still stops by name, as `String()` of that inner list does.
+**Tested by:** `packages/compiler/test/wasm-gh961-borrowed-methods.test.ts`
+(K01..K11 the kept TypeError, B18 the limit) and corpus 3278.
+
 ## S016 — Keyed writes on `unknown`: what the dyn tree cannot store *(inherited)*
 
 The checked-dynamic tree stores objects as an own-entry table and arrays
