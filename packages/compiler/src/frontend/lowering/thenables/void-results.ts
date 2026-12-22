@@ -31,7 +31,7 @@ import { thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
 import { asGiven, givenInto, givenIntoDynamic, givenType, mayBeThenable } from "./given-value.js";
 import { eachNode, type Node } from "./settle-points.js";
-import { asKept, isDropHelper, keptDrop, keptGiven, keptNothing, keptType, keptValue, noteValueRead, readsValues, voidModeOn } from "./void-kept.js";
+import { asKept, keptDrop, keptGiven, keptNothing, keptType, keptValue, noteValueRead, readsValues, voidModeOn } from "./void-kept.js";
 import { delegateExpr, promiseOfGiven, undefinedLit, whenArm, wrapArm } from "./settle.js";
 import { droppedGiven, refuseLostVoid } from "./lost-void.js";
 
@@ -99,10 +99,6 @@ function endsInCall(e: IrExpr): boolean {
  * dropped there (lost-void.ts). */
 const dropped = (n: Node): IrExpr | null => {
   const e = n as unknown as IrExpr;
-  if (e.kind === "call" && isDropHelper(e.callee)) {
-    const kept = e.args[0]!;
-    return kept.kind === "unionWrap" && isVoid(kept.value) ? kept.value : null;
-  }
   return e.kind === "unionWrap" && e.given !== true && isVoid(e.value) ? e.value : null;
 };
 
@@ -353,7 +349,7 @@ class Rewriter {
     const r = this.take(call, stmts);
     if (e.kind === "unionWrap") {
       if (typeKey(e.type) === typeKey(this.held)) return { kind: "seqExpr", stmts, result: r, type: e.type, loc };
-      if (this.keeps) stmts.push({ kind: "exprStmt", expr: keptDrop(this.L, r, "other"), loc });
+      if (this.keeps) stmts.push({ kind: "exprStmt", expr: keptDrop(this.L, r), loc });
       return { kind: "seqExpr", stmts, result: givenInto(this.L, this.given(r), e.type as UnionT), type: e.type, loc };
     }
     if (e.kind === "seqExpr") stmts.push(...e.stmts.slice(1));

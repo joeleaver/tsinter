@@ -186,6 +186,7 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
     case "generator":
       return `Generator<${formatIrType(t.yieldT, shapes, unions, seen)}, ${formatIrType(t.retT, shapes, unions, seen)}, ${formatIrType(t.nextT, shapes, unions, seen)}>`;
     case "voidResult":
+    case "voidValue":
       return "void";
     default: {
       const _exhaustive: never = t;

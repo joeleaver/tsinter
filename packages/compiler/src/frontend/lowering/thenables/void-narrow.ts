@@ -30,9 +30,10 @@
  *                       place of any other type takes the value itself
  *                       where it has room for it, and otherwise stops,
  *                       unless nothing reads it (void-never.ts)
- *   another union       a void field or element, a `T | void`: undefined,
- *                       which is wrong where something else was returned,
- *                       and still to be fixed (void-kept.ts `keptDrop`)
+ *   a field, an element of type `void` or `undefined`, a `void | T`: the
+ *                       value, in an arm of its own (types/void-slot.ts)
+ *   another union       (`undefined | T`) a value of one of its types is in
+ *                       that arm; anything else stops the program by name
  *   anything else       refused by name at compile time (SC1090). */
 import type { Lowerer } from "../lowerer.js";
 import * as ts from "../../ts7/adapter.js";
@@ -42,11 +43,11 @@ import { PoisonError } from "../lower-errors.js";
 import { thenableSlot } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
 import { givenInto, givenType, takesGiven } from "./given-value.js";
-import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptUnlessAdopted, keptValue, noteVoidCast, voidModeOn } from "./void-kept.js";
+import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptUnlessAdopted, keptValue, valueTag, voidModeOn, whenValue } from "./void-kept.js";
 import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
-import { markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
+import { awaitVoidUnion } from "./void-await.js";
+import { intoUnion, markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
 import { hasVoidPart, isUnitOnly, someNeverReturns, voidCallUsed } from "./void-mode.js";
-import { noteVoidCoercion } from "./lost-void.js";
 
 type UnionT = IrType & { kind: "union" };
 
@@ -76,17 +77,61 @@ function retyped(e: IrExpr, t: IrType): IrExpr {
   }
 }
 
+/** Whether `t` is a union a kept value is an arm of (`void | T` in void
+ * mode, types/void-slot.ts). */
+const holdsKept = (L: Lowerer, t: IrType): boolean => t.kind === "union" && voidModeOn(L) && valueTag(L, t.unionId) >= 0;
+
+/** Whether `e` may hold what a `() => void` call gave: a voidResult, or a
+ * `void | T`, which every door below reads as one. */
+export const isVoidHeld = (L: Lowerer, e: IrExpr): boolean => e.type.kind === "voidResult" || holdsKept(L, e.type);
+
 /** `e`, of type voidResult, as the kept type it is laid out as: the one way
  * anything reads it. Not exported: a consumer outside this file goes through
  * one of the doors below. */
 export function keptView(L: Lowerer, e: IrExpr): IrExpr {
+  if (holdsKept(L, e.type)) return asKept(L, e);
   if (e.type.kind !== "voidResult") throw new Error(`void-narrow: a kept view of a '${e.type.kind}'`);
   return retyped(e, keptType(L));
 }
 
+/** Whether the read `node` of a `void | T` is taken whole, whatever
+ * TypeScript narrowed it to: a place that adopts or observes any value. (A
+ * narrowed read anywhere else takes the arm, and stops by name on what a
+ * void call gave.) */
+export function readsWholeVoid(node: ts.Node): boolean {
+  let e = node;
+  while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent)) e = e.parent;
+  const p = e.parent;
+  return ts.isAwaitExpression(p) || ts.isTypeOfExpression(p) || ts.isTemplateSpan(p) ||
+    (ts.isCallExpression(p) && p.expression !== e && ts.isPropertyAccessExpression(p.expression) && ts.isIdentifier(p.expression.expression) && p.expression.expression.text === "console");
+}
+
+/** `e`, a read of a `void | T` that TypeScript narrowed to other types than
+ * what a void call gave: that stops the program by name (`x !== undefined`
+ * says nothing about it), any other member is itself. */
+export function ruledOut(L: Lowerer, e: IrExpr): IrExpr {
+  const { loc, type } = e;
+  const callee = defineHelper(L, `void.ruledOut:${typeKey(type)}`, loc, { params: [type], ret: type }, (_, held) => [
+    ...whenValue(L, held!, () => [{
+      kind: "runtimeFence",
+      code: "SC1090",
+      message: `a '() => void' function's result kept in a '${L.fmt(type)}' and read as another of its types is not supported yet (SEMANTICS.md S083) [SC1090 at a narrowed read of it]`,
+      loc,
+    }]),
+    { kind: "return", value: held!, loc },
+  ]);
+  return { kind: "call", callee, args: [e], type, loc };
+}
+
+/** `e`, a read of a `void` or `undefined` field or element (types/void-
+ * slot.ts), as the voidResult it holds; any other `e` unchanged. */
+export function slotRead(L: Lowerer, e: IrExpr): IrExpr {
+  return voidModeOn(L) && e.type.kind === "union" && typeEquals(e.type, keptType(L)) ? retyped(e, VOID_RESULT) : e;
+}
+
 /** `e` as a promise adopts it (`await`, an async `return`). */
 export function adoptVoid(L: Lowerer, e: IrExpr): IrExpr {
-  return e.type.kind === "voidResult" ? keptGiven(L, keptView(L, e)) : e;
+  return isVoidHeld(L, e) ? keptGiven(L, keptView(L, e)) : e;
 }
 
 /** `await` of what `operand` lowers, by `awaited`. A void call's value cast
@@ -95,6 +140,7 @@ export function adoptVoid(L: Lowerer, e: IrExpr): IrExpr {
  * value of an adopted promise is not kept, GH #686). */
 export function awaitNever(L: Lowerer, operand: () => IrExpr, awaited: (operand: IrExpr) => IrExpr): IrExpr {
   const e = operand();
+  if (holdsKept(L, e.type)) return awaitVoidUnion(L, e as IrExpr & { type: { kind: "union" } }, awaited);
   if (e.type.kind !== "voidResult" || !mayBeNever(e)) return awaited(e);
   const { loc } = e;
   const local = L.declareHiddenLocal("%awaited", VOID_RESULT);
@@ -106,7 +152,7 @@ export function awaitNever(L: Lowerer, operand: () => IrExpr, awaited: (operand:
 /** `e` as an observer reads it: a voidResult is the value itself, as an
  * `unknown` holds it. */
 export function readVoid(L: Lowerer, e: IrExpr): IrExpr {
-  return e.type.kind === "voidResult" ? keptValue(L, keptView(L, e)) : e;
+  return isVoidHeld(L, e) ? keptValue(L, keptView(L, e)) : e;
 }
 
 /** `typeof e` of a voidResult. */
@@ -149,22 +195,6 @@ export function voidCallAsPromise(L: Lowerer, call: IrExpr, to: IrType): IrExpr 
   return givenAsPromise(L, voidModeOn(L) ? adoptVoid(L, sourceOf(L, call)) : { ...sourceIn(L, call, givenType(L)), type: givenType(L) });
 }
 
-/** The voidResults a cast to `undefined` answered. */
-const casts = new WeakSet<IrExpr>();
-
-/** Whether `e` may have come through a cast to `undefined`: it is no void
- * call's own value. */
-function mayBeCast(e: IrExpr): boolean {
-  if (casts.has(e)) return true;
-  if (uncast.has(e)) return false;
-  if (e.kind === "ternary") return mayBeCast(e.then) || mayBeCast(e.else_);
-  if (e.kind === "seqExpr") return mayBeCast(e.result);
-  return !(e.kind === "unionWrap" && e.given === true);
-}
-
-/** The voidResults that stand for a void call's own value (`keptApart`). */
-const uncast = new WeakSet<IrExpr>();
-
 /** `node`, the right side of an assignment whose own value is read (`w = o.r
  * = g()`), for a place of type `to` that may not hold what a void call
  * gave: the call's value in a variable of its own, `kept`, and what the
@@ -181,7 +211,6 @@ export function keptApart(L: Lowerer, node: ts.Expression, to: IrType): { decl: 
   const local = L.declareHiddenLocal("%asg.kept", VOID_RESULT);
   let kept: IrExpr = { kind: "varRef", localId: local.id, type: VOID_RESULT, loc };
   if (mayBeNever(e)) kept = markNever(kept);
-  if (!mayBeCast(e)) uncast.add(kept);
   return { decl: { kind: "varDecl", localId: local.id, init: e, loc }, stored: L.coerceInto(node, kept, to), kept };
 }
 
@@ -198,10 +227,7 @@ export function voidCast(L: Lowerer, e: IrExpr, cast: ts.AsExpression | ts.TypeA
   // which maps to a placeholder.)
   if ((to.flags & ts.TypeFlags.Never) !== 0) return markNever(e);
   if (target.kind !== "void" && !isUnitType(target)) return L.coerceToExpected(e, target);
-  noteVoidCast(L);
-  const same = { ...e };
-  casts.add(same);
-  return same;
+  return e;
 }
 
 /** The operand `e as T` lowers: in void mode, under a cast to a type of
@@ -277,35 +303,26 @@ export function coerceVoidResult(L: Lowerer, expr: IrExpr, expected: IrType): Ir
   const { loc } = expr;
   if (typeEquals(expr.type, expected)) return expr;
   if (isVoidResult(expected)) return intoVoidResult(L, expr);
+  // A `void` or `undefined` field or element (types/void-slot.ts) has the
+  // layout voidResult has.
+  if (typeEquals(expected, keptType(L))) return keptView(L, expr);
   if (expected.kind === "dyn" || expected.kind === "jsval") return L.coerceToExpected(readVoid(L, expr), expected);
   if (expected.kind === "promise" && expected.inner.kind === "void") return voidAsPromise(L, expr);
   if (mayBeNever(expr) && takesNever(expected)) return neverInto(L, keptView(L, expr), expected);
   if (expected.kind === "union" && holdsGiven(L, expected)) {
-    return dropping(L, expr, true, (held) => givenInto(L, keptGiven(L, held), expected as UnionT));
+    return adoptedInto(L, expr, expected, (held) => givenInto(L, keptGiven(L, held), expected as UnionT));
   }
-  if (expected.kind === "union" && L.armTag(expected.unionId, UNDEFINED_T) >= 0) {
-    // (Where a promise may adopt what is lost here, lost-void.ts refuses
-    // the program by name.)
-    noteVoidCoercion(L, expr, expected);
-    return dropping(L, expr, false, () => L.coerceToExpected(undefinedLit(loc), expected));
-  }
+  if (expected.kind === "union" && L.armTag(expected.unionId, UNDEFINED_T) >= 0) return intoUnion(L, keptView(L, expr), expected);
   if (expected.kind === "void" || isUnitType(expected) || expected.kind === "f64") return voidNarrow(L, expr, expected);
   return refuse(L, loc, `a '() => void' function's result where a '${L.fmt(expected)}' is expected`);
 }
 
 /** What `into` answers for the kept value `expr`, evaluated once, in a place
- * that loses it or, with `adopted`, all but what a promise adopts. */
-function dropping(L: Lowerer, expr: IrExpr, adopted: boolean, into: (held: IrExpr) => IrExpr): IrExpr {
+ * that keeps only what a promise adopts of it. */
+function adoptedInto(L: Lowerer, expr: IrExpr, type: IrType, into: (held: IrExpr) => IrExpr): IrExpr {
   const { loc } = expr;
-  if (!adopted) {
-    const result = into(expr);
-    const held = keptView(L, expr);
-    const drop = keptDrop(L, held, mayBeCast(expr) ? "cast" : "all");
-    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: drop, loc }], result, type: result.type, loc };
-  }
-  const type = into(expr).type;
   const callee = defineHelper(L, `void.into:${typeKey(type)}`, loc, { params: [keptType(L)], ret: type }, (_, held) => [
-    { kind: "exprStmt", expr: keptDrop(L, held!, "other"), loc },
+    { kind: "exprStmt", expr: keptDrop(L, held!), loc },
     { kind: "return", value: into(held!), loc },
   ]);
   return { kind: "call", callee, args: [keptView(L, expr)], type, loc };

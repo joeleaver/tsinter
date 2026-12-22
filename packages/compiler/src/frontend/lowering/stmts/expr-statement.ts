@@ -21,7 +21,7 @@ import { lowerProcessExitCodeWrite } from "../builtins/process-properties.js";
 import { boundTargetParts, abstractPropertyDeclOf } from "../exprs/dispatch.js";
 import { probeLower } from "../exprs/probes.js";
 import { symbolFieldInfo } from "../exprs/field-target.js";
-import { voidIsUndefined } from "../thenables/void-narrow.js";
+import { isVoidHeld, voidIsUndefined } from "../thenables/void-narrow.js";
 import { elementUpdateTarget, lowerElementUpdateStmt } from "../exprs/element-update.js";
 import { lowerArrayLengthWrite } from "../stdlib-members/array-length-fill.js";
 import { canonicalBuiltinModule, isRelativeSpecifier, stubBuiltinModuleOf } from "../../shared.js";
@@ -522,7 +522,7 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
             kind: "if",
             // (A `() => void` call's value, thenables/void-narrow.ts, may
             // be a null too.)
-            cond: read.type.kind === "voidResult" ? voidIsUndefined(L, read, true) : { kind: "isUndef", operand: read, type: BOOL, loc },
+            cond: isVoidHeld(L, read) ? voidIsUndefined(L, read, true) : { kind: "isUndef", operand: read, type: BOOL, loc },
             then: [{ kind: "assign", localId: target.id, value: right, loc }],
             else_: null,
             loc,

@@ -38,7 +38,6 @@ import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { locOf } from "../../program.js";
 import { thenableSlotOf } from "../../types/thenable-slot.js";
 import { isVoidPromiseUnion, keptTypeOf, storedInGiven } from "./void-places.js";
-import { isUnitOnly } from "./void-mode.js";
 
 type Notes = { sites: { loc: SrcLoc; feature: string }[]; fromGiven: boolean };
 const notes = new WeakMap<Lowerer, Notes>();
@@ -60,6 +59,11 @@ function keepsGiven(L: Lowerer, t: IrType): boolean {
   return armsOf(L, t).some((a) => isVoidThenable(L, a));
 }
 
+/** In void mode a value's own type says that it may be what a void function
+ * gave, in every place there is (types/void-slot.ts), and one that cannot
+ * hold it stops by name where it would go in: nothing is followed. */
+const keepsByType = (L: Lowerer): boolean => L.typeCtx.voidMode === true;
+
 const hasVoid = (t: ts.Type): boolean => (t.isUnionType() ? t.getTypes() : [t]).some((p) => (p.flags & ts.TypeFlags.Void) !== 0);
 
 /** The type of the place the value adopted at `node` is read from (a
@@ -74,6 +78,7 @@ function keptTypeAt(L: Lowerer, node: ts.Node): ts.Type | undefined {
  * how: "awaiting", …). A value whose own type has no `void` is checked by
  * the type of the place it is read from. */
 export function noteAdoptedVoid(L: Lowerer, node: ts.Node, type: ts.Type, value: IrExpr, where: string): void {
+  if (keepsByType(L)) return;
   const kept = hasVoid(type) ? type : keptTypeAt(L, node);
   if (kept === undefined || !hasVoid(kept) || keepsGiven(L, value.type)) return;
   notesOf(L).sites.push({
@@ -85,6 +90,7 @@ export function noteAdoptedVoid(L: Lowerer, node: ts.Node, type: ts.Type, value:
 /** A union coerced into another (coerce.ts): into a place of the given type
  * from one that does not keep it, or the other way. */
 export function noteVoidCoercion(L: Lowerer, value: IrExpr, to: IrType): void {
+  if (keepsByType(L)) return;
   const from = keepsGiven(L, value.type);
   if (from === keepsGiven(L, to)) return;
   if (from) {
@@ -121,16 +127,13 @@ export function refuseLostVoid(L: Lowerer, drops: boolean): void {
  * void operand and passes; `unknown` and `any` targets are dynamic values,
  * which keep it (#795). */
 export function noteVoidCast(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion): void {
+  if (keepsByType(L)) return;
   let operand = expr.expression;
   while (ts.isParenthesizedExpression(operand) || ts.isAsExpression(operand) || ts.isTypeAssertion(operand) || ts.isNonNullExpression(operand) || ts.isSatisfiesExpression(operand)) operand = operand.expression;
   const from = keptTypeOf(L.checker, operand);
   if (!hasVoid(from)) return;
   const to = L.checker.getTypeFromTypeNode(expr.type);
   if (hasVoid(to) || (to.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return;
-  // In void mode a call's or a variable's value read as undefined is
-  // checked where it is read (void-narrow.ts): a run-time stop by name
-  // when it was more than undefined, not this compile-time one.
-  if (L.typeCtx.voidMode === true && isUnitOnly(to) && (ts.isCallExpression(operand) || ts.isIdentifier(operand))) return;
   const places = L.typeCtx.voidPlaces;
   if (storedInGiven(L.checker, places, expr) || (places?.unions === true && isVoidPromiseUnion(L.checker, to))) return;
   notesOf(L).sites.push({

@@ -8,7 +8,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { objectIsDisjointFalse } from "./object-static-helpers.js";
-import { readVoid } from "../thenables/void-narrow.js";
+import { isVoidHeld, readVoid } from "../thenables/void-narrow.js";
 import { dynSameValue } from "../thenables/void-kept.js";
 
 // Object.is — the spec's SameValue over the static kinds. Number
@@ -37,7 +37,7 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   const rightNode = call.arguments[1]!;
   const left0 = L.lowerExpr(leftNode);
   const right0 = L.lowerExpr(rightNode);
-  if (left0.type.kind === "voidResult" || right0.type.kind === "voidResult") return voidIs(L, call, left0, right0, loc);
+  if (isVoidHeld(L, left0) || isVoidHeld(L, right0)) return voidIs(L, call, left0, right0, loc);
   const left = left0;
   const right = right0;
   const lk = left.type.kind;

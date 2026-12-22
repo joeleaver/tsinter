@@ -17,6 +17,7 @@ export function isSupportedMapKey(t: IrType): boolean {
   switch (t.kind) {
     case "void":
     case "voidResult":
+    case "voidValue":
     case "undefinedT":
     case "nullT":
     case "caught":
@@ -185,6 +186,7 @@ export function typeKey(t: IrType): string {
     case "caught":
     case "void":
     case "voidResult":
+    case "voidValue":
       return t.kind;
     case "undefinedT":
       return "undefined";

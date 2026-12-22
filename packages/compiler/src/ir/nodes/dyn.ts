@@ -175,6 +175,7 @@ function isJsonSafeAt(
     case "generator":
     case "void":
     case "voidResult":
+    case "voidValue":
       return false;
     // Representable exactly as a union arm in record-field position (the
     // optional-field story above); bare undefined-armed unions stay fenced

@@ -18,7 +18,7 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { settleNevers } from "../thenables/void-never.js";
-import { finishDrops, noteVoidParameters, voidModeOn } from "../thenables/void-kept.js";
+import { voidModeOn } from "../thenables/void-kept.js";
 import { verifyVoidResults } from "../thenables/void-verify.js";
 import { eraseVoidResults } from "../thenables/void-erase.js";
 import { widthCopyPass } from "../width-copies.js";
@@ -162,7 +162,6 @@ export const lwLowerProgramPart = {
     if (voidModeOn(this)) {
       const lowered = [...functions, ...this.liftedFns, ...this.implicitFns];
       verifyVoidResults(this, lowered);
-      noteVoidParameters(this, lowered);
       settleNevers(this, lowered);
       eraseVoidResults(this, [lowered, this.globalsList, this.shapes.shapes, this.unions.unions]);
     }
@@ -171,7 +170,6 @@ export const lwLowerProgramPart = {
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicResolve = droppedArgumentsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
-    if (voidModeOn(this)) finishDrops(this);
     lateGivenPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     // GH #713: after the S083 passes, so that it sees the closures they add.

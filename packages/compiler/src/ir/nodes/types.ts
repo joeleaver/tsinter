@@ -404,7 +404,13 @@ export type IrType =
    * frontend erases every voidResult to that union before the module
    * leaves it (thenables/void-erase.ts), so no backend and no validator
    * ever sees one. */
-  | { kind: "voidResult" };
+  | { kind: "voidResult" }
+  /** What a `() => void` call gave where that is not undefined: an arm of a
+   * union, beside undefinedT, in every place that can hold such a value
+   * (`void` and `undefined` fields and elements, `void | T`), in void mode
+   * only. FRONTEND-ONLY like voidResult, which is laid out as the union of
+   * the two (thenables/void-kept.ts); erased to that union's record. */
+  | { kind: "voidValue" };
 
 /** The ref kinds whose values are JS OBJECTS for truthiness: always true
  * ([] and {} included) — toBool accepts them (the operand still evaluates;
@@ -483,6 +489,8 @@ export const PROCSTREAM_T: IrType = { kind: "procStream" };
 export const VOID: IrType = { kind: "void" };
 /** The frontend-only voidResult kind (see IrType). */
 export const VOID_RESULT: IrType = { kind: "voidResult" };
+/** The frontend-only voidValue arm (see IrType). */
+export const VOID_VALUE: IrType = { kind: "voidValue" };
 
 export const DYN: IrType = { kind: "dyn" };
 

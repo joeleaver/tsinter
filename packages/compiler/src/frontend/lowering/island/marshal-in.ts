@@ -2,6 +2,7 @@
  * call-time fence stub per function definition, a function value the
  * JS deferral gate fences at call time), and a static RegExp crossing
  * as a fresh engine RegExp. */
+import { isVoidHeld } from "../thenables/void-narrow.js";
 import { pureReemittable } from "../exprs/operands.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -126,7 +127,7 @@ import { unitEffects } from "../unit-values.js";
     if (e.type.kind === "jsval") return e;
     // A `() => void` call's value: what it gave, as the dynamic value
     // (thenables/void-narrow.ts).
-    if (e.type.kind === "voidResult") return L.coerceToExpected(e, JSVAL);
+    if (isVoidHeld(L, e)) return L.coerceToExpected(e, JSVAL);
     const forwarded = liftForwarded(L, e, e.loc);
     if (forwarded !== null) return forwarded;
     // Unit values (`undefined` / `null` in an 'any' slot): the engine's own

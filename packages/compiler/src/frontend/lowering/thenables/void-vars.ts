@@ -26,17 +26,10 @@ type UnionT = IrType & { kind: "union" };
 /** The slot of the binding `name`, whose type is `type`. */
 export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   const own = L.typeOf(name);
-  // In void mode a variable a void call's value is stored in keeps what
-  // the function gave (void-narrow.ts): one of type `void`, or `undefined`
-  // that a call typed so is stored in (`const x = h()`, `h` a cast
-  // `() => void`). One that only ever holds other values (`const v: void =
-  // JSON.parse(s)`) keeps the unit-only union below, its null included.
-  if (type.kind === "void" && voidModeOn(L) && !own.isUnionType() && (own.flags & UNIT_PART) !== 0) {
-    // (A destructured `void` binding holds a void element's value.)
-    const declared = ts.isIdentifier(name) && ts.isVariableDeclaration(name.parent);
-    const keeps = declared ? takesVoidCall(L, name) : (own.flags & ts.TypeFlags.Void) !== 0;
-    if (keeps) return VOID_RESULT;
-  }
+  // In void mode a variable of type `void` or `undefined` keeps what a void
+  // call gave, whatever way it comes (a call, a field, a cast container),
+  // and a `void | T` has an arm for it (types/void-slot.ts).
+  if (voidModeOn(L)) return type.kind === "void" && !own.isUnionType() && (own.flags & UNIT_PART) !== 0 ? VOID_RESULT : type.kind === "void" && isUnitOnlyTsType(own) ? unitOnlyUnion(L.unions) : type;
   if (type.kind === "union") return ts.isIdentifier(name) ? unionPlace(L, name, own, type) : type;
   if (type.kind !== "void" || !isUnitOnlyTsType(own)) return type;
   return (own.flags & ts.TypeFlags.Void) !== 0 && ts.isIdentifier(name) && isAdopted(L, name) ? givenType(L) : unitOnlyUnion(L.unions);
@@ -62,50 +55,28 @@ function unionPlace(L: Lowerer, name: ts.Identifier, own: ts.Type, type: UnionT)
 }
 
 const takers = new WeakMap<Lowerer, Set<ts.Symbol>>();
-const callTakers = new WeakMap<Lowerer, Set<ts.Symbol>>();
 
 /** The variables a void value is stored in: a declaration's initializer or
  * an assignment's right side typed void (under parentheses, `as`, `<T>`,
- * `!` or `satisfies`), and with `calls` a call typed `undefined` or a
- * `??=` too. Found once
- * per program. */
+ * `!` or `satisfies`). Found once per program. */
 function takersOfVoid(L: Lowerer): Set<ts.Symbol> {
-  return storers(L, takers, false);
-}
-
-/** Whether the variable `name` is one a void value or the value of a call
- * typed `undefined` is stored in (void mode's voidResult variables). */
-function takesVoidCall(L: Lowerer, name: ts.Identifier): boolean {
-  const sym = L.checker.getSymbolAtLocation(name);
-  return sym !== undefined && storers(L, callTakers, true).has(sym);
-}
-
-function storers(L: Lowerer, cache: WeakMap<Lowerer, Set<ts.Symbol>>, calls: boolean): Set<ts.Symbol> {
-  const known = cache.get(L);
+  const known = takers.get(L);
   if (known !== undefined) return known;
   const found = new Set<ts.Symbol>();
-  cache.set(L, found);
+  takers.set(L, found);
   const isVoidValue = (e: ts.Expression): boolean => {
-    const assigns = (x: ts.Expression): x is ts.BinaryExpression => calls && ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken;
-    for (;;) {
-      if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
-      else if (assigns(e)) e = e.right;
-      else break;
-    }
+    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
     const t = L.typeOf(e);
-    const ps = t.isUnionType() ? t.getTypes() : [t];
-    if (ps.some((p) => (p.flags & ts.TypeFlags.Void) !== 0)) return true;
-    return calls && ts.isCallExpression(e) && ps.every((p) => (p.flags & UNIT_PART) !== 0);
+    return (t.isUnionType() ? t.getTypes() : [t]).some((p) => (p.flags & ts.TypeFlags.Void) !== 0);
   };
   const note = (to: ts.Node, value: ts.Expression | undefined): void => {
     if (value === undefined || !ts.isIdentifier(to) || !isVoidValue(value)) return;
     const sym = L.checker.getSymbolAtLocation(to);
     if (sym !== undefined) found.add(sym);
   };
-  const stores = new Set([ts.SyntaxKind.EqualsToken, ...(calls ? [ts.SyntaxKind.QuestionQuestionEqualsToken] : [])]);
   const visit = (n: ts.Node): void => {
     if (ts.isVariableDeclaration(n)) note(n.name, n.initializer);
-    else if (ts.isBinaryExpression(n) && stores.has(n.operatorToken.kind)) note(n.left, n.right);
+    else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) note(n.left, n.right);
     ts.forEachChild(n, visit);
   };
   for (const sf of L.program.getSourceFiles()) if (!sf.isDeclarationFile) visit(sf);

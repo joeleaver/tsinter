@@ -29,7 +29,7 @@ import { liftForwarded } from "../island-views/forwarded.js";
 import { thenableExit } from "../thenables/island.js";
 import { takesGiven } from "../thenables/given-value.js";
 import { noteVoidCoercion } from "../thenables/lost-void.js";
-import { coerceVoidResult } from "../thenables/void-narrow.js";
+import { coerceVoidResult, isVoidHeld, readVoid } from "../thenables/void-narrow.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
@@ -46,6 +46,7 @@ export const lwCoercePart = {
     if (isUnitSeq(expr0)) return sinkIntoUnitSeq(expr0, (unit) => this.coerceToExpected(unit, expected));
     // S083: a `() => void` call's value kept as a value (void mode).
     if (expr0.type.kind === "voidResult" || expected.kind === "voidResult") return coerceVoidResult(this, expr0, expected);
+    if ((expected.kind === "dyn" || expected.kind === "jsval") && isVoidHeld(this, expr0)) return this.coerceToExpected(readVoid(this, expr0), expected);
     const asserted = intoNullSlot(this, expr0, expected, (value) => this.coerceToExpected(value, expected));
     if (asserted !== null) return asserted;
     // S125 A4: a declared function crossing into a dynamic slot boxes its

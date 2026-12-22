@@ -153,6 +153,7 @@ export function mayHoldNumber(L: Lowerer, t: IrType, seen: Set<string> = new Set
     case "jsval":
     case "caught":
     case "voidResult":
+    case "voidValue":
       return true;
     case "union": {
       if (seen.has(t.unionId)) return false;

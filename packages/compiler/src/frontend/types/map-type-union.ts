@@ -9,6 +9,7 @@ import {
   NULL_T,
   typeKey,
   UNDEFINED_T,
+  VOID_VALUE,
 } from "../../ir/nodes.js";
 import { dynSubsumableUnionArm, isStdlibBufferPart } from "./blockers.js";
 import { isUninhabitedRecordArm } from "./generic-forms.js";
@@ -126,7 +127,7 @@ export function mapUnionType(
       // `void | Promise<void>` in a program that keeps a `() => void`
       // function's result in one: the given type, which has an arm for the
       // object too (lowering/thenables/void-places.ts).
-      if (ctx.voidPlaces?.unions === true && arms.length === 2 && arms.some((a) => a.kind === "undefinedT") && arms.some((a) => a.kind === "promise" && a.inner.kind === "void")) {
+      if (ctx.voidMode !== true && ctx.voidPlaces?.unions === true && arms.length === 2 && arms.some((a) => a.kind === "undefinedT") && arms.some((a) => a.kind === "promise" && a.inner.kind === "void")) {
         arms = unions.get(givenUnion(ctx).unionId)!.arms.slice();
       }
       const thenable = thenableUnionArms(ctx, arms);
@@ -204,6 +205,9 @@ export function mapUnionType(
       ) {
         return null;
       }
+      // In void mode a `void` part holds what a `() => void` call gave
+      // (void-slot.ts).
+      if (ctx.voidMode === true && widened.getTypes().some((p) => (p.flags & ts.TypeFlags.Void) !== 0)) arms.push(VOID_VALUE);
       arms.sort((a, b) => (typeKey(a) < typeKey(b) ? -1 : 1));
       if (unions.recursivePending(widened)) {
         // The knot closed through this union. A frame that resolved

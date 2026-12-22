@@ -5,6 +5,10 @@
  *
  *   undefined | { %given, %value, %kind }
  *
+ * whose second arm is voidValue until void-erase.ts makes it the record. A
+ * field or element of type `void` is that union too, and `void | T` has
+ * both arms beside T's (types/void-slot.ts).
+ *
  *   undefined   the function returned undefined, or nothing
  *   %given      the value as a promise adopts it (given-value.ts): its
  *               Promise<void> or void thenable, or undefined for a value a
@@ -25,12 +29,13 @@
  * value a promise adopts, or that is only compared with undefined, costs no
  * view. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, FN_PROTO_STUB, FORMLESS_FN, type IrExpr, type IrFunction, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, FN_PROTO_STUB, FORMLESS_FN, type IrExpr, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID, VOID_VALUE } from "../../../ir/nodes.js";
 import { opaqueView } from "../stmts/throw-value.js";
 import { unitEffects } from "../unit-values.js";
 import { asGiven, givenIntoDynamic, givenType } from "./given-value.js";
 import { defineHelper } from "./helper-fn.js";
 import { thenableSlot } from "../../types/thenable-slot.js";
+import { voidSlotType } from "../../types/void-slot.js";
 import { eachNode } from "./settle-points.js";
 import { undefinedLit, whenArm, wrapArm } from "./settle.js";
 
@@ -53,7 +58,35 @@ const recordType = (L: Lowerer): RecordT => ({
 
 /** The layout of voidResult. */
 export function keptType(L: Lowerer): UnionT {
-  return { kind: "union", unionId: L.unions.intern([UNDEFINED_T, recordType(L)]) };
+  return voidSlotType(L);
+}
+
+/** Whether `t` is the arm of a kept value: voidValue, or once it is erased
+ * (void-erase.ts) the record. */
+export const isValueArm = (L: Lowerer, t: IrType): boolean => t.kind === "voidValue" || (voidModeOn(L) && typeEquals(t, recordType(L)));
+
+/** The layout of voidValue. */
+export const valueRecordType = (L: Lowerer): IrType => recordType(L);
+
+/** The tag of the kept value's arm in the union `unionId`, or -1. */
+export const valueTag = (L: Lowerer, unionId: string): number => (L.unions.get(unionId)?.arms ?? []).findIndex((a) => isValueArm(L, a));
+
+/** `record`, a kept value's record, as a member of the union `to`. */
+export function wrapValue(L: Lowerer, record: IrExpr, to: UnionT): IrExpr {
+  const tag = valueTag(L, to.unionId);
+  if (tag < 0) throw new Error("void-kept: a kept value in a union without its arm");
+  return { kind: "unionWrap", unionId: to.unionId, tag, value: record, type: to, loc: record.loc };
+}
+
+/** `if (u holds a kept value) { then(its record) }`. */
+export function whenValue(L: Lowerer, u: IrExpr, then: (record: IrExpr) => IrStmt[]): IrStmt[] {
+  if (u.type.kind !== "union") throw new Error("void-kept: a kept value outside a union");
+  const { unionId } = u.type;
+  const tag = valueTag(L, unionId);
+  if (tag < 0) return [];
+  const { loc } = u;
+  const record: IrExpr = { kind: "unionNarrow", unionId, tag, value: u, type: recordType(L), loc };
+  return [{ kind: "if", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: u, type: BOOL, loc }, then: then(record), else_: null, loc }];
 }
 
 /** Whether a value of type `t` is dynamic already. */
@@ -70,7 +103,7 @@ export const keptNothing = (L: Lowerer, loc: SrcLoc): IrExpr => wrapArm(L, undef
 
 function keptRecord(L: Lowerer, given: IrExpr, value: IrExpr, kind: Kind, loc: SrcLoc): IrExpr {
   const type = recordType(L);
-  return wrapArm(L, { kind: "recordLit", fields: [{ name: GIVEN, value: given }, { name: KIND, value: strLit(kind, loc) }, { name: VALUE, value }], type, loc }, keptType(L));
+  return wrapValue(L, { kind: "recordLit", fields: [{ name: GIVEN, value: given }, { name: KIND, value: strLit(kind, loc) }, { name: VALUE, value }], type, loc }, keptType(L));
 }
 
 const field = (L: Lowerer, record: IrExpr, name: string, type: IrType): IrExpr =>
@@ -224,6 +257,8 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true): IrExpr {
       ];
     }
     const one = (v: IrExpr): IrStmt[] => {
+      // (Kept already: a `void | T` place's own arm.)
+      if (isValueArm(L, v.type)) return [{ kind: "return", value: wrapValue(L, { ...v, type: recordType(L) } as IrExpr, kept), loc }];
       if (v.type.kind === "undefinedT") return [none];
       const g = v.type.kind === "nullT" ? wrapArm(L, undefinedLit(loc), given) : asGiven(L, v);
       if (!lifts) return [give(g, { kind: "dynFrom", value: boolLit(true, loc), type: DYN, loc }, "plain")];
@@ -255,7 +290,7 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true): IrExpr {
 function over(L: Lowerer, name: string, held: IrExpr, ret: IrType, read: (record: IrExpr) => IrStmt[], none: IrExpr | null): IrExpr {
   const { loc } = held;
   const callee = defineHelper(L, `void.${name}:`, loc, { params: [keptType(L)], ret }, (_, k) => [
-    ...whenArm(L, k!, recordType(L), read),
+    ...whenValue(L, k!, read),
     { kind: "return", value: none, loc },
   ]);
   return { kind: "call", callee, args: [held], type: ret, loc };
@@ -338,74 +373,24 @@ export function dynSameValue(L: Lowerer, left: IrExpr, right: IrExpr): IrExpr {
 export function keptCheck(L: Lowerer, name: string, held: IrExpr, message: string, always = false): IrExpr {
   const { loc } = held;
   const callee = defineHelper(L, `void.${name}:`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => [
-    ...(always ? [fence(message, loc)] : whenArm(L, k!, recordType(L), () => [fence(message, loc)])),
+    ...(always ? [fence(message, loc)] : whenValue(L, k!, () => [fence(message, loc)])),
     { kind: "return", value: null, loc },
   ]);
   return { kind: "call", callee, args: [held], type: VOID, loc };
 }
 
-/* ── places that do not keep the value ──────────────────────────────── */
+/* ── a place that keeps only what a promise adopts ───────────────────── */
 
-type Drops = { bodies: { stmts: IrStmt[]; any: () => IrStmt[]; adoptable: () => IrStmt[] }[]; bindsVoid: boolean; castsVoid: boolean };
-const drops = new WeakMap<Lowerer, Drops>();
-function dropsOf(L: Lowerer): Drops {
-  let d = drops.get(L);
-  if (d === undefined) drops.set(L, (d = { bodies: [], bindsVoid: false, castsVoid: false }));
-  return d;
-}
-
-/** Notes the `void` parameters (`(x: void) => …`) of `functions`, the whole
- * lowered program before voidResult is erased. A function nothing reaches is
- * not lowered, and develop built a program with a `void` parameter in one. */
-export function noteVoidParameters(L: Lowerer, functions: readonly IrFunction[]): void {
-  if (functions.some((fn) => fn.params.some((p) => p.type.kind === "voidResult"))) dropsOf(L).bindsVoid = true;
-}
-
-/** Notes a cast of a void value to `undefined` (`g() as undefined`). */
-export function noteVoidCast(L: Lowerer): void {
-  dropsOf(L).castsVoid = true;
-}
-
-/** Whether `callee` is `keptDrop`'s helper for a place that keeps nothing. */
-export const isDropHelper = (callee: string): boolean => callee.startsWith("%void.drop.");
-
-/** `held`, whose value goes to a union, field or element that has no place
- * for it and holds undefined instead (`[g()]`, `{ a: g() }`): a void call.
- * With `lost` "other" the place keeps what a promise adopts, and only
- * another value is lost; "cast" says that `held` may have been cast to
- * `undefined`.
- *
- * Reading undefined there is wrong, and still to be fixed: the containers
- * are to hold the value itself (#806). Until then a program without a
- * `void` parameter reads what it did before void mode existed, where the
- * value is often never read at all (`[g()].length`), and one with a `void`
- * parameter, which had no build before, stops by name instead (finishDrops
- * writes the stop). So does one that casts a void value to `undefined`,
- * where such a value loses a promise or a thenable: the type of the place
- * no longer says `void`, so lost-void.ts cannot see that a promise may
- * adopt from it.
- * Those are rules about which programs exist, not guesses about what `held`
- * is: what stops is decided where it runs. */
-export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast"): IrExpr {
+/** The check, a void call, on `held` going into a place of the given type
+ * (`void | PromiseLike<void>`), which holds what a promise adopts and
+ * nothing else: another value stops the program by name. */
+export function keptDrop(L: Lowerer, held: IrExpr): IrExpr {
   const { loc } = held;
-  const callee = defineHelper(L, lost === "other" ? "void.dropOther:" : `void.drop:${lost}`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => {
-    const stmts: IrStmt[] = [{ kind: "return", value: null, loc }];
-    const stop = fence("a '() => void' function's result kept in a union, a field or an element that has no place for the value it returned is not supported yet (SEMANTICS.md S083)", loc);
-    dropsOf(L).bodies.push({
-      stmts,
-      any: () => whenArm(L, k!, recordType(L), () => (lost === "other" ? whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [stop]) : [stop])),
-      adoptable: () => (lost !== "cast" ? [] : [...whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [{ kind: "return", value: null, loc }]), stop]),
-    });
-    return stmts;
-  });
+  const callee = defineHelper(L, "void.dropOther:", loc, { params: [keptType(L)], ret: VOID }, (_, k) => [
+    ...whenValue(L, k!, () => whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [
+      fence("a '() => void' function's result kept in a 'void | PromiseLike<void>', which has no place for the value it returned, is not supported yet (SEMANTICS.md S083)", loc),
+    ])),
+    { kind: "return", value: null, loc },
+  ]);
   return { kind: "call", callee, args: [held], type: VOID, loc };
 }
-
-/** Writes the stops of `keptDrop`'s helpers, in a program that has a `void`
- * parameter or a cast to `undefined`. Once everything is lowered. */
-export function finishDrops(L: Lowerer): void {
-  const d = drops.get(L);
-  if (d === undefined || !(d.bindsVoid || d.castsVoid)) return;
-  for (const { stmts, any, adoptable } of d.bodies.splice(0)) stmts.unshift(...(d.bindsVoid ? any() : adoptable()));
-}
-

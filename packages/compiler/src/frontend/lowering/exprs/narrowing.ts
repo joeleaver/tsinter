@@ -1,8 +1,10 @@
 /* Narrowed reads (maybeNarrow) and the asserted-receiver guards a
  * narrowing or a cast owes. */
+import { isVoidHeld, readsWholeVoid, ruledOut } from "../thenables/void-narrow.js";
+import { voidSlotType } from "../../types/void-slot.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, IrExpr, IrStmt, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { readsWhole } from "./reads-whole.js";
 import { checkedBridge } from "../narrowing-checked.js";
 import { soleAncestorArm } from "../lower-class-unions.js";
@@ -89,6 +91,20 @@ import { asDynOperand } from "./unary.js";
       return expr;
     }
     if (expr.type.kind !== "union") return expr;
+    // What a `() => void` call gave is not what the checker says it is: a
+    // `void` field read inside `if (o.r !== undefined)` is typed `never`
+    // (thenables/void-narrow.ts slotRead).
+    if (L.typeCtx.voidMode === true && typeEquals(expr.type, voidSlotType(L))) return expr;
+    if (isVoidHeld(L, expr)) {
+      const narrowed = readsWholeVoid(node) ? null : L.mapTypeOf(L.typeOf(node));
+      if (narrowed === null || typeEquals(narrowed, expr.type)) return expr;
+      if (narrowed.kind !== "union") {
+        const tag = L.armTag((expr.type as IrType & { kind: "union" }).unionId, narrowed);
+        if (tag < 0) return expr;
+        return { kind: "unionNarrow", unionId: (expr.type as IrType & { kind: "union" }).unionId, tag, value: ruledOut(L, expr), type: narrowed, loc: expr.loc };
+      }
+      return L.coerceToExpected(ruledOut(L, expr), narrowed);
+    }
     // A JavaScript `let` widened to its assigned union (jsLetAssignedUnion):
     // the checker's type is the binding's declared class, not a control-flow
     // proof, so a read keeps the union; a member read or call through it

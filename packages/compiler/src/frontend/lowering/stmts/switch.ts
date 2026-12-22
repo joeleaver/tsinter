@@ -9,7 +9,7 @@ import { mayRunGetter, pureReemittable } from "../exprs/operands.js";
 import { sameUnionEquality } from "../exprs/union-equality.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
-import { readVoid } from "../thenables/void-narrow.js";
+import { isVoidHeld, readVoid } from "../thenables/void-narrow.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
    * bodies, lazy source-order test evaluation, fall-through. tsc has already
@@ -357,7 +357,7 @@ import { readVoid } from "../thenables/void-narrow.js";
     // value, any other kind matching none of them (strict equality).
     const undefCase: { value: string | null } = { value: null };
     if (L.sharedDynamic && disc.type.kind === "dyn") disc = armSwitchDisc(L, stmt, disc, undefCase) ?? disc;
-    if (disc.type.kind === "voidResult") return lowerVoidSwitch(L, stmt, disc, labels);
+    if (isVoidHeld(L, disc)) return lowerVoidSwitch(L, stmt, disc, labels);
     const dk = disc.type.kind;
     if (dk === "dyn") {
       L.unsupported("SC1100", stmt.expression, "switch statements on 'unknown' values");

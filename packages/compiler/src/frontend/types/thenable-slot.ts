@@ -16,6 +16,7 @@ import * as ts from "../ts7/adapter.js";
 import { DYN, type IrType, JSVAL, NULL_T, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../ir/nodes.js";
 import type { ShapeRegistry, UnionRegistry } from "./registries.js";
 import { unitOnlyUnion } from "./type-queries.js";
+import { voidSlotType } from "./void-slot.js";
 
 type FuncT = IrType & { kind: "func" };
 type UnionT = IrType & { kind: "union" };
@@ -113,8 +114,10 @@ export function slotHoldsGiven(places: VoidPlaces | undefined, slot: VoidSlot): 
 }
 
 /** A unit-only field or element's type (type-queries.ts unitOnlyUnion), or
- * the given type for a void one a promise may adopt a value from. */
-export function unitSlotType(ctx: Registries & { voidPlaces?: VoidPlaces | undefined }, t: ts.Type, slot: VoidSlot): IrType {
+ * the given type for a void one a promise may adopt a value from. In void
+ * mode a `void` or `undefined` one holds any value a void call gave. */
+export function unitSlotType(ctx: Registries & { voidPlaces?: VoidPlaces | undefined; voidMode?: boolean | undefined }, t: ts.Type, slot: VoidSlot): IrType {
+  if (ctx.voidMode === true && (t.flags & (ts.TypeFlags.Void | ts.TypeFlags.Undefined)) !== 0) return voidSlotType(ctx);
   return (t.flags & ts.TypeFlags.Void) !== 0 && slotHoldsGiven(ctx.voidPlaces, slot) ? givenUnion(ctx) : unitOnlyUnion(ctx.unions);
 }
 

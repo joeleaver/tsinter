@@ -19,6 +19,10 @@ import type { WidthLift } from "../width-lift.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
+/** An arm that may be stranded: a unit, or what a `() => void` call gave
+ * (types/void-slot.ts), which stops by name in a union without its arm. */
+const strands = (arm: IrType): boolean => isUnitType(arm) || arm.kind === "voidValue";
+
 export const lwUnionRetagPart = {
   /** Interned `%union.retag.<n>(u)` — the runtime re-tag for a value of
    * union `fromId` flowing into a slot of union `toId`: a switch on the
@@ -55,7 +59,7 @@ export const lwUnionRetagPart = {
     this.widthPlanning.add(key);
     try {
       const toT: IrType = { kind: "union", unionId: toId };
-      return from.arms.every((arm) => isUnitType(arm) || this.widthLiftPlan(arm, toT) !== null);
+      return from.arms.every((arm) => strands(arm) || this.widthLiftPlan(arm, toT) !== null);
     } finally {
       this.widthPlanning.delete(key);
     }
@@ -220,7 +224,7 @@ export const lwUnionRetagPart = {
     const toT: IrType = { kind: "union", unionId: toId };
     const lifts = new Map<number, WidthLift & { how: "liftWrap" }>();
     from.arms.forEach((arm, i) => {
-      if (this.armTag(toId, arm) >= 0 || isUnitType(arm) || (trappable?.has(i) ?? false)) return;
+      if (this.armTag(toId, arm) >= 0 || strands(arm) || (trappable?.has(i) ?? false)) return;
       const lp = this.widthLiftPlan(arm, toT);
       if (lp && lp.how === "liftWrap") lifts.set(i, lp);
     });
@@ -228,7 +232,7 @@ export const lwUnionRetagPart = {
     // away at the coercion site (narrowedRetagHelper): those may trap too.
     const up = (arm: IrType): number => (arm.kind === "object" ? nearestClassArm(this, toId, arm.className) : -1);
     const ok = from.arms.every(
-      (arm, i) => this.armTag(toId, arm) >= 0 || isUnitType(arm) || (trappable?.has(i) ?? false) || lifts.has(i) || (classes && up(arm) >= 0),
+      (arm, i) => this.armTag(toId, arm) >= 0 || strands(arm) || (trappable?.has(i) ?? false) || lifts.has(i) || (classes && up(arm) >= 0),
     );
     if (!ok) return null;
     const mapping = from.arms.map((arm, i) => {

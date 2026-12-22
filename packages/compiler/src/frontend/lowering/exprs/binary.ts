@@ -17,7 +17,7 @@ import { lowerAssignmentExpr } from "./binary-assign.js";
 import { lowerDynBinary, lowerJsvalBinary } from "./binary-dynamic.js";
 import { lowerLogicalAndOr } from "./binary-logical.js";
 import { lowerLooseEquality, lowerStaticBinary } from "./binary-static.js";
-import { readVoid, voidIsUndefined } from "../thenables/void-narrow.js";
+import { isVoidHeld, readVoid, voidIsUndefined } from "../thenables/void-narrow.js";
 
 export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     const loc = locOf(expr);
@@ -96,9 +96,9 @@ export function lowerBinaryValues(L: Lowerer, expr: ts.BinaryExpression, op: ts.
     // value itself.
     const negated = op === ts.SyntaxKind.ExclamationEqualsEqualsToken;
     if (negated || op === ts.SyntaxKind.EqualsEqualsEqualsToken) {
-      const other = left.type.kind === "voidResult" ? right : left;
+      const other = isVoidHeld(L, left) ? right : left;
       const kept = other === left ? right : left;
-      if (kept.type.kind === "voidResult" && other.kind === "unitLit" && other.unit === "undefined") {
+      if (isVoidHeld(L, kept) && other.kind === "unitLit" && other.unit === "undefined") {
         const test = voidIsUndefined(L, kept);
         return negated ? { kind: "unary", op: "!", operand: test, type: BOOL, loc } : test;
       }
