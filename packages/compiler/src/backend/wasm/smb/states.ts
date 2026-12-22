@@ -8,7 +8,7 @@ import { type WStmt, widenBody } from "./wir.js";
 import { anyNode, hasSuspension, hasReturn, isTerminator } from "./predicates.js";
 import { escapes } from "./box-sites.js";
 import { classifySuspension, rootOf } from "./suspensions.js";
-import { DISPATCH_LABEL, STATE_FIELD } from "./frame-names.js";
+import { DISPATCH_LABEL, LEAVE_LABEL, STATE_FIELD } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -86,6 +86,7 @@ export const smbStatesPart = {
     if (s.kind === "return") {
       const susp = s.value === null ? null : classifySuspension(s.value);
       if (susp !== null) return this.lowerSuspension(s, cur, susp);
+      if (this.leavesWithAny(s.value, cur)) return this.lowerAnyLeave(s.value, cur);
       this.emit(cur, ...this.parkReturn(s), ...this.completeOrPark(cur, s.value));
       return null;
     }
@@ -129,7 +130,7 @@ export const smbStatesPart = {
       case "switch":
         return this.lowerSwitch(s, cur);
       case "block":
-        return this.lowerBlock(s, cur);
+        return s.labels?.[0] === LEAVE_LABEL ? this.lowerLeave(s, cur) : this.lowerBlock(s, cur);
       case "tryCatch":
         return this.lowerTry(s, cur);
       default:

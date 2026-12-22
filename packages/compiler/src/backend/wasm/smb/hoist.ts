@@ -149,12 +149,18 @@ export const smbHoistPart = {
         break;
       }
       case "exprStmt": {
+        // `return p` where the function's result is void: the return itself
+        // is the next statement (Lowerer.lowerReturnStmt).
+        const leave = this.hoistLeave(s.expr, s.loc, (expr) => [{ ...s, expr }, { kind: "return", value: null, loc: s.loc }]);
+        if (leave !== null) return leave;
         const expr = this.hoistRoot(s.expr, out);
         // A conditional operator ran as statements and left nothing to do.
         if (expr !== (VOID_DONE as unknown as IrExpr)) out.push({ ...s, expr });
         break;
       }
       case "return": {
+        const leave = s.value === null ? null : this.hoistLeave(s.value, s.loc, (value) => [{ ...s, value }]);
+        if (leave !== null) return leave;
         const value = s.value === null ? null : this.hoistRoot(s.value, out);
         out.push({ ...s, value: value === (VOID_DONE as unknown as IrExpr) ? null : value });
         break;
@@ -244,8 +250,8 @@ export const smbHoistPart = {
         // is what actually builds the finally's linearized states.)
         out.push({
           ...s,
-          tryBody: this.hoistList(s.tryBody),
-          catchBody: s.catchBody === null ? null : this.hoistList(s.catchBody),
+          tryBody: this.hoistProtected(s.tryBody),
+          catchBody: s.catchBody === null ? null : s.finallyBody === null ? this.hoistList(s.catchBody) : this.hoistProtected(s.catchBody),
           finallyBody: s.finallyBody === null ? null : this.hoistList(s.finallyBody),
         });
         break;
