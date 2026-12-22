@@ -3,12 +3,16 @@
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { dynUndefinedExpr } from "../binding-types.js";
 
 /** The validated size: Node's validateNumber(size, "size", 0, kMaxLength)
  * range clause — NaN fails it too — throwing ERR_OUT_OF_RANGE with the
  * "Received" rendering of lib/internal/errors.js (bufferReceivedHelper).
- * `size` is a pure read (re-emitted). */
-export function checkedBufferSize(L: Lowerer, size: IrExpr, loc: SrcLoc): IrExpr {
+ * `size` is a pure read (re-emitted). Where the argument it holds
+ * (`given`) may be its slot's undefined, that is ERR_INVALID_ARG_TYPE: it
+ * fails the range test, so it is told apart only on the way to a throw. */
+export function checkedBufferSize(L: Lowerer, size: IrExpr, loc: SrcLoc, given: IrExpr): IrExpr {
   const n = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
   const inRange: IrExpr = {
     kind: "logical",
@@ -30,20 +34,32 @@ export function checkedBufferSize(L: Lowerer, size: IrExpr, loc: SrcLoc): IrExpr
     type: STRING,
     loc,
   };
-  return {
-    kind: "ternary",
-    cond: inRange,
-    then: size,
-    else_: {
-      kind: "libCall",
-      fn: "error.nodeThrow",
-      args: [n(2), { kind: "strLit", value: "ERR_OUT_OF_RANGE", type: STRING, loc }, message],
-      type: F64,
-      loc,
-    },
+  const outOfRange: IrExpr = {
+    kind: "libCall",
+    fn: "error.nodeThrow",
+    args: [n(2), { kind: "strLit", value: "ERR_OUT_OF_RANGE", type: STRING, loc }, message],
     type: F64,
     loc,
   };
+  const fail: IrExpr = !mayHoldSlotUndef(given) ? outOfRange : {
+    kind: "ternary",
+    cond: isUndefExpr(size, false, loc),
+    then: {
+      kind: "libCall",
+      fn: "error.argTypeThrow",
+      args: [
+        { kind: "strLit", value: "size", type: STRING, loc },
+        { kind: "strLit", value: "of type number", type: STRING, loc },
+        dynUndefinedExpr(loc),
+      ],
+      type: F64,
+      loc,
+    },
+    else_: outOfRange,
+    type: F64,
+    loc,
+  };
+  return { kind: "ternary", cond: inRange, then: size, else_: fail, type: F64, loc };
 }
 
 /** Node's parseFileMode over a NUMBER mode (fs's `mode` options):
