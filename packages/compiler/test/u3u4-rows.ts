@@ -36,6 +36,10 @@ export interface Row {
   refused?: RegExp;
   /** Packages under node_modules whose JavaScript compiles (S133). */
   npmStatic?: string[];
+  /** The program starts child processes, which the wasm test host cannot:
+   * the wasm lane compiles it and checks the order of its lengths, and
+   * only the wasm-native lane runs it. */
+  spawns?: true;
 }
 
 interface Out {
@@ -81,6 +85,7 @@ export function defineRows(title: string, rows: Row[]): void {
       return;
     }
     if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+    if (row.spawns === true && backend === "wasm") return;
     const node = nodeRun(entry, row.nodeArgs ?? []);
     const got: Out = backend === "wasm"
       ? await runWasm(res.binaryPath!).then(

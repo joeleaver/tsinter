@@ -5,7 +5,9 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
+import { operandOrder } from "../child-options/in-order.js";
 import { spawnValueCall } from "../child-options/spawn.js";
+import { afterArgs } from "../exprs/operands.js";
 import { BOOL, CHILD_T, F64, IrExpr, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { spawnOptionsAtRuntime } from "./exec-file.js";
@@ -59,8 +61,9 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
         "the supported form is spawnSync(command, args?, options?)",
       );
     }
-    const cmd = L.lowerExprExpecting(expr.arguments[0]!, STRING);
-    const argv = L.lowerChildArgsArg(expr.arguments[1], loc);
+    const { pre, value, unused, typed } = operandOrder(L, expr, loc);
+    const cmd = value(L.lowerExprExpecting(expr.arguments[0]!, STRING));
+    const argv = value(L.lowerChildArgsArg(expr.arguments[1], loc));
     const optsNode = expr.arguments[2];
 
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
@@ -109,6 +112,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
           modeOf(t.value, 0);
           modeOf(t.value, 1);
           modeOf(t.value, 2);
+          typed(node);
           return;
         }
         if (ts.isArrayLiteralExpression(node) && node.elements.length === 3) {
@@ -118,6 +122,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               L.noLowering("spawnSync stdio tuple entries beyond string literals", el);
             }
             modeOf(et.value, i as 0 | 1 | 2);
+            typed(el);
           });
           return;
         }
@@ -132,7 +137,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               (a.value === "pipe" || a.value === "ignore" || a.value === "inherit"),
           )
         ) {
-          stdioStr = L.lowerExprExpecting(node, STRING);
+          stdioStr = value(L.lowerExprExpecting(node, STRING));
           return;
         }
         L.noLowering(
@@ -160,10 +165,11 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
+            typed(m.value);
             break;
           }
           case "timeout":
-            timeout = L.lowerExprExpecting(m.value, F64);
+            timeout = value(L.lowerExprExpecting(m.value, F64));
             plain = false;
             break;
           case "killSignal": {
@@ -176,6 +182,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               );
             }
             killSignal = { kind: "strLit", value: t.value, type: STRING, loc };
+            typed(m.value);
             plain = false;
             break;
           }
@@ -184,7 +191,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             plain = false;
             break;
           case "windowsHide":
-            L.lowerExpr(m.value); // Node no-op on POSIX
+            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
             break;
           default:
             L.noLowering(
@@ -196,24 +203,24 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
       }
     }
     if (plain) {
-      return { kind: "libCall", fn: "cp.spawnSync", args: [cmd, argv], type: SPAWNRES_T, loc };
+      return afterArgs(pre, { kind: "libCall", fn: "cp.spawnSync", args: [cmd, argv], type: SPAWNRES_T, loc }, loc);
     }
     if (stdioStr !== null) {
-      return {
+      return afterArgs(pre, {
         kind: "libCall",
         fn: "cp.spawnSyncStdioStr",
         args: [cmd, argv, timeout, killSignal, stdioStr],
         type: SPAWNRES_T,
         loc,
-      };
+      }, loc);
     }
-    return {
+    return afterArgs(pre, {
       kind: "libCall",
       fn: "cp.spawnSyncOpts",
       args: [cmd, argv, timeout, killSignal, num(inMode), num(outMode), num(errMode)],
       type: SPAWNRES_T,
       loc,
-    };
+    }, loc);
   }
 
 /** `spawn(command, args?, options)` → one cp.spawn / cp.spawnOpts
@@ -249,6 +256,9 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
       return spawnValueCall(L, cmd, L.lowerChildArgsArg(argsNode, loc), opts, optsNode, loc);
     }
 
+    const { pre, value, unused, typed } = operandOrder(L, expr, loc);
+    const cmdArg = value(cmd);
+    const argv = value(L.lowerChildArgsArg(argsNode, loc));
     const bool = (v: boolean): IrExpr => ({ kind: "boolLit", value: v, type: BOOL, loc });
     const numLit = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     const emptyStr: IrExpr = { kind: "strLit", value: "", type: STRING, loc };
@@ -288,14 +298,14 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               v.kind === ts.SyntaxKind.FalseKeyword ? false : null;
             if (lit !== null) {
               const cond = L.lowerCondition(cs.cond);
-              detached = {
+              detached = value({
                 kind: "ternary",
                 cond,
                 then: bool(cs.whenTrue ? lit : false),
                 else_: bool(cs.whenTrue ? false : lit),
                 type: BOOL,
                 loc,
-              };
+              });
               plain = false;
               continue;
             }
@@ -337,6 +347,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                   else if (which === 1) outMode = mode;
                   else errMode = mode;
                   if (t.value === "pipe") plain = false;
+                  typed(el);
                   return;
                 }
                 if (which === 0) {
@@ -353,7 +364,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                     'each slot is "ignore", "inherit", or a number fd (an openSync result)',
                   );
                 }
-                const fd = L.lowerExprExpecting(el, F64);
+                const fd = value(L.lowerExprExpecting(el, F64));
                 if (which === 1) { outMode = 2; outFd = fd; }
                 else { errMode = 2; errFd = fd; }
               };
@@ -377,6 +388,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             inMode = outMode = errMode = mode;
             sawStdio = true;
             if (v !== "ignore") plain = false;
+            typed(m.value);
             break;
           }
           case "detached": {
@@ -396,15 +408,15 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
           }
           case "env":
             hasEnv = bool(true);
-            envPairs = L.recordToEnvPairs(m.value);
+            envPairs = value(L.recordToEnvPairs(m.value));
             plain = false;
             break;
           case "cwd":
-            cwd = L.lowerExprExpecting(m.value, STRING);
+            cwd = value(L.lowerExprExpecting(m.value, STRING));
             plain = false;
             break;
           case "windowsHide":
-            L.lowerExpr(m.value); // Node no-op on POSIX
+            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
             break;
           default:
             L.noLowering(
@@ -422,15 +434,14 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
         'Node\'s default stdio is "pipe" (streams, no lowering) — pass { stdio: "ignore" } or { stdio: "inherit" } explicitly, or capture with spawnSync',
       );
     }
-    const argv = L.lowerChildArgsArg(argsNode, loc);
     if (plain) {
-      return { kind: "libCall", fn: "cp.spawn", args: [cmd, argv], type: CHILD_T, loc };
+      return afterArgs(pre, { kind: "libCall", fn: "cp.spawn", args: [cmdArg, argv], type: CHILD_T, loc }, loc);
     }
-    return {
+    return afterArgs(pre, {
       kind: "libCall",
       fn: "cp.spawnOpts",
-      args: [cmd, argv, numLit(inMode), numLit(outMode), numLit(errMode), outFd, errFd, detached, hasEnv, envPairs, cwd],
+      args: [cmdArg, argv, numLit(inMode), numLit(outMode), numLit(errMode), outFd, errFd, detached, hasEnv, envPairs, cwd],
       type: CHILD_T,
       loc,
-    };
+    }, loc);
   }

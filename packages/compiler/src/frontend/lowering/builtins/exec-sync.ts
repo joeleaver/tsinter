@@ -3,7 +3,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { afterArgs, mayReachGetter, mayRunGetter, programSpellsGetter } from "../exprs/operands.js";
+import { afterArgs, mayRunGetter } from "../exprs/operands.js";
+import { operandOrder } from "../child-options/in-order.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
@@ -70,14 +71,8 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     const emptyStr: IrExpr = { kind: "strLit", value: "", type: STRING, loc };
     const emptyPairs: IrExpr = { kind: "arrayLit", elems: [], type: arrayOf(STRING), loc };
-    // What runs before the call: each value `hold` evaluates into a local.
-    const pre: IrStmt[] = [];
-    const hold = (e: IrExpr): IrExpr => {
-      if (e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return e;
-      const t = L.declareHiddenLocal("%execopt", e.type);
-      pre.push({ kind: "varDecl", localId: t.id, init: e, loc });
-      return { kind: "varRef", localId: t.id, type: e.type, loc };
-    };
+    const order = operandOrder(L, expr, loc);
+    const { pre, hold, value, unused, typed } = order;
 
     // Defaults: no shell input, inherit cwd/env, no timeout, capture
     // stdout (mode 1), capture+echo stderr (mode 0 — Node's inheritStderr).
@@ -195,18 +190,6 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
         );
       };
 
-      // The call takes its arguments in its own order, and reads an optional
-      // input twice. In a program with a getter each value is evaluated
-      // here instead: once, in the order the source spells them.
-      const inOrder = programSpellsGetter();
-      const value = (e: IrExpr): IrExpr => (inOrder ? hold(e) : e);
-      const unused = (e: IrExpr): void => {
-        if (mayReachGetter(e)) pre.push({ kind: "exprStmt", expr: e, loc });
-      };
-      // A member its type decides: only a getter's read is left to run.
-      const typed = (e: ts.Expression): void => {
-        if (inOrder && (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e))) unused(L.lowerExpr(e));
-      };
       cmdArg = value(cmdArg);
       argvExpr = value(argvExpr);
 
@@ -222,9 +205,12 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           const cs = conditionalSpreadOf(p.expression);
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
+            const cond = value(L.lowerCondition(cs.cond));
+            const pairs = L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer);
+            const [then, else_] = cs.whenTrue ? [pairs, emptyPairs] : [emptyPairs, pairs];
             condEnvSpread = {
-              cond: value(L.lowerCondition(cs.cond)),
-              pairs: L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer),
+              cond,
+              pairs: order.inOrder ? hold({ kind: "ternary", cond, then, else_, type: pairs.type, loc }) : pairs,
               whenTrue: cs.whenTrue,
             };
             continue;

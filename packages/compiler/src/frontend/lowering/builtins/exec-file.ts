@@ -1,6 +1,8 @@
 /* child_process `execFile` (promisified) and the runtime readers of the
  * spawn/exec option objects, including an `env` record's pairs. */
 import * as ts from "../../ts7/adapter.js";
+import { operandOrder } from "../child-options/in-order.js";
+import { afterArgs } from "../exprs/operands.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
@@ -73,8 +75,8 @@ import { optionMember } from "./args.js";
         "the supported form is execFileAsync(file, args?, options?)",
       );
     }
-    const cmd = L.lowerExprExpecting(expr.arguments[0]!, STRING);
-    const argv = L.lowerChildArgsArg(expr.arguments[1], loc);
+    let cmd = L.lowerExprExpecting(expr.arguments[0]!, STRING);
+    let argv = L.lowerChildArgsArg(expr.arguments[1], loc);
     const optsNode = expr.arguments[2];
 
     const bool = (v: boolean): IrExpr => ({ kind: "boolLit", value: v, type: BOOL, loc });
@@ -95,6 +97,7 @@ import { optionMember } from "./args.js";
     let cwd: IrExpr = emptyStr;
     let env: IrExpr = envRec(false, emptyPairs());
     let timeout: IrExpr = num(0);
+    const { pre, value, unused, typed } = operandOrder(L, expr, loc);
     // The WasmGC lanes: an options VALUE (a typed record, a spread with
     // overrides, a literal using members the literal checks below do not
     // take) is read at run time (child-options/exec-file-norm.ts), and
@@ -113,6 +116,8 @@ import { optionMember } from "./args.js";
           "pass the options inline so each member can be checked",
         );
       }
+      cmd = value(cmd);
+      argv = value(argv);
       for (const p of optsNode.properties) {
         // The conditional-spread idiom carrying `env` — the portless
         // opensslAsync shape: `...(c ? { env: { ...process.env, ...extra
@@ -127,14 +132,14 @@ import { optionMember } from "./args.js";
             const cond = L.lowerCondition(cs.cond);
             const carried = envRec(true, L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer));
             const absent = envRec(false, emptyPairs());
-            env = {
+            env = value({
               kind: "ternary",
               cond,
               then: cs.whenTrue ? carried : absent,
               else_: cs.whenTrue ? absent : carried,
               type: envRecT,
               loc,
-            };
+            });
             continue;
           }
           L.noLowering(
@@ -161,22 +166,23 @@ import { optionMember } from "./args.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" } (Node\'s own default here)',
               );
             }
+            typed(m.value);
             break;
           }
           case "cwd":
-            cwd = L.lowerExprExpecting(m.value, STRING);
+            cwd = value(L.lowerExprExpecting(m.value, STRING));
             break;
           case "env":
-            env = envRec(true, L.recordToEnvPairs(m.value));
+            env = envRec(true, value(L.recordToEnvPairs(m.value)));
             break;
           case "timeout":
-            timeout = L.lowerExprExpecting(m.value, F64);
+            timeout = value(L.lowerExprExpecting(m.value, F64));
             break;
           case "maxBuffer":
-            L.lowerExpr(m.value); // accepted, not enforced (divergence 50)
+            unused(L.lowerExpr(m.value)); // accepted, not enforced (divergence 50)
             break;
           case "windowsHide":
-            L.lowerExpr(m.value); // Node no-op on POSIX
+            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
             break;
           case "killSignal": {
             const t = L.typeOf(m.value);
@@ -187,6 +193,7 @@ import { optionMember } from "./args.js";
                 "only the SIGTERM default is implemented for the timeout kill",
               );
             }
+            typed(m.value);
             break;
           }
           default:
@@ -198,7 +205,7 @@ import { optionMember } from "./args.js";
         }
       }
     }
-    return execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc);
+    return afterArgs(pre, execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc), loc);
   }
 
   /** The WasmGC lanes' choice for an execSync/execFileSync options

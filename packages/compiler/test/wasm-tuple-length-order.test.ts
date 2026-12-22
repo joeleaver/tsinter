@@ -159,11 +159,65 @@ void main();`, FSP),
 void main();`, FSP),
 ];
 
+const CHILD = `import { execFile, execFileSync, execSync, spawn, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
+const run = promisify(execFile);
+const root = (deep: boolean): string => (deep ? "/usr" : "/");\n`;
+const spawns = (id: string, src: string): Row => ({ ...row(id, src, CHILD), spawns: true });
+const CHILDREN: Row[] = [
+  spawns("X01 execSync: options in source order", `console.log(execSync("pwd; cat", { cwd: root(t.length > 2), input: "i" + push(), encoding: "utf8" }));
+console.log(execSync("pwd; cat", { timeout: 9000 + push(), input: "i" + t.length, cwd: root(t.length > 4), encoding: "utf8" }));
+console.log(execSync("echo $A; cat", { env: { ...process.env, A: "e" + t.length }, input: "i" + push(), encoding: "utf8" }));`),
+  spawns("X02 execSync: a conditional env, and options nothing takes", `console.log(execSync("pwd; echo $A; cat", { cwd: root(t.length > 2), ...(push() > 1 ? { env: { ...process.env, A: "e" + t.length } } : {}), input: "i" + push(), encoding: "utf8" }));
+const utf8 = (): "utf8" => { push(); return "utf8"; };
+console.log(execSync("pwd", { maxBuffer: 9000 * push(), encoding: utf8(), cwd: root(t.length > 5) }), t.length);`),
+  spawns("X03 execFileSync: the file and the arguments first", `const sh = (): string => { push(); return "sh"; };
+console.log(execFileSync(sh(), ["-c", "pwd; echo " + t.length + push()], { cwd: root(t.length > 3), input: "i" + push(), encoding: "utf8" }), t.length);`),
+  spawns("X04 spawnSync: stdio ahead of the timeout", `const io = (): "ignore" | "inherit" => { push(); return "ignore"; };
+const utf8 = (): "utf8" => { push(); return "utf8"; };
+console.log(spawnSync("sh", ["-c", "sleep 1"], { stdio: io(), timeout: t.length > 2 ? 100 : 9000 }).status);
+console.log(spawnSync("sh", ["-c", "sleep 1"], { timeout: t.length > 3 ? 100 : 9000, encoding: utf8() }).status, t.length);`),
+  spawns("X05 spawn: cwd ahead of env", `const c = spawn("sh", ["-c", "pwd; echo $A"], { cwd: root(push() > 1), env: { ...process.env, A: "e" + t.length }, windowsHide: push() > 1, stdio: ["ignore", "pipe", "pipe"] });
+c.stdout!.on("data", (d) => console.log(d.toString(), t.length));`),
+  spawns("X06 promisified execFile", `const main = async (): Promise<void> => {
+  const { stdout: one } = await run("sh", ["-c", "pwd; echo $A"], { env: { ...process.env, A: "e" + t.length }, cwd: root(push() > 1), timeout: 9000 + push() });
+  console.log(one, t.length);
+  const { stdout: two } = await run("sh", ["-c", "pwd; echo $A"], { cwd: root(t.length > 4), maxBuffer: 9000 * push(), ...(t.length > 1 ? { env: { ...process.env, A: "e" + push() + t.length } } : {}) });
+  console.log(two, t.length);
+};
+void main();`),
+  spawns("X07 a variable the options write", `let n = 1;
+const up = (): string => { n++; return "x" + n; };
+console.log(execSync("pwd; cat; echo $A", { cwd: root(n > 1), input: up(), env: { ...process.env, A: up() }, timeout: 9000 * n, encoding: "utf8" }), n);`),
+];
+
+const GETTERS: Row[] = [
+  row("G01 a getter that changes the array, beside a length", `const o = { get v(): number { push(); return 7; } };
+const z = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+const b = new Uint8Array(12);
+z[t.length] = o.v;
+z[t.length] += o.v;
+b[t.length] = o.v + t.length;
+b[t.length] += o.v;
+z[o.v] = t.length;
+console.log(z.join(), Array.from(b).join(), [t.length, o.v, t.length], t.length + o.v + t.length);`),
+  row("G02 a getter's value replaces a length", `const o: { v: number | string } = { get v() { push(); return t.length; } };
+switch (o.v) { case t.length: console.log("same", t.length); break; default: console.log("other", t.length); }
+console.log(t.length, typeof o.v === "string", t.length);`),
+  row("G03 process.env keys made from a length", `process.env["K" + t.length] = "v" + push();
+process.env["K" + t.length] = "w";
+process.env["K" + t.length] += "x" + push() + t.length;
+process.env["Q" + t.length] ??= "y" + push() + t.length;
+console.log(process.env.K2, process.env.K3, process.env.K4, process.env.Q4, process.env.Q5);`),
+];
+
 defineRows("S164 emit evaluates its receiver first", EMIT);
 defineRows("S164 a stream's options evaluate once, in source order", STREAMS);
 defineRows("S164 an element write evaluates its receiver before its key", WRITES);
 defineRows("S164 a base class's fields run before its parameters' defaults", CONSTRUCTORS);
 defineRows("S164 fs.promises validates a mode after its operands", MODES);
+defineRows("S164 a child process's options evaluate once, in source order", CHILDREN);
+defineRows("S164 getters beside a length", GETTERS);
 
 describe("the evaluation-order check", () => {
   const dir = mkdtempSync(join(tmpdir(), "tsinter-order-"));
