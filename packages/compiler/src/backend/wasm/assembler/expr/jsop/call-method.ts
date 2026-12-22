@@ -7,7 +7,7 @@ import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
 import { emitFlatCast } from "../../../stringsb/flat.js";
 import { F64, I32, type ValType } from "../../../module.js";
-import type { WExpr } from "../../../smb/wir.js";
+import { splitCallee, type WExpr } from "../../../smb/wir.js";
 import { EXC_REF, DYNTHEN_THEN, DYNTHEN_CATCH, DYNTHEN_FINALLY } from "../../consts/layout.js";
 import { PROMISE_REACTION_METHODS } from "../../consts/surfaces.js";
 import type { Assembler } from "../../../emitter.js";
@@ -273,6 +273,8 @@ export const jsOpCallMethodPart = {
               this.releaseScratch(this.dyn.dynRef(), x);
               return;
             }
+            // The member, already read where an argument suspends (GH #887).
+            const found = splitCallee(e).member;
             this.walkExpr(e.args[0]!);
             const recv = this.acquireScratch(this.dyn.dynRef());
             code.localSet(recv);
@@ -295,7 +297,7 @@ export const jsOpCallMethodPart = {
                   emitFlatCast(c, this.strType);
                   c.call(name === "toUpperCase" ? this.casing.toUpperCase() : this.casing.toLowerCase());
                 });
-              });
+              }, found);
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
@@ -462,7 +464,7 @@ export const jsOpCallMethodPart = {
                 this.releaseScratch(this.dyn.arrRef(), outArr);
                 this.releaseScratch(vecOfStrType, vecOfStr);
                 code.end();
-              });
+              }, found);
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
@@ -482,7 +484,7 @@ export const jsOpCallMethodPart = {
             if (PROMISE_REACTION_METHODS.has(name) && !this.isImportSpineThen(e)) {
               this.markDynPromGate();
               const dynRef = this.dyn.dynRef();
-              const memberR = this.emitMethodLookup(name, recv, false);
+              const memberR = this.emitMethodLookup(name, recv, false, found);
               const argsVecR = this.acquireScratch(this.dyn.arrRef());
               this.newArgVec(code);
               code.localSet(argsVecR);
@@ -603,7 +605,7 @@ export const jsOpCallMethodPart = {
             }
             // U8e: the call cache (ic-call.ts).
             if (callCacheableName(name)) {
-              this.emitCachedCall(e.args.slice(1), name, what, recv, e.viewResult);
+              this.emitCachedCall(e.args.slice(1), name, what, recv, e.viewResult, undefined, found);
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
