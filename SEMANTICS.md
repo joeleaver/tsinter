@@ -15484,7 +15484,9 @@ really differs from the literal and the tier cannot give Node's answer:
    evaluated, `defaultEncoding`'s before `encoding`'s. Options followed
    through a `const` are read off it at the type it holds them, each
    converted as Node reads it, and never evaluated again (GH #840):
-   encodings, numbers, booleans and callback values. Where the binding
+   encodings, numbers, booleans and callback values. A constant one is
+   too where the program writes that name on some object, which may be an
+   alias. Where the binding
    cannot be read at the construction (a JavaScript module `const` whose
    object has a shorthand method, used in a function declaration or a
    class), an option its literal does not settle stops by name. A call Node always

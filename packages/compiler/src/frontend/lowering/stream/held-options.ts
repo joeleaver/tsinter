@@ -13,20 +13,24 @@ import { bindOnce } from "../exprs/operands.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { propWrites } from "./option-writes.js";
 import { boolLit, f64Lit } from "./shared.js";
 
 /** The value of the option `name`, whose initializer in the literal is
  * `value` and lowers to `again`: `again` itself where reading it now gives
- * what the initializer gave, else the member of the first of `holders`
+ * what the initializer gave and nothing writes a member of that name
+ * (propWrites: an alias may), else the member of the first of `holders`
  * (the bindings followed, the construction's own argument first: a later
  * one's type may name fewer members) that has it. */
 export function heldOption(L: Lowerer, holders: readonly ts.Expression[], name: string, value: ts.Expression, again: IrExpr): IrExpr {
-  if (readableLater(L, again)) return again;
+  const settled = readableLater(L, again);
+  if (settled && !propWrites(L).names.has(name)) return again;
   const loc = locOf(value);
   for (const holder of holders) {
     const member = memberOf(L, holder, name, loc);
     if (member !== null) return member;
   }
+  if (settled) return again;
   L.noLowering(`an options binding whose '${name}' cannot be read off it`, value, "write the option in the options literal at the construction");
 }
 

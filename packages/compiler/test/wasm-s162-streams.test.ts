@@ -130,6 +130,11 @@ for (const v of [false, 0, undefined]) { const q = { emitClose: f(v), read() {} 
   { id: "binding-optional", src: `${PRE}const f = <T>(v?: T): T | undefined => log('f', v); const base = new Readable().readableHighWaterMark; const o = { highWaterMark: f(5), emitClose: f(false), read() {} }; const r = new Readable(o);
 console.log(r.readableHighWaterMark); r.on('close', () => console.log('no')); r.destroy(); const p = { highWaterMark: f<number>(), emitClose: f<boolean>(), read() {} }; const s = new Readable(p); console.log(s.readableHighWaterMark === base);
 s.on('close', () => console.log('close')); s.destroy(); const q: { [k: string]: unknown } = { highWaterMark: log('i', 4), read() {} }; console.log(new Readable(q).readableHighWaterMark);` },
+  // a write through an alias of the object, after a constant initializer
+  { id: "binding-alias", src: `${PRE}const o = { highWaterMark: 5, emitClose: true, read() {} }; const go = (q: typeof o): void => { q.highWaterMark++; q.emitClose = false; }; console.log(new Readable(o).readableHighWaterMark); go(o);
+const r = new Readable(o); console.log(r.readableHighWaterMark); r.on('close', () => console.log('close')); r.destroy(); class R extends Readable { constructor() { super(o); } } go(o); console.log(new R().readableHighWaterMark);` },
+  { id: "binding-alias-js", entry: "main.cjs", src: `${JS}const o = { highWaterMark: 5, emitClose: true, read() {} }; function go(q) { q.highWaterMark = 9; q['emitClose'] = false; } go(o);
+const r = new Readable(o); console.log(r.readableHighWaterMark); r.on('close', () => console.log('close')); r.destroy();` },
   { id: "binding-callback", src: `${PRE}let rd = (): void => { console.log('rd1'); }; const o = { read: rd }; rd = () => { console.log('rd2'); }; new Readable(o).on('data', () => {});
 const mk = (s: string) => { console.log('mk', s); return (c: Buffer, _e: string, cb: () => void): void => { console.log(s, c.toString()); cb(); }; }; const p = { write: mk('w') }; new Writable(p).write('a');
 class W extends Writable { constructor() { super(p); } } new W().write('b'); const go = (read: () => void): void => { const q: { read?: () => void } = { read: log('q', read) }; new Readable(q).on('data', () => {}); }; go(() => console.log('rd3'));` },
@@ -195,6 +200,13 @@ class R extends Readable { constructor() { super({ highWaterMark: hw, defaultEnc
   { id: "encoding", src: `${HELD}sink().write('6869', log('e', g), ((g = 'hex' as string as 'utf8'), () => {})); good(); sink().end('6869', g, x(bad, () => {})); good();
 show(new Readable({ defaultEncoding: h, emitClose: ((h = 'latin1' as string as 'hex'), true), read() {} })).push('6869'); good(); show(new Readable({ defaultEncoding: h, emitClose: x(bad, true), read() {} })).push('6869');` },
 ];
+/** A held operand is the object, not a copy: a later operand's write into it shows. */
+HELD_RIGHT.push(
+  { id: "bytes-written", src: `${HELD}const b = Buffer.from('abcd'); sink().write(b, x(() => { b[0] = 90; }, g), x(() => { b[1] = 90; }, () => {})); sink().write(b.subarray(2), x(() => { b[2] = 90; }, g)); sink().end(b, x(() => { b[3] = 90; }, g));
+const c = Buffer.from('abc'); const r = show(new Readable({ read() {} })); r.push(c, x(() => { c[0] = 90; }, g)); r.unshift(c, x(() => { c[1] = 90; }, g)); const put = (d: string | Buffer | null, f: () => void): boolean => r.push(d, x(f, g)); put(c, () => { c[2] = 90; });` },
+  { id: "bytes-written-net", entry: "main.cjs", lanes: NATIVE, src: net(`const b = Buffer.from('hi'); c.write(b, ${typed("utf8", "(b[0] = 72, log('e', 'utf8'))")});`) },
+  { id: "option-source", src: `${HELD}const c = { hw: 5 }; const r = new Readable({ highWaterMark: c.hw, defaultEncoding: x(() => { c.hw = 9; }, h), read() {} }); console.log(r.readableHighWaterMark, new Readable({ highWaterMark: c.hw, read() {} }).readableHighWaterMark);` },
+);
 const HELD_STOPS: Stop[] = [
   { id: "write", what: enc("writable.write"), lit: "utf8", line: 9, stdout: "a\n",
     src: `${HELD}bad(); console.log('a');\nsink().write('6869', g, ((g = 'utf8'), () => {}));` },

@@ -14,6 +14,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
 import { heldNumber, heldOption, heldSwitch } from "./held-options.js";
+import { propWrites } from "./option-writes.js";
 import { OptionOrder } from "./option-order.js";
 import { streamCtorShape, strLit, boolLit, f64Lit } from "./shared.js";
 
@@ -60,47 +61,6 @@ interface EncodingCheck {
   unknown: string | null;
 }
 
-/** The program's property-mutated symbols (`opts.read = f`, `opts["x"]
- * op= v`, `delete opts.y`): a const-initialized options record whose
- * symbol appears here cannot be followed to its literal — the runtime
- * record and the compile-time walk would split-brain. Built once, lazily
- * (the emitterEvents pre-pass precedent); the scan is diagnostic-free. */
-function propMutatedSymbols(L: Lowerer): Set<ts.Symbol> {
-  const holder = L as unknown as { streamPropMutatedSyms?: Set<ts.Symbol> };
-  if (holder.streamPropMutatedSyms) return holder.streamPropMutatedSyms;
-  const set = new Set<ts.Symbol>();
-  const noteBase = (target: ts.Expression): void => {
-    let base = target;
-    while (ts.isPropertyAccessExpression(base) || ts.isElementAccessExpression(base)) {
-      base = base.expression;
-    }
-    if (!ts.isIdentifier(base)) return;
-    try {
-      const sym = L.resolveValueSymbol(base);
-      if (sym) set.add(sym);
-    } catch {
-      /* not a candidate */
-    }
-  };
-  for (const sf of L.program.getSourceFiles()) {
-    if (sf.isDeclarationFile) continue;
-    const walk = (node: ts.Node): void => {
-      ts.forEachChild(node, walk);
-      if (ts.isBinaryExpression(node)
-        && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
-        && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-        && (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left))) {
-        noteBase(node.left);
-      } else if (ts.isDeleteExpression(node)) {
-        noteBase(node.expression);
-      }
-    };
-    walk(sf);
-  }
-  holder.streamPropMutatedSyms = set;
-  return set;
-}
-
 /** Follows a non-literal options argument to its compile-time object
  * literal: a chain of const-declared, initialized variables ending at an
  * object literal (`const opts = { read() {} }; new Readable(opts)`).
@@ -109,7 +69,7 @@ function propMutatedSymbols(L: Lowerer): Set<ts.Symbol> {
  * each identifier in a callback body resolves to the identical binding
  * and captures it the ordinary way — and sound for identity because a
  * followed symbol is checked against the program's property mutations
- * (propMutatedSymbols). Returns the argument unchanged when the chain
+ * (propWrites). Returns the argument unchanged when the chain
  * breaks; `undefined`/null arguments answer null (Node's `if (options)`
  * guard — all defaults). `holders` collects the bindings followed, the
  * argument's own first. */
@@ -133,7 +93,7 @@ function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined, holders: t
     const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
     if (!sym || !decl || !ts.isVariableDeclaration(decl) || decl.initializer === undefined) return node;
     if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return node;
-    if (propMutatedSymbols(L).has(sym)) return node;
+    if (propWrites(L).symbols.has(sym)) return node;
     holders.push(node);
     node = decl.initializer;
   }
