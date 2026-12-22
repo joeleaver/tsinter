@@ -251,6 +251,9 @@ const s = new Set<object>(); s.add({ a: id, b: 2 }); for (const v of s) { const 
 class C { q = 1; m() { return this.q; } }
 const a: any = id; const f: (c: C) => C = id; const g: any = f; const h = (c: C): number => c.q; const x: any = h;
 console.log(g === a, a === f, x === a, new Set<any>([a, f, g, x]).size);` },
+  { id: "GAF-123 the message of a failed deepStrictEqual", src: `import * as assert from "node:assert";
+function id<T>(x: T): T { return x; }
+try { assert.deepStrictEqual({ a: id, b: 1 }, { a: id, b: 2 }); } catch (e) { console.log((e as Error).message); }` },
 ];
 
 const KEPT: Row[] = [
@@ -352,57 +355,57 @@ const o: any = {}; Object.defineProperty(o, "x", { value: 3, enumerable: true })
   { id: "GAF-106 array methods over literals", src: `function id<T>(x: T): T { return x; }
 const c = structuredClone({ b: 1, d: { e: 2 } }); console.log(c.d.e); const xs = [{ a: id, b: 1 }]; xs.push({ a: id, b: 2 }); console.log(xs.length, xs.at(-1)!.b, xs.includes({ a: id, b: 1 }), xs.indexOf({ a: id, b: 2 }));` },
   { id: "GAF-107 a table asserted to a record type", src: `type H = { run: any; name: string }; const table = { a: { run<T>(x: T) { return x; }, name: "A" }, b: { run: <T extends string>(x: T) => x.length, name: "B" } } as Record<string, H>; for (const k of Object.keys(table)) console.log(table[k]!.name); console.log(JSON.stringify(table));` },
-  { id: "GAF-123 closures of one factory beside a function in both kinds of slot", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-124 closures of one factory beside a function in both kinds of slot", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { a: any; b: number } = { a: id, b: 1 }; const f: (n: number) => number = id;
 const mk = () => (c: C): number => c.q; const x: any = mk(); const y: any = mk();
 console.log(o.b, f(2), x === y, x === x);` },
-  { id: "GAF-124 such closures as Set members and Map keys", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-125 such closures as Set members and Map keys", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { a: any; b: number } = { a: id, b: 1 }; const f: (n: number) => number = id;
 const mk = () => (c: C): number => c.q; const x: any = mk(); const y: any = mk();
 const s = new Set<any>([x, y, x]); const m = new Map<any, number>([[x, 1], [y, 2]]); console.log(o.b, f(2), s.size, m.get(x), m.get(y));` },
-  { id: "GAF-125 properties set on such closures", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-126 properties set on such closures", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { a: any; b: number } = { a: id, b: 1 }; const f: (n: number) => number = id;
 const mk = () => (c: C): number => c.q; const x: any = mk(); const y: any = mk();
 x.tag = 1; console.log(o.b, f(2), x.tag, y.tag);` },
-  { id: "GAF-126 notDeepStrictEqual of such closures", src: `import * as assert from "node:assert";
+  { id: "GAF-127 notDeepStrictEqual of such closures", src: `import * as assert from "node:assert";
 function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { a: any; b: number } = { a: id, b: 1 }; const f: (n: number) => number = id;
 const mk = () => (c: C): number => c.q; const x: any = mk(); const y: any = mk();
 assert.notDeepStrictEqual([x], [y]); console.log(o.b, f(2));` },
-  { id: "GAF-127 a nested literal with a class instance", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-128 a nested literal with a class instance", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { b: number; n: any } = { b: 1, n: { z: id, c: new C() } }; console.log(o.b, o.n.c.m());` },
-  { id: "GAF-128 a nested literal with a class instance, never read", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-129 a nested literal with a class instance, never read", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { b: number; n: any } = { b: 1, n: { z: id, c: new C() } }; console.log(o.b);` },
-  { id: "GAF-129 a nested literal with a class instance in an array", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-130 a nested literal with a class instance in an array", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { b: number; n: any } = { b: 1, n: [{ z: id, c: new C() }] }; console.log(o.b, o.n[0].c.m());` },
-  { id: "GAF-130 a nested literal with a callback over a class", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-131 a nested literal with a callback over a class", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { b: number; n: any } = { b: 1, n: { z: id, f: (c: C): number => c.q } }; console.log(o.b, o.n.f(new C()));` },
-  { id: "GAF-131 a nested slot that is fully typed", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-132 a nested slot that is fully typed", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { n: { z: any; c: C }; k: number } = { n: { z: id, c: new C() }, k: 2 }; console.log(o.n.c.m(), o.k);` },
-  { id: "GAF-132 a table of literals with a factory of a class", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-133 a table of literals with a factory of a class", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const t: Record<string, { a: any; mk: () => C }> = { p: { a: id, mk: () => new C() } }; console.log(t["p"]!.mk().m());` },
-  { id: "GAF-133 one arm of a conditional result", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-134 one arm of a conditional result", src: `function id<T>(x: T): T { return x; }
 const g = (n: number): { h: any; c: number } => n ? { h: id, c: 1 } : { h: null, c: 2 }; console.log(g(1).c, g(0).c);` },
-  { id: "GAF-134 one arm of a conditional result, beside a class instance", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-135 one arm of a conditional result, beside a class instance", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const g = (n: number): { h: any; c: C } => n ? { h: id, c: new C() } : { h: 1, c: new C() }; console.log(g(1).c.m(), g(0).c.m());` },
-  { id: "GAF-135 a conditional over a union", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-136 a conditional over a union", src: `function id<T>(x: T): T { return x; }
 type R = { h: any; c?: number } | string; const f = (b: boolean): R => b ? { h: id, c: 2 } : "s"; const r = f(true); console.log(typeof r === "string" ? r : r.c);` },
-  { id: "GAF-136 Set<object> and WeakSet members", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-137 Set<object> and WeakSet members", src: `function id<T>(x: T): T { return x; }
 const s = new Set<object>(); s.add({ a: id, b: 2 }); s.add({ a: id, b: 2 }); const w = new WeakSet<object>(); w.add({ a: <T,>(x: T): T => x }); console.log(s.size);` },
-  { id: "GAF-137 Map<object> and WeakMap keys", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-138 Map<object> and WeakMap keys", src: `function id<T>(x: T): T { return x; }
 const m = new Map<object, string>(); m.set({ a: id, b: 2 }, "v"); const w = new WeakMap<object, number>(); w.set({ a: id }, 1); console.log(m.size, [...m.values()]);` },
-  { id: "GAF-138 a literal an immediately called function returns", src: `function id<T>(x: T): T { return x; }
+  { id: "GAF-139 a literal an immediately called function returns", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { z: any; c: C } = (() => ({ z: id, c: new C() }))(); console.log(o.c.m());` },
 ];
