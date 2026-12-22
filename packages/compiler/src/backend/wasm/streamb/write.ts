@@ -96,6 +96,7 @@ export const sbWritePart = {
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
+        this.emitPlainBytes(c, CHUNK);
         // FIX ROUND (P2-1): reset the transient sync-error bit at every
         // write() entry — WS_SYNC_ERRORED's own header has the full
         // "never carried across calls" reset-discipline story.

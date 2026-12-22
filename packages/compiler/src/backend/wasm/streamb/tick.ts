@@ -24,6 +24,7 @@ import {
   OP_FIRE_DISCARDED,
   OP_AUTO_END,
   OP_FIN,
+  OP_READABLE_REMOVED,
 } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -238,6 +239,16 @@ export const sbTickPart = {
         // one-time latch (the gate-round B2 finding). `sync` is now
         // cleared ONLY by `callRead`'s own per-_read-call bracket,
         // matching Node's real `state.sync` exactly (RS_SYNC's header).
+        if (this.deps.objectMode()) {
+          c.localGet(OP);
+          c.i32Const(OP_READABLE_REMOVED);
+          c.i32Eq();
+          c.ifVoid();
+          c.localGet(ROOT);
+          c.call(this.opReadableRemoved());
+          c.return_();
+          c.end();
+        }
         c.localGet(OP);
         c.i32Const(OP_READABLE);
         c.i32Eq();

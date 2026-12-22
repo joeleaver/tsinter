@@ -130,6 +130,7 @@ export const buildersDynPart = {
       bytesGet: () => this.bytesB.get("u8"),
       bytesSet: () => this.bytesB.setElem("u8"),
       bytesToStrUtf8: () => this.bytesB.toStrHelper("utf8"),
+      streamTexts: () => this.objectStreamsLive,
       jsToNumber: () => this.jsToNumberHelper(),
       sameValueF64: () => this.sameValueF64Helper(),
       deqEnter: () => this.deqEnterHelper(),

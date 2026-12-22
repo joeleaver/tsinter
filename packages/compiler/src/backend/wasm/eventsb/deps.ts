@@ -13,6 +13,9 @@ export interface EventsDeps {
   fence: (c: Code, pushMessage: (c: Code) => void, code?: string) => void;
   strRef: () => ValType;
   strEq: () => number;
+  /** `(root) -> void`, run after a 'readable' listener leaves an emitter
+   * (streamb/flow.ts, onReadableRemoved); null where no stream needs it. */
+  readableRemoved: (() => number) | null;
   /** dyn.ts's uniform call-glue signature — `(clos: eq, args: dyn[]) ->
    * dyn` — reused verbatim as the entry's own thunk type. */
   thunkSig: () => number;

@@ -89,6 +89,18 @@ export const libCallDateBuffersProcessPart = {
           code.call(this.bytesMarks.markFn(k.value as BytesMarkKind));
           return;
         }
+        if (e.fn === "bytes.isText" || e.fn === "bytes.text") {
+          this.walkExpr(e.args[0]!);
+          if (this.objectStreamsLive) {
+            code.call(e.fn === "bytes.text" ? this.bytesText.strFn() : this.bytesText.isFn());
+          } else {
+            // No stream here hands over a string.
+            code.drop();
+            if (e.fn === "bytes.text") code.unreachable();
+            else code.i32Const(0);
+          }
+          return;
+        }
         if (e.fn === "typed.newFromDyn") {
           if (e.type.kind !== "bytes") throw new Error("emitter bug: typed.newFromDyn result is not a typed array");
           this.walkExpr(e.args[0]!);

@@ -11,6 +11,7 @@ import { isUnitSeq, unitEffects } from "../unit-values.js";
 import { inspectExpr, undefGuard } from "./render-expr.js";
 import { constAfter, str, num } from "./shared.js";
 import { inspectSupport } from "./support.js";
+import { splitStreamText } from "../stream/text-buffer.js";
 
 /* ── the console/format top-level value rendering ────────────────────── */
 
@@ -139,7 +140,7 @@ export function lowerConsoleInspectArg(
         `${surface} of '${tname}' values (Buffer's <Buffer ..> form is the lowered typed-array rendering; other typed arrays fence)`,
       );
     }
-    return inspectExpr(L, t, value, num(0, loc), num(2, loc), loc);
+    return splitStreamText(L, value, loc, (s) => s, (v) => inspectExpr(L, t, v, num(0, loc), num(2, loc), loc));
   }
   if (t.kind === "void") {
     // Node prints "undefined" for a void call's result; a void expression

@@ -16,6 +16,7 @@ import { droppableStatic, bindOnce } from "./operands.js";
 import { probeLower } from "./probes.js";
 import { typeofAnswer } from "./typeof.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { unlessStreamText } from "../stream/text-buffer.js";
 
 /** `typeof x`. Undefined for any other expression. */
 export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -160,77 +161,82 @@ export function lowerTypeofExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): I
     if (operand.kind === "dynCheck" && operand.value.type.kind === "dyn") {
       operand = operand.value;
     }
-    const FOLD: Partial<Record<string, string>> = {
-      f64: "number", string: "string", bool: "boolean", func: "function",
-      array: "object", object: "object", record: "object",
-      symbol: "symbol", bigint: "bigint",
-      map: "object", set: "object", promise: "object", bytes: "object",
-      regexp: "object", generator: "object", classval: "function",
-      undefinedT: "undefined", nullT: "object",
-    };
-    // GH #142: a function-with-properties hybrid (`(() => T) & { a }`,
-    // types.ts's chalk shape) is a record carrying its callable in the
-    // reserved `%call` slot — but the JS value is the function.
-    const folded = L.hybridCallUnwrap(operand) !== operand ? "function" : FOLD[operand.type.kind];
-    if (folded && mayHoldSlotUndef(operand)) {
-      // Unit U (SEMANTICS.md S119): a plain-typed value may still hold
-      // undefined on the WasmGC lanes — ask it at run time.
-      return bindOnce(L, operand, loc, (read) => ({
-        kind: "ternary",
-        cond: isUndefExpr(read, false, loc),
-        then: { kind: "strLit", value: "undefined", type: STRING, loc },
-        else_: { kind: "strLit", value: folded, type: STRING, loc },
-        type: STRING,
-        loc,
-      }));
-    }
-    if (folded && droppableStatic(operand)) {
-      return { kind: "strLit", value: folded, type: STRING, loc };
-    }
-    // An operand with effects (a host read such as a stat field or a
-    // FileHandle's fd): it evaluates once, as JS evaluates typeof's
-    // operand, and the answer is its type's.
-    if (folded) {
-      const lit: IrExpr = { kind: "strLit", value: folded, type: STRING, loc };
-      return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: operand, loc }], result: lit, type: STRING, loc };
-    }
-    // A union operand: every arm's typeof answer is static, so the value
-    // form is a ternary chain over runtime TAG tests (arms grouped by
-    // answer; the last group needs no test). The operand rides several
-    // tests: an effectful one is read once, into a hidden local. Arms that
-    // all agree need no test at all.
-    if (operand.type.kind === "union") {
-      const { unionId } = operand.type;
-      const def = L.unions.get(unionId);
-      const answers = def?.arms.map((a) => typeofAnswer(L, a));
-      if (def && answers && answers.every((s): s is string => s !== null)) {
-        const groups = new Map<string, number[]>();
-        answers.forEach((s, i) => groups.set(s, [...(groups.get(s) ?? []), i]));
-        const ordered = [...groups.entries()];
-        return bindOnce(L, operand, loc, (read) => {
-          const isTag = (tag: number): IrExpr => ({ kind: "unionIsTag", unionId, tag, negated: false, value: read, type: BOOL, loc });
-          let result: IrExpr = { kind: "strLit", value: ordered[ordered.length - 1]![0], type: STRING, loc };
-          for (const [answer, tags] of ordered.slice(0, -1).reverse()) {
-            const test = tags.map(isTag).reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }));
-            result = { kind: "ternary", cond: test, then: { kind: "strLit", value: answer, type: STRING, loc }, else_: result, type: STRING, loc };
-          }
-          // Unit U (SEMANTICS.md S119): a union with no undefined arm
-          // still holds undefined on the WasmGC lanes (its reserved tag,
-          // which no arm test above matches).
-          if (!def.arms.some((a) => a.kind === "undefinedT")) {
-            result = { kind: "ternary", cond: isUndefExpr(read, false, loc), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: result, type: STRING, loc };
-          }
-          return result;
-        });
-      }
-    }
-    if (operand.type.kind === "dyn") {
-      // Bare typeof on a dyn value: the runtime's kind→string table
-      // (null answers "object", boxed closures "function" — JS-exact
-      // for every dyn kind; "bigint"/"symbol" have no producers).
-      return { kind: "libCall", fn: "dyn.typeof", args: [operand], type: STRING, loc };
-    }
-    L.unsupported("SC1090", expr, "typeof expressions on statically-typed values");
+    return unlessStreamText(L, operand, loc, () => ({ kind: "strLit", value: "string", type: STRING, loc }), (o) => typeofValue(L, expr, o, loc));
   }
   return undefined;
+}
+
+/** The bare `typeof` of a lowered, non-island operand. */
+function typeofValue(L: Lowerer, expr: ts.TypeOfExpression, operand: IrExpr, loc: SrcLoc): IrExpr {
+  const FOLD: Partial<Record<string, string>> = {
+    f64: "number", string: "string", bool: "boolean", func: "function",
+    array: "object", object: "object", record: "object",
+    symbol: "symbol", bigint: "bigint",
+    map: "object", set: "object", promise: "object", bytes: "object",
+    regexp: "object", generator: "object", classval: "function",
+    undefinedT: "undefined", nullT: "object",
+  };
+  // GH #142: a function-with-properties hybrid (`(() => T) & { a }`,
+  // types.ts's chalk shape) is a record carrying its callable in the
+  // reserved `%call` slot — but the JS value is the function.
+  const folded = L.hybridCallUnwrap(operand) !== operand ? "function" : FOLD[operand.type.kind];
+  if (folded && mayHoldSlotUndef(operand)) {
+    // Unit U (SEMANTICS.md S119): a plain-typed value may still hold
+    // undefined on the WasmGC lanes — ask it at run time.
+    return bindOnce(L, operand, loc, (read) => ({
+      kind: "ternary",
+      cond: isUndefExpr(read, false, loc),
+      then: { kind: "strLit", value: "undefined", type: STRING, loc },
+      else_: { kind: "strLit", value: folded, type: STRING, loc },
+      type: STRING,
+      loc,
+    }));
+  }
+  if (folded && droppableStatic(operand)) {
+    return { kind: "strLit", value: folded, type: STRING, loc };
+  }
+  // An operand with effects (a host read such as a stat field or a
+  // FileHandle's fd): it evaluates once, as JS evaluates typeof's
+  // operand, and the answer is its type's.
+  if (folded) {
+    const lit: IrExpr = { kind: "strLit", value: folded, type: STRING, loc };
+    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: operand, loc }], result: lit, type: STRING, loc };
+  }
+  // A union operand: every arm's typeof answer is static, so the value
+  // form is a ternary chain over runtime TAG tests (arms grouped by
+  // answer; the last group needs no test). The operand rides several
+  // tests: an effectful one is read once, into a hidden local. Arms that
+  // all agree need no test at all.
+  if (operand.type.kind === "union") {
+    const { unionId } = operand.type;
+    const def = L.unions.get(unionId);
+    const answers = def?.arms.map((a) => typeofAnswer(L, a));
+    if (def && answers && answers.every((s): s is string => s !== null)) {
+      const groups = new Map<string, number[]>();
+      answers.forEach((s, i) => groups.set(s, [...(groups.get(s) ?? []), i]));
+      const ordered = [...groups.entries()];
+      return bindOnce(L, operand, loc, (read) => {
+        const isTag = (tag: number): IrExpr => ({ kind: "unionIsTag", unionId, tag, negated: false, value: read, type: BOOL, loc });
+        let result: IrExpr = { kind: "strLit", value: ordered[ordered.length - 1]![0], type: STRING, loc };
+        for (const [answer, tags] of ordered.slice(0, -1).reverse()) {
+          const test = tags.map(isTag).reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }));
+          result = { kind: "ternary", cond: test, then: { kind: "strLit", value: answer, type: STRING, loc }, else_: result, type: STRING, loc };
+        }
+        // Unit U (SEMANTICS.md S119): a union with no undefined arm
+        // still holds undefined on the WasmGC lanes (its reserved tag,
+        // which no arm test above matches).
+        if (!def.arms.some((a) => a.kind === "undefinedT")) {
+          result = { kind: "ternary", cond: isUndefExpr(read, false, loc), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: result, type: STRING, loc };
+        }
+        return result;
+      });
+    }
+  }
+  if (operand.type.kind === "dyn") {
+    // Bare typeof on a dyn value: the runtime's kind→string table
+    // (null answers "object", boxed closures "function" — JS-exact
+    // for every dyn kind; "bigint"/"symbol" have no producers).
+    return { kind: "libCall", fn: "dyn.typeof", args: [operand], type: STRING, loc };
+  }
+  L.unsupported("SC1090", expr, "typeof expressions on statically-typed values");
 }

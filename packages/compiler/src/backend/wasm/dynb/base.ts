@@ -100,6 +100,17 @@ export const dynBasePart = {
     return this.dynType;
   },
 
+  /** `$dynStreamText` — a STR `$dyn` that remembers the Buffer it became
+   * (TEXT_BUFFER's note, dynb/layout.ts). */
+  streamTextT(): number {
+    return this.mb.subStructType("dyn:streamText", [
+      { storage: I32, mutable: false },
+      { storage: F64, mutable: false },
+      { storage: { kind: "ref", nullable: true, typeIndex: EQ_HEAP }, mutable: false },
+      { storage: this.deps.bytesRefU8(), mutable: true },
+    ], this.dynT());
+  },
+
   dynRef(): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.dynT() };
   },
@@ -213,6 +224,7 @@ declare module "../dyn.js" {
     toPropertyKey: (typeof dynBasePart)["toPropertyKey"];
     dynT: (typeof dynBasePart)["dynT"];
     dynRef: (typeof dynBasePart)["dynRef"];
+    streamTextT: (typeof dynBasePart)["streamTextT"];
     pathT: (typeof dynBasePart)["pathT"];
     pathRef: (typeof dynBasePart)["pathRef"];
     pushPathKey: (typeof dynBasePart)["pushPathKey"];

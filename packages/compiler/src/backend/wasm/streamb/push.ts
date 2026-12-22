@@ -42,11 +42,21 @@ export const sbPushPart = {
       c.localSet(ST);
       this.ifObjectMode(c, ST, () => {
         c.localGet(ROOT);
+        c.localGet(BYTES);
+        c.call(this.deps.isTextBuffer());
+        c.ifResult(this.chunkRef());
+        this.emitStrChunk(c, (cc) => {
+          cc.localGet(BYTES);
+          cc.call(this.deps.textOfBuffer());
+        });
+        c.else_();
         this.emitBytesChunk(c, (cc) => cc.localGet(BYTES));
+        c.end();
         c.localGet(FRONT);
         c.call(this.pushObjectCore());
         c.return_();
       });
+      this.emitPlainBytes(c, BYTES);
       // ZERO-LENGTH, BEFORE the ended/destroyed checks — B3/R1's fix,
       // Node's OWN position (lift2.cjs's readableAddChunkPushByteMode:
       // the `chunk.length<=0` branch comes BEFORE the `kEnded` check),

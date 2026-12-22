@@ -8,6 +8,7 @@ import { holdGetterRead, pureReemittable } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { probeLowerDyn, probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
+import { streamTextTest, unlessStreamText } from "../stream/text-buffer.js";
 
 /** `typeof e === "lit"` / `typeof e !== "lit"` where e is a catch
    * binding: the runtime kind test over the snapshot's tag. Only the
@@ -292,10 +293,18 @@ import { asDynOperand } from "./unary.js";
       if (!ts.isStringLiteral(b)) continue; // bare-typeof + strEq handles pure operands
       const value = L.lowerExpr(a.expression);
       if (value.type.kind !== "union") continue; // defensive: an already-narrowed use
-      const test = holdGetterRead(L, value, loc, (read) => unionTypeofIs(L, expr, read, b.text, negated, loc));
+      const test = typeofTestOf(L, expr, value, b.text, negated, loc);
       if (test !== null) return test;
     }
     return null;
+  }
+
+/** unionTypeofIs, once per evaluation of `value`; a stream's string in the
+   * union's Buffer arm answers "string". */
+  function typeofTestOf(L: Lowerer, expr: ts.BinaryExpression, value: IrExpr, text: string, negated: boolean, loc: SrcLoc): IrExpr | null {
+    if (streamTextTest(L, value, loc) === null) return holdGetterRead(L, value, loc, (read) => unionTypeofIs(L, expr, read, text, negated, loc));
+    const asText: IrExpr = { kind: "boolLit", value: (text === "string") !== negated, type: BOOL, loc };
+    return unlessStreamText(L, value, loc, () => asText, (read) => unionTypeofIs(L, expr, read, text, negated, loc)!);
   }
 
 /** lowerUnionTypeofTest's test of one operand: is `typeof value` the text

@@ -243,6 +243,8 @@ export const OP_AUTO_END = 10;
  * `opClose` uses (`fireFinListCore`), which is a correct no-op if nothing
  * new landed in FIN_HEAD between scheduling and dispatch. */
 export const OP_FIN = 11;
+/** A 'readable' listener left (flow.ts, onReadableRemoved). */
+export const OP_READABLE_REMOVED = 12;
 
 // $bytes's field indices (typed/bytes-fields.ts's own private layout, mirrored
 // here rather than exported cross-file — see StreamDeps.bytesStructType).

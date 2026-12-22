@@ -25,6 +25,7 @@ import { typedCtorOfStatic } from "../typed-ctor-value.js";
 import { lowerRegexMemberRead } from "../regex/members.js";
 import { lowerBigIntStatsProperty } from "../lower-bigint.js";
 import { undefRecvGuardFor } from "./undef-guards.js";
+import { splitStreamText } from "../stream/text-buffer.js";
 
 /** Property access on a string or array receiver: `.length` lowers to the
    * matching intrinsic; a bare method reference (`const f = s.slice` — a
@@ -325,7 +326,9 @@ import { undefRecvGuardFor } from "./undef-guards.js";
           if (expr.questionDotToken) return read;
           return { kind: "jsExit", value: read, type: F64, loc };
         }
-        return { kind: "bytesIntrinsic", method: name, receiver, args: [], type: F64, loc };
+        const ofBytes = (r: IrExpr): IrExpr => ({ kind: "bytesIntrinsic", method: name, receiver: r, args: [], type: F64, loc });
+        if (name === "byteLength") return ofBytes(receiver);
+        return splitStreamText(L, receiver, loc, (s) => ({ kind: "strIntrinsic", method: "length", receiver: s, args: [], type: F64, loc }), ofBytes);
       }
       if (name === "byteOffset") {
         // 0 for owners (scriptc typed arrays own their whole storage —

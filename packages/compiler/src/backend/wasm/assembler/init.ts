@@ -462,7 +462,9 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
     // `new` makes one; dyn-typed-ctor.ts.)
     asm.typedDynLive = asm.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
     asm.objectStreamsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && (rec["fn"] === "readable.fromArr" || rec["fn"] === "readable.fromOne"));
-    asm.bytesMarkLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
+    // (A Readable.from stream's text becomes a marked Buffer:
+    // assembler/dyn/stream-text.ts.)
+    asm.bytesMarkLive = asm.objectStreamsLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
     if (asm.bytesMarkLive) asm.bytesB.openForMarks();
     // GH #904: the guess is whether any value here has a byte-array type;
     // emitWasmModule corrects it (dynb/bytes-dyn.ts).

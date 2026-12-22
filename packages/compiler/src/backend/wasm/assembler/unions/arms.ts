@@ -72,6 +72,10 @@ export const unionsArmsPart = {
         reps.push({ kind: "bigint", struct: this.unionArmStruct(unionId, i, loc) });
         continue;
       }
+      if (arm.kind === "bytes" && need !== "toStr" && this.objectStreamsLive) {
+        reps.push({ kind: "bytes", struct: this.unionArmStruct(unionId, i, loc) });
+        continue;
+      }
       if (need === "toStr") {
         // The frontend fences union ToString to unit/string/f64/bool
         // arms plus bytes (lowerUnionToStringCall's own `elem === "u8"`

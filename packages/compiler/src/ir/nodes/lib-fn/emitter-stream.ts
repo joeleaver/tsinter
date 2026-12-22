@@ -111,9 +111,7 @@ export type IrLibFnEmitterStream =
    * returns the below-hwm answer. readable.read: (recv, size — NaN for
    * absent, Node's own convention: `n === undefined` becomes NaN before
    * either backend ever sees it — a real negative size stays a real
-   * negative size, D1) → Buffer|null union, or dyn where the receiver is
-   * typed as made from strings (ReadableOfStrings). pause/resume return recv +1
-   * (`this`);
+   * negative size, D1) → Buffer|null union. pause/resume return recv +1 (`this`);
    * isPaused answers the flag. readable.pipe: (recv, dst, end) → dst +1,
    * fires 'pipe' on dst; readable.unpipe (recv[, dst]) → recv +1.
    * writable.write/writeStr: (recv, chunk[, cb]) → below-hwm bool (cb

@@ -4,6 +4,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { F64, I32 } from "../../module.js";
+import { CHUNK_BYTES } from "../../streamb/layout.js";
 import { boxTag } from "../../unions.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -324,28 +325,10 @@ export const libcallStreamIoPart = {
         return true;
       }
       case "readable.read": {
-        if (e.type.kind === "dyn") {
-          // read() of a stream made from strings: the element itself.
-          const recvVal = this.mapType(e.args[0]!.type, e.loc);
-          if (recvVal === null) {
-            code.unreachable();
-            return true;
-          }
-          const n = this.acquireScratch(F64);
-          this.walkExpr(e.args[0]!);
-          this.walkExpr(e.args[1]!);
-          code.localTee(n);
-          code.localGet(n);
-          code.localGet(n);
-          code.f64Ne(); // ABSENT, as below
-          code.call(this.stream.readDynCore());
-          this.releaseScratch(F64, n);
-          return true;
-        }
         // `Buffer | null` is a genuine 2-arm union on this backend (not a
         // bare nullable ref — the null arm is its own tagged unit, the
-        // bytes arm its own tagged payload struct), so readBytesCore's raw
-        // nullable-bytes answer needs boxing here, the exact readable.
+        // bytes arm its own tagged payload struct), so readCore's
+        // nullable chunk needs boxing here, the exact readable.
         // flowing pattern with a bytes payload arm instead of bool.
         if (e.type.kind !== "union") {
           this.refuse("libCall:readable.read:non-union-type", e.loc);
@@ -393,19 +376,35 @@ export const libcallStreamIoPart = {
         code.localGet(n);
         code.localGet(n);
         code.f64Ne();
-        code.call(this.stream.readBytesCore());
-        const raw = this.acquireScratch(this.bytesB.bytesRef());
-        code.localSet(raw);
-        code.localGet(raw);
+        const chunk = this.acquireScratch(this.stream.chunkRef());
+        code.call(this.stream.readCore());
+        code.localTee(chunk);
         code.refIsNull();
         this.openIfResult(unionVal);
         code.globalGet(this.unions.unitGlobal(def.arms, nullTag));
         code.else_();
-        code.i32Const(bytesTag);
-        code.localGet(raw);
-        code.structNew(bytesSt);
+        if (this.objectStreamsLive) {
+          const raw = this.acquireScratch(this.bytesB.bytesRef());
+          code.localGet(chunk);
+          code.call(this.stream.chunkBufferCore());
+          code.localTee(raw);
+          code.refIsNull();
+          this.openIfResult(unionVal);
+          code.globalGet(this.unions.undefGlobal());
+          code.else_();
+          code.i32Const(bytesTag);
+          code.localGet(raw);
+          code.structNew(bytesSt);
+          this.close();
+          this.releaseScratch(this.bytesB.bytesRef(), raw);
+        } else {
+          code.i32Const(bytesTag);
+          code.localGet(chunk);
+          code.structGet(this.stream.chunkT(), CHUNK_BYTES);
+          code.structNew(bytesSt);
+        }
         this.close();
-        this.releaseScratch(this.bytesB.bytesRef(), raw);
+        this.releaseScratch(this.stream.chunkRef(), chunk);
         this.releaseScratch(F64, n);
         this.releaseScratch(recvVal, recv);
         return true;

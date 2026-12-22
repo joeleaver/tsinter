@@ -192,6 +192,21 @@ export function emitStrArm(this: DynBuilder, f: InvokeFrame): void {
       c.ifVoid();
       this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
       c.localTee(M);
+      if (this.deps.streamTexts()) {
+        // A program that takes a Readable.from chunk for the Buffer its
+        // types say searches it for a Buffer: ToString, as Node.
+        c.structGet(dynT, DYN_KIND);
+        c.i32Const(DK.BYTES);
+        c.i32Eq();
+        c.ifVoid();
+        this.boxStr(c, (x) => {
+          x.localGet(M);
+          x.call(this.toStr());
+        });
+        c.localSet(M);
+        c.end();
+        c.localGet(M);
+      }
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.STR);
       c.i32Eq();

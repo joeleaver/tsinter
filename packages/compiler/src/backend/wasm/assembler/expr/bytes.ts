@@ -181,15 +181,16 @@ export const exprBytesPart = {
               throw new Error("emitter bug: bytesIntrinsic toString without a strLit encoding");
             }
             this.walkExpr(e.receiver);
+            const text = elem === "u8" && this.objectStreamsLive;
             if (e.args.length === 1) {
-              code.call(this.bytesB.toStrHelper(encArg.value));
+              code.call(text ? this.bytesText.toStrFn(encArg.value, false) : this.bytesB.toStrHelper(encArg.value));
               return;
             }
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(0);
             if (e.args[2] !== undefined) this.walkExpr(e.args[2]);
             else code.f64Const(Infinity);
-            code.call(this.bytesB.toStrRangeHelper(encArg.value));
+            code.call(text ? this.bytesText.toStrFn(encArg.value, true) : this.bytesB.toStrRangeHelper(encArg.value));
             return;
           }
           case "readNum":

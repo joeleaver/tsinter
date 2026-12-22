@@ -123,6 +123,13 @@ export const keysHashEqPart = {
     });
   },
 
+  /** `===` of two reference keys of type `t`. */
+  keyEqFn(t: IrType, val: ValType): number {
+    if (t.kind === "func") return this.keyFuncEqFn(val);
+    if (t.kind === "bytes" && this.objectStreamsLive) return this.bytesText.sameFn();
+    return this.keyRefEqFn(val);
+  },
+
   /** A function key compares as `===` does: through the board-#89
    * identity unwrap (an adapted closure is its original). */
   keyFuncEqFn(val: ValType): number {
@@ -255,6 +262,7 @@ declare module "../../emitter.js" {
     idhSlotOf: (typeof keysHashEqPart)["idhSlotOf"];
     emitIdhRead: (typeof keysHashEqPart)["emitIdhRead"];
     keyIdHashFn: (typeof keysHashEqPart)["keyIdHashFn"];
+    keyEqFn: (typeof keysHashEqPart)["keyEqFn"];
     keyRefEqFn: (typeof keysHashEqPart)["keyRefEqFn"];
     keyFuncEqFn: (typeof keysHashEqPart)["keyFuncEqFn"];
     keyI32EqFn: (typeof keysHashEqPart)["keyI32EqFn"];

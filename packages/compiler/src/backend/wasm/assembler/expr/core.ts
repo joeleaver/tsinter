@@ -415,6 +415,11 @@ export const exprCorePart = {
           this.releaseScratch(this.big.bigRef(), s);
           return;
         }
+        if (k === "bytes" && this.objectStreamsLive) {
+          this.walkExpr(e.operand);
+          code.call(this.bytesText.truthyFn());
+          return;
+        }
         if (k === "classval" || REF_TRUTHY_KINDS.has(k)) {
           // Every object is truthy; evaluate for effects, answer true.
           // (A class-typed value is never null — null and undefined ride

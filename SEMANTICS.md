@@ -15632,3 +15632,56 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 **Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
+
+## S166 — A string from `Readable.from` in a slot typed `Buffer` gives the bytes of its utf8 text to a use that works on bytes *(wasm and wasm-native)*
+
+Node hands a program the elements of a `Readable.from(["ab"])` stream as
+they are, strings, whatever the program's types say. Programs call such a
+chunk a `Buffer` all the same (`(c: Buffer) => c.toString()`; Node's own
+declarations type `read()` as `Buffer | null`) and work in Node, because
+they use only what the two share. A slot typed `Buffer` or `Uint8Array`
+holds bytes here, and the static type is trusted, so a string entering one
+becomes a Buffer, marked as one, of its utf8 bytes, which remembers the
+string.
+
+**Which slots.** One typed `Buffer` or `Uint8Array`, by annotation, by a
+cast or by inference from `read()`: a parameter, a variable, a field, an
+array element, a result. A chunk that is unannotated in a listener or
+`for await`, or typed `any`, `unknown`, `string` or `string | Buffer`, is
+the string, as in Node.
+
+**Which strings.** Only an element a `Readable.from` stream hands over.
+Any other string that reaches a `Buffer` slot through `any` still stops.
+
+**What agrees with Node** in such a slot, because the string answers:
+`typeof`, `instanceof`, truth (`""` is false), `===`, `toString` with or
+without an encoding, `length`, `indexOf`, `includes` and `lastIndexOf` of
+a string, `console.log`, `switch`, and anything read after it moves on to
+a slot of the kinds above. The chunk is one value throughout: with
+`const b: Buffer = c`, `b === c` is true, and two chunks of equal text are
+equal, as Node's strings are. A stream it is written or pushed to gets a
+plain Buffer of the bytes, as in Node, which is a new object there too.
+
+**What differs**, for a chunk `c` of `"ab"`, `"aé€"` or `"aé€b"`:
+
+| | Node | tsinter |
+|---|---|---|
+| `c[0]` | `"a"` | `97` |
+| iteration, spread | `"a"`, `"b"` | `97`, `98` |
+| `c.slice(0, 1)` | the string `"a"` | a Buffer, `<Buffer 61>` |
+| `c.slice(0, 3)`, `c.lastIndexOf("b", 3)`, `c.indexOf(aBuffer)` of non-ASCII text | count UTF-16 units | count bytes |
+| `c.indexOf(97)` | `-1` (looks for `"97"`) | `0` (looks for the byte) |
+| `c.byteLength` | `undefined` | `2` |
+| `c.subarray(1)`, `c.readUInt8(0)`, `c.equals(b)`, `Buffer.concat([c])` | throws | works on the bytes |
+| `c[0] = 65` | throws in a module | changes the byte; the string stays `"ab"` |
+
+No program that matched Node before this entry is among them: each row
+printed the same then, except the write, which showed in `toString()` too.
+
+**Rationale:** refusing or stopping would break ordinary programs that are
+right in Node, and a use of the bytes says that bytes are what the program
+expects.
+
+**Tested by:** `packages/compiler/test/wasm-readable-from-read.test.ts` (a
+row per difference and slot, and the uses and slots that agree) and
+`packages/compiler/test/wasm-readable-from-elements.test.ts`.

@@ -41,11 +41,10 @@ export const evRemovePart = {
    * reserved name (2626's "the named removeAllListeners deletes a
    * POPULATED key even in shape mode") — passes `false`. */
   unlinkEntry(): number {
-    return this.cached("unlinkEntry", () => {
-      const idx = this.mb.declareFunc(
-        this.mb.funcType([this.deps.rootRef(), this.regRef(), this.bucketRef(), this.entryRef(), I32], []),
-        "%w.ee.unlinkEntry",
-      );
+    return this.cachedRecursive("unlinkEntry", () => this.mb.declareFunc(
+      this.mb.funcType([this.deps.rootRef(), this.regRef(), this.bucketRef(), this.entryRef(), I32], []),
+      "%w.ee.unlinkEntry",
+    ), (idx) => {
       const c = new Code();
       const ROOT = 0, REG = 1, B = 2, TARGET = 3, HONOR_RESERVED = 4, CUR = 5, PREV = 6, N = 7, NAME = 8;
       c.localGet(B);
@@ -127,9 +126,24 @@ export const evRemovePart = {
       c.localGet(CUR);
       c.structGet(this.entryT(), ENTRY_CLOS);
       c.call(this.fireMetaHelper("removeListener"));
+      this.emitReadableRemoved(c, ROOT, NAME);
       this.mb.setBody(idx, [this.entryRef(), this.entryRef(), I32, this.deps.strRef()], c.bytes());
-      return idx;
     });
+  },
+
+  /** Tells a stream that listeners of `name` (every name, when null) left,
+   * where that name is 'readable'. */
+  emitReadableRemoved(c: Code, root: number, name: number | null): void {
+    if (this.deps.readableRemoved === null) return;
+    if (name !== null) {
+      c.localGet(name);
+      this.deps.lit(c, "readable");
+      c.call(this.deps.strEq());
+      c.ifVoid();
+    }
+    c.localGet(root);
+    c.call(this.deps.readableRemoved());
+    if (name !== null) c.end();
   },
 
   /** `(root, name, cb) -> void` — off/removeListener: the LAST matching
@@ -427,6 +441,7 @@ export const evRemovePart = {
       c.localGet(REG);
       c.localGet(B);
       c.call(this.bucketDrop());
+      this.emitReadableRemoved(c, ROOT, NAME);
       this.mb.setBody(idx, [this.regRef(), this.bucketRef(), this.bucketRef()], c.bytes());
       return idx;
     });
@@ -534,6 +549,7 @@ export const evRemovePart = {
       c.localGet(REG);
       c.refNull(this.bucketT());
       c.structSet(this.regT(), REG_HEAD);
+      this.emitReadableRemoved(c, ROOT, null);
       this.mb.setBody(idx, [this.regRef(), this.bucketRef(), this.bucketRef()], c.bytes());
       return idx;
     });
@@ -543,6 +559,7 @@ export const evRemovePart = {
 declare module "../events.js" {
   interface EventsBuilder {
     unlinkEntry: (typeof evRemovePart)["unlinkEntry"];
+    emitReadableRemoved: (typeof evRemovePart)["emitReadableRemoved"];
     removeLast: (typeof evRemovePart)["removeLast"];
     entryPresent: (typeof evRemovePart)["entryPresent"];
     removeAllNamedMeta: (typeof evRemovePart)["removeAllNamedMeta"];

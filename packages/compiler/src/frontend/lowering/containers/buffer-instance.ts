@@ -8,6 +8,7 @@ import { dynUndefinedExpr } from "../binding-types.js";
 import { bufEncoding, type BufEnc } from "./buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
 import { withEsFnName } from "../fn-names.js";
+import { splitStreamText } from "../stream/text-buffer.js";
 
 /** The Buffer-declared comparison/search/mutation methods on a u8
  * receiver: equals, compare, indexOf/lastIndexOf/includes (number,
@@ -138,7 +139,12 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
       const encoded: IrExpr = vT?.kind === "string"
         ? { kind: "libCall", fn: "buffer.fromStr", args: [n!, { kind: "strLit", value: encName, type: STRING, loc }], type: BYTES_U8, loc }
         : n!;
-      return { kind: "bytesIntrinsic", method: name, receiver: r!, args: [encoded, alignLit, ...o], type: resultT, loc };
+      const inBytes = (b: IrExpr): IrExpr => ({ kind: "bytesIntrinsic", method: name, receiver: b, args: [encoded, alignLit, ...o], type: resultT, loc });
+      // A receiver that is a stream's string searches its own text.
+      if (vT?.kind !== "string" || name === "lastIndexOf" && o.length > 0) return inBytes(r!);
+      return splitStreamText(L, r!, loc, (s) => name === "lastIndexOf"
+        ? { kind: "libCall", fn: "string.lastIndexOf", args: [s, n!], type: F64, loc }
+        : { kind: "strIntrinsic", method: name, receiver: s, args: [n!, ...o], type: resultT, loc }, inBytes);
     }, loc);
   }
   if (name === "fill") {

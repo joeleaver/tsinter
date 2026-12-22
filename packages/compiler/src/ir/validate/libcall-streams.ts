@@ -133,8 +133,6 @@ export function checkLibCallStreams(cx: CheckCx, e: IrExpr, sig: { argTypes: (Ir
             }
             break;
           }
-          // read() of a stream made from strings answers its element, dynamic.
-          if (e.fn === "readable.read" && e.type.kind === "dyn") break;
           if (e.fn === "readable.read" || e.fn === "readable.flowing" || e.fn === "stream.errored") {
             const def = e.type.kind === "union" ? unions.get(e.type.unionId) : undefined;
             const wantArm = (t: IrType): boolean =>

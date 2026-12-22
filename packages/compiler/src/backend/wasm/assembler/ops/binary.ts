@@ -245,7 +245,8 @@ export const opsBinaryPart = {
           }
           this.walkExpr(e.left);
           this.walkExpr(e.right);
-          code.refEq();
+          if (k === "bytes" && this.objectStreamsLive) code.call(this.bytesText.sameFn());
+          else code.refEq();
           if (e.op === "!==") code.i32Eqz();
           return;
         }

@@ -22,6 +22,7 @@ import { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";
 import { boxDataView } from "./dyn-typed-ctor.js";
 import { I32, type ModuleBuilder } from "./module.js";
+import type { BytesText } from "./bytes-text.js";
 import type { BytesBuilder } from "./typedarrays.js";
 
 /** The marks, as `$bytesMarked`'s kind field stores them. */
@@ -37,6 +38,9 @@ export class BytesMarks {
     private readonly mb: ModuleBuilder,
     private readonly bytesB: BytesBuilder,
     private readonly dyn: DynBuilder,
+    /** Where a string can sit in a Buffer slot (bytes-text.ts), what puts
+     * it there: `$bytesMarked` is then open, for `$bytesText`. */
+    private readonly text: (() => BytesText) | null,
   ) {}
 
   /** `$bytesMarked`'s kind field: after all of `$bytes`'s (three, or
@@ -49,7 +53,7 @@ export class BytesMarks {
   markedT(): number {
     if (this.markedField !== null) return this.markedField;
     const bt = this.bytesB.bytesType();
-    this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesB.bytesFields(), { storage: I32, mutable: false }], bt);
+    this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesB.bytesFields(), { storage: I32, mutable: false }], bt, this.text === null);
     return this.markedField;
   }
 
@@ -77,7 +81,8 @@ export class BytesMarks {
 
   /** `(bytes) -> dyn`: a bytes<u8> value boxed as Node sees it — a marked
    * DataView as one, a marked Buffer with the Buffer flag, anything else
-   * as a Uint8Array. The bytes alias, as every bytes crossing does (S014). */
+   * as a Uint8Array. The bytes alias, as every bytes crossing does (S014).
+   * A string's Buffer (bytes-text.ts) is boxed as the string. */
   boxU8Fn(): number {
     if (this.boxFn !== null) return this.boxFn;
     const dynRef = this.dyn.dynRef();
@@ -93,6 +98,14 @@ export class BytesMarks {
           (y) => y.i32Const(flag),
         ),
       );
+    if (this.text !== null) {
+      c.localGet(0);
+      this.text().emitIs(c);
+      c.ifVoid();
+      this.text().emitBox(c, 0);
+      c.return_();
+      c.end();
+    }
     c.localGet(0);
     c.refTest(mt);
     c.ifResult(dynRef);

@@ -243,7 +243,7 @@ export const typesContainersPart = {
     return {
       kind: "custom",
       val,
-      fns: () => ({ hash: this.keyIdHashFn(t, val), eq: t.kind === "func" ? this.keyFuncEqFn(val) : this.keyRefEqFn(val) }),
+      fns: () => ({ hash: this.keyIdHashFn(t, val), eq: this.keyEqFn(t, val) }),
     };
   },
 

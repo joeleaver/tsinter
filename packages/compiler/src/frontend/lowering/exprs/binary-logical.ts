@@ -15,7 +15,8 @@ import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { provablyPresentOperand } from "./comparisons.js";
 import { boolArmOnlyFalse } from "./conditional.js";
 import { bindOnce } from "./operands.js";
-import { andOfUnion } from "./logical-union.js";
+import { mayBeStreamText } from "../stream/text-buffer.js";
+import { andOfUnion, logicalOfText } from "./logical-union.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { isUnitSeq, unitEffects } from "../unit-values.js";
 
@@ -48,6 +49,10 @@ export function lowerLogicalAndOr(
   // test for a missing read: only the provably present operands fold
   // there, and the rest take the paths below.)
   if (REF_TRUTHY_KINDS.has(left.type.kind)) {
+    if (mayBeStreamText(L, left) && !provablyPresentOperand(L, expr.left)) {
+      const ofText = logicalOfText(L, expr, op === ts.SyntaxKind.AmpersandAmpersandToken, left, loc);
+      if (ofText !== null) return ofText;
+    }
     if (!mayHoldSlotUndef(left) || provablyPresentOperand(L, expr.left)) {
       if (op === ts.SyntaxKind.BarBarToken) return left;
       const r = L.lowerExpr(expr.right);

@@ -8,6 +8,7 @@ import type { IrFunction } from "../../../../ir/nodes.js";
 import { ClassBuilder } from "../../classes.js";
 import { VecBuilder } from "../../arrays.js";
 import { BytesMarks } from "../../bytes-mark.js";
+import { BytesText } from "../../bytes-text.js";
 import { dynElemHooks } from "../../dyn-array.js";
 import { LoopNum } from "../../loop-num.js";
 import { MapBuilder } from "../../maps.js";
@@ -55,6 +56,7 @@ export const buildersValuesPart = {
       unions: () => this.unions,
       classInfo: (name) => this.classes.info(name, undefined, true),
       softType: (t) => this.mapTypeSoft(t),
+      text: this.objectStreamsLive ? () => this.bytesText : null,
     });
     return this.unionClassesField;
   },
@@ -63,9 +65,11 @@ export const buildersValuesPart = {
     this.unionsField ??= new UnionBuilder(this.mb, {
       strEq: () => this.strEqHelper(),
       f64ToStr: () => this.f64ToStrHelper(),
-      bytesToStrUtf8: () => this.bytesB.toStrHelper("utf8"),
+      bytesToStrUtf8: () => (this.objectStreamsLive ? this.bytesText.toStrFn("utf8", false) : this.bytesB.toStrHelper("utf8")),
       strRef: () => this.strRef,
       lit: (c, s) => this.pushStrLitInto(c, s),
+      bytesTruthy: () => this.bytesText.truthyFn(),
+      bytesSame: () => this.bytesText.sameFn(),
       bigTruthy: () => this.big.truthy(),
       bigEq: () => this.big.eq(),
       bigToStr: () => this.big.toStr10(),
@@ -242,8 +246,18 @@ export const buildersValuesPart = {
 
   /** Item 10: the Buffer / DataView marks on bytes<u8> values. */
   get bytesMarks(): BytesMarks {
-    this.bytesMarksField ??= new BytesMarks(this.mb, this.bytesB, this.dyn);
+    this.bytesMarksField ??= new BytesMarks(this.mb, this.bytesB, this.dyn, this.objectStreamsLive ? () => this.bytesText : null);
     return this.bytesMarksField;
+  },
+
+  /** The Buffer a Readable.from stream's string becomes (bytes-text.ts). */
+  get bytesText(): BytesText {
+    this.bytesTextField ??= new BytesText(this.mb, this.bytesB, this.dyn, this.bytesMarks, {
+      strType: () => this.strType,
+      strRef: () => this.strRef,
+      strEq: () => this.strEqHelper(),
+    });
+    return this.bytesTextField;
   },
 
   /** Typed arrays / Buffer (typedarrays.ts), deps injected: number[]'s
@@ -296,6 +310,7 @@ declare module "../../emitter.js" {
     readonly strs: (typeof buildersValuesPart)["strs"];
     readonly slices: (typeof buildersValuesPart)["slices"];
     readonly bytesMarks: (typeof buildersValuesPart)["bytesMarks"];
+    readonly bytesText: (typeof buildersValuesPart)["bytesText"];
     readonly bytesB: (typeof buildersValuesPart)["bytesB"];
     readonly arraySort: (typeof buildersValuesPart)["arraySort"];
   }

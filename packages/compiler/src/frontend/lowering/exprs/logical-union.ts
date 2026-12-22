@@ -10,7 +10,8 @@
  * read the overlay widens back to its declared union meets these. */
 import type * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { type IrExpr, type IrType, type SrcLoc, BOOL, REF_TRUTHY_KINDS, isUnitType } from "../../../ir/nodes.js";
+import { type IrExpr, type IrType, type SrcLoc, BOOL, REF_TRUTHY_KINDS, STRING, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { unlessStreamText } from "../stream/text-buffer.js";
 import { bindOnce } from "./operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
@@ -52,10 +53,41 @@ export function andOfUnion(L: Lowerer, expr: ts.BinaryExpression, left: IrExpr, 
     kind: "ternary",
     cond: { kind: "toBool", operand: read, type: BOOL, loc },
     then,
-    else_: falsy(read),
+    else_: unlessStreamText(L, read, loc, () => emptyTextIn(L, target, loc), falsy),
     type: target,
     loc,
   }));
+}
+
+/** `left && right` and `left || right` for a Buffer-typed `left` that may be
+ * a stream's string, and so the empty one, which is falsy (S166). Null
+ * where the result has no place for the falsy side: under `||` a default
+ * of another type, under `&&` a right side with no value. */
+export function logicalOfText(L: Lowerer, expr: ts.BinaryExpression, isAnd: boolean, left: IrExpr, loc: SrcLoc): IrExpr | null {
+  if (!isAnd) {
+    const dflt = L.mapTypeOf(L.typeOf(expr.right));
+    if (dflt === null || !typeEquals(dflt, left.type)) return null;
+  }
+  const right = isAnd ? L.lowerExpr(expr.right) : L.lowerExprExpecting(expr.right, left.type);
+  const type = right.type;
+  if (isAnd ? type.kind === "void" || type.kind === "jsval" || isUnitType(type) : !typeEquals(type, left.type)) return null;
+  return bindOnce(L, left, loc, (read) => ({
+    kind: "ternary",
+    cond: { kind: "toBool", operand: read, type: BOOL, loc },
+    then: isAnd ? right : read,
+    else_: isAnd ? unlessStreamText(L, read, loc, () => emptyTextIn(L, type, loc), () => ({ kind: "slotUndef", type, loc })) : right,
+    type,
+    loc,
+  }));
+}
+
+/** The one Buffer-typed value that is falsy, a stream's empty string
+ * (stream/text-buffer.ts), in a result whose type rules it out. A result
+ * with no place for a string holds undefined, as falsy as it is. */
+function emptyTextIn(L: Lowerer, target: IrType, loc: SrcLoc): IrExpr {
+  const holdsText = target.kind === "string" || target.kind === "dyn" || (target.kind === "union" && L.armTag(target.unionId, STRING) >= 0);
+  if (!holdsText) return { kind: "slotUndef", type: target, loc };
+  return L.coerceToExpected({ kind: "strLit", value: "", type: STRING, loc }, target);
 }
 
 /** The conversion of a falsy left (union `unionId`) into `target`: a

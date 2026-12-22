@@ -357,7 +357,7 @@ export const dynCheckPart = {
             this.emitWalkerFail(w, want, val, (x) => x.localGet(1), (x) => x.localGet(0)));
           return true;
         }
-        if (this.objectStreamsLive) emitStreamTextExit(c, dyn, this.strType, this.bytesB.fromStrHelper("utf8"));
+        if (this.objectStreamsLive) emitStreamTextExit(c, dyn, this.bytesText);
         kindGuard(DK.BYTES);
         // ALIASES (SEMANTICS.md S014's bytes exception): the SAME
         // `$bytes` ref `dynFrom` boxed comes back out here, never a

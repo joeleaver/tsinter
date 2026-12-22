@@ -8,6 +8,7 @@ import { ClassBuilder } from "../../classes.js";
 import { VecBuilder } from "../../arrays.js";
 import { DynBuilder } from "../../dyn.js";
 import { BytesMarks } from "../../bytes-mark.js";
+import { BytesText } from "../../bytes-text.js";
 import { InspectBuilder } from "../../inspect.js";
 import { CallIc } from "../../ic-call.js";
 import { ReadIc } from "../../ic-read.js";
@@ -247,6 +248,7 @@ export class AssemblerDynamicState extends AssemblerHostState {
   dynRegexTestFn: number | null = null;
   bytesField: BytesBuilder | null = null;
   bytesMarksField: BytesMarks | null = null;
+  bytesTextField: BytesText | null = null;
   /* ── object keys: identity hash, key equality (docs/design/object-keys.md) ──
    *
    * An object's identity hash is a lazily assigned i32 slot (idh) in its

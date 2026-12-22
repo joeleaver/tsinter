@@ -258,6 +258,9 @@ export interface DynDeps {
    * with commas instead (measured: `String(new Uint8Array([1,2,3]))` is
    * `"1,2,3"`, not a UTF-8 decode). */
   bytesToStrUtf8: () => number;
+  /** Does the module make a Readable.from stream of strings
+   * (`$dynStreamText`, dynb/layout.ts)? */
+  streamTexts: () => boolean;
   /** %w.jsToNumber — the full ECMA-262 ToNumber over a dyn value (NUM
    * passes through, STR runs StringToNumber, everything else its own
    * documented rule). Injected rather than re-derived here (increment

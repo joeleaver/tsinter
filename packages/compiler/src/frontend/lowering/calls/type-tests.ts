@@ -2,11 +2,12 @@
  * type-guard predicates over a caught value. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, IrExpr, IrLocal, IrType, SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, BYTES_U8, DYN, IrExpr, IrLocal, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { holdGetterRead } from "../exprs/operands.js";
 import { isArrayKind } from "../isarray-narrowing.js";
+import { streamTextTest, unlessStreamText } from "../stream/text-buffer.js";
 
 /** `Array.isArray(v)` — a real runtime test on `unknown` values (the checked-dynamic tree's
  * array kind: dyn arrays answer true, bytes/objects/scalars false — exactly
@@ -114,6 +115,10 @@ import { isArrayKind } from "../isarray-narrowing.js";
  * operands (dyn, jsval, caught arms) refuse with the narrow-first hint. */
   export function staticKindTest(L: Lowerer, value: IrExpr, argNode: ts.Node,
     pred: (t: IrType) => boolean, what: string, loc: SrcLoc,): IrExpr {
+    const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+    if (pred(BYTES_U8) && streamTextTest(L, value, loc) !== null) {
+      return unlessStreamText(L, value, loc, () => no, (arg) => staticKindOf(L, arg, argNode, pred, what, loc));
+    }
     return holdGetterRead(L, value, loc, (arg) => staticKindOf(L, arg, argNode, pred, what, loc));
   }
 

@@ -60,6 +60,10 @@ export interface UnionDeps {
    * unconditional utf8 decode C's sc_us_N gives a bytes union arm,
    * Buffer or plain typed array alike; see toStr's own doc). */
   bytesToStrUtf8: () => number;
+  /** A bytes arm's truth and `===`, asked only where a string can sit in a
+   * Buffer slot (bytes-text.ts); elsewhere the arm is a plain `ref`. */
+  bytesTruthy: () => number;
+  bytesSame: () => number;
   /** The string valtype (helpers returning strings). */
   strRef: () => ValType;
   /** Push an interned string literal onto `c`'s stack. */
@@ -286,6 +290,10 @@ export class UnionBuilder {
             this.payload(c, rep, 0);
             c.call(this.deps.bigTruthy());
             return;
+          case "bytes":
+            this.payload(c, rep, 0);
+            c.call(this.deps.bytesTruthy());
+            return;
           case "ref":
             c.i32Const(1);
             return;
@@ -385,6 +393,11 @@ export class UnionBuilder {
             this.payload(c, rep, 0);
             this.payload(c, rep, 1);
             c.call(this.deps.bigEq());
+            break;
+          case "bytes":
+            this.payload(c, rep, 0);
+            this.payload(c, rep, 1);
+            c.call(this.deps.bytesSame());
             break;
           case "ref":
             this.payload(c, rep, 0);

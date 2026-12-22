@@ -313,6 +313,10 @@ export const exprUnionsPart = {
         this.walkValue(e.value);
         // A class operand here is a `new`: exactly its own arm already.
         code.structNew(st);
+        if (vt.kind === "bytes") {
+          const refine = this.unionClasses.refine(e.unionId, this.unionDef(e.unionId).arms, e.tag);
+          if (refine !== null) code.call(refine);
+        }
         return;
       }
 

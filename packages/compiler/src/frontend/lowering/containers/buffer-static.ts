@@ -11,6 +11,7 @@ import { bufEncoding, type BufEnc } from "./buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
 import { arrayBufferView } from "./bytes-new.js";
 import { checkedBufferSize } from "./node-validators.js";
+import { unlessStreamText } from "../stream/text-buffer.js";
 
 /** The Buffer statics — `Buffer.from(...)`, `Buffer.alloc(n)`,
    * `Buffer.concat(list)`, `Buffer.isBuffer(x)` — on THE stdlib Buffer
@@ -219,7 +220,9 @@ import { checkedBufferSize } from "./node-validators.js";
           const def = L.unions.get(v.type.unionId);
           const tag = def ? def.arms.findIndex((a) => a.kind === "bytes" && a.elem === "u8") : -1;
           if (tag >= 0) {
-            return { kind: "unionIsTag", unionId: v.type.unionId, tag, negated: false, value: v, type: BOOL, loc };
+            const { unionId } = v.type;
+            return unlessStreamText(L, v, loc, () => ({ kind: "boolLit", value: false, type: BOOL, loc }),
+              (value) => ({ kind: "unionIsTag", unionId, tag, negated: false, value, type: BOOL, loc }));
           }
         }
         L.noLowering(

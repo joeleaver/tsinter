@@ -172,6 +172,22 @@ export const libCallIslandInspectPart = {
           // helper the dyn walker's BYTES/isBuffer arm calls (inspb/frames.ts).
           // Never throws.
           this.walkExpr(e.args[0]!);
+          if (this.objectStreamsLive) {
+            // A stream's string in the slot renders as the string.
+            const b = this.acquireScratch(this.bytesB.bytesRef());
+            code.localTee(b);
+            code.call(this.bytesText.isFn());
+            this.openIfResult(this.strRef);
+            code.localGet(b);
+            code.call(this.bytesText.strFn());
+            code.call(this.insp.str());
+            code.else_();
+            code.localGet(b);
+            code.call(this.insp.bufferForm());
+            this.close();
+            this.releaseScratch(this.bytesB.bytesRef(), b);
+            return;
+          }
           code.call(this.insp.bufferForm());
           return;
         }

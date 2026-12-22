@@ -22,7 +22,7 @@ import {
   RS_CONSUMER_ACC,
   RS_OBJECT_MODE,
 } from "./state.js";
-import { CHUNK_BYTES, OP_READABLE, OP_RESUME, OP_PRIME_READ } from "./layout.js";
+import { CHUNK_BYTES, OP_READABLE, OP_RESUME, OP_PRIME_READ, OP_READABLE_REMOVED } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -229,8 +229,8 @@ export const sbFlowPart = {
    * RS_ENCODING (matching for-await's checked-dynamic chunk contract,
    * lowerForAwaitReadable's header), a BYTES box otherwise, and in object
    * mode the element itself (emitBoxElement). Shared by 'data'
-   * (emitDataFrom), nextChunkDyn's fulfillment, whose value is the box
-   * itself, and readDynCore. */
+   * (emitDataFrom) and nextChunkDyn's fulfillment, whose value is the box
+   * itself. */
   emitBoxChunkAsDyn(c: Code, stLocal: number, chunkLocal: number): void {
     const bytes = (cc: Code): void => {
       cc.localGet(chunkLocal);
@@ -415,6 +415,75 @@ export const sbFlowPart = {
     });
   },
 
+  /** `(emitter root) -> void` — a 'readable' listener left: Node's
+   * removeListener and removeAllListeners overrides run
+   * updateReadableListening on the next tick. Emitted only where there is
+   * object mode, whose read() leaves elements behind for a 'data' listener
+   * to see; elsewhere the stream stays paused. */
+  onReadableRemoved(): number {
+    return this.cached("onReadableRemoved", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.deps.emitterRootRef()], []), "%w.rs.onReadableRemoved");
+      const c = new Code();
+      const ROOT = 0;
+      c.localGet(ROOT);
+      c.refTest(this.deps.rootStruct());
+      c.ifVoid();
+      c.localGet(ROOT);
+      c.refCast(this.deps.rootStruct());
+      c.i32Const(OP_READABLE_REMOVED);
+      c.call(this.scheduleTick());
+      c.end();
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  },
+
+  /** `(root) -> void` — updateReadableListening: with no 'readable'
+   * listener left, 'data' listeners start the stream again, and a stream
+   * with neither is as if never started (unless a resume is due). */
+  opReadableRemoved(): number {
+    return this.cached("opReadableRemoved", () => {
+      const root = this.deps.rootRef();
+      const idx = this.mb.declareFunc(this.mb.funcType([root], []), "%w.rs.opReadableRemoved");
+      const c = new Code();
+      const ROOT = 0, ST = 1;
+      const has = (name: string): void => {
+        c.localGet(ROOT);
+        this.deps.lit(c, name);
+        c.call(this.deps.countOf());
+        c.f64Const(0);
+        c.f64Gt();
+      };
+      c.localGet(ROOT);
+      c.call(this.stateEnsure());
+      c.localSet(ST);
+      c.localGet(ST);
+      has("readable");
+      c.structSet(this.stateT(), RS_READABLE_LISTENING);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_READABLE_LISTENING);
+      c.i32Eqz();
+      c.ifVoid();
+      has("data");
+      c.ifVoid();
+      c.localGet(ROOT);
+      c.call(this.resumeCore());
+      c.else_();
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_RESUME_SCHEDULED);
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(ST);
+      c.i32Const(-1);
+      c.structSet(this.stateT(), RS_FLOWING);
+      c.end();
+      c.end();
+      c.end();
+      this.mb.setBody(idx, [this.stateRef()], c.bytes());
+      return idx;
+    });
+  },
+
   /** `(root) -> i32` — `isPaused()`: `flowing === false` exactly (NOT
    * "not flowing" — the unset/-1 state answers false too, matching
    * Node's `state.flowing === false`). */
@@ -446,6 +515,8 @@ declare module "../stream.js" {
     resumeCore: (typeof sbFlowPart)["resumeCore"];
     onDataAdded: (typeof sbFlowPart)["onDataAdded"];
     onReadableAdded: (typeof sbFlowPart)["onReadableAdded"];
+    onReadableRemoved: (typeof sbFlowPart)["onReadableRemoved"];
+    opReadableRemoved: (typeof sbFlowPart)["opReadableRemoved"];
     isPausedCore: (typeof sbFlowPart)["isPausedCore"];
   }
 }

@@ -75,6 +75,12 @@ export type IrLibFnDateBytes =
    * value reads it, however nested (frontend/lowering/bytes-view-mark.ts).
    * Never throws. */
   | "bytes.mark"
+  /** A Readable.from stream's string in a slot typed Buffer (WasmGC lanes;
+   * backend/wasm/bytes-text.ts): `bytes.isText` [bytes<u8>] -> bool — is
+   * the value one; `bytes.text` [bytes<u8>] -> string — the string of a
+   * value `bytes.isText` answered true for. Neither throws. */
+  | "bytes.isText"
+  | "bytes.text"
   /** `Date.UTC(...)` — seven f64 arguments (the frontend completes the
    * spec's defaults for omitted trailing parts: month 0, date 1, time
    * parts 0), the spec's MakeDay/MakeTime/TimeClip exactly: 0–99 years

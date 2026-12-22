@@ -13,8 +13,13 @@
  * every arm with no descendant among its siblings, so a union of unrelated
  * classes pays nothing. The run-time class is read off the vt's preorder
  * interval: emitted struct types compare by layout, so a cast would take a
- * sibling class with the same fields for the arm's own. */
+ * sibling class with the same fields for the arm's own.
+ *
+ * `string | Buffer` has the same problem in a module with Readable.from
+ * streams, whose strings sit in Buffer slots (bytes-text.ts): such a string
+ * is boxed at the string arm, and narrowing to the Buffer arm accepts it. */
 import type { IrType } from "../../ir/nodes.js";
+import type { BytesText } from "./bytes-text.js";
 import { CI_PRE, CLASS_VT, type ClassInfo } from "./classes.js";
 import { Code } from "./code.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";
@@ -25,6 +30,8 @@ export interface UnionClassDeps {
   /** A class's layout, null for the classes the runtime owns. */
   classInfo: (className: string) => ClassInfo | null;
   softType: (t: IrType) => ValType;
+  /** Null where no string can sit in a Buffer slot. */
+  text: (() => BytesText) | null;
 }
 
 interface ClassArm {
@@ -85,10 +92,79 @@ export class UnionClasses {
     return idx;
   }
 
+  /** The string arm beside the Buffer arm `tag`, where a string can sit in
+   * a Buffer slot; else -1. */
+  private stringBeside(arms: readonly IrType[], tag: number): number {
+    const arm = arms[tag];
+    if (this.deps.text === null || arm?.kind !== "bytes" || arm.elem !== "u8") return -1;
+    return arms.findIndex((a) => a.kind === "string");
+  }
+
+  private refineText(key: string, arms: readonly IrType[], tag: number, str: number): number {
+    return this.interned(`%w.u.refine:${key}:${tag}`, (idx) => {
+      const unions = this.deps.unions();
+      const text = this.deps.text!();
+      const payload = this.deps.softType(arms[tag]!);
+      const st = unions.armStruct(key, tag, payload);
+      const c = new Code();
+      const [BOX, VAL] = [0, 1];
+      c.localGet(BOX);
+      c.structGet(unions.base(), 0);
+      c.i32Const(tag);
+      c.i32Ne();
+      c.ifVoid(); // the slot's undefined (S119): no payload
+      c.localGet(BOX);
+      c.return_();
+      c.end();
+      c.localGet(BOX);
+      c.refCast(st);
+      c.structGet(st, 1);
+      c.localTee(VAL);
+      text.emitIs(c);
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(BOX);
+      c.return_();
+      c.end();
+      c.i32Const(str);
+      c.localGet(VAL);
+      c.call(text.strFn());
+      c.structNew(unions.armStruct(key, str, this.deps.softType(arms[str]!)));
+      this.mb.setBody(idx, [payload], c.bytes());
+    });
+  }
+
+  private widenText(key: string, arms: readonly IrType[], tag: number, str: number): number {
+    return this.interned(`%w.u.widen:${key}:${tag}`, (idx) => {
+      const unions = this.deps.unions();
+      const text = this.deps.text!();
+      const strT = unions.armStruct(key, str, this.deps.softType(arms[str]!));
+      const c = new Code();
+      c.localGet(0);
+      c.structGet(unions.base(), 0);
+      c.i32Const(str);
+      c.i32Eq();
+      c.ifVoid();
+      c.i32Const(tag);
+      c.localGet(0);
+      c.refCast(strT);
+      c.structGet(strT, 1);
+      text.emitFlat(c);
+      c.call(text.ofStrFn());
+      c.structNew(unions.armStruct(key, tag, this.deps.softType(arms[tag]!)));
+      c.return_();
+      c.end();
+      c.localGet(0);
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  }
+
   /** `(box) -> box`: a box just made at arm `tag`, moved to the most
    * derived arm its instance belongs to. Null where no arm descends from
    * `tag`'s class. `key` is the union's arm-struct key (unions.ts). */
   refine(key: string, arms: readonly IrType[], tag: number): number | null {
+    const str = this.stringBeside(arms, tag);
+    if (str >= 0) return this.refineText(key, arms, tag, str);
     const below = this.descendants(arms, tag);
     if (below.length === 0) return null;
     const top = this.infoOf(arms[tag])!;
@@ -134,6 +210,8 @@ export class UnionClasses {
   /** `(box) -> box`: a box at an arm descending from `tag`'s, re-tagged as
    * `tag`; any other box unchanged. Null where no arm descends. */
   widen(key: string, arms: readonly IrType[], tag: number): number | null {
+    const str = this.stringBeside(arms, tag);
+    if (str >= 0) return this.widenText(key, arms, tag, str);
     const below = this.descendants(arms, tag);
     if (below.length === 0) return null;
     return this.interned(`%w.u.widen:${key}:${tag}`, (idx) => {

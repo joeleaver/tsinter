@@ -10,7 +10,6 @@
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
-import { STREAM_TEXT } from "../dynb/layout.js";
 import {
   RS_HWM,
   RS_LENGTH,
@@ -44,6 +43,15 @@ export const sbObjectModePart = {
     c.refNull(this.chunkT());
     push(c);
     c.structNew(this.chunkT());
+  },
+
+  /** The Buffer in `local` as a byte stream takes it: a string that sat in
+   * a Buffer slot (bytes-text.ts) is converted, as Node converts it. */
+  emitPlainBytes(c: Code, local: number): void {
+    if (!this.deps.objectMode()) return;
+    c.localGet(local);
+    c.call(this.deps.plainBuffer());
+    c.localSet(local);
   },
 
   /** Runs `then` where the stream is in object mode; emits nothing in a
@@ -316,86 +324,42 @@ export const sbObjectModePart = {
     });
   },
 
-  /** `(root, n: f64, absent: i32) -> bytes|null` — read() at a site typed
-   * `Buffer | null`: a string element answers as its utf8 bytes, which is
-   * what that type can hold (STREAM_TEXT's note, dynb/layout.ts). */
-  readBytesCore(): number {
-    return this.cached("readBytesCore", () => {
-      const idx = this.mb.declareFunc(
-        this.mb.funcType([this.deps.rootRef(), F64, I32], [this.deps.bytesRef()]),
-        "%w.rs.readBytes",
-      );
+  /** `(chunk) -> bytes|null` — readCore's chunk at a site typed
+   * `Buffer | null`, where there is object mode: a string element answers as the Buffer that remembers
+   * it (bytes-text.ts), and takeObject's `undefined` as null. */
+  chunkBufferCore(): number {
+    return this.cached("chunkBufferCore", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.chunkRef()], [this.deps.bytesRef()]), "%w.rs.chunkBuffer");
       const c = new Code();
-      const ROOT = 0, N = 1, ABSENT = 2, CHUNK = 3;
-      c.localGet(ROOT);
-      c.localGet(N);
-      c.localGet(ABSENT);
-      c.call(this.readCore());
-      c.localTee(CHUNK);
+      const CHUNK = 0;
+      c.localGet(CHUNK);
+      c.structGet(this.chunkT(), CHUNK_STR);
       c.refIsNull();
-      c.ifVoid();
-      c.refNull(this.deps.bytesStructType());
-      c.return_();
-      c.end();
-      if (this.deps.objectMode()) {
-        c.localGet(CHUNK);
-        c.structGet(this.chunkT(), CHUNK_STR);
-        c.refIsNull();
-        c.i32Eqz();
-        c.ifVoid();
-        c.localGet(CHUNK);
-        c.structGet(this.chunkT(), CHUNK_STR);
-        c.call(this.deps.bytesFromStrUtf8());
-        c.return_();
-        c.end();
-      }
+      c.ifResult(this.deps.bytesRef());
       c.localGet(CHUNK);
       c.structGet(this.chunkT(), CHUNK_BYTES);
-      this.mb.setBody(idx, [this.chunkRef()], c.bytes());
-      return idx;
-    });
-  },
-
-  /** `(root, n: f64, absent: i32) -> dyn` — read() of a stream made from
-   * strings, whose element is whatever was put in: a string, a Buffer, or
-   * null for nothing to read. */
-  readDynCore(): number {
-    return this.cached("readDynCore", () => {
-      const root = this.deps.rootRef();
-      const idx = this.mb.declareFunc(this.mb.funcType([root, F64, I32], [this.deps.dynRef()]), "%w.rs.readDyn");
-      const c = new Code();
-      const ROOT = 0, N = 1, ABSENT = 2, CHUNK = 3, ST = 4;
-      c.localGet(ROOT);
-      c.localGet(N);
-      c.localGet(ABSENT);
-      c.call(this.readCore());
-      c.localTee(CHUNK);
-      c.refIsNull();
-      c.ifVoid();
-      c.globalGet(this.deps.nullDynGlobal());
-      c.return_();
+      c.else_();
+      c.localGet(CHUNK);
+      c.structGet(this.chunkT(), CHUNK_STR);
+      c.call(this.deps.textBuffer());
       c.end();
-      c.localGet(ROOT);
-      c.call(this.stateEnsure());
-      c.localSet(ST);
-      this.emitBoxChunkAsDyn(c, ST, CHUNK);
-      this.mb.setBody(idx, [this.chunkRef(), this.stateRef()], c.bytes());
+      this.mb.setBody(idx, [], c.bytes());
       return idx;
     });
   },
 
-  /** Leaves the dyn box of an object-mode chunk. A string's box is marked
-   * STREAM_TEXT: a slot typed Buffer takes its utf8 bytes. */
+  /** Leaves the dyn box of an object-mode chunk. A string's is a
+   * `$dynStreamText`: a slot typed Buffer takes its utf8 bytes. */
   emitBoxElement(c: Code, chunkLocal: number): void {
     c.localGet(chunkLocal);
     c.structGet(this.chunkT(), CHUNK_STR);
     c.refIsNull();
     c.i32Eqz();
     c.ifResult(this.deps.dynRef());
-    this.deps.boxStr(c, (cc) => {
+    this.deps.boxStreamText(c, (cc) => {
       cc.localGet(chunkLocal);
       cc.structGet(this.chunkT(), CHUNK_STR);
-    }, STREAM_TEXT);
+    });
     c.else_();
     c.localGet(chunkLocal);
     c.structGet(this.chunkT(), CHUNK_BYTES);
@@ -521,6 +485,7 @@ declare module "../stream.js" {
   interface StreamBuilder {
     emitBytesChunk: (typeof sbObjectModePart)["emitBytesChunk"];
     emitStrChunk: (typeof sbObjectModePart)["emitStrChunk"];
+    emitPlainBytes: (typeof sbObjectModePart)["emitPlainBytes"];
     ifObjectMode: (typeof sbObjectModePart)["ifObjectMode"];
     concatTwoStrs: (typeof sbObjectModePart)["concatTwoStrs"];
     decodeToStr: (typeof sbObjectModePart)["decodeToStr"];
@@ -528,8 +493,7 @@ declare module "../stream.js" {
     takeObject: (typeof sbObjectModePart)["takeObject"];
     setEncodingObject: (typeof sbObjectModePart)["setEncodingObject"];
     raiseHwm: (typeof sbObjectModePart)["raiseHwm"];
-    readBytesCore: (typeof sbObjectModePart)["readBytesCore"];
-    readDynCore: (typeof sbObjectModePart)["readDynCore"];
+    chunkBufferCore: (typeof sbObjectModePart)["chunkBufferCore"];
     emitBoxElement: (typeof sbObjectModePart)["emitBoxElement"];
     teeObject: (typeof sbObjectModePart)["teeObject"];
   }

@@ -243,11 +243,21 @@ export const dynReceiverConstsPart = {
 
   /** Box a string the caller pushes: `scr_dyn_new_str`. The tier's string
    * IS the payload — no copy, no wrapper (they are immutable). */
-  boxStr(c: Code, pushValue: (c: Code) => void, note = 0): void {
+  boxStr(c: Code, pushValue: (c: Code) => void): void {
     c.i32Const(DK.STR);
-    c.f64Const(note);
+    c.f64Const(0);
     pushValue(c);
     c.structNew(this.dynT());
+  },
+
+  /** Box a string a Readable.from stream hands over (TEXT_BUFFER's note,
+   * dynb/layout.ts). */
+  boxStreamText(c: Code, pushValue: (c: Code) => void): void {
+    c.i32Const(DK.STR);
+    c.f64Const(0);
+    pushValue(c);
+    c.refNull(this.deps.bytesTypeU8());
+    c.structNew(this.streamTextT());
   },
 
   /** Declare-then-build, interned by NAME: the index is published before
@@ -348,6 +358,7 @@ declare module "../dyn.js" {
     boxNum: (typeof dynReceiverConstsPart)["boxNum"];
     boxBool: (typeof dynReceiverConstsPart)["boxBool"];
     boxStr: (typeof dynReceiverConstsPart)["boxStr"];
+    boxStreamText: (typeof dynReceiverConstsPart)["boxStreamText"];
     built: (typeof dynReceiverConstsPart)["built"];
     fnNameProp: (typeof dynReceiverConstsPart)["fnNameProp"];
     cached: (typeof dynReceiverConstsPart)["cached"];
