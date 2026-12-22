@@ -85,8 +85,12 @@ export type IrExprDyn =
    * shadow prototypes in JS too); undefined/null receivers throw Node's
    * "Cannot read properties of ...". Arguments are already dyn.
    * `calleeName` is the source spelling for the error texts. Receiver and
-   * args are borrowed; the result is owned (+1). MAY THROW. */
-  | { kind: "dynInvoke"; recv: IrExpr; method: string; calleeName: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
+   * args are borrowed; the result is owned (+1). MAY THROW.
+   * `arrayMember` (GH #914): `method` is call or apply, and the receiver a
+   * method of Array.prototype read off a value, or off a `proven` array
+   * through a binding. Where that is an array the read answered undefined,
+   * and the call stops by name. */
+  | { kind: "dynInvoke"; recv: IrExpr; method: string; calleeName: string; args: IrExpr[]; arrayMember?: { name: string; proven: boolean }; type: IrType; loc: SrcLoc }
   /** A dyn ARRAY built element-by-element (JS mixed-element literals —
    * `['pwd', []]` — and evolving `[]` declarations): each element is
    * already a dyn value; the result owns them. Never throws. `holes`

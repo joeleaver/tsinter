@@ -13,6 +13,7 @@ import { checksNarrowing } from "../../../../ir/class-unions.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_OBJ, DYNTHEN_THEN, DYNTHEN_CATCH, DYNTHEN_FINALLY } from "../consts/layout.js";
+import { emitArrayMethodCall } from "./array-method-call.js";
 import { PROMISE_REACTION_METHODS, DYN_TEST_KINDS } from "../consts/surfaces.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -52,6 +53,11 @@ export const exprDynFieldsPart = {
         if (reaction) this.markDynPromGate();
         const dynRef = this.dyn.dynRef();
         const arrRef = this.dyn.arrRef();
+        if (e.arrayMember !== undefined) {
+          emitArrayMethodCall(this, e, e.arrayMember);
+          this.emitPendingCheck();
+          return;
+        }
         const d = this.acquireScratch(dynRef);
         this.walkExpr(e.recv);
         code.localSet(d);

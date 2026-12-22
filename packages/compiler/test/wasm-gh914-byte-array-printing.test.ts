@@ -185,6 +185,15 @@ for (const m of make) {
   t("own", () => o.hasOwnProperty(u)); t("enum", () => o.propertyIsEnumerable(u)); t("hasOwn", () => Object.hasOwn(o, u)); t("in", () => u in o);
   t("read", () => o[u]); t("write", () => { o[u] = 1; }); t("delete", () => delete o[u]); t("array", () => list.hasOwnProperty(u)); o.b = new Uint8Array(2); t("bytes", () => o.b.hasOwnProperty(u));
 }` },
+  { id: "GH914-68 call and apply on names that are no array's method", file: "main.js", src: `const o = JSON.parse('{"0":1,"length":1}'), list = JSON.parse("[3]"), none = o.missing; let n = 0;
+const t = (l, f) => { let v; try { v = f(); } catch (e) { v = e.name; } console.log(l, v, n); };
+o.own = JSON.parse("{}"); o.own.join = function (x) { return "own" + x; };
+t("object", () => o.join.call(n++)); t("unknown", () => [].nope.call(o)); t("unknown any", () => list.nope.apply(o)); t("own", () => o.own.join.call(o, "-")); t("own apply", () => o.own.join.apply(o, ["-"]));
+t("no this", () => [].slice.call()); t("undefined", () => [].slice.call(none)); t("null", () => [].join.apply(null, ["-"])); const bump = () => { n++; return none; }; t("order", () => [].join.call(bump()));
+t("callback", () => list.forEach.call(o, 5)); t("callback apply", () => list.forEach.apply(o, [5])); t("no list", () => list.some.apply(o));
+function bound(x) { const slice = [].slice; return slice.call(x); }
+t("bound", () => bound(none));
+t("reads", () => [typeof [].nope, [].nope === undefined, typeof list.nope].join());` },
 ];
 
 const STOPS: { id: string; src: string; stdout: string; stderr: string }[] = [
@@ -222,6 +231,12 @@ f(set(new Uint8Array([7]), { toString() { return q; } }));`, stdout: "7\n", stde
   { id: "GH914-83 a symbol key on an array", src: `const q = Symbol("q"), set = (u, p) => Object.setPrototypeOf(u, p);
 function f(u) { const z = JSON.parse("[1]"); console.log(u in z); z[u] = 2; console.log("unreached"); }
 f(set(new Uint8Array([7]), { toString() { return q; } }));`, stdout: "false\n", stderr: "Cannot create property 'Symbol(q)' on array" },
+  { id: "GH914-84 a method read off an array, reached by call in the toString", src: `function f(u) { Object.setPrototypeOf(u, { toString() { return "<" + [].join.call(this, "-") + ">"; } }); console.log(u[0]); const c = JSON.parse("{}"); try { c[u] = (c[u] || 0) + 1; console.log(c[u]); } catch (e) { console.log(e.name, e.message); } }
+f(new Uint8Array([7, 8]));`, stdout: "7\n", stderr: "Array.prototype.join read off an array as a value, then called through '.call', is not supported yet" },
+  { id: "GH914-85 a method read off a dynamic array, by apply", src: `const o = JSON.parse('{"0":1,"1":2,"length":2}'), list = JSON.parse("[3]");
+console.log(list.length); try { console.log(list["forEach"].apply(o, [(x) => x])); } catch (e) { console.log(e.name); }`, stdout: "1\n", stderr: "Array.prototype.forEach read off an array as a value, then called through '.apply', is not supported yet" },
+  { id: "GH914-86 a binding of an array's method", src: `function f() { const slice = [].slice; try { return slice.call(arguments, 1).length; } catch (e) { return e.name; } }
+console.log("in"); console.log(f(1, 2, 3));`, stdout: "in\n", stderr: "Array.prototype.slice read off an array as a value, then called through '.call', is not supported yet" },
 ];
 
 async function build(row: Pick<Row, "id" | "file" | "src">, backend: "wasm" | "wasm-native") {

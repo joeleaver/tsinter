@@ -15,6 +15,7 @@ import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { probeLowerHeld, holdProbe } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { calleeNameOf } from "./call-printer.js";
+import { arrayMethodValue } from "./array-method-value.js";
 
 /** METHOD calls on dyn receivers (`pkg.name.replace(...)`, `rawName.split`,
  * `ws.packages.filter(...)` — JSON.parse-derived values): validate the
@@ -241,6 +242,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
         method: access.name.text,
         calleeName: calleeNameOf(L, access),
         args,
+        ...arrayMethodValue(L, access.name.text, access.expression, recv),
         type: DYN,
         loc: locOf(call),
       };
