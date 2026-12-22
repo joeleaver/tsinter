@@ -180,7 +180,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
       // A concise body and the default-parameter prologue never pass through
       // lowerStmts, so the lib-boundary chokepoint runs here, as it does for
       // lambdas (idempotent for block statements, already walked).
-      enforceLibBoundary(L, body);
+      enforceLibBoundary(L, body, true);
       const fn: IrFunction = {
         name: inst.name,
         params,
