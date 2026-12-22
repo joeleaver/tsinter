@@ -7,6 +7,7 @@ import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
 import type { Lowerer } from "./lowerer.js";
+import { voidModeOn } from "./thenables/void-kept.js";
 import { PROTO_METHOD_FN } from "../types/proto-literal.js";
 
 /** A program function of any module: the entry's are bare names, every
@@ -266,7 +267,7 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
       if (PRINT_HELPER.test(callee)) return "print";
       if (KEYS_HELPER.test(callee)) return "keys";
       if (ORDER_HELPER.test(callee) || cx.L.otherKeys.has(callee)) return "read";
-      if (KEEPING_HELPER.test(callee) && keepsUnseen(cx, callee)) return "read";
+      if (voidModeOn(cx.L) && KEEPING_HELPER.test(callee) && keepsUnseen(cx, callee)) return "read";
       return "other";
     }
     default:

@@ -4,6 +4,7 @@
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
+import { voidModeOn } from "./thenables/void-kept.js";
 import { CALL_OPERAND } from "./thenables/void-results.js";
 import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isKeptOpaque, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
@@ -135,6 +136,10 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       break;
     case "incDec":
       noteAssign(cx, r, r["localId"] as string, r as unknown as IrExpr);
+      break;
+    case "promiseVoidWiden":
+      // What a kept promise is adopted as: nothing reads its value there.
+      if (voidModeOn(cx.L)) kids = ["value"];
       break;
     case "closure":
       for (const c of (r["captures"] as string[] | undefined) ?? []) binding(cx, bkey(cx, cx.curFn, c)).captured = true;
@@ -554,8 +559,10 @@ function destOf(cx: WidthCx, parent: Record<string, unknown> | null, pkey: strin
   if (!parent) return null;
   const pk = parent["kind"];
   // (An operand of a call that void-results.ts evaluates ahead of the call
-  // is handed to it like one written in place: its name holds nothing.)
-  if (pk === "varDecl" && CALL_OPERAND.test(parent["localId"] as string)) return null;
+  // is handed to it like one written in place: its name holds nothing. As
+  // with every rule here for kept results, only void mode asks: any other
+  // program is judged as it was.)
+  if (voidModeOn(cx.L) && pk === "varDecl" && CALL_OPERAND.test(parent["localId"] as string)) return null;
   if ((pk === "varDecl" && pkey === "init") || (pk === "assign" && pkey === "value")) {
     return { key: bkey(cx, cx.curFn, parent["localId"] as string), param: false };
   }

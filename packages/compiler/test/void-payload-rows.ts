@@ -42,8 +42,10 @@ export const PAYLOADS: readonly Payload[] = [
   { name: "true", expr: "true" },
   { name: "bigint", expr: "7n" },
   { name: "symbol", expr: "sym", setup: 'const sym = Symbol("q");' },
-  { name: "plain object", expr: "obj", setup: "const obj = { n: 1 };", stops: unread("{ n: number }") },
-  { name: "array", expr: "arr", setup: "const arr = [1, 2];", stops: unread("number[]") },
+  { name: "plain object", expr: "obj", setup: "const obj = { n: 1 };" },
+  { name: "plain object the program writes to", expr: "obj", setup: "const obj = { n: 1 };\nobj.n = 2;", stops: unread("{ n: number }") },
+  { name: "array", expr: "arr", setup: "const arr = [1, 2];", stops: { text: unread("number[]")!.text! } },
+  { name: "array the program writes to", expr: "arr", setup: "const arr = [1, 2];\narr.push(3);", stops: unread("number[]") },
   { name: "function", expr: "fn", setup: "const fn = (a: number): number => a + 1;", stops: { text: "converting a compiled function to a string" } },
   // (Its parameter cannot cross into dynamic code.)
   { name: "function with no dynamic form", expr: "fn", setup: "const fn = (m: Map<string, number>): number => m.size;", stops: { print: "a function that cannot run in this build", text: "converting a compiled function to a string" } },

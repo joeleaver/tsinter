@@ -109,7 +109,6 @@ export const TRANSPARENT: Record<string, readonly string[]> = {
   virtualCall: ["args"],
   new: ["args"],
   awaitExpr: ["value"],
-  promiseVoidWiden: ["value"],
   forOf: ["iterable"],
   throw: ["value"],
   recordKeySet: ["obj", "value"],
