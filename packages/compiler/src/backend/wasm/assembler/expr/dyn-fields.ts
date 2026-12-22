@@ -6,6 +6,7 @@
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
+import { bytesInstance, bytesProtoLive, invokeUnlooked } from "../../dynb/bytes-proto.js";
 import { callCacheableName } from "../../ic-call.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing } from "../../../../ir/class-unions.js";
@@ -94,7 +95,7 @@ export const exprDynFieldsPart = {
           code.call(this.callIc().invokeFound(e.method));
           this.close();
           this.releaseScratch(dynRef, m);
-        } else code.call(this.dyn.invoke(e.method));
+        } else code.call(invokeUnlooked(this.dyn, e.method));
         this.releaseScratch(arrRef, a);
         this.releaseScratch(dynRef, d);
         this.emitPendingCheck();
@@ -220,6 +221,7 @@ export const exprDynFieldsPart = {
             code.localTee(d);
             this.dyn.errProtoGuard(code, (c) => c.localGet(d), "'instanceof' with, on its left,");
           }
+          if (e.inherited === true && bytesProtoLive(this.dyn)) code.call(bytesInstance(this.dyn));
           code.call(this.dyn.isError());
           if (e.negated === true) code.i32Eqz();
           return;
@@ -444,9 +446,33 @@ export const exprDynFieldsPart = {
         const k = from.params.length;
         const base = this.fnAdapterBase(destPair.clos, destPair.fn);
         const adapterFn = this.listenerAdapterFn(destPair.clos, destPair.fn, destParams, destResults, k);
-        code.refFunc(adapterFn);
+        if (e.value.kind === "closure") {
+          code.refFunc(adapterFn);
+          this.walkExpr(e.value);
+          code.structNew(base);
+          return;
+        }
+        // A slot holding undefined (SEMANTICS.md S119) stays undefined: a
+        // wrapper over it would read as a function that is there.
+        const src = this.mapType(from, e.loc);
+        const dst = this.mapType(to, e.loc);
+        if (src === null || dst === null) {
+          code.unreachable();
+          return;
+        }
+        const f = this.acquireScratch(src);
         this.walkExpr(e.value);
+        code.localSet(f);
+        code.localGet(f);
+        this.emitIsUndefOnStack(from);
+        this.openIfResult(dst);
+        this.emitSlotUndef(to, e.loc);
+        code.else_();
+        code.refFunc(adapterFn);
+        code.localGet(f);
         code.structNew(base);
+        this.close();
+        this.releaseScratch(src, f);
         return;
       }
 

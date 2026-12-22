@@ -4,16 +4,23 @@
  * and dyn nullishness.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
+import { type IrExpr, type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "../../undef.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
-import type { WExpr } from "../../smb/wir.js";
+import { asIrModule, type WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN, STR_VAL } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
+import { foldNegation } from "../../../float-fold.js";
+import { isQuietNumber, isSureNumber, planSureNumbers, type SureNumbers } from "../../sure-numbers.js";
+import { emitNumberOfSlot, negatedNaNHelper } from "../../typed/required-args.js";
+import type { BytesElem } from "../../typedarrays.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+
+/** An f64's sign bit. */
+const SIGN = BigInt.asIntN(64, 1n << 63n);
 
 export const undefSlotUndefPart = {
   /* ── unit U: the undefined of a typed slot (SEMANTICS.md S119) ────────
@@ -37,6 +44,94 @@ export const undefSlotUndefPart = {
     code.localGet(t);
     code.end();
     this.releaseScratch(F64, t);
+  },
+
+  /** The negation on the stack, as JavaScript has it. Negating only flips
+   * the sign bit, so it would keep the payload of a slot's undefined, and
+   * would make that undefined of its mirror image, a NaN a program can read
+   * from bytes (GH #939). Any other number costs one compare. */
+  emitNegatedNaN(this: Assembler, code: Code = this.fn.code): void {
+    const t = this.acquireScratch(F64);
+    code.localTee(t);
+    code.i64ReinterpretF64();
+    code.i64Const(SIGN);
+    code.i64Or();
+    code.i64Const(UNDEF_F64_BITS);
+    code.i64Eq();
+    code.ifResult(F64);
+    code.localGet(t);
+    code.call(negatedNaNHelper(this.bytesB));
+    code.else_();
+    code.localGet(t);
+    code.end();
+    this.releaseScratch(F64, t);
+  },
+
+  /** The number a float array, a DataView, a float write, Math.fround or
+   * Math.f16round converts: an empty slot's undefined, or a NaN arithmetic
+   * made of it, reads as NaN. Adds nothing where the value is surely a
+   * number. */
+  walkFloatStored(this: Assembler, value: WExpr): void {
+    if (!this.undefSlots || this.isSureValue(value)) {
+      this.walkFloatRaw(value);
+      return;
+    }
+    this.walkExpr(value);
+    if (value.kind === "jsExit" || value.kind === "dynCheck") {
+      // A box holds no NaN arithmetic made of a slot's undefined
+      // (DynBuilder.boxNum), so another NaN keeps its bits.
+      this.emitUndefPatternToNaN();
+      return;
+    }
+    const code = this.fn.code;
+    const t = this.acquireScratch(F64);
+    code.localSet(t);
+    emitNumberOfSlot(this.bytesB, code, t);
+    this.releaseScratch(F64, t);
+  },
+
+  /** A sure number on its way into bytes. No slot holds it, so a negation
+   * may leave the undefined pattern there, as Node leaves those bits. */
+  walkFloatRaw(this: Assembler, value: WExpr): void {
+    const code = this.fn.code;
+    if (value.kind === "unary" && value.op === "-" && foldNegation(value) === undefined) {
+      this.walkFloatRaw(value.operand as WExpr);
+      code.f64Neg();
+    } else if (value.kind === "libCall" && value.fn === "math.abs") {
+      this.walkFloatRaw(value.args[0] as WExpr);
+      code.f64Abs();
+    } else {
+      this.walkExpr(value);
+    }
+  },
+
+  /** sure-numbers.ts's question of a value in the current function. */
+  isSureValue(this: Assembler, value: WExpr): boolean {
+    this.sureNumbers ??= planSureNumbers(asIrModule(this.mod), this.i32Plan);
+    return isSureNumber(value as IrExpr, this.bindingIn(this.sureNumbers));
+  },
+
+  /** Is the value in the current function surely no signaling NaN
+   * (isQuietNumber)? */
+  isQuietValue(this: Assembler, value: WExpr): boolean {
+    this.quietNumbers ??= planSureNumbers(asIrModule(this.mod), this.i32Plan, isQuietNumber);
+    return isQuietNumber(value as IrExpr, this.bindingIn(this.quietNumbers));
+  },
+
+  /** Is a binding of the current function an i32, or in `plan`? */
+  bindingIn(this: Assembler, { globals, locals }: SureNumbers): (localId: string) => boolean {
+    const local = locals.get(this.fn.fn.name);
+    return (id) => this.isI32Binding(id) || globals.has(id) || local?.has(id) === true;
+  },
+
+  /** Must a copy of the number[] `source` into a byte array of `elem` look
+   * for empty slots? Not where it is a literal of sure numbers, or a byte
+   * array's elements. */
+  fromMayStoreSlotUndef(this: Assembler, elem: BytesElem, source: WExpr): boolean {
+    if (!this.undefSlots || (elem !== "f32" && elem !== "f64")) return false;
+    if (source.kind === "bytesIntrinsic" && source.method === "toArray") return false;
+    if (source.kind !== "arrayLit") return true;
+    return !(source.elems as WExpr[]).every((x) => this.isSureValue(x));
   },
 
   /** Unit U (SEMANTICS.md S119 (i)): the two flags that keep a plain record
@@ -228,6 +323,29 @@ export const undefSlotUndefPart = {
     code.refIsNull();
   },
 
+  /** Pushes whether the union box in local `u` is null or undefined, off
+   * its tag (left in the i32 local `t`): one of `unitTags`, its null and
+   * undefined arms', or the reserved tag of an undefined it has no arm for
+   * (SEMANTICS.md S119). */
+  emitUnionNullish(unitTags: number[], u: number, t: number): void {
+    const code = this.fn.code;
+    code.localGet(u);
+    code.structGet(this.unions.base(), 0);
+    code.localSet(t);
+    unitTags.forEach((tag, i) => {
+      code.localGet(t);
+      code.i32Const(tag);
+      code.i32Eq();
+      if (i > 0) code.i32Or();
+    });
+    if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
+      code.localGet(t);
+      code.i32Const(UNDEF_UNION_TAG);
+      code.i32Eq();
+      code.i32Or();
+    }
+  },
+
   /** `scr_dyn_is_nullish` inline: the two unit kinds, off the tag. The
    * short-circuit test behind `??` and `?.` over a dyn value — the
    * FALSY scalars (0, "", false) are emphatically not nullish. */
@@ -250,6 +368,13 @@ export const undefSlotUndefPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitUndefPatternToNaN: (typeof undefSlotUndefPart)["emitUndefPatternToNaN"];
+    emitNegatedNaN: (typeof undefSlotUndefPart)["emitNegatedNaN"];
+    walkFloatRaw: (typeof undefSlotUndefPart)["walkFloatRaw"];
+    walkFloatStored: (typeof undefSlotUndefPart)["walkFloatStored"];
+    isQuietValue: (typeof undefSlotUndefPart)["isQuietValue"];
+    bindingIn: (typeof undefSlotUndefPart)["bindingIn"];
+    isSureValue: (typeof undefSlotUndefPart)["isSureValue"];
+    fromMayStoreSlotUndef: (typeof undefSlotUndefPart)["fromMayStoreSlotUndef"];
     undefFlag: (typeof undefSlotUndefPart)["undefFlag"];
     fieldAbsentHelper: (typeof undefSlotUndefPart)["fieldAbsentHelper"];
     emitNoteExplicitUndef: (typeof undefSlotUndefPart)["emitNoteExplicitUndef"];
@@ -258,6 +383,7 @@ declare module "../../emitter.js" {
     emitStrUndefAsText: (typeof undefSlotUndefPart)["emitStrUndefAsText"];
     emitSlotUndef: (typeof undefSlotUndefPart)["emitSlotUndef"];
     emitIsUndefOnStack: (typeof undefSlotUndefPart)["emitIsUndefOnStack"];
+    emitUnionNullish: (typeof undefSlotUndefPart)["emitUnionNullish"];
     emitDynNullish: (typeof undefSlotUndefPart)["emitDynNullish"];
   }
 }

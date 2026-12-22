@@ -38,6 +38,7 @@ export const buildersHostPart = {
       strRef: () => this.strRef,
       strType: () => this.strType,
       strEq: () => this.strEqHelper(),
+      toWellFormed: () => this.strs.toWellFormed(),
       hostStrFunc: () => this.hostStrFuncOrThrow(),
       hostNumFunc: () => this.hostNumFuncOrThrow(),
       exitFunc: () => this.exitFuncOrThrow(),

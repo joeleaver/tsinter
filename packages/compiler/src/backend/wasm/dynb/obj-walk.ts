@@ -172,7 +172,7 @@ export const dynObjWalkPart = {
             x.call(this.deps.f64ToStr());
           },
           (x) => {
-            this.boxNum(x, (y) => {
+            this.boxSureNum(x, (y) => {
               y.localGet(AB);
               y.localGet(I);
               y.f64ConvertI32U();

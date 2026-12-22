@@ -27,7 +27,7 @@ export const processOutputStreamsPart = {
   /** The DynDeps handle entry with the process-stream arms in front of
    * the module's own family (or alone), in a module that holds a process
    * stream as a value; otherwise the family's entry unchanged. */
-  composeProcStreamHandle(family: { handle?: DynHandleDeps; bytesMethods?: { bufType: () => number } }): { handle?: DynHandleDeps; bytesMethods?: { bufType: () => number } } {
+  composeProcStreamHandle(family: { handle?: DynHandleDeps }): { handle?: DynHandleDeps } {
     if (!this.procStreamModule) return family;
     const fam = family.handle;
     const famKeySet = fam?.keySet;
@@ -125,7 +125,7 @@ export const processOutputStreamsPart = {
     c.end();
     is("fd");
     c.ifVoid();
-    this.dyn.boxNum(c, (x) => {
+    this.dyn.boxSureNum(c, (x) => {
       this.psFd(x, D);
       x.f64ConvertI32S();
     });

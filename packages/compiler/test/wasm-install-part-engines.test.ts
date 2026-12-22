@@ -32,12 +32,14 @@ import { urlwHttpClientPart } from "../src/backend/wasm/urlw/http-client.js";
 import { FunctionLowering } from "../src/backend/wasm/smb/function-lowering.js";
 import { smbEntryPart } from "../src/backend/wasm/smb/entry.js";
 import { smbHoistPart } from "../src/backend/wasm/smb/hoist.js";
+import { smbConditionalPart } from "../src/backend/wasm/smb/conditional.js";
 import { smbPositionsPart } from "../src/backend/wasm/smb/positions.js";
 import { smbFramePart } from "../src/backend/wasm/smb/frame.js";
 import { smbCompletionPart } from "../src/backend/wasm/smb/completion.js";
 import { smbStatesPart } from "../src/backend/wasm/smb/states.js";
 import { smbSuspensionPart } from "../src/backend/wasm/smb/suspension.js";
 import { smbControlFlowPart } from "../src/backend/wasm/smb/control-flow.js";
+import { smbLeavePart } from "../src/backend/wasm/smb/leave.js";
 import { smbEmittedPart } from "../src/backend/wasm/smb/emitted.js";
 import { RegexCompilerBuilder } from "../src/backend/wasm/regex-compiler.js";
 import { rxcInlinePart } from "../src/backend/wasm/rxc/inline.js";
@@ -165,12 +167,14 @@ describe("the FunctionLowering's parts", () => {
   const smbParts: [string, object][] = [
     ["smbEntryPart", smbEntryPart],
     ["smbHoistPart", smbHoistPart],
+    ["smbConditionalPart", smbConditionalPart],
     ["smbPositionsPart", smbPositionsPart],
     ["smbFramePart", smbFramePart],
     ["smbCompletionPart", smbCompletionPart],
     ["smbStatesPart", smbStatesPart],
     ["smbSuspensionPart", smbSuspensionPart],
     ["smbControlFlowPart", smbControlFlowPart],
+    ["smbLeavePart", smbLeavePart],
     ["smbEmittedPart", smbEmittedPart],
   ];
 

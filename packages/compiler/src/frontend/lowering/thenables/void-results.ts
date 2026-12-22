@@ -71,8 +71,17 @@ function adopted(n: Node, fn: IrFunction): IrExpr | null {
   // Into dynamic code (`const g: () => unknown = f`), which may adopt it.
   if (e.kind === "exprStmt" && e.gives && isVoid(e.expr) && fn.async !== true && isDynamic(fn.returnType)) return e.expr;
   if (fn.async !== true || fn.returnType.kind !== "void") return null;
-  if (e.kind === "return" && e.value !== null && isVoid(e.value) && e.value.kind !== "asyncDelegate") return e.value;
-  return e.kind === "exprStmt" && e.gives && isVoid(e.expr) ? e.expr : null;
+  const given = e.kind === "return" ? e.value : e.kind === "exprStmt" && e.gives ? e.expr : null;
+  return given !== null && isVoid(given) && endsInCall(given) ? given : null;
+}
+
+/** Whether a void expression's value can be what a function gave. A void
+ * promise's cannot (`return p`, `return await p`): a promise is fulfilled
+ * with nothing left to adopt. */
+function endsInCall(e: IrExpr): boolean {
+  let calls = false;
+  tails(e, () => (calls = true));
+  return calls;
 }
 
 /** A void call's value kept in a union by its undefined arm alone

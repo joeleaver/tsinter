@@ -64,6 +64,7 @@ export const exprDispatchPart = {
 
       case "nullish":
       case "orDefault":
+      case "%isNullish":
       case "%async.mint":
       case "%wasm.scratch":
       case "%async.frameCast":
@@ -247,6 +248,10 @@ export const exprDispatchPart = {
           }
         }
       }
+
+      case "%dyn.method":
+        this.emitSplitMethodLookup(e);
+        return;
 
       case "jsExit":
       case "jsView":

@@ -35,6 +35,7 @@ import { runWasm } from "./wasm-host.js";
 import { VecBuilder } from "../src/backend/wasm/arrays.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import { BytesDyn } from "../src/backend/wasm/dynb/bytes-dyn.js";
 import { DK } from "../src/backend/wasm/dynb/layout.js";
 import { JsonBuilder } from "../src/backend/wasm/json.js";
 import { F64, I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
@@ -273,6 +274,7 @@ async function buildHandleJsvalTrap(kind: number): Promise<string> {
     strIndexOf: () => strIndexOfFn,
     strMatchAt: () => strMatchAtFn,
     bytesRefU8: () => strRef,
+    bytesDyn: new BytesDyn(true),
     bytesTypeU8: () => strType,
     bytesEquals: () => strEqFn,
     bytesLen: () => noopFn,

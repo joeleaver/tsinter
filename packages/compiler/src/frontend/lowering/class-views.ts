@@ -31,6 +31,7 @@
  * class's own members (GH #191) in class-error-views.ts. */
 import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
+import { undefRecvGuard } from "./exprs/undef-guards.js";
 import { isUndefExpr } from "./exprs/undef-values.js";
 import { emitterRooted } from "./events/shared.js";
 import { EMITTER_API_MEMBERS } from "./classes/builtin-bases.js";
@@ -38,6 +39,7 @@ import { type ClassInfo } from "./classes/class-info.js";
 import { classCursorOf } from "./class-view-iter.js";
 import { boundMethodFn, exitArg, implicitMethodOf, liftOut, methodCall, methodFnGlobal } from "./class-view-calls.js";
 import { classFuncBox } from "./class-func-box.js";
+import { lowerClassReceiver } from "./lower-class-unions.js";
 import { noteSoleClassConflict } from "./sole-class-diags.js";
 export { classFuncBox } from "./class-func-box.js";
 import { BOOL, DYN, ITER_PROBE, JSVAL, STRING, VOID, typeKey, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
@@ -254,7 +256,7 @@ export function lowerConstructorName(L: Lowerer, recv: ts.Expression, loc: SrcLo
     pending.push({ fn, info, t, loc });
     cnamePending.set(L, pending);
   }
-  return { kind: "call", callee: name, args: [L.lowerExpr(recv)], type: STRING, loc };
+  return { kind: "call", callee: name, args: [undefRecvGuard(L, lowerClassReceiver(L, recv, t), "constructor", loc)], type: STRING, loc };
 }
 
 const cnamePending = new WeakMap<Lowerer, { fn: IrFunction; info: ClassInfo; t: IrType; loc: SrcLoc }[]>();

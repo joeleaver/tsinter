@@ -54,7 +54,7 @@ export const opsDynOperatorsPart = {
       this.emitDynNumericSymCheck(a);
       this.emitDynNumericSymCheck(b);
       this.openBigDyn(a, b, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("add")));
-      this.dyn.boxNum(code, (c) => {
+      this.dyn.boxSureNum(code, (c) => {
         c.localGet(a);
         c.call(this.jsToNumberHelper());
         c.localGet(b);
@@ -71,7 +71,7 @@ export const opsDynOperatorsPart = {
     this.emitDynToNumericInPlace(a);
     this.emitDynToNumericInPlace(b);
     this.openBigDyn(a, b, this.dyn.dynRef(), () => code.call(this.bigDynArithFn(op)));
-    this.dyn.boxNum(code, (c) => {
+    this.dyn.boxSureNum(code, (c) => {
       c.localGet(a);
       c.call(this.jsToNumberHelper());
       c.localGet(b);

@@ -5,7 +5,6 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
 import { FD_STDERR, FD_STDOUT } from "../../abi.js";
-import { UNDEF_UNION_TAG } from "../../undef.js";
 import { I32, type ValType } from "../../module.js";
 import { boxTag } from "../../unions.js";
 import type { WExpr } from "../../smb/wir.js";
@@ -78,23 +77,7 @@ export const exprChainsAsyncPart = {
         this.walkExpr(e.left);
         code.localSet(u);
         const t = this.acquireScratch(I32);
-        code.localGet(u);
-        code.structGet(this.unions.base(), 0);
-        code.localSet(t);
-        unitTags.forEach((tag, i) => {
-          code.localGet(t);
-          code.i32Const(tag);
-          code.i32Eq();
-          if (i > 0) code.i32Or();
-        });
-        if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
-          // Unit U (SEMANTICS.md S119): the union's undefined is its
-          // reserved tag (no undefined arm) — nullish too.
-          code.localGet(t);
-          code.i32Const(UNDEF_UNION_TAG);
-          code.i32Eq();
-          code.i32Or();
-        }
+        this.emitUnionNullish(unitTags, u, t);
         this.openIfResult(rt);
         this.walkExpr(e.right);
         code.else_();
@@ -170,6 +153,33 @@ export const exprChainsAsyncPart = {
       }
 
       /* ── the resumable lowering's expression seam ─────────────────── */
+
+      /** The nullish test alone, of an operator a suspension split. */
+      case "%isNullish": {
+        const vt = e.value.type;
+        if (vt.kind === "union") {
+          const { arms } = this.unionDef(vt.unionId);
+          const u = this.acquireScratch(this.unions.baseRef());
+          const t = this.acquireScratch(I32);
+          this.walkExpr(e.value);
+          code.localSet(u);
+          this.emitUnionNullish(arms.flatMap((a, i) => (isUnitType(a) ? [boxTag(arms, i)] : [])), u, t);
+          this.releaseScratch(I32, t);
+          this.releaseScratch(this.unions.baseRef(), u);
+          return;
+        }
+        if (vt.kind !== "dyn" && vt.kind !== "jsval") {
+          this.refuse(`nullish:${vt.kind}`, e.loc);
+          code.unreachable();
+          return;
+        }
+        const d = this.acquireScratch(this.dyn.dynRef());
+        this.walkExpr(e.value);
+        code.localSet(d);
+        this.emitDynNullish(d);
+        this.releaseScratch(this.dyn.dynRef(), d);
+        return;
+      }
 
       /** The pending promise a spawn wrapper hands back. */
       case "%async.mint":
@@ -356,23 +366,7 @@ export const exprChainsAsyncPart = {
         this.walkExpr(e.receiver);
         code.localSet(u);
         const t = this.acquireScratch(I32);
-        code.localGet(u);
-        code.structGet(this.unions.base(), 0);
-        code.localSet(t);
-        unitTags.forEach((tag, i) => {
-          code.localGet(t);
-          code.i32Const(tag);
-          code.i32Eq();
-          if (i > 0) code.i32Or();
-        });
-        if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
-          // Unit U (SEMANTICS.md S119): the reserved-tag undefined
-          // short-circuits too.
-          code.localGet(t);
-          code.i32Const(UNDEF_UNION_TAG);
-          code.i32Eq();
-          code.i32Or();
-        }
+        this.emitUnionNullish(unitTags, u, t);
         const bind = this.acquireScratch(armVal);
         const emitBind = (): void => {
           code.localGet(u);
@@ -422,14 +416,21 @@ export const exprChainsAsyncPart = {
             return;
           /* `Promise.resolve(v)` / `Promise.reject(e)`: a fresh promise
            * settled on the spot. The validator guarantees the shapes —
-           * resolve takes zero args (Promise<void>) or one NON-promise
-           * value of the result's inner type, reject one %Error-rooted
-           * reason — so both are a mint plus one settle, and the rejected
+           * resolve takes zero args (Promise<void>), one value of the
+           * result's inner type or a promise of the result's own type,
+           * reject one %Error-rooted reason — so all but the promise are
+           * a mint plus one settle, and the rejected
            * one enters the ledger like any other rejection. */
           case "promise.resolve":
           case "promise.reject": {
             const rejecting = e.name === "promise.reject";
             const arg0 = e.args[0];
+            if (!rejecting && arg0?.type.kind === "promise") {
+              // PromiseResolve: a promise is itself (given-promises.ts).
+              this.walkExpr(arg0);
+              code.call(this.promiseGivenFn(arg0.type.inner, e.loc));
+              return;
+            }
             if (!rejecting && arg0 !== undefined && (arg0.type.kind === "jsval" || arg0.type.kind === "dyn")) {
               // Boards #176/#182: `Promise.resolve(x)` over a dyn value is
               // PromiseResolve — a promise held in `x` is answered itself

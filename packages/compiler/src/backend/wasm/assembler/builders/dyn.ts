@@ -10,13 +10,18 @@ import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import { EXC_STR, ERR_NAME, ERR_MESSAGE, ERR_CODE, ERR_BOX, FETCH_CAUSE } from "../consts/layout.js";
 import { NULL_PROTO_TOSTR_REFUSAL, ACCESSOR_READ_REFUSAL, PROTO_LINK_REFUSAL } from "../consts/limits.js";
+import type { BytesMethodDeps } from "../../dynb/deps.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersDynPart = {
   get dyn(): DynBuilder {
+    const bytesMethods = (): BytesMethodDeps | undefined => this.bytesDyn.live
+      ? { bytes: this.bytesB, toNumber: () => this.dynToNumberFn(), sliceUnmarked: this.netModule }
+      : undefined;
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
+      undefSlots: this.undefSlots,
       // ctorPlaceholderHelper's boxes; run() builds what needs them last
       builtinCtorBoxes: true,
       ...(this.extrasLive.arrays.size > 0 || this.extrasLive.shapes.size > 0 ? { extras: { of: () => this.extrasOfHelper(), ensure: () => this.extrasEnsureHelper(), count: () => this.extrasCountHelper() } } : {}),
@@ -63,7 +68,6 @@ export const buildersDynPart = {
                   ] as const,
                 }
               : { keyGet: () => this.netHandleKeyGetFn(), invoke: (m: string) => this.netHandleInvokeFn(m) },
-            bytesMethods: { bufType: () => this.bytesB.bufType() },
           }
         : this.fetchModule
           ? {
@@ -78,6 +82,11 @@ export const buildersDynPart = {
               },
             }
           : {}),
+      // Asked where a method is emitted, so a module that never does is not
+      // built twice (dynb/bytes-dyn.ts).
+      get bytesMethods() {
+        return bytesMethods();
+      },
       strRef: () => this.strRef,
       strType: () => this.strType,
       strEq: () => this.strEqHelper(),
@@ -104,7 +113,7 @@ export const buildersDynPart = {
       ...(this.errNamePres().length > 0 ? { errNameTest: (c: Code, pushErr: (c: Code) => void) => this.emitErrStopTest(c, pushErr, true) } : {}),
       ...(this.domexLive ? { errIsDomex: (c: Code, pushErr: (c: Code) => void) => this.emitIsDomexOf(c, pushErr) } : {}),
       ...(this.errProtoNames().size > 0 ? { errProtoDeclares: () => this.errProtoDeclares() } : {}),
-      ...(this.classes.meta("%Error") !== undefined ? { errExactKind: () => this.errExactKind() } : {}),
+      ...(this.classes.meta("%Error") !== undefined ? { errExactKind: () => this.errExactKind(), errClassName: () => this.errClassNameHelper() } : {}),
       ...(this.undefSlots ? { holesMade: () => this.holesMadeGlobal() } : {}),
       excKind: () => this.exc().kindG,
       strCmpU16: () => this.strCmpHelper(true),
@@ -138,7 +147,7 @@ export const buildersDynPart = {
               c.ifVoid();
               c.localGet(objLocal);
               this.pushStrLitInto(c, "code");
-              this.dynField!.boxNum(c, (x) => {
+              this.dynField!.boxSureNum(c, (x) => {
                 x.localGet(errLocal);
                 x.structGet(this.exc().errT, ERR_NAME);
                 x.call(this.domexCodeHelper());
@@ -235,8 +244,10 @@ export const buildersDynPart = {
           }
         : {}),
       ...(this.tplLive ? { tpl: true as const } : {}),
+      bytesDyn: this.bytesDyn,
       ...(this.objModelLive ? { objModel: true as const } : {}),
       ...(this.bytesB.levelField() !== null ? { bytesLevel: this.bytesB.levelField()! } : {}),
+      ...(this.bytesB.protoField() !== null ? { bytesProto: this.bytesB.protoField()!, objectCtor: () => this.builtinValueHelper("Object", []), instanceCtor: () => this.instanceCtorHelper() } : {}),
       ...(this.regexIslandLive
         ? { regex: { reType: () => this.regex.regexType, test: () => this.dynRegexTestHelper() } }
         : {}),

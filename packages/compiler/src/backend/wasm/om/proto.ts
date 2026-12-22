@@ -5,6 +5,7 @@
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO, OBJ_PROTO_NULL } from "../dynb/layout.js";
 import { I32, type ValType } from "../module.js";
+import { bytesChain, bytesProtoLive, emitSetBytesProto } from "../dynb/bytes-proto.js";
 import { PRIM_PROTO } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -107,6 +108,15 @@ export const omProtoPart = {
       c.i32Const(0);
       c.return_();
       c.end();
+      if (bytesProtoLive(this.d) && this.d.viewsLive) {
+        // GH #914: a view of a class instance or a record has no payload of
+        // this kind; its class's chain ends at Object.prototype.
+        this.d.isView(c, (x) => x.localGet(P));
+        c.ifVoid();
+        c.i32Const(0);
+        c.return_();
+        c.end();
+      }
       c.localGet(P);
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.NULL);
@@ -161,6 +171,12 @@ export const omProtoPart = {
     return this.fn("getProto", [this.d.dynRef()], [this.d.dynRef()], [I32, this.d.dynRef(), errRef, I32], (c) => {
       // (an error prototype object answers its own link: its identity)
       this.d.globalReflectGuard(c, (x) => x.localGet(0), false);
+      if (bytesProtoLive(this.d)) {
+        // GH #914: a byte array whose prototype was replaced
+        c.localGet(0);
+        c.call(bytesChain(this.d));
+        c.localSet(0);
+      }
       const K = 1;
       const P = 2;
       const ER = 3;
@@ -267,6 +283,7 @@ export const omProtoPart = {
       // error-like object in Node (instanceof, name, toString through the
       // chain), which this tier does not model.
       this.d.errProtoGuard(c, (x) => x.localGet(1), "linking an object (Object.create, Object.setPrototypeOf, __proto__) to");
+      emitSetBytesProto(this.d, c); // GH #914
       const PK = 2;
       const W = 3;
       const G = 4;

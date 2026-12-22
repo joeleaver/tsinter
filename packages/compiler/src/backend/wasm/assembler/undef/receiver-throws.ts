@@ -163,6 +163,14 @@ export const undefReceiverThrowsPart = {
     if (t === null || t.kind !== "ref") return;
     const tmp = this.acquireScratch(t);
     c.localTee(tmp);
+    this.throwIfUndefRecv(member, c, what);
+    c.localGet(tmp);
+    this.releaseScratch(t, tmp);
+  },
+
+  /** The test and throw of emitUndefRecvFence: takes the receiver (a
+   * reference) off the stack. */
+  throwIfUndefRecv(member: string, c: Code, what?: string): void {
     c.refIsNull();
     // openIf/close (not a bare if): the unwind's branch depths count it
     this.openIf();
@@ -178,8 +186,38 @@ export const undefReceiverThrowsPart = {
       this.emitUnwind();
     }
     this.close();
-    c.localGet(tmp);
-    this.releaseScratch(t, tmp);
+  },
+
+  /** Whether a call of the setter `member` tests its receiver only after
+   * the assigned value has run: `o.x = f()` with `o` undefined runs `f`,
+   * then throws. A literal or an unboxed local (no temporal-dead-zone
+   * test) has nothing to run, so its receiver is tested at once like a
+   * method call's. */
+  setterChecksLate(recv: WExpr, member: string, value: WExpr | undefined): boolean {
+    if (!member.startsWith("set:") || value === undefined || !this.undefSlots) return false;
+    if (value.kind === "numLit" || value.kind === "strLit" || value.kind === "boolLit") return false;
+    if (value.kind === "varRef") {
+      const local = this.fn.localById.get(value.localId);
+      if (local !== undefined && local.boxed !== true) return false;
+    }
+    return !this.recvProven(recv);
+  },
+
+  /** The setter's value over its receiver (on the stack), then the
+   * receiver's undefined test; both are left on the stack. Only where
+   * setterChecksLate says so. */
+  walkSetterValue(recv: WExpr, member: string, value: WExpr, c: Code): void {
+    const t = this.mapType(recv.type, recv.loc);
+    if (t === null || t.kind !== "ref") {
+      this.walkValue(value);
+      return;
+    }
+    const held = this.acquireScratch(t);
+    c.localTee(held);
+    this.walkValue(value);
+    c.localGet(held);
+    this.throwIfUndefRecv(member, c);
+    this.releaseScratch(t, held);
   },
 } satisfies ThisType<Assembler> & PartMethods;
 
@@ -193,6 +231,9 @@ declare module "../../emitter.js" {
     undefIndexThrowHelper: (typeof undefReceiverThrowsPart)["undefIndexThrowHelper"];
     undefKeyThrowHelper: (typeof undefReceiverThrowsPart)["undefKeyThrowHelper"];
     recvProven: (typeof undefReceiverThrowsPart)["recvProven"];
+    setterChecksLate: (typeof undefReceiverThrowsPart)["setterChecksLate"];
+    walkSetterValue: (typeof undefReceiverThrowsPart)["walkSetterValue"];
     emitUndefRecvFence: (typeof undefReceiverThrowsPart)["emitUndefRecvFence"];
+    throwIfUndefRecv: (typeof undefReceiverThrowsPart)["throwIfUndefRecv"];
   }
 }

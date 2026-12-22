@@ -351,6 +351,10 @@ export const exprCaughtBoundaryPart = {
        * not just "dynFrom". */
       case "dynFrom": {
         const vt = e.value.type;
+        if (vt.kind === "f64" && this.isSureValue(e.value as WExpr)) {
+          this.dyn.boxSureNum(code, () => this.walkExpr(e.value));
+          return;
+        }
         if (this.undefSlots && (vt.kind === "f64" || vt.kind === "bool" || vt.kind === "string") && mayBeSlotUndef(e.value as WExpr)) {
           // Unit U (SEMANTICS.md S119): the slot's undefined crosses as the
           // dynamic undefined — through the helper, which tests for it.

@@ -89,10 +89,10 @@ export const dynTypedUrlPart = {
    * taught about it hits its unreachable JSVAL arm (a trap, never a
    * silent empty-object answer). The taught readers are keyGet (length,
    * index reads, BYTES_PER_ELEMENT, byteLength, constructor), typeof,
-   * truthiness and strict equality, plus (item 10) keySet's index writes
+   * truthiness, strict equality and `in`/hasOwn (GH #904), plus (item 10) keySet's index writes
    * and the checked exits back into a typed slot (dyn-typed.ts); the
    * readers that would walk or convert it (keys, JSON, spread,
-   * Object.assign, `in`/hasOwn, non-index or non-primitive writes,
+   * Object.assign, non-index or non-primitive writes,
    * method calls, String(), inspect, deep equality, iteration) refuse by
    * name. Elem codes: 1 u32, 2 i32, 3 f32, 4 f64 (census item 11). */
   typedT(): number {
@@ -118,6 +118,7 @@ export const dynTypedUrlPart = {
 
   /** Box a non-u8 typed array (its `$bytes` ref pushed by the caller). */
   boxTyped(c: Code, pushBytes: (c: Code) => void, elem: "u32" | "i32" | "f32" | "f64"): void {
+    this.deps.bytesDyn.made = true;
     const code = TYPED_ELEMS.find(([e]) => e === elem)![1];
     c.i32Const(DK.JSVAL);
     c.f64Const(0);
@@ -194,7 +195,7 @@ export const dynTypedUrlPart = {
       c.localSet(E);
       this.pushIsLength(c, (x) => x.localGet(1));
       c.ifVoid();
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(B);
         x.call(this.deps.bytesLen());
       });
@@ -205,7 +206,7 @@ export const dynTypedUrlPart = {
         this.deps.lit(c, name);
         c.call(this.deps.strEq());
         c.ifVoid();
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           if (name === "BYTES_PER_ELEMENT") {
             this.typedElemSize(x, E);
           } else {
@@ -252,7 +253,7 @@ export const dynTypedUrlPart = {
         c.i32Const(code);
         c.i32Eq();
         c.ifVoid();
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           x.localGet(B);
           x.localGet(IX);
           x.f64ConvertI32U();
@@ -379,8 +380,10 @@ export const dynTypedUrlPart = {
   /** A fresh BYTES payload wrapping the ALIASED `$bytes` ref the caller
    * pushes — PUSH ORDER: (bytesRef, isBuffer already pushed by caller as
    * i32). No copy anywhere in this file; the copy-vs-alias decision was
-   * already made by the caller choosing what to push. */
-  pushNewBytesPayload(c: Code, pushBytes: (c: Code) => void, pushIsBuffer: (c: Code) => void): void {
+   * already made by the caller choosing what to push. `derived`: the bytes
+   * come from a byte array already held in a dynamic value (bytes-dyn.ts). */
+  pushNewBytesPayload(c: Code, pushBytes: (c: Code) => void, pushIsBuffer: (c: Code) => void, derived?: "derived"): void {
+    if (derived === undefined) this.deps.bytesDyn.made = true;
     pushBytes(c);
     pushIsBuffer(c);
     c.structNew(this.bytesPayloadT());

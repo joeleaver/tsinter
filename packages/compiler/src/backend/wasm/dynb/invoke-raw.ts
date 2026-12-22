@@ -1,8 +1,8 @@
 /* DynBuilder part: invokeRaw: %w.dyn.invoke:<method>, the per-name
  * prototype-method ladder.
  *
- * invokeRaw holds the locals and the shared closures and runs the ladder's
- * rungs as ordered steps; each step's emitter lives in invoke-rawb/
+ * invokeRaw runs the ladder's rungs as ordered steps over the locals and the
+ * shared closures of invoke-rawb/frame.ts; each step's emitter lives in invoke-rawb/
  * (prologue: the kind read, fences and the first rungs; obj-proto:
  * Object.prototype's call; obj, func, arr, str, num, bytes: the arms by
  * receiver kind; inherited: the last arms) and reads the shared state from
@@ -10,8 +10,7 @@
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
-import { F64, I32 } from "../module.js";
-import type { InvokeFrame, InvokeProtoFrame } from "./invoke-rawb/frame.js";
+import { invokeFrame, invokeLocals, type InvokeProtoFrame } from "./invoke-rawb/frame.js";
 import { emitKindFences, emitNameGuards } from "./invoke-rawb/prologue.js";
 import { objProtoForms } from "./invoke-rawb/obj-proto.js";
 import { emitObjArm } from "./invoke-rawb/obj.js";
@@ -34,95 +33,8 @@ export const dynInvokeRawPart = {
       [this.dynRef(), this.arrRef(), this.deps.strRef()],
       [this.dynRef()],
       (idx) => {
-        const dynT = this.dynT();
-        const vecT = this.deps.arrVec().struct;
-        const concat = this.deps.concat();
         const c = new Code();
-        // One local frame for every method, so the indices below read the
-        // same whichever arms a given name grows. Unused slots cost a
-        // zero in the locals declaration and nothing at runtime.
-        const K = 3;
-        const A = 4;
-        const N = 5;
-        const I = 6;
-        const ARGC = 7;
-        const OUT = 8;
-        const E = 9;
-        const R = 10;
-        const CB = 11;
-        const MSG = 12;
-        const S = 13;
-        const F0 = 14;
-        const F1 = 15;
-        const M = 16;
-        const J = 17;
-        const B = 18;
-        const A2 = 19;
-        const R2S = 20;
-
-        /** Argument `i` as JS sees it: the value, or `undefined` past the
-         * end — C's `argc > i ? args[i] : scr_dyn_undefined()`. */
-        const argAt = (i: number): void => {
-          c.i32Const(i);
-          c.localGet(ARGC);
-          c.i32LtU();
-          c.ifResult(this.dynRef());
-          this.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(i), "arg");
-          c.else_();
-          c.globalGet(this.undefinedGlobal());
-          c.end();
-        };
-        /** Bail out of a sub-helper that may have thrown. */
-        const bailIfPending = (): void => {
-          c.globalGet(this.deps.excKind());
-          c.ifVoid();
-          c.refNull(dynT);
-          c.return_();
-          c.end();
-        };
-        /** Node's is-not-a-function, then the null result. */
-        const throwNotFn = (): void => {
-          c.localGet(2);
-          c.call(this.notFn());
-          c.refNull(dynT);
-        };
-        /** The LOUD fence for a name that IS on this prototype but has no
-         * implementation here — `dyn_throw_unsupported`, a plain Error so
-         * a `catch (e) { e instanceof TypeError }` handler does not
-         * mistake a missing feature for a type error. */
-        const throwUnsupported = (proto: string): void => {
-          this.deps.fence(c, (x) =>
-            this.deps.lit(x, `'${proto}.prototype.${method}' on a dynamic value is not supported yet`));
-          c.refNull(dynT);
-        };
-        /** `local = payload vector`, then `N = its length`. */
-        const loadArr = (): void => {
-          this.arrPayload(c, (x) => x.localGet(0));
-          c.localSet(A);
-          this.arrLen(c, (x) => x.localGet(A));
-          c.localSet(N);
-        };
-        /** A counted forward loop `for (I = from; I < limitPush(); I++)`. */
-        const forLoop = (pushLimit: () => void, body: () => void): void => {
-          c.block();
-          c.loop();
-          c.localGet(I);
-          pushLimit();
-          c.i32GeU();
-          c.brIf(1);
-          body();
-          c.localGet(I);
-          c.i32Const(1);
-          c.i32Add();
-          c.localSet(I);
-          c.br(0);
-          c.end();
-          c.end();
-        };
-        const f: InvokeFrame = {
-          method, dynT, vecT, concat, c, K, A, N, I, ARGC, OUT, E, R, CB, MSG, S, F0, F1, M, J, B, A2, R2S, argAt,
-          bailIfPending, throwNotFn, throwUnsupported, loadArr, forLoop,
-        };
+        const f = invokeFrame(this, method, c);
 
         emitKindFences.call(this, f);
         emitNameGuards.call(this, f);
@@ -139,31 +51,8 @@ export const dynInvokeRawPart = {
 
         // NUM, BOOL, PROMISE, and FUNC/ARR/STR for the names their own
         // prototypes do not declare: JS's own answer.
-        throwNotFn();
-        this.mb.setBody(
-          idx,
-          [
-            I32, // K
-            this.arrRef(), // A
-            I32, // N
-            I32, // I
-            I32, // ARGC
-            this.arrRef(), // OUT
-            this.dynRef(), // E
-            this.dynRef(), // R
-            this.dynRef(), // CB
-            this.deps.strRef(), // MSG
-            this.deps.strRef(), // S
-            F64, // F0
-            F64, // F1
-            this.dynRef(), // M
-            I32, // J
-            I32, // B
-            this.arrRef(), // A2
-            this.deps.strRef(), // R2S
-          ],
-          c.bytes(),
-        );
+        f.throwNotFn();
+        this.mb.setBody(idx, invokeLocals(this), c.bytes());
       },
     );
   },

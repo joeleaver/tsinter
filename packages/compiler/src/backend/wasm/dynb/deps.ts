@@ -1,9 +1,11 @@
 /* What dyn.ts's DynBuilder needs from the module it builds into: DynDeps
  * (the emitter's types, helpers and the optional surfaces a module
  * builds) and the BigInt, HANDLE and builtin-table surfaces it carries. */
+import type { BytesBuilder } from "../typedarrays.js";
 import type { VecInfo } from "../arrays.js";
 import { Code } from "../code.js";
 import type { TypedCtorDeps } from "../dyn-typed-ctor.js";
+import type { BytesDyn } from "./bytes-dyn.js";
 import type { ArraySort } from "../sort.js";
 import type { ValType } from "../module.js";
 
@@ -55,10 +57,25 @@ export interface BuiltinTableDeps {
   setFn(op: "new" | "set" | "has" | "delete" | "size"): number;
 }
 
+/** What the methods of a dynamic byte array call (dyn-bytes-invoke.ts). */
+export interface BytesMethodDeps {
+  /** The typed bodies. */
+  readonly bytes: BytesBuilder;
+  /** %w.dyn.toNumber: ToNumber, user conversions included; a throw is left
+   * pending. */
+  toNumber: () => number;
+  /** A module that uses node:net: `slice` of an unmarked value runs, as
+   * SEMANTICS.md S037 registers. */
+  readonly sliceUnmarked: boolean;
+}
+
 export interface DynDeps {
   /** Object keys (docs/design/object-keys.md): `$dynObj` carries the
    * identity-hash slot (OBJ_IDH). */
   idSlot?: boolean;
+  /** Number slots can hold undefined (SEMANTICS.md S119): boxNum tests
+   * for it. */
+  undefSlots?: boolean;
   /** The owner boxes built-in constructors as dynamic values
    * (ctorPlaceholderHelper) and builds the bodies that depend on which
    * boxes the module ended up with last, by finishCtorFns
@@ -70,12 +87,9 @@ export interface DynDeps {
   big?: DynBigDeps;
   /** INC-29 U1: see DynHandleDeps. */
   handle?: DynHandleDeps;
-  /** INC-29 U1: Buffer / Uint8Array `slice` and `at` on a dyn BYTES value
-   * (the invoke ladder's BYTES arm for those two names) — built only where
-   * this is supplied (net modules: 2640's own dyn Buffer reads), so every
-   * other module keeps the trapping arm, byte for byte. `bufType` is the
-   * bytes storage array type. */
-  bytesMethods?: { bufType: () => number };
+  /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
+   * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
+  readonly bytesMethods?: BytesMethodDeps | undefined;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */
@@ -150,6 +164,10 @@ export interface DynDeps {
    * 1 TypeError, 2 RangeError, 3 SyntaxError), or -1 for any other class
    * (a user subclass, DOMException). Absent: no error class. */
   errExactKind?: () => number;
+  /** `(err) -> str`, the name of the class an error was built from, null
+   * where this tier cannot say (a static `name`, a DOMException). Absent: no
+   * error class. */
+  errClassName?: () => number;
   /** S138: pushes i32, is the error an instance of a user Error subclass
    * that sets an own `name`? JSON, key listings and Object.assign of its
    * encoding stop (Node lists the own name; the encoding hides it). */
@@ -343,6 +361,19 @@ export interface DynDeps {
    * strings array (jsOp tplStrings), whose `raw` member keyGet, hasOwn
    * and `in` answer. */
   tpl?: true;
+  /** Can a typed array, Uint8Array or Buffer be a dynamic value here? */
+  bytesDyn: BytesDyn;
+  /** GH #904: present ONLY in a module that can replace the prototype of a
+   * dynamic byte array (`om.setPrototypeOf` reachable): the `$bytes` field
+   * index of the replaced prototype (typedarrays.ts withProto; written by
+   * bytes-proto.ts, read by it and bytes-has.ts). */
+  bytesProto?: number;
+  /** With `bytesProto`: the Object constructor held as a value, which a
+   * replaced prototype's chain answers for `constructor`. */
+  objectCtor?: () => number;
+  /** With `bytesProto`: `(d) -> dyn`, the constructor inherited from an
+   * error or a view (assembler/objmodel/constructor-read.ts). */
+  instanceCtor?: () => number;
   /** Unit F1: present ONLY in a module that builds an island RegExp value
    * (the island's `new RegExp(source, flags)` over compile-time strings):
    * `reType` is the static tier's compiled-regex struct (source, flags,

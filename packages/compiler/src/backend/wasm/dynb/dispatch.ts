@@ -119,9 +119,12 @@ export const dynDispatchPart = {
    * must be a FUNC, and anything else throws JS's own
    * "<desc> is not a function" with V8's TYPED rendering of the operand
    * (see `v8Desc` — the C runtime renders its ToString image instead).
-   * Answers 0 with the exception pending. */
-  cbGate(): number {
-    return this.cached("cbGate", [this.arrRef()], [I32], (idx) => {
+   * Answers 0 with the exception pending.
+   *
+   * `short` is `%TypedArray%.prototype.map`'s: alone among them it names
+   * the operand by v8Str ("5 is not a function", not "number 5"). */
+  cbGate(short = false): number {
+    return this.cached(short ? "cbGateShort" : "cbGate", [this.arrRef()], [I32], (idx) => {
       const c = new Code();
       const CB = 1;
       const MSG = 2;
@@ -142,7 +145,7 @@ export const dynDispatchPart = {
       c.return_();
       c.end();
       c.localGet(CB);
-      c.call(this.v8Desc());
+      c.call(short ? this.v8Str() : this.v8Desc());
       this.deps.lit(c, " is not a function");
       c.call(this.deps.concat());
       c.localSet(MSG);
@@ -169,7 +172,7 @@ export const dynDispatchPart = {
         c.localGet(1);
         c.call(this.arrPush());
         c.localGet(V);
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           x.localGet(2);
           x.f64ConvertI32U();
         });

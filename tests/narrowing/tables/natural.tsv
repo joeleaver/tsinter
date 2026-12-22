@@ -5026,7 +5026,7 @@ any-cls|getter|this|call|natural	crash	0117578b
 any-cls|getter|asg|call|natural	right	63303508
 any-cls|opt-com|this|call|natural	crash	9521d6e3
 any-cls|opt-com|asg|call|natural	right	2d32185d
-any-cls|com-set|this|call|natural	crash	ab5691ae
+any-cls|com-set|this|call|natural	right	ab5691ae
 any-cls|com-set|asg|call|natural	right	3533ee0e
 any-cls|com-inc|this|call|natural	refused	48b5c87f
 any-cls|com-inc|asg|call|natural	right	efea81bd

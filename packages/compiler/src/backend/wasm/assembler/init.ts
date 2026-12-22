@@ -31,6 +31,7 @@ import {
   IMPORT_TZ_CALL,
   IMPORT_WRITE,
 } from "../abi.js";
+import { BytesDyn } from "../dynb/bytes-dyn.js";
 import { isTypedCrossing, typedCarrierIds } from "../dyn-typed.js";
 import { isTypedCtorValue, isTypedNewFromDyn } from "../dyn-typed-ctor.js";
 import { armIcStats } from "../ic-stats.js";
@@ -111,6 +112,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
+  "bytesDyn",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
@@ -124,8 +126,9 @@ export type AssemblerInit = Omit<Assembler, (typeof ASSEMBLER_INIT_FIELDS)[numbe
 };
 
 /** Sets the fields in ASSEMBLER_INIT_FIELDS on a new Assembler (its
- * constructor's body). */
-export function initAssembler(asm: AssemblerInit, mod: WModule): void {
+ * constructor's body). `bytesDyn`: whether a dynamic value can be a byte
+ * array, or null to guess it (dynb/bytes-dyn.ts). */
+export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolean | null): void {
   // SCRIPTC_WASM_IC_STATS=1 (ic-stats.ts): the counters, armed before
   // anything can mint the box type.
   armIcStats(asm.mb);
@@ -460,6 +463,12 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
     asm.typedDynLive = asm.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
     asm.bytesMarkLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
     if (asm.bytesMarkLive) asm.bytesB.openForMarks();
+    // GH #904: the guess is whether any value here has a byte-array type;
+    // emitWasmModule corrects it (dynb/bytes-dyn.ts).
+    asm.bytesDyn = new BytesDyn(bytesDyn ?? (asm.typedDynLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "bytes")));
+    // A replaced prototype is recorded on `$bytes` (before bytesLevelLive,
+    // which asks).
+    if (asm.libCallReachable(mod, ["om.setPrototypeOf"]) && asm.bytesDyn.live) asm.bytesB.withProto();
     // GH #382: where dynamic code can freeze, seal or preventExtensions
     // a value, a typed array it holds can lose its extensibility, which
     // $bytes then records (dyn-typed-integrity.ts); so it does where

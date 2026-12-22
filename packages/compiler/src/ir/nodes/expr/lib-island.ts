@@ -28,11 +28,12 @@ export type IrExprLibIsland =
    * rejects it through the exception cell (scr_throw_obj +
    * scr_promise_reject_pending), so the result enters the unhandled
    * ledger until observed, exactly like a reject() call.
-   * promise.resolve: zero args (Promise<void>) or one PLAIN value of the
-   * result's inner type (promise arguments never reach here — the
-   * frontend returns them as-is, the spec's native-promise identity;
-   * thenables and promise-armed unions fence); the backend mints a fresh
-   * promise and fulfills it immediately per the inner kind. */
+   * promise.resolve: zero args (Promise<void>), one PLAIN value of the
+   * result's inner type (the backend mints a fresh promise and fulfills it
+   * immediately per the inner kind), or a promise of the result's own type:
+   * that promise itself, the spec's native-promise identity, or, where its
+   * slot holds undefined (SEMANTICS.md S119), a fresh promise fulfilled with
+   * it. Thenables and promise-armed unions fence. */
   | { kind: "intrinsic"; name: "console.log" | "console.error" | "promise.race" | "promise.all" | "promise.allSettled" | "promise.reject" | "promise.resolve" | "module.await"; args: IrExpr[]; type: IrType; loc: SrcLoc }
   /** Standard-library call (`process` members, node:fs functions). `fn` is a
    * closed union; arg/result types are fixed per member (validated against
@@ -49,8 +50,9 @@ export type IrExprLibIsland =
    * `fmtS` (GH #134, insp.dynS only): the call is util.format's `%s`
    * specifier, which String()s an object with a user-defined toString;
    * a plain console argument (no flag) always inspects. Backends without
-   * the object protocol may ignore it. */
-  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; type: IrType; loc: SrcLoc }
+   * the object protocol may ignore it. `inherited` (dyn.errInstanceof* only)
+   * is dynTest's. */
+  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; inherited?: true; type: IrType; loc: SrcLoc }
   /** `JSON.stringify(v)` — type-DIRECTED serialization: `value`'s static IR
    * type must be JSON-safe (f64/string/bool/record/array/union of those,
    * recursively — validated), and backends emit one serializer per type used
@@ -176,8 +178,11 @@ export type IrExprLibIsland =
       orNull?: true }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
-   * dynamic side of `v instanceof C` for a program class C (class-views.ts). */
-  | { kind: "jsViewOfClass"; value: IrExpr; className: string; type: IrType; loc: SrcLoc }
+   * dynamic side of `v instanceof C` for a program class C (class-views.ts):
+   * with `inherited`, exactly that test, which a byte array passes through
+   * an instance on its replaced prototype chain; without it, the value itself
+   * must be the view (a brand check, a method's receiver). */
+  | { kind: "jsViewOfClass"; value: IrExpr; className: string; inherited?: true; type: IrType; loc: SrcLoc }
   /** Does the dynamic value hold a promise? `type` is bool; never throws. A
    * jsUnview into a promise<void> then answers that promise itself. */
   | { kind: "jsHoldsPromise"; value: IrExpr; type: IrType; loc: SrcLoc }

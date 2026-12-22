@@ -3,10 +3,11 @@
  * template strings and the global reads.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { invokeUnlooked } from "../../../dynb/bytes-proto.js";
 import { DK, DYN_KIND } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
 import { F64 } from "../../../module.js";
-import type { WExpr } from "../../../smb/wir.js";
+import { splitCallee, type WExpr } from "../../../smb/wir.js";
 import { CANONICAL_NAN } from "../../consts/layout.js";
 import { parseFnEvalConstruct } from "../../fn-eval/parser.js";
 import type { Assembler } from "../../../emitter.js";
@@ -83,7 +84,7 @@ export const jsOpCallsPart = {
               code.localSet(text);
               this.emitPendingCheck();
               if (globalGetFnName === "parseFloat") {
-                this.dyn.boxNum(code, (c) => {
+                this.dyn.boxSureNum(code, (c) => {
                   c.localGet(text);
                   c.call(this.parseFloatHelper());
                 });
@@ -98,7 +99,7 @@ export const jsOpCallsPart = {
                   code.f64Const(CANONICAL_NAN); // absent radix reads as ToNumber(undefined) = NaN, the "auto" trigger
                   code.localSet(radix);
                 }
-                this.dyn.boxNum(code, (c) => {
+                this.dyn.boxSureNum(code, (c) => {
                   c.localGet(text);
                   c.localGet(radix);
                   c.call(this.parseIntHelper());
@@ -112,9 +113,15 @@ export const jsOpCallsPart = {
             }
             // GH #133: an element call (`recvThis`) keeps its read's
             // receiver for `this`, bound around the call as the invoke
-            // ladder's own-member arm binds it.
+            // ladder's own-member arm binds it. Where an argument suspends,
+            // the read is already done and its receiver held (GH #887).
             const recvT = e.recvThis === true ? this.acquireScratch(this.dyn.dynRef()) : -1;
-            if (recvT >= 0) this.emitKeyedReadKeepRecv(e.args[0]!, recvT);
+            const boundRecv = splitCallee(e).boundRecv;
+            if (boundRecv !== undefined) {
+              this.walkExpr(boundRecv);
+              code.localSet(recvT);
+              this.walkExpr(e.args[0]!);
+            } else if (recvT >= 0) this.emitKeyedReadKeepRecv(e.args[0]!, recvT);
             else this.walkExpr(e.args[0]!);
             const fn = this.acquireScratch(this.dyn.dynRef());
             code.localSet(fn);
@@ -299,7 +306,7 @@ export const jsOpCallsPart = {
             // The method form's member is looked up before the arguments.
             const spreadM = e.args.length === 5 ? e.args[3]! : undefined;
             const spreadName = spreadM?.kind === "jsMarshal" && spreadM.value.kind === "strLit" ? spreadM.value.value : undefined;
-            const spreadMember = spreadName !== undefined && callCacheableName(spreadName) ? this.emitMethodLookup(spreadName, fn, false) : -1;
+            const spreadMember = spreadName !== undefined && callCacheableName(spreadName) ? this.emitMethodLookup(spreadName, fn, false, splitCallee(e).member) : -1;
             const argsVec = this.acquireScratch(this.dyn.arrRef());
             this.newArgVec(code);
             code.localSet(argsVec);
@@ -351,7 +358,7 @@ export const jsOpCallsPart = {
                 code.localGet(spreadMember);
                 code.call(this.callIc().invokeFound(m.value.value));
                 this.releaseScratch(this.dyn.dynRef(), spreadMember);
-              } else code.call(this.dyn.invoke(m.value.value));
+              } else code.call(invokeUnlooked(this.dyn, m.value.value));
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), src);
               this.releaseScratch(this.dyn.dynRef(), fn);

@@ -886,8 +886,14 @@ counts[k]++` stays exact for every ordinary word and stops by name on
 of that name answers true as before; `Object.hasOwn` is own-only and
 unaffected; a dynamic object with no prototype (`Object.create(null)`)
 fences too, where Node answers false (the over-approximation is loud).
+A typed array, Uint8Array or Buffer held in a dynamic value answers true
+for these names (GH #904), also through a prototype
+`Object.setPrototypeOf` gave it; where that chain ends at null they stop by
+name, as on `Object.create(null)`.
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
-Array.prototype names) keep this entry's answer. (GH #86 review, wasm and
+Array.prototype names) keep this entry's answer, except that a byte array
+whose prototype was replaced stops by name on `u["toString"]` where the new
+chain has it only from a built-in prototype (GH #914). (GH #86 review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends
@@ -993,6 +999,13 @@ as a checked-dynamic value (a local bound straight from `JSON.parse`, say);
 the same read through an island value fences. Programs with a JavaScript source keep the body unchanged until
 U1b. **Tested by:** `packages/compiler/test/wasm-u1-shared-dynamic.test.ts`
 (U1-S015-01..04).
+One more keeps it: in a generic instance over `unknown` or `object`, a keyed
+read of a typed `Record<string, T>` parameter written in a statement or a
+closure, as before GH #735 (GH #899). The keyed reads GH #735 made compile (on
+`{ a: T }`, on arrays, tuples and Maps of them, and `Record<string, T>` read
+directly in a concise body or a default parameter) stop by name. **Tested by:**
+`packages/compiler/test/wasm-generic-unknown-records.test.ts` (the silent
+reads GUR-41..45, the stops GUR-60..74).
 
 **Amendment (unit U1b, wasm and wasm-native): JavaScript sources keep this
 entry's body.** A keyed or dot read in a JavaScript source answers the
@@ -2128,9 +2141,9 @@ throwing comparator; that part of this entry retired with those lanes at N4.
 surface those paths do not have: the default order of an array of non-primitive
 static elements refuses at compile time (`.sort without a comparator`) and stops
 by name at run time when a cast lied that `undefined` was a comparator over such
-elements, and `sort` / `toSorted` of a typed array held in a dynamic value throws a named
-`calling 'sort' on a typed array held in a dynamic value is not supported yet`
-Error.
+elements, and `sort` / `toSorted` of a typed array other than a Uint8Array or
+Buffer, held in a dynamic value, is not supported (a Uint8Array's and a
+Buffer's sort as in Node, GH #900).
 
 **Rationale:** Node's comparator sequence is observable, so the WasmGC lanes
 match it (GH #80). **Tested by:**
@@ -3325,7 +3338,7 @@ cannot say "Uint8Array". Board #206 owns the fix;
 `wasm-dynsmalls-u5.test.ts` pins this tier's answer (row R42c) beside the
 Node-exact dynamic-value row (R42b). The entry count is unchanged.
 
-**Amendment (INC-29 U1): `slice()` through a dynamic value follows the flag exactly.** On the wasm lane a checked-dynamic `slice()` of bytes (built in node:net modules — S087 (i)) is `Buffer.prototype.slice`, a VIEW, when the payload carries the Buffer flag (a `'data'` chunk), and `TypedArray.prototype.slice`, a COPY, when it does not. A `Buffer` that crossed the generic path without the flag (this entry) slices as the Uint8Array it reads as everywhere else on the far side: a copy, where Node's Buffer slice is a view — a write through the slice is not seen in the source, nor the reverse. A provable Buffer carries the flag, passed directly (`pass(Buffer.from("abcd"))`, since GH #138, below) or nested (`pass({ b: Buffer.from("abcd") }).b.slice(1, 3)[0] = 65` writes the source's byte, 65, as in Node, since the item-10 amendment below), and slices as a view. Board #25 (the provenance marker) retires this with the rest of the entry. **Tested by:** N1-REG-03 (`tests/harness/wasm-differential.test.ts`), with Node's answer in a comment beside it, and the corpus program 2640 (a slice that is only read, the same on both).
+**Amendment (INC-29 U1): `slice()` through a dynamic value follows the flag exactly.** On the wasm lane a checked-dynamic `slice()` of bytes is `Buffer.prototype.slice`, a VIEW, when the payload carries the Buffer flag (a `'data'` chunk), and `TypedArray.prototype.slice`, a COPY, when it does not. Without the flag it copies only in a module that uses node:net; in any other module it stops by name, as does every other method call that a Uint8Array and a Buffer answer differently (GH #900), since the value may be either. The one exception is a dotted `v.toString()`, which does not stop: it decodes the bytes as UTF-8, a Buffer's answer, for a Uint8Array too (Node joins its elements); `v["toString"]()` stops. A method only a Buffer has (`equals`, `readUInt8`, `swap16`) does not stop either: without the flag the call throws a Uint8Array's `TypeError: v.equals is not a function`, for a real Buffer too (one from `fs.readFileSync`), where Node runs the method. In a node:net module a `Buffer` that crossed the generic path without the flag (this entry) slices as the Uint8Array it reads as everywhere else on the far side: a copy, where Node's Buffer slice is a view — a write through the slice is not seen in the source, nor the reverse. A provable Buffer carries the flag, passed directly (`pass(Buffer.from("abcd"))`, since GH #138, below) or nested (`pass({ b: Buffer.from("abcd") }).b.slice(1, 3)[0] = 65` writes the source's byte, 65, as in Node, since the item-10 amendment below), and slices as a view. Board #25 (the provenance marker) retires this with the rest of the entry. **Tested by:** N1-REG-03 (`tests/harness/wasm-differential.test.ts`), with Node's answer in a comment beside it, and the corpus program 2640 (a slice that is only read, the same on both).
 
 
 **Amendment (GH #138, wasm and wasm-native): a crossing whose expression
@@ -4539,8 +4552,17 @@ Float32Array crosses BY REFERENCE (S014's bytes rule) as a JSVAL-tagged
 answer `{}`, `[]` or `undefined`. Answered (Node's values): `length`,
 canonical index reads (out of range `undefined`), `BYTES_PER_ELEMENT`,
 `byteLength`, `typeof` ("object"), truthiness, `===` (the same bytes),
-`"k" in u` (an index by range, a TypedArray.prototype name true, any
-other name false — S015 keeps Object.prototype's names false), and
+`"k" in u` (an index by range, a TypedArray.prototype or
+Object.prototype name true, any other name false, GH #904; a Uint8Array
+and a Buffer answer the same way, a Buffer's own method names true where
+it carries the Buffer mark, and under a run-time key an unmarked value
+stops by name on them, since it may be a Buffer, GH #901; where
+`Object.setPrototypeOf` replaced the prototype, every name that is no
+canonical numeric string is asked of the new one instead, S015, and so are
+member reads and calls, `constructor`, `__proto__` and `instanceof`, GH #914:
+a member the new prototype has from a built-in prototype, or as an instance
+of a class, stops by name; `u.toString()` still answers the bytes, and
+`instanceof` on a catch variable still asks the old prototype), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)
@@ -4550,8 +4572,9 @@ dynamic value now answers the same way; a Buffer's reads as Uint8Array's
 crossed into a dynamic value.
 Refused by name, catchable, where Node answers: JSON.stringify, method
 calls and TypedArray.prototype functions read as values, member writes,
-spread, Object.assign from one, key walks, `Object.hasOwn`, iteration
-and inspect; refused by name UNCAUGHT (the sites cannot throw
+spread, Object.assign from one, key walks, iteration
+and inspect (`in` and `Object.hasOwn` answered since GH #904: elements,
+and for `in` the inherited names); refused by name UNCAUGHT (the sites cannot throw
 catchably): `String(u)`, template conversion, arithmetic and deep
 equality. Calling or constructing through a `constructor` read this
 way refuses by name ("calling the Uint32Array constructor read from a
@@ -8363,7 +8386,9 @@ covers a `then`/`catch` handler returning a promise, an async function's `return
 async concise arrow `async () => p`, and `Promise.try`'s callback. The front end lowers each of these as a
 `return await p`. They are now ADOPTED: `p` evaluates, one microtask hop stands for
 NewPromiseResolveThenableJob, and then the await subscribes to `p` from inside that job. That is Node's two
-jobs, with Node's registration order on `p`. Every lane runs the same IR (`Lowerer.adoptPromise`). The
+jobs, with Node's registration order on `p`. Inside a `try`, `return p` leaves the `try` with `p`: its
+`finally` runs first, its `catch` never sees `p`'s rejection, and the adoption follows (GH #46,
+`return-promise-in-try.test.ts`). Every lane runs the same IR (`Lowerer.adoptPromise`). The
 formerly divergent cells now print Node's answers on wasm:
 - a `then` handler returning a promise prints `o1|o2|o3|adopted 9|o4|o5`;
 - a `catch` handler, `o1|o2|o3|catch-adopt 9|o4|o5`;
@@ -8545,7 +8570,7 @@ On the wasm lane `net.Server` and `net.Socket` are built in the module, transcri
 - **(f) The checked-dynamic handle's unmodelled surface is a named Error.** A Socket or Server reached through a dynamic value supports the members this unit models (`on`, `once`, `addListener`, `write`, `end`, `setNoDelay`, `destroy`, `destroySoon`, `pause`, `resume`; `destroyed`, `writable`, `readable`, `bytesWritten`, `remoteAddress`; the server's `on`, `once` and `close`); any other property read, method or event name, `destroy(err)`, `in` and `Object.hasOwn` on one, `Object.assign` onto or from one, its keys, values and entries, inspecting one, `JSON.stringify` of one and `structuredClone` of one throw a catchable Error naming the construct ("… on a net handle is not supported yet"), where Node answers. The fence covers unmodelled ARGUMENTS to modelled members as well: `write` and `end` with an encoding Buffer knows other than `utf8` (or any non-string, non-primitive encoding) are the same named fence, which since GH #86 ends the program (S122). An encoding Node itself rejects — a string Buffer does not know, a truthy number or boolean — throws Node's own catchable `ERR_UNKNOWN_ENCODING` TypeError ("Unknown encoding: <name>"), and a falsy one (`""`, `0`, `false`) is the default utf8, as in Node (GH #86 review). Every other operation on one (`typeof`, `String()`, a template, truthiness, `===`, `includes` / `indexOf`, `instanceof Error`, `Array.isArray`, a sort or join) answers as Node does.
 - **(g) `close(cb)` on a checked-dynamic server that is not listening is a named Error,** where Node hands `cb` an `ERR_SERVER_NOT_RUNNING` error on the `'close'` tick. The statically typed `close(cb)` (whose callback takes no argument) is Node-exact.
 - **(h) A connect error or listen error the host cannot name is EIO.** An error the host's Node raises without a negative `errno` reaches the module as `EIO` (-5); Node would surface its own error unchanged. Not observed with real sockets on this host.
-- **(i) A checked-dynamic Buffer's `slice` and `at` exist only in modules that use node:net.** The two members are built where a net module needs them (a `'data'` chunk reached through a dynamic value); the same call in a module without node:net is the trap it was before this unit (exit 1, empty stderr), so one program's dynamic `buf.slice()` / `buf.at()` works or traps depending on whether node:net is reachable (board #215). (`slice` of a Buffer that crossed the generic path copies: S037's INC-29 U1 amendment.)
+- **(i) A checked-dynamic byte array's `slice` without a Buffer flag runs only in modules that use node:net.** There it copies (S037's INC-29 U1 amendment); the same call in a module without node:net stops by name, since the value may be a Buffer, whose `slice` is a view. With the flag `slice` is Node's in every module, and so is `at`, flag or not (GH #900).
 - **(j) Only the shutdown completes in the pending pass; the claim is Linux's.** libuv completes three things through its pending queue that lib/net.js can reach: a shutdown with an empty write queue (modelled: 'finish' lands in the pending pass after the poll, as in Node), a connect the kernel refuses at once (uv__tcp_connect keeps the ECONNREFUSED as a delayed error and feeds the handle), and a write uv_write2 finishes synchronously after a partial try-write (uv__write_req_finish feeds the handle). The last two are not modelled: this tier delivers them as a poll-phase CONNECT or WRITE_DONE event, so on a host whose kernel refuses a loopback connect immediately, or after such a write, an immediate or a poll-phase event of the same iteration lands on the other side of the callback from where Node puts it. On Linux a non-blocking connect answers EINPROGRESS (measured on this host, loopback included), so the first path is never taken; the second needs a partial try-write followed by an immediate full write of the rest, a race the harness does not pin.
 
 **Scope:** the wasm lane, under a host built on Node's `net` (the differential harness).
@@ -10459,8 +10484,7 @@ body gets what that call would get anywhere (a dynamic call the copy, an
 ambient call its own result by reference). A builtin's own array result is
 no view and ends at the fence, as does a result of a call whose callee only
 the dynamic dispatch reads (a receiver that is not a plain object or a
-function; a member named `constructor`, `__proto__` or by an index; a
-`toUpperCase`, `toLowerCase`, `split` or non-promise `then` member).
+function; a member named `constructor`, `__proto__` or by an index).
 Before, a fresh result reached the exit as that copy and ended the program
 at this note's fence. The result's view is of the function's own result
 type, so a result of another type still ends there: a `number[]` result
@@ -10908,8 +10932,9 @@ equality (`xs[5] === xs[6]`), truthiness, `Number.isNaN` (false) and
 `isNaN` (true), `x++`'s value (`NaN`), relational comparison of strings
 (false), `JSON.stringify` (a field holding `undefined` is dropped, an
 element is `null`), `join` (empty), `includes` / `indexOf`, a crossing into
-`unknown` or `any` (the dynamic `undefined`, views included), and a wrap
-into a union (its `undefined`). ToNumber (`+x`, `Number(x)`, Math's
+`unknown` or `any` (the dynamic `undefined`, views included), a
+conversion of a function-typed value to another function type (GH #895),
+and a wrap into a union (its `undefined`). ToNumber (`+x`, `Number(x)`, Math's
 arguments) answers `NaN` and ToBoolean (`Boolean(b)`) `false`; SameValue /
 SameValueZero (`Object.is`, Map keys, Set elements) tell `undefined` from
 `NaN`, and a string-keyed Map or Set takes `undefined` as a key of its own;
@@ -11067,11 +11092,29 @@ exactly and the fenced observers above stop on. `sort` and `toSorted`
 themselves are exact, comparator calls included, except that a comparator which
 shrinks the array leaves it one element longer per hole than Node does (S024).
 
-(d) **The one f64 pattern.** A double read from bytes (`readDoubleLE`,
-`DataView.getFloat64`, a Float64Array element) whose bits are exactly
-`0xFFF4756E64656600` reads as
-a `NaN` with its quiet bit set, where Node keeps the signaling bits — the
-same `NaN` to every observer but a write back to bytes (S036's territory).
+(d) **The one f64 pattern.** A program can build from bytes a NaN with the
+slot's own pattern, `0xFFF4756E64656600`, or with one of the patterns
+arithmetic and negation make of it: `0xFFFC756E64656600` (quieted),
+`0x7FF4756E64656600` and `0x7FFC756E64656600` (the sign flipped). It stays
+a `NaN` to every observer; only its bits, written back to bytes, may differ
+from Node's, which keeps them (since GH #934 and GH #939):
+- An element read, `readDoubleLE` or `DataView.getFloat64` of
+  `0xFFF4756E64656600` sets its quiet bit. A copy from one float array to
+  another that reads no element (`set`) keeps it.
+- The other three keep their bits when copied from bytes to bytes, through a
+  `const` or through `any`.
+- All four become the ordinary NaN `0x7FF8000000000000` when stored in
+  bytes from a slot that may hold `undefined`: a parameter, a return value,
+  a `number[]` element, a record field, a Map's value, a thrown value.
+- `-x` of `0x7FF4756E64656600` would be the slot's `undefined`. It keeps
+  Node's bytes, `0xFFF4756E64656600`, only when the negation is itself the
+  value stored in the bytes (`out[0] = -x`, also inside another `-` or
+  `Math.abs`). Everywhere else its quiet bit is set: held in a binding or as
+  `any`, in `out[0] = out[1] = -x`, `out[0] = c ? -x : 0` or
+  `Math.sign(-x)`, stored through an `any` receiver, and in
+  `Math.hypot(-x)`, which is `0x7FFC756E64656600` where Node has
+  `0x7FF4756E64656600`.
+
 The host's own numbers (its imports) are trusted never to be that pattern.
 
 (e) *Retired by the GH #86 re-review:* a union with no undefined arm holding
@@ -11119,6 +11162,8 @@ unit's report; a later unit proves presence statically to drop the tests.
 **Tested by:** `packages/compiler/test/wasm-undefined-slots.test.ts` (each
 row against Node spawned at test time, on the wasm lane and — the native
 rows — on the wasm-native lane; (b) and (c) pinned by their fence text);
+`packages/compiler/test/wasm-gh934-float-nan-bytes.test.ts` ((d), both answers
+pinned route by route on both lanes);
 `packages/compiler/test/wasm-undef-observers.test.ts` (GH #101-#105's
 observers and their neighbours, every row on both lanes; (k) pinned by its
 fence text); the wasm and wasm-native censuses (every corpus program
@@ -14555,7 +14600,12 @@ is always tracked)
   (SEMANTICS.md S091: absent and undefined are one state here)". It fires
   only when the level is not 0 and the field holds undefined, which is
   rare: a record shape with an optional field almost always tracks
-  presence (an ordered shape), and then the answer is exact;
+  presence (an ordered shape), and then the answer is exact. A shape whose
+  members a get or set accessor may satisfy asks only where the answer
+  depends on it (GH #886): `isSealed`/`isFrozen` run no getter; below
+  sealed an accessor alone answers; a sealed `isFrozen` answers false once
+  any data field holds a value, and stops only where every data field
+  beside an accessor holds undefined;
 - crossing into dynamic code (the **crossing amendment** below): a COPY
   of a value holding a frozen part (a field, element or arm of a frozen
   type), SC1090 at build time ("a value holding a frozen part crossing

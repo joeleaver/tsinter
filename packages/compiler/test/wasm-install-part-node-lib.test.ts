@@ -46,6 +46,7 @@ import { jbIndentPart } from "../src/backend/wasm/jsonb/indent.js";
 import { jbCircularPart } from "../src/backend/wasm/jsonb/circular.js";
 import { jbDynEntryPart } from "../src/backend/wasm/jsonb/dyn-entry.js";
 import { jbPutDynPart } from "../src/backend/wasm/jsonb/put-dyn.js";
+import { jbToJsonPart } from "../src/backend/wasm/jsonb/to-json.js";
 import { InspectBuilder } from "../src/backend/wasm/inspect.js";
 import { inspBufferPart } from "../src/backend/wasm/inspb/buffer.js";
 import { inspWidthPart } from "../src/backend/wasm/inspb/width.js";
@@ -226,6 +227,7 @@ describe("the JsonBuilder's parts", () => {
     ["jbCircularPart", jbCircularPart],
     ["jbDynEntryPart", jbDynEntryPart],
     ["jbPutDynPart", jbPutDynPart],
+    ["jbToJsonPart", jbToJsonPart],
   ];
 
   test("the parts listed here are exactly the parts json.ts installs", () => {

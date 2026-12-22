@@ -50,7 +50,8 @@
  * site does too: the lookup (emitLookup: the cache, else calleeFn) comes
  * first and its answer is held in a local; then the arguments; then the
  * call of exactly what was found. An argument that replaces, deletes or
- * adds the method is too late. `invoke` (which looks up after the
+ * adds the method is too late. (An argument that suspends parts the two:
+ * the lookup is then `%dyn.method`, ahead of it; smb/hoist.ts.) `invoke` (which looks up after the
  * arguments) answers only where the lookup left it the call: a receiver
  * that is not a plain object or a function, or a member only invoke knows
  * (calleeFn). `dynCall` reads its callee before the arguments already.
@@ -67,6 +68,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
+import { emitBytesCallee } from "./dynb/bytes-proto.js";
 import type { IcLocals, ReadIc } from "./ic-read.js";
 import { I32, type FieldType, type ValType } from "./module.js";
 import { WALK_FOUND } from "./proto-ic.js";
@@ -248,7 +250,11 @@ export class CallIc {
       c.localGet(K);
       c.i32Const(DK.OBJ);
       c.i32Ne();
-      toInvoke();
+      c.ifVoid();
+      emitBytesCallee(d, c, M);
+      c.refNull(dynT);
+      c.return_();
+      c.end();
       c.localGet(0);
       c.structGet(dynT, DYN_REF);
       c.refTest(objT);

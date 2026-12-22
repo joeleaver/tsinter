@@ -4,7 +4,6 @@
  * without changing them. Moved out of dyn.ts unchanged (GH #214 H0a); the
  * frame they emit into is dyn-arr-invoke.ts's. */
 import { DK, DYN_KIND } from "./dynb/layout.js";
-import { arrGetLive } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { I32 } from "./module.js";
 
@@ -116,7 +115,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     c.localSet(I);
     searchElem(I);
     c.ifVoid();
-    b.boxNum(c, (x) => {
+    b.boxSureNum(c, (x) => {
       x.localGet(I);
       x.f64ConvertI32U();
     });
@@ -125,7 +124,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     c.br(0);
     c.end();
     c.end();
-    b.boxNum(c, (x) => x.f64Const(-1));
+    b.boxSureNum(c, (x) => x.f64Const(-1));
     return;
   }
   c.localGet(1);
@@ -151,7 +150,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
       c.ifVoid();
       if (method === "includes") b.boxBool(c, (x) => x.i32Const(1));
       else {
-        b.boxNum(c, (x) => {
+        b.boxSureNum(c, (x) => {
           x.localGet(I);
           x.f64ConvertI32U();
         });
@@ -161,12 +160,12 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     },
   );
   if (method === "includes") b.boxBool(c, (x) => x.i32Const(0));
-  else b.boxNum(c, (x) => x.f64Const(-1));
+  else b.boxSureNum(c, (x) => x.f64Const(-1));
 }
 
 /** invoke's ARR arm for `toString`, `join`. */
 export function emitJoin(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, concat, A, N, I, ARGC, E, MSG, S, M, B, R2S, bailIfPending, forLoop } = f;
+  const { b, c, method, dynT, concat, N, I, ARGC, E, MSG, S, M, B, R2S, bailIfPending, forLoop, elemLive } = f;
   const k = b.arrKit();
   // Array.prototype.toString is join() with no separator
   // argument (unit H — the island array's own toString).
@@ -221,9 +220,7 @@ export function emitJoin(f: ArrInvokeFrame): void {
       // arm says the same thing one level down. Get(O, k) of
       // the LIVE array: a hole, or an index an element's
       // conversion shrank the array past, is undefined (§3.2).
-      c.localGet(A);
-      c.localGet(I);
-      c.call(arrGetLive(b));
+      elemLive(I);
       c.localTee(E);
       c.structGet(dynT, DYN_KIND);
       c.localSet(B);

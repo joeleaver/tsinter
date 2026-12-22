@@ -171,6 +171,7 @@ export const buildersValuesPart = {
       viewsLive: () => this.viewsLive,
       tplLive: () => this.tplLive,
       walkExpr: (x) => this.walkExpr(x),
+      isSureValue: (x) => this.isSureValue(x),
       acquireScratch: (t) => this.acquireScratch(t),
       releaseScratch: (t, i) => this.releaseScratch(t, i),
       openIfResult: (t) => this.openIfResult(t),
@@ -261,12 +262,14 @@ export const buildersValuesPart = {
       strType: () => this.strType,
       toInt32: () => this.toInt32Helper(),
       strSlice: () => this.strs.slice(),
+      inspectStr: () => this.insp.str(),
       f64Vec: () => this.f64VecInfo(),
       f64VecNewLen: () => this.vecs.newLen(this.f64VecInfo()),
       f64VecPush1: () => this.vecs.pushOne(this.f64VecInfo()),
       bytesVec: () => this.bytesVecInfo(),
       throwError: (c, className, name, pushMessage, codeLit) =>
         this.emitSetCellError(c, className, name, pushMessage, codeLit),
+      pending: (c) => c.globalGet(this.exc().kindG),
     });
     return this.bytesField;
   },

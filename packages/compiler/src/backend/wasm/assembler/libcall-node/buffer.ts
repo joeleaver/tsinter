@@ -4,9 +4,12 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
+import type { WExpr } from "../../smb/wir.js";
 import { DK, DYN_KIND, DYN_NUM, OBJ_PROTO } from "../../dynb/layout.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
+import { concatOptionalLenHelper, pushMissingArg } from "../../typed/optional-args.js";
+import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -47,11 +50,7 @@ export const libcallBufferPart = {
       this.emitTailChkU8(c, 1, "buf2", zero);
       this.dyn.bytesPayloadBytes(c, (x) => x.localGet(0));
       this.dyn.bytesPayloadBytes(c, (x) => x.localGet(1));
-      c.i32Const(0);
-      c.f64Const(0);
-      c.f64Const(0);
-      c.f64Const(0);
-      c.f64Const(0);
+      for (let i = 0; i < 4; i++) pushMissingArg(c);
       c.call(this.bytesB.compareBufHelper());
     });
   },
@@ -132,7 +131,6 @@ export const libcallBufferPart = {
         });
         c.localGet(SRC);
         c.localGet(T);
-        c.i32Const(4);
         for (const v of V) c.localGet(v);
         c.call(this.bytesB.compareBufHelper());
       },
@@ -276,7 +274,7 @@ export const libcallBufferPart = {
     if (e.fn === "buffer.concatLen") {
       this.walkExpr(e.args[0]!); // list
       this.walkExpr(e.args[1]!); // total
-      code.call(this.bytesB.concatLenHelper());
+      code.call(mayBeSlotUndef(e.args[1] as WExpr) ? concatOptionalLenHelper(this.bytesB) : this.bytesB.concatLenHelper());
       this.emitPendingCheck();
       return true;
     }
