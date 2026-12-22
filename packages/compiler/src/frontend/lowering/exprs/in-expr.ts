@@ -27,7 +27,7 @@ import { holeFencedArray, plainFieldPresent } from "./holes.js";
 import { answerClassHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
-import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
+import { droppableStatic, bindOnce, holdGetterRead, pureReemittable } from "./operands.js";
 import { lowerPrivateIn } from "./private-in.js";
 import { probeLowerDyn } from "./probes.js";
 import { asDynOperand } from "./unary.js";
@@ -203,10 +203,6 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         "'in' with computed (non-literal) keys (a const whose type is one string literal folds; a string-typed key answers over index-signature record receivers)",
       );
     }
-    // A receiver re-read (the static folds below) is safe for plain reads
-    // AND for side-effect-free expressions (an object literal of literals
-    // — the `"a" in { a: true }` shape).
-    const pureRecvNode = sideEffectFreeOptionValue(expr.right);
     if (L.isProcessEnv(expr.right)) {
       // `"NO_COLOR" in process.env`: presence via the one envGet intrinsic —
       // getenv(3) returning non-NULL is Node's `in` on process.env exactly.
@@ -224,9 +220,17 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
       // S015 (lead ruling): an Object.prototype name process.env does not own.
       return OBJECT_PROTO_NAMES.has(key) ? { kind: "logical", op: "||", left: present, right: protoInFenceExpr(L, null, loc), type: BOOL, loc } : present;
     }
+    return holdGetterRead(L, L.lowerExpr(expr.right), loc, (recv) => inReceiver(L, expr, key, recv, loc));
+  }
+
+  /** inWithKey over the lowered receiver `recv0`. */
+  function inReceiver(L: Lowerer, expr: ts.BinaryExpression, key: string, recv0: IrExpr, loc: SrcLoc): IrExpr {
+    // A receiver re-read (the static folds below) is safe for plain reads
+    // AND for side-effect-free expressions (an object literal of literals
+    // — the `"a" in { a: true }` shape).
+    const pureRecvNode = sideEffectFreeOptionValue(expr.right);
     // The one-world lanes: an island receiver is the same \$dyn value, and
     // the checked-dynamic `in` below answers it (S015's lead ruling kept).
-    const recv0 = L.lowerExpr(expr.right);
     const recv = L.sharedDynamic ? asDynOperand(recv0) : recv0;
     // GH #109 (S125): a folded `in` reads the receiver's KEYS — a width
     // copy of a wider value would answer for the copy's.

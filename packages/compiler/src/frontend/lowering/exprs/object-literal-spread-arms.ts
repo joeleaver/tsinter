@@ -20,7 +20,7 @@ import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { noteRecordRest } from "../class-rest.js";
 import { copyAddedKeys, refuseAddedKeys } from "../rest-keys.js";
-import { pureReemittable } from "./operands.js";
+import { mayRunGetter, pureReemittable } from "./operands.js";
 import { probeLower } from "./probes.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
 
@@ -118,6 +118,42 @@ export function spreadDisjointFromEarlier(
   if (!srcShapeEarly || srcShapeEarly.indexValue) return false;
   if (!srcShapeEarly.fields.every((f) => !names.has(f.name))) return false;
   return true;
+}
+
+const SPREAD_SOURCE = "%sprsrc.";
+
+/** The spread source the field copies re-read. One a getter may answer is
+ * evaluated once, in the spread's place among the literal's entries: a
+ * dropped entry assigns it to a hidden local (as the GH #132 key snapshot
+ * is taken, record-order/copies.ts), and the copies read the local. */
+export function holdSpreadSource(L: Lowerer, cx: ObjectLiteralBuild, src: IrExpr): IrExpr {
+  return mayRunGetter(src) ? assignInPlace(L, cx, SPREAD_SOURCE, src, null) : src;
+}
+
+/** Whether `src` is a local holdSpreadSource made. */
+export function heldSpreadSource(cx: ObjectLiteralBuild, src: IrExpr | null): boolean {
+  return src?.kind === "varRef" && cx.fields.some((f) => f.name === SPREAD_SOURCE + src.localId);
+}
+
+/** The entry at `at`, which a held spread source's copy replaces: its value
+ * is still evaluated in its own place, into the local answered here, and
+ * the copy goes after the entry that holds the source. */
+export function holdEarlierEntry(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.Node, at: number): IrExpr {
+  const { value } = cx.fields[at]!;
+  if (isUnitType(value.type)) L.unsupported("SC1090", prop, "object spread of a getter's answer over an earlier null or undefined value (bind it to a const first)");
+  return assignInPlace(L, cx, "%sprEarlier.", value, at);
+}
+
+/** Evaluates `value` in an entry the record does not keep, at `at` (at the
+ * end when null), into a hidden local: its read. */
+function assignInPlace(L: Lowerer, cx: ObjectLiteralBuild, label: string, value: IrExpr, at: number | null): IrExpr {
+  const { type, loc } = value;
+  const t = L.declareHiddenLocal(label.slice(0, -1), type);
+  t.mutable = true; // assigned by the dropped entry, in place
+  const entry = { name: label + t.id, value: { kind: "assignExpr", localId: t.id, value, type, loc } as IrExpr, drop: true as const };
+  if (at === null) cx.fields.push(entry);
+  else cx.fields[at] = entry;
+  return { kind: "varRef", localId: t.id, type, loc };
 }
 
 // A spread of a record-or-unit union source (`...options.installConfig`, a
@@ -284,7 +320,8 @@ export function lowerUnionSourceSpread(
     }
     const at = fields.findIndex((x) => x.name === f.name && !x.drop);
     if (L.restKeysOn && at >= 0 && f.optional === true) sharedKey();
-    const elseVal = at >= 0 ? fields[at]!.value : L.wrappedUndefined(targetType, locOf(prop)) ?? (targetType.kind === "dyn" ? dynUndefinedExpr(locOf(prop)) : null);
+    const held = at >= 0 && heldSpreadSource(cx, srcLowered);
+    const elseVal = held ? holdEarlierEntry(L, cx, prop, at) : at >= 0 ? fields[at]!.value : L.wrappedUndefined(targetType, locOf(prop)) ?? (targetType.kind === "dyn" ? dynUndefinedExpr(locOf(prop)) : null);
     if (!elseVal) {
       L.unsupported(
         "SC1090",
@@ -294,7 +331,7 @@ export function lowerUnionSourceSpread(
     }
     // (A spread copies every key the record has: GH #307's judgement.)
     const merged = noteRecordRest(L, { kind: "ternary", cond, then: thenVal, else_: elseVal, type: targetType, loc: locOf(prop) }, recArm);
-    if (at >= 0) fields[at] = { name: f.name, value: merged };
+    if (at >= 0 && !held) fields[at] = { name: f.name, value: merged };
     else fields.push({ name: f.name, value: merged });
   }
 }

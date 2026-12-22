@@ -7,7 +7,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, JSVAL, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { noLoweringDiag } from "../../../diagnostics/registry/type-rules.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { afterArgs, evaluateArgsFirst, pureReemittable } from "../exprs/operands.js";
+import { afterArgs, evaluateArgsFirst, mayRunGetter, pureReemittable } from "../exprs/operands.js";
 import { mayHoldSlotUndef, undefElse } from "../exprs/undef-values.js";
 import { formatValueExpr } from "./console-value.js";
 import { inspectExpr } from "./render-expr.js";
@@ -208,14 +208,14 @@ export function convertSpecArg(L: Lowerer, spec: number, node: ts.Expression, va
       // "undefined" text. Folding drops the operand, so only
       // side-effect-free reads compose (the typeof-fold stance).
       if (t.kind === "symbol") {
-        if (!pureReemittable(value)) {
+        if (!pureReemittable(value) && !mayRunGetter(value)) {
           L.noLowering(
             `util.format %j of computed symbol values`,
             node,
             "bind the symbol to a const first (the %j text is always \"undefined\")",
           );
         }
-        return str("undefined", loc);
+        return constAfter(value, "undefined", loc);
       }
       // A checked-dynamic argument (`console.error('headers: %j',
       // headers)` — the suite's http logging idiom): the runtime dyn
