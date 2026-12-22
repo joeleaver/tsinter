@@ -87,9 +87,9 @@ export function syntacticFnName(n: ts.Node, foldKey?: (e: ts.Expression) => stri
   return "name" in home ? home.name : keyName(home.key);
 }
 
-/** Is `node`, the value written at an object literal's key, a function
- * Node names by that key (ECMA-262's NamedEvaluation): an anonymous
- * function or arrow written directly there, or a method? A variable's
+/** Is the value of the object literal's `member` a function Node names by
+ * the member's key (ECMA-262's NamedEvaluation): an anonymous function or
+ * arrow written directly there, or a method? A variable's
  * function, a call's result and a function with a name of its own keep
  * the name they have. */
 function takesKeyName(member: ts.ObjectLiteralElementLike): boolean {
