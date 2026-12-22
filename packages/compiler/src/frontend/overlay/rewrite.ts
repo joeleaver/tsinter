@@ -41,6 +41,11 @@
  * a `const`, an import or a `readonly` member is not assignable, and is
  * widened all the same (probed: 2588, 2632, 2540).
  *
+ * Besides reads, an empty list literal can be given the type `any[]`
+ * (GH #961, lists.ts): `(/** @type {any[]} *\/ ([]))`, JavaScript only. A `(`
+ * starts an expression wherever `[` does, and after an expression an empty
+ * `[]` is a syntax error, so no place needs a choice.
+ *
  * The text must parse as the original does around it. place.ts says where a
  * read's assignment is written: in front of its copy as above, of a copy of
  * more than its chain, or as a statement of its own, `x = x as any;`,
@@ -99,6 +104,8 @@ export interface FileOverlay {
   /** Positions of inserted text that stand for an original one
    * (toOriginalPos). */
   readonly anchors: ReadonlyMap<number, number>;
+  /** The empty list literals written as `any[]`. */
+  readonly lists: ReadonlySet<ts.Node>;
 }
 
 /** Why `read` cannot be widened in place, or null when it can. */
@@ -159,12 +166,13 @@ function widening(read: ts.Node, r: string, js: boolean): string {
 }
 
 /** The overlay text of `file` with `reads` (disjoint, none inside another)
- * widened, each at its normal place (placeOf) unless `places` has another.
+ * widened, each at its normal place (placeOf) unless `places` has another,
+ * and `lists`, empty list literals of a JavaScript file, typed `any[]`.
  *
  * What is written between two statements (a `;`, a read's statement) is
  * collected by position first, so it is written once, outside every copy,
  * however many edits start there and however they nest. */
-export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], places: ReadonlyMap<ts.Node, Place> = new Map()): FileOverlay {
+export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], places: ReadonlyMap<ts.Node, Place> = new Map(), lists: readonly ts.Node[] = []): FileOverlay {
   const js = isJsFile(file);
   const text = file.text;
   const inOrder = [...reads].sort((a, b) => a.getStart(file) - b.getStart(file));
@@ -172,7 +180,8 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], plac
     if (i > 0 && r.getStart(file) < inOrder[i - 1]!.end) throw new Error(`narrowing overlay: overlapping widened reads in ${file.fileName} at ${r.getStart(file)}`);
   });
   const textOf = (read: ts.Node): string => text.slice(read.getStart(file), read.end);
-  const todo: { read: ts.Node; node: ts.Node; start: number; end: number }[] = [];
+  // (`read` null: a list of `lists`.)
+  const todo: { read: ts.Node | null; node: ts.Node; start: number; end: number }[] = [];
   const between = new Map<number, { semicolon: boolean; statements: string[] }>();
   const gap = (at: number): { semicolon: boolean; statements: string[] } => {
     let g = between.get(at);
@@ -193,7 +202,10 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], plac
     const unended = unendedBefore(place.node, start, file);
     if (unended !== null) gap(unended).semicolon = true;
   }
-  // An edit inside another's copy comes after it.
+  if (lists.length > 0 && !js) throw new Error(`narrowing overlay: a list typed by a comment in ${file.fileName}`);
+  for (const node of lists) todo.push({ read: null, node, start: node.getStart(file), end: node.end });
+  // An edit inside another's copy comes after it (so does a list that is
+  // the whole copy: it was added last).
   todo.sort((a, b) => a.start - b.start || b.end - a.end);
   const gaps = [...between].sort(([a], [b]) => a - b);
   const parts: string[] = [];
@@ -237,6 +249,15 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], plac
       const { read, node, start, end } = todo[next++]!;
       if (start < at || end > to) throw new Error(`narrowing overlay: crossing rewrites in ${file.fileName} at ${start}`);
       keepGaps(at, start, true);
+      if (read === null) {
+        const open = `${castBefore(node, start, file) ? "/** */" : ""}(/** @type {any[]} */ (`;
+        for (let i = 0; i < open.length; i++) anchors.set(out + i, start);
+        insert(open);
+        write(start, end);
+        insert("))");
+        at = end;
+        continue;
+      }
       const r = textOf(read);
       const shorthand = isWidenedShorthand(read);
       if (js && !shorthand && castBefore(node, start, file)) insert("/** */");
@@ -262,7 +283,7 @@ export function rewriteFile(file: ts.SourceFile, reads: readonly ts.Node[], plac
   // Positions at the very end have a run, too.
   const last = verbatim[verbatim.length - 1];
   if (last === undefined || last.original + last.length < text.length || last.overlay + last.length < out) keep(text.length, text.length);
-  return { file, text: parts.join(""), edits, inserted, verbatim, anchors };
+  return { file, text: parts.join(""), edits, inserted, verbatim, anchors, lists: new Set(lists) };
 }
 
 /** The last run starting at or before `pos` in `side`'s text. */

@@ -1294,15 +1294,32 @@ stops. Kept for:
 - a `this` that is an Error object, a runtime handle (a socket, a stream), or
   a function whose `length` this build does not know.
 
-A stop is still possible inside the user code such a call runs (a `toString`
-that itself does something this build stops on), and where the result is put
-into a place the program's own code types otherwise (S125's checked copy): a
-class field or a defaulted parameter whose other value is a list of numbers.
-The checker types `[].slice.call(x)` as a list of nothing, so in a program
-with such a call that type (`never`) holds any value, as `any` does.
+A `slice` spelled from `[]` also keeps the TypeError where its list, or a
+value out of it, goes to a place the program types more narrowly than "any
+value", directly or through functions, properties and callbacks: a variable,
+field or parameter that otherwise holds numbers or a list of them
+(`let a = [1, 2]; a = [].slice.call(x)`, `function f(l = [1]) {}`), a JSDoc
+type, `n += v` and `l[0]++`, a key of a typed object, or a library parameter
+that wants a string or a number (`parseInt(l[0])`, `Math.max(...l)`). Such a
+place is stored natively, and a value of another kind there would be a stop
+no program can catch (S125). This is decided for the whole program when it
+is compiled, so it does not depend on `x`; and it is not done for a call of
+the entry module outside every function and `try`, whose TypeError nothing
+could have caught. Empty lists on the way (`let l = []`, `[].concat(l)`) take
+any value. The spelling `Array.prototype.slice.call(x)` never keeps the
+TypeError for this reason: its list goes to those places, as before, and a
+value that does not fit stops the program.
+
+The operators `< > <= >= + - * / % **`, the bitwise ones and unary `-` and
+`~` over a borrowed slice's values convert as Node's do. A stop is still
+possible inside the user code such a call runs (a `toString` that itself does
+something this build stops on). In the list, a hole of `x` is a hole for
+printing and `in`, and is visited as `undefined` by `forEach`, `map` and the
+other callbacks, as in every list of any values here.
 
 **Tested by:** `packages/compiler/test/wasm-gh961-borrowed-methods.test.ts`
-(K01..K12 the kept TypeError, B18 the limit) and corpus 3278.
+(K01..K12 and N rows the kept TypeError, B18 the limit),
+`packages/compiler/test/borrowed-setup.test.ts` (which calls) and corpus 3278.
 
 ## S016 — Keyed writes on `unknown`: what the dyn tree cannot store *(inherited)*
 

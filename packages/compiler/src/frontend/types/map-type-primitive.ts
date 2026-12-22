@@ -129,7 +129,7 @@ export function mapPrimitiveType(
   // cheapest slot. Return positions never reach here (declaredReturnType
   // and the signature branches map never returns to VOID first), and
   // construction sites cannot exist (nothing has type never to feed them).
-  if (flags & ts.TypeFlags.Never) return ctx.neverIsAny === true ? JSVAL : F64;
+  if (flags & ts.TypeFlags.Never) return F64;
   // `unknown` is a VALUE with a runtime representation (the dyn JSON dyn —
   // JSON.parse results and unknown-typed locals/params/returns).
   if (flags & ts.TypeFlags.Unknown) return ctx.sharedDynamic === true ? JSVAL : DYN;

@@ -102,7 +102,7 @@ export function isBuiltinTokenExpr(L: Lowerer, e: ts.Expression, depth = 0): boo
 
 /** Every reference to the binding `name` declares (in its own file) meets
  * `ok`; false when the binding has no symbol. */
-export function everyLocalRef(L: Lowerer, name: ts.Identifier, ok: (ref: ts.Identifier) => boolean): boolean {
+export function everyLocalRef(L: Pick<Lowerer, "checker">, name: ts.Identifier, ok: (ref: ts.Identifier) => boolean): boolean {
   const sym = L.checker.getSymbolAtLocation(name);
   if (!sym) return false;
   let good = true;

@@ -10,7 +10,6 @@ import { dynFallbackType, jsMixedObjectUnion } from "../binding-types.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { mixinFnShapeOf } from "../lower-mixins.js";
 import { nsPathPrefix } from "../namespaces/collect.js";
-import { borrowedResultType } from "../objmodel/borrowed-results.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { checkFunctionDeclBinding } from "./fn-decls.js";
 import { implicitMonoFile, implicitAnyParamSymbolsOf } from "./implicit-instances.js";
@@ -115,9 +114,6 @@ import { bodyReadsArguments } from "./lambdas.js";
     // function returning a widened array binding returns that dynamic
     // array itself, the same value, no copy.
     if (L.es5 !== null && L.es5.rets.has(decl)) return DYN;
-    // GH #961: a function returning a borrowed `[].slice.call(x)`'s list.
-    const borrowed = borrowedResultType(L, decl);
-    if (borrowed !== null) return borrowed;
     // A JS function whose UNANNOTATED return infers a FUNCTION type
     // (test/common's mustCall — tsc infers `() => any` from the wrapper
     // it returns): the inferred arity is the wrapper's spelling, not a

@@ -16,6 +16,7 @@ import {
 } from "../../../ir/nodes.js";
 import { viewableClass } from "../class-views.js";
 import { isJsSourceFile } from "../../program.js";
+import { lowerStaticBinary } from "./binary-static.js";
 
 // Operators with a checked-dynamic (dyn) operand, both operands already
 // lowered.
@@ -107,6 +108,11 @@ export function lowerDynBinary(
         loc,
       };
     }
+  }
+  // GH #961: an element of a borrowed slice's list: Node's own operator.
+  if (!L.bigWiden && L.borrowed.operators.has(expr)) {
+    const own = lowerBorrowedOperator(L, expr, op, loc, left, right);
+    if (own !== null) return own;
   }
   // JS `any`-origin operands (the checked-dynamic declaration story):
   // arithmetic and ordering CHECK the dyn side to the static side's
@@ -218,6 +224,53 @@ export function lowerDynBinary(
   // tsc allows ===/!== on unknown (arithmetic/comparisons it rejects
   // itself); a dynamic equality would need a dyn walk — validate first.
   L.unsupported("SC1100", expr, "operators on 'unknown' values");
+}
+
+const BITWISE: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.AmpersandToken,
+  ts.SyntaxKind.BarToken,
+  ts.SyntaxKind.CaretToken,
+  ts.SyntaxKind.LessThanLessThanToken,
+  ts.SyntaxKind.GreaterThanGreaterThanToken,
+  ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken,
+]);
+
+/** `left op right` as Node computes it, over any two values: ordering,
+ * `+` and the numeric operators where an operand comes out of a borrowed
+ * slice's list (GH #961). The number check below stops at a string there,
+ * in programs that could catch the TypeError the slice used to throw.
+ * Null for the other operators. (A program that can hold a bigint has its
+ * own exact operators, big-widen.ts.) */
+function lowerBorrowedOperator(L: Lowerer, expr: ts.BinaryExpression, op: ts.SyntaxKind, loc: SrcLoc, left: IrExpr, right: IrExpr): IrExpr | null {
+  const OPS: Partial<Record<ts.SyntaxKind, IrJsOp>> = {
+    [ts.SyntaxKind.LessThanToken]: "lt",
+    [ts.SyntaxKind.LessThanEqualsToken]: "le",
+    [ts.SyntaxKind.GreaterThanToken]: "gt",
+    [ts.SyntaxKind.GreaterThanEqualsToken]: "ge",
+    [ts.SyntaxKind.PlusToken]: "add",
+    [ts.SyntaxKind.MinusToken]: "sub",
+    [ts.SyntaxKind.AsteriskToken]: "mul",
+    [ts.SyntaxKind.SlashToken]: "div",
+    [ts.SyntaxKind.PercentToken]: "mod",
+    [ts.SyntaxKind.AsteriskAsteriskToken]: "pow",
+  };
+  const jop = OPS[op];
+  // (`+` with a string on one side is typed a string and joined below.)
+  if (jop === "add" && (L.typeOf(expr).flags & ts.TypeFlags.Any) === 0) return null;
+  if (jop !== undefined) {
+    const type = jsOpResultKind(jop) === "bool" ? BOOL : JSVAL;
+    const value: IrExpr = { kind: "jsOp", op: jop, args: [L.jsvalIn(left, expr.left), L.jsvalIn(right, expr.right)], type, loc };
+    // (`+` answers a number or a string; the others a number.)
+    return type === BOOL || jop === "add" ? value : { kind: "dynCheck", value: { kind: "dynFromJsval", value, type: DYN, loc }, type: F64, loc };
+  }
+  if (!BITWISE.has(op)) return null;
+  const num = (e: IrExpr): IrExpr | null =>
+    e.type.kind === "f64" ? e
+      : e.type.kind === "dyn" ? { kind: "libCall", fn: "dyn.toNumber", args: [e], type: F64, loc: e.loc }
+      : e.type.kind === "string" ? { kind: "libCall", fn: "num.fromString", args: [e], type: F64, loc: e.loc } : null;
+  const l = num(left);
+  const r = num(right);
+  return l === null || r === null ? null : lowerStaticBinary(L, expr, op, loc, l, r);
 }
 
 // Operators over 'any' execute in the island with JS-exact semantics

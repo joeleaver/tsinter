@@ -14,7 +14,7 @@
  */
 import * as ts from "../ts7/adapter.js";
 import { isDtsMirrorPath } from "../npm-static.js";
-import { type BorrowedLists, findBorrowedSlices, followBorrowedLists } from "./objmodel/borrowed-results.js";
+import { type BorrowedCalls, NO_BORROWED } from "../borrowed/setup.js";
 import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
@@ -96,6 +96,8 @@ export class Lowerer extends LowererTypeState {
   /** The families this pass found dynamic mode cannot lower: the next
    * pass keeps them static (lower-entry.ts). */
   readonly emitterStaticRetry = new Set<string>();
+  /** LowererMode.borrowed (GH #961). */
+  readonly borrowed: BorrowedCalls;
   /** LowererMode.externalFns: functions called from outside the program. */
   readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
@@ -208,6 +210,7 @@ export class Lowerer extends LowererTypeState {
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
     this.externalFns = new Set(mode.externalFns ?? []);
+    this.borrowed = mode.borrowed ?? NO_BORROWED;
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
     this.typeCtx = {
@@ -268,16 +271,11 @@ export class Lowerer extends LowererTypeState {
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
-    // Borrowed `[].slice.call(x)` (objmodel/borrowed-results.ts), whose
-    // lists' type changes what the checker's `never` maps to.
-    this.borrowedLists = findBorrowedSlices(this, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
-    if (this.borrowedLists !== null) (this.typeCtx as { neverIsAny?: boolean }).neverIsAny = true;
     this.registerBuiltinErrorClasses();
     registerBuiltinEmitterClass(this);
     registerBuiltinStreamClasses(this);
     collectDynArmSyms(this);
     this.es5 = collectEs5(this, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
-    if (this.borrowedLists !== null) followBorrowedLists(this, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], this.borrowedLists);
     if (this.es5 !== null) {
       const ctors = this.es5.ctors;
       (this.typeCtx as { es5EmptyDyn?: boolean }).es5EmptyDyn = true;
@@ -304,10 +302,6 @@ export class Lowerer extends LowererTypeState {
   /** Units U3 + U4 (objmodel/es5-analysis.ts): what the program's JavaScript
    * sources make dynamic. */
   es5: Es5Info | null = null;
-
-  /** GH #961 (objmodel/borrowed-results.ts): where the lists that borrowed
-   * `[].slice.call(x)` calls answer flow; null in a program without one. */
-  borrowedLists: BorrowedLists | null = null;
 
   /** The IR name mapType gives class instance types — must agree with
    * collectClassShape's registration. Namespace-nested classes carry the

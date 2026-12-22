@@ -9,6 +9,8 @@
  * placing.ts    where it is written: the first place that keeps the tree
  *               and widens the read
  * translate.ts  original node ↔ overlay node
+ * lists.ts      the empty list literals typed `any[]` (GH #961), an overlay
+ *               of their own below this one, whose texts repeat them
  * checker.ts    the facade the lowering asks: original nodes, overlay answers
  * put-back.ts   the reads whose widening the checker, or the lowering,
  *               rejects
@@ -22,6 +24,7 @@ import { installDtsBridge } from "../dts-bridge.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import { OverlayChecker } from "./checker.js";
 import { addPutBack, errorKeys, newErrors, putBackFor, putBackForRefusals, type PutBack } from "./put-back.js";
+import { errorsOfLists, type ListsByFile } from "./lists.js";
 import { Placing } from "./placing.js";
 import { readsOver, rewritableWhy, rewriteFile, type FileOverlay } from "./rewrite.js";
 import { NodeTranslation, ShapeMismatch } from "./translate.js";
@@ -79,6 +82,8 @@ export function buildOverlay(
   program: ts.Program,
   facts: NarrowingFacts,
   keptByLowering: PutBack = new Map(),
+  /** The lists `program` types `any[]` (lists.ts), by file. */
+  lists: ListsByFile = new Map(),
 ): BuiltOverlay {
   const checker = program.getTypeChecker();
   const stale = facts.staleNarrowedReads();
@@ -105,6 +110,7 @@ export function buildOverlay(
   if (widened.size === 0) return { overlay: null, stats, owed };
 
   const baseline = errorKeys(program);
+  if (lists.size > 0) for (const e of errorsOfLists(program, lists, baseline)) baseline.add(`${e.code}@${e.file.fileName}:${e.pos}`);
   let current: { q: ts.Program; overlays: Map<string, FileOverlay>; nodes: NodeTranslation } | null = null;
   for (;;) {
     // A read left out for one put back has its turn now.
@@ -119,7 +125,7 @@ export function buildOverlay(
       continue;
     }
     if (widened.size === 0) break;
-    const overlays = rewriteAll(widened, placing);
+    const overlays = rewriteAll(widened, placing, lists);
     const q = program.overlay(new Map([...overlays].map(([path, fo]) => [path, fo.text])));
     stats.rounds++;
     // q is disposed on every way out of the round but the one that holds
@@ -207,12 +213,12 @@ function readsIn(file: ts.SourceFile, widened: ReadonlySet<ts.Node>): ts.Node[] 
 }
 
 /** Every changed file's overlay, by path. */
-function rewriteAll(widened: ReadonlySet<ts.Node>, placing: Placing): Map<string, FileOverlay> {
-  const files = new Set([...widened].map((r) => r.getSourceFile()));
+function rewriteAll(widened: ReadonlySet<ts.Node>, placing: Placing, lists: ListsByFile): Map<string, FileOverlay> {
+  const files = new Set([...[...widened].map((r) => r.getSourceFile()), ...lists.keys()]);
   const out = new Map<string, FileOverlay>();
   for (const sf of [...files].sort((a, b) => (a.fileName < b.fileName ? -1 : 1))) {
     const reads = readsIn(sf, widened);
-    out.set(sf.fileName, rewriteFile(sf, reads, placing.placesOf(reads)));
+    out.set(sf.fileName, rewriteFile(sf, reads, placing.placesOf(reads), lists.get(sf)));
   }
   return out;
 }

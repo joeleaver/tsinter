@@ -1,0 +1,141 @@
+/* GH #961: which `[].slice.call(x)` a compile claims, and what the checker
+ * then answers (src/frontend/borrowed, overlay/lists.ts):
+ *
+ *   text       an empty list literal is written as an `any[]`, wherever it
+ *              stands, and the texts pair node by node with the original;
+ *   types      what is computed from a claimed slice is `any`;
+ *   claims     a call whose values go where the checker expects something
+ *              narrower is left alone, and with it only its own `[]`;
+ *   operators  the operators its values reach, and no others. */
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import * as ad from "../src/frontend/ts7/adapter.js";
+import { type BorrowedSetup, setUpBorrowed } from "../src/frontend/borrowed/setup.js";
+import { rewriteFile } from "../src/frontend/overlay/rewrite.js";
+import { ambientDtsPath, fallbackDtsPath } from "../src/frontend/program.js";
+import { options7 } from "./ts7/harness.js";
+
+const open: { dispose(): void }[] = [];
+afterAll(() => {
+  for (const p of open.reverse()) p.dispose();
+});
+
+function nodes(n: ad.Node): ad.Node[] {
+  const out: ad.Node[] = [n];
+  ad.forEachChild(n, (c) => {
+    out.push(...nodes(c));
+  });
+  return out;
+}
+
+/** `files` (name → text; the last is the entry) set up. */
+function load(files: Record<string, string>): { p: ad.Ts7Program; sfs: ad.SourceFile[]; setup: BorrowedSetup } {
+  const dir = mkdtempSync(join(tmpdir(), "borrowed-"));
+  const paths = Object.entries(files).map(([name, text]) => {
+    const f = join(dir, name);
+    mkdirSync(dirname(f), { recursive: true });
+    writeFileSync(f, text);
+    return f;
+  });
+  const p = ad.createProgram([...paths, ambientDtsPath(), fallbackDtsPath()], options7());
+  open.push(p);
+  const sfs = paths.map((f) => p.getSourceFile(f)!);
+  const setup = setUpBorrowed(p, sfs, sfs.at(-1));
+  open.push(setup);
+  return { p, sfs, setup };
+}
+
+const texts = (ns: Iterable<ad.Node>): string[] => [...ns].sort((a, b) => a.pos - b.pos).map((n) => n.getText());
+const claimed = (src: string): string[] => texts(load({ "main.js": src }).setup.calls.calls);
+
+describe("an empty list typed any[]", () => {
+  test.each([
+    ["in a call", "f([].slice);", "f((/** @type {any[]} */ ([])).slice);"],
+    ["against a keyword", "function f(){return[].slice}", "function f(){return(/** @type {any[]} */ ([])).slice}"],
+    ["after typeof", "g(typeof[].slice);", "g(typeof(/** @type {any[]} */ ([])).slice);"],
+    ["over lines", "f([\n].slice);", "f((/** @type {any[]} */ ([\n])).slice);"],
+  ])("%s", (_name, src, want) => {
+    const sf = load({ "main.js": src }).sfs[0]!;
+    const list = nodes(sf).find((n) => ad.isArrayLiteralExpression(n))!;
+    expect(rewriteFile(sf, [], new Map(), [list]).text).toBe(want);
+  });
+});
+
+describe("types after a claimed slice", () => {
+  test("the original's nodes answer with any", () => {
+    const { sfs, setup } = load({ "main.js": "const f = (x) => [].slice.call(x)[1];\nconst r = f('ab');\nconst all = [].slice.call('ab').map((v) => v);\nconst none = [];\nconsole.log(r, all, none);\n" });
+    const c = setup.program.getTypeChecker();
+    const typeOf = (name: string): string => c.typeToString(c.getTypeAtLocation(nodes(sfs[0]!).find((n) => ad.isIdentifier(n) && n.text === name)!));
+    expect([typeOf("r"), typeOf("all"), typeOf("v")]).toEqual(["any", "any[]", "any"]);
+    expect(setup.program.getSourceFile(sfs[0]!.fileName)).toBe(sfs[0]);
+  });
+
+  test("a program without such a call is the program itself", () => {
+    const { p, setup } = load({ "main.js": "console.log([].join.call('ab'), [1].slice(0), typeof [].slice);" });
+    expect(setup.program).toBe(p);
+    expect([setup.calls.calls.size, setup.lists.size]).toEqual([0, 0]);
+  });
+});
+
+/** In a function, so that a caller could catch what the call throws. */
+const inside = (body: string): string => `function run(x, y) {\n${body}\n}\ntry { run('ab', 1); } catch {}\n`;
+const CALL = "[].slice.call(x)";
+
+describe("claims", () => {
+  test.each([
+    ["an own variable", `const l = ${CALL}; return l;`],
+    ["elements and callbacks", `return ${CALL}.map((v, i) => [v, i]).filter((v) => v[0]);`],
+    ["a list that starts empty", `let l = []; l = ${CALL}; return l;`],
+    ["pushed into a list that starts empty", `const l = []; l.push(${CALL}[0]); return l;`],
+    ["joined to an empty list", `return [].concat(${CALL});`],
+    ["reduced into an empty list", `return ${CALL}.reduce((a, v) => { a.push(v); return a; }, []);`],
+    ["compared and added", `return ${CALL}.sort((a, b) => a < b ? -1 : 1).reduce((a, b) => a + b);`],
+    ["text built up", `let s = ''; for (const v of ${CALL}) s += v; return s;`],
+  ])("%s", (_name, body) => {
+    expect(claimed(inside(body))).toEqual([CALL]);
+  });
+
+  test.each([
+    ["a variable that holds numbers", `let l = [1]; l = ${CALL}; return l;`],
+    ["a field that holds numbers", `const o = { l: [1] }; o.l = ${CALL}; return o;`],
+    ["a parameter with a default", `const g = (l = [1]) => l; return g(${CALL});`],
+    ["a choice", `return x ? ${CALL} : [7];`],
+    ["a sum", `let n = 0; for (const v of ${CALL}) n += v; return n;`],
+    ["an update", `const l = ${CALL}; l[0]++; return l;`],
+    ["a library's number", `return Math.max(...${CALL});`],
+    ["a library's text", `return parseInt(${CALL}[0]);`],
+    ["a key", `return [5, 6][${CALL}[0]];`],
+    ["pushed into numbers", `const l = [1]; l.push(${CALL}[0]); return l;`],
+    ["through a function", `const f = (z) => [].slice.call(z); let l = [1]; l = f(x); return l;`],
+    ["through a property", `const o = { f: (z) => [].slice.call(z) }; let l = [1]; l = o.f(x); return l;`],
+    ["through a promise", `(async () => { const f = async (z) => [].slice.call(z); let l = [1]; l = await f(x); return l; })();`],
+    ["a method that replaces one returning numbers", `class A { m() { return [1]; } } class B extends A { m() { return ${CALL}; } } return new B().m();`],
+  ])("not %s", (_name, body) => {
+    expect(claimed(inside(body))).toEqual([]);
+  });
+
+  test("each list for itself, a binding's calls together", () => {
+    const src = `const s = [].slice;\nfunction a(x) { return s.call(x); }\nfunction b(x) { let l = [1]; l = s.call(x, 1); return l; }\nfunction c(x) { return ${CALL}; }\na(1); b(1); c(1);\n`;
+    expect(claimed(src)).toEqual([CALL]);
+  });
+
+  test("where nothing can catch the error, the call runs", () => {
+    expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(parseInt(l[0]));\n`)).toEqual(["[].slice.call(process.argv, 2)"]);
+    expect(claimed(`let n = 0;\ntry { const l = ${CALL.replace("(x)", "('1')")}; n = parseInt(l[0]); } catch {}\n`)).toEqual([]);
+    expect(claimed(`process.on('uncaughtException', () => {});\nconsole.log(parseInt([].slice.call('1')[0]));\n`)).toEqual([]);
+  });
+
+  test("a typed file that takes the list", () => {
+    const lib = "export function list(x) { return [].slice.call(x); }\n";
+    const calls = (main: string): number => load({ "lib.js": lib, "main.ts": `import { list } from "./lib.js";\n${main}\n` }).setup.calls.calls.size;
+    expect(calls("console.log(list('ab').length);")).toBe(1);
+    expect(calls("let l: number[] = [1]; try { l = list('ab'); } catch {} console.log(l);")).toBe(0);
+  });
+});
+
+test("the operators a slice's values reach", () => {
+  const src = inside(`const l = ${CALL}; const g = (p, q) => p - q; g(l[0], 2);\nreturn [y * 2, l[0] * 2, -l[1], ~y, l.length + 1, Array.prototype.slice.call(x)[0] % 3];`);
+  expect(texts(load({ "main.js": src }).setup.calls.operators)).toEqual(["p - q", "l[0] * 2", "-l[1]", "Array.prototype.slice.call(x)[0] % 3"]);
+});

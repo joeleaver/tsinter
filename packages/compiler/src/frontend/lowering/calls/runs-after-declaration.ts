@@ -11,8 +11,11 @@
  * counts as late when no code of B before the declaration can reach it,
  * directly or through the other declarations. */
 import * as ts from "../../ts7/adapter.js";
-import type { Lowerer } from "../lowerer.js";
 import { strip } from "../objmodel/shared.js";
+
+interface CheckerCx {
+  readonly checker: ts.TypeChecker;
+}
 
 /** The statements of a block whose code runs in order, or null. */
 function statementsOf(n: ts.Node): readonly ts.Statement[] | null {
@@ -21,16 +24,16 @@ function statementsOf(n: ts.Node): readonly ts.Statement[] | null {
 
 /** `require("x")`, Node's own: the required module cannot call back into
  * this one (a cycle of CommonJS modules is refused, SC1016). */
-function isRequire(L: Lowerer, n: ts.CallExpression): boolean {
+function isRequire(cx: CheckerCx, n: ts.CallExpression): boolean {
   const f = n.expression;
   if (!ts.isIdentifier(f) || f.text !== "require" || n.arguments.length !== 1 || !ts.isStringLiteralLike(n.arguments[0]!)) return false;
-  const sym = L.checker.getSymbolAtLocation(f);
-  return sym === undefined || L.checker.declarationsOf(sym).every((d) => d.getSourceFile() !== n.getSourceFile());
+  const sym = cx.checker.getSymbolAtLocation(f);
+  return sym === undefined || cx.checker.declarationsOf(sym).every((d) => d.getSourceFile() !== n.getSourceFile());
 }
 
 /** Can evaluating `n` itself call a function? */
-function calls(L: Lowerer, n: ts.Node): boolean {
-  return (ts.isCallExpression(n) && !isRequire(L, n)) || ts.isNewExpression(n) || ts.isTaggedTemplateExpression(n) ||
+function calls(cx: CheckerCx, n: ts.Node): boolean {
+  return (ts.isCallExpression(n) && !isRequire(cx, n)) || ts.isNewExpression(n) || ts.isTaggedTemplateExpression(n) ||
     ts.isAwaitExpression(n) || ts.isYieldExpression(n) || ts.isForOfStatement(n) || ts.isSpreadElement(n);
 }
 
@@ -53,7 +56,7 @@ function isStored(id: ts.Identifier): boolean {
 /** Can code of the block before the declaration run `fn`, one of the
  * block's function declarations? */
 function reachedBefore(
-  L: Lowerer,
+  cx: CheckerCx,
   statements: readonly ts.Statement[],
   decl: ts.VariableDeclaration,
   fn: ts.FunctionDeclaration,
@@ -72,8 +75,8 @@ function reachedBefore(
     const f = hoisted.get(id.text);
     if (f === undefined) return false;
     if (ts.isShorthandPropertyAssignment(id.parent)) return true;
-    const s = L.checker.getSymbolAtLocation(id);
-    return s === undefined || s === L.checker.getSymbolAtLocation(f.name!);
+    const s = cx.checker.getSymbolAtLocation(id);
+    return s === undefined || s === cx.checker.getSymbolAtLocation(f.name!);
   };
   const own = code.length;
   const named = new Set<string>();
@@ -84,7 +87,7 @@ function reachedBefore(
   for (let i = 0; i < code.length; i++) {
     ts.walkPreorder(code[i]!, (n) => {
       if (i < own && n.pos >= decl.pos) return "skip";
-      if (calls(L, n)) lastCall = i < own ? Math.max(lastCall, i) : Infinity;
+      if (calls(cx, n)) lastCall = i < own ? Math.max(lastCall, i) : Infinity;
       // (An exported name is the module's, whose cycles module-tdz.ts guards.)
       if (!ts.isIdentifier(n) || ts.isExportSpecifier(n.parent) || !names(n)) return undefined;
       if (isStored(n)) firstStored = Math.min(firstStored, i < own ? i : 0);
@@ -100,7 +103,7 @@ function reachedBefore(
 
 /** Does every evaluation of `use`, a read of the binding `decl` declares in
  * the same file, come after `decl`'s initialiser? False when unsure. */
-export function runsAfterDeclaration(L: Lowerer, use: ts.Identifier, decl: ts.VariableDeclaration): boolean {
+export function runsAfterDeclaration(cx: CheckerCx, use: ts.Identifier, decl: ts.VariableDeclaration): boolean {
   const list = decl.parent;
   if (!ts.isVariableDeclarationList(list) || !ts.isVariableStatement(list.parent)) return false;
   const block = list.parent.parent;
@@ -109,6 +112,6 @@ export function runsAfterDeclaration(L: Lowerer, use: ts.Identifier, decl: ts.Va
   let at: ts.Node = use;
   while (at.parent !== undefined && at.parent !== block) at = at.parent;
   if (at.parent !== block) return false;
-  if (ts.isFunctionDeclaration(at)) return !reachedBefore(L, statements, decl, at);
+  if (ts.isFunctionDeclaration(at)) return !reachedBefore(cx, statements, decl, at);
   return use.pos >= decl.end;
 }

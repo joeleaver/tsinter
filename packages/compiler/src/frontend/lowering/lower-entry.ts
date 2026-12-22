@@ -14,6 +14,7 @@ import { FenceLedger } from "./fence-accounting.js";
 import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
 import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
+import { type BorrowedCalls, type BorrowedSetup, setUpBorrowed } from "../borrowed/setup.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
@@ -75,16 +76,23 @@ export function lowerToIr(
   // entering one anyway lowers again with it kept as its record; the kept
   // set only grows, so this ends.
   const kept = new Map<string, string>();
-  for (;;) {
-    const tested = new TestedInterfaces(new Set(kept.keys()));
-    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested);
-    if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
-    for (const [key, name] of tested.conflicts) kept.set(key, name);
+  // GH #961: the slices borrowed from `[]`, whose lists the checker is
+  // asked to type (frontend/borrowed). Not with the embedded engine.
+  const borrowed = setUpBorrowed(program, options.dynamic === true ? [] : moduleOrder.length > 0 ? moduleOrder : [entry], entry);
+  try {
+    for (;;) {
+      const tested = new TestedInterfaces(new Set(kept.keys()));
+      const r = lowerNarrowed(borrowed, entry, moduleOrder, options, cycles, tested);
+      if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
+      for (const [key, name] of tested.conflicts) kept.set(key, name);
+    }
+  } finally {
+    borrowed.dispose();
   }
 }
 
 function lowerNarrowed(
-  program: ts.Program,
+  borrowed: BorrowedSetup,
   entry: ts.SourceFile,
   moduleOrder: ts.SourceFile[],
   options: LowerOptions,
@@ -97,7 +105,7 @@ function lowerNarrowed(
   // its refusals put back (unit N4, §5.2 of
   // docs/design/narrowing-after-calls.md): each round puts back at least
   // one read, so the rounds end, at the latest with every read put back.
-  let narrowing = setUpNarrowing(program, options);
+  let narrowing = setUpNarrowing(borrowed.program, options, borrowed.lists);
   // --dynamic: modules reachable only through dynamic import() of the
   // program's own files join the compiled graph here, ONCE, before any
   // pass constructs (nothing calls their %init at startup — the import()
@@ -126,7 +134,7 @@ function lowerNarrowed(
   for (;;) {
     let back: PutBack = new Map();
     try {
-      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
+      const { result, unchecked } = lowerSetUp(narrowing, borrowed.calls, entry, moduleOrder, dynamicCycleDiags, options, tested);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
       if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
@@ -145,6 +153,7 @@ function checksClassUnions(m: NonNullable<LowerResult["module"]>): boolean {
 
 function lowerSetUp(
   narrowing: NarrowingSetup,
+  borrowed: BorrowedCalls,
   entry: ts.SourceFile,
   moduleOrder: ts.SourceFile[],
   dynamicCycleDiags: readonly ScrDiagnostic[],
@@ -166,6 +175,7 @@ function lowerSetUp(
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
     testedInterfaces,
+    borrowed,
   });
   const reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
@@ -219,6 +229,7 @@ function lowerSetUp(
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
+        borrowed,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
@@ -327,6 +338,7 @@ function lowerSetUp(
     emitterStatic,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
+    borrowed,
   });
   const rem = remainder.run();
   const uncounted = FenceLedger.uncountedRejections(

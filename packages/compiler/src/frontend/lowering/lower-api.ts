@@ -7,6 +7,7 @@ import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { TestedInterfaces } from "../types/sole-class.js";
 import type { NarrowingAssertStats } from "./narrowing-assert.js";
+import type { BorrowedCalls } from "../borrowed/setup.js";
 import type { NarrowingFacts } from "../narrowing/index.js";
 import type { OverlayStats } from "../overlay/index.js";
 import type { IrModule, IrStmt } from "../../ir/nodes.js";
@@ -218,6 +219,9 @@ export interface LowererMode {
   /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
    * for a subclass's keys, and the slots; this pass lowers with them. */
   restKeys?: RestKeys | null;
+  /** GH #961 (frontend/borrowed/setup.ts): the claimed slices of `[]`, and
+   * the operators their elements reach. */
+  borrowed?: BorrowedCalls;
   /** LowerOptions.narrowingAssert / narrowingOverlay: the analysis'
    * facts, for the emit passes only (discovery's IR is discarded). */
   narrowingFacts?: NarrowingFacts | null;

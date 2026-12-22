@@ -51,7 +51,6 @@ import { isJsSourceFile } from "../program.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { asyncResultArmable } from "./dyn-arm-async.js";
 import { literalMethodDynAbi } from "./dyn-arm-method.js";
-import { borrowedResultType } from "./objmodel/borrowed-results.js";
 
 
 /** The key of a source node across lowering passes (one ts.Program). */
@@ -315,8 +314,6 @@ export function dynArmResult(L: Lowerer, fn: ts.Node): boolean {
  * every function type whose signature the literal declares, so a binding,
  * a call result and the closure itself agree. */
 export function dynArmResultType(L: Lowerer, fn: ts.Node): IrType | null {
-  const borrowed = borrowedResultType(L, fn);
-  if (borrowed !== null) return borrowed;
   // S125 (M) (C): a JavaScript literal's method that lowers returning the
   // dynamic value (dyn-arm-method.ts) is mapped as it lowers.
   if (!dynArmResult(L, fn)) return literalMethodDynAbi(L, fn);

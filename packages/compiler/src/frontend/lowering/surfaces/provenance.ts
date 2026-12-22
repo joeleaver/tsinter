@@ -343,7 +343,7 @@ import { everyLocalRef } from "../exprs/builtin-tokens.js";
    * target names it): its value is its initializer's for its whole life,
    * so a stdlib-global snapshot through it is alias plumbing like a
    * const's. */
-  export function bindingNeverWritten(L: Lowerer, nameNode: ts.Node): boolean {
+  export function bindingNeverWritten(L: Pick<Lowerer, "checker">, nameNode: ts.Node): boolean {
     if (!ts.isIdentifier(nameNode)) return false;
     return everyLocalRef(L, nameNode, (ref) => {
       let n: ts.Node = ref;

@@ -13,6 +13,9 @@
  * type). What a shorthand has besides is its value's symbol, which the copy
  * answers (shorthandValueOf).
  *
+ * An empty list literal typed `any[]` (GH #961) is paired with the literal
+ * inside its comment's cast; what is around it asks for the cast's type.
+ *
  * A file the overlay did not change is normally the same client object in
  * both programs (the client's source-file cache shares unchanged content),
  * and its nodes are their own counterparts. Any other pair of files is
@@ -167,6 +170,14 @@ function trailingCopy(v: ts.Node): ts.Node | null {
   return b.right;
 }
 
+/** The list literal in the overlay text of one typed `any[]`,
+ * `(/** @type {any[]} *\/ ([]))`. */
+function typedList(v: ts.Node): ts.Node | null {
+  let n = v;
+  while (ts.isParenthesizedExpression(n) || ts.isAsExpression(n)) n = n.expression;
+  return n !== v && ts.isArrayLiteralExpression(n) ? n : null;
+}
+
 /** What pairTrees finds: each counterpart, and the trailing copy of each
  * widened shorthand. */
 export interface Pairing {
@@ -177,7 +188,7 @@ export interface Pairing {
 /** Walks `o` and `v` in step (iteratively: trees can be deep), telling
  * `to` each counterpart. `fo`: what the rewrite did to `o`'s file (null:
  * nothing). */
-export function pairTrees(o: ts.Node, v: ts.Node, fo: Pick<FileOverlay, "edits" | "inserted"> | null, to: Pairing): void {
+export function pairTrees(o: ts.Node, v: ts.Node, fo: (Pick<FileOverlay, "edits" | "inserted"> & Partial<Pick<FileOverlay, "lists">>) | null, to: Pairing): void {
   // How many copies each rewritten node is in.
   const widened = new Map<ts.Node, number>();
   for (const e of fo?.edits ?? []) widened.set(e.node, (widened.get(e.node) ?? 0) + 1);
@@ -202,6 +213,11 @@ export function pairTrees(o: ts.Node, v: ts.Node, fo: Pick<FileOverlay, "edits" 
         const copy = trailingCopy(y);
         if (copy === null) throw new ShapeMismatch(x, "a widened read without its rewrite");
         y = copy;
+      }
+      if (fo?.lists?.has(x) === true) {
+        const list = typedList(y);
+        if (list === null) throw new ShapeMismatch(x, "a list without its type");
+        y = list;
       }
       stack.push([x, y]);
     }

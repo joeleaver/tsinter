@@ -34,6 +34,10 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
         if (operand.type.kind === "dyn" && L.sharedDynamic && L.bigWiden) {
           return { kind: "jsOp", op: "neg", args: [L.jsvalIn(operand, expr.operand)], type: JSVAL, loc };
         }
+        // GH #961: an element of a borrowed slice's list: Node's ToNumber.
+        if (operand.type.kind === "dyn" && L.borrowed.operators.has(expr)) {
+          return { kind: "unary", op: "-", operand: { kind: "libCall", fn: "dyn.toNumber", args: [operand], type: F64, loc }, type: F64, loc };
+        }
         if (operand.type.kind === "bigint") return lowerBigUnary("-", operand, loc);
         if (operand.type.kind !== "f64") L.unsupported("SC1043", expr);
         if (operand.kind === "numLit") return { ...operand, value: -operand.value, loc };
@@ -82,7 +86,10 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
         // kind stops at the SC1100 "expected number" fence (not
         // catchable), never a silent ToNumber.
         if (operand.type.kind === "dyn" && isJsSourceFile(expr.getSourceFile())) {
-          operand = { kind: "dynCheck", value: operand, type: F64, loc: operand.loc };
+          // (GH #961: an element of a borrowed slice's list converts.)
+          operand = !L.bigWiden && L.borrowed.operators.has(expr)
+            ? { kind: "libCall", fn: "dyn.toNumber", args: [operand], type: F64, loc: operand.loc }
+            : { kind: "dynCheck", value: operand, type: F64, loc: operand.loc };
         }
         if (operand.type.kind !== "f64") L.unsupported("SC1043", expr);
         return { kind: "unary", op: "~", operand, type: F64, loc };
