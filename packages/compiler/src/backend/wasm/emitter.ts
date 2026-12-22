@@ -63,6 +63,7 @@ import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
 import type { WModule } from "./smb/wir.js";
 import { WasmUnsupportedError } from "./unsupported.js";
 import type { I32Plan, Range } from "./i32.js";
+import type { SureNumbers } from "./sure-numbers.js";
 import { inlineArrayCallbacks } from "./inline-hof.js";
 import type {
   FnState,
@@ -332,6 +333,8 @@ export class Assembler extends AssemblerHelperState {
   readonly mb = new ModuleBuilder();
   /** Perf unit P1: integer lowering's plan (i32.ts). */
   i32Plan: I32Plan = { locals: new Map(), globals: new Map(), guardedSteps: new Set() };
+  /** sure-numbers.ts's plan, made at the first float store that asks. */
+  sureNumbers: SureNumbers | null = null;
   libRandomFunc: number | null = null;
   libWriteFunc: number | null = null;
   fn!: FnState;

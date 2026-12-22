@@ -140,6 +140,8 @@ export interface BytesDeps {
     pushMessage: (c: Code) => void,
     codeLit: string | null,
   ) => void;
+  /** Pushes an i32: does the exception cell hold a throw? */
+  pending: (c: Code) => void;
 }
 
 export class BytesBuilder {
