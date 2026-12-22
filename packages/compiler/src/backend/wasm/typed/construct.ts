@@ -346,7 +346,11 @@ export const bytesConstructPart = {
           f64Vec: this.deps.f64Vec(),
           throwOutOfBounds: (c) =>
             this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "offset is out of bounds"), null),
-          scatter: (c, VAL, BUFL, ADDR, BITS) => this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS),
+          scatter: (c, VAL, BUFL, ADDR, BITS) => {
+            // An element may be its slot's undefined (S119), stored as NaN.
+            if (elem === "f32" || elem === "f64") emitArgDefault(c, VAL, () => c.f64Const(NaN));
+            this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS);
+          },
         },
         elem,
       ),
