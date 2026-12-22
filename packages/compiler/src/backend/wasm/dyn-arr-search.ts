@@ -115,7 +115,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     c.localSet(I);
     searchElem(I);
     c.ifVoid();
-    b.boxNum(c, (x) => {
+    b.boxSureNum(c, (x) => {
       x.localGet(I);
       x.f64ConvertI32U();
     });
@@ -124,7 +124,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     c.br(0);
     c.end();
     c.end();
-    b.boxNum(c, (x) => x.f64Const(-1));
+    b.boxSureNum(c, (x) => x.f64Const(-1));
     return;
   }
   c.localGet(1);
@@ -150,7 +150,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
       c.ifVoid();
       if (method === "includes") b.boxBool(c, (x) => x.i32Const(1));
       else {
-        b.boxNum(c, (x) => {
+        b.boxSureNum(c, (x) => {
           x.localGet(I);
           x.f64ConvertI32U();
         });
@@ -160,7 +160,7 @@ export function emitIndexSearch(f: ArrInvokeFrame): void {
     },
   );
   if (method === "includes") b.boxBool(c, (x) => x.i32Const(0));
-  else b.boxNum(c, (x) => x.f64Const(-1));
+  else b.boxSureNum(c, (x) => x.f64Const(-1));
 }
 
 /** invoke's ARR arm for `toString`, `join`. */

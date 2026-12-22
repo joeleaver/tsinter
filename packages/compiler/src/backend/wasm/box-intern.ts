@@ -88,18 +88,19 @@ export class BoxIntern {
 
   /** Box the f64 the caller pushes, sharing the box of a small integer.
    * `fallback`, when given, is the helper (f64) → box that boxes every
-   * other value (a slot-undefined-aware one); else a plain NUM box. */
-  boxNum(c: Code, pushValue: (c: Code) => void, fallback: number | null = null): void {
+   * other value (a slot-undefined-aware one); else a plain NUM box, which
+   * keeps the bits of a `sure` number (DynBuilder.boxSureNum). */
+  boxNum(c: Code, pushValue: (c: Code) => void, fallback: number | null, sure: boolean): void {
     pushValue(c);
-    c.call(this.fn(fallback));
+    c.call(this.fn(fallback, sure));
   }
 
   /** %w.dyn.boxNumI[:fallback](v) → the box of v: the table's for an
    * integer in 0..INTERN_MAX - 1 (made on first use), else the fallback's
    * (or a fresh NUM box). */
-  private fn(fallback: number | null): number {
+  private fn(fallback: number | null, sure: boolean): number {
     const dynRef = this.d.dynRef();
-    const name = fallback === null ? "boxNumI" : `boxNumI:${fallback}`;
+    const name = fallback === null ? (sure ? "boxNumI:sure" : "boxNumI") : `boxNumI:${fallback}`;
     return this.k.cached(name, [F64], [dynRef], (idx) => {
       const c = new Code();
       const I = 1;
@@ -126,7 +127,7 @@ export class BoxIntern {
       c.localTee(B);
       c.refIsNull();
       c.ifVoid();
-      this.d.boxNum(c, (x) => x.localGet(0));
+      this.d.boxSureNum(c, (x) => x.localGet(0));
       c.localSet(B);
       c.globalGet(this.table());
       c.localGet(I);
@@ -137,8 +138,10 @@ export class BoxIntern {
       c.return_();
       c.end();
       c.end();
-      if (fallback === null) this.d.boxNum(c, (x) => x.localGet(0));
-      else {
+      if (fallback === null) {
+        if (sure) this.d.boxSureNum(c, (x) => x.localGet(0));
+        else this.d.boxNum(c, (x) => x.localGet(0));
+      } else {
         c.localGet(0);
         c.call(fallback);
       }

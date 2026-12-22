@@ -42,12 +42,19 @@ export const undefSlotUndefPart = {
     this.releaseScratch(F64, t);
   },
 
-  /** The number a float array, a DataView or a float write converts: an
-   * empty slot's undefined, or a NaN arithmetic made of it, is stored as
-   * NaN. Adds nothing where the value is surely a number. */
+  /** The number a float array, a DataView, a float write, Math.fround or
+   * Math.f16round converts: an empty slot's undefined, or a NaN arithmetic
+   * made of it, reads as NaN. Adds nothing where the value is surely a
+   * number. */
   walkFloatStored(this: Assembler, value: WExpr): void {
     this.walkExpr(value);
     if (!this.undefSlots || this.isSureValue(value)) return;
+    if (value.kind === "jsExit" || value.kind === "dynCheck") {
+      // A box holds no NaN arithmetic made of a slot's undefined
+      // (DynBuilder.boxNum), so another NaN keeps its bits.
+      this.emitUndefPatternToNaN();
+      return;
+    }
     const code = this.fn.code;
     const t = this.acquireScratch(F64);
     code.localSet(t);

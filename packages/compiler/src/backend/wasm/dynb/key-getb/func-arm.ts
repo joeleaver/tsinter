@@ -137,7 +137,7 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     this.deps.fence(c, (x) => this.deps.lit(x, "reading the length of a callback parameter whose function this build cannot resolve (an optional or defaulted parameter makes it differ per function) is not supported yet"));
     c.unreachable();
     c.end();
-    this.boxNum(c, (x) => {
+    this.boxSureNum(c, (x) => {
       this.fnPayload(x, (y) => y.localGet(0));
       x.structGet(this.fnT(), FN_ARITY);
       x.f64ConvertI32U();
@@ -160,7 +160,7 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
       this.deps.lit(c, "BYTES_PER_ELEMENT");
       c.call(this.deps.strEq());
       c.ifVoid();
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         this.fnPayload(x, (y) => y.localGet(0));
         x.structGet(this.fnT(), FN_NAME);
         this.deps.lit(x, "Uint8Array");

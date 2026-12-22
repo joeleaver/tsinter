@@ -225,35 +225,49 @@ export const dynReceiverConstsPart = {
 
   /* ── construction (the scalar arms of the C emitter's to-dyn walkers) ── */
 
-  /** Box an f64 the caller pushes: `scr_dyn_new_num`. */
+  /** Box an f64 the caller pushes: `scr_dyn_new_num`. A slot's undefined
+   * (SEMANTICS.md S119) becomes the dynamic undefined, and a NaN arithmetic
+   * made of it the canonical NaN, so no box carries the slot's payload
+   * (GH #939). */
   boxNum(c: Code, pushValue: (c: Code) => void): void {
+    if (!this.deps.undefSlots) {
+      this.boxSureNum(c, pushValue);
+      return;
+    }
+    pushValue(c);
+    c.call(this.boxSlotNumFn());
+  },
+
+  /** boxNum for a value that is surely a number (sure-numbers.ts), kept bit
+   * for bit: one read from bytes, a length, an index, a parsed number, or
+   * arithmetic on what boxes hold. Any other value goes through boxNum. */
+  boxSureNum(c: Code, pushValue: (c: Code) => void): void {
     c.i32Const(DK.NUM);
     pushValue(c);
-    if (this.deps.undefSlots) c.call(this.boxedNumberFn());
     c.refNull(EQ_HEAP);
     c.structNew(this.dynT());
   },
 
-  /** (f64) → f64: the number a box holds. A NaN arithmetic made of a slot's
-   * undefined (S119) is a number, so it becomes the canonical NaN here and
-   * its payload reaches no bytes (GH #939). The exact undefined keeps its
-   * bits. */
-  boxedNumberFn(): number {
-    return this.cached("boxedNumber", [F64], [F64], (idx) => {
+  /** (f64) → $dyn: boxNum's box of what a number slot holds. */
+  boxSlotNumFn(): number {
+    return this.cached("boxSlotNum", [F64], [this.dynRef()], (idx) => {
       const c = new Code();
+      const box = (): void => {
+        this.boxSureNum(c, (x) => x.localGet(0));
+        c.return_();
+        c.end();
+      };
       c.localGet(0);
       c.localGet(0);
       c.f64Eq();
       c.ifVoid();
-      c.localGet(0);
-      c.return_();
-      c.end();
+      box();
       c.localGet(0);
       c.i64ReinterpretF64();
       c.i64Const(UNDEF_F64_BITS);
       c.i64Eq();
       c.ifVoid();
-      c.localGet(0);
+      c.globalGet(this.undefinedGlobal());
       c.return_();
       c.end();
       c.localGet(0);
@@ -261,12 +275,10 @@ export const dynReceiverConstsPart = {
       c.i64Const(UNDEF_F64_SIGN_AND_QUIET);
       c.i64Or();
       c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
-      c.i64Eq();
-      c.ifResult(F64);
-      c.f64Const(CANONICAL_NAN);
-      c.else_();
-      c.localGet(0);
-      c.end();
+      c.i64Ne();
+      c.ifVoid();
+      box();
+      this.boxSureNum(c, (x) => x.f64Const(CANONICAL_NAN));
       this.mb.setBody(idx, [], c.bytes());
     });
   },
@@ -386,7 +398,8 @@ declare module "../dyn.js" {
     boolGlobal: (typeof dynReceiverConstsPart)["boolGlobal"];
     constGlobal: (typeof dynReceiverConstsPart)["constGlobal"];
     boxNum: (typeof dynReceiverConstsPart)["boxNum"];
-    boxedNumberFn: (typeof dynReceiverConstsPart)["boxedNumberFn"];
+    boxSureNum: (typeof dynReceiverConstsPart)["boxSureNum"];
+    boxSlotNumFn: (typeof dynReceiverConstsPart)["boxSlotNumFn"];
     boxBool: (typeof dynReceiverConstsPart)["boxBool"];
     boxStr: (typeof dynReceiverConstsPart)["boxStr"];
     built: (typeof dynReceiverConstsPart)["built"];

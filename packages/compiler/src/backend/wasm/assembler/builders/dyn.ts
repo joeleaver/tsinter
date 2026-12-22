@@ -147,7 +147,7 @@ export const buildersDynPart = {
               c.ifVoid();
               c.localGet(objLocal);
               this.pushStrLitInto(c, "code");
-              this.dynField!.boxNum(c, (x) => {
+              this.dynField!.boxSureNum(c, (x) => {
                 x.localGet(errLocal);
                 x.structGet(this.exc().errT, ERR_NAME);
                 x.call(this.domexCodeHelper());

@@ -1,6 +1,7 @@
 /* Which f64 values are surely numbers: never a slot's undefined, nor a NaN
  * arithmetic made of it, which keeps its payload (GH #934). A float store
- * converts every other value (assembler/undef/slot-undef.ts).
+ * converts every other value (assembler/undef/slot-undef.ts), and so does
+ * boxing one as a dynamic value (DynBuilder.boxNum; GH #939).
  *
  * A binding is sure where only plain writes change it (binding-writes.ts)
  * and every one writes a sure value, or where it is held as an i32. */
@@ -37,7 +38,14 @@ export function isSureNumber(e: IrExpr, sureBinding: (localId: string) => boolea
       }
       return true;
     case "libCall":
-      return e.fn.startsWith("math.") && e.args.every(sure);
+      switch (e.fn) {
+        // Those convert their operands, and a box holds no slot's NaN.
+        case "math.fround": case "math.f16round": case "math.clz32": case "math.imul":
+        case "dyn.toNumber": case "dyn.numberCall":
+          return true;
+        default:
+          return e.fn.startsWith("math.") && e.args.every(sure);
+      }
     case "bytesIntrinsic":
       // An element read quiets the undefined pattern it finds in the bytes.
       return e.method === "get" || e.method === "length" || e.method === "byteLength" || e.method === "byteOffset" ||

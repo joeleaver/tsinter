@@ -113,7 +113,7 @@ export function emitObjArm(this: DynBuilder, f: KeyGetFrame): void {
       c.refIsNull();
       c.i32Eqz();
       c.ifVoid();
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(0);
         x.call(this.builtinTableFn());
         x.refCastNull(this.deps.builtinTables!.mapT());

@@ -258,7 +258,7 @@ try { throw ns[9]! * 2; } catch (e) { st("thrown", e); }
 Promise.resolve(ns[9]! * 2).then((x: number) => st("then", x));`,
   },
   {
-    id: "GH939-09 an empty slot held as any stays undefined, and a NaN built from bytes keeps them",
+    id: "GH939-09 an empty slot held as any stays undefined, and a NaN read from bytes with another payload keeps it",
     src: `const ns: number[] = [0];
 const bare: any = ns[9]!;
 console.log(typeof bare, bare === undefined, String(bare), JSON.stringify([bare]), bare);
@@ -276,6 +276,65 @@ for (const top of [127, 255]) {
   f[0] = za; console.log(new Uint8Array(f.buffer).join("."));
   f[0] = 0; a[0] = z; console.log(new Uint8Array(f.buffer).join("."));
 }`,
+  },
+  {
+    id: "GH939-10 a NaN read from bytes that looks like a computed one keeps its bytes through any",
+    src: `const dst = new Float64Array(1); const a: any = dst;
+const show = (l: string): void => { console.log(l, new Uint8Array(dst.buffer).join(".")); dst[0] = 0; };
+for (const top of [127, 255]) {
+  const raw = new Uint8Array([0, 102, 101, 100, 110, 117, 252, top]);
+  const src = new Float64Array(raw.buffer); const as: any = src;
+  a[0] = src[0]!; show("read"); a[0] = as[0]; show("any read"); a[0] = src[0]! * 2; show("computed");
+  const c = src[0]!; a[0] = c; show("const"); const u: any = src[0]!; a[0] = u; show("any const");
+  a[0] = as[0] * 2; show("any times"); a[0] = 2 + as[0]; show("any plus"); a[0] = -as[0]; show("any minus"); a[0] = Number(as[0]); show("Number");
+  const o: any = { v: src[0]! }; a[0] = o.v; show("field"); o.w = src[0]!; a[0] = o.w; show("written field");
+  const l: any[] = []; l.push(src[0]!); a[0] = l[0]; show("push");
+  a[0] = new DataView(raw.buffer).getFloat64(0, true); show("DataView");
+  const b = Buffer.from(raw); const ab: any = b; a[0] = b.readDoubleLE(0); show("Buffer"); a[0] = ab.readDoubleLE(0); show("any Buffer");
+}`,
+  },
+  {
+    id: "GH939-11 a NaN read from bytes that looks like a computed one keeps its bytes in typed copies",
+    src: `const dst = new Float64Array(1);
+const show = (l: string): void => { console.log(l, new Uint8Array(dst.buffer).join(".")); dst[0] = 0; };
+const src = new Float64Array(new Uint8Array([0, 102, 101, 100, 110, 117, 252, 255]).buffer); const as: any = src;
+dst[0] = src[0]!; show("read"); const c = src[0]!; dst[0] = c; show("const"); dst[0] = src[0]! * 2; show("computed");
+dst[0] = as[0]; show("from any"); const u: any = src[0]!; dst[0] = u; show("from any const"); dst.fill(as[0]); show("fill");
+dst.set(src); show("set"); console.log(new Uint8Array(src.slice().buffer).join("."), new Uint8Array(new Float64Array(src).buffer).join("."));`,
+  },
+  {
+    id: "GH939-12 Math.fround and Math.f16round of an empty slot or a NaN computed from it",
+    src: `const ns: number[] = [0];
+const f = new Float64Array(1); const a: any = f; const g = new Float32Array(1); const ag: any = g;
+const show = (l: string): void => { console.log(l, new Uint8Array(f.buffer).join("."), new Uint8Array(g.buffer).join(".")); f[0] = 0; g[0] = 0; };
+const u: any = ns[9]! * 2; const e: any = ns[9]!;
+f[0] = Math.fround(ns[9]! * 2); g[0] = Math.fround(ns[9]! * 2); show("fround");
+a[0] = Math.fround(ns[9]! * 2); ag[0] = Math.fround(ns[9]! * 2); show("fround to any");
+f[0] = Math.fround(ns[9]!); a[0] = Math.fround(ns[9]!); g[0] = Math.fround(e); show("fround of empty");
+f[0] = Math.fround(u); g[0] = Math.fround(u); show("fround of any");
+f[0] = Math.fround(Math.fround(ns[9]! * 2) + 1); show("nested");
+f[0] = Math.f16round(ns[9]! * 2); g[0] = Math.f16round(u); show("f16round");
+a[0] = Math.f16round(ns[9]! * 2); ag[0] = Math.f16round(ns[9]!); show("f16round to any");
+g[0] = ns[9]! * 2; show("f32"); g[0] = u; show("f32 from any");
+const src = new Float64Array(new Uint8Array([0, 102, 101, 100, 110, 117, 252, 255]).buffer); const as: any = src;
+f[0] = Math.fround(src[0]!); g[0] = src[0]!; show("bytes"); a[0] = Math.fround(as[0]); ag[0] = as[0]; show("bytes from any");
+f[0] = Math.fround(1.1); g[0] = Math.f16round(1.1); show("numbers"); f[0] = Math.fround(-0); show("-0");
+console.log(Math.fround(1e40), Math.f16round(1e9), Math.fround(NaN), Math.f16round(NaN));`,
+  },
+  {
+    id: "GH939-13 arithmetic on any with an empty slot, and what a dynamic value holds of one",
+    src: `const ns: number[] = [0];
+const f = new Float64Array(1); const a: any = f;
+function st(l: string, v: any): void { a[0] = 0; a[0] = v; console.log(l, new Uint8Array(f.buffer).join("."), typeof v, String(v)); }
+const s: any = "5"; const n: any = 5; const o: any = { valueOf() { return ns[9]!; } };
+st("str-", s - ns[9]!); st("str+", s + ns[9]!); st("num-", n - ns[9]!); st("-num", ns[9]! - n); st("num+", n + ns[9]!); st("mod", n % ns[9]!);
+st("num*computed", n * (ns[9]! * 2)); st("str*computed", s * (ns[9]! * 2)); st("lt", s < ns[9]!); st("pow", n ** ns[9]!);
+st("valueOf*", o * 2); st("valueOf+", o + 1); st("unary+", +o);
+try { throw ns[9]!; } catch (e) { const c: any = e; st("thrown", c); st("thrown*", c * 2); }
+const re = /a/g; const ar: any = re; re.lastIndex = ns[9]!; st("lastIndex", ar.lastIndex); st("lastIndex*", ar.lastIndex * 2);
+re.lastIndex = ns[9]! * 2; st("lastIndex computed", ar.lastIndex);
+async function t(): Promise<number> { throw ns[9]!; }
+t().catch((e: any) => { st("rejected", e); st("rejected*", e * 2); });`,
   },
 ];
 

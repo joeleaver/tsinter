@@ -276,7 +276,7 @@ export const netDynValuesPart = {
     });
     is("bytesWritten");
     c.ifVoid();
-    this.dyn.boxNum(c, () => {
+    this.dyn.boxSureNum(c, () => {
       c.localGet(S);
       c.call(this.net.bytesWrittenHelper());
     });
