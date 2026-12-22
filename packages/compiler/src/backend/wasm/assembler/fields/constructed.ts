@@ -273,9 +273,6 @@ export class AssemblerConstructed {
   /** Item 10: the program marks a Buffer or DataView on the value
    * (`bytes.mark`; bytes-mark.ts), so bytes<u8> boxing reads the mark. */
   readonly bytesMarkLive!: boolean;
-  /** The module can hold a byte array: a bytes<u8> value in its code, a
-   * typed-array constructor it can call, or node:net's Buffers. */
-  readonly bytesValuesLive!: boolean;
   readonly mayThrow!: Set<string>;
   readonly mayThrowIndirect!: boolean;
   readonly asyncEntry!: boolean;

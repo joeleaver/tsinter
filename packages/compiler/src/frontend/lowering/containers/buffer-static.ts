@@ -119,7 +119,7 @@ import { checkedBufferSize } from "./node-validators.js";
       // 0, kMaxLength) — runs before anything is allocated or filled.
       const sizeRaw = L.lowerExpr(args[0]!);
       const size = sizeRaw.type.kind === "dyn" ? sizeRaw : L.coerceInto(args[0]!, sizeRaw, F64);
-      if (args.length === 1) return { kind: "call", callee: bufferAllocHelper(L, size.type, null, loc), args: [size], type: BYTES_U8, loc };
+      if (args.length === 1) return { kind: "call", callee: bufferAllocHelper(L, size, null, loc), args: [size], type: BYTES_U8, loc };
       // alloc(size, fill, encoding?): the fill semantics ARE fill()'s —
       // the fresh buffer is the receiver of a whole-range fill.
       const fillT = L.mapTypeOf(L.typeOf(args[1]!));
@@ -151,7 +151,7 @@ import { checkedBufferSize } from "./node-validators.js";
       // An unproven encoding is checked before the helper runs: where Node
       // would first reject the size, or skip the fill of an empty buffer,
       // a held encoding the fill would not use stops instead.
-      const helper = bufferAllocHelper(L, size.type, { ...how, type: fill.type }, loc);
+      const helper = bufferAllocHelper(L, size, { ...how, type: fill.type }, loc);
       return guardedOperands(L, allocEnc.guard, [size, fill], [], (a) => ({ kind: "call", callee: helper, args: a, type: BYTES_U8, loc }), loc);
     }
     if (member === "concat") {
@@ -276,18 +276,20 @@ import { checkedBufferSize } from "./node-validators.js";
 type BufferAllocFill = { method: "fillStr"; enc: string } | { method: "fillNum" } | { method: "fill" };
 
 /** `%buffer.alloc.<n>(size, fill?): Buffer` — Buffer.alloc's body over its
- * evaluated arguments, interned per (size kind, fill form): a checked-
+ * evaluated arguments, interned per (size kind, whether the size may hold
+ * undefined, fill form): a checked-
  * dynamic size runs validateNumber's TYPE gate first (a non-number throws
  * Node's ERR_INVALID_ARG_TYPE — "The "size" argument must be of type
  * number. Received ..."), then the range check, then the zero-filled
  * allocation and the fill. Board #239. */
 function bufferAllocHelper(
   L: Lowerer,
-  sizeT: IrType,
+  size: IrExpr,
   fill: (BufferAllocFill & { type: IrType }) | null,
   loc: SrcLoc,
 ): string {
-  const key = `bufalloc:${sizeT.kind}:${fill === null ? "" : `${fill.method}:${"enc" in fill ? fill.enc : ""}:${typeKey(fill.type)}`}`;
+  const sizeT = size.type;
+  const key = `bufalloc:${sizeT.kind}:${mayHoldSlotUndef(size)}:${fill === null ? "" : `${fill.method}:${"enc" in fill ? fill.enc : ""}:${typeKey(fill.type)}`}`;
   const existing = L.inspectHelpers.get(key);
   if (existing) return existing;
   const sizeRef: IrExpr = { kind: "varRef", localId: "n.0", type: sizeT, loc };
@@ -313,7 +315,7 @@ function bufferAllocHelper(
           loc,
         };
   const sz: IrExpr = { kind: "varRef", localId: "sz.0", type: F64, loc };
-  const fresh: IrExpr = { kind: "bytesNew", source: checkedBufferSize(L, sz, loc), type: BYTES_U8, loc };
+  const fresh: IrExpr = { kind: "bytesNew", source: checkedBufferSize(L, sz, loc, size), type: BYTES_U8, loc };
   const fillRef: IrExpr | null = fill === null ? null : { kind: "varRef", localId: "f.0", type: fill.type, loc };
   let result: IrExpr = fresh;
   if (fill !== null && fillRef !== null) {

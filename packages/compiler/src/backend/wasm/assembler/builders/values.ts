@@ -268,6 +268,7 @@ export const buildersValuesPart = {
       bytesVec: () => this.bytesVecInfo(),
       throwError: (c, className, name, pushMessage, codeLit) =>
         this.emitSetCellError(c, className, name, pushMessage, codeLit),
+      pending: (c) => c.globalGet(this.exc().kindG),
     });
     return this.bytesField;
   },

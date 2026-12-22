@@ -1,7 +1,6 @@
 /* Which IR nodes suspend their function (an await or a yield), and the scan
- * that finds one in a subtree. Both sides ask: the backend to split a
- * function into states, the frontend to keep a suspension out of a
- * conditional position. */
+ * that finds one in a subtree: the backend splits a function into states
+ * there. */
 
 /** Every node kind that SUSPENDS. `async.hop` is the frontend's `await
  * <non-thenable>` (one microtask turn, no promise); `async.awaitDyn` is

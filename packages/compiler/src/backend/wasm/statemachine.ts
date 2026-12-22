@@ -145,7 +145,7 @@
  * (`fn:async:jump-out-of-trycatch`, narrowed by stage B to exactly that
  * shape) — the completion-parking machinery stage B built covers
  * return/throw/GENRET/normal completion, never a jump target.
- * Conditional/loop-header yield positions decline under mirrored names
+ * Loop-header yield positions decline under mirrored names
  * (`linearizationRefusal` below) the same as async's own always have.
  * None of these are oversights left implicit — every one refuses loudly
  * under its own named construct, never silently.
@@ -222,13 +222,23 @@
  * PURPOSE: a kind with no entry refuses, so growing the IR can never
  * silently grow the hoister.
  *
- * CONDITIONAL positions are refused rather than hoisted
- * (`fn:async:await-conditional`): the right operand of `&&`/`||`/`??`, a
- * ternary arm, an optChain continuation and an orDefault default may all
- * never evaluate, and a temp ahead of the statement would evaluate them
- * unconditionally. Loop and for headers keep refusing under the old name
- * for the mirror-image reason — a hoist ahead of the loop would evaluate
- * once what the loop evaluates per iteration.
+ * CONDITIONAL POSITIONS become statements (smb/conditional.ts): the right
+ * operand of `&&`/`||`/`??`, a ternary arm, an optChain continuation and an
+ * orDefault default may all never evaluate, and a temp ahead of the
+ * statement would evaluate them unconditionally. When one of them holds a
+ * suspension, the operator is taken apart into its head and an `if` whose
+ * arms write one local:
+ *
+ *     g(a(), c() ? await p : b())
+ *   ⇒ %hoist.1 = a();
+ *     if (c()) { %hoist.2 = await p; } else { %hoist.2 = b(); }
+ *     g(%hoist.1, %hoist.2)
+ *
+ * and the `if` splits like the program's own: the arm not taken runs
+ * nothing and passes no microtask turn. An operator whose head alone
+ * suspends (`(await p)?.m()`) stays whole over the head's temp. Loop and
+ * for headers refuse for the mirror-image reason — a hoist ahead of the
+ * loop would evaluate once what the loop evaluates per iteration.
  *
  * Four positions are worth naming because they are not expressions in an
  * argument list: an `if` CONDITION hoists (it evaluates exactly once,
@@ -236,8 +246,8 @@
  * switch DISCRIMINANT hoists the same way, for the same reason (stage
  * C-1) — it is if-cond-shaped, not while/for-header-shaped, evaluating
  * exactly once, unconditionally, before any test; the CASE TESTS are the
- * switch's own conditional part and stay refused instead, alongside the
- * conditional positions above. A WRITE statement hoists every operand it
+ * switch's own conditional part and stay refused instead (a case is no
+ * operator to take apart). A WRITE statement hoists every operand it
  * has, because JS evaluates `arr[i] = await p` as reference, then index,
  * then value, and moving only the value would put the other two behind
  * the suspension; and a `seqExpr` is SPLICED, its straight-line
@@ -491,16 +501,8 @@
  *     operand order this pass has no contract for, or an expression
  *     kind absent from HOIST_SLOTS. Ordinary operand positions no
  *     longer refuse — they hoist (see ORDER-PRESERVING HOISTING above).
- *   - `fn:async:await-conditional` (generator: `fn:generator:yield-
- *     conditional`) — an await under an operator that may not evaluate
- *     it: the right side of `&&`/`||`/`??`, a ternary arm, an optChain
- *     continuation, an orDefault default. A temp ahead of the statement
- *     would evaluate it unconditionally, so this is the one position
- *     where hoisting is a MISCOMPILE rather than a cost; making it a
- *     name of its own is what lets the census measure the conditional-
- *     await shapes on their own.
  *
- *   The four entries above FORK their census name on genType
+ *   The three entries above FORK their census name on genType
  *   (`linearizationRefusal`, A2c slice 5): the underlying hoisting/
  *   position-checking machinery is fully shared between await and
  *   yield, but a generator body containing no `await` at all reported

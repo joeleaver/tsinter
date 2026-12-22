@@ -922,30 +922,37 @@ describe("refusals leave the function untouched", () => {
     );
   });
 
-  test("await under an operator that may not evaluate it", () => {
-    // Hoisting is what retired the ordinary operand positions; a
-    // CONDITIONAL one is the position where a temp ahead of the statement
-    // would evaluate what JS skips, so it refuses under its own name.
+  test("await under an operator that may not evaluate it becomes an if", () => {
+    // A temp ahead of the statement would evaluate what JS skips, so the
+    // operator is taken apart: its head first, then an `if` with the await
+    // in the arm that owns it. The input is only read (a module may be
+    // lowered twice).
     const cond = (e: IrExpr): IrExpr => ({ kind: "ternary", cond: bool(true), then: e, else_: num(0), type: F64, loc });
-    expectRefusal(plain([log([cond(awaitCall())])]), "fn:async:await-conditional");
-    expectRefusal(
+    const shapes: IrFunction[] = [
+      plain([log([cond(awaitCall())])]),
       plain([varDecl("x.0", { kind: "logical", op: "&&", left: bool(true), right: awaitCall(), type: F64, loc })], [
         local("x.0", F64),
       ]),
-      "fn:async:await-conditional",
-    );
-    expectRefusal(
       plain([
         {
           kind: "if",
-          cond: { kind: "logical", op: "||", left: bool(false), right: awaitCall(), type: BOOL, loc },
+          cond: { kind: "logical", op: "||", left: bool(false), right: await_(call("mkb", [], promiseOf(BOOL)), BOOL), type: BOOL, loc },
           then: [],
           else_: null,
           loc,
         },
       ]),
-      "fn:async:await-conditional",
-    );
+    ];
+    for (const fn of shapes) {
+      const mod = asyncModule(fn);
+      const before = JSON.stringify(mod);
+      const first = lower(mod);
+      expect(first.refusals).toEqual([]);
+      expect(JSON.stringify(mod)).toBe(before);
+      expect(JSON.stringify(lower(mod).mod)).toBe(JSON.stringify(first.mod));
+      expect(nodesOfKind(first.mod, "ternary")).toEqual([]);
+      expect(nodesOfKind(first.mod, "logical")).toEqual([]);
+    }
   });
 
   test("await in an expression kind the hoist register has no order for", () => {
