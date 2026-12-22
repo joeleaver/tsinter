@@ -18,7 +18,7 @@ import { lowerFsToUnixTimestampCall, lowerFsLadderCall } from "../builtins/fs-la
 import { lowerChildArgsArg, lowerSpawnSyncCall, lowerSpawnCall } from "../builtins/spawn.js";
 import { lowerExecSyncCall } from "../builtins/exec-sync.js";
 import {
-  recordToEnvPairs,
+  envRecord,
   promisifiedExecFileDecl,
   lowerExecFileAsyncCall,
   execFileAsyncHelper,
@@ -109,8 +109,8 @@ export const lwStdlibPart = {
     return lowerExecSyncCall(this, expr, shell, loc);
   },
 
-  recordToEnvPairs(node: ts.Expression): IrExpr {
-    return recordToEnvPairs(this, node);
+  envRecord(node: ts.Expression): ReturnType<typeof envRecord> {
+    return envRecord(this, node);
   },
 
   envToPairsHelper(shapeId: string, loc: SrcLoc): string | null {
@@ -414,7 +414,7 @@ declare module "../lowerer.js" {
     lowerSpawnSyncCall: (typeof lwStdlibPart)["lowerSpawnSyncCall"];
     lowerSpawnCall: (typeof lwStdlibPart)["lowerSpawnCall"];
     lowerExecSyncCall: (typeof lwStdlibPart)["lowerExecSyncCall"];
-    recordToEnvPairs: (typeof lwStdlibPart)["recordToEnvPairs"];
+    envRecord: (typeof lwStdlibPart)["envRecord"];
     envToPairsHelper: (typeof lwStdlibPart)["envToPairsHelper"];
     lowerJsonMethodCall: (typeof lwStdlibPart)["lowerJsonMethodCall"];
     fencedBuiltinImportOf: (typeof lwStdlibPart)["fencedBuiltinImportOf"];

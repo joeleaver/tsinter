@@ -2,14 +2,18 @@
  * program compiled for the wasm and wasm-native lanes and compared with
  * Node byte for byte (stdout, stderr, exit code), Node spawned at test
  * time. A `nodeArgs` row runs Node with extra flags (S132's rows compare
- * against `--disallow-code-generation-from-strings`). */
+ * against `--disallow-code-generation-from-strings`). Every row's entry
+ * must evaluate its operands in the source's order, each once reached
+ * (eval-order-trace.ts). */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
+import typescript from "typescript5";
 import { compile } from "../src/index.js";
+import { evalOrderFaults, traceEvaluation } from "./eval-order-trace.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
@@ -33,6 +37,10 @@ export interface Row {
   refused?: RegExp;
   /** Packages under node_modules whose JavaScript compiles (S133). */
   npmStatic?: string[];
+  /** The program starts child processes, which the wasm test host cannot:
+   * the wasm lane compiles it and checks the order of its operands, and
+   * only the wasm-native lane runs it. */
+  spawns?: true;
 }
 
 interface Out {
@@ -69,13 +77,16 @@ export function defineRows(title: string, rows: Row[]): void {
     const entry = join(dir, row.entry ?? "main.js");
     writeFileSync(entry, row.src + "\n");
     for (const [name, src] of Object.entries(row.files ?? {})) { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), src + "\n"); }
-    const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic ? { npmStatic: row.npmStatic } : {}) });
+    const build = () => compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic ? { npmStatic: row.npmStatic } : {}) });
+    const { result: res, trace } = await traceEvaluation(build);
+    if (res.ok) expect(evalOrderFaults(typescript.createSourceFile(entry, row.src, typescript.ScriptTarget.Latest, true), trace)).toEqual([]);
     if (row.refused !== undefined) {
       expect(res.ok).toBe(false);
       expect(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")).toMatch(row.refused);
       return;
     }
     if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+    if (row.spawns === true && backend === "wasm") return;
     const node = nodeRun(entry, row.nodeArgs ?? []);
     const got: Out = backend === "wasm"
       ? await runWasm(res.binaryPath!).then(

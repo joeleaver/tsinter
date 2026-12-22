@@ -4,6 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { builtinEventName } from "../events/builtin-names.js";
+import { afterUnused, aroundUnused, unusedOperand, unusedValue } from "../exprs/unused-operand.js";
 import {
   BOOL,
   BYTES_U8,
@@ -50,8 +51,9 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
       if (encT.isStringLiteralType() && chunkT !== null) {
         if (encT.value === "buffer" && chunkT.kind === "string" &&
             isJsSourceFile(call.getSourceFile())) {
-          L.lowerExpr(args[0]!); // evaluation order (effect-free in practice)
-          return nodeThrowExpr(1, "ERR_INVALID_ARG_TYPE", "Second argument must be a buffer", VOID, loc);
+          const receiver = handleReceiver(L, access.expression, NETSOCKET_T);
+          const unused = [...unusedValue(receiver), ...unusedValue(L.lowerExpr(args[0]!)), ...unusedOperand(L, args[1])];
+          return afterUnused(unused, nodeThrowExpr(1, "ERR_INVALID_ARG_TYPE", "Second argument must be a buffer", VOID, loc), loc);
         }
         const passthrough =
           (chunkT.kind === "string" && (encT.value === "utf8" || encT.value === "utf-8")) ||
@@ -60,7 +62,8 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
           const receiver2 = handleReceiver(L, access.expression, NETSOCKET_T);
           const data2 = L.lowerExpr(args[0]!);
           const fn: IrLibFn = data2.type.kind === "string" ? "net.sockWrite" : "net.sockWriteBytes";
-          return { kind: "libCall", fn, args: [receiver2, data2], type: VOID, loc };
+          return aroundUnused(L, [receiver2, data2], unusedOperand(L, args[1]), [], (operands) =>
+            ({ kind: "libCall", fn, args: operands, type: VOID, loc }), loc);
         }
       }
     }

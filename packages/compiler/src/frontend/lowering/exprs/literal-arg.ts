@@ -162,7 +162,7 @@ function orDefault(raw: IrExpr, literal: string): IrExpr {
 }
 
 /** The tests that `value` holds undefined or null. */
-function absentTests(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr[] {
+export function absentTests(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr[] {
   const tests = mayHoldSlotUndef(value) ? [isUndefExpr(value, false, loc)] : [];
   if (value.type.kind === "union") {
     const { unionId } = value.type;
@@ -270,7 +270,7 @@ function asciiTrimmed(L: Lowerer, str: IrExpr, stmts: IrStmt[], loc: SrcLoc): { 
 export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: readonly IrStmt[], after: readonly IrExpr[],
   loc: SrcLoc): { stmts: IrStmt[]; before: IrExpr[]; after: IrExpr[] } {
   const stmts: IrStmt[] = [];
-  const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : []));
+  const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : s.kind === "exprStmt" ? [s.expr] : []));
   const hold = (a: IrExpr, later: readonly IrExpr[]): IrExpr => {
     if (isUnitType(a.type)) {
       if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });

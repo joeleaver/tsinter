@@ -3,12 +3,15 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { afterArgs, mayReachGetter, mayRunGetter, programSpellsGetter } from "../exprs/operands.js";
+import { afterArgs, mayRunGetter } from "../exprs/operands.js";
+import { operandOrder } from "../child-options/in-order.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { execSyncOptionsAtRuntime } from "./exec-file.js";
+import { declaredIr } from "../narrowing-checked.js";
+import { stripParens } from "../dyn-arm.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
    * → the ONE cp.execSync libCall. execSync wraps the command in
@@ -70,14 +73,8 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     const emptyStr: IrExpr = { kind: "strLit", value: "", type: STRING, loc };
     const emptyPairs: IrExpr = { kind: "arrayLit", elems: [], type: arrayOf(STRING), loc };
-    // What runs before the call: each value `hold` evaluates into a local.
-    const pre: IrStmt[] = [];
-    const hold = (e: IrExpr): IrExpr => {
-      if (e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return e;
-      const t = L.declareHiddenLocal("%execopt", e.type);
-      pre.push({ kind: "varDecl", localId: t.id, init: e, loc });
-      return { kind: "varRef", localId: t.id, type: e.type, loc };
-    };
+    const order = operandOrder(L, expr, loc);
+    const { pre, hold, value, env, unused, typed } = order;
 
     // Defaults: no shell input, inherit cwd/env, no timeout, capture
     // stdout (mode 1), capture+echo stderr (mode 0 — Node's inheritStderr).
@@ -96,9 +93,9 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     // Whether the literal options carry an `encoding` member (the record
     // path's type requires one and returns before the check below).
     let hasEncoding = false;
-    // A conditional env spread (`...(c ? { env: ... } : {})`): the call
-    // itself splits into a ternary of the two env-nesses at the tail.
-    let condEnvSpread: { cond: IrExpr; pairs: IrExpr; whenTrue: boolean } | null = null;
+    // The conditional env spreads (`...(c ? { env: ... } : {})`), in source
+    // order: at the tail the call itself splits into a ternary for each.
+    let condEnvSpreads: { cond: IrExpr; pairs: IrExpr; whenTrue: boolean }[] = [];
 
     // The WasmGC lanes: an options VALUE other than the interned
     // exec-options record below (a typed ExecSyncOptions, a spread with
@@ -195,18 +192,6 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
         );
       };
 
-      // The call takes its arguments in its own order, and reads an optional
-      // input twice. In a program with a getter each value is evaluated
-      // here instead: once, in the order the source spells them.
-      const inOrder = programSpellsGetter();
-      const value = (e: IrExpr): IrExpr => (inOrder ? hold(e) : e);
-      const unused = (e: IrExpr): void => {
-        if (mayReachGetter(e)) pre.push({ kind: "exprStmt", expr: e, loc });
-      };
-      // A member its type decides: only a getter's read is left to run.
-      const typed = (e: ts.Expression): void => {
-        if (inOrder && (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e))) unused(L.lowerExpr(e));
-      };
       cmdArg = value(cmdArg);
       argvExpr = value(argvExpr);
 
@@ -222,11 +207,9 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           const cs = conditionalSpreadOf(p.expression);
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
-            condEnvSpread = {
-              cond: value(L.lowerCondition(cs.cond)),
-              pairs: L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer),
-              whenTrue: cs.whenTrue,
-            };
+            const cond = value(L.lowerCondition(cs.cond));
+            const pairs = env((cs.props[0] as ts.PropertyAssignment).initializer, { cond, is: cs.whenTrue });
+            condEnvSpreads.push({ cond, pairs, whenTrue: cs.whenTrue });
             continue;
           }
           L.noLowering(
@@ -268,11 +251,15 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
             // union-typed value re-reads for the presence test (the
             // readOpt discipline), so only pure reads qualify — the
             // `options?.input` shape verbatim.
-            if (L.typeOf(m.value).flags & ts.TypeFlags.Undefined) {
+            // Where only narrowing says undefined, the declared type
+            // counts: a call may have set the variable since.
+            const undef = (L.typeOf(m.value).flags & ts.TypeFlags.Undefined) !== 0;
+            const it = undef ? declaredIr(L, stripParens(m.value)) : L.mapTypeOf(L.typeOf(m.value));
+            if (undef && it?.kind !== "union") {
               // `input: undefined` — Node treats the member as absent.
+              typed(m.value);
               break;
             }
-            const it = L.mapTypeOf(L.typeOf(m.value));
             const uTag = it?.kind === "union" ? L.armTag(it.unionId, UNDEFINED_T) : -1;
             const sTag = it?.kind === "union" ? L.armTag(it.unionId, STRING) : -1;
             if (it?.kind === "union" && uTag >= 0 && sTag >= 0) {
@@ -301,11 +288,11 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           }
           case "env": {
             hasEnv = bool(true);
-            envPairs = value(L.recordToEnvPairs(m.value));
+            envPairs = env(m.value);
             // A later inline env member overrides an earlier conditional
             // spread (JS object-literal order); an earlier member stays
             // the spread's false-arm fallback.
-            condEnvSpread = null;
+            condEnvSpreads = [];
             break;
           }
           case "timeout":
@@ -443,24 +430,17 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
       type: STRING,
       loc,
     });
-    if (condEnvSpread !== null) {
-      // The conditional env spread: ONE cond evaluation picks between two
-      // copies of the call — every other argument expression is shared
-      // between the arms and only the taken arm evaluates, so each still
-      // runs exactly once; the env pairs build only in their own arm
-      // (where the condition's narrowing holds).
-      const withEnv = execCall(bool(true), condEnvSpread.pairs);
-      const without = execCall(hasEnv, envPairs);
-      return afterArgs(pre, {
-        kind: "ternary",
-        cond: condEnvSpread.cond,
-        then: condEnvSpread.whenTrue ? withEnv : without,
-        else_: condEnvSpread.whenTrue ? without : withEnv,
-        type: STRING,
-        loc,
-      }, loc);
-    }
-    return afterArgs(pre, execCall(hasEnv, envPairs), loc);
+    // A conditional env spread: ONE cond evaluation picks between two
+    // copies of the call — every other argument expression is shared
+    // between the arms and only the taken arm evaluates, so each still
+    // runs exactly once; the env pairs build only in their own arm (where
+    // the condition's narrowing holds). A later spread overrides an earlier
+    // one, and falls back to it where its condition fails.
+    const call = condEnvSpreads.reduce<IrExpr>((without, { cond, pairs, whenTrue }) => {
+      const withEnv = execCall(bool(true), pairs);
+      return { kind: "ternary", cond, then: whenTrue ? withEnv : without, else_: whenTrue ? without : withEnv, type: STRING, loc };
+    }, execCall(hasEnv, envPairs));
+    return afterArgs(pre, call, loc);
   }
 
 /** The RUNTIME half of the exec-options story: a non-literal options

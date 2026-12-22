@@ -2,7 +2,7 @@
  * file mode and an exit code, with errors.js's "Received" rendering. */
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
-import { droppableStatic } from "../exprs/operands.js";
+import { holdOperands } from "../exprs/operand-hold.js";
 
 /** The validated size: Node's validateNumber(size, "size", 0, kMaxLength)
  * range clause — NaN fails it too — throwing ERR_OUT_OF_RANGE with the
@@ -144,20 +144,18 @@ export function checkedFileMode(L: Lowerer, mode: IrExpr, loc: SrcLoc, name = "m
 
 /** An fs.promises call's mode: Node validates inside the async function,
  * so an invalid mode REJECTS the returned promise with the same
- * ERR_OUT_OF_RANGE RangeError rather than throwing. `build` makes the
- * call from the (bound) mode; the result is
- * `msg === "" ? build(m) : Promise.reject(RangeError(msg))`. */
-export function fspCheckedFileMode(L: Lowerer, mode: IrExpr, loc: SrcLoc, name: string, build: (mode: IrExpr) => IrExpr): IrExpr {
-  const stmts: IrStmt[] = [];
-  const bind = (e: IrExpr, tag: string): IrExpr => {
-    if (droppableStatic(e)) return e;
-    const t = L.declareHiddenLocal(tag, e.type);
-    stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
-    return { kind: "varRef", localId: t.id, type: e.type, loc };
-  };
-  const m = bind(mode, "%fsp.mode");
-  const msg = bind({ kind: "call", callee: fileModeMessage(L, name, loc), args: [m], type: STRING, loc }, "%fsp.modeMsg");
-  const ok = build(m);
+ * ERR_OUT_OF_RANGE RangeError rather than throwing. `args` are the call's
+ * operands before the mode: they evaluate first, then the mode, and only
+ * then is it validated (holdOperands). `build` makes the call from those
+ * values; the result is
+ * `msg === "" ? build(args, m) : Promise.reject(RangeError(msg))`. */
+export function fspCheckedFileMode(L: Lowerer, args: readonly IrExpr[], mode: IrExpr, loc: SrcLoc, name: string, build: (args: IrExpr[], mode: IrExpr) => IrExpr): IrExpr {
+  const { stmts, values } = holdOperands(L, [...args, mode], "%fsp.arg", loc);
+  const m = values.pop()!;
+  const t = L.declareHiddenLocal("%fsp.modeMsg", STRING);
+  stmts.push({ kind: "varDecl", localId: t.id, init: { kind: "call", callee: fileModeMessage(L, name, loc), args: [m], type: STRING, loc }, loc });
+  const msg: IrExpr = { kind: "varRef", localId: t.id, type: STRING, loc };
+  const ok = build(values, m);
   const err: IrExpr = {
     kind: "libCall",
     fn: "error.newCoded",

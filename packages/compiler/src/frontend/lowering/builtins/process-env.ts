@@ -1,6 +1,7 @@
 /* `process.env`: its reads, value types and snapshots. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { locOf } from "../../program.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
 
@@ -30,6 +31,34 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
     return { kind: "libCall", fn: "process.envGet", args: [key], type: L.envValueType(), loc };
   }
 
+const ENV_SNAPSHOT = "%env.snapshot.";
+
+/** Is `e` process.env as a value: the copy envSnapshotHelper takes where
+   * `e` is evaluated? */
+  export const isEnvSnapshot = (e: IrExpr): boolean => e.kind === "call" && e.callee.startsWith(ENV_SNAPSHOT);
+
+/** Is `node` a call that can only answer process.env: of a function the
+   * program declares, each of whose `return`s names it? */
+  export function callsForProcessEnv(L: Lowerer, node: ts.Expression): boolean {
+    while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node)) node = node.expression;
+    if (!ts.isCallExpression(node) || !ts.isIdentifier(node.expression)) return false;
+    const sym = L.resolveValueSymbol(node.expression);
+    const decls = sym ? L.checker.declarationsOf(sym) : [];
+    const decl = decls.length === 1 ? decls[0]! : null;
+    if (!sym || decl === null || !bindingNeverReassigned(L, sym, decl)) return false;
+    const fn = ts.isVariableDeclaration(decl) ? decl.initializer : decl;
+    if (fn === undefined || !(ts.isFunctionDeclaration(fn) || ts.isFunctionExpression(fn) || ts.isArrowFunction(fn)) || fn.body === undefined) return false;
+    if (fn.asteriskToken !== undefined || fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return false;
+    if (!ts.isBlock(fn.body)) return isProcessEnv(L, fn.body);
+    const answers: (ts.Expression | undefined)[] = [];
+    const visit = (n: ts.Node): void => {
+      if (ts.isReturnStatement(n)) answers.push(n.expression);
+      else if (!ts.isFunctionLike(n)) ts.forEachChild(n, visit);
+    };
+    ts.forEachChild(fn.body, visit);
+    return answers.length > 0 && answers.every((a) => a !== undefined && isProcessEnv(L, a));
+  }
+
 /** The interned `%env.snapshot` helper behind `process.env` as a VALUE: a
    * fresh `{ [k: string]: string | undefined }` record built over environ —
    * envPairs hands the [k0, v0, k1, v1, ...] strings in environ order and
@@ -49,7 +78,7 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
     const key = `env.snapshot:${shapeId}`;
     const existing = L.widthHelpers.get(key);
     if (existing) return existing;
-    const name = `%env.snapshot.${L.widthHelpers.size}`;
+    const name = `${ENV_SNAPSHOT}${L.widthHelpers.size}`;
     L.widthHelpers.set(key, name);
     const recT: IrType = { kind: "record", shapeId };
     const pairsT = arrayOf(STRING);

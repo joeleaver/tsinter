@@ -49,21 +49,24 @@ import { superBaseOf } from "./hierarchy.js";
         });
         body.push(...L.lowerDerivedCtorBody(info, thisLocal, forward));
       } else if (info.ctor) {
-        // The default-param prologue runs FIRST — before field initializers
-        // and (in a derived class) before super(): JS evaluates parameter
-        // defaults on entry, ahead of everything the body does.
+        // The prologue: parameter defaults and destructured parameters.
         const declared = L.declareParams(info.ctor.parameters, info.ctorParams);
         params.push(...declared.params);
-        body.push(...declared.prologue);
         if (!ctorBase) {
-          // Node's base-class order: field initializers run at the start
-          // of construction, the parameter-property assignments open the
-          // constructor body (probed — a field initializer reading a
-          // parameter property sees undefined).
-          body.push(...instanceInitStmts(L, info, thisLocal, body));
+          // Node's base-class order: the instance gets its fields before
+          // the constructor is entered, so before its prologue; the
+          // parameter-property assignments open the constructor body (a
+          // field initializer reading a parameter property sees undefined).
+          const fields = L.fieldInitStmts(info, thisLocal);
+          const paramProps = paramPropInitStmts(L, info, thisLocal);
+          body.push(...fields, ...declared.prologue, ...paramProps);
+          L.ctorInits.set(className, { thisId: thisLocal.id, after: null, inits: [...fields, ...paramProps] });
           if (info.ctor.body) body.push(...L.lowerStmts(info.ctor.body.statements));
-        } else if (info.ctor.body) {
-          body.push(...L.lowerDerivedCtorBody(info, thisLocal));
+        } else {
+          // A derived class's instance exists only once super() returns:
+          // the prologue first, the fields after super().
+          body.push(...declared.prologue);
+          if (info.ctor.body) body.push(...L.lowerDerivedCtorBody(info, thisLocal));
         }
       } else {
         if (ctorBase) {
