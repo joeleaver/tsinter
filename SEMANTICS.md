@@ -15667,10 +15667,12 @@ differs from Node:
   the type parameters are dynamic. An ordinary parameter (`k: number`), an
   ordinary result, and a read a constraint types (`x.n` with `T extends {
   n: number }`) keep their types, so a value of another type passed through
-  the `any` is the checked exit's TypeError (`expected number, got
-  string`); Node hands it on. Any function in an `any` slot does this. It
-  shows in a call the program guards (`if (o.a) o.a(1, "s")` with a second
-  parameter `k: number`): before GH #870 `o.a` was undefined there.
+  the `any` stops by name (SC1100, such as `expected number at $[1], got
+  string`), and no `catch` sees it; Node hands it on. A function that is not generic stops the same way, with
+  the same words. **A program that matched Node before GH #870 can stop
+  here:** in `if (o.a) o.a(1, "s")`, with a second parameter `k: number`,
+  `o.a` was undefined, so the call was skipped and a program that didn't
+  show its result printed what Node prints.
 - **(d) Two typed slots at different type arguments**, in a program with
   no `any` slot holding the function, are two instances and compare
   unequal (GH #924).

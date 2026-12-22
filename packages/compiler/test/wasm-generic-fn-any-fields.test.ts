@@ -475,6 +475,12 @@ console.log(o.a.name, o.a === mk); o.a(5).then((q: any) => { console.log(q.v); }
   { id: "GAF-114 a constrained read of another type", fence: { text: /expected number, got string/, stdout: "3\n" }, src: `function n<T extends { n: number }>(x: T): number { return x.n; }
 const o: { a: any } = { a: n };
 console.log(o.a({ n: 3 })); console.log(o.a({ n: "s" }));` },
+  { id: "GAF-162 a guarded call with a wrongly typed argument, which matched Node while the function was missing", fence: { text: /expected number at \$\[1\], got string \[SC1100\]/, stdout: "1\n" }, src: `function f<T>(x: T, k: number): T { return x; }
+const o: { a: any } = { a: f }; console.log(1);
+if (o.a) o.a(1, "s");` },
+  { id: "GAF-163 the same call of a function that is not generic stops with the same words, as it did before", fence: { text: /expected number at \$\[1\], got string \[SC1100\]/, stdout: "1\n" }, src: `function f(x: any, k: number): any { return x; }
+const o: { a: any } = { a: f }; console.log(1);
+if (o.a) o.a(1, "s");` },
 ];
 
 const REFUSED: Row[] = [
