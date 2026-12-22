@@ -89,7 +89,6 @@ export const LIB_FN_SIGS_OBJECTS = {
   "process.envSet": { argTypes: [STRING, STRING], result: VOID },
   "process.envUnset": { argTypes: [STRING], result: VOID },
   "process.envPairs": { argTypes: [], result: arrayOf(STRING) },
-  "process.envName": { argTypes: [STRING], result: STRING },
   "process.exit": { argTypes: [F64], result: VOID },
   "process.cwd": { argTypes: [], result: STRING },
   "process.pid": { argTypes: [], result: F64 },

@@ -35,7 +35,6 @@ import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
 import { lowerProtoIn } from "../proto-literal/reads.js";
-import { envNameOf } from "../builtins/process-env.js";
 
 /** `"key" in v` — the key-presence test. Three lowered receivers:
    * process.env (getenv(3) presence — Node-exact, an empty value still
@@ -526,7 +525,7 @@ import { envNameOf } from "../builtins/process-env.js";
     // its text naming the key — tested at the call, through a cold helper,
     // so the presence helper itself never throws (a throwing helper costs
     // every call site its pending-exception check).
-    const keyIr = envNameOf(L, expr.right, undefinedAsText(L.lowerExprExpecting(expr.left, STRING), loc));
+    const keyIr = undefinedAsText(L.lowerExprExpecting(expr.left, STRING), loc);
     const recv = L.lowerExprExpecting(expr.right, recvT);
     const hkey = `haskey:${recvT.shapeId}`;
     let helper = L.widthHelpers.get(hkey);

@@ -1,6 +1,5 @@
 /* Own-key tests: hasOwnProperty and Object.hasOwn on records, arrays and
  * classes, and the record presence helpers behind them. */
-import { envNameOf } from "../builtins/process-env.js";
 import { extrasHasOwn } from "../array-extras/table.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -88,7 +87,7 @@ import { v8Callee } from "./call-printer.js";
         loc,
       });
     }
-    const result: IrExpr = { kind: "call", callee: helper, args: [receiver, envNameOf(L, access.expression, key)], type: BOOL, loc };
+    const result: IrExpr = { kind: "call", callee: helper, args: [receiver, key], type: BOOL, loc };
     return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
   }
 
@@ -364,6 +363,6 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
     // Index-signature shapes (Step 2B): own membership is the declared
     // names plus the overflow keys (stdlib-members/object-statics.ts).
     const helper = shape.indexValue ? recordHasOwnIndexHelper(L, receiver.type.shapeId, loc) : recordHasOwnHelper(L, receiver.type.shapeId, loc);
-    return { kind: "call", callee: helper, args: [receiver, envNameOf(L, recvNode, key)], type: BOOL, loc };
+    return { kind: "call", callee: helper, args: [receiver, key], type: BOOL, loc };
   
 }

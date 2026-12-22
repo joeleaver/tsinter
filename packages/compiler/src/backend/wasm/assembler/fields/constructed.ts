@@ -180,10 +180,6 @@ export class AssemblerConstructed {
    * drain and `_status` consult the held code only then, so a program
    * that never writes it emits exactly what it did before. */
   readonly usesExitCode!: boolean;
-  /** Does the program write process.env (process.envSet / envUnset
-   * reached)? Static, for the same reason: only then does an environment
-   * lookup convert its name. */
-  readonly envWritten!: boolean;
   /** Same reasoning, for `process.onUnhandledRejection` — see
    * unhandledRejectionReachable's own comment. */
   readonly needsUnhandledRejectionDispatch!: boolean;

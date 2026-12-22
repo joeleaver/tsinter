@@ -1,7 +1,9 @@
-/* GH #867: an environment variable's name and value go through UTF-8, as
- * Node stores them, so a lone surrogate is U+FFFD. The assignment
- * expression keeps the value it was given. JSON.stringify prints a
- * surrogate left alone as "\udxxx", so the two spellings differ here.
+/* GH #867: an environment variable's value goes through UTF-8, as Node
+ * stores it, so a lone surrogate is U+FFFD. The assignment expression keeps
+ * the value it was given. JSON.stringify prints a surrogate left alone as
+ * "\udxxx", so the two spellings differ here. Names are kept as written: the
+ * "same-name" rows hold every lookup by the name the program wrote, on
+ * process.env and on the snapshot record it is as a value.
  * Both WasmGC lanes; every answer is Node's. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
@@ -41,20 +43,45 @@ console.log(j(process.env.ESA), j(process.env.ESJ), j(process.env.ESD));
 console.log(j({ ...process.env }["ESX"]));`,
   },
   {
-    id: "names",
+    id: "same-name-through-process-env",
     src: String.raw`export {};
 const j = (s: unknown): string => JSON.stringify(s) ?? "undefined";
-const mine = (): string => j(Object.keys(process.env).filter((k) => k.startsWith("ESK_")));
 const k: string = "ESK_\ud800";
-process.env[k] = "v1";
-console.log(mine(), j(process.env[k]), j(process.env["ESK_\ufffd"]), j(process.env["ESK_\udc00"]), j(process.env?.[k]));
-console.log(k in process.env, "ESK_\ud800" in process.env, "ESK_\ufffd" in process.env, "ESK_\udc00" in process.env);
-console.log(Object.hasOwn(process.env, k), process.env.hasOwnProperty(k), Object.prototype.hasOwnProperty.call(process.env, k));
-process.env["ESK_\udc00"] = "v2"; console.log(mine(), j(process.env[k]));
-console.log(delete process.env["ESK_\udfff"], mine(), k in process.env);
-process.env["ESK_\ud800"] ??= "v3"; process.env[k] += "+"; console.log(mine(), j(process.env[k]));
-delete process.env[k]; console.log(mine());
-process.env["ESK_\ud83d\ude00"] = "pair"; console.log(mine(), j(process.env["ESK_\ud83d\ude00"]));`,
+process.env[k] = "v\ud800";
+console.log(j(process.env[k]), j(process.env["ESK_\ud800"]), j(process.env?.[k]));
+console.log(k in process.env, "ESK_\ud800" in process.env, Object.hasOwn(process.env, k), process.env.hasOwnProperty(k), Object.prototype.hasOwnProperty.call(process.env, k));
+process.env[k] += "+"; process.env["ESK_\ud800"] ??= "no"; console.log(j(process.env[k]));
+console.log(delete process.env[k], j(process.env[k]), k in process.env, Object.hasOwn(process.env, k));`,
+  },
+  {
+    id: "same-name-through-a-parameter",
+    src: String.raw`export {};
+const j = (s: unknown): string => JSON.stringify(s) ?? "undefined";
+const k: string = "ESP_\ud800";
+process.env[k] = "v\ud800";
+function f(e: typeof process.env): void { console.log(j(e[k]), k in e, Object.hasOwn(e, k), e.hasOwnProperty(k)); }
+function d(e: typeof process.env = process.env): void { console.log(j(e[k]), k in e, Object.hasOwn(e, k), e.hasOwnProperty(k)); }
+f(process.env); d();`,
+  },
+  {
+    id: "same-name-through-a-const-or-field",
+    src: String.raw`export {};
+const j = (s: unknown): string => JSON.stringify(s) ?? "undefined";
+const k: string = "ESF_\ud800";
+process.env[k] = "v\ud800";
+const e = process.env;
+console.log(j(e[k]), k in e, Object.hasOwn(e, k), e.hasOwnProperty(k));
+class C { env = process.env; get(): string | undefined { return this.env[k]; } has(): boolean { return k in this.env && Object.hasOwn(this.env, k) && this.env.hasOwnProperty(k); } }
+const c = new C(); console.log(j(c.get()), c.has());`,
+  },
+  {
+    id: "same-name-through-a-pattern-or-cast",
+    src: String.raw`export {};
+const j = (s: unknown): string => JSON.stringify(s) ?? "undefined";
+const k: string = "ESH_\ud800";
+process.env[k] = "v\ud800";
+const { ["ESH_\ud800"]: x } = process.env; console.log(j(x));
+console.log(j((process.env as Record<string, string | undefined>)[k]), k in (process.env as Record<string, string | undefined>), Object.hasOwn(process.env as Record<string, string | undefined>, k));`,
   },
 ];
 

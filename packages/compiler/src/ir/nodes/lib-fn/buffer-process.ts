@@ -167,10 +167,6 @@ export type IrLibFnBufferProcess =
    * into a fresh `{ [k: string]: string | undefined }` record). Fresh +1
    * array; never throws. */
   | "process.envPairs"
-  /** (name) → the name as the environment holds it (through UTF-8, GH
-   * #867), for a key asked of the snapshot record. Kept only in a module
-   * that writes the environment (dropUnwrittenEnvNames). */
-  | "process.envName"
   | "process.exit"
   | "process.cwd"
   /** getpid(2) / getuid(2): zero args → f64. POSIX-only target, so both

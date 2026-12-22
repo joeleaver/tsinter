@@ -191,11 +191,6 @@ export const libCallDateBuffersProcessPart = {
           code.call(this.proc.envUnset());
           return;
         }
-        if (e.fn === "process.envName") {
-          this.walkExpr(e.args[0]!);
-          code.call(this.strs.toWellFormed());
-          return;
-        }
         if (e.fn === "process.envPairs") {
           code.call(this.proc.envPairs());
           return;

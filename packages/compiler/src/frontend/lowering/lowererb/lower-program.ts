@@ -3,7 +3,6 @@
  * counts skipped declarations.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
-import { dropUnwrittenEnvNames } from "../builtins/process-env.js";
 import { settleOtherKeys } from "../exprs/other-key.js";
 import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
@@ -222,9 +221,6 @@ export const lwLowerProgramPart = {
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     normalizeUnitSeqs(functions);
-    // GH #867: names asked of process.env's snapshot convert only where
-    // the module writes the environment.
-    dropUnwrittenEnvNames(functions);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no
