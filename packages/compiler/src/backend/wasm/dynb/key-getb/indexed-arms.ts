@@ -1,6 +1,7 @@
 /* %w.dyn.keyGet's indexed arms: ARR, BYTES and STR, in that order
  * (dynb/key-get.ts runs them after the OBJ arm). */
 import { emitFlatCast } from "../../stringsb/flat.js";
+import { bytesMember } from "../bytes-members.js";
 import { DK, DYN_REF, BYTES_PAYLOAD_IS_BUFFER } from "../layout.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { KeyGetFrame } from "./frame.js";
@@ -55,7 +56,8 @@ export function emitArrArm(this: DynBuilder, f: KeyGetFrame): void {
   });
 }
 
-/** The BYTES arm: `constructor`, `length` / `byteLength`, and an in-range index. */
+/** The BYTES arm: `constructor`, `length` / `byteLength`, an index, and the
+ * inherited members (bytes-members.ts). */
 export function emitBytesArm(this: DynBuilder, f: KeyGetFrame): void {
   const { c, K, IDX } = f;
   // BYTES: the ARR arm with the element source swapped. "length"
@@ -120,8 +122,12 @@ export function emitBytesArm(this: DynBuilder, f: KeyGetFrame): void {
     });
     c.return_();
     c.end();
-    c.end();
     c.globalGet(this.undefinedGlobal());
+    c.return_();
+    c.end();
+    c.localGet(0);
+    c.localGet(1);
+    c.call(bytesMember(this));
   });
 }
 

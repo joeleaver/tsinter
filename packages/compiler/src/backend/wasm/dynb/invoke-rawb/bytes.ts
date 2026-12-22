@@ -1,13 +1,14 @@
 /* invokeRaw's BYTES and HANDLE arms (dynb/invoke-raw.ts runs them after num.ts). */
 import type { Code } from "../../code.js";
 import { DK, BYTES_PAYLOAD_IS_BUFFER } from "../layout.js";
+import { bufferToJson, pushIsBuffer } from "../bytes-members.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame } from "./frame.js";
 
-/** BYTES (slice / at, sort, constructor), a node:net HANDLE's members, and the
+/** BYTES (slice / at, valueOf, toJSON, sort, constructor), a node:net HANDLE's members, and the
  * unmodeled-kind fences. */
 export function emitBytesAndHandleArms(this: DynBuilder, f: InvokeFrame): void {
-  const { method, dynT, c, K, N, I, E, F0, F1, J, B, bailIfPending } = f;
+  const { method, dynT, c, K, N, I, E, F0, F1, J, B, bailIfPending, throwNotFn } = f;
   // BYTES, HANDLE and JSVAL boxes are UNCONSTRUCTIBLE on this tier
   // (their producers are libCalls the backend refuses), so their
   // arms cannot be reached — and a trap says so, where the
@@ -146,6 +147,19 @@ export function emitBytesAndHandleArms(this: DynBuilder, f: InvokeFrame): void {
       c.i32Add();
       c.localGet(B);
       c.arrayCopy(bufT, bufT);
+      c.end();
+    });
+  }
+  if (method === "valueOf") this.arm(c, K, [DK.BYTES], () => c.localGet(0));
+  if (method === "toJSON") {
+    // Buffer.prototype.toJSON; no other byte array has one.
+    this.arm(c, K, [DK.BYTES], () => {
+      pushIsBuffer(this, c, 0);
+      c.ifResult(this.dynRef());
+      c.localGet(0);
+      c.call(bufferToJson(this));
+      c.else_();
+      throwNotFn();
       c.end();
     });
   }

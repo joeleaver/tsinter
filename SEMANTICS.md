@@ -1002,10 +1002,40 @@ divergence for an inherited member read as a value (`o.toString` is
 TypeScript-only. The rule is the READ's: a TypeScript record handed to a
 JavaScript function and read there by key answers own members only too
 (`pick({ x: 1 }, "toString")` is `undefined`), while the same read in a
-TypeScript source meets U1a's fence. A `--dynamic` program with a JavaScript
+TypeScript source meets U1a's fence. (Byte arrays stop in both languages:
+the GH #893 amendment below.) A `--dynamic` program with a JavaScript
 source keeps the checked-dynamic world whole (S014's U1b amendment). (Parity
 with the JS lane: the rows that pin it — the wasm emitter's S015 row,
 `wasm-dynsmalls-u5` R85 — answer as before.)
+
+**Amendment (GH #893, wasm and wasm-native, TypeScript and JavaScript
+sources): a byte array's inherited members no longer read `undefined`.** A
+read of a member a dynamic Uint8Array, Buffer or DataView inherits, by dot,
+literal key or run-time key, used to answer `undefined` (Object.prototype's
+members stopped by name in a TypeScript source, and read `undefined` in a
+JavaScript one). Now:
+- A method reads as Node's function: `typeof`, `name`, `length`, one function
+  per method (`a.slice === b.slice`, and a Buffer's own `slice` is another
+  function than a Uint8Array's). Its string is Node's native-code text, or
+  stops by name for Buffer's methods, which are JavaScript in Node (S019).
+- A call does what the runtime has for that receiver (`valueOf`, a Buffer's
+  `toJSON`; `slice` and `at` in a module that uses node:net, S087 (i)) and
+  otherwise stops by name when it runs, as the dotted call does. So does a
+  call on another receiver, where Node may answer or throw its TypeError.
+- `BYTES_PER_ELEMENT` answers 1 (`undefined` on a DataView, as in Node);
+  `byteOffset`, and a Buffer's `offset`, answer the offset (0 for a Buffer
+  Node would pool, S035). `buffer`, `parent` and `__proto__` stop by name:
+  `'TypedArray.prototype.buffer' on a typed array held in a dynamic value is
+  not supported yet`.
+- A name Node does not have, and an index out of range, read `undefined`.
+
+The other typed arrays read their members the same way (S043's unit I
+amendment). `constructor` keeps its own answers (S043 and U1a's fence; U1b's
+`undefined` for a keyed read in a JavaScript source), as does a Buffer that
+lost its mark on the way (S037), whose Buffer.prototype-only members read
+`undefined` like a Uint8Array's. A dynamic function's `caller` and
+`arguments` stop by name under a key too, as their dot form does.
+**Tested by:** `packages/compiler/test/wasm-gh893-bytes-keyed-members.test.ts`.
 
 **Amendment (GH #134, wasm and wasm-native, TypeScript and JavaScript
 sources): a dynamic object's conversions call its own `toString` and
@@ -4549,7 +4579,8 @@ dynamic value now answers the same way; a Buffer's reads as Uint8Array's
 (`name` "Uint8Array", the same box), S037's rendering of a Buffer that
 crossed into a dynamic value.
 Refused by name, catchable, where Node answers: JSON.stringify, method
-calls and TypedArray.prototype functions read as values, member writes,
+calls (`valueOf` answers since GH #893, whose S015 amendment also makes
+TypedArray.prototype functions read as values), member writes,
 spread, Object.assign from one, key walks, `Object.hasOwn`, iteration
 and inspect; refused by name UNCAUGHT (the sites cannot throw
 catchably): `String(u)`, template conversion, arithmetic and deep
@@ -8545,7 +8576,7 @@ On the wasm lane `net.Server` and `net.Socket` are built in the module, transcri
 - **(f) The checked-dynamic handle's unmodelled surface is a named Error.** A Socket or Server reached through a dynamic value supports the members this unit models (`on`, `once`, `addListener`, `write`, `end`, `setNoDelay`, `destroy`, `destroySoon`, `pause`, `resume`; `destroyed`, `writable`, `readable`, `bytesWritten`, `remoteAddress`; the server's `on`, `once` and `close`); any other property read, method or event name, `destroy(err)`, `in` and `Object.hasOwn` on one, `Object.assign` onto or from one, its keys, values and entries, inspecting one, `JSON.stringify` of one and `structuredClone` of one throw a catchable Error naming the construct ("… on a net handle is not supported yet"), where Node answers. The fence covers unmodelled ARGUMENTS to modelled members as well: `write` and `end` with an encoding Buffer knows other than `utf8` (or any non-string, non-primitive encoding) are the same named fence, which since GH #86 ends the program (S122). An encoding Node itself rejects — a string Buffer does not know, a truthy number or boolean — throws Node's own catchable `ERR_UNKNOWN_ENCODING` TypeError ("Unknown encoding: <name>"), and a falsy one (`""`, `0`, `false`) is the default utf8, as in Node (GH #86 review). Every other operation on one (`typeof`, `String()`, a template, truthiness, `===`, `includes` / `indexOf`, `instanceof Error`, `Array.isArray`, a sort or join) answers as Node does.
 - **(g) `close(cb)` on a checked-dynamic server that is not listening is a named Error,** where Node hands `cb` an `ERR_SERVER_NOT_RUNNING` error on the `'close'` tick. The statically typed `close(cb)` (whose callback takes no argument) is Node-exact.
 - **(h) A connect error or listen error the host cannot name is EIO.** An error the host's Node raises without a negative `errno` reaches the module as `EIO` (-5); Node would surface its own error unchanged. Not observed with real sockets on this host.
-- **(i) A checked-dynamic Buffer's `slice` and `at` exist only in modules that use node:net.** The two members are built where a net module needs them (a `'data'` chunk reached through a dynamic value); the same call in a module without node:net is the trap it was before this unit (exit 1, empty stderr), so one program's dynamic `buf.slice()` / `buf.at()` works or traps depending on whether node:net is reachable (board #215). (`slice` of a Buffer that crossed the generic path copies: S037's INC-29 U1 amendment.)
+- **(i) A checked-dynamic Buffer's `slice` and `at` exist only in modules that use node:net.** The two members are built where a net module needs them (a `'data'` chunk reached through a dynamic value); the same call in a module without node:net is the trap it was before this unit (exit 1, empty stderr), so one program's dynamic `buf.slice()` / `buf.at()` works or traps depending on whether node:net is reachable (board #215). Read as values (`buf.slice`, `buf[k]`) they are functions in every module, whose call stops by name outside such a module (S015's GH #893 amendment). (`slice` of a Buffer that crossed the generic path copies: S037's INC-29 U1 amendment.)
 - **(j) Only the shutdown completes in the pending pass; the claim is Linux's.** libuv completes three things through its pending queue that lib/net.js can reach: a shutdown with an empty write queue (modelled: 'finish' lands in the pending pass after the poll, as in Node), a connect the kernel refuses at once (uv__tcp_connect keeps the ECONNREFUSED as a delayed error and feeds the handle), and a write uv_write2 finishes synchronously after a partial try-write (uv__write_req_finish feeds the handle). The last two are not modelled: this tier delivers them as a poll-phase CONNECT or WRITE_DONE event, so on a host whose kernel refuses a loopback connect immediately, or after such a write, an immediate or a poll-phase event of the same iteration lands on the other side of the callback from where Node puts it. On Linux a non-blocking connect answers EINPROGRESS (measured on this host, loopback included), so the first path is never taken; the second needs a partial try-write followed by an immediate full write of the rest, a race the harness does not pin.
 
 **Scope:** the wasm lane, under a host built on Node's `net` (the differential harness).

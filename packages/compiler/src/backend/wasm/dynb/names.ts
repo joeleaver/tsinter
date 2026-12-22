@@ -45,13 +45,6 @@ export const TYPED_IN_NAMES: ReadonlySet<string> = new Set([
   "some", "sort", "subarray", "toReversed", "toSorted", "with", "toLocaleString", "toString", "BYTES_PER_ELEMENT",
 ]);
 
-export const TYPED_PROTO_FNS = [
-  "at", "copyWithin", "entries", "every", "fill", "filter", "find", "findIndex", "findLast", "findLastIndex",
-  "forEach", "includes", "indexOf", "join", "keys", "lastIndexOf", "map", "reduce", "reduceRight", "reverse",
-  "set", "slice", "some", "sort", "subarray", "toLocaleString", "toReversed", "toSorted", "toString", "values",
-  "with", "buffer", "byteOffset", "hasOwnProperty", "valueOf", "propertyIsEnumerable", "isPrototypeOf",
-];
-
 /** The RegExp.prototype members (functions and accessors) that a read
  * either answers (the accessors below) or fences by name. */
 export const REGEX_ACCESSORS = new Map<string, string | null>([

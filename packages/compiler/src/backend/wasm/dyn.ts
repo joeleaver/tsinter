@@ -219,6 +219,11 @@ export class DynBuilder {
    * a FUNC receiver against them). */
   readonly promiseMethodGlobals = new Map<string, number>();
 
+  /** Whether this module builds a byte array's box, and the functions
+   * whose real bodies wait for that (bytes-members.ts). */
+  bytesBoxed = false;
+  readonly bytesPending: (() => void)[] = [];
+
   holeG: number | null = null;
 
   /* ── unit A2: island accessors, prototype links, template strings ─────
