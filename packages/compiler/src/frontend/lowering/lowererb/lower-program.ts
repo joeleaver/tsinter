@@ -8,8 +8,7 @@ import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
-import { ownComparisons } from "../assert/compare-owner.js";
-import { settleMemberOrders } from "../assert/member-order.js";
+import { exactGetterPass } from "../assert/exact-getters.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
@@ -220,13 +219,15 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
-    // GH #884: deep comparisons that run getters, once every record literal
-    // and every comparison of the program is there.
+    // GH #884: deep comparisons run getters as Node's do. After every
+    // judgement of the program (S125's above all): what this adds is the
+    // comparison's own doing, not something the program does.
     {
       const liftedBefore = this.liftedFns.length;
-      ownComparisons(this, functions);
+      exactGetterPass(this, functions);
+      const added = this.liftedFns.slice(liftedBefore);
+      dualMemberPass(this, added, this.typeCtx.dualMembers?.any === true);
       functions.push(...this.liftedFns.slice(liftedBefore));
-      settleMemberOrders(this, functions);
     }
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.

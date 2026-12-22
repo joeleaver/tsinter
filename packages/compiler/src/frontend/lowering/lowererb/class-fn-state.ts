@@ -117,9 +117,9 @@ export class LowererClassFnState extends LowererModuleState {
    * in the order JavaScript creates them, null where the literal's spelling
    * doesn't say (spelledKeys). */
   readonly writtenRecords = new WeakMap<IrExpr, readonly string[] | null>();
-  /** What a deep comparison or an inspection reads for one member of a
-   * record that can run getters → that member (assert/member-order.ts). */
-  readonly memberReads = new WeakMap<IrStmt, string>();
+  /** The statement of a deep-equality helper that compares one member of a
+   * record → that member (assert/exact-getters.ts moves them). */
+  readonly deqMemberReads = new WeakMap<IrStmt, string>();
   /** GH #307: an object rest of a RECORD whose IR shows no whole-value use of
    * its source (class-rest.ts noteRecordRest) → that record's type. */
   readonly recordRests = new WeakMap<object, IrType>();

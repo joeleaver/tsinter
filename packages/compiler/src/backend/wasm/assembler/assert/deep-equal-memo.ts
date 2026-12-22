@@ -219,7 +219,7 @@ export const assertDeepEqualMemoPart = {
     const APRESENT = 3;
     const BPRESENT = 4;
 
-    if (this.comparesOwned) this.unguardedEnter(c, A, B, I, APRESENT);
+    if (this.comparesOwned) this.unguardedEnter(c, A, B, I, APRESENT, BPRESENT);
 
     // depth 1 (Node: memos === undefined) — record the top pair, WALK
     // unconditionally.

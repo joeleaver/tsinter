@@ -129,8 +129,8 @@ export type IrLibFnAssertInspect =
    * detectCycles call; wasm backend compare-owner.ts). compareOpen(first) sets
    * the open comparison's memo aside, starts an empty one, and is true for a
    * first walk while the process still has detectCycles' one retry: it runs
-   * without the memo, and compareOverflowed is true once it went as deep as
-   * Node's stack. compareRetry spends the retry and starts the memo empty.
+   * without the memo, and compareOverflowed is true once it stopped where
+   * Node's would overflow the stack. compareRetry spends the retry and starts the memo empty.
    * compareClose puts the memo set aside back, however the walk ended. */
   | "assert.compareOpen"
   | "assert.compareOverflowed"

@@ -4,13 +4,14 @@
  * `getters: true` (assertion_error.js inspectValue) to build a message,
  * which runs every getter once more per inspected operand. The message
  * here is the header only (SEMANTICS.md S054), so the runs are all that
- * is carried over. Types that reach no accessor are left untouched. */
+ * is carried over. Types that reach no accessor are left untouched.
+ * assert/exact-getters.ts puts these helpers into the program. */
 import {
   BOOL, F64, VOID, accessorSlotProp, isUnitType, shapeHasAccessorSlots, typeKey,
   type IrExpr, type IrStmt, type IrType, type SrcLoc,
 } from "../../../ir/nodes.js";
 import { accessorMemberOrder } from "../accessor-members.js";
-import { memberRead } from "./member-order.js";
+import type { KeyOrders } from "./member-order.js";
 import { typeReachesItself } from "../inspect/render-expr.js";
 import type { Lowerer } from "../lowerer.js";
 
@@ -18,7 +19,7 @@ import type { Lowerer } from "../lowerer.js";
 const INSPECT_DEPTH = 1000;
 
 /** The types a comparison of `t` reads out of a value. */
-function constituents(L: Lowerer, t: IrType): IrType[] {
+export function constituents(L: Lowerer, t: IrType): IrType[] {
   switch (t.kind) {
     case "record":
       return L.shapes.get(t.shapeId)?.fields.map((f) => f.type) ?? [];
@@ -55,7 +56,7 @@ export function reachesAccessor(L: Lowerer, t: IrType, seen = new Set<string>())
 /** `%assert.getters.<n>(v, depth)`: runs the getters util.inspect runs
  * while printing `v`, in its order. A getter's throw is swallowed, as
  * inspect prints it instead of raising it. */
-function inspectRunsHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
+function inspectRunsHelper(L: Lowerer, orders: KeyOrders, t: IrType, loc: SrcLoc): string {
   const key = `assert.getters:${typeKey(t)}`;
   const existing = L.assertHelpers.get(key);
   if (existing) return existing;
@@ -73,7 +74,7 @@ function inspectRunsHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   /** Walk a child value one level down, if it can hold a getter. */
   const child = (ct: IrType, value: IrExpr, level: IrExpr = deeper): IrStmt[] =>
     reachesAccessor(L, ct)
-      ? [exprStmt({ kind: "call", callee: inspectRunsHelper(L, ct, loc), args: [value, level], type: VOID, loc })]
+      ? [exprStmt({ kind: "call", callee: inspectRunsHelper(L, orders, ct, loc), args: [value, level], type: VOID, loc })]
       : [];
   const locals = [
     { id: "v.0", name: "v", type: t, mutable: false },
@@ -101,24 +102,22 @@ function inspectRunsHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       const byName = new Map(shape.fields.map((f) => [f.name, f.type] as const));
       const get = (field: string, type: IrType): IrExpr => ({ kind: "recordGet", obj: v(), shapeId: t.shapeId, field, type, loc });
       const guarded = (stmts: IrStmt[]): IrStmt => ({ kind: "tryCatch", tryBody: stmts, catchBody: [], catchLocalId: null, finallyBody: null, loc });
-      const order = shapeHasAccessorSlots(shape) ? accessorMemberOrder(shape) : shape.declaredOrder ?? shape.fields.map((f) => f.name);
+      const order = orders.get(t.shapeId) ?? (shapeHasAccessorSlots(shape) ? accessorMemberOrder(shape) : shape.declaredOrder ?? shape.fields.map((f) => f.name));
       for (const member of order) {
-        const reads: IrStmt[] = [];
         const dataT = byName.get(member);
         const getT = byName.get(`%get:${member}`);
         if (dataT === undefined) {
           if (getT?.kind !== "func") continue;
           const call: IrExpr = { kind: "callValue", callee: get(`%get:${member}`, getT), args: [], type: getT.ret, loc };
           const walk = child(getT.ret, call);
-          reads.push(guarded(walk.length > 0 ? walk : [exprStmt(call)]));
+          body.push(guarded(walk.length > 0 ? walk : [exprStmt(call)]));
         } else if (getT !== undefined) {
           // A dual member: its field read runs the getter the value holds.
           const walk = child(dataT, get(member, dataT));
-          reads.push(guarded(walk.length > 0 ? walk : [exprStmt(get(member, dataT))]));
+          body.push(guarded(walk.length > 0 ? walk : [exprStmt(get(member, dataT))]));
         } else {
-          reads.push(...child(dataT, get(member, dataT)));
+          body.push(...child(dataT, get(member, dataT)));
         }
-        if (reads.length > 0) body.push(memberRead(L, member, reads, loc));
       }
       break;
     }
@@ -193,6 +192,7 @@ function inspectRunsHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
  * and nothing under a custom message. */
 export function reportingAssertHelper(
   L: Lowerer,
+  orders: KeyOrders,
   t: IrType,
   compare: string,
   negated: boolean,
@@ -221,7 +221,7 @@ export function reportingAssertHelper(
   const runs: IrStmt[] = inspected.flatMap((id): IrStmt[] => {
     const walk: IrStmt = {
       kind: "exprStmt",
-      expr: { kind: "call", callee: inspectRunsHelper(L, t, loc), args: [ref(id, t), { kind: "numLit", value: 0, type: F64, loc }], type: VOID, loc },
+      expr: { kind: "call", callee: inspectRunsHelper(L, orders, t, loc), args: [ref(id, t), { kind: "numLit", value: 0, type: F64, loc }], type: VOID, loc },
       loc,
     };
     if (!ownsPath) return [walk];

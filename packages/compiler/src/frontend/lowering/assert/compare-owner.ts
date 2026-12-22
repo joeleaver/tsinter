@@ -4,14 +4,13 @@
  * process that throws is run a second time: a getter's throw and the stack
  * overflow of two equal cycles alike. Getters show both. The state is the
  * wasm backend's (assembler/assert/compare-owner.ts); this wraps each
- * comparison in what sets it aside, retries, and puts it back. */
+ * comparison (assert/exact-getters.ts) in what sets it aside, retries, and
+ * puts it back. */
 import {
   BOOL, CAUGHT, VOID, typeKey,
-  type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc,
+  type IrExpr, type IrStmt, type IrType, type SrcLoc,
 } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
-import { eachNode } from "../thenables/settle-points.js";
-import { reachesCycle } from "./getter-runs.js";
 
 type StateFn = "assert.compareOpen" | "assert.compareOverflowed" | "assert.compareRetry" | "assert.compareClose";
 
@@ -105,7 +104,7 @@ export function owningCompareHelper(L: Lowerer, t: IrType, compare: string, loc:
  * and can be walked twice unseen. The memo gives the answer (SEMANTICS.md
  * S056); a first walk without it only finds out whether Node's overflows
  * and spends the retry. */
-function memoCompareHelper(L: Lowerer, t: IrType, compare: string, loc: SrcLoc): string {
+export function memoCompareHelper(L: Lowerer, t: IrType, compare: string, loc: SrcLoc): string {
   return compareHelper(L, "memo", t, compare, loc, ({ run, answer, state, open }) => {
     const act = (expr: IrExpr): IrStmt => ({ kind: "exprStmt", expr, loc });
     const spend: IrStmt = { kind: "if", cond: state("assert.compareOverflowed"), then: [act(state("assert.compareRetry"))], else_: null, loc };
@@ -118,21 +117,4 @@ function memoCompareHelper(L: Lowerer, t: IrType, compare: string, loc: SrcLoc):
       answer,
     ];
   });
-}
-
-/** In a program with an owning comparison, makes every other top-level
- * comparison that uses the memo own it too: it may run inside a getter, and
- * equal cycles there spend the process's retry as well. */
-export function ownComparisons(L: Lowerer, functions: readonly IrFunction[]): void {
-  if (!functions.some((f) => f.name.startsWith("%assert.compare."))) return;
-  const byName = new Map(functions.map((f) => [f.name, f]));
-  for (const f of functions) {
-    if (f.name.startsWith("%assert.deq.") || f.name.startsWith("%assert.compare.")) continue;
-    eachNode(f.body, (n) => {
-      const call = n as unknown as IrExpr;
-      if (call.kind !== "call" || !call.callee.startsWith("%assert.deq.")) return;
-      const t = byName.get(call.callee)!.params[0]!.type;
-      if (reachesCycle(L, t)) call.callee = memoCompareHelper(L, t, call.callee, call.loc);
-    });
-  }
 }

@@ -151,9 +151,6 @@ import type { Lowerer } from "../lowerer.js";
     return false;
   }
 
-  /** A property's field name: identifier/string-literal keys directly,
-   * foldable computed keys through literalComputedKey (the syntax pass
-   * fenced everything else). */
   /** The own keys an object literal creates, in creation order, or null when
    * its spelling doesn't say: a spread, a computed key, or a key V8 puts
    * elsewhere (an array index) or makes no key of (`__proto__`). */
@@ -168,6 +165,9 @@ import type { Lowerer } from "../lowerer.js";
     return [...keys];
   }
 
+  /** A property's field name: identifier/string-literal keys directly,
+   * foldable computed keys through literalComputedKey (the syntax pass
+   * fenced everything else). */
   export function propNameText(L: Lowerer, name: ts.PropertyName): string {
     if (ts.isComputedPropertyName(name)) {
       const k = literalComputedKey(L, name);

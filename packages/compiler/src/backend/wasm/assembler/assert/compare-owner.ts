@@ -11,12 +11,14 @@
  * The one thing Node keeps for the whole process is detectCycles' switch.
  * Until a comparison throws, comparisons run without a memo, so equal
  * cycles really overflow the stack. The first throw of any kind turns the
- * memo on for good and runs that comparison again. An overflow ends the
- * program here, so a walk without the memo keeps the pairs it has open and
- * stops where Node's could only overflow: at a pair already open
- * UNGUARDED_REPEATS times (few, so that a small cycle takes little stack),
- * or UNGUARDED_DEPTH pairs down. It stops by answering UNEQUAL, on which
- * every walker returns without another read.
+ * memo on for good and runs that comparison again. The memo can't stand in
+ * for that first walk: it answers a list against its own tail before it
+ * reads the rest of it. An overflow ends the program here, so a walk
+ * without the memo keeps the pairs it has open, and stops where Node's can
+ * only overflow: at a pair already open (the walk is where it was, so only
+ * a getter that changes its answer or throws could end it), or past
+ * UNGUARDED_DEPTH. It stops by answering UNEQUAL, on which every
+ * walker returns without another read.
  *
  * Used only by a module that compares a type with getters (comparesOwned);
  * in any other, only the rows of SEMANTICS.md S056 tell the memo from its
@@ -30,15 +32,16 @@ import { EQ_HEAP, EQ_REF } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
-/** Open container frames, over all comparisons in progress, at which a walk
- * without the memo counts as a stack overflow. Node 24 overflows between
- * about 1300 and 1800 of them, depending on the members beside the link. */
+/** Open container frames, over all comparisons in progress, from which on a
+ * walk without the memo stops at a value it already has open, on either
+ * side: values that hold themselves, or each other, and repeat no pair for
+ * long (two rings of 60 and 61, a list against its own tail). Node 24.18.1
+ * with its default stack (984 KB) overflows at about 600 to 1250 frames,
+ * by the shape of the values, or up to 4250 once its comparisons are
+ * optimized. This is more than the first, and half of what the wasm lane's
+ * stack holds. Values with nothing open twice are walked to their end, as
+ * the memo walks them. */
 const UNGUARDED_DEPTH = 1500;
-
-/** How often one pair may be open in a walk without the memo. Only a getter
- * that answers something else, or throws, ends such a walk before the stack
- * does: this many rounds are left for it to do so. */
-const UNGUARDED_REPEATS = 8;
 
 export const assertCompareOwnerPart = {
   /** `spent`: the process has used its one retry. `unguarded`: the open
@@ -57,9 +60,10 @@ export const assertCompareOwnerPart = {
   },
 
   /** deqEnter's (a, b) answer while the open comparison runs without the
-   * memo. The memo's pair arrays hold its open pairs; `i` and `repeats` are
-   * i32 locals the caller has not set yet. */
-  unguardedEnter(c: Code, a: number, b: number, i: number, repeats: number): void {
+   * memo. The memo's pair arrays hold its open pairs; `i`, `open` (the
+   * pair is) and `known` (one of its values is) are i32 locals the caller
+   * has not set yet. */
+  unguardedEnter(c: Code, a: number, b: number, i: number, open: number, known: number): void {
     const arrT = this.deqArrType();
     const [as, bs, len] = [this.deqSideGlobal("deqAG"), this.deqSideGlobal("deqBG"), this.deqLenGlobal()];
     const frames = this.compareI32Global("frames");
@@ -79,12 +83,20 @@ export const assertCompareOwnerPart = {
     c.globalGet(len);
     c.i32GeS();
     c.brIf(1);
-    c.localGet(repeats);
+    c.localGet(open);
     openAt(as, a);
     openAt(bs, b);
     c.i32And();
-    c.i32Add();
-    c.localSet(repeats);
+    c.i32Or();
+    c.localSet(open);
+    c.localGet(known);
+    for (const side of [as, bs]) {
+      for (const value of [a, b]) {
+        openAt(side, value);
+        c.i32Or();
+      }
+    }
+    c.localSet(known);
     c.localGet(i);
     c.i32Const(1);
     c.i32Add();
@@ -96,10 +108,10 @@ export const assertCompareOwnerPart = {
     c.globalGet(frames);
     c.i32Const(UNGUARDED_DEPTH);
     c.i32GeS();
+    c.localGet(known);
+    c.i32And();
     c.i32Or();
-    c.localGet(repeats);
-    c.i32Const(UNGUARDED_REPEATS);
-    c.i32GeS();
+    c.localGet(open);
     c.i32Or();
     c.ifVoid();
     c.i32Const(1);

@@ -147,6 +147,77 @@ const mk = (tag: string): T => ({ a: 1, get u(): number { log.push(tag); return 
 const m = (...keys: string[]): Map<string, T> => new Map(keys.map((k): [string, T] => [k, mk(k)]));
 run("order", () => assert.deepStrictEqual(m("a", "b", "c"), m("c", "a", "b")));
 run("missing", () => assert.notDeepStrictEqual(m("a", "b"), m("b", "x")));`),
+  row("AG-20 comparing getters is no identity test: a program that hands on converted records still builds", `interface Opts { host: string; port?: number }
+interface Conf { host: string; port: number }
+const conf = (tag: string): Conf => ({ host: "h", get port(): number { log.push(tag); return 80; } });
+const o: Opts = { host: "h", port: 80 };
+const c = o as Conf;
+run("cast", () => assert.deepStrictEqual(c, conf("e")));
+function ready(x: Opts): x is Conf { return x.port !== undefined; }
+if (ready(o)) { const k: Conf = o; run("guard", () => assert.deepStrictEqual(k, conf("f"))); }
+interface A { t: Conf; n: string | null }
+interface B { t: Conf; n: string }
+const a: A = { t: conf("a"), n: "x" };
+const b = a as B;
+run("null", () => assert.deepStrictEqual(b, { t: conf("b"), n: "x" } as B));
+console.log(c.port, o.port, a.n, b.n);`),
+  row("AG-21 so does one that hands on converted arrays and tuples", `interface T { a: number; u: number }
+const mk = (tag: string): T => ({ a: 1, get u(): number { log.push(tag); return 2; } });
+const pair: readonly [T, T] = [mk("p"), mk("q")];
+const list: readonly T[] = pair;
+run("tuple", () => assert.deepStrictEqual(list, [mk("g"), mk("h")]));
+const maybe: (T | undefined)[] = [mk("m")];
+const all = maybe as T[];
+run("array", () => assert.deepStrictEqual(all, [mk("n")]));
+console.log(list.length, all.length, maybe.length);`),
+  row("AG-22 so does one that converts a record it compares nowhere", `interface T { a: number; u: number }
+interface P { items: T[]; n?: number }
+interface Q { items: T[]; n: number }
+const mk = (tag: string): T => ({ a: 1, get u(): number { log.push(tag); return 2; } });
+const total = (q: Q): number => q.items.length + q.n;
+const p: P = { items: [mk("a")], n: 3 };
+console.log(total(p as Q), p.n);
+const x: Q = { items: [mk("g")], n: 1 }, y: Q = { items: [mk("h")], n: 1 };
+run("eq", () => assert.deepStrictEqual(x, y));`),
+  row("AG-23 a value compared with one it holds (a history's state with the one before) is read to the end", `import { isDeepStrictEqual } from "node:util";
+interface State { total: number; prev: State | null }
+const after = (prev: State | null): State => ({ get total(): number { log.push("t"); return 1; }, prev });
+let s = after(null);
+for (let i = 0; i < 5; i++) s = after(s);
+run("prev", () => assert.notDeepStrictEqual(s, s.prev!));
+run("older", () => console.log(isDeepStrictEqual(s, s.prev!.prev!)));`),
+  row("AG-24 an object met twice without a cycle is read each time, in members, arrays and Maps", `interface L { v: number }
+interface P { l: L; r: L[]; m: Map<string, L> }
+const leaf = (tag: string): L => ({ get v(): number { log.push(tag); return 1; } });
+const a = leaf("a"), b = leaf("b");
+const p = (x: L, y: L): P => ({ l: x, r: [x, y], m: new Map([["k", x], ["n", y]]) });
+run("twice", () => assert.deepStrictEqual(p(a, a), p(b, b)));
+run("crossed", () => assert.deepStrictEqual(p(a, b), p(b, a)));
+run("one", () => assert.deepStrictEqual(p(a, a), p(a, b)));`),
+  row("AG-25 a getter that throws once: the retry answers", `interface T { t: number; w: number }
+const once = (): T => { let n = 0; return { get t(): number { log.push("t"); if (n++ === 0) throw new Error("once"); return 1; }, w: 1 }; };
+run("retried", () => assert.deepStrictEqual(once(), { t: 1, w: 1 } as T));
+run("spent", () => assert.deepStrictEqual(once(), { t: 1, w: 1 } as T));`),
+  row("AG-26 rings of different lengths, and a long list against its own tail, need little stack", `import { isDeepStrictEqual } from "node:util";
+interface S { prev: S | null; sum: number }
+const at = (prev: S | null): S => ({ prev, get sum(): number { return 1; } });
+const list = (n: number): S => { let t = at(null); for (let i = 1; i < n; i++) t = at(t); return t; };
+const ring = (n: number): S => { const first = at(null); let t = first; for (let i = 1; i < n; i++) t = at(t); first.prev = t; return first; };
+const long = list(20000);
+console.log(isDeepStrictEqual(ring(60), ring(61)), isDeepStrictEqual(long, long.prev!), isDeepStrictEqual(ring(1), long));`),
+  row("AG-27 comparisons between awaits and in a generator", `import { isDeepStrictEqual } from "node:util";
+interface T { a: number; u: number }
+const mk = (tag: string, u = 1): T => ({ a: 1, get u(): number { log.push(tag); return u; } });
+const text = async (s: string): Promise<string> => { log.push("m"); return s; };
+function* each(): Generator<boolean> { yield isDeepStrictEqual(mk("g"), mk("h")); assert.notDeepStrictEqual(mk("i"), mk("j")); }
+async function main(): Promise<void> {
+  assert.deepStrictEqual(mk("a"), mk("b"), await text("x"));
+  try { assert.deepStrictEqual(await Promise.resolve(mk("c")), mk("d", 3), await text("bad")); }
+  catch (e) { log.push((e as Error).message.split("\\n")[0]!); } finally { log.push("f"); }
+  try { for (const v of each()) log.push(String(v)); } catch (e) { log.push((e as Error).name); }
+  console.log(log.join(","));
+}
+void main();`),
 ];
 
 describeRows("assert deep equality: getter runs (GH #884)", ROWS);

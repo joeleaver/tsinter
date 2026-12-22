@@ -5,23 +5,17 @@
  * the operand's for an inspection. A record here doesn't carry its key order
  * (SEMANTICS.md S041), so the order is taken from the program: when every
  * record of a shape comes from object literals that spell the same keys in
- * the same order, that is the order of every value of it, and the reads are
- * put in it. Where any of that is open (literals that disagree, a copy, a
- * spread, an optional member, a value from JSON), the helpers keep the order
- * they were built with: the stored one for a comparison, the declared one
- * for an inspection. */
-import { UNDEFINED_T, accessorSlotProp, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+ * the same order, that is the order of every value of it. Where any of that
+ * is open (literals that disagree, a copy, a spread, an optional member, a
+ * value from JSON), there is no such order: a comparison then reads in the
+ * stored one, an inspection in the declared one. */
+import { UNDEFINED_T, accessorSlotProp, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt } from "../../../ir/nodes.js";
 import { RecordSources } from "../across-records.js";
 import type { Lowerer } from "../lowerer.js";
 import { eachNode } from "../thenables/settle-points.js";
 
-/** `stmts`, what a helper reads for `member`, as one statement that
- * settleMemberOrders can move. */
-export function memberRead(L: Lowerer, member: string, stmts: IrStmt[], loc: SrcLoc): IrStmt {
-  const read: IrStmt = { kind: "block", body: stmts, loc };
-  L.memberReads.set(read, member);
-  return read;
-}
+/** The key order of every record of a shape, by shape id. */
+export type KeyOrders = ReadonlyMap<string, readonly string[]>;
 
 /** Whether every record of the shape has the same keys for life: none that
  * can be left out, deleted or added. */
@@ -41,16 +35,9 @@ function spelledOrder(L: Lowerer, shape: IrRecordShape, literals: readonly IrExp
   return orders.every((o) => o !== null && o.length === first.length && o.every((k, i) => k === first[i])) ? first : null;
 }
 
-/** Puts the member reads of the program's comparison and inspection helpers
- * in key order, for each shape whose order the program shows. */
-export function settleMemberOrders(L: Lowerer, functions: readonly IrFunction[]): void {
-  const helpers = functions.flatMap((f) => {
-    const t = f.params[0]?.type;
-    return t?.kind === "record" && f.body.some((s) => L.memberReads.has(s)) ? [{ body: f.body, shapeId: t.shapeId }] : [];
-  });
-  if (helpers.length === 0) return;
-
-  const literals = new Map<string, IrExpr[]>(helpers.map((h) => [h.shapeId, []]));
+/** The order of each of the shapes whose order the program shows. */
+export function keyOrders(L: Lowerer, functions: readonly IrFunction[], shapeIds: ReadonlySet<string>): KeyOrders {
+  const literals = new Map<string, IrExpr[]>([...shapeIds].map((id) => [id, []]));
   const keyDeleted = new Set<string>();
   for (const f of functions) {
     eachNode(f.body, (n) => {
@@ -59,19 +46,15 @@ export function settleMemberOrders(L: Lowerer, functions: readonly IrFunction[])
       else if (node.kind === "recordKeyDelete" && node.obj.type.kind === "record") keyDeleted.add(node.obj.type.shapeId);
     });
   }
+  const orders = new Map<string, readonly string[]>();
   let sources: RecordSources | null = null;
-  for (const { body, shapeId } of helpers) {
-    const shape = L.shapes.get(shapeId)!;
-    if (keyDeleted.has(shapeId) || !keysAreFixed(L, shape)) continue;
-    const order = spelledOrder(L, shape, literals.get(shapeId)!);
+  for (const [shapeId, lits] of literals) {
+    const shape = L.shapes.get(shapeId);
+    if (shape === undefined || keyDeleted.has(shapeId) || !keysAreFixed(L, shape)) continue;
+    const order = spelledOrder(L, shape, lits);
     if (order === null) continue;
-    const reads = body.filter((s) => L.memberReads.has(s));
-    const rank = (s: IrStmt): number => order.indexOf(L.memberReads.get(s)!);
-    const sorted = [...reads].sort((x, y) => rank(x) - rank(y));
-    if (sorted.every((s, i) => s === reads[i])) continue;
     sources ??= new RecordSources(L, functions);
-    if (!sources.keepReferences(shapeId)) continue;
-    // (The reads stand together: nothing in between depends on their order.)
-    body.splice(body.indexOf(reads[0]!), reads.length, ...sorted);
+    if (sources.keepReferences(shapeId)) orders.set(shapeId, order);
   }
+  return orders;
 }

@@ -187,7 +187,7 @@ export class RecordSources {
         return this.L.classes.has(e.className) && !e.className.startsWith("%") ? "keeps" : "unknown";
       // Looks its operands up by identity.
       case "libCall":
-        return e.fn === "assert.deqEnter" || e.fn === "assert.pathEnter" ? "reads" : "unknown";
+        return e.fn === "assert.deqEnter" ? "reads" : "unknown";
       // A read into a dynamic slot boxes whatever field the key names.
       case "recordKeyGet":
         return this.contains(e.type) ? "keeps" : e.type.kind === "dyn" || e.type.kind === "jsval" ? "unknown" : "reads";

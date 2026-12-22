@@ -5,9 +5,7 @@
  * surface; assert/equal.ts calls in here. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { owningCompareHelper } from "./assert/compare-owner.js";
-import { reachesAccessor } from "./assert/getter-runs.js";
-import { memberRead } from "./assert/member-order.js";
+import { mapEqualBody } from "./assert/map-equal.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
 import { holeFenceStmt } from "./exprs/holes.js";
@@ -99,7 +97,9 @@ export function deepUnsupportedReason(L: Lowerer, t: IrType, visiting: Set<strin
  * numbers, byte-equal strings, per-element arrays, per-field records,
  * tag+payload unions, SameValueZero-keyed Maps with deep values, scalar
  * Sets by membership. Registered in the cache BEFORE the body builds, so
- * recursive record shapes call themselves by name. */
+ * recursive record shapes call themselves by name. For a type that can hold
+ * a getter this is the comparison's verdict only: assert/exact-getters.ts
+ * makes it run getters as Node's does, once the program is judged. */
 export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   const key = `assert.deq:${typeKey(t)}`;
   const existing = L.assertHelpers.get(key);
@@ -195,13 +195,9 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           body.push(bailIf(neq(pa, pb)));
         }
       }
-      // Stored (sorted) order. Node reads in `expected`'s key order, which
-      // shows where a read can run a getter: assert/member-order.ts puts the
-      // reads in it once the whole program shows what it is.
-      const ordered = shape.tuple !== true && reachesAccessor(L, t);
-      const read = (f: { name: string }, stmts: IrStmt[]): void => {
-        if (ordered) body.push(memberRead(L, accessorSlotProp(f.name)?.prop ?? f.name, stmts, loc));
-        else body.push(...stmts);
+      const read = (member: string, stmt: IrStmt): void => {
+        L.deqMemberReads.set(stmt, member);
+        body.push(stmt);
       };
       for (const f of shape.fields) {
         if (isUnitType(f.type)) continue; // a unit field is equal by type
@@ -214,12 +210,10 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         if (slot !== null) {
           if (slot.kind === "set" || shape.fields.some((d) => d.name === slot.prop) || f.type.kind !== "func") continue;
           const call = (o: IrExpr): IrExpr => ({ kind: "callValue", callee: get(o, f.name, f.type), args: [], type: (f.type as IrType & { kind: "func" }).ret, loc });
-          // A getter of nothing but undefined or null is still read.
-          if (isUnitType(f.type.ret)) read(f, [{ kind: "exprStmt", expr: call(a()), loc }, { kind: "exprStmt", expr: call(b()), loc }]);
-          else read(f, [bailIf(not(deq(f.type.ret, call(a()), call(b()))))]);
+          read(slot.prop, bailIf(not(deq(f.type.ret, call(a()), call(b())))));
           continue;
         }
-        read(f, [bailIf(not(deq(f.type, get(a(), f.name, f.type), get(b(), f.name, f.type))))]);
+        read(f.name, bailIf(not(deq(f.type, get(a(), f.name, f.type), get(b(), f.name, f.type)))));
       }
       body.push(ret(boolLit(true)));
       break;
@@ -246,58 +240,9 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       break;
     }
     case "map": {
-      const mi = (method: "size" | "iterCount" | "iterLive" | "iterKey" | "iterValue" | "has" | "get", receiver: IrExpr, args: IrExpr[], type: IrType): IrExpr => ({ kind: "mapIntrinsic", method, receiver, args, type, loc });
-      const valueT = t.value;
-      const hasUndefArm =
-        valueT.kind === "union" &&
-        (L.unions.get(valueT.unionId)?.arms.some((arm) => arm.kind === "undefinedT") ?? false);
-      const getT = hasUndefArm ? valueT : L.withUndefinedArm(valueT);
-      // Node goes through `expected` and looks its keys up in `actual`
-      // (mapEquiv). Only getters in the values show which side leads.
-      const expectedLeads = reachesAccessor(L, t);
-      const [lead, other] = expectedLeads ? [b, a] : [a, b];
-      const [leadV, otherV] = expectedLeads ? ["bv", "av"] : ["av", "bv"];
-      locals.push(
-        { id: "i.0", name: "i", type: F64, mutable: true },
-        { id: "k.0", name: "k", type: t.key, mutable: false },
-        { id: `${leadV}.0`, name: leadV, type: valueT, mutable: false },
-        { id: `${otherV}.0`, name: otherV, type: getT, mutable: false },
-      );
-      const i = (): IrExpr => ref("i.0", F64);
-      const k = (): IrExpr => ref("k.0", t.key);
-      const leadValue = ref(`${leadV}.0`, valueT);
-      // The other side's value: get() answers `V | undefined`; has() already
-      // proved presence, so a plain V narrows through the value arm.
-      const otherValue: IrExpr =
-        getT === valueT
-          ? ref(`${otherV}.0`, getT)
-          : {
-              kind: "unionNarrow",
-              unionId: (getT as IrType & { kind: "union" }).unionId,
-              tag: L.armTag((getT as IrType & { kind: "union" }).unionId, valueT),
-              value: ref(`${otherV}.0`, getT),
-              type: valueT,
-              loc,
-            };
-      body = [
-        bailIf(neq(mi("size", a(), [], F64), mi("size", b(), [], F64))),
-        {
-          kind: "for",
-          init: { kind: "varDecl", localId: "i.0", init: num(0), loc },
-          cond: { kind: "bin", op: "<", left: i(), right: mi("iterCount", lead(), [], F64), type: BOOL, loc },
-          update: { kind: "assign", localId: "i.0", value: { kind: "bin", op: "+", left: i(), right: num(1), type: F64, loc }, loc },
-          body: [
-            { kind: "if", cond: not(mi("iterLive", lead(), [i()], BOOL)), then: [{ kind: "continue", loc }], else_: null, loc },
-            { kind: "varDecl", localId: "k.0", init: mi("iterKey", lead(), [i()], t.key), loc },
-            bailIf(not(mi("has", other(), [k()], BOOL))),
-            { kind: "varDecl", localId: `${leadV}.0`, init: mi("iterValue", lead(), [i()], valueT), loc },
-            { kind: "varDecl", localId: `${otherV}.0`, init: mi("get", other(), [k()], getT), loc },
-            bailIf(not(expectedLeads ? deq(valueT, otherValue, leadValue) : deq(valueT, leadValue, otherValue))),
-          ],
-          loc,
-        },
-        ret(boolLit(true)),
-      ];
+      const map = mapEqualBody(L, t, "a", (x, y) => deq(t.value, x, y), loc);
+      locals.push(...map.locals);
+      body = map.body;
       break;
     }
     case "set": {
@@ -325,15 +270,6 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       throw new Error(`assert deep-equal helper over unexpected type ${typeKey(t)}`);
   }
 
-  // Node answers identical references without reading them
-  // (innerDeepEqual's first line), so no getter runs (GH #884). Only a
-  // type that reaches an accessor can tell the difference.
-  const selfReaching = (t.kind === "record" || t.kind === "array" || t.kind === "map") && typeReachesItself(L, t);
-  const identical: IrStmt = { kind: "if", cond: { kind: "bin", op: "===", left: a(), right: b(), type: BOOL, loc }, then: [ret(boolLit(true))], else_: null, loc };
-  if (!selfReaching && (t.kind === "record" || t.kind === "array" || t.kind === "map" || t.kind === "set") && reachesAccessor(L, t)) {
-    body.unshift(identical);
-  }
-
   // CYCLE-CAPABLE containers (recursive record types and their arrays/
   // maps) wrap the structural walk in the runtime CYCLE MEMO: identical
   // references are deep-equal without walking (Node's own val1===val2
@@ -352,7 +288,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   // state machine carries the phases. The walk moves into a sibling
   // function; `name` becomes the memo wrapper every caller (recursion
   // included) enters through.
-  if (selfReaching) {
+  if ((t.kind === "record" || t.kind === "array" || t.kind === "map") && typeReachesItself(L, t)) {
     const walkName = `${name}.walk`;
     L.liftedFns.push({
       name: walkName,
@@ -372,7 +308,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       { id: "eq.0", name: "eq", type: BOOL, mutable: false },
     ];
     body = [
-      identical,
+      { kind: "if", cond: { kind: "bin", op: "===", left: a(), right: b(), type: BOOL, loc }, then: [ret(boolLit(true))], else_: null, loc },
       {
         kind: "varDecl",
         localId: "dq.0",
@@ -435,7 +371,5 @@ export function lowerIsDeepStrictEqualCall(L: Lowerer, expr: ts.CallExpression, 
     ? "dynamic and unit values have no static deep comparison here"
     : deepUnsupportedReason(L, a.type, new Set());
   if (unsupported !== null) L.noLowering(`util.isDeepStrictEqual of '${L.fmt(a.type)}' values`, expr, unsupported);
-  const helper = deepEqHelper(L, a.type, loc);
-  const callee = reachesAccessor(L, a.type) ? owningCompareHelper(L, a.type, helper, loc) : helper;
-  return { kind: "call", callee, args: [a, b], type: BOOL, loc };
+  return { kind: "call", callee: deepEqHelper(L, a.type, loc), args: [a, b], type: BOOL, loc };
 }

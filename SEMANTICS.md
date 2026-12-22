@@ -5892,10 +5892,29 @@ Node walks its object, so in a program that deep-compares a type holding a get a
 follow `detectCycles` itself: no memo and one retry until the first comparison in the process throws, the memo
 and no retry after. Their answer on the crossed shapes above is therefore Node's own, before and after the
 switch. Every other comparison answers by the memo as before; in such a program it also spends the retry
-where Node's would overflow. An overflow is taken to have happened when a pair of values is open for the 8th
-time (equal cycles, which always overflow in Node) or 1500 pairs are open (`compare-owner.ts`). So getters
-that read a cycle's link after themselves run fewer times here than in the 1300 to 1800 rounds Node's stack
-allows, and the getters of a value nested about that deep can be run by a retry in one and not the other. Programs without such a comparison compile to the same bytes.
+where Node's would overflow. Programs without such a comparison compile to the same bytes. The always-on memo
+alone would not do: comparing a linked value with one it holds (`assert.notDeepStrictEqual(state, state.prev)`)
+it answers after three steps, and Node reads every getter down to the end.
+
+A comparison of values without a cycle runs the getters as often as Node, in Node's order, for values Node
+itself can finish: an object shared by several members, array elements or Map entries, a getter that throws,
+the retry. (The order is the one the program's object literals spell; where literals of one type disagree, or
+the keys come from elsewhere, it is the stored order.) What still differs, measured with Node 24.18.1 and its
+default stack (984 KB); wasm and wasm-native agree with each other:
+
+- *Equal cycles.* Node goes round until its stack overflows, then compares again with the memo; here the first
+  walk ends at the first pair that is already open. For two one-object rings with the getter before the link,
+  Node runs the getters 2340 times (about 1170 rounds; 3386 once V8 has optimized the comparison) and this
+  tier 4 times. With the link before the getter, or after the switch, both run them twice.
+- *A getter in a cycle that changes its answer on a later round.* If it would make the values unequal within
+  Node's rounds, Node answers UNEQUAL and this tier EQUAL, as before this amendment. (Getter of a one-object
+  ring answering 2 instead of 1 from its 4th read on: Node `false`, here `true`.) One that throws on a later
+  round likewise throws in Node only.
+- *Values nested deeper than Node's stack.* From about 1170 objects (870 through Maps, 580 through arrays in
+  objects; 925 once the memo is on) Node throws a RangeError, after a retry if that is still to be had; this
+  tier answers, down to about 3000 on wasm and 6600 on wasm-native. A chain of 3000 objects: Node RangeError, here `true`. A list of 5000 against its own tail: Node
+  overflows and its retry answers `false` after 2342 getter runs; here `false` after 3004, because from
+  1500 open pairs on, a value that is already open ends the first walk (`compare-owner.ts`).
 
 **Provenance of the bug this entry supersedes:** before increment 23
 the memo on all three lanes answered EQUAL for ANY pair already being
