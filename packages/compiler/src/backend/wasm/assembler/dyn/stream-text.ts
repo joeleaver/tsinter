@@ -40,10 +40,12 @@ export function emitStreamTextExit(c: Code, dyn: DynBuilder, strType: number, fr
 }
 
 /** The indices of a union's arms in the order a dyn value is tried against
- * them: canonical, but the string arm ahead of the others, since such a
- * string also matches a Buffer arm. No other value matches a string arm. */
-export function armOrder(arms: readonly IrType[]): number[] {
+ * them: canonical, but in a module with Readable.from streams (`live`) the
+ * string arm comes first, since such a stream's string also matches a
+ * Buffer arm. */
+export function armOrder(arms: readonly IrType[], live: boolean): number[] {
   const all = arms.map((_, i) => i);
+  if (!live) return all;
   const text = all.filter((i) => arms[i]!.kind === "string");
   return [...text, ...all.filter((i) => !text.includes(i))];
 }

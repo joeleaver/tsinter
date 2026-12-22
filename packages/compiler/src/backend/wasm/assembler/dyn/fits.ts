@@ -351,7 +351,7 @@ export const dynFitsPart = {
         // The arm the checked copy picks (its first width-tolerant
         // match, dynCheckHelper's union arm) must fit exactly.
         const def = this.unionDef(t.unionId);
-        for (const i of armOrder(def.arms)) {
+        for (const i of armOrder(def.arms, this.objectStreamsLive)) {
           const arm = def.arms[i]!;
           const match = this.dynMatchHelper(arm, loc);
           const fits = this.dynFitsHelper(arm, loc, lenient);
