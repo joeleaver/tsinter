@@ -110,7 +110,10 @@ import type { Lowerer } from "../lowerer.js";
    * may skip it: literals, identifier reads, property chains whose every
    * member is a plain field/enum member (an accessor anywhere on the chain
    * is a call), operators and casts over those. Calls, `new`, assignments,
-   * and element accesses stay impure. */
+   * and element accesses stay impure. A data member some literal supplies
+   * with a getter (types/dual-members.ts) passes: like any member read that
+   * is not a constant, it is never a proven key (provenKey, literal-key.ts),
+   * so whatever takes the fold evaluates it, once, in its place. */
   function pureKeyExpr(L: Lowerer, expr: ts.Expression): boolean {
     if (ts.isParenthesizedExpression(expr) || ts.isNonNullExpression(expr)) return pureKeyExpr(L, expr.expression);
     if (ts.isAsExpression(expr) || ts.isTypeAssertion(expr)) return pureKeyExpr(L, expr.expression);

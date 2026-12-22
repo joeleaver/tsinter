@@ -13,6 +13,7 @@ import { ForOfIterProjection, lowerForOfArrayIter, lowerForOfSearchParams } from
 import { lowerForOfMap, lowerForOfSet } from "../containers/for-of-map-set.js";
 import { streamSidesOf } from "../stream/shared.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { mayRunGetter } from "../exprs/operands.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { probeLower } from "../exprs/probes.js";
 import { undefDestrCheck, destructurePatternMessage } from "./destructure-nullish.js";
@@ -69,7 +70,8 @@ import { numericIteratorSourceOf } from "./var-statement.js";
     if (!pureSyntax(stmt.expression) || v8ForOfMessage(stmt.expression) === null) return countTypedForOf(L, lowerForOfImpl(L, stmt));
     // (Only tested: a typed walk of matchAll's iterator is the loop's.)
     const probe = withoutTypedWalk(L.lowerExpr(stmt.expression));
-    if (!mayHoldSlotUndef(probe) || (probe.type.kind !== "array" && probe.type.kind !== "record")) return countTypedForOf(L, lowerForOfImpl(L, stmt));
+    // (A getter's answer is read once: the loop's own read.)
+    if (mayRunGetter(probe) || !mayHoldSlotUndef(probe) || (probe.type.kind !== "array" && probe.type.kind !== "record")) return countTypedForOf(L, lowerForOfImpl(L, stmt));
     const check = notIterableCheck(probe, stmt.expression, locOf(stmt.expression));
     const loop = countTypedForOf(L, lowerForOfImpl(L, stmt));
     return { kind: "block", body: [check, loop], loc: locOf(stmt) };

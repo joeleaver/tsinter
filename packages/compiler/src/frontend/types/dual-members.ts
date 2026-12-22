@@ -86,6 +86,25 @@ export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlib
   };
 }
 
+/** Does any of `files` spell a getter: a `get x()` of a class or an object
+ * literal, or a member named `get` of an object literal (a property
+ * descriptor, a proxy's trap)? */
+export function spellsGetter(files: readonly ts.SourceFile[]): boolean {
+  return files.some((sf) => {
+    // (The text test keeps the walk to the files that can answer yes.)
+    if (sf.isDeclarationFile || !/\bget\b/.test(sf.text)) return false;
+    let found = false;
+    walkPreorder(sf, (n) => {
+      if (found) return;
+      if (ts.isGetAccessorDeclaration(n)) found = true;
+      else if (ts.isObjectLiteralExpression(n)) {
+        found = n.properties.some((p) => !ts.isSpreadAssignment(p) && p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === "get");
+      }
+    });
+    return found;
+  });
+}
+
 /** The closure slots a dual member `name` of value type `t` adds to its
  * shape: `%get:name` `() => t` and `%set:name` `(t) => void`. */
 export function dualSlotFields(name: string, t: IrType): { name: string; type: IrType }[] {

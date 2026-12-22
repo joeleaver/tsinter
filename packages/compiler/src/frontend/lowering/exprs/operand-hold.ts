@@ -14,7 +14,7 @@ import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { THIS_BINDING } from "../fn-ctx.js";
-import { droppableStatic } from "./operands.js";
+import { droppableStatic, mayReachGetter, pureReemittable } from "./operands.js";
 
 /** May `e`, already lowered, be read after Node's place for it, with no
  * hidden local? Only where evaluating it has no effect (droppableStatic)
@@ -41,6 +41,23 @@ export function holdOperands(L: Lowerer, operands: readonly IrExpr[], label: str
     return { kind: "varRef", localId: t.id, type: e.type, loc };
   });
   return { stmts, values };
+}
+
+/** The operands of one WRITE (receiver, key, value), lowered, in Node's
+ * order, for a rewrite that reads each more than once or after a check:
+ * `stmts` takes the locals that hold them. One that is not a pure read
+ * is held; so is a pure read whose value a getter among the later operands
+ * may change. (A call or an assignment there has the receiver and the key
+ * bound before the write lowers: GH #194, bindAssignTargetParts.) A
+ * binding that keeps its value stays unheld: S125 counts a local as one
+ * more holder of the record (readableAfter, literal-key.ts). */
+export function holdWriteOperands(L: Lowerer, operands: readonly IrExpr[], label: string, loc: SrcLoc, stmts: IrStmt[]): IrExpr[] {
+  return operands.map((e, i): IrExpr => {
+    if (pureReemittable(e) && (!operands.slice(i + 1).some(mayReachGetter) || fixedValue(L, e))) return e;
+    const t = L.declareHiddenLocal(label, e.type);
+    stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
+    return { kind: "varRef", localId: t.id, type: e.type, loc };
+  });
 }
 
 /** Does the droppable `e` give one value whenever it is read? Its leaves
