@@ -1,8 +1,11 @@
 /* GH #856: a test that only asks whether a member is there never calls the
  * getter that supplies it (the presence helper of lowering/dual-pass.ts), and
- * answers true for an accessor whatever its getter returns. */
+ * answers true for an accessor whatever its getter returns.
+ *
+ * GH #886: the same for Object.isFrozen/isSealed, which also tell an
+ * accessor property from a data one. */
 import { describe, test } from "vitest";
-import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("dual-presence");
 
@@ -118,6 +121,75 @@ console.log("u" in typed, "u" in a, "p" in a, "z" in a, runs);
 console.log("u" in o, "u" in o2, "w" in o, "d" in o3, Object.keys(o), Object.keys(o2), Object.keys(o3), runs);
 `,
   ),
+  row(
+    "DP-08 isFrozen/isSealed through a Partial view run no getter or setter, at every level (GH #886)",
+    `interface T { u: number | undefined; n: number | undefined }
+let runs = "";
+function mk(k: number): T {
+  if (k === 0) return { get u(): number | undefined { runs += "u"; return undefined; }, get n(): number | undefined { runs += "n"; return 1; } };
+  if (k === 1) return { set u(v: number | undefined) { runs += "U"; }, set n(v: number | undefined) { runs += "N"; } };
+  if (k === 2) return { get u(): number | undefined { runs += "u"; return 3; }, set u(v: number | undefined) { runs += "U"; }, get n(): number | undefined { runs += "n"; return undefined; }, set n(v: number | undefined) { runs += "N"; } };
+  if (k === 3) return { u: undefined, n: 1 };
+  return { get u(): number | undefined { runs += "u"; throw new Error("boom"); }, n: 2 };
+}
+for (let k = 0; k < 5; k++) for (let level = 0; level < 4; level++) {
+  const q: Partial<T> = mk(k);
+  if (level === 1) Object.preventExtensions(q);
+  if (level === 2) Object.seal(q);
+  if (level === 3) Object.freeze(q);
+  console.log(k, level, Object.isFrozen(q), Object.isSealed(q), Object.isExtensible(q), "[" + runs + "]");
+}
+`,
+  ),
+  row(
+    "DP-09 sealed beside an accessor, a data field holding a value answers, wherever it sorts",
+    `interface T { a: number | undefined; m: number | undefined; z: number | undefined }
+let runs = "";
+const get = (): number | undefined => { runs += "g"; return 1; };
+const first: T = { get a() { return get(); }, m: undefined, z: 5 };
+const last: T = { a: 5, m: undefined, get z() { return get(); } };
+const middle: T = { a: undefined, get m() { return get(); }, z: 5 };
+for (const g of [first, last, middle]) {
+  const q: Partial<T> = g;
+  Object.seal(q);
+  console.log(Object.isFrozen(q), Object.isSealed(q), "[" + runs + "]");
+}
+`,
+  ),
+  row(
+    "DP-10 beside an accessor, a data field holding undefined stops nothing unless sealed isFrozen needs it",
+    `interface T { n: number | undefined; u: number | undefined }
+let runs = "";
+for (let level = 0; level < 4; level++) {
+  const g: T = { get n(): number | undefined { runs += "n"; return 1; }, u: undefined };
+  const q: Partial<T> = g;
+  if (level === 1) Object.preventExtensions(q);
+  if (level === 2) Object.seal(q);
+  if (level === 3) Object.freeze(q);
+  if (level !== 2) console.log(Object.isFrozen(q));
+  console.log(Object.isSealed(q), Object.isExtensible(q), "[" + runs + "]");
+}
+`,
+  ),
+];
+
+/** Sealed, isFrozen asks whether any data property exists. With an accessor
+ * beside data fields that all hold undefined, the shape cannot tell an
+ * absent one (Node: true) from a present one (Node: false). */
+const sealedQuery = (id: string, g: string): Row => row(
+  id,
+  `interface T { n: number | undefined; u: number | undefined }
+const full: T = { get n(): number | undefined { return 1; }, u: undefined };
+const g: Partial<T> = ${g};
+const q: Partial<T> = g;
+Object.seal(q);
+console.log(Object.isSealed(q));
+console.log(Object.isFrozen(q), full.u);`,
+);
+
+const STOPS: Row[] = [
+  sealedQuery("DP-11 present and undefined", "full"),
+  sealedQuery("DP-12 absent", "{ get n(): number | undefined { return 1; } }"),
 ];
 
 describe("a presence test never runs the getter of a dual member (GH #856)", () => {
@@ -125,6 +197,16 @@ describe("a presence test never runs the getter of a dual member (GH #856)", () 
     test(r.id, async () => {
       await checkRow(scratch, r, "wasm");
       await checkRow(scratch, r, "wasm-native");
+    });
+  }
+});
+
+describe("sealed isFrozen beside an accessor stops by name on an ambiguous data field (SEMANTICS.md S091)", () => {
+  for (const r of STOPS) {
+    test(r.id, async () => {
+      const fence = "Object.isFrozen/isSealed of an optional field holding undefined on a non-extensible object";
+      await checkFenced(scratch, r, "wasm", "true\n", fence);
+      await checkFenced(scratch, r, "wasm-native", "true\n", fence);
     });
   }
 });

@@ -21,6 +21,7 @@ import {
   typeKey,
   hidesRest,
 } from "../../../ir/nodes.js";
+import { adapterFactory } from "../fn-adapter-factory.js";
 import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
@@ -81,21 +82,7 @@ export const lwFnAdaptersPart = {
       ],
       loc,
     });
-    // The factory: box the incoming function value, mint the closure.
-    this.liftedFns.push({
-      name,
-      params: [{ localId: "f.0", name: "f", type: fromT }],
-      returnType: toT,
-      locals: [{ id: "f.0", name: "f", type: fromT, mutable: false, boxed: true }],
-      body: [
-        {
-          kind: "return",
-          value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
-          loc,
-        },
-      ],
-      loc,
-    });
+    this.liftedFns.push(adapterFactory(name, impl, fromT, toT, loc));
     return name;
   },
 
@@ -176,7 +163,8 @@ export const lwFnAdaptersPart = {
    * Null when any piece is outside coercibleValue — the exactness fences
    * stay.
    *
-   * BOARD #85 (landed): this always mints a new closure value — sound
+   * BOARD #85 (landed): this always mints a new closure value (but for
+   * undefined, fn-adapter-factory.ts) — sound
    * for every shape it still handles (real param/return coercibleValue
    * conversion, or a STRANDED trap-only disposition the checker's loose
    * function compatibility admitted), since those genuinely change what
@@ -333,20 +321,7 @@ export const lwFnAdaptersPart = {
       body,
       loc,
     });
-    this.liftedFns.push({
-      name,
-      params: [{ localId: "f.0", name: "f", type: fromT }],
-      returnType: toT,
-      locals: [{ id: "f.0", name: "f", type: fromT, mutable: false, boxed: true }],
-      body: [
-        {
-          kind: "return",
-          value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
-          loc,
-        },
-      ],
-      loc,
-    });
+    this.liftedFns.push(adapterFactory(name, impl, fromT, toT, loc));
     return name;
   },
 
@@ -414,20 +389,7 @@ export const lwFnAdaptersPart = {
       body,
       loc,
     });
-    this.liftedFns.push({
-      name,
-      params: [{ localId: "f.0", name: "f", type: fromT }],
-      returnType: toT,
-      locals: [{ id: "f.0", name: "f", type: fromT, mutable: false, boxed: true }],
-      body: [
-        {
-          kind: "return",
-          value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
-          loc,
-        },
-      ],
-      loc,
-    });
+    this.liftedFns.push(adapterFactory(name, impl, fromT, toT, loc));
     return name;
   },
 
@@ -534,20 +496,7 @@ export const lwFnAdaptersPart = {
       ],
       loc,
     });
-    this.liftedFns.push({
-      name,
-      params: [{ localId: "f.0", name: "f", type: fromT }],
-      returnType: toT,
-      locals: [{ id: "f.0", name: "f", type: fromT, mutable: false, boxed: true }],
-      body: [
-        {
-          kind: "return",
-          value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
-          loc,
-        },
-      ],
-      loc,
-    });
+    this.liftedFns.push(adapterFactory(name, impl, fromT, toT, loc));
     return name;
   },
 } satisfies ThisType<Lowerer> & PartMethods;

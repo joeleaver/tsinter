@@ -292,7 +292,13 @@ export const processArgvEnvPart = {
 
   /** `%w.proc.envSet(key, value)`. setenv(3) takes no empty name and none
    * holding a `=`; Node ignores its refusal, so such a write does nothing
-   * here (a stored one would also reach a child as another variable). */
+   * here (a stored one would also reach a child as another variable).
+   *
+   * The value goes through UTF-8, as Node stores it (GH #867): a lone
+   * surrogate becomes U+FFFD, and a well-formed string is not copied. The
+   * NAME is kept as written: `process.env` as a value is an ordinary record
+   * whose lookups compare raw keys, so a name converted here would no longer
+   * be found there under the name the program wrote. */
   envSet(): number {
     return this.cached("envSet", [this.strRef(), this.strRef()], [], (idx) => {
       const c = new Code();
@@ -327,6 +333,9 @@ export const processArgvEnvPart = {
       c.i32LtS();
       c.brIf(0);
       c.end();
+      c.localGet(VALUE);
+      c.call(this.deps.toWellFormed());
+      c.localSet(VALUE);
       c.call(this.ensureEnv());
       c.globalGet(this.envKeysGlobalIdx());
       c.structGet(this.deps.stringVecInfo().struct, LEN);
