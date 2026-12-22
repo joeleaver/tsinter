@@ -89,7 +89,7 @@ export const jsOpValuesPart = {
               code.i32Const(DK.ARR);
               code.i32Eq();
               this.openIfResult(dynRef);
-              this.dyn.boxNum(code, (c) => {
+              this.dyn.boxSureNum(code, (c) => {
                 if (this.viewsLive) {
                   // An array view's length is its accessor's.
                   this.dyn.isView(c, (x) => x.localGet(r));
@@ -310,7 +310,7 @@ export const jsOpValuesPart = {
             this.emitDynToNumericInPlace(a);
             this.emitDynToNumericInPlace(b);
             this.openBigDyn(a, b, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("pow")));
-            this.dyn.boxNum(code, (c) => {
+            this.dyn.boxSureNum(code, (c) => {
               c.localGet(a);
               c.call(this.jsToNumberHelper());
               c.localGet(b);
@@ -331,7 +331,7 @@ export const jsOpValuesPart = {
             this.walkExpr(e.args[0]!);
             const a = this.acquireScratch(this.dyn.dynRef());
             code.localSet(a);
-            this.dyn.boxNum(code, (c) => {
+            this.dyn.boxSureNum(code, (c) => {
               c.localGet(a);
               c.call(this.dynToNumberFn());
             });
@@ -347,10 +347,11 @@ export const jsOpValuesPart = {
             code.localSet(a);
             this.emitDynToNumericInPlace(a);
             this.openBigDyn(a, a, this.dyn.dynRef(), () => code.call(this.bigDynArithFn("neg")));
-            this.dyn.boxNum(code, (c) => {
+            this.dyn.boxSureNum(code, (c) => {
               c.localGet(a);
               c.call(this.jsToNumberHelper());
               c.f64Neg();
+              if (this.undefSlots) this.emitNegatedNaN(c);
             });
             this.closeBigDyn(false);
             this.releaseScratch(this.dyn.dynRef(), a);

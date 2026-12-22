@@ -336,6 +336,8 @@ export class Assembler extends AssemblerHelperState {
   i32Plan: I32Plan = { locals: new Map(), globals: new Map(), guardedSteps: new Set() };
   /** sure-numbers.ts's plan, made at the first float store that asks. */
   sureNumbers: SureNumbers | null = null;
+  /** The same of isQuietNumber, made at the first negation that asks. */
+  quietNumbers: SureNumbers | null = null;
   libRandomFunc: number | null = null;
   libWriteFunc: number | null = null;
   fn!: FnState;

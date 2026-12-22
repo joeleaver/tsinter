@@ -152,7 +152,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
     else if (method === "every") b.boxBool(c, (x) => x.i32Const(0));
     else if (method === "find") c.localGet(E);
     else {
-      b.boxNum(c, (x) => {
+      b.boxSureNum(c, (x) => {
         x.localGet(I);
         x.f64ConvertI32U();
       });
@@ -205,7 +205,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
   else if (collects) b.boxArr(c, (x) => x.localGet(OUT));
   else if (method === "some") b.boxBool(c, (x) => x.i32Const(0));
   else if (method === "every") b.boxBool(c, (x) => x.i32Const(1));
-  else if (method === "findIndex") b.boxNum(c, (x) => x.f64Const(-1));
+  else if (method === "findIndex") b.boxSureNum(c, (x) => x.f64Const(-1));
   else c.globalGet(b.undefinedGlobal()); // forEach, find
 }
 
@@ -304,7 +304,7 @@ export function emitReduce(f: ArrInvokeFrame): void {
   elemGet(I);
   c.call(b.arrPush());
   c.localGet(A2);
-  b.boxNum(c, (x) => {
+  b.boxSureNum(c, (x) => {
     x.localGet(I);
     x.f64ConvertI32U();
   });
@@ -383,7 +383,7 @@ export function emitFindLast(f: ArrInvokeFrame): void {
   if (method === "findLast") {
     c.localGet(E);
   } else {
-    b.boxNum(c, (x) => {
+    b.boxSureNum(c, (x) => {
       x.localGet(I);
       x.f64ConvertI32U();
     });
@@ -398,5 +398,5 @@ export function emitFindLast(f: ArrInvokeFrame): void {
   c.end();
   c.end();
   if (method === "findLast") c.globalGet(b.undefinedGlobal());
-  else b.boxNum(c, (x) => x.f64Const(-1));
+  else b.boxSureNum(c, (x) => x.f64Const(-1));
 }

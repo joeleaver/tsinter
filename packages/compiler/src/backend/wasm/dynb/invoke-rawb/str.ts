@@ -228,7 +228,7 @@ export function emitStrArm(this: DynBuilder, f: InvokeFrame): void {
       c.localSet(F0);
       bailIfPending();
       if (method === "lastIndexOf") {
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           x.localGet(S);
           x.localGet(MSG);
           x.localGet(F0);
@@ -244,7 +244,7 @@ export function emitStrArm(this: DynBuilder, f: InvokeFrame): void {
           x.f64Ne();
         });
       } else {
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           x.localGet(S);
           x.localGet(MSG);
           x.localGet(F0);

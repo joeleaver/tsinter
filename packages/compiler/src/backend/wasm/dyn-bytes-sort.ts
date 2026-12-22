@@ -91,7 +91,7 @@ function mergeFn(b: DynBuilder, d: BytesMethodDeps): number {
     c.localSet(ARGS);
     for (const v of [X, Y]) {
       c.localGet(ARGS);
-      b.boxNum(c, (x) => {
+      b.boxSureNum(c, (x) => {
         x.localGet(v);
         x.f64ConvertI32U();
       });

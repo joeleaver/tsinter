@@ -3,6 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
+import type { WExpr } from "../../smb/wir.js";
 import { Code } from "../../code.js";
 import { Ieee754, IEEE754_MEMBERS } from "../../ieee754.js";
 import { F64, I32 } from "../../module.js";
@@ -28,7 +29,10 @@ export const mathPart = {
     const xs: number[] = [];
     for (const a of args) {
       const x = this.acquireScratch(F64);
-      this.walkExpr(a);
+      // These two round a NaN's payload or keep only its sign, so an empty
+      // slot's has to go before them (GH #939).
+      if (name === "fround" || name === "f16round") this.walkFloatStored(a as WExpr);
+      else this.walkExpr(a);
       code.localSet(x);
       xs.push(x);
     }

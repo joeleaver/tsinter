@@ -84,7 +84,7 @@ export const jsOpCallsPart = {
               code.localSet(text);
               this.emitPendingCheck();
               if (globalGetFnName === "parseFloat") {
-                this.dyn.boxNum(code, (c) => {
+                this.dyn.boxSureNum(code, (c) => {
                   c.localGet(text);
                   c.call(this.parseFloatHelper());
                 });
@@ -99,7 +99,7 @@ export const jsOpCallsPart = {
                   code.f64Const(CANONICAL_NAN); // absent radix reads as ToNumber(undefined) = NaN, the "auto" trigger
                   code.localSet(radix);
                 }
-                this.dyn.boxNum(code, (c) => {
+                this.dyn.boxSureNum(code, (c) => {
                   c.localGet(text);
                   c.localGet(radix);
                   c.call(this.parseIntHelper());

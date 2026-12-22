@@ -60,6 +60,8 @@ export interface LoopNumDeps {
   /** Does the module build tag-call strings arrays (S080's frozen arrays)? */
   tplLive: () => boolean;
   walkExpr: (e: WExpr) => void;
+  /** Is the typed number surely one (sure-numbers.ts)? */
+  isSureValue: (e: WExpr) => boolean;
   acquireScratch: (t: ValType) => number;
   releaseScratch: (t: ValType, index: number) => void;
   /** The emitter's control-tracked if/else (break depths stay right). */
@@ -84,12 +86,14 @@ export interface LoopNumDeps {
  * its box in `d`. A `length` read (`len`) that is a number may have no box
  * (an array's length is read unboxed), so the slow path boxes `f` for it
  * whenever its flag holds: a second box of a number the generic read
- * boxed is never observable (ToPrimitive of a number is the number). */
+ * boxed is never observable (ToPrimitive of a number is the number).
+ * `sure`: `f` can't be a slot's undefined; only a typed number can. */
 interface Operand {
   f: number;
   d: number;
   n: number;
   len: boolean;
+  sure: boolean;
 }
 
 /** A typed number marshalled into an island op. */
@@ -142,7 +146,7 @@ export class LoopNum {
     const a = this.operand(args[0]!, loc);
     const b = this.operand(args[1]!, loc);
     const fast = (): void =>
-      dyn.boxNum(this.deps.code(), (c) => {
+      this.box(a.sure && b.sure, (c) => {
         c.localGet(a.f);
         c.localGet(b.f);
         if (op === "add") c.f64Add();
@@ -213,7 +217,7 @@ export class LoopNum {
     if (num !== null) {
       this.deps.walkExpr(num);
       code.localSet(f);
-      return { f, d, n: -1, len: false };
+      return { f, d, n: -1, len: false, sure: this.deps.isSureValue(num) };
     }
     const n = this.deps.acquireScratch(I32);
     const recv = lengthRead(e);
@@ -240,7 +244,7 @@ export class LoopNum {
       code.localSet(d);
       this.numFlag(d, f, n);
     }
-    return { f, d, n, len: recv !== null };
+    return { f, d, n, len: recv !== null, sure: true };
   }
 
   /** `n` = is the box in `d` a NUM; `f` = its num field (every box has
@@ -283,11 +287,17 @@ export class LoopNum {
     this.deps.close();
   }
 
+  private box(sure: boolean, pushValue: (c: Code) => void): void {
+    const { dyn, code } = this.deps;
+    if (sure) dyn.boxSureNum(code(), pushValue);
+    else dyn.boxNum(code(), pushValue);
+  }
+
   /** The slow path's box for an operand that has none. */
   private boxIn(o: Operand): void {
     const code = this.deps.code();
     const box = (): void => {
-      this.deps.dyn.boxNum(code, (c) => c.localGet(o.f));
+      this.box(o.sure, (c) => c.localGet(o.f));
       code.localSet(o.d);
     };
     if (o.n < 0) {
