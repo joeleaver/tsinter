@@ -5,6 +5,7 @@
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO, OBJ_PROTO_NULL } from "../dynb/layout.js";
 import { I32, type ValType } from "../module.js";
+import { emitSetByteArrayProto } from "../dynb/bytes-has.js";
 import { PRIM_PROTO } from "../dynb/conv-fn-members.js";
 import type { ObjModel } from "../objmodel.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -316,6 +317,8 @@ export const omProtoPart = {
       c.ifVoid();
       this.k.deps.fence(c, (x) => this.lit(x, "Object.setPrototypeOf on a function is not supported yet"));
       c.end();
+      // GH #904: a byte array records it, for `in` (dynb/bytes-has.ts).
+      emitSetByteArrayProto(this.d, c, 0, 1);
       c.localGet(0);
       c.return_();
       c.end();

@@ -237,8 +237,10 @@ export const buildersDynPart = {
           }
         : {}),
       ...(this.tplLive ? { tpl: true as const } : {}),
+      bytesDyn: this.bytesDyn,
       ...(this.objModelLive ? { objModel: true as const } : {}),
       ...(this.bytesB.levelField() !== null ? { bytesLevel: this.bytesB.levelField()! } : {}),
+      ...(this.bytesB.protoField() !== null ? { bytesProto: this.bytesB.protoField()! } : {}),
       ...(this.regexIslandLive
         ? { regex: { reType: () => this.regex.regexType, test: () => this.dynRegexTestHelper() } }
         : {}),

@@ -132,7 +132,9 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
   };
   return {
     ...f, b, d, V, W, X, pushMarked, numArg, argIs, argIsDataView, intArg,
-    box: (push, pushIsBuffer) => b.boxBytes(c, (x) => b.pushNewBytesPayload(x, push, pushIsBuffer)),
+    // `derived`: the receiver is a dynamic byte array already, whose own box
+    // counted (dynb/bytes-dyn.ts).
+    box: (push, pushIsBuffer) => b.boxBytes(c, (x) => b.pushNewBytesPayload(x, push, pushIsBuffer, "derived")),
     stopIfUnmarked: () => emitUnmarkedStop(f, b, pushMarked),
   };
 }
