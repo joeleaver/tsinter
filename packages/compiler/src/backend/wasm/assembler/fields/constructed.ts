@@ -109,6 +109,9 @@ export class AssemblerConstructed {
   /** The module holds a symbol (nodes.ts moduleUsesSymbol): dyn.ts boxes
    * symbols (DK.SYMBOL) and keys properties by them. */
   readonly symModule!: boolean;
+  /** The module makes dynamic stand-ins of functions with no dynamic form
+   * (nodes.ts moduleHasFormlessFns). */
+  readonly formlessFns!: boolean;
   /** A property key can be a symbol's reserved string here (a symbol, or
    * a well-known symbol's reserved key such as U3's Symbol.hasInstance):
    * every runtime key of a dynamic keyed read, write, `in` and delete is
@@ -249,7 +252,8 @@ export class AssemblerConstructed {
   /** Units U3 + U4 (objmodel.ts): the module reaches an object-model op. */
   readonly objModelLive!: boolean;
   /** A typed closure can be an adapter that names the function it wraps
-   * (a closure over an `adapterOf` function, or an arityWiden). */
+   * (a closure over an `adapterOf` function or with `heldIn`, or an
+   * arityWiden). */
   readonly fnAdaptersLive!: boolean;
   readonly globalBoxLive!: boolean;
   /** Unit A2: the module builds an island tag call's strings array. */

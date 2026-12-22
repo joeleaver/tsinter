@@ -8,6 +8,8 @@ import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { objectIsDisjointFalse } from "./object-static-helpers.js";
+import { readVoid } from "../thenables/void-narrow.js";
+import { dynSameValue } from "../thenables/void-kept.js";
 
 // Object.is — the spec's SameValue over the static kinds. Number
 // pairs take the runtime SameValue (NaN equals NaN, +0 differs from
@@ -33,8 +35,11 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   const loc = locOf(call);
   const leftNode = call.arguments[0]!;
   const rightNode = call.arguments[1]!;
-  const left = L.lowerExpr(leftNode);
-  const right = L.lowerExpr(rightNode);
+  const left0 = L.lowerExpr(leftNode);
+  const right0 = L.lowerExpr(rightNode);
+  if (left0.type.kind === "voidResult" || right0.type.kind === "voidResult") return voidIs(L, call, left0, right0, loc);
+  const left = left0;
+  const right = right0;
   const lk = left.type.kind;
   const rk = right.type.kind;
   refuseVoidOperand(L, leftNode, left);
@@ -135,6 +140,19 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
     call,
     "the operands must share one comparable kind (numbers, strings, booleans, units, one union shape, or one reference type)",
   );
+}
+
+/** Object.is with a `() => void` call's value on a side (voidResult,
+ * thenables/void-narrow.ts), both evaluated once, in order: against a unit,
+ * a test of what the function gave; against anything else, SameValue over
+ * the two as dynamic values. */
+function voidIs(L: Lowerer, call: ts.CallExpression, left0: IrExpr, right0: IrExpr, loc: SrcLoc): IrExpr {
+  const [left, right] = [readVoid(L, left0), readVoid(L, right0)];
+  const lu = unitOf(left);
+  const ru = unitOf(right);
+  if (lu !== null || ru !== null) return unitIs(L, left, lu, right, ru, loc);
+  const dynamic = (value: IrExpr, node: ts.Expression): IrExpr => asDynOperand(value.type.kind === "dyn" ? value : L.jsvalIn(value, node));
+  return dynSameValue(L, dynamic(left, call.arguments[0]!), dynamic(right, call.arguments[1]!));
 }
 
 type Unit = "undefined" | "null";

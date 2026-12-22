@@ -62,6 +62,7 @@ import { caughtRead, caughtLocalOf, caughtToString } from "../exprs/caught.js";
 import { lowerInstanceOf } from "../exprs/instanceof.js";
 import { markBufferCall } from "../bytes-view-mark.js";
 import { tagLowererBug } from "../lower-errors.js";
+import { voidSource } from "../thenables/void-narrow.js";
 import { typedMatchWalk } from "../regex/match-walks.js";
 import { fenceProtoMethodRead } from "../proto-literal/reads.js";
 import type { Lowerer } from "../lowerer.js";
@@ -102,6 +103,8 @@ export const lwExpressionsPart = {
     if (ts.isCallExpression(expr)) {
       const marked = markBufferCall(this, expr, e);
       if (marked !== e) return marked;
+      // S083: a used void call's value, in void mode (thenables/void-narrow.ts).
+      return voidSource(this, expr, e);
     }
     // Unit U2a (dyn-arm.ts): an operator over a dynamic-arm operand lowers
     // to the dynamic operation (a jsval) where TypeScript types its result

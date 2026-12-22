@@ -6,6 +6,7 @@ import { unitEffects } from "../unit-values.js";
 import { droppableStatic, bindOnce, holdGetterRead, mayRunGetter, pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
+import { readVoid } from "../thenables/void-narrow.js";
 
 /** `v === undefined` / `v !== null` — the narrowing tests for unit-armed
    * unions. A union operand compared with a unit literal lowers to a
@@ -153,7 +154,7 @@ import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
     const leftIsNull = left.kind === ts.SyntaxKind.NullKeyword;
     if (!leftIsNull && right.kind !== ts.SyntaxKind.NullKeyword) return null;
     const otherNode = leftIsNull ? right : left;
-    let other = L.lowerExpr(otherNode);
+    let other = readVoid(L, L.lowerExpr(otherNode));
     // The one-world lanes: an island operand is the same \$dyn value, and
     // its nullish test is the checked-dynamic one.
     if (L.sharedDynamic) other = asDynOperand(other);

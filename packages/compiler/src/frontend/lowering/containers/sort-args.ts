@@ -6,6 +6,8 @@ import { F64, IrExpr, IrType, STRING, SrcLoc, isUnitType } from "../../../ir/nod
 import { droppableStatic } from "../exprs/operands.js";
 import { isGlobalUndefined } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
+import { keptCheck } from "../thenables/void-kept.js";
+import { keptView } from "../thenables/void-narrow.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { concatAll, throwTypeError } from "../lower-dyn-walks.js";
 
@@ -40,6 +42,10 @@ export function undefinedArgEffects(L: Lowerer, node: ts.Expression): IrExpr | n
     return { kind: "ternary", cond, then: asNumber(then), else_: asNumber(else_), type: F64, loc };
   }
   const value = L.lowerExpr(e);
+  // (A cast hides a value that JavaScript tests: a function sorts by it.)
+  if (value.type.kind === "voidResult") {
+    return keptCheck(L, "comparator", keptView(L, value), "a '() => void' function's result as a sort's comparator, where the function returned a value, is not supported yet (SEMANTICS.md S083)");
+  }
   return droppableStatic(value) || isUnitType(value.type) && value.kind === "varRef" ? null : value;
 }
 
