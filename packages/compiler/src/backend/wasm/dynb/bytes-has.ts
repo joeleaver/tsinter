@@ -2,9 +2,9 @@
  * the elements, then the names the value inherits from its prototypes. No
  * program-set property exists beside them (keySet stops on one).
  *
- * `Object.setPrototypeOf` can replace the prototype. The new one is kept on
- * the program's `$bytes`, which every dynamic reference to the array shares
- * (typedarrays.ts withProto), and `in` then asks it for the inherited names.
+ * `Object.setPrototypeOf` can replace the prototype. The array's link then
+ * leads to the new one (bytes-proto.ts), and `in` asks it for the inherited
+ * names.
  *
  * A DataView is left to the arms that answered it before (GH #395). */
 import { Code } from "../code.js";
@@ -18,7 +18,7 @@ import { TYPED_IN_NAMES } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 
 /** Object.prototype's own names. */
-const OBJECT_PROTO_KEYS = [
+export const OBJECT_PROTO_KEYS = [
   "constructor", "__defineGetter__", "__defineSetter__", "hasOwnProperty", "__lookupGetter__", "__lookupSetter__",
   "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "__proto__", "toLocaleString",
 ];
@@ -95,7 +95,7 @@ function pushIsBuffer(d: DynBuilder, c: Code, at: number): void {
 }
 
 /** Pushes the `$bytes` of the byte array in local `at`. */
-function pushBytesRef(d: DynBuilder, c: Code, at: number): void {
+export function pushBytesRef(d: DynBuilder, c: Code, at: number): void {
   if (d.typedLive) {
     pushIsBytesKind(d, c, at);
     c.i32Eqz();
@@ -110,30 +110,6 @@ function pushBytesRef(d: DynBuilder, c: Code, at: number): void {
   if (d.typedLive) c.end();
 }
 
-/** Object.setPrototypeOf's record: where the value in local `at` is a byte
- * array, its prototype becomes the `$dyn` in local `proto` (null or an
- * object). A non-extensible one keeps its own, as in Node. */
-export function emitSetByteArrayProto(d: DynBuilder, c: Code, at: number, proto: number): void {
-  const field = d.deps.bytesProto;
-  if (field === undefined) return;
-  const level = d.deps.bytesLevel;
-  pushIsByteArray(d, c, at);
-  if (level !== undefined) {
-    c.ifResult(I32);
-    pushBytesRef(d, c, at);
-    c.structGet(d.deps.bytesTypeU8(), level);
-    c.i32Eqz();
-    c.else_();
-    c.i32Const(0);
-    c.end();
-  }
-  c.ifVoid();
-  pushBytesRef(d, c, at);
-  c.localGet(proto);
-  c.structSet(d.deps.bytesTypeU8(), field);
-  c.end();
-}
-
 /** Pushes i32: the byte array in local `at` has a replaced prototype. */
 function pushProtoReplaced(d: DynBuilder, c: Code, at: number, field: number): void {
   pushBytesRef(d, c, at);
@@ -143,7 +119,7 @@ function pushProtoReplaced(d: DynBuilder, c: Code, at: number, field: number): v
 }
 
 /** Pushes i32: `names` has the string in local `key`. */
-function pushInNames(d: DynBuilder, c: Code, names: Iterable<string>, key: number): void {
+export function pushInNames(d: DynBuilder, c: Code, names: Iterable<string>, key: number): void {
   d.deps.lit(c, [...names].join(" "));
   c.localGet(key);
   c.call(nameIn(d));
@@ -162,6 +138,7 @@ function bytesProtoHas(d: DynBuilder, field: number): number {
     pushBytesRef(d, c, 0);
     c.structGet(d.deps.bytesTypeU8(), field);
     c.refCast(d.dynT());
+    c.call(d.om.getProto());
     c.localTee(P);
     c.structGet(d.dynT(), DYN_KIND);
     c.i32Const(DK.NULL);
@@ -198,7 +175,7 @@ function bytesProtoHas(d: DynBuilder, field: number): number {
 
 /** Pushes i32: the string in local `key` is a canonical numeric string
  * (`"-0"`, or its own ToString(ToNumber)): an element or nothing. */
-function pushIsCanonicalNumeric(d: DynBuilder, c: Code, key: number): void {
+export function pushIsCanonicalNumeric(d: DynBuilder, c: Code, key: number): void {
   c.localGet(key);
   d.boxNum(c, (x) => {
     d.boxStr(x, (y) => y.localGet(key));

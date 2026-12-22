@@ -891,7 +891,9 @@ for these names (GH #904), also through a prototype
 `Object.setPrototypeOf` gave it; where that chain ends at null they stop by
 name, as on `Object.create(null)`.
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
-Array.prototype names) keep this entry's answer. (GH #86 review, wasm and
+Array.prototype names) keep this entry's answer, except that a byte array
+whose prototype was replaced stops by name on `u["toString"]` where the new
+chain has it only from a built-in prototype (GH #914). (GH #86 review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends
@@ -4556,7 +4558,11 @@ and a Buffer answer the same way, a Buffer's own method names true where
 it carries the Buffer mark, and under a run-time key an unmarked value
 stops by name on them, since it may be a Buffer, GH #901; where
 `Object.setPrototypeOf` replaced the prototype, every name that is no
-canonical numeric string is asked of the new one instead, S015), and
+canonical numeric string is asked of the new one instead, S015, and so are
+member reads and calls, `constructor`, `__proto__` and `instanceof`, GH #914:
+a member the new prototype has from a built-in prototype, or as an instance
+of a class, stops by name; `u.toString()` still answers the bytes, and
+`instanceof` on a catch variable still asks the old prototype), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)

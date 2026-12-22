@@ -317,6 +317,11 @@ export class ClassBuilder {
     return meta !== undefined && this.rootKind(meta) === "error";
   }
 
+  /** Every class of the program and every builtin one the module lays out. */
+  allClasses(): ClassMeta[] {
+    return [...this.metaMap.values()];
+  }
+
   /** Every errT-shaped class of the program (the builtin error classes and
    * the user classes rooted in one), in preorder — what an error's `vt`
    * interval can name (GH #135: `e.constructor` read off a dynamic error). */

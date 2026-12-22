@@ -6,7 +6,9 @@
  * chunks are boxed by the runtime, and no IR node or type names them. The
  * emission itself does. Every byte-array box is made by one of two methods
  * (dynb/typed-url.ts pushNewBytesPayload and boxTyped, the only makers of
- * the `$dynBytes` and `$dynTyped` payloads), and both report here. So the
+ * the `$dynBytes` and `$dynTyped` payloads), and both report here. A
+ * DataView's box, made by a third (dyn-typed-ctor.ts boxDataView), does not:
+ * it is no byte array to any code that asks here. So the
  * module is emitted under a guess, and once it is built `made` is the
  * truth: emitWasmModule emits it again under the truth where the guess was
  * wrong and something asked. The guess is then only a matter of compile

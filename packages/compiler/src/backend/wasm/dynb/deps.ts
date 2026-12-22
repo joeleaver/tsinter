@@ -363,8 +363,14 @@ export interface DynDeps {
   /** GH #904: present ONLY in a module that can replace the prototype of a
    * dynamic byte array (`om.setPrototypeOf` reachable): the `$bytes` field
    * index of the replaced prototype (typedarrays.ts withProto; written by
-   * om/proto.ts, read by bytes-has.ts). */
+   * bytes-proto.ts, read by it and bytes-has.ts). */
   bytesProto?: number;
+  /** With `bytesProto`: the Object constructor held as a value, which a
+   * replaced prototype's chain answers for `constructor`. */
+  objectCtor?: () => number;
+  /** With `bytesProto`: `(d) -> dyn`, the constructor inherited from an
+   * error or a view (assembler/objmodel/constructor-read.ts). */
+  instanceCtor?: () => number;
   /** Unit F1: present ONLY in a module that builds an island RegExp value
    * (the island's `new RegExp(source, flags)` over compile-time strings):
    * `reType` is the static tier's compiled-regex struct (source, flags,
