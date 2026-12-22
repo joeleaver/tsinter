@@ -8336,6 +8336,8 @@ too (`types/void-slot.ts`): a record's field, an array's or a tuple's element, a
 a class's field, a type argument (`Box<void>`, `id<void>`), and a union with other members (`void | number`). Such
 a place has a member of its own for the value, so reading it by any spelling, spreading or destructuring its
 container, printing the container and casting it (`{ r: g() } as { r: undefined }`, through `unknown` too) keep it.
+In a program that keeps void results, a dynamic value cast to a type with such a place
+(`JSON.parse(text) as { a: undefined }`) keeps whatever is there too, as Node does.
 
 *Match Node*, whatever was returned: `===`/`!==` against `undefined`, `null` and another void value, `==
 null`, truthiness, `typeof`, `Object.is`, `switch`, `throw`, and `await`, an async function's `return` and a
