@@ -15511,14 +15511,35 @@ type still says two. Node goes on. Here these go on too, and match Node:
 - one position by name, `t[1]`: undefined past the end;
 - a write to a position the array still has.
 
-Everything that takes the number of elements from the tuple's type stops
-the program instead, with a named error no `catch` receives, when the
-length is not the type's: printing, JSON, destructuring, spread, a loop
-over the tuple once it reaches an element, the array methods called on the
-tuple, `in`, a dynamic view's elements, and conversion into another type.
-So does a write to a position the array no longer has. A length changed and
-changed back is no difference. Dynamic code changing the length through a
-value typed as the tuple meets S115's stop.
+What takes the number of elements from the tuple's type stops the program
+instead, with an error no `catch` receives, when the length is not the
+type's. A length changed and changed back is no difference. The error
+names this entry in all of these:
+
+- printing the tuple and JSON of it;
+- destructuring it, spreading it, a loop over it once the loop reaches an
+  element;
+- the array methods called on the tuple, the built-ins that read all of it
+  (`structuredClone`, `Array.from`, `new Set`), and `in`;
+- `Object.isFrozen(t)`, `Object.isSealed(t)` and `Object.isExtensible(t)`,
+  whose answer can depend on there being elements;
+- the length and the elements of a dynamic view of it, and its conversion
+  into another type;
+- a write to a position the array no longer has.
+
+Two stops carry another entry's error:
+
+- a tuple in a union of tuples told apart by their length
+  (`[number, number] | [number, number, number]`): after `u.length === 3`
+  the type is the longer tuple and the value is still the shorter one, so
+  reading it as the longer one stops with "a value narrowed to one member
+  of a union holds another member";
+- dynamic code changing the length through a value typed as the tuple
+  meets S115's stop.
+
+A length is never folded where the shape opens: `-t.length`,
+`BigInt(t.length)`, a loop bound, a bounds check, an index and an argument
+read it when Node does.
 
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
 object through bindings, closures, fields, class members, generics,
@@ -15526,4 +15547,6 @@ callbacks, Maps, generators and dynamic views; freezes, seals and named
 members from either side; each way of observing a tuple after the array
 grew or shrank; the copies that stay, and S125's refusal of each);
 `wasm-tuple-views.test.ts` (both directions through dynamic code);
-`wasm-tuple-regions.test.ts` (statements that test a tuple once).
+`wasm-tuple-regions.test.ts` (statements that test a tuple once);
+`wasm-tuple-length.test.ts` (the length inside larger expressions, with
+calls that change it in between).

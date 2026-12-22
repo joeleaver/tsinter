@@ -1,10 +1,10 @@
 // A tuple a `const` arrow or function expression builds fresh on every
 // call, iterated as the `number[]` of a conditional whose other arm is an
-// array literal (coin-rush physics.ts:68). The conditional's value is a
-// copy of the tuple at the width of `number[]` (SEMANTICS.md S125 (b)),
-// and the program writes `number[]` values elsewhere; the copy is still
-// the only reference left once the call returns, as it is for a function
-// declaration (GH #118), because a `const` binding can never hold another
+// array literal (coin-rush physics.ts:68). The conditional's value is the
+// tuple itself, seen as a `number[]` (SEMANTICS.md S164), and the program
+// writes `number[]` values elsewhere. Before S164 it was a copy, allowed
+// because the call's result has no other reference, as for a function
+// declaration (GH #118): a `const` binding can never hold another
 // function. SEMANTICS.md S125 amendment (M), part B.
 import { pairs, vec2 } from "./vec.ts";
 
@@ -44,8 +44,8 @@ console.log(enc({ origin: [7, 8, 9], dir: [1, 2, 3] }, false));
 console.log(enc({}, true));
 console.log(scratch, pairs(3), pairs(12));
 
-// The copy is a new array of the same elements each time; writing it does
-// not reach a later call's result.
+// Every call builds a new tuple, and the array is that tuple; writing it
+// does not reach a later call's result.
 const first: number[] = Math.random() < 2 ? vec2(1) : [0];
 first.push(99);
 first[0] = 50;
