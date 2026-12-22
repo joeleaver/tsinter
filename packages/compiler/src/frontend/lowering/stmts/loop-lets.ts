@@ -42,9 +42,17 @@ export function emptiesEachTurn(L: Lowerer, decl: ts.VariableDeclaration, type: 
     const inner = nested || ts.isFunctionLike(n) || isClassLike(n);
     return ts.forEachChild(n, (c) => (safe(c, inner) ? undefined : true)) !== true;
   };
-  // the declaration's list, its statement, and the block that holds it
-  const list = decl.parent;
-  return safe(ts.isForStatement(list.parent) ? list.parent : list.parent.parent, false);
+  return safe(scopeOf(decl), false);
+}
+
+/** The whole scope of `decl`: the `for` whose head it stands in, or the
+ * block that holds its statement. A `case` or `default` clause is no scope:
+ * the variable is visible in every clause of the `switch`. */
+function scopeOf(decl: ts.VariableDeclaration): ts.Node {
+  const statement = decl.parent.parent;
+  if (ts.isForStatement(statement)) return statement;
+  const holder = statement.parent;
+  return ts.isCaseBlock(holder.parent) ? holder.parent : holder;
 }
 
 /** Is `decl` in the body of a loop of its own function? */
@@ -73,7 +81,7 @@ function isSafeUse(L: Lowerer, id: ts.Identifier, declared: ts.Type, type: IrTyp
   if (ts.isTemplateSpan(p)) return !ts.isTaggedTemplateExpression(p.parent.parent);
   if (ts.isCallExpression(p)) {
     if (!p.arguments.some((a) => a === e)) return false;
-    if (consoleCallMember(L, p) === "log") return !consoleMaySwap(L);
+    if (consoleCallMember(L, p) === "log") return !consoleMaySwap(L) && printsUnformatted(L, p, id);
     return p.arguments.length === 1 && p.questionDotToken === undefined && L.isStdlibGlobal(p.expression, "String");
   }
   if (!ts.isBinaryExpression(p)) return false;
@@ -94,6 +102,46 @@ function isSafeUse(L: Lowerer, id: ts.Identifier, declared: ts.Type, type: IrTyp
       return false;
   }
 }
+
+/** Can no format string of `call` (a `console.log`) reach the variable `id`
+ * while its slot is empty? (`%j` prints an empty union or bigint as `null`.)
+ * So where the first argument is a literal without a `%`, or no string at
+ * all. Also where it is the variable itself: Node reads only a string as a
+ * format, so an empty first argument formats nothing, and beside a full one
+ * every other read of the variable in the call is full too. */
+function printsUnformatted(L: Lowerer, call: ts.CallExpression, id: ts.Identifier): boolean {
+  let first: ts.Expression = call.arguments[0]!;
+  while (ts.isParenthesizedExpression(first) || ts.isNonNullExpression(first)) first = first.expression;
+  if (ts.isStringLiteralLike(first)) return !first.text.includes("%");
+  return (ts.isIdentifier(first) && first.text === id.text) || isNumberOrBoolean(L, first);
+}
+
+/** Is `e` a number or boolean in a slot that holds nothing else? A name or
+ * property is so by its declared type, not by what a check narrowed it to.
+ * A cast is not, nor any form not named here. */
+function isNumberOrBoolean(L: Lowerer, e: ts.Expression): boolean {
+  if (!isNumberOrBooleanType(L.checker.getTypeAtLocation(e))) return false;
+  const slot = L.irTypeOf(e).kind;
+  if (slot !== "f64" && slot !== "bool") return false;
+  if (ts.isIdentifier(e) || ts.isPropertyAccessExpression(e)) {
+    const symbol = L.checker.getSymbolAtLocation(ts.isIdentifier(e) ? e : e.name);
+    return symbol !== undefined && isNumberOrBooleanType(L.checker.getTypeOfSymbol(symbol));
+  }
+  if (ts.isBinaryExpression(e)) return COMPUTES.has(e.operatorToken.kind);
+  return ts.isNumericLiteral(e) || e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword || ts.isPrefixUnaryExpression(e);
+}
+
+function isNumberOrBooleanType(t: ts.Type): boolean {
+  return (t.flags & (ts.TypeFlags.Number | ts.TypeFlags.NumberLiteral | ts.TypeFlags.Boolean | ts.TypeFlags.BooleanLiteral)) !== 0;
+}
+
+/** The arithmetic and comparisons whose answer is a value of their own (that
+ * of `&&`, `??`, `,` or `=` is an operand's). */
+const COMPUTES: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken, ts.SyntaxKind.SlashToken, ts.SyntaxKind.PercentToken,
+  ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken, ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.LessThanToken, ts.SyntaxKind.LessThanEqualsToken, ts.SyntaxKind.GreaterThanToken, ts.SyntaxKind.GreaterThanEqualsToken,
+]);
 
 /** Is `e`'s truth all that is read of it? (An operand of `&&` or `||` is
  * not: the operator's value is of a type the two share, and wrapping an

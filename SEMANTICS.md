@@ -15739,15 +15739,18 @@ stored, unless **both** of these hold (GH #937):
 
 1. Its type is a string, object, class instance, array, typed array or
    Buffer, Map, Set, function, promise, RegExp, bigint, or a union.
-2. **Every** use of it, anywhere in its scope, is one of these (parentheses
-   and `!` around it change nothing):
+2. **Every** use of it, anywhere in its scope (for one declared in a `case`
+   or `default` clause, the whole `switch` block), is one of these
+   (parentheses and `!` around it change nothing):
    - the target of `=`;
    - compared by `===`, `!==`, `==` or `!=` with `undefined` or `null`;
    - the operand of `typeof`;
    - the operand of `!`, or the whole condition of an `if`, `while`, `do`,
      `for` or `?:`;
-   - a direct argument of `console.log`, the only argument of `String`, or
-     alone in the `${}` of an untagged template;
+   - a direct argument of `console.log`, where no format string can reach
+     it while it is empty (below);
+   - the only argument of `String`, or alone in the `${}` of an untagged
+     template;
    - an operand of `+` whose other operand is a string or template literal
      (not for a bigint);
    - for a string, the left operand of `??` or `??=` whose right operand is
@@ -15758,12 +15761,28 @@ stored, unless **both** of these hold (GH #937):
    `=`, and `console.log` does not count in a program that takes
    `globalThis` as a value (S155).
 
+An argument of `console.log` counts only when the call's first argument is
+
+- a string literal, or a template without substitutions, that has no `%`;
+- the variable itself, alone or with others after it: Node takes only a
+  string for a format, so an empty first argument formats nothing. In
+  `console.log(s, t)` that makes `s` safe and not `t`, since `s` may hold a
+  `%j`; or
+- a number or boolean, in type and in slot: a literal, a variable or
+  property declared `number` or `boolean`, a prefix operator (`-x`, `!x`),
+  or the result of `+ - * / %` or of a comparison. A cast, a call, an element (`xs[0]`),
+  and a union, `any` or `unknown` narrowed to a number do not count.
+
+(`console.log("%j", x)` prints an empty union or bigint as `null` here,
+where Node prints `undefined`.)
+
 One other use anywhere (`s.length`, `f(s)`, `const t = s`, `return s`,
 `[s]`, `{ ...o }`, `s && x`, `x ?? null`) and the variable keeps the
 previous turn's value at all of them; so do symbols, class values, `URL`,
-`URLSearchParams` and `ArrayBuffer`. The list holds what answers as Node
-does for an empty slot and hands the value on to nothing: emptying a slot
-that anything else reads would reach operations with no answer for it.
+`URLSearchParams`, `ArrayBuffer` and variables typed `Generator`. The list
+holds what answers as Node does for an empty slot and hands the value on to
+nothing: emptying a slot that anything else reads would reach operations
+with no answer for it.
 
 As in Node whatever the uses: numbers, booleans, types that include
 `undefined`, `any` and `unknown`, a variable captured by a closure, and a

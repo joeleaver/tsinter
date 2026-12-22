@@ -17,6 +17,7 @@ function count(list: (string | number)[]): number { return list === undefined ? 
 function known(r: Record<string, unknown>): string { return r === undefined ? "none" : Object.keys(r).join(); }
 function give(): number { console.log("given"); return 3; }
 function length(s: string): number { return s === undefined ? -1 : s.length; }
+function one(list: (string | number)[]): number { return 1; }
 function same(s: string): string { return s; }
 function caught(e: unknown): void { if (e instanceof Error) console.log(e.name + ": " + e.message); }`;
 
@@ -53,6 +54,28 @@ export const OTHER_USES: readonly Use[] = [
   { id: "class value, URL and ArrayBuffer", body: `for (const i of two) { let c!: typeof C; let u!: URL; let b!: ArrayBuffer; if (i === 0) { c = C; u = new URL("http://a/"); b = new ArrayBuffer(1); } console.log(c === undefined, u === undefined, b === undefined); }`, kept: "false false false\nfalse false false\n" },
   { id: "forEach callback", body: `two.forEach((i) => { let s!: string; if (i === 0) s = "a"; console.log(s); });`, kept: "a\na\n" },
   { id: "a branch the types rule out", body: `for (const i of two) { let o!: R; if (i === 0) o = { a: 1 }; if (!o) console.log("empty", typeof o); else console.log("full"); }`, kept: "full\nfull\n" },
+  { id: "across the clauses of a switch", body: `for (const i of two) { switch (0 as number) { case 0: let s!: string; if (i === 0) s = "a"; console.log(s); case 1: console.log([s]); } }`, kept: "a\n[ 'a' ]\na\n[ 'a' ]\n" },
+  { id: "formats of a string", body: `for (const i of two) { let s!: string; if (i === 0) s = "a"; console.log("%j|%s|%d|%o", s, s, s, s); }`, kept: "\"a\"|a|NaN|'a'\n\"a\"|a|NaN|'a'\n" },
+  { id: "%j of a union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log("%j", u); }`, kept: "\"a\"\n\"a\"\n" },
+  { id: "%s of a union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log("%s", u); }`, kept: "a\na\n" },
+  { id: "%d of a union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = 4; console.log("%d", u); }`, kept: "4\n4\n" },
+  { id: "%o of a union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log("%o", u); }`, kept: "'a'\n'a'\n" },
+  { id: "%j of a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; try { console.log("%j", x); } catch (e) { caught(e); } }`, kept: "TypeError: Do not know how to serialize a BigInt\nTypeError: Do not know how to serialize a BigInt\n" },
+  { id: "%s of a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; console.log("%s", x); }`, kept: "5n\n5n\n" },
+  { id: "%d of a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; console.log("%d", x); }`, kept: "5n\n5n\n" },
+  { id: "%o of a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; console.log("%o", x); }`, kept: "5n\n5n\n" },
+  { id: "after a string variable", body: `const f = "%j"; for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log(f, u); }`, kept: "\"a\"\n\"a\"\n" },
+  { id: "after another such string", body: `for (let i = 0; i < 3; i++) { let s!: string; let t!: string; if (i === 0) t = "t"; if (i === 1) s = "%j"; console.log(s, t); }`, kept: "undefined t\n\"t\"\nundefined t\n" },
+  { id: "a bigint after another such string", body: `for (const i of two) { let s!: string; let big!: bigint; if (i === 0) big = 5n; if (i === 1) s = "%j"; try { console.log(s, big); } catch (e) { caught(e); } }`, kept: "undefined 5n\nTypeError: Do not know how to serialize a BigInt\n" },
+  { id: "after a number from an any", body: `const v: any = JSON.parse('"%j"'); for (const i of two) { let u!: string | number; if (i === 0) u = "a"; try { const n: number = v; console.log(n, u); } catch { console.log("stopped", i); } }`, kept: "stopped 0\nstopped 1\n" },
+  { id: "after a cast, a narrowed union, an element and a call", body: `const w: string | number = JSON.parse("4") as string | number; for (const i of two) { let s!: string; let t!: string; let u!: string; let v!: string; if (i === 0) { s = "a"; t = "b"; u = "c"; v = "d"; } console.log(i as number, s); if (typeof w === "number") console.log(w, t); console.log(two[0], u); console.log(give(), v); }`, kept: "0 a\n4 b\n0 c\ngiven\n3 d\n1 a\n4 b\n0 c\ngiven\n3 d\n" },
+  { id: "around an await", body: `for (const i of two) { let s!: string; if (i === 0) s = "a"; console.log(i, s); await null; console.log([s]); }`, kept: "0 a\n[ 'a' ]\n1 a\n[ 'a' ]\n" },
+  { id: "around a yield", body: `function* g(): Generator<number> { for (const i of two) { let s!: string; if (i === 0) s = "a"; console.log(i, s); yield i; console.log([s]); } } for (const k of g()) console.log("got", k);`, kept: "0 a\ngot 0\n[ 'a' ]\n1 a\ngot 1\n[ 'a' ]\n" },
+  { id: "compared with a string", body: `for (const i of two) { let s!: string; if (i === 0) s = "a"; console.log(s == "a", s != "a", s === "a", s !== "a"); }`, kept: "true false true false\ntrue false true false\n" },
+  { id: "compared with a member of its union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log(u == "a", u != "a", u === "a", u !== "a"); }`, kept: "true false true false\ntrue false true false\n" },
+  { id: "compared with a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; console.log(x == 5n, x != 5n, x === 5n, x !== 5n); }`, kept: "true false true false\ntrue false true false\n" },
+  { id: "compared with an object", body: `const p: R = { a: 1 }; for (const i of two) { let o!: R; if (i === 0) o = p; console.log(o == p, o != p, o === p, o !== p); }`, kept: "true false true false\ntrue false true false\n" },
+  { id: "a Generator", body: `function* g(): Generator<number> { yield 1; } for (const i of two) { let x!: Generator<number>; if (i === 0) x = g(); console.log(x === undefined); }`, kept: "false\nfalse\n" },
 ];
 
 /** Uses on the safe list, and the shapes a declaration and a loop take: as
@@ -64,7 +87,14 @@ export const SAFE_USES: readonly Use[] = [
   { id: "issue: ??=", body: `for (let i = 0; i < 2; i++) { let s!: string; s ??= "n" + i; console.log(s); }` },
   { id: "every safe use together", body: `for (const i of two) { let s!: string; if (i === 0) s = "a"; console.log(s, s === undefined, undefined !== s, s == null, s === null, typeof s, !s, s ? 1 : 2, \`<\${s}>\`, String(s), "x" + s, s + "x", s ?? "d"); }` },
   { id: "filled later in the turn", body: `for (let i = 0; i < 3; i++) { let s!: string; if (i === 0) s = "a"; if (s === undefined) { s = "made" + i; console.log("made"); } console.log(s); }` },
-  { id: "print formats", body: `for (const i of two) { let s!: string; if (i === 0) s = "%s!"; console.log(s, "z"); console.log("%s|%d|%j", s, s, s); }` },
+  { id: "print formats", body: `for (const i of two) { let s!: string; if (i === 0) s = "%s!"; console.log(s, "z"); console.log("a", s, 1); console.log(\`b\`, s); }` },
+  { id: "after a number or a boolean", body: `const r: R = { a: 7 }; for (const i of two) { const flag = i === 0; let s!: string; let u!: string | number; if (i === 0) { s = "a"; u = 3; } console.log(i, s); console.log(flag, s, u); console.log(r.a, u); console.log(-1, s); console.log(!flag, s); console.log(i + 1, s); console.log(i === 0, s); }` },
+  { id: "first and again, full of formats", body: `for (const i of two) { let s!: string; let t!: string; if (i === 0) { s = "%s!"; t = "%j|%%|%d"; } console.log(s, s); console.log(t, t, t, "z"); }` },
+  { id: "across the clauses of a switch", body: `for (const i of two) { switch (0 as number) { case 0: let s!: string; if (i === 0) s = "a"; case 1: console.log(i, s, typeof s); default: console.log(s === undefined); } }` },
+  { id: "a clause after a nested switch", body: `for (const i of two) { switch (0 as number) { case 0: let s!: string; if (i === 0) s = "a"; switch (i) { case 0: let t!: string; case 1: console.log("inner", s); } default: console.log(s); } }` },
+  { id: "around awaits", body: `for (const i of two) { let s!: string; let u!: R | string[]; if (i === 0) { s = "a"; u = ["x"]; } console.log(i, s, u); await null; console.log(s === undefined, u, \`<\${s}>\`); if (i === 0) s = "b"; await null; console.log(i, s, typeof u); }` },
+  { id: "around yields", body: `function* g(): Generator<number> { for (const i of two) { let s!: string; let u!: string | number; if (i === 0) { s = "a"; u = 1; } console.log(i, s, u); yield i; console.log(s === undefined, u); if (i === 0) s = "b"; yield 5; console.log(i, s, typeof u); } } for (const k of g()) console.log("got", k);` },
+  { id: "each comparison with null and undefined", body: `for (const i of two) { let s!: string; let u!: string | number; let n!: bigint; if (i === 0) { s = "a"; u = 1; n = 5n; } console.log(s == null, s != null, s === null, s !== null, s == undefined, s != undefined, s === undefined, s !== undefined); console.log(u == null, u != null, u === null, u !== null, u == undefined, u != undefined, u === undefined, u !== undefined); console.log(n == null, n != null, n === null, n !== null, n == undefined, n != undefined, n === undefined, n !== undefined); }` },
   { id: "while, do and for-in", body: `let k = 0; while (k < 2) { let s!: string; if (k === 0) s = "a"; console.log("while", s); k++; } k = 0; do { let s!: string; if (k === 0) s = "a"; console.log("do", s); k++; } while (k < 2); for (const x in { p: 1, q: 2 }) { let s!: string; if (x === "p") s = "a"; console.log("in", s); }` },
   { id: "switch, block and try", body: `for (const i of two) { switch (i) { default: let s!: string; if (i === 0) s = "a"; console.log("switch", s); } { let s!: string; if (i === 0) s = "b"; console.log("block", s); } try { let s!: string; if (i === 0) s = "c"; console.log("try", s); } finally { console.log("finally"); } }` },
   { id: "a jump to an outer loop", body: `outer: for (let i = 0; i < 3; i++) { let s!: string; for (;;) { if (i === 0) { s = "a"; continue outer; } break; } console.log(i, s); }` },
@@ -75,6 +105,20 @@ export const SAFE_USES: readonly Use[] = [
   { id: "across an await", body: `for (const i of two) { let s!: string; await null; if (i === 0) s = "a"; await null; console.log(i, s); }` },
   { id: "assigned by a pattern", body: `for (const i of two) { let s!: string; if (i === 0) [s = "d"] = ["a"]; console.log(s); }` },
   { id: "in a generator", body: `function* g(): Generator<number> { for (const i of two) { let s!: string; if (i === 0) s = "a"; yield i; console.log(s); } } for (const k of g()) console.log(k);` },
+];
+
+/** Uses off the list whose answer is Node's with the previous turn's value
+ * too, and which stop on an empty slot: the variable has to keep it. */
+export const KEPT_USES: readonly Use[] = [
+  { id: "spread", body: `for (const i of two) { switch (0 as number) { case 0: let prev!: Item; if (i === 0) prev = { a: 5 }; case 1: const next = { ...prev, b: i }; console.log(next.b); } }` },
+  { id: "lastIndexOf", body: `for (const i of two) { switch (0 as number) { case 0: let s!: string; if (i === 0) s = "z"; case 1: console.log("abc".lastIndexOf(s)); } }` },
+  { id: "sort in a try", body: `for (const i of two) { switch (0 as number) { case 0: let xs!: number[]; if (i === 0) xs = [2, 1]; case 1: try { xs.sort(); } catch {} console.log("sorted", i); } }` },
+  { id: "a string array as a union array", body: `for (const i of two) { switch (0 as number) { case 0: let xs!: string[]; if (i === 0) xs = ["q"]; case 1: console.log(one(xs)); } }` },
+  { id: "?? null on a bigint", body: `for (const i of two) { switch (0 as number) { case 0: let x!: bigint; if (i === 0) x = 5n; case 1: const y = x ?? null; console.log(i, typeof y === "string"); } }` },
+  { id: "in a clause above, by a closure", body: `for (const i of two) { switch (i + 5) { case 1: const f = (): string => s.toUpperCase(); console.log(f()); default: let s!: string; if (i === 0) s = "a"; console.log(i, s); } }` },
+  { id: "two clauses down, in a nested switch", body: `for (const i of two) { switch (0 as number) { case 0: let prev!: Item; if (i === 0) prev = { a: 5 }; case 1: console.log("between"); default: switch (i) { case 0: case 1: const next = { ...prev, b: i }; console.log(next.b); } } }` },
+  { id: "in a for head", body: `for (const i of two) { for (let s!: string, j = 0; j < 1; j += 1 + 0 * "abc".lastIndexOf(s)) { if (i === 0) s = "z"; console.log(i, j); } }` },
+  { id: "across an await", body: `for (const i of two) { switch (0 as number) { case 0: let prev!: Item; if (i === 0) prev = { a: 5 }; await null; case 1: const next = { ...prev, b: i }; console.log(next.b); } }` },
 ];
 
 const SLOTS: readonly (readonly [string, string])[] = [

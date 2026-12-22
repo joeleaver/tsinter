@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm } from "./wasm-host.js";
-import { DECLARATIONS, OTHER_USES, SAFE_USES, SLOT_USES, WHOLE_PROGRAMS, type Use } from "./gh937-programs.js";
+import { DECLARATIONS, KEPT_USES, OTHER_USES, SAFE_USES, SLOT_USES, WHOLE_PROGRAMS, type Use } from "./gh937-programs.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-gh937-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -53,7 +53,7 @@ function sections(out: string): string[] {
 }
 
 describe.for(LANES)("GH #937 (%s lane)", (backend) => {
-  describe.for([["safe uses", SAFE_USES], ["slot types", SLOT_USES], ["other uses", OTHER_USES]] as const)("%s", ([title, uses]) => {
+  describe.for([["safe uses", SAFE_USES], ["slot types", SLOT_USES], ["other uses", OTHER_USES], ["kept uses", KEPT_USES]] as const)("%s", ([title, uses]) => {
     let node: string[] = [];
     let lane: string[] = [];
     beforeAll(async () => {
