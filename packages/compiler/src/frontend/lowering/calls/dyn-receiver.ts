@@ -175,8 +175,10 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     // and strings/numbers/booleans/arrays/objects answer JS-exactly).
     // The optional argument is a literal encoding (meaningful for bytes;
     // JS ignores extra toString arguments on the other kinds, and so
-    // does the runtime dispatch).
-    if (access.name.text === "toString" && call.arguments.length <= 1) {
+    // does the runtime dispatch). A number is no encoding but a radix,
+    // which the runtime dispatch below reads.
+    const radix = call.arguments[0] !== undefined && (L.typeOf(call.arguments[0]).flags & ts.TypeFlags.NumberLike) !== 0;
+    if (access.name.text === "toString" && call.arguments.length <= 1 && !radix) {
       // "" when the call has NO argument (GH #134: an own toString member
       // is called with the call's arguments, so the backends tell the two
       // apart; for a Buffer "" is the utf8 default).
@@ -187,6 +189,10 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       // prototype lacks toString: a null-prototype dictionary throws
       // Node's "<spelling> is not a function" at runtime.
       const at = locOf(call);
+      const argType = call.arguments[0] && L.typeOf(call.arguments[0]);
+      // The argument as the program wrote it ("HEX", not "hex").
+      const arg: IrExpr[] = enc.guard ? [L.coerceToExpected(enc.guard.value, DYN)]
+        : argType?.isStringLiteralType() ? [{ kind: "strLit", value: argType.value, type: STRING, loc: at }] : [];
       return guardedOperands(L, enc.guard, [recv], [], ([r]) => ({
         kind: "libCall",
         fn: "dyn.toString",
@@ -194,6 +200,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
           r!,
           { kind: "strLit", value: enc.canonical, type: STRING, loc: at },
           { kind: "strLit", value: calleeNameOf(L, access), type: STRING, loc: at },
+          ...arg,
         ],
         type: STRING,
         loc: at,

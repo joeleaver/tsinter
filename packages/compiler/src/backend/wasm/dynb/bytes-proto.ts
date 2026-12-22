@@ -183,13 +183,13 @@ export function bytesInstance(d: DynBuilder): number {
 }
 
 /** Stops the program: member `key` (a string local) of a byte array comes
- * from a prototype whose members a dynamic value does not hold. */
-function memberStop(d: DynBuilder, c: Code, key: number): void {
+ * from `source`, whose members a dynamic value does not hold. */
+function memberStop(d: DynBuilder, c: Code, key: number, source: string): void {
   d.deps.fence(c, (x) => {
     d.deps.lit(x, "reading '");
     x.localGet(key);
     x.call(d.deps.concat());
-    d.deps.lit(x, "' of a typed array or Buffer held in a dynamic value, which inherits it after Object.setPrototypeOf, is not supported yet");
+    d.deps.lit(x, `' of a typed array or Buffer held in a dynamic value, which inherits it from ${source} after Object.setPrototypeOf, is not supported yet`);
     x.call(d.deps.concat());
   });
 }
@@ -351,7 +351,7 @@ export function bytesMember(d: DynBuilder): number {
     c.localGet(KEY);
     c.call(bytesLinkBuiltin(d));
     c.ifVoid();
-    memberStop(d, c, KEY);
+    memberStop(d, c, KEY, "a Map, WeakMap, WeakSet, RegExp or URL");
     c.end();
     pushKindIn(d, c, P, [DK.OBJ]);
     c.ifVoid();
@@ -359,7 +359,7 @@ export function bytesMember(d: DynBuilder): number {
     c.localGet(KEY);
     c.call(d.hasKey());
     c.ifVoid();
-    memberStop(d, c, KEY);
+    memberStop(d, c, KEY, "a class instance");
     c.end();
     c.end();
     pushInNames(d, c, OBJECT_PROTO_KEYS, KEY);
@@ -379,7 +379,7 @@ export function bytesMember(d: DynBuilder): number {
     c.return_();
     c.end();
     toInvoke(INVOKE_INHERITED);
-    memberStop(d, c, KEY);
+    memberStop(d, c, KEY, "Object.prototype");
     c.end();
     c.end();
     c.globalGet(d.undefinedGlobal());

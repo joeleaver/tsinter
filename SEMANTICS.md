@@ -4559,17 +4559,28 @@ it carries the Buffer mark, and under a run-time key an unmarked value
 stops by name on them, since it may be a Buffer, GH #901; where
 `Object.setPrototypeOf` replaced the prototype, every name that is no
 canonical numeric string is asked of the new one instead, S015, and so are
-member reads and calls, `constructor`, `__proto__` and `instanceof`, GH #914:
-a member the new prototype has from a built-in prototype, or as an instance
-of a class, stops by name; so do conversion to a string or a number,
-`JSON.stringify`, `for…in`, `util.inspect` and the text of an error that
-names the value. Inspecting stops by name where Node prints from the
-prototype itself: an error, a Map or another built-in object, an object
-with a symbol key, or a chain that ends in null further up. The message of
-a failed assertion then prints the array as if its prototype were the old
-one, a symbol key aside, since the message is made whether or not it is
-read. `instanceof` on a catch variable and deep equality still ask the old
-prototype), and
+member reads and calls, `constructor`, `__proto__`, `instanceof`, conversion
+to a string or a number, `JSON.stringify`, `for…in`, `util.inspect` and the
+text of an error that names the value, GH #914. These stop by name, when they
+run: reading, calling or converting through a member the new
+prototype has as an instance of a class (its own `toString`, `valueOf` or
+`toJSON` included, GH #944) or from a Map, WeakMap, WeakSet, RegExp, URL or
+Object.prototype, save the conversions Node answers with `[object …]`;
+inspecting under an error, a Map, a URL, an object with a `Symbol.iterator`
+member or one with a function under
+`Symbol.for("nodejs.util.inspect.custom")`; `util.format`'s `%o`, which lists
+the prototype's members too; and naming the class of one whose `constructor`
+getter throws. Among them are programs that match Node only as
+long as nobody looks at the text, such as `counts[u] = (counts[u] || 0) + 1`
+under a class with a `toString`.
+A failed assertion makes its message whether or not the program reads it, so
+it does not stop: under an error, a Map, a URL or an object with a
+`Symbol.iterator` member the AssertionError's text shows the array as with
+its old prototype (`Uint8Array(1) [` …), also when a program prints that
+message (an instance of a class with that member shows as `C {` …). Only
+that text differs, except for a URL, where Node throws a TypeError while
+making the message. `instanceof` on a catch variable and deep equality still
+ask the old prototype), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)

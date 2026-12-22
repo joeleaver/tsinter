@@ -6,8 +6,7 @@
 import { Code } from "../code.js";
 import { VEC_LEN, emitArrGetLive } from "../dyn-array.js";
 import { I32 } from "../module.js";
-import { bytesProtoLive } from "./bytes-proto.js";
-import { emitBytesFmtS, emitBytesToStrMember, ifLinked } from "./bytes-proto-text.js";
+import { emitBytesFmtS, ifLinked } from "./bytes-proto-text.js";
 import { DK, DYN_KIND, DYN_REF } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -219,8 +218,6 @@ export const dynToStringUserPart = {
       const K = 3;
       const M = 4;
       const R = 5;
-      const S = 6;
-      emitBytesToStrMember(this, c, R, M, S); // GH #914
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localTee(K);
@@ -284,8 +281,7 @@ export const dynToStringUserPart = {
       c.return_();
       c.end();
       c.localGet(R);
-      const own = [I32, this.dynRef(), this.dynRef()];
-      this.mb.setBody(idx, bytesProtoLive(this) ? [...own, this.deps.strRef()] : own, c.bytes());
+      this.mb.setBody(idx, [I32, this.dynRef(), this.dynRef()], c.bytes());
     });
   },
 

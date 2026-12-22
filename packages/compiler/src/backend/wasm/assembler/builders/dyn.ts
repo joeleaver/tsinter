@@ -30,6 +30,7 @@ export const buildersDynPart = {
               symType: () => this.syms.structType(),
               toStr: () => this.syms.toStringHelper(),
               descField: () => this.syms.descField(),
+              keyField: () => this.syms.keyField(),
               keyStr: () => this.syms.keyStr(),
               fromKey: () => this.syms.fromKey(),
               isGenuineKey: () => this.syms.isGenuineKey(),

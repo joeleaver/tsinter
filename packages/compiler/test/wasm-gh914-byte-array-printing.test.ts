@@ -21,6 +21,7 @@ interface Row {
   id: string;
   file: "main.js" | "main.ts";
   src: string;
+  nativeOnly?: true;
 }
 
 /** Every kind of byte array, `t(name, f)` printing f's answer or error. */
@@ -75,13 +76,77 @@ const big = set(new Uint8Array(150), {}); console.log(big);` },
 const assert = require("assert"), path = require("path");
 class A { constructor() { this.x = 1; } }
 for (const m of make) for (const p of [{ a: 1 }, new A(), null, Object.create(null), new TypeError("q")]) { const u = set(m(), p); t("path", () => path.basename(u)); t("from", () => Buffer.from("a").equals(u)); }
-for (const m of [make[0], make[1], make[4]]) for (const p of [{ a: 1 }, new A(), null]) { const u = set(m(), p); t("eq", () => assert.strictEqual(u, 1)); t("deep", () => assert.deepStrictEqual({ q: u }, { q: 1 })); }
-for (const p of [new Error("x"), new Map(), Object.create(null)]) { const u = set(make[0](), p); t("unread", () => { try { assert.strictEqual(u, 1); } catch { return "caught"; } }); }` },
+for (const m of [make[0], make[1], make[4]]) for (const p of [{ a: 1 }, new A(), null]) { const u = set(m(), p); t("eq", () => assert.strictEqual(u, 1)); t("deep", () => assert.deepStrictEqual({ q: u }, { q: 1 })); }` },
   { id: "GH914-56 methods Object.prototype has", file: "main.js", src: `${HEAD}
 for (const m of [make[0], make[1], make[4]]) for (const p of [{ a: 1 }, { hasOwnProperty() { return "mine"; } }]) {
   const u = set(m(), p); t("own", () => [u.hasOwnProperty("0"), u.hasOwnProperty("a"), u.hasOwnProperty(9), u.hasOwnProperty("length")]);
   t("enum", () => [u.propertyIsEnumerable("0"), u.propertyIsEnumerable("a")]); t("has", () => [Object.hasOwn(u, "0"), Object.hasOwn(u, "a")]);
 }` },
+  { id: "GH914-57 an assertion whose message is not read", file: "main.js", src: `${HEAD}
+const assert = require("assert");
+for (const m of [make[0], make[1], make[4]]) for (const p of [new Error("x"), new Map(), /a/, Object.create(null)]) {
+  const u = set(m(), p);
+  t("equal", () => { try { assert.strictEqual(u, 1); } catch (e) { return [e.name, e.code, e instanceof Error].join(); } });
+  t("deep", () => { try { assert.deepStrictEqual({ q: u }, { q: 1 }); } catch (e) { return e.code; } });
+}` },
+  { id: "GH914-58 the program's toString gets its argument", file: "main.js", src: `${HEAD}
+const T = { toString(...a) { return a.length + ":" + a.map((x) => typeof x + String(x)).join("|") + this[0]; } };
+/** @param {"hex"} e */
+function typed(u, e) { return u.toString(e); }
+for (const m of make) {
+  const u = set(m(), T);
+  t("args", () => [u.toString(), u.toString("hex"), u.toString("HEX"), typed(u, "hex"), u.toString(16), u.toString("utf8", 0, 1)].join());
+  t("plain", () => set(m(), { a: 1 }).toString("hex")); t("null", () => { const n = set(m(), null); return n.toString("hex"); });
+  t("notfn", () => { const n = set(m(), { toString: 5 }); return n.toString("hex"); }); t("throws", () => set(m(), { toString(e) { throw new RangeError("no " + e); } }).toString("hex"));
+  t("get", () => set(m(), { get toString() { return (e) => "got " + e; } }).toString("latin1"));
+}
+function hex(enc) { let s = ""; for (let i = 0; this[i] !== undefined; i++) s += this[i].toString(16).padStart(2, "0"); return enc === "hex" ? s : "?"; }
+console.log(set(Buffer.from([7, 8, 255]), { toString: hex }).toString("hex"));` },
+  { id: "GH914-59 printing under a chain that ends in null", file: "main.js", src: `${HEAD}
+const { inspect } = require("util"), assert = require("assert");
+const obj = (text) => JSON.parse(text);
+function F() {}
+const bare = () => set(obj("{}"), null), full = () => set(obj('{"a":1}'), null);
+const protos = [bare, full, () => set(obj("{}"), bare()), () => set(obj('{"b":1}'), full()), () => set(obj("{}"), set(obj("{}"), bare())), () => { const p = bare(); p.constructor = F; return p; }];
+for (const m of [...make, () => new Uint8Array(130)]) for (const p of protos) {
+  const u = set(m(), p()); console.log(u, [u, u], { a: { b: { u } } }, { a: { b: { c: { u } } } }); console.log("%s|%O|%j", u, u, u);
+  console.log(inspect(u, { depth: 0 }), inspect({ a: u }, { depth: 0 }), inspect(u, { depth: -1 }), inspect({ a: { b: { c: { d: u } } } }, { depth: null }));
+  t("eq", () => assert.strictEqual(u, 1));
+}
+const e = set(new Uint8Array(0), null); console.log(inspect({ a: { b: { c: { d: e } } } }, { depth: null }));
+const shared = bare(), x = set(new Uint8Array([1]), shared), y = set(Buffer.from([2]), shared);
+console.log(x, y); shared.k = 1; console.log(x, y); shared.x = x; console.log(shared); set(x, { q: 1 }); console.log(x, y);` },
+  { id: "GH914-60 printing under a symbol key, a WeakMap or a RegExp", file: "main.js", src: `${HEAD}
+const { inspect } = require("util"), assert = require("assert");
+const s = Symbol("s");
+const own = () => { const o = JSON.parse("{}"); o[s] = 1; return o; }, fn = () => { const o = JSON.parse("{}"); o[s] = () => 1; return o; };
+const reg = () => { const o = JSON.parse("{}"); o[Symbol.for("foo")] = 1; return o; }, five = () => { const o = JSON.parse("{}"); o[Symbol.for("nodejs.util.inspect.custom")] = 5; return o; };
+const protos = [own, fn, reg, five, () => set(own(), null), () => set(JSON.parse("{}"), set(own(), null)), () => new WeakMap(), () => new WeakSet(), () => /a/g, () => set(JSON.parse("{}"), new WeakMap())];
+for (const m of make) for (const p of protos) {
+  const u = set(m(), p()); console.log(u, [u], { a: { b: { c: u } } }, inspect(u, { depth: -1 })); t("eq", () => assert.strictEqual(u, 1));
+}
+for (const p of [new WeakMap(), new WeakSet(), new Map()]) t("str", () => String(set(make[0](), p)));` },
+  { id: "GH914-61 a constructor getter", file: "main.js", src: `${HEAD}
+const path = require("path");
+function Foo() {}
+let runs = 0;
+for (const m of make) for (const u of [set(m(), { get constructor() { runs++; return Foo; } }), set(m(), { constructor: Foo }), set(m(), { constructor: null }), set(m(), { constructor: { name: "Zed" } }), set(m(), set(JSON.parse("{}"), null)), set(m(), Foo.prototype)]) { t("path", () => path.join(u)); console.log(u); }
+console.log(runs);` },
+  // The wasm lane's test host has no file system.
+  { id: "GH914-64 a Buffer a file gave", file: "main.js", nativeOnly: true, src: `${HEAD}
+const fs = require("fs"), { inspect } = require("util");
+function Foo() {}
+const read = () => { const o = JSON.parse("{}"); o.b = fs.readFileSync(__filename).subarray(0, 3); return o.b; };
+for (const p of [{ a: 1 }, new Foo(), set(JSON.parse("{}"), null), { toString(e) { return \`\${e}\${this[1]}\`; } }]) { const u = set(read(), p); console.log(u, [u], inspect({ a: u }, { depth: 0 })); t("str", () => u.toString("hex")); }` },
+  { id: "GH914-62 a stop in code that does not run", file: "main.js", src: `${HEAD}
+class Key { toString() { return "K" + this[0]; } }
+const dead = (u) => { if (process.argv.length > 9) { console.log(u, String(u), +u, \`\${u}\`, JSON.stringify(u)); u.toString("hex"); } console.log(u[0]); };
+dead(set(make[0](), new Key())); dead(set(make[0](), new Error("x"))); dead(set(make[0](), new Map())); dead(set(make[0](), /a/)); dead(set(make[0](), new URL("http://a/")));` },
+  { id: "GH914-63 a constructor function called Uint8Array", file: "main.js", src: `const util = require("node:util");
+function U() {} 
+const mk = () => { const o = {}; function Uint8Array() {} ; Uint8Array.prototype = o; o.constructor = Uint8Array; o[Symbol("s")] = 1; return o; };
+function f(u) { Object.setPrototypeOf(u, mk()); console.log({ a: { b: { c: u } } }); }
+f(new Uint8Array([7, 8]));` },
 ];
 
 const STOPS: { id: string; src: string; stdout: string; stderr: string }[] = [
@@ -90,10 +155,25 @@ function f(u) { Object.setPrototypeOf(u, new A()); console.log(u[0]); console.lo
 f(new Uint8Array([7]));`, stdout: "7\n", stderr: "reading 'toString' of a typed array or Buffer held in a dynamic value" },
   { id: "GH914-72 printing under an error", src: `function f(u) { Object.setPrototypeOf(u, new Error("x")); console.log(u[0]); console.log(u); }
 f(new Uint8Array([7]));`, stdout: "7\n", stderr: "inspecting a typed array or Buffer held in a dynamic value whose prototype Object.setPrototypeOf replaced by an error is not supported yet" },
-  { id: "GH914-73 printing under a chain that ends in null", src: `function f(u) { Object.setPrototypeOf(u, Object.create(null)); console.log(u[0]); console.log(u); }
-f(new Uint8Array([7]));`, stdout: "7\n", stderr: "replaced by an object whose prototype chain ends in null is not supported yet" },
+  { id: "GH914-73 printing under a Map", src: `function f(u) { Object.setPrototypeOf(u, new Map()); console.log(u[0]); console.log(u); }
+f(new Uint8Array([7]));`, stdout: "7\n", stderr: "replaced by a Map is not supported yet" },
   { id: "GH914-74 a typed array's inherited then", src: `function f(u) { Object.setPrototypeOf(u, { then(r) { r(5); } }); console.log(u[0]); return Promise.resolve(u); }
 f(new Float64Array([7])).then((v) => console.log(typeof v));`, stdout: "7\n", stderr: "resolving a promise with a non-promise thenable is not supported yet" },
+  // The message shows the array as with its old prototype, not Node's text
+  // (SEMANTICS.md S043); printing the array itself stops.
+  { id: "GH914-75 an assertion message under an error", src: `function f(u) { Object.setPrototypeOf(u, new Error("x")); try { require("assert").strictEqual(u, 1); } catch (e) { console.log(e.message); } console.log(u); }
+f(new Uint8Array([7]));`, stdout: "Expected values to be strictly equal:\n+ actual - expected\n\n+ Uint8Array(1) [\n+   7\n+ ]\n- 1\n\n", stderr: "replaced by an error is not supported yet" },
+  // Matched Node before, by counting under the elements (GH #944).
+  { id: "GH914-76 a class's toString as a key nothing reads", src: `class Key { toString() { return "K" + this[0]; } }
+function f(u) { const counts = JSON.parse("{}"); Object.setPrototypeOf(u, new Key()); console.log(u[0]); counts[u] = (counts[u] || 0) + 1; console.log("done"); }
+f(new Uint8Array([7]));`, stdout: "7\n", stderr: "reading 'toString' of a typed array or Buffer held in a dynamic value, which inherits it from a class instance after Object.setPrototypeOf, is not supported yet" },
+  { id: "GH914-77 a custom inspect function", src: `function f(u) { const p = JSON.parse("{}"); p[Symbol.for("nodejs.util.inspect.custom")] = () => "X"; Object.setPrototypeOf(u, p); console.log(u[0]); console.log(u); }
+f(new Uint8Array([7]));`, stdout: "7\n", stderr: "replaced by an object with a custom inspect function is not supported yet" },
+  { id: "GH914-78 a constructor getter that throws", src: `function f(u) { Object.setPrototypeOf(u, { get constructor() { throw new RangeError("c"); } }); console.log(u[0]); require("path").join(u); }
+f(new Uint8Array([7]));`, stdout: "7\n", stderr: "a constructor getter that throws is not supported yet" },
+  { id: "GH914-79 a class with an iterator", src: `class It { *[Symbol.iterator]() { yield 1; } }
+function f(u) { Object.setPrototypeOf(u, new It()); console.log(u[0]); console.log(u); }
+f(new Uint8Array([7]));`, stdout: "7\n", stderr: "replaced by an instance of a class with a Symbol.iterator member is not supported yet" },
 ];
 
 async function build(row: Pick<Row, "id" | "file" | "src">, backend: "wasm" | "wasm-native") {
@@ -113,7 +193,7 @@ function spawned(cmd: string, args: string[]) {
 }
 
 describe.for(["wasm", "wasm-native"] as const)("GH #914: converting and printing a dynamic byte array with a replaced prototype (%s lane)", (backend) => {
-  test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
+  test.for(ROWS.filter((r) => backend === "wasm-native" || !r.nativeOnly).map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     const built = await build(row, backend);
     const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", built.entry]);
     expect(node.exitCode, node.stderr).toBe(0);

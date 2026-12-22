@@ -5,7 +5,8 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../../ir/nodes.js";
 import { CI_PRE } from "../../../classes.js";
-import { bytesInstance, bytesProtoLive } from "../../../dynb/bytes-proto.js";
+import { bytesInstance, bytesProtoLive, pushHasBytesLink } from "../../../dynb/bytes-proto.js";
+import { bytesToStrMember } from "../../../dynb/bytes-proto-text.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "../../../dynb/layout.js";
 import { icCacheableKey } from "../../../ic-read.js";
 import { emitFlatCast } from "../../../stringsb/flat.js";
@@ -580,11 +581,30 @@ export const libCallDynPart = {
           // takes the kind dispatch below. The encoding literal is ""
           // when the call has no argument (lowering/calls/dyn-receiver.ts).
           const member = this.acquireScratch(recvT);
+          const pushSpelling = (): void => {
+            if (e.args[2] === undefined) this.pushStrLit("toString");
+            else this.walkExpr(e.args[2]);
+          };
+          const linked = bytesProtoLive(this.dyn);
+          if (linked) {
+            // GH #914: a byte array with a replaced prototype calls the
+            // member with the argument itself.
+            const arg = e.args[3];
+            pushHasBytesLink(this.dyn, code, recv);
+            this.openIfResult(recvT);
+            code.localGet(recv);
+            pushSpelling();
+            if (arg === undefined) code.refNull(this.dyn.dynT());
+            else if (arg.type.kind === "dyn") this.walkExpr(arg);
+            else this.dyn.boxStr(code, () => this.walkExpr(arg));
+            code.call(bytesToStrMember(this.dyn));
+            code.else_();
+          }
           code.localGet(recv);
-          if (e.args[2] === undefined) this.pushStrLit("toString");
-          else this.walkExpr(e.args[2]);
+          pushSpelling();
           code.i32Const(encArg.value === "" ? 0 : 1);
           code.call(this.dyn.toStrMember());
+          if (linked) this.close();
           code.localSet(member);
           this.emitPendingCheck();
           code.localGet(member);

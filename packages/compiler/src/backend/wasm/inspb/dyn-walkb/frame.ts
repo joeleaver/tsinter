@@ -83,6 +83,8 @@ export interface DynWalkFrame {
   readonly J: number;
   /** Local 29 (MAP): the key's rendering. */
   readonly KV: number;
+  /** Local 30: the text before the braces of a byte array whose prototype was replaced, or null; declared only where one can be. */
+  readonly BYTES_NAME: number;
   /** OID := the composite's circular identity (the payload, or a VIEW's token). */
   readonly identity: (payload: number) => void;
   /** Pushes recurse + 1, the depth children format at. */

@@ -180,10 +180,10 @@ export interface DynDeps {
    * program has no such class. */
   errView?: (c: Code, op: "kind" | "get" | "set" | "keys", pushArgs: (c: Code) => void) => void;
   /** Symbols as dynamic values and property keys (symbols.ts): the `$sym`
-   * struct type, its toString (`Symbol(desc)`), its description field,
-   * keyStr / fromKey (the reserved property key and back). Absent: the
+   * struct type, its toString (`Symbol(desc)`), its description and
+   * `Symbol.for` key fields, keyStr / fromKey (the reserved property key and back). Absent: the
    * module holds no symbol. */
-  sym?: { symType: () => number; toStr: () => number; descField: () => number; keyStr: () => number; fromKey: () => number; isGenuineKey: () => number };
+  sym?: { symType: () => number; toStr: () => number; descField: () => number; keyField: () => number; keyStr: () => number; fromKey: () => number; isGenuineKey: () => number };
   /** Unit U (SEMANTICS.md S119 (b)): the module's "a hole was made" i32
    * global, when the module was lowered with undefSlots — an array that
    * crossed in from typed storage holds the element's `undefined` where

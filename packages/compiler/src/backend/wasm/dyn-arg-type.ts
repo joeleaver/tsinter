@@ -3,10 +3,12 @@
  * (dynb/type-check.ts) answers for every kind but an object, which it calls
  * "an instance of Object" whatever its class, and a 32-bit typed array,
  * where it traps; this adds both. No user code runs: a member is looked up,
- * never read through a getter. */
+ * never read through a getter, except off a byte array whose prototype was
+ * replaced. */
 import { Code } from "./code.js";
 import { pushLength } from "./dynb/bytes-has.js";
-import { bytesInstance, bytesLink, bytesProtoLive, pushHasBytesLink, pushKindIn } from "./dynb/bytes-proto.js";
+import { bytesClass, bytesCtorName, bytesName } from "./dynb/bytes-proto-name.js";
+import { bytesInstance, bytesLink, bytesLinkInstance, bytesProtoLive, pushHasBytesLink, pushKindIn } from "./dynb/bytes-proto.js";
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL, VIEW_F3, VIEW_LABEL } from "./dynb/layout.js";
 import { TYPED_ELEMS } from "./dynb/names.js";
@@ -48,69 +50,161 @@ export function argTypeText(b: DynBuilder): number {
   });
 }
 
-/** Returns the text for a byte array in local 0 with a replaced prototype (GH #914):
- * that of the error or class instance on its new chain, else of its link. */
+/** Returns the text for a byte array in local 0 with a replaced prototype
+ * (GH #914). */
 export function emitLinkedBytesText(b: DynBuilder, c: Code): void {
-  const link = (): void => {
-    c.localGet(0);
-    c.call(bytesLink(b));
-  };
   if (!bytesProtoLive(b)) return;
-  /** Returns what an array with no constructor to name is called. */
-  const byEnd = (name: string): void => {
-    b.objPayload(c, link);
+  pushHasBytesLink(b, c, 0);
+  c.ifVoid();
+  c.localGet(0);
+  c.call(linkedBytesText(b));
+  c.return_();
+  c.end();
+}
+
+/** `%w.dyn.readConstructor(u, member) → dyn`: the value of the `constructor`
+ * entry `member`. Node reads it three times to name a class, so a getter runs
+ * as often. One that throws stops by name: the callers are building an error
+ * of their own and have no place for another. */
+function readConstructor(b: DynBuilder): number {
+  return b.cached("readConstructor", [b.dynRef(), b.dynRef()], [b.dynRef()], (idx) => {
+    const c = new Code();
+    const [U, MEMBER, V] = [0, 1, 2];
+    for (let read = 0; read < 3; read++) {
+      c.localGet(MEMBER);
+      c.localSet(V);
+      b.resolveCellInto(c, U, V, (x) => {
+        b.deps.fence(x, (y) => b.deps.lit(y, "naming the class of a typed array or Buffer held in a dynamic value whose prototype Object.setPrototypeOf replaced by an object with a constructor getter that throws is not supported yet"));
+        x.refNull(b.dynT());
+      });
+    }
+    c.localGet(V);
+    b.mb.setBody(idx, [b.dynRef()], c.bytes());
+  });
+}
+
+/** `%w.dyn.linkedBytesText(u) → str`: after the `constructor` read off `u`,
+ * a getter run, where it has a name; else as util.inspect prints `u` at a
+ * depth of -1. */
+function linkedBytesText(b: DynBuilder): number {
+  const str = b.deps.strRef();
+  return b.cached("linkedBytesText", [b.dynRef()], [str], (idx) => {
+    const c = new Code();
+    const [U, L, M, N] = [0, 1, 2, 3];
+    const named = (pushName: () => void): void => {
+      b.deps.lit(c, "an instance of ");
+      pushName();
+      c.call(b.deps.concat());
+      c.return_();
+    };
+    c.localGet(U);
+    c.call(bytesLink(b));
+    c.localSet(L);
+    b.objPayload(c, (x) => x.localGet(L));
+    b.deps.lit(c, "constructor");
+    c.call(b.memberLookup());
+    c.localTee(M);
+    c.refIsNull();
+    c.ifVoid();
+    // No entry: an error or a class instance knows its class.
+    c.localGet(L);
+    c.call(bytesLinkInstance(b));
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(U);
+    c.call(bytesInstance(b));
+    c.call(objTypeText(b));
+    c.return_();
+    c.end();
+    c.localGet(L);
+    c.call(bytesCtorName(b));
+    c.localTee(N);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    named(() => c.localGet(N));
+    c.end();
+    c.else_();
+    c.localGet(U);
+    c.localGet(M);
+    c.call(readConstructor(b));
+    c.localSet(M);
+    pushKindIn(b, c, M, [DK.FUNC]);
+    c.ifVoid();
+    named(() => {
+      c.localGet(M);
+      c.call(b.fnNameProp());
+    });
+    c.end();
+    pushKindIn(b, c, M, [DK.OBJ]);
+    c.ifVoid();
+    c.localGet(M);
+    b.deps.lit(c, "name");
+    c.i32Const(0);
+    c.call(b.keyGet());
+    c.localTee(M);
+    c.refIsNull();
+    c.ifResult(I32);
+    c.i32Const(0);
+    c.else_();
+    pushKindIn(b, c, M, [DK.UNDEF, DK.NULL]);
+    c.i32Eqz();
+    c.end();
+    c.ifVoid();
+    named(() => {
+      c.localGet(M);
+      c.call(b.toStr());
+    });
+    c.end();
+    c.end();
+    c.end();
+    b.objPayload(c, (x) => x.localGet(L));
     c.call(b.om.protoEnd());
     c.i32Const(1);
     c.i32Eq();
-    c.ifResult(b.deps.strRef());
-    b.deps.lit(c, `[${name}: null prototype]`);
-    c.else_();
-    pushLength(b, c, 0);
+    c.ifVoid();
+    b.deps.lit(c, "[");
+    c.localGet(U);
+    c.call(bytesClass(b));
+    c.call(b.deps.concat());
+    b.deps.lit(c, ": null prototype]");
+    c.call(b.deps.concat());
+    c.return_();
+    c.end();
+    c.localGet(U);
+    c.f64Const(0);
+    c.f64Const(-1);
+    c.call(bytesName(b));
+    c.localSet(N);
+    pushLength(b, c, U);
     c.f64Const(0);
     c.f64Eq();
-    c.ifResult(b.deps.strRef());
-    b.deps.lit(c, `${name} <Complex prototype> {}`);
+    c.ifResult(str);
+    c.localGet(N);
+    c.refIsNull();
+    c.ifResult(str);
+    b.deps.lit(c, "{}");
     c.else_();
-    b.deps.lit(c, `[${name} <Complex prototype>]`);
+    c.localGet(N);
+    b.deps.lit(c, " {}");
+    c.call(b.deps.concat());
     c.end();
+    c.else_();
+    b.deps.lit(c, "[");
+    c.localGet(N);
+    c.refIsNull();
+    c.ifResult(str);
+    b.deps.lit(c, "Object");
+    c.else_();
+    c.localGet(N);
     c.end();
-    c.return_();
-  };
-  pushHasBytesLink(b, c, 0);
-  c.ifVoid();
-  b.objPayload(c, link);
-  c.call(b.om.protoEnd());
-  c.ifVoid();
-  b.objPayload(c, link);
-  b.deps.lit(c, "constructor");
-  c.call(b.memberLookup());
-  c.refIsNull();
-  c.ifVoid();
-  if (b.typedLive) {
-    pushKindIn(b, c, 0, [DK.BYTES]);
-    c.i32Eqz();
-    c.ifVoid();
-    for (const [, code, name] of TYPED_ELEMS) {
-      c.localGet(0);
-      c.structGet(b.dynT(), DYN_REF);
-      c.refCast(b.typedT());
-      c.structGet(b.typedT(), 1);
-      c.i32Const(code);
-      c.i32Eq();
-      c.ifVoid();
-      byEnd(name);
-      c.end();
-    }
+    c.call(b.deps.concat());
+    b.deps.lit(c, "]");
+    c.call(b.deps.concat());
     c.end();
-  }
-  byEnd("Uint8Array");
-  c.end();
-  c.end();
-  c.localGet(0);
-  c.call(bytesInstance(b));
-  c.call(objTypeText(b));
-  c.return_();
-  c.end();
+    b.mb.setBody(idx, [b.dynRef(), b.dynRef(), str], c.bytes());
+  });
 }
 
 /** `%w.dyn.objTypeText(d) → str`: an object's, after the `constructor` it

@@ -61,6 +61,14 @@ export function emitBytesArm(this: InspectBuilder, f: DynWalkFrame): void {
       c.i32And();
     }
     c.ifResult(strRef);
+    if (bytesProtoLive(dyn)) {
+      // That one also counts as a level for the objects around it.
+      pushHasBytesLink(dyn, c, D);
+      c.ifVoid();
+      deeper();
+      c.globalSet(this.curDepth());
+      c.end();
+    }
     pushByNullProto.call(this, f, "Uint8Array(0) []", "[Uint8Array(0): null prototype] [  ]");
     c.else_();
     c.localGet(RECURSE);

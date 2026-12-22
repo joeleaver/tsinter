@@ -7,21 +7,48 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { bytesInheritsBuiltin, bytesLink, bytesLinkError, bytesMember, bytesProtoLive, pushHasBytesLink, pushKindIn } from "./bytes-proto.js";
+import { bytesTag } from "./bytes-proto-name.js";
 import { DK, DYN_KIND } from "./layout.js";
 import type { PrimHint } from "./to-primitive.js";
 import type { DynBuilder } from "../dyn.js";
 
-/** Calls the FUNC in local `m` with the array in local 0 as `this` and no
- * arguments; its answer, or null with an error pending, goes to `out`. */
-function callMember(d: DynBuilder, c: Code, m: number, name: string, out: number): void {
+/** Calls the FUNC in local `m` with the array in local 0 as `this` and the
+ * value in local `arg`, where there is one, as its argument; its answer, or
+ * null with an error pending, goes to `out`. */
+function callMember(d: DynBuilder, c: Code, m: number, name: string, out: number, arg?: number): void {
   c.localGet(0);
   c.call(d.thisPush());
   c.localGet(m);
-  d.pushNewArr(c);
+  if (arg === undefined) {
+    d.pushNewArr(c);
+  } else {
+    c.localGet(arg);
+    c.call(argList(d));
+  }
   d.deps.lit(c, name);
   c.call(d.callFn());
   c.localSet(out);
   c.call(d.thisPop());
+}
+
+/** `%w.dyn.bytesArgList(arg) → arr`: the argument list of `arg`, empty where
+ * it is null. */
+function argList(d: DynBuilder): number {
+  return d.cached("bytesArgList", [d.dynRef()], [d.arrRef()], (idx) => {
+    const c = new Code();
+    d.pushNewArr(c);
+    c.localSet(1);
+    c.localGet(0);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(1);
+    c.localGet(0);
+    c.call(d.arrPush());
+    c.end();
+    c.localGet(1);
+    d.mb.setBody(idx, [d.arrRef()], c.bytes());
+  });
 }
 
 /** `%w.dyn.bytesInheritedText(u, link) → str`: what the built-in `toString`
@@ -68,11 +95,24 @@ export function bytesInheritedText(d: DynBuilder): number {
     c.call(bytesLinkError(d));
     c.refIsNull();
     c.ifVoid();
-    // A Map, RegExp or URL has a tag or a toString of its own.
+    c.localGet(L);
+    c.call(bytesTag(d));
+    c.localTee(NAME);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    d.deps.lit(c, "[object ");
+    c.localGet(NAME);
+    c.call(d.deps.concat());
+    d.deps.lit(c, "]");
+    c.call(d.deps.concat());
+    c.return_();
+    c.end();
+    // A RegExp or a URL has a toString of its own, which throws here.
     c.localGet(L);
     c.call(bytesInheritsBuiltin(d));
     c.ifVoid();
-    d.deps.fence(c, (x) => d.deps.lit(x, "converting a typed array or Buffer held in a dynamic value to a string, after Object.setPrototypeOf made it inherit from a built-in object, is not supported yet"));
+    d.deps.fence(c, (x) => d.deps.lit(x, "converting a typed array or Buffer held in a dynamic value to a string, after Object.setPrototypeOf made it inherit from a RegExp or a URL, is not supported yet"));
     c.end();
     d.deps.lit(c, "[object Object]");
     c.return_();
@@ -262,11 +302,13 @@ export function emitBytesFmtS(d: DynBuilder, c: Code, link: number): void {
   });
 }
 
-/** In toStrMember (`u.toString()`: the receiver in local 0, its spelling in
- * 1, whether it has an argument in 2): answers for a byte array with a
- * replaced prototype. */
-export function emitBytesToStrMember(d: DynBuilder, c: Code, link: number, m: number, s: number): void {
-  ifLinked(d, c, link, () => {
+/** `%w.dyn.bytesToStrMember(u, what, arg) → dyn`: `u.toString()`, spelled
+ * `what`, of a byte array with a replaced prototype, or null with an error
+ * pending; `arg` is null for a call without an argument. */
+export function bytesToStrMember(d: DynBuilder): number {
+  return d.cached("bytesToStrMember", [d.dynRef(), d.deps.strRef(), d.dynRef()], [d.dynRef()], (idx) => {
+    const c = new Code();
+    const [U, WHAT, ARG, M, S] = [0, 1, 2, 3, 4];
     const pendingNull = (): void => {
       c.refIsNull();
       c.ifVoid();
@@ -274,12 +316,13 @@ export function emitBytesToStrMember(d: DynBuilder, c: Code, link: number, m: nu
       c.return_();
       c.end();
     };
-    c.localGet(0);
-    c.localGet(link);
+    c.localGet(U);
+    c.localGet(U);
+    c.call(bytesLink(d));
     d.deps.lit(c, "toString");
     c.i32Const(1);
     c.call(bytesMember(d));
-    c.localTee(m);
+    c.localTee(M);
     c.refIsNull();
     c.ifVoid();
     c.globalGet(d.deps.excKind());
@@ -287,35 +330,32 @@ export function emitBytesToStrMember(d: DynBuilder, c: Code, link: number, m: nu
     c.refNull(d.dynT());
     c.return_();
     c.end();
-    c.localGet(0);
-    c.localGet(link);
+    c.localGet(U);
+    c.localGet(U);
+    c.call(bytesLink(d));
     c.call(bytesInheritedText(d));
-    c.localTee(s);
+    c.localTee(S);
     pendingNull();
-    d.boxStr(c, (x) => x.localGet(s));
+    d.boxStr(c, (x) => x.localGet(S));
     c.return_();
     c.end();
-    pushKindIn(d, c, m, [DK.FUNC]);
+    pushKindIn(d, c, M, [DK.FUNC]);
     c.i32Eqz();
     c.ifVoid();
-    c.localGet(1);
+    c.localGet(WHAT);
     c.call(d.notFn());
     c.refNull(d.dynT());
     c.return_();
     c.end();
-    c.localGet(2);
-    c.ifVoid();
-    d.deps.fence(c, (x) => d.deps.lit(x, "calling an object's own toString member with an argument is not supported yet"));
-    c.end();
-    callMember(d, c, m, "toString", m);
-    c.localGet(m);
+    callMember(d, c, M, "toString", M, ARG);
+    c.localGet(M);
     pendingNull();
-    pushKindIn(d, c, m, [DK.STR]);
+    pushKindIn(d, c, M, [DK.STR]);
     c.i32Eqz();
     c.ifVoid();
-    d.deps.fence(c, (x) => d.deps.lit(x, "an own toString member that answers a non-string value, called as a method, is not supported yet"));
+    d.deps.fence(c, (x) => d.deps.lit(x, "a toString that answers a non-string value, called as a method of a typed array or Buffer held in a dynamic value whose prototype Object.setPrototypeOf replaced, is not supported yet"));
     c.end();
-    c.localGet(m);
-    c.return_();
+    c.localGet(M);
+    d.mb.setBody(idx, [d.dynRef(), d.deps.strRef()], c.bytes());
   });
 }

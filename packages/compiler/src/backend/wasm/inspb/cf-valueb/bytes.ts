@@ -6,14 +6,14 @@ import type { CfValueFrame } from "./frame.js";
 
 /** BYTES: the empty and elided forms, then one byte per line. */
 export function emitBytesArm(this: InspectBuilder, f: CfValueFrame): void {
-  const { c, dyn, D, INDENT, RT, K, BREF, ISBUF, BLEN, BI, LINKED, putLit, putc, spaces } = f;
+  const { c, dyn, D, INDENT, RT, K, BREF, ISBUF, BLEN, BI, NULLED, putLit, putc, spaces } = f;
   /** Writes `plain`, or runs `nulled` where the prototype is now null. */
   const putNulled = (plain: string, nulled: () => void): void => {
-    if (LINKED === null) {
+    if (NULLED === null) {
       putLit(plain);
       return;
     }
-    c.localGet(LINKED);
+    c.localGet(NULLED);
     c.ifVoid();
     nulled();
     c.else_();
@@ -34,10 +34,10 @@ export function emitBytesArm(this: InspectBuilder, f: CfValueFrame): void {
   c.localSet(BREF);
   dyn.bytesPayload(c, (x) => x.localGet(D));
   c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
-  if (LINKED !== null) {
-    // With LINKED, the prototype is null (GH #914): a Uint8Array to Node,
+  if (NULLED !== null) {
+    // With NULLED, the prototype is null (GH #914): a Uint8Array to Node,
     // whatever it was.
-    c.localGet(LINKED);
+    c.localGet(NULLED);
     c.i32Eqz();
     c.i32And();
   }

@@ -88,8 +88,10 @@ export interface CfValueFrame {
   readonly FSTMP: number;
   /** Local 36 (ARR): the hole-run end. */
   readonly AJ: number;
-  /** Local 37: the value is a byte array whose prototype was replaced, printed as an object or, of kind BYTES, with a null prototype; null in a module where none can be. */
-  readonly LINKED: number | null;
+  /** Local 37: the value is a byte array whose prototype is now null; null in a module where none can be. */
+  readonly NULLED: number | null;
+  /** Local 38: the text before the braces of a byte array with a replaced prototype, or null; null where NULLED is. */
+  readonly BYTES_NAME: number | null;
   /** Appends a literal string (this.deps.lit + ibPuts). */
   readonly putLit: (s: string) => void;
   /** Appends one character (ibPutc). */

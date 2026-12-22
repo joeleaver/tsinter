@@ -7,10 +7,11 @@
  *
  * Installed on InspectBuilder.prototype by installPart (inspect.ts). */
 import { Code } from "../code.js";
+import { bytesName } from "../dynb/bytes-proto-name.js";
 import { bytesPrinted } from "../dynb/bytes-proto-object.js";
 import { bytesLink, bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
 import { I32, type ValType } from "../module.js";
-import { EQ_REF } from "./consts.js";
+import { ASSERT_RENDER_DEPTH_OPTION, EQ_REF } from "./consts.js";
 import type { CfValueFrame } from "./cf-valueb/frame.js";
 import { emitScalarArms } from "./cf-valueb/scalars.js";
 import { emitFuncArm } from "./cf-valueb/func.js";
@@ -113,7 +114,8 @@ export const inspCfValuePart = {
       const FSIDX = 34;
       const FSTMP = 35;
       const AJ = 36; // the ARR arm's hole-run end (GH #214 H1)
-      const LINKED = 37; // the value is a byte array with a replaced prototype (GH #914)
+      const NULLED = 37; // the value is a byte array whose prototype is now null (GH #914)
+      const BYTES_NAME = 38; // the text before a byte array's braces (GH #914)
       const c = new Code();
       const putLit = (s: string): void => {
         this.deps.lit(c, s);
@@ -131,13 +133,13 @@ export const inspCfValuePart = {
       const linked = bytesProtoLive(dyn);
       if (linked) {
         // GH #914: a byte array with a replaced prototype prints as the
-        // object it now looks like
-        pushHasBytesLink(dyn, c, D);
-        c.localSet(LINKED);
+        // object it now looks like, after BYTES_NAME
         c.localGet(D);
-        c.call(bytesPrinted(dyn, true));
-        c.localSet(D);
-        // still itself: LINKED now says whether its prototype is null
+        c.localGet(RT);
+        c.f64ConvertI32S();
+        c.f64Const(ASSERT_RENDER_DEPTH_OPTION);
+        c.call(bytesName(dyn));
+        c.localSet(BYTES_NAME);
         pushHasBytesLink(dyn, c, D);
         c.ifVoid();
         dyn.objPayload(c, (x) => {
@@ -147,14 +149,17 @@ export const inspCfValuePart = {
         c.call(dyn.om.protoEnd());
         c.i32Const(1);
         c.i32Eq();
-        c.localSet(LINKED);
+        c.localSet(NULLED);
+        c.localGet(D);
+        c.call(bytesPrinted(dyn, true));
+        c.localSet(D);
         c.end();
       }
 
       const f: CfValueFrame = {
         c, dyn, dynT, D, INDENT, RT, K, BREF, ISBUF, BLEN, BI, AVEC, ALEN, AI, OP, ONULLP, OLEN, OENTRIES, OI, OENTRY,
         OMARK, OSTRARR, SJ, SIDX, STMP, FNM, FCLOS, FENTS, FVEC, FLEN, FI, FPAIR, FPP, FMARK, FSTRARR, FSJ, FSIDX, FSTMP,
-        AJ, LINKED: linked ? LINKED : null, putLit, putc, spaces,
+        AJ, NULLED: linked ? NULLED : null, BYTES_NAME: linked ? BYTES_NAME : null, putLit, putc, spaces,
       };
 
       emitScalarArms.call(this, f);
@@ -181,7 +186,7 @@ export const inspCfValuePart = {
           // P4 SITE D — the FUNC arm's own locals (FNM..FSTMP, 23-35).
           strRefT, EQ_REF, dyn.dynRef(), dyn.arrRef(), I32, I32, dyn.dynRef(), dyn.arrRef(), I32, strArrRefT, I32,
           I32, strRefT, I32,
-          ...(linked ? [I32] : []),
+          ...(linked ? [I32, strRefT] : []),
         ],
         c.bytes(),
       );

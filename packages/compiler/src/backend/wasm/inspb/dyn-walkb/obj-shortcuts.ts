@@ -2,6 +2,7 @@
 import { OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL, OBJ_PROTO_WEAKMAP } from "../../dynb/layout.js";
 import { MAX_DYN_DEPTH, INTERRUPTED, NULL_PROTO } from "../consts.js";
 import type { InspectBuilder } from "../../inspect.js";
+import { emitBytesProtoName } from "./bytes-proto.js";
 import type { ObjFrame } from "./frame.js";
 
 /** The OBJ arm's constructor name and NP, then the empty, circular, depth and
@@ -12,6 +13,7 @@ export function emitObjShortcuts(this: InspectBuilder, o: ObjFrame): void {
     c.localGet(D);
     c.call(dyn.om.ctorName());
     c.localSet(CN);
+    emitBytesProtoName.call(this, o); // GH #914
     // Units U3 + U4: a null prototype set later prints Node's
     // `[Object: null prototype]`; a chain ending null further up
     // (Node's `N <[Object: null prototype] {}>` form) stops by name.

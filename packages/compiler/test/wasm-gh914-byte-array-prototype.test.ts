@@ -156,7 +156,7 @@ t("c", () => c.constructor(4));` },
 const STOPS: { id: string; src: string; stdout: string; stderr: string }[] = [
   { id: "GH914-20 a class instance's method", src: `class A { hi() { return "hi"; } }
 function f(u) { Object.setPrototypeOf(u, new A()); console.log(u[0]); u.hi(); }
-f(new Uint8Array([7]));`, stdout: "7\n", stderr: "reading 'hi' of a typed array or Buffer held in a dynamic value, which inherits it after Object.setPrototypeOf, is not supported yet" },
+f(new Uint8Array([7]));`, stdout: "7\n", stderr: "reading 'hi' of a typed array or Buffer held in a dynamic value, which inherits it from a class instance after Object.setPrototypeOf, is not supported yet" },
   { id: "GH914-21 Object.prototype's method read as a value", src: `function f(u) { Object.setPrototypeOf(u, {}); console.log(u.foo); console.log(typeof u.valueOf); }
 f(new Uint8Array([7]));`, stdout: "undefined\n", stderr: "reading 'valueOf' of a typed array or Buffer" },
   { id: "GH914-22 a Map's member", src: `function f(u) { Object.setPrototypeOf(u, new Map()); console.log(u.foo); console.log(typeof u.get); }

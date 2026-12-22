@@ -39,7 +39,9 @@ export function checkLibCallExpr(cx: CheckCx, e: IrExpr): void {
           e.fn === "writable.writeStr" || e.fn === "writable.writeU" ||
           e.fn === "writable.end" ||
           e.fn === "readable.unpipe" ||
-          e.fn === "math.hypot" || e.fn === "console.call";
+          e.fn === "math.hypot" || e.fn === "console.call" ||
+          // the argument itself, after its encoding
+          e.fn === "dyn.toString";
         if (variadic
           ? e.args.length < sig.argTypes.length
           : e.args.length !== sig.argTypes.length) {

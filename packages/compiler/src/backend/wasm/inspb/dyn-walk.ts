@@ -8,6 +8,7 @@
  *
  * Installed on InspectBuilder.prototype by installPart (inspect.ts). */
 import { Code } from "../code.js";
+import { bytesProtoLive } from "../dynb/bytes-proto.js";
 import { DK, DYN_KIND, DYN_REF, VIEW_TOKEN } from "../dynb/layout.js";
 import { F64, I32 } from "../module.js";
 import { EQ_REF } from "./consts.js";
@@ -63,6 +64,7 @@ export const inspDynWalkPart = {
       const OC = 27; // ARR: the output entries pushed (inspect-arr-items.ts)
       const J = 28; // ARR: the end of a run of holes
       const KV = 29; // MAP: the key's rendering
+      const BYTES_NAME = 30; // the name of a byte array with a replaced prototype (GH #914)
       /** OID := the composite's circular identity. A VIEW's payload is a
        * fresh snapshot per read, so its identity is the static value it
        * views (the token two views of one value share, and what the typed
@@ -114,7 +116,7 @@ export const inspDynWalkPart = {
 
       const f: DynWalkFrame = {
         c, dyn, dynT, objT, strT, strRef, idx, D, RECURSE, DEPTH, K, MARK, V, O, N, I, SHOWN, MORE, NP, ID, E, P, KS,
-        VS, R, ENTS, NAME, AB, BASE, CLOS, PREFIX, CN, MK2, OID, OC, J, KV, identity, deeper, bailIfPending,
+        VS, R, ENTS, NAME, AB, BASE, CLOS, PREFIX, CN, MK2, OID, OC, J, KV, BYTES_NAME, identity, deeper, bailIfPending,
         circularAnswer,
       };
 
@@ -146,6 +148,7 @@ export const inspDynWalkPart = {
           I32, I32, dyn.arrRef(), dyn.objRef(), I32, I32, I32, I32, I32, F64,
           dyn.dynRef(), dyn.arrRef(), strRef, EQ_REF, EQ_REF, dyn.dynRef(), strRef,
           this.deps.bytesRefU8(), strRef, EQ_REF, strRef, strRef, I32, EQ_REF, I32, I32, EQ_REF,
+          ...(bytesProtoLive(dyn) ? [strRef] : []),
         ],
         c.bytes(),
       );

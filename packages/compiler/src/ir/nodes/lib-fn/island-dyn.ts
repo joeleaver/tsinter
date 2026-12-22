@@ -134,5 +134,9 @@ export type IrLibFnIslandDyn =
   /** toString() on a checked-dynamic receiver: runtime kind dispatch
    * (bytes decode per the literal encoding — utf8 default; strings,
    * numbers, booleans, arrays, objects answer JS-exactly; undefined and
-   * null throw the catchable TypeError). */
+   * null throw the catchable TypeError). Args: the receiver, the encoding
+   * ("" for a call without an argument), the callee's source spelling and,
+   * for a call with one, the argument itself, a string or a dynamic value
+   * nothing can change before the call: only a member the program wrote,
+   * found on a byte array's replaced prototype, receives it. */
   | "dyn.toString";
