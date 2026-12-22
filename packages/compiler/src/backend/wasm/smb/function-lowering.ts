@@ -149,6 +149,10 @@ export class FunctionLowering {
   pendingFieldsAdded = false;
   /** The type of `%pending.delegate`, once a return parked one. */
   pendingDelegateType: IrType | null = null;
+  /** The finally statements lowered so far, and the finally bodies around
+   * the statement being lowered (keepPending). */
+  finallysLowered = 0;
+  finallyBodies = 0;
   /** Does the frame have `%pending.leave`? */
   pendingLeaveAdded = false;
   /** Does the frame have `%pending.any`? */
