@@ -241,6 +241,18 @@ export function enforceLibBoundary(L: Lowerer, node: unknown): void {
         e.args[i] = { kind: "jsMarshal", value: a, type: JSVAL, loc: a.loc };
         return;
       }
+      // Any other typed value shares as the live view a binding of dynamic
+      // type gets (coerceToExpected). `m[k]` on a parameter `m: { a: T }`
+      // of a generic instance with T = unknown lands here (GH #735): the
+      // caller passes a record where the body's own type for `m` is a
+      // dynamic value.
+      if (L.sharedDynamic) {
+        const view = L.coerceToExpected(a, JSVAL);
+        if (view.type.kind === "jsval") {
+          e.args[i] = view;
+          return;
+        }
+      }
       fence(L, "SC1090", a.loc, `'${L.fmt(a.type)}' values crossing into dynamically-executed ('any'-typed) code`);
     });
     return;

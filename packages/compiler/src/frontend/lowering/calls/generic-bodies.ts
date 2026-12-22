@@ -1,6 +1,7 @@
 /* Lowering a generic instance's body (and its inferred return type), and a
  * generic function used as a value. */
 import * as ts from "../../ts7/adapter.js";
+import { enforceLibBoundary } from "../lib-boundary.js";
 import type { Lowerer } from "../lowerer.js";
 import { type SrcLoc,
   DYN,
@@ -176,6 +177,10 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
       } else {
         L.unsupported("SC1090", decl, "function declarations whose block body the frontend cannot locate");
       }
+      // A concise body and the default-parameter prologue never pass through
+      // lowerStmts, so the lib-boundary chokepoint runs here, as it does for
+      // lambdas (idempotent for block statements, already walked).
+      enforceLibBoundary(L, body);
       const fn: IrFunction = {
         name: inst.name,
         params,

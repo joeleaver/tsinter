@@ -66,8 +66,8 @@ export function callValueUsed(call: ts.CallExpression): boolean {
     if (L.chainBlocked(access, call)) return null;
     const name = access.name.text;
     if (!MAP_METHODS.has(name) && !MAP_ITER_METHODS.has(name)) return null;
-    const receiverIr = L.mapTypeOf(L.typeOf(access.expression));
-    if (receiverIr?.kind !== "map") return null;
+    const declared = L.mapTypeOf(L.typeOf(access.expression));
+    if (declared?.kind !== "map") return null;
     if (!L.isStdlibMember(access)) return null;
     const loc = locOf(call);
     const receiver = lowerMemberRecv(L, access);
@@ -81,6 +81,11 @@ export function callValueUsed(call: ts.CallExpression): boolean {
         "the lowered set() produces no value — call each set(k, v) as its own statement",
       );
     }
+    // The Map in hand decides the slots, not the checker's spelling: in a
+    // generic instance with T = unknown a parameter `m: Map<string, { a: T }>`
+    // holds the caller's Map of records, where the body's own type for it
+    // has dynamic values (GH #735).
+    const mapT = receiver.type;
     // The lib declares a thisArg parameter on forEach; unlowered — fenced.
     if (name === "forEach" && call.arguments.length !== 1) {
       L.noLowering(
@@ -91,38 +96,38 @@ export function callValueUsed(call: ts.CallExpression): boolean {
     }
 
     if (name === "get") {
-      const k = L.lowerExprExpecting(call.arguments[0]!, receiverIr.key);
+      const k = L.lowerExprExpecting(call.arguments[0]!, mapT.key);
       // A dyn-valued map (values shared with dynamic code): the dyn value,
       // undefined on a miss — the checker's `V | undefined` crosses from it
       // where the use site names a type.
-      if (receiverIr.value.kind === "dyn") {
+      if (mapT.value.kind === "dyn") {
         return { kind: "mapIntrinsic", method: "get", receiver, args: [k], type: DYN, loc };
       }
       // The checker types the call `V | undefined`, which interns the
       // result union. `undefined` sorts LAST among all possible arm
       // typeKeys, so when V is itself a union its arms keep their tags in
       // the result union — the backend leans on that (docs/ir.md).
-      const type = L.irTypeOf(call);
+      const type = typeEquals(mapT, declared) ? L.irTypeOf(call) : L.withUndefinedArmOf(mapT.value) ?? mapT.value;
       if (type.kind !== "union") L.badType(call, L.typeOf(call));
       return { kind: "mapIntrinsic", method: "get", receiver, args: [k], type, loc };
     }
     if (name === "set") {
-      const k = L.lowerExprExpecting(call.arguments[0]!, receiverIr.key);
-      const v = L.lowerExprExpecting(call.arguments[1]!, receiverIr.value);
+      const k = L.lowerExprExpecting(call.arguments[0]!, mapT.key);
+      const v = L.lowerExprExpecting(call.arguments[1]!, mapT.value);
       return receiverResult(L, call, receiver, loc, (r) => ({ kind: "mapIntrinsic", method: "set", receiver: r, args: [k, v], type: VOID, loc }));
     }
     if (name === "has" || name === "delete") {
-      const k = L.lowerExprExpecting(call.arguments[0]!, receiverIr.key);
+      const k = L.lowerExprExpecting(call.arguments[0]!, mapT.key);
       return { kind: "mapIntrinsic", method: name, receiver, args: [k], type: BOOL, loc };
     }
     if (name === "clear") {
       return { kind: "mapIntrinsic", method: "clear", receiver, args: [], type: VOID, loc };
     }
     if (MAP_ITER_METHODS.has(name)) {
-      return lowerMapIterDrainCall(L, call, receiver, receiverIr, name as "keys" | "values" | "entries");
+      return lowerMapIterDrainCall(L, call, receiver, mapT, name as "keys" | "values" | "entries");
     }
     // forEach
-    return L.lowerMapForEachCall(call, receiver, receiverIr);
+    return L.lowerMapForEachCall(call, receiver, mapT);
   }
 
 /** The iterator methods the lowering DOES cover — in exactly one context. */
