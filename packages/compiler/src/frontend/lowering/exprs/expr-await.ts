@@ -17,18 +17,18 @@ import { promiseOfThenable, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { bindOnce } from "./operands.js";
-import { hasOptionalCall } from "./optional-chain.js";
+import { chainGuardedByQuestionDot } from "./optional-chain.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
-/** GH #902: the promise `await f?.()` waits for. A skipped call leaves its
- * plain promise slot holding undefined (SEMANTICS.md S119): a promise
- * resolved with the inner type's undefined takes its place, one hop as
- * `await undefined` takes. */
+/** GH #902: the promise `await f?.()` or `await o?.m()` waits for. A skipped
+ * chain leaves its plain promise slot holding undefined (SEMANTICS.md
+ * S119): a promise resolved with the inner type's undefined takes its
+ * place, one hop as `await undefined` takes. */
 function skippedResolved(L: Lowerer, operand: ts.Expression, value: IrExpr, loc: SrcLoc): IrExpr {
   let call = operand;
   while (ts.isParenthesizedExpression(call) || ts.isNonNullExpression(call)) call = call.expression;
   const type = value.type;
-  if (type.kind !== "promise" || !hasOptionalCall(call) || !mayHoldSlotUndef(value)) return value;
+  if (type.kind !== "promise" || !chainGuardedByQuestionDot(call) || !mayHoldSlotUndef(value)) return value;
   const inner = type.inner;
   const args: IrExpr[] =
     inner.kind === "void" ? []

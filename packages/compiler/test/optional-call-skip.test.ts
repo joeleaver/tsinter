@@ -1,7 +1,9 @@
 /* GH #902: `f?.()` on a function slot holding undefined (SEMANTICS.md S119)
  * skips the call for every return type. A void or dynamic result has no
  * plain-slot undefined, so those lowered as the plain call and threw; an
- * await of a skipped promise result trapped. */
+ * await of a skipped promise result trapped. The receiver is evaluated once,
+ * ahead of the test, so it may hold an await or a yield; an optional method
+ * of an empty slot is skipped the same way. */
 import { describe, test } from "vitest";
 import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -88,6 +90,99 @@ async function main() {
   console.log(u?.(await one()));
 }
 main();
+`,
+  ),
+  row(
+    "OC-05 an awaited receiver: filled and empty slots, one evaluation in order",
+    `const vs: ((x: number) => void)[] = [(x) => { console.log("v", x); }];
+type O = { cb: (x: number) => void; u: (x: number) => unknown };
+const full: O = { cb: vs[0]!, u: (x) => x };
+const os: O[] = [full, { cb: vs[3]!, u: full.u }];
+async function id<T>(x: T): Promise<T> { console.log("id"); return x; }
+async function getV(i: number): Promise<(x: number) => void> { console.log("getV", i); return vs[i]!; }
+async function getO(i: number): Promise<O> { console.log("getO", i); return os[i]!; }
+function arg(n: number): number { console.log("ARG", n); return n; }
+async function main() {
+  for (const i of [0, 1, 3]) {
+    if (i !== 1) (await getV(i))?.(arg(1));
+    (await getO(i))?.cb?.(arg(2));
+    vs[await id(i)]?.(arg(3));
+    os[await id(i)]?.cb?.(arg(4));
+    console.log(os[await id(i)]?.u?.(arg(5)));
+    const arrow = async () => vs[await id(i)]?.(arg(6));
+    await arrow();
+  }
+  vs[0]?.(await id(7));
+}
+main().then(() => console.log("end"), (e) => console.log(String(e)));
+`,
+  ),
+  row(
+    "OC-06 a yielded receiver: filled and empty slots",
+    `const r: ((x: number) => void)[] = [(x) => { console.log("r", x); }];
+const u: ((x: number) => unknown)[] = [(x) => x];
+function arg(n: number): number { console.log("ARG", n); return n; }
+function* g(): Generator<number, void, number> {
+  r[yield 1]?.(arg(5));
+  r[yield 2]?.(arg(6));
+  console.log(u[yield 3]?.(arg(7)), u[yield 4]?.(arg(8)));
+  r[0]?.(yield 5);
+}
+const it = g();
+it.next(0);
+for (const k of [0, 3, 0, 3, 9]) console.log(it.next(k).done);
+`,
+  ),
+  row(
+    "OC-07 optional methods of an empty slot: void, unknown, any, never and promise results",
+    `${PRELUDE}class K {
+  v(x: number): void { console.log("K", x); }
+  u(x: number): unknown { return x; }
+  a(x: number): any { return x; }
+  n(x: number): never { throw new Error("never" + x); }
+  async p(x: number): Promise<number> { return x; }
+  async w(): Promise<void> { console.log("w"); }
+}
+const xs: K[] = [new K()];
+for (const i of [3, 0]) {
+  t("void", () => { xs[i]?.v(arg()); });
+  t("unknown", () => { xs[i]?.u(arg()); console.log(xs[i]?.u(2), xs[i]?.u(3) ?? "d"); });
+  t("any", () => { console.log(xs[i]?.a(arg()) ?? "d"); });
+  t("never", () => { xs[i]?.n(arg()); });
+}
+async function main() {
+  for (const i of [3, 0]) {
+    Promise.resolve().then(() => console.log("tick"));
+    console.log(await xs[i]?.p(4));
+    await xs[i]?.w();
+    console.log("after");
+  }
+}
+main().catch((e) => console.log(String(e)));
+`,
+  ),
+  row(
+    "OC-08 the receiver of the called member is evaluated once",
+    `${PRELUDE}type R = { v: (x: number) => void; u: (x: number) => unknown; n: (x: number) => number };
+const full: R = { v: vs[0]!, u: (x) => x, n: (x) => x + 1 };
+const none: { v: ((x: number) => void)[]; u: ((x: number) => unknown)[]; n: ((x: number) => number)[] } = { v: [], u: [], n: [] };
+const empty: R = { v: none.v[0]!, u: none.u[0]!, n: none.n[0]! };
+let count = 0;
+function o(r: R): R { count++; return r; }
+for (const r of [full, empty]) {
+  t("once", () => { o(r).v?.(arg()); console.log(o(r).u?.(arg()), o(r).n?.(arg()), count); });
+}
+`,
+  ),
+  row(
+    "OC-09 nested chains of void calls",
+    `${PRELUDE}type R = { cb: (x: number) => void; self: () => R; each: (f: () => void) => void };
+const r: R = { cb: vs[0]!, self: () => r, each: (f) => f() };
+const a: { b: R }[] = [{ b: r }, { b: { cb: vs[3]!, self: () => r, each: (f) => f() } }];
+for (const i of [0, 1, 3]) {
+  t("chain", () => { a[i]?.b?.cb?.(arg()); a[i]?.b?.self?.()?.cb?.(2); a[i]?.b.self().cb?.(3); });
+  t("nested", () => { a[i]?.b?.each?.(() => { a[i]?.b?.each?.(() => { a[i]?.b?.cb?.(4); }); }); });
+}
 `,
   ),
 ];

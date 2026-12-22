@@ -2,13 +2,13 @@
 import * as ts from "../../ts7/adapter.js";
 import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
-import { valueCallArgs } from "../calls/call-value.js";
+import { callThroughValue, valueCallArgs } from "../calls/call-value.js";
 import { dynUndefinedExpr } from "../binding-types.js";
-import { eachNode } from "../thenables/settle-points.js";
+import { hasSuspension } from "../../../ir/suspension.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -148,31 +148,21 @@ export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
   }
 }
 
-/** True when a step of `expr`'s access spine (down to the guarded `dot`,
- * when given) is an optional call (`f?.()`, `a?.b?.()`). */
-export function hasOptionalCall(expr: ts.Expression, dot?: ts.Node): boolean {
-  for (let cur: ts.Expression = expr; ; ) {
-    if (ts.isCallExpression(cur) && cur.questionDotToken) return true;
-    if (cur === dot || !(ts.isCallExpression(cur) || ts.isNonNullExpression(cur) || ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur))) return false;
-    cur = cur.expression;
-  }
-}
-
-const SUSPENDS = new Set(["awaitExpr", "awaitUnionExpr", "yieldExpr"]);
-
-function suspends(body: IrExpr): boolean {
-  let found = false;
-  eachNode(body, (n) => {
-    found ||= SUSPENDS.has(n["kind"] as string);
-  });
-  return found;
-}
-
-/** A plain slot's value as the union of its type with undefined: the slot's
- * undefined (SEMANTICS.md S119) wraps as the undefined arm. */
-function undefinedArmed(L: Lowerer, value: IrExpr): IrExpr {
-  const unionId = L.unions.intern([value.type, UNDEFINED_T]);
-  return { kind: "unionWrap", unionId, tag: L.armTag(unionId, value.type), value, type: { kind: "union", unionId }, loc: value.loc };
+/** `body`, a void step, run only where `read` holds a value: the void
+ * optChain over whether it does. The body reads the hidden local itself. */
+function voidUnlessUndef(L: Lowerer, read: IrExpr, body: IrExpr, loc: SrcLoc): IrExpr {
+  const unionId = L.unions.intern([BOOL, UNDEFINED_T]);
+  const type: IrType = { kind: "union", unionId };
+  const wrap = (value: IrExpr): IrExpr => ({ kind: "unionWrap", unionId, tag: L.armTag(unionId, value.type), value, type, loc });
+  const receiver: IrExpr = {
+    kind: "ternary",
+    cond: isUndefExpr(read, false, loc),
+    then: wrap({ kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }),
+    else_: wrap({ kind: "boolLit", value: true, type: BOOL, loc }),
+    type,
+    loc,
+  };
+  return { kind: "optChain", id: `chain.${L.chainCounter++}`, receiver, body, type: VOID, loc };
 }
 
 /** `f?.(args)` past its test: the call of the guarded callee, read as
@@ -188,12 +178,17 @@ function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: S
   return { kind: "callValue", callee, args, type: callee.type.ret, loc };
 }
 
-/** The optional call `expr` as a step of the chain tail being lowered
- * around it (`f?.().v`): null when it is no such step. */
+/** The optional call `expr` past its test, as the chain being lowered around
+ * it re-dispatches it (its own `f?.()`, or a step of its tail `f?.().v`):
+ * the call of the callee value the chain bound. No member dispatch may take
+ * it: `o().m?.()` evaluated `o()` for the test already. Null when it is no
+ * such step. */
 export function chainedCallStep(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
   if (!expr.questionDotToken || !L.chainHandled.has(expr)) return null;
   const callee = L.chainRecvByNode.get(expr.expression);
-  return callee?.kind === "chainRecv" && (callee.type.kind === "func" || callee.type.kind === "jsval") ? guardedCall(L, expr, callee, loc) : null;
+  if (callee?.kind === "chainRecv") return callee.type.kind === "func" || callee.type.kind === "jsval" ? guardedCall(L, expr, callee, loc) : null;
+  // The hidden local of a plain slot: a function, or one with properties.
+  return callee?.type.kind === "func" || callee?.type.kind === "record" ? callThroughValue(L, expr, callee, loc) : null;
 }
 
 export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.PropertyAccessExpression | ts.ElementAccessExpression,): IrExpr {
@@ -243,7 +238,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       dotNode = tail;
       recvNode = tail.expression;
     }
-    let receiver = lowerReceiver(L, recvNode);
+    const receiver = lowerReceiver(L, recvNode);
     if (receiver.type.kind === "dyn") {
       // `pkg?.name` / `pkg?.scripts?.[k]` on a JSON.parse result: dyn
       // represents undefined directly, so the chain step IS the keyed
@@ -373,7 +368,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       if (body.type.kind !== "jsval") L.badType(expr, L.typeOf(expr));
       return { kind: "optChain", id, receiver, body, type: JSVAL, loc };
     }
-    let def = receiver.type.kind === "union" ? L.unions.get(receiver.type.unionId) : undefined;
+    const def = receiver.type.kind === "union" ? L.unions.get(receiver.type.unionId) : undefined;
     if (!def || !def.arms.some(isUnitType)) {
       // Never nullish: `?.` IS `.` — re-dispatch the plain lowering. The
       // receiver subtree above is discarded (lowering is pure IR
@@ -393,57 +388,40 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // Unit U (SEMANTICS.md S119): a plain-typed receiver can still hold
       // undefined on the WasmGC lanes (`xs[i]?.name`) — the chain then
       // short-circuits to the result slot's own undefined. The receiver
-      // evaluates once, into a hidden local the member lowering reads.
-      let armed: IrExpr | null = null;
+      // evaluates once, into a hidden local the member lowering reads, ahead
+      // of the test: an await or yield in it is under no condition.
       if (mayHoldSlotUndef(receiver) && !L.chainRecvByNode.has(recvNode)) {
         const t = L.declareHiddenLocal("%chain", receiver.type);
         const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc: receiver.loc };
         L.chainRecvByNode.set(recvNode, read);
         try {
           const body = L.lowerExpr(expr);
-          // GH #902: a dynamic result of a skipped call is its own
-          // undefined, and a void one is guarded below.
-          // A body that suspends keeps its plain lowering: the backend
-          // has no await or yield under a condition.
-          const call = hasOptionalCall(expr, dotNode) && !suspends(body);
-          const skipped: IrExpr | null =
-            body.type.kind === "dyn" ? (call ? dynUndefinedExpr(loc) : null)
-            : body.type.kind === "jsval" ? (call ? { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc } : null)
-            : body.type.kind === "void" || isUnitType(body.type) ? null
-            : { kind: "slotUndef", type: body.type, loc };
-          if (skipped !== null) {
-            return {
-              kind: "seqExpr",
-              stmts: [{ kind: "varDecl", localId: t.id, init: receiver, loc }],
-              result: { kind: "ternary", cond: isUndefExpr(read, false, loc), then: skipped, else_: body, type: body.type, loc },
-              type: body.type,
-              loc,
-            };
-          }
-          if (body.type.kind === "void" && receiver.type.kind !== "union" && call) armed = undefinedArmed(L, receiver);
+          // GH #902: a void or dynamic result has no plain-slot undefined:
+          // a void step is skipped, a dynamic one answers its own. One that
+          // suspends (an awaited argument) runs unguarded, as a unit result
+          // does: the backend has no await or yield under a condition.
+          const type = body.type;
+          const guard = (value: IrExpr): IrExpr => ({ kind: "ternary", cond: isUndefExpr(read, false, loc), then: value, else_: body, type, loc });
+          const dynamic = type.kind === "void" || type.kind === "dyn" || type.kind === "jsval";
+          const result: IrExpr =
+            isUnitType(type) || (dynamic && hasSuspension(body)) ? body
+            : !dynamic ? guard({ kind: "slotUndef", type, loc })
+            : type.kind === "void" ? voidUnlessUndef(L, read, body, loc)
+            : type.kind === "dyn" ? guard(dynUndefinedExpr(loc))
+            : guard({ kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc });
+          return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: receiver, loc }], result, type, loc };
         } finally {
           L.chainRecvByNode.delete(recvNode);
           L.chainHandled.delete(dotNode);
           if (!hadNarrow) L.chainNarrowedType.delete(recvNode);
         }
-        if (armed === null) {
-          L.chainHandled.add(dotNode);
-          if (!hadNarrow) {
-            L.chainNarrowedType.set(recvNode, L.checker.getNonNullableType(L.checker.getTypeAtLocation(recvNode)));
-          }
-        }
       }
-      if (armed === null) {
-        try {
-          return L.lowerExpr(expr);
-        } finally {
-          L.chainHandled.delete(dotNode);
-          if (!hadNarrow) L.chainNarrowedType.delete(recvNode);
-        }
+      try {
+        return L.lowerExpr(expr);
+      } finally {
+        L.chainHandled.delete(dotNode);
+        if (!hadNarrow) L.chainNarrowedType.delete(recvNode);
       }
-      // The guarded path below, over the slot with its undefined as an arm.
-      receiver = armed;
-      def = L.unions.get((armed.type as IrType & { kind: "union" }).unionId)!;
     }
     const rest = def.arms.filter((a) => !isUnitType(a));
     if (rest.length === 0) {
