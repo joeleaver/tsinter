@@ -386,7 +386,7 @@ import { optionMember } from "./args.js";
         "pass a string-keyed object (spread process.env or build a Record<string, string>)",
       );
     }
-    const helper = L.envToPairsHelper(v.type.shapeId, locOf(node));
+    const helper = L.childEnvPairsHelper(v.type.shapeId, locOf(node));
     if (helper === null) {
       L.noLowering(
         `an env option of '${L.fmt(v.type)}' values`,

@@ -101,10 +101,9 @@ import {
    * `process.env` as a WHOLE value lowers to a fresh SNAPSHOT record —
    * `{ [k: string]: string | undefined }` built over environ by the
    * interned %env.snapshot helper: `{ ...process.env }`, Object.keys, and
-   * spawn-env flows all snapshot at the read, exactly what Node's own
-   * spread does (and nothing in a compiled program mutates environ between
-   * a snapshot and its use except process.env writes, which precede the
-   * read in source order). Method members referenced without a call are
+   * aliases all snapshot at the read, exactly what Node's own spread does
+   * (an alias, which Node keeps live, is GH #30; a child process given one
+   * reads the environment itself: child-options/env-mark.ts). Method members referenced without a call are
    * rejected specifically. Null for non-process receivers (the chain keeps
    * trying other property lowerings). */
   /** The interned `%process.<getuid|getgid>` function: () => number, its

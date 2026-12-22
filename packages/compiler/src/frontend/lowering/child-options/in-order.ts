@@ -3,15 +3,15 @@
  * some twice, and leaves out an option the type decides (`encoding`) or
  * POSIX ignores (`windowsHide`). Node evaluates every one once, as the
  * source spells them, and reads what the `env` object holds only then, in
- * the call: a later operand may still change it. */
+ * the call: a later operand may still change it (process.env's record too:
+ * env-mark.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
-import { absentTests } from "../exprs/literal-arg.js";
+import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";
 import { programSpellsGetter } from "../exprs/operands.js";
 import { unusedOperand, unusedValue } from "../exprs/unused-operand.js";
 import { mayWriteBindings } from "../stmts/expr-statement-helpers.js";
-import { callsForProcessEnv, isEnvSnapshot } from "../builtins/process-env.js";
+import { isCopyHelper } from "../width-copy-tables.js";
 
 export interface OperandOrder {
   /** What runs before the call: the held values and the effects. */
@@ -46,44 +46,12 @@ export function operandOrder(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): 
     return { kind: "varRef", localId: t.id, type: e.type, loc };
   };
   const hold = (e: IrExpr): IrExpr => holdIn(e, pre);
-  /** The object `e` gives, chosen now (on `stmts`) and read later. The
-   * object is held, not a copy; but process.env as a value is a copy the
-   * lowering takes (envSnapshotHelper), so where `e` chooses it, the copy
-   * waits for the read. */
-  const chosen = (e: IrExpr, stmts: IrStmt[]): IrExpr => {
-    if (isEnvSnapshot(e)) return e;
-    if (e.kind === "ternary" && (picksSnapshot(e.then) || picksSnapshot(e.else_))) {
-      const cond = holdIn(e.cond, stmts);
-      const [whenTrue, whenFalse]: IrStmt[][] = [[], []];
-      const then = chosen(e.then, whenTrue!);
-      const else_ = chosen(e.else_, whenFalse!);
-      if (whenTrue!.length + whenFalse!.length > 0) stmts.push({ kind: "if", cond, then: whenTrue!, else_: whenFalse!, loc });
-      return { ...e, cond, then, else_ };
-    }
-    if (e.kind === "nullish" && picksSnapshot(e.right)) {
-      const left = holdIn(e.left, stmts);
-      const whenAbsent: IrStmt[] = [];
-      const right = chosen(e.right, whenAbsent);
-      if (whenAbsent.length > 0) {
-        const cond = absentTests(L, left, loc).reduce<IrExpr>((a, b) => ({ kind: "logical", op: "||", left: a, right: b, type: BOOL, loc }),
-          { kind: "boolLit", value: false, type: BOOL, loc });
-        stmts.push({ kind: "if", cond, then: whenAbsent, else_: null, loc });
-      }
-      return { ...e, left, right };
-    }
-    if (e.kind === "seqExpr" && picksSnapshot(e.result)) {
-      stmts.push(...e.stmts);
-      return chosen(e.result, stmts);
-    }
+  /** The object `e` gives, held. A record of another type made of it is a
+   * copy (SEMANTICS.md S125): that waits for the read, in the call. */
+  const holdObject = (e: IrExpr, stmts: IrStmt[]): IrExpr => {
+    if (e.kind === "call" && isCopyHelper(e.callee)) return { ...e, args: [holdObject(e.args[0]!, stmts)] };
+    if (e.kind === "dynCheck" || e.kind === "jsExit") return { ...e, value: holdIn(e.value, stmts) };
     return holdIn(e, stmts);
-  };
-  /** `node`'s object `record`, chosen. A call of a function that only
-   * returns process.env ran where it stands; its copy waits too. */
-  const chosenOf = (node: ts.Expression, record: IrExpr, stmts: IrStmt[]): IrExpr => {
-    const callee = record.type.kind === "record" && callsForProcessEnv(L, node) ? L.envSnapshotHelper(record.type.shapeId, loc) : null;
-    if (callee === null) return chosen(record, stmts);
-    stmts.push(...unusedValue(record));
-    return { kind: "call", callee, args: [], type: record.type, loc };
   };
   return {
     pre,
@@ -93,9 +61,9 @@ export function operandOrder(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): 
     env: (node, when) => {
       const { record, pairsOf } = L.envRecord(node);
       if (!inOrder) return pairsOf(record);
-      if (when === undefined) return pairsOf(chosenOf(node, record, pre));
+      if (when === undefined) return pairsOf(holdObject(record, pre));
       const arm: IrStmt[] = [];
-      const pairs = pairsOf(chosenOf(node, record, arm));
+      const pairs = pairsOf(holdObject(record, arm));
       if (arm.length > 0) pre.push({ kind: "if", cond: when.cond, then: when.is ? arm : [], else_: when.is ? null : arm, loc });
       return pairs;
     },
@@ -106,12 +74,4 @@ export function operandOrder(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): 
       pre.push(...unusedOperand(L, node));
     },
   };
-}
-
-/** May `e` answer process.env itself (isEnvSnapshot)? */
-function picksSnapshot(e: IrExpr): boolean {
-  if (isEnvSnapshot(e)) return true;
-  if (e.kind === "ternary") return picksSnapshot(e.then) || picksSnapshot(e.else_);
-  if (e.kind === "nullish") return picksSnapshot(e.right);
-  return e.kind === "seqExpr" && picksSnapshot(e.result);
 }

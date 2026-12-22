@@ -166,7 +166,10 @@ export type IrExprClass =
    * node's type, where `is` holds. `set`: links `value` to `origin` (null:
    * the number says it all); void. `value` is an object, never a slot's
    * undefined, and every operand is borrowed. Not observable otherwise
-   * (backend/wasm/assembler/record/copy-origin.ts). */
+   * (backend/wasm/assembler/record/copy-origin.ts). The source
+   * PROCESS_ENV_ORIGIN (ir/process-env-origin.ts) says of a record that it
+   * stands for process.env; there `is` also takes a slot's undefined, and
+   * answers false. */
   | { kind: "copyOrigin"; op: "is" | "get" | "set"; value: IrExpr; n: number; origin?: IrExpr | null; type: IrType; loc: SrcLoc }
   /** SEMANTICS.md S083: the `resolve` of a Promise<void>, a `() => void`, in
    * the hands of a caller that has an argument for it. `is`: the bool "`fn`

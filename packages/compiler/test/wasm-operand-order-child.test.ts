@@ -8,21 +8,8 @@
  * (else the parent's write can fail with EPIPE), output is printed whole
  * and not per chunk, a timeout meant to pass is minutes long, and one
  * meant to strike does so long before the child would end. */
+import { everywhere, row } from "./child-order-rows.js";
 import { defineRows, type Row } from "./u3u4-rows.js";
-
-const CHILD = `import { type ChildProcess, execFile, execFileSync, execSync, spawn, spawnSync } from "node:child_process";
-import { promisify } from "node:util";
-const run = promisify(execFile);
-let n = 0;
-const up = (): number => ++n;
-const root = (deep: boolean): string => (deep ? "/usr" : "/");
-const say = <T>(tag: string, v: T): T => { n++; console.log(tag); return v; };
-const show = (c: ChildProcess): void => {
-  let all = "";
-  c.stdout?.on("data", (d) => { all += d.toString(); });
-  c.stdout?.on("end", () => { console.log(all.trim(), n); });
-};\n`;
-const row = (id: string, src: string): Row => ({ id, entry: "main.ts", src: `${CHILD}${src}\nexport {};`, spawns: true });
 
 const ORDER: Row[] = [
   row("X01 execSync: options in source order", `console.log(execSync("pwd; cat", { cwd: root(n > 0), input: "i" + up(), encoding: "utf8" }));
@@ -75,17 +62,6 @@ fill();
 console.log(execSync("cat", { input: o.i, encoding: "utf8" }));`),
 ];
 
-/** Every way to call, with these options, a shell that prints $A-$B; `o`
- * ends in a comma or is empty. spawn takes no conditional spread beside a
- * piped stdio (refused by name), so those options leave it out. */
-const everywhere = (o: string): string => `const S = "echo $A-$B; pwd";
-const go = async (): Promise<void> => {
-  reset(); console.log("execSync", execSync(S, { ${o} encoding: "utf8" }).trim());
-  reset(); console.log("execFileSync", execFileSync("sh", ["-c", S], { ${o} encoding: "utf8" }).trim());
-  reset(); const { stdout } = await run("sh", ["-c", S], { ${o} encoding: "utf8" }); console.log("execFile", stdout.trim());
-  ${o.includes("...(") ? "" : 'reset(); show(spawn("sh", ["-c", S], { ' + o + ' stdio: ["ignore", "pipe", "pipe"] }));'}
-};
-void go();`;
 /** An `env` object, what puts it back, and a cwd that changes it. */
 const OBJECTS: Record<string, string> = {
   "process.env": `const env = process.env; const reset = (): void => { process.env.A = "1"; process.env.B = "1"; };
@@ -96,7 +72,8 @@ const cwd = (): string => { env.A = "2"; delete env.B; return "/"; };`,
 const cwd = (): string => { env.A = "2"; env.B = ""; return "/"; };`,
 };
 const ENV: Row[] = Object.entries(OBJECTS).flatMap(([name, make], i) => {
-  // The alias of process.env is a copy (#30): the options name it itself.
+  // (Reads through an alias of process.env see a copy (#30), so `{ ...env }`
+  // names it itself. Other ways to it: wasm-child-env-value.test.ts.)
   const env = name === "process.env" ? "process.env" : "env";
   const v = (k: string, o: string): Row => row(`N${i + 1}${k} of ${name}`, `${make}\n${everywhere(o)}`);
   return [

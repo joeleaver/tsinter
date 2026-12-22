@@ -114,7 +114,11 @@ export const lwStdlibPart = {
   },
 
   envToPairsHelper(shapeId: string, loc: SrcLoc): string | null {
-    return lowerEnvToPairsHelper(this, shapeId, loc);
+    return lowerEnvToPairsHelper(this, shapeId, loc, false);
+  },
+
+  childEnvPairsHelper(shapeId: string, loc: SrcLoc): string | null {
+    return lowerEnvToPairsHelper(this, shapeId, loc, true);
   },
 
   lowerJsonMethodCall(call: ts.CallExpression,
@@ -415,6 +419,7 @@ declare module "../lowerer.js" {
     lowerSpawnCall: (typeof lwStdlibPart)["lowerSpawnCall"];
     lowerExecSyncCall: (typeof lwStdlibPart)["lowerExecSyncCall"];
     envRecord: (typeof lwStdlibPart)["envRecord"];
+    childEnvPairsHelper: (typeof lwStdlibPart)["childEnvPairsHelper"];
     envToPairsHelper: (typeof lwStdlibPart)["envToPairsHelper"];
     lowerJsonMethodCall: (typeof lwStdlibPart)["lowerJsonMethodCall"];
     fencedBuiltinImportOf: (typeof lwStdlibPart)["fencedBuiltinImportOf"];

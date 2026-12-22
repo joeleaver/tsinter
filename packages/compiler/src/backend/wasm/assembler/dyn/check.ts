@@ -339,6 +339,7 @@ export const dynCheckPart = {
           if (info.order !== null && (shape.indexValue !== undefined || shape.literalKeys === true)) {
             if (!emitCheckedOrder(this, w, shape, { ...info, order: info.order }, o, r, loc)) return false;
           }
+          this.emitEnvOriginOfView(c, shape, r, 0);
           c.localGet(r);
         }
         return true;

@@ -6,6 +6,7 @@ import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import { afterArgs, mayRunGetter } from "../exprs/operands.js";
 import { operandOrder } from "../child-options/in-order.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
+import { lowerInput, neverInput, typedUndefined } from "../child-options/input.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
@@ -245,31 +246,21 @@ import { stripParens } from "../dyn-arm.js";
             cwd = value(L.lowerExprExpecting(m.value, STRING));
             break;
           case "input": {
-            // string | undefined, Node's exact member semantics: the
-            // undefined arm means the option is ABSENT (no stdin pipe),
-            // "" pipes EMPTY stdin (the child reads immediate EOF). A
-            // union-typed value re-reads for the presence test (the
-            // readOpt discipline), so only pure reads qualify — the
-            // `options?.input` shape verbatim.
-            // Where only narrowing says undefined, the declared type
-            // counts: a call may have set the variable since.
-            const undef = (L.typeOf(m.value).flags & ts.TypeFlags.Undefined) !== 0;
-            const it = undef ? declaredIr(L, stripParens(m.value)) : L.mapTypeOf(L.typeOf(m.value));
-            if (undef && it?.kind !== "union") {
-              // `input: undefined` — Node treats the member as absent.
+            // string | undefined, Node's exact member semantics: undefined
+            // means the option is ABSENT (no stdin pipe), "" pipes EMPTY
+            // stdin (the child reads immediate EOF). A plain read of a
+            // variable or a member is re-read for the presence test; any
+            // other operand is read once (child-options/input.ts).
+            const undef = typedUndefined(L, m.value);
+            if (undef && neverInput(L, m.value)) {
               typed(m.value);
               break;
             }
+            const it = undef ? declaredIr(L, stripParens(m.value)) : L.mapTypeOf(L.typeOf(m.value));
+            const arms = it?.kind === "union" ? (L.unions.get(it.unionId)?.arms ?? []) : [];
             const uTag = it?.kind === "union" ? L.armTag(it.unionId, UNDEFINED_T) : -1;
             const sTag = it?.kind === "union" ? L.armTag(it.unionId, STRING) : -1;
-            if (it?.kind === "union" && uTag >= 0 && sTag >= 0) {
-              if (!isPureReadShape(m.value)) {
-                L.noLowering(
-                  `${shell ? "execSync" : "execFileSync"} with a computed optional input`,
-                  m.value,
-                  "the undefined test re-reads the expression — bind the input to a const first",
-                );
-              }
+            if (it?.kind === "union" && uTag >= 0 && sTag >= 0 && arms.length === 2 && isPureReadShape(m.value)) {
               const read = value(L.lowerExpr(m.value));
               hasInput = { kind: "unionIsTag", unionId: it.unionId, tag: uTag, negated: true, value: read, type: BOOL, loc };
               input = {
@@ -280,6 +271,10 @@ import { stripParens } from "../dyn-arm.js";
                 type: STRING,
                 loc,
               };
+              break;
+            }
+            if (undef || (uTag >= 0 && sTag >= 0)) {
+              ({ input, hasInput } = lowerInput(L, m.value, shell ? "execSync" : "execFileSync", pre));
               break;
             }
             input = value(L.lowerExprExpecting(m.value, STRING));

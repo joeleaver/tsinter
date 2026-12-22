@@ -67,7 +67,7 @@ function spawnMemberStmts(L: Lowerer, f: Fn, rec: IrExpr, shapeId: string, blame
       case "env":
         out.push(...onArms(L, read, field.type, {
           record: (r, arm) => {
-            const helper = L.envToPairsHelper((arm as IrType & { kind: "record" }).shapeId, loc);
+            const helper = L.childEnvPairsHelper((arm as IrType & { kind: "record" }).shapeId, loc);
             if (helper === null) L.noLowering(`${what("env")} of type '${L.fmt(arm)}'`, blame, "env values must be strings (or string | undefined)");
             return [
               assign(v.hasEnv!, bool(true, loc), loc),

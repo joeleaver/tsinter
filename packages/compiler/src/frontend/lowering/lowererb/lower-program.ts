@@ -11,6 +11,7 @@ import { islandViewPass } from "../island-views/pass.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
+import { markProcessEnv } from "../child-options/env-mark.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
 import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
@@ -232,6 +233,9 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    // GH #873: a child given process.env reads the environment in the call.
+    // After every pass that adds a write or a copy.
+    markProcessEnv(this, functions);
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     normalizeUnitSeqs(functions);

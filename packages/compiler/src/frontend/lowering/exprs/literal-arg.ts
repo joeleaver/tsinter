@@ -162,7 +162,7 @@ function orDefault(raw: IrExpr, literal: string): IrExpr {
 }
 
 /** The tests that `value` holds undefined or null. */
-export function absentTests(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr[] {
+function absentTests(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr[] {
   const tests = mayHoldSlotUndef(value) ? [isUndefExpr(value, false, loc)] : [];
   if (value.type.kind === "union") {
     const { unionId } = value.type;
