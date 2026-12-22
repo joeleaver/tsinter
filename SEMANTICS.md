@@ -4355,17 +4355,15 @@ or is a spread source.
 Two shapes still differ (a third, the c and llvm lanes' unbound `this`,
 went with those lanes at N4):
 - **A computed key** (`o[k](...)`, `fns[i](3)`, `table[k](1)`) — on the
-  wasm and wasm-native lanes retired by the GH #133 amendment below,
-  except for spread arguments — keeps the
+  wasm and wasm-native lanes retired by the GH #133 and GH #859
+  amendments below — keeps the
   plain call it always lowered to, on every lane and every receiver: the
   member is read, then called with `this` undefined, where Node calls it
   with `this` = `o`. Arrows and functions that never read `this` (the
   dispatch tables programs write: corpus 2600's
   `catchWarning[warning.name](warning)`) answer exactly as Node; a plain
   `function` member that reads `this` sees undefined (A3-MCALL-09: Node
-  prints 7, this tier `undefined`). On a checked-dynamic receiver spread
-  arguments on a literal-key call keep the stored-member path `o.m(...xs)`
-  takes as well.
+  prints 7, this tier `undefined`).
 - **The spread method form can read the member AFTER the arguments**: Node
   reads `o.m` first, then evaluates the arguments and the spread. The two
   orders differ only when reading the member has an effect the arguments
@@ -4416,7 +4414,8 @@ spells it for the computed keys it renders (`a[(i + 7)]`, `a[(k + "x")]`,
 shape is spelled by the one printer (`calls/call-printer.ts`), and one it
 does not print stops by name (S018). Still
 different, each as before:
-- spread arguments (`a[i](...xs)`) keep the plain call, `this` undefined;
+- spread arguments (`a[i](...xs)`) kept the plain call, `this` undefined,
+  until the GH #859 amendment below;
 - the optional forms `a?.[k]()` and `a[k]?.()` keep their own lowerings
   (a JavaScript source fences them by name: SC1100/SC1090);
 - a computed key naming an INHERITED member (`arr[m](3)` with `m` =
@@ -4429,6 +4428,24 @@ different, each as before:
   on main.
 **Tested by:** `packages/compiler/test/wasm-gh133-element-call.test.ts`
 (GH133-JS-01..18, GH133-TS-01..07, both lanes) and A3-MCALL-09.
+
+**Amendment (GH #859, wasm and wasm-native): the value decides whose method
+runs.** A method call on a dynamic value whose name is a String method's
+(`o.trim()`, `o.split(",")`, `o.codePointAt(0)`), or a `filter` / `flatMap`
+with a typed callback, calls the object's own or inherited member; the
+built-in method applies only to a real string or array. Such a call threw
+"o.trim is not a function", and the element forms `o["split"](x)`,
+`o["toUpperCase"](x)` and `o["toLowerCase"](x)` called the member without
+its arguments. Spread arguments bind `this` on every method call over a
+dynamic value: `o.m(...xs)` and `o["m"](...xs)` with one trailing spread
+run the spread method form (the dotted form was fenced), and
+`o[k](...xs)` calls the element with its receiver. Still different, each by
+name: a string form the typed lowering refuses (`s.trim(1)`) stops where a
+string reaches it; `o.toString("hex")`, an argument naming a Buffer
+encoding, stops over an object's own `toString`; and an own member's result
+entering a typed composite slot (`const xs: string[] = o.split(",")`) stops
+where S125 refuses the copy.
+**Tested by:** `packages/compiler/test/wasm-own-method-names.test.ts`.
 
 **Amendment (unit F1): an island RegExp value.** A RegExp crossing into
 `any` (the boundary's `new RegExp(re.source, re.flags)` over a regex
