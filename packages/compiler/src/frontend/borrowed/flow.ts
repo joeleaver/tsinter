@@ -29,9 +29,12 @@ export interface FlowResult {
   readonly misfits: readonly Misfit[];
   /** The bitwise operators among `operators`. */
   readonly bitwise: readonly Misfit[];
+  /** Every expression such a value was seen in. */
+  readonly touched: ReadonlyMap<ts.Node, ReadonlySet<ts.CallExpression>>;
 }
 
 const UPDATES: ReadonlySet<ts.SyntaxKind> = new Set([ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken]);
+const CONVERTING: ReadonlySet<string> = new Set(["parseInt", "parseFloat", "isNaN", "isFinite"]);
 const BITWISE: ReadonlySet<ts.SyntaxKind> = new Set([
   ts.SyntaxKind.AmpersandToken, ts.SyntaxKind.BarToken, ts.SyntaxKind.CaretToken, ts.SyntaxKind.LessThanLessThanToken,
   ts.SyntaxKind.GreaterThanGreaterThanToken, ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken,
@@ -54,6 +57,7 @@ class Flow {
   private readonly operators = new Set<ts.Node>();
   private misfits: Misfit[] = [];
   private bitwise: Misfit[] = [];
+  private readonly touched = new Map<ts.Node, From>();
   /** The names read as values, not only called. */
   private readonly asValues = new Set<string>();
   /** The type of a value that fits wherever the checker itself put it. */
@@ -77,7 +81,7 @@ class Flow {
       this.bitwise = [];
       for (const f of this.files) this.visit(f);
     } while (this.grew);
-    return { operators: this.operators, misfits: this.misfits, bitwise: this.bitwise };
+    return { operators: this.operators, misfits: this.misfits, bitwise: this.bitwise, touched: this.touched };
   }
 
   // ── the sets ──────────────────────────────────────────────────────────
@@ -170,7 +174,9 @@ class Flow {
   private of(e: ts.Expression | undefined): From {
     if (e === undefined) return NONE;
     const from = this.source(e);
-    return from.size === 0 || !holdsAny(this.checker, this.checker.getTypeAtLocation(e)) ? NONE : from;
+    if (from.size === 0 || !holdsAny(this.checker, this.checker.getTypeAtLocation(e))) return NONE;
+    this.touched.set(e, from);
+    return from;
   }
 
   private either(...parts: From[]): From {
@@ -344,6 +350,8 @@ class Flow {
   /** The parameters of a function without a body here, as this call
    * instantiates them. */
   private places(call: ts.CallExpression | ts.NewExpression, args: readonly ts.Expression[], receiver: ts.Expression | undefined): void {
+    // (These convert their text themselves.)
+    if (ts.isIdentifier(call.expression) && CONVERTING.has(call.expression.text)) return;
     const params = this.checker.getResolvedSignature(call)?.getParameters() ?? [];
     args.forEach((a, i) => {
       const from = this.of(a);
@@ -383,6 +391,7 @@ class Flow {
     }
     if (ts.isArrowFunction(n) && !ts.isBlock(n.body)) this.answer(n.body, n.body, n);
     if (ts.isFunctionLike(n)) this.usedAsValue(n);
+    if (ts.isMethodDeclaration(n) && (ts.isClassDeclaration(n.parent) || ts.isClassExpression(n.parent))) this.replaces(n, n.parent);
     if (ts.isIdentifier(n) && n.text === "arguments") {
       const sym = this.symbolOf(n);
       const from = this.names.get("arguments");
@@ -499,6 +508,17 @@ class Flow {
     });
   }
 
+  /** A method stands for the one it replaces: where that one returns a
+   * slice's list, its own result is read as one. */
+  private replaces(fn: ts.MethodDeclaration, cls: ts.ClassDeclaration | ts.ClassExpression): void {
+    for (const base of this.overridden(fn, cls)) {
+      const decl = this.checker.signatureDeclaration(base);
+      const from = decl === undefined ? undefined : this.results.get(decl);
+      const own = this.checker.getSignatureFromDeclaration(fn);
+      if (from !== undefined && own !== undefined) this.enter(from, this.result(own, fn), this.result(base, fn), this.returnedBy(fn));
+    }
+  }
+
   /** The other results of `fn`: an empty list among them narrows it. */
   private returnedBy(fn: ts.Node): ts.Expression[] {
     const out: ts.Expression[] = [];
@@ -533,10 +553,11 @@ class Flow {
     }
   }
 
-  /** `o[v]`: a key that may be anything needs an `o` that takes any key. */
+  /** `list[v]`: a typed list is read by a number. */
   private index(n: ts.ElementAccessExpression): void {
     const from = this.of(n.argumentExpression);
-    if (from.size === 0 || (this.checker.getTypeAtLocation(n.expression).flags & ts.TypeFlags.Any) !== 0) return;
+    const of = this.checker.getTypeAtLocation(n.expression);
+    if (from.size === 0 || !(this.checker.isArrayLikeType(of) || (of.flags & ts.TypeFlags.StringLike) !== 0)) return;
     this.misfits.push({ from, narrow: [] });
   }
 

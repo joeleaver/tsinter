@@ -92,6 +92,8 @@ describe("claims", () => {
     ["joined to an empty list", `return [].concat(${CALL});`],
     ["reduced into an empty list", `return ${CALL}.reduce((a, v) => { a.push(v); return a; }, []);`],
     ["compared and added", `return ${CALL}.sort((a, b) => a < b ? -1 : 1).reduce((a, b) => a + b);`],
+    ["a method that replaces it with an empty list", `class A { m() { return ${CALL}; } } class B extends A { m() { return []; } } return new B().m();`],
+    ["a key, and text to convert", `const o = { a: 1 }; return ${CALL}.map((k) => [o[k], parseInt(k, 10)]);`],
     ["text built up", `let s = ''; for (const v of ${CALL}) s += v; return s;`],
   ])("%s", (_name, body) => {
     expect(claimed(inside(body))).toEqual([CALL]);
@@ -105,12 +107,13 @@ describe("claims", () => {
     ["a sum", `let n = 0; for (const v of ${CALL}) n += v; return n;`],
     ["an update", `const l = ${CALL}; l[0]++; return l;`],
     ["a library's number", `return Math.max(...${CALL});`],
-    ["a library's text", `return parseInt(${CALL}[0]);`],
+    ["a library's text", `return 'abc'.indexOf(${CALL}[0]);`],
     ["a key", `return [5, 6][${CALL}[0]];`],
     ["pushed into numbers", `const l = [1]; l.push(${CALL}[0]); return l;`],
     ["through a function", `const f = (z) => [].slice.call(z); let l = [1]; l = f(x); return l;`],
     ["through a property", `const o = { f: (z) => [].slice.call(z) }; let l = [1]; l = o.f(x); return l;`],
     ["through a promise", `(async () => { const f = async (z) => [].slice.call(z); let l = [1]; l = await f(x); return l; })();`],
+    ["a method replaced by one returning numbers", `class A { m() { return ${CALL}; } } class B extends A { m() { return [1]; } } return new B().m();`],
     ["a method that replaces one returning numbers", `class A { m() { return [1]; } } class B extends A { m() { return ${CALL}; } } return new B().m();`],
   ])("not %s", (_name, body) => {
     expect(claimed(inside(body))).toEqual([]);
@@ -122,9 +125,22 @@ describe("claims", () => {
   });
 
   test("where nothing can catch the error, the call runs", () => {
-    expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(parseInt(l[0]));\n`)).toEqual(["[].slice.call(process.argv, 2)"]);
-    expect(claimed(`let n = 0;\ntry { const l = ${CALL.replace("(x)", "('1')")}; n = parseInt(l[0]); } catch {}\n`)).toEqual([]);
-    expect(claimed(`process.on('uncaughtException', () => {});\nconsole.log(parseInt([].slice.call('1')[0]));\n`)).toEqual([]);
+    expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(Math.floor(l[0]));\n`)).toEqual(["[].slice.call(process.argv, 2)"]);
+    expect(claimed(`let n = 0;\ntry { const l = ${CALL.replace("(x)", "('1')")}; n = Math.floor(l[0]); } catch {}\n`)).toEqual([]);
+    expect(claimed(`process.on('uncaughtException', () => {});\nconsole.log(Math.floor([].slice.call('1')[0]));\n`)).toEqual([]);
+  });
+
+  test("not a value in a statement the lowering refused", () => {
+    const src = inside(`const l = ${CALL};\nif (l[0] == y) return l;\nreturn [y == x];`);
+    const { sfs, setup } = load({ "main.js": src });
+    const refused = (text: string): BorrowedSetup | null => {
+      const start = src.indexOf(text);
+      return setup.without([{ loc: { file: sfs[0]!.fileName, start, end: start + text.length } }]);
+    };
+    expect([setup.calls.calls.size, refused("y == x")]).toEqual([1, null]);
+    const fewer = refused("l[0] == y")!;
+    open.push(fewer);
+    expect([fewer.calls.calls.size, fewer.lists.size]).toEqual([0, 0]);
   });
 
   test("a typed file that takes the list", () => {

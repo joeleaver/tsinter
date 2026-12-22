@@ -6,7 +6,9 @@
  * ROWS equal Node (spawned at test time) on the wasm and wasm-native lanes.
  * KEPT rows are the calls that still throw that TypeError (SEMANTICS.md
  * S015), each beside the fallback a program may have for it: a stop there
- * would end the program instead. SAME rows are spellings this leaves alone. */
+ * would end the program instead. TYPED rows are the slices whose values go
+ * where the program expects something narrower: they keep it too. SAME rows
+ * are spellings this leaves alone. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -142,7 +144,7 @@ function direct(x) { return [].slice.call(x); }
 const twice = (x) => direct(x);
 function caught(x) { try { return [].slice.call(x); } catch (e) { return []; } }
 function looped(x) { try { return [].slice.call(x); } catch (e) { var r = []; for (var i = 0; i < x.length; i++) r.push(x[i]); return r; } }
-function chosen(x) { return x ? [].slice.call(x) : [0]; }
+function chosen(x) { return x ? [].slice.call(x) : []; }
 function shared(x) { return x ? Array.prototype.slice.call(x) : none; }
 for (const x of ["ab", ["x", 1], [1, , 3], { length: 2, 0: "p", 1: { q: 1 } }]) for (const f of [direct, twice, caught, looped, chosen, shared]) say(() => f(x));
 console.log(chosen(null), shared(null));`],
@@ -156,12 +158,32 @@ for (const c of [].slice.call("xy")) console.log(c);
 const [p, ...q] = [].slice.call(["m", 2, { n: 1 }]);
 console.log(p, q, [0, ...[].slice.call("z")], a.concat([1]), a.reverse());`],
 
-  ["B21 a binding that held numbers", `let a = [1, 2];
-console.log(a[0] + a[1]);
+  ["B21 a binding that held an empty list, or nothing", `let a = [], b = null;
 a = [].slice.call("ab");
 console.log(a, a[0], a.length);
-function f(x) { return (a = Array.prototype.slice.call(x), a); }
-console.log(f(["q", , 1]), a.length);`],
+function f(x) { return (b = [].slice.call(x), b); }
+console.log(f(["q", , 1]), b.length, [].concat(a), a.reduce((l, v) => { l.push(v); return l; }, []));`],
+
+  ["B23 the element of a function's list", `const f = (x) => [].slice.call(x)[1];
+const g = (x) => { const [, v] = [].slice.call(x); return v; };
+console.log(f("ab"), typeof f("ab"), f([1, { a: 1 }]), g("xy"), f("a"));`],
+
+  ["B24 the operators convert", `const a = [].slice.call(["3", 4, true, "b", undefined]);
+console.log(a[0] * a[1], a[0] - 1, a[1] / 2, a[0] % 2, a[1] ** 2, a[0] + a[1], a[1] + a[2], -a[0], -a[3], +a[0], ~a[0], a[0] | 0, a[1] << 1, a[0] & 1, a[0] >>> 0, a[1] ^ "1");
+console.log(a[0] < a[1], a[0] <= 3, a[4] > 1, a[0] >= "2", a[0] == null, a[4] == null, a[0] === "3", a[1] !== 4);
+console.log([].slice.call("bca").sort((p, q) => (p < q ? -1 : p > q ? 1 : 0)), [].slice.call("312").sort((p, q) => p - q), [].slice.call([1, "x", 2]).reduce((p, q) => p + q));`],
+
+  ["B25 through callbacks, promises and classes", `function each(l, f) { for (let i = 0; i < l.length; i++) f(l[i], i); }
+each([].slice.call("ba"), function (v, i) { console.log(v > "a", i + 1, v + i); });
+class A { all(x) { return []; } }
+class B extends A { all(x) { return [].slice.call(x); } }
+class C extends B { all(x) { return []; } }
+for (const o of [new A(), new B(), new C()]) console.log(o.all("ab"));
+const t = { a: 1, b: 2 };
+console.log([].slice.call("abc").map((k) => t[k]), [].slice.call(["7", 8.5]).map((v) => parseInt(v, 10)));
+(async (x) => [].slice.call(x))("pq").then((l) => { console.log(l, l[0] < l[1]); });`],
+
+  ["B26 minified", `function f(){return[].slice.call(arguments,1)}function g(n){return n?[].slice.call(n)[0]:void 0}var s=[].slice,h=function(){return s.call(arguments)};console.log(f(1,"a",{b:2}),g("ab"),g(),h(1,"x"),[].slice.call("ab").reverse())`],
 
   ["B22 a helper's parameter spelled like the function that slices", `var slice = Array.prototype.slice;
 function run(f) { return f(); }
@@ -191,6 +213,25 @@ const KEPT: readonly (readonly [string, string])[] = [
   ["K10 a join longer than 2^24", `[].join.call({ length: 2 ** 24 + 1, 5: "a" }, "")`],
   ["K12 an Int32Array deep in a list", `[].join.call(["a", [1, [new Int32Array(1)]]])`],
   ["K11 a slice longer than 2^24", `[].slice.call({ length: 2 ** 24 + 2 }, 1)`],
+];
+
+const FELL = "fallback TypeError\n";
+const OR = `catch (e) { console.log("fallback", e.name); }`;
+
+/** [name, source, output]: a value of another kind would stop in these
+ * places, so the call throws, and the program goes on as it always did. */
+const TYPED: readonly (readonly [string, string, string])[] = [
+  ["N01 a list of numbers", `let a = [1, 2]; try { a = [].slice.call("ab"); } ${OR}\nconsole.log(a);`, `${FELL}[ 1, 2 ]\n`],
+  ["N02 a list of numbers, through functions", `const g = (x) => [].slice.call(x), f = (x) => g(x);\nlet a = [1, 2]; try { a = f("ab"); } ${OR}\nconsole.log(a);`, `${FELL}[ 1, 2 ]\n`],
+  ["N03 a field", `class A { constructor() { this.v = [1]; } set(x) { this.v = [].slice.call(x); } }\nconst o = new A(); try { o.set("ab"); } ${OR}\nconsole.log(o.v);`, `${FELL}[ 1 ]\n`],
+  ["N04 a parameter with a default", `function g(n = [1]) { return n; }\ntry { console.log(g([].slice.call("ab"))); } ${OR}\nconsole.log(g());`, `${FELL}[ 1 ]\n`],
+  ["N05 a choice", `function f(x) { return x ? [].slice.call(x) : [7]; }\ntry { console.log(f("ab")); } ${OR}\nconsole.log(f(null));`, `${FELL}[ 7 ]\n`],
+  ["N06 a sum", `function sum() { let t = 0; for (const v of [].slice.call(arguments)) t += v; return t; }\ntry { console.log(sum("a", 2)); } ${OR}`, FELL],
+  ["N07 an update", `try { const a = [].slice.call(["x"]); a[0]++; console.log(a); } ${OR}`, FELL],
+  ["N08 a loose comparison", `try { console.log([].slice.call(["3"])[0] == 3); } ${OR}`, FELL],
+  ["N09 a class of the library", `try { console.log([].slice.call([[2]])[0] instanceof Array); } ${OR}`, FELL],
+  ["N10 a switch over several kinds", `try { for (const v of [].slice.call([1, "a"])) switch (v) { case 1: console.log("one"); break; case "a": console.log("a"); } } ${OR}`, FELL],
+  ["N11 awaited", `const f = async (x) => [].slice.call(x);\n(async () => { let a = [1]; try { a = await f("ab"); } ${OR} console.log(a); })();`, `${FELL}[ 1 ]\n`],
 ];
 
 /** Spellings that behave as before, a feature test's answer included. */
@@ -242,7 +283,7 @@ describe.for(["wasm", "wasm-native"] as const)("GH #961: a borrowed join or slic
     expect(out).toEqual({ stdout: TODAY, stderr: "", exitCode: 0 });
   }, 600_000);
 
-  test.for(SAME)("%s", async ([name, src, stdout]) => {
+  test.for([...TYPED, ...SAME])("%s", async ([name, src, stdout]) => {
     const { out } = await run(name, src, backend);
     expect(out).toEqual({ stdout, stderr: "", exitCode: 0 });
   }, 600_000);

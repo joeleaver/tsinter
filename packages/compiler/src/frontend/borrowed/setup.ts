@@ -7,7 +7,9 @@
  * so. In `let a = [1, 2]; try { a = [].slice.call("ab") } catch {}` the
  * variable is a list of numbers, and the strings would stop the program
  * where the TypeError of SEMANTICS.md S015 is caught. Such a call is left
- * unclaimed and keeps that TypeError.
+ * unclaimed and keeps that TypeError. So is one whose values reach a
+ * statement the lowering then refuses (`list[0] == 1`), which it only
+ * learns by lowering: `without`.
  *
  * `[].join.call(x)` is a string, and every call spelled with
  * `Array.prototype` had its type and its lowering's outcome already: those
@@ -16,9 +18,9 @@ import * as ts from "../ts7/adapter.js";
 import { isJsSourceFile } from "../program.js";
 import { programHoldsBigint } from "../lowering/big-widen.js";
 import { ShapeMismatch } from "../overlay/translate.js";
-import { type ListsByFile, typeLists } from "../overlay/lists.js";
+import { type ListsByFile, typeLists, type TypedLists } from "../overlay/lists.js";
 import { type BorrowCx, spelledBorrow } from "./claims.js";
-import { type FlowResult, flowOf, type Misfit } from "./flow.js";
+import { type FlowResult, flowOf } from "./flow.js";
 
 export interface BorrowedCalls {
   /** The claimed slices of `[]`. */
@@ -34,6 +36,9 @@ export interface BorrowedSetup {
   readonly program: ts.Program;
   readonly calls: BorrowedCalls;
   readonly lists: ListsByFile;
+  /** The set-up again, for a lowering that refused statements their values
+   * are in; null where it stays as it is. Disposes this one. */
+  without(refusals: readonly Refusal[]): BorrowedSetup | null;
   dispose(): void;
 }
 
@@ -105,67 +110,124 @@ function emptyLists(checker: ts.TypeChecker, e: ts.Expression, seen = new Set<ts
   });
 }
 
-export function setUpBorrowed(program: ts.Program, files: readonly ts.SourceFile[], entry?: ts.SourceFile): BorrowedSetup {
-  const nothing: BorrowedSetup = { program, calls: NO_BORROWED, lists: new Map(), dispose: () => undefined };
-  const { byList, proto } = findSlices(program, files);
-  if (byList.size === 0 && proto.length === 0) return nothing;
-  const alone = (): BorrowedSetup =>
-    proto.length === 0 ? nothing : { ...nothing, calls: { calls: new Set(), operators: flowOf(program, files, new Set(proto)).operators } };
+/** What stopped a statement from being lowered. */
+interface Refusal {
+  readonly loc: { readonly file: string; readonly start: number; readonly end: number };
+}
 
+export function setUpBorrowed(program: ts.Program, files: readonly ts.SourceFile[], entry?: ts.SourceFile): BorrowedSetup {
+  const { byList, proto } = findSlices(program, files);
+  if (byList.size === 0 && proto.length === 0) {
+    return { program, calls: NO_BORROWED, lists: new Map(), without: () => null, dispose: () => undefined };
+  }
+  return new Settling(program, files, entry, byList, proto).settle();
+}
+
+/** The set-up's search: each round types lists, follows their values, and
+ * types further lists or gives calls up, until the values fit. */
+class Settling {
   /** Empty lists typed besides the slices' own. */
-  const further = new Set<ts.Node>();
-  const listOf = new Map([...byList].flatMap(([list, calls]) => calls.map((c) => [c, list] as const)));
-  for (let round = 0; byList.size > 0; round++) {
-    let typed;
-    try {
-      typed = typeLists(program, [...byList.keys(), ...further]);
-    } catch (e) {
-      if (!(e instanceof ShapeMismatch)) throw e;
-      const file = e.at.getSourceFile();
-      let left = 0;
-      for (const n of [...byList.keys()]) if (n.getSourceFile() === file) left += Number(byList.delete(n));
-      for (const n of [...further]) if (n.getSourceFile() === file) further.delete(n);
-      if (left === 0) byList.clear();
-      continue;
-    }
-    const claimed = [...byList.values()].flat();
-    let settled = false;
-    try {
-      const flow = flowOf(typed.program, files, new Set([...claimed, ...proto]));
-      settled = !judge(flow, typed.program.getTypeChecker(), programHoldsBigint(program, files), round < ROUNDS);
-      if (settled) {
-        return { program: typed.program, calls: { calls: new Set(claimed), operators: flow.operators }, lists: typed.byFile, dispose: typed.dispose };
+  private readonly further = new Set<ts.Node>();
+  private readonly listOf: ReadonlyMap<ts.CallExpression, ts.Node>;
+
+  constructor(
+    private readonly program: ts.Program,
+    private readonly files: readonly ts.SourceFile[],
+    private readonly entry: ts.SourceFile | undefined,
+    /** The lists still claimed. */
+    private readonly byList: Map<ts.Node, ts.CallExpression[]>,
+    private readonly proto: readonly ts.CallExpression[],
+  ) {
+    this.listOf = new Map([...byList].flatMap(([list, calls]) => calls.map((c) => [c, list] as const)));
+  }
+
+  settle(): BorrowedSetup {
+    for (let round = 0; ; round++) {
+      const typed = this.typed();
+      let settled = false;
+      try {
+        const claimed = [...this.byList.values()].flat();
+        const flow = flowOf(typed.program, this.files, new Set([...claimed, ...this.proto]));
+        settled = !this.changes(flow, typed.program.getTypeChecker(), round < ROUNDS);
+        if (settled) {
+          return {
+            program: typed.program,
+            calls: { calls: new Set(claimed), operators: flow.operators },
+            lists: typed.byFile,
+            without: (refusals) => this.without(flow, typed, refusals),
+            dispose: typed.dispose,
+          };
+        }
+      } finally {
+        if (!settled) typed.dispose();
       }
-    } finally {
-      if (!settled) typed.dispose();
     }
   }
-  return alone();
 
-  /** Types further lists or gives calls up for `flow`'s misfits; false when
-   * there is nothing left to change. */
-  function judge(flow: FlowResult, checker: ts.TypeChecker, bigint: boolean, mayType: boolean): boolean {
-    let changed = false;
-    const giveUp = new Set<ts.Node>();
-    for (const m of misfitsOf(flow, bigint)) {
-      const lists = [...m.from].flatMap((c) => listOf.get(c) ?? []).filter((l) => byList.has(l));
-      if (lists.length === 0) continue;
+  /** The program with the lists typed; without those of a file whose text
+   * cannot say so. */
+  private typed(): TypedLists {
+    for (;;) {
+      const lists = [...this.byList.keys(), ...this.further];
+      if (lists.length === 0) return { program: this.program, byFile: new Map(), dispose: () => undefined };
+      try {
+        return typeLists(this.program, lists);
+      } catch (e) {
+        if (!(e instanceof ShapeMismatch)) throw e;
+        const there = lists.filter((n) => n.getSourceFile() === e.at.getSourceFile());
+        if (there.length === 0) throw e;
+        for (const n of there) {
+          this.byList.delete(n);
+          this.further.delete(n);
+        }
+      }
+    }
+  }
+
+  /** The claimed lists of `from` whose TypeError something could catch. */
+  private caught(from: ReadonlySet<ts.CallExpression>): ts.Node[] {
+    return [...from].flatMap((c) => this.listOf.get(c) ?? [])
+      .filter((l) => this.byList.get(l)?.every((c) => endsProgram(c, this.entry, this.files)) === false);
+  }
+
+  private giveUp(lists: ReadonlySet<ts.Node>): boolean {
+    for (const l of lists) this.byList.delete(l);
+    // (The others were typed for these, perhaps.)
+    if (lists.size > 0) this.further.clear();
+    return lists.size > 0;
+  }
+
+  /** Types further lists, or gives calls up, for `flow`'s misfits; false
+   * when there is nothing left to change. */
+  private changes(flow: FlowResult, checker: ts.TypeChecker, mayType: boolean): boolean {
+    const given = new Set<ts.Node>();
+    let typing = false;
+    // With bigints the bitwise operators check their operands to be numbers.
+    const misfits = programHoldsBigint(this.program, this.files) ? [...flow.misfits, ...flow.bitwise] : flow.misfits;
+    for (const m of misfits) {
       const fresh = !mayType ? [] : m.narrow.flatMap((e) => emptyLists(checker, e))
-        .filter((l) => !further.has(l) && !byList.has(l) && isJsSourceFile(l.getSourceFile()));
-      for (const l of fresh) further.add(l);
-      if (fresh.length > 0) changed = true;
-      else for (const l of lists) if (!byList.get(l)!.every((c) => endsProgram(c, entry, files))) giveUp.add(l);
+        .filter((l) => !this.further.has(l) && !this.byList.has(l) && isJsSourceFile(l.getSourceFile()));
+      for (const l of fresh) this.further.add(l);
+      if (fresh.length > 0) typing = true;
+      else for (const l of this.caught(m.from)) given.add(l);
     }
     // (A list typed now may make the other places fit.)
-    if (changed) return true;
-    for (const l of giveUp) byList.delete(l);
-    if (giveUp.size > 0) further.clear();
-    return giveUp.size > 0;
+    return typing || this.giveUp(given);
   }
 
-  /** The flow's own, and with bigints the bitwise operators, whose operands
-   * are checked to be numbers there. */
-  function misfitsOf(flow: FlowResult, bigint: boolean): readonly Misfit[] {
-    return bigint ? [...flow.misfits, ...flow.bitwise] : flow.misfits;
+  /** The set-up without the calls whose values are in a statement that
+   * could not be lowered, or null when there are none. The statement stops
+   * the program by name, where the call's TypeError could be caught. */
+  private without(flow: FlowResult, typed: TypedLists, refusals: readonly Refusal[]): BorrowedSetup | null {
+    const given = new Set<ts.Node>();
+    for (const { loc } of refusals) {
+      for (const [at, from] of flow.touched) {
+        if (at.getSourceFile().fileName !== loc.file || at.end > loc.end || at.getStart() < loc.start) continue;
+        for (const l of this.caught(from)) given.add(l);
+      }
+    }
+    if (!this.giveUp(given)) return null;
+    typed.dispose();
+    return this.settle();
   }
 }

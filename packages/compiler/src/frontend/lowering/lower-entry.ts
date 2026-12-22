@@ -78,11 +78,16 @@ export function lowerToIr(
   const kept = new Map<string, string>();
   // GH #961: the slices borrowed from `[]`, whose lists the checker is
   // asked to type (frontend/borrowed). Not with the embedded engine.
-  const borrowed = setUpBorrowed(program, options.dynamic === true ? [] : moduleOrder.length > 0 ? moduleOrder : [entry], entry);
+  let borrowed = setUpBorrowed(program, options.dynamic === true ? [] : moduleOrder.length > 0 ? moduleOrder : [entry], entry);
   try {
     for (;;) {
       const tested = new TestedInterfaces(new Set(kept.keys()));
       const r = lowerNarrowed(borrowed, entry, moduleOrder, options, cycles, tested);
+      const fewer = borrowed.without(r.module === null ? [...r.runtimeFences, ...r.diagnostics] : r.runtimeFences);
+      if (fewer !== null) {
+        borrowed = fewer;
+        continue;
+      }
       if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
       for (const [key, name] of tested.conflicts) kept.set(key, name);
     }

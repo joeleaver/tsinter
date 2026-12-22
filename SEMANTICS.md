@@ -1299,10 +1299,11 @@ value out of it, goes to a place the program types more narrowly than "any
 value", directly or through functions, properties and callbacks: a variable,
 field or parameter that otherwise holds numbers or a list of them
 (`let a = [1, 2]; a = [].slice.call(x)`, `function f(l = [1]) {}`), a JSDoc
-type, `n += v` and `l[0]++`, a key of a typed object, or a library parameter
-that wants a string or a number (`parseInt(l[0])`, `Math.max(...l)`). Such a
-place is stored natively, and a value of another kind there would be a stop
-no program can catch (S125). This is decided for the whole program when it
+type, `n += v` and `l[0]++`, the index of a typed list, or a library parameter
+that wants a string or a number (`Math.max(...l)`). Such a place is stored
+natively, and a value of another kind there would be a stop no program can
+catch (S125). The same holds where such a value is part of a statement this
+build refuses and stops at by name (`l[0] == 1`). This is decided for the whole program when it
 is compiled, so it does not depend on `x`; and it is not done for a call of
 the entry module outside every function and `try`, whose TypeError nothing
 could have caught. Empty lists on the way (`let l = []`, `[].concat(l)`) take
