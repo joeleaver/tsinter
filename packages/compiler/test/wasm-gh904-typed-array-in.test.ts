@@ -4,12 +4,13 @@
  * names; Object.hasOwn and hasOwnProperty.call answer the elements.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
- * lanes; the last pins a named stop. The name lists are compared with the
+ * lanes; GH904-05 pins a named stop. The name lists are compared with the
  * running Node's prototypes. */
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import { BUFFER_ONLY_NAMES } from "../src/backend/wasm/dynb/buffer-names.js";
 import { BYTE_ARRAY_IN_NAMES } from "../src/backend/wasm/dynb/bytes-has.js";
@@ -48,6 +49,63 @@ function own(u) {
 const all = [new Uint8Array([7, 8]), Buffer.from([7, 8]), new Float64Array(2), new Int32Array(2), new Uint32Array(0), new Float32Array(2), new Uint8Array(0), new Uint8Array([1, 2, 3]).subarray(1), Buffer.from([1, 2, 3]).subarray(2), new Float64Array(4).subarray(2)];
 for (const u of all) console.log(lit(u), run(u, isBuf(u)), own(u));`;
 
+/** Object.setPrototypeOf on every kind of byte array, with null, an object,
+ * a chain, a null-prototype object and an ordinary one. A canonical numeric
+ * string ("1.5", "-0") never asks the prototype. */
+const PROTO = `const KS = JSON.parse('["slice","length","foo","bar","zzz","0","1","-0","1.5","NaN","Infinity","-1","1e21","01","copy","4294967296"]');
+const bits = (a) => a.map((x) => (x ? 1 : 0)).join("");
+const lit = (u) => bits(["slice" in u, "length" in u, "foo" in u, "bar" in u, "zzz" in u, 0 in u, 1 in u, "-0" in u, 1.5 in u, "NaN" in u, "Infinity" in u, -1 in u, "1e21" in u, "01" in u, "copy" in u, 4294967296 in u]);
+const run = (u) => bits(KS.map((k) => k in u));
+const own = (u) => bits(KS.map((k) => Object.hasOwn(u, k)));
+const proto = { foo: 1, "0": 1, "1": 1, "-0": 1, "1.5": 1, NaN: 1, Infinity: 1, "-1": 1, "1e21": 1, "01": 1, copy: 1, "4294967296": 1 };
+const child = Object.create(proto); child.bar = 2;
+const bare = Object.create(null); bare.foo = undefined;
+class P { constructor() { this.foo = 1; } bar() {} }
+const make = [() => new Uint8Array(1), () => Buffer.from([1]), () => new Float64Array(1), () => new Int32Array(0), () => new Uint8Array([1, 2, 3]).subarray(1)];
+function set(u, p) { Object.setPrototypeOf(u, p); return u; }
+for (const m of make) for (const p of [null, proto, child, bare, {}, new P(), new Error("e")]) {
+  const u = set(m(), p);
+  console.log(lit(u), run(u), own(u));
+}
+function names(u) {
+  console.log("toString" in u, "constructor" in u, "valueOf" in u, "foo" in u);
+  for (const k of ["toString", "__proto__", "hasOwnProperty"]) console.log(k in u);
+}
+for (const m of make) for (const p of [proto, child, {}, new P(), Object.prototype]) names(set(m(), p));
+const over = Object.create(null); over.toString = 1;
+function mine(u) { console.log("toString" in set(u, over)); }
+mine(new Uint8Array(1));
+function live(u) {
+  set(u, proto);
+  console.log("bar" in u, "foo" in u);
+  proto.bar = 1; delete proto.foo;
+  console.log("bar" in u, "foo" in u);
+  set(u, null);
+  console.log("bar" in u, 0 in u, Object.hasOwn(u, 0));
+}
+live(new Uint8Array(1));
+function frozen(u) { try { set(u, null); } catch (e) {} console.log("slice" in u); }
+frozen(Object.freeze(new Uint8Array(0)));`;
+
+/** Typed and dynamic references to one array, a view and a clone of it. */
+const SHARED = `const u = new Uint8Array(2);
+const rec = { u, n: 1 };
+const views = [u.subarray(1)];
+function set(x: any, p: any): void { Object.setPrototypeOf(x, p); }
+function see(x: any, k: string): void { console.log("slice" in x, "foo" in x, 1 in x, k in x); }
+see(u, "length");
+set(u, { foo: 1 });
+see(u, "length"); see(rec.u, "foo");
+const v: Uint8Array = rec.u;
+v[1] = 5;
+see(v, "length"); console.log(v[1], v === u);
+set(rec.u, null); see(u, "foo"); see(views[0], "length");
+see(structuredClone(u), "length");`;
+
+/** `in` with literal and run-time keys on a stream's chunk. */
+const SEE = `const K = JSON.parse('["byteLength","0","9","foo","copy","slice"]');
+const see = (n, c) => console.log(n, "byteLength" in c, 0 in c, 9 in c, "copy" in c, "foo" in c, K.map((k) => k in c).join(), Object.hasOwn(c, 0));`;
+
 const ROWS: Row[] = [
   {
     id: "GH904-01 the issue's program",
@@ -71,6 +129,39 @@ f(new Int32Array(0), "nothing");`,
     file: "main.js",
     src: `function f(u) { for (const k in u) console.log(k, k in u); }
 f(new Uint8Array([7, 8]));`,
+  },
+  { id: "GH904-06 a replaced prototype answers for the inherited names", file: "main.js", src: PROTO },
+  { id: "GH904-07 every reference to one array sees its replaced prototype", file: "main.ts", src: SHARED },
+  {
+    id: "GH904-08 chunks of a PassThrough, by event and by for await",
+    file: "main.js",
+    src: `const { PassThrough } = require("node:stream");
+${SEE}
+const p = new PassThrough();
+p.on("data", (c) => see("data", c));
+p.on("end", async () => {
+  const q = new PassThrough();
+  q.end("hello");
+  for await (const c of q) see("await", c);
+});
+p.end("xy");`,
+  },
+  {
+    id: "GH904-09 a Readable's chunks",
+    file: "main.js",
+    src: `const { Readable } = require("node:stream");
+${SEE}
+const r = new Readable({ read() {} });
+r.on("data", (c) => see("data", c));
+r.push("abc"); r.push(null);`,
+  },
+  {
+    id: "GH904-10 a chunk whose prototype was replaced",
+    file: "main.js",
+    src: `const { PassThrough } = require("node:stream");
+const p = new PassThrough();
+p.on("data", (c) => { Object.setPrototypeOf(c, null); console.log("byteLength" in c, 0 in c); });
+p.end("xy");`,
   },
 ];
 
@@ -115,12 +206,53 @@ describe("GH #904: the name lists are Node's", () => {
   });
 });
 
+/** The .ts files under `dir`. */
+function sources(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")).map((f) => join(dir, f));
+}
+
+describe("GH #904: a module knows whether a dynamic value can be a byte array (dynb/bytes-dyn.ts)", () => {
+  const root = fileURLToPath(new URL("../src/backend/wasm", import.meta.url));
+  const hits = (re: RegExp): string[] =>
+    sources(root).flatMap((f) => [...readFileSync(f, "utf8").matchAll(re)].map(() => relative(root, f))).sort();
+
+  test("only the two reporting methods make a byte-array payload", () => {
+    // pushNewBytesPayload and boxTyped. A new maker reports there too, or
+    // `in` answers false for what it boxes.
+    expect(hits(/structNew\((?:\w+\.)*(?:typedT|bytesPayloadT)\b/g)).toEqual(["dynb/typed-url.ts", "dynb/typed-url.ts"]);
+    expect(hits(/bytesDyn\.made = true/g)).toEqual(["dynb/typed-url.ts", "dynb/typed-url.ts"]);
+  });
+
+  test("only a slice and a structured clone of a dynamic byte array do not count", () => {
+    expect(hits(/^\s*"derived",$/gm)).toEqual(["assembler/structured-clone/clone.ts", "dynb/invoke-rawb/bytes.ts", "dynb/invoke-rawb/bytes.ts"]);
+  });
+
+  const IN = `function f(o, k) { console.log("a" in o, k in o); }\nf({ a: 1 }, "b");`;
+  test.for([
+    ["no byte array", IN, false],
+    ["a typed array that never becomes dynamic (first guess: yes)", `const b = new Uint8Array(3); console.log(b.length);\n${IN}`, false],
+    ["a stream's chunks, which no IR type names (first guess: no)", `const { PassThrough } = require("node:stream");\nnew PassThrough().on("data", (c) => f(c, "b"));\n${IN}`, true],
+  ] as const)("%s", async ([, src, carries], { task }) => {
+    const built = await build({ id: `GH904-carry${task.id.replace(/\W/g, "_")} x`, file: "main.js", src }, "wasm");
+    // (the run-time key's list of Buffer names)
+    expect(readFileSync(built.path).includes(Buffer.from("swap16 swap32", "utf16le"))).toBe(carries);
+  }, 600_000);
+});
+
 describe.for(["wasm", "wasm-native"] as const)("GH #904: `in` on a dynamic byte array (%s lane vs Node)", (backend) => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     const built = await build(row, backend);
     const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", built.entry]);
     expect(node.exitCode, node.stderr).toBe(0);
     expect(await built.run(), row.id).toEqual(node);
+  }, 600_000);
+
+  test("GH904-11 an Object.prototype name on a prototype chain that ends at null stops by name (S015)", async () => {
+    const built = await build({ id: `GH904-11 stop`, file: "main.js", src: `function f(u) { Object.setPrototypeOf(u, null); console.log("slice" in u); console.log("toString" in u); }
+f(new Uint8Array(1));` }, backend);
+    const got = backend === "wasm" ? await runWasmToTrap(built.path) : await built.run();
+    expect(String(got.stdout)).toBe("false\n");
+    expect(got.stderr).toContain("'in' with a key naming an Object.prototype member the object does not own");
   }, 600_000);
 
   test("GH904-05 a run-time Buffer name on a Uint8Array stops by name", async () => {

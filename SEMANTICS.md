@@ -887,7 +887,9 @@ of that name answers true as before; `Object.hasOwn` is own-only and
 unaffected; a dynamic object with no prototype (`Object.create(null)`)
 fences too, where Node answers false (the over-approximation is loud).
 A typed array, Uint8Array or Buffer held in a dynamic value answers true
-for these names (GH #904).
+for these names (GH #904), also through a prototype
+`Object.setPrototypeOf` gave it; where that chain ends at null they stop by
+name, as on `Object.create(null)`.
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
 Array.prototype names) keep this entry's answer. (GH #86 review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
@@ -4545,7 +4547,9 @@ canonical index reads (out of range `undefined`), `BYTES_PER_ELEMENT`,
 Object.prototype name true, any other name false, GH #904; a Uint8Array
 and a Buffer answer the same way, a Buffer's own method names true where
 it carries the Buffer mark, and under a run-time key an unmarked value
-stops by name on them, since it may be a Buffer, GH #901), and
+stops by name on them, since it may be a Buffer, GH #901; where
+`Object.setPrototypeOf` replaced the prototype, every name that is no
+canonical numeric string is asked of the new one instead, S015), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)

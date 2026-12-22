@@ -84,7 +84,7 @@ export const dynAccessorsPart = {
   },
 
   get bytesDynLive(): boolean {
-    return this.deps.bytesDyn === true;
+    return this.deps.bytesDyn.live;
   },
 
   get typedLive(): boolean {

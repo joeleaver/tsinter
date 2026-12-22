@@ -118,6 +118,7 @@ export const dynTypedUrlPart = {
 
   /** Box a non-u8 typed array (its `$bytes` ref pushed by the caller). */
   boxTyped(c: Code, pushBytes: (c: Code) => void, elem: "u32" | "i32" | "f32" | "f64"): void {
+    this.deps.bytesDyn.made = true;
     const code = TYPED_ELEMS.find(([e]) => e === elem)![1];
     c.i32Const(DK.JSVAL);
     c.f64Const(0);
@@ -379,8 +380,10 @@ export const dynTypedUrlPart = {
   /** A fresh BYTES payload wrapping the ALIASED `$bytes` ref the caller
    * pushes — PUSH ORDER: (bytesRef, isBuffer already pushed by caller as
    * i32). No copy anywhere in this file; the copy-vs-alias decision was
-   * already made by the caller choosing what to push. */
-  pushNewBytesPayload(c: Code, pushBytes: (c: Code) => void, pushIsBuffer: (c: Code) => void): void {
+   * already made by the caller choosing what to push. `derived`: the bytes
+   * come from a byte array already held in a dynamic value (bytes-dyn.ts). */
+  pushNewBytesPayload(c: Code, pushBytes: (c: Code) => void, pushIsBuffer: (c: Code) => void, derived?: "derived"): void {
+    if (derived === undefined) this.deps.bytesDyn.made = true;
     pushBytes(c);
     pushIsBuffer(c);
     c.structNew(this.bytesPayloadT());

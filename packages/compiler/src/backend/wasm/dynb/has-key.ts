@@ -421,7 +421,7 @@ export const dynHasKeyPart = {
    *    property table) answer exactly as Object.hasOwn does (hasOwn below,
    *    reused);
    *  - a typed array, Uint8Array or Buffer answers its elements and the
-   *    names it inherits (bytes-has.ts);
+   *    names it inherits, from a replaced prototype too (bytes-has.ts);
    *  - what the tree cannot answer is refused BY NAME, never answered
    *    false: a net/http handle (S087 (f)), an island (engine) value and a
    *    non-index key on a DataView.
@@ -554,8 +554,8 @@ export const dynHasKeyPart = {
           c.i32Or();
         }
       });
-      // A DataView (and, where no byte array can be dynamic, nothing at
-      // all): canonical indices are hasOwn's answer, every other key stops.
+      // A DataView: a canonical index is asked of hasOwn, every other key
+      // stops (GH #395). Every other BYTES value was answered above.
       this.arm(c, K, [DK.BYTES], () => {
         c.localGet(1);
         c.call(this.canonIdx());

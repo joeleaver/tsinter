@@ -4,6 +4,7 @@
 import type { VecInfo } from "../arrays.js";
 import { Code } from "../code.js";
 import type { TypedCtorDeps } from "../dyn-typed-ctor.js";
+import type { BytesDyn } from "./bytes-dyn.js";
 import type { ArraySort } from "../sort.js";
 import type { ValType } from "../module.js";
 
@@ -343,8 +344,13 @@ export interface DynDeps {
    * strings array (jsOp tplStrings), whose `raw` member keyGet, hasOwn
    * and `in` answer. */
   tpl?: true;
-  /** A typed array, Uint8Array or Buffer can be a dynamic value here. */
-  bytesDyn?: true;
+  /** Can a typed array, Uint8Array or Buffer be a dynamic value here? */
+  bytesDyn: BytesDyn;
+  /** GH #904: present ONLY in a module that can replace the prototype of a
+   * dynamic byte array (`om.setPrototypeOf` reachable): the `$bytes` field
+   * index of the replaced prototype (typedarrays.ts withProto; written by
+   * om/proto.ts, read by bytes-has.ts). */
+  bytesProto?: number;
   /** Unit F1: present ONLY in a module that builds an island RegExp value
    * (the island's `new RegExp(source, flags)` over compile-time strings):
    * `reType` is the static tier's compiled-regex struct (source, flags,

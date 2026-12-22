@@ -112,6 +112,7 @@ export function emitBytesAndHandleArms(this: DynBuilder, f: InvokeFrame): void {
             y.structNew(bt);
           },
           (y) => y.i32Const(1),
+          "derived",
         );
       });
       c.else_();
@@ -132,6 +133,7 @@ export function emitBytesAndHandleArms(this: DynBuilder, f: InvokeFrame): void {
             y.structNew(bt);
           },
           (y) => y.i32Const(0),
+          "derived",
         );
       });
       c.localTee(E);
