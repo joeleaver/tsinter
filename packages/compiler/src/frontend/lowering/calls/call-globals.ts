@@ -25,6 +25,7 @@ import { ensureStringCall } from "../exprs/to-string.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "../dyn-array-make.js";
 import { lowerConsoleCall } from "../lower-console.js";
 import { adaptZeroArgTimerCallback, TIMER_MODULE_MEMBERS, lowerTimersMemberCall } from "./timers.js";
+import { readVoid } from "../thenables/void-narrow.js";
 
 /** Calls of the console methods and the global functions: the timers,
  * queueMicrotask, structuredClone and comptime. Undefined for any other
@@ -267,7 +268,9 @@ export function lowerConversionCall(L: Lowerer, expr: ts.CallExpression, loc: Sr
     // representation (`Boolean(rec && list.some(f))` — a record and a
     // bool) that a value lowering of the `&&` would fence on.
     if (name === "Boolean") return boolCanon(L.lowerCondition(argNode));
-    const arg0 = L.lowerExpr(argNode);
+    // (A `() => void` call's value: thenables/void-narrow.ts; String's own
+    // read of one is ensureStringCall's.)
+    const arg0 = name === "Number" ? readVoid(L, L.lowerExpr(argNode)) : L.lowerExpr(argNode);
     // One world (U1a): Number(x) of an island value is the dyn ToNumber.
     const arg = name === "Number" && L.sharedDynamic ? asDynOperand(arg0) : arg0;
     if (name === "String") return undefinedAsText(ensureStringCall(L, arg, argNode), loc);
