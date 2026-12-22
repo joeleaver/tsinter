@@ -15,6 +15,35 @@ import { unitOnlyUnion } from "../../types/type-queries.js";
 import { dtsAwaitedResult } from "../lower-dts.js";
 import { promiseOfThenable, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
+import { dynUndefinedExpr } from "../binding-types.js";
+import { bindOnce } from "./operands.js";
+import { hasOptionalCall } from "./optional-chain.js";
+import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
+
+/** GH #902: the promise `await f?.()` waits for. A skipped call leaves its
+ * plain promise slot holding undefined (SEMANTICS.md S119): a promise
+ * resolved with the inner type's undefined takes its place, one hop as
+ * `await undefined` takes. */
+function skippedResolved(L: Lowerer, operand: ts.Expression, value: IrExpr, loc: SrcLoc): IrExpr {
+  let call = operand;
+  while (ts.isParenthesizedExpression(call) || ts.isNonNullExpression(call)) call = call.expression;
+  const type = value.type;
+  if (type.kind !== "promise" || !hasOptionalCall(call) || !mayHoldSlotUndef(value)) return value;
+  const inner = type.inner;
+  const args: IrExpr[] =
+    inner.kind === "void" ? []
+    : inner.kind === "dyn" ? [dynUndefinedExpr(loc)]
+    : inner.kind === "jsval" ? [{ kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }]
+    : [{ kind: "slotUndef", type: inner, loc }];
+  return bindOnce(L, value, loc, (read) => ({
+    kind: "ternary",
+    cond: isUndefExpr(read, false, loc),
+    then: { kind: "intrinsic", name: "promise.resolve", args, type, loc },
+    else_: read,
+    type,
+    loc,
+  }));
+}
 
 /** `await x`. Undefined for any other expression. */
 export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr | undefined {
@@ -30,6 +59,7 @@ export function lowerAwaitExpr(L: Lowerer, expr: ts.Expression, loc: SrcLoc): Ir
     value = promiseOfThenable(L, expr.expression, value) ?? value;
     if (value.type.kind !== "promise") refuseOtherThenable(L, expr.expression, L.typeOf(expr.expression), value.type, "awaiting");
     noteAdoptedVoid(L, expr.expression, L.typeOf(expr.expression), value, "awaiting");
+    value = skippedResolved(L, expr.expression, value, loc);
     // A promise-or-absent union (`Promise<T> | undefined` values, calls
     // of `(...) => Promise<void> | void` callbacks): the await handles
     // both arms — the promise arm parks like any await, a unit arm takes

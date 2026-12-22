@@ -2,11 +2,13 @@
 import * as ts from "../../ts7/adapter.js";
 import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { valueCallArgs } from "../calls/call-value.js";
+import { dynUndefinedExpr } from "../binding-types.js";
+import { eachNode } from "../thenables/settle-points.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -146,6 +148,33 @@ export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
   }
 }
 
+/** True when a step of `expr`'s access spine (down to the guarded `dot`,
+ * when given) is an optional call (`f?.()`, `a?.b?.()`). */
+export function hasOptionalCall(expr: ts.Expression, dot?: ts.Node): boolean {
+  for (let cur: ts.Expression = expr; ; ) {
+    if (ts.isCallExpression(cur) && cur.questionDotToken) return true;
+    if (cur === dot || !(ts.isCallExpression(cur) || ts.isNonNullExpression(cur) || ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur))) return false;
+    cur = cur.expression;
+  }
+}
+
+const SUSPENDS = new Set(["awaitExpr", "awaitUnionExpr", "yieldExpr"]);
+
+function suspends(body: IrExpr): boolean {
+  let found = false;
+  eachNode(body, (n) => {
+    found ||= SUSPENDS.has(n["kind"] as string);
+  });
+  return found;
+}
+
+/** A plain slot's value as the union of its type with undefined: the slot's
+ * undefined (SEMANTICS.md S119) wraps as the undefined arm. */
+function undefinedArmed(L: Lowerer, value: IrExpr): IrExpr {
+  const unionId = L.unions.intern([value.type, UNDEFINED_T]);
+  return { kind: "unionWrap", unionId, tag: L.armTag(unionId, value.type), value, type: { kind: "union", unionId }, loc: value.loc };
+}
+
 /** `f?.(args)` past its test: the call of the guarded callee, read as
  * `callee`, a function or a dynamic value. No member dispatch exists to
  * re-enter. */
@@ -214,7 +243,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       dotNode = tail;
       recvNode = tail.expression;
     }
-    const receiver = lowerReceiver(L, recvNode);
+    let receiver = lowerReceiver(L, recvNode);
     if (receiver.type.kind === "dyn") {
       // `pkg?.name` / `pkg?.scripts?.[k]` on a JSON.parse result: dyn
       // represents undefined directly, so the chain step IS the keyed
@@ -344,7 +373,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       if (body.type.kind !== "jsval") L.badType(expr, L.typeOf(expr));
       return { kind: "optChain", id, receiver, body, type: JSVAL, loc };
     }
-    const def = receiver.type.kind === "union" ? L.unions.get(receiver.type.unionId) : undefined;
+    let def = receiver.type.kind === "union" ? L.unions.get(receiver.type.unionId) : undefined;
     if (!def || !def.arms.some(isUnitType)) {
       // Never nullish: `?.` IS `.` — re-dispatch the plain lowering. The
       // receiver subtree above is discarded (lowering is pure IR
@@ -365,37 +394,56 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // undefined on the WasmGC lanes (`xs[i]?.name`) — the chain then
       // short-circuits to the result slot's own undefined. The receiver
       // evaluates once, into a hidden local the member lowering reads.
+      let armed: IrExpr | null = null;
       if (mayHoldSlotUndef(receiver) && !L.chainRecvByNode.has(recvNode)) {
         const t = L.declareHiddenLocal("%chain", receiver.type);
         const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc: receiver.loc };
         L.chainRecvByNode.set(recvNode, read);
         try {
           const body = L.lowerExpr(expr);
-          if (body.type.kind !== "void" && body.type.kind !== "dyn" && body.type.kind !== "jsval" && !isUnitType(body.type)) {
+          // GH #902: a dynamic result of a skipped call is its own
+          // undefined, and a void one is guarded below.
+          // A body that suspends keeps its plain lowering: the backend
+          // has no await or yield under a condition.
+          const call = hasOptionalCall(expr, dotNode) && !suspends(body);
+          const skipped: IrExpr | null =
+            body.type.kind === "dyn" ? (call ? dynUndefinedExpr(loc) : null)
+            : body.type.kind === "jsval" ? (call ? { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc } : null)
+            : body.type.kind === "void" || isUnitType(body.type) ? null
+            : { kind: "slotUndef", type: body.type, loc };
+          if (skipped !== null) {
             return {
               kind: "seqExpr",
               stmts: [{ kind: "varDecl", localId: t.id, init: receiver, loc }],
-              result: { kind: "ternary", cond: isUndefExpr(read, false, loc), then: { kind: "slotUndef", type: body.type, loc }, else_: body, type: body.type, loc },
+              result: { kind: "ternary", cond: isUndefExpr(read, false, loc), then: skipped, else_: body, type: body.type, loc },
               type: body.type,
               loc,
             };
           }
+          if (body.type.kind === "void" && receiver.type.kind !== "union" && call) armed = undefinedArmed(L, receiver);
         } finally {
           L.chainRecvByNode.delete(recvNode);
           L.chainHandled.delete(dotNode);
           if (!hadNarrow) L.chainNarrowedType.delete(recvNode);
         }
-        L.chainHandled.add(dotNode);
-        if (!hadNarrow) {
-          L.chainNarrowedType.set(recvNode, L.checker.getNonNullableType(L.checker.getTypeAtLocation(recvNode)));
+        if (armed === null) {
+          L.chainHandled.add(dotNode);
+          if (!hadNarrow) {
+            L.chainNarrowedType.set(recvNode, L.checker.getNonNullableType(L.checker.getTypeAtLocation(recvNode)));
+          }
         }
       }
-      try {
-        return L.lowerExpr(expr);
-      } finally {
-        L.chainHandled.delete(dotNode);
-        if (!hadNarrow) L.chainNarrowedType.delete(recvNode);
+      if (armed === null) {
+        try {
+          return L.lowerExpr(expr);
+        } finally {
+          L.chainHandled.delete(dotNode);
+          if (!hadNarrow) L.chainNarrowedType.delete(recvNode);
+        }
       }
+      // The guarded path below, over the slot with its undefined as an arm.
+      receiver = armed;
+      def = L.unions.get((armed.type as IrType & { kind: "union" }).unionId)!;
     }
     const rest = def.arms.filter((a) => !isUnitType(a));
     if (rest.length === 0) {
