@@ -15429,6 +15429,40 @@ really differs from the literal and the tier cannot give Node's answer:
    wrong kind of value under a cast to a string does at every site).
    Before #722 most of these arguments were not evaluated at all: a call
    written there never ran.
+   A Buffer encoding, a decoder label and a fresh buffer's byte length
+   are arguments of the same kind (`containers/buf-encoding.ts`,
+   `exprs/literal-arg.ts`). Their stops: "the encoding of" `Buffer.toString`,
+   `Buffer.from`, `Buffer.write`, `Buffer.fill`, `Buffer.indexOf`,
+   `Buffer.lastIndexOf`, `Buffer.includes`, `Buffer.byteLength`,
+   `Buffer.alloc`, `new StringDecoder`, `readable.setEncoding`, "the
+   Readable option 'encoding'" and `toString` on a dynamic receiver; "the
+   label of new TextDecoder"; "the byte length of new ArrayBuffer" and
+   "of new SharedArrayBuffer" where the buffer is no value (a `--dynamic`
+   build with a JavaScript source; a SharedArrayBuffer always). The
+   value is lower-cased as Node does (String.prototype.toLowerCase), and
+   runs when it is any spelling of the literal's encoding: utf8/utf-8,
+   ucs2/ucs-2/utf16le/utf-16le, latin1/binary, in any case, and `''` where
+   Node reads it as utf8 (from, byteLength, write, fill, alloc,
+   StringDecoder, setEncoding); a TextDecoder label runs when it is any
+   WHATWG utf-8 label, ASCII whitespace trimmed. A held undefined (`e!`
+   over an optional parameter) runs where Node's default for it is the
+   literal's encoding: utf8 at every Buffer site, StringDecoder,
+   setEncoding and TextDecoder, no encoding (`''`) for the Readable
+   option. Literal spellings in
+   another case, which only a JavaScript source can write, now lower as
+   Node folds them where develop refused them or threw `Unknown
+   encoding`. A number needle's encoding is evaluated and never checked:
+   Node ignores it. Every other value stops after the receiver and every
+   argument are evaluated once, in Node's order (toString's start and end
+   after the encoding; `Buffer.from` and `byteLength` after their string
+   checks), also where Node would run: another encoding the tier lowers
+   differently, `byteLength`'s fallback to utf8 for an unknown name,
+   and `Buffer.alloc(0, fill, e)` and a size Node rejects. A stream
+   subclass's `super(options)` evaluates and checks as `new` does, before
+   the stream initializes. A Readable's options followed
+   through a const read the encoding off the record, never evaluating it
+   again. Proven encodings (a const, a const of a const, a member of a
+   fixed literal, a cast-free literal) compile to the literal's bytes.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15477,7 +15511,7 @@ the name and the listener, ten registrations under names nothing emits
 running and the eleventh stopping on `process`, a child process and a
 dgram socket, the same under a lowered and a raised default limit, a
 name or receiver the listener's evaluation reassigns (`held-…`), and
-proven names compiling to the literal's bytes), and
+proven names compiling to the literal's bytes),
 `packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
 other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for
 `"wx"` and `let`s holding their literal matching Node, each operand
@@ -15491,8 +15525,23 @@ reassigned by a later option, directly and through a function it calls,
 a match overwritten running and a mismatch overwritten stopping; the
 `loose` rows, undefined, null, `""` and values read by their truth, with
 the stops where Node takes another default; run on wasm-native, built on
-wasm, whose test host performs no fs operation and reads no stdin, where the stops also run, with the
-narrowing overlay off and on).
+wasm, whose test host performs no fs operation and reads no stdin, where
+the stops also run, with the narrowing overlay off and on), and
+`packages/compiler/test/wasm-s162-encodings.test.ts` (the issue's
+'binary' held where the type says 'latin1' at every Buffer site, other
+spellings and cases through casts, `''` where Node reads utf8, the
+decoders and TextDecoder labels, one inside ASCII whitespace too,
+undefined held behind `!`, `super(options)` in Readable, Duplex and
+Transform subclasses, literal spellings in any case from a
+JavaScript source, a number needle's encoding evaluated once, options
+read through a const, evaluation order before and after the encoding,
+fresh-buffer lengths on SharedArrayBuffer and, under `--dynamic`,
+ArrayBuffer and DataView; a stop at each site above after an earlier
+site that runs; a receiver, an operand, a stream option or the encoding
+itself that a later operand reassigns, directly or in a function it
+calls, on Buffer methods, `new` streams and stream subclasses (`held,
+…`); and proven encodings keeping the literal's bytes while
+a `let` does not).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 
