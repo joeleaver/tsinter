@@ -3,6 +3,7 @@
  * be hoisted out of, which kinds evaluate an operand conditionally, and
  * which expressions are stable to read twice. */
 import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
+import { HOIST_PREFIX } from "./frame-names.js";
 
 /* ── the hoistable positions ───────────────────────────────────────────── */
 
@@ -14,12 +15,13 @@ export type HoistSlot = string | { list: string } | { each: string; field: strin
  * in JS evaluation order — the register the header's HOISTING section
  * describes. Absence is a refusal, so this table is the whole contract:
  * every kind here evaluates its operands unconditionally, in this order,
- * and every kind NOT here — the conditional operators, most of the dyn
- * surface, anything the IR grows later — refuses instead of guessing. */
+ * and every kind NOT here — most of the dyn surface, anything the IR grows
+ * later — refuses instead of guessing. The conditional operators have a
+ * rewrite of their own (conditional.ts). */
 export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   // Operators. `bin` is the non-short-circuit family by construction
   // (IrNumBinOp); `logical`/`nullish`/`ternary`/`orDefault`/`optChain` are
-  // deliberately absent.
+  // absent: conditional.ts rewrites them.
   bin: ["left", "right"],
   unary: ["operand"],
   toBool: ["operand"],
@@ -88,6 +90,9 @@ export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   // The island's entry (a JavaScript `return await f()` over a dynamic
   // callee wraps the await in the dyn -> jsval retype): one operand.
   jsMarshal: ["value"],
+  // A dynamic value's truthiness or kind: how a condition over an untyped
+  // value reads it (`c || await p()`), one operand.
+  dynTest: ["value"],
   // Type-only and tag-only nodes: one operand, nothing else to order.
   upcast: ["value"],
   downcast: ["value"],
@@ -149,13 +154,9 @@ export const STMT_HOIST_SLOTS: Partial<Record<IrStmt["kind"], HoistSlot[]>> = {
   recordKeyDelete: ["obj", "key"],
 };
 
-/** Operators whose operands evaluate CONDITIONALLY — hoisting one ahead
- * of the statement would evaluate what JS may skip. Named apart from the
- * rest of the un-hoistable positions so the census can measure them. */
-export const CONDITIONAL_KINDS = new Set<IrExpr["kind"]>(["logical", "nullish", "ternary", "optChain", "orDefault"]);
-
 /** Values a suspension may be re-ordered PAST: re-evaluating one after the
- * resumption yields the same value and no effects, so they need no temp. */
+ * resumption yields the same value and no effects, so they need no temp. A
+ * hoist temp is one already: nothing writes it again before it is read. */
 export function isStable(e: IrExpr): boolean {
   switch (e.kind) {
     case "numLit":
@@ -163,6 +164,8 @@ export function isStable(e: IrExpr): boolean {
     case "boolLit":
     case "unitLit":
       return true;
+    case "varRef":
+      return e.localId.startsWith(HOIST_PREFIX);
     default:
       return false;
   }
