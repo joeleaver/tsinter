@@ -250,7 +250,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
   export function symbolFieldTarget(L: Lowerer, expr: ts.ElementAccessExpression): FieldTarget | null {
     const info = symbolFieldInfo(L, expr);
     if (!info) return null;
-    const obj = L.lowerExpr(expr.expression);
+    const obj = lowerClassReceiver(L, expr.expression, { kind: "object", className: info.className });
     return { container: "class", obj, className: info.className, field: info.field, fieldType: info.fieldType };
   }
 
