@@ -43,6 +43,16 @@ export function holdOperands(L: Lowerer, operands: readonly IrExpr[], label: str
   return { stmts, values };
 }
 
+/** `f` over `e`, which is evaluated first and once: held in a local where
+ * something evaluated in `f`'s answer before `e` is read may change it
+ * (`later`, or unknown where omitted). */
+export function heldFirst(L: Lowerer, e: IrExpr, later: readonly IrExpr[] | undefined, label: string, loc: SrcLoc, f: (e: IrExpr) => IrExpr): IrExpr {
+  if (readableLater(L, e, later)) return f(e);
+  const t = L.declareHiddenLocal(label, e.type);
+  const result = f({ kind: "varRef", localId: t.id, type: e.type, loc });
+  return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: e, loc }], result, type: result.type, loc };
+}
+
 /** The operands of one WRITE (receiver, key, value), lowered, in Node's
  * order, for a rewrite that reads each more than once or after a check:
  * `stmts` takes the locals that hold them. One that is not a pure read
