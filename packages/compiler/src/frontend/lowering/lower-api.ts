@@ -110,6 +110,16 @@ export interface LowerResult {
    * as their class and a conflict kept as records, by name: the program was
    * lowered again without them (types/sole-class.ts TestedInterfaces). */
   recordsKept?: readonly string[];
+  /** SEMANTICS.md S083: the retry that built the module after void mode
+   * refused the program (thenables/void-retry.ts), left out where none was
+   * needed. Such a module may stop by name at run time where the program
+   * lowered without a retry does not, and neither `diagnostics` nor
+   * `runtimeFences` says so: whoever compares two lowerings of a program
+   * has to look here. `checkedReads`: how many reads of a void result are
+   * checked to be undefined; `opaque`: some returned values are kept
+   * without their dynamic form; `everyCall`: each used void call is
+   * checked. */
+  voidRetry?: { checkedReads: number; opaque: boolean; everyCall: boolean };
 }
 
 export interface LowerOptions {
@@ -198,6 +208,9 @@ export interface LowererMode {
    * (thenables/void-kept.ts). lowerToIr sets it for a program refused with
    * those forms, which the program never asked for. */
   keptOpaque?: boolean;
+  /** SEMANTICS.md S083: the reads of a void result that are checked to be
+   * undefined, those an earlier lowering was refused for. */
+  checkedReads?: ReadonlySet<string>;
   /** SEMANTICS.md S083: a used void call's value is checked to be undefined
    * and then read as it was before void mode existed
    * (thenables/void-checked.ts). lowerToIr sets it for a void-mode program

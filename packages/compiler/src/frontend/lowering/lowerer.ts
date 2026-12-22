@@ -18,6 +18,7 @@ import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
+import type { VoidReads } from "./thenables/void-retry.js";
 import type {
   IrLocal,
   IrType,
@@ -91,6 +92,10 @@ export class Lowerer extends LowererTypeState {
   readonly exactSites: ReadonlySet<string>;
   /** LowererMode.keptOpaque (thenables/void-kept.ts). */
   readonly keptOpaque: boolean;
+  /** LowererMode.checkedReads, and what this lowering read
+   * (thenables/void-retry.ts). */
+  readonly checkedReads: ReadonlySet<string>;
+  readonly voidReads: VoidReads = { nodes: new Map(), refused: [] };
   /** LowererMode.voidChecked (thenables/void-checked.ts). */
   readonly voidChecked: boolean;
   /** M0 (arm-failures.ts): the failed share attempts by site. */
@@ -210,6 +215,7 @@ export class Lowerer extends LowererTypeState {
     this.noSpec = mode.noSpec ?? new Set();
     this.exactSites = mode.exactSites ?? new Set();
     this.keptOpaque = mode.keptOpaque ?? false;
+    this.checkedReads = mode.checkedReads ?? new Set();
     this.voidChecked = mode.voidChecked ?? false;
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();

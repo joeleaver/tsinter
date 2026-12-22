@@ -366,6 +366,10 @@ export function noteVoidCast(L: Lowerer): void {
   dropsOf(L).castsVoid = true;
 }
 
+/** Whether `callee` is a `keptCheck` helper: its call reads a result, and
+ * gives none of its own. */
+export const isCheckHelper = (callee: string): boolean => callee.startsWith("%void.narrow.");
+
 /** Whether `callee` is `keptDrop`'s helper for a place that keeps nothing. */
 export const isDropHelper = (callee: string): boolean => callee.startsWith("%void.drop.");
 

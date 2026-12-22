@@ -1,11 +1,8 @@
 /* A checked program: void mode without kept values (SEMANTICS.md S083).
  *
- * In void mode a used void call's value is a kind of its own, voidResult,
- * and a consumer that was never taught to read one refuses the program.
- * Such a program may have had a build, and the right answer, before void
- * mode existed: `xs.slice(f())` where `f` returns nothing. So lowerToIr
- * (lower-entry.ts) lowers a refused void-mode program once more, with
- * `LowererMode.voidChecked`:
+ * The last of void mode's retries (void-retry.ts), for a program refused
+ * where no read of a void result is to blame: a type that holds one. It is
+ * lowered with `LowererMode.voidChecked`:
  *
  *   a used void call   is checked where it is called: undefined goes on as
  *                      the plain void value every consumer knew before, and

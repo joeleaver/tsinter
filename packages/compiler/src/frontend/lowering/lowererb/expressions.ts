@@ -63,6 +63,7 @@ import { lowerInstanceOf } from "../exprs/instanceof.js";
 import { markBufferCall } from "../bytes-view-mark.js";
 import { tagLowererBug } from "../lower-errors.js";
 import { voidSource } from "../thenables/void-narrow.js";
+import { readOfVoid } from "../thenables/void-retry.js";
 import { typedMatchWalk } from "../regex/match-walks.js";
 import { fenceProtoMethodRead } from "../proto-literal/reads.js";
 import type { Lowerer } from "../lowerer.js";
@@ -77,8 +78,9 @@ export const lwExpressionsPart = {
     const held = takeHeldProbe(this, expr);
     if (held !== undefined) return held;
     try {
+      // S083: a void result an earlier lowering was refused for is checked.
       // GH #656: a typed walk of what may be matchAll()'s iterator.
-      return typedMatchWalk(this, expr, this.lowerExprUntagged(expr));
+      return typedMatchWalk(this, expr, readOfVoid(this, expr, this.lowerExprUntagged(expr)));
     } catch (err) {
       throw tagLowererBug(err, expr);
     }

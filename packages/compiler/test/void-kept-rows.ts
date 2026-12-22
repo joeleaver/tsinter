@@ -77,6 +77,9 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KF21", "const q = { x: 2, z: 4 }; const g: () => void = () => { const p: { x: number } = q; return p; }; const v = g(); console.log(q.z);", "4"),
   row("KF15", `${NARROW}const r: unknown = vis(q); const xs: unknown[] = [q]; console.log(xs.includes(r));`, "true", COPY_STOPS),
   row("KF16", `${NARROW}const r: unknown = vis(q); console.log(r === (q as unknown));`, "true", COPY_STOPS),
+  // A generic function in an `any` field beside a kept object read through
+  // `any`: the object is read, not kept without its dynamic form.
+  row("KF22", `function touch<T extends { x: number }>(t: T): T { t.x = 5; return t; }\nconst h: { on: any; n: number } = { on: touch, n: 1 };\n${WIDE}console.log(typeof h);\nconst v: any = g(); console.log(v.x, f(o));`, "object\n1 1"),
   // Only the refused form is given up: another kept object is still read.
   row("KF17", `${OTHER}const S = Object.freeze({ a: 1 }); const g: () => void = () => S; const v = g(); const u: any = h(); console.log(S.a, u.b);`, "1 2"),
   row("KF18", `${OTHER}const fn = (a: { x: number }[]) => { a.push({ x: 2 }); a[0]!.x = 9; }; const g: () => void = () => fn; const v = g(); const u: any = h(); const q = [{ x: 1 }]; fn(q); console.log(q.length, u.b);`, "2 2"),

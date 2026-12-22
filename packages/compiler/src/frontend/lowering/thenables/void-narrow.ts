@@ -42,7 +42,7 @@ import { PoisonError } from "../lower-errors.js";
 import { thenableSlot } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
 import { givenInto, givenType, takesGiven } from "./given-value.js";
-import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptUnlessAdopted, keptValue, noteVoidCast, voidModeOn } from "./void-kept.js";
+import { asKept, isCheckHelper, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptUnlessAdopted, keptValue, noteVoidCast, voidModeOn } from "./void-kept.js";
 import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
 import { hasVoidPart, isUnitOnly, someNeverReturns, voidCallUsed } from "./void-mode.js";
@@ -251,6 +251,7 @@ const sourceIn = (L: Lowerer, e: IrExpr, type: UnionT): IrExpr & { kind: "unionW
 const sourceOf = (L: Lowerer, e: IrExpr): IrExpr => ({ ...sourceIn(L, e, keptType(L)), type: VOID_RESULT });
 
 function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
+  L.voidReads.refused.push(loc);
   L.pushDiag(unsupportedDiag("SC1090", loc, feature));
   throw new PoisonError();
 }
@@ -273,6 +274,10 @@ function voidNarrow(L: Lowerer, e: IrExpr, to: IrType): IrExpr {
   if (never) return { kind: "seqExpr", stmts: [checked], result: { kind: "numLit", value: 0, type: F64, loc }, type: F64, loc };
   return L.coerceToExpected({ kind: "seqExpr", stmts: [checked], result: undefinedLit(loc), type: UNDEFINED_T, loc }, to);
 }
+
+/** voidResult `e` as the plain void value it was before void mode, stopping
+ * by name on anything but undefined. */
+export const checkedVoid = (L: Lowerer, e: IrExpr): IrExpr => voidNarrow(L, e, VOID);
 
 /** voidResult `e` as a Promise<void>: a promise passes, a thenable is
  * adopted through its slot; anything else stops the program by name. */
@@ -337,7 +342,7 @@ function dropping(L: Lowerer, expr: IrExpr, adopted: boolean, into: (held: IrExp
 function intoVoidResult(L: Lowerer, expr: IrExpr): IrExpr {
   const { loc } = expr;
   if (expr.type.kind === "void") {
-    if (isCall(expr)) return sourceOf(L, expr);
+    if (isCall(expr) && !(expr.kind === "call" && isCheckHelper(expr.callee))) return sourceOf(L, expr);
     return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr, loc }], result: retyped(keptNothing(L, loc), VOID_RESULT), type: VOID_RESULT, loc };
   }
   return retyped(asKept(L, expr), VOID_RESULT);

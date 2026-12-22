@@ -7,10 +7,11 @@
  * with the NOTHING prelude, whose `g` returns nothing (so every read of the
  * value is undefined, as for any void function). An outcome is "match" (the
  * program prints what Node prints), a stop by name at run time (`stop`, the
- * text after "tsinter: unsupported: ") or a refusal at compile time
+ * text after "tsinter: unsupported: ", once it has printed `out`, nothing
+ * where that is left out) or a refusal at compile time
  * (`refuse`, a diagnostic text). */
 
-export type Outcome = "match" | { stop: string } | { refuse: string };
+export type Outcome = "match" | { stop: string; out?: string } | { refuse: string };
 
 export interface MatrixRow {
   id: string;

@@ -33,7 +33,7 @@ function nodeSays(src: string): string {
 
 async function check(row: Row, outcome: Outcome, lane: (typeof LANES)[number]): Promise<void> {
   if (outcome === "match") return checkRow(lanes, row, lane);
-  if ("stop" in outcome) return checkFenced(lanes, row, lane, "", outcome.stop);
+  if ("stop" in outcome) return checkFenced(lanes, row, lane, outcome.out ?? "", outcome.stop);
   return checkRefuses(lanes, row, outcome.refuse, undefined, lane);
 }
 

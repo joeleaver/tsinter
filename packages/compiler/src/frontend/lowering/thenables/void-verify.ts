@@ -34,6 +34,7 @@ const isVoidResult = (t: IrType | undefined): boolean => t?.kind === "voidResult
 /** Refuses each untaught read in `functions` (the whole lowered program). */
 export function verifyVoidResults(L: Lowerer, functions: readonly IrFunction[]): void {
   for (const { loc, by } of untaughtReads(L, functions)) {
+    L.voidReads.refused.push(loc);
     L.pushDiag(unsupportedDiag("SC1090", loc, `a '() => void' function's result used by an operation that cannot take the value it returned ('${by}')`));
   }
 }
