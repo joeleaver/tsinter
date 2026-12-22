@@ -16,7 +16,6 @@ import {
 import { droppableStatic, bindOnce } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
-import { readVoid } from "../thenables/void-narrow.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -31,8 +30,7 @@ import { readVoid } from "../thenables/void-narrow.js";
    * results (several non-unit arms) and defaults that change the result
    * type are fenced with narrow-first hints. */
   export function lowerNullishCoalesce(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr {
-    // (A `() => void` call's value: thenables/void-narrow.ts.)
-    const left = readVoid(L, L.lowerExpr(expr.left));
+    const left = L.lowerExpr(expr.left);
     if (left.type.kind === "dyn") {
       // `a ?? b` on a CHECKED-DYNAMIC left: the deciding test is the
       // runtime kind (scr_dyn_is_nullish — UNDEF/NULL take the default;

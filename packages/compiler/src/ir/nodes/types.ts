@@ -399,19 +399,7 @@ export type IrType =
    * Unlike undefinedT it is JSON-representable: JSON `null` matches a
    * nullT arm in dynCheck, and a null-armed union stringifies as `null`. */
   | { kind: "nullT" }
-  | { kind: "void" } // return position only
-  /** What a `() => void` function's call gave, kept as a value (SEMANTICS.md
-   * S083; frontend/lowering/thenables/void-mode.ts). A FRONTEND-ONLY kind:
-   * in a program whose void mode is on, a variable or parameter of
-   * TypeScript type `void` and a used void call's value have it, so a
-   * consumer the frontend has not taught about it refuses the program
-   * (thenables/void-verify.ts) instead of reading it as undefined. Its
-   * layout is the kept type (undefined, or a record of the value and of
-   * what a promise adopts of it, thenables/void-kept.ts keptType): the
-   * frontend erases every voidResult to that union before the module
-   * leaves it (thenables/void-erase.ts), so no backend and no validator
-   * ever sees one. */
-  | { kind: "voidResult" };
+  | { kind: "void" }; // return position only
 
 /** The ref kinds whose values are JS OBJECTS for truthiness: always true
  * ([] and {} included) — toBool accepts them (the operand still evaluates;
@@ -488,8 +476,6 @@ export const CHILDSTREAM_T: IrType = { kind: "childStream" };
 export const PROCSTREAM_T: IrType = { kind: "procStream" };
 
 export const VOID: IrType = { kind: "void" };
-/** The frontend-only voidResult kind (see IrType). */
-export const VOID_RESULT: IrType = { kind: "voidResult" };
 
 export const DYN: IrType = { kind: "dyn" };
 
