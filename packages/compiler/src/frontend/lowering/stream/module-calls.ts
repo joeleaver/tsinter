@@ -61,7 +61,10 @@ export function lowerStreamStaticCall(L: Lowerer, call: ts.CallExpression,
       if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "type") {
         const t = L.typeOf(p.initializer);
         if (t.isStringLiteralType() && t.value !== "bytes") {
-          const unused = call.arguments[1]!.properties.flatMap((o) => ts.isPropertyAssignment(o) ? unusedOperand(L, o.initializer) : []);
+          const unused = call.arguments[1]!.properties.flatMap((o) => [
+            ...(o.name !== undefined && ts.isComputedPropertyName(o.name) ? unusedOperand(L, o.name.expression) : []),
+            ...(ts.isPropertyAssignment(o) ? unusedOperand(L, o.initializer) : ts.isSpreadAssignment(o) ? unusedOperand(L, o.expression) : []),
+          ]);
           return afterUnused([...unusedValue(L.lowerExpr(call.arguments[0]!)), ...unused], nodeThrowExpr(
             1,
             "ERR_INVALID_ARG_VALUE",

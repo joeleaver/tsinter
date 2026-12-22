@@ -185,6 +185,40 @@ w.end("b", (n++, "utf-8"));`, STREAM),
 const bogus = (): "bogus" => { n++; got.push("encoding"); return "bogus"; };
 // @ts-expect-error no such encoding
 try { from().push(say("chunk", "x"), bogus()); } catch (e) { console.log((e as Error).message); }`, STREAM),
+  { id: "U09 Readable.toWeb of a wrong type throws after its operands ran (JavaScript)", entry: "main.js", src: `import { Readable } from "node:stream";
+const say = (tag, v) => { console.log(tag); return v; };
+const r = new Readable({ read() {} });
+try { Readable.toWeb((console.log("stream"), r), { ...say("spread", { a: 1 }), ["b" + say("key", 1)]: say("value", 2), type: "wrong", c: say("after", 3) }); } catch (e) { console.log(e.code, e.message); }` },
+];
+
+// The wasm test host has no sockets: only the emitted order is checked there.
+const SOCKET: Row[] = [
+  { id: "S01 a socket's write: the encoding runs (JavaScript)", entry: "main.js", spawns: true, src: `import net from "node:net";
+let n = 0;
+let s = "one";
+const server = net.createServer((sock) => {
+  sock.write(s, (n++, s = "two", "utf8"));
+  sock.write(s, (n++, "utf8"));
+  sock.end();
+  server.close();
+});
+server.listen(0, "127.0.0.1", () => {
+  const c = net.connect(server.address().port, "127.0.0.1");
+  let all = "";
+  c.on("data", (d) => { all += d.toString(); });
+  c.on("close", () => { console.log(all, s, n); });
+});` },
+  { id: "S02 a string written as a \"buffer\" throws after its operands ran (JavaScript)", entry: "main.js", spawns: true, src: `import net from "node:net";
+let n = 0;
+const server = net.createServer((sock) => {
+  try { (n++, sock).write((n++, "x"), (n++, "buffer")); } catch (e) { console.log(e.message, n); }
+  sock.destroy();
+  server.close();
+});
+server.listen(0, "127.0.0.1", () => {
+  const c = net.connect(server.address().port, "127.0.0.1");
+  c.on("close", () => { console.log("closed", n); });
+});` },
 ];
 
 defineRows("emit evaluates its receiver first", EMIT);
@@ -193,6 +227,7 @@ defineRows("a base class's fields run before its parameters' defaults", CONSTRUC
 defineRows("fs.promises validates a mode after its operands", MODES);
 defineRows("getters beside a read", GETTERS);
 defineRows("an operand the lowering has no use for still runs", UNUSED);
+defineRows("a socket's operands", SOCKET);
 
 describe("the evaluation-order check", () => {
   const dir = mkdtempSync(join(tmpdir(), "tsinter-order-"));

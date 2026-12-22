@@ -37,9 +37,9 @@ export interface Row {
   refused?: RegExp;
   /** Packages under node_modules whose JavaScript compiles (S133). */
   npmStatic?: string[];
-  /** The program starts child processes, which the wasm test host cannot:
-   * the wasm lane compiles it and checks the order of its operands, and
-   * only the wasm-native lane runs it. */
+  /** The program starts child processes or opens sockets, which the wasm
+   * test host cannot: the wasm lane compiles it and checks the order of
+   * its operands, and only the wasm-native lane runs it. */
   spawns?: true;
 }
 
