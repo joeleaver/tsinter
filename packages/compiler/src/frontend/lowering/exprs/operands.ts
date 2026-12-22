@@ -150,15 +150,60 @@ export function withCheckedNarrowings<T>(armsOf: ((unionId: string) => readonly 
  * has a getter: every other accessor lowers to a call in the first place. */
 let getterFields: ((shapeId: string, field: string) => boolean) | null = null;
 
-/** `f()` with getterFields set to `isGetter`, restored after. */
-export function withGetterFields<T>(isGetter: ((shapeId: string, field: string) => boolean) | null, f: () => T): T {
+/** Whether the program spells a getter of any kind (types/dual-members.ts
+ * spellsGetter), set with getterFields. */
+let gettersSpelled = false;
+
+/** `f()` with getterFields set to `isGetter` and gettersSpelled to
+ * `spelled`, restored after. */
+export function withGetterFields<T>(isGetter: ((shapeId: string, field: string) => boolean) | null, spelled: boolean, f: () => T): T {
   const outer = getterFields;
+  const outerSpelled = gettersSpelled;
   getterFields = isGetter;
+  gettersSpelled = spelled;
   try {
     return f();
   } finally {
     getterFields = outer;
+    gettersSpelled = outerSpelled;
   }
+}
+
+/** Does the program spell a getter? Where it does not, no member read runs
+ * code, and a lowering need not look for one. */
+export function programSpellsGetter(): boolean {
+  return gettersSpelled;
+}
+
+/** The kinds whose evaluation runs no program code of its own; their
+ * operands may. */
+const INERT = new Set<IrExpr["kind"]>([
+  "numLit", "strLit", "boolLit", "unitLit", "varRef", "closure", "bin", "unary", "logical", "ternary", "nullish", "strConcat",
+  "toBool", "isUndef", "unionIsTag", "unionWrap", "unionNarrow", "downcast", "upcast", "arrayLit", "recordLit", "recordGet",
+  "fieldGet", "arrayGet",
+]);
+
+/** May evaluating the lowered `e` run a getter, however the source spells
+ * the read? Decided from what the read lowered to: a dual member's or an
+ * accessor slot's recordGet, or anything outside INERT (a class getter is
+ * a call, a dynamic read may be one). False in a program with no getter. */
+export function mayReachGetter(e: IrExpr): boolean {
+  if (!gettersSpelled) return false;
+  const reaches = (n: unknown): boolean => {
+    if (n === null || typeof n !== "object") return false;
+    if (Array.isArray(n)) return n.some(reaches);
+    const r = n as Record<string, unknown>;
+    if (typeof r["kind"] === "string") {
+      if (r["kind"] === "toString") return (r["operand"] as IrExpr).type.kind !== "string" && (r["operand"] as IrExpr).type.kind !== "f64" || reaches(r["operand"]);
+      if (!INERT.has(r["kind"] as IrExpr["kind"])) return true;
+      if (r["kind"] === "recordGet") {
+        const g = n as IrExpr & { kind: "recordGet" };
+        if (g.field.startsWith("%get:") || getterFields?.(g.shapeId, g.field) === true) return true;
+      }
+    }
+    return Object.keys(r).some((k) => k !== "type" && k !== "loc" && reaches(r[k]));
+  };
+  return reaches(e);
 }
 
 /** Is `e` a chain of field reads that may run a getter on the way (`x.v`,
