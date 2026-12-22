@@ -9998,7 +9998,7 @@ any-cls|opt-com|this|call	crash	65277226
 any-cls|opt-com|asg|call	right	6b0eb34d
 any-cls|com-set|local|call	right	b6cf3003
 any-cls|com-set|mod|call	right	f08298c4
-any-cls|com-set|this|call	crash	d81ca4cd
+any-cls|com-set|this|call	stop	d81ca4cd
 any-cls|com-set|asg|call	right	bea4c5f9
 any-cls|com-inc|local|call	right	b84c46d0
 any-cls|com-inc|mod|call	right	6c4eaab9
