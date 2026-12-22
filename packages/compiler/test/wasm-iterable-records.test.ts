@@ -10,7 +10,6 @@
  *   - surfaces that see an own SYMBOL key — inspection, strict deep
  *     equality, and printing a width copy that would drop the iterator
  *     (SEMANTICS.md S125);
- *   - a labeled jump leaving a for-of over one (SEMANTICS.md S040);
  *   - a concise-bodied arrow as the member (its object result is never
  *     adapted to the protocol);
  *   - an unannotated iterator-object literal, whose inferred type names no
@@ -59,13 +58,6 @@ const REFUSE_ROWS: RefuseRow[] = [
       `SC1090 a '${BAG_T}' value where '{ count: number }' is expected: the slot would hold a COPY where JavaScript shares the object, ` +
       "and the program prints, serializes, lists the keys of or tests the class of the copy, which carries only the slot's own fields " +
       "and class (SEMANTICS.md S125) is not supported yet",
-  },
-  {
-    id: "labeled-break-out",
-    src: BAG + "outer: for (const x of [1]) { for (const v of b) { if (v > x) break outer; } }\n",
-    first:
-      "SC1090 a labeled break leaving a for-of over a class or record iterable (the iterator close on that exit is not lowered, " +
-      "so its return() or finally would not run — SEMANTICS.md S040; restructure without a labeled jump out of this loop) is not supported yet",
   },
   {
     id: "concise-arrow-member",

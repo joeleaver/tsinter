@@ -41,7 +41,8 @@ import { findMethodOn, accessorCall } from "./hierarchy.js";
     const itInfo = L.classes.get(iterT.className);
     if (!itInfo) return null;
     // IteratorClose honesty: a declared return()/throw() would be called
-    // by JS on abrupt completion; these desugars never close.
+    // by JS on abrupt completion; the drain and the array patterns over
+    // this shape never close.
     if (findMethodOn(L, itInfo, "return") || findMethodOn(L, itInfo, "throw")) return null;
     const next = findMethodOn(L, itInfo, "next");
     if (!next || next.sig.params.length !== 0 || next.sig.abstract === true) return null;

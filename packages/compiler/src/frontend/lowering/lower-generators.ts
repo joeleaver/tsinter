@@ -13,6 +13,8 @@ import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
 import { dropReadOf } from "./gen-dropped-returns.js";
+import { closeShows } from "./stmts/for-of-observes.js";
+import { closingLoop } from "./stmts/for-of-close.js";
 import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead, returnArgGlobal } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -242,12 +244,9 @@ export function extractYieldValue(
  *
  * `break` exits the while and lands on the close check (probed: break
  * closes the generator — finallys run, the return value is discarded);
- * `continue` stays in the loop; exhaustion skips the close. A consumer
- * `return`/`throw` abandoning the loop, or a labeled break/continue
- * whose target lies outside it, does NOT close (SEMANTICS.md S040 — the
- * desugar cannot ride a finally, whose regions reject the loop's own
- * break; class iterables refuse the labeled exits instead,
- * refuseLabeledExitFromClassIterable). */
+ * `continue` stays in the loop; exhaustion skips the close. Where the close
+ * can be seen (closeShows), a return, a throw and a labeled jump past the
+ * loop reach it too: closingLoop. */
 export function lowerForOfGenerator(
   L: Lowerer,
   stmt: ts.ForOfStatement,
@@ -321,40 +320,38 @@ export function lowerForOfGenerator(
       { kind: "varDecl", localId: x.id, init: extracted, loc },
       ...binds,
     ];
-    const body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
+    const loop = (body: IrStmt[], loopLabels: string[] | undefined): IrStmt => ({
+      kind: "while",
+      cond: { kind: "boolLit", value: true, type: BOOL, loc },
+      body: [...head, ...body],
+      ...(loopLabels && { labels: loopLabels }),
+      loc,
+    });
+    // The .return() result record is dropped.
+    const close = (): IrStmt => ({
+      kind: "exprStmt",
+      expr: { kind: "genResume", mode: "return", gen: gRef(), arg: null, type: recT, loc },
+      loc,
+    });
+    const lowerBody = (): IrStmt[] => L.lowerScopedBlock(stmt.statement);
+    const rest: IrStmt[] = closeShows(L, stmt.expression)
+      ? closingLoop(L, lowerBody, labels, done.id, close, loop, binds, loc)
+      : [
+          loop(L.inCtl("loop", lowerBody, labels), labels),
+          {
+            kind: "if",
+            cond: { kind: "unary", op: "!", operand: { kind: "varRef", localId: done.id, type: BOOL, loc }, type: BOOL, loc },
+            then: [close()],
+            else_: null,
+            loc,
+          },
+        ];
     return {
       kind: "block",
       body: [
         { kind: "varDecl", localId: g.id, init: iterable, loc },
         { kind: "varDecl", localId: done.id, init: { kind: "boolLit", value: false, type: BOOL, loc }, loc },
-        {
-          kind: "while",
-          cond: { kind: "boolLit", value: true, type: BOOL, loc },
-          body: [...head, ...body],
-          ...(labels && { labels }),
-          loc,
-        },
-        // IteratorClose: an early exit (break) closes the generator —
-        // finallys run; the .return() result record is dropped.
-        {
-          kind: "if",
-          cond: {
-            kind: "unary",
-            op: "!",
-            operand: { kind: "varRef", localId: done.id, type: BOOL, loc },
-            type: BOOL,
-            loc,
-          },
-          then: [
-            {
-              kind: "exprStmt",
-              expr: { kind: "genResume", mode: "return", gen: gRef(), arg: null, type: recT, loc },
-              loc,
-            },
-          ],
-          else_: null,
-          loc,
-        },
+        ...rest,
       ],
       loc,
     };

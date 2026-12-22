@@ -2,6 +2,8 @@
  * matchAll, class iterators and strings. */
 import { typedWalkEnd, typedWalkStart } from "../regex/match-iterator.js";
 import * as ts from "../../ts7/adapter.js";
+import { closeIterator, dropAnswer, mayHaveReturn } from "../classes/iterator-close.js";
+import { closingLoop } from "./for-of-close.js";
 import type { Lowerer } from "../lowerer.js";
 import { protocolForOfHead } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, arrayOf } from "../../../ir/nodes.js";
@@ -393,9 +395,10 @@ import { withMatchExtras } from "../regex/match-extras.js";
    *     } }
    *
    * A result record with NO done field never terminates — exactly JS
-   * (undefined is falsy forever; Node loops forever too). No
-   * IteratorClose: classIteratorOf already refused iterator classes
-   * declaring return()/throw(), so a break exits with nothing to close.
+   * (undefined is falsy forever; Node loops forever too). classIteratorOf
+   * refused iterator classes declaring return()/throw(), so there is
+   * nothing to close, unless a subclass declares a return() or a field
+   * holds one: then closingLoop calls it, never when next() threw.
    * `done: true` results bind nothing (the loop breaks before the value
    * read), matching JS's ignore-the-final-value rule. */
   export function lowerForOfClassIterator(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr,
@@ -413,7 +416,13 @@ import { withMatchExtras } from "../regex/match-extras.js";
       // The head (loop variable, var/pre-declared target, or destructuring
       // pattern) binds from each step's value — the generator path's rule.
       const { valueLocal: x, binds } = protocolForOfHead(L, stmt, cit.valueT);
+      const itInfo = L.classes.get(cit.iterT.className)!;
+      const done = mayHaveReturn(L, itInfo) ? L.declareHiddenLocal("%cdone", BOOL) : null;
+      if (done !== null) done.mutable = true;
+      const setDone = (value: boolean): IrStmt[] =>
+        done === null ? [] : [{ kind: "assign", localId: done.id, value: { kind: "boolLit", value, type: BOOL, loc }, loc }];
       const head: IrStmt[] = [
+        ...setDone(true),
         { kind: "varDecl", localId: r.id, init: L.classIteratorNextCall(cit, itRef(), loc), loc },
         ...(cit.hasDone
           ? [
@@ -432,21 +441,33 @@ import { withMatchExtras } from "../regex/match-extras.js";
           init: { kind: "recordGet", obj: rRef(), shapeId: cit.resultT.shapeId, field: "value", type: cit.valueT, loc },
           loc,
         },
+        ...setDone(false),
         ...binds,
       ];
-      const body = L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
+      const lowerBody = (): IrStmt[] => L.lowerScopedBlock(stmt.statement);
+      const loop = (body: IrStmt[], loopLabels: string[] | undefined): IrStmt => ({
+        kind: "while",
+        cond: { kind: "boolLit", value: true, type: BOOL, loc },
+        body: [...head, ...body],
+        ...(loopLabels && { labels: loopLabels }),
+        loc,
+      });
+      const close = (): IrStmt => ({
+        kind: "block",
+        body: closeIterator(L, itInfo, itRef, (call) => [dropAnswer(L, call, loc)], loc),
+        loc,
+      });
       return {
         kind: "block",
         body: [
           { kind: "varDecl", localId: recv.id, init: iterable, loc },
           { kind: "varDecl", localId: it.id, init: L.classIteratorOpenCall(cit, recvRef, loc), loc },
-          {
-            kind: "while",
-            cond: { kind: "boolLit", value: true, type: BOOL, loc },
-            body: [...head, ...body],
-            ...(labels && { labels }),
-            loc,
-          },
+          ...(done === null
+            ? [loop(L.inCtl("loop", lowerBody, labels), labels)]
+            : [
+                { kind: "varDecl", localId: done.id, init: { kind: "boolLit", value: true, type: BOOL, loc }, loc } satisfies IrStmt,
+                ...closingLoop(L, lowerBody, labels, done.id, close, loop, binds, loc, true),
+              ]),
         ],
         loc,
       };

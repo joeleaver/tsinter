@@ -139,24 +139,29 @@ export function lowerGuardedWalk(
   const guard = (loop: IrStmt, done: IrStmt, pack: () => IrExpr): IrStmt[] => [
     { kind: "varDecl", localId: code.id, init: num(0, loc), loc },
     closingOnThrow(L, [loop], pack, [done, iterClose(pack(), ITER_CURSOR.close, dynUndefinedExpr(loc), loc)], loc),
-    ...exits.jumps.map((jump, i): IrStmt => {
-      const then = L.lowerStmt(jump);
-      return {
-        kind: "if",
-        cond: { kind: "bin", op: "===", left: { kind: "varRef", localId: code.id, type: F64, loc }, right: num(i + 1, loc), type: BOOL, loc },
-        then: then === null ? [] : Array.isArray(then) ? then : [then],
-        else_: null,
-        loc,
-      };
-    }),
+    ...exitJumps(L, exits, loc),
   ];
   return assemble(body, exits.jumps.length > 0 ? [...(labels ?? []), exits.label] : labels, guard);
 }
 
 type WalkExits = NonNullable<FnCtx["ctl"][number]["exits"]>;
 
+/** What follows a loop left with the code `n`. */
+export function onExit(exits: WalkExits, n: number, then: IrStmt[], loc: SrcLoc): IrStmt {
+  const code: IrExpr = { kind: "varRef", localId: exits.codeId, type: F64, loc };
+  return { kind: "if", cond: { kind: "bin", op: "===", left: code, right: num(n, loc), type: BOOL, loc }, then, else_: null, loc };
+}
+
+/** The labeled jumps a guarded loop took on, made after it. */
+export function exitJumps(L: Lowerer, exits: WalkExits, loc: SrcLoc): IrStmt[] {
+  return exits.jumps.map((jump, i) => {
+    const then = L.lowerStmt(jump);
+    return onExit(exits, i + 1, then === null ? [] : Array.isArray(then) ? then : [then], loc);
+  });
+}
+
 /** A labeled break or continue to a target outside a guarded walk
- * (lowerGuardedWalk): leaves the innermost such walk, which jumps on from
+ * (lowerGuardedWalk, closingLoop): leaves the innermost such walk, which jumps on from
  * there. Null when the jump crosses none. */
 export function jumpThroughWalk(L: Lowerer, jump: ts.BreakOrContinueStatement, label: string, loc: SrcLoc): IrStmt | null {
   for (let i = L.ctx.ctl.length - 1; i >= 0; i--) {

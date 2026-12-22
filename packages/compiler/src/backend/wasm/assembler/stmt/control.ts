@@ -82,11 +82,14 @@ export const stmtControlPart = {
         if (fin !== undefined) {
           if (s.value !== null) {
             this.walkValue(s.value);
-            if (this.fn.pretLocal === null) {
-              this.fn.pretLocal = this.acquireScratch(this.mapTypeSoft(this.fn.fn.returnType));
-              // Never released: the slot is live until the function ends.
+            // (`return f()` of a void f leaves nothing to snapshot.)
+            if (this.fn.fn.returnType.kind !== "void") {
+              if (this.fn.pretLocal === null) {
+                this.fn.pretLocal = this.acquireScratch(this.mapTypeSoft(this.fn.fn.returnType));
+                // Never released: the slot is live until the function ends.
+              }
+              code.localSet(this.fn.pretLocal);
             }
-            code.localSet(this.fn.pretLocal);
           }
           fin.used = true;
           this.brTo(fin.pos, false);

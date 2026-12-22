@@ -4172,13 +4172,10 @@ describe("stage C: forOf array desugar + the yield-operand slot fix (full-source
 });
 
 describe("register close-out: S039/S040 forward-instruction pins", () => {
-  // Both entries' own "Tested by" sections instruct: "once [generator
-  // lowering / for-of-over-generator] lowers, a unit test should pin the
-  // CURRENT (divergent) behavior directly" — the S037/S038 pattern. This
-  // increment's independence citation read (the lead's own S039-S041
-  // read, closing the reviewer's self-flagged loop) found both
-  // instructions still unfulfilled at the final unit: zero S039/S040
-  // references existed anywhere in this file before these two tests.
+  // S039's "Tested by" section instructs: once the lowering exists, a unit
+  // test should pin the CURRENT (divergent) behavior directly — the
+  // S037/S038 pattern. The for-of close beside it is Node's since GH #950
+  // (S040, retired).
   let scratch: string;
   beforeAll(async () => {
     scratch = await mkdtemp(join(tmpdir(), "tsinter-wasm-register-close-"));
@@ -4247,7 +4244,7 @@ describe("register close-out: S039/S040 forward-instruction pins", () => {
     expect(stdout).toBe(['{"value":"a","done":false}', "outer finally ran", '{"value":"RV","done":true}', ""].join("\n"));
   });
 
-  test("SEMANTICS.md S040: for-of over a generator closes on break (matches Node) but NOT on a return/throw abandonment or a labeled break/continue leaving it (diverges from Node, which closes on all of them)", async () => {
+  test("for-of over a generator closes on break, return, throw and a labeled break/continue leaving it, as Node does (GH #950)", async () => {
     const res = await buildWasm(
       "s040-forof-close.ts",
       [
@@ -4310,19 +4307,8 @@ describe("register close-out: S039/S040 forward-instruction pins", () => {
     if (!res.ok) throw new Error(`refused: ${res.diagnostics[0]?.message}`);
     expect(WebAssembly.validate(readFileSync(res.binaryPath))).toBe(true);
     const stdout = await runWasmExpectNoTrap(res.binaryPath);
-    // OUR tier's own answer (S040), Node-diffed and NOT expected to
-    // match on the "return"/"throw" sections: Node prints "finally ran"
-    // after EVERY one of the three abandonment shapes (measured in the
-    // entry's own repro — IteratorClose fires on break, return, AND an
-    // uncaught throw alike). lowerForOfGenerator's own desugar places the
-    // close statement AFTER the while loop, reached only when control
-    // falls out normally (exhaustion or a break inside the body) — a
-    // return/throw unwinds the enclosing function/catch directly and
-    // never reaches it, so only the break line logs here. A labeled
-    // break/continue targeting the OUTER loop jumps past that statement
-    // the same way (Node closes on both).
     expect(stdout).toBe(
-      ["break:", "finally ran", "return:", "throw:", "labeled break:", "labeled continue:", "done", ""].join("\n"),
+      ["break", "return", "throw", "labeled break", "labeled continue"].flatMap((how) => [`${how}:`, "finally ran"]).join("\n") + "\ndone\n",
     );
   });
 });

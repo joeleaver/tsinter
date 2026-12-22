@@ -3600,191 +3600,34 @@ cases apply: an outer `.return()` or `.throw()` (including the close a
 iterator `return()` or its generator member's `finally`. Same row, same
 cause: no new mechanism.
 
-## S040 — A consumer `return`/`throw`, or a labeled `break`/`continue` leaving the loop, abandoning a `for-of` over a generator does not `IteratorClose` (only a `break` ending that loop does) *(frontend desugar, shared by every lane)*
+## S040 — A `for-of` over a generator or iterator object closes it on every way out *(was: on a `break` ending that loop only; every lane — RETIRED by GH #950)*
 
-Node's `for-of` protocol calls `IteratorClose` (`.return()` on the
-iterator) whenever the loop body's completion is anything other than a
-normal completion or a `continue` targeting the loop — this covers
-`break` AND a `return` statement in the body AND an uncaught `throw` in
-the body, not only `break`. Measured on Node 24.18.1 (two runs, identical
-output both times) with a generator whose `try`/`finally` wraps its
-yields, consumed by three separately-scoped loops that each abandon after
-the first value:
+Node's `for-of` calls the iterator's `return()` (IteratorClose) when the
+body leaves the loop early: by `break`, `return`, `throw`, or a labeled
+`break`/`continue` to an outer statement, and when binding the loop's
+variables throws. It does not when the iterator is exhausted or its
+`next()` throws. An error out of `return()` replaces the `break` or
+`return` that caused it, never an error already being thrown. This tier
+closed on `break` only, skipped the close on `return` and `throw`, and
+refused a labeled jump out of a loop over a class or record iterable.
 
-```js
-function* gen() {
-  try { yield 1; yield 2; yield 3; } finally { console.log("finally ran"); }
-}
-function viaBreak()  { for (const x of gen()) { if (x === 1) break; } }
-function viaReturn() { for (const x of gen()) { if (x === 1) return; } }
-function viaThrow()  { try { for (const x of gen()) { if (x === 1) throw new Error("boom"); } } catch {} }
-viaBreak();   // logs "finally ran"
-viaReturn();  // logs "finally ran"
-viaThrow();   // logs "finally ran"
-```
+Since GH #950 it matches Node on all of these, in ordinary functions,
+async functions and generators (a `.return(v)` or `.throw(e)` that arrives
+at a `yield` in the body included), for a `function*` value, a class or
+record iterable, and an iterator class whose `return()` a subclass declares
+or a field holds. `stmts/for-of-close.ts` describes the lowering;
+`stmts/for-of-observes.ts` leaves the close out where nothing can see it.
 
-All three abandonment shapes print `finally ran` identically. (A naturally
-EXHAUSTED loop also logs it, but that is the generator's own function
-completion running its `finally` as ordinary control flow, independent of
-any close — the probe isolates the close-specific cases by stopping after
-the first value in each of the three abandonment shapes above.)
+What still stops, by name: at run time (SC1090), an early exit over an
+iterator instance whose own `return()`, one its declared class does not
+have, takes a parameter that cannot be `undefined`; at build time, the
+iterator shapes a `for-of` has never taken (`tests/diagnostics/iterable-classes.ts`).
+A `yield*` does not forward the close to its delegate: that is S039.
 
-**This tier's desugar closes on `break` only — by construction.**
-`lowerForOfGenerator` (lower-generators.ts) desugars into:
-
-```
-{ const %gof = <iterable>; let %gdone = false;
-  while (true) {
-    const %gr = %gof.next();
-    if (%gr.done) { %gdone = true; break; }
-    const x = <extract %gr.value>;
-    <body>
-  }
-  if (!%gdone) %gof.return();           // IteratorClose
-}
-```
-
-The close is a plain statement placed AFTER the `while` — reached only
-when control falls out of the loop normally (exhaustion setting `%gdone`
-before its own `break`, or a `break` inside `<body>` that skips the
-`%gdone = true` assignment but still falls to the same point). A `return`
-or `throw` inside `<body>` unwinds the ENCLOSING FUNCTION (or the nearest
-`catch`) directly, exactly as it would past any other `while` loop, and
-never reaches the close statement at all. Reaching it for those two
-completions would need the close wrapped in its own `finally` region —
-machinery this desugar does not build.
-
-**Every lane diverges identically (the C and LLVM lanes did too, until N4).** `lowerForOfGenerator` is a
-FRONTEND desugar — every backend compiles the identical IR it emits, so C,
-LLVM, and wasm inherit this exact stance uniformly; it is not specific to
-whichever lane implements generators first. Not only by construction: the
-reviewer compiled `lane-s040.ts` (the `viaBreak`/`viaReturn` pair) through
-the C and LLVM backends and measured it directly — both native lanes print
-`finally ran` for `break` (matching Node) and print NOTHING for `return`
-(matching this tier's `break`-only stance, diverging from Node exactly as
-this entry describes for wasm), the identical split on every lane this
-tier implements today.
-
-**Labeled jumps out of the loop skip the close too (registered on #170).**
-The same placement decides a labeled `break` or `continue` in `<body>`
-whose target lies outside the loop (`outer: for (...) { for (const x of
-gen()) { break outer; } }`, or `continue outer`). It exits the `while` to
-the target directly and never reaches the close statement. Node closes on
-both: measured on 24.18.1, a generator with a logging `finally` left by
-`continue outer` (twice) and by `break outer` logs its `finally` three
-times, and here it logs nothing. The close IS reached by an unlabeled
-`break`, by a `break` labeled with this loop itself, and by jumps to
-labels declared inside `<body>` (they stay in the loop).
-
-**Exactly which exits skip the close, by source.** The desugar is shared,
-so by construction every lane (wasm and wasm-native; C and LLVM too, until N4) agrees:
-
-- A `function*` generator value (a call such as `gen()`, or a generator
-  held in a variable): `return` and `throw` out of the body, and a labeled
-  `break`/`continue` leaving the loop, compile and skip the close. This is
-  the divergence registered here.
-- A class iterable driven through this desugar (#170: a
-  `*[Symbol.iterator]()` generator method, an `Iterator<T>` iterator object
-  or iterator-class adapter, an array's `values()` returned as the
-  iterator, under any loop head): `return` and `throw` compile and skip
-  the close, as above. A labeled `break`/`continue` leaving the loop is
-  REFUSED with SC1090 at the jump ("a labeled break leaving a for-of over a
-  class or record iterable ..."), whether or not that iterator has anything to
-  close, so these programs stop by name as they did before #170.
-- An iterable record (a record type declaring `[Symbol.iterator]()`, filled
-  by an object literal's method or generator method; SC2011 PR 3): the
-  same as a class iterable. `return` and `throw` compile and skip the
-  close; a labeled `break`/`continue` leaving the loop is REFUSED with
-  SC1090 ("... a for-of over a class or record iterable ...").
-
-**No corpus program can exercise the wrong case and pass, on any lane.**
-A program whose generator has an observable `finally` (or any other
-release side effect at its suspension point) and whose consuming `for-of`
-is abandoned via `return`/`throw` rather than `break` would print Node's
-extra close-triggered output on Node and NOT print it here — identically
-on every lane, since the gap sits upstream of all three backends — so such
-a program could never have passed the byte-exact differential and could
-not be in the corpus today. `2011-generators-forof.ts` (the corpus's own
-for-of-over-generator program) exercises exhaustion, `break`, and
-`continue` — all three the CURRENT stance already gets right — never a
-`return`/`throw` abandonment, confirmed by direct reading; it does not
-conflict with this entry.
-
-**Not planned as a fix within this increment.** Making `return`/`throw`
-also close would need the desugar to route abrupt loop exits through a
-`finally`-like region that runs the close on every path out — real
-machinery, not a quick patch, and out of scope for what increment 19 stage
-0 registers. Left as registered debt.
-
-**Tested by:** (written before increment 19 stage A built the generator
-lowering; the "Pinned" paragraph below records the pins that landed at
-the register close-out.) The Node-side claim above is independently
-quadruple-measured: this entry's own inline repro; `inc19-probes/
-probe-gen-ladder.ts`'s corner #12 (`12.break-closes ["gen-finally"]`,
-`12.return-closes ["gen2-finally"]`, run twice, identical both times);
-`inc19-probes/s040-forof-close.mjs` (a third, separately-authored script,
-covering `break`/`return`/`throw`/exhaustion in one run); and `inc19-
-probes/s040-close-vs-completion.mjs`, which closes the one gap the other
-three share — none of them can tell "the generator's `finally` ran
-because `.return()` was actually CALLED" apart from "the `finally` ran
-because the generator completed normally and exhaustion happens to log
-the same line." `s040-close-vs-completion.mjs` instruments `.return()`
-itself: for `break`/`return`/`throw` the instrumented log
-(`.return() CALLED (IteratorClose)`) fires before the generator's own
-`finally`; for exhaustion it never fires at all, even though the
-`finally` still runs. This is the exhaustion row's real evidence — not
-merely "no `.return()` needed," but "measured to never happen" — and
-directly supports the "exhaustion skips the close, independent of any
-close" parenthetical earlier in this entry. **Pinned** (the increment 19
-final unit's own citation read found this instruction unfulfilled at the
-time): `wasm-statemachine.test.ts`'s "register close-out: S039/S040
-forward-instruction pins" describe block, the S040 test — a full-source
-program abandoning a for-of-over-generator all three ways (`break`,
-`return`, an uncaught `throw`), asserting the CURRENT (`break`-only)
-closing behavior directly. No corpus program can pin the gap itself, per
-the previous paragraph.
-
-**Widened by #170 (generator-backed class iterables).** Two new entry
-points now reach `lowerForOfGenerator`, so they share this stance exactly
-and add no new divergence: a `for-of` over an instance whose class declares
-`*[Symbol.iterator]()`, and one over an instance whose `[Symbol.iterator]()`
-is declared `IterableIterator<T>` and returns an array's own `values()`.
-The same desugar also binds destructuring loop heads now
-(`for (const [k, v] of gen())`). A head whose destructuring throws is an
-abrupt completion of the body in the spec, so Node closes the iterator.
-Here it does not close, because it is the same `throw` row as above. An
-array-pattern head over a tuple element cannot throw, and an object
-pattern's undefined check only fires on an `undefined` element, which a
-generator yielding records cannot produce. Neither can reach this row
-today. Because the close is unobservable unless the generator suspends
-inside a `try` with a `finally` (or a `catch` the close never enters), the
-playweft shape `*[Symbol.iterator]() { yield* this.list; }` matches Node
-byte for byte under every abandonment. **Tested by:** the same
-`wasm-statemachine.test.ts` pin (the desugar is shared; it also pins the
-labeled `break`/`continue` rows for a `function*`), the labeled-exit
-refusals in `tests/diagnostics/iterable-classes.ts`, and corpus
-`2969-iterable-class-generator.ts` (exhaustion, `break`, `continue`,
-a `break` labeled with the loop itself, jumps to labels inside the body,
-re-iteration, and a `return` out of a loop over a generator with no
-`finally`; 2972 pins the same labeled cases for an iterator object).
-
-**Widened again by #170 (hand-written iterator objects).** A `for-of`
-over an instance whose `[Symbol.iterator]()` is declared `Iterator<T>` (or
-`IterableIterator<T>`) and returns an iterator object drives the protocol
-adapter of S039's #170 paragraph through this same desugar. The adapter
-calls the iterator's `return()` exactly when the adapter is closed, so
-an unlabeled `break`, or a labeled one targeting this loop, calls it as
-Node does (a labeled jump leaving the loop refuses, per the paragraph
-above), and exhaustion and an exception out of
-`next()` do not, as in Node. A `return` or `throw` out of the loop body
-does not close the adapter, so the iterator's `return()` is not called
-there, where Node calls it (measured on 24.18.1 with a `return()` that
-logs: `break`, `return` and `throw` each log once in Node; here only
-`break` does). Only iterators that declare a `return()` can observe it.
-**Tested by:** corpus `2972-iterable-class-iterator-objects.ts` (break
-closes, exhaustion and a throwing `next()` do not, for a literal and a
-class iterator); the gap rows themselves cannot be in the corpus, per
-the paragraph above.
+**Tested by:** `packages/compiler/test/for-of-close.test.ts` (every exit,
+iterator kind, function kind and place, on both lanes, against Node's
+own run), and `wasm-statemachine.test.ts`'s "register close-out:
+S039/S040 forward-instruction pins" describe block.
 
 ## S041 — Structurally-identical record shapes share ONE own-key render order — first construction site wins, module-wide *(pre-existing, every lane; first registered here because generators are the first feature whose INTENT a collision can silently defeat)*
 

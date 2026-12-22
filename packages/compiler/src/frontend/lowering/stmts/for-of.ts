@@ -4,7 +4,7 @@ import { countTypedForOf, walksItself, withoutTypedWalk } from "../regex/match-w
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { lowerForOfGenerator } from "../lower-generators.js";
-import { classGenIteratorOf, classGenIteratorOpenCall, genIterableOpenCall, refuseLabeledExitFromClassIterable } from "../lower-iterables.js";
+import { classGenIteratorOf, classGenIteratorOpenCall, genIterableOpenCall } from "../lower-iterables.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { v8ForOfMessage } from "../calls/call-printer.js";
@@ -352,7 +352,6 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // the method call, then the generator protocol drives the loop.
         const cgi = classGenIteratorOf(L, iterable.type);
         if (cgi) {
-          refuseLabeledExitFromClassIterable(L, stmt, labels);
           return lowerForOfGenerator(L, stmt, classGenIteratorOpenCall(L, cgi, iterable, locOf(stmt.expression)), labels);
         }
         // A declared [Symbol.iterator] whose shape neither recognizer took
@@ -375,7 +374,6 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // GetIterator calls its slot, then the generator protocol drives.
         const opened = genIterableOpenCall(L, iterable, locOf(stmt.expression));
         if (opened) {
-          refuseLabeledExitFromClassIterable(L, stmt, labels);
           return lowerForOfGenerator(L, stmt, opened, labels);
         }
       }
