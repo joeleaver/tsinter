@@ -290,6 +290,9 @@ export const processArgvEnvPart = {
     });
   },
 
+  /** `%w.proc.envSet(key, value)`. setenv(3) takes no empty name and none
+   * holding a `=`; Node ignores its refusal, so such a write does nothing
+   * here (a stored one would also reach a child as another variable). */
   envSet(): number {
     return this.cached("envSet", [this.strRef(), this.strRef()], [], (idx) => {
       const c = new Code();
@@ -297,6 +300,33 @@ export const processArgvEnvPart = {
       const VALUE = 1;
       const N = 2;
       const I = 3;
+      c.localGet(KEY);
+      c.arrayLen();
+      c.localSet(N);
+      c.localGet(N);
+      c.i32Eqz();
+      c.ifVoid();
+      c.return_();
+      c.end();
+      c.i32Const(0);
+      c.localSet(I);
+      c.loop();
+      c.localGet(KEY);
+      c.localGet(I);
+      c.arrayGetU(this.strType());
+      c.i32Const(0x3d); // "="
+      c.i32Eq();
+      c.ifVoid();
+      c.return_();
+      c.end();
+      c.localGet(I);
+      c.i32Const(1);
+      c.i32Add();
+      c.localTee(I);
+      c.localGet(N);
+      c.i32LtS();
+      c.brIf(0);
+      c.end();
       c.call(this.ensureEnv());
       c.globalGet(this.envKeysGlobalIdx());
       c.structGet(this.deps.stringVecInfo().struct, LEN);
