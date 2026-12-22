@@ -144,6 +144,10 @@ const ROWS: { id: string; src: string }[] = [
   { id: "held-path-join", src: `import * as path from "node:path"; const a: any = JSON.parse('"q"'); let v = 'one'; const g = (): string => { v = 'two'; return 'z'; }; console.log(path.join(a, "x" + v, g()));` },
   { id: "held-reduce", src: `let a = [1, 2]; const fs: ((p: number, c: number) => number)[] = [(p, c) => p + c]; let f = fs[0]!;
 console.log(a.reduce(f, ((a = [10, 20]), 0)), a.reduce(f, ((f = (p, c) => p * c + 100), 0)));` },
+  // a `var` whose own initializer runs again while a later operand awaits: written once in the text, yet not fixed
+  { id: "held-var-initializer", src: `const one = async (): Promise<number> => { await null; return 1; };
+async function go(): Promise<void> { setTimeout(f, 1, await one()); }
+for (const s of ['first', 'second']) { var f = (x: number): void => console.log(s, x); if (s === 'first') void go(); }` },
   { id: "held-regex", src: `let r = /a/; const ss = ['a']; const g = (): string[] => { r = /b/; return ss; }; console.log(r.test(g()[0]!), r.exec(((r = /a/), ss[0]!)));` },
 ];
 
