@@ -395,6 +395,7 @@ const CHANGED: { nan: string; routes: [string, string, string][] }[] = [
       ["set", "fff4756e", "fff4756e"], ["copy", "fff4756e", "fffc756e"], ["any", "fff4756e", "fffc756e"], ["negated", "7ff4756e", "7ffc756e"],
       ["binding", "7ff4756e", "7ffc756e"], ["param", "fff4756e", "7ff80000"], ["return", "fff4756e", "7ff80000"], ["element", "fffc756e", "7ff80000"],
       ["field", "fff4756e", "7ff80000"], ["map", "fff4756e", "7ff80000"], ["thrown", "fff4756e", "7ff80000"],
+      ["chained", "7ff4756e", "7ffc756e"], ["conditional", "7ff4756e", "7ffc756e"], ["sign", "7ff4756e", "7ffc756e"], ["untyped store", "7ff4756e", "7ffc756e"], ["hypot", "7ff4756e", "7ffc756e"],
     ],
   },
   {
@@ -403,6 +404,7 @@ const CHANGED: { nan: string; routes: [string, string, string][] }[] = [
       ["set", "fffc756e", "fffc756e"], ["copy", "fffc756e", "fffc756e"], ["any", "fffc756e", "fffc756e"], ["negated", "7ffc756e", "7ffc756e"],
       ["binding", "7ffc756e", "7ffc756e"], ["param", "fffc756e", "7ff80000"], ["return", "fffc756e", "7ff80000"], ["element", "fffc756e", "7ff80000"],
       ["field", "fffc756e", "7ff80000"], ["map", "fffc756e", "7ff80000"], ["thrown", "fffc756e", "7ff80000"],
+      ["chained", "7ffc756e", "7ffc756e"], ["conditional", "7ffc756e", "7ffc756e"], ["sign", "7ffc756e", "7ffc756e"], ["untyped store", "7ffc756e", "7ffc756e"], ["hypot", "7ffc756e", "7ffc756e"],
     ],
   },
   {
@@ -411,6 +413,7 @@ const CHANGED: { nan: string; routes: [string, string, string][] }[] = [
       ["set", "7ff4756e", "7ff4756e"], ["copy", "7ff4756e", "7ff4756e"], ["any", "7ff4756e", "7ff4756e"], ["negated", "fff4756e", "fff4756e"],
       ["binding", "fff4756e", "fffc756e"], ["param", "7ff4756e", "7ff80000"], ["return", "7ff4756e", "7ff80000"], ["element", "7ffc756e", "7ff80000"],
       ["field", "7ff4756e", "7ff80000"], ["map", "7ff4756e", "7ff80000"], ["thrown", "7ff4756e", "7ff80000"],
+      ["chained", "fff4756e", "fffc756e"], ["conditional", "fff4756e", "fffc756e"], ["sign", "fff4756e", "fffc756e"], ["untyped store", "fff4756e", "fffc756e"], ["hypot", "7ff4756e", "7ffc756e"],
     ],
   },
 ];
@@ -425,7 +428,10 @@ out[0] = -src[0]!; show("negated"); const n = -src[0]!; out[0] = n; show("bindin
 param(src[0]!); show("param"); out[0] = ret(src); show("return");
 const ns: number[] = [src[0]!]; out[0] = ns[0]!; show("element"); const r: { n: number } = { n: src[0]! }; out[0] = r.n; show("field");
 const m = new Map<string, number>([["k", src[0]!]]); out[0] = m.get("k")!; show("map");
-try { throw src[0]!; } catch (e) { const t: any = e; out[0] = t; show("thrown"); }`;
+try { throw src[0]!; } catch (e) { const t: any = e; out[0] = t; show("thrown"); }
+const x = src[0]!, two = new Float64Array(2), untyped: any = out, yes = src.length === 1;
+out[0] = two[1] = -x; show("chained"); out[0] = yes ? -x : 0; show("conditional"); out[0] = Math.sign(-x); show("sign");
+untyped[0] = -x; show("untyped store"); out[0] = Math.hypot(-x); show("hypot");`;
 
 interface Out {
   stdout: string;

@@ -11104,9 +11104,14 @@ from Node's, which keeps them (since GH #934 and GH #939):
 - All four become the ordinary NaN `0x7FF8000000000000` when stored in
   bytes from a slot that may hold `undefined`: a parameter, a return value,
   a `number[]` element, a record field, a Map's value, a thrown value.
-- `-x` of `0x7FF4756E64656600` would be the slot's `undefined`. Held in a
-  binding or as `any` it is `0xFFFC756E64656600`; written straight into bytes
-  (`out[0] = -x`) it is Node's `0xFFF4756E64656600`.
+- `-x` of `0x7FF4756E64656600` would be the slot's `undefined`. It keeps
+  Node's bytes, `0xFFF4756E64656600`, only when the negation is itself the
+  value stored in the bytes (`out[0] = -x`, also inside another `-` or
+  `Math.abs`). Everywhere else its quiet bit is set: held in a binding or as
+  `any`, in `out[0] = out[1] = -x`, `out[0] = c ? -x : 0` or
+  `Math.sign(-x)`, stored through an `any` receiver, and in
+  `Math.hypot(-x)`, which is `0x7FFC756E64656600` where Node has
+  `0x7FF4756E64656600`.
 
 The host's own numbers (its imports) are trusted never to be that pattern.
 
