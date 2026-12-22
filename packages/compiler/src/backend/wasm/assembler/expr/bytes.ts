@@ -2,7 +2,10 @@
  * and intrinsics.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import type { IrExpr } from "../../../../ir/nodes.js";
 import type { WExpr } from "../../smb/wir.js";
+import { pushMissingArg, strAtOptionalOffsetHelper } from "../../typed/optional-args.js";
+import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -62,6 +65,11 @@ export const exprBytesPart = {
         const rt = e.receiver.type;
         if (rt.kind !== "bytes") throw new Error("emitter bug: bytesIntrinsic on a non-bytes receiver");
         const elem = rt.elem;
+        /** An optional number: missing where the call left it out. */
+        const optional = (arg: IrExpr | undefined): void => {
+          if (arg !== undefined) this.walkExpr(arg);
+          else pushMissingArg(code);
+        };
         switch (e.method) {
           case "length":
             this.walkExpr(e.receiver);
@@ -263,89 +271,54 @@ export const exprBytesPart = {
             this.emitPendingCheck();
             return;
           }
-          case "fill": {
+          case "fill":
+          case "fillNum":
             this.walkExpr(e.receiver);
-            this.walkExpr(e.args[0]!); // pattern
-            code.i32Const(e.args.length - 1); // nargs: offset/end args present
-            if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
-            else code.f64Const(0);
-            if (e.args[2] !== undefined) this.walkExpr(e.args[2]);
-            else code.f64Const(0);
-            code.call(this.bytesB.fillHelper());
+            this.walkExpr(e.args[0]!); // pattern or value
+            optional(e.args[1]);
+            optional(e.args[2]);
+            code.call(e.method === "fill" ? this.bytesB.fillHelper() : this.bytesB.fillNumHelper());
             this.emitPendingCheck();
             return;
-          }
-          case "fillNum": {
-            this.walkExpr(e.receiver);
-            this.walkExpr(e.args[0]!); // value
-            code.i32Const(e.args.length - 1);
-            if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
-            else code.f64Const(0);
-            if (e.args[2] !== undefined) this.walkExpr(e.args[2]);
-            else code.f64Const(0);
-            code.call(this.bytesB.fillNumHelper());
-            this.emitPendingCheck();
-            return;
-          }
-          case "fillStr": {
+          case "fillStr":
+          case "writeStr": {
+            // args = [str, encStrLit, offset?, end or length?]. A call that
+            // gives an encoding and no offset starts at 0, as in
+            // lib/buffer.js: only an offset that holds undefined at run
+            // time drops the encoding (strAtOptionalOffsetHelper).
             const encArg = e.args[1];
             if (encArg === undefined || encArg.kind !== "strLit") {
-              throw new Error("emitter bug: bytesIntrinsic fillStr without a strLit encoding");
+              throw new Error(`emitter bug: bytesIntrinsic ${e.method} without a strLit encoding`);
             }
+            const enc = encArg.value;
+            const offset = e.args[2];
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!); // string
-            code.i32Const(e.args.length - 2);
-            if (e.args[2] !== undefined) this.walkExpr(e.args[2]);
+            if (offset !== undefined) this.walkExpr(offset);
             else code.f64Const(0);
-            if (e.args[3] !== undefined) this.walkExpr(e.args[3]);
-            else code.f64Const(0);
-            code.call(this.bytesB.fillStrHelper(encArg.value));
+            optional(e.args[3]);
+            code.call(
+              offset !== undefined && mayBeSlotUndef(offset as WExpr) ? strAtOptionalOffsetHelper(this.bytesB, e.method, enc)
+              : e.method === "fillStr" ? this.bytesB.fillStrHelper(enc)
+              : this.bytesB.writeStrHelper(enc),
+            );
             this.emitPendingCheck();
             return;
           }
-          case "compareBuf": {
+          case "compareBuf":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!); // target
-            code.i32Const(e.args.length - 1); // nargs: index args present
-            for (const i of [1, 2, 3, 4]) {
-              if (e.args[i] !== undefined) this.walkExpr(e.args[i]);
-              else code.f64Const(0);
-            }
+            for (const i of [1, 2, 3, 4]) optional(e.args[i]);
             code.call(this.bytesB.compareBufHelper());
             this.emitPendingCheck();
             return;
-          }
-          case "copy": {
+          case "copy":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!); // dst
-            code.i32Const(e.args.length - 1); // nargs: index args present
-            for (const i of [1, 2, 3]) {
-              if (e.args[i] !== undefined) this.walkExpr(e.args[i]);
-              else code.f64Const(0);
-            }
+            for (const i of [1, 2, 3]) optional(e.args[i]);
             code.call(this.bytesB.copyHelper());
             this.emitPendingCheck();
             return;
-          }
-          case "writeStr": {
-            // args = [str, encStrLit, offset, length?] — the lowering
-            // always backfills offset (never omitted at this level), so
-            // only `length` needs a hasLen flag.
-            const encArg = e.args[1];
-            if (encArg === undefined || encArg.kind !== "strLit") {
-              throw new Error("emitter bug: bytesIntrinsic writeStr without a strLit encoding");
-            }
-            this.walkExpr(e.receiver);
-            this.walkExpr(e.args[0]!); // string
-            this.walkExpr(e.args[2]!); // offset
-            const hasLen = e.args[3] !== undefined;
-            code.i32Const(hasLen ? 1 : 0);
-            if (hasLen) this.walkExpr(e.args[3]!);
-            else code.f64Const(0);
-            code.call(this.bytesB.writeStrHelper(encArg.value));
-            this.emitPendingCheck();
-            return;
-          }
           /* ── increment 18 stage C, round R1: DataView. dataViewNew's
            * RECEIVER may be any elem kind (u8/u32/i32/f32/f64 — `.buffer` is
            * valid on every typed array) but the helper itself is NOT
@@ -355,9 +328,8 @@ export const exprBytesPart = {
            * elem never enters the computation); every dvGet* / dvSet*
            * method below operates on an ALREADY-CONSTRUCTED u8-elem
            * view, likewise needing no elem parameter. littleEndian
-           * omitted → i32Const(0) (big-endian, the JS default) — mirrors
-           * writeStr's hasLen flag pattern just above for dataViewNew's
-           * hasLength. ─────────────────────────────────────────────── */
+           * omitted → i32Const(0) (big-endian, the JS default) — like
+           * dataViewNew's hasLength flag. ─────────────────────────────── */
           case "buffer": {
             // view.buffer: the WHOLE storage the view shares.
             this.walkExpr(e.receiver);

@@ -57,6 +57,7 @@ import { dynErrorUserPart } from "../src/backend/wasm/dynb/error-user.js";
 import { dynObjWalkPart } from "../src/backend/wasm/dynb/obj-walk.js";
 import { dynAssignPart } from "../src/backend/wasm/dynb/assign.js";
 import { dynIterProtocolPart } from "../src/backend/wasm/dynb/iter-protocol.js";
+import { dynV8TextPart } from "../src/backend/wasm/dynb/v8-text.js";
 import { dynRestCopyPart } from "../src/backend/wasm/dynb/rest-copy.js";
 import { dynSpreadPart } from "../src/backend/wasm/dynb/spread.js";
 import { dynTypeCheckPart } from "../src/backend/wasm/dynb/type-check.js";
@@ -177,6 +178,7 @@ describe("the DynBuilder's parts", () => {
     ["dynObjWalkPart", dynObjWalkPart],
     ["dynAssignPart", dynAssignPart],
     ["dynIterProtocolPart", dynIterProtocolPart],
+    ["dynV8TextPart", dynV8TextPart],
     ["dynRestCopyPart", dynRestCopyPart],
     ["dynSpreadPart", dynSpreadPart],
     ["dynTypeCheckPart", dynTypeCheckPart],

@@ -111,7 +111,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
-  "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
+  "bytesMarkLive", "bytesValuesLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
 ] as const;
@@ -481,6 +481,8 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
             (rec["key"] as { value?: unknown }).value === "constructor"),
       ) &&
       asm.irNodeReachable(mod, crossing((t) => t.kind === "bytes" || (t.kind === "union" && unionHasBytes(t.unionId))));
+    asm.bytesValuesLive = asm.netModule || asm.bytesCtorLive ||
+      asm.irNodeReachable(mod, (rec) => rec["kind"] === "bytes" && rec["elem"] === "u8");
     asm.urlDynLive = asm.irNodeReachable(mod, (rec) => {
       if (rec["kind"] !== "jsMarshal" && rec["kind"] !== "dynFrom") return false;
       const t = (rec["value"] as { type?: IrType } | undefined)?.type;
