@@ -18,7 +18,9 @@ import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { typedSetSource } from "../typed-set-source.js";
 import { locOf } from "../../program.js";
 import { own } from "../own.js";
-import { bufEncoding, lowerBufferInstanceMethod } from "./buffer-instance.js";
+import { lowerBufferInstanceMethod } from "./buffer-instance.js";
+import { bufEncoding } from "./buf-encoding.js";
+import { guardedOperands } from "../exprs/literal-arg.js";
 import { lowerWasmBytesSortCall, lowerBytesToSortedCall } from "./bytes-sort.js";
 import { lowerOptionalDefaultArg } from "./default-args.js";
 
@@ -190,23 +192,17 @@ import { lowerOptionalDefaultArg } from "./default-args.js";
       }
       if (nArgs > 3) L.noLowering(`.toString with ${nArgs} arguments on Buffers`, call);
       const encNode = call.arguments[0];
-      const encName = encNode ? bufEncoding(L, "Buffer.toString", encNode) : "utf8";
+      const enc = encNode ? bufEncoding(L, "Buffer.toString", encNode) : { canonical: "utf8", guard: null };
       const receiver = lowerMemberRecv(L, access);
-      const enc: IrExpr = { kind: "strLit", value: encName, type: STRING, loc };
+      const encLit: IrExpr = { kind: "strLit", value: enc.canonical, type: STRING, loc };
       // The range form toString(enc, start[, end]) decodes the clamped
       // [start, end) byte window (Node's slice-then-decode). An omitted
       // end stays omitted (2 intrinsic args) — the emitter supplies the
       // receiver's length, because EXPLICIT negative ends clamp to empty
       // in Node and no in-band sentinel can represent "omitted" safely.
-      if (nArgs > 1) {
-        const start = L.lowerExprExpecting(call.arguments[1]!, F64);
-        if (nArgs === 3) {
-          const end = L.lowerExprExpecting(call.arguments[2]!, F64);
-          return { kind: "bytesIntrinsic", method: "toString", receiver, args: [enc, start, end], type: STRING, loc };
-        }
-        return { kind: "bytesIntrinsic", method: "toString", receiver, args: [enc, start], type: STRING, loc };
-      }
-      return { kind: "bytesIntrinsic", method: "toString", receiver, args: [enc], type: STRING, loc };
+      const range = call.arguments.slice(1).map((a) => L.lowerExprExpecting(a, F64));
+      return guardedOperands(L, enc.guard, [receiver], range, ([r], rng) =>
+        ({ kind: "bytesIntrinsic", method: "toString", receiver: r!, args: [encLit, ...rng], type: STRING, loc }), loc);
     }
     // The Buffer-declared comparison/search/mutation surface. All of
     // these resolve against the Buffer interface (the checker keeps most

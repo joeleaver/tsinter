@@ -15,6 +15,9 @@
  *           past Node's listener limit (10, or a lowered
  *           defaultMaxListeners), stops by name where Node warns
  *           MaxListenersExceededWarning; ten registrations run (`right`);
+ *   held    GH #839: a name, receiver or listener a later operand
+ *           reassigns is used as it was at its own place (`right` and
+ *           `stop` rows named held-…);
  *   bytes   names the text proves keep develop's code: the same binary as
  *           the literal, and an unproven one does not.
  * An http2 session's or stream's `on` and a net server's `emit` are
@@ -109,6 +112,19 @@ const s = dgram.createSocket('udp4');
 for (let i = 0; i < 10; i++) s.on(stale('close', 'zz'), f);
 s.close();
 console.log('main');` },
+  // GH #839: the name holds its literal at its place, and the listener's evaluation writes another event's name
+  { id: "held-let", src: `${STALE}\nlet n: 'exit' = 'exit'; process.on(n, ((n = stale('exit', 'message')), (c: number) => console.log('exit', c))); console.log('main');` },
+  { id: "held-param", src: `${STALE}\nfunction go(n: 'exit'): void { process.on(n, ((n = stale('exit', 'message')), (c: number) => console.log('exit', c))); } go('exit'); console.log('main');` },
+  { id: "held-called", src: `${STALE}\nlet n: 'exit' = 'exit'; const mk = (): ((c: number) => void) => { n = stale('exit', 'message'); return (c) => console.log('exit', c); };
+process.on(n, mk()); console.log('main');` },
+  { id: "held-property", src: `${STALE}\nconst o: { n: 'exit' } = { n: 'exit' }; const mk = (): ((c: number) => void) => { o.n = stale('exit', 'message'); return (c) => console.log('exit', c); };
+process.on(o.n, mk()); console.log('main');` },
+  // a name nothing emits, overwritten by the literal: registers nothing
+  { id: "held-unknown", src: `${STALE}\nlet n = stale('exit', 'nosuch'); process.on(n, ((n = 'exit'), (c: number) => console.log('exit', c))); console.log('main');` },
+  // the receiver, written by the listener's evaluation: the listener is s1's, which never closes
+  { id: "held-receiver", src: `${DGRAM}\n${STALE}\nconst s1 = dgram.createSocket('udp4'); const s2 = dgram.createSocket('udp4'); let s = s1;
+const mk = (): (() => void) => { s = s2; return () => console.log('closed'); };
+s.on(stale('close', 'close'), mk()); s2.close(); console.log('main');` },
 ];
 
 /** The stop's text, for the line of `src` marked `/*stop*\/`. */
@@ -191,6 +207,14 @@ r().on((console.log('name'), stale('exit', 'spawn')), f()); /*stop*/` },
 const f = (): ((code: number) => void) => { console.log('listener'); return (code) => console.log('exit', code); };
 process.on((console.log('name'), stale('exit', 'nosuch')), f());
 process.on((console.log('name'), stale('exit', 'message')), f()); /*stop*/` },
+  // GH #839: another event's name at its place, overwritten by the literal
+  { id: "held-let", what: "a process event name", lit: "exit", stdout: "before\n", src: `${STALE}
+let n = stale('exit', 'message'); console.log('before');
+process.on(n, ((n = 'exit'), (c: number) => console.log('exit', c))); /*stop*/` },
+  { id: "held-called", what: "a process event name", lit: "exit", stdout: "before\n", src: `${STALE}
+let n = stale('exit', 'message'); console.log('before');
+const mk = (): ((c: number) => void) => { n = 'exit'; return (c) => console.log('exit', c); };
+process.on(n, mk()); /*stop*/` },
 ];
 
 /** The listener-limit stop's text, for the line marked `/*stop*\/`. */

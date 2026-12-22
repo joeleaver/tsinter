@@ -5,6 +5,7 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { undefinedAsAbsent } from "../exprs/undef-values.js";
+import { foldedArgGuard, type ArgGuard } from "../exprs/literal-arg.js";
 import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 
 /** The WHATWG encoder pair, COMPOSED: `new TextDecoder().decode(bytes)`
@@ -26,9 +27,7 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
   export function checkTextCodecCtor(L: Lowerer, recv: ts.NewExpression, cls: string): number {
     const ctorArgs = recv.arguments ?? [];
     if (cls === "TextDecoder") {
-      const labelT = ctorArgs.length >= 1 ? L.typeOf(ctorArgs[0]!) : null;
-      const utf8Label =
-        labelT !== null && labelT.isStringLiteralType() && (labelT.value === "utf-8" || labelT.value === "utf8");
+      const utf8Label = ctorArgs.length >= 1 && utf8LabelOf(L, ctorArgs[0]!) !== null;
       const bag = ctorArgs[1];
       if (ctorArgs.length === 2 && utf8Label && L.sharedDynamic && ts.isObjectLiteralExpression(bag!)) {
         const flags = new Map<string, boolean>();
@@ -51,6 +50,33 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
       L.noLowering("new TextEncoder with arguments", recv);
     }
     return 0;
+  }
+
+  /** The WHATWG labels of utf-8 (Encoding Standard §4.2), which Node's
+   * TextDecoder folds as the standard does. */
+  const UTF8_LABELS = ["unicode-1-1-utf-8", "unicode11utf8", "unicode20utf8", "utf-8", "utf8", "x-unicode20utf8"];
+
+  /** The label argument's literal type where it names utf-8 — in any
+   * case, inside ASCII whitespace, as the standard's get-an-encoding
+   * reads a label — or null. */
+  function utf8LabelOf(L: Lowerer, label: ts.Expression): string | null {
+    const t = L.typeOf(label);
+    if (!t.isStringLiteralType()) return null;
+    return UTF8_LABELS.includes(t.value.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "").toLowerCase()) ? t.value : null;
+  }
+
+  /** The guard of a TextDecoder label the program text does not prove
+   * (SEMANTICS.md S162 item 8): it passes when the value held is a utf-8
+   * label in any case, inside ASCII whitespace, or undefined (the
+   * constructor's 'utf-8' default); any other value stops by name where
+   * Node would decode another encoding or throw its RangeError. Null when
+   * proven, or when there is no label. Place it before the decoder is
+   * made: Node reads the label in the constructor. */
+  export function textDecoderLabelGuard(L: Lowerer, recv: ts.NewExpression): ArgGuard | null {
+    const label = recv.arguments?.[0];
+    const lit = label === undefined ? null : utf8LabelOf(L, label);
+    return lit === null ? null : foldedArgGuard(L, label!, lit, UTF8_LABELS, "the label of new TextDecoder",
+      { undefinedOk: true, trimAsciiWhitespace: true });
   }
 
   /** `decode(bytes)` under `{ fatal: true, ignoreBOM: true }`: the bytes'
@@ -134,12 +160,18 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
     }
     const loc = locOf(call);
     let ctorOpts = 0;
-    if (ts.isNewExpression(recv)) ctorOpts = checkTextCodecCtor(L, recv, cls);
-    else receiverEffect = L.lowerExpr(recv);
+    let label: ArgGuard | null = null;
+    if (ts.isNewExpression(recv)) {
+      ctorOpts = checkTextCodecCtor(L, recv, cls);
+      if (cls === "TextDecoder") label = textDecoderLabelGuard(L, recv);
+    } else receiverEffect = L.lowerExpr(recv);
+    // The label's check runs as the decoder is made: before the input.
     const withReceiver = (e: IrExpr): IrExpr =>
-      receiverEffect === null || droppableStatic(receiverEffect)
-        ? e
-        : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: receiverEffect, loc }], result: e, type: e.type, loc };
+      label !== null
+        ? { kind: "seqExpr", stmts: [...label.bind, ...label.check], result: e, type: e.type, loc }
+        : receiverEffect === null || droppableStatic(receiverEffect)
+          ? e
+          : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: receiverEffect, loc }], result: e, type: e.type, loc };
     if (cls === "TextDecoder") {
       if (call.arguments.length === 0) {
         // decode() with no input is "" per spec — nothing to evaluate.
@@ -163,7 +195,7 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
           "Uint8Array/Buffer input decodes (ArrayBuffer values have no representation)",
         );
       }
-      if (ctorOpts === 3) return strictUtf8Decode(L, arg, loc);
+      if (ctorOpts === 3) return withReceiver(strictUtf8Decode(L, arg, loc));
       if (receiverEffect !== null && receiverEffect.type.kind === "record" &&
           L.shapes.get(receiverEffect.type.shapeId)?.fields.some((f) => f.name === "%opts")) {
         // A decoder VALUE: its options decide, read after the receiver and
