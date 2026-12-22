@@ -19,6 +19,7 @@ import {
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
+import { stripParens } from "../calls/generic-any-value.js";
 import { losesGenericMember, markTypedSlot, sameGenericMembers, writesGenericMember } from "../exprs/object-literal-generic.js";
 import { buildsDynamic } from "../exprs/expr-island-literal.js";
 import { requireStatementPosition, lowerMessageArg } from "./common.js";
@@ -53,7 +54,11 @@ export function lowerAssertEqual(
   // Likewise two literals that cannot be dynamic objects (a Map inside):
   // the rest decides where it differs. Where it does not, functions that are
   // the same leave the two equal, and others stop by name (undecided).
-  const written = !(losesGenericMember(L, aNode) || losesGenericMember(L, bNode)) &&
+  const literal = (n: ts.Expression): boolean => {
+    const x = stripParens(n);
+    return ts.isObjectLiteralExpression(x) || ts.isArrayLiteralExpression(x);
+  };
+  const written = literal(aNode) && literal(bNode) && !(losesGenericMember(L, aNode) || losesGenericMember(L, bNode)) &&
     (writesGenericMember(L, aNode) || writesGenericMember(L, bNode)) && !(buildsDynamic(L, aNode) && buildsDynamic(L, bNode));
   const undecided = deep && written && !sameGenericMembers(L, aNode, bNode);
   if (written || losesGenericMember(L, aNode) || losesGenericMember(L, bNode)) {
