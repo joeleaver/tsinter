@@ -228,6 +228,29 @@ export const undefSlotUndefPart = {
     code.refIsNull();
   },
 
+  /** Pushes whether the union box in local `u` is null or undefined, off
+   * its tag (left in the i32 local `t`): one of `unitTags`, its null and
+   * undefined arms', or the reserved tag of an undefined it has no arm for
+   * (SEMANTICS.md S119). */
+  emitUnionNullish(unitTags: number[], u: number, t: number): void {
+    const code = this.fn.code;
+    code.localGet(u);
+    code.structGet(this.unions.base(), 0);
+    code.localSet(t);
+    unitTags.forEach((tag, i) => {
+      code.localGet(t);
+      code.i32Const(tag);
+      code.i32Eq();
+      if (i > 0) code.i32Or();
+    });
+    if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
+      code.localGet(t);
+      code.i32Const(UNDEF_UNION_TAG);
+      code.i32Eq();
+      code.i32Or();
+    }
+  },
+
   /** `scr_dyn_is_nullish` inline: the two unit kinds, off the tag. The
    * short-circuit test behind `??` and `?.` over a dyn value — the
    * FALSY scalars (0, "", false) are emphatically not nullish. */
@@ -258,6 +281,7 @@ declare module "../../emitter.js" {
     emitStrUndefAsText: (typeof undefSlotUndefPart)["emitStrUndefAsText"];
     emitSlotUndef: (typeof undefSlotUndefPart)["emitSlotUndef"];
     emitIsUndefOnStack: (typeof undefSlotUndefPart)["emitIsUndefOnStack"];
+    emitUnionNullish: (typeof undefSlotUndefPart)["emitUnionNullish"];
     emitDynNullish: (typeof undefSlotUndefPart)["emitDynNullish"];
   }
 }

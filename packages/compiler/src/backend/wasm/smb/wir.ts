@@ -95,6 +95,10 @@ export type AsyncExpr =
    * lookup, whose answer is null where the call is `invoke`'s to answer.
    * It stands only in the temp a SplitCallee's `member` names. */
   | { kind: "%dyn.method"; recv: WExpr; name: string; type: IrType; loc: SrcLoc }
+  /** Is `value` (a union with a null or undefined arm, or a dynamic value)
+   * null or undefined? The test `nullish` and `optChain` make, taken out of
+   * them when a suspension splits the operator (conditional.ts). */
+  | { kind: "%isNullish"; value: WExpr; type: IrType; loc: SrcLoc }
   /** EMITTER-ONLY, never built by this pass: a value the emitter already
    * holds in wasm local `index`, re-entered as an expression of `type` so
    * an IR operand evaluated once can be walked a second time under an

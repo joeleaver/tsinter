@@ -8,7 +8,6 @@ import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { callThroughValue, valueCallArgs } from "../calls/call-value.js";
 import { dynUndefinedExpr } from "../binding-types.js";
-import { hasSuspension } from "../../../ir/suspension.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -389,7 +388,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // undefined on the WasmGC lanes (`xs[i]?.name`) — the chain then
       // short-circuits to the result slot's own undefined. The receiver
       // evaluates once, into a hidden local the member lowering reads, ahead
-      // of the test: an await or yield in it is under no condition.
+      // of the test.
       if (mayHoldSlotUndef(receiver) && !L.chainRecvByNode.has(recvNode)) {
         const t = L.declareHiddenLocal("%chain", receiver.type);
         const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc: receiver.loc };
@@ -397,14 +396,12 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
         try {
           const body = L.lowerExpr(expr);
           // GH #902: a void or dynamic result has no plain-slot undefined:
-          // a void step is skipped, a dynamic one answers its own. One that
-          // suspends (an awaited argument) runs unguarded, as a unit result
-          // does: the backend has no await or yield under a condition.
+          // a void step is skipped, a dynamic one answers its own.
           const type = body.type;
           const guard = (value: IrExpr): IrExpr => ({ kind: "ternary", cond: isUndefExpr(read, false, loc), then: value, else_: body, type, loc });
           const dynamic = type.kind === "void" || type.kind === "dyn" || type.kind === "jsval";
           const result: IrExpr =
-            isUnitType(type) || (dynamic && hasSuspension(body)) ? body
+            isUnitType(type) ? body
             : !dynamic ? guard({ kind: "slotUndef", type, loc })
             : type.kind === "void" ? voidUnlessUndef(L, read, body, loc)
             : type.kind === "dyn" ? guard(dynUndefinedExpr(loc))
