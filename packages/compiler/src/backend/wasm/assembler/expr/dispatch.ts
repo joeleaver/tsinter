@@ -248,6 +248,10 @@ export const exprDispatchPart = {
         }
       }
 
+      case "%dyn.method":
+        this.emitSplitMethodLookup(e);
+        return;
+
       case "jsExit":
       case "jsView":
       case "jsFits":
