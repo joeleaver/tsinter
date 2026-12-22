@@ -46,7 +46,7 @@ import { givenInto, givenType, takesGiven } from "./given-value.js";
 import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptUnlessAdopted, keptValue, valueTag, voidModeOn, whenValue } from "./void-kept.js";
 import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { awaitVoidUnion } from "./void-await.js";
-import { intoUnion, markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
+import { intoGiven, intoUnion, markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
 import { hasVoidPart, isUnitOnly, someNeverReturns, voidCallUsed } from "./void-mode.js";
 
 type UnionT = IrType & { kind: "union" };
@@ -314,22 +314,11 @@ export function coerceVoidResult(L: Lowerer, expr: IrExpr, expected: IrType): Ir
   if (expected.kind === "promise" && expected.inner.kind === "void") return voidAsPromise(L, expr);
   if (mayBeNever(expr) && takesNever(expected)) return neverInto(L, keptView(L, expr), expected);
   if (expected.kind === "union" && holdsGiven(L, expected)) {
-    return adoptedInto(L, expr, expected, (held) => givenInto(L, keptGiven(L, held), expected as UnionT));
+    return intoGiven(L, keptView(L, expr), expected);
   }
   if (expected.kind === "union" && L.armTag(expected.unionId, UNDEFINED_T) >= 0) return intoUnion(L, keptView(L, expr), expected);
   if (expected.kind === "void" || isUnitType(expected) || expected.kind === "f64") return voidNarrow(L, expr, expected);
   return refuse(L, loc, `a '() => void' function's result where a '${L.fmt(expected)}' is expected`);
-}
-
-/** What `into` answers for the kept value `expr`, evaluated once, in a place
- * that keeps only what a promise adopts of it. */
-function adoptedInto(L: Lowerer, expr: IrExpr, type: IrType, into: (held: IrExpr) => IrExpr): IrExpr {
-  const { loc } = expr;
-  const callee = defineHelper(L, `void.into:${typeKey(type)}`, loc, { params: [keptType(L)], ret: type }, (_, held) => [
-    { kind: "exprStmt", expr: keptDrop(L, held!), loc },
-    { kind: "return", value: into(held!), loc },
-  ]);
-  return { kind: "call", callee, args: [keptView(L, expr)], type, loc };
 }
 
 /** Any value as a voidResult: a void call lowered by a path of its own is a

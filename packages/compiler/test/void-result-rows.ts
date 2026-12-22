@@ -38,11 +38,6 @@ const STRING = 'const g: () => void = () => "s";\n';
 const READ_PROMISE = "a '() => void' function's result read as a 'Promise<void>' where the function returned no promise is not supported yet [SC1090 at a read of the result]";
 const LATE = "resolving a promise with a '{ n: number; then: ((number) => void) => void | undefined }' a callback returned, an object with a 'then' method not typed PromiseLike, is not supported yet";
 
-/** A union, a field or an element gets undefined for a value it has no
- * place for: a known wrong answer still to be fixed (#806), and a stop in a
- * program that binds a `void` parameter or, for a promise, casts a void
- * value to `undefined` (develop refused those). */
-export const DROPPED = "a '() => void' function's result kept in a union, a field or an element that has no place for the value it returned is not supported yet (SEMANTICS.md S083) [SC1090";
 /** The dynamic value printed is a promise. */
 const PRINT_PROMISE = "util.inspect of a promise value is not supported yet";
 const NEVER = "a '() => void' function's result read where TypeScript types it 'never' (a non-null assertion) is not supported yet [SC1090 at a read of the result]";
@@ -194,11 +189,11 @@ export const OWN_ROWS: readonly MatrixRow[] = [
   alone("D05", STRING, "const s = g() as unknown as string; console.log(s);", "s"),
   alone("D06", NUMBER, "function s(x: void) { show(x); } function show(u: unknown) { console.log(u); } s(g());", "5"),
   alone("D07", NUMBER, "const u: any = g(); console.log(u + 1);", "6"),
-  // Into an element, a field or a union, in a program that binds a `void`
-  // parameter: stopped by name until they hold the value (#806).
-  alone("K01", NUMBER, "function s(x: void) { console.log([x]); } s(g());", "[ 5 ]", { stop: DROPPED }),
-  alone("K02", NUMBER, "function s(x: void) { const y: void | number = x; console.log(y); } s(g());", "5", { stop: DROPPED }),
-  alone("K03", NUMBER, "function s(x: void) { console.log({ x }); } s(g());", "{ x: 5 }", { stop: DROPPED }),
+  // Into an element, a field or a union, from a `void` parameter
+  // (void-place-rows.ts has every kind of place).
+  alone("K01", NUMBER, "function s(x: void) { console.log([x]); } s(g());", "[ 5 ]"),
+  alone("K02", NUMBER, "function s(x: void) { const y: void | number = x; console.log(y); } s(g());", "5"),
+  alone("K03", NUMBER, "function s(x: void) { console.log({ x }); } s(g());", "{ x: 5 }"),
   alone("K04", VOID0, "const five = () => 5; five(); function s(x: void) { console.log([x]); } s(g());", "[ undefined ]"),
   // Thrown, switched on, converted, where nothing flows and where 5 does.
   alone("X01", VOID0, "const num = () => 5; num(); const v = g(); try { throw v; } catch (e) { console.log(e === undefined); }", "true"),

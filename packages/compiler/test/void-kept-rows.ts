@@ -9,7 +9,7 @@
  *   KN  a function with no dynamic form
  *   KI  the identity of the functions a void function made
  *   KV  a cast to `never` */
-import { DROPPED, type MatrixRow, type Outcome } from "./void-result-rows.js";
+import { type MatrixRow, type Outcome } from "./void-result-rows.js";
 
 const M = "match" as const;
 const row = (id: string, body: string, node: string, payload: Outcome = M): MatrixRow => ({ id, prelude: "", body, node: `${node}\na\n`, payload, nothing: M });
@@ -87,7 +87,7 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KC03", 'const g: () => void = () => 5;\nfunction k(x: void) { return 1; } const r: void | number = g(); console.log("k");', "k"),
   row("KC04", "class Store { items: number[] = []; reset(_: void): void { this.items = []; } } const s = new Store(); const add: (n: number) => void = (n) => s.items.push(n); const log = { r: add(1), n: 1 }; console.log(s.items, log.n);", "[ 1 ] 1"),
   row("KC05", "const g: () => void = () => 5;\nclass C { n = 1; constructor(x?: number) {} static of(x: void) { return 1; } } console.log([g()].length, new C().n);", "1 1"),
-  row("KC06", "const g: () => void = () => 5;\nclass C { m(x: void) { return 1; } } console.log(new C().m(g()), [g()].length);", "1 1", { stop: DROPPED }),
+  row("KC06", "const g: () => void = () => 5;\nclass C { m(x: void) { return 1; } } console.log(new C().m(g()), [g()].length);", "1 1"),
 
   // A function that cannot be called from dynamic code is itself until
   // something reads into it.

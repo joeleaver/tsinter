@@ -14,8 +14,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
-import { DROPPED } from "./void-result-rows.js";
-import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 let scratch: string;
 beforeAll(async () => {
@@ -94,18 +93,15 @@ test.each<[string, string, string | null]>([
   await matches(`slot-${id}`, body, node);
 });
 
-/* Unions with no place for both a promise and an object beside their own
- * arms, and `c && f()`, refuse by name where they are written. */
-test.each<[string, string, string]>([
-  ["void | number", "const r: void | number = f(); o.then = t; void (async () => { await r; log('a'); })();", "function results kept in a 'number | undefined' that a promise may adopt"],
-  ["void | Promise<number>", "const r: void | Promise<number> = g(); void (async () => { await r; log('a'); })();", "function results kept in a 'Promise<number> | undefined' that a promise may adopt"],
-  ["void | string, assigned", "let r: void | string = 's'; r = f(); void (async () => { await r; log('a'); })();", "function results kept in a 'string | undefined' that a promise may adopt"],
-  ["a field read in a branch", "const c = Math.random() < 2; const box = { r: f() }; o.then = t; void (async () => { await (c ? box.r : undefined); log('a'); })();", "union types must match exactly: expected 'void'"],
-  ["a logical expression", "const c = true; o.then = t; void (async () => { await (c && f()); log('a'); })();", "logical operators on mixed operand types"],
-])("refused by name: %s", async (id, body, message) => {
-  const built = await build(`refused-${id}`, body);
-  expect(built.ok).toBe(false);
-  if (!built.ok) expect(built.message).toContain(message);
+/* A union with arms of its own keeps what the function gave beside them. */
+test.each<[string, string, string | null]>([
+  ["void | number", "const r: void | number = f(); o.then = t; void (async () => { await r; log('a'); })();", null],
+  ["void | Promise<number>", "const r: void | Promise<number> = g(); void (async () => { await r; log('a'); })(); ticks();", WAITED],
+  ["void | string, assigned", "let r: void | string = 's'; r = g(); void (async () => { await r; log('a'); })(); ticks();", WAITED],
+  ["a field read in a branch", "const c = Math.random() < 2; const box = { r: f() }; o.then = t; void (async () => { await (c ? box.r : undefined); log('a'); })();", null],
+  ["a logical expression", "const c = true as boolean; o.then = t; void (async () => { await (c && f()); log('a'); })();", null],
+])("a void result in a wider union: %s", async (id, body, node) => {
+  await matches(`wider-${id}`, body, node);
 });
 
 /* A union of the program's that never takes a void value, beside one that
@@ -162,10 +158,8 @@ test.each<[string, string]>([
 
 /* Flows the follow-back of void-places.ts does not see (#785's second
  * review): an array method, a tuple's rest elements, and the same tuple or
- * record seen through a wider type. Node prints `then\na\n` in each. The
- * pop rows are followed and stop by name like any late `then`; the others
- * are refused by name where they are written (thenables/lost-void.ts): the
- * place the result was dropped in never held the object. */
+ * record seen through a wider type. Node prints `then\na\n` in each; each
+ * stops by name like any late `then`. */
 const MODULE_A = "const f: () => void = () => o;\ninterface P { n: number; then?: (d: (x: number) => void) => void }\nexport const o: P = { n: 1 };\nexport const arr = [f()];\nexport const pushed: void[] = [];\npushed.push(f());\n";
 const MAIN = (read: string): string => `import { o, arr, pushed } from "./a.ts";\no.then = (d) => { console.log("then"); d(1); };\nvoid (async () => { await ${read}; console.log("a"); })();\n`;
 const nodeSays = (entry: string): string => execFileSync(process.execPath, [entry], { encoding: "utf8" });
@@ -204,25 +198,20 @@ test.each<[string, string]>([
   await checkFenced(lanes, { id: `VP${++rowNo} export ${id}`, files }, "wasm-native", "", LATE);
 });
 
-const LOST = "a 'void | number' that may hold what a '() => void' function returned, from a place that does not keep it";
-const LOST_ADOPTED = `awaiting ${LOST}`;
-const LOST_COPIED = "a void value copied into a place a promise may adopt it from, out of a place that does not keep what a '() => void' function returned";
-test.each<[string, string, string]>([
-  ["a tuple's rest element", "const tp: [number, void] = [1, f()]; const [, ...rs] = tp; o.then = t; void (async () => { await rs[0]; log('a'); })();", LOST_COPIED],
-  ["a tuple seen as a wider array", "const tp: [number, void] = [1, f()]; const xs: (number | void)[] = tp; o.then = t; void (async () => { await xs[1]; log('a'); })();", LOST_ADOPTED],
-  ["a record seen through a wider type", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void (async () => { await b.r; log('a'); })();", LOST_ADOPTED],
-  ["a record seen through a wider type, returned from an async function", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void (async () => { return b.r; })().then(() => log('a'));", `an async function returning ${LOST}`],
-  ["a record seen through a wider type, given back by a then callback", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void Promise.resolve().then(() => b.r).then(() => log('a'));", `a then callback returning ${LOST}`],
-])("missed flows, refused by name on both lanes: %s", async (id, body, message) => {
-  expect(nodeSays(await writeEntry(`lost-${id}`, body))).toBe("then\na\n");
-  const row = laneRow(`lost-${id}`, body);
-  await checkRefuses(lanes, row, `SC1090 ${message}`, undefined, "wasm");
-  await checkRefuses(lanes, row, `SC1090 ${message}`, undefined, "wasm-native");
+test.each<[string, string]>([
+  ["a tuple's rest element", "const tp: [number, void] = [1, f()]; const [, ...rs] = tp; o.then = t; void (async () => { await rs[0]; log('a'); })();"],
+  ["a tuple seen as a wider array", "const tp: [number, void] = [1, f()]; const xs: (number | void)[] = tp; o.then = t; void (async () => { await xs[1]; log('a'); })();"],
+  ["a record seen through a wider type", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void (async () => { await b.r; log('a'); })();"],
+  ["a record seen through a wider type, returned from an async function", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void (async () => { return b.r; })().then(() => log('a'));"],
+  ["a record seen through a wider type, given back by a then callback", "const box = { r: f() }; const b: { r: void | number } = box; o.then = t; void Promise.resolve().then(() => b.r).then(() => log('a'));"],
+])("flows through a wider type: stops by name on both lanes: %s", async (id, body) => {
+  expect(nodeSays(await writeEntry(`wide-${id}`, body))).toBe("then\na\n");
+  const row = laneRow(`wide-${id}`, body);
+  await checkFenced(lanes, row, "wasm", "", LATE);
+  await checkFenced(lanes, row, "wasm-native", "", LATE);
 });
 
-/* The same flows with no `then` ever added: an element popped prints
- * Node's output; the others are refused all the same (the tier cannot
- * tell the object is never given one). */
+/* The same flow with no `then` ever added prints Node's output. */
 test("missed flows, no then: an element popped matches Node on both lanes", async () => {
   const r = laneRow("flow no then: an element popped", "const arr = [f()]; void (async () => { await arr.pop(); log('a'); })(); ticks();");
   await checkRow(lanes, r, "wasm");
@@ -232,8 +221,7 @@ test("missed flows, no then: an element popped matches Node on both lanes", asyn
 /* #785's third review. A promise returned by a `() => void` function,
  * kept in a void field or element and awaited inside a branch that tests
  * it against undefined: TypeScript narrows the read to `never` there, so
- * the place is found by the slot's declared type, not the read's. A cast
- * out of void is refused by name (lost-void.ts). Node prints `in p a` and
+ * the place is found by the slot's declared type, not the read's. Node prints `in p a` and
  * `p a`. */
 const PROMISE_PRELUDE = `
 const pr = (): Promise<number> => new Promise((res) => setTimeout(() => { console.log("p"); res(1); }, 10));
@@ -260,14 +248,13 @@ test.each<[string, string]>([
   await checkRow(lanes, r, "wasm-native");
 });
 
-/* The same, read through a type whose field has no place for the object
- * (`{ r: void | number }`): narrowed to `number` inside the branch, and
- * refused by the type of the field it is read from (lost-void.ts). */
-test("narrowed read through a wider type: refused by name on both lanes", async () => {
+/* The same, read through a type whose field is a union with other arms:
+ * TypeScript narrows it to `number` inside the branch. */
+test("a narrowed read through a wider type matches Node on both lanes", async () => {
   const r = promiseRow("narrowed through a wider type", "const box = { r: g() }; const b: { r: void | number } = box; if (b.r !== undefined) { console.log('in'); await b.r; } console.log('a');");
   expect(await nodeSaysOf(r)).toBe("in\np\na\n");
-  await checkRefuses(lanes, r, `SC1090 ${LOST_ADOPTED}`, undefined, "wasm");
-  await checkRefuses(lanes, r, `SC1090 ${LOST_ADOPTED}`, undefined, "wasm-native");
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
 });
 
 /* A cast out of void (`as undefined`, `<undefined>`) of a call's or a
@@ -297,19 +284,26 @@ test.each<[string, string, string?]>([
   await checkRow(lanes, r, "wasm-native");
 });
 
-/* A cast to `undefined` hides from the place it goes to that it holds a void
- * result: a promise lost there stops by name at run time (void-kept.ts). */
+/* A field or element of type `undefined` keeps it too (types/void-slot.ts). */
 test.each<[string, string]>([
   ["a field", "const o = { r: g() as undefined }; await o.r; console.log('a');"],
   ["through void, in a field", "const o = { r: g() as void as undefined }; await o.r; console.log('a');"],
   ["a variable in a field", "const x = g() as undefined; const o = { r: x }; await o.r; console.log('a');"],
   ["an element", "const xs = [g() as undefined]; await xs[0]; console.log('a');"],
-  ["an optional parameter", "const f = async (x?: number): Promise<void> => { await x; }; await f(g() as undefined); console.log('a');"],
-])("casts out of void into a place with no room for the value stop by name on both lanes: %s", async (id, body) => {
-  const r = promiseRow(`cast dropped ${id}`, body);
+])("casts out of void kept in a place match Node on both lanes: %s", async (id, body) => {
+  const r = promiseRow(`cast placed ${id}`, body);
   expect(await nodeSaysOf(r)).toBe("p\na\n");
-  await checkFenced(lanes, r, "wasm", "", DROPPED);
-  await checkFenced(lanes, r, "wasm-native", "", DROPPED);
+  await checkRow(lanes, r, "wasm");
+  await checkRow(lanes, r, "wasm-native");
+});
+
+/* A `number | undefined` has no room for a promise: stopped by name. */
+test("a cast out of void into an optional number stops by name on both lanes", async () => {
+  const r = promiseRow("cast into an optional number", "const f = async (x?: number): Promise<void> => { await x; }; await f(g() as undefined); console.log('a');");
+  expect(await nodeSaysOf(r)).toBe("p\na\n");
+  const stop = "a '() => void' function's result kept in a union, where the function returned a value that a 'number | undefined' does not hold";
+  await checkFenced(lanes, r, "wasm", "", stop);
+  await checkFenced(lanes, r, "wasm-native", "", stop);
 });
 
 /* Casts that keep the value or hold no void result build and match Node:

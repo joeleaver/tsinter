@@ -17,7 +17,7 @@ import { BIGINT_T, BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, ty
 import { givenInto, takesGiven } from "./given-value.js";
 import { defineHelper } from "./helper-fn.js";
 import { undefinedLit, whenArm, wrapArm } from "./settle.js";
-import { keptGiven, keptType, keptValue, valueTag, voidModeOn, whenValue, wrapValue } from "./void-kept.js";
+import { keptDrop, keptGiven, keptType, keptValue, valueTag, voidModeOn, whenValue, wrapValue } from "./void-kept.js";
 import { unreadCalls } from "./void-unread.js";
 
 /** The mark on a voidResult a cast to `never` answered: an enumerable
@@ -50,16 +50,20 @@ const KEEPS = "void.neverKept";
 const DROPS = "void.neverUnread";
 const ADOPTS = "void.neverAdopted";
 const UNION = "void.intoUnion";
+const UNION_ADOPTS = "void.intoUnionAdopted";
+const GIVEN = "void.into";
+const GIVEN_ADOPTS = "void.intoAdopted";
 
 /** The helper from the kept type into `to`. What a place does with a value
  * it has no room for is `as`: KEEPS stops; with DROPS nothing reads the
  * place, and it holds undefined; with ADOPTS only a promise adopts from it,
  * so it stops for a promise or a thenable and holds undefined for others.
  * UNION is no cast to `never` but a union the value goes into, which stops
- * like KEEPS. A union with the voidValue arm (types/void-slot.ts) keeps any
+ * like KEEPS, and UNION_ADOPTS like ADOPTS. A union with the voidValue arm (types/void-slot.ts) keeps any
  * value; one of T's own kind goes into T's arm, so that what TypeScript
  * narrows (`typeof x === "number"`) is told by the arm alone. */
-function helperInto(L: Lowerer, to: IrType, loc: IrExpr["loc"], as: typeof KEEPS | typeof DROPS | typeof ADOPTS | typeof UNION): string {
+function helperInto(L: Lowerer, to: IrType, loc: IrExpr["loc"], as: typeof KEEPS | typeof DROPS | typeof ADOPTS | typeof UNION | typeof UNION_ADOPTS): string {
+  const cast = as !== UNION && as !== UNION_ADOPTS;
   return defineHelper(L, `${as}:${typeKey(to)}`, loc, { params: [keptType(L)], ret: to }, (fn, held) => {
     const arms = to.kind === "union" ? L.unions.get(to.unionId)!.arms : [to];
     const has = (t: IrType): boolean => arms.some((a) => typeEquals(a, t));
@@ -69,7 +73,7 @@ function helperInto(L: Lowerer, to: IrType, loc: IrExpr["loc"], as: typeof KEEPS
     const value = fn.ref(local);
     const typeOf: IrExpr = { kind: "jsOp", op: "typeof", args: [{ kind: "jsMarshal", value, type: JSVAL, loc }], type: STRING, loc };
     const when = (cond: IrExpr, then: IrStmt): IrStmt => ({ kind: "if", cond, then: [then], else_: null, loc });
-    const stop: IrStmt = { kind: "runtimeFence", code: "SC1090", message: `a '() => void' function's result ${as === UNION ? "kept in a union" : "cast to 'never'"}, where the function returned a value that a '${L.fmt(to)}' does not hold, is not supported yet (SEMANTICS.md S083) [SC1090 at the ${as === UNION ? "value" : "cast"}'s place]`, loc };
+    const stop: IrStmt = { kind: "runtimeFence", code: "SC1090", message: `a '() => void' function's result ${cast ? "cast to 'never'" : "kept in a union"}, where the function returned a value that a '${L.fmt(to)}' does not hold, is not supported yet (SEMANTICS.md S083) [SC1090 at the ${cast ? "cast" : "value"}'s place]`, loc };
     const keeps = to.kind === "union" && valueTag(L, to.unionId) >= 0;
     const promise: IrType = { kind: "promise", inner: VOID };
     return [
@@ -80,7 +84,7 @@ function helperInto(L: Lowerer, to: IrType, loc: IrExpr["loc"], as: typeof KEEPS
       ...(has(NULL_T) ? [when({ kind: "dynTest", test: "null", value, type: BOOL, loc }, give({ kind: "unitLit", unit: "null", type: NULL_T, loc }))] : []),
       ...SCALARS.filter(([t]) => has(t)).map(([type, name]) =>
         when({ kind: "strEq", negated: false, left: typeOf, right: { kind: "strLit", value: name, type: STRING, loc }, type: BOOL, loc }, give({ kind: "dynCheck", value, type, loc }))),
-      ...(as === ADOPTS ? whenArm(L, keptGiven(L, held!), UNDEFINED_T, () => [absent]) : []),
+      ...(as === ADOPTS || as === UNION_ADOPTS ? whenArm(L, keptGiven(L, held!), UNDEFINED_T, () => [absent]) : []),
       ...(keeps ? whenValue(L, held!, (record) => [{ kind: "return", value: wrapValue(L, record, to), loc }]) : []),
       as === DROPS ? absent : stop,
     ];
@@ -101,12 +105,27 @@ export const neverInto = (L: Lowerer, held: IrExpr, to: IrType): IrExpr =>
 export const intoUnion = (L: Lowerer, held: IrExpr, to: IrType): IrExpr =>
   ({ kind: "call", callee: helperInto(L, to, held.loc, UNION), args: [held], type: to, loc: held.loc });
 
-/** Drops the stop of every `neverInto` of the lowered program `functions`
- * whose place is proven unread (for what a promise does not adopt, where
- * one does adopt from it). */
+/** The kept value `held` in a place of type `to` that has room only for what
+ * a promise adopts (`void | PromiseLike<void>`): stops for another value,
+ * unless only a promise reads the place (`adopted`). */
+export function intoGiven(L: Lowerer, held: IrExpr, to: IrType, adopted = false): IrExpr {
+  const { loc } = held;
+  const callee = defineHelper(L, `${adopted ? GIVEN_ADOPTS : GIVEN}:${typeKey(to)}`, loc, { params: [keptType(L)], ret: to }, (_, k) => [
+    ...(adopted ? [] : [{ kind: "exprStmt", expr: keptDrop(L, k!), loc } as const]),
+    { kind: "return", value: givenInto(L, keptGiven(L, k!), to as IrType & { kind: "union" }), loc },
+  ]);
+  return { kind: "call", callee, args: [held], type: to, loc };
+}
+
+/** Drops the stop of every cast to `never` and every value in a union with
+ * no room for it, in the lowered program `functions`, whose place is proven
+ * unread (for what a promise does not adopt, where one does adopt from it). */
 export function settleNevers(L: Lowerer, functions: readonly IrFunction[]): void {
   if (!voidModeOn(L)) return;
-  for (const { call, adopts } of unreadCalls(L, functions, (callee) => callee.startsWith(`%${KEEPS}.`))) {
-    call.callee = helperInto(L, call.type, call.loc, adopts ? ADOPTS : DROPS);
+  const made = (callee: string, by: string): boolean => callee.startsWith(`%${by}.`);
+  for (const { call, adopts } of unreadCalls(L, functions, (callee) => [KEEPS, UNION, GIVEN].some((by) => made(callee, by)))) {
+    if (made(call.callee, GIVEN)) call.callee = (intoGiven(L, call.args[0]!, call.type, true) as typeof call).callee;
+    else if (call.type.kind === "union" && valueTag(L, call.type.unionId) >= 0) continue;
+    else call.callee = helperInto(L, call.type, call.loc, !adopts ? DROPS : made(call.callee, UNION) ? UNION_ADOPTS : ADOPTS);
   }
 }
