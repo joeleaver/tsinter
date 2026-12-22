@@ -9,6 +9,7 @@ import { buildSetFromArray } from "../typedarrays-set-array.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
 import { emitArgDefault } from "./optional-args.js";
+import { emitNumberOfSlot } from "./required-args.js";
 import type { BytesBuilder, BytesElem } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -79,13 +80,15 @@ export const bytesConstructPart = {
   },
 
   /** %w.bytes.fromArrLit:<elem> — (vec(f64)) → bytes; a per-element
-   * coerced copy (`new Uint8Array([1, 2.7, -1, 256])`). */
-  fromArrLit(elem: BytesElem): number {
+   * coerced copy (`new Uint8Array([1, 2.7, -1, 256])`). `slots`: an element
+   * of a float source may be its slot's undefined, stored as NaN. */
+  fromArrLit(elem: BytesElem, slots: boolean): number {
     const esz = this.esize(elem);
-    return this.cached(`fromArrLit:${elem}`, () => {
+    const name = `fromArrLit:${elem}${slots ? ":slots" : ""}`;
+    return this.cached(name, () => {
       const vinfo = this.deps.f64Vec();
       const vref: ValType = { kind: "ref", nullable: true, typeIndex: vinfo.struct };
-      const idx = this.mb.declareFunc(this.mb.funcType([vref], [this.bytesRef()]), `%w.bytes.fromArrLit:${elem}`);
+      const idx = this.mb.declareFunc(this.mb.funcType([vref], [this.bytesRef()]), `%w.bytes.${name}`);
       const c = new Code();
       const SRC = 0, N = 1, OUTBUF = 2, I = 3, ADDR = 4, BITS = 5, EL = 6;
       c.localGet(SRC);
@@ -115,6 +118,10 @@ export const bytesConstructPart = {
       c.localGet(I);
       c.arrayGet(vinfo.bufType);
       c.localSet(EL);
+      if (slots) {
+        emitNumberOfSlot(this, c, EL);
+        c.localSet(EL);
+      }
       c.localGet(I);
       if (esz > 1) {
         c.i32Const(esz);
@@ -333,9 +340,10 @@ export const bytesConstructPart = {
 
   /** %w.bytes.setFromArray:<elem> — (dst, src vec(f64), f64 offset) → ();
    * `dst.set(numbers, offset?)`, built in typedarrays-set-array.ts. */
-  setFromArrayHelper(elem: BytesElem): number {
-    return this.cached(`setFromArray:${elem}`, () =>
-      buildSetFromArray(
+  setFromArrayHelper(elem: BytesElem, slots: boolean): number {
+    const name = `setFromArray:${elem}${slots ? ":slots" : ""}`;
+    return this.cached(name, () => {
+      return buildSetFromArray(
         {
           mb: this.mb,
           bytesType: this.bytesType(),
@@ -348,13 +356,17 @@ export const bytesConstructPart = {
             this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "offset is out of bounds"), null),
           scatter: (c, VAL, BUFL, ADDR, BITS) => {
             // An element may be its slot's undefined (S119), stored as NaN.
-            if (elem === "f32" || elem === "f64") emitArgDefault(c, VAL, () => c.f64Const(NaN));
+            if (slots) {
+              emitNumberOfSlot(this, c, VAL);
+              c.localSet(VAL);
+            } else if (elem === "f32" || elem === "f64") emitArgDefault(c, VAL, () => c.f64Const(NaN));
             this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS);
           },
         },
         elem,
-      ),
-    );
+        name,
+      );
+    });
   },
 
   /** %w.bytes.toArray:<elem> — (bytes) → vec(f64); drains elements into a
