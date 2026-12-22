@@ -30,7 +30,7 @@ import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 type Lane = "wasm" | "wasm-native";
-interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[]; fence?: Row["fence"]; files?: Row["files"] }
+interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[]; fence?: Row["fence"] }
 interface Stop extends Case { what: string; lit: string; line: number; stdout: string }
 
 const NATIVE: readonly Lane[] = ["wasm-native"];
@@ -256,8 +256,8 @@ namespace N { export function late(): Readable { return new Readable(o); } }\n${
   { id: "comment-class", src: `// A log stream helper.\n${LATER}\nexport function unused(q: number): unknown { return new Later(q); }\n${RUNS}` },
   { id: "comment-namespace", src: `// stream\nnamespace N { export class K { constructor(public a: number) {} } }
 namespace N { export function late(q: number): number { return new K(q).a; } }\n${RUNS}` },
-  { id: "comment-commonjs", entry: "main.mjs", src: `/* upstream */ import Foo from './foo.cjs';\nexport function dead(q) { return new Foo(q); }\n${RUNS}`,
-    files: { "foo.cjs": "Object.defineProperty(exports, '__esModule', { value: true }); class Foo { constructor(a) { this.a = a; } } exports.default = Foo;\n" } },
+  { id: "comment-upstream", src: `/* Sends it upstream. */ class W { r: ProxyHandler<object>; constructor(q: number) { this.r = { get: () => q }; } }
+export function dead(q: number): unknown { return new Proxy({}, new W(q).r); }\n${RUNS}` },
 ];
 
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -269,7 +269,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     describe(`S162 stream encodings (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
       const row = (kind: string, r: Case | Stop): void => {
         if (r.lanes && !r.lanes.includes(backend)) return;
-        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...(r.files && { files: r.files }), ...("fence" in r && { fence: r.fence }), ...(overlay && { narrowingOverlay: true }) };
+        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...("fence" in r && { fence: r.fence }), ...(overlay && { narrowingOverlay: true }) };
         const full: Row = "what" in r ? { ...base, fence: { text: stop(r), stdout: r.stdout } } : base;
         test(`${kind}: ${r.id}`, () => check(full, backend), 120_000);
       };
