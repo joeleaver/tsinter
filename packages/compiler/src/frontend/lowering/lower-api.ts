@@ -204,11 +204,6 @@ export interface LowererMode {
    * union construct: one main refused, whose class unions the emitter
    * checks. */
   classUnionChecks?: boolean;
-  /** SEMANTICS.md S083: a `() => void` function's kept result is opaque
-   * wherever its dynamic form is more than the value itself
-   * (thenables/void-kept.ts). lowerToIr sets it for a program refused with
-   * those forms, which the program never asked for. */
-  keptOpaque?: boolean;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

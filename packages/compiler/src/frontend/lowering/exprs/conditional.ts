@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import { dynamicArms } from "./object-literal-generic.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNotedValue } from "../fresh-literal-keys.js";
-import { BOOL, DYN, IrExpr, IrType, JSVAL, REF_TRUTHY_KINDS, VOID_RESULT, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrType, JSVAL, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { unitEffects } from "../unit-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
@@ -12,7 +12,6 @@ import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
 import { isArrayKind } from "../isarray-narrowing.js";
-import { voidTruthy } from "../thenables/void-narrow.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
    * array type's role when the caller knows the slot's array type and tsc's
@@ -254,7 +253,7 @@ import { voidTruthy } from "../thenables/void-narrow.js";
           }
         }
       }
-      const joined =
+      const type =
         thenRaw.type.kind === "array" && typeEquals(thenRaw.type, elseRaw.type)
           ? thenRaw.type
           : dynJoin
@@ -263,10 +262,6 @@ import { voidTruthy } from "../thenables/void-narrow.js";
               (useCtx && ctxMapped
                 ? ctxMapped
                 : L.irTypeOf(expr)));
-      // A branch holding a `() => void` call's value (thenables/void-narrow.ts)
-      // where the ternary is void: the ternary keeps it.
-      const voidArm = thenRaw.type.kind === "voidResult" || elseRaw.type.kind === "voidResult";
-      const type = voidArm && joined.kind === "void" ? VOID_RESULT : joined;
       // Each arm flows into the ternary's type through the slot-coercion
       // path: union arms wrap, dyn slots reject the non-dyn arm with
       // SC1101, mismatched record shapes get SC2002; coerceInto is
@@ -343,10 +338,7 @@ import { voidTruthy } from "../thenables/void-narrow.js";
    * per-union interned helper (unit arms falsy; scalar/string arms by
    * value; ref arms always truthy). Anything else (void) cannot be
    * tested. */
-  export function ensureBool(L: Lowerer, e0: IrExpr, node: ts.Expression): IrExpr {
-    // (A `() => void` call's value: the truthiness of what it gave.)
-    if (e0.type.kind === "voidResult") return voidTruthy(L, e0);
-    const e = e0;
+  export function ensureBool(L: Lowerer, e: IrExpr, node: ts.Expression): IrExpr {
     if (e.type.kind === "bool") return e;
     if (e.type.kind === "f64" || e.type.kind === "string" || e.type.kind === "bigint") {
       return { kind: "toBool", operand: e, type: BOOL, loc: e.loc };

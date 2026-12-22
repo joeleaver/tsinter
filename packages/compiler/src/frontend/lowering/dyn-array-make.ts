@@ -140,8 +140,7 @@ export function lowerDynArrayFromLength(L: Lowerer, n: IrExpr, prop: ts.Node, ta
 }
 
 /** Can a value of the lowered type `t` be a number at run time without
- * being statically one (f64)? A dynamic value, a caught exception, what a
- * `() => void` function returned (thenables/void-mode.ts), or a
+ * being statically one (f64)? A dynamic value, a caught exception, or a
  * union with a number arm (`number | undefined`, an optional `n?: number`,
  * `number | string`, a numeric enum mixed with strings): the ARGUMENT of
  * `new Array(x)` is then the length or the one element by its run-time
@@ -152,7 +151,6 @@ export function mayHoldNumber(L: Lowerer, t: IrType, seen: Set<string> = new Set
     case "dyn":
     case "jsval":
     case "caught":
-    case "voidResult":
       return true;
     case "union": {
       if (seen.has(t.unionId)) return false;
