@@ -54,7 +54,7 @@ export const assertDynPart = {
         this.openIfResult(I32);
         code.localGet(aLocal);
         code.localGet(bLocal);
-        code.call(this.dyn.deepEqDyn());
+        code.call(this.compareDynHelper());
         code.else_();
         code.localGet(aLocal);
         code.localGet(bLocal);
@@ -214,7 +214,7 @@ export const assertDynPart = {
         code.localGet(entryLocal);
         code.structGet(entryT, ENTRY_VALUE); this.dyn.guardCell(code);
         code.localGet(bvLocal);
-        code.call(this.dyn.deepEqDyn());
+        code.call(this.compareDynHelper());
         code.i32Eqz();
         this.openIf();
         code.i32Const(0);

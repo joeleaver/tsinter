@@ -19,7 +19,8 @@ import {
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { reachesAccessor, reportingAssertHelper, retryingCompareHelper } from "./getter-runs.js";
+import { owningCompareHelper } from "./compare-owner.js";
+import { reachesAccessor, reportingAssertHelper } from "./getter-runs.js";
 import { requireStatementPosition, lowerMessageArg } from "./common.js";
 import { unitEffects } from "../unit-values.js";
 
@@ -293,7 +294,7 @@ export function lowerAssertEqual(
   const helper = deepEqHelper(L, a.type, loc);
   if (reachesAccessor(L, a.type)) {
     // Node runs getters for a failure's message too (GH #884).
-    const report = reportingAssertHelper(L, a.type, retryingCompareHelper(L, a.type, helper, loc), negated, hasMsg.kind === "boolLit" && hasMsg.value, loc);
+    const report = reportingAssertHelper(L, a.type, owningCompareHelper(L, a.type, helper, loc), negated, hasMsg.kind === "boolLit" && hasMsg.value, loc);
     return { kind: "call", callee: report, args: [a, b, msg], type: VOID, loc };
   }
   const verdict: IrExpr = { kind: "call", callee: helper, args: [a, b], type: BOOL, loc };

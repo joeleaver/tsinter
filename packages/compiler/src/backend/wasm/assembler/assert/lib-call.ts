@@ -344,8 +344,9 @@ export const assertLibCallPart = {
       // (a, b) -> F64 (3-way verdict) / () -> void. deepStrictEqual's
       // cycle-safe memo (deepEqHelper's own wrapper, lower-assert-deep.ts) —
       // Neither throws itself (not in the may-throw seed set). A getter
-      // read mid-compare can, past the open frames' deqLeave;
-      // assert.compareThrew empties the memo then (assert/getter-runs.ts).
+      // read mid-compare can, past the open frames' deqLeave: such a
+      // comparison owns its memo (compare-owner.ts), and its owner puts
+      // the previous one back.
       // Modeled on inspb/circular.ts's circCheck/seenPush eqref-stack
       // machinery, doubled into a two-column stack (%w.assert.deqEnter/
       // deqLeave below): concrete record/array/map struct refs are
@@ -369,8 +370,30 @@ export const assertLibCallPart = {
         code.call(this.pathLeaveHelper());
         return true;
       }
-      case "assert.compareThrew": {
-        code.call(this.compareThrewHelper());
+      case "assert.pathOpen": {
+        code.call(this.pathOpenHelper());
+        return true;
+      }
+      case "assert.pathClose": {
+        this.walkExpr(e.args[0]!);
+        code.call(this.pathCloseHelper());
+        return true;
+      }
+      case "assert.compareOpen": {
+        this.walkExpr(e.args[0]!);
+        code.call(this.compareOpenHelper());
+        return true;
+      }
+      case "assert.compareOverflowed": {
+        code.globalGet(this.compareI32Global("overflowed"));
+        return true;
+      }
+      case "assert.compareRetry": {
+        code.call(this.compareRetryHelper());
+        return true;
+      }
+      case "assert.compareClose": {
+        code.call(this.compareCloseHelper());
         return true;
       }
       case "assert.deqLeave": {

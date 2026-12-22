@@ -149,112 +149,6 @@ export const assertDeepEqualMemoPart = {
     return idx;
   },
 
-  pathLenGlobal(): number {
-    this.pathLenG ??= this.mb.addGlobal(I32, true, (w) => {
-      w.u8(0x41);
-      w.sleb(0);
-    });
-    return this.pathLenG;
-  },
-
-  /** %w.assert.pathEnter(v) → i32: 0 when `v` is on the getter walk's path,
-   * else push it and answer 1. A stack of its own: a getter the walk runs
-   * may inspect or compare, which resets those walkers' stacks. */
-  pathEnterHelper(): number {
-    if (this.pathEnterFunc !== null) return this.pathEnterFunc;
-    const arrT = this.deqArrType();
-    const path = this.deqSideGlobal("pathG");
-    const len = this.pathLenGlobal();
-    const grow = this.growDeqSide("growPathFunc", path);
-    const idx = this.mb.declareFunc(this.mb.funcType([EQ_REF], [I32]), "%w.assert.pathEnter");
-    this.pathEnterFunc = idx;
-    const c = new Code();
-    const V = 0;
-    const I = 1;
-    c.block();
-    c.loop();
-    c.localGet(I);
-    c.globalGet(len);
-    c.i32GeS();
-    c.brIf(1);
-    c.globalGet(path);
-    c.localGet(I);
-    c.arrayGet(arrT);
-    c.localGet(V);
-    c.refEq();
-    c.ifVoid();
-    c.i32Const(0);
-    c.return_();
-    c.end();
-    c.localGet(I);
-    c.i32Const(1);
-    c.i32Add();
-    c.localSet(I);
-    c.br(0);
-    c.end();
-    c.end();
-    c.globalGet(len);
-    c.i32Const(1);
-    c.i32Add();
-    c.globalGet(len);
-    c.call(grow);
-    c.globalGet(path);
-    c.globalGet(len);
-    c.localGet(V);
-    c.arraySet(arrT);
-    c.globalGet(len);
-    c.i32Const(1);
-    c.i32Add();
-    c.globalSet(len);
-    c.i32Const(1);
-    this.mb.setBody(idx, [I32], c.bytes());
-    return idx;
-  },
-
-  /** %w.assert.pathLeave() */
-  pathLeaveHelper(): number {
-    if (this.pathLeaveFunc !== null) return this.pathLeaveFunc;
-    const len = this.pathLenGlobal();
-    const idx = this.mb.declareFunc(this.mb.funcType([], []), "%w.assert.pathLeave");
-    this.pathLeaveFunc = idx;
-    const c = new Code();
-    c.globalGet(len);
-    c.i32Const(1);
-    c.i32Sub();
-    c.globalSet(len);
-    this.mb.setBody(idx, [], c.bytes());
-    return idx;
-  },
-
-  /** %w.assert.compareThrew() → i32: a comparison unwound past its
-   * deqLeave calls, so empty the memo; 1 the first time, 0 after. */
-  compareThrewHelper(): number {
-    if (this.compareThrewFunc !== null) return this.compareThrewFunc;
-    const thrown = this.mb.addGlobal(I32, true, (w) => {
-      w.u8(0x41);
-      w.sleb(0);
-    });
-    const zeroed = [this.deqDepthGlobal(), this.deqDeepGlobal(), this.deqSetActiveGlobal(), this.deqLenGlobal()];
-    const mids = [this.deqScalarGlobal("deqMidAG"), this.deqScalarGlobal("deqMidBG")];
-    const idx = this.mb.declareFunc(this.mb.funcType([], [I32]), "%w.assert.compareThrew");
-    this.compareThrewFunc = idx;
-    const c = new Code();
-    for (const g of zeroed) {
-      c.i32Const(0);
-      c.globalSet(g);
-    }
-    for (const g of mids) {
-      c.refNull(EQ_HEAP);
-      c.globalSet(g);
-    }
-    c.globalGet(thrown);
-    c.i32Eqz();
-    c.i32Const(1);
-    c.globalSet(thrown);
-    this.mb.setBody(idx, [], c.bytes());
-    return idx;
-  },
-
   /** %w.assert.deqPushPair(a, b) → void — append (a,b) as a new row of
    * the promoted set's two-column storage (Set.add(a); Set.add(b), one
    * push). Shared by deqEnter's promotion seeding (called twice, for
@@ -324,6 +218,8 @@ export const assertDeepEqualMemoPart = {
     const I = 2;
     const APRESENT = 3;
     const BPRESENT = 4;
+
+    if (this.comparesOwned) this.unguardedEnter(c, A, B, I, APRESENT);
 
     // depth 1 (Node: memos === undefined) — record the top pair, WALK
     // unconditionally.
@@ -470,15 +366,8 @@ export const assertDeepEqualMemoPart = {
 
   /** %w.assert.deqLeave() → void — scr_assert_deq_leave ported.
    * Classifies its own cleanup by the PRE-decrement depth value alone:
-   * 1 -> the outermost frame closed, full reset (kept as belt-and-
-   * braces hygiene for the NEXT top-level comparison — the "no stale
-   * state survives a THROWN comparison" property this is pinned
-   * against already holds independently of this reset: the wrapper's
-   * own walk always returns its boolean and unwinds through deqLeave
-   * BEFORE the assert libCall ever raises, so depth is already back to
-   * 0 by the time anything throws; this reset is the only code that
-   * ever clears the top pair at all, so it stays, it just isn't what
-   * makes the pin pass); 2 -> the depth-2 frame closed (clear deep, and
+   * 1 -> the outermost frame closed, full reset, the only code that
+   * clears the top pair; 2 -> the depth-2 frame closed (clear deep, and
    * if the set was
    * promoted during its walk, pop the mid seed back off); ≥3 -> an
    * ordinary set-rule frame closed, pop one entry. A later sibling that
@@ -486,7 +375,10 @@ export const assertDeepEqualMemoPart = {
    * already permanently true from an earlier promotion) still takes
    * the depth-2 branch here, but setActive being true makes its
    * "conditional pop" unconditional — the same single pop the ordinary
-   * branch would have done; see the memo doc comment above. */
+   * branch would have done; see the memo doc comment above.
+   * A getter read mid-walk can throw past the open frames' calls of this.
+   * Only a type that reaches an accessor runs one, and its comparisons own
+   * their memo: compare-owner.ts puts the previous one back. */
   deqLeaveHelper(): number {
     if (this.deqLeaveFunc !== null) return this.deqLeaveFunc;
     const lenGlobal = this.deqLenGlobal();
@@ -501,6 +393,7 @@ export const assertDeepEqualMemoPart = {
     this.deqLeaveFunc = idx;
     const c = new Code();
     const D = 0;
+    if (this.comparesOwned) this.unguardedLeave(c);
     c.globalGet(depthG);
     c.localSet(D);
     c.localGet(D);
@@ -578,10 +471,6 @@ declare module "../../emitter.js" {
     deqSetActiveGlobal: (typeof assertDeepEqualMemoPart)["deqSetActiveGlobal"];
     deqDepthGlobal: (typeof assertDeepEqualMemoPart)["deqDepthGlobal"];
     growDeqSide: (typeof assertDeepEqualMemoPart)["growDeqSide"];
-    pathLenGlobal: (typeof assertDeepEqualMemoPart)["pathLenGlobal"];
-    pathEnterHelper: (typeof assertDeepEqualMemoPart)["pathEnterHelper"];
-    pathLeaveHelper: (typeof assertDeepEqualMemoPart)["pathLeaveHelper"];
-    compareThrewHelper: (typeof assertDeepEqualMemoPart)["compareThrewHelper"];
     pushDeqPairHelper: (typeof assertDeepEqualMemoPart)["pushDeqPairHelper"];
     deqEnterHelper: (typeof assertDeepEqualMemoPart)["deqEnterHelper"];
     deqLeaveHelper: (typeof assertDeepEqualMemoPart)["deqLeaveHelper"];

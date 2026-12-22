@@ -49,6 +49,7 @@ import { assertShapeEndPart } from "../src/backend/wasm/assembler/assert/shape-e
 import { assertIfErrorPart } from "../src/backend/wasm/assembler/assert/if-error.js";
 import { assertDynPart } from "../src/backend/wasm/assembler/assert/dyn.js";
 import { assertRegexPart } from "../src/backend/wasm/assembler/assert/regex.js";
+import { assertCompareOwnerPart } from "../src/backend/wasm/assembler/assert/compare-owner.js";
 import { assertDeepEqualMemoPart } from "../src/backend/wasm/assembler/assert/deep-equal-memo.js";
 import { libcallTailPart } from "../src/backend/wasm/assembler/libcall-node/tail.js";
 import { libcallBufferPart } from "../src/backend/wasm/assembler/libcall-node/buffer.js";
@@ -243,6 +244,7 @@ describe("the Assembler's parts", () => {
     ["assertDynPart", assertDynPart],
     ["assertRegexPart", assertRegexPart],
     ["assertDeepEqualMemoPart", assertDeepEqualMemoPart],
+    ["assertCompareOwnerPart", assertCompareOwnerPart],
     ["libcallTailPart", libcallTailPart],
     ["libcallBufferPart", libcallBufferPart],
     ["libcallQuerystringPart", libcallQuerystringPart],

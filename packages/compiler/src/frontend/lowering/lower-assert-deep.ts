@@ -5,7 +5,9 @@
  * surface; assert/equal.ts calls in here. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { comparisonFieldOrder, reachesAccessor, retryingCompareHelper } from "./assert/getter-runs.js";
+import { owningCompareHelper } from "./assert/compare-owner.js";
+import { reachesAccessor } from "./assert/getter-runs.js";
+import { memberRead } from "./assert/member-order.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
 import { holeFenceStmt } from "./exprs/holes.js";
@@ -193,7 +195,15 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           body.push(bailIf(neq(pa, pb)));
         }
       }
-      for (const f of comparisonFieldOrder(L, shape)) {
+      // Stored (sorted) order. Node reads in `expected`'s key order, which
+      // shows where a read can run a getter: assert/member-order.ts puts the
+      // reads in it once the whole program shows what it is.
+      const ordered = shape.tuple !== true && reachesAccessor(L, t);
+      const read = (f: { name: string }, stmts: IrStmt[]): void => {
+        if (ordered) body.push(memberRead(L, accessorSlotProp(f.name)?.prop ?? f.name, stmts, loc));
+        else body.push(...stmts);
+      };
+      for (const f of shape.fields) {
         if (isUnitType(f.type)) continue; // a unit field is equal by type
         // Accessor slots hold closures, not values. A dual member's data
         // field read (below) already dispatches to its getter (dual-pass.ts),
@@ -205,11 +215,11 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           if (slot.kind === "set" || shape.fields.some((d) => d.name === slot.prop) || f.type.kind !== "func") continue;
           const call = (o: IrExpr): IrExpr => ({ kind: "callValue", callee: get(o, f.name, f.type), args: [], type: (f.type as IrType & { kind: "func" }).ret, loc });
           // A getter of nothing but undefined or null is still read.
-          if (isUnitType(f.type.ret)) body.push({ kind: "exprStmt", expr: call(a()), loc }, { kind: "exprStmt", expr: call(b()), loc });
-          else body.push(bailIf(not(deq(f.type.ret, call(a()), call(b())))));
+          if (isUnitType(f.type.ret)) read(f, [{ kind: "exprStmt", expr: call(a()), loc }, { kind: "exprStmt", expr: call(b()), loc }]);
+          else read(f, [bailIf(not(deq(f.type.ret, call(a()), call(b()))))]);
           continue;
         }
-        body.push(bailIf(not(deq(f.type, get(a(), f.name, f.type), get(b(), f.name, f.type)))));
+        read(f, [bailIf(not(deq(f.type, get(a(), f.name, f.type), get(b(), f.name, f.type))))]);
       }
       body.push(ret(boolLit(true)));
       break;
@@ -420,6 +430,6 @@ export function lowerIsDeepStrictEqualCall(L: Lowerer, expr: ts.CallExpression, 
     : deepUnsupportedReason(L, a.type, new Set());
   if (unsupported !== null) L.noLowering(`util.isDeepStrictEqual of '${L.fmt(a.type)}' values`, expr, unsupported);
   const helper = deepEqHelper(L, a.type, loc);
-  const callee = reachesAccessor(L, a.type) ? retryingCompareHelper(L, a.type, helper, loc) : helper;
+  const callee = reachesAccessor(L, a.type) ? owningCompareHelper(L, a.type, helper, loc) : helper;
   return { kind: "call", callee, args: [a, b], type: BOOL, loc };
 }

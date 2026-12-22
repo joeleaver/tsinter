@@ -16,6 +16,16 @@ const ONE = `interface T { a: number; u: number }
 const make = (tag: string, a: number): T => ({ a, get u(): number { log.push(tag); return 2; } });
 const g = make("g", 1), h = make("h", 9), j = make("j", 1);
 `;
+/** Values that hold themselves, and a getter that can throw. */
+const CYCLES = `import { isDeepStrictEqual } from "node:util";
+interface N { n: N | null; x: number }
+const ring = (): N => { const o: N = { n: null, x: 1 }; o.n = o; return o; };
+interface M { k: M | null; g: number }
+const loop = (get: () => number): M => { const o: M = { k: null, get g(): number { return get(); } }; o.k = o; return o; };
+interface B { t: number; w: number }
+const bad: B = { get t(): number { log.push("t"); throw new Error("boom"); }, w: 1 };
+const fine: B = { t: 1, w: 1 };
+`;
 const row = (id: string, src: string): Row => ({ id, nodeTypes: true, src: PRELUDE + src });
 
 const ROWS: Row[] = [
@@ -80,6 +90,58 @@ run("chain", () => assert.deepStrictEqual(chain(0), chain(1)));`),
   row("AG-8 NaN and -0 inside one object stay equal to themselves", `const o = { n: NaN, z: -0, get g(): number { log.push("g"); return NaN; } };
 run("same", () => assert.deepStrictEqual(o, o));
 run("not", () => assert.notDeepStrictEqual(o, o));`),
+  row("AG-9 a comparison that throws inside a getter leaves the one around it its cycle memo", CYCLES + `const noisy = loop(() => { try { isDeepStrictEqual(bad, fine); } catch (e) { log.push("c"); } return 1; });
+const a = loop(() => 1), b = loop(() => 1), c = loop(() => 1);
+run("outer", () => console.log(isDeepStrictEqual(noisy, a)));
+run("later", () => console.log(isDeepStrictEqual(noisy, b), isDeepStrictEqual(c, a)));
+run("assert", () => { assert.deepStrictEqual(noisy, c); assert.deepStrictEqual(b, c); });`),
+  row("AG-10 members are read in the order the literals spell, not the type's or the sorted one", `interface T { u: number; a: number }
+const mk = (tag: string, a: number): T => ({ a, get u(): number { log.push(tag); return 2; } });
+run("differs first", () => assert.notDeepStrictEqual(mk("g", 1), mk("h", 9)));
+interface U { u: number; n: number }
+const both = (): U => ({ get u(): number { log.push("u"); return 1; }, get n(): number { log.push("n"); return 2; } });
+run("uunn", () => assert.deepStrictEqual(both(), both()));
+run("uunnunun", () => assert.notDeepStrictEqual(both(), both()));
+interface P { q: T; d: U }
+const outer = (tag: string): P => ({ q: mk(tag, 1), d: both() });
+run("nested", () => assert.deepStrictEqual(outer("g"), outer("h")));`),
+  row("AG-11 literals that spell different orders keep the stored order", `interface T { u: number; a: number }
+const mk = (tag: string, a: number): T => ({ a, get u(): number { log.push(tag); return 2; } });
+const other: T = { get u(): number { log.push("o"); return 2; }, a: 1 };
+run("differs first", () => assert.notDeepStrictEqual(mk("g", 1), mk("h", 9)));
+run("against the other", () => assert.deepStrictEqual(other, mk("h", 1)));`),
+  row("AG-12 a getter chain without an end stops at the member that differs", `import { isDeepStrictEqual } from "node:util";
+interface O { o: O | null; d: number }
+const chain = (d: number): O => ({ d, get o(): O | null { return chain(d + 1); } });
+console.log(isDeepStrictEqual(chain(0), chain(1)));
+run("fails", () => assert.deepStrictEqual(chain(0), chain(1)));`),
+  row("AG-13 equal cycles use up the one retry", CYCLES + `run("cycle", () => console.log(isDeepStrictEqual(ring(), ring())));
+run("thrown", () => console.log(isDeepStrictEqual(bad, fine)));
+run("again", () => assert.deepStrictEqual(bad, fine));`),
+  row("AG-14 so do dynamic ones, and unequal finite ones don't", CYCLES + `run("finite", () => console.log(isDeepStrictEqual(ring(), { n: { n: null, x: 1 }, x: 1 } as N)));
+const u: any = { a: 1 }; u.self = u;
+const v: any = { a: 1 }; v.self = v;
+run("dynamic", () => assert.deepStrictEqual(u, v));
+run("thrown", () => assert.deepStrictEqual(bad, fine));`),
+  row("AG-15 without a cycle before it, the first comparison to throw is retried", CYCLES + `run("finite", () => console.log(isDeepStrictEqual(ring(), { n: { n: null, x: 1 }, x: 1 } as N)));
+run("thrown", () => assert.deepStrictEqual(bad, fine));
+run("again", () => assert.deepStrictEqual(bad, fine));`),
+  row("AG-16 a comparison whose retry throws too leaves nothing to the next ones", CYCLES + `let boom = true;
+const p = loop(() => { if (boom) throw new Error("b"); return 1; }), q = loop(() => 1), r = loop(() => 1);
+for (let i = 0; i < 3; i++) run("throws", () => assert.deepStrictEqual(p, q));
+boom = false;
+run("clean", () => { assert.deepStrictEqual(p, r); assert.deepStrictEqual(p, q); assert.deepStrictEqual(r, q); });`),
+  row("AG-17 an assertion failing inside a getter inspects an open value again", `interface N { n: N | null; d: number; x: number }
+let inner = false;
+const other: N = { n: null, d: 5, x: 1 };
+const o: N = { n: null, d: 1, get x(): number {
+  log.push(inner ? "xi" : "xo");
+  if (!inner) { inner = true; try { assert.deepStrictEqual(o, other); } catch (e) { log.push("caught"); } inner = false; }
+  return 1;
+} };
+run("nested", () => assert.deepStrictEqual(o, { n: null, d: 2, x: 1 } as N));`),
+  row("AG-18 comparing small cycles far down the stack needs little of it", CYCLES + `const down = (n: number, f: () => boolean): boolean => n === 0 ? f() : !down(n - 1, f);
+console.log(down(4000, () => isDeepStrictEqual(loop(() => 1), loop(() => 1))));`),
 ];
 
 describeRows("assert deep equality: getter runs (GH #884)", ROWS);

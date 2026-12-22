@@ -4,7 +4,7 @@
  * after the state bases' fields (assembler/fields/) and its own are
  * defined; the statements run in the order they always did, each `this`
  * written `asm`. */
-import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
+import { ITER_PROBE, type IrType, moduleOwnsComparisons, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
 import {
   IMPORT_CHDIR,
@@ -105,7 +105,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
-  "procStreamModule", "bigModule", "symModule", "reservedKeysLive", "closeOverride", "httpModule",
+  "procStreamModule", "bigModule", "symModule", "comparesOwned", "reservedKeysLive", "closeOverride", "httpModule",
   "fetchModule", "fetchEvents", "fetchBlocked", "eventModule", "pipeModule", "evPollFunc",
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
@@ -328,6 +328,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
   asm.procStreamModule = procStreamReachable(mod);
   asm.bigModule = moduleUsesBigint(asIrModule(mod));
   asm.symModule = moduleUsesSymbol(asIrModule(mod));
+  asm.comparesOwned = moduleOwnsComparisons(asIrModule(mod));
   asm.reservedKeysLive = asm.symModule || irHasReservedKeyLit(mod);
   asm.closeOverride = closeOverrideReachable(mod);
   asm.httpModule = httpModuleReachable(mod);

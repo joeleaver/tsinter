@@ -42,8 +42,10 @@ export class AssemblerHelperState extends AssemblerPromiseState {
    *     depth, apply the 3-way SET rule: both present -> EQUAL, exactly
    *     one -> UNEQUAL, neither -> push both and WALK.
    * detectCycles's stack-overflow gate (fresh Node runs NO memo at all
-   * until a real overflow) is NOT ported — S056, Joe's option A: this
-   * memo runs on every comparison, deterministically.
+   * until a real overflow) is ported only for a program that compares a
+   * type with getters, which can tell how often it was walked
+   * (assert/compare-owner.ts); elsewhere S056, Joe's option A: this memo
+   * runs on every comparison, deterministically.
    * State: a `depth` counter (counts open WALK frames only — a frame
    * opens exactly when a call returns WALK and its matching deqLeave
    * fires when that frame's own walk returns); the top pair (a,b) and
@@ -83,10 +85,21 @@ export class AssemblerHelperState extends AssemblerPromiseState {
   deqDepthG: number | null = null;
   pathG: number | null = null;
   pathLenG: number | null = null;
+  pathBaseG: number | null = null;
   growPathFunc: number | null = null;
   pathEnterFunc: number | null = null;
   pathLeaveFunc: number | null = null;
-  compareThrewFunc: number | null = null;
+  pathOpenFunc: number | null = null;
+  pathCloseFunc: number | null = null;
+  /* What an owned comparison adds (assert/compare-owner.ts). */
+  readonly comparesOwned!: boolean;
+  readonly compareGlobals = new Map<string, number>();
+  compareFrameT: number | null = null;
+  compareFrameG: number | null = null;
+  compareOpenFunc: number | null = null;
+  compareRetryFunc: number | null = null;
+  compareCloseFunc: number | null = null;
+  compareDynFunc: number | null = null;
   growDeqAFunc: number | null = null;
   growDeqBFunc: number | null = null;
   pushDeqPairFunc: number | null = null;

@@ -53,6 +53,13 @@ export function moduleUsesBigint(mod: IrModule): boolean {
   return found;
 }
 
+/** True when the module deep-compares a type that reaches a get accessor
+ * (frontend assert/getter-runs.ts names the helper): every comparison then
+ * owns its cycle memo (backend compare-owner.ts). */
+export function moduleOwnsComparisons(mod: IrModule): boolean {
+  return mod.functions.some((f) => f.name.startsWith("%assert.compare."));
+}
+
 /** True when any IR node in a function body carries the checked-dynamic
  * type — whether a dyn value can exist at all (board #195: a caught
  * value's ToString can throw only then; backend/shared/may-throw.ts). */

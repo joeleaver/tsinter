@@ -42,7 +42,7 @@ export * from "./nodes/expr.js";
 export * from "./nodes/island.js";
 // isUndefinedArmedUnion, isJsonSafeType, DYN_HANDLE_KINDS, canConvertToDyn, canDynCheckTo, canBoxFuncIntoDyn, canAdaptDynFuncTo
 export * from "./nodes/dyn.js";
-// moduleUsesSymbol, moduleUsesBigint, moduleHasDynValues, moduleHasJsvalValues
+// moduleUsesSymbol, moduleUsesBigint, moduleOwnsComparisons, moduleHasDynValues, moduleHasJsvalValues
 export * from "./nodes/module-scans.js";
 // MAY_THROW_LIB_FNS
 export * from "./nodes/lib-may-throw.js";

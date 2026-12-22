@@ -17,7 +17,7 @@ import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { lowerDeclaredSpreadMerge } from "./declared-spread-merge.js";
 import { jsLiteralBuildsDynamic, lowerDynObjectLiteral } from "./dyn-object-literal.js";
-import { literalComputedKey } from "./object-literal-keys.js";
+import { literalComputedKey, spelledKeys } from "./object-literal-keys.js";
 import { isIteratorLiteralMember, lowerIteratorLiteralMember } from "./object-literal-iterator.js";
 import { conditionalSpreadOf, rejectThisInObjectAccessor } from "./object-literal-members.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
@@ -365,6 +365,6 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
     }
     const spreads = expr.properties.some((p) => ts.isSpreadAssignment(p));
     const written: IrExpr = { kind: "recordLit", fields, ...(spreads ? { spreadKeys: spreadLiteralKeyOrder(L, expr) } : {}), type, loc };
-    L.writtenRecords.add(written);
+    L.writtenRecords.set(written, spelledKeys(L, expr));
     return written;
   }

@@ -6,10 +6,11 @@
  * here is the header only (SEMANTICS.md S054), so the runs are all that
  * is carried over. Types that reach no accessor are left untouched. */
 import {
-  BOOL, CAUGHT, F64, VOID, accessorSlotProp, isUnitType, shapeHasAccessorSlots, typeKey,
-  type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
+  BOOL, F64, VOID, accessorSlotProp, isUnitType, shapeHasAccessorSlots, typeKey,
+  type IrExpr, type IrStmt, type IrType, type SrcLoc,
 } from "../../../ir/nodes.js";
 import { accessorMemberOrder } from "../accessor-members.js";
+import { memberRead } from "./member-order.js";
 import { typeReachesItself } from "../inspect/render-expr.js";
 import type { Lowerer } from "../lowerer.js";
 
@@ -33,6 +34,15 @@ function constituents(L: Lowerer, t: IrType): IrType[] {
   }
 }
 
+/** Whether a value of type `t` can hold a value of its own type, at any
+ * depth: its comparison uses the cycle memo, its inspection the path. */
+export function reachesCycle(L: Lowerer, t: IrType, seen = new Set<string>()): boolean {
+  const key = typeKey(t);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  return typeReachesItself(L, t) || constituents(L, t).some((c) => reachesCycle(L, c, seen));
+}
+
 /** Whether a value of type `t` can hold a get accessor at any depth. */
 export function reachesAccessor(L: Lowerer, t: IrType, seen = new Set<string>()): boolean {
   const key = typeKey(t);
@@ -40,33 +50,6 @@ export function reachesAccessor(L: Lowerer, t: IrType, seen = new Set<string>())
   seen.add(key);
   if (t.kind === "record" && L.shapes.get(t.shapeId)?.fields.some((f) => accessorSlotProp(f.name)?.kind === "get")) return true;
   return constituents(L, t).some((c) => reachesAccessor(L, c, seen));
-}
-
-/** The order the comparison reads a shape's fields in. Node reads in own
- * key order, which this compiler takes to be member order (S041). The
- * fields' stored (sorted) order is kept when the two would run getters in a
- * different relative order, so a comparison that passes logs as before. */
-export function comparisonFieldOrder(L: Lowerer, shape: IrRecordShape): IrRecordShape["fields"] {
-  if (!shapeHasAccessorSlots(shape)) return shape.fields;
-  const order = accessorMemberOrder(shape);
-  const prop = (name: string): string => accessorSlotProp(name)?.prop ?? name;
-  const rank = (name: string): number => {
-    const i = order.indexOf(prop(name));
-    return i < 0 ? order.length : i;
-  };
-  const sorted = [...shape.fields].sort((a, b) => rank(a.name) - rank(b.name));
-  // The members whose read can run a getter, in the order each list reads them.
-  const effectful = (fields: IrRecordShape["fields"]): string =>
-    fields
-      .filter((f) => {
-        const slot = accessorSlotProp(f.name);
-        // A dual member is read through its data field, a pure accessor through its get slot.
-        if (slot !== null) return slot.kind === "get" && !shape.fields.some((d) => d.name === slot.prop);
-        return shape.fields.some((g) => g.name === `%get:${f.name}`) || reachesAccessor(L, f.type);
-      })
-      .map((f) => prop(f.name))
-      .join("\n");
-  return effectful(sorted) === effectful(shape.fields) ? sorted : shape.fields;
 }
 
 /** `%assert.getters.<n>(v, depth)`: runs the getters util.inspect runs
@@ -120,20 +103,22 @@ function inspectRunsHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       const guarded = (stmts: IrStmt[]): IrStmt => ({ kind: "tryCatch", tryBody: stmts, catchBody: [], catchLocalId: null, finallyBody: null, loc });
       const order = shapeHasAccessorSlots(shape) ? accessorMemberOrder(shape) : shape.declaredOrder ?? shape.fields.map((f) => f.name);
       for (const member of order) {
+        const reads: IrStmt[] = [];
         const dataT = byName.get(member);
         const getT = byName.get(`%get:${member}`);
         if (dataT === undefined) {
           if (getT?.kind !== "func") continue;
           const call: IrExpr = { kind: "callValue", callee: get(`%get:${member}`, getT), args: [], type: getT.ret, loc };
           const walk = child(getT.ret, call);
-          body.push(guarded(walk.length > 0 ? walk : [exprStmt(call)]));
+          reads.push(guarded(walk.length > 0 ? walk : [exprStmt(call)]));
         } else if (getT !== undefined) {
           // A dual member: its field read runs the getter the value holds.
           const walk = child(dataT, get(member, dataT));
-          body.push(guarded(walk.length > 0 ? walk : [exprStmt(get(member, dataT))]));
+          reads.push(guarded(walk.length > 0 ? walk : [exprStmt(get(member, dataT))]));
         } else {
-          body.push(...child(dataT, get(member, dataT)));
+          reads.push(...child(dataT, get(member, dataT)));
         }
+        if (reads.length > 0) body.push(memberRead(L, member, reads, loc));
       }
       break;
     }
@@ -201,49 +186,6 @@ function inspectRunsHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   return name;
 }
 
-/** `%assert.compare.<n>(a, b)`: the comparison, run again after the first
- * one in the process that throws (comparisons.js detectCycles: a catch
- * around the whole walk that retries once, then never guards again). */
-export function retryingCompareHelper(L: Lowerer, t: IrType, compare: string, loc: SrcLoc): string {
-  const key = `assert.compare:${typeKey(t)}`;
-  const existing = L.assertHelpers.get(key);
-  if (existing) return existing;
-  const name = `%assert.compare.${L.assertHelpers.size}`;
-  L.assertHelpers.set(key, name);
-
-  const params = [
-    { localId: "a.0", name: "a", type: t },
-    { localId: "b.0", name: "b", type: t },
-  ];
-  const run: IrStmt = {
-    kind: "return",
-    value: { kind: "call", callee: compare, args: params.map((p): IrExpr => ({ kind: "varRef", localId: p.localId, type: t, loc })), type: BOOL, loc },
-    loc,
-  };
-  L.liftedFns.push({
-    name,
-    params,
-    returnType: BOOL,
-    locals: [
-      ...params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: false })),
-      { id: "e.0", name: "e", type: CAUGHT, mutable: false },
-    ],
-    body: [{
-      kind: "tryCatch",
-      tryBody: [run],
-      catchBody: [
-        { kind: "if", cond: { kind: "libCall", fn: "assert.compareThrew", args: [], type: BOOL, loc }, then: [run], else_: null, loc },
-        { kind: "rethrow", localId: "e.0", loc },
-      ],
-      catchLocalId: "e.0",
-      finallyBody: null,
-      loc,
-    }],
-    loc,
-  });
-  return name;
-}
-
 /** `%assert.report.<n>(a, b, msg)`: the whole assertion for a type
  * that reaches an accessor. The message is evaluated by the caller before
  * anything is compared, as Node's arguments are; a failure then runs what
@@ -272,11 +214,24 @@ export function reportingAssertHelper(
     { localId: "m.0", name: "m", type: msgT },
   ];
   const inspected = negated ? (hasMsg ? [] : ["a.0"]) : ["a.0", "b.0"];
-  const runs: IrStmt[] = inspected.map((id) => ({
-    kind: "exprStmt",
-    expr: { kind: "call", callee: inspectRunsHelper(L, t, loc), args: [ref(id, t), { kind: "numLit", value: 0, type: F64, loc }], type: VOID, loc },
-    loc,
-  }));
+  const lib = (fn: "assert.pathOpen" | "assert.pathClose", args: IrExpr[], type: IrType): IrExpr => ({ kind: "libCall", fn, args, type, loc });
+  // Each operand is a util.inspect call of its own, with its own path. (No
+  // getter's throw leaves the walk, so the path always closes.)
+  const ownsPath = reachesCycle(L, t);
+  const runs: IrStmt[] = inspected.flatMap((id): IrStmt[] => {
+    const walk: IrStmt = {
+      kind: "exprStmt",
+      expr: { kind: "call", callee: inspectRunsHelper(L, t, loc), args: [ref(id, t), { kind: "numLit", value: 0, type: F64, loc }], type: VOID, loc },
+      loc,
+    };
+    if (!ownsPath) return [walk];
+    return [
+      { kind: "assign", localId: "p.0", value: lib("assert.pathOpen", [], F64), loc },
+      walk,
+      { kind: "exprStmt", expr: lib("assert.pathClose", [ref("p.0", F64)], VOID), loc },
+    ];
+  });
+  if (ownsPath && runs.length > 0) runs.unshift({ kind: "varDecl", localId: "p.0", init: { kind: "numLit", value: 0, type: F64, loc }, loc });
   const body: IrStmt[] = [
     { kind: "varDecl", localId: "v.0", init: { kind: "call", callee: compare, args: [ref("a.0", t), ref("b.0", t)], type: BOOL, loc }, loc },
     // It fails when the verdict equals `negated`.
@@ -292,6 +247,7 @@ export function reportingAssertHelper(
     locals: [
       ...params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: false })),
       { id: "v.0", name: "v", type: BOOL, mutable: false },
+      ...(ownsPath && runs.length > 0 ? [{ id: "p.0", name: "p", type: F64, mutable: true }] : []),
     ],
     body,
     loc,

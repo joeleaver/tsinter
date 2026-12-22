@@ -8,6 +8,8 @@ import { buildErrorViews } from "../class-error-views.js";
 import { finishConstructorNames } from "../class-views.js";
 import { type IrFunction, type IrModule, type IrType, F64 } from "../../../ir/nodes.js";
 import { islandViewPass } from "../island-views/pass.js";
+import { ownComparisons } from "../assert/compare-owner.js";
+import { settleMemberOrders } from "../assert/member-order.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
@@ -218,6 +220,14 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    // GH #884: deep comparisons that run getters, once every record literal
+    // and every comparison of the program is there.
+    {
+      const liftedBefore = this.liftedFns.length;
+      ownComparisons(this, functions);
+      functions.push(...this.liftedFns.slice(liftedBefore));
+      settleMemberOrders(this, functions);
+    }
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     normalizeUnitSeqs(functions);

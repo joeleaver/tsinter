@@ -109,7 +109,8 @@ export type IrLibFnAssertInspect =
    * process runs NO memo at all until one genuinely overflows, then
    * rebinds itself to always use the memo for the rest of the process.
    * That gate is NOT portable (S056: it fires on V8's real, unobservable
-   * stack limit) and is NOT ported here — Joe's ruling, option A: this
+   * stack limit) and is NOT ported here, except where getters show it
+   * (compareOpen below) — Joe's ruling, option A: this
    * memo runs on every comparison, deterministically, matching Node's
    * OWN post-overflow behavior exactly and diverging from a truly fresh
    * Node process on one narrow, unreachable-by-the-corpus shape (S056
@@ -117,12 +118,24 @@ export type IrLibFnAssertInspect =
   | "assert.deqEnter"
   | "assert.deqLeave"
   /* The getter walk's path stack (assert/getter-runs.ts): pathEnter(v) is
-   * false when v is already on the path, else pushes it; pathLeave pops. */
+   * false when v is already on the path, else pushes it; pathLeave pops.
+   * pathOpen starts an empty path for one inspection and answers what
+   * pathClose needs to go back to the one before it. */
   | "assert.pathEnter"
   | "assert.pathLeave"
-  /* A comparison threw: drops the cycle memo its open frames left, and is
-   * true only the first time (the one retry Node makes). */
-  | "assert.compareThrew"
+  | "assert.pathOpen"
+  | "assert.pathClose"
+  /* One comparison's ownership of the cycle memo (Node's `memos`, one per
+   * detectCycles call; wasm backend compare-owner.ts). compareOpen(first) sets
+   * the open comparison's memo aside, starts an empty one, and is true for a
+   * first walk while the process still has detectCycles' one retry: it runs
+   * without the memo, and compareOverflowed is true once it went as deep as
+   * Node's stack. compareRetry spends the retry and starts the memo empty.
+   * compareClose puts the memo set aside back, however the walk ended. */
+  | "assert.compareOpen"
+  | "assert.compareOverflowed"
+  | "assert.compareRetry"
+  | "assert.compareClose"
   | "assert.match"
   | "assert.throwsNone"
   | "assert.throwsMismatch"

@@ -154,6 +154,20 @@ import type { Lowerer } from "../lowerer.js";
   /** A property's field name: identifier/string-literal keys directly,
    * foldable computed keys through literalComputedKey (the syntax pass
    * fenced everything else). */
+  /** The own keys an object literal creates, in creation order, or null when
+   * its spelling doesn't say: a spread, a computed key, or a key V8 puts
+   * elsewhere (an array index) or makes no key of (`__proto__`). */
+  export function spelledKeys(L: Lowerer, expr: ts.ObjectLiteralExpression): string[] | null {
+    const keys = new Set<string>();
+    for (const prop of expr.properties) {
+      if (ts.isSpreadAssignment(prop) || ts.isComputedPropertyName(prop.name)) return null;
+      const key = propNameText(L, prop.name);
+      if (key === "__proto__" || /^\d+$/.test(key)) return null;
+      keys.add(key); // (a repeated key keeps its first place)
+    }
+    return [...keys];
+  }
+
   export function propNameText(L: Lowerer, name: ts.PropertyName): string {
     if (ts.isComputedPropertyName(name)) {
       const k = literalComputedKey(L, name);

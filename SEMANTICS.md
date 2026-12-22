@@ -5887,6 +5887,16 @@ always, deterministically, matching Node's own POST-overflow behavior
 exactly and diverging from a truly FRESH Node process on exactly the
 one narrow, terminating shape class above.
 
+**Amendment (GH #884, wasm and wasm-native): comparisons that run getters.** A getter shows how often
+Node walks its object, so in a program that deep-compares a type holding a get accessor, those comparisons
+follow `detectCycles` itself: no memo and one retry until the first comparison in the process throws, the memo
+and no retry after. Their answer on the crossed shapes above is therefore Node's own, before and after the
+switch. Every other comparison answers by the memo as before; in such a program it also spends the retry
+where Node's would overflow. An overflow is taken to have happened when a pair of values is open for the 8th
+time (equal cycles, which always overflow in Node) or 1500 pairs are open (`compare-owner.ts`). So getters
+that read a cycle's link after themselves run fewer times here than in the 1300 to 1800 rounds Node's stack
+allows, and the getters of a value nested about that deep can be run by a retry in one and not the other. Programs without such a comparison compile to the same bytes.
+
 **Provenance of the bug this entry supersedes:** before increment 23
 the memo on all three lanes answered EQUAL for ANY pair already being
 compared (a plain pair-memo), which wrongly made a 2-node ring compare
