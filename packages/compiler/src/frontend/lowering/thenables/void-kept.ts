@@ -29,7 +29,7 @@
  * value a promise adopts, or that is only compared with undefined, costs no
  * view. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, FN_PROTO_STUB, FORMLESS_FN, type IrExpr, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID, VOID_VALUE } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, FN_PROTO_STUB, FORMLESS_FN, type IrExpr, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
 import { opaqueView } from "../stmts/throw-value.js";
 import { unitEffects } from "../unit-values.js";
 import { asGiven, givenIntoDynamic, givenType } from "./given-value.js";

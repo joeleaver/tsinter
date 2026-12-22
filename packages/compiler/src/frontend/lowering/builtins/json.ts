@@ -76,7 +76,7 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
       // root (GH #102), where the engine arm answers the text.
       // A record carrying get/set accessors reads into a plain record first
       // (accessor-json.ts).
-      const value = accessorJsonValue(L, L.sharedDynamic ? asDynOperand(value0) : value0, loc);
+      let value = accessorJsonValue(L, L.sharedDynamic ? asDynOperand(value0) : value0, loc);
       // An ISLAND value (`JSON.stringify(err)` on a package handle — the
       // island error-inspection idiom): the ENGINE's own JSON.stringify
       // runs, so key order, nesting, toJSON, and getters match Node by
@@ -135,6 +135,9 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
       // holds on the WasmGC lanes (S119); every other arm stringifies as
       // the union without it does (unit N4 of
       // docs/design/narrowing-after-calls.md).
+      // What a `() => void` function gave is dynamic: a container of one
+      // stringifies as the dynamic value it is.
+      if (L.typeCtx.voidMode === true && value.type.kind !== "dyn" && !L.jsonSafe(value.type) && L.dynConvertible(value.type)) value = L.coerceToExpected(value, DYN);
       if (!L.jsonSafe(value.type)) {
         const viaUndef = stringifyUndefinedArmed(L, value, indent, loc);
         if (viaUndef !== null) return viaUndef;

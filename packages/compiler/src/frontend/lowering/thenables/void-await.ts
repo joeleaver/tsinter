@@ -6,10 +6,13 @@
  * member of the same kind of union: the kept value itself where a promise
  * adopts nothing of it, and undefined where one does (the value of an
  * adopted promise is not kept, GH #686). */
+import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, type IrExpr, type IrStmt, type IrType, typeKey, UNDEFINED_T, VOID_RESULT, VOID_VALUE } from "../../../ir/nodes.js";
+import { givenInto, takesGiven } from "./given-value.js";
 import { undefinedLit } from "./settle.js";
 import { asKept, keptUnlessAdopted, valueTag } from "./void-kept.js";
+import { adoptVoid } from "./void-narrow.js";
 
 /** `await operand`, a `void | T`, by `awaited`, which awaits a void call's
  * value (voidResult) and a member of the union without its arm. */
@@ -42,4 +45,22 @@ export function awaitVoidUnion(L: Lowerer, operand: IrExpr & { type: { kind: "un
     type: result,
     loc,
   };
+}
+
+/** The kept value `expr`, which the callback of a promise's `then`, `catch`
+ * or `finally` returns (at `node`) as a `void | PromiseLike<void>`, or null:
+ * another value, or another place. Only the promise ever sees it, so what it
+ * does not adopt needs no place (the value it fulfils with: #686). */
+export function handedToPromise(L: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr | null {
+  if (expr.type.kind !== "voidResult" || !takesGiven(L, expected)) return null;
+  let at = node;
+  while (ts.isParenthesizedExpression(at.parent) || ts.isConditionalExpression(at.parent) || ts.isBinaryExpression(at.parent)) at = at.parent;
+  if (ts.isReturnStatement(at.parent)) at = at.parent;
+  let fn: ts.Node = at.parent;
+  if (ts.isReturnStatement(at)) while (!ts.isFunctionLike(fn)) fn = fn.parent;
+  if (!(ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) || !(ts.isReturnStatement(at) || fn.body === at)) return null;
+  const call = fn.parent;
+  if (!ts.isCallExpression(call) || !call.arguments.some((a) => a === fn) || !ts.isPropertyAccessExpression(call.expression)) return null;
+  if (!["then", "catch", "finally"].includes(call.expression.name.text) || L.mapTypeOf(L.typeOf(call.expression.expression))?.kind !== "promise") return null;
+  return givenInto(L, adoptVoid(L, expr), expected);
 }

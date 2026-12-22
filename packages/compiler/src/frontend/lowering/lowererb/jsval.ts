@@ -3,6 +3,7 @@
  * closures and jsvalIn.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { valueOfArm } from "../thenables/void-kept.js";
 import * as ts from "../../ts7/adapter.js";
 import { classFuncBox, fencedValue, classViewOf, viewableClass } from "../class-views.js";
 import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
@@ -84,6 +85,8 @@ export const lwJsvalPart = {
     // Typed arrays and URLs marshal IN without joining the round-trip
     // (JSON) set: an engine typed-array copy / an engine URL from href.
     if (t.kind === "bytes" || t.kind === "url") return true;
+    // What a `() => void` function gave, as the value it is.
+    if (t.kind === "voidValue") return true;
     // Checked-dynamic values deep-copy in (scr_jsval_from_dyn — data
     // kinds; a boxed function/handle/promise throws at runtime).
     if (t.kind === "dyn") return true;
@@ -145,6 +148,7 @@ export const lwJsvalPart = {
     if (e.type.kind === "jsval") return e;
     const forwarded = liftForwarded(this, e, loc);
     if (forwarded !== null) return forwarded;
+    if (e.type.kind === "voidValue") return { kind: "jsMarshal", value: valueOfArm(this, e), type: JSVAL, loc };
     // A RegExp shares by reference: the island box of the SAME value
     // (identity and lastIndex shared, SEMANTICS.md S043's unit F1
     // amendment, as amended for shared RegExps).

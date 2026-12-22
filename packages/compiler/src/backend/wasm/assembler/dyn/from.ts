@@ -3,7 +3,7 @@
  * dynamic Buffer box.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrRecordShape, type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
+import { type IrRecordShape, type IrType, type SrcLoc, isUnitType, isVoidValueShape } from "../../../../ir/nodes.js";
 import { DK } from "../../dynb/layout.js";
 import { PROM_CONV } from "../../promisesb/fields.js";
 import { I32 } from "../../module.js";
@@ -142,6 +142,14 @@ export const dynFromPart = {
         const shape = this.recordShapes.get(t.shapeId);
         const info = this.recordInfo(t.shapeId, loc, false);
         if (shape === undefined || info === null) return false;
+        if (isVoidValueShape(shape)) {
+          // What a `() => void` function gave, already dynamic.
+          const slot = info.tuple ? undefined : info.fieldIndex.get("%value");
+          if (slot === undefined) return false;
+          c.localGet(0);
+          c.structGet(info.struct, slot);
+          return true;
+        }
         if (info.tuple) {
           // A tuple converts as the JSON ARRAY it is everywhere else.
           const a = this.wlocal(w, dyn.arrRef());

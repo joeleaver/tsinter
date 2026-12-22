@@ -451,7 +451,7 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       // absent-field idiom — and `{ p: undefined }` spellings): the
       // unit-only union. The runtime value is the interned unit, JSON
       // omits the undefined arm exactly like an omitted optional.
-      if (pt?.kind === "void" && (ctx.voidMode === true || isUnitOnlyTsType(fieldTs))) pt = unitSlotType(ctx, fieldTs, { field: p.name });
+      if (pt?.kind === "void" && (ctx.voidMode === true || isUnitOnlyTsType(fieldTs))) pt = isAbsentMember(p, fieldTs) ? unitOnlyUnion(ctx.unions) : unitSlotType(ctx, fieldTs, { field: p.name });
       // dyn FIELDS map now (`{ v: unknown }`, `[string, unknown]` tuples):
       // the slot carries a dyn value exactly like an `unknown`-valued
       // overflow entry — same RC adapters, same dynFrom conversion on the
@@ -513,3 +513,8 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     };
   }
 }
+
+/** An optional member that can only be missing (`b?: undefined`, which
+ * TypeScript adds to a literal widened with its siblings): it holds nothing. */
+const isAbsentMember = (p: ts.Symbol, own: ts.Type): boolean =>
+  (p.flags & ts.SymbolFlags.Optional) !== 0 && (own.isUnionType() ? own.getTypes() : [own]).every((t) => (t.flags & ts.TypeFlags.Undefined) !== 0);

@@ -306,6 +306,13 @@ export function canConvertToDyn(
   return false;
 }
 
+/** Whether `shape` is the record a `() => void` function's kept value is in
+ * (frontend/lowering/thenables/void-kept.ts): it crosses into dynamic code
+ * as its `%value`, the dynamic value itself. */
+export function isVoidValueShape(shape: IrRecordShape): boolean {
+  return shape.fields.length === 3 && ["%given", "%kind", "%value"].every((name) => shape.fields.some((f) => f.name === name));
+}
+
 /** The bytes-bearing extension of the dynFrom domain: JSON-safe scalars
  * plus bytes<u8> anywhere, recursing through records (fields + index
  * value), arrays, and unit-armed unions — exactly the sc_td_* walker's
@@ -328,6 +335,8 @@ function canBoxBytesComposite(
     case "nullT":
     // A BigInt boxes as the dynamic world's BIGINT kind (WasmGC lanes).
     case "bigint":
+    // What a `() => void` function gave crosses as the value it is.
+    case "voidValue":
       return true;
     case "bytes":
       return t.elem === "u8" || oneWorld;
@@ -336,6 +345,7 @@ function canBoxBytesComposite(
     case "record": {
       const shape = getRecord(t.shapeId);
       if (!shape || isNodeClassShape(shape)) return false;
+      if (isVoidValueShape(shape)) return true;
       // Recursive shapes answer coinductively, like isJsonSafeType.
       if (visiting.has(t.shapeId)) return true;
       visiting.add(t.shapeId);

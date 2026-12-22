@@ -55,11 +55,14 @@ import { ownResult } from "../island-views/forwarded.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 import { adoptVoid } from "../thenables/void-narrow.js";
+import { handedToPromise } from "../thenables/void-await.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
     const asserted = intoNullSlot(this, expr, expected, (value) => this.coerceInto(node, value, expected));
     if (asserted !== null) return asserted;
+    const handed = handedToPromise(this, node, expr, expected);
+    if (handed !== null) return handed;
     // A match result or matchAll's iterator shared with dynamic code
     // (GH #656, regex/match-crossing.ts): a printed one does not count.
     let e = (expected.kind === "jsval" || expected.kind === "dyn") && ts.isExpression(node)

@@ -12,8 +12,8 @@
  * registries before those passes, and to the module's class, record and
  * union tables as the module assembles (a class's method types). */
 import type { Lowerer } from "../lowerer.js";
-import type { IrType } from "../../../ir/nodes.js";
-import { keptType, valueRecordType } from "./void-kept.js";
+import { type IrType, typeKey } from "../../../ir/nodes.js";
+import { isValueArm, keptType, noteValueRead, valueRecordType } from "./void-kept.js";
 
 /** Rewrites every voidResult type reachable from `roots` (plain IR data:
  * no cycles) to the kept type, in place. */
@@ -35,6 +35,11 @@ export function eraseVoidResults(L: Lowerer, roots: readonly unknown[]): void {
       return;
     }
     const rec = node as Record<string, unknown>;
+    // (A container crossing into dynamic code: the value is read there.)
+    if (rec["kind"] === "dynFrom" || rec["kind"] === "jsMarshal") {
+      const crossing = (rec["value"] as { type?: IrType } | undefined)?.type;
+      if (crossing !== undefined && holdsValue(L, crossing, new Set())) noteValueRead(L);
+    }
     for (const key of Object.keys(rec)) {
       if (key === "loc") continue;
       if (isVoidResult(rec[key])) rec[key] = kept;
@@ -43,4 +48,20 @@ export function eraseVoidResults(L: Lowerer, roots: readonly unknown[]): void {
     }
   };
   roots.forEach(sweep);
+}
+
+/** Whether a value of type `t` can hold a kept value (voidValue, erased or
+ * not) that a crossing into dynamic code reads. */
+function holdsValue(L: Lowerer, t: IrType, seen: Set<string>): boolean {
+  const key = typeKey(t);
+  if (seen.has(key)) return false;
+  seen.add(key);
+  if (isValueArm(L, t)) return true;
+  const parts = t.kind === "array" ? [t.elem]
+    : t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? [])
+    : t.kind === "record" ? [...(L.shapes.get(t.shapeId)?.fields.map((f) => f.type) ?? []), ...(L.shapes.get(t.shapeId)?.indexValue ? [L.shapes.get(t.shapeId)!.indexValue!] : [])]
+    : t.kind === "promise" ? [t.inner]
+    : t.kind === "func" ? [t.ret]
+    : [];
+  return parts.some((p) => holdsValue(L, p, seen));
 }

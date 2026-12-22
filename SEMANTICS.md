@@ -8331,7 +8331,11 @@ object, a promise, whatever it is. That holds for a call typed `void`, and for o
 never`), in variables a void call's value is stored in (typed `void`, or `undefined`
 from such a call), in parameters typed `void` (of functions, constructors and methods), in what a function
 typed `void` returns, in an assignment read as a value (`w = v = f()`, `v ??= f()`), across closures, and in
-`unknown` and `any` values, which get the value itself.
+`unknown` and `any` values, which get the value itself. It holds in every place typed `void` or `undefined`
+too (`types/void-slot.ts`): a record's field, an array's or a tuple's element, a `Map`'s value, a `Set`'s element,
+a class's field, a type argument (`Box<void>`, `id<void>`), and a union with other members (`void | number`). Such
+a place has a member of its own for the value, so reading it by any spelling, spreading or destructuring its
+container, printing the container and casting it (`{ r: g() } as { r: undefined }`, through `unknown` too) keep it.
 
 *Match Node*, whatever was returned: `===`/`!==` against `undefined`, `null` and another void value, `==
 null`, truthiness, `typeof`, `Object.is`, `switch`, `throw`, and `await`, an async function's `return` and a
@@ -8367,7 +8371,11 @@ variable overwritten inside an expression (`(x = "a", x)`).
 A sort's comparator that is a void result cast to `never` or `undefined` stops when the function returned something. A void
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none. An operator the compiler has not been taught about a void value is
-refused at compile time (`thenables/void-verify.ts`); so are the printing calls that take no dynamic value
+refused at compile time (`thenables/void-verify.ts`). A place that has no member for the value stops when one
+goes in: a `void | PromiseLike<void>`, which holds what a promise adopts (a callback of `then`, `catch` or
+`finally` that returns one is unaffected: only the promise sees it), and an `undefined | T` given a value cast to `undefined`
+that is no `T`. So does a `void | T` read where TypeScript has narrowed it to a `T`, when it holds what the
+function returned. Refused too are the printing calls that take no dynamic value
 (`console.log("%s", f())`, `util.format`, `util.inspect`; SC2020).
 
 *Refused at compile time, as a copy (S125).* A function handed a width copy of an object and returning it
@@ -8384,16 +8392,12 @@ difference.
   yield 1; return g(); }` is undefined, Node 5.
 - `typeof` of a class the function returned is "object", Node "function"; a property the program added to a
   returned function (`f.tag = 1`) reads as undefined, as through any `unknown`.
-- A void result kept in a field, an element, a container or a union with other arms (#806): `[g()]`, `{ r:
-  g() }`, `const x: void | number = g()`, `b && g()`, and `r` of `const r: void | Promise<void> = g()`. An
-  assignment to such a place is itself the value (`w = o.r = g()` gives `w` Node's). Until such places hold the value, a
-  program that reaches a function with a parameter of type `void` (which had no build before), and one that casts a void value to `undefined` where that cast value
-  loses a promise or a thenable, stops by name there instead.
 - A void function called through a function type that returns `unknown`, or through an `any`, in a program
   that uses no void call's value (#686): `const h: () => unknown = g; h()`.
 
 (Rows in `wasm-void-payload-matrix.test.ts`, generated from a table of every kind of value against every way
-of looking at it, and `wasm-void-result-matrix.test.ts`.)
+of looking at it, `wasm-void-place-matrix.test.ts`, every kind of place against the same, and
+`wasm-void-result-matrix.test.ts`.)
 
 A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
