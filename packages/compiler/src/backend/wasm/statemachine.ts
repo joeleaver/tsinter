@@ -209,6 +209,11 @@
  * miscompile, which is why the rewrite is total over the positions it
  * accepts and refuses outright everywhere else.
  *
+ * A dynamic method call evaluates one thing that is no operand of its node:
+ * the member, read between the receiver and the arguments. When an argument
+ * suspends it gets a temp of its own (hoist.ts splitDynCallee), or the
+ * emitter would read it after the resumption.
+ *
  * The positions it accepts are the ones whose evaluation order is STATIC.
  * HOIST_SLOTS and STMT_HOIST_SLOTS are the register — one entry per node
  * kind, operands in JS order (nodes.ts documents that order for the
