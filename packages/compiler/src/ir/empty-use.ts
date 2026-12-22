@@ -5,23 +5,34 @@
  * no undefined can reach (lowering/empty-slots.ts), and the emitter tests
  * the value where it is marked and throws Node's TypeError. (A string or
  * array binding's mark is `undefRecv`, exprs/undef-guards.ts.) */
+import type { IrType } from "./nodes.js";
 
 export interface EmptyUse {
   /** The TypeError's message, thrown as soon as the marked value is
    * evaluated: before a call's arguments, as in Node. */
   undefThrow?: string;
+  /** That error's `code`, if it has one. */
+  undefCode?: string;
   /** The same test on a node's receiver once its other operands have run
    * (`b[i()]`, `b[i()] = v()`, `re.lastIndex = v()`, `new X(a())`): the
    * message, or null where it names the run-time index. */
   undefLate?: string | null;
-  /** A bigint operator's operands, tested once both have run: Node cannot
-   * mix a bigint with undefined. The text is the named fence (S122) for
-   * the uses Node answers with a number, which a bigint slot cannot hold. */
+  /** The named fence (S122) that ends the program there instead, where Node
+   * goes on with a value the result's type cannot hold (`x++` on a bigint
+   * is NaN), or where its message is not printed. */
+  undefStop?: string;
+  /** A bigint operator's two operands, tested once both have run: Node
+   * cannot mix a bigint with undefined. Two undefineds make NaN in Node:
+   * the named fence's text. */
   undefMix?: string;
-  /** A ternary added only to answer undefined of the type it tests: its
-   * `cond` is the `isUndef` test. */
-  undefAnswer?: true;
+  /** A node that only answers undefined of this type kind: a ternary
+   * whose `else_` is the answer for a value, or a helper call handing its
+   * argument on. */
+  undefAnswer?: IrType["kind"];
 }
+
+/** The name prefix of the helpers an `undefAnswer` call goes to. */
+export const EMPTY_CHECK = "%empty.check.";
 
 export function emptyUse(e: object): EmptyUse {
   return e as EmptyUse;

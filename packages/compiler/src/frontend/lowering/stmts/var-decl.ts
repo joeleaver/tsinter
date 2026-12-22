@@ -260,6 +260,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         // hoisting), and re-running the statement — a declaration inside
         // a loop — must NOT reset the persisting binding.
         if (isVarDeclared(decl)) return null;
+        L.emptyGlobals.add(g);
         // Checked-dynamic globals hold the dyn undefined from their
         // declaration statement on; unions and jsval ride
         // unassignedSlotInit's arms.

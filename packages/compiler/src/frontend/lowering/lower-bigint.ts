@@ -8,7 +8,10 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BIGINT_T, BOOL, F64, STRING, type IrExpr, type IrLibFn, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
+import { withEmptyUse } from "../../ir/empty-use.js";
 import { nodeThrowExpr } from "./lower-errors.js";
+import { stopIfEmpty, throwIfEmpty } from "./exprs/empty-use.js";
+import { lineOf, mayHoldSlotUndef } from "./exprs/undef-values.js";
 import type { CompoundOp } from "./surfaces/syntax.js";
 
 export function bigCall(fn: IrLibFn, args: IrExpr[], loc: SrcLoc): IrExpr {
@@ -82,9 +85,20 @@ function not(e: IrExpr, loc: SrcLoc): IrExpr {
 
 /** An arithmetic/bitwise operator over two bigint operands (compound
  * assignment shares it), or null for an operator with no bigint form. */
-export function bigArith(op: CompoundOp | string, left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr | null {
+export function bigArith(L: Lowerer, op: CompoundOp | string, left: IrExpr, right: IrExpr, loc: SrcLoc): IrExpr | null {
   const fn = ARITH[op];
-  return fn === undefined ? null : bigCall(fn, [left, right], loc);
+  if (fn === undefined) return null;
+  const call = bigCall(fn, [left, right], loc);
+  if (!mayHoldSlotUndef(left) && !mayHoldSlotUndef(right)) return call;
+  // Undefined on one side is V8's TypeError, on both NaN.
+  return withEmptyUse(call, { undefMix: `${NOT_A_BIGINT} [SC1090 at ${loc.file}:${lineOf(L, loc)}]` });
+}
+
+const NOT_A_BIGINT = "arithmetic on a bigint-typed value holding undefined (Node answers a number, which this bigint-typed result cannot hold — SEMANTICS.md S119)";
+
+/** `b + 1n` / `b - 1n` for `b++` / `b--`: Node makes an undefined `b` NaN. */
+export function bigStep(L: Lowerer, op: "+" | "-", b: IrExpr, loc: SrcLoc): IrExpr {
+  return bigCall(op === "+" ? "big.add" : "big.sub", [stopIfEmpty(L, b, NOT_A_BIGINT), bigLitOf(1n, loc)], loc);
 }
 
 /** A binary operator with a bigint operand, already lowered (left first).
@@ -96,7 +110,7 @@ export function lowerBigBinary(L: Lowerer, expr: ts.BinaryExpression, left: IrEx
   const lb = left.type.kind === "bigint";
   const rb = right.type.kind === "bigint";
   if (lb && rb) {
-    const a = bigArith(op, left, right, loc);
+    const a = bigArith(L, op, left, right, loc);
     if (a !== null) return a;
     if (op === "<" || op === "<=" || op === ">" || op === ">=") {
       return bigCall("big.cmp", [left, right, { kind: "strLit", value: op, type: STRING, loc }], loc);
@@ -173,19 +187,18 @@ export function lowerBigUnaryPlus(operand: IrExpr, loc: SrcLoc): IrExpr {
 }
 
 /** `-b` and `~b` (a literal folds). */
-export function lowerBigUnary(op: "-" | "~", operand: IrExpr, loc: SrcLoc): IrExpr {
+export function lowerBigUnary(L: Lowerer, op: "-" | "~", operand: IrExpr, loc: SrcLoc): IrExpr {
   const v = bigLitValue(operand);
   if (v !== null) return bigLitOf(op === "-" ? -v : ~v, loc);
-  return bigCall(op === "-" ? "big.neg" : "big.not", [operand], loc);
+  return bigCall(op === "-" ? "big.neg" : "big.not", [stopIfEmpty(L, operand, NOT_A_BIGINT)], loc);
 }
 
 /** `x++` / `--x` over a bigint variable in value position: the new value
  * (prefix) or the old one (postfix). */
 export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-", prefix: boolean, loc: SrcLoc): IrExpr {
   const read = (): IrExpr => ({ kind: "varRef", localId: target.id, type: BIGINT_T, loc });
-  const one = bigLitOf(1n, loc);
   if (prefix) {
-    return { kind: "assignExpr", localId: target.id, value: bigCall(op === "+" ? "big.add" : "big.sub", [read(), one], loc), type: BIGINT_T, loc };
+    return { kind: "assignExpr", localId: target.id, value: bigStep(L, op, read(), loc), type: BIGINT_T, loc };
   }
   const tmp = L.declareHiddenLocal("%bigOld", BIGINT_T);
   const old = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: BIGINT_T, loc });
@@ -193,7 +206,7 @@ export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-"
     kind: "seqExpr",
     stmts: [
       { kind: "varDecl", localId: tmp.id, init: read(), loc },
-      { kind: "assign", localId: target.id, value: bigCall(op === "+" ? "big.add" : "big.sub", [old(), one], loc), loc },
+      { kind: "assign", localId: target.id, value: bigStep(L, op, old(), loc), loc },
     ],
     result: old(),
     type: BIGINT_T,
@@ -207,7 +220,7 @@ export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-"
 export function lowerBigIntCall(arg: IrExpr, loc: SrcLoc): IrExpr | null {
   switch (arg.type.kind) {
     case "bigint":
-      return arg;
+      return throwIfEmpty(arg, "Cannot convert undefined to a BigInt");
     case "f64":
       if (arg.kind === "numLit" && Number.isInteger(arg.value)) return bigLitOf(BigInt(arg.value), loc);
       return bigCall("big.fromNum", [arg], loc);
@@ -298,7 +311,7 @@ export function lowerBigIntStaticCall(L: Lowerer, call: ts.CallExpression, acces
   if (bits.type.kind !== "f64" || x.type.kind !== "bigint") {
     L.noLowering(`BigInt.${member} over ${L.fmt(bits.type)}, ${L.fmt(x.type)}`, call, "a number bit count and a bigint lower");
   }
-  return bigCall(member === "asIntN" ? "big.asIntN" : "big.asUintN", [bits, x], loc);
+  return bigCall(member === "asIntN" ? "big.asIntN" : "big.asUintN", [bits, throwIfEmpty(x, "Cannot convert undefined to a BigInt")], loc);
 }
 
 /** Methods on a bigint receiver: toString(radix?), toLocaleString("en-US")

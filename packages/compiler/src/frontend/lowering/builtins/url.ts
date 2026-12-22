@@ -4,6 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { own } from "../own.js";
 import { locOf } from "../../program.js";
+import { answerIfEmpty } from "../exprs/empty-use.js";
 import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { ensureString } from "../exprs/to-string.js";
@@ -106,7 +107,9 @@ import {
       return withBase(input, base);
     }
     if (baseT?.kind === "url") {
-      return withBase(input, { kind: "libCall", fn: "url.href", args: [L.lowerExpr(baseNode)], type: STRING, loc });
+      const base = L.lowerExpr(baseNode);
+      if (!mayHoldSlotUndef(base)) return withBase(input, { kind: "libCall", fn: "url.href", args: [base], type: STRING, loc });
+      return bindOnce(L, input, loc, (inRead) => answerIfEmpty(L, base, loc, () => noBase(inRead), (url) => withBase(inRead, { kind: "libCall", fn: "url.href", args: [url], type: STRING, loc })));
     }
     const read = L.lowerExpr(baseNode);
     // Statically undefined (the literal, or a variable whose type is

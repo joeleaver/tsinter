@@ -34,7 +34,7 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
         if (operand.type.kind === "dyn" && L.sharedDynamic && L.bigWiden) {
           return { kind: "jsOp", op: "neg", args: [L.jsvalIn(operand, expr.operand)], type: JSVAL, loc };
         }
-        if (operand.type.kind === "bigint") return lowerBigUnary("-", operand, loc);
+        if (operand.type.kind === "bigint") return lowerBigUnary(L, "-", operand, loc);
         if (operand.type.kind !== "f64") L.unsupported("SC1043", expr);
         if (operand.kind === "numLit") return { ...operand, value: -operand.value, loc };
         return { kind: "unary", op: "-", operand, type: F64, loc };
@@ -75,7 +75,7 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
       case ts.SyntaxKind.TildeToken: {
         // `~x`: ToInt32, complement, back to f64 (JS-exact, incl. NaN → -1).
         let operand = L.lowerExpr(expr.operand);
-        if (operand.type.kind === "bigint") return lowerBigUnary("~", operand, loc);
+        if (operand.type.kind === "bigint") return lowerBigUnary(L, "~", operand, loc);
         // An implicit-any JS operand (picocolors' `~index`): the binary
         // operators' checked-number stance (SEMANTICS.md S015's amendment)
         // — the value CHECKS as a number and computes natively; any other

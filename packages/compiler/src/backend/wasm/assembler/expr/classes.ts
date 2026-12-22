@@ -148,6 +148,7 @@ export const exprClassesPart = {
         code.refNull(cv.thunk.clos);
         for (const a of e.args) this.walkExpr(a);
         code.localGet(o);
+        this.emitLateEmptyUse(e, e.callee as WExpr, [], "reading");
         code.structGet(cv.objT, CLASSOBJ_CTOR);
         code.callRef(cv.thunk.fn);
         code.refCast(resultInfo.struct);

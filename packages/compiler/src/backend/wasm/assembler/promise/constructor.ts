@@ -105,9 +105,19 @@ export const promiseConstructorPart = {
       if (settlerInfo === null) c.i32Const(-1);
       else if (!settlerInfo.meta.hierarchy) c.i32Const(settlerInfo.meta.pre);
       else {
+        // A value holding undefined has no class to read (S119).
+        const undef = this.undefSlots && state === 1;
+        if (undef) {
+          c.localGet(1);
+          c.refIsNull();
+          c.ifResult(I32);
+          c.i32Const(-1);
+          c.else_();
+        }
         c.localGet(1);
         c.structGet(settlerInfo.struct, CLASS_VT);
         c.structGet(this.classes.ci(), CI_PRE);
+        if (undef) c.end();
       }
     } else if (state === 2 && (param.kind === "dyn" || param.kind === "jsval")) {
       // A dynamic reason holding an Error rejects with that Error, as

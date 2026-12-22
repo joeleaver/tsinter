@@ -109,7 +109,7 @@ export class AssemblerCoreState extends AssemblerConstructed {
   errExactKindFn: number | null = null;
   readonly undefThunks = new Map<string, number>();
   readonly pathArgsCheck = new Map<boolean, number>();
-  undefIndexThrowFunc: number | null = null;
+  undefIndexThrowFuncs: { reading?: number; setting?: number } = {};
   undefKeyThrowFuncs: { undefined?: number; null?: number } = {};
   /** %w.err.renderUncaught() — the PRINT-ONLY half of `reportUncaughtHelper`,
    * split out for P1-R2's `process.exit(n)` arm: Node's measured rule is

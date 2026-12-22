@@ -3,6 +3,7 @@
  * the regex intrinsics with the spec's lastIndex rules
  * (backend/wasm/regex-state.ts). */
 import * as ts from "../../ts7/adapter.js";
+import { lateWrite } from "../exprs/empty-use.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, REGEX, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";

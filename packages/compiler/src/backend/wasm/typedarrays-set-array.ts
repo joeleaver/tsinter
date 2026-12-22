@@ -42,9 +42,9 @@ export interface SetArrayKit {
 
 /** Builds %w.bytes.setFromArray:<elem> — (dst bytes, src vec(f64), f64
  * offset) → (). Returns the function index. */
-export function buildSetFromArray(k: SetArrayKit, elem: BytesElem): number {
+export function buildSetFromArray(k: SetArrayKit, elem: BytesElem, name: string): number {
   const vref: ValType = { kind: "ref", nullable: true, typeIndex: k.f64Vec.struct };
-  const idx = k.mb.declareFunc(k.mb.funcType([k.bytesRef, vref, F64], []), `%w.bytes.setFromArray:${elem}`);
+  const idx = k.mb.declareFunc(k.mb.funcType([k.bytesRef, vref, F64], []), `%w.bytes.${name}`);
   const c = new Code();
   const DST = 0, SRC = 1, OFFARG = 2;
   const T = 3, SRCLEN = 4, DSTLEN = 5, BUFL = 6, BASE = 7, I = 8, ADDR = 9, BITS = 10, EL = 11;

@@ -13,14 +13,15 @@ import * as ts from "../../ts7/adapter.js";
 import { emptyUse, withEmptyUse } from "../../../ir/empty-use.js";
 import { type IrExpr, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { v8ArraySpreadMessage, v8Callee, v8ForOfMessage, v8Source } from "../calls/call-printer.js";
+import { locOf } from "../../program.js";
 import type { Lowerer } from "../lowerer.js";
-import { undefFenceGuard } from "./undef-guards.js";
-import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
+import { isUndefExpr, lineOf, mayHoldSlotUndef } from "./undef-values.js";
+import { type EmptyArgument, emptyArgument } from "./empty-arguments.js";
 import { bindOnce } from "./operands.js";
 
 /** Types another guard covers, and those with no slot undefined. */
 const OTHERWISE: ReadonlySet<IrType["kind"]> = new Set<IrType["kind"]>([
-  "string", "array", "record", "object", "func", "union", "f64", "bool", "procStream",
+  "string", "array", "record", "object", "func", "union", "f64", "bool", "procStream", "promise",
   "dyn", "jsval", "caught", "void", "undefinedT", "nullT",
 ]);
 
@@ -29,24 +30,35 @@ export function markedWhenEmpty(t: IrType): boolean {
   return !OTHERWISE.has(t.kind);
 }
 
+const isMarked = (e: IrExpr): boolean => emptyUse(e).undefThrow !== undefined || emptyUse(e).undefStop !== undefined;
+
 const NOT_ITERABLE = "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
 
 /** `node`'s lowering `e`, marked with the TypeError its use throws where
  * the slot is empty. */
 export function markEmptyUse(L: Lowerer, node: ts.Expression, e: IrExpr): IrExpr {
-  if (!markedWhenEmpty(e.type) || emptyUse(e).undefThrow !== undefined || !mayHoldSlotUndef(e)) return e;
+  if (!markedWhenEmpty(e.type) || isMarked(e) || !mayHoldSlotUndef(e)) return e;
+  const argument = argumentOf(L, node, e.type);
+  if (argument !== undefined) return "acts" in argument ? answerIfEmpty(L, e, e.loc, () => argument.acts, (read) => read) : throwIfEmpty(e, argument.throws, argument.code);
   const message = useMessage(node);
   if (message === undefined) return e;
   if (message === null) {
-    return undefFenceGuard(L, e, "iterating a value holding undefined (Node throws a catchable TypeError: <the source> is not iterable — SEMANTICS.md S119 (a)) [SC1090 at an iteration]", e.loc);
+    return stopIfEmpty(L, e, "iterating a value holding undefined (Node throws a catchable TypeError: <the source> is not iterable — SEMANTICS.md S119 (a))");
   }
   return throwIfEmpty(e, message);
 }
 
 /** `e`, throwing the TypeError `message` where its slot is empty. */
-export function throwIfEmpty(e: IrExpr, message: string): IrExpr {
+export function throwIfEmpty(e: IrExpr, message: string, code?: string): IrExpr {
+  if (!markedWhenEmpty(e.type) || isMarked(e) || !mayHoldSlotUndef(e)) return e;
+  return withEmptyUse(e, { undefThrow: message, ...(code === undefined ? {} : { undefCode: code }) });
+}
+
+/** `e`, ending the program at the named fence `why` where its slot is
+ * empty: Node goes on there with a value this tier's type cannot hold. */
+export function stopIfEmpty(L: Lowerer, e: IrExpr, why: string): IrExpr {
   if (!markedWhenEmpty(e.type) || !mayHoldSlotUndef(e)) return e;
-  return withEmptyUse(e, { undefThrow: message });
+  return withEmptyUse(e, { undefStop: `${why} [SC1090 at ${e.loc.file}:${lineOf(L, e.loc)}]` });
 }
 
 /** `e`, or `onUndef` where its slot is empty (undefElse, for these types:
@@ -55,14 +67,23 @@ export function answerIfEmpty(L: Lowerer, e: IrExpr, loc: SrcLoc, onUndef: (t: I
   if (!markedWhenEmpty(e.type) || !mayHoldSlotUndef(e)) return f(e);
   return bindOnce(L, e, loc, (read) => {
     const body = f(read);
-    return withEmptyUse<IrExpr>({ kind: "ternary", cond: isUndefExpr(read, false, loc), then: onUndef(body.type), else_: body, type: body.type, loc }, { undefAnswer: true });
+    return withEmptyUse<IrExpr>({ kind: "ternary", cond: isUndefExpr(read, false, loc), then: onUndef(body.type), else_: body, type: body.type, loc }, { undefAnswer: e.type.kind });
   });
 }
 
 /** The parenthesis, assertion or `!` around `node`, if it is one. */
 function erasedParent(node: ts.Node): ts.Expression | null {
   const p = node.parent;
-  return ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p) ? p : null;
+  return ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertion(p) ? p : null;
+}
+
+/** What the library function `node` is an argument of does with an
+ * undefined of type `t` (empty-arguments.ts). */
+function argumentOf(L: Lowerer, node: ts.Expression, t: IrType): EmptyArgument | undefined {
+  let child: ts.Expression = node;
+  for (let up = erasedParent(child); up !== null; up = erasedParent(child)) child = up;
+  const p = child.parent;
+  return (ts.isCallExpression(p) || ts.isNewExpression(p)) && p.expression !== child ? emptyArgument(L, p, child, t, locOf(node)) : undefined;
 }
 
 /** The TypeError Node throws where `node` is undefined, by how it is used;
@@ -131,9 +152,9 @@ export function lateWrite<T extends object>(node: T, recv: IrExpr, name: string)
 
 /** The construction `node` through the class value `callee` of source
  * `src`, tested once the arguments have run. */
-export function lateConstruct<T extends object>(L: Lowerer, node: T, callee: IrExpr, src: ts.Expression): T {
+export function lateConstruct<T extends { callee: IrExpr }>(L: Lowerer, node: T, callee: IrExpr, src: ts.Expression): T {
   if (!mayHoldSlotUndef(callee)) return node;
   const name = v8Callee(src);
-  if (name === null) L.unsupported("SC1090", src, "a constructor V8's TypeError names in a form this tier does not print (SEMANTICS.md S018)");
-  return withEmptyUse(node, { undefLate: `${name} is not a constructor` });
+  if (name !== null) return withEmptyUse(node, { undefLate: `${name} is not a constructor` });
+  return { ...node, callee: stopIfEmpty(L, callee, "constructing a class value holding undefined (Node throws a catchable TypeError: <the source> is not a constructor — SEMANTICS.md S119 (a))") };
 }

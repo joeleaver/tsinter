@@ -1,6 +1,7 @@
 /* `new` through an indirect callee: a namespace or module member, or a
  * class value (classes/new.ts's lowerNew dispatches here). */
 import * as ts from "../../ts7/adapter.js";
+import { lateConstruct } from "../exprs/empty-use.js";
 import { type Lowerer } from "../lowerer.js";
 import { IrExpr, RUNTIME_EMITTER_CLASS, SrcLoc } from "../../../ir/nodes.js";
 import { isCjsJsFile, isModuleExportsAccess } from "../../program.js";

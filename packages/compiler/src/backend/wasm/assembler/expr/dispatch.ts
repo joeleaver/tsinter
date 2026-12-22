@@ -12,6 +12,11 @@ export const exprDispatchPart = {
 
   walkExprValue(e: WExpr): void {
     if (this.undefSlots) this.emitMarkedRecvCheck(e);
+    this.walkExprKind(e);
+    this.emitEmptyUse(e);
+  },
+
+  walkExprKind(e: WExpr): void {
     const code = this.fn.code;
     switch (e.kind) {
       case "boolLit":
@@ -278,5 +283,6 @@ export const exprDispatchPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     walkExprValue: (typeof exprDispatchPart)["walkExprValue"];
+    walkExprKind: (typeof exprDispatchPart)["walkExprKind"];
   }
 }

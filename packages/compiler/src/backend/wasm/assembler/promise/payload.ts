@@ -1,17 +1,26 @@
 /* Assembler part: a settled promise's (kind, f64, ref) payload from a
- * value's static type, and a rejection reason boxed to dyn.
+ * value's static type, a promise slot resolved where it holds undefined,
+ * and a rejection reason boxed to dyn.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { SrcLoc } from "../../../../ir/nodes.js";
+import { type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { PROM_F64, PROM_KIND, PROM_PRE, PROM_REF } from "../../promisesb/fields.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
+import { UNDEF_BOOL } from "../../undef.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+
+/** An object-typed value that is always an instance, never its slot's
+ * undefined: one built here (`Promise.reject(new Error(m))`). */
+function isInstance(v: WExpr): boolean {
+  if (v.kind === "upcast") return isInstance(v.value);
+  return !mayBeSlotUndef(v) || (v.kind === "libCall" && (v.fn === "error.new" || v.fn === "error.newCoded" || v.fn === "error.newDom"));
+}
 
 export const promisePayloadPart = {
   /** Push a settled promise's (kind, f64, ref) payload triple from a
@@ -78,7 +87,7 @@ export const promisePayloadPart = {
         code.i32Const(EXC_OBJ);
         code.f64Const(0);
         code.localGet(o);
-        if (this.undefSlots && info.meta.hierarchy && mayBeSlotUndef(v)) {
+        if (this.undefSlots && info.meta.hierarchy && !isInstance(v)) {
           // a slot holding undefined has no class to read (S119)
           code.localGet(o);
           code.refIsNull();
@@ -113,6 +122,40 @@ export const promisePayloadPart = {
         return;
       }
     }
+  },
+
+  /** %w.async.given (promise) → promise: PromiseResolve of a slot typed
+   * `Promise<inner>` (SEMANTICS.md S119). A promise is itself; undefined is
+   * a fresh promise fulfilled with the undefined of `inner`'s slot. One
+   * helper per payload representation. */
+  promiseGivenFn(inner: IrType, loc: SrcLoc | undefined): number {
+    const kind = inner.kind;
+    const unit = kind === "void" || isUnitType(inner);
+    const key = unit ? "void" : kind === "f64" || kind === "bool" || kind === "string" || kind === "object" || kind === "union" ? kind : kind === "dyn" || kind === "jsval" ? "dyn" : "ref";
+    const hit = this.givenFns.get(key);
+    if (hit !== undefined) return hit;
+    const promRef = this.proms.promRef();
+    const idx = this.mb.declareFunc(this.mb.funcType([promRef], [promRef]), `%w.async.given:${key}`);
+    this.givenFns.set(key, idx);
+    const c = new Code();
+    c.localGet(0);
+    c.refIsNull();
+    c.ifVoid();
+    c.call(this.proms.mint());
+    c.localTee(0);
+    c.i32Const(unit ? 0 : key === "f64" ? EXC_F64 : key === "bool" ? EXC_BOOL : key === "string" ? EXC_STR : key === "object" ? EXC_OBJ : EXC_REF);
+    if (key === "f64") this.emitSlotUndef(inner, loc, c);
+    else c.f64Const(key === "bool" ? UNDEF_BOOL : 0);
+    if (key === "union") c.globalGet(this.unions.undefGlobal());
+    else if (key === "dyn") c.globalGet(this.dyn.undefinedGlobal());
+    else c.refNull(ANY_HEAP);
+    c.i32Const(-1);
+    c.i32Const(1);
+    c.call(this.proms.settle());
+    c.end();
+    c.localGet(0);
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
   },
 
   /** INC-26 P1's own use of `caughtToDyn`'s exact kind-dispatch (case
@@ -208,6 +251,7 @@ export const promisePayloadPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitPayload: (typeof promisePayloadPart)["emitPayload"];
+    promiseGivenFn: (typeof promisePayloadPart)["promiseGivenFn"];
     boxPromiseReasonToDyn: (typeof promisePayloadPart)["boxPromiseReasonToDyn"];
   }
 }

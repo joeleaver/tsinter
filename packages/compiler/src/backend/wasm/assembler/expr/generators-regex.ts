@@ -667,6 +667,7 @@ export const exprGeneratorsRegexPart = {
           case "setLastIndex":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!);
+            this.emitLateEmptyUse(e, e.receiver as WExpr, [F64], "setting");
             code.structSet(this.regex.regexType, 5);
             return;
           default: {

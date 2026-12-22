@@ -6,7 +6,7 @@ import { DYN, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../..
 import { isJsSourceFile, locOf } from "../../program.js";
 import { CompoundOp } from "../surfaces/syntax.js";
 import { classUnionReceiver, lowerClassReceiver } from "../lower-class-unions.js";
-import { bigArith, bigLitOf } from "../lower-bigint.js";
+import { bigArith, bigLitOf, bigStep } from "../lower-bigint.js";
 import { keySetReceiver, orderedRecordWrite, undefWriteGuard } from "./element-write.js";
 import { checkedDynKeyGet } from "./keyed-reads.js";
 import { probeLowerDyn } from "./probes.js";
@@ -564,8 +564,10 @@ function compoundValue(
     value = undefPlusGuard(L, read, rhs, loc, (l, r) => ({ kind: "strConcat", left: l, right: ensureConcatString(L, r, rhsNode ?? access), type: STRING, loc }));
   } else if (fieldType.kind === "f64" && rhs.type.kind === "f64") {
     value = { kind: "bin", op, left: read, right: rhs, type: F64, loc };
-  } else if (fieldType.kind === "bigint" && rhs.type.kind === "bigint" && bigArith(op, read, rhs, loc) !== null) {
-    value = bigArith(op, read, rhs, loc)!;
+  } else if (fieldType.kind === "bigint" && rhsNode === null) {
+    value = bigStep(L, op === "-" ? "-" : "+", read, loc);
+  } else if (fieldType.kind === "bigint" && rhs.type.kind === "bigint" && bigArith(L, op, read, rhs, loc) !== null) {
+    value = bigArith(L, op, read, rhs, loc)!;
   } else if (
     fieldKind === "dyn" &&
     isJsSourceFile(access.getSourceFile()) &&

@@ -5,6 +5,7 @@ import { lowerRecordUnionWrite, recordUnionKeys } from "./record-union-key.js";
 import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
+import { lateIndexUse } from "./empty-use.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteKeyedWrite, orderNoteWrite } from "../record-order/writes.js";
 import type { IrRecordShape, SrcLoc } from "../../../ir/nodes.js";

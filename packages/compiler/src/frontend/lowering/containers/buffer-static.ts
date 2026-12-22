@@ -2,6 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, BYTES_U8, DYN, F64, IrExpr, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
+import { checkedBufferList } from "../exprs/empty-arguments.js";
 import { undefElse, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
@@ -173,6 +174,7 @@ import { checkedBufferSize } from "./node-validators.js";
           );
         }
       }
+      list = checkedBufferList(L, list, loc);
       if (args.length === 2) {
         // The totalLength form truncates or zero-pads (and THROWS Node's
         // 'length' RangeError on bad totals).

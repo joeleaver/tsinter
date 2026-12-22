@@ -158,12 +158,16 @@ export function undefPlusGuard(L: Lowerer, left: IrExpr, right: IrExpr, loc: Src
   return { ...result, undefNaN: { side, message: plusNaNMessage(L, loc) } };
 }
 
-function plusNaNMessage(L: Lowerer, loc: SrcLoc): string {
+/** The source line of `loc`, from 1. */
+export function lineOf(L: Lowerer, loc: SrcLoc): number {
   const sf = L.program.getSourceFile(loc.file);
-  const line = sf !== undefined ? ts.getLineAndCharacterOfPosition(sf, loc.start).line + 1 : 0;
+  return sf !== undefined ? ts.getLineAndCharacterOfPosition(sf, loc.start).line + 1 : 0;
+}
+
+function plusNaNMessage(L: Lowerer, loc: SrcLoc): string {
   return (
     "'+' of a string-typed value holding undefined and a non-string (Node answers the number NaN, which this string-typed result cannot hold — SEMANTICS.md S119) " +
-    `[SC1090 at ${loc.file}:${line}]`
+    `[SC1090 at ${loc.file}:${lineOf(L, loc)}]`
   );
 }
 

@@ -113,6 +113,8 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       // Unit U (S119 (a)): a binding-read receiver marked for the backend's
       // undefined test throws Node's catchable TypeError.
       if (typeof rec["undefRecv"] === "string") f.throws = true;
+      // The same for a marked use of any other empty slot (ir/empty-use.ts).
+      if (rec["undefThrow"] !== undefined || rec["undefLate"] !== undefined || rec["undefMix"] !== undefined) f.throws = true;
       if (undefSlots) {
         // S119 (a): a member read (through a union too), an index read or
         // a method call tests its receiver (provenPresent) and throws

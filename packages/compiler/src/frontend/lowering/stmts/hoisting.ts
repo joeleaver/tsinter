@@ -322,11 +322,9 @@ import { isJsSourceFile, locOf } from "../../program.js";
    * declared: its slot's undefined, always (GH #937). A wasm local keeps
    * the last value stored in it, and the declaration can run again: in a
    * loop body, or in a callback or function the backend inlines into a
-   * loop. A promise slot stays as it is: `await` of an empty one traps
-   * (GH #917). */
+   * loop. */
   export function undefinedAtDecl(L: Lowerer, type: IrType, loc: SrcLoc): IrExpr | null {
     if (type.kind === "dyn") return dynUndefinedExpr(loc);
-    if (type.kind === "promise") return null;
     return L.unassignedSlotInit(type, loc) ?? { kind: "slotUndef", type, loc };
   }
 

@@ -13,6 +13,7 @@ import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
 import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
+import { dropNeedlessEmptyTests } from "../empty-slots.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
@@ -305,6 +306,11 @@ export const lwLowerProgramPart = {
     // Board #178: every shape's optional flags are final now.
     this.markCheckedShapesOptional(functions);
     this.resolvePresenceTests(functions);
+    dropNeedlessEmptyTests(functions, {
+      emptyGlobals: [...this.emptyGlobals, ...[...this.varGlobalEntryInits.values()].flat()],
+      unionArms: (id) => this.unions.get(id)?.arms ?? [],
+      shapeFields: (id) => this.shapes.get(id)?.fields ?? [],
+    });
     this.locateRuntimeFences(functions);
     this.markSloppyWrites(functions);
     this.stampCloneFunctionSources(functions);

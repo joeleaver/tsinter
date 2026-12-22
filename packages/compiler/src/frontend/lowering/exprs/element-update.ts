@@ -25,7 +25,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
-import { bigArith, bigLitOf } from "../lower-bigint.js";
+import { bigStep } from "../lower-bigint.js";
 import { mayWriteBindings, stablePart } from "../stmts/expr-statement-helpers.js";
 import { requireSeqExprBody } from "./assign-capture.js";
 import { lowerBinaryValues } from "./binary.js";
@@ -193,7 +193,7 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
     let next: IrExpr;
     if (old.type.kind === "bigint") {
       oldNum = old;
-      next = local("%upd.new", bigArith(plus ? "+" : "-", old, bigLitOf(1n, loc), loc)!);
+      next = local("%upd.new", bigStep(L, plus ? "+" : "-", old, loc));
     } else if ((old.type.kind === "dyn" || old.type.kind === "jsval") && !isJsSourceFile(node.getSourceFile())) {
       const step = anyIncDecSteps(L, node, old, plus);
       stmts.push(...step.stmts);

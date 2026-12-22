@@ -5,6 +5,7 @@
 import { fnHas } from "../../dynb/conv-fn-members.js";
 import { BUILTIN_PROTO_NAMES } from "../../dynb/names.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, BUILTIN_OBJ_PROTO } from "../../dynb/layout.js";
+import { bytesProtoLive, pushHasBytesLink } from "../../dynb/bytes-proto.js";
 import { BUFFER_ONLY_METHODS, bufferCall } from "../../dyn-bytes-invoke.js";
 import { emitLiteralByteArrayIn, pushIsByteArray } from "../../dynb/bytes-has.js";
 import { emitDynArrLit } from "../../dyn-arr-lit.js";
@@ -507,12 +508,28 @@ export const exprDynOpsPart = {
         const bufferMethod = recvT >= 0 && read.kind === "dynKeyGet" && read.key.kind === "strLit" && BUFFER_ONLY_METHODS.has(read.key.value)
           ? read.key.value : null;
         const bytesMethods = bufferMethod === null ? undefined : this.dyn.deps.bytesMethods;
+        // GH #914: with a replaced prototype it is no Buffer's method. The
+        // arguments may replace the prototype, so this is asked before them.
+        const replaced = bytesMethods !== undefined && bytesProtoLive(this.dyn) ? this.acquireScratch(I32) : -1;
+        if (replaced >= 0) {
+          pushHasBytesLink(this.dyn, code, recvT);
+          code.localSet(replaced);
+        }
         const callFn = (): void => {
           if (bufferMethod === null || bytesMethods === undefined) {
             code.call(this.dyn.callFn());
             return;
           }
-          code.localGet(recvT);
+          if (replaced >= 0) {
+            // no byte array is the receiver `undefined`
+            code.localGet(replaced);
+            code.ifResult(dynRef);
+            code.globalGet(this.dyn.undefinedGlobal());
+            code.else_();
+            code.localGet(recvT);
+            code.end();
+            this.releaseScratch(I32, replaced);
+          } else code.localGet(recvT);
           code.call(bufferCall(this.dyn, bytesMethods, bufferMethod));
         };
         if (spreadWhat.size === 0 && e.args.length <= DIRECT_MAX) {

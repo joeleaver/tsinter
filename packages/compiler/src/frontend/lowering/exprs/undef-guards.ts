@@ -9,6 +9,7 @@ import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8Source } from "../calls/call-printer.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
+import { markedWhenEmpty, throwIfEmpty } from "./empty-use.js";
 import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
 
@@ -27,6 +28,7 @@ export function undefToObjectGuard(L: Lowerer, operand: IrExpr, loc: SrcLoc): Ir
 export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, loc: SrcLoc): IrExpr {
   if (!mayHoldSlotUndef(operand)) return operand;
   const t = operand.type;
+  if (markedWhenEmpty(t)) return throwIfEmpty(operand, message);
   const key = `undefrecv:${typeKey(t)}:${message}`;
   let name = L.retagHelpers.get(key);
   if (!name) {
@@ -143,7 +145,7 @@ function mayHoldStrAt(e: IrExpr): boolean {
 export function undefRecvGuardFor(L: Lowerer, access: ts.PropertyAccessExpression, receiver: IrExpr): IrExpr {
   if (access.expression.kind === ts.SyntaxKind.ThisKeyword) return receiver;
   const k = receiver.type.kind;
-  if (k !== "string" && k !== "array" && k !== "record" && k !== "object" && k !== "regex") return receiver;
+  if (k !== "string" && k !== "array" && k !== "record" && k !== "object") return receiver;
   if ((receiver.kind === "strIntrinsic" && receiver.undefOob === undefined && !mayHoldStrAt(receiver)) || receiver.kind === "regexIntrinsic") return receiver;
   // A BINDING read (a variable, a field of one) keeps its own shape — the
   // string rope/view machinery recognises `s = s.slice(1)` and `s.length`

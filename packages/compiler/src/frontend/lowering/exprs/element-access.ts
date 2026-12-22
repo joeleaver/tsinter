@@ -5,6 +5,7 @@ import { wideIndex } from "../big-widen.js";
 import * as ts from "../../ts7/adapter.js";
 import { isGlobalBox } from "../objmodel/builtin-box.js";
 import { symbolKeyOf } from "../objmodel/keys.js";
+import { lateIndexUse } from "./empty-use.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   DYN,

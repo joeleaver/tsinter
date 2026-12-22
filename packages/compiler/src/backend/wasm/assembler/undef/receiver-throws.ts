@@ -4,9 +4,10 @@
  * undefined` TypeErrors.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { emptyUse } from "../../../../ir/empty-use.js";
 import { presentLocals, provenPresent } from "../../../shared/may-throw.js";
 import { Code } from "../../code.js";
-import { F64 } from "../../module.js";
+import { F64, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import type { FnState } from "../state.js";
 import type { Assembler } from "../../emitter.js";
@@ -57,6 +58,62 @@ export const undefReceiverThrowsPart = {
     this.close();
   },
 
+  /** `e` is on the stack: where its use is marked (ir/empty-use.ts) and it
+   * is its slot's undefined, Node's TypeError, or the named fence. Leaves
+   * it there. */
+  emitEmptyUse(e: WExpr): void {
+    const { undefThrow, undefCode, undefStop } = emptyUse(e);
+    if (undefThrow === undefined && undefStop === undefined) return;
+    const t = this.undefSlots ? this.mapType(e.type, e.loc) : null;
+    if (t === null || t.kind !== "ref") return;
+    const code = this.fn.code;
+    const held = this.acquireScratch(t);
+    code.localTee(held);
+    code.refIsNull();
+    this.openIf();
+    if (undefThrow !== undefined) this.emitTypeErrorThunk(undefThrow, undefCode ?? null);
+    else this.emitFenceFatalLit(undefStop!);
+    this.close();
+    code.localGet(held);
+    this.releaseScratch(t, held);
+  },
+
+  /** `node`'s late test (ir/empty-use.ts's undefLate): its receiver `recv`
+   * lies on the stack under values of the types `over`, all evaluated; an
+   * unnamed message names the index, the first of them. Leaves all of them
+   * on the stack. */
+  emitLateEmptyUse(node: object, recv: WExpr, over: readonly ValType[], what: "reading" | "setting"): void {
+    const message = emptyUse(node).undefLate;
+    const t = message !== undefined && this.undefSlots ? this.mapType(recv.type, recv.loc) : null;
+    if (t === null || t.kind !== "ref") return;
+    const code = this.fn.code;
+    const held = over.map((o) => this.acquireScratch(o));
+    const r = this.acquireScratch(t);
+    for (const l of [...held].reverse()) code.localSet(l);
+    code.localTee(r);
+    code.refIsNull();
+    this.openIf();
+    if (message != null) this.emitTypeErrorThunk(message);
+    else {
+      code.localGet(held[0]!);
+      code.call(this.undefIndexThrowHelper(what));
+      this.emitUnwind();
+    }
+    this.close();
+    code.localGet(r);
+    for (const l of held) code.localGet(l);
+    this.releaseScratch(t, r);
+    over.forEach((o, i) => this.releaseScratch(o, held[i]!));
+  },
+
+  /** Throws the TypeError `message` through its shared cold helper. */
+  emitTypeErrorThunk(message: string, code: string | null = null): void {
+    this.fn.code.call(this.undefThunk(message, (c, text) =>
+      this.emitSetCellError(c, "%TypeError", "TypeError", (x) => this.pushStrLitInto(x, text), code),
+    ));
+    this.emitUnwind();
+  },
+
   /** Throws `Cannot read properties of undefined (reading '<member>')`, or
    * of null. */
   emitUndefReadThrow(member: string, unit: "undefined" | "null" = "undefined"): void {
@@ -100,16 +157,17 @@ export const undefReceiverThrowsPart = {
     return idx;
   },
 
-  /** %w.undef.index(i): fills the cell with Node's TypeError for a read of
-   * index `i` of undefined — the one shared cold path of every run-time
-   * index read. */
-  undefIndexThrowHelper(): number {
-    if (this.undefIndexThrowFunc !== null) return this.undefIndexThrowFunc;
-    const idx = this.mb.declareFunc(this.mb.funcType([F64], []), "%w.undef.index");
-    this.undefIndexThrowFunc = idx;
+  /** %w.undef.index(i), %w.undef.setindex(i): fills the cell with Node's
+   * TypeError for a read, or a write, of index `i` of undefined — the one
+   * shared cold path of every run-time index. */
+  undefIndexThrowHelper(what: "reading" | "setting" = "reading"): number {
+    const hit = this.undefIndexThrowFuncs[what];
+    if (hit !== undefined) return hit;
+    const idx = this.mb.declareFunc(this.mb.funcType([F64], []), what === "reading" ? "%w.undef.index" : "%w.undef.setindex");
+    this.undefIndexThrowFuncs[what] = idx;
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, "Cannot read properties of undefined (reading '");
+      this.pushStrLitInto(x, `Cannot ${what === "reading" ? "read" : "set"} properties of undefined (${what} '`);
       x.localGet(0);
       x.call(this.f64ToStrHelper());
       x.call(this.concatHelper());
@@ -224,6 +282,9 @@ export const undefReceiverThrowsPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitMarkedRecvCheck: (typeof undefReceiverThrowsPart)["emitMarkedRecvCheck"];
+    emitEmptyUse: (typeof undefReceiverThrowsPart)["emitEmptyUse"];
+    emitLateEmptyUse: (typeof undefReceiverThrowsPart)["emitLateEmptyUse"];
+    emitTypeErrorThunk: (typeof undefReceiverThrowsPart)["emitTypeErrorThunk"];
     emitUndefReadThrow: (typeof undefReceiverThrowsPart)["emitUndefReadThrow"];
     emitNoArmRead: (typeof undefReceiverThrowsPart)["emitNoArmRead"];
     emitNullishReadThrow: (typeof undefReceiverThrowsPart)["emitNullishReadThrow"];

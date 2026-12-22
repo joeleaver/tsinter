@@ -2,6 +2,7 @@
  * then the helper.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { emptyUse } from "../../../../ir/empty-use.js";
 import { F64, I64 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { emitBigRel } from "../code-helpers.js";
@@ -9,6 +10,41 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const opsBigintLibcallPart = {
+  /** An operator's two bigints, on the stack, tested for their slot's
+   * undefined where the lowering marked it (ir/empty-use.ts's undefMix):
+   * V8's TypeError where one is undefined, the named fence where both
+   * are. */
+  emitBigMix(e: Extract<WExpr, { kind: "libCall" }>): void {
+    const fence = emptyUse(e).undefMix;
+    if (fence === undefined) return;
+    const code = this.fn.code;
+    const ref = this.big.bigRef();
+    const l = this.acquireScratch(ref);
+    const r = this.acquireScratch(ref);
+    const empty = (local: number): void => {
+      code.localGet(local);
+      code.refIsNull();
+    };
+    code.localSet(r);
+    code.localSet(l);
+    empty(l);
+    empty(r);
+    code.i32Or();
+    this.openIf();
+    empty(l);
+    empty(r);
+    code.i32And();
+    this.openIf();
+    this.emitFenceFatalLit(fence);
+    this.close();
+    this.emitTypeErrorThunk("Cannot mix BigInt and other types, use explicit conversions");
+    this.close();
+    code.localGet(l);
+    code.localGet(r);
+    this.releaseScratch(ref, r);
+    this.releaseScratch(ref, l);
+  },
+
   /** The big.* libCalls (bigint.ts): operands in order, then the helper;
    * the throwing ones run the pending check. */
   emitBigLibCall(e: Extract<WExpr, { kind: "libCall" }>): boolean {
@@ -17,6 +53,7 @@ export const opsBigintLibcallPart = {
     const big = this.big;
     const args = (): void => {
       for (const a of e.args) this.walkExpr(a);
+      this.emitBigMix(e);
     };
     const strArg = (i: number): string => {
       const a = e.args[i];
@@ -195,5 +232,6 @@ export const opsBigintLibcallPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitBigLibCall: (typeof opsBigintLibcallPart)["emitBigLibCall"];
+    emitBigMix: (typeof opsBigintLibcallPart)["emitBigMix"];
   }
 }
