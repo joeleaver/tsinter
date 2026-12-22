@@ -22,7 +22,7 @@ import { dynUndefinedExpr, importCallHandleType } from "../binding-types.js";
 import { jsFuncNameOf } from "../fn-names.js";
 import { isGlobalUndefined } from "../exprs/undef-values.js";
 import { lowerPromiseFinally } from "../thenables/finally.js";
-import { undefFenceGuard } from "../exprs/undef-guards.js";
+import { undefFenceGuard, undefRecvGuard } from "../exprs/undef-guards.js";
 import { markJsvalHandlerParams, PROMISE_HANDLER_UNDEF } from "./promise-handlers.js";
 import { canFulfilThenable, thenableSlotOf } from "../../types/thenable-slot.js";
 import { lowerPromiseThenBoth, lowerThenableThen, settleWithHandlerResult } from "../thenables/then-call.js";
@@ -113,7 +113,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
       call.arguments.length === 0 ||
       (call.arguments.length === 1 && isAbsentHandler(call.arguments[0]));
     if (member === "then" && call.arguments.length === 2 && canFulfilThenable(recvT.inner)) {
-      return lowerPromiseThenBoth(L, call, L.lowerExpr(access.expression));
+      return lowerPromiseThenBoth(L, call, undefRecvGuard(L, L.lowerExpr(access.expression), member, loc));
     }
     if (call.arguments.length !== 1 && !passthrough) {
       L.noLowering(
@@ -150,6 +150,8 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     // typed uses of the settled value exit through coerceInto below.
     const promT = receiver.type;
     const inner = promT.inner;
+    // A receiver holding undefined throws where Node reads the member.
+    receiver = undefRecvGuard(L, receiver, member, loc);
 
     if (passthrough) {
       // The absent-handler forms: a lifted `async (p) => await p` — the

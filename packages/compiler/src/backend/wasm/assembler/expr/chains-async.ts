@@ -416,14 +416,21 @@ export const exprChainsAsyncPart = {
             return;
           /* `Promise.resolve(v)` / `Promise.reject(e)`: a fresh promise
            * settled on the spot. The validator guarantees the shapes —
-           * resolve takes zero args (Promise<void>) or one NON-promise
-           * value of the result's inner type, reject one %Error-rooted
-           * reason — so both are a mint plus one settle, and the rejected
+           * resolve takes zero args (Promise<void>), one value of the
+           * result's inner type or a promise of the result's own type,
+           * reject one %Error-rooted reason — so all but the promise are
+           * a mint plus one settle, and the rejected
            * one enters the ledger like any other rejection. */
           case "promise.resolve":
           case "promise.reject": {
             const rejecting = e.name === "promise.reject";
             const arg0 = e.args[0];
+            if (!rejecting && arg0?.type.kind === "promise") {
+              // PromiseResolve: a promise is itself (given-promises.ts).
+              this.walkExpr(arg0);
+              code.call(this.promiseGivenFn(arg0.type.inner, e.loc));
+              return;
+            }
             if (!rejecting && arg0 !== undefined && (arg0.type.kind === "jsval" || arg0.type.kind === "dyn")) {
               // Boards #176/#182: `Promise.resolve(x)` over a dyn value is
               // PromiseResolve — a promise held in `x` is answered itself
