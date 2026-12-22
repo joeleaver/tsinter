@@ -20,7 +20,6 @@ import type { Lowerer } from "../lowerer.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, isUnitType, typeKey } from "../../../ir/nodes.js";
 import { unitEffects } from "../unit-values.js";
-import { readVoid } from "../thenables/void-narrow.js";
 import { liftersLive } from "../../../ir/thrown-lift.js";
 import { unseenThrows } from "../../../ir/thrown-unseen.js";
 import { locOf } from "../../program.js";
@@ -133,14 +132,11 @@ export const SET_MEMBERS: readonly string[] = [...OBJECT_MEMBERS, "has", "add", 
  * view (so `typeof`, truthiness, `===` and a class test answer by the
  * value's identity, S115) whose every accessor stops by name — listing
  * its keys, reading, writing or testing a member, printing it, converting
- * it to JSON. A `() => void` function's kept result (`from` "returned",
- * thenables/void-kept.ts) with no dynamic form is seen the same way. */
-export function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc, from: "thrown" | "returned" = "thrown"): IrExpr {
+ * it to JSON. */
+function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc): IrExpr {
   const t = x.type;
   const label = L.fmt(t);
-  const message = from === "thrown"
-    ? `reading a caught value that has no dynamic form (a thrown '${label}') is not supported yet (SEMANTICS.md S022)`
-    : `reading a '() => void' function's result that has no dynamic form (a returned '${label}') is not supported yet (SEMANTICS.md S083)`;
+  const message = `reading a caught value that has no dynamic form (a thrown '${label}') is not supported yet (SEMANTICS.md S022)`;
   const undef: IrExpr = { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc };
   const fence: IrStmt = { kind: "runtimeFence", code: "SC1090", message, loc } as IrStmt;
   const ret = (value: IrExpr | null): IrStmt => ({ kind: "return", value, loc });
@@ -163,10 +159,10 @@ export function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc, from: "thrown" | 
     return [{ kind: "if", cond: isMember(members), then: [fence, ret(undef)], else_: null, loc }, ret(undef)];
   };
   const fnOf = (suffix: string, params: IrType[], ret: IrType): IrExpr => {
-    const key = `${from}Opaque:${typeKey(t)}:${suffix}`;
+    const key = `thrownOpaque:${typeKey(t)}:${suffix}`;
     let name = L.jsinHelpers.get(key);
     if (name === undefined) {
-      name = `%${from}.opaque.${L.jsinHelpers.size}.${suffix}`;
+      name = `%thrown.opaque.${L.jsinHelpers.size}.${suffix}`;
       L.jsinHelpers.set(key, name);
       const ps = params.map((type, i) => ({ localId: `p${i}.0`, name: `p${i}`, type }));
       L.liftedFns.push({
@@ -183,7 +179,7 @@ export function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc, from: "thrown" | 
   return {
     kind: "jsView",
     value: x,
-    typeKey: `${from}-opaque:${typeKey(t)}`,
+    typeKey: `thrown-opaque:${typeKey(t)}`,
     record: true,
     opaque: true,
     label,
@@ -265,9 +261,7 @@ export function lowerThrow(L: Lowerer, stmt: ts.ThrowStatement): IrStmt {
   // Any supported value type can be thrown; ownership moves into the
   // runtime's exception cell. `throw f()` of a void call has no value —
   // rejected via the type fence.
-  // (A `() => void` call's value in void mode is the value it gave:
-  // thenables/void-narrow.ts.)
-  const value = readVoid(L, L.lowerExpr(stmt.expression));
+  const value = L.lowerExpr(stmt.expression);
   if (value.type.kind === "void") L.badType(stmt.expression, L.typeOf(stmt.expression));
   // GH #155: `throw undefined` / `throw null` (and `throw void 0`, a
   // value typed `undefined` / `null`, a call returning one) throws the
