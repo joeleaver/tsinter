@@ -168,8 +168,8 @@ export type IrLibFnBufferProcess =
    * array; never throws. */
   | "process.envPairs"
   /** (name) → the name as the environment holds it (through UTF-8, GH
-   * #867), for a key asked of the snapshot record. The name itself, and no
-   * code, in a module that never writes the environment. */
+   * #867), for a key asked of the snapshot record. Kept only in a module
+   * that writes the environment (dropUnwrittenEnvNames). */
   | "process.envName"
   | "process.exit"
   | "process.cwd"

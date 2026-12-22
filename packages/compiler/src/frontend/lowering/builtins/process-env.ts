@@ -2,7 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrFunction, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
 
 /** True iff `node` is THE ambient `process.env` object itself (the
    * receiver of an env read). */
@@ -36,6 +36,29 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
   export function envNameOf(L: Lowerer, receiver: ts.Expression, key: IrExpr): IrExpr {
     if (!L.isProcessEnv(receiver)) return key;
     return { kind: "libCall", fn: "process.envName", args: [key], type: STRING, loc: key.loc };
+  }
+
+/** In a module that never writes the environment, puts each envName's own
+   * argument back in its place: there is nothing to convert, and the module
+   * is the one it was without the node. */
+  export function dropUnwrittenEnvNames(functions: IrFunction[]): void {
+    let written = false;
+    const uses: { holder: Record<string, unknown>; key: string }[] = [];
+    const visit = (holder: Record<string, unknown>): void => {
+      for (const [key, v] of Object.entries(holder)) {
+        if (v === null || typeof v !== "object") continue;
+        const node = v as Record<string, unknown>;
+        if (node["kind"] === "libCall") {
+          const fn = node["fn"];
+          if (fn === "process.envSet" || fn === "process.envUnset") written = true;
+          if (fn === "process.envName") uses.push({ holder, key });
+        }
+        visit(node);
+      }
+    };
+    for (const f of functions) visit(f as unknown as Record<string, unknown>);
+    if (written) return;
+    for (const { holder, key } of uses) holder[key] = (holder[key] as { args: IrExpr[] }).args[0];
   }
 
 /** The interned `%env.snapshot` helper behind `process.env` as a VALUE: a

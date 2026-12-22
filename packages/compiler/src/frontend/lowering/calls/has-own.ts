@@ -77,7 +77,7 @@ import { v8Callee } from "./call-printer.js";
       key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
     }
     if (key.type.kind !== "string") return null;
-    key = bind(envNameOf(L, access.expression, undefinedAsText(key, locOf(keyNode))), "%hop.k");
+    key = bind(undefinedAsText(key, locOf(keyNode)), "%hop.k");
     const recShapeId = (receiver.type as IrType & { kind: "record" }).shapeId;
     const helper = iv ? recordHasOwnIndexHelper(L, recShapeId, loc) : recordHasOwnHelper(L, recShapeId, loc);
     if (iv) {
@@ -88,7 +88,7 @@ import { v8Callee } from "./call-printer.js";
         loc,
       });
     }
-    const result: IrExpr = { kind: "call", callee: helper, args: [receiver, key], type: BOOL, loc };
+    const result: IrExpr = { kind: "call", callee: helper, args: [receiver, envNameOf(L, access.expression, key)], type: BOOL, loc };
     return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BOOL, loc };
   }
 
@@ -360,11 +360,10 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
       key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
     }
     if (key.type.kind !== "string") return null;
-    // GH #104: ToPropertyKey of undefined is "undefined"
-    key = envNameOf(L, recvNode, undefinedAsText(key, locOf(keyNode)));
+    key = undefinedAsText(key, locOf(keyNode)); // GH #104: ToPropertyKey of undefined is "undefined"
     // Index-signature shapes (Step 2B): own membership is the declared
     // names plus the overflow keys (stdlib-members/object-statics.ts).
     const helper = shape.indexValue ? recordHasOwnIndexHelper(L, receiver.type.shapeId, loc) : recordHasOwnHelper(L, receiver.type.shapeId, loc);
-    return { kind: "call", callee: helper, args: [receiver, key], type: BOOL, loc };
+    return { kind: "call", callee: helper, args: [receiver, envNameOf(L, recvNode, key)], type: BOOL, loc };
   
 }
