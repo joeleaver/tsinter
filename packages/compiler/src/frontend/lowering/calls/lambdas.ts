@@ -2,15 +2,18 @@
  * `arguments` captures, and lowering. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType, typeKey } from "../../../ir/nodes.js";
 import { droppedUnit } from "../thenables/void-results.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
+import { evaluatedOnce } from "../fn-box-facts.js";
 import { THIS_BINDING, lexThisEntry, newFnCtx } from "../fn-ctx.js";
 import { isIteratorLambda, markIteratorMethodCtx } from "../lower-iterables.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { isStreamUndefCallExpr } from "../server/http-req.js";
+import { defineHelper } from "../thenables/helper-fn.js";
+import { voidModeOn } from "../thenables/void-kept.js";
 import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
@@ -247,13 +250,51 @@ import { ownResult } from "../island-views/forwarded.js";
         loc,
       };
     }
-    const lam = lowerLambdaInner(L, node, opts);
+    const lam = freshLiteral(L, node, lowerLambdaInner(L, node, opts));
     // S125 A4 extension: a capture-free function literal, remembered so a
     // const binding holding it can cross into dynamic code as the closure
     // itself (its dynamic-arm parameters and result included).
     if (lam.kind === "closure" && lam.captures.length === 0 && (ts.isArrowFunction(node) || ts.isFunctionExpression(node))) L.lambdaClosures.set(node, lam);
     return lam;
   }
+
+/** `lam`, the closure of the literal `node`, which in void mode is a
+ * function of its own at each evaluation (IrExpr closure's `fresh`): there
+ * a void call hands out functions, and `g() === g()` asks whether two of
+ * them are one (SEMANTICS.md S083). */
+function freshLiteral(L: Lowerer, node: ts.Node, lam: IrExpr): IrExpr {
+  if (!voidModeOn(L) || lam.kind !== "closure" || lam.captures.length > 0 || evaluatedOnce(node)) return lam;
+  return { ...lam, fresh: true };
+}
+
+const againOf = new WeakMap<Lowerer, Map<string, string>>();
+/** The literal's function that a call of `literalAgain`'s helper `callee`
+ * gives, for the judge of what crosses into dynamic code. */
+export const literalGivenBy = (L: Lowerer, callee: string): string | undefined => againOf.get(L)?.get(callee);
+
+/** The closure `lam` of the function literal `node`, read again through
+ * `bound`, the binding that holds it: the literal's own closure, or for a
+ * `fresh` one an adapter of the function `bound` holds now, which runs the
+ * literal's body. Null where that adapter cannot stand for it (a rest
+ * parameter; a literal that can name itself). */
+export function literalAgain(L: Lowerer, node: ts.Node, lam: IrExpr & { kind: "closure" }, bound: IrExpr): IrExpr | null {
+  const { type, fnName } = lam;
+  const { loc } = bound;
+  if (lam.fresh !== true) return { ...lam, loc };
+  if (type.kind !== "func" || type.rest === true || (ts.isFunctionExpression(node) && node.name !== undefined)) return null;
+  const callee = defineHelper(L, `fn.again:${fnName}:${typeKey(bound.type)}`, loc, { params: [bound.type], ret: type }, (fn, held) => [{
+    kind: "return",
+    value: fn.closure([held!], type, (_, ...args) => {
+      const call: IrExpr = { kind: "callValue", callee: { kind: "closure", fnName, captures: [], type, loc }, args, type: type.ret, keepThis: true, loc };
+      return type.ret.kind === "void" ? [{ kind: "exprStmt", expr: call, gives: true, loc }, { kind: "return", value: null, loc }] : [{ kind: "return", value: call, loc }];
+    }, held),
+    loc,
+  }]);
+  let known = againOf.get(L);
+  if (known === undefined) againOf.set(L, (known = new Map()));
+  known.set(callee, fnName);
+  return { kind: "call", callee, args: [bound], type, loc };
+}
 
 /** Does this arrow read `this` — its own body or a nested arrow's (nested
  * functions, methods and classes have their own)? */

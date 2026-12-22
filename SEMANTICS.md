@@ -8296,7 +8296,9 @@ typed `void` returns, in an assignment read as a value (`w = v = f()`, `v ??= f(
 null`, truthiness, `typeof`, `Object.is`, `switch`, `throw`, and `await`, an async function's `return` and a
 then callback adopting it (what they adopt; not the value they give, below). For a value with a dynamic form
 (a primitive, and whatever else can cross into an `unknown`), so do `console.log` of it as an argument of its
-own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic operators. A `void` variable that only ever holds other
+own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic operators. A function literal evaluated
+twice gives two functions (`const g: () => void = () => () => 1; g() === g()` is false), where a program that
+uses no void call's value still shares one that captures nothing (GH #224, to be fixed). A `void` variable that only ever holds other
 values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
 *Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.
@@ -8304,11 +8306,20 @@ An object with no dynamic form here (a `Map`, a generator), or whose dynamic for
 it could tell from the object, S125; a frozen object's integrity, S156), is only looked at:
 printing it, converting it to a string, and reading into it or awaiting it through
 `unknown` (which asks for its `then`; #795) stop. A function with no dynamic form (one that takes a `Map`) has
-its identity, truthiness and `typeof`; calling it, and reading its name, its length or its text, stop.
+its identity, truthiness and `typeof`; calling it, and reading its name, its length, its `prototype` or its
+text, stop.
 Printing a promise or a class instance stops too, as for any `unknown` value. A value read where TypeScript
 says `undefined`, or `never` by narrowing (`v!`), in a place that can hold only undefined stops when the
-function returned something else. A value cast to `never` (`k(f() as never)`) stops there only where it goes to
-a variable or parameter that the program reads. A void
+function returned something else. A value cast to `never` (`k(f() as never)`) goes into a place of any type.
+A place of type string, number, boolean or bigint, and of a union, takes undefined and every value its type
+has room for (also `null`, a promise or a thenable, in a union that has it), and holds Node's value. For any
+other value (5 into a `string | undefined`) the cast stops, unless the compiler proves that nothing reads the
+place: it follows variables, parameters, function results, and the fields and elements of a literal, through the
+whole program (`thenables/void-unread.ts`), and what it does not follow counts as read. So the cast also
+stops, where Node goes on, for a value nobody reads that goes into a class field, a `Map` or a `Set`, a `yield`,
+an array of which another element is read, an object written through a second variable, an object asked
+`"a" in o`, a method's result, an object's method that ignores its parameter, or a variable only `??=` tests.
+A sort's comparator that is a void result cast to `never` or `undefined` stops when the function returned something. A void
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none. An operator the compiler has not been taught about a void value is
 refused at compile time (`thenables/void-verify.ts`); so are the printing calls that take no dynamic value
@@ -8328,8 +8339,8 @@ difference.
 - `typeof` of a class the function returned is "object", Node "function"; a property the program added to a
   returned function (`f.tag = 1`) reads as undefined, as through any `unknown`.
 - A void result kept in a field, an element, a container or a union with other arms (#806): `[g()]`, `{ r:
-  g() }`, `const x: void | number = g()`, `b && g()`, `r` of `const r: void | Promise<void> = g()`,
-  and a field written with `g() as never`. Until those hold the value, a program that reaches a function with a parameter of type
+  g() }`, `const x: void | number = g()`, `b && g()`, and `r` of `const r: void | Promise<void> = g()`. An
+  assignment to such a place is itself the value (`w = o.r = g()` gives `w` Node's). Until those hold the value, a program that reaches a function with a parameter of type
   `void` (which had no build before), and one that casts a void value to `undefined` where that cast value
   loses a promise or a thenable, stops by name there instead.
 - A void function called through a function type that returns `unknown`, or through an `any`, in a program

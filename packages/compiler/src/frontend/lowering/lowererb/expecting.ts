@@ -243,7 +243,7 @@ export const lwExpectingPart = {
   lowerExprExpecting(node: ts.Expression, expected: IrType | undefined): IrExpr {
     // A member assignment's value in value position (exprs/assign-capture.ts
     // lowerMemberAssignValue): this lowering's value lands in a temp.
-    const captured = captureAssignValue(this, node, () => this.lowerExprExpecting(node, expected));
+    const captured = captureAssignValue(this, node, () => this.lowerExprExpecting(node, expected), expected);
     if (captured !== undefined) return captured;
     if (expected?.kind === "array") {
       let x: ts.Expression = node;

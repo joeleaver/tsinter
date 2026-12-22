@@ -111,6 +111,11 @@ export const exprCorePart = {
         if (e.captures.length === 0) {
           // Interned: `f === f` is true for a top-level function value.
           const pair = this.fnClosPair(callee);
+          if (e.fresh === true) {
+            code.refFunc(index);
+            code.structNew(pair.clos);
+            return;
+          }
           const g = this.closInternGlobal(e.fnName, pair.clos);
           code.globalGet(g);
           code.refIsNull();

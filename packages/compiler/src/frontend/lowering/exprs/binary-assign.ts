@@ -5,6 +5,8 @@ import type { Lowerer } from "../lowerer.js";
 import {
   DYN,
   IrExpr,
+  IrStmt,
+  IrType,
   STRING,
   SrcLoc,
   VOID,
@@ -17,7 +19,20 @@ import { lowerMemberAssignValue } from "./assign-capture.js";
 import { elementUpdateTarget, lowerElementUpdateValue } from "./element-update.js";
 import { symbolFieldInfo } from "./field-target.js";
 import { probeLower } from "./probes.js";
+import { keptApart } from "../thenables/void-narrow.js";
 import { lowerDynPrivateAssign } from "./private-dyn.js";
+
+/** `target = right` in value position. (A void call's value is the
+ * assignment's, whatever the variable holds of it: void-narrow.ts.) */
+function assignedVariable(L: Lowerer, target: { id: string; type: IrType }, right: ts.Expression, loc: SrcLoc): IrExpr {
+  const apart = keptApart(L, right, target.type);
+  if (apart !== null && apart.decl !== null && apart.kept !== null) {
+    const stmts: IrStmt[] = [apart.decl, { kind: "assign", localId: target.id, value: apart.stored, loc }];
+    return { kind: "seqExpr", stmts, result: apart.kept, type: apart.kept.type, loc };
+  }
+  const value = apart?.stored ?? L.lowerExprExpecting(right, target.type);
+  return { kind: "assignExpr", localId: target.id, value, type: target.type, loc };
+}
 
 // `x = e` and the compound assignments in VALUE position: the variable,
 // module-property, member and destructuring targets that yield a value;
@@ -47,8 +62,7 @@ export function lowerAssignmentExpr(
     if (!target) {
       L.rejectUnresolved(expr.left, `assignment to '${expr.left.text}' (not a writable local or module global)`);
     }
-    const value = L.lowerExprExpecting(expr.right, target.type);
-    return { kind: "assignExpr", localId: target.id, value, type: target.type, loc };
+    return assignedVariable(L, target, expr.right, loc);
   }
   // `events.defaultMaxListeners = v` — the module-property write
   // Node validates (validateNumber(n, 'defaultMaxListeners', 0)):
@@ -106,8 +120,7 @@ export function lowerAssignmentExpr(
       expandoWritableTarget(L, expr.left) ??
       (ts.isPropertyAccessExpression(expr.left) ? nsWritableTarget(L, expr.left) : null);
     if (target) {
-      const value = L.lowerExprExpecting(expr.right, target.type);
-      return { kind: "assignExpr", localId: target.id, value, type: target.type, loc };
+      return assignedVariable(L, target, expr.right, loc);
     }
     // `h.k = v` on an ISLAND receiver in VALUE position: the engine
     // property write (setProp throws the engine's TypeErrors on

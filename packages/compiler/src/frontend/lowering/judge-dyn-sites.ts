@@ -1,6 +1,7 @@
 /* S125 (c)'s judgement (SEMANTICS.md S125): every dynamic crossing the
  * program could observe, and every typed function boxed into a dynamic
  * value whose crossings it could observe, refuses by name (SC1090). */
+import { literalGivenBy } from "./calls/lambdas.js";
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
@@ -129,6 +130,10 @@ function boxedFns(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, depth = 0):
   switch (e.kind) {
     case "closure":
       return cx.byName.has(e.fnName) ? { fns: [e.fnName], open: false } : { fns: [], open: true };
+    case "call": {
+      const literal = literalGivenBy(cx.L, e.callee);
+      return literal !== undefined && cx.byName.has(literal) ? { fns: [literal], open: false } : { fns: [], open: true };
+    }
     case "dynFrom":
       // Boxed right here (an out-crossing of a function just boxed).
       return boxedFns(cx, e.value, fn, depth + 1);

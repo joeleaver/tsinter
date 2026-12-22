@@ -86,7 +86,12 @@ function storers(L: Lowerer, cache: WeakMap<Lowerer, Set<ts.Symbol>>, calls: boo
   const found = new Set<ts.Symbol>();
   cache.set(L, found);
   const isVoidValue = (e: ts.Expression): boolean => {
-    while (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+    const assigns = (x: ts.Expression): x is ts.BinaryExpression => calls && ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+    for (;;) {
+      if (ts.isParenthesizedExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+      else if (assigns(e)) e = e.right;
+      else break;
+    }
     const t = L.typeOf(e);
     const ps = t.isUnionType() ? t.getTypes() : [t];
     if (ps.some((p) => (p.flags & ts.TypeFlags.Void) !== 0)) return true;

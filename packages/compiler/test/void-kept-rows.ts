@@ -7,6 +7,7 @@
  *   KF  a value whose dynamic form the program refuses (S125, S156)
  *   KC  a value a container drops, beside a `void` parameter nothing calls
  *   KN  a function with no dynamic form
+ *   KI  the identity of the functions a void function made
  *   KV  a cast to `never` */
 import { DROPPED, type MatrixRow, type Outcome } from "./void-result-rows.js";
 
@@ -25,7 +26,10 @@ const WIDE = "const o = { x: 1, y: 2 }; const f = (a: { x: number }) => a.x; con
 const DYN_WRITE = 'const d: any = JSON.parse("{}"); d.x = 1;\n';
 const NARROW = "const vis: (p: { x: number; y: number }) => void = (p) => p; const q = { x: 2, y: 3, z: 4 };\n";
 const COPY_COMPARED = "the slot would hold a COPY where JavaScript shares the object";
-const NEVER_DROPPED = "a '() => void' function's result cast to 'never' where the function returned a value the place it goes to does not keep is not supported yet (SEMANTICS.md S083) [SC1090";
+const G5 = "const g: () => void = () => 5; ";
+const S = "string | undefined";
+const NEVER_STOPS = { stop: "a '() => void' function's result cast to 'never', where the function returned a value that a '" };
+const MK = "const mk = () => (m: Map<string, number>) => m; const g: () => void = () => mk(); ";
 
 export const KEPT_ROWS: readonly MatrixRow[] = [
   // An assignment read as a value: chained, tested, returned, passed on.
@@ -93,16 +97,75 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KN08", `${FORMLESS}console.log(g());`, "[Function: f]", { stop: "a function that cannot run in this build" }),
   row("KN09", "const f = (m: Map<string, number>) => 1; const g: () => void = () => f;\nconst u: any = g(); console.log(u());", "1", { stop: "calling a '() => void' function's result that is a function with no dynamic form" }),
 
-  // `as never`: undefined is undefined; another value stops only where a
-  // variable or parameter that does not hold it is read.
+  // A function is a new one each time JavaScript evaluates it, and the same
+  // one however often it is read.
+  row("KI01", `${MK}console.log(g() === g()); const v = g(); console.log(v === v, v === g());`, "false\ntrue false"),
+  row("KI02", "const mk = () => (n: number) => n; const g: () => void = () => mk(); console.log(g() === g());", "false"),
+  row("KI03", "const f = (n: number) => n; function k(m: Map<string, number>) { return m; } const g: () => void = () => f; const h: () => void = () => k; const v = g(); console.log(v === g(), h() === h());", "true true"),
+  row("KI04", "function mk() { function inner(m: Map<string, number>) { return m; } const a = inner, b = inner; console.log(a === b); return inner; } const g: () => void = () => mk(); console.log(g() === g());", "true\ntrue\nfalse"),
+  row("KI05", "const mk = () => (n: number) => n; const a = mk(), b = mk(); const g: () => void = () => a; console.log(a === b, (g() as unknown) === a, (g() as unknown) === b);", "false true false"),
+  row("KI06", "const f = () => { const collect = (n: number) => n; const u: unknown = collect; const w: any = collect; console.log(u === collect, u === w); return collect; }; const g: () => void = () => f(); const v = g(); console.log(typeof v, v === g());", "true true\ntrue true\nfunction false"),
+  row("KI07", "const m = new Map<unknown, number>(); const mk = () => (n: number) => n; const g: () => void = () => mk(); m.set(g(), 1); m.set(g(), 2); const v = g(); m.set(v, 3); console.log(m.get(v), m.size);", "3 3"),
+  row("KI08", "class A { h = (n: number) => n; } const a = new A(), b = new A(); const g: (x: A) => void = (x) => x.h; console.log(g(a) === g(b), g(a) === g(a));", "false true"),
+  row("KI09", 'import { EventEmitter } from "node:events"; const e = new EventEmitter(); const add = () => { const h = () => console.log("h"); e.on("x", h); return h; }; const g: () => void = () => add(); const r = g(); const k = add(); e.emit("x"); e.off("x", k); e.off("x", add()); e.emit("x"); console.log(e.listenerCount("x"), typeof r);', "h\nh\nh\n1 function"),
+  row("KI10", `${MK}const e: any = g(); console.log(e.prototype);`, "undefined", { stop: "a function that cannot run in this build" }),
+
+  // The assignment's own value is the call's, whatever its target keeps.
+  row("KA14", `${FIVE}const o: { v: void } = { v: undefined }; let w: void; w = o.v = h(); console.log(w); const f = (): void => (o.v = h()); console.log(f(), typeof (o.v = h()));`, "5\n5 number"),
+  row("KA15", `${FIVE}const xs: void[] = [undefined]; const p: { v: void } = { v: undefined }; let w: void; w = p.v = xs[0] = h(); console.log(w); if ((xs[0] = h()) === undefined) console.log("u");`, "5"),
+  row("KA16", `${FIVE}let a: void | number; let b: void; b = a = h(); console.log(b); const z = true ? (a = h()) : undefined; console.log(z);`, "5\n5"),
+  row("KA17", `${FIVE}const z: () => void = () => {}; const o: { v: void } = { v: undefined }; let w: void = h(); w = o.v = z(); console.log(w, o.v);`, "undefined undefined"),
+
+  // A value cast away where JavaScript tests it.
+  row("KA18", `${FIVE}const xs: unknown[] = new Array(h()); console.log(xs.length); const ys: unknown[] = Array(h() as never); console.log(ys.length);`, "5\n5"),
+  row("KA19", "const by = (a: number, b: number) => b - a; const h: () => void = () => by; console.log([3, 1, 2].sort(h() as never).join());", "3,2,1", { stop: "a '() => void' function's result as a sort's comparator" }),
+  row("KA20", `${FIVE}const z: () => void = () => {}; h(); console.log([3, 1, 2].sort(z() as never).join());`, "1,2,3"),
+
+  // `as never`: a place holds every value its type has room for. Another
+  // value stops, unless it is proven that nothing reads the place.
   row("KV01", "const g: () => void = () => {}; const f = () => 5; f(); function u(x: string | undefined) { console.log(x === undefined); } u(g() as never);", "true"),
   row("KV02", 'const g: () => void = () => 5; function u(x: string | undefined) { console.log("k"); } u(g() as never);', "k"),
-  row("KV03", "const g: () => void = () => 5; function u(x: string | undefined) { console.log(x === undefined); } u(g() as never);", "false", { stop: NEVER_DROPPED }),
+  row("KV03", "const g: () => void = () => 5; function u(x: string | undefined) { console.log(x === undefined); } u(g() as never);", "false", NEVER_STOPS),
   row("KV04", "const g: () => void = () => 5; g() as never; const u = (x: unknown) => console.log(x); u(g() as never); console.log(typeof (g() as never)); await (g() as never);", "5\nnumber"),
   row("KV05", 'const g: () => void = () => 5; const u = (x?: string): void => { console.log("k"); }; u(g() as never); class A { constructor(x?: string) {} m(x?: string) {} } new A(g() as never).m(g() as unknown as never); const y: string | undefined = g() as never;', "k"),
-  row("KV06", 'const g: () => void = () => 5; class A { m(x?: string): void { console.log("A"); } } class B extends A { m(x?: string): void { console.log(x); } } const a: A = new B(); a.m(g() as never);', "5", { stop: NEVER_DROPPED }),
-  row("KV07", "const g: () => void = () => 5; function u(x?: string) { const k = () => x; console.log(k()); } u(g() as never);", "5", { stop: NEVER_DROPPED }),
+  row("KV06", 'const g: () => void = () => 5; class A { m(x?: string): void { console.log("A"); } } class B extends A { m(x?: string): void { console.log(x); } } const a: A = new B(); a.m(g() as never);', "5", NEVER_STOPS),
+  row("KV07", "const g: () => void = () => 5; function u(x?: string) { const k = () => x; console.log(k()); } u(g() as never);", "5", NEVER_STOPS),
   row("KV08", 'const g: () => void = () => 5; function u(x: string = "d") { console.log("k"); } u(g() as never);', "k"),
-  row("KV09", 'const g: () => void = () => 5; function u(x: string = "d") { console.log(x); } u(g() as never);', "5", { stop: NEVER_DROPPED }),
+  row("KV09", 'const g: () => void = () => 5; function u(x: string = "d") { console.log(x); } u(g() as never);', "5", NEVER_STOPS),
   row("KV10", "const g: () => void = () => 5; const o: { a?: number } = { a: g() as never }; function u(...x: (string | undefined)[]) { console.log(x.length); } u(g() as never);", "1"),
+  // Review 5: returned, yielded, stored by an assignment that is read.
+  row("KV11", `${G5}let a: ${S}, b: ${S}; a = b = g() as never; console.log(a, b);`, "5 5", NEVER_STOPS),
+  row("KV12", `${G5}let a: ${S}; if ((a = g() as never) === undefined) console.log("u"); else console.log("d");`, "d"),
+  row("KV13", `${G5}let a: ${S}; const u = (x: ${S}) => console.log(x); u(a = g() as never);`, "5", NEVER_STOPS),
+  row("KV14", `${G5}const f = (): number | undefined => { return g() as never; }; if (f()) console.log("t"); else console.log("f");`, "t"),
+  row("KV15", `${G5}class A { m(): number | undefined { return g() as never; } } console.log(new A().m());`, "5"),
+  row("KV16", `${G5}function* it(): Generator<${S}> { yield g() as never; } for (const x of it()) console.log(x);`, "5", NEVER_STOPS),
+  row("KV17", `${G5}const f = async (): Promise<${S}> => { return g() as never; }; console.log(await f());`, "5", NEVER_STOPS),
+  row("KV18", `${G5}const xs = [1].map((): ${S} => g() as never); console.log(xs[0]);`, "5", NEVER_STOPS),
+  row("KV19", `${G5}const f = (): ${S} => { try { return g() as never; } finally { console.log("fin"); } }; console.log(f());`, "fin\n5", NEVER_STOPS),
+  row("KV20", `${G5}const f = (): ${S} => { return g() as never; }; const o = { f }; o.f(); f(); console.log("k");`, "k"),
+  // What the place has room for goes in.
+  row("KV21", `${G5}let a: number | undefined, b: number | undefined; a = b = g() as never; console.log(a, b, (a as number) + 1); function* it(): Generator<number | undefined> { yield g() as never; } for (const x of it()) console.log(x);`, "5 5 6\n5"),
+  row("KV22", 'const t: () => void = () => "s"; const b: () => void = () => true; const n: () => void = () => null; const i: () => void = () => 5n; const w: string = t() as never; const x: boolean | undefined = b() as never; const y: string | null = n() as never; const z: bigint = i() as never; console.log(w.length, x, y, z);', "1 true null 5n"),
+  row("KV23", 'const f5 = () => 5; const u: () => void = () => {}; const g: () => void = f5; const s: string = u() as never; console.log(s === undefined, typeof g());', "true number"),
+  row("KV24", 'const g: () => void = async () => { await null; console.log("in"); }; const p: Promise<void> | undefined = g() as never; await p; console.log("k");', "in\nk"),
+  // Review 5: nothing reads it, though something is handed it.
+  row("KV25", `${G5}const on = (cb: (e: ${S}) => void) => cb(g() as never); on(() => console.log("fired"));`, "fired"),
+  row("KV26", `${G5}function b(x: ${S}) { console.log("b"); } function f(x: ${S}) { b(x); } f(g() as never);`, "b"),
+  row("KV27", `${G5}function f(x: ${S}) { x = "y"; console.log(x); } f(g() as never);`, "y"),
+  row("KV28", `${G5}function f(a: ${S}, n: number): number { return n === 0 ? 1 : f(a, n - 1); } console.log(f(g() as never, 3)); const o: { a: ${S}; b: number } = { a: g() as never, b: 2 }; console.log(o.b);`, "1\n2"),
+  // The proof does not hold: a loop, a capture, a throw, an alias, a
+  // function that is none of the program's own.
+  row("KV29", `${G5}function f() { let a: ${S} = "z"; for (let i = 0; i < 2; i++) { if (i === 1) console.log(a); a = g() as never; if (i === 0) continue; a = "y"; } } f();`, "5", NEVER_STOPS),
+  row("KV30", `${G5}function f() { let a: ${S}; try { a = g() as never; throw new Error("x"); } catch { console.log(a); } } f();`, "5", NEVER_STOPS),
+  row("KV31", `${G5}const o: { a: ${S}; b: number } = { a: "x", b: 2 }; const p = o; p.a = g() as never; console.log(o.a);`, "5", NEVER_STOPS),
+  row("KV32", `${G5}const v = await new Promise<${S}>((r) => r(g() as never)); console.log(v);`, "5", NEVER_STOPS),
+  row("KV33", `${G5}const u: any = (x: any) => console.log(x); const f: (x: ${S}) => void = u; f(g() as never);`, "5", NEVER_STOPS),
+  row("KV34", `${G5}const f = (): ${S} => g() as never; const a: any = f; console.log(a());`, "5", NEVER_STOPS),
+  // A promise that only is waited for: it adopts, and reads nothing else.
+  row("KV35", `${G5}const f = async (): Promise<${S}> => { return g() as never; }; await f(); f(); console.log("k");`, "k"),
+  row("KV36", `const g: () => void = async () => { await null; console.log("in"); }; const f = async (): Promise<${S}> => { return g() as never; }; await f(); console.log("k");`, "in\nk", NEVER_STOPS),
+  row("KV37", `${G5}const v: ${S} = (await (g() as never)) as never; console.log(typeof v);`, "number", NEVER_STOPS),
+  // Known stops where nothing reads the value (S083).
+  row("KV38", `${G5}class A { x: ${S} = g() as never; } new A(); console.log("k");`, "k", NEVER_STOPS),
 ];

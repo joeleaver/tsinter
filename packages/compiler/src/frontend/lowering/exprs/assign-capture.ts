@@ -4,25 +4,36 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, isUnitType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { keptApart } from "../thenables/void-narrow.js";
+
+/** The temp of one lowering; `kept`: its read, where that is a void call's
+ * value (thenables/void-narrow.ts keptApart). */
+type Captured = { id: string; type: IrType; kept?: IrExpr };
 
 /** A member/element assignment in VALUE position (lowerMemberAssignValue):
  * the right-hand side node whose lowered value the write stores is kept
  * in a hidden temp as it lowers, so the expression can yield exactly the
  * value written. Every lowering of the node records its temp; the caller
  * accepts the result only when exactly one of them reached the output. */
-export const capturedAssignValues = new Map<ts.Node, { id: string; type: IrType }[]>();
+export const capturedAssignValues = new Map<ts.Node, Captured[]>();
 
 /** The capture hook (lowerExpr / lowerExprExpecting): lower the node
  * through `lower` with the capture lifted (no nested capture), and hand
  * back `t = v; t` with the temp recorded. Undefined when the node is not
  * captured. */
-export function captureAssignValue(L: Lowerer, node: ts.Expression, lower: () => IrExpr): IrExpr | undefined {
+export function captureAssignValue(L: Lowerer, node: ts.Expression, lower: () => IrExpr, to?: IrType): IrExpr | undefined {
   const cap = capturedAssignValues.get(node);
   if (cap === undefined) return undefined;
   capturedAssignValues.delete(node);
   let v: IrExpr;
   try {
-    v = lower();
+    // (What a void call gave, beside what the place holds of it.)
+    const apart = to === undefined ? null : keptApart(L, node, to);
+    if (apart !== null && apart.decl !== null && apart.kept !== null) {
+      cap.push({ id: (apart.kept as IrExpr & { kind: "varRef" }).localId, type: apart.kept.type, kept: apart.kept });
+      return { kind: "seqExpr", stmts: [apart.decl], result: apart.stored, type: apart.stored.type, loc: apart.stored.loc };
+    }
+    v = apart?.stored ?? lower();
   } finally {
     capturedAssignValues.set(node, cap);
   }
@@ -72,7 +83,7 @@ function countVarDecls(node: unknown, ids: ReadonlySet<string>): { n: number; la
  * the caller's fence names it then. */
 export function lowerMemberAssignValue(L: Lowerer, expr: ts.BinaryExpression): IrExpr | null {
   const loc = locOf(expr);
-  const caps: { id: string; type: IrType }[] = [];
+  const caps: Captured[] = [];
   capturedAssignValues.set(expr.right, caps);
   let stmt: IrStmt;
   try {
@@ -89,7 +100,7 @@ export function lowerMemberAssignValue(L: Lowerer, expr: ts.BinaryExpression): I
   return {
     kind: "seqExpr",
     stmts: [stmt],
-    result: { kind: "varRef", localId: last, type: local.type, loc },
+    result: local.kept ?? { kind: "varRef", localId: last, type: local.type, loc },
     type: local.type,
     loc,
   };

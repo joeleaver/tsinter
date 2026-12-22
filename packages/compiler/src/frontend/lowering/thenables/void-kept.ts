@@ -25,7 +25,7 @@
  * value a promise adopts, or that is only compared with undefined, costs no
  * view. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, FN_PROTO_STUB, type IrExpr, type IrFunction, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, FN_PROTO_STUB, FORMLESS_FN, type IrExpr, type IrFunction, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
 import { opaqueView } from "../stmts/throw-value.js";
 import { unitEffects } from "../unit-values.js";
 import { asGiven, givenIntoDynamic, givenType } from "./given-value.js";
@@ -162,12 +162,12 @@ const opaqueForm = (L: Lowerer, v: IrExpr): IrExpr =>
 
 /** The function `f` as a dynamic value that only stands for it: a function
  * equal to `f` (an adapter of it, IrFunction.adapterOf), whose call, name,
- * length and text stop by name. (Made by a helper, so that presence.ts
+ * length, text and `prototype` stop by name. (Made by a helper, so that presence.ts
  * does not read the adapter's own facts off the box.) */
 function opaqueFunction(L: Lowerer, f: IrExpr): IrExpr {
   const { loc } = f;
   const type: IrType & { kind: "func" } = { kind: "func", params: [], ret: VOID };
-  const name = defineHelper(L, `void.function:${typeKey(f.type)}`, loc, { params: [f.type], ret: type }, (fn, held) => [
+  const name = defineHelper(L, `${FORMLESS_FN}:${typeKey(f.type)}`, loc, { params: [f.type], ret: type }, (fn, held) => [
     { kind: "return", value: fn.closure([held!], type, () => [fence("calling a '() => void' function's result that is a function with no dynamic form is not supported yet (SEMANTICS.md S083)", loc)], held), loc },
   ]);
   return { kind: "dynFrom", value: { kind: "call", callee: name, args: [f], type, loc }, fnProto: FN_PROTO_STUB, type: DYN, loc };
@@ -269,6 +269,17 @@ export function keptGiven(L: Lowerer, held: IrExpr): IrExpr {
     { kind: "if", cond: isKind(L, r, "asks"), then: [{ kind: "return", value: asGiven(L, field(L, r, VALUE, DYN)), loc }], else_: null, loc },
     { kind: "return", value: field(L, r, GIVEN, given), loc },
   ], wrapArm(L, undefinedLit(loc), given));
+}
+
+/** `held`, or nothing where a promise adopts something of it. */
+export function keptUnlessAdopted(L: Lowerer, held: IrExpr): IrExpr {
+  const { loc } = held;
+  const type = keptType(L);
+  const callee = defineHelper(L, "void.fulfils:", loc, { params: [type], ret: type }, (_, k) => [
+    ...whenArm(L, keptGiven(L, k!), UNDEFINED_T, () => [{ kind: "return", value: k!, loc }]),
+    { kind: "return", value: keptNothing(L, loc), loc },
+  ]);
+  return { kind: "call", callee, args: [held], type, loc };
 }
 
 /** The value itself, dynamic. */
@@ -389,15 +400,6 @@ export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast
   });
   return { kind: "call", callee, args: [held], type: VOID, loc };
 }
-
-/** `held`, cast to `never` on its way to a place that holds undefined for
- * it (void-never.ts): a void call, which stops the program by name unless
- * `held` is undefined, where `settleNevers` leaves it. */
-export const keptDropNever = (L: Lowerer, held: IrExpr): IrExpr =>
-  keptCheck(L, "dropNever", held, "a '() => void' function's result cast to 'never' where the function returned a value the place it goes to does not keep is not supported yet (SEMANTICS.md S083)");
-
-/** Whether `callee` is `keptDropNever`'s helper. */
-export const isNeverDrop = (callee: string): boolean => callee.startsWith("%void.dropNever.");
 
 /** Writes the stops of `keptDrop`'s helpers, in a program that has a `void`
  * parameter or a cast to `undefined`. Once everything is lowered. */
