@@ -166,8 +166,118 @@ console.log(f(" a "));`,
   },
 ];
 
+type Lang = "js" | "ts";
+/** One program as a JavaScript source and as a TypeScript one: `§` marks
+ * where TypeScript annotates `: any`, `‡` where
+ * `: Record<string, number>`, `¶` where `: string[]`. */
+const both = (id: string, src: string, fence?: Row["fence"]): Row[] => (["js", "ts"] as const).map((lang: Lang) => ({
+  id: `${lang === "js" ? "js" : "any"}-${id}`,
+  ...(lang === "js" ? { entry: "main.js" } : {}),
+  src: `${lang === "js" ? '"use strict";\n' : ""}${src.replaceAll("§", lang === "ts" ? ": any" : "")
+    .replaceAll("‡", lang === "ts" ? ": Record<string, number>" : "").replaceAll("¶", lang === "ts" ? ": string[]" : "")}`,
+  ...(fence !== undefined ? { fence } : {}),
+}));
+
+/** Each construct whose lowering wants a static type, over the result of a
+ * string method on an untyped value: a real string's answers. */
+const CONSUMERS = `const S§ = JSON.parse('" ob "'), C§ = JSON.parse('"a,b"'), W§ = JSON.parse('"abc"');
+const rec‡ = { ob: 7, a: 1, b: 2 }, nums = [1, 2, 3], strs = ["x"];
+function sum(...a¶) { return a.join("+"); }
+function cap(s§) { return s.charAt(0).toUpperCase() + s.substring(1); }
+function twice(s§) { return s.toUpperCase() + s.toLowerCase(); }
+console.log(cap(W), cap("x"), twice(W), W.charAt(0) + W.charAt(1), W.charAt(0) < W.charAt(1));
+console.log(S.trim() + 1, 1 + S.trim(), S.search(/b/) + 1, S.search(/b/) * 2, S.search(/b/) - 1);
+console.log(W.charCodeAt(0) & 15, W.charCodeAt(0) | 0, W.charCodeAt(0) ^ 1, W.charCodeAt(0) >>> 1, W.charCodeAt(0) << 2);
+console.log(rec[S.trim()], nums[S.search(/o/)], strs.indexOf(S.trim()), nums.slice(S.search(/b/)));
+strs.push(...C.split(",")); strs.push(S.trim()); console.log(strs, sum(...C.split(",")), sum("q", ...C.split(",")));
+console.log({ [S.trim()]: 1 }, "a-b".split(W.charAt(0)), "xobx".split(S.trim()), decodeURIComponent(S.trim()), S.split(W.charAt(5)));
+console.log(C.split(",").map((x§) => x.length).reduce((a§, b§) => a + b, 0), C.split(",").at(-1));
+console.log(S.trim() == "ob", S.trim().isWellFormed(), S.trim().toWellFormed(), S.trimLeft().length);
+rec[S.trim()] = 8; rec[S.trim()] += 4; rec[S.trim()]++; nums[S.search(/o/)] += 5; console.log(rec, nums);
+switch (S.trim()) { case "ob": console.log("case ob"); break; default: console.log("default"); }
+for (const x of C.split(",")) { rec[x]++; console.log(rec[x], x + x); }
+for (const c of S.trim()) console.log(c, c.charCodeAt(0) & 7);
+if (S.startsWith(" ") && !S.endsWith("q")) console.log(S.search(/b/) ? "yes" : "no");
+(async () => { const w = await S.trim(); console.log(w, S?.trim() + "z"); })();`;
+
+/** The same through JavaScript variables, which take their initializer's
+ * type: what a later statement needs reaches back to the call. */
+const THROUGH_VARIABLES = `const rec = { ob: 7, a: 1, b: 2 }, nums = [1, 2, 3];
+function key(v) { const k = v.trim(); return rec[k]; }
+function index(v) { const n = v.search(/o/); const m = n + 1; return [nums[n], nums[m]]; }
+function bits(v) { const n = v.charCodeAt(1); return n & 15; }
+function concat(v) { const a = v.charAt(0), b = v.charAt(1); return [a + b, a < b, "x-y".split(a).length]; }
+function grow(v) { let s = v.trim(); s += v.trim(); return s; }
+function inner(v) { const k = v.trim(); const f = () => rec[k]; { const j = k; return [f(), rec[j]]; } }
+function hash(v) { let h = 0; for (let i = 0; i < v.length; i++) { h = (h << 5) - h + v.charCodeAt(i); h |= 0; } return h; }
+function each(v) { const p = v.split(","); const out = []; for (let i = 0; i < p.length; i++) { const q = p[i]; out.push(rec[q], q + q); } return out; }
+function late(v) { const k = v.trim(); console.log("once", k); return nums[rec[k] - 6]; }
+const S = JSON.parse('" ob "');
+console.log(key(S), index(S), bits(S), concat("ab"), grow(S), inner(S), hash(S), each("a,b"), late(S));
+const own = { trim: () => 5, charAt: (i) => i * 2 };
+console.log(grow(own), own.trim() + 1);`;
+
+/** An object's own method answers what it likes: nothing takes its result
+ * for the built-in method's type. */
+const OWN_RESULTS = `const id = (x§) => x;
+const kept§ = id([1, 2]), o§ = id({}), F§ = id([]); let i = 0;
+F.push(0); F.push(""); F.push(null); F.push(undefined); F.push(NaN); F.push(false); F.push([]); F.push({}); F.push("x"); F.push(1);
+o.trim = function () { return 5; }; o.split = function (s§) { return kept; }; o.search = function (r§) { return { x: 1 }; };
+o.startsWith = function (s§) { return F[i++]; }; o.charAt = function (n§) { return n * 2; };
+console.log(o.trim(), typeof o.trim(), o.trim() + 1, o.trim() + o.trim(), o.trim() < 6, o.trim() * 2, o.charAt(1) + o.charAt(2));
+let n = o.trim(); n += o.trim(); console.log(n, o.trim() === 5, \`\${o.trim()}\`, o.search(/x/).x, o.trim() || 1, !o.trim());
+console.log(o.split(",") === kept, o.split(",").map((x§) => x), o.split(",").length);
+const p = o.split(","); p.push(9); console.log(kept);
+for (const x of o.split(",")) console.log(x);
+for (const f of F) console.log(o.startsWith("a") ? "T" : "F");
+i = 0; for (const f of F) if (!o.startsWith("a")) console.log("not", i);`;
+
+/** Node reads the member first: a getter runs, and a nullish receiver
+ * throws, before the arguments; what they do to the member is too late. */
+const LOOKUP_FIRST = `const log = (n§, v§) => { console.log("arg", n); return v; };
+const show = (n§, f§) => { try { console.log(n, f()); } catch (e§) { console.log(n, e.name, e.message); } };
+const mk = (f§) => { const o§ = {}; for (const k of ["trim", "split", "filter"]) Object.defineProperty(o, k, { get() { console.log("getter", k); return f; } }); return o; };
+const trim = (o§) => o.trim(log("a", 1), log("b", 2));
+const split = (o§) => o.split((console.log("arg sep"), ","));
+const maybe = (o§) => o?.split((console.log("arg sep"), ","));
+const filter = (o§, not§) => o.filter(log("cb", (e§) => e !== not));
+show("trim", () => trim(mk((x§, y§) => x + y)));
+show("split", () => split(mk((x§) => "S" + x))); show("split string", () => split("a,b"));
+show("maybe", () => maybe(mk((x§) => "S" + x))); show("maybe undefined", () => maybe(undefined)); show("maybe string", () => maybe("a,b"));
+show("filter", () => filter(mk((g§) => String(g(1)) + g(2)), 1)); show("filter array", () => filter([1, 2, 3], 1));
+show("undefined", () => split(undefined)); show("null", () => split(null)); show("number", () => split(5)); show("missing", () => split({}));
+show("throwing getter", () => { const o§ = {}; Object.defineProperty(o, "trim", { get() { throw new Error("G"); } }); return trim(o); });
+const during = (o§, g§) => o.split(g());
+const o§ = { split: (x§) => "old" + x };
+show("replaced", () => during(o, () => { o.split = () => "new"; return 1; })); show("then", () => during(o, () => 1));
+show("deleted", () => during(o, () => { delete o.split; return 1; })); show("gone", () => during(o, () => 1));
+show("added", () => { const late§ = {}; return during(late, () => { late.split = () => "late"; return 1; }); });
+const waits = async (v§) => v.split(String(await log("p", Promise.resolve(","))));
+(async () => { console.log(await waits(mk((x§) => "A" + x))); console.log(await waits("a,b")); })();`;
+
+/** Kinds that have none of the string methods: Node's catchable TypeError. */
+const NOT_A_STRING = `const show = (n§, f§) => { try { console.log(n, f()); } catch (e§) { console.log(n, e.name, e.message); } };
+const each = (u§) => {
+  show("trim", () => u.trim()); show("split", () => u.split(",")); show("codePointAt", () => u.codePointAt(0)); show("search", () => u.search(/b/));
+  show("replace", () => u.replace("a", "b")); show("upper", () => u["toUpperCase"]()); show("element", () => u["split"](","));
+};
+each(new Uint8Array(2)); each(Buffer.from("ab")); each(new Float64Array(1)); each(10n); each(Symbol("s")); each(5); each(true); each([1]); each({}); each(() => 1);`;
+
+const RESULT_ROWS: Row[] = [
+  ...both("consumers", CONSUMERS),
+  { id: "js-through-variables", entry: "main.js", src: THROUGH_VARIABLES },
+  ...both("own-results", OWN_RESULTS),
+  ...both("lookup-first", LOOKUP_FIRST),
+  ...both("not-a-string", NOT_A_STRING),
+  // Where only the built-in's type compiles, an own method's result of
+  // another type stops by name.
+  ...both("own-result-type", `const id = (x§) => x; const o§ = id({}), nums = [1, 2, 3];
+const at = (v§) => nums[v.search(/b/)];
+console.log(at("ab")); o.search = () => 2; console.log(at(o)); o.search = () => "1"; console.log(at(o));`, { text: /expected number at \$, got string/, stdout: "2\n3\n" }),
+];
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   describe(`own methods named like built-in ones (${backend})`, () => {
-    for (const row of ROWS) test(row.id, () => check(row, backend), 120_000);
+    for (const row of [...ROWS, ...RESULT_ROWS]) test(row.id, () => check(row, backend), 120_000);
   });
 }

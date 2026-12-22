@@ -111,12 +111,18 @@ export const dynPropIcPart = {
    * `dynInvoke`), the receiver box in local `recv`: the lookup, then the
    * arguments into locals, then the member's direct entry, or an argument
    * vector and invokeFound (asking for a view of the result when
-   * `viewResult`). Leaves the call's answer (the caller owns the
-   * pending check). */
-  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true): void {
+   * `viewResult`). `found` is a member already looked up. Leaves the call's
+   * answer (the caller owns the pending check). */
+  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true, found?: IrExpr): void {
     const code = this.fn.code;
     const dynRef = this.dyn.dynRef();
-    const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX);
+    let member: number;
+    if (found === undefined) member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX);
+    else {
+      member = this.acquireScratch(dynRef);
+      this.walkExpr(found);
+      code.localSet(member);
+    }
     const locals: number[] = [];
     for (const arg of args) {
       this.walkExpr(arg);

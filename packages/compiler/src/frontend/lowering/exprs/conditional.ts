@@ -5,6 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { orderNotedValue } from "../fresh-literal-keys.js";
 import { BOOL, DYN, IrExpr, IrType, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { truthOfOwnOrBuiltin } from "../calls/own-or-builtin.js";
 import { unitEffects } from "../unit-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { decidedKeeping } from "../lower-class-unions.js";
@@ -336,6 +337,10 @@ import { isArrayKind } from "../isarray-narrowing.js";
    * tested. */
   export function ensureBool(L: Lowerer, e: IrExpr, node: ts.Expression): IrExpr {
     if (e.type.kind === "bool") return e;
+    // A dynamic receiver's call (GH #859) tests each arm's own value: a
+    // string's `startsWith` stays the boolean it is.
+    const perArm = truthOfOwnOrBuiltin(e, (arm) => ensureBool(L, arm, node));
+    if (perArm !== null) return perArm;
     if (e.type.kind === "f64" || e.type.kind === "string" || e.type.kind === "bigint") {
       return { kind: "toBool", operand: e, type: BOOL, loc: e.loc };
     }

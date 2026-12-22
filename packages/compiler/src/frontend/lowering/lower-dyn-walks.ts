@@ -29,10 +29,13 @@ export function throwTypeError(msg: IrExpr, loc: SrcLoc): IrStmt {
   };
 }
 
-/** The nullish throws of a dyn method receiver, a failed property READ:
- * "Cannot read properties of undefined (reading 'replace')". `m` is the
- * helper's string param holding the method name. */
-export function dynNullishThrows(dRef: IrExpr, mRef: IrExpr, loc: SrcLoc): IrStmt[] {
+/** The three mismatch throws of a dyn method receiver, Node's own order and
+ * messages: undefined/null receivers fail the property READ ("Cannot read
+ * properties of undefined (reading 'replace')"), anything else of the wrong
+ * kind fails the CALL ("pkg.name.replace is not a function"). `m` and
+ * `full` are the helper's string params holding the method name and the
+ * source text of the whole access. */
+export function dynRecvThrows(dRef: IrExpr, mRef: IrExpr, fullRef: IrExpr, loc: SrcLoc): IrStmt[] {
   const reading = (unit: "undefined" | "null"): IrStmt => ({
     kind: "if",
     cond: { kind: "dynTest", test: unit, value: dRef, type: BOOL, loc },
@@ -52,17 +55,9 @@ export function dynNullishThrows(dRef: IrExpr, mRef: IrExpr, loc: SrcLoc): IrStm
     else_: null,
     loc,
   });
-  return [reading("undefined"), reading("null")];
-}
-
-/** The mismatch throws of a dyn method receiver, Node's own order and
- * messages: undefined/null receivers fail the read (dynNullishThrows),
- * anything else of the wrong kind fails the CALL ("pkg.name.replace is not
- * a function"). `full` is the helper's string param holding the source
- * text of the whole access. */
-export function dynRecvThrows(dRef: IrExpr, mRef: IrExpr, fullRef: IrExpr, loc: SrcLoc): IrStmt[] {
   return [
-    ...dynNullishThrows(dRef, mRef, loc),
+    reading("undefined"),
+    reading("null"),
     throwTypeError(
       concatAll([fullRef, { kind: "strLit", value: " is not a function", type: STRING, loc }], loc),
       loc,

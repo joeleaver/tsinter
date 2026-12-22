@@ -433,7 +433,7 @@ const DYN_STRING_ONLY_METHODS = new Set([
   "charCodeAt", "charAt", "startsWith", "endsWith", "substring", "repeat",
   "trim", "trimStart", "trimEnd", "split", "padStart", "padEnd",
   "toLowerCase", "toUpperCase", "replace", "replaceAll", "match", "matchAll",
-  "search", "codePointAt",
+  "search", "codePointAt", "isWellFormed", "toWellFormed", "substr", "trimLeft", "trimRight",
 ]);
 
 /** Does the argument's literal type name a Buffer encoding Node knows? */

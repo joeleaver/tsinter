@@ -276,6 +276,12 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
           checkExpr(a);
           if (a.type.kind !== "dyn") err(`dynInvoke argument of kind ${a.type.kind} (must be dyn)`, e.loc);
         }
+        if (e.part === "lookup" && (e.args.length > 0 || e.found !== undefined)) err("a dynInvoke lookup takes no arguments and no member", e.loc);
+        if (e.found !== undefined) {
+          checkExpr(e.found);
+          expectType(e.found, DYN, "dynInvoke member");
+          if (e.found.kind !== "varRef") err(`dynInvoke member of kind ${e.found.kind} (must be the local its lookup filled)`, e.loc);
+        }
         break;
       }
       case "dynObjLit":

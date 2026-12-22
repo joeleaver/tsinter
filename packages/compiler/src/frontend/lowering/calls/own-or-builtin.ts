@@ -13,12 +13,12 @@ import { BOOL, DYN, JSVAL, STRING, UNDEFINED_T, isUnitType, typeEquals, type IrE
 import { STR_INTRINSIC_SIGS } from "../../../ir/validate/sigs.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { fencedValue } from "../class-views.js";
-import { dynNullishThrows } from "../lower-dyn-walks.js";
 import { PoisonError } from "../lower-errors.js";
 import { heldProbes, releaseHeldProbe } from "../exprs/probes.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { askTyped, ownResultTyped } from "./own-result-types.js";
 import { calleeNameOf } from "./call-printer.js";
 
 /** One lowered call: `stmts` evaluate the receiver and the arguments once,
@@ -53,23 +53,12 @@ export function ownOrBuiltinString(
   lowerDynArg: (a: ts.Expression) => IrExpr,
   builtin: (recv: IrExpr) => IrExpr | null,
 ): IrExpr {
-  const loc = locOf(call);
   const lowered = call.arguments.map((a) => (isCompositeLiteral(a) ? lowerDynArg(a) : L.lowerExpr(a)));
-  const stmts: IrStmt[] = [];
-  const r = hold(L, guardNullish(L, recv, access, lowered, loc), lowered, stmts, loc);
-  const args = lowered.map((a, i) => hold(L, a, lowered.slice(i + 1), stmts, loc));
-  const member: IrExpr = {
-    kind: "dynInvoke",
-    recv: r,
-    method: access.name.text,
-    calleeName: calleeNameOf(L, access),
-    args: call.arguments.map((a, i) => L.coerceInto(a, args[i]!, DYN)),
-    type: DYN,
-    loc,
-  };
+  const { stmts, r, args, member, isBuiltin } = evaluated(L, call, access, recv, lowered, "string");
+  const loc = locOf(call);
   const typed = lowerHeld(L, call, args, () => builtin({ kind: "dynCheck", value: r, type: STRING, loc }));
   if (typed === null) return asAny(L, call, withStmts(stmts, member, loc));
-  return joinArms(L, call, { stmts, isBuiltin: { kind: "dynTest", test: "string", value: r, type: BOOL, loc }, builtin: typed, member });
+  return joinArms(L, call, { stmts, isBuiltin, builtin: typed, member });
 }
 
 /** `call` on the dynamic `recv` with the one callback `fnArg`: `builtin`
@@ -83,35 +72,53 @@ export function ownOrBuiltinArray(
   fnArg: IrExpr,
   builtin: (recv: IrExpr, fnArg: IrExpr) => IrExpr,
 ): IrExpr {
-  const loc = locOf(call);
-  const stmts: IrStmt[] = [];
-  const r = hold(L, guardNullish(L, recv, access, [fnArg], loc), [fnArg], stmts, loc);
-  const fn = hold(L, fnArg, [], stmts, loc);
-  const member: IrExpr = {
-    kind: "dynInvoke",
-    recv: r,
-    method: access.name.text,
-    calleeName: calleeNameOf(L, access),
-    args: [L.coerceInto(call.arguments[0]!, fn, DYN)],
-    type: DYN,
-    loc,
-  };
-  return joinArms(L, call, { stmts, isBuiltin: { kind: "dynTest", test: "array", value: r, type: BOOL, loc }, builtin: builtin(r, fn), member });
+  const { stmts, r, args, member, isBuiltin } = evaluated(L, call, access, recv, [fnArg], "array");
+  return joinArms(L, call, { stmts, isBuiltin, builtin: builtin(r, args[0]!), member });
 }
 
-/** Node reads the member, and so rejects a nullish receiver, before it
- * evaluates an argument: the check goes ahead of arguments with effects
- * (the call itself makes it otherwise). */
-function guardNullish(L: Lowerer, recv: IrExpr, access: ts.PropertyAccessExpression, args: readonly IrExpr[], loc: SrcLoc): IrExpr {
-  if (args.every(droppableStatic)) return recv;
-  const method: IrExpr = { kind: "strLit", value: access.name.text, type: STRING, loc };
-  return { kind: "call", callee: nonNullishHelper(L, loc), args: [recv, method], type: DYN, loc };
+/** The receiver `r` and the arguments, evaluated once for both arms, the
+ * test for a built-in receiver, and the dynamic call. An argument that runs
+ * in a statement of its own runs after the member is read, as in Node: a
+ * getter goes first, a nullish receiver throws first, and an argument that
+ * replaces the method does not change which one this call has. */
+function evaluated(
+  L: Lowerer,
+  call: ts.CallExpression,
+  access: ts.PropertyAccessExpression,
+  recv: IrExpr,
+  lowered: readonly IrExpr[],
+  test: "string" | "array",
+): { stmts: IrStmt[]; r: IrExpr; args: IrExpr[]; member: IrExpr; isBuiltin: IrExpr } {
+  const loc = locOf(call);
+  const stmts: IrStmt[] = [];
+  const r = hold(L, recv, lowered, stmts, loc);
+  const isBuiltin: IrExpr = { kind: "dynTest", test, value: r, type: BOOL, loc };
+  const argStmts: IrStmt[] = [];
+  const args = lowered.map((a, i) => hold(L, a, lowered.slice(i + 1), argStmts, loc));
+  const invoke = { kind: "dynInvoke", recv: r, method: access.name.text, calleeName: calleeNameOf(L, access), type: DYN, loc } as const;
+  let found: IrExpr | undefined;
+  if (argStmts.length > 0) {
+    const t = L.declareHiddenLocal("%member", DYN);
+    const init: IrExpr = { ...invoke, args: [], part: "lookup" };
+    stmts.push({ kind: "varDecl", localId: t.id, init, loc }, ...argStmts);
+    found = { kind: "varRef", localId: t.id, type: DYN, loc };
+  }
+  const member: IrExpr = {
+    ...invoke,
+    args: call.arguments.map((a, i) => L.coerceInto(a, args[i]!, DYN)),
+    ...(found !== undefined ? { found } : {}),
+  };
+  return { stmts, r, args, member, isBuiltin };
 }
 
 /** The two arms as one dynamic value. */
 function joinArms(L: Lowerer, call: ts.CallExpression, parts: OwnOrBuiltin): IrExpr {
   const joined = ternary(parts, L.coerceToExpected(parts.builtin, DYN), parts.member, locOf(call));
   madeCalls.set(joined, parts);
+  if (parts.builtin.type.kind !== "dyn" && parts.builtin.type.kind !== "jsval" && ownResultTyped(L, call)) {
+    const typed = exitOwnOrBuiltin(L, joined, parts.builtin.type);
+    if (typed !== null) return typed;
+  }
   return asAny(L, call, joined);
 }
 
@@ -132,6 +139,13 @@ export function exitOwnOrBuiltin(L: Lowerer, e: IrExpr, expected: IrType): IrExp
   const member = exitOwnMember(L, parts.member, expected);
   if (member === null || !typeEquals(builtin.type, expected)) return null;
   return ternary(parts, builtin, member, e.loc);
+}
+
+/** ToBoolean of a call this module made, `truth` applied to each arm's own
+ * value; null for any other expression. */
+export function truthOfOwnOrBuiltin(e: IrExpr, truth: (arm: IrExpr) => IrExpr): IrExpr | null {
+  const parts = madeCalls.get(asDynOperand(e));
+  return parts === undefined ? null : ternary(parts, truth(parts.builtin), truth(parts.member), e.loc);
 }
 
 /** An own member's dynamic result, checked into `expected`; null where no
@@ -206,6 +220,11 @@ function lowerHeld(L: Lowerer, call: ts.CallExpression, args: readonly IrExpr[],
   }
   const first = captured[0];
   if (first === undefined) throw new PoisonError();
+  // An argument's static type may be all it lacks (own-result-types.ts).
+  if (askTyped(L, call)) {
+    L.pushDiag(first);
+    throw new PoisonError();
+  }
   return stop(L, call, first);
 }
 
@@ -227,25 +246,4 @@ function stop(L: Lowerer, call: ts.CallExpression, d: ScrDiagnostic): IrExpr {
   const line = ts.getLineAndCharacterOfPosition(call.getSourceFile(), loc.start).line + 1;
   const undef: IrExpr = { kind: "dynFrom", value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: DYN, loc };
   return fencedValue(L, undef, d.code, `${d.message} [${d.code} at ${loc.file}:${line}]`, loc);
-}
-
-/** `%dyn.recvsome(d, m)`: the dynamic receiver `d`, or Node's "Cannot read
- * properties of undefined (reading '<m>')". */
-function nonNullishHelper(L: Lowerer, loc: SrcLoc): string {
-  const key = "dynrecv:some";
-  const existing = L.arrHofHelpers.get(key);
-  if (existing) return existing;
-  const name = "%dyn.recvsome";
-  L.arrHofHelpers.set(key, name);
-  const d: IrExpr = { kind: "varRef", localId: "d.0", type: DYN, loc };
-  const m: IrExpr = { kind: "varRef", localId: "m.0", type: STRING, loc };
-  L.liftedFns.push({
-    name,
-    params: [{ localId: "d.0", name: "d", type: DYN }, { localId: "m.0", name: "m", type: STRING }],
-    returnType: DYN,
-    locals: [{ id: "d.0", name: "d", type: DYN, mutable: false }, { id: "m.0", name: "m", type: STRING, mutable: false }],
-    body: [...dynNullishThrows(d, m, loc), { kind: "return", value: d, loc }],
-    loc,
-  });
-  return name;
 }

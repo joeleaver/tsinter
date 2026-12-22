@@ -2,17 +2,21 @@
  * the BigInt / Symbol / typed-array arms and fences, then the rungs every receiver takes first. */
 import type { Code } from "../../code.js";
 import { DK, DYN_KIND, DYN_NUM } from "../layout.js";
-import { isIndexName, VIEW_MUTATORS, FN_METHODS } from "../names.js";
+import { isIndexName, STRING_ONLY_METHODS, VIEW_MUTATORS, FN_METHODS } from "../names.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame } from "./frame.js";
 
 /** The kind read, the BigInt and Symbol arms (or their fences), the typed-array fence,
  * ARGC, and the template-view mutators. */
 export function emitKindFences(this: DynBuilder, f: InvokeFrame): void {
-  const { method, dynT, concat, c, K, ARGC, E, S } = f;
+  const { method, dynT, concat, c, K, ARGC, E, S, throwNotFn } = f;
   c.localGet(0);
   c.structGet(dynT, DYN_KIND);
   c.localSet(K);
+  if (STRING_ONLY_METHODS.has(method)) {
+    this.arm(c, K, [DK.BYTES, DK.HANDLE, ...(this.deps.big === undefined ? [] : [DK.BIGINT]), ...(this.deps.sym === undefined ? [] : [DK.SYMBOL])], throwNotFn);
+    this.typedArm(c, 0, K, throwNotFn);
+  }
   if (this.deps.big !== undefined && method === "toString") {
     this.arrLen(c, (x) => x.localGet(1));
     c.localSet(ARGC);
