@@ -15642,8 +15642,8 @@ push, unshift, write, end, setDefaultEncoding, `defaultEncoding` and
 `socket.write`, and toWeb's `type`: each stop with its evaluation order,
 the values that run, constructor options evaluated once in source order
 and kept where a `const`'s literal evaluated them, at every type and from
-functions, classes and closures, rejected calls beside an operand with no
-lowering or of type void,
+functions, classes and closures, unreached code no lowering takes beside
+them, rejected calls beside an operand with no lowering or of type void,
 operands a later one reassigns, proven encodings without a check),
 `packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
 other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for

@@ -17,6 +17,10 @@
  *   held    GH #839: a receiver, an operand or the encoding itself that a
  *           later operand reassigns keeps the value it had at its place
  *           (the encodings print too: develop never evaluated them);
+ *   unreached code that never runs, and that no lowering takes, builds as
+ *           it did before the options were scanned for (option-capture.ts):
+ *           beside live streams, in a dead construction, and where only a
+ *           comment says "stream";
  *   bytes   encodings the text proves carry no check. */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -26,7 +30,7 @@ import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 type Lane = "wasm" | "wasm-native";
-interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[]; fence?: Row["fence"] }
+interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[]; fence?: Row["fence"]; files?: Row["files"] }
 interface Stop extends Case { what: string; lit: string; line: number; stdout: string }
 
 const NATIVE: readonly Lane[] = ["wasm-native"];
@@ -233,6 +237,29 @@ const HELD_STOPS: Stop[] = [
     src: `${HELD}bad(); console.log('a');\nshow(new Readable({ defaultEncoding: h, emitClose: x(good, true), read() {} })).push('6869');` },
 ];
 
+/** A class whose computed accessor nothing lowers, made only by code that never runs. */
+const LATER = `class Later { get ["a" + 1]() { return 1; } constructor(public n: number) {} }`;
+const WEIRD = `class Weird { x: any; constructor(readonly p: any) { this.x = p; } *[Symbol.iterator](): Generator<symbol> { yield Symbol('a'); } get [Symbol.toStringTag]() { return 'w'; } }`;
+const RUNS = "const a = 1; console.log(a);";
+const LIVE = "const o = { highWaterMark: 3, read() {} }; console.log(new Readable(o).readableHighWaterMark);";
+const UNREACHED: Case[] = [
+  { id: "class", src: `import { Readable } from "node:stream"; ${RUNS}\n${WEIRD}\nfunction dead(q: number): unknown { return new Weird(q); }\n${LIVE}` },
+  { id: "class-method", src: `import { Readable } from "node:stream";\n${LATER}
+class Box { constructor(public n: number) {} make(): unknown { return new Later(this.n); } other(q: number): unknown { return new Later(q); } }\n${LIVE}` },
+  { id: "callback", src: `import { Writable } from "node:stream";\nfunction odd(p: PropertyKey, w: Intl.Locale): void { console.log(typeof p, w); }
+export function dead(): Writable { const o = { highWaterMark: 3, write: odd as never }; return new Writable(o); }\n${RUNS}` },
+  { id: "namespace-callback", src: `import { Readable } from "node:stream";\nnamespace N { export const k = 5; export const cb = (): void => {}; }
+namespace N { export function late(): Readable { const o = { highWaterMark: 3, read: cb }; return new Readable(o); } }\n${RUNS}` },
+  { id: "namespace-options", src: `import { Readable } from "node:stream";\nnamespace N { export const o = { highWaterMark: 5, read() {} }; }
+namespace N { export function late(): Readable { return new Readable(o); } }\n${RUNS}` },
+  // no streams at all: a comment is the only place that says the word
+  { id: "comment-class", src: `// A log stream helper.\n${LATER}\nexport function unused(q: number): unknown { return new Later(q); }\n${RUNS}` },
+  { id: "comment-namespace", src: `// stream\nnamespace N { export class K { constructor(public a: number) {} } }
+namespace N { export function late(q: number): number { return new K(q).a; } }\n${RUNS}` },
+  { id: "comment-commonjs", entry: "main.mjs", src: `/* upstream */ import Foo from './foo.cjs';\nexport function dead(q) { return new Foo(q); }\n${RUNS}`,
+    files: { "foo.cjs": "Object.defineProperty(exports, '__esModule', { value: true }); class Foo { constructor(a) { this.a = a; } } exports.default = Foo;\n" } },
+];
+
 const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const stop = (r: Stop): RegExp =>
   new RegExp(`${escaped(`${r.what} whose value is not '${r.lit}' (the argument's type names one value, but the program holds another — SEMANTICS.md S162)`)} \\[SC1090 at .*main\\.(ts|cjs):${r.line}\\]`);
@@ -242,7 +269,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     describe(`S162 stream encodings (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
       const row = (kind: string, r: Case | Stop): void => {
         if (r.lanes && !r.lanes.includes(backend)) return;
-        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...("fence" in r && { fence: r.fence }), ...(overlay && { narrowingOverlay: true }) };
+        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...(r.files && { files: r.files }), ...("fence" in r && { fence: r.fence }), ...(overlay && { narrowingOverlay: true }) };
         const full: Row = "what" in r ? { ...base, fence: { text: stop(r), stdout: r.stdout } } : base;
         test(`${kind}: ${r.id}`, () => check(full, backend), 120_000);
       };
@@ -251,6 +278,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       for (const r of STOPS) row("stop", r);
       for (const r of HELD_RIGHT) row("held-runs", r);
       for (const r of HELD_STOPS) row("held-stops", r);
+      for (const r of UNREACHED) row("unreached", r);
     });
   }
 }

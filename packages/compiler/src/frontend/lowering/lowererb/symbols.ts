@@ -107,6 +107,23 @@ export const lwSymbolsPart = {
   },
 
   resolveValueSymbol(ident: ts.Identifier): ts.Symbol | null {
+    return this.valueSymbolOf(ident, true);
+  },
+
+  /** The symbol resolveValueSymbol answers, for a scan that only looks at
+   * code (which may never run): nothing deferred is reported, no fence
+   * throws, and no state of the lowering changes. */
+  peekValueSymbol(ident: ts.Identifier): ts.Symbol | null {
+    return this.valueSymbolOf(ident, false);
+  },
+
+  /** The two above; `reports`: the reference is being lowered, so its
+   * fences and its declaration's deferred diagnostics apply. */
+  valueSymbolOf(ident: ts.Identifier, reports: boolean): ts.Symbol | null {
+    const reached = (s: ts.Symbol): ts.Symbol => {
+      if (reports) this.flushDeferred(s);
+      return s;
+    };
     let symbol = this.checker.getSymbolAtLocation(ident);
     // A shorthand property's NAME resolves to the property symbol; the
     // VALUE binding it reads is the checker's shorthand-value symbol
@@ -122,7 +139,7 @@ export const lwSymbolsPart = {
     // ends of the export key one symbol identity, like 5.9.3's.
     if (!symbol && ident.parent && ts.isPropertyAccessExpression(ident.parent) && ident.parent.name === ident) {
       const recv = ident.parent.expression;
-      if (ts.isIdentifier(recv) && this.cjsLocalModuleBindingOf(recv)) {
+      if (ts.isIdentifier(recv) && this.cjsLocalModuleBindingOf(recv, reports)) {
         const recvSym = this.checker.getSymbolAtLocation(recv);
         const recvDecls = recvSym ? this.checker.declarationsOf(recvSym) : [];
         const recvDecl = recvDecls.find(ts.isImportClause) ?? recvDecls[0];
@@ -152,18 +169,15 @@ export const lwSymbolsPart = {
     // Bare references across MERGED-namespace blocks fence here (Node's
     // transform throws ReferenceError where tsc's emit would qualify —
     // namespaces/order-fences.ts); a no-op for programs without namespaces.
-    fenceCrossBlockNsRef(this, ident, symbol);
+    if (reports) fenceCrossBlockNsRef(this, ident, symbol);
     if (symbol.flags & ts.SymbolFlags.Alias) {
-      this.fenceCjsInteropDefault(ident, symbol);
+      if (reports) this.fenceCjsInteropDefault(ident, symbol);
       // SNAPSHOT aliases own storage keyed by the PRE-alias symbol
       // (`import x = N.y` of a mutable target — collectGlobals): the
       // reference reads the snapshot, never the live target, exactly like
       // Node's emitted `var x = N.y`. Only those aliases register this
       // way; every other alias resolves through to its declaration.
-      if (this.globalsBySymbol.has(symbol)) {
-        this.flushDeferred(symbol);
-        return symbol;
-      }
+      if (this.globalsBySymbol.has(symbol)) return reached(symbol);
       // DEFAULT-SNAPSHOT storage lives on the EXPORTER'S default alias
       // symbol (`export default someLet` — collectGlobals registers the
       // Node-semantics snapshot there). getAliasedSymbol would resolve
@@ -172,10 +186,7 @@ export const lwSymbolsPart = {
       // renames and re-exports included, and stop at the first default
       // symbol carrying storage instead (module-tdz.ts ownedDefaultHop).
       const snap = ownedDefaultHop(this.checker, symbol, (s) => this.globalsBySymbol.has(s));
-      if (snap) {
-        this.flushDeferred(snap);
-        return snap;
-      }
+      if (snap) return reached(snap);
       // CJS MEMBER-EXPORT storage (GH #110): `exports.x = <entity name>`
       // binds an ALIAS in the checker, so getAliasedSymbol would chase a
       // named import of `x` through to the live local (`let level`) or to
@@ -183,10 +194,7 @@ export const lwSymbolsPart = {
       // named import reads the export table's VALUE, copied when the
       // statement ran — the export's own storage (collectGlobals).
       const member = this.cjsMemberSnapshotSymbolOf(symbol);
-      if (member) {
-        this.flushDeferred(member);
-        return member;
-      }
+      if (member) return reached(member);
       symbol = this.checker.getAliasedSymbol(symbol);
     } else {
       // A member read through a NAMESPACE whose answer is a viewed package's
@@ -209,8 +217,7 @@ export const lwSymbolsPart = {
     // registry (globals, fn signatures, classes) applies unchanged.
     const cjsValue = this.cjsExportValueSymbol(symbol);
     if (cjsValue) symbol = cjsValue;
-    this.flushDeferred(symbol);
-    return symbol;
+    return reached(symbol);
   },
 
   /** Assignment-target resolution: a function local (possibly captured) or
@@ -255,6 +262,8 @@ declare module "../lowerer.js" {
     qualify: (typeof lwSymbolsPart)["qualify"];
     namespaceMemberImplementation: (typeof lwSymbolsPart)["namespaceMemberImplementation"];
     resolveValueSymbol: (typeof lwSymbolsPart)["resolveValueSymbol"];
+    peekValueSymbol: (typeof lwSymbolsPart)["peekValueSymbol"];
+    valueSymbolOf: (typeof lwSymbolsPart)["valueSymbolOf"];
     resolveWritable: (typeof lwSymbolsPart)["resolveWritable"];
     fnSigOf: (typeof lwSymbolsPart)["fnSigOf"];
     globalOf: (typeof lwSymbolsPart)["globalOf"];

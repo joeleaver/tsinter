@@ -63,7 +63,7 @@ export function constantValueOf(L: Lowerer, node: ts.Expression, depth = 0): str
   const sym = symbolOf(L, node);
   if (!sym) return null;
   if ((sym.flags & ts.SymbolFlags.EnumMember) !== 0) {
-    const t = L.typeOf(node);
+    const t = L.checker.getTypeAtLocation(node);
     return t.isStringLiteralType() || t.isNumberLiteralType() ? t.value : null;
   }
   const decl = constDecl(L, sym);
@@ -95,7 +95,7 @@ export function constDecl(L: Lowerer, sym: ts.Symbol): ts.VariableDeclaration | 
 function memberOfFixedLiteral(L: Lowerer, node: ts.PropertyAccessExpression, depth: number): string | number | null {
   const own = symbolOf(L, node.name);
   if (own && (own.flags & ts.SymbolFlags.EnumMember) !== 0) {
-    const t = L.typeOf(node);
+    const t = L.checker.getTypeAtLocation(node);
     return t.isStringLiteralType() || t.isNumberLiteralType() ? t.value : null;
   }
   if (!ts.isIdentifier(node.expression)) return null;

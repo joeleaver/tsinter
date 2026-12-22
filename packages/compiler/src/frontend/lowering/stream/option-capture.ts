@@ -26,7 +26,14 @@
  * construction: a literal in a loop's head or a switch clause, a
  * generator's, a value of another type, and an object that other code may
  * hold and write a member of that name (`mayBeWritten`), whose value the
- * slot would not follow. */
+ * slot would not follow.
+ *
+ * The scan that finds them (optionFacts) walks the whole program, code that
+ * never runs included, so it only looks: it asks the checker and
+ * peekValueSymbol, never the lowering's own resolution or type mapping,
+ * which report what such code may not do and register the types it names.
+ * What needs a mapped type (`isKept`) waits until the literal or a
+ * construction of it is lowered. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
@@ -38,6 +45,8 @@ import { capturedValues } from "../exprs/assign-capture.js";
 import { constantValueOf, symbolOf, written } from "../exprs/literal-key.js";
 import { asDynOperand } from "../exprs/unary.js";
 import type { FnCtx } from "../fn-ctx.js";
+import { canonicalBuiltinModule } from "../../shared.js";
+import { isCheckerPanic } from "../../../diagnostics/registry/process.js";
 import { followOptionsArg, propWrites } from "./option-writes.js";
 
 /** The options a construction evaluates, and those that are functions. */
@@ -50,6 +59,8 @@ const CALLBACKS: ReadonlySet<string> = new Set(["read", "write", "final", "destr
 interface KeptOption {
   /** The value's expression (a shorthand's name). */
   node: ts.Expression;
+  /** The option's name. */
+  name: string;
   /** The declaration whose initializer is the literal. */
   decl: ts.VariableDeclaration;
   /** A module's literal: the hidden global. */
@@ -58,9 +69,12 @@ interface KeptOption {
    * the scopes (the THIS_BINDING precedent), so that nested functions
    * capture it like any binding. */
   key: ts.Symbol;
+  /** isKept's answer, once asked. */
+  kept?: boolean;
 }
 
 interface OptionFacts {
+  /** The options a slot may keep (isKept decides). */
   byNode: Map<ts.Node, KeptOption>;
   byDecl: Map<ts.VariableDeclaration, KeptOption[]>;
   /** The options of followed literals that `mayBeWritten`. */
@@ -83,7 +97,7 @@ export function settled(L: Lowerer, node: ts.Expression): boolean {
   if (e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword || e.kind === ts.SyntaxKind.NullKeyword) return true;
   if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return true;
   if (ts.isIdentifier(e)) {
-    const sym = L.resolveValueSymbol(e);
+    const sym = L.peekValueSymbol(e);
     const decls = sym ? L.checker.declarationsOf(sym) : [];
     // `undefined`, NaN, Infinity: no declaration of the program's.
     if (!sym || decls.length === 0) return e.text === "undefined";
@@ -97,7 +111,7 @@ export function settled(L: Lowerer, node: ts.Expression): boolean {
       bindingNeverReassigned(L, sym, decl);
   }
   // An operator converts an object by calling into it: primitives only.
-  const plain = (x: ts.Expression): boolean => allOf(L.typeOf(x), PRIMITIVE) && settled(L, x);
+  const plain = (x: ts.Expression): boolean => allOf(L.checker.getTypeAtLocation(x), PRIMITIVE) && settled(L, x);
   if (ts.isPrefixUnaryExpression(e)) {
     return e.operator !== ts.SyntaxKind.PlusPlusToken && e.operator !== ts.SyntaxKind.MinusMinusToken && plain(e.operand);
   }
@@ -109,18 +123,40 @@ export function settled(L: Lowerer, node: ts.Expression): boolean {
   return ts.isConditionalExpression(e) && plain(e.condition) && settled(L, e.whenTrue) && settled(L, e.whenFalse);
 }
 
-/** Can the option's value cross into a dynamic slot and back: a primitive
- * or a dynamic value; for a callback, a function that boxes? */
-function keepable(L: Lowerer, name: string, node: ts.Expression): boolean {
-  const t = L.typeOf(node);
-  if (SCALARS.has(name)) return allOf(t, PRIMITIVE | ts.TypeFlags.Any | ts.TypeFlags.Unknown);
-  let mapped: IrType | null;
+/** Can a scalar option's value cross into a dynamic slot and back: a
+ * primitive or a dynamic value? */
+const scalarCrosses = (L: Lowerer, node: ts.Expression): boolean =>
+  allOf(L.checker.getTypeAtLocation(node), PRIMITIVE | ts.TypeFlags.Any | ts.TypeFlags.Unknown);
+
+/** Does a slot keep `o`: is it a scalar (optionFacts took only those that
+ * cross), or a callback whose function type boxes? Asked only while the
+ * literal or a construction of it is lowered, because mapping a type
+ * registers what it names. One answer for every use, so it is found
+ * without the type arguments of the instance that asks first, and a
+ * refusal of the mapping is only a no: the lowering reports its own. */
+function isKept(L: Lowerer, o: KeptOption): boolean {
+  if (o.kept !== undefined) return o.kept;
+  o.kept = SCALARS.has(o.name) || callbackBoxes(L, o.node);
+  if (o.kept && o.global !== null) L.globalsList.push(o.global);
+  return o.kept;
+}
+
+function callbackBoxes(L: Lowerer, node: ts.Expression): boolean {
+  const { diagSink, typeParamBindings, typeParamTsBindings } = L;
+  L.diagSink = [];
+  L.typeParamBindings = null;
+  L.typeParamTsBindings = null;
   try {
-    mapped = L.mapTypeOf(t) ?? dynFallbackType(L, node, t);
+    const t = L.checker.getTypeAtLocation(node);
+    const mapped = L.mapTypeOf(t) ?? dynFallbackType(L, node, t);
+    return mapped !== null && boxes(L, mapped);
   } catch {
     return false;
+  } finally {
+    L.diagSink = diagSink;
+    L.typeParamBindings = typeParamBindings;
+    L.typeParamTsBindings = typeParamTsBindings;
   }
-  return mapped !== null && boxes(L, mapped);
 }
 
 const boxes = (L: Lowerer, t: IrType): boolean =>
@@ -137,7 +173,7 @@ function constructsStream(L: Lowerer, call: ts.NewExpression | ts.CallExpression
     callee = base.expression;
   }
   callee = stripValueWrappers(callee);
-  const sym = ts.isIdentifier(callee) ? L.resolveValueSymbol(callee) : ts.isPropertyAccessExpression(callee) ? symbolOf(L, callee.name) : null;
+  const sym = ts.isIdentifier(callee) ? L.peekValueSymbol(callee) : ts.isPropertyAccessExpression(callee) ? symbolOf(L, callee.name) : null;
   return builtinStreamInfoOf(L, sym) !== null;
 }
 
@@ -166,7 +202,7 @@ function escapes(L: Lowerer, syms: ReadonlySet<ts.Symbol>, args: ReadonlySet<ts.
     // A property's or a member's name, not the binding.
     if ((ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n) || ts.isMethodDeclaration(p)) return;
     const sym = ts.isShorthandPropertyAssignment(p) ? L.checker.getShorthandAssignmentValueSymbol(p)
-      : ts.isExportSpecifier(p) ? null : L.resolveValueSymbol(n);
+      : ts.isExportSpecifier(p) ? null : L.peekValueSymbol(n);
     if (sym !== null && (sym === undefined || !syms.has(sym))) return;
     if (ts.isVariableDeclaration(p) && p.name === n) return;
     let e: ts.Node = n;
@@ -183,18 +219,52 @@ function escapes(L: Lowerer, syms: ReadonlySet<ts.Symbol>, args: ReadonlySet<ts.
   return out;
 }
 
+/** Does the program name the stream module: is one of its string literals
+ * (an import's, a re-export's or a require's specifier) that name? A
+ * program's own file must, or a package's declarations, for a stream class
+ * to have a name to construct: the shipped declarations export the classes
+ * from this module alone. Text is only a first look (a literal may spell
+ * the name with escapes): a comment or another word is no literal. */
+function namesStreamModule(L: Lowerer): boolean {
+  return L.program.getSourceFiles().some((sf) => {
+    if (L.isStdlibFile(sf) || !/stream|\\[ux]/.test(sf.text)) return false;
+    let found = false;
+    ts.walkPreorder(sf, (n) => {
+      if (!ts.isStringLiteralLike(n) || canonicalBuiltinModule(n.text) !== "stream") return;
+      found = true;
+      return "stop";
+    });
+    return found;
+  });
+}
+
 const factsOf = new WeakMap<Lowerer, OptionFacts>();
 
-/** The program's kept options. Found ahead of any lowering that needs one,
- * since a function's construction may lower before the literal it reads,
- * or after. */
+/** The program's options a slot may keep. Found ahead of any lowering that
+ * needs one, since a function's construction may lower before the literal
+ * it reads, or after. Recorded once they are all found. */
 function optionFacts(L: Lowerer): OptionFacts {
   const known = factsOf.get(L);
   if (known !== undefined) return known;
   const out: OptionFacts = { byNode: new Map(), byDecl: new Map(), shared: new Set() };
+  if (namesStreamModule(L)) findOptions(L, out);
   factsOf.set(L, out);
+  return out;
+}
+
+/** `ask`'s answer; `none` where the checker crashes on the question
+ * (isCheckerPanic): the code asked about may never run. */
+function asked<T>(ask: () => T, none: T): T {
+  try {
+    return ask();
+  } catch (e) {
+    if (isCheckerPanic(e)) return none;
+    throw e;
+  }
+}
+
+function findOptions(L: Lowerer, out: OptionFacts): void {
   const files = L.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile);
-  if (!files.some((sf) => sf.text.includes("stream"))) return out;
   // The literals constructions follow a binding to, with the bindings.
   const literals = new Map<ts.ObjectLiteralExpression, Set<ts.Symbol>>();
   const args = new Set<ts.Node>();
@@ -205,14 +275,14 @@ function optionFacts(L: Lowerer): OptionFacts {
       if (arg === undefined || n.arguments!.length !== 1) return;
       let named: ts.Expression = arg;
       while (ts.isParenthesizedExpression(named)) named = named.expression;
-      if (!ts.isIdentifier(named) || !constructsStream(L, n)) return;
+      if (!ts.isIdentifier(named) || !asked(() => constructsStream(L, n), false)) return;
       args.add(named).add(arg);
       const holders: ts.Identifier[] = [];
-      const lit = followOptionsArg(L, named, holders);
+      const lit = asked(() => followOptionsArg(L, named, holders, true), undefined);
       if (!lit || !ts.isObjectLiteralExpression(lit)) return;
       let syms = literals.get(lit);
       if (syms === undefined) literals.set(lit, (syms = new Set()));
-      for (const h of holders) syms.add(L.resolveValueSymbol(h)!);
+      for (const h of holders) syms.add(L.peekValueSymbol(h)!);
     });
   }
   for (const [lit, syms] of literals) {
@@ -229,22 +299,21 @@ function optionFacts(L: Lowerer): OptionFacts {
       const name = ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) ? p.name.text : null;
       if (name === null || (!SCALARS.has(name) && !CALLBACKS.has(name))) continue;
       const writes = propWrites(L);
-      if ((writes.anyName || writes.names.has(name)) && (escaped ??= escapes(L, syms, args))) {
+      if ((writes.anyName || writes.names.has(name)) && (escaped ??= asked(() => escapes(L, syms, args), true))) {
         out.shared.add(node);
         // Nothing read a held `defaultEncoding` before S162: evaluating it
         // again would be the first time a construction did.
         if (name !== "defaultEncoding") continue;
       }
-      if (list === null || (!once && !ts.isBlock(list)) || settled(L, node) || !keepable(L, name, node)) continue;
+      if (list === null || (!once && !ts.isBlock(list)) || asked(() => settled(L, node), true)) continue;
+      if (SCALARS.has(name) && !scalarCrosses(L, node)) continue;
       const index = out.byNode.size;
       const global: IrGlobal | null = once ? { id: `%g.sopt.${index}`, name: `%sopt.${name}`, type: DYN, mutable: true } : null;
-      if (global !== null) L.globalsList.push(global);
-      const kept: KeptOption = { node, decl, global, key: { name: `%sopt.${name}` } as unknown as ts.Symbol };
+      const kept: KeptOption = { node, name, decl, global, key: { name: `%sopt.${name}` } as unknown as ts.Symbol };
       out.byNode.set(node, kept);
       out.byDecl.set(decl, [...(out.byDecl.get(decl) ?? []), kept]);
     }
   }
-  return out;
 }
 
 /** May other code hold the options object and write the option whose value
@@ -277,8 +346,8 @@ function stores(root: unknown, id: string): boolean {
  * options its constructions read. Statements as they are for any other
  * declaration. */
 export function keepOptions(L: Lowerer, decl: ts.VariableDeclaration, lower: () => IrStmt[]): IrStmt[] {
-  const kept = optionFacts(L).byDecl.get(decl);
-  if (kept === undefined) return lower();
+  const kept = optionFacts(L).byDecl.get(decl)?.filter((o) => isKept(L, o)) ?? [];
+  if (kept.length === 0) return lower();
   const loc = locOf(decl);
   const nodes: ts.Node[] = [];
   const before: IrStmt[] = [];
@@ -343,7 +412,7 @@ export function keepOptions(L: Lowerer, decl: ts.VariableDeclaration, lower: () 
  * none is or this place cannot reach it. */
 export function keptOption(L: Lowerer, node: ts.Expression): IrExpr | null {
   const o = optionFacts(L).byNode.get(node);
-  if (o === undefined) return null;
+  if (o === undefined || !isKept(L, o)) return null;
   const loc = locOf(node);
   if (o.global !== null) return { kind: "varRef", localId: o.global.id, type: DYN, loc };
   const local = slotOf(L, o, loc);

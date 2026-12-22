@@ -2,9 +2,11 @@
  * the literal its `const` holds (followOptionsArg), and the property writes
  * of the program (propWrites), since a write to the object after the
  * literal must be known. Built once, lazily (the emitterEvents pre-pass
- * precedent); the scan is diagnostic-free. */
+ * precedent). The scan walks code that may never run, so it asks only
+ * peekValueSymbol: it reports nothing and changes nothing. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { isCheckerPanic } from "../../../diagnostics/registry/process.js";
 
 export interface PropWrites {
   /** The symbols an assignment or a `delete` goes through (`opts.read =
@@ -44,10 +46,10 @@ export function propWrites(L: Lowerer): PropWrites {
     while (isMember(base)) base = base.expression;
     if (!ts.isIdentifier(base)) return;
     try {
-      const sym = L.resolveValueSymbol(base);
+      const sym = L.peekValueSymbol(base);
       if (sym) out.symbols.add(sym);
-    } catch {
-      /* not a candidate */
+    } catch (e) {
+      if (!isCheckerPanic(e)) throw e; // else: not a candidate
     }
   };
   /** The members a target writes: itself (`(o.x) = v`, `o!.x = v`), or
@@ -99,8 +101,10 @@ export function propWrites(L: Lowerer): PropWrites {
  * second time is read where the literal put it (option-capture.ts).
  * Returns the argument unchanged when the chain breaks; `undefined`/null
  * arguments answer null (Node's `if (options)` guard — all defaults).
- * `holders` collects the bindings followed, the argument's own first. */
-export function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined, holders: ts.Identifier[] = []): ts.Expression | null | undefined {
+ * `holders` collects the bindings followed, the argument's own first.
+ * `scan`: the construction is only looked at, not lowered, so nothing is
+ * reported for the bindings (peekValueSymbol). */
+export function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined, holders: ts.Identifier[] = [], scan = false): ts.Expression | null | undefined {
   let node: ts.Expression | undefined = arg;
   for (let hops = 0; node !== undefined && hops < 16; hops++) {
     if (ts.isObjectLiteralExpression(node)) return node;
@@ -113,7 +117,7 @@ export function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined, hol
     if (node.text === "undefined") return null;
     let sym: ts.Symbol | null;
     try {
-      sym = L.resolveValueSymbol(node);
+      sym = scan ? L.peekValueSymbol(node) : L.resolveValueSymbol(node);
     } catch {
       return node;
     }
