@@ -142,6 +142,7 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KI28", `${ASKS}function run(f: any) { return String(f("a")); } function main() { const c = function nf(a: string, p: string[] = []): string[] { return p.length > 2 ? p : nf(a, [...p, a]); }; console.log(run(c)); } main();`, "nothing\na,a,a"),
   row("KI29", `${ASKS}for (let i = 0; i < 2; i++) { const c = ${COLLECT}; console.log(arity(c), c("k").length); }\nclass K { run() { const c = ${JOIN}; return arity(c); } }\nfunction u(x: number = (() => { const c = ${JOIN}; return arity(c); })()) { return x; } console.log(new K().run(), u());`, "nothing\n1 1\n1 1\n1 1"),
   row("KI30", `${ASKS}function main() { const c = (a: string, ...rest: string[]) => a + rest.length; console.log(arity(c), same(c, c)); return c; } console.log(same(main(), main()));`, "nothing\n1 true\n1 true\nfalse"),
+  row("KI31", `${ASKS}function nm(f: any) { return f.name; } function main() { const c = ${JOIN}; const d = ${COLLECT.replace("collect", "inner")}; console.log(nm(c), nm(d)); } main();`, "nothing\nc inner"),
 
   // `as never`: a place holds every value its type has room for. Another
   // value stops, unless it is proven that nothing reads the place.
