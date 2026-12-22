@@ -2,6 +2,7 @@
  * static type (scalars inline, composites through the interned helper),
  * and the cycle tests that decide whether a helper joins the runtime
  * seen/circular protocol (typeReachesItself, holdsDynamicSlot). */
+import { valueOfArm } from "../thenables/void-kept.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
@@ -98,6 +99,9 @@ function inspectExprRaw(
       return { kind: "libCall", fn: "big.inspect", args: [value], type: STRING, loc };
     case "bytes":
       return { kind: "libCall", fn: "insp.buffer", args: [value], type: STRING, loc };
+    // What a `() => void` call gave: the value itself (void-kept.ts).
+    case "voidValue":
+      return { kind: "libCall", fn: "insp.dyn", args: [valueOfArm(L, value), recurse, depth], type: STRING, loc };
     case "dyn":
       return { kind: "libCall", fn: "insp.dyn", args: [value, recurse, depth], type: STRING, loc };
     case "jsval":
@@ -123,7 +127,7 @@ function inspectExprRaw(
  * Its printer then joins the seen protocol, whose identity for a view is
  * the static value it views (S125 unit 2 review: `r.self = r`). */
 export function holdsDynamicSlot(L: Lowerer, t: IrType, seen: Set<string> = new Set()): boolean {
-  if (t.kind === "dyn" || t.kind === "jsval") return true;
+  if (t.kind === "dyn" || t.kind === "jsval" || t.kind === "voidValue") return true;
   const k = typeKey(t);
   if (seen.has(k)) return false;
   seen.add(k);

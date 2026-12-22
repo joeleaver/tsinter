@@ -2,6 +2,7 @@
  * (genericClassInstanceType), lowering under an instantiation's
  * bindings, and statically dispatched generic method calls with their
  * `return this` narrowing. */
+import { voidHeld } from "../../types/void-slot.js";
 import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
@@ -51,7 +52,7 @@ import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubc
     const mapped: IrType[] = [];
     if (args.length === gci.typeParams.length) {
       for (const a of args) {
-        const m = L.mapTypeOf(a);
+        const m = voidHeld(L.typeCtx, L.mapTypeOf(a));
         if (!m || m.kind === "void") {
           // An UNBOUND type parameter argument (`Box<T>` outside any
           // instantiation) stays honestly unmapped — nothing concrete is

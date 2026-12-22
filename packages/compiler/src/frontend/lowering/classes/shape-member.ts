@@ -1,6 +1,7 @@
 /* One class member at shape collection (classes/shape-inner.ts's member loop):
  * static members, the per-name fences, and the dispatch to the instance member
  * collectors (shape-fields.ts, shape-methods.ts). */
+import { voidHeld } from "../../types/void-slot.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { STREAM_API_MEMBERS, STREAM_PROP_MEMBERS, UNDERSCORE_METHODS, streamCtorShape } from "../stream/shared.js";
@@ -233,7 +234,7 @@ function collectStaticMember(
     member.initializer &&
     member.postfixToken?.kind !== ts.SyntaxKind.QuestionToken
   ) {
-    const type = L.irTypeOf(member.name);
+    const type = voidHeld(L.typeCtx, L.irTypeOf(member.name));
     if (type.kind === "void") L.badType(member.name, L.typeOf(member.name));
     if (type.kind === "dyn") {
       L.unsupported("SC1090", member.name, "'unknown'-typed static fields");

@@ -1,6 +1,7 @@
 /* Generic function instances: the bounds on instantiation (MAX_GENERIC_DEPTH
  * over the chain of instances lowering now, MAX_GENERIC_FN_INSTANCES), the
  * generic function and instance records, and a generic call's instance. */
+import { voidHeld } from "../../types/void-slot.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrType, JSVAL } from "../../../ir/nodes.js";
@@ -264,7 +265,7 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
     const params: ParamShape[] = [];
     types.forEach((pt, i) => {
       const declParam = info.decl.parameters[i]!;
-      const mapped = L.mapTypeOf(pt);
+      const mapped = voidHeld(L.typeCtx, L.mapTypeOf(pt));
       if (!mapped || mapped.kind === "void") L.badType(expr.arguments[i] ?? expr, pt);
       if (declParam.dotDotDotToken) {
         // The rest forms paramShape gives a TS-source declaration: an

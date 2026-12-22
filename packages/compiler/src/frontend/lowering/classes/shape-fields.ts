@@ -1,5 +1,6 @@
 /* Instance property declarations and the constructor, at shape collection
  * (shape-member.ts's collectClassMember dispatches here). */
+import { voidHeld } from "../../types/void-slot.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { JSVAL, typeEquals } from "../../../ir/nodes.js";
@@ -98,7 +99,7 @@ export function collectPropertyMember(
       const t = L.checker.getTypeAtLocation(member.name);
       return (t.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) !== 0 && (t.flags & ~(ts.TypeFlags.Undefined | ts.TypeFlags.Void)) === 0;
     })();
-  let type = unitOnly ? JSVAL : L.irTypeOf(member.name);
+  let type = unitOnly ? JSVAL : voidHeld(L.typeCtx, L.irTypeOf(member.name));
   // A method ALIAS field (drizzle's ColumnBuilder: `$default =
   // this.$defaultFn`): the method read as a value, which on the
   // one-world lanes is the instance's method function (its `this`
@@ -230,7 +231,7 @@ export function collectConstructorMember(
     }
     const name = (p.name as ts.Identifier).text;
     const shape = L.paramShape(p);
-    const type = shape.bodyType ?? shape.type;
+    const type = voidHeld(L.typeCtx, shape.bodyType ?? shape.type);
     if (type.kind === "void") L.badType(p.name, L.typeOf(p.name));
     // The class-field dyn rule verbatim (KEEP NARROW).
     if (type.kind === "dyn" && !dynClassFieldAdmitted(L, p)) {

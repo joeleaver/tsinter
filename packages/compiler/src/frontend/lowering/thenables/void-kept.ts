@@ -324,6 +324,12 @@ export function keptValue(L: Lowerer, held: IrExpr): IrExpr {
   return over(L, "value", held, DYN, (r) => [{ kind: "return", value: field(L, r, VALUE, DYN), loc }], dynUndefined(loc));
 }
 
+/** The value itself, dynamic, of a member of voidValue's type. */
+export function valueOfArm(L: Lowerer, arm: IrExpr): IrExpr {
+  noteValueRead(L);
+  return field(L, { ...arm, type: recordType(L) } as IrExpr, VALUE, DYN);
+}
+
 /** `typeof` the value. */
 export function keptTypeof(L: Lowerer, held: IrExpr): IrExpr {
   noteValueRead(L);

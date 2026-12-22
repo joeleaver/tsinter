@@ -17,3 +17,9 @@ import type { UnionRegistry } from "./registries.js";
 export function voidSlotType(ctx: { readonly unions: UnionRegistry }): IrType & { kind: "union" } {
   return { kind: "union", unionId: ctx.unions.intern([UNDEFINED_T, VOID_VALUE]) };
 }
+
+/** `t`, or in void mode the type of a place (a Map value, a class field, a
+ * type argument) whose type maps to void. */
+export function voidHeld<T extends IrType | null>(ctx: { readonly unions: UnionRegistry; readonly voidMode?: boolean | undefined }, t: T): T | IrType {
+  return t?.kind === "void" && ctx.voidMode === true ? voidSlotType(ctx) : t;
+}

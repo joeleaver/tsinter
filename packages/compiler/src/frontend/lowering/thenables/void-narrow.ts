@@ -185,6 +185,10 @@ export function voidSource(L: Lowerer, node: ts.CallExpression, e: IrExpr): IrEx
   return never ? markNever(sourceOf(L, e)) : sourceOf(L, e);
 }
 
+/** The void call `call` (an adapter's, in a slot that gives a union) with
+ * what it gave, in void mode. */
+export const voidCallValue = (L: Lowerer, call: IrExpr): IrExpr => (voidModeOn(L) ? sourceOf(L, call) : call);
+
 /** The void call `call` (an adapter's, fn-adapters.ts) as a promise-typed
  * slot's result `to`: what it gave, adopted (`g as () => Promise<void>`),
  * or null when `to` is no `Promise<void>`. Void mode or not: the cast's

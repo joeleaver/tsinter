@@ -1,5 +1,6 @@
 /* Lowering a generic instance's body (and its inferred return type), and a
  * generic function used as a value. */
+import { voidHeld } from "../../types/void-slot.js";
 import * as ts from "../../ts7/adapter.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import type { Lowerer } from "../lowerer.js";
@@ -394,7 +395,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
       info.decl.parameters.forEach((declParam, i) => {
         const p = declSig.getParameters()[i];
         const pt = p ? L.checker.getTypeOfSymbol(p) : L.typeOf(declParam.name);
-        const mapped = L.mapTypeOf(pt);
+        const mapped = voidHeld(L.typeCtx, L.mapTypeOf(pt));
         if (!mapped || mapped.kind === "void") L.badType(declParam.name, pt);
         if (declParam.dotDotDotToken) {
           if (mapped.kind !== "array") L.badType(declParam.name, pt);

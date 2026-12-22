@@ -15,6 +15,7 @@ import { dynSubsumableUnionArm, isStdlibBufferPart } from "./blockers.js";
 import { isUninhabitedRecordArm } from "./generic-forms.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { givenUnion, thenableSlotOf, thenableUnionArms } from "./thenable-slot.js";
+import { voidSlotType } from "./void-slot.js";
 import { contextResolutions, bumpMapRecordBackRefs, mapType } from "./map-type.js";
 
 /** Unions: deduplicated arms, tagged and named recursive unions (a
@@ -54,6 +55,9 @@ export function mapUnionType(
     const sensitivityAtEntry = contextResolutions;
     try {
       const byKey = new Map<string, IrType>();
+      // In void mode a `void` part holds what a `() => void` call gave
+      // (void-slot.ts).
+      let holdsVoid = false;
       for (const part of widened.getTypes()) {
         // A `void` PART is inhabited only by undefined (`Promise<void> |
         // void` return types, `string | void`): it becomes the undefinedT
@@ -62,6 +66,7 @@ export function mapUnionType(
         // void stays VOID (the return-position mapping in mapPrimitiveType).
         if (part.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) {
           byKey.set(typeKey(UNDEFINED_T), UNDEFINED_T);
+          holdsVoid ||= ctx.voidMode === true && (part.flags & ts.TypeFlags.Void) !== 0;
           continue;
         }
         if (part.flags & ts.TypeFlags.Null) {
@@ -87,6 +92,12 @@ export function mapUnionType(
           continue;
         }
         const mapped = mapType(part, ctx);
+        // (A type parameter bound to void.)
+        if (mapped?.kind === "void" && ctx.voidMode === true) {
+          byKey.set(typeKey(UNDEFINED_T), UNDEFINED_T);
+          holdsVoid = true;
+          continue;
+        }
         // A jsval PART absorbs the union: `GeneratedFile | undefined` (a
         // package-declared arm) is one island handle — the engine's
         // undefined/null ARE handle values, and any data sibling is
@@ -141,6 +152,7 @@ export function mapUnionType(
       // stand either: back-references already handed out the union id, and
       // a one-armed union has no representation — fence the degenerate
       // recursive spelling honestly.
+      if (holdsVoid && arms.length === 1) return unions.recursivePending(widened) ? null : voidSlotType(ctx);
       if (arms.length === 1 && isUnitType(arms[0]!)) return null;
       if (arms.length === 1) {
         if (unions.recursivePending(widened)) return null;
@@ -205,9 +217,7 @@ export function mapUnionType(
       ) {
         return null;
       }
-      // In void mode a `void` part holds what a `() => void` call gave
-      // (void-slot.ts).
-      if (ctx.voidMode === true && widened.getTypes().some((p) => (p.flags & ts.TypeFlags.Void) !== 0)) arms.push(VOID_VALUE);
+      if (holdsVoid) arms.push(VOID_VALUE);
       arms.sort((a, b) => (typeKey(a) < typeKey(b) ? -1 : 1));
       if (unions.recursivePending(widened)) {
         // The knot closed through this union. A frame that resolved

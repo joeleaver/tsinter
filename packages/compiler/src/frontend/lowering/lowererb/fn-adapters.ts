@@ -27,7 +27,7 @@ import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteDropped } from "../thenables/dropped-arguments.js";
-import { voidCallAsPromise } from "../thenables/void-narrow.js";
+import { voidCallAsPromise, voidCallValue } from "../thenables/void-narrow.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwFnAdaptersPart = {
@@ -309,7 +309,7 @@ export const lwFnAdaptersPart = {
           ),
         ];
       } else {
-        const result = this.coerceToExpected(call, toT.ret);
+        const result = this.coerceToExpected(call.type.kind === "void" ? voidCallValue(this, call) : call, toT.ret);
         if (!typeEquals(result.type, toT.ret)) throw new Error("lowerer bug: probed fn-adapter return stopped coercing");
         body = [{ kind: "return", value: result, loc }];
       }

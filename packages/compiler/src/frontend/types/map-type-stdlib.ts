@@ -1,6 +1,7 @@
 /* mapTypeInner's standard-library mappers (map-type.ts): lib interfaces with
  * runtime classes, then collections, RegExp and binary data. Provenance, not
  * the name: each rule asks isStdlibInterface or checks the declaring module. */
+import { voidHeld } from "./void-slot.js";
 import * as ts from "../ts7/adapter.js";
 import {
   type IrType,
@@ -386,7 +387,7 @@ export function mapStdlibCollectionType(
     if (weakMap && ((args[0]!.flags & ts.TypeFlags.Any) !== 0 || checker.typeToString(args[0]!) === "WeakKey")) return null;
     const key = mapType(args[0]!, ctx);
     if (!key || !isSupportedMapKey(key)) return null;
-    let value = mapType(args[1]!, ctx);
+    let value = voidHeld(ctx, mapType(args[1]!, ctx));
     // A value shared with dynamic code (the one-world jsval, WasmGC lanes):
     // the slot holds it as the dyn value — the same representation.
     const oneWorld = ctx.sharedDynamic === true && ctx.engine !== true;
@@ -406,7 +407,7 @@ export function mapStdlibCollectionType(
     const args = checker.getTypeArguments(widened as ts.TypeReference);
     if (args.length !== 1) return null;
     if (weakSet && ((args[0]!.flags & ts.TypeFlags.Any) !== 0 || checker.typeToString(args[0]!) === "WeakKey")) return null;
-    const elem = mapType(args[0]!, ctx);
+    const elem = voidHeld(ctx, mapType(args[0]!, ctx));
     if (!elem || !isSupportedSetElem(elem)) return null;
     return weakSet ? { kind: "set", elem, weak: true } : setOf(elem);
   }

@@ -41,6 +41,7 @@ export function inspectSupport(L: Lowerer, t: IrType, visiting: Set<string>, out
     case "symbol":
     case "bigint":
     case "dyn":
+    case "voidValue":
     case "jsval":
     case "arraybuffer":
       return null;

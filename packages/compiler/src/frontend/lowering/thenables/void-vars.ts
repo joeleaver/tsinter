@@ -29,7 +29,7 @@ export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   // In void mode a variable of type `void` or `undefined` keeps what a void
   // call gave, whatever way it comes (a call, a field, a cast container),
   // and a `void | T` has an arm for it (types/void-slot.ts).
-  if (voidModeOn(L)) return type.kind === "void" && !own.isUnionType() && (own.flags & UNIT_PART) !== 0 ? VOID_RESULT : type.kind === "void" && isUnitOnlyTsType(own) ? unitOnlyUnion(L.unions) : type;
+  if (voidModeOn(L)) return type.kind === "void" ? VOID_RESULT : type;
   if (type.kind === "union") return ts.isIdentifier(name) ? unionPlace(L, name, own, type) : type;
   if (type.kind !== "void" || !isUnitOnlyTsType(own)) return type;
   return (own.flags & ts.TypeFlags.Void) !== 0 && ts.isIdentifier(name) && isAdopted(L, name) ? givenType(L) : unitOnlyUnion(L.unions);

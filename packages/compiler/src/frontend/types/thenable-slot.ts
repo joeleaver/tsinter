@@ -117,7 +117,7 @@ export function slotHoldsGiven(places: VoidPlaces | undefined, slot: VoidSlot): 
  * the given type for a void one a promise may adopt a value from. In void
  * mode a `void` or `undefined` one holds any value a void call gave. */
 export function unitSlotType(ctx: Registries & { voidPlaces?: VoidPlaces | undefined; voidMode?: boolean | undefined }, t: ts.Type, slot: VoidSlot): IrType {
-  if (ctx.voidMode === true && (t.flags & (ts.TypeFlags.Void | ts.TypeFlags.Undefined)) !== 0) return voidSlotType(ctx);
+  if (ctx.voidMode === true) return voidSlotType(ctx);
   return (t.flags & ts.TypeFlags.Void) !== 0 && slotHoldsGiven(ctx.voidPlaces, slot) ? givenUnion(ctx) : unitOnlyUnion(ctx.unions);
 }
 
