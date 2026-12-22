@@ -6,6 +6,7 @@
  * Assembler has every one set (ASSEMBLER_INIT_FIELDS). */
 import type { IrWasmLib } from "../../../../ir/nodes.js";
 import { Ropes } from "../../ropes.js";
+import type { BytesDyn } from "../../dynb/bytes-dyn.js";
 import type { IntegrityLive } from "../integrity/live.js";
 import type { ExtrasLive } from "../extras/live.js";
 import type { CopyOriginLive } from "../record/copy-origin.js";
@@ -264,6 +265,8 @@ export class AssemblerConstructed {
   /** The module makes a Readable.from stream: object-mode streams exist
    * (streamb/object-mode.ts), and their strings can meet a Buffer slot. */
   readonly objectStreamsLive!: boolean;
+  /** GH #904: can a dynamic value be a byte array (dynb/bytes-dyn.ts)? */
+  readonly bytesDyn!: BytesDyn;
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
   readonly bytesCtorLive!: boolean;

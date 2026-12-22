@@ -16,7 +16,9 @@
  *     it the same way (a `bit` slot). The field exists where dynamic code
  *     can raise a level (`om.integrity`), or where typed code raises one
  *     and anything reads it: typed code (live.ts `bytes`) or dynamic code
- *     (`om.isIntegrity`), since a typed array crosses by reference.
+ *     (`om.isIntegrity`, or Object.setPrototypeOf, which leaves a
+ *     non-extensible one its prototype), since a typed array crosses by
+ *     reference.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, typeKey } from "../../../../ir/nodes.js";
@@ -99,7 +101,7 @@ export const typedContainersPart = {
     // (assembler/extras/extras.ts raiseExtrasTable).
     if (this.extrasLive.arrays.size > 0 || this.extrasLive.shapes.size > 0) return true;
     const live = this.integrityLive;
-    return live.bytes || (live.bytesFrozen && reach("om.isIntegrity"));
+    return live.bytes || (live.bytesFrozen && (reach("om.isIntegrity") || this.bytesB.protoField() !== null));
   },
 
   /** The level slot of a Map, Set or byte array value, or null where it

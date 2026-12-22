@@ -145,6 +145,7 @@ export const structuredClonePart = {
           y.call(this.bytesB.sliceHelper("u8"));
         },
         (y) => y.i32Const(0),
+        "derived",
       ),
     );
     ret();
