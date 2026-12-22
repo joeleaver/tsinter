@@ -243,9 +243,9 @@ export const dynReceiverConstsPart = {
 
   /** Box a string the caller pushes: `scr_dyn_new_str`. The tier's string
    * IS the payload — no copy, no wrapper (they are immutable). */
-  boxStr(c: Code, pushValue: (c: Code) => void): void {
+  boxStr(c: Code, pushValue: (c: Code) => void, note = 0): void {
     c.i32Const(DK.STR);
-    c.f64Const(0);
+    c.f64Const(note);
     pushValue(c);
     c.structNew(this.dynT());
   },

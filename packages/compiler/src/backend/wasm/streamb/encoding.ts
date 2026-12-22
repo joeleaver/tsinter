@@ -4,32 +4,28 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
-import { I32 } from "../module.js";
-import { RS_LENGTH, RS_HEAD, RS_TAIL, RS_ENCODING, RS_DEC_PENDING } from "./state.js";
-import { CHUNK_NEXT, BYTES_STORAGE, BYTES_OFF, BYTES_LEN } from "./layout.js";
+import { F64, I32 } from "../module.js";
+import { RS_LENGTH, RS_HEAD, RS_TAIL, RS_ENCODING, RS_DEC_PENDING, RS_OBJECT_MODE } from "./state.js";
+import { CHUNK_BYTES, CHUNK_NEXT, BYTES_STORAGE, BYTES_OFF, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbEncodingPart = {
   /* ── the chunk list ────────────────────────────────────────────────── */
 
-  /** `(state, bytes, front: i32) -> void` — appends (or, if `front`,
-   * prepends) one chunk node and adds its length to `state.length`
+  /** `(state, chunk node, front: i32) -> void` — appends (or, if `front`,
+   * prepends) one unlinked chunk node and adds its length (in object mode
+   * one, whatever it holds) to `state.length`
    * (scr_stream_rbuf_push, minus the ring-buffer representation — a
    * plain list here). */
   appendChunk(): number {
     return this.cached("appendChunk", () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.stateRef(), this.deps.bytesRef(), I32], []),
+        this.mb.funcType([this.stateRef(), this.chunkRef(), I32], []),
         "%w.rs.appendChunk",
       );
       const c = new Code();
-      const ST = 0, BY = 1, FRONT = 2, N = 3;
-      c.localGet(BY);
-      c.i32Const(0);
-      c.refNull(this.chunkT());
-      c.structNew(this.chunkT());
-      c.localSet(N);
+      const ST = 0, N = 1, FRONT = 2;
       c.localGet(FRONT);
       c.ifVoid();
       c.localGet(N);
@@ -68,12 +64,21 @@ export const sbEncodingPart = {
       c.localGet(ST);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_LENGTH);
-      c.localGet(BY);
+      if (this.deps.objectMode()) {
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_OBJECT_MODE);
+        c.ifResult(F64);
+        c.f64Const(1);
+        c.else_();
+      }
+      c.localGet(N);
+      c.structGet(this.chunkT(), CHUNK_BYTES);
       c.structGet(this.deps.bytesStructType(), BYTES_LEN);
       c.f64ConvertI32S();
+      if (this.deps.objectMode()) c.end();
       c.f64Add();
       c.structSet(this.stateT(), RS_LENGTH);
-      this.mb.setBody(idx, [this.chunkRef()], c.bytes());
+      this.mb.setBody(idx, [], c.bytes());
       return idx;
     });
   },
@@ -467,6 +472,12 @@ export const sbEncodingPart = {
       c.f64Const(0);
       c.f64Gt();
       c.ifVoid();
+      this.ifObjectMode(c, ST, () => {
+        c.localGet(ST);
+        c.call(this.setEncodingObject());
+        c.localGet(ROOT);
+        c.return_();
+      });
       c.localGet(ST);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_LENGTH);
@@ -482,7 +493,7 @@ export const sbEncodingPart = {
       c.i32GtS();
       c.ifVoid();
       c.localGet(ST);
-      c.localGet(DECODED);
+      this.emitBytesChunk(c, (cc) => cc.localGet(DECODED));
       c.i32Const(0);
       c.call(this.appendChunk());
       c.end();
@@ -521,6 +532,12 @@ export const sbEncodingPart = {
       c.f64Const(0);
       c.f64Gt();
       c.ifVoid();
+      this.ifObjectMode(c, ST, () => {
+        c.localGet(ST);
+        c.call(this.setEncodingObject());
+        c.localGet(ROOT);
+        c.return_();
+      });
       c.localGet(ST);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_LENGTH);
@@ -535,7 +552,7 @@ export const sbEncodingPart = {
       c.i32GtS();
       c.ifVoid();
       c.localGet(ST);
-      c.localGet(DECODED);
+      this.emitBytesChunk(c, (cc) => cc.localGet(DECODED));
       c.i32Const(0);
       c.call(this.appendChunk());
       c.end();

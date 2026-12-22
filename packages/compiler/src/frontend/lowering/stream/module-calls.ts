@@ -94,7 +94,7 @@ export function lowerStreamStaticCall(L: Lowerer, call: ts.CallExpression,
     const v = L.lowerExpr(args[0]!);
     const strings = srcT.kind === "string";
     const arr: IrExpr = { kind: "arrayLit", elems: [v], type: arrayOf(v.type), loc };
-    return { kind: "libCall", fn: "readable.fromArr", args: [arr, boolLit(strings, loc)], type, loc };
+    return { kind: "libCall", fn: "readable.fromOne", args: [arr, boolLit(strings, loc)], type, loc };
   }
   L.noLowering(
     `Readable.from over a '${srcT ? L.fmt(srcT) : "?"}' source`,

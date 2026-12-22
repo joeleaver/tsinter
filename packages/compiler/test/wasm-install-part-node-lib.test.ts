@@ -14,6 +14,8 @@ import { sbTypesPart } from "../src/backend/wasm/streamb/types.js";
 import { sbTickPart } from "../src/backend/wasm/streamb/tick.js";
 import { sbEncodingPart } from "../src/backend/wasm/streamb/encoding.js";
 import { sbPushPart } from "../src/backend/wasm/streamb/push.js";
+import { sbAddChunkPart } from "../src/backend/wasm/streamb/add-chunk.js";
+import { sbObjectModePart } from "../src/backend/wasm/streamb/object-mode.js";
 import { sbReadPart } from "../src/backend/wasm/streamb/read.js";
 import { sbFlowPart } from "../src/backend/wasm/streamb/flow.js";
 import { sbConsumersPart } from "../src/backend/wasm/streamb/consumers.js";
@@ -158,6 +160,8 @@ describe("the StreamBuilder's parts", () => {
     ["sbTickPart", sbTickPart],
     ["sbEncodingPart", sbEncodingPart],
     ["sbPushPart", sbPushPart],
+    ["sbAddChunkPart", sbAddChunkPart],
+    ["sbObjectModePart", sbObjectModePart],
     ["sbReadPart", sbReadPart],
     ["sbFlowPart", sbFlowPart],
     ["sbConsumersPart", sbConsumersPart],

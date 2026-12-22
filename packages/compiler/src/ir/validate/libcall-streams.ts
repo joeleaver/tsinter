@@ -100,10 +100,10 @@ export function checkLibCallStreams(cx: CheckCx, e: IrExpr, sig: { argTypes: (Ir
             }
             break;
           }
-          if (e.fn === "readable.fromArr") {
+          if (e.fn === "readable.fromArr" || e.fn === "readable.fromOne") {
             // No receiver: the seed array leads; the result is the class.
             if (e.args[0]?.type.kind !== "array" || !isStreamObject(e.type)) {
-              err(`libCall readable.fromArr must take an array and return a stream class`, e.loc);
+              err(`libCall ${e.fn} must take an array and return a stream class`, e.loc);
             }
             break;
           }
@@ -133,6 +133,8 @@ export function checkLibCallStreams(cx: CheckCx, e: IrExpr, sig: { argTypes: (Ir
             }
             break;
           }
+          // read() of a stream made from strings answers its element, dynamic.
+          if (e.fn === "readable.read" && e.type.kind === "dyn") break;
           if (e.fn === "readable.read" || e.fn === "readable.flowing" || e.fn === "stream.errored") {
             const def = e.type.kind === "union" ? unions.get(e.type.unionId) : undefined;
             const wantArm = (t: IrType): boolean =>

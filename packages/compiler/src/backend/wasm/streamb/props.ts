@@ -40,7 +40,8 @@ export const sbPropsPart = {
    * the 12 utf8 bytes `ö` costs), not RS_LENGTH's raw byte count. hex
    * needs NO special counting (`hexEncodeStep`'s own header: 1 input
    * byte → 1 ASCII output byte, so RS_LENGTH already IS the string-unit
-   * count for a hex-mode buffer) — only utf8 diverges, walked here
+   * count for a hex-mode buffer), and an object-mode stream counts its
+   * elements, which RS_LENGTH already does — only utf8 diverges, walked here
    * NON-DESTRUCTIVELY (a property read must not consume the buffer):
    * each chunk's own remaining slice (respecting CHUNK_OFF, same
    * addressing `takeFromChunks` uses) decodes independently and its
@@ -58,6 +59,11 @@ export const sbPropsPart = {
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
+      this.ifObjectMode(c, ST, () => {
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_LENGTH);
+        c.return_();
+      });
       c.localGet(ST);
       c.structGet(this.stateT(), RS_ENCODING);
       c.i32Const(1);

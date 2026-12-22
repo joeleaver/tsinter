@@ -110,3 +110,7 @@ export function isCjsExportLiteral(d: ts.Node): boolean {
   const t = p.left.getText();
   return t === "module.exports" || t.startsWith("exports.") || t.startsWith("module.exports.");
 }
+
+/** The type Readable.from answers over strings (the shipped fallback
+ * declarations): its read() is `any`. */
+export const READABLE_OF_STRINGS = "ReadableOfStrings";

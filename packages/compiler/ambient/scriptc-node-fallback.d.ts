@@ -3224,6 +3224,12 @@ declare module "stream" {
     signal?: unknown;
   }
 
+  /* Readable.from over strings: an object-mode stream, whose read()
+   * answers the string itself (or a Buffer the program pushed in). */
+  interface ReadableOfStrings extends Readable {
+    read(size?: number): any;
+  }
+
   class Readable extends EventEmitter {
     constructor(opts?: ReadableOptions);
     /* The underscore-method surface (@types/node declares these on the
@@ -3252,6 +3258,7 @@ declare module "stream" {
     readonly closed: boolean;
     readonly destroyed: boolean;
     readonly errored: Error | null;
+    static from(iterable: string | readonly string[], options?: ReadableOptions): ReadableOfStrings;
     static from(iterable: unknown, options?: ReadableOptions): Readable;
     on(event: "data", listener: (chunk: any) => void): this;
     on(event: "end" | "close" | "readable" | "pause" | "resume", listener: () => void): this;

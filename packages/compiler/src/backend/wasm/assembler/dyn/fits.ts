@@ -5,6 +5,7 @@
 import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
 import { DK, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO } from "../../dynb/layout.js";
 import { I32 } from "../../module.js";
+import { armOrder } from "./stream-text.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -350,7 +351,8 @@ export const dynFitsPart = {
         // The arm the checked copy picks (its first width-tolerant
         // match, dynCheckHelper's union arm) must fit exactly.
         const def = this.unionDef(t.unionId);
-        for (const arm of def.arms) {
+        for (const i of armOrder(def.arms, this.objectStreamsLive)) {
+          const arm = def.arms[i]!;
           const match = this.dynMatchHelper(arm, loc);
           const fits = this.dynFitsHelper(arm, loc, lenient);
           if (match === null || fits === null) return false;

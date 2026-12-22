@@ -6,6 +6,7 @@ import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
 import { DK, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedIs } from "../../dyn-typed.js";
 import { I32 } from "../../module.js";
+import { emitStreamTextIs } from "./stream-text.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -200,7 +201,13 @@ export const dynMatchPart = {
         // content (and the isBuffer flag) don't affect whether a dyn
         // value's KIND is bytes<u8>, so this is exactly emitKindIs, like
         // every other non-composite arm above.
+        // (Or a Readable.from stream's string, which the check turns into
+        // bytes: stream-text.ts.)
         this.emitKindIs(c, DK.BYTES);
+        if (this.objectStreamsLive) {
+          emitStreamTextIs(c, dyn);
+          c.i32Or();
+        }
         return true;
       }
       case "array": {

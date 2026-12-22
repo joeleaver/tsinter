@@ -283,6 +283,7 @@ export const LIB_FN_SIGS_OBJECTS = {
   "readable.nextChunk": { argTypes: [null], result: VOID },
   "readable.nextChunkDyn": { argTypes: [null], result: VOID },
   "readable.fromArr": { argTypes: [null, BOOL], result: VOID },
+  "readable.fromOne": { argTypes: [null, BOOL], result: VOID },
   "readable.resume": { argTypes: [null], result: VOID },
   "readable.isPaused": { argTypes: [null], result: BOOL },
   "readable.pipe": { argTypes: [null, null, BOOL], result: VOID },

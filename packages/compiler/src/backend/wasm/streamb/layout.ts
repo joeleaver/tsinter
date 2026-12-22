@@ -127,10 +127,12 @@ export function encTagOf(name: string): number | null {
 
 /** `$rChunk`'s field indices — one pushed entry, an immutable payload plus
  * a mutable consumed-offset (partial takes advance `off` rather than
- * re-slicing the remainder on every read). */
+ * re-slicing the remainder on every read). The payload is BYTES, except
+ * that an object-mode stream's string element is STR with BYTES null. */
 export const CHUNK_BYTES = 0;
 export const CHUNK_OFF = 1;
 export const CHUNK_NEXT = 2;
+export const CHUNK_STR = 3; // flat string ref, nullable
 
 /** `$rTick`'s field indices — this file's own private FIFO node (the
  * scr_st_tick data half; the raw marker riding nexttick.ts's queue is the

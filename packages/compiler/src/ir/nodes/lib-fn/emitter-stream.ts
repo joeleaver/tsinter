@@ -111,7 +111,8 @@ export type IrLibFnEmitterStream =
    * returns the below-hwm answer. readable.read: (recv, size — NaN for
    * absent, Node's own convention: `n === undefined` becomes NaN before
    * either backend ever sees it — a real negative size stays a real
-   * negative size, D1) → Buffer|null union. pause/resume return recv +1
+   * negative size, D1) → Buffer|null union, or dyn where the receiver is
+   * typed as made from strings (ReadableOfStrings). pause/resume return recv +1
    * (`this`);
    * isPaused answers the flag. readable.pipe: (recv, dst, end) → dst +1,
    * fires 'pipe' on dst; readable.unpipe (recv[, dst]) → recv +1.
@@ -202,11 +203,14 @@ export type IrLibFnEmitterStream =
    * +1 promise of the next chunk — buffered content, the EOF sentinel
    * (empty Buffer / dyn undefined), or a rejection with the stream's
    * error. The Dyn twin boxes chunks by runtime tag (the JS lane).
-   * readable.fromArr is Readable.from(array): a fully-seeded object-
-   * entry stream (one whole chunk per element; strings per the flag). */
+   * readable.fromArr is Readable.from(array): an object-mode stream (one
+   * whole chunk per element, a string as itself; strings per the flag).
+   * readable.fromOne is Readable.from(string | Buffer), its value in a
+   * one-element array. */
   | "readable.nextChunk"
   | "readable.nextChunkDyn"
   | "readable.fromArr"
+  | "readable.fromOne"
   | "readable.isPaused"
   | "readable.pipe"
   | "readable.unpipe"

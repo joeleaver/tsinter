@@ -18,6 +18,7 @@ import {
   RS_DESTROYED,
   RS_READ_CLOS,
   RS_READ_THUNK,
+  RS_OBJECT_MODE,
 } from "./state.js";
 import { CHUNK_BYTES, CHUNK_OFF, CHUNK_NEXT, BYTES_STORAGE, BYTES_OFF, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -214,8 +215,7 @@ export const sbReadPart = {
 
   /** `(state, n: f64, absent: i32) -> f64` — Node's real `howMuchToRead`
    * (lift4.cjs), verbatim: 0 when nothing can be given (bad `n`, or
-   * ended with an empty buffer); one whole object in object mode (out of
-   * this tier's scope — objectMode is always-false, never reached); an
+   * ended with an empty buffer); one whole element in object mode; an
    * ABSENT `n` (Node's NaN) takes only the FRONT buffered entry's
    * remaining bytes while flowing with a non-empty buffer (so 'data'
    * preserves each push()'s own chunk boundary — 1685's pin) and the
@@ -250,6 +250,10 @@ export const sbReadPart = {
       c.ifResult(F64);
       c.f64Const(0);
       c.else_();
+      this.ifObjectMode(c, ST, () => {
+        c.f64Const(1);
+        c.return_();
+      });
       c.localGet(ABSENT);
       c.ifResult(F64);
       c.localGet(ST);
@@ -299,11 +303,12 @@ export const sbReadPart = {
     });
   },
 
-  /** `(root, n: f64, absent: i32) -> bytes|null` — `Readable.prototype.
+  /** `(root, n: f64, absent: i32) -> chunk node|null` — `Readable.prototype.
    * read`, ported line-for-line from the lifted source (lift3.cjs; the
    * gate-round's ground truth) with this tier's scope cuts: no dynamic
-   * highWaterMark growth (`n > hwm` raising it — no pass-1/2 claim needs
-   * it), no encoding/decoder/objectMode, no `errorEmitted`/`closeEmitted`
+   * highWaterMark growth on a byte stream (`n > hwm` raising it — no
+   * pass-1/2 claim needs it; an object-mode stream, whose mark is 1,
+   * has it), no `errorEmitted`/`closeEmitted`
    * gate on the final 'data' emission (named, not silently dropped: the
    * gate-round's fix list does not touch this condition, and every
    * pass-1 claim that BOTH successfully takes AND is errorEmitted/
@@ -314,7 +319,7 @@ export const sbReadPart = {
   readCore(): number {
     return this.cached("readCore", () => {
       const root = this.deps.rootRef();
-      const idx = this.mb.declareFunc(this.mb.funcType([root, F64, I32], [this.deps.bytesRef()]), "%w.rs.read");
+      const idx = this.mb.declareFunc(this.mb.funcType([root, F64, I32], [this.chunkRef()]), "%w.rs.read");
       const c = new Code();
       const ROOT = 0, N = 1, ABSENT = 2, ST = 3, NW = 4, RESULT = 5, ARGS = 6, DOREAD = 7, ISFIN = 8, TRUNCN = 9;
       c.localGet(ROOT);
@@ -371,6 +376,21 @@ export const sbReadPart = {
       c.localSet(ABSENT);
       c.end();
       c.end();
+      // if (n > hwm) raise it.
+      this.ifObjectMode(c, ST, () => {
+        c.localGet(ABSENT);
+        c.i32Eqz();
+        c.localGet(N);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_HWM);
+        c.f64Gt();
+        c.i32And();
+        c.ifVoid();
+        c.localGet(ST);
+        c.localGet(N);
+        c.call(this.raiseHwm());
+        c.end();
+      });
       // if (n !== 0) state.emittedReadable = false — absent (NaN) is
       // always !==0.
       c.localGet(ABSENT);
@@ -428,7 +448,7 @@ export const sbReadPart = {
       c.localGet(ROOT);
       c.call(this.scheduleReadable());
       c.end();
-      c.refNull(this.deps.bytesStructType());
+      c.refNull(this.chunkT());
       c.return_();
       c.end();
       c.end();
@@ -454,7 +474,7 @@ export const sbReadPart = {
       c.localGet(ROOT);
       c.call(this.endReadableCore());
       c.end();
-      c.refNull(this.deps.bytesStructType());
+      c.refNull(this.chunkT());
       c.return_();
       c.end();
       // doRead computation.
@@ -520,14 +540,23 @@ export const sbReadPart = {
       c.localGet(NW);
       c.f64Const(0);
       c.f64Gt();
-      c.ifResult(this.deps.bytesRef());
-      c.localGet(ST);
-      c.localGet(NW);
-      c.call(this.takeFromChunks());
-      c.else_();
-      c.refNull(this.deps.bytesStructType());
-      c.end();
+      c.ifVoid();
+      if (this.deps.objectMode()) {
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_OBJECT_MODE);
+        c.ifResult(this.chunkRef());
+        c.localGet(ST);
+        c.call(this.takeObject());
+        c.else_();
+      }
+      this.emitBytesChunk(c, (cc) => {
+        cc.localGet(ST);
+        cc.localGet(NW);
+        cc.call(this.takeFromChunks());
+      });
+      if (this.deps.objectMode()) c.end();
       c.localSet(RESULT);
+      c.end();
       c.localGet(RESULT);
       c.refIsNull();
       c.ifVoid();
@@ -544,7 +573,7 @@ export const sbReadPart = {
       c.f64Const(0);
       c.localSet(NW);
       c.else_();
-      // NW's `state.length -= NW` already happened INSIDE takeFromChunks
+      // NW's `state.length -= NW` already happened INSIDE takeFromChunks/takeObject
       // (its own documented contract) — a second decrement here would
       // double-subtract every successful take (found via d2's dropped
       // second 'data' event: length going 2->0 instead of 2->1 after
@@ -588,7 +617,7 @@ export const sbReadPart = {
       c.localGet(RESULT);
       this.mb.setBody(
         idx,
-        [this.stateRef(), F64, this.deps.bytesRef(), this.deps.dynArrRef(), I32, I32, F64],
+        [this.stateRef(), F64, this.chunkRef(), this.deps.dynArrRef(), I32, I32, F64],
         c.bytes(),
       );
       return idx;

@@ -14,6 +14,7 @@ import {
   RS_CONSUMER_KIND,
   RS_CONSUMER_PROMISE,
   RS_CONSUMER_ACC,
+  RS_CONSUMER_STR,
   RS_CHECKING_WAITER,
   RS_CLOSE_EMITTED,
 } from "./state.js";
@@ -243,7 +244,7 @@ export const sbConsumersPart = {
     clearAndReturn();
     this.mb.setBody(
       idx,
-      [this.stateRef(), this.deps.promRef(), this.deps.bytesRef(), this.deps.errRef()],
+      [this.stateRef(), this.deps.promRef(), this.chunkRef(), this.deps.errRef()],
       c.bytes(),
     );
   },
@@ -324,6 +325,9 @@ export const sbConsumersPart = {
       c.localGet(ST);
       c.refNull(this.deps.bytesStructType());
       c.structSet(this.stateT(), RS_CONSUMER_ACC);
+      c.localGet(ST);
+      c.refNull(this.deps.strType());
+      c.structSet(this.stateT(), RS_CONSUMER_STR);
       // FIX ROUND (gate finding 6): a consumer registered AFTER opClose
       // has already run has missed the only settle point in the normal
       // order — nothing would ever settle its promise (measured: Node
@@ -348,9 +352,29 @@ export const sbConsumersPart = {
     });
   },
 
+  /** Leaves the text a text()/json() consumer took: the strings of an
+   * object-mode stream (RS_CONSUMER_STR), then the bytes in `accLocal`
+   * decoded. */
+  emitConsumedText(c: Code, stLocal: number, accLocal: number): void {
+    if (this.deps.objectMode()) {
+      c.localGet(stLocal);
+      c.structGet(this.stateT(), RS_CONSUMER_STR);
+      c.refIsNull();
+      c.ifResult(this.deps.strRef());
+      this.deps.lit(c, "");
+      c.else_();
+      c.localGet(stLocal);
+      c.structGet(this.stateT(), RS_CONSUMER_STR);
+      c.end();
+    }
+    c.localGet(accLocal);
+    c.call(this.deps.toStrUtf8());
+    if (this.deps.objectMode()) c.call(this.concatTwoStrs());
+  },
+
   /** `(root) -> void` — settle an ARMED stream/consumers subscriber
    * (RS_CONSUMER_KIND != 0) from current state: RS_ERROR set -> reject
-   * with it; cleanly ended -> transform RS_CONSUMER_ACC per kind;
+   * with it; cleanly ended -> transform what was taken per kind;
    * destroyed without ever reaching 'end' -> Node's own
    * ERR_STREAM_PREMATURE_CLOSE (oracle-measured exact shape: name
    * "Error", code "ERR_STREAM_PREMATURE_CLOSE", message "Premature
@@ -430,8 +454,7 @@ export const sbConsumersPart = {
       c.localGet(P);
       c.i32Const(this.deps.excTag.str);
       c.f64Const(0);
-      c.localGet(ACC);
-      c.call(this.deps.toStrUtf8());
+      this.emitConsumedText(c, ST, ACC);
       c.i32Const(-1);
       c.i32Const(1);
       c.call(this.deps.promSettle());
@@ -449,8 +472,7 @@ export const sbConsumersPart = {
       c.call(this.deps.promSettle());
       c.else_();
       // SC_KIND_JSON, exhaustive: the only remaining SC_KIND_* value.
-      c.localGet(ACC);
-      c.call(this.deps.toStrUtf8());
+      this.emitConsumedText(c, ST, ACC);
       c.localSet(TMPSTR);
       c.localGet(TMPSTR);
       c.call(this.deps.jsonParse());
@@ -507,6 +529,7 @@ declare module "../stream.js" {
     buildCheckWaiterCore: (typeof sbConsumersPart)["buildCheckWaiterCore"];
     nextChunkDynCore: (typeof sbConsumersPart)["nextChunkDynCore"];
     scRegisterCore: (typeof sbConsumersPart)["scRegisterCore"];
+    emitConsumedText: (typeof sbConsumersPart)["emitConsumedText"];
     settleConsumerCore: (typeof sbConsumersPart)["settleConsumerCore"];
   }
 }
