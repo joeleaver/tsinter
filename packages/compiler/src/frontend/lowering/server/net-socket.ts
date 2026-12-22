@@ -3,6 +3,9 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { isJsSourceFile, locOf } from "../../program.js";
+import { knownBufEncoding } from "../containers/buf-encoding.js";
+import { argGuard, guardedOperands } from "../exprs/literal-arg.js";
+import { isDefaultOrUtf8, rejectedCall, utf8ArgGuard } from "../stream/encoding-args.js";
 import { builtinEventName } from "../events/builtin-names.js";
 import {
   BOOL,
@@ -41,26 +44,31 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
     // write(chunk, encoding) — the two-argument encoding form: 'buffer'
     // beside a string chunk is Node's stream_base typecheck ("Second
     // argument must be a buffer", thrown synchronously on an established
-    // socket — the invalid-input probes' shape); utf8 spellings are the
-    // plain write (that IS the encoding written); a Buffer chunk ignores
-    // the encoding like Node does. Other encodings keep the fence.
+    // socket — the invalid-input probes' shape); utf8 spellings and '' are
+    // the plain write (that IS the encoding written); a Buffer chunk
+    // ignores the encoding like Node does, once Node knows its name. Other
+    // encodings keep the fence.
     if (name === "write" && args.length === 2) {
       const encT = L.typeOf(args[1]!);
       const chunkT = L.mapTypeOf(L.typeOf(args[0]!));
       if (encT.isStringLiteralType() && chunkT !== null) {
-        if (encT.value === "buffer" && chunkT.kind === "string" &&
-            isJsSourceFile(call.getSourceFile())) {
-          L.lowerExpr(args[0]!); // evaluation order (effect-free in practice)
-          return nodeThrowExpr(1, "ERR_INVALID_ARG_TYPE", "Second argument must be a buffer", VOID, loc);
+        const what = "the encoding of socket.write";
+        const lit = encT.value;
+        const bytes = chunkT.kind === "bytes" && chunkT.elem === "u8";
+        const unknown = lit !== "" && knownBufEncoding(lit) === undefined;
+        const rejected = (code: string, message: string): IrExpr =>
+          rejectedCall(L, what, args[1]!, lit, [handleReceiver(L, access.expression, NETSOCKET_T), L.lowerExpr(args[0]!)],
+            nodeThrowExpr(1, code, message, VOID, loc), loc);
+        if (lit === "buffer" && chunkT.kind === "string" && isJsSourceFile(call.getSourceFile())) {
+          return rejected("ERR_INVALID_ARG_TYPE", "Second argument must be a buffer");
         }
-        const passthrough =
-          (chunkT.kind === "string" && (encT.value === "utf8" || encT.value === "utf-8")) ||
-          (chunkT.kind === "bytes" && chunkT.elem === "u8");
-        if (passthrough) {
+        if (bytes && unknown && lit !== "buffer") return rejected("ERR_UNKNOWN_ENCODING", `Unknown encoding: ${lit}`);
+        if (bytes || (chunkT.kind === "string" && isDefaultOrUtf8(lit))) {
           const receiver2 = handleReceiver(L, access.expression, NETSOCKET_T);
           const data2 = L.lowerExpr(args[0]!);
           const fn: IrLibFn = data2.type.kind === "string" ? "net.sockWrite" : "net.sockWriteBytes";
-          return { kind: "libCall", fn, args: [receiver2, data2], type: VOID, loc };
+          const guard = unknown ? argGuard(L, args[1]!, [lit], what) : utf8ArgGuard(L, what, args[1]!, lit, bytes ? "bytes" : "text");
+          return guardedOperands(L, guard, [receiver2, data2], [], (operands) => ({ kind: "libCall", fn, args: operands, type: VOID, loc }), loc);
         }
       }
     }

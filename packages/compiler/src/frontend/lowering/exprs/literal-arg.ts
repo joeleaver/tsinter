@@ -68,32 +68,35 @@ export interface ArgGuard {
   bind: IrStmt[];
   value: IrExpr;
   check: IrStmt[];
+  /** `value` is a string slot that may hold undefined (S119: `e!` over
+   * an optional parameter). */
+  mayBeUndefined: boolean;
 }
 
 /** The guard of the argument `node` whose type names `accepted[0]`, or
  * null where the text proves it (the site keeps its code, and its bytes).
  * `accepted` is every value the site lowers as it lowers the literal (an
  * alias the runtime treats the same, say), so that only a value whose
- * answer would differ stops: "<what> whose value is not '<accepted[0]>'". */
-export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]], what: string): ArgGuard | null {
+ * answer would differ stops: "<what> whose value is not '<accepted[0]>'".
+ * `read`: FoldedGuardRules'. */
+export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]], what: string,
+  read?: () => IrExpr): ArgGuard | null {
   if (constantValueOf(L, node) === accepted[0]) return null;
   const loc = locOf(node);
-  const { bind, value } = evaluatedArg(L, node);
+  const { bind, value, mayBeUndefined } = evaluatedArg(L, node, read);
   const cond = accepted.slice(1).reduce<IrExpr>(
     (left, a) => ({ kind: "logical", op: "||", left, right: keyIs(value, String(a), loc), type: left.type, loc }),
     keyIs(value, String(accepted[0]), loc),
   );
   const stop = elseStop(L, cond, `${what} whose value is not '${accepted[0]}'`, loc, ARG_S162);
-  return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }] };
+  return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }], mayBeUndefined };
 }
 
 /** An unproven argument evaluated once (ArgGuard's `bind` and `value`),
  * for a site that decides itself what the held value does. It is read
  * after the later operands ran, whatever they write, so it goes into a
- * hidden local unless nothing can change it (readableLater).
- * `mayBeUndefined`: a string slot that may hold undefined (S119: `e!`
- * over an optional parameter). `read`: FoldedGuardRules'. */
-export function evaluatedArg(L: Lowerer, node: ts.Expression, read?: () => IrExpr): Omit<ArgGuard, "check"> & { mayBeUndefined: boolean } {
+ * hidden local unless nothing can change it (readableLater). `read`: FoldedGuardRules'. */
+export function evaluatedArg(L: Lowerer, node: ts.Expression, read?: () => IrExpr): Omit<ArgGuard, "check"> {
   const loc = locOf(node);
   const raw = read ? read() : lowerKeyValue(L, node);
   const mayBeUndefined = raw.type.kind === "string" && mayHoldSlotUndef(raw);
@@ -154,7 +157,7 @@ export function foldedArgGuard(L: Lowerer, node: ts.Expression, literal: string,
     : matches;
   const stop = elseStop(L, cond, `${what} whose value is not '${literal}'`, loc, ARG_S162);
   check.push({ kind: "exprStmt", expr: stop, loc });
-  return { bind, value, check };
+  return { bind, value, check, mayBeUndefined };
 }
 
 const trimAscii = (s: string): string => s.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");

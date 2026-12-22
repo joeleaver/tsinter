@@ -9,11 +9,13 @@ import { nodeThrowExpr } from "../lower-errors.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
-import { foldedArgGuard, guardedOperands, type ArgGuard } from "../exprs/literal-arg.js";
+import { argGuard, foldedArgGuard, type ArgGuard } from "../exprs/literal-arg.js";
 import { readableLater } from "../exprs/operand-hold.js";
+import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf, typeEquals } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
+import { OptionOrder } from "./option-order.js";
 import { streamCtorShape, strLit, boolLit, f64Lit } from "./shared.js";
 
 /* ── construction ─────────────────────────────────────────────────────── */
@@ -33,10 +35,6 @@ interface StreamOptions {
    * ReadableState builds the decoder up front; the buffer is empty at
    * that point, so the two are equivalent). */
   encoding: string | null;
-  /** A LITERAL encoding/defaultEncoding spelling Node does not know: the
-   * construction lowers to Node's runtime ERR_UNKNOWN_ENCODING TypeError
-   * (the state constructors validate encodings up front). */
-  badEncoding: string | null;
   /** A Readable's valid non-utf8 `defaultEncoding` (canonical): applied
    * as a follow-up readable.pushEncoding — push(string) decodes through
    * it (Node's Buffer.from(chunk, state.defaultEncoding)). */
@@ -44,12 +42,23 @@ interface StreamOptions {
   /** Present callbacks in canonical order with their flag bits. */
   flags: number;
   cbs: IrExpr[];
-  /** An unproven `encoding` (SEMANTICS.md S162 item 8): `pre` evaluates
-   * the options ahead of it, in source order, then the encoding itself;
-   * the guard's check runs once the options behind it have evaluated,
-   * before construction (Node's state constructors validate it). */
-  encGuard: ArgGuard | null;
-  pre: IrStmt[];
+  /** What the state constructors look at, `defaultEncoding` first. */
+  checks: { defaultEncoding: EncodingCheck; encoding: EncodingCheck };
+  /** The options' evaluation, in source order. */
+  order: OptionOrder;
+  /** The options were followed through a `const`: its initializer, not the
+   * construction, evaluated them. */
+  viaBinding: boolean;
+}
+
+/** An encoding option as the state constructors validate it. */
+interface EncodingCheck {
+  /** An unproven one (SEMANTICS.md S162 item 8): evaluated at its place in
+   * the literal, checked before the construction. */
+  guard: ArgGuard | null;
+  /** A LITERAL spelling Node does not know: the construction lowers to
+   * Node's runtime ERR_UNKNOWN_ENCODING TypeError. */
+  unknown: string | null;
 }
 
 /** The program's property-mutated symbols (`opts.read = f`, `opts["x"]
@@ -174,12 +183,12 @@ function parseStreamOptions(
     readableSide: true,
     writableSide: true,
     encoding: null,
-    badEncoding: null,
     pushEncoding: null,
     flags: 0,
     cbs: [],
-    encGuard: null,
-    pre: [],
+    checks: { defaultEncoding: { guard: null, unknown: null }, encoding: { guard: null, unknown: null } },
+    order: new OptionOrder(),
+    viaBinding: false,
   };
   const followed = followOptionsArg(L, arg);
   const optsLit = followed === null ? undefined : followed;
@@ -192,13 +201,14 @@ function parseStreamOptions(
   }
   const tuples = cbTuples(L);
   const present = new Map<string, IrExpr>();
-  // The option values lowered so far, in source order (an unproven
-  // encoding evaluates after them: hoistAhead).
-  const lowered: IrExpr[] = [];
-  const seen = (e: IrExpr): IrExpr => (lowered.push(e), e);
+  const seen = (e: IrExpr): IrExpr => out.order.value(e);
   // Where the options were followed through a `const`, its initializer
   // already ran: a member is read off the binding, never evaluated again.
-  const viaBinding = optsLit !== undefined && arg !== undefined && skipParens(arg) !== optsLit;
+  out.viaBinding = optsLit !== undefined && arg !== undefined && skipParens(arg) !== optsLit;
+  const scalar = (name: string, value: ts.Expression, type: IrType): IrExpr => {
+    const e = L.lowerExprExpecting(value, type);
+    return seen(out.viaBinding && !readableLater(L, e) ? heldMember(L, arg!, name, type, locOf(value)) ?? e : e);
+  };
   for (const prop of optsLit?.properties ?? []) {
     const propName = ts.isSpreadAssignment(prop) ? undefined : prop.name;
     const name =
@@ -265,25 +275,25 @@ function parseStreamOptions(
     const value = prop.initializer;
     switch (name) {
       case "highWaterMark": {
-        const v = seen(L.lowerExprExpecting(value, F64));
+        const v = scalar(name, value, F64);
         out.hwmR = v;
         out.hwmW = v;
         break;
       }
       case "readableHighWaterMark":
-        out.hwmR = seen(L.lowerExprExpecting(value, F64));
+        out.hwmR = scalar(name, value, F64);
         break;
       case "writableHighWaterMark":
-        out.hwmW = seen(L.lowerExprExpecting(value, F64));
+        out.hwmW = scalar(name, value, F64);
         break;
       case "autoDestroy":
-        out.autoDestroy = seen(L.lowerExprExpecting(value, BOOL));
+        out.autoDestroy = scalar(name, value, BOOL);
         break;
       case "emitClose":
-        out.emitClose = seen(L.lowerExprExpecting(value, BOOL));
+        out.emitClose = scalar(name, value, BOOL);
         break;
       case "allowHalfOpen":
-        out.allowHalfOpen = seen(L.lowerExprExpecting(value, BOOL));
+        out.allowHalfOpen = scalar(name, value, BOOL);
         break;
       case "objectMode":
       case "readableObjectMode":
@@ -310,47 +320,48 @@ function parseStreamOptions(
         // Spellings fold as Node folds them ('UTF8' is utf8); '' is no
         // encoding at all (Node's `if (options.encoding)`).
         if (ctorName === "Writable") L.noLowering(`the Writable option 'encoding'`, prop);
-        const what = `the ${ctorName} option 'encoding'`;
-        const read = viaBinding ? () => memberOfBinding(L, arg!, "encoding", prop) : undefined;
         const t = L.typeOf(value);
+        const what = `the ${ctorName} option 'encoding'`;
+        const read = out.viaBinding ? () => memberOfBinding(L, arg!, name, value) : undefined;
+        out.encoding = null;
+        out.checks.encoding = { guard: null, unknown: null };
         if (t.isStringLiteralType() && t.value === "") {
-          out.encGuard = foldedArgGuard(L, value, "", [], what, { read, undefinedOk: true });
+          out.checks.encoding.guard = foldedArgGuard(L, value, "", [], what, { read, undefinedOk: true });
         } else if (t.isStringLiteralType() && knownBufEncoding(t.value) === undefined) {
-          out.badEncoding = t.value;
+          out.checks.encoding = { guard: argGuard(L, value, [t.value], `the encoding of ${what}`, read), unknown: t.value };
         } else {
           const enc = bufEncoding(L, what, value, false, read, false);
           out.encoding = enc.canonical;
-          out.encGuard = enc.guard;
+          out.checks.encoding.guard = enc.guard;
         }
-        if (out.encGuard !== null) hoistAhead(L, out, present, lowered, loc);
+        out.order.guarded(out.checks.encoding.guard);
         break;
       }
-      case "defaultEncoding":
-        // utf8 is the byte default — admit the literal. A literal Node
-        // does not know throws ERR_UNKNOWN_ENCODING at construction (the
-        // state ctor validates it), Node's ladder. On a pure Readable a
-        // valid non-utf8 name governs how push(string) DECODES chunks
-        // (Buffer.from(chunk, enc)) — lowered as a follow-up
-        // readable.pushEncoding. The write-side meaning (what
-        // write(string) does) stays fenced on the writable classes.
-        {
-          const t = L.typeOf(value);
-          if (t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) break;
-          if (t.isStringLiteralType() && knownBufEncoding(t.value) === undefined) {
-            out.badEncoding = t.value;
-            break;
-          }
-          if (t.isStringLiteralType() && ctorName === "Readable") {
-            out.pushEncoding = knownBufEncoding(t.value)!;
-            break;
-          }
+      case "defaultEncoding": {
+        // utf8 is the byte default: admit the literal. A literal Node does
+        // not know ('' included) throws ERR_UNKNOWN_ENCODING at
+        // construction. On a pure Readable a valid non-utf8 name governs
+        // how push(string) DECODES chunks (Buffer.from(chunk, enc)),
+        // lowered as a follow-up readable.pushEncoding. The write-side
+        // meaning (what write(string) does) stays fenced on the writable
+        // classes. undefined is utf8.
+        const t = L.typeOf(value);
+        const what = `the ${ctorName} option 'defaultEncoding'`;
+        const read = out.viaBinding ? () => memberOfBinding(L, arg!, name, value) : undefined;
+        const canonical = t.isStringLiteralType() ? knownBufEncoding(t.value) : undefined;
+        out.pushEncoding = null;
+        out.checks.defaultEncoding = { guard: null, unknown: null };
+        if (t.isStringLiteralType() && canonical === undefined) {
+          out.checks.defaultEncoding = { guard: argGuard(L, value, [t.value], `the encoding of ${what}`, read), unknown: t.value };
+        } else if (t.isStringLiteralType() && (canonical === "utf8" || ctorName === "Readable")) {
+          out.checks.defaultEncoding.guard = bufEncoding(L, what, value, false, read).guard;
+          if (ctorName === "Readable" && t.value !== "utf8" && t.value !== "utf-8") out.pushEncoding = canonical!;
+        } else {
+          L.noLowering(what, prop, "utf8 (the default) is the supported write-side string encoding");
         }
-        L.noLowering(
-          `the ${ctorName} option 'defaultEncoding'`,
-          prop,
-          "utf8 (the default) is the supported write-side string encoding",
-        );
+        out.order.guarded(out.checks.defaultEncoding.guard);
         break;
+      }
       case "signal":
         L.noLowering(`the ${ctorName} option 'signal'`, prop, "AbortSignal-driven destruction is not lowered yet");
         break;
@@ -411,56 +422,66 @@ function parseStreamOptions(
   return out;
 }
 
-/** An unproven encoding's place in the options: every option value
- * lowered ahead of it is evaluated first, in source order, into a local
- * the construction reads (unless nothing the encoding or a later option
- * runs can change it: readableLater), then the encoding (the guard's
- * bind). */
-function hoistAhead(L: Lowerer, out: StreamOptions, present: Map<string, IrExpr>, lowered: IrExpr[], loc: SrcLoc): void {
-  const refs = new Map<IrExpr, IrExpr>();
-  for (const e of lowered) {
-    if (readableLater(L, e) || refs.has(e)) continue;
-    const t = L.declareHiddenLocal("%sopt", e.type);
-    out.pre.push({ kind: "varDecl", localId: t.id, init: e, loc });
-    refs.set(e, { kind: "varRef", localId: t.id, type: e.type, loc });
-  }
-  const ref = (e: IrExpr): IrExpr => refs.get(e) ?? e;
-  out.hwmR = ref(out.hwmR);
-  out.hwmW = ref(out.hwmW);
-  out.autoDestroy = ref(out.autoDestroy);
-  out.emitClose = ref(out.emitClose);
-  out.allowHalfOpen = ref(out.allowHalfOpen);
-  for (const [k, v] of present) present.set(k, ref(v));
-  out.pre.push(...out.encGuard!.bind);
-}
-
 const skipParens = (e: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(e) ? skipParens(e.expression) : e);
 
 /** The member `name` of the options binding `arg` (a `const`-initialized
- * record), read at run time. */
-function memberOfBinding(L: Lowerer, arg: ts.Expression, name: string, at: ts.Node): IrExpr {
-  const obj = L.lowerExpr(arg);
-  const field = obj.type.kind === "record" ? L.shapes.get(obj.type.shapeId)?.fields.find((f) => f.name === name) : undefined;
-  if (obj.type.kind !== "record" || field === undefined) {
-    L.noLowering(`an options binding whose '${name}' the program text does not prove`, at, "write the option in the options literal at the construction");
-  }
-  return { kind: "recordGet", obj, shapeId: obj.type.shapeId, field: name, type: field.type, loc: locOf(at) };
+ * record), read at run time. A binding that is no record here gives the
+ * initializer `value` itself where nothing can have changed it. */
+function memberOfBinding(L: Lowerer, arg: ts.Expression, name: string, value: ts.Expression): IrExpr {
+  const member = heldMember(L, arg, name, null, locOf(value));
+  if (member !== null) return member;
+  const again = L.lowerExpr(value);
+  if (readableLater(L, again)) return again;
+  L.noLowering(`an options binding whose '${name}' the program text does not prove`, value, "write the option in the options literal at the construction");
 }
 
-/** The head + flags argument list of a stream construction/initialization
- * (shared by `new Readable({...})` and a subclass's super(options)),
- * plus the parsed `encoding` option (applied as a follow-up setEncoding). */
+/** The member `name` of the options binding `arg`, or null where the
+ * binding is no record or (with `type`) the member is of another type. */
+function heldMember(L: Lowerer, arg: ts.Expression, name: string, type: IrType | null, loc: SrcLoc): IrExpr | null {
+  const obj = probeLower(L, arg);
+  if (obj?.type.kind !== "record") return null;
+  const field = L.shapes.get(obj.type.shapeId)?.fields.find((f) => f.name === name);
+  if (field === undefined || (type !== null && !typeEquals(field.type, type))) return null;
+  return { kind: "recordGet", obj, shapeId: obj.type.shapeId, field: name, type: field.type, loc };
+}
+
+/** A stream construction's operands, and what surrounds it. */
+export interface StreamCtorArgs {
+  /** The head + flags argument list, then the callbacks. */
+  args: IrExpr[];
+  /** Runs before the construction: the options in source order, where
+   * `args` does not evaluate them so, then the checks of the unproven
+   * encodings. */
+  pre: IrStmt[];
+  /** Node rejects this encoding: `pre`, then the throw, and no stream. */
+  unknownEncoding: string | null;
+  /** Applied after the construction: setEncoding, readable.pushEncoding. */
+  encoding: string | null;
+  pushEncoding: string | null;
+}
+
+/** The operands of a stream construction or initialization (shared by
+ * `new Readable({...})` and a subclass's super(options)). */
 export function streamCtorArgs(L: Lowerer, cls: string, arg: ts.Expression | undefined,
-  thisType: IrType, loc: SrcLoc, fallbackCb?: (name: string) => IrExpr | null): {
-  args: IrExpr[]; encoding: string | null; badEncoding: string | null; pushEncoding: string | null; encGuard: ArgGuard | null; pre: IrStmt[];
-} {
+  thisType: IrType, loc: SrcLoc, fallbackCb?: (name: string) => IrExpr | null): StreamCtorArgs {
   const shape = streamCtorShape(cls);
   const o = parseStreamOptions(L, cls.slice(1), arg, thisType, shape.accepted, loc, fallbackCb);
   const head = shape.duplexShape
     ? [o.hwmR, o.hwmW, o.autoDestroy, o.emitClose, o.allowHalfOpen,
        boolLit(o.readableSide, loc), boolLit(o.writableSide, loc), f64Lit(o.flags, loc)]
     : [cls === "%Writable" ? o.hwmW : o.hwmR, o.autoDestroy, o.emitClose, f64Lit(o.flags, loc)];
-  return { args: [...head, ...o.cbs], encoding: o.encoding, badEncoding: o.badEncoding, pushEncoding: o.pushEncoding, encGuard: o.encGuard, pre: o.pre };
+  // Node validates defaultEncoding first; a throw there never reaches the
+  // other's check.
+  const { defaultEncoding: d, encoding: e } = o.checks;
+  const unknownEncoding = d.unknown ?? e.unknown;
+  const checks = [...(d.guard?.check ?? []), ...(d.unknown === null ? e.guard?.check ?? [] : [])];
+  // A construction that throws reads none of the options: the literal's
+  // effects still run, unless its binding's initializer ran them.
+  const thrown = unknownEncoding !== null;
+  const placed = thrown && o.viaBinding
+    ? { stmts: [...(d.guard?.bind ?? []), ...(e.guard?.bind ?? [])], args: [] }
+    : o.order.place(L, thrown ? [] : [...head, ...o.cbs], loc);
+  return { args: placed.args, pre: [...placed.stmts, ...checks], unknownEncoding, encoding: o.encoding, pushEncoding: o.pushEncoding };
 }
 
 /** `new Readable(opts?)` and friends — called from lowerNew once the
@@ -482,25 +503,23 @@ export function lowerStreamNew(L: Lowerer, expr: ts.NewExpression, info: ClassIn
   }
   const fn = `${streamCtorShape(cls).fn}.new` as IrLibFn;
   const parsed = streamCtorArgs(L, cls, args[0], thisType, loc);
-  if (parsed.badEncoding !== null) {
+  let built: IrExpr;
+  if (parsed.unknownEncoding !== null) {
     // Node's state constructors validate encodings first: an unknown
     // spelling never constructs — the whole expression throws.
-    return nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${parsed.badEncoding}`, thisType, loc);
-  }
-  // An unproven encoding: the options ahead of it and it evaluated (pre),
-  // then the rest of the construction's operands, then its check.
-  const guard = parsed.encGuard && { ...parsed.encGuard, bind: [] };
-  const constructed = guardedOperands(L, guard, parsed.args, [], (ctorArgs) => {
-    let built: IrExpr = { kind: "libCall", fn, args: ctorArgs, type: thisType, loc };
+    built = nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${parsed.unknownEncoding}`, thisType, loc);
+  } else {
+    built = { kind: "libCall", fn, args: parsed.args, type: thisType, loc };
     if (parsed.pushEncoding !== null) {
       // { defaultEncoding }: chain the push-side decode default (the
       // setEncoding chaining shape — answers the receiver +1).
       built = { kind: "libCall", fn: "readable.pushEncoding", args: [built, strLit(parsed.pushEncoding, loc)], type: thisType, loc };
     }
-    if (parsed.encoding === null) return built;
-    // { encoding }: chain a setEncoding over the fresh stream (the operand
-    // temp releases with the frame; setEncoding answers the receiver +1).
-    return { kind: "libCall", fn: "readable.setEncoding", args: [built, strLit(parsed.encoding, loc)], type: thisType, loc };
-  }, loc);
-  return parsed.pre.length === 0 ? constructed : { kind: "seqExpr", stmts: parsed.pre, result: constructed, type: thisType, loc };
+    if (parsed.encoding !== null) {
+      // { encoding }: chain a setEncoding over the fresh stream (the operand
+      // temp releases with the frame; setEncoding answers the receiver +1).
+      built = { kind: "libCall", fn: "readable.setEncoding", args: [built, strLit(parsed.encoding, loc)], type: thisType, loc };
+    }
+  }
+  return parsed.pre.length === 0 ? built : { kind: "seqExpr", stmts: parsed.pre, result: built, type: thisType, loc };
 }

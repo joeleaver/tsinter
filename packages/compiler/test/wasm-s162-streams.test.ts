@@ -1,0 +1,228 @@
+/* A stream encoding's TYPE is not its value (SEMANTICS.md S162 item 8, GH
+ * #722, stream/encoding-args.ts, stream/construct.ts). An encoding typed
+ * 'utf8' may hold 'hex' by the time `w.write(s, e)` runs; before #722 every
+ * such site lowered the type's name and never evaluated the argument. Each
+ * row, on both WasmGC lanes (a net socket: native only) with the narrowing
+ * overlay off and on:
+ *
+ *   right   equals Node: another spelling of the same encoding, '' and
+ *           undefined where Node reads them as the stream's default, any
+ *           encoding beside a Buffer (Node decodes nothing), and a name
+ *           Node rejects, thrown after the call's operands ran;
+ *   options the options of a stream constructor are evaluated once each,
+ *           in source order, and read off the binding that holds them (GH
+ *           #833, #840);
+ *   stop    any other value stops by name after Node's prefix, having
+ *           evaluated the receiver and every argument once in order;
+ *   held    GH #839: a receiver, an operand or the encoding itself that a
+ *           later operand reassigns keeps the value it had at its place
+ *           (the encodings print too: develop never evaluated them);
+ *   bytes   encodings the text proves carry no check. */
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { check, type Row } from "./two-lane-rows.js";
+
+type Lane = "wasm" | "wasm-native";
+interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[] }
+interface Stop extends Case { what: string; lit: string; line: number; stdout: string }
+
+const NATIVE: readonly Lane[] = ["wasm-native"];
+
+/** Lines 1 to 6 of a TypeScript row. `as<'utf8'>('hex')` holds 'hex' where its type says 'utf8', and prints what it
+ * holds; `log` prints and answers; `x` runs f, then answers v; `sink` and `show` print the chunks of a stream. */
+const PRE = `import { Readable, Writable, Duplex, Transform } from "node:stream";
+const as = <K extends string>(v: string): K => { console.log('enc', v); return v as K; };
+const log = <T>(s: string, v: T): T => { console.log(s); return v; };
+const x = <T>(f: () => void, v: T): T => { f(); return v; };
+const sink = (n = 'w'): Writable => new Writable({ write(c: Buffer, _e, cb) { console.log(n, c.toString()); cb(); } });
+const show = (r: Readable, n = 'r'): Readable => { r.on('data', (c: Buffer) => console.log(n, c.toString('latin1'))); return r; };
+`;
+
+/** A JavaScript row's value `v` under the literal type 'lit'. */
+const typed = (lit: string, v: string): string => `/** @type {'${lit}'} */ (/** @type {string} */ (${v}))`;
+const JS = `const { Readable, Writable } = require('node:stream'); const log = (s, v) => { console.log(s); return v; };\n`;
+/** A server that prints what it reads once and closes; `body` runs on a connected client `c` (line 4). */
+const net = (body: string): string => `const net = require('node:net'); /** @param {string} s @param {string} v */ function log(s, v) { console.log(s); return v; }
+const srv = net.createServer((k) => { k.on('data', (d) => { console.log('got', d.toString()); k.end(); srv.close(); }); });
+srv.listen(0, () => { const c = net.connect(srv.address().port, '127.0.0.1', () => {
+${body} }); c.on('data', () => {}); });`;
+
+const RIGHT: Case[] = [
+  { id: "write-end", src: `${PRE}const w = sink(); w.write('a', as<'utf8'>('UTF-8')); w.write('b', as<'utf8'>(''), () => console.log('cb'));
+w.setDefaultEncoding(as<'utf8'>('Utf8')); w.end('c', as<'utf-8'>('utf8')); sink('v').end('d', as<'utf8'>(''), () => console.log('done'));` },
+  // a Buffer chunk: Node checks that it knows the name, and decodes nothing
+  { id: "write-bytes", src: `${PRE}const b = Buffer.from('b'); const w = sink(); w.write(b, as<'utf8'>('hex')); w.write(b, as<'utf8'>(''), () => console.log('cb'));
+w.end(b, as<'utf8'>('Latin1'));` },
+  // push and unshift never look at the encoding beside a Buffer or null
+  { id: "push-bytes", src: `${PRE}const r = new Readable({ read() {} }); r.push(Buffer.from('b'), as<'utf8'>('nope')); r.unshift(Buffer.from('a'), as<'utf8'>('hex'));
+show(r); r.push(null, as<'utf8'>('hex'));` },
+  { id: "push-alias", src: `${PRE}const r = show(new Readable({ read() {}, defaultEncoding: 'hex' })); console.log(r.push('\\u00e9', as<'latin1'>('BINARY')), r.push('6869', as<'hex'>('Hex')));
+r.unshift('6869', as<'utf8'>('')); if (r.push('6a', as<'hex'>('hex'))) r.push(null);` },
+  // '' and undefined are the stream's defaultEncoding, whatever the type names
+  { id: "push-default", src: `${PRE}function go(e?: 'utf8', f?: 'latin1'): void { const r = show(new Readable({ read() {}, defaultEncoding: 'hex' })); r.push('6869', e!); r.push('6a', f!); r.push('6b', as<'utf8'>('')); r.push(null); }
+go();` },
+  { id: "undefined", src: `${PRE}function go(e?: 'utf8'): void { const w = sink(); w.write('a', e!); w.write(Buffer.from('b'), log('u', e!)); w.end('c', e!);
+show(new Readable({ read() {}, defaultEncoding: log('u', e!) })).push('d'); new Writable({ defaultEncoding: log('u', e!), write(c: Buffer, _e, cb) { console.log(c.toString()); cb(); } }).write('e'); } go();` },
+  { id: "defaultEncoding", src: `${PRE}show(new Readable({ read() {}, defaultEncoding: as<'hex'>('HEX') })).push('6869');
+new Writable({ defaultEncoding: as<'utf8'>('UTF8'), write(c: Buffer, _e, cb) { console.log(c.toString()); cb(); } }).write('w');
+class R extends Readable { constructor() { super({ read() {}, defaultEncoding: as<'latin1'>('binary') }); } } show(new R()).push('\\u00e9');
+class D extends Duplex { constructor() { super({ defaultEncoding: as<'utf-8'>('utf8'), read() {}, write(c: Buffer, _e, cb) { console.log(c.toString()); cb(); } }); } } new D().write('d');` },
+  // literal spellings: '' is the default at push, unshift, write and end, and no name for defaultEncoding
+  { id: "literals", entry: "main.cjs", src: `${JS}const r = new Readable({ read() {}, defaultEncoding: 'hex' }); r.push('6869', ''); r.unshift('6a', ''); r.on('data', (c) => console.log(c.toString()));
+const w = new Writable({ defaultEncoding: 'UTF8', write(c, _e, cb) { console.log(c.toString()); cb(); } }); w.setDefaultEncoding('UTF-8'); w.write('a', 'UTF8'); w.write('b', ''); w.end('c', 'Utf-8');
+try { new Readable({ read() {}, defaultEncoding: '' }); } catch (e) { console.log(e.message); }
+try { new Writable({ highWaterMark: log('h', 3), defaultEncoding: '' }); } catch (e) { console.log(e.message); }` },
+  // a name Node rejects: every operand first, defaultEncoding before encoding
+  { id: "rejected", entry: "main.cjs", src: `${JS}const r = new Readable({ read() {} }); const f = () => { console.log('f'); return 'c'; };
+try { r.push(f(), 'nope'); } catch (e) { console.log(e.message); }
+try { r.push(f(), ${typed("nope", "log('e', 'nope')")}); } catch (e) { console.log(e.message); }
+try { new Readable({ encoding: 'e1', highWaterMark: log('h', 4), read() {}, defaultEncoding: ${typed("d1", "log('d', 'd1')")}, emitClose: log('c', true) }); } catch (e) { console.log(e.message); }
+const o = { highWaterMark: log('once', 4), defaultEncoding: 'nope', read() {} }; for (const _ of [1, 2]) try { new Readable(o); } catch (e) { console.log(e.message); }` },
+  { id: "toWeb", entry: "main.cjs", src: `${JS}const r = new Readable({ read() {} });
+try { Readable.toWeb(r, { highWaterMark: log('h', 3), type: ${typed("nope", "log('t', 'nope')")} }); } catch (e) { console.log(e.message); }
+try { Readable.toWeb(r, { type: 'zip', highWaterMark: log('h', 3) }); } catch (e) { console.log(e.message); }` },
+  { id: "net-bytes", entry: "main.cjs", lanes: NATIVE, src: net(`c.write(Buffer.from('hi'), ${typed("utf8", "log('e', 'hex')")});`) },
+  { id: "net-empty", entry: "main.cjs", lanes: NATIVE, src: net("c.write('hi', '');") },
+  { id: "net-rejected", entry: "main.cjs", lanes: NATIVE, src: net(`const f = () => { console.log('f'); return 'q'; };
+try { c.write(f(), 'buffer'); } catch (e) { console.log(e.message); } try { c.write(Buffer.from('b'), 'nope'); } catch (e) { console.log(e.message); } c.destroy(); srv.close();`) },
+];
+
+const OPTIONS: Case[] = [
+  // GH #833: the options behind and around an encoding, in source order; with none too
+  { id: "order", src: `${PRE}new Readable({ highWaterMark: log('hwm', 8), encoding: as<'hex'>('HEX'), emitClose: log('ec', true), autoDestroy: log('ad', true) });
+new Readable({ emitClose: log('ec', true), autoDestroy: log('ad', true), highWaterMark: log('hwm', 8) });
+class R extends Readable { constructor() { super({ emitClose: log('ec', true), defaultEncoding: as<'hex'>('Hex'), autoDestroy: log('ad', true), encoding: as<'utf8'>('UTF8'), highWaterMark: log('hwm', 8), read() {} }); } } new R();` },
+  // GH #840: a Duplex's one highWaterMark runs once
+  { id: "once", src: `${PRE}const d = new Duplex({ highWaterMark: log('d', 5), read() {}, write(_c, _e, cb) { cb(); } }); console.log(d.readableHighWaterMark, d.writableHighWaterMark);
+new Transform({ highWaterMark: log('t', 5), transform(c, _e, cb) { cb(null, c); } }); class D extends Duplex { constructor() { super({ highWaterMark: log('s', 5), read() {}, write(_c, _e, cb) { cb(); } }); } } new D();` },
+  // GH #840: options a `const` holds are read off it
+  { id: "binding", src: `${PRE}const o = { highWaterMark: log('o', 5), autoDestroy: log('a', true), read() {} }; class R extends Readable { constructor() { super(o); } }
+new Readable(o); console.log(new R().readableHighWaterMark); let hw = 3; const p = { highWaterMark: hw, defaultEncoding: as<'hex'>('HEX'), read() {} }; hw = 9;
+const r = new Readable(p); console.log(r.readableHighWaterMark); show(r).push('6869');` },
+];
+
+const enc = (site: string): string => `the encoding of ${site}`;
+const STOPS: Stop[] = [
+  { id: "write", what: enc("writable.write"), lit: "utf8", line: 9, stdout: "enc utf8\nw a\nmid\nr\ns\nenc hex\ncb\n",
+    src: `${PRE}const w = sink(); w.write('a', as<'utf8'>('utf8'));\nconsole.log('mid');\nlog('r', w).write(log('s', '6869'), as<'utf8'>('hex'), log('cb', () => {}));` },
+  { id: "write-bytes", what: enc("writable.write"), lit: "utf8", line: 7, stdout: "enc nope\n",
+    src: `${PRE}try { sink().write(Buffer.from('a'), as<'utf8'>('nope')); } catch (e) { console.log((e as Error).message); }` },
+  { id: "end", what: enc("writable.end"), lit: "utf8", line: 7, stdout: "r\ns\nenc hex\ncb\n",
+    src: `${PRE}log('r', sink()).end(log('s', '6869'), as<'utf8'>('hex'), log('cb', () => {}));` },
+  { id: "setDefaultEncoding", what: enc("writable.setDefaultEncoding"), lit: "utf8", line: 7, stdout: "r\nenc hex\n",
+    src: `${PRE}log('r', sink()).setDefaultEncoding(as<'utf8'>('hex')).write('6869');` },
+  { id: "setDefaultEncoding-empty", what: enc("writable.setDefaultEncoding"), lit: "utf8", line: 7, stdout: "enc \n",
+    src: `${PRE}try { sink().setDefaultEncoding(as<'utf8'>('')); } catch (e) { console.log((e as Error).message); }` },
+  { id: "push", what: enc("readable.push"), lit: "hex", line: 7, stdout: "r\ns\nenc latin1\n",
+    src: `${PRE}log('r', show(new Readable({ read() {} }))).push(log('s', '6869'), as<'hex'>('latin1'));` },
+  { id: "unshift", what: enc("readable.unshift"), lit: "utf8", line: 7, stdout: "r\ns\nenc hex\n",
+    src: `${PRE}log('r', show(new Readable({ read() {} }))).unshift(log('s', '6869'), as<'utf8'>('hex'));` },
+  { id: "push-rejected", entry: "main.cjs", what: enc("readable.push"), lit: "nope", line: 2, stdout: "e\n",
+    src: `${JS}const r = new Readable({ read() {} }); r.push('6869', ${typed("nope", "log('e', 'hex')")}); console.log('ran');` },
+  { id: "defaultEncoding", what: enc("the Readable option 'defaultEncoding'"), lit: "hex", line: 7, stdout: "h\nenc utf8\na\n",
+    src: `${PRE}show(new Readable({ highWaterMark: log('h', 9), defaultEncoding: as<'hex'>('utf8'), autoDestroy: log('a', true), read() {} })).push('6869');` },
+  { id: "defaultEncoding-writable", what: enc("the Writable option 'defaultEncoding'"), lit: "utf8", line: 7, stdout: "enc hex\n",
+    src: `${PRE}new Writable({ defaultEncoding: as<'utf8'>('hex'), write(c: Buffer, _e, cb) { console.log(c.toString()); cb(); } }).write('6869');` },
+  // both stale: defaultEncoding's check is the first
+  { id: "defaultEncoding-first", what: enc("the Duplex option 'defaultEncoding'"), lit: "utf8", line: 7, stdout: "enc hex\nenc latin1\n",
+    src: `${PRE}class D extends Duplex { constructor() { super({ encoding: as<'utf8'>('hex'), defaultEncoding: as<'utf8'>('latin1'), read() {}, write(_c, _e, cb) { cb(); } }); } }\nnew D(); console.log('made');` },
+  { id: "defaultEncoding-binding", what: enc("the Readable option 'defaultEncoding'"), lit: "hex", line: 7, stdout: "enc utf8\nmade\n",
+    src: `${PRE}const o = { read() {}, defaultEncoding: as<'hex'>('utf8') }; console.log('made'); show(new Readable(o)).push('6869');` },
+  { id: "defaultEncoding-rejected", entry: "main.cjs", what: enc("the Readable option 'defaultEncoding'"), lit: "nope", line: 2, stdout: "e\n",
+    src: `${JS}new Readable({ read() {}, defaultEncoding: ${typed("nope", "log('e', 'hex')")} }); console.log('ran');` },
+  { id: "encoding-rejected", entry: "main.cjs", what: enc("the Readable option 'encoding'"), lit: "nope", line: 2, stdout: "e\n",
+    src: `${JS}new Readable({ read() {}, encoding: ${typed("nope", "log('e', 'hex')")} }); console.log('ran');` },
+  { id: "toWeb", entry: "main.cjs", what: "the Readable.toWeb option 'type'", lit: "nope", line: 2, stdout: "t\nh\n",
+    src: `${JS}Readable.toWeb(new Readable({ read() {} }), { type: ${typed("nope", "log('t', 'bytes')")}, highWaterMark: log('h', 3) }); console.log('ran');` },
+  { id: "net-buffer", entry: "main.cjs", lanes: NATIVE, what: enc("socket.write"), lit: "buffer", line: 4, stdout: "e\n",
+    src: net(`c.write('hi', ${typed("buffer", "log('e', 'utf8')")});`) },
+  { id: "net-text", entry: "main.cjs", lanes: NATIVE, what: enc("socket.write"), lit: "utf8", line: 4, stdout: "e\n",
+    src: net(`c.write('6869', ${typed("utf8", "log('e', 'hex')")});`) },
+];
+
+/** GH #839: `g` (utf8) and `h` (hex) are unproven; line 7. */
+const HELD = `${PRE}let g: 'utf8' = 'utf8'; let h: 'hex' = 'hex'; const bad = (): void => { g = 'hex' as string as 'utf8'; h = 'latin1' as string as 'hex'; }; const good = (): void => { g = 'utf8'; h = 'hex'; };
+`;
+const HELD_RIGHT: Case[] = [
+  { id: "receiver", src: `${HELD}const a = sink('a'); const b = sink('b'); let w = a; w.write('1', ((w = b), log('e', g))); w = a; w.setDefaultEncoding(((w = b), g)).write('2'); w = a; w.end('3', ((w = b), g), () => {});
+const p = show(new Readable({ read() {} }), 'p'); const q = show(new Readable({ read() {} }), 'q'); let r = p; r.push('6869', ((r = q), h)); r = p; r.unshift('u', ((r = q), g));` },
+  { id: "receiver-called", src: `${HELD}const a = sink('a'); const b = sink('b'); let w = a; const e = (): 'utf8' => { w = b; return log('e', g); }; w.write('1', e()); w = a; w.setDefaultEncoding(e()).write('2'); w = a; w.end('3', e());
+const p = show(new Readable({ read() {} }), 'p'); const q = show(new Readable({ read() {} }), 'q'); let r = p; const f = (): 'hex' => { r = q; return log('f', h); }; r.push('6869', f());` },
+  { id: "operand", src: `${HELD}let s = '61'; sink().write(s, ((s = '62'), g)); s = '61'; sink().end(s, ((s = '62'), g)); s = '61'; const r = show(new Readable({ read() {} })); r.push(s, ((s = '62'), h)); s = '61'; r.unshift(s, ((s = '62'), g));
+let b = Buffer.from('b'); r.push(b, ((b = Buffer.from('c')), as<'utf8'>('hex')));` },
+  { id: "operand-called", src: `${HELD}let s = '61'; const e = (): 'utf8' => { s = '62'; return log('e', g); }; const f = (): 'hex' => { s = '62'; return log('f', h); };
+sink().write(s, e()); s = '61'; sink().end(s, e()); s = '61'; show(new Readable({ read() {} })).push(s, f());` },
+  { id: "option", src: `${HELD}let hw = 5; console.log(new Readable({ highWaterMark: hw, defaultEncoding: ((hw = 9), log('e', h)), read() {} }).readableHighWaterMark); hw = 5;
+const e = (): 'utf8' => { hw = 9; return log('f', g); }; console.log(new Duplex({ highWaterMark: hw, defaultEncoding: e(), read() {}, write(_c, _e, cb) { cb(); } }).writableHighWaterMark); hw = 5;
+class R extends Readable { constructor() { super({ highWaterMark: hw, defaultEncoding: x(() => { hw = 9; }, h), read() {} }); } } console.log(new R().readableHighWaterMark);` },
+  // the encoding held its literal when it was read, whether read through a call or not
+  { id: "encoding", src: `${HELD}sink().write('6869', log('e', g), ((g = 'hex' as string as 'utf8'), () => {})); good(); sink().end('6869', g, x(bad, () => {})); good();
+show(new Readable({ defaultEncoding: h, emitClose: ((h = 'latin1' as string as 'hex'), true), read() {} })).push('6869'); good(); show(new Readable({ defaultEncoding: h, emitClose: x(bad, true), read() {} })).push('6869');` },
+];
+const HELD_STOPS: Stop[] = [
+  { id: "write", what: enc("writable.write"), lit: "utf8", line: 9, stdout: "a\n",
+    src: `${HELD}bad(); console.log('a');\nsink().write('6869', g, ((g = 'utf8'), () => {}));` },
+  { id: "end-called", what: enc("writable.end"), lit: "utf8", line: 9, stdout: "a\n", src: `${HELD}bad(); console.log('a');\nsink().end('6869', g, x(good, () => {}));` },
+  { id: "option", what: enc("the Readable option 'defaultEncoding'"), lit: "hex", line: 9, stdout: "a\n",
+    src: `${HELD}bad(); console.log('a');\nshow(new Readable({ defaultEncoding: h, emitClose: ((h = 'hex'), true), read() {} })).push('6869');` },
+  { id: "option-called", what: enc("the Readable option 'defaultEncoding'"), lit: "hex", line: 9, stdout: "a\n",
+    src: `${HELD}bad(); console.log('a');\nshow(new Readable({ defaultEncoding: h, emitClose: x(good, true), read() {} })).push('6869');` },
+];
+
+const escaped = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const stop = (r: Stop): RegExp =>
+  new RegExp(`${escaped(`${r.what} whose value is not '${r.lit}' (the argument's type names one value, but the program holds another — SEMANTICS.md S162)`)} \\[SC1090 at .*main\\.(ts|cjs):${r.line}\\]`);
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  for (const overlay of [false, true]) {
+    describe(`S162 stream encodings (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
+      const row = (kind: string, r: Case | Stop): void => {
+        if (r.lanes && !r.lanes.includes(backend)) return;
+        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...(overlay && { narrowingOverlay: true }) };
+        const full: Row = "what" in r ? { ...base, fence: { text: stop(r), stdout: r.stdout } } : base;
+        test(`${kind}: ${r.id}`, () => check(full, backend), 120_000);
+      };
+      for (const r of RIGHT) row("right", r);
+      for (const r of OPTIONS) row("options", r);
+      for (const r of STOPS) row("stop", r);
+      for (const r of HELD_RIGHT) row("held-runs", r);
+      for (const r of HELD_STOPS) row("held-stops", r);
+    });
+  }
+}
+
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-s162-str-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+/** The program's binary, built at one path per lane (stop texts and a native symbol table name the file built). */
+async function binary(src: string, backend: Lane): Promise<Buffer> {
+  const dir = join(scratch, backend);
+  mkdirSync(dir, { recursive: true });
+  const entry = join(dir, "main.ts");
+  writeFileSync(entry, src + "\n");
+  const res = await compile(entry, { outPath: join(dir, "main.out"), outDir: dir, backend });
+  if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join(" | "));
+  return readFileSync(res.binaryPath!);
+}
+
+/** Every site, its encoding spelled by `u` (utf8) and `h` (hex). */
+const USES = (u: string, h: string): string => `import { Readable, Writable } from "node:stream";
+const w = new Writable({ defaultEncoding: ${u}, write(c: Buffer, _e, cb) { console.log(c.toString()); cb(); } });
+w.setDefaultEncoding(${u}); w.write('a', ${u}); w.write(Buffer.from('b'), ${u}, () => {}); w.end('c', ${u});
+const r = new Readable({ read() {}, defaultEncoding: ${h} }); r.push('6869', ${h}); r.push(Buffer.from('b'), ${u}); r.unshift('x', ${u});`;
+
+for (const backend of ["wasm", "wasm-native"] as const) {
+  test(`S162 proven stream encodings carry no check (${backend})`, async () => {
+    const suffix = Buffer.from("the argument's type names one value", "utf16le");
+    const decls = "const U = 'utf8'; const V = U; const H = 'hex' as const; let g: 'utf8' = 'utf8'; g = 'utf8';";
+    const named = await binary(`${decls}\n${USES("V", "(H as 'hex')")}`, backend);
+    const literal = await binary(`${decls}\n${USES("'utf8'", "'hex'")}`, backend);
+    const unproven = await binary(`${decls}\n${USES("g", "'hex'")}`, backend);
+    expect(named.equals(literal)).toBe(true);
+    expect(named.includes(suffix)).toBe(false);
+    expect(unproven.includes(suffix)).toBe(true);
+  }, 120_000);
+}

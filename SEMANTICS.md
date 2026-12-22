@@ -15436,6 +15436,24 @@ really differs from the literal and the tier cannot give Node's answer:
    through a const read the encoding off the record, never evaluating it
    again. Proven encodings (a const, a const of a const, a member of a
    fixed literal, a cast-free literal) compile to the literal's bytes.
+   A stream's encodings are arguments of the same kind
+   (`stream/encoding-args.ts`, `stream/construct.ts`). Their stops: "the
+   encoding of" `readable.push`, `readable.unshift`, `writable.write`,
+   `writable.end`, `writable.setDefaultEncoding`, `socket.write` and "the
+   Readable option 'defaultEncoding'" (and Writable's, Duplex's and
+   Transform's), and "the Readable.toWeb option 'type'" in a JavaScript
+   source. Any spelling of the literal's encoding runs, in any case; `''`
+   and undefined run as the stream's default encoding at push, unshift,
+   write, end and `socket.write` (push decodes by the `defaultEncoding`
+   option then, whatever the type names), and undefined runs as utf8 for
+   the option. Beside a Buffer, push and unshift never look at the
+   encoding, so any value runs; write, end and `socket.write` run with any
+   encoding Node knows and stop on `'buffer'`, which Node takes, and on a
+   name it rejects, where Node throws. A name Node rejects whose type
+   says so (`push(s, 'nope')`, `defaultEncoding: ''`) throws Node's error
+   while the program holds that text and stops otherwise. The checks come
+   after every argument, or every option of the constructor, was
+   evaluated, `defaultEncoding`'s before `encoding`'s.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15484,7 +15502,12 @@ the name and the listener, ten registrations under names nothing emits
 running and the eleventh stopping on `process`, a child process and a
 dgram socket, the same under a lowered and a raised default limit, a
 name or receiver the listener's evaluation reassigns (`held-…`), and
-proven names compiling to the literal's bytes), and
+proven names compiling to the literal's bytes),
+`packages/compiler/test/wasm-s162-streams.test.ts` (stream encodings at
+push, unshift, write, end, setDefaultEncoding, `defaultEncoding` and
+`socket.write`, and toWeb's `type`: each stop with its evaluation order,
+the values that run, constructor options evaluated once in source order,
+operands a later one reassigns, proven encodings without a check), and
 `packages/compiler/test/wasm-s162-encodings.test.ts` (the issue's
 'binary' held where the type says 'latin1' at every Buffer site, other
 spellings and cases through casts, `''` where Node reads utf8, the
