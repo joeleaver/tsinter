@@ -1,5 +1,6 @@
-/* StreamBuilder part: Readable.from(array), a lazy `_read` over the
- * array's elements.
+/* StreamBuilder part: Readable.from: an object-mode stream (object-mode.ts)
+ * over an array's elements, read lazily by its `_read`, or over a single
+ * string or Buffer.
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
@@ -25,16 +26,8 @@ export const sbFromArrayPart = {
    * A REAL lazy `_read`, reusing pass 1's own underscore-override slots
    * (RS_READ_CLOS/RS_READ_THUNK) with a synthetic closure this file
    * builds itself, rather than eager-pushing every element at
-   * construction — MEASURED necessary directly (two live Node probes,
-   * chunking.mjs): a plain Readable with pre-buffered chunks MERGES them
-   * under a bare `for await`'s absent-n read() (howMuchToRead's
-   * not-flowing whole-buffer branch), but `Readable.from([Buffer,
-   * Buffer])` does NOT — only ONE array element is EVER buffered at
-   * read() time in real Node, because `_read` pulls exactly one per
-   * cycle. Reusing the existing RS_READ_CLOS/RS_READ_THUNK protocol
-   * (rather than inventing a parallel one, cf. RS_ENCODING's chunk-list
-   * reuse above) means every OTHER piece of this file — read/flow/pause/
-   * resume/destroy — needs zero changes to serve a from()'d stream. */
+   * construction: Node reads the array as the stream is read, so an
+   * element added to it meanwhile is delivered. */
 
   fromArrClosT(strings: boolean): number {
     return this.cached(`fromArrClosT:${strings}`, () => {
@@ -46,100 +39,116 @@ export const sbFromArrayPart = {
     });
   },
 
-  /** `readThunkSig`-shaped: `(clos: eq, this: root, size: f64) -> void`.
-   * Pushes array[idx] (one whole element — Node's own "one chunk per
-   * array element" special case, already the ONLY shape `readable.
-   * fromArr` is called with: `Readable.from(str)`/`Readable.from(buf)`
-   * arrive here pre-wrapped as a one-element array by lowering/stream/module-calls.ts
-   * itself, so this function needs no separate single-value path) and
-   * advances the index, or push(null) once exhausted. */
+  /** Pushes `vec[I]`, a whole element, leaving push's answer. */
+  emitPushElement(c: Code, strings: boolean, rootLocal: number, closLocal: number, idxLocal: number): void {
+    c.localGet(rootLocal);
+    const element = (cc: Code): void => {
+      cc.localGet(closLocal);
+      cc.structGet(this.fromArrClosT(strings), FAC_VEC);
+      cc.refAsNonNull();
+      cc.structGet(this.deps.vecStruct(strings), BUF);
+      cc.localGet(idxLocal);
+      cc.arrayGet(this.deps.vecBufType(strings));
+      cc.refAsNonNull();
+      // A string[] element is a string VALUE; the queue holds it flat.
+      if (strings) emitFlat(cc, this.deps.strType());
+    };
+    if (strings) this.emitStrChunk(c, element);
+    else this.emitBytesChunk(c, element);
+    c.i32Const(0); // front
+    c.call(this.pushObjectCore());
+  },
+
+  /** `readThunkSig`-shaped: `(clos: eq, this: root, size: f64) -> void`,
+   * Node's `nextSyncWithSyncValues`: pushes elements while push answers
+   * that there is room (with the highWaterMark of 1, one of them), or
+   * push(null) once the array, whose length is read anew each time, is
+   * exhausted. The index moves on BEFORE the push, whose own tail can come
+   * back here (a parked for-await waiter reads again). */
   fromArrReadThunk(strings: boolean): number {
     return this.cached(`fromArrReadThunk:${strings}`, () => {
       const idx = this.mb.declareFunc(this.readThunkSig(), `%w.rs.fromArrRead:${strings ? "str" : "bytes"}`);
       const c = new Code();
-      const CLOS = 0, ROOT = 1, CL = 3, N = 4, I = 5, ELEM = 6;
+      const CLOS = 0, ROOT = 1, CL = 3, I = 4;
       const closT = this.fromArrClosT(strings);
-      const vecStructT = this.deps.vecStruct(strings);
-      const vecBufT = this.deps.vecBufType(strings);
       c.localGet(CLOS);
       c.refCast(closT);
       c.localSet(CL);
-      c.localGet(CL);
-      c.structGet(closT, FAC_VEC);
-      c.refAsNonNull();
-      c.structGet(vecStructT, LEN);
-      c.localSet(N);
+      c.loop();
       c.localGet(CL);
       c.structGet(closT, FAC_IDX);
-      c.localSet(I);
-      c.localGet(I);
-      c.localGet(N);
-      c.i32LtS();
-      c.ifVoid();
+      c.localTee(I);
       c.localGet(CL);
       c.structGet(closT, FAC_VEC);
       c.refAsNonNull();
-      c.structGet(vecStructT, BUF);
-      c.localGet(I);
-      c.arrayGet(vecBufT);
-      c.refAsNonNull();
-      c.localSet(ELEM);
-      c.localGet(ROOT);
-      c.localGet(ELEM);
-      // A string[] element is a string VALUE; the queue holds it flat.
-      if (strings) emitFlat(c, this.deps.strType());
-      c.i32Const(0); // front
-      c.call(strings ? this.pushStrCore() : this.pushCore());
-      c.drop();
+      c.structGet(this.deps.vecStruct(strings), LEN);
+      c.i32LtS();
+      c.ifVoid();
       c.localGet(CL);
       c.localGet(I);
       c.i32Const(1);
       c.i32Add();
       c.structSet(closT, FAC_IDX);
+      this.emitPushElement(c, strings, ROOT, CL, I);
+      c.brIf(1);
       c.else_();
       c.localGet(ROOT);
       c.call(this.pushNullCore());
       c.drop();
       c.end();
-      this.mb.setBody(
-        idx,
-        [{ kind: "ref", nullable: true, typeIndex: closT }, I32, I32, this.deps.vecElemVal(strings)],
-        c.bytes(),
-      );
+      c.end();
+      this.mb.setBody(idx, [{ kind: "ref", nullable: true, typeIndex: closT }, I32], c.bytes());
       return idx;
     });
   },
 
-  /** `(vec, front-facing) -> root` — `readable.fromArr`: a fresh
-   * %Readable over the DEFAULT construction options (hwm 65536,
-   * autoDestroy/emitClose true — `Readable.from` takes no options
-   * object), its `_read` wired to `fromArrReadThunk` via a freshly built
-   * closure `{vec, idx:0}`. The RECEIVER (the fresh instance) is built
-   * by the emitter's own allocation dance (classInfo/emitAlloc — the
-   * SAME one `readable.new` uses), not here — this function starts from
-   * an ALREADY-ALLOCATED, state-ensured root, mirroring `readable.init`'s
-   * own split. */
-  fromArrCore(strings: boolean): number {
-    return this.cached(`fromArrCore:${strings}`, () => {
+  /** `readThunkSig`-shaped, for a single string or Buffer (`vec`'s one
+   * element): push(it), then push(null), in one `_read`. */
+  fromOneReadThunk(strings: boolean): number {
+    return this.cached(`fromOneReadThunk:${strings}`, () => {
+      const idx = this.mb.declareFunc(this.readThunkSig(), `%w.rs.fromOneRead:${strings ? "str" : "bytes"}`);
+      const c = new Code();
+      const CLOS = 0, ROOT = 1, CL = 3, I = 4;
+      const closT = this.fromArrClosT(strings);
+      c.localGet(CLOS);
+      c.refCast(closT);
+      c.localSet(CL);
+      this.emitPushElement(c, strings, ROOT, CL, I);
+      c.drop();
+      c.localGet(ROOT);
+      c.call(this.pushNullCore());
+      c.drop();
+      this.mb.setBody(idx, [{ kind: "ref", nullable: true, typeIndex: closT }, I32], c.bytes());
+      return idx;
+    });
+  },
+
+  /** `(root, vec) -> void` — `readable.fromArr`, and `readable.fromOne`
+   * where `single`: a fresh %Readable in object mode, autoDestroy and
+   * emitClose true (`Readable.from`'s options have no lowering), its
+   * `_read` wired to the thunk above through a freshly built closure
+   * `{vec, idx:0}`. Node gives the array form `highWaterMark: 1` and
+   * leaves the single form the object-mode default, 16. The RECEIVER (the
+   * fresh instance) is built by the emitter's own allocation dance
+   * (classInfo/emitAlloc — the SAME one `readable.new` uses), not here —
+   * this function starts from an ALREADY-ALLOCATED root, mirroring
+   * `readable.init`'s own split. */
+  fromArrCore(strings: boolean, single: boolean): number {
+    return this.cached(`fromArrCore:${strings}:${single}`, () => {
       const root = this.deps.rootRef();
       const vecRef: ValType = { kind: "ref", nullable: true, typeIndex: this.deps.vecStruct(strings) };
       const idx = this.mb.declareFunc(
         this.mb.funcType([root, vecRef], []),
-        `%w.rs.fromArr:${strings ? "str" : "bytes"}`,
+        `%w.rs.${single ? "fromOne" : "fromArr"}:${strings ? "str" : "bytes"}`,
       );
+      const readThunk = single ? this.fromOneReadThunk(strings) : this.fromArrReadThunk(strings);
       const c = new Code();
       const ROOT = 0, VEC = 1, ST = 2;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
       c.localGet(ST);
-      // Node's real `Readable.from`: always `{objectMode:true,
-      // highWaterMark:1}` regardless of source, oracle-measured (this
-      // file's RS_OBJECT_MODE header has the full rationale + the scoped-
-      // safety argument for why this tier's byte/char-length hwm
-      // machinery does not need object-mode's real count-by-entry
-      // semantics to answer this correctly for for-await consumption).
-      c.f64Const(1);
+      c.f64Const(single ? 16 : 1);
       c.structSet(this.stateT(), RS_HWM);
       c.localGet(ST);
       c.i32Const(1);
@@ -163,8 +172,8 @@ export const sbFromArrayPart = {
       c.structNew(this.fromArrClosT(strings));
       c.structSet(this.stateT(), RS_READ_CLOS);
       c.localGet(ST);
-      this.mb.declareFuncRef(this.fromArrReadThunk(strings));
-      c.refFunc(this.fromArrReadThunk(strings));
+      this.mb.declareFuncRef(readThunk);
+      c.refFunc(readThunk);
       c.structSet(this.stateT(), RS_READ_THUNK);
       this.mb.setBody(idx, [this.stateRef()], c.bytes());
       return idx;
@@ -175,6 +184,8 @@ export const sbFromArrayPart = {
 declare module "../stream.js" {
   interface StreamBuilder {
     fromArrClosT: (typeof sbFromArrayPart)["fromArrClosT"];
+    emitPushElement: (typeof sbFromArrayPart)["emitPushElement"];
+    fromOneReadThunk: (typeof sbFromArrayPart)["fromOneReadThunk"];
     fromArrReadThunk: (typeof sbFromArrayPart)["fromArrReadThunk"];
     fromArrCore: (typeof sbFromArrayPart)["fromArrCore"];
   }

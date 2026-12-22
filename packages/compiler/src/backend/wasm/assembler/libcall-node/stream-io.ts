@@ -324,9 +324,27 @@ export const libcallStreamIoPart = {
         return true;
       }
       case "readable.read": {
+        if (e.type.kind === "dyn") {
+          // read() of a stream made from strings: the element itself.
+          const recvVal = this.mapType(e.args[0]!.type, e.loc);
+          if (recvVal === null) {
+            code.unreachable();
+            return true;
+          }
+          const n = this.acquireScratch(F64);
+          this.walkExpr(e.args[0]!);
+          this.walkExpr(e.args[1]!);
+          code.localTee(n);
+          code.localGet(n);
+          code.localGet(n);
+          code.f64Ne(); // ABSENT, as below
+          code.call(this.stream.readDynCore());
+          this.releaseScratch(F64, n);
+          return true;
+        }
         // `Buffer | null` is a genuine 2-arm union on this backend (not a
         // bare nullable ref — the null arm is its own tagged unit, the
-        // bytes arm its own tagged payload struct), so readCore's raw
+        // bytes arm its own tagged payload struct), so readBytesCore's raw
         // nullable-bytes answer needs boxing here, the exact readable.
         // flowing pattern with a bytes payload arm instead of bool.
         if (e.type.kind !== "union") {
@@ -375,7 +393,7 @@ export const libcallStreamIoPart = {
         code.localGet(n);
         code.localGet(n);
         code.f64Ne();
-        code.call(this.stream.readCore());
+        code.call(this.stream.readBytesCore());
         const raw = this.acquireScratch(this.bytesB.bytesRef());
         code.localSet(raw);
         code.localGet(raw);

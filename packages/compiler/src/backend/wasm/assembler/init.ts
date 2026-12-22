@@ -110,7 +110,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
-  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
+  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive", "objectStreamsLive",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
@@ -458,6 +458,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
     // (Item 10, PR 2: or a 32-bit constructor read as a value, whose
     // `new` makes one; dyn-typed-ctor.ts.)
     asm.typedDynLive = asm.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
+    asm.objectStreamsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && (rec["fn"] === "readable.fromArr" || rec["fn"] === "readable.fromOne"));
     asm.bytesMarkLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
     if (asm.bytesMarkLive) asm.bytesB.openForMarks();
     // GH #382: where dynamic code can freeze, seal or preventExtensions

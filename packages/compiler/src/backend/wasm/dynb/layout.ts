@@ -39,6 +39,16 @@ export const DYN_KIND = 0;
 export const DYN_NUM = 1;
 export const DYN_REF = 2;
 
+/** The DYN_NUM of a STR box that a Readable.from stream handed over as an
+ * element (every other string's is 0). Node hands the program the string
+ * whatever the program's types say, and code that calls it a Buffer often
+ * works there all the same (`(c: Buffer) => c.toString()`). A typed Buffer
+ * slot cannot hold a string, so entering one such a string becomes its
+ * utf8 bytes instead of stopping the program; any other string still
+ * fails the check. Read only by dynCheck and dynMatch
+ * (assembler/dyn/stream-text.ts). */
+export const STREAM_TEXT = 1;
+
 /** `$dynPath`'s field indices: the parent link, the object key (null on
  * an ARRAY step), and the array index (meaningful only when key is null).
  * C's ScrDynPath exactly. */

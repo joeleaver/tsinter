@@ -20,8 +20,9 @@ import {
   RS_ENCODING,
   RS_CONSUMER_KIND,
   RS_CONSUMER_ACC,
+  RS_OBJECT_MODE,
 } from "./state.js";
-import { OP_READABLE, OP_RESUME, OP_PRIME_READ } from "./layout.js";
+import { CHUNK_BYTES, OP_READABLE, OP_RESUME, OP_PRIME_READ } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -116,7 +117,7 @@ export const sbFlowPart = {
   /** Emits 'data' with a one-element dyn-boxed tuple through events.ts's
    * general dispatch (the emitData ABI decision, this file's header) —
    * inlined at each call site against the CALLER's own local slots
-   * (`rootLocal`/`bytesLocal`/`stLocal` already hold the values;
+   * (`rootLocal`/`chunkLocal`/`stLocal` already hold the values;
    * `argsScratch` is a spare local the caller declared for this).
    *
    * PASS 2: two additions, both keyed off `stLocal`'s own state (never a
@@ -125,41 +126,45 @@ export const sbFlowPart = {
    * RS_CONSUMER_ACC BEFORE the string/bytes choice below (uniform
    * accumulation regardless of encoding — 2629's r4/r5 "buffer() takes
    * the utf8 bytes of a string-chunk stream" needs exactly this order);
+   * an object-mode stream's elements go through teeObject instead;
    * (2) the dyn box itself becomes a STRING when RS_ENCODING is on
-   * (`bytesLocal` is always a COMPLETE, valid utf8 slice under encoding
+   * (its bytes are always a COMPLETE, valid utf8 slice under encoding
    * mode by `decodeUtf8Step`'s own construction, so `toStrUtf8` never
    * needs to consult RS_DEC_PENDING here — it already only ever sees
    * fully-decoded content). */
-  emitDataFrom(c: Code, rootLocal: number, bytesLocal: number, stLocal: number, argsScratch: number): void {
+  emitDataFrom(c: Code, rootLocal: number, chunkLocal: number, stLocal: number, argsScratch: number): void {
     c.localGet(stLocal);
     c.structGet(this.stateT(), RS_CONSUMER_KIND);
     c.ifVoid();
+    if (this.deps.objectMode()) {
+      c.localGet(stLocal);
+      c.structGet(this.stateT(), RS_OBJECT_MODE);
+      c.ifVoid();
+      c.localGet(stLocal);
+      c.localGet(chunkLocal);
+      c.call(this.teeObject());
+      c.else_();
+    }
     c.localGet(stLocal);
     c.localGet(stLocal);
     c.structGet(this.stateT(), RS_CONSUMER_ACC);
     c.refIsNull();
     c.ifResult(this.deps.bytesRef());
-    c.localGet(bytesLocal);
+    c.localGet(chunkLocal);
+    c.structGet(this.chunkT(), CHUNK_BYTES);
     c.else_();
     c.localGet(stLocal);
     c.structGet(this.stateT(), RS_CONSUMER_ACC);
     c.refAsNonNull();
-    c.localGet(bytesLocal);
+    c.localGet(chunkLocal);
+    c.structGet(this.chunkT(), CHUNK_BYTES);
     c.call(this.concatTwoBytes());
     c.end();
     c.structSet(this.stateT(), RS_CONSUMER_ACC);
+    if (this.deps.objectMode()) c.end();
     c.end();
     c.i32Const(1); // the dyn-vec's own `len` field, ahead of `buf`
-    c.localGet(stLocal);
-    c.structGet(this.stateT(), RS_ENCODING);
-    c.ifResult(this.deps.dynRef());
-    this.deps.boxStr(c, (cc) => {
-      cc.localGet(bytesLocal);
-      cc.call(this.deps.toStrUtf8());
-    });
-    c.else_();
-    this.deps.boxBytes(c, (cc) => this.deps.pushBytesPayload(cc, (ccc) => ccc.localGet(bytesLocal)));
-    c.end();
+    this.emitBoxChunkAsDyn(c, stLocal, chunkLocal);
     c.arrayNewFixed(this.deps.dynArrBufType(), 1);
     c.structNew(this.deps.dynArrStructType());
     c.localSet(argsScratch);
@@ -205,7 +210,7 @@ export const sbFlowPart = {
       c.br(0);
       c.end();
       c.end();
-      this.mb.setBody(idx, [this.stateRef(), this.deps.bytesRef()], c.bytes());
+      this.mb.setBody(idx, [this.stateRef(), this.chunkRef()], c.bytes());
       return idx;
     });
   },
@@ -222,22 +227,33 @@ export const sbFlowPart = {
 
   /** Pushes ONE dyn-boxed value for `chunkLocal` — a STRING box under
    * RS_ENCODING (matching for-await's checked-dynamic chunk contract,
-   * lowerForAwaitReadable's header), a BYTES box otherwise. Mirrors
-   * emitDataFrom's own box choice exactly (same representation, same
-   * reason), factored out since nextChunkDyn's fulfillment is the boxed
-   * dyn VALUE itself (the await site's static type is DYN), not a
-   * 'data'-event tuple. */
+   * lowerForAwaitReadable's header), a BYTES box otherwise, and in object
+   * mode the element itself (emitBoxElement). Shared by 'data'
+   * (emitDataFrom), nextChunkDyn's fulfillment, whose value is the box
+   * itself, and readDynCore. */
   emitBoxChunkAsDyn(c: Code, stLocal: number, chunkLocal: number): void {
+    const bytes = (cc: Code): void => {
+      cc.localGet(chunkLocal);
+      cc.structGet(this.chunkT(), CHUNK_BYTES);
+    };
+    if (this.deps.objectMode()) {
+      c.localGet(stLocal);
+      c.structGet(this.stateT(), RS_OBJECT_MODE);
+      c.ifResult(this.deps.dynRef());
+      this.emitBoxElement(c, chunkLocal);
+      c.else_();
+    }
     c.localGet(stLocal);
     c.structGet(this.stateT(), RS_ENCODING);
     c.ifResult(this.deps.dynRef());
     this.deps.boxStr(c, (cc) => {
-      cc.localGet(chunkLocal);
+      bytes(cc);
       cc.call(this.deps.toStrUtf8());
     });
     c.else_();
-    this.deps.boxBytes(c, (cc) => this.deps.pushBytesPayload(cc, (ccc) => ccc.localGet(chunkLocal)));
+    this.deps.boxBytes(c, (cc) => this.deps.pushBytesPayload(cc, bytes));
     c.end();
+    if (this.deps.objectMode()) c.end();
   },
 
   /* ── pause / resume / unshift ─────────────────────────────────────── */

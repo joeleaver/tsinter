@@ -6,9 +6,6 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import {
-  RS_HWM,
-  RS_LENGTH,
-  RS_FLOWING,
   RS_READING,
   RS_SYNC,
   RS_ENDED,
@@ -16,11 +13,11 @@ import {
   RS_END_SCHEDULED,
   RS_NEED_READABLE,
   RS_EMITTED_READABLE,
-  RS_DESTROYED,
   RS_READING_MORE,
   RS_ENCODING,
   RS_DEC_PENDING,
   RS_PUSH_ENC,
+  RS_OBJECT_MODE,
 } from "./state.js";
 import { ENC_NAMES, OP_READABLE, OP_END, OP_READMORE, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -30,42 +27,26 @@ export const sbPushPart = {
   /* ── push family ───────────────────────────────────────────────────── */
 
   /** `(root, bytes, front: i32) -> i32(should-push-more)` —
-   * scr_stream_add_chunk ported: push-after-EOF errors (destroy path,
-   * matching Node's `ERR_STREAM_PUSH_AFTER_EOF`); otherwise the DIRECT-
-   * EMIT fast path (flowing + empty buffer + not mid-`_read` + not a
-   * front/unshift push + a live 'data' listener ⇒ synchronous 'data',
-   * skipping the buffer entirely) or buffering + a collapsed 'readable'
-   * kick. */
+   * scr_stream_add_chunk ported: the zero-length rule, the EOF and
+   * destroyed guards, the decoder, then `addChunkCore` (add-chunk.ts). An
+   * object-mode stream takes the bytes as one element instead
+   * (object-mode.ts). */
   pushCore(): number {
     return this.cached("pushCore", () => {
       const root = this.deps.rootRef();
       const idx = this.mb.declareFunc(this.mb.funcType([root, this.deps.bytesRef(), I32], [I32]), "%w.rs.push");
       const c = new Code();
-      const ROOT = 0, BYTES = 1, FRONT = 2, ST = 3, COND = 4, ARGS = 5, DECODED = 6, RET = 7;
-      const pushCanPushMore = (): void => {
-        // canPushMore(state): !ended && (length < hwm || length==0) —
-        // the lifted source's OWN function (lift2.cjs), returned
-        // VERBATIM from every exit of this one (zero-length, front,
-        // back, and the final fall-through) — not just the fall-through,
-        // per B3/R1's fix.
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_ENDED);
-        c.i32Eqz();
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_LENGTH);
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_HWM);
-        c.f64Lt();
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_LENGTH);
-        c.f64Const(0);
-        c.f64Eq();
-        c.i32Or();
-        c.i32And();
-      };
+      const ROOT = 0, BYTES = 1, FRONT = 2, ST = 3, DECODED = 4;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
+      this.ifObjectMode(c, ST, () => {
+        c.localGet(ROOT);
+        this.emitBytesChunk(c, (cc) => cc.localGet(BYTES));
+        c.localGet(FRONT);
+        c.call(this.pushObjectCore());
+        c.return_();
+      });
       // ZERO-LENGTH, BEFORE the ended/destroyed checks — B3/R1's fix,
       // Node's OWN position (lift2.cjs's readableAddChunkPushByteMode:
       // the `chunk.length<=0` branch comes BEFORE the `kEnded` check),
@@ -90,67 +71,13 @@ export const sbPushPart = {
       c.localGet(ROOT);
       c.call(this.maybeReadMoreCore());
       c.end();
-      pushCanPushMore();
+      this.emitCanPushMore(c, ST);
       c.return_();
       c.end();
-      // The EOF guard is DIFFERENT for front (unshift) vs back (push) —
-      // Node's real `readableAddChunk`: the back path checks `state.
-      // ended` (push() after push(null), ERR_STREAM_PUSH_AFTER_EOF) and
-      // `state.destroyed`; the FRONT path checks `state.endEmitted`
-      // instead (ERR_STREAM_UNSHIFT_AFTER_END_EVENT) and does NOT
-      // consult `ended`/`destroyed` at all — unshift() called from a
-      // 'readable'/'data' handler that runs AFTER push(null) already set
-      // `ended` (but BEFORE 'end' has emitted) is perfectly legal
-      // (1686's pin: `unshift()` inside the 'readable' callback, called
-      // after a `push(null)` earlier in the same synchronous script).
+      this.emitPushGuards(c, ROOT, ST, FRONT);
       c.localGet(FRONT);
+      c.i32Eqz();
       c.ifVoid();
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_END_EMITTED);
-      c.ifVoid();
-      c.localGet(ROOT);
-      this.deps.buildErrorLit(
-        c,
-        "%Error",
-        "Error",
-        (cc) => this.deps.lit(cc, "stream.unshift() after end event"),
-        "ERR_STREAM_UNSHIFT_AFTER_END_EVENT",
-      );
-      c.call(this.destroyErrCore());
-      c.i32Const(0);
-      c.return_();
-      c.end();
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_DESTROYED);
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
-      c.else_();
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_ENDED);
-      c.ifVoid();
-      c.localGet(ROOT);
-      this.deps.buildErrorLit(
-        c,
-        "%Error",
-        "Error",
-        (cc) => this.deps.lit(cc, "stream.push() after EOF"),
-        "ERR_STREAM_PUSH_AFTER_EOF",
-      );
-      c.call(this.destroyErrCore());
-      c.i32Const(0);
-      c.return_();
-      c.end();
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_DESTROYED);
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
-      c.localGet(ST);
-      c.i32Const(0);
-      c.structSet(this.stateT(), RS_READING);
       // PASS 2: the encoder/decoder choke point — Node's real
       // `readableAddChunk` decodes a non-front chunk through `state.
       // decoder` BEFORE it ever reaches `addChunk` (so the direct-emit
@@ -181,7 +108,7 @@ export const sbPushPart = {
       c.ifVoid();
       c.localGet(ROOT);
       c.call(this.maybeReadMoreCore());
-      pushCanPushMore();
+      this.emitCanPushMore(c, ST);
       c.return_();
       c.end();
       c.localGet(DECODED);
@@ -198,71 +125,11 @@ export const sbPushPart = {
       c.end();
       c.end();
       c.end();
-      // addChunk(stream, state, chunk, front) — lift.cjs's own condition
-      // does NOT exclude `front` (an unshift CAN take the direct-emit
-      // path too, if flowing+sync+dataListening+length===0 all hold);
-      // every operand here is a pure read, so unconditional evaluation +
-      // i32And-chaining is safe (the i32.and-no-short-circuit gotcha is
-      // about skipping UNSAFE operand evaluation, not about combining
-      // already-safe comparisons).
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_FLOWING);
-      c.i32Const(1);
-      c.i32Eq();
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_SYNC);
-      c.i32Eqz();
-      c.i32And();
       c.localGet(ROOT);
-      this.deps.lit(c, "data");
-      c.call(this.deps.countOf());
-      c.f64Const(0);
-      c.f64Gt();
-      c.i32And();
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_LENGTH);
-      c.f64Const(0);
-      c.f64Eq();
-      c.i32And();
-      c.localSet(COND);
-      c.localGet(COND);
-      c.ifVoid();
-      // Node's real `addChunk` direct-emit arm touches only
-      // `awaitDrainWriters` (out of this tier's scope, no `pipe()`) and
-      // `stream.emit('data', chunk)` — no `emittedReadable` clear here
-      // (dropped: the reviewer proved it unobservable either way — h1's
-      // own probe fails IDENTICALLY with the clear reinstated, isolating
-      // its root cause to something else entirely: this tier's single
-      // tri-state `RS_FLOWING` does not model Node's real kHasFlowing/
-      // kReadableListening dual-bit legacy pause()/resume() interaction
-      // with a 'readable' listener, a materially deeper gap outside this
-      // round's scope — and an unmotivated deviation from the lifted
-      // source accumulates risk even when benign today).
-      this.emitDataFrom(c, ROOT, BYTES, ST, ARGS);
-      c.else_();
-      c.localGet(ST);
-      c.localGet(BYTES);
+      this.emitBytesChunk(c, (cc) => cc.localGet(BYTES));
       c.localGet(FRONT);
-      c.call(this.appendChunk());
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_NEED_READABLE);
-      c.ifVoid();
-      c.localGet(ROOT);
-      c.call(this.scheduleReadable());
-      c.end();
-      c.end();
-      c.localGet(ROOT);
-      c.call(this.maybeReadMoreCore());
-      pushCanPushMore();
-      // PASS 2: settle a parked for-await waiter now that this push may
-      // have produced new data — saved to RET FIRST so checkWaiterCore's
-      // own readCore call (which mutates RS_LENGTH etc) cannot perturb
-      // push()'s own return value.
-      c.localSet(RET);
-      c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
-      c.localGet(RET);
-      this.mb.setBody(idx, [this.stateRef(), I32, this.deps.dynArrRef(), this.deps.bytesRef(), I32], c.bytes());
+      c.call(this.addChunkCore());
+      this.mb.setBody(idx, [this.stateRef(), this.deps.bytesRef()], c.bytes());
       return idx;
     });
   },
@@ -282,6 +149,13 @@ export const sbPushPart = {
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
+      this.ifObjectMode(c, ST, () => {
+        c.localGet(ROOT);
+        this.emitStrChunk(c, (cc) => cc.localGet(STR));
+        c.localGet(FRONT);
+        c.call(this.pushObjectCore());
+        c.return_();
+      });
       c.localGet(ROOT);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_PUSH_ENC);
@@ -334,14 +208,27 @@ export const sbPushPart = {
         "%w.rs.pushStrEnc",
       );
       const c = new Code();
-      const ROOT = 0, STR = 1, ENC = 2, FRONT = 3;
+      const ROOT = 0, STR = 1, ENC = 2, FRONT = 3, ST = 4;
+      if (this.deps.objectMode()) {
+        // An object-mode stream keeps the string; no encoding applies.
+        c.localGet(ROOT);
+        c.call(this.stateEnsure());
+        c.localSet(ST);
+        this.ifObjectMode(c, ST, () => {
+          c.localGet(ROOT);
+          this.emitStrChunk(c, (cc) => cc.localGet(STR));
+          c.localGet(FRONT);
+          c.call(this.pushObjectCore());
+          c.return_();
+        });
+      }
       c.localGet(ROOT);
       c.localGet(ENC);
       c.localGet(STR);
       c.call(this.fromStrByEncCore());
       c.localGet(FRONT);
       c.call(this.pushCore());
-      this.mb.setBody(idx, [], c.bytes());
+      this.mb.setBody(idx, [this.stateRef()], c.bytes());
       return idx;
     });
   },
@@ -418,7 +305,16 @@ export const sbPushPart = {
       c.i32GtS();
       c.ifVoid();
       c.localGet(ST);
-      c.localGet(FLUSHED);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_OBJECT_MODE);
+      c.ifResult(this.chunkRef());
+      this.emitStrChunk(c, (cc) => {
+        cc.localGet(FLUSHED);
+        cc.call(this.deps.toStrUtf8());
+      });
+      c.else_();
+      this.emitBytesChunk(c, (cc) => cc.localGet(FLUSHED));
+      c.end();
       c.i32Const(0);
       c.call(this.appendChunk());
       c.end();

@@ -6,6 +6,7 @@ import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
+import { READABLE_OF_STRINGS } from "../../types/provenance.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
 import { probeLower } from "../exprs/probes.js";
@@ -168,6 +169,10 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     // -1 did (D1: read(-1) was answering the WHOLE buffer instead of
     // null — both compiled lanes shared this sentinel).
     const size = args[0] ? L.lowerExprExpecting(args[0], F64) : f64Lit(NaN, loc);
+    // A stream made from strings: the element itself, whatever it is.
+    if (L.typeOf(access.expression).getSymbol()?.name === READABLE_OF_STRINGS && (L.typeOf(call).flags & ts.TypeFlags.Any) !== 0) {
+      return { kind: "libCall", fn: "readable.read", args: [receiver, size], type: DYN, loc };
+    }
     const type: IrType = unionOf(L, [BYTES, { kind: "nullT" }]);
     const read: IrExpr = { kind: "libCall", fn: "readable.read", args: [receiver, size], type, loc };
     return L.maybeNarrow(read, call);

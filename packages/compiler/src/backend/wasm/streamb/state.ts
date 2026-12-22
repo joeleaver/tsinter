@@ -123,21 +123,11 @@ export const RS_CONSUMER_PROMISE = 26; // promRef, nullable
  * exactly this uniform accumulation). text()/json() decode the WHOLE
  * thing once at settle time; buffer() takes it as-is. */
 export const RS_CONSUMER_ACC = 27; // bytesRef, nullable
-/** `readableObjectMode` — always false EXCEPT a `Readable.from(array)`
- * stream, which Node marks objectMode:true unconditionally (oracle-
- * measured directly: `Readable.from(["a","bc"]).readableObjectMode ===
- * true`, `.readableHighWaterMark === 1` — Node's real `from()` always
- * passes `{objectMode:true, highWaterMark:1}` to the constructor). This
- * tier does NOT implement object-mode's real semantics (count-by-entry
- * buffering) — only the two OBSERVABLE properties or claims read
- * (readableObjectMode, readableHighWaterMark) — a scoped simplification:
- * every hwm-gated decision this file's read/flow machinery makes still
- * uses BYTE/CHAR length, which is safe exactly because for-await (the
- * only consumption mode a fromArr stream reaches this stage) always
- * drains the buffer to empty between chunks, so the `length===0` clause
- * in readCore's own DOREAD computation forces the next `_read()`
- * regardless of what hwm holds — named, not silently assumed
- * equivalent. */
+/** `readableObjectMode` — always false EXCEPT a `Readable.from` stream,
+ * which Node makes with objectMode:true (a highWaterMark of 1 over an
+ * iterable, the object-mode default over a single string or Buffer). Such
+ * a stream's chunks are whole elements and RS_LENGTH counts them
+ * (object-mode.ts). */
 export const RS_OBJECT_MODE = 28; // i32 bool
 /** Reentrancy guard for `checkWaiterCore` — found via execution (a real
  * stack overflow, not a theoretical worry): `checkWaiterCore` calls
@@ -484,4 +474,9 @@ export const WS_SYNC_ERRORED = 60; // i32 bool, transient
  * ever fires once per stream — the explicit clear is defensive, not
  * load-bearing, and documented as such). */
 export const RS_ERROR_ABORT_SILENT = 61; // i32 bool, transient
-export const WS_FIELD_COUNT = 62;
+/** What a text()/json() consumer took from an object-mode stream's string
+ * elements, and from the Buffers decoded before them: strings stay
+ * strings, so a surrogate pair split over two elements joins up. Buffers
+ * still wait in RS_CONSUMER_ACC (object-mode.ts's teeObject). */
+export const RS_CONSUMER_STR = 62; // flat string ref, nullable
+export const WS_FIELD_COUNT = 63;

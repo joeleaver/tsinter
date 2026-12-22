@@ -261,6 +261,9 @@ export class AssemblerConstructed {
   readonly urlDynLive!: boolean;
   /** Unit I: a non-u8 typed array crosses into a dynamic value. */
   readonly typedDynLive!: boolean;
+  /** The module makes a Readable.from stream: object-mode streams exist
+   * (streamb/object-mode.ts), and their strings can meet a Buffer slot. */
+  readonly objectStreamsLive!: boolean;
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
   readonly bytesCtorLive!: boolean;

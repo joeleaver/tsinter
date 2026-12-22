@@ -7,6 +7,7 @@ import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/no
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_SIG, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedExit } from "../../dyn-typed.js";
 import { emitCheckedOrder } from "./check-order.js";
+import { armOrder, emitStreamTextExit } from "./stream-text.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { I32, type ValType } from "../../module.js";
 import type { WalkerCtx } from "../state.js";
@@ -356,6 +357,7 @@ export const dynCheckPart = {
             this.emitWalkerFail(w, want, val, (x) => x.localGet(1), (x) => x.localGet(0)));
           return true;
         }
+        if (this.objectStreamsLive) emitStreamTextExit(c, dyn, this.strType, this.bytesB.fromStrHelper("utf8"));
         kindGuard(DK.BYTES);
         // ALIASES (SEMANTICS.md S014's bytes exception): the SAME
         // `$bytes` ref `dynFrom` boxed comes back out here, never a
@@ -417,7 +419,7 @@ export const dynCheckPart = {
       }
       case "union": {
         const def = this.unionDef(t.unionId);
-        // Arms in CANONICAL order, first FULL match wins — which is how
+        // Arms in CANONICAL order (a string arm ahead), first FULL match wins — which is how
         // discriminated unions disambiguate: the arm whose declared
         // fields all fit. Matching is what makes that decidable BEFORE
         // any construction, so the chosen arm's builder cannot fail.
@@ -430,7 +432,7 @@ export const dynCheckPart = {
         // accepted something its checker rejects — an emitter bug, not a
         // runtime condition. Add one if the two ever stop being generated
         // from the same type.
-        for (let i = 0; i < def.arms.length; i++) {
+        for (const i of armOrder(def.arms)) {
           const arm = def.arms[i]!;
           const match = this.dynMatchHelper(arm, loc);
           if (match === null) return false;

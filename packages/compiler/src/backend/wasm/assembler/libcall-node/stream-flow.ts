@@ -264,15 +264,15 @@ export const libcallStreamFlowPart = {
         return true;
       }
       /* ── PASS 2 ─────────────────────────────────────────────────────── */
-      case "readable.fromArr": {
-        // `Readable.from(array)` — lowering/stream/module-calls.ts's own single-source
-        // special case (a bare string/Buffer) already arrives here
-        // pre-wrapped as a one-element array, so this ONE path serves
-        // both. `strings` is always a compile-time boolLit (lower-
+      case "readable.fromArr":
+      case "readable.fromOne": {
+        // `Readable.from(array)`, and `Readable.from(value)` over a single
+        // string or Buffer, which arrives as a one-element array
+        // (lowering/stream/module-calls.ts). `strings` is always a compile-time boolLit (lower-
         // stream.ts's own construction).
         const stringsArg = e.args[1]!;
         if (stringsArg.kind !== "boolLit") {
-          this.refuse("libCall:readable.fromArr:dynamic-strings-flag", e.loc);
+          this.refuse(`libCall:${e.fn}:dynamic-strings-flag`, e.loc);
           code.unreachable();
           return true;
         }
@@ -288,7 +288,7 @@ export const libcallStreamFlowPart = {
         code.localSet(recv);
         code.localGet(recv);
         this.walkExpr(e.args[0]!);
-        code.call(this.stream.fromArrCore(strings));
+        code.call(this.stream.fromArrCore(strings, e.fn === "readable.fromOne"));
         code.localGet(recv);
         this.releaseScratch(recvVal, recv);
         return true;

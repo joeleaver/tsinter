@@ -17,9 +17,12 @@
  *
  * THE TYPING STANCE. Chunks are BYTES: 'data' delivers Buffers, read()
  * answers `Buffer | null`, and push/write accept a Buffer or a utf8
- * string (converted at the call, Node's decodeStrings default).
- * objectMode, setEncoding, and non-utf8 encodings have no static story
- * yet and fence with their own words. Option callbacks (`read`, `write`,
+ * string (converted at the call, Node's decodeStrings default). A
+ * Readable.from stream alone is in object mode: it delivers each element
+ * as it is, and read() is dynamic where the type says the elements are
+ * strings (READABLE_OF_STRINGS). The objectMode option, setEncoding, and
+ * non-utf8 encodings have no static story yet and fence with their own
+ * words. Option callbacks (`read`, `write`,
  * `final`, `destroy`, `transform`, `flush`) lower as closures with a
  * LEADING `this` parameter — Node binds `this` to the stream when it
  * calls them, so method-shorthand bodies (`read() { this.push(...) }`)

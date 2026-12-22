@@ -108,10 +108,12 @@ export const sbTypesPart = {
     // (module.ts's selfStructType contract: `make` must not intern
     // anything, since the reserved index would move under it).
     const bytesRef = this.deps.bytesRef();
+    const strRef = this.deps.strRef();
     this.chunkTField = this.mb.selfStructType("%w.rs.chunk", (self) => [
       { storage: bytesRef, mutable: false }, // CHUNK_BYTES
       { storage: I32, mutable: true }, // CHUNK_OFF
       { storage: { kind: "ref", nullable: true, typeIndex: self }, mutable: true }, // CHUNK_NEXT
+      { storage: strRef, mutable: false }, // CHUNK_STR
     ]);
     return this.chunkTField;
   },
@@ -216,6 +218,7 @@ export const sbTypesPart = {
       { storage: this.finEntryRef(), mutable: true }, // FIN_HEAD
       { storage: I32, mutable: true }, // WS_SYNC_ERRORED
       { storage: I32, mutable: true }, // RS_ERROR_ABORT_SILENT
+      { storage: this.deps.strRef(), mutable: true }, // RS_CONSUMER_STR
     ]);
     return this.stateTField;
   },

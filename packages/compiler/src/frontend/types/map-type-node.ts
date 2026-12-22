@@ -12,7 +12,7 @@ import {
 } from "../../ir/nodes.js";
 import { isNodeTypesPath } from "../program.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
-import { isDeclaredInAmbientModule, isDeclaredInAmbientNamespace } from "./provenance.js";
+import { READABLE_OF_STRINGS, isDeclaredInAmbientModule, isDeclaredInAmbientNamespace } from "./provenance.js";
 import { canFulfilThenable, thenableSlot } from "./thenable-slot.js";
 import { withUndefinedArm } from "./type-queries.js";
 import { mapType } from "./map-type.js";
@@ -243,6 +243,19 @@ export function mapNodeStreamType(
     ) {
       return { kind: "object", className: irName };
     }
+  }
+  // Readable.from over strings: the same class, its read() typed for them.
+  if (
+    psym?.name === READABLE_OF_STRINGS &&
+    checker.declarationsOf(psym).some(
+      (d) =>
+        ts.isInterfaceDeclaration(d) &&
+        ctx.isStdlibFile(d.getSourceFile()) &&
+        !isNodeTypesPath(d.getSourceFile().fileName) &&
+        isDeclaredInAmbientModule(d, "stream"),
+    )
+  ) {
+    return { kind: "object", className: "%Readable" };
   }
   if (
     (psym?.name === "Readable" &&

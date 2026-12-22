@@ -116,7 +116,7 @@ export interface StreamDeps {
   fromStrByEnc: (encTag: number) => number;
   /** dyn.ts's boxStr — boxes a raw string ref into a dyn STR value (the
    * encoded-mode 'data' payload and sc.text's promise fulfillment). */
-  boxStr: (c: Code, pushValue: (c: Code) => void) => void;
+  boxStr: (c: Code, pushValue: (c: Code) => void, note?: number) => void;
   /** dyn.ts's own dyn value ref type — needed as an `ifResult` type
    * wherever this file branches between `boxStr`/`boxBytes` (both box TO
    * this same type). */
@@ -125,6 +125,10 @@ export interface StreamDeps {
    * for-await's EOF sentinel (lowerForAwaitReadable's `dynTest
    * "undefined"` check). */
   undefinedDynGlobal: () => number;
+  /** The shared dyn `null`. */
+  nullDynGlobal: () => number;
+  /** Does the module make a Readable.from stream (object-mode.ts)? */
+  objectMode: () => boolean;
   /** promises.ts's promise type/ref, mint, and settle — the machinery
    * nextChunkDyn/sc.text/sc.buffer/sc.json return into, and that
    * statemachine.ts's OWN compiled `await` already knows how to park on
