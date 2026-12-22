@@ -236,13 +236,15 @@ export function lowerEarlyCallForms(L: Lowerer, expr: ts.CallExpression, loc: Sr
   }
 
   // Optional-chain call forms: `f?.()` (the token on the call) and
-  // `a?.m()` (the token on the member access). The handled markers keep
-  // the chain lowering's re-entrant dispatch from looping.
+  // `a?.m()` / `a?.[k]()` (the token on the member access: the call is the
+  // chain's own step, never a call of the chain's finished value). The
+  // handled markers keep the chain lowering's re-entrant dispatch from
+  // looping.
   const step = chainedCallStep(L, expr, loc);
   if (step !== null) return step;
   if (
     (expr.questionDotToken && !L.chainHandled.has(expr)) ||
-    (ts.isPropertyAccessExpression(expr.expression) &&
+    ((ts.isPropertyAccessExpression(expr.expression) || ts.isElementAccessExpression(expr.expression)) &&
       expr.expression.questionDotToken &&
       !L.chainHandled.has(expr.expression))
   ) {
