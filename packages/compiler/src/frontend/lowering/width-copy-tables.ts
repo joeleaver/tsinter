@@ -21,7 +21,7 @@ export const isCopyHelper = (name: string): boolean => COPY_HELPER.test(name);
  * width-collect.ts meets it, so it needs no row of its own; the rows of
  * wasm-union-equality.test.ts that compare an instance beside its ancestor
  * across unions go through it.) */
-export const TRANSPARENT_HELPER = /^%(dual|union\.(retag|narrow|strand|recv|same)|nullish\.retag|unit\.strand|deferred\.read|thenable\.(plain|given|asks|getter)|fn\d+|obj\.assign|arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow|concat)|object\.groupBy|map\.(groupBy|keys|values|entries)|obj\.fromEntries)(\.|_|$|\d)/;
+export const TRANSPARENT_HELPER = /^%(dual|union\.(retag|narrow|strand|recv|same)|nullish\.retag|unit\.strand|deferred\.read|thenable\.(plain|given|asks|getter)|void\.(kept|form)|fn\d+|obj\.assign|arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow|concat)|object\.groupBy|map\.(groupBy|keys|values|entries)|obj\.fromEntries)(\.|_|$|\d)/;
 
 /** The array HOF loops alone: they read the array's spine. */
 export const HOF_HELPER = /^%arr\.(map|filter|forEach|reduce|reduceRight|find|findIndex|findLast|findLastIndex|some|every|flatMap|filterNarrow)\./;

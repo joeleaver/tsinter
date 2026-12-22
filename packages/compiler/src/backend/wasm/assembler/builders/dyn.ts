@@ -21,6 +21,7 @@ export const buildersDynPart = {
       : undefined;
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
+      undefSlots: this.undefSlots,
       // ctorPlaceholderHelper's boxes; run() builds what needs them last
       builtinCtorBoxes: true,
       ...(this.extrasLive.arrays.size > 0 || this.extrasLive.shapes.size > 0 ? { extras: { of: () => this.extrasOfHelper(), ensure: () => this.extrasEnsureHelper(), count: () => this.extrasCountHelper() } } : {}),
@@ -146,7 +147,7 @@ export const buildersDynPart = {
               c.ifVoid();
               c.localGet(objLocal);
               this.pushStrLitInto(c, "code");
-              this.dynField!.boxNum(c, (x) => {
+              this.dynField!.boxSureNum(c, (x) => {
                 x.localGet(errLocal);
                 x.structGet(this.exc().errT, ERR_NAME);
                 x.call(this.domexCodeHelper());
@@ -295,6 +296,7 @@ export const buildersDynPart = {
     }
     // GH #238: the Error-family prototype objects (identity only)
     if (this.objModelLive) this.dynField.errProtoLive = true;
+    this.dynField.formlessFns = this.formlessFns;
     if (this.fnAdaptersLive) this.dynField.fnIdentOf = () => this.universalUnwrapFn();
     // the object store's reserved-key check (dyn.storeKeyGuard)
     if (this.reservedKeysLive) this.dynField.storeGuardLive = true;

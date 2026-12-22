@@ -6,16 +6,72 @@
 import { Code } from "../code.js";
 import { F64 } from "../module.js";
 import type { BytesBuilder } from "../typedarrays.js";
-import { emitArgDefault, emitIsMissing } from "./optional-args.js";
+import { emitIsMissing } from "./optional-args.js";
+import { CANONICAL_NAN } from "../assembler/consts/layout.js";
+import { UNDEF_F64_BITS, UNDEF_F64_SIGN_AND_QUIET } from "../undef.js";
 
-/** (f64) → f64: ToNumber of a number slot: undefined is NaN, so a method
- * given one doesn't store the slot's own pattern. (An element write and
- * the float arrays' constructors still do.) */
+/** Pushes the f64 in local `x` as numberOfSlotHelper has it, calling it
+ * only for a NaN: any other number costs one compare. */
+export function emitNumberOfSlot(bytes: BytesBuilder, c: Code, x: number): void {
+  c.localGet(x);
+  c.localGet(x);
+  c.f64Eq();
+  c.ifResult(F64);
+  c.localGet(x);
+  c.else_();
+  c.localGet(x);
+  c.call(numberOfSlotHelper(bytes));
+  c.end();
+}
+
+/** (f64) → f64: ToNumber of a number slot: undefined, or a NaN arithmetic
+ * made of it, is the canonical NaN, so it isn't stored with the slot's own
+ * payload. */
 export function numberOfSlotHelper(bytes: BytesBuilder): number {
   return bytes.cached("numberOfSlot", () => {
     const idx = bytes.mb.declareFunc(bytes.mb.funcType([F64], [F64]), "%w.bytes.numberOfSlot");
     const c = new Code();
-    emitArgDefault(c, 0, () => c.f64Const(NaN));
+    c.localGet(0);
+    c.i64ReinterpretF64();
+    c.i64Const(UNDEF_F64_SIGN_AND_QUIET);
+    c.i64Or();
+    c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
+    c.i64Eq();
+    c.ifResult(F64);
+    c.f64Const(CANONICAL_NAN);
+    c.else_();
+    c.localGet(0);
+    c.end();
+    bytes.mb.setBody(idx, [], c.bytes());
+    return idx;
+  });
+}
+
+/** (f64) → f64: the NaN a negation left (Assembler.emitNegatedNaN). The
+ * undefined pattern, whose operand was a NaN, is quieted; its mirror image,
+ * whose operand was a slot's undefined, is NaN negated. */
+export function negatedNaNHelper(bytes: BytesBuilder): number {
+  return bytes.cached("negatedNaN", () => {
+    const idx = bytes.mb.declareFunc(bytes.mb.funcType([F64], [F64]), "%w.negatedNaN");
+    const c = new Code();
+    const is = (bits: bigint): void => {
+      c.localGet(0);
+      c.i64ReinterpretF64();
+      c.i64Const(bits);
+      c.i64Eq();
+    };
+    is(UNDEF_F64_BITS);
+    c.ifVoid();
+    c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
+    c.f64ReinterpretI64();
+    c.return_();
+    c.end();
+    is(UNDEF_F64_BITS & 0x7fff_ffff_ffff_ffffn);
+    c.ifVoid();
+    c.f64Const(CANONICAL_NAN);
+    c.f64Neg();
+    c.return_();
+    c.end();
     c.localGet(0);
     bytes.mb.setBody(idx, [], c.bytes());
     return idx;

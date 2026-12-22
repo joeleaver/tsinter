@@ -630,20 +630,18 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
           break;
         }
         if (e.name === "promise.resolve") {
-          // Zero args (Promise<void>) or one plain value of the result's
-          // inner type — promise arguments never reach the intrinsic
-          // (the frontend returns them as-is).
+          // Zero args (Promise<void>), one value of the result's inner
+          // type, or a promise of the result's own type (itself, or where
+          // its slot holds undefined a promise of that).
           if (e.args.length > 1) err("promise.resolve takes at most one argument", e.loc);
-          for (const a of e.args) {
-            checkExpr(a);
-            if (a.type.kind === "promise") {
-              err("promise argument to promise.resolve (identity belongs in the frontend)", a.loc);
-            }
-          }
+          for (const a of e.args) checkExpr(a);
+          const given = e.args[0]?.type;
           if (e.type.kind !== "promise") err("promise.resolve must be promise-typed", e.loc);
-          else if (e.args.length === 0 && e.type.inner.kind !== "void") {
+          else if (given === undefined && e.type.inner.kind !== "void") {
             err("zero-argument promise.resolve must be promise<void>", e.loc);
-          } else if (e.args.length === 1 && !typeEquals(e.args[0]!.type, e.type.inner)) {
+          } else if (given?.kind === "promise") {
+            if (!typeEquals(given, e.type)) err("a promise argument to promise.resolve must be the result's type", e.loc);
+          } else if (given !== undefined && !typeEquals(given, e.type.inner)) {
             err("promise.resolve argument must be the result's inner type", e.loc);
           }
           break;

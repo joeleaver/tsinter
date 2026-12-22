@@ -195,14 +195,15 @@ export const dynPropIcPart = {
       }
       // a slot's undefined (Unit U) crosses through dynFrom's helper
       let fallback: number | null = null;
-      if (this.undefSlots && mayBeSlotUndef(e.value as WExpr)) {
+      const sure = this.isSureValue(e.value as WExpr);
+      if (this.undefSlots && !sure && mayBeSlotUndef(e.value as WExpr)) {
         fallback = this.dynFromHelper(e.value.type, e.loc);
         if (fallback === null) {
           this.fn.code.unreachable();
           return;
         }
       }
-      this.boxIntern.boxNum(this.fn.code, () => this.walkExpr(e.value), fallback);
+      this.boxIntern.boxNum(this.fn.code, () => this.walkExpr(e.value), fallback, sure);
       return;
     }
     this.walkExpr(e);

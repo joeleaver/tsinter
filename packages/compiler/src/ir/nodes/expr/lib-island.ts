@@ -28,11 +28,12 @@ export type IrExprLibIsland =
    * rejects it through the exception cell (scr_throw_obj +
    * scr_promise_reject_pending), so the result enters the unhandled
    * ledger until observed, exactly like a reject() call.
-   * promise.resolve: zero args (Promise<void>) or one PLAIN value of the
-   * result's inner type (promise arguments never reach here — the
-   * frontend returns them as-is, the spec's native-promise identity;
-   * thenables and promise-armed unions fence); the backend mints a fresh
-   * promise and fulfills it immediately per the inner kind. */
+   * promise.resolve: zero args (Promise<void>), one PLAIN value of the
+   * result's inner type (the backend mints a fresh promise and fulfills it
+   * immediately per the inner kind), or a promise of the result's own type:
+   * that promise itself, the spec's native-promise identity, or, where its
+   * slot holds undefined (SEMANTICS.md S119), a fresh promise fulfilled with
+   * it. Thenables and promise-armed unions fence. */
   | { kind: "intrinsic"; name: "console.log" | "console.error" | "promise.race" | "promise.all" | "promise.allSettled" | "promise.reject" | "promise.resolve" | "module.await"; args: IrExpr[]; type: IrType; loc: SrcLoc }
   /** Standard-library call (`process` members, node:fs functions). `fn` is a
    * closed union; arg/result types are fixed per member (validated against

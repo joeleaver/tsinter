@@ -18,6 +18,10 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
+import { settleNevers } from "../thenables/void-never.js";
+import { finishDrops, noteVoidParameters, voidModeOn } from "../thenables/void-kept.js";
+import { verifyVoidResults } from "../thenables/void-verify.js";
+import { eraseVoidResults } from "../thenables/void-erase.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -154,11 +158,21 @@ export const lwLowerProgramPart = {
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);
     finishConstructorNames(this);
+    // S083: in void mode, every voidResult read is a taught one; then it is
+    // the kept type (thenables/void-verify.ts, void-kept.ts, void-erase.ts).
+    if (voidModeOn(this)) {
+      const lowered = [...functions, ...this.liftedFns, ...this.implicitFns];
+      verifyVoidResults(this, lowered);
+      noteVoidParameters(this, lowered);
+      settleNevers(this, lowered);
+      eraseVoidResults(this, [lowered, this.globalsList, this.shapes.shapes, this.unions.unions]);
+    }
     // S083: what a `() => void` function really returned, where a promise
     // adopts it. (Before the view pass, which then sees its crossings.)
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicResolve = droppedArgumentsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    if (voidModeOn(this)) finishDrops(this);
     lateGivenPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     // GH #713: after the S083 passes, so that it sees the closures they add.
@@ -327,6 +341,7 @@ export const lwLowerProgramPart = {
     // slots), uniformly across params/locals/globals/fields/body types so
     // every producer and consumer agrees. Programs with no unregistered
     // reference are untouched — byte-stability holds.
+    if (voidModeOn(this)) eraseVoidResults(this, [functions, this.globalsList, artifacts.classes, artifacts.records, artifacts.unions]);
     if (this.diags.length === 0) {
       this.sanitizeUnregisteredClassTypes([functions, this.globalsList, artifacts.classes, artifacts.records, artifacts.unions]);
     }

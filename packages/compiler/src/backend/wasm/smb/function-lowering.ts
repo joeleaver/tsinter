@@ -25,6 +25,7 @@ import { smbCompletionPart } from "./completion.js";
 import { smbStatesPart } from "./states.js";
 import { smbSuspensionPart } from "./suspension.js";
 import { smbControlFlowPart } from "./control-flow.js";
+import { smbLeavePart } from "./leave.js";
 import { smbEmittedPart } from "./emitted.js";
 
 /** A real generator reaches this class now (A2c slice 5's gate widening,
@@ -148,6 +149,16 @@ export class FunctionLowering {
   pendingFieldsAdded = false;
   /** The type of `%pending.delegate`, once a return parked one. */
   pendingDelegateType: IrType | null = null;
+  /** The finally statements lowered so far, and the finally bodies around
+   * the statement being lowered (keepPending). */
+  finallysLowered = 0;
+  finallyBodies = 0;
+  /** Does the frame have `%pending.leave`? */
+  pendingLeaveAdded = false;
+  /** Does the frame have `%pending.any`? */
+  pendingAnyAdded = false;
+  /** The try statements protecting the statement being hoisted. */
+  tryDepth = 0;
 
   constructor(
     readonly mod: IrModule,
@@ -180,4 +191,5 @@ installPart(FunctionLowering, smbCompletionPart);
 installPart(FunctionLowering, smbStatesPart);
 installPart(FunctionLowering, smbSuspensionPart);
 installPart(FunctionLowering, smbControlFlowPart);
+installPart(FunctionLowering, smbLeavePart);
 installPart(FunctionLowering, smbEmittedPart);

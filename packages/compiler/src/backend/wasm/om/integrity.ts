@@ -48,7 +48,7 @@ export const omIntegrityPart = {
     onNone?.(c);
     c.else_();
     c.localGet(F);
-    this.d.boxNum(c, pushQ);
+    this.d.boxSureNum(c, pushQ);
     this.d.boxStr(c, pushK);
     c.call(this.d.viewCall(2));
     c.localSet(F);

@@ -144,7 +144,7 @@ export const keysDynUnionPart = {
     c.f64Const(0);
     c.f64Eq();
     c.ifVoid();
-    this.dyn.boxNum(c, (x) => x.f64Const(0));
+    this.dyn.boxSureNum(c, (x) => x.f64Const(0));
     c.return_();
     c.end();
     c.end();

@@ -1,6 +1,7 @@
 /* lowerToIr, the lowering's entry point: the narrowing set-up, then
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
+import { madeForms } from "./thenables/void-kept.js";
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
@@ -178,6 +179,7 @@ function lowerSetUp(
   // where the family rule could not know it would (it only grows, so the
   // passes it adds end).
   let emitterStatic: ReadonlySet<string> = new Set();
+  let keptOpaque = false;
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -216,6 +218,7 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
+        keptOpaque,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -305,7 +308,17 @@ function lowerSetUp(
       return step.done === "base" ? restBase! : built;
     }
   };
-  const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
+  let outcome = runArmRounds(pass);
+  // SEMANTICS.md S083: a `() => void` function's result nobody reads never
+  // refuses the program. Refused with dynamic forms made to keep such
+  // results (thenables/void-kept.ts), it is lowered again without them; one
+  // that is refused all the same keeps its first diagnostics.
+  if (outcome.result.module === null && madeForms(outcome.emit)) {
+    keptOpaque = true;
+    const again = runArmRounds(pass);
+    if (again.result.module !== null) outcome = again;
+  }
+  const { emit, result, dynArmSites, noSpec, exactSites } = outcome;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);

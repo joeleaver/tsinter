@@ -13,11 +13,8 @@
  *   `.length`, the bitwise operators (their results are int32 by
  *   definition, `>>>` uint32), and `+ - * %` over ranged operands where
  *   the exact result is representable and cannot be -0.
- * - A CANDIDATE is an f64 local (not a parameter, not boxed by a closure,
- *   not TDZ-checked) or an f64 module global. Every write to it must be a
- *   varDecl/assign/assignExpr/incDec naming it; any other mention of its
- *   id anywhere (a capture list, a for-of binding, a state-machine slot…)
- *   disqualifies it.
+ * - A CANDIDATE is an f64 local or module global that only plain writes
+ *   change (binding-writes.ts).
  * - A candidate's range is the hull of its writes' ranges, iterated to a
  *   fixpoint from the empty interval (widened to the int32 bounds after a
  *   few rounds). A write with no range, or a hull leaving int32,
@@ -34,6 +31,7 @@
  * as i32 where an i32 is consumed — a bitwise operand (ToInt32), an
  * integer comparison, an array index. */
 import type { IrExpr, IrModule } from "../../ir/nodes.js";
+import { scanF64Bindings, WRITE_KINDS, type IrObject } from "./binding-writes.js";
 
 export const I32_MIN = -2147483648;
 export const I32_MAX = 2147483647;
@@ -207,8 +205,6 @@ export interface I32Plan {
   guardedSteps: Set<object>;
 }
 
-type Node = Record<string, unknown> & { kind?: unknown };
-
 interface Def {
   key: string;
   fn: string;
@@ -220,11 +216,9 @@ interface Def {
   guard?: { k: number; bound: IrExpr; op: "<" | "<=" | ">" | ">="; value: object };
 }
 
-const DEF_KINDS = new Set(["varDecl", "assign", "assignExpr", "incDec"]);
-
 /** The loop-update shape `v = v + k` / `v = v - k` (k a positive integer
  * literal): the signed step, or null. */
-function updateStep(s: Node, id: string): number | null {
+function updateStep(s: IrObject, id: string): number | null {
   if (s.kind !== "assign" || s.localId !== id) return null;
   const v = s.value as IrExpr;
   if (v.kind !== "bin" || (v.op !== "+" && v.op !== "-")) return null;
@@ -238,79 +232,19 @@ function writes(v: unknown, id: string, seen = new Set<object>()): boolean {
   if (v === null || typeof v !== "object" || seen.has(v)) return false;
   seen.add(v);
   if (Array.isArray(v)) return v.some((x) => writes(x, id, seen));
-  const o = v as Node;
-  if (typeof o.kind === "string" && DEF_KINDS.has(o.kind) && o.localId === id) return true;
+  const o = v as IrObject;
+  if (typeof o.kind === "string" && WRITE_KINDS.has(o.kind) && o.localId === id) return true;
   return Object.values(o).some((x) => writes(x, id, seen));
 }
 
 export function planI32(mod: IrModule): I32Plan {
-  const candidates = new Set<string>();
-  const globalIds = new Set<string>();
-  for (const g of mod.globals ?? []) {
-    if (g.type.kind === "f64") {
-      candidates.add(g.id);
-      globalIds.add(g.id);
-    }
-  }
-  const fnLocals = new Map<string, Set<string>>();
-  for (const fn of mod.functions) {
-    const params = new Set(fn.params.map((p) => p.localId));
-    const ids = new Set<string>();
-    for (const l of fn.locals) {
-      if (l.type.kind !== "f64" || l.boxed === true || l.tdz === true || params.has(l.id)) continue;
-      ids.add(l.id);
-      candidates.add(`${fn.name}\u0000${l.id}`);
-    }
-    fnLocals.set(fn.name, ids);
-  }
-  const keyOf = (fn: string, id: string): string | null => {
-    if (globalIds.has(id)) return id;
-    return fnLocals.get(fn)?.has(id) === true ? `${fn}\u0000${id}` : null;
-  };
-
-  const out = new Set<string>();
   const defs: Def[] = [];
   const guarded = new Set<object>();
 
-  const scan = (root: unknown, fn: string | null): void => {
-    const seen = new Set<object>();
-    const visit = (v: unknown): void => {
-      if (v === null || typeof v !== "object" || seen.has(v)) return;
-      seen.add(v);
-      if (Array.isArray(v)) {
-        for (const x of v) {
-          if (typeof x === "string") mention(x);
-          else visit(x);
-        }
-        return;
-      }
-      const o = v as Node;
-      const k = o.kind;
-      if (k === "for" && fn !== null) forLoop(o, fn);
-      for (const [field, x] of Object.entries(o)) {
-        if (typeof x === "string") {
-          const isRef = field === "localId" && (k === "varRef" || (typeof k === "string" && DEF_KINDS.has(k)));
-          if (!isRef) mention(x);
-          continue;
-        }
-        visit(x);
-      }
-      if (fn !== null && typeof k === "string" && DEF_KINDS.has(k) && typeof o.localId === "string") {
-        const key = keyOf(fn, o.localId);
-        if (key === null || guarded.has(o)) return;
-        if (k === "incDec") defs.push({ key, fn, step: o.op === "+" ? 1 : -1 });
-        else if (k === "varDecl") {
-          if (o.init !== null) defs.push({ key, fn, value: o.init as IrExpr });
-        } else defs.push({ key, fn, value: o.value as IrExpr });
-      }
-    };
-    const mention = (s: string): void => {
-      if (globalIds.has(s)) out.add(s);
-      else if (fn !== null && fnLocals.get(fn)?.has(s) === true) out.add(`${fn}\u0000${s}`);
-    };
-    const forLoop = (o: Node, fn: string): void => {
+  const { candidates, escaped, keyOf } = scanF64Bindings(mod, ({ globalIds, keyOf }) => {
+    const forLoop = (o: IrObject, fn: string): void => {
       const cond = o.cond as IrExpr | null;
-      const update = o.update as Node | null;
+      const update = o.update as IrObject | null;
       if (cond === null || update === null || cond.kind !== "bin") return;
       let id: string;
       let bound: IrExpr;
@@ -339,27 +273,25 @@ export function planI32(mod: IrModule): I32Plan {
       guarded.add(update);
       defs.push({ key, fn, guard: { k: step, bound, op, value: update.value as object } });
     };
-    visit(root);
-  };
-  for (const fn of mod.functions) {
-    // A for-loop's guard is decided before its update node is visited
-    // (the `for` node is visited first, its children after).
-    // Its declarations (locals, params) are not mentions.
-    const { locals: _l, params: _p, ...body } = fn as unknown as Record<string, unknown>;
-    void _l;
-    void _p;
-    scan(body, fn.name);
-  }
-  // Everything else in the module (class and record tables…) only
-  // mentions; the global declarations themselves don't count.
-  const { functions: _f, globals: _g, ...rest } = mod as unknown as Record<string, unknown>;
-  void _f;
-  void _g;
-  scan(rest, null);
+    return {
+      // A `for` node is visited before its children, so a loop's guard is
+      // decided before its update node is.
+      node: (o, fn) => {
+        if (o.kind === "for") forLoop(o, fn);
+      },
+      write: (o, key, fn) => {
+        if (guarded.has(o)) return;
+        if (o.kind === "incDec") defs.push({ key, fn, step: o.op === "+" ? 1 : -1 });
+        else if (o.kind === "varDecl") {
+          if (o.init !== null) defs.push({ key, fn, value: o.init as IrExpr });
+        } else defs.push({ key, fn, value: o.value as IrExpr });
+      },
+    };
+  });
 
   // The fixpoint.
   const range = new Map<string, Range | null>();
-  for (const c of candidates) range.set(c, out.has(c) ? null : BOTTOM);
+  for (const c of candidates) range.set(c, escaped.has(c) ? null : BOTTOM);
   const changes = new Map<string, number>();
   const lookupIn = (fn: string): RangeLookup => (id) => {
     const key = keyOf(fn, id);

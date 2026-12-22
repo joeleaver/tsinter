@@ -54,28 +54,6 @@ export const promiseTypedAdoptPart = {
     return keys;
   },
 
-  /** Is `e` a resolution value this tier must offer to adoption first: a
-   * checked cast of a dyn value to a typed slot the walkers can build
-   * (`dynCheck`), or the island's validated exit of an `any` (`jsExit`,
-   * jsval ≡ dyn on this tier) — a `// @dynamic` module's `x: any`. */
-  isTypedDynResolution(e: WExpr | null): e is TypedDynResolution {
-    if (e === null) return false;
-    const t = e.type;
-    if (e.kind === "jsExit") {
-      if (e.value.type.kind !== "jsval") return false;
-      return (
-        t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "record" ||
-        t.kind === "bytes" || t.kind === "union" || t.kind === "array"
-      );
-    }
-    if (e.kind !== "dynCheck" || e.value.type.kind !== "dyn") return false;
-    return (
-      t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "record" ||
-      t.kind === "array" || t.kind === "union" || t.kind === "func" || t.kind === "bytes" ||
-      (t.kind === "object" && t.className === "%Error")
-    );
-  },
-
   /** %w.isl.exit:<T>(d, path) → the scalar — jsExit's strict primitive
    * extraction as a function (the cell set on a wrong kind, with jsExit's
    * own "expected <want>, got <typeof>" text), call-compatible with the
@@ -379,7 +357,6 @@ export const promiseTypedAdoptPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     typedResolverKeys: (typeof promiseTypedAdoptPart)["typedResolverKeys"];
-    isTypedDynResolution: (typeof promiseTypedAdoptPart)["isTypedDynResolution"];
     jsExitScalarFn: (typeof promiseTypedAdoptPart)["jsExitScalarFn"];
     jsExitArrFn: (typeof promiseTypedAdoptPart)["jsExitArrFn"];
     adoptAsFn: (typeof promiseTypedAdoptPart)["adoptAsFn"];

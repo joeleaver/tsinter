@@ -199,7 +199,8 @@ export const stmtStoresThrowPart = {
         if (rt.kind !== "bytes") throw new Error("emitter bug: bytesSet on a non-bytes receiver");
         this.walkExpr(s.arr);
         this.walkExpr(s.index);
-        this.walkExpr(s.value);
+        if (s.sure !== true && (rt.elem === "f32" || rt.elem === "f64")) this.walkFloatStored(s.value);
+        else this.walkExpr(s.value);
         code.call(this.bytesB.setElem(rt.elem));
         return;
       }

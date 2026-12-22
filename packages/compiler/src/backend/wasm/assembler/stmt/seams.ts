@@ -10,6 +10,7 @@ import type { WStmt } from "../../smb/wir.js";
 import { EXC_GENRET } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+import { isTypedDynResolution } from "../state.js";
 
 export const stmtSeamsPart = {
   /** walkStmt's arms for the resumable lowering's seam ops (%async.* and
@@ -106,7 +107,7 @@ export const stmtSeamsPart = {
       case "%async.settle":
         // Board #234: a TYPED `return x` with `x` an `any` adopts a held
         // promise before the cast (emitTypedDynSettle).
-        if (this.isTypedDynResolution(s.value) && this.emitTypedDynSettle(s.promise, s.value, s.loc)) return;
+        if (isTypedDynResolution(s.value) && this.emitTypedDynSettle(s.promise, s.value, s.loc)) return;
         // A dyn-typed fulfilment (an async function's `return x` with `x`
         // an `any`) may be a promise to adopt — settle's prologue does it.
         if (s.value !== null && (s.value.type.kind === "jsval" || s.value.type.kind === "dyn")) this.needSettleAdopt();

@@ -365,9 +365,9 @@ work is mostly *building* those operations for representations that lack them, a
 ## 8. R7 and R8: smaller clusters
 
 **R7, async and microtask ordering.**
-- Issues: #3 (`.finally` returning a promise), #5, #41, #46 (`return promise` in async try), #54, #58
+- Issues: #3 (`.finally` returning a promise), #5, #41, #54, #58
   (nextTick vs queueMicrotask in CJS), #59 (dynamic import). (#717 and #755, awaiting a void value that later
-  gains `then`, are fixed: SEMANTICS.md S083.)
+  gains `then`, and #46, `return promise` in an async try, are fixed: SEMANTICS.md S083.)
 - No recent PRs. These are wrong answers, independent of R1–R6.
 - Answer: an audit of the job-queue model against the ES spec's job steps: `PromiseResolveThenableJob`,
   await on thenables, `finally`, nextTick ordering. Then one PR.

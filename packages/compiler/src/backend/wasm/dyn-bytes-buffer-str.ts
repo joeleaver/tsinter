@@ -232,5 +232,5 @@ export function emitBufferWrite(f: BytesFrame): void {
     c.localSet(F0);
   });
   f.bailIfPending();
-  b.boxNum(c, (x) => x.localGet(F0));
+  b.boxSureNum(c, (x) => x.localGet(F0));
 }

@@ -153,6 +153,12 @@ export interface WidthCx {
    * identity-observed — an island `===`, `includes`, `indexOf`, a Set or
    * Map key may compare it against a copy. Conservative by design. */
   readonly islandEntered: Set<string>;
+  /** Typed composites kept as an opaque view (thenables/void-kept.ts),
+   * which shows the program nothing but its identity. */
+  readonly keptOpaque: Set<string>;
+  /** A dynamic method that may compare values by identity is handed one
+   * (`xs.indexOf(v)`, a Set's `has`): asked for opaque views only. */
+  dynSearch: boolean;
   /** The dynamic operands of those comparisons (null: a comparison whose
    * operands are not followed — a Map/Set keyed by dynamic values). */
   readonly dynIdentityOps: ({ e: IrExpr; fn: string } | null)[];
@@ -280,6 +286,8 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     dynWrites: [],
     dynIdentity: false,
     islandEntered: typeKeys(),
+    keptOpaque: typeKeys(),
+    dynSearch: false,
     dynIdentityOps: [],
     adapterArgs: new Map<string, { e: IrExpr; fn: string }[]>(),
     opaqueCalls: L.engine,
