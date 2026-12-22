@@ -163,6 +163,14 @@ export const undefReceiverThrowsPart = {
     if (t === null || t.kind !== "ref") return;
     const tmp = this.acquireScratch(t);
     c.localTee(tmp);
+    this.throwIfUndefRecv(member, c, what);
+    c.localGet(tmp);
+    this.releaseScratch(t, tmp);
+  },
+
+  /** The test and throw of emitUndefRecvFence: takes the receiver (a
+   * reference) off the stack. */
+  throwIfUndefRecv(member: string, c: Code, what?: string): void {
     c.refIsNull();
     // openIf/close (not a bare if): the unwind's branch depths count it
     this.openIf();
@@ -178,8 +186,6 @@ export const undefReceiverThrowsPart = {
       this.emitUnwind();
     }
     this.close();
-    c.localGet(tmp);
-    this.releaseScratch(t, tmp);
   },
 
   /** Whether a call of the setter `member` tests its receiver only after
@@ -198,10 +204,11 @@ export const undefReceiverThrowsPart = {
   },
 
   /** The setter's value over its receiver (on the stack), then the
-   * receiver's undefined test; both are left on the stack. */
+   * receiver's undefined test; both are left on the stack. Only where
+   * setterChecksLate says so. */
   walkSetterValue(recv: WExpr, member: string, value: WExpr, c: Code): void {
     const t = this.mapType(recv.type, recv.loc);
-    if (t === null) {
+    if (t === null || t.kind !== "ref") {
       this.walkValue(value);
       return;
     }
@@ -209,8 +216,7 @@ export const undefReceiverThrowsPart = {
     c.localTee(held);
     this.walkValue(value);
     c.localGet(held);
-    this.emitUndefRecvFence(recv, member, c);
-    c.drop();
+    this.throwIfUndefRecv(member, c);
     this.releaseScratch(t, held);
   },
 } satisfies ThisType<Assembler> & PartMethods;
@@ -228,5 +234,6 @@ declare module "../../emitter.js" {
     setterChecksLate: (typeof undefReceiverThrowsPart)["setterChecksLate"];
     walkSetterValue: (typeof undefReceiverThrowsPart)["walkSetterValue"];
     emitUndefRecvFence: (typeof undefReceiverThrowsPart)["emitUndefRecvFence"];
+    throwIfUndefRecv: (typeof undefReceiverThrowsPart)["throwIfUndefRecv"];
   }
 }

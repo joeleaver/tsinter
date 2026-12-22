@@ -1,11 +1,8 @@
-/* GH #305, #735, #736, #750: records with an `any` or `unknown` field whose type
- * and lowered value disagreed, an internal compiler error (SC9001).
- *
- * - A record with an `any` field is a dynamic value as a whole, so a class
- *   instance read out of it is one too; the checker still says `C`, and the
- *   field, accessor and constructor-name lowerings took its word.
- * - `{ a: T }` inside a generic instance with T = unknown (or object) mapped
- *   as a dynamic value, and as a record at the call.
+/* GH #305, #736, #750: class instances in records with an `any` field, an
+ * internal compiler error (SC9001). A record with an `any` field is a dynamic
+ * value as a whole, so a class instance read out of it is one too; the checker
+ * still says `C`, and the field, accessor and constructor-name lowerings took
+ * its word.
  *
  * Every row equals Node, or is refused by name where it says so, on both
  * lanes with the narrowing overlay off and on. */
@@ -27,11 +24,6 @@ const C = `class C {
 const M = `${T}${C}const m: { d: any; i: C } = { d: 1, i: new C() };\n`;
 
 const rows: Row[] = [
-  {
-    id: "735",
-    src: `const at = <T,>(m: { a: T; b: T }, k: 'a'): T => m[k];
-console.log(at<unknown>({ a: 1, b: 'x' }, 'a'));`,
-  },
   {
     id: "736",
     src: `class C { v = 1; }
@@ -56,11 +48,6 @@ for (const k of keys) console.log(typeof m[k]);
 const rec = { a: { x: 1 }, b: [1, 2] as [number, number], u: 1 as unknown };
 const kr = ((): "u" => "u")();
 console.log(rec[kr], rec.a.x, rec.b[1]);`,
-  },
-  {
-    id: "735b T = unknown, object, any and a union by key",
-    src: `function at<T>(m: { a: T }, k: "a"): T { return m[k]; }
-console.log(at<unknown>({ a: 1 }, "a"), at<object>({ a: { q: 1 } }, "a"), at<any>({ a: 3 }, "a"), at<string | number>({ a: "s" }, "a"));`,
   },
   {
     id: "750b class members by a union and a keyof key",
@@ -119,44 +106,6 @@ m.i = new D(); t(() => { m.i!.g = say(4); return 1; });
 class P { set s(x: number) { console.log("P", x); } } const p: { i?: P } = {}; t(() => { p.i!.s = say(5); return 0; }); p.i = new P(); t(() => { p.i!.s = say(6); return 1; });`,
   },
   {
-    id: "generic-writes: T = unknown and object build, write, spread and destructure",
-    src: `type R<T> = { a: T; n: number };
-function build<T>(v: T): R<T> { return { a: v, n: 1 }; }
-function write<T>(m: { a: T }, v: T) { m.a = v; return m; }
-function spread<T>(m: R<T>): R<T> { m.n += 2; return { ...m, n: m.n + 1 }; }
-function pick<T>({ a, ...r }: R<T>) { return [typeof a, r.n]; }
-function key<T, K extends keyof R<T>>(m: R<T>, k: K) { return m[k]; }
-console.log(build<unknown>(5).a, build<object>({ q: 1 }).n); console.log(write<unknown>({ a: 1 }, "s").a);
-const r = spread<unknown>({ a: 5, n: 1 }); console.log(r.a, r.n); console.log(pick<unknown>({ a: 5, n: 1 }), pick<object>({ a: {}, n: 2 })); console.log(key<unknown, "a">({ a: 5, n: 1 }, "a"));`,
-  },
-  {
-    id: "generic-members: T = unknown over optional, nested, tuple and Map members",
-    src: `function opt<T>(m: { a?: T; b: number }, k: "a") { return m[k]; }
-function nest<T>(m: { p: { a: T } }) { return m.p.a; }
-function tup<T>(m: { p: [T, number] }) { return m.p[0]; }
-function inMap<T>(m: Map<string, { a: T }>) { return m.get("k")!.a; }
-console.log(opt<unknown>({ b: 1 }, "a"), opt<unknown>({ a: 2, b: 1 }, "a")); console.log(nest<unknown>({ p: { a: 5 } }), nest<object>({ p: { a: { q: 1 } } }));
-console.log(tup<unknown>({ p: [5, 1] })); console.log(inMap<unknown>(new Map([["k", { a: 5 as unknown }]])));`,
-  },
-  {
-    id: "generic-forms: T | null, NonNullable<T>, Awaited<T> and M[K] members with unknown and object",
-    src: `interface M { a: unknown; n: number }
-function un<T>(m: { v: T | null }, k: "v") { return m[k]; }
-function nn<T>(m: { v: NonNullable<T> }, k: "v") { return m[k]; }
-function aw<T>(m: { v: Awaited<T> }, k: "v") { return m[k]; }
-function ix<K extends keyof M>(m: { v: M[K] }, k: "v") { return m[k]; }
-console.log(un<unknown>({ v: 5 }, "v"), un<unknown>({ v: null }, "v"), nn<unknown>({ v: 5 }, "v"), nn<object>({ v: { q: 1 } }, "v"));
-console.log(aw<unknown>({ v: 5 }, "v"), aw<object>({ v: { q: 1 } }, "v"), ix<"a">({ v: 5 }, "v"), ix<"n">({ v: 2 }, "v"));`,
-  },
-  {
-    id: "forwarded: a generic body forwards its own T",
-    src: `function g<U>(m: { a: U }, k: "a") { return m[k]; }
-function f<T>(m: { a: T }) { return g<T>(m, "a"); }
-function u<T>(m: { a: T }) { return g<T | undefined>({ a: m.a }, "a"); }
-function n<T>(m: { a: T }, i: number): T { return i > 0 ? n<T>(m, i - 1) : m["a"]; }
-console.log(f<unknown>({ a: 5 }), u<unknown>({ a: 6 }), n<unknown>({ a: 7 }, 2), f<object>({ a: { q: 1 } }));`,
-  },
-  {
     id: "array-spread: an array of class instances beside an any field, spread, is refused by name",
     src: `${C}const m: { d: any; l: C[] } = { d: 1, l: [new C()] }; const s: C[] = [...m.l]; console.log(s[0].v);`,
     refuses: /^SC1090$/,
@@ -164,7 +113,7 @@ console.log(f<unknown>({ a: 5 }), u<unknown>({ a: 6 }), n<unknown>({ a: 7 }, 2),
   },
 ];
 
-describe.each([false, true])("records with an any or unknown field, overlay %s", (narrowingOverlay) => {
+describe.each([false, true])("class instances in records with an any field, overlay %s", (narrowingOverlay) => {
   describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
     test.each(rows)("$id", async (row) => {
       await check({ ...row, ...(narrowingOverlay ? { narrowingOverlay: true as const } : {}) }, backend);

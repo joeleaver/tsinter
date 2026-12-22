@@ -111,70 +111,20 @@ export function mapBoundIndexedAccess(type: ts.Type, ctx: TypeMapperCtx): IrType
   return mapType(checker.getTypeOfSymbol(prop), ctx);
 }
 
-/** `t` as the instance being lowered has it, for the rules that ask whether
- * a type IS `unknown`, `any` or `object` (all three map to jsval, so the IR
- * type cannot say): a type parameter is the checker type bound to it, a
- * `T[K]` its named property's, and a union with an `unknown` or `any` part is
- * that part, as the checker collapses it where the caller's types are
- * concrete. Without this `{ a: T }` with T = unknown is a dynamic value
- * inside the instance and a record at its call (GH #735).
- * `t` itself when no binding answers. */
-export function instanceTypeOf(t: ts.Type, ctx: TypeMapperCtx): ts.Type {
-  const { checker, resolveTypeParamTs } = ctx;
-  if (!resolveTypeParamTs) return t;
-  if (t.flags & ts.TypeFlags.TypeParameter) return resolveTypeParamTs(t) ?? t;
-  if (t.isUnionType()) {
-    const parts = t.getTypes().map((p) => instanceTypeOf(p, ctx));
-    return parts.find((p) => (p.flags & ts.TypeFlags.Any) !== 0) ?? parts.find((p) => (p.flags & ts.TypeFlags.Unknown) !== 0) ?? t;
-  }
-  if (t.isIndexedAccessType()) {
-    const key = instanceTypeOf(t.getIndexType(), ctx);
-    const name = key.isStringLiteralType() ? key.value : key.isNumberLiteralType() ? String(key.value) : null;
-    const prop = name === null ? undefined : checker.getPropertyOfType(instanceTypeOf(t.getObjectType(), ctx), name);
-    return prop ? instanceTypeOf(checker.getTypeOfSymbol(prop), ctx) : t;
-  }
-  // `Awaited<T>` and `T & {}` (NonNullable<T>) of one of the three stay it.
-  const inner = awaitedTypeParam(t, ctx) ?? nonNullableTypeParam(t, ctx);
-  if (inner !== null) {
-    const bound = instanceTypeOf(inner, ctx);
-    if ((bound.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0) return bound;
-  }
-  return t;
-}
-
-/** The `T` of `T & {}`, which is what `NonNullable<T>` resolves to; null for
- * any other type. */
-function nonNullableTypeParam(t: ts.Type, ctx: TypeMapperCtx): ts.Type | null {
-  if (!t.isIntersectionType()) return null;
-  const [param, ...others] = [...t.getTypes()].sort((a, b) => (b.flags & ts.TypeFlags.TypeParameter) - (a.flags & ts.TypeFlags.TypeParameter));
-  if (param === undefined || !(param.flags & ts.TypeFlags.TypeParameter)) return null;
-  const empty = (o: ts.Type): boolean =>
-    (o.flags & ts.TypeFlags.Object) !== 0 && ctx.checker.getPropertiesOfType(o).length === 0 &&
-    ctx.checker.getCallSignatures(o).length === 0 && ctx.checker.getConstructSignatures(o).length === 0 &&
-    ctx.checker.getIndexInfosOfType(o).length === 0;
-  return others.every(empty) ? param : null;
-}
-
-/** The `T` of the standard library's `Awaited<T>` over a type parameter
- * (not a user's shadowing alias); null for any other type. */
-function awaitedTypeParam(type: ts.Type, ctx: TypeMapperCtx): ts.Type | null {
+export function mapGenericAwaitedAlias(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+  const { resolveTypeParam } = ctx;
+  if (!resolveTypeParam) return null;
   const alias = type.getAliasSymbol();
   if (!alias || alias.name !== "Awaited") return null;
   const aliasArgs = type.getAliasTypeArguments();
   const arg = aliasArgs[0];
   if (aliasArgs.length !== 1 || !arg) return null;
   if (!(arg.flags & ts.TypeFlags.TypeParameter)) return null;
+  // Provenance: the STANDARD LIBRARY's alias, not a user's shadowing one.
   const isLibAlias = ctx.checker.declarationsOf(alias).some(
     (d) => ts.isTypeAliasDeclaration(d) && ctx.isStdlibFile(d.getSourceFile()),
   );
-  return isLibAlias ? arg : null;
-}
-
-export function mapGenericAwaitedAlias(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
-  const { resolveTypeParam } = ctx;
-  if (!resolveTypeParam) return null;
-  const arg = awaitedTypeParam(type, ctx);
-  if (arg === null) return null;
+  if (!isLibAlias) return null;
   const bound = resolveTypeParam(arg);
   if (!bound) return null;
   let r = bound;

@@ -6,7 +6,6 @@ import { type IrType, arrayOf, bytesOf, DYN, F64, NULL_T, STRING, typeKey, UNDEF
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isDeclaredInAmbientModule } from "./provenance.js";
 import { isArrayLikeMemberType } from "./array-like.js";
-import { instanceTypeOf } from "./generic-forms.js";
 
 /** The Node OPTION RECORDS: @types/node (or shipped-fallback) interfaces
  * that are pure input option bags — the program builds them (literals,
@@ -141,12 +140,9 @@ export function nodeOptionMemberSlot(name: string, ctx: TypeMapperCtx): IrType |
  * dynamic value there copies nothing). `any` members keep unit H's
  * absorb (the whole composite is the island value). A member typed the
  * standard library's `ArrayLike<T>` (optional, or with a null arm) keeps
- * the same slot (array-like.ts). Inside a generic instance the
- * member's type is the bound one (instanceTypeOf): `{ a: T }` with
- * T = unknown is the record its caller passes. */
-export function slotOfMember<T extends IrType | null>(declaredTs: ts.Type, mapped: T, ctx: TypeMapperCtx): T | IrType {
+ * the same slot (array-like.ts). */
+export function slotOfMember<T extends IrType | null>(memberTs: ts.Type, mapped: T, ctx: TypeMapperCtx): T | IrType {
   if (ctx.sharedDynamic !== true || mapped === null || mapped.kind !== "jsval") return mapped;
-  const memberTs = instanceTypeOf(declaredTs, ctx);
   if ((memberTs.flags & (ts.TypeFlags.Unknown | ts.TypeFlags.NonPrimitive)) !== 0) return DYN;
   if (isArrayLikeMemberType(memberTs, ctx)) return DYN;
   return mapped;

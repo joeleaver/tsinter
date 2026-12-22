@@ -103,7 +103,6 @@ export function armGenericCall(L: Lowerer, expr: ts.CallExpression, info: Generi
   // The checker's inference for the other type parameters; the armed ones
   // are the dynamic value. The declared signature maps under them.
   const savedBindings = L.typeParamBindings;
-  const savedTsBindings = L.typeParamTsBindings;
   const savedSink = L.diagSink;
   const captured: ScrDiagnostic[] = [];
   L.diagSink = captured;
@@ -114,9 +113,6 @@ export function armGenericCall(L: Lowerer, expr: ts.CallExpression, info: Generi
     typeBindings = L.inferTypeParamBindings(expr, info, rsig, new Map());
     for (const tp of armedTps) typeBindings.set(tp, dynamic);
     L.typeParamBindings = typeBindings;
-    // The instance's body has no checker-level bindings (widthInstance), so
-    // its signature maps without them too.
-    L.typeParamTsBindings = null;
     // (an armed parameter's own slot is the dynamic value, set below)
     shapes = instanceParamShapes(L, expr, info, declSig.getParameters().map((p, i) => armed.has(i) ? L.checker.getAnyType() : L.checker.getTypeOfSymbol(p)));
     ret = L.mapTypeOf(L.checker.getReturnTypeOfSignature(declSig));
@@ -125,7 +121,6 @@ export function armGenericCall(L: Lowerer, expr: ts.CallExpression, info: Generi
     return failed("its signature does not map with the argument on the arm");
   } finally {
     L.typeParamBindings = savedBindings;
-    L.typeParamTsBindings = savedTsBindings;
     L.diagSink = savedSink;
   }
   if (captured.length > 0 || ret === null) return failed("its signature does not map with the argument on the arm");
