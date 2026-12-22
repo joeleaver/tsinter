@@ -362,7 +362,11 @@ export const jsonWritePart = {
           c.drop();
           const ovfUtag = this.undefinedArmTag2(ovfType);
           const ovfSlotDrop = !ovfIsDyn && slotDrop(ovfType);
-          if (ovfIsDyn) {
+          const ovfToJson = ovfIsDyn && json.deps.toJsonLive === true;
+          if (ovfToJson) {
+            // GH #943: toJSON runs first; its result decides.
+            json.emitToJsonMember(c, oval, () => c.localGet(okey), () => c.localGet(oval), () => this.emitWalkerPending(c, null));
+          } else if (ovfIsDyn) {
             // putDyn's own absence rule (undefined OR function), read
             // straight off the entry's kind tag — no side effects, so
             // deciding this BEFORE writing the comma/key is exactly
@@ -414,7 +418,7 @@ export const jsonWritePart = {
             // SB8: this overflow entry's own key, same one just written.
             c.localGet(okey);
             c.globalSet(json.jbToJsonKey());
-            c.i32Const(0);
+            c.i32Const(ovfToJson ? 1 : 0);
             c.globalSet(json.jbSkipToJson());
             c.localGet(oval);
             c.call(json.putDyn());

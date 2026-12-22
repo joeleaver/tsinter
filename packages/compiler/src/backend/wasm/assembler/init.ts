@@ -111,7 +111,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
-  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
+  "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "toJsonLive", "tplLive", "typedDynLive",
   "bytesDyn",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
@@ -445,6 +445,9 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
         (rec["fn"] === "dyn.objCreateNullProto" || rec["fn"].startsWith("http.") || rec["fn"].startsWith("https.")),
     );
   asm.accessorsLive = asm.objModelLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsOp" && rec["op"] === "defineGetter");
+  // GH #943: a name computed at run time ("to" + "JSON") is not seen.
+  asm.toJsonLive = asm.irNodeReachable(mod, (rec) => Object.values(rec).includes("toJSON")) ||
+    (mod.records ?? []).some((r) => r.fields.some((f) => f.name === "toJSON"));
   asm.tplLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "jsOp" && rec["op"] === "tplStrings") || rec["kind"] === "tplStringsDyn");
   {
     const unionHasUrl = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "url"));

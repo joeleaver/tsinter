@@ -252,6 +252,8 @@ export class AssemblerConstructed {
    * (a closure over an `adapterOf` function, or an arityWiden). */
   readonly fnAdaptersLive!: boolean;
   readonly globalBoxLive!: boolean;
+  /** The module names "toJSON" (jsonb/to-json.ts). */
+  readonly toJsonLive!: boolean;
   /** Unit A2: the module builds an island tag call's strings array. */
   readonly tplLive!: boolean;
   /** Unit F1: the module builds an island RegExp (the island's
