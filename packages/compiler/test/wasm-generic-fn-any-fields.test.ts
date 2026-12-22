@@ -281,6 +281,9 @@ const o = mk()[0]!; console.log(typeof o.run, o.run(3), o.c.m());` },
   { id: "GAF-145 an async arrow's result", src: `${ID}const mk: () => Promise<{ a: any }> = async () => ({ a: id }); mk().then((o) => console.log(typeof o.a));
 const f: any = id; console.log(f(1));` },
   { id: "GAF-146 a member of a literal that keeps its variable", src: `const s = { m<T>(x: T): T { return x; }, n: 1 }; const f: any = s.m; console.log(f(3), f.name, s.n, s.m(4), f === s.m);` },
+  { id: "GAF-160 a key a declared type's literal gives undefined is there, one it leaves out is not", src: `${ID}type T = { h: any; k?: number; z?: string };
+const o: T = { k: undefined, h: id }; const n: T = { h: 1, z: undefined }; const m: T = { h: 1 };
+console.log(Object.keys(o), "k" in o, "z" in o, o.h(3), o, Object.keys(n), Object.keys(m), m);` },
 ];
 
 const KEPT: Row[] = [
@@ -448,6 +451,9 @@ assert.deepStrictEqual({ a: id, m, in: [{ id }] }, { a: id, m, in: [{ id }] }); 
   { id: "GAF-152 JSON text of an assigned literal", src: `${ID}console.log(JSON.stringify(Object.assign({}, { a: id, q: 1 })));` },
   { id: "GAF-153 literals with functions that do not lower, unread", src: `const o: { a: any; b: number } = { a: <T, K extends keyof T>(x: T, k: K): T[K] => x[k], b: 1 };
 const p: { a: any; b: number } = { a: structuredClone, b: 2 }; console.log(o.b, p.b, JSON.stringify(o));` },
+  { id: "GAF-161 the same in a conditional's arm", src: `${ID}type T = { h: any; k: number | undefined };
+function f(b: boolean): T { return b ? { h: id, k: undefined } : { h: null, k: 2 }; }
+console.log(Object.keys(f(true)).includes("k"), "k" in f(true), f(false).k);` },
 ];
 
 const STOPS: Row[] = [

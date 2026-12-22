@@ -8646,6 +8646,9 @@ type), by two rules:
   every field is present, except an optional field whose type is ONLY `undefined`/`null` — TypeScript's
   phantom `b?: undefined` members of a widened literal like `[{ a: 1 }, { b: 2 }]` (board #230) — which is
   absent while it holds `undefined`.
+- A LITERAL written straight into a dynamic slot (`any`, or a declared type the dynamic tier holds, like
+  `{ h: any; k?: number }`) is built as Node builds it: a key it spells is there, `{ h: 1, k: undefined }`
+  included, and one it leaves out is not.
 
 `JSON.stringify` drops `undefined` values either way and is unaffected. Both rules are Node's answer for
 the common cases: required fields, optional fields the program set, optional fields the program left out

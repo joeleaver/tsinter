@@ -13,6 +13,7 @@ import { genericMember, genericMemberValue, type FnMember } from "../calls/gener
 import { genericValuesOn } from "../calls/generic-lowering.js";
 import { isUnseenLoss } from "./confined-literal.js";
 import { writesGenericMember } from "./object-literal-generic.js";
+import { isUndefLit } from "../island-views/view-of.js";
 import { asDynOperand } from "./unary.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
 
@@ -227,6 +228,7 @@ export function lowerPlainMember(
   }
   value = L.coerceInto(valueNode, value, fieldType); // union-typed fields wrap arm values
   if (!typeEquals(value.type, fieldType)) L.badType(valueNode, L.typeOf(valueNode));
+  if (isUndefLit(value)) L.spelledUndefined.add(value);
   // An explicit property overrides a spread-copied field: JS
   // last-write-wins. The entry moves to the END so explicit property
   // values keep their source-order evaluation among themselves. A

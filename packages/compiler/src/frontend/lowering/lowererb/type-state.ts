@@ -78,6 +78,9 @@ export class LowererTypeState extends LowererClassFnState {
   /** Record shapes a literal of which left out a member the shape has no
    * slot for: a read of another key cannot say it is missing. */
   readonly keysLeftOut = new Set<string>();
+  /** The undefined values object literals spell (`{ k: undefined }`): own
+   * keys, unlike the undefined that fills a field a literal leaves out. */
+  readonly spelledUndefined = new WeakSet<IrExpr>();
   /** Method-call receivers that are TUPLES read as arrays (tupleArrayElem
    * in containers/tuple-receivers.ts), or array-typed receivers of a plain
    * reader whose value may be a tuple: lowerMemberRecv answers the tuple's
