@@ -15417,11 +15417,18 @@ really differs from the literal and the tier cannot give Node's answer:
    fs.promises.readFile encoding", "a readdirSync withFileTypes", "a
    readdirSync encoding", "an fs.promises.open flags argument", "a
    createInterface terminal") unless the value is one Node treats the
-   same: `utf8` or `utf-8` in any letter case, and `""` where a write or
-   `readdirSync` takes it as the default (a read decodes `""` as a
-   `Buffer`, so it stops there), or a flag of the same open(2)
-   disposition (`"xw"` for `"wx"`). Before #722 most of these arguments
-   were not evaluated at all: a call written there never ran.
+   same: `utf8` or `utf-8` in any letter case; a flag of the same open(2)
+   disposition (`"xw"` for `"wx"`); `""`, undefined and null where Node
+   then takes the default the site lowers (an encoding at a write or
+   `readdirSync`, and a write's `flag` typed `"w"`; undefined and null,
+   but not `""`, for `open`'s flags typed `"r"`), read past the cast or `!`
+   that says otherwise; and for `withFileTypes` and `terminal` any value
+   with the literal's truth, as Node reads them. A read answers a
+   `Buffer` for `""`, undefined and null, so it stops there (a null under
+   `!` or a cast at that assertion's own check, S122 and S009, as any
+   wrong kind of value under a cast to a string does at every site).
+   Before #722 most of these arguments were not evaluated at all: a call
+   written there never ran.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15477,8 +15484,14 @@ other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for
 evaluated in order; the stops above, each after its operands in order,
 `""` at a read among them; proven spellings, `const`s, casts,
 parentheses and `satisfies` compiling to the literal's bytes, and a
-proven default to the call without it, a `let` not; run on wasm-native, built on wasm, whose test host performs no fs
-operation and reads no stdin, where the stops also run, with the
+proven default to the call without it, with no stop's text in the
+binary, a `let` not; GH #839's `held` rows, the path, the data, the
+descriptor, the mode, `crlfDelay` and the guarded option itself
+reassigned by a later option, directly and through a function it calls,
+a match overwritten running and a mismatch overwritten stopping; the
+`loose` rows, undefined, null, `""` and values read by their truth, with
+the stops where Node takes another default; run on wasm-native, built on
+wasm, whose test host performs no fs operation and reads no stdin, where the stops also run, with the
 narrowing overlay off and on).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*

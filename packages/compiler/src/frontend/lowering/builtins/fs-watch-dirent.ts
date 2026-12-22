@@ -246,7 +246,7 @@ import { CallGuards, argProven, utf8Proven } from "./option-guards.js";
     const path = g.hold(L.lowerExprExpecting(call.arguments[0]!, STRING));
     for (const p of optsNode.properties) {
       const m = optionMember(p)!;
-      if (m.name === "withFileTypes") g.guard(m.value, [true], "a readdirSync withFileTypes");
+      if (m.name === "withFileTypes") g.guard(m.value, [true], "a readdirSync withFileTypes", true);
       else if (m.name === "encoding") g.utf8(m.value, "a readdirSync encoding", true);
     }
     return g.wrap({ kind: "libCall", fn: "fs.readdirTypesSync", args: [path], type: result, loc });

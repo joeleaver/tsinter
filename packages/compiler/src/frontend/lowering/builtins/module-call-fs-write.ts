@@ -20,7 +20,7 @@ import {
   checkedStrParam,
   deferArgChecks,
 } from "./args.js";
-import { CallGuards, argProven, sameOpenFlags, utf8Proven } from "./option-guards.js";
+import { CallGuards, argProven, sameWriteFlags, utf8Proven } from "./option-guards.js";
 import { literalArgOf } from "../exprs/literal-arg.js";
 
 // fs.promises.writeFile(p, data, options): writeFileSync's options
@@ -60,7 +60,7 @@ export function lowerFspWriteFile(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       } else if (m.name === "flag") {
         if (!t.isStringLiteralType() || (t.value !== "w" && t.value !== "wx")) { ok = false; break; }
         exclusive = t.value === "wx";
-        active ||= !argProven(L, m.value, sameOpenFlags(t.value));
+        active ||= !argProven(L, m.value, sameWriteFlags(t.value));
       } else { ok = false; break; }
     }
   }
@@ -86,7 +86,8 @@ export function lowerFspWriteFile(L: Lowerer, expr: ts.CallExpression, loc: SrcL
 /** The members of a write's options literal, already checked, lowered in
  * property order: `mode` (its value, answered), and the guarded
  * `encoding` and `flag` (each a value the site lowers as its literal: a
- * UTF-8 name, a flag of the same disposition). Other members are dropped
+ * UTF-8 name, a flag of the same disposition, or no value at all where
+ * the default is that literal). Other members are dropped
  * pure values (fenceOrDropOptionKey). */
 function lowerOptionMembers(L: Lowerer, g: CallGuards, obj: ts.ObjectLiteralExpression, what: string): IrExpr | null {
   let mode: IrExpr | null = null;
@@ -96,7 +97,7 @@ function lowerOptionMembers(L: Lowerer, g: CallGuards, obj: ts.ObjectLiteralExpr
     else if (m.name === "encoding") g.utf8(m.value, `${what} encoding`, true);
     else if (m.name === "flag") {
       const flag = String(literalArgOf(L, m.value).value);
-      g.guard(m.value, sameOpenFlags(flag), `${what} flag`);
+      g.guard(m.value, sameWriteFlags(flag), `${what} flag`, flag === "w");
     }
   }
   return mode;
@@ -177,7 +178,7 @@ export function lowerFsWriteFileSyncOptions(
         const t = L.typeOf(m.value);
         if (t.isStringLiteralType() && (t.value === "w" || t.value === "wx")) {
           exclusive = t.value === "wx";
-          active ||= !argProven(L, m.value, sameOpenFlags(t.value));
+          active ||= !argProven(L, m.value, sameWriteFlags(t.value));
           continue;
         }
         // Documented, behavior-changing (open(2)'s disposition — 'a'

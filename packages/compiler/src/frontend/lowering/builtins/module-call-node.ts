@@ -183,7 +183,7 @@ export function lowerReadlineCreateInterface(L: Lowerer, expr: ts.CallExpression
           "terminal line editing has no lowering — the pipe behavior is what compiles",
         );
       }
-      g.guard(p.initializer, [false], "a createInterface terminal");
+      g.guard(p.initializer, [false], "a createInterface terminal", true);
     } else if (member === "crlfDelay") {
       // The splitter compares the time since a chunk-final \r with
       // the delay (Node's kSawReturnAt), so any number lowers.

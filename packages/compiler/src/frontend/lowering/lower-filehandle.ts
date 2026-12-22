@@ -65,7 +65,8 @@ export function lowerFspOpenCall(L: Lowerer, call: ts.CallExpression, module: st
   if (f !== undefined && !isNullish(f)) {
     if (ts.isStringLiteral(f) || ts.isNoSubstitutionTemplateLiteral(f)) flags = { kind: "strLit", value: f.text, type: STRING, loc };
     else if (heldFlag !== null) {
-      g.guard(f, sameOpenFlags(heldFlag), "an fs.promises.open flags argument");
+      // undefined and null open for reading, as "r" does.
+      g.guard(f, sameOpenFlags(heldFlag), "an fs.promises.open flags argument", heldFlag === "r");
       flags = { kind: "strLit", value: heldFlag, type: STRING, loc };
     } else if ((ft!.flags & ts.TypeFlags.NumberLike) !== 0) {
       fn = "fsp.openNum";

@@ -11,9 +11,10 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { BOOL, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, NULL_T, STRING, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { constantValueOf, constDecl, elseStop, keyIs, lowerKeyValue, symbolOf } from "./literal-key.js";
 import { readableLater } from "./operand-hold.js";
+import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
 /** The literal an argument's TYPE names (null where it names none), and
  * whether the program text proves the argument holds it. */
@@ -77,24 +78,34 @@ export interface ArgGuard {
  * instead ("… is not 'a', 'b' or 'c'"): an argument typed as a union of
  * them, whose value the site passes on to a runtime that trusts the type.
  * A boolean is compared as itself (`false`, unquoted in the text) and
- * proven by provenBoolean. */
-export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]] | readonly [boolean], what: string, set = false): ArgGuard | null {
+ * proven by provenBoolean. `loose`, where Node reads the argument
+ * so: a boolean by its truth (`0` is `false`), and a string's undefined
+ * and null as the default, which the site lowers as the literal. */
+export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]] | readonly [boolean], what: string, set = false, loose = false): ArgGuard | null {
   const first = accepted[0];
   const loc = locOf(node);
   let raw: IrExpr;
   if (typeof first === "boolean") {
     if (provenBoolean(L, node, first)) return null;
-    raw = L.lowerExprExpecting(node, BOOL);
+    raw = loose ? L.ensureBool(uncast(L.lowerExpr(unasserted(L, node, LOOSE_BOOL))), node) : L.lowerExprExpecting(node, BOOL);
   } else {
     const c = constantValueOf(L, node);
     if (c !== null && (accepted as readonly (string | number)[]).includes(c)) return null;
-    raw = lowerKeyValue(L, node);
+    raw = loose ? orDefault(L.lowerExpr(unasserted(L, node, LOOSE_STRING)), String(first)) : lowerKeyValue(L, node);
   }
-  const { bind, value } = heldValue(L, raw, loc);
+  const { bind, value: held } = heldValue(L, raw, loc);
+  let value = held;
+  const absent = loose && typeof first === "string" ? absentTests(L, held, loc) : [];
+  if (loose && typeof first === "string" && value.type.kind !== "string" && value.type.kind !== "f64") {
+    // The value's text, made once for all the comparisons.
+    const text = L.declareHiddenLocal("%argt", STRING);
+    bind.push({ kind: "varDecl", localId: text.id, init: L.ensureString(held, node), loc });
+    value = { kind: "varRef", localId: text.id, type: STRING, loc };
+  }
   const is = (a: string | number | boolean): IrExpr =>
     typeof a !== "boolean" ? keyIs(value, String(a), loc) : a ? value : { kind: "unary", op: "!", operand: value, type: BOOL, loc };
-  const cond = accepted.slice(1).reduce<IrExpr>(
-    (left, a) => ({ kind: "logical", op: "||", left, right: is(a), type: BOOL, loc }),
+  const cond = [...accepted.slice(1).map(is), ...absent].reduce<IrExpr>(
+    (left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }),
     is(first),
   );
   const spell = (a: string | number | boolean): string => (typeof a === "boolean" ? String(a) : `'${a}'`);
@@ -109,6 +120,51 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
  * for a site that decides itself what the held value does. */
 export function evaluatedArg(L: Lowerer, node: ts.Expression): Omit<ArgGuard, "check"> {
   return heldValue(L, lowerKeyValue(L, node), locOf(node));
+}
+
+/** The kinds a loose guard reads itself, without an assertion's check: a
+ * string, and what ToBoolean answers for a boolean. */
+const LOOSE_STRING: ReadonlySet<IrType["kind"]> = new Set(["string"]);
+const LOOSE_BOOL: ReadonlySet<IrType["kind"]> = new Set(["bool", "f64", "string"]);
+
+/** `node` without the assertions (`!`, `as`, `satisfies`) and parentheses
+ * around a value of `kinds`, undefined or null: `o.enc!` checks that it
+ * holds no null, where Node reads the null. Any other operand keeps its
+ * assertion, whose own check applies. */
+function unasserted(L: Lowerer, node: ts.Expression, kinds: ReadonlySet<IrType["kind"]>): ts.Expression {
+  let out = node;
+  for (let e = node; ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e) || ts.isAsExpression(e) || ts.isTypeAssertion(e);) {
+    e = e.expression;
+    const t = L.mapTypeOf(L.typeOf(e));
+    const arms = t?.kind === "union" ? L.unions.get(t.unionId)?.arms : t ? [t] : undefined;
+    if (arms?.every((a) => kinds.has(a.kind) || isUnitType(a))) out = e;
+  }
+  return out;
+}
+
+/** The dynamic value a cast checks (`JSON.parse(t) as true`), or `e`. */
+const uncast = (e: IrExpr): IrExpr => (e.kind === "dynCheck" && e.value.type.kind === "dyn" ? e.value : e);
+
+/** A dynamic value cast to a string (`JSON.parse(t) as "utf8"`): null and
+ * undefined as the literal whose site takes them as the default, any other
+ * through the cast's own check (SEMANTICS.md S009). */
+function orDefault(raw: IrExpr, literal: string): IrExpr {
+  const left = uncast(raw);
+  if (left === raw || raw.kind !== "dynCheck") return raw;
+  const { loc } = raw;
+  const right: IrExpr = { kind: "dynFrom", value: { kind: "strLit", value: literal, type: STRING, loc }, type: DYN, loc };
+  return { ...raw, value: { kind: "nullish", left, right, type: DYN, loc } };
+}
+
+/** The tests that `value` holds undefined or null. */
+function absentTests(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr[] {
+  const tests = mayHoldSlotUndef(value) ? [isUndefExpr(value, false, loc)] : [];
+  if (value.type.kind === "union") {
+    const { unionId } = value.type;
+    const tag = L.armTag(unionId, NULL_T);
+    if (tag >= 0) tests.push({ kind: "unionIsTag", unionId, tag, negated: false, value, type: BOOL, loc });
+  }
+  return tests;
 }
 
 /** The lowered argument `raw`, in a hidden local unless nothing can change
