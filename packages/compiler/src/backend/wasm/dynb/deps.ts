@@ -1,6 +1,7 @@
 /* What dyn.ts's DynBuilder needs from the module it builds into: DynDeps
  * (the emitter's types, helpers and the optional surfaces a module
  * builds) and the BigInt, HANDLE and builtin-table surfaces it carries. */
+import type { BytesBuilder } from "../typedarrays.js";
 import type { VecInfo } from "../arrays.js";
 import { Code } from "../code.js";
 import type { TypedCtorDeps } from "../dyn-typed-ctor.js";
@@ -55,6 +56,18 @@ export interface BuiltinTableDeps {
   setFn(op: "new" | "set" | "has" | "delete" | "size"): number;
 }
 
+/** What the methods of a dynamic byte array call (dyn-bytes-invoke.ts). */
+export interface BytesMethodDeps {
+  /** The typed bodies. */
+  readonly bytes: BytesBuilder;
+  /** %w.dyn.toNumber: ToNumber, user conversions included; a throw is left
+   * pending. */
+  toNumber: () => number;
+  /** A module that uses node:net: `slice` of an unmarked value runs, as
+   * SEMANTICS.md S037 registers. */
+  readonly sliceUnmarked: boolean;
+}
+
 export interface DynDeps {
   /** Object keys (docs/design/object-keys.md): `$dynObj` carries the
    * identity-hash slot (OBJ_IDH). */
@@ -70,12 +83,9 @@ export interface DynDeps {
   big?: DynBigDeps;
   /** INC-29 U1: see DynHandleDeps. */
   handle?: DynHandleDeps;
-  /** INC-29 U1: Buffer / Uint8Array `slice` and `at` on a dyn BYTES value
-   * (the invoke ladder's BYTES arm for those two names) — built only where
-   * this is supplied (net modules: 2640's own dyn Buffer reads), so every
-   * other module keeps the trapping arm, byte for byte. `bufType` is the
-   * bytes storage array type. */
-  bytesMethods?: { bufType: () => number };
+  /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
+   * that holds a byte array; every other module keeps its bytes. */
+  bytesMethods?: BytesMethodDeps;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */

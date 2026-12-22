@@ -2,14 +2,14 @@
  * the BigInt / Symbol / typed-array arms and fences, then the rungs every receiver takes first. */
 import type { Code } from "../../code.js";
 import { DK, DYN_KIND, DYN_NUM } from "../layout.js";
-import { isIndexName, VIEW_MUTATORS, FN_METHODS } from "../names.js";
+import { isIndexName, isProtoMethod, VIEW_MUTATORS, FN_METHODS } from "../names.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame } from "./frame.js";
 
 /** The kind read, the BigInt and Symbol arms (or their fences), the typed-array fence,
  * ARGC, and the template-view mutators. */
 export function emitKindFences(this: DynBuilder, f: InvokeFrame): void {
-  const { method, dynT, concat, c, K, ARGC, E, S } = f;
+  const { method, dynT, concat, c, K, ARGC, E, S, throwNotFn } = f;
   c.localGet(0);
   c.structGet(dynT, DYN_KIND);
   c.localSet(K);
@@ -65,8 +65,10 @@ export function emitKindFences(this: DynBuilder, f: InvokeFrame): void {
       c.end();
       this.boxStr(c, (x) => x.localGet(S));
     });
-  } else {
+  } else if (isProtoMethod(method)) {
     this.bigFence(c, K, `calling '${method}' on`);
+  } else {
+    this.bigArm(c, K, throwNotFn);
   }
   if (method === "toString") {
     // Symbol.prototype.toString: `Symbol(desc)`
@@ -76,8 +78,10 @@ export function emitKindFences(this: DynBuilder, f: InvokeFrame): void {
         x.call(this.deps.sym!.toStr());
       });
     });
-  } else {
+  } else if (isProtoMethod(method)) {
     this.symFence(c, K, `calling '${method}' on`);
+  } else {
+    this.symArm(c, K, throwNotFn);
   }
   this.typedArm(c, 0, K, () => this.typedFence(c, `calling '${method}' on`, (x) => x.refNull(dynT))); // Unit I
   this.arrLen(c, (x) => x.localGet(1));

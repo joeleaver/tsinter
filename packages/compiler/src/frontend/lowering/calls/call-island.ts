@@ -8,7 +8,7 @@ import { isJsSourceFile } from "../../program.js";
 import { declaredOverDynamic } from "../../declared-dynamic.js";
 import { probeLower } from "../exprs/probes.js";
 import { liftClassReceiver } from "../class-views.js";
-import { lowerDynReceiverMethodCall } from "./dyn-receiver.js";
+import { DYN_LATE_DISPATCH_METHODS, lowerDynReceiverMethodCall } from "./dyn-receiver.js";
 import { islandPrimitiveExit, lowerSpreadArgsCall, islandMethodSpreadCall } from "./spread-args.js";
 import { calleeNameOf, elementCallBindsThis, v8Source } from "./call-printer.js";
 
@@ -73,8 +73,9 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
       if (served) return served;
       // A JavaScript source (U1b): main's checked-dynamic receiver call —
       // the runtime's receiver-kind dispatch (Object.prototype's own
-      // methods included, board #191), as for every dyn receiver there.
-      if (isJsSourceFile(expr.getSourceFile()) && !L.chainBlocked(expr, expr.expression) &&
+      // methods included, board #191), as for every dyn receiver there. A
+      // TypeScript source's takes it for the names the runtime answers.
+      if ((isJsSourceFile(expr.getSourceFile()) || DYN_LATE_DISPATCH_METHODS.has(expr.expression.name.text)) && !L.chainBlocked(expr, expr.expression) &&
           !expr.arguments.some((a) => ts.isSpreadElement(a))) {
         return {
           kind: "dynInvoke",

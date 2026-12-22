@@ -149,7 +149,7 @@ describe("board #149: Buffer.fill/fillNum/fillStr/compareBuf — every row measu
     );
   });
 
-  test("fill(\"\", 0, len) — an EMPTY STRING pattern ZERO-FILLS (never a TypeError) — SINGLE-EDIT: the fillCoreHelper 'lenient' zeroOk branch's i32Eqz check inverted", async () => {
+  test("fill(\"\", 0, len) — an EMPTY STRING pattern ZERO-FILLS (never a TypeError) — SINGLE-EDIT: fillCoreHelper's test of a null `empty` inverted", async () => {
     const path = await buildOk([
       MK_BUF,
       ...SHOW_HELPER,
@@ -159,7 +159,7 @@ describe("board #149: Buffer.fill/fillNum/fillStr/compareBuf — every row measu
     expect(stdout.trim()).toBe("fill => OK   0000000000000000");
   });
 
-  test("fill(Buffer.alloc(0)) — an EMPTY BUFFER pattern throws TypeError ERR_INVALID_ARG_VALUE (the 'strict' zeroOk=false arm — distinct from the empty-STRING row above, which is 'lenient') — SINGLE-EDIT: fillCoreHelper's zeroOk parameter swapped at fill's own call site (false -> true)", async () => {
+  test("fill(Buffer.alloc(0)) — an EMPTY BUFFER pattern throws TypeError ERR_INVALID_ARG_VALUE (fillCoreHelper given a text as its `empty`, where the empty-STRING row above gives null) — SINGLE-EDIT: fillHelper's `empty` changed to null", async () => {
     const path = await buildOk([
       MK_BUF,
       ...SHOW_HELPER,

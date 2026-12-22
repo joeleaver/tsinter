@@ -1,5 +1,5 @@
 /* DynBuilder part: the iteration protocol over a dynamic value: the
- * failure messages, V8's descriptions, the step loop and its locals, and
+ * failure messages, the step loop and its locals, and
  * the live iterator.
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
@@ -7,7 +7,7 @@ import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32, type ValType } from "../module.js";
 import { ITER_CURSOR } from "../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, OBJ_PROTO, OBJ_PROTO_MAP } from "./layout.js";
+import { DK, DYN_KIND, DYN_REF, OBJ_PROTO_MAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -36,129 +36,6 @@ export const dynIterProtocolPart = {
       c.localSet(D);
       this.deps.throwTypeError(c, (x) => x.localGet(D));
       this.mb.setBody(idx, [this.deps.strRef()], c.bytes());
-    });
-  },
-
-  /** %w.dyn.v8Desc(d) → V8's TYPED rendering of a value inside a message:
-   * "undefined", "object null", "boolean true", "number 5",
-   * `string "abc"`, "function", and bare "object" for every object —
-   * arrays, plain objects and errors alike. Verified against Node.
-   *
-   * TWO messages share it, which is why it is a helper rather than
-   * iterFail's inline nest: the not-iterable text above and the callable-
-   * callback gate below ("<desc> is not a function" from `arr.map(5)`).
-   * The C runtime renders the gate's operand with `scr_dyn_display_buf`
-   * instead — ToString, so "5" where V8 says "number 5" and "abc" where
-   * it says `string "abc"` — an inherited approximation this lane does
-   * not need, having the renderer already. The STRING arm is reachable
-   * only from the gate: iterFail never sees one, because strings iterate. */
-  v8Desc(): number {
-    return this.cached("v8Desc", [this.dynRef()], [this.deps.strRef()], (idx) => {
-      const dynT = this.dynT();
-      const c = new Code();
-      const K = 1;
-      const concat = this.deps.concat();
-      c.localGet(0);
-      c.structGet(dynT, DYN_KIND);
-      c.localSet(K);
-      this.bigArm(c, K, () => { this.deps.lit(c, "bigint "); this.bigPayload(c, 0); c.call(this.deps.big!.toStr10()); c.call(this.deps.concat()); });
-      this.symFence(c, K, "iterating");
-      this.arm(c, K, [DK.UNDEF], () => this.deps.lit(c, "undefined"));
-      this.arm(c, K, [DK.NULL], () => this.deps.lit(c, "object null"));
-      this.arm(c, K, [DK.BOOL], () => {
-        c.localGet(0);
-        c.structGet(dynT, DYN_NUM);
-        c.f64Const(0);
-        c.f64Ne();
-        c.ifResult(this.deps.strRef());
-        this.deps.lit(c, "boolean true");
-        c.else_();
-        this.deps.lit(c, "boolean false");
-        c.end();
-      });
-      this.arm(c, K, [DK.NUM], () => {
-        this.deps.lit(c, "number ");
-        c.localGet(0);
-        c.structGet(dynT, DYN_NUM);
-        c.call(this.deps.f64ToStr());
-        c.call(concat);
-      });
-      this.arm(c, K, [DK.STR], () => {
-        // V8 QUOTES the string and escapes nothing inside it — an
-        // embedded quote lands raw ('a"b' renders `string "a"b"`).
-        this.deps.lit(c, 'string "');
-        c.localGet(0);
-        c.structGet(dynT, DYN_REF);
-        emitFlatCast(c, this.deps.strType());
-        c.call(concat);
-        this.deps.lit(c, '"');
-        c.call(concat);
-      });
-      this.arm(c, K, [DK.FUNC], () => this.deps.lit(c, "function"));
-      // ARR, OBJ, BYTES, PROMISE, HANDLE, JSVAL — V8's "object".
-      this.deps.lit(c, "object");
-      this.mb.setBody(idx, [I32], c.bytes());
-    });
-  },
-
-  /** %w.dyn.v8Str(d) → the text V8 folds a whole VALUE into an error
-   * message with: `Object::NoSideEffectsToString`, which is deliberately
-   * NOT `String(d)` — building a message must not run user code, so a
-   * user `toString` is never called and V8 falls back to a description of
-   * the value's SHAPE. Measured against Node, arm by arm: a plain object
-   * renders as the constructor form `#<Object>` (and `{toString(){...}}`
-   * renders `[object Object]`, the one case this tier cannot reach —
-   * a dyn object has no user prototype to carry a `toString`); an array
-   * renders `[object Array]`; a promise `#<Promise>`; an Error renders
-   * through Error.prototype.toString, which is what the `%error`
-   * encoding's shape gives for free (`String(err)` and this agree, and
-   * both agree with Node for an error that crossed the boundary — see
-   * S021, and S025 for what a user object spelling `%error` gets
-   * instead). Scalars are their ordinary ToString image, so they simply
-   * fall through to `toStr`.
-   *
-   * `sort`'s comparator gate is the only caller — the one message in this
-   * file that folds in a value rather than naming its type the way
-   * `v8Desc` does. */
-  v8Str(): number {
-    return this.cached("v8Str", [this.dynRef()], [this.deps.strRef()], (idx) => {
-      const dynT = this.dynT();
-      const c = new Code();
-      const K = 1;
-      const O = 2;
-      c.localGet(0);
-      c.structGet(dynT, DYN_KIND);
-      c.localSet(K);
-      this.bigArm(c, K, () => { this.bigPayload(c, 0); c.call(this.deps.big!.toStr10()); });
-      this.symFence(c, K, "iterating");
-      this.arm(c, K, [DK.ARR], () => this.deps.lit(c, "[object Array]"));
-      this.arm(c, K, [DK.PROMISE], () => this.deps.lit(c, "#<Promise>"));
-      this.arm(c, K, [DK.OBJ], () => {
-        this.objPayload(c, (x) => x.localGet(0));
-        c.localTee(O);
-        this.deps.lit(c, "%error");
-        c.call(this.objGet());
-        c.refIsNull();
-        c.i32Eqz();
-        c.ifVoid();
-        c.localGet(O);
-        c.call(this.errStr());
-        c.return_();
-        c.end();
-        if (this.builtinObjsLive) {
-          // An opaque container stand-in names its class (board #218). K
-          // is free: this arm returns.
-          c.localGet(O);
-          c.structGet(this.objT(), OBJ_PROTO);
-          c.localSet(K);
-          this.pushByBuiltinProto(c, K, (name) => `#<${name}>`, (x) => this.deps.lit(x, "#<Object>"));
-        } else {
-          this.deps.lit(c, "#<Object>");
-        }
-      });
-      c.localGet(0);
-      c.call(this.toStr());
-      this.mb.setBody(idx, [I32, this.objRef()], c.bytes());
     });
   },
 
@@ -547,8 +424,6 @@ export const dynIterProtocolPart = {
 declare module "../dyn.js" {
   interface DynBuilder {
     iterFail: (typeof dynIterProtocolPart)["iterFail"];
-    v8Desc: (typeof dynIterProtocolPart)["v8Desc"];
-    v8Str: (typeof dynIterProtocolPart)["v8Str"];
     emitIterSteps: (typeof dynIterProtocolPart)["emitIterSteps"];
     iterLocals: (typeof dynIterProtocolPart)["iterLocals"];
     iterLocalTypes: (typeof dynIterProtocolPart)["iterLocalTypes"];

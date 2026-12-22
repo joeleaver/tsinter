@@ -2,11 +2,11 @@
  * (push/read/pause/resume/pipe/write/end/destroy/...):
  * lowerStreamMethodCall and its utf8-encoding fence. */
 import * as ts from "../../ts7/adapter.js";
+import { READABLE_OF_STRINGS } from "../../types/provenance.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
-import { READABLE_OF_STRINGS } from "../../types/provenance.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
 import { probeLower } from "../exprs/probes.js";

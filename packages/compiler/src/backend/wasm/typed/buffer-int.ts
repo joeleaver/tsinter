@@ -5,6 +5,7 @@
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import { emitArgDefault } from "./optional-args.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -83,6 +84,7 @@ export const bytesBufferIntPart = {
       const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef(), F64], [F64]), `%w.bytes.readNum:${kind}`);
       const c = new Code();
       const V = 0, OFFSET = 1, LENI = 2, CAP = 3, ADDR = 4, BUFL = 5, BITS = 6;
+      emitArgDefault(c, OFFSET, () => c.f64Const(0));
       c.localGet(V);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
@@ -200,6 +202,7 @@ export const bytesBufferIntPart = {
         c.return_();
       }
       c.end();
+      emitArgDefault(c, OFFSET, () => c.f64Const(0));
       c.localGet(V);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
