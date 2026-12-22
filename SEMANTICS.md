@@ -10907,8 +10907,9 @@ equality (`xs[5] === xs[6]`), truthiness, `Number.isNaN` (false) and
 `isNaN` (true), `x++`'s value (`NaN`), relational comparison of strings
 (false), `JSON.stringify` (a field holding `undefined` is dropped, an
 element is `null`), `join` (empty), `includes` / `indexOf`, a crossing into
-`unknown` or `any` (the dynamic `undefined`, views included), and a wrap
-into a union (its `undefined`). ToNumber (`+x`, `Number(x)`, Math's
+`unknown` or `any` (the dynamic `undefined`, views included), a
+conversion of a function-typed value to another function type (GH #895),
+and a wrap into a union (its `undefined`). ToNumber (`+x`, `Number(x)`, Math's
 arguments) answers `NaN` and ToBoolean (`Boolean(b)`) `false`; SameValue /
 SameValueZero (`Object.is`, Map keys, Set elements) tell `undefined` from
 `NaN`, and a string-keyed Map or Set takes `undefined` as a key of its own;
@@ -14554,7 +14555,12 @@ is always tracked)
   (SEMANTICS.md S091: absent and undefined are one state here)". It fires
   only when the level is not 0 and the field holds undefined, which is
   rare: a record shape with an optional field almost always tracks
-  presence (an ordered shape), and then the answer is exact;
+  presence (an ordered shape), and then the answer is exact. A shape whose
+  members a get or set accessor may satisfy asks only where the answer
+  depends on it (GH #886): `isSealed`/`isFrozen` run no getter; below
+  sealed an accessor alone answers; a sealed `isFrozen` answers false once
+  any data field holds a value, and stops only where every data field
+  beside an accessor holds undefined;
 - crossing into dynamic code (the **crossing amendment** below): a COPY
   of a value holding a frozen part (a field, element or arm of a frozen
   type), SC1090 at build time ("a value holding a frozen part crossing
