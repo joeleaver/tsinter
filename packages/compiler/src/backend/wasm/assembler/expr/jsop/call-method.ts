@@ -288,10 +288,9 @@ export const jsOpCallMethodPart = {
             // (Node would throw "X.prototype.toUpperCase is not a
             // function" or similar) falls through to the normal
             // `dyn.invoke` path below, which answers Node's own
-            // catchable "not a function" — no measured corpus need
-            // exercises that mismatch, but it is not a silent wrong
-            // answer either way.
+            // catchable "not a function", or calls an object's own member.
             if (name === "toUpperCase" || name === "toLowerCase") {
+              const { member, args, callFound } = this.emitMemberThenArgs(e, name, what, recv);
               code.localGet(recv);
               code.structGet(this.dyn.dynT(), DYN_KIND);
               code.i32Const(DK.STR);
@@ -304,18 +303,10 @@ export const jsOpCallMethodPart = {
                 c.call(name === "toUpperCase" ? this.casing.toUpperCase() : this.casing.toLowerCase());
               });
               code.else_();
-              {
-                const argsVec0 = this.acquireScratch(this.dyn.arrRef());
-                this.newArgVec(code);
-                code.localSet(argsVec0);
-                code.localGet(recv);
-                code.localGet(argsVec0);
-                this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
-                this.releaseScratch(this.dyn.arrRef(), argsVec0);
-              }
+              callFound();
               code.end();
               this.emitPendingCheck();
+              this.releaseMemberThenArgs(member, args);
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
             }
@@ -332,6 +323,7 @@ export const jsOpCallMethodPart = {
             // `["a","b2c","d"]`, a bare `refCast` on a non-STR argument
             // would trap instead).
             if (name === "split") {
+              const { member, args, callFound } = this.emitMemberThenArgs(e, name, what, recv);
               const strValType: ValType = this.strVal;
               const vecInfo = this.vecs.info("vec(str)", strValType, strValType, "string");
               const vecOfStrType: ValType = { kind: "ref", nullable: true, typeIndex: vecInfo.struct };
@@ -342,20 +334,13 @@ export const jsOpCallMethodPart = {
               code.ifResult(this.dyn.dynRef());
               {
                 const vecOfStr = this.acquireScratch(vecOfStrType);
-                this.walkExpr(e.args[1]!);
+                // No separator reads as undefined.
                 const sepRecv = this.acquireScratch(this.dyn.dynRef());
+                if (args[0] === undefined) code.globalGet(this.dyn.undefinedGlobal());
+                else code.localGet(args[0]);
                 code.localSet(sepRecv);
-                // The limit (both arguments evaluate before the call): an
-                // undefined one is the no-limit form.
-                const limRecv = e.args.length >= 3 ? this.acquireScratch(this.dyn.dynRef()) : -1;
-                if (limRecv >= 0) {
-                  this.walkExpr(e.args[2]!);
-                  code.localSet(limRecv);
-                  for (let k = 3; k < e.args.length; k++) {
-                    this.walkExpr(e.args[k]!);
-                    code.drop();
-                  }
-                }
+                // The limit: an undefined one is the no-limit form.
+                const limRecv = args[1] ?? -1;
                 const limGiven = (): void => {
                   code.localGet(limRecv);
                   code.structGet(this.dyn.dynT(), DYN_KIND);
@@ -373,8 +358,22 @@ export const jsOpCallMethodPart = {
                   code.localGet(recv);
                   code.structGet(this.dyn.dynT(), DYN_REF);
                   emitFlatCast(code, this.strType);
+                  // An undefined separator answers the whole string, as any
+                  // separator longer than the string does.
+                  code.localGet(sepRecv);
+                  code.structGet(this.dyn.dynT(), DYN_KIND);
+                  code.i32Const(DK.UNDEF);
+                  code.i32Eq();
+                  code.ifResult(this.strRef);
+                  code.localGet(recv);
+                  code.structGet(this.dyn.dynT(), DYN_REF);
+                  emitFlatCast(code, this.strType);
+                  this.pushStrLit(" ");
+                  code.call(this.concatHelper());
+                  code.else_();
                   code.localGet(sepRecv);
                   code.call(this.dyn.toStr());
+                  code.end();
                   code.call(this.strs.split());
                 };
                 if (this.dyn.regexLive) {
@@ -458,31 +457,18 @@ export const jsOpCallMethodPart = {
                 this.releaseScratch(I32, i);
                 this.releaseScratch(this.dyn.arrRef(), outArr);
                 this.releaseScratch(this.dyn.dynRef(), sepRecv);
-                if (limRecv >= 0) this.releaseScratch(this.dyn.dynRef(), limRecv);
                 this.releaseScratch(vecOfStrType, vecOfStr);
               }
               code.else_();
               {
-                // Receiver is not a string at runtime (`(5 as
-                // any).split(...)`) — NOT a static-refusal case (the
-                // program compiles fine; this is a real, reachable JS
-                // scenario), so this must NOT call `this.refuse` (a
-                // compile-time census diagnostic) — it needs Node's own
-                // catchable "is not a function" instead. `dyn.invoke`
-                // does not model "split" for any kind, so routing
-                // through it here reuses its EXISTING throwNotFn tail
-                // rather than duplicating that message-building logic.
-                const argsVec0 = this.acquireScratch(this.dyn.arrRef());
-                this.newArgVec(code);
-                code.localSet(argsVec0);
-                code.localGet(recv);
-                code.localGet(argsVec0);
-                this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
-                this.releaseScratch(this.dyn.arrRef(), argsVec0);
+                // Any other receiver (`(5 as any).split(...)`): its own or
+                // inherited member, called with the same arguments, else
+                // Node's catchable "is not a function".
+                callFound();
               }
               code.end();
               this.emitPendingCheck();
+              this.releaseMemberThenArgs(member, args);
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
             }
@@ -648,10 +634,50 @@ export const jsOpCallMethodPart = {
       }
     }
   },
+
+  /** A method call's member lookup, then its arguments into locals, as
+   * JavaScript orders them, for a call that splits on the receiver's kind
+   * afterwards. `callFound` emits the call of what was found; the caller
+   * releases the locals (releaseMemberThenArgs). */
+  emitMemberThenArgs(e: WExpr & { kind: "jsOp" }, name: string, what: string, recv: number): { member: number; args: number[]; callFound: () => void } {
+    const code = this.fn.code;
+    const dynRef = this.dyn.dynRef();
+    const member = this.emitMethodLookup(name, recv, false);
+    const args = e.args.slice(1).map((arg) => {
+      this.walkExpr(arg);
+      const a = this.acquireScratch(dynRef);
+      code.localSet(a);
+      return a;
+    });
+    const callFound = (): void => {
+      const vec = this.acquireScratch(this.dyn.arrRef());
+      this.newArgVec(code);
+      code.localSet(vec);
+      for (const a of args) {
+        code.localGet(vec);
+        code.localGet(a);
+        code.call(this.dyn.arrPush());
+      }
+      code.localGet(recv);
+      code.localGet(vec);
+      this.pushStrLit(what);
+      code.localGet(member);
+      this.emitAskingView(code, e.viewResult, member, () => code.call(this.callIc().invokeFound(name)));
+      this.releaseScratch(this.dyn.arrRef(), vec);
+    };
+    return { member, args, callFound };
+  },
+
+  releaseMemberThenArgs(member: number, args: readonly number[]): void {
+    for (let i = args.length - 1; i >= 0; i--) this.releaseScratch(this.dyn.dynRef(), args[i]!);
+    this.releaseScratch(this.dyn.dynRef(), member);
+  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../../emitter.js" {
   interface Assembler {
     walkJsOpCallMethod: (typeof jsOpCallMethodPart)["walkJsOpCallMethod"];
+    emitMemberThenArgs: (typeof jsOpCallMethodPart)["emitMemberThenArgs"];
+    releaseMemberThenArgs: (typeof jsOpCallMethodPart)["releaseMemberThenArgs"];
   }
 }

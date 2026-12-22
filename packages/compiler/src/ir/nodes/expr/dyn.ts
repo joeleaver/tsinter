@@ -85,8 +85,16 @@ export type IrExprDyn =
    * shadow prototypes in JS too); undefined/null receivers throw Node's
    * "Cannot read properties of ...". Arguments are already dyn.
    * `calleeName` is the source spelling for the error texts. Receiver and
-   * args are borrowed; the result is owned (+1). MAY THROW. */
-  | { kind: "dynInvoke"; recv: IrExpr; method: string; calleeName: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
+   * args are borrowed; the result is owned (+1). MAY THROW.
+   *
+   * Node reads the member before the arguments, and so does this node over
+   * its own `args`. A lowering that evaluates the arguments in statements of
+   * its own splits the call in two: `part: "lookup"` (no args) is that read
+   * alone, a getter's run and the nullish receiver's throw included, and
+   * answers the member; the call then names the local holding it in `found`
+   * and does not look again. A lookup's answer is only for `found`: it may
+   * be a value no program holds (the runtime's own dispatch decides). */
+  | { kind: "dynInvoke"; recv: IrExpr; method: string; calleeName: string; args: IrExpr[]; part?: "lookup"; found?: IrExpr; type: IrType; loc: SrcLoc }
   /** A dyn ARRAY built element-by-element (JS mixed-element literals —
    * `['pwd', []]` — and evolving `[]` declarations): each element is
    * already a dyn value; the result owns them. Never throws. `holes`

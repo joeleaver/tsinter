@@ -1,78 +1,41 @@
-/* Dyn method receivers: a validated string receiver, and filter and flatMap
- * on a dyn array. */
+/* Dyn method receivers: filter and flatMap with a typed callback. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrType, STRING, arrayOf } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { dynFilterHelper, dynFlatMapHelper, dynRecvThrows } from "../lower-dyn-walks.js";
+import { dynFilterHelper, dynFlatMapHelper } from "../lower-dyn-walks.js";
+import { ownOrBuiltinArray } from "../calls/own-or-builtin.js";
 import { hofCallbackArg } from "./hof.js";
 
 /* ── dyn METHOD receivers ──────────────────────────────────────────────────
- * Method calls on `unknown`/JSON.parse-derived receivers (`pkg.name
- * .replace(...)`, `ws.packages.filter(...)`): validate the receiver's dyn
- * kind, extract, then ride the STATIC method machinery — the dyn boundary's
- * trust-but-VERIFY stance extended to receivers. A receiver of the wrong
- * kind throws the catchable Node-shaped TypeError V8 would ("x.replace is
- * not a function"; nullish receivers throw the property-READ message,
- * "Cannot read properties of undefined (reading 'replace')"). */
+ * `filter` and `flatMap` on `unknown`/JSON.parse-derived receivers
+ * (`ws.packages.filter(...)`) with a typed callback: a real dyn array is
+ * walked by a synthesized helper (lower-dyn-walks.ts), its results typed.
+ * On an untyped receiver any other value's own member is called instead
+ * (calls/own-or-builtin.ts); on one Array.isArray narrowed to `any[]` the
+ * value is an array, and the helper's own check stands. */
 
-/** The interned `%dyn.recvstr` helper: validate a dyn receiver as a STRING
- * and extract it (+1), or throw the Node-shaped TypeError. One helper for
- * the whole module — the method name and access text ride as arguments. */
-  function dynRecvStringHelper(L: Lowerer, loc: SrcLoc): string {
-    const key = "dynrecv:string";
-    const existing = L.arrHofHelpers.get(key);
-    if (existing) return existing;
-    const name = "%dyn.recvstr";
-    L.arrHofHelpers.set(key, name);
-    const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
-    const d = ref("d.0", DYN);
-    const body: IrStmt[] = [
-      {
-        kind: "if",
-        cond: { kind: "dynTest", test: "string", value: d, type: BOOL, loc },
-        then: [{ kind: "return", value: { kind: "dynCheck", value: d, type: STRING, loc }, loc }],
-        else_: null,
-        loc,
-      },
-      ...dynRecvThrows(d, ref("m.0", STRING), ref("full.0", STRING), loc),
-    ];
-    L.liftedFns.push({
-      name,
-      params: [
-        { localId: "d.0", name: "d", type: DYN },
-        { localId: "m.0", name: "m", type: STRING },
-        { localId: "full.0", name: "full", type: STRING },
-      ],
-      returnType: STRING,
-      locals: [
-        { id: "d.0", name: "d", type: DYN, mutable: false },
-        { id: "m.0", name: "m", type: STRING, mutable: false },
-        { id: "full.0", name: "full", type: STRING, mutable: false },
-      ],
-      body,
-      loc,
-    });
-    return name;
-  }
-
-/** The validated-STRING extraction of a dyn method receiver — the receiver
- * expression the string/regex method lowerings consume. */
-  export function dynStringReceiver(L: Lowerer, recv: IrExpr, access: ts.PropertyAccessExpression): IrExpr {
-    const loc = locOf(access);
-    const helper = dynRecvStringHelper(L, loc);
-    return {
-      kind: "call",
-      callee: helper,
-      args: [
-        recv,
-        { kind: "strLit", value: access.name.text, type: STRING, loc },
-        { kind: "strLit", value: access.getText(), type: STRING, loc },
-      ],
-      type: STRING,
-      loc,
-    };
-  }
+/** The walk `helper` over `recv` and the typed callback, as the call's
+ * value: typed `T[]` on a receiver the checker knows to be an array, else
+ * the dynamic value either arm answers. */
+function dynArrayWalk(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, recv: IrExpr,
+  fnArg: IrExpr, helper: string, elem: IrType): IrExpr {
+  const loc = locOf(call);
+  const walk = (r: IrExpr, fn: IrExpr): IrExpr => ({
+    kind: "call",
+    callee: helper,
+    args: [
+      r,
+      fn,
+      { kind: "strLit", value: access.name.text, type: STRING, loc },
+      { kind: "strLit", value: access.getText(), type: STRING, loc },
+    ],
+    type: arrayOf(elem),
+    loc,
+  });
+  if (L.checker.isArrayType(L.typeOf(access.expression))) return walk(recv, fnArg);
+  return ownOrBuiltinArray(L, call, access, recv, fnArg, walk);
+}
 
 /** `d.filter(pred)` on a dyn receiver: the receiver must BE a dyn array
  * (else the Node-shaped TypeError above); the predicate runs per element
@@ -120,19 +83,7 @@ import { hofCallbackArg } from "./hof.js";
     }
     const { fnArg, arity } = hofCallbackArg(L, argNode, [DYN], DYN);
     if (fnArg.type.ret.kind !== "bool") L.badType(argNode, L.typeOf(argNode));
-    const helper = dynFilterHelper(L, elemT, arity, loc);
-    return {
-      kind: "call",
-      callee: helper,
-      args: [
-        recv,
-        fnArg,
-        { kind: "strLit", value: access.name.text, type: STRING, loc },
-        { kind: "strLit", value: access.getText(), type: STRING, loc },
-      ],
-      type: arrayOf(elemT),
-      loc,
-    };
+    return dynArrayWalk(L, call, access, recv, fnArg, dynFilterHelper(L, elemT, arity, loc), elemT);
   }
 
 /** `.flatMap(f)` on a dyn ('unknown'/`any[]`-narrowed) receiver where the
@@ -194,17 +145,5 @@ import { hofCallbackArg } from "./hof.js";
           `without validation; return one-element/empty arrays instead of bare values)`,
       );
     }
-    const helper = dynFlatMapHelper(L, ret.elem, arity, loc);
-    return {
-      kind: "call",
-      callee: helper,
-      args: [
-        recv,
-        fnArg,
-        { kind: "strLit", value: access.name.text, type: STRING, loc },
-        { kind: "strLit", value: access.getText(), type: STRING, loc },
-      ],
-      type: arrayOf(ret.elem),
-      loc,
-    };
+    return dynArrayWalk(L, call, access, recv, fnArg, dynFlatMapHelper(L, ret.elem, arity, loc), ret.elem);
   }

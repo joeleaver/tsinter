@@ -104,7 +104,7 @@ const LOGICAL_OPS = new Set([ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandA
 
 /** GH #133: whether a call through `callee` (the lowered callee of
  * `expr`) is an ELEMENT call that binds `this` to the keyed read's
- * receiver — a bare `o[k](...)` (no optional token, no spread argument)
+ * receiver — a bare `o[k](...)` (no optional token)
  * whose callee lowered to a plain keyed read. The callee's own token
  * counts as absent once its chain has handled it (`handled`): past the
  * guard of `o?.[k]()` the call is the plain `o[k]()` over the bound `o`
@@ -117,7 +117,7 @@ export function elementCallBindsThis(expr: ts.CallExpression, callee: IrExpr, ha
   // `this` the same way (S042's JS residue, GH #145; unit U2 review).
   const memberRead = ts.isPropertyAccessExpression(expr.expression) && plainStep(expr.expression) &&
     isJsSourceFile(expr.getSourceFile());
-  return (elemRead || memberRead) && !expr.arguments.some((a) => ts.isSpreadElement(a)) && keyedReadRecv(callee) !== null;
+  return (elemRead || memberRead) && keyedReadRecv(callee) !== null;
 }
 
 /** CallPrinter over `n`. `link`: what `n` is the receiver of, a `.` or a

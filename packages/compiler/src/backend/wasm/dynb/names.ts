@@ -140,6 +140,14 @@ export const STR_METHODS = new Set([
   "replace", "replaceAll", "charAt",
 ]);
 
+/** The String.prototype names no other built-in prototype has: a typed
+ * array, BigInt, Symbol or runtime handle has no such member (none of them
+ * takes an own one on this tier), so a call of it is Node's
+ * is-not-a-function (GH #859). */
+export const STRING_ONLY_METHODS: ReadonlySet<string> = new Set(
+  [...STR_UNSUPPORTED, "replace", "replaceAll", "charAt"].filter((n) => n !== "toLocaleString"),
+);
+
 /** Function.prototype names with an arm. */
 export const FN_METHODS = new Set(["apply", "call", "bind"]);
 

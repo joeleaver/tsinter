@@ -114,7 +114,8 @@ export type IrExprLibIsland =
        * lowering makes itself, whose callee is a function by
        * construction, leaves it out. */
       spelling?: string;
-      /** callFn only (GH #133, the element call `handlers[0](4)`): the
+      /** callFn and callSpread's function form (GH #133, the element
+       * calls `handlers[0](4)` and `o[k](...xs)`): the
        * callee (args[0]) is a keyed read (`keyedReadRecv`) and the call
        * runs with `this` bound to that read's receiver, which evaluates
        * once (the validator checks the shape). */

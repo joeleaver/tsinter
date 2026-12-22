@@ -54,6 +54,21 @@ export const exprDynFieldsPart = {
         const d = this.acquireScratch(dynRef);
         this.walkExpr(e.recv);
         code.localSet(d);
+        // The two halves of a call whose arguments ran in statements
+        // between them.
+        if (e.part === "lookup") {
+          const found = this.emitMethodLookup(e.method, d, true);
+          code.localGet(found);
+          this.releaseScratch(dynRef, found);
+          this.releaseScratch(dynRef, d);
+          return;
+        }
+        if (e.found !== undefined) {
+          this.emitCachedCall(e.args, e.method, e.calleeName, d, undefined, e.found);
+          this.releaseScratch(dynRef, d);
+          this.emitPendingCheck();
+          return;
+        }
         // U8e: the call cache (ic-call.ts), whose lookup makes the nullish
         // test; a reaction name keeps its promise arm below.
         if (!reaction && callCacheableName(e.method)) {

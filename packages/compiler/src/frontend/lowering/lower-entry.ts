@@ -20,6 +20,7 @@ import { appendDynamicImportModules } from "./modules/files.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
+import { OwnResultTyping } from "./calls/own-result-types.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
@@ -163,12 +164,20 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
-  const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
-    sharedDynamic,
-    testedInterfaces,
-  });
+  // GH #859 (calls/own-result-types.ts): the method calls on dynamic
+  // receivers that a construct needs typed as the built-in's. Every pass
+  // reports the constructs that refused for want of it, and runs again
+  // with them; what it has asked for only grows, so the passes end.
+  // Discovery meets nearly all of them, so an emit pass rarely repeats.
+  const ownResults = new OwnResultTyping();
   const reachRoots = [...(options.libRoots ?? [])];
-  let reachable = discovery().discover(reachRoots);
+  const discover = (): Set<string> => {
+    for (;;) {
+      const found = new Lowerer(program, entry, moduleOrder, dynamic, { sharedDynamic, testedInterfaces, ownResults }).discover(reachRoots);
+      if (!ownResults.next("discovery")) return found;
+    }
+  };
+  let reachable = discover();
   const armFailures: ArmFailures = new Map();
   // The shapes found to need each record's own key order (GH #633), kept
   // across the arm rounds: a choice of layout, right for every round.
@@ -216,12 +225,15 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
+        ownResults,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
+      // Whether the module built does not matter, as below.
+      if (ownResults.next("emit")) continue;
       // A family dynamic only through unproven event names whose dynamic
       // mode refused a use the family rule could not judge before lowering
       // (events/dyn-family.ts): lower again with it static. Whether the
@@ -238,7 +250,7 @@ function lowerSetUp(
       // discovery seeded with them, and the pass lowers again.
       if (l.missedEdges.size > 0) {
         reachRoots.push(...l.missedEdges);
-        reachable = discovery().discover(reachRoots);
+        reachable = discover();
         continue;
       }
       // The emitter's test (usesClassUnions) over every function, which
@@ -310,7 +322,7 @@ function lowerSetUp(
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
   if (options.coverage !== true) return { result, unchecked };
-  const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
+  const lowerRemainder = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
@@ -325,10 +337,16 @@ function lowerSetUp(
     exactSites,
     armFailures,
     emitterStatic,
+    ownResults,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });
-  const rem = remainder.run();
+  let remainder = lowerRemainder();
+  let rem = remainder.run();
+  while (ownResults.next("remainder")) {
+    remainder = lowerRemainder();
+    rem = remainder.run();
+  }
   const uncounted = FenceLedger.uncountedRejections(
     [emit.runtimeFences, remainder.runtimeFences],
     [...result.diagnostics, ...rem.diagnostics],

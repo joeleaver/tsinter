@@ -2,6 +2,7 @@
  * member assignment, assignment-target binding, compound and
  * increment/decrement targets, and dropped pure stdlib calls. */
 import * as ts from "../../ts7/adapter.js";
+import { fromOwnResult } from "../calls/own-result-types.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteDelete } from "../record-order/writes.js";
 import { orderedShape } from "../record-order/shape.js";
@@ -394,7 +395,10 @@ function bindParts(L: Lowerer, parts: readonly ts.Expression[], loc: SrcLoc): { 
     const read: IrExpr = { kind: "varRef", localId: target.id, type: target.type, loc: locOf(expr.left) };
     const rhs = L.lowerExpr(expr.right);
     let value: IrExpr;
-    if (target.type.kind === "jsval" || rhs.type.kind === "jsval") {
+    // The result of a method the receiver may own (GH #859) computes as Node
+    // does, as the binary operators have it (exprs/binary-dynamic.ts).
+    const ownResult = target.type.kind === "dyn" && L.sharedDynamic && rhs.type.kind !== "string" && fromOwnResult(L, expr);
+    if (target.type.kind === "jsval" || rhs.type.kind === "jsval" || ownResult) {
       const JS_COMPOUND: Record<string, IrJsOp> = { "+": "add", "-": "sub", "*": "mul", "/": "div", "%": "mod", "**": "pow" };
       const jop = JS_COMPOUND[compound];
       if (jop === undefined) L.unsupported("SC1043", expr);

@@ -250,8 +250,8 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         checkExpr(e.callee);
         expectType(e.callee, DYN, "dynCall callee");
         if (e.type.kind !== "dyn") err(`dynCall must be dyn-typed, got ${e.type.kind}`, e.loc);
-        if (e.recvThis !== undefined && (keyedReadRecv(e.callee) === null || e.spreads !== undefined)) {
-          err("dynCall recvThis requires a keyed-read callee and no spreads", e.loc);
+        if (e.recvThis !== undefined && keyedReadRecv(e.callee) === null) {
+          err("dynCall recvThis requires a keyed-read callee", e.loc);
         }
         for (const a of e.args) {
           checkExpr(a);
@@ -279,6 +279,12 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         for (const a of e.args) {
           checkExpr(a);
           if (a.type.kind !== "dyn") err(`dynInvoke argument of kind ${a.type.kind} (must be dyn)`, e.loc);
+        }
+        if (e.part === "lookup" && (e.args.length > 0 || e.found !== undefined)) err("a dynInvoke lookup takes no arguments and no member", e.loc);
+        if (e.found !== undefined) {
+          checkExpr(e.found);
+          expectType(e.found, DYN, "dynInvoke member");
+          if (e.found.kind !== "varRef") err(`dynInvoke member of kind ${e.found.kind} (must be the local its lookup filled)`, e.loc);
         }
         break;
       }

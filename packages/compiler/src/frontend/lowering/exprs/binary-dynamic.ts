@@ -2,6 +2,7 @@
  * or an island ('any', jsval) operand (exprs/binary.ts's lowerBinary
  * dispatches here). */
 import * as ts from "../../ts7/adapter.js";
+import { fromOwnResult } from "../calls/own-result-types.js";
 import type { Lowerer } from "../lowerer.js";
 import {
   BOOL,
@@ -120,7 +121,11 @@ export function lowerDynBinary(
   // arithmetic the checker typed `any` is the island's own (a bigint
   // operand computes a bigint, as in Node), and so is a JavaScript
   // source's ordering over a dynamic operand (bigints compare).
-  if (L.sharedDynamic && L.bigWiden && isJsSourceFile(expr.getSourceFile())) {
+  // So are both over the result of a method the receiver may own
+  // (`v.charAt(0) + v.charAt(1)`): a string as often as a number.
+  const js = isJsSourceFile(expr.getSourceFile());
+  const ownResult = L.sharedDynamic && js && (fromOwnResult(L, expr.left) || fromOwnResult(L, expr.right));
+  if (L.sharedDynamic && (L.bigWiden || ownResult) && js) {
     const ORDER: Partial<Record<ts.SyntaxKind, IrJsOp>> = {
       [ts.SyntaxKind.LessThanToken]: "lt",
       [ts.SyntaxKind.LessThanEqualsToken]: "le",
@@ -129,11 +134,12 @@ export function lowerDynBinary(
     };
     const cop = ORDER[op];
     const other = left.type.kind === "dyn" ? right : left;
-    if (cop !== undefined && (other.type.kind === "f64" || other.type.kind === "dyn" || other.type.kind === "bigint")) {
+    if (cop !== undefined && (ownResult || other.type.kind === "f64" || other.type.kind === "dyn" || other.type.kind === "bigint")) {
       return { kind: "jsOp", op: cop, args: [L.jsvalIn(left, expr.left), L.jsvalIn(right, expr.right)], type: BOOL, loc };
     }
   }
-  if (L.sharedDynamic && L.bigWiden && (L.typeOf(expr).flags & ts.TypeFlags.Any) !== 0) {
+  const besideString = op === ts.SyntaxKind.PlusToken && (left.type.kind === "string" || right.type.kind === "string");
+  if (L.sharedDynamic && ((L.bigWiden && (L.typeOf(expr).flags & ts.TypeFlags.Any) !== 0) || (ownResult && !besideString))) {
     const WIDE: Partial<Record<ts.SyntaxKind, IrJsOp>> = {
       [ts.SyntaxKind.PlusToken]: "add",
       [ts.SyntaxKind.MinusToken]: "sub",

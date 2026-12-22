@@ -7,6 +7,7 @@ import { locOf } from "../../program.js";
 import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { valueCallArgs } from "../calls/call-value.js";
+import { asDynOperand } from "./unary.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -269,6 +270,8 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
           L.chainRecvByNode.delete(recvNode);
           L.chainHandled.delete(dotNode);
         }
+        // One world: an island result is the same dynamic value.
+        if (L.sharedDynamic) body = asDynOperand(body);
         if (body.type.kind !== "dyn") {
           if (body.type.kind !== "void" && !L.dynConvertible(body.type)) {
             L.unsupported(
