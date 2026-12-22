@@ -15407,6 +15407,33 @@ really differs from the literal and the tier cannot give Node's answer:
    beside a dynamic family therefore registers where that family's
    `emit('error')` looks, also beside a family a computed name makes
    dynamic, where develop answered `Uncaught Error`.
+   The `node:fs` and `node:readline` options
+   (`builtins/option-guards.ts`): an encoding typed `"utf8"` or
+   `"utf-8"` (`writeFileSync`, `readFileSync` by path and by descriptor,
+   `readdirSync`, and `fs/promises`' `writeFile` and `readFile`, bare or
+   as the `encoding` member), a write's `flag` typed `"w"` or `"wx"`,
+   `readdirSync`'s `withFileTypes` typed `true`, `fs/promises` `open`'s
+   flags typed as one string, and `createInterface`'s `terminal` typed
+   `false`. Every operand of the call is evaluated once in source order
+   (the path, the data, then each option member in property order), and
+   the program stops by name before the call (texts "a writeFileSync
+   encoding", "a writeFileSync flag", "a readFileSync encoding", "an
+   fs.promises.writeFile encoding", "an fs.promises.writeFile flag", "an
+   fs.promises.readFile encoding", "a readdirSync withFileTypes", "a
+   readdirSync encoding", "an fs.promises.open flags argument", "a
+   createInterface terminal") unless the value is one Node treats the
+   same: `utf8` or `utf-8` in any letter case; a flag of the same open(2)
+   disposition (`"xw"` for `"wx"`); `""`, undefined and null where Node
+   then takes the default the site lowers (an encoding at a write or
+   `readdirSync`, and a write's `flag` typed `"w"`; undefined and null,
+   but not `""`, for `open`'s flags typed `"r"`), read past the cast or `!`
+   that says otherwise; and for `withFileTypes` and `terminal` any value
+   with the literal's truth, as Node reads them. A read answers a
+   `Buffer` for `""`, undefined and null, so it stops there (a null under
+   `!` or a cast at that assertion's own check, S122 and S009, as any
+   wrong kind of value under a cast to a string does at every site).
+   Before #722 most of these arguments were not evaluated at all: a call
+   written there never ran.
    A Buffer encoding, a decoder label and a fresh buffer's byte length
    are arguments of the same kind (`containers/buf-encoding.ts`,
    `exprs/literal-arg.ts`). Their stops: "the encoding of" `Buffer.toString`,
@@ -15510,7 +15537,22 @@ the name and the listener, ten registrations under names nothing emits
 running and the eleventh stopping on `process`, a child process and a
 dgram socket, the same under a lowered and a raised default limit, a
 name or receiver the listener's evaluation reassigns (`held-…`), and
-proven names compiling to the literal's bytes), and
+proven names compiling to the literal's bytes),
+`packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
+other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for
+`"wx"` and `let`s holding their literal matching Node, each operand
+evaluated in order; the stops above, each after its operands in order,
+`""` at a read among them; proven spellings, `const`s, casts,
+parentheses and `satisfies` compiling to the literal's bytes, and a
+proven default to the call without it, with no stop's text in the
+binary, a `let` not; GH #839's `held` rows, the path, the data, the
+descriptor, the mode, `crlfDelay` and the guarded option itself
+reassigned by a later option, directly and through a function it calls,
+a match overwritten running and a mismatch overwritten stopping; the
+`loose` rows, undefined, null, `""` and values read by their truth, with
+the stops where Node takes another default; run on wasm-native, built on
+wasm, whose test host performs no fs operation and reads no stdin, where
+the stops also run, with the narrowing overlay off and on), and
 `packages/compiler/test/wasm-s162-encodings.test.ts` (the issue's
 'binary' held where the type says 'latin1' at every Buffer site, other
 spellings and cases through casts, `''` where Node reads utf8, the

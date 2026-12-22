@@ -1,19 +1,10 @@
-/* Name tables of the surfaces the Assembler emits: open flags, Object's
- * statics, the Math functions, the promise reaction and timer callees,
- * the runtime's plain error tags, the flat string kinds, and dynTest's
- * kind sets. */
+/* Name tables of the surfaces the Assembler emits: Object's statics, the
+ * Math functions, the promise reaction and timer callees, the runtime's
+ * plain error tags, the flat string kinds, and dynTest's kind sets (the
+ * open flags are ir/open-flags.ts, which the frontend asks too). */
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { DK } from "../../dynb/layout.js";
 import { IEEE754_MEMBERS } from "../../ieee754.js";
-
-/** Node's open flag strings (stringToFlags, lib/internal/fs/utils.js) as
- * the host contract's small enum (abi.ts op 21): never raw O_* bits, which
- * differ per OS. The hosts map each code back (wn_fs.c open_flags, the
- * harness's OPEN_FLAGS_BY_CODE). */
-export const OPEN_FLAG_CODES: Record<string, number> = {
-  r: 0, "r+": 1, w: 2, wx: 3, "w+": 4, "wx+": 5, a: 6, ax: 7, "a+": 8, "ax+": 9,
-  rs: 10, sr: 10, "rs+": 11, "sr+": 11, xw: 3, "xw+": 5, xa: 7, as: 12, sa: 12, "xa+": 9, "as+": 13, "sa+": 13,
-};
 
 /** Object's own statics (Node 22+), each a hidden stopping getter on the
  * Object constructor held as a dynamic value. */

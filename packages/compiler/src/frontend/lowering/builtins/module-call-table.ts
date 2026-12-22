@@ -15,6 +15,7 @@ import {
   checkedStrParam,
   deferArgChecks,
 } from "./args.js";
+import { CallGuards, utf8Proven } from "./option-guards.js";
 
 // zlib takes Buffers; a string argument (the lib admits it) gets the
 // wrap-it-first hint instead of a generic type mismatch.
@@ -111,8 +112,9 @@ export function lowerModuleTableCall(
       "pass a URL value or a URL string (narrow unions first)",
     );
   }
-  if ((bi.module === "fs" && bi.member === "readFileSync") ||
-      (bi.module === "fs/promises" && bi.member === "readFile")) {
+  const readsText = (bi.module === "fs" && bi.member === "readFileSync") ||
+    (bi.module === "fs/promises" && bi.member === "readFile");
+  if (readsText) {
     // The runtime reads utf8 unconditionally; any other encoding would
     // silently decode wrong, so the ARGUMENT'S TYPE must be the literal
     // "utf8" — or Node's "utf-8" alias, the same decoder (the fallback
@@ -127,18 +129,25 @@ export function lowerModuleTableCall(
       );
     }
   }
+  // The read's encoding is a UTF-8 name by its type; where the text does
+  // not prove it holds one, the held value is checked before the read.
+  const g = new CallGuards(L, readsText && !utf8Proven(L, expr.arguments[1]!, false));
   const paramNames = isPathModule(bi.module) ? PATH_PARAMS[bi.member] : bi.module === "fs" ? FS_PARAMS[bi.member] : undefined;
   const args = expr.arguments.map((a, i) => {
     if (bi.module === "fs" && i === 1 && (bi.member === "writeFileSync" || bi.member === "appendFileSync")) {
       return checkedStrParam(L, a, "data", FS_DATA_TEXT, true);
     }
+    if (readsText && i === 1) {
+      const held = g.utf8(a, `${bi.module === "fs" ? "a " : "an fs.promises."}${bi.member} encoding`, false);
+      if (held !== null) return held;
+    }
     const pn = paramNames?.[i];
-    if (pn === undefined) return L.lowerExprExpecting(a, fn.params[i]);
-    return bi.module === "fs" ? checkedStrParam(L, a, pn, FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true) : checkedStrParam(L, a, pn, "of type string", false);
+    if (pn === undefined) return g.hold(L.lowerExprExpecting(a, fn.params[i]));
+    return g.hold(bi.module === "fs" ? checkedStrParam(L, a, pn, FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true) : checkedStrParam(L, a, pn, "of type string", false));
   });
   for (let i = args.length; i < fn.params.length; i++) {
     const dflt = fn.defaults![i - required]!;
     args.push({ kind: "strLit", value: dflt, type: STRING, loc });
   }
-  return deferArgChecks(L, args, loc, (args) => ({ kind: "libCall", fn: fn.fn, args, type: fn.result, loc }));
+  return g.wrap(deferArgChecks(L, args, loc, (args) => ({ kind: "libCall", fn: fn.fn, args, type: fn.result, loc })));
 }
