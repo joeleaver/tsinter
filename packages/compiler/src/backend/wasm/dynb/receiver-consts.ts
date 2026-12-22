@@ -6,7 +6,9 @@
 import { Code } from "../code.js";
 import { dynBufType, emitBufCopyOwn, emitBufOwn } from "../dyn-array.js";
 import { emitFlatCast } from "../stringsb/flat.js";
-import { I32, type ValType } from "../module.js";
+import { F64, I32, type ValType } from "../module.js";
+import { UNDEF_F64_BITS, UNDEF_F64_SIGN_AND_QUIET } from "../undef.js";
+import { CANONICAL_NAN } from "../assembler/consts/layout.js";
 import { DK, DYN_KIND, DYN_REF, FN_NAME, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -227,8 +229,46 @@ export const dynReceiverConstsPart = {
   boxNum(c: Code, pushValue: (c: Code) => void): void {
     c.i32Const(DK.NUM);
     pushValue(c);
+    if (this.deps.undefSlots) c.call(this.boxedNumberFn());
     c.refNull(EQ_HEAP);
     c.structNew(this.dynT());
+  },
+
+  /** (f64) → f64: the number a box holds. A NaN arithmetic made of a slot's
+   * undefined (S119) is a number, so it becomes the canonical NaN here and
+   * its payload reaches no bytes (GH #939). The exact undefined keeps its
+   * bits. */
+  boxedNumberFn(): number {
+    return this.cached("boxedNumber", [F64], [F64], (idx) => {
+      const c = new Code();
+      c.localGet(0);
+      c.localGet(0);
+      c.f64Eq();
+      c.ifVoid();
+      c.localGet(0);
+      c.return_();
+      c.end();
+      c.localGet(0);
+      c.i64ReinterpretF64();
+      c.i64Const(UNDEF_F64_BITS);
+      c.i64Eq();
+      c.ifVoid();
+      c.localGet(0);
+      c.return_();
+      c.end();
+      c.localGet(0);
+      c.i64ReinterpretF64();
+      c.i64Const(UNDEF_F64_SIGN_AND_QUIET);
+      c.i64Or();
+      c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
+      c.i64Eq();
+      c.ifResult(F64);
+      c.f64Const(CANONICAL_NAN);
+      c.else_();
+      c.localGet(0);
+      c.end();
+      this.mb.setBody(idx, [], c.bytes());
+    });
   },
 
   /** Box an i32 boolean the caller pushes: `scr_dyn_new_bool`. The flag
@@ -346,6 +386,7 @@ declare module "../dyn.js" {
     boolGlobal: (typeof dynReceiverConstsPart)["boolGlobal"];
     constGlobal: (typeof dynReceiverConstsPart)["constGlobal"];
     boxNum: (typeof dynReceiverConstsPart)["boxNum"];
+    boxedNumberFn: (typeof dynReceiverConstsPart)["boxedNumberFn"];
     boxBool: (typeof dynReceiverConstsPart)["boxBool"];
     boxStr: (typeof dynReceiverConstsPart)["boxStr"];
     built: (typeof dynReceiverConstsPart)["built"];

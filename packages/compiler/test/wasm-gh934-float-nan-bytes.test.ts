@@ -1,6 +1,7 @@
 /* GH #934: a number slot holding undefined (an array read past the end)
  * stored the slot's own NaN bits in a Float64Array, a Float32Array or a
- * DataView, where Node writes the ordinary NaN.
+ * DataView, where Node writes the ordinary NaN. GH #939: so did arithmetic
+ * on it that reached the store as an any value or through one.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
  * lanes. */
@@ -203,6 +204,79 @@ console.log(typeof w[0], w[0] === undefined, w[0] ?? 1, [w[0]], d(w[0]));
 const dv = new DataView(u.buffer);
 const y: number = dv.getFloat64(0, true); console.log(typeof y, y === undefined, [y], d(y));`,
   },
+  {
+    id: "GH939-07 a computed NaN stored through any, in a float array, a DataView or a Buffer",
+    src: `const ns: number[] = [0];
+function show(l: string, a: Float64Array | Float32Array): void { console.log(l, Array.from(new Uint8Array(a.buffer)).join(".")); }
+const f = new Float64Array(1); const a: any = f;
+const g = new Float32Array(1); const ag: any = g;
+const u: any = ns[9]! * 2;
+a[0] = ns[9]! * 2; show("recv64", f);
+ag[0] = ns[9]! + 1; show("recv32", g);
+f[0] = 0; f[0] = u; show("val64", f);
+a[0] = 0; a[0] = u; show("both", f);
+a[0] = -ns[9]!; show("neg", f);
+a[0] = Math.sin(ns[9]!); show("math", f);
+a[0] = 1; a[0] += ns[9]!; show("compound", f);
+a[0] = ns[9]!; a[0]++; show("inc", f);
+let k = 0; k = ns[9]!; k++; a[0] = k; show("localinc", f);
+f.fill(u); show("fill", f);
+const anys: any[] = [ns[9]! * 2];
+show("ctor64", new Float64Array(anys)); show("ctor32", new Float32Array(anys));
+const av: any = [ns[9]! * 2]; show("ctorAny", new Float64Array(av));
+const d = new Uint8Array(8); const dv = new DataView(d.buffer);
+dv.setFloat64(0, u); console.log("dv64", Array.from(d).join("."));
+d.set([0, 0, 0, 0, 0, 0, 0, 0]); dv.setFloat32(0, u, true); console.log("dv32", Array.from(d).join("."));
+const b = Buffer.alloc(8); const ab: any = b;
+ab.writeDoubleLE(ns[9]! * 2, 0); console.log("wdle", Array.from(b).join("."));
+b.writeDoubleBE(u, 0); console.log("wdbe", Array.from(b).join("."));
+b.set([0, 0, 0, 0, 0, 0, 0, 0]); ab.writeFloatLE(u, 0); console.log("wfle", Array.from(b).join("."));
+ab.writeFloatBE(ns[9]! * 2); console.log("wfbe", Array.from(b).join("."));`,
+  },
+  {
+    id: "GH939-08 a computed NaN that reaches any from a field, an array, a Map, a call or a throw",
+    src: `const ns: number[] = [0];
+const f = new Float64Array(1); const a: any = f;
+function st(l: string, v: any): void { a[0] = 0; a[0] = v; console.log(l, new Uint8Array(f.buffer).join("."), typeof v, String(v)); }
+const o: any = { v: ns[9]! * 2 }; st("literal", o.v);
+o.v = ns[9]! * 3; st("write", o.v);
+o.v = 1; o.v += ns[9]!; st("dynCompound", o.v);
+const arr: number[] = [ns[9]! * 2]; const aa: any = arr; st("arrayView", aa[0]);
+const rec: { q: number } = { q: ns[9]! * 2 }; const ar: any = rec; st("recordView", ar.q);
+const s: any = { ...rec }; st("spread", s.q);
+st("values", Object.values(rec)[0]);
+const mp = new Map<string, number>(); mp.set("k", ns[9]! * 2); st("map", mp.get("k"));
+const ret = (): number => ns[9]! * 2; const aret: any = ret; st("dynReturn", aret()); st("return", ret());
+function par(x: any): void { st("param", x); }
+par(ns[9]! * 2);
+const q = ns[9]! * 2; const clo = (): number => q; st("closure", clo());
+class K { n: number = ns[9]! * 2; m(): number { return this.n; } }
+const ak: any = new K(); st("field", ak.n); st("method", ak.m());
+const l: any[] = []; l.push(ns[9]! * 2); st("push", l[0]); l.fill(ns[9]! * 3); st("arrayFill", l[0]);
+for (const x of aa) st("forOf", x);
+try { throw ns[9]! * 2; } catch (e) { st("thrown", e); }
+Promise.resolve(ns[9]! * 2).then((x: number) => st("then", x));`,
+  },
+  {
+    id: "GH939-09 an empty slot held as any stays undefined, and a NaN built from bytes keeps them",
+    src: `const ns: number[] = [0];
+const bare: any = ns[9]!;
+console.log(typeof bare, bare === undefined, String(bare), JSON.stringify([bare]), bare);
+const o: any = { v: ns[9]! };
+console.log(typeof o.v, o.v === undefined, JSON.stringify(o), o);
+const arr: number[] = [ns[9]!]; const aa: any = arr;
+console.log(typeof aa[0], aa[0] === undefined, String(aa[0]));
+const rec: { q: number } = { q: ns[9]! }; const ar: any = rec;
+console.log(typeof ar.q, ar.q === undefined, String(ar.q));
+try { throw ns[9]!; } catch (e) { console.log(typeof e, String(e), e); }
+const f = new Float64Array(1); const a: any = f;
+for (const top of [127, 255]) {
+  const z = new Float64Array(new Uint8Array([1, 2, 3, 4, 5, 6, 248, top]).buffer)[0]!;
+  const za: any = z;
+  f[0] = za; console.log(new Uint8Array(f.buffer).join("."));
+  f[0] = 0; a[0] = z; console.log(new Uint8Array(f.buffer).join("."));
+}`,
+  },
 ];
 
 interface Out {
@@ -233,7 +307,7 @@ async function build(row: Row, backend: "wasm" | "wasm-native"): Promise<{ entry
   };
 }
 
-describe.for(["wasm", "wasm-native"] as const)("GH #934: an empty number slot stored in float bytes (%s lane)", (backend) => {
+describe.for(["wasm", "wasm-native"] as const)("GH #934, #939: an empty number slot stored in float bytes (%s lane)", (backend) => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s: as Node", async ([, row]) => {
     const { entry, run } = await build(row, backend);
     const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry]);
