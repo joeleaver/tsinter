@@ -85,8 +85,8 @@ export interface DynDeps {
   /** INC-29 U1: see DynHandleDeps. */
   handle?: DynHandleDeps;
   /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
-   * that holds a byte array; every other module keeps its bytes. */
-  bytesMethods?: BytesMethodDeps;
+   * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
+  readonly bytesMethods?: BytesMethodDeps | undefined;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */
@@ -161,6 +161,10 @@ export interface DynDeps {
    * 1 TypeError, 2 RangeError, 3 SyntaxError), or -1 for any other class
    * (a user subclass, DOMException). Absent: no error class. */
   errExactKind?: () => number;
+  /** `(err) -> str`, the name of the class an error was built from, null
+   * where this tier cannot say (a static `name`, a DOMException). Absent: no
+   * error class. */
+  errClassName?: () => number;
   /** S138: pushes i32, is the error an instance of a user Error subclass
    * that sets an own `name`? JSON, key listings and Object.assign of its
    * encoding stop (Node lists the own name; the encoding hides it). */

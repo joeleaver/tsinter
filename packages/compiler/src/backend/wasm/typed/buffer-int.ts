@@ -148,6 +148,56 @@ export const bytesBufferIntPart = {
     });
   },
 
+  /** writeNum's value check: throws and returns 0 from the enclosing
+   * function when the f64 in local `VALUE` is out of `kind`'s range. */
+  emitIntRange(c: Code, VALUE: number, kind: string): void {
+    const { width, signed } = this.parseIntNumKind(kind);
+    const max = signed ? 2 ** (8 * width - 1) - 1 : 2 ** (8 * width) - 1;
+    const min = signed ? -(2 ** (8 * width - 1)) : 0;
+    c.localGet(VALUE);
+    c.f64Const(max);
+    c.f64Gt();
+    c.localGet(VALUE);
+    c.f64Const(min);
+    c.f64Lt();
+    c.i32Or();
+    c.ifVoid();
+    {
+      this.deps.throwError(
+        c,
+        "%RangeError",
+        "RangeError",
+        (x) => {
+          this.deps.lit(
+            x,
+            `The value of "value" is out of range. It must be >= ${String(min)} and <= ${String(max)}. Received `,
+          );
+          x.localGet(VALUE);
+          x.call(this.numReceivedHelper());
+          x.call(this.deps.concat());
+        },
+        "ERR_OUT_OF_RANGE",
+      );
+      c.f64Const(0);
+      c.return_();
+    }
+    c.end();
+  },
+
+  /** %w.bytes.writeNumRange:<kind> — (f64 value) → f64: writeNum's value
+   * check alone, for a caller whose offset is no number (Node checks a wide
+   * write's value before the offset's type). */
+  writeNumRangeHelper(kind: string): number {
+    return this.cached(`writeNumRange:${kind}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([F64], [F64]), `%w.bytes.writeNumRange:${kind}`);
+      const c = new Code();
+      this.emitIntRange(c, 0, kind);
+      c.localGet(0);
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  },
+
   /** %w.bytes.writeNum:<kind> — (bytes<u8>, f64 value, f64 offset) → f64
    * (offset + width); the fixed-width integer write family
    * (scr_bytes_write_num, scr_bytes_check_int + scr_bytes_rw_check).
@@ -164,9 +214,7 @@ export const bytesBufferIntPart = {
    * implements (ECMA ToInt32/ToUint32's shared NaN→0/trunc/mod-2^32), so
    * the value→bits step is exactly ONE call, reused from stage A. */
   writeNumHelper(kind: string): number {
-    const { width, signed, le } = this.parseIntNumKind(kind);
-    const max = signed ? 2 ** (8 * width - 1) - 1 : 2 ** (8 * width) - 1;
-    const min = signed ? -(2 ** (8 * width - 1)) : 0;
+    const { width, le } = this.parseIntNumKind(kind);
     return this.cached(`writeNum:${kind}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.bytesRef(), F64, F64], [F64]),
@@ -174,34 +222,7 @@ export const bytesBufferIntPart = {
       );
       const c = new Code();
       const V = 0, VALUE = 1, OFFSET = 2, LENI = 3, CAP = 4, ADDR = 5, BUFL = 6, BITS = 7;
-      c.localGet(VALUE);
-      c.f64Const(max);
-      c.f64Gt();
-      c.localGet(VALUE);
-      c.f64Const(min);
-      c.f64Lt();
-      c.i32Or();
-      c.ifVoid();
-      {
-        this.deps.throwError(
-          c,
-          "%RangeError",
-          "RangeError",
-          (x) => {
-            this.deps.lit(
-              x,
-              `The value of "value" is out of range. It must be >= ${String(min)} and <= ${String(max)}. Received `,
-            );
-            x.localGet(VALUE);
-            x.call(this.numReceivedHelper());
-            x.call(this.deps.concat());
-          },
-          "ERR_OUT_OF_RANGE",
-        );
-        c.f64Const(0);
-        c.return_();
-      }
-      c.end();
+      this.emitIntRange(c, VALUE, kind);
       emitArgDefault(c, OFFSET, () => c.f64Const(0));
       c.localGet(V);
       c.structGet(this.bytesType(), BLEN);
@@ -373,6 +394,8 @@ declare module "../typedarrays.js" {
     parseIntNumKind: (typeof bytesBufferIntPart)["parseIntNumKind"];
     readNumHelper: (typeof bytesBufferIntPart)["readNumHelper"];
     writeNumHelper: (typeof bytesBufferIntPart)["writeNumHelper"];
+    emitIntRange: (typeof bytesBufferIntPart)["emitIntRange"];
+    writeNumRangeHelper: (typeof bytesBufferIntPart)["writeNumRangeHelper"];
     swapHelper: (typeof bytesBufferIntPart)["swapHelper"];
   }
 }

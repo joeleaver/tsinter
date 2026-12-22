@@ -7,13 +7,16 @@
  * share the plain array's bodies (dyn-arr-callbacks.ts, dyn-arr-search.ts)
  * through ArrInvokeFrame's element readers; the ones that copy or write are
  * in dyn-bytes-copies.ts, sort in dyn-bytes-sort.ts, and the names Buffer
- * redefines in dyn-bytes-buffer.ts. A DataView never gets here. */
+ * redefines in dyn-bytes-buffer.ts; the ones only a Buffer has are in
+ * dyn-bytes-buffer-io.ts and dyn-bytes-buffer-str.ts. A DataView never gets here. */
 import { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";
 import { emitCallbackWalk, emitFindLast, emitReduce } from "./dyn-arr-callbacks.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { emitIndexSearch, emitJoin } from "./dyn-arr-search.js";
-import { emitBufferFill, emitBufferSearch, emitBufferToString } from "./dyn-bytes-buffer.js";
+import { emitBufferFill, emitBufferSearch } from "./dyn-bytes-buffer.js";
+import { BUFFER_IO_METHODS, emitBufferIo } from "./dyn-bytes-buffer-io.js";
+import { emitBufferToString, emitBufferWrite } from "./dyn-bytes-buffer-str.js";
 import {
   emitBytesAt, emitBytesCopyWithin, emitBytesFill, emitBytesRange, emitBytesReverse, emitBytesSet, emitBytesToReversed, emitBytesWith,
 } from "./dyn-bytes-copies.js";
@@ -22,7 +25,7 @@ import { dataViewPayloadT } from "./dyn-typed-ctor.js";
 import type { BytesMethodDeps } from "./dynb/deps.js";
 import { invokeFrame, invokeLocals, type InvokeFrame } from "./dynb/invoke-rawb/frame.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
-import { F64 } from "./module.js";
+import { F64, I32 } from "./module.js";
 
 /** Methods whose first argument is called per element with the second as
  * its `this`. */
@@ -30,12 +33,16 @@ const CALLBACK_METHODS: ReadonlySet<string> = new Set([
   "forEach", "map", "filter", "some", "every", "find", "findIndex", "findLast", "findLastIndex",
 ]);
 
+/** The methods a Buffer has and a Uint8Array has not. */
+export const BUFFER_ONLY_METHODS: ReadonlySet<string> = new Set([...BUFFER_IO_METHODS.keys(), "write"]);
+
 /** The methods `invoke` answers on a byte array. */
 export const BYTES_METHODS: ReadonlySet<string> = new Set([
   ...CALLBACK_METHODS, "reduce", "reduceRight",
   "at", "indexOf", "lastIndexOf", "includes", "join", "toString", "toLocaleString",
   "slice", "subarray", "set", "fill", "copyWithin", "reverse", "sort", "with", "toReversed", "toSorted",
   "hasOwnProperty", "propertyIsEnumerable", "isPrototypeOf",
+  ...BUFFER_ONLY_METHODS,
 ]);
 
 /** The frame of a byte array method: invokeRaw's (dynb/invoke-rawb/frame.ts)
@@ -51,6 +58,8 @@ export interface BytesFrame extends InvokeFrame {
   readonly X: number;
   /** Pushes i32: is the receiver marked as a Buffer. */
   readonly pushMarked: (c: Code) => void;
+  /** f64 local: a fourth number. */
+  readonly Y: number;
   /** Boxes the `$bytes` `push` leaves, as a Buffer where `pushIsBuffer`
    * leaves 1. */
   readonly box: (push: (c: Code) => void, pushIsBuffer: (c: Code) => void) => void;
@@ -90,13 +99,14 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
   const V = 21;
   const W = 22;
   const X = 23;
+  const Y = 24;
   const pushMarked = (x: Code): void => {
     b.bytesPayload(x, (y) => y.localGet(0));
     x.structGet(b.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
   };
   const numArg = (i: number, into: number): void => {
     f.argAt(i);
-    c.call(d.toNumber());
+    c.call(argNumber(b, d));
     c.localSet(into);
     f.bailIfPending();
   };
@@ -131,7 +141,7 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
     c.end();
   };
   return {
-    ...f, b, d, V, W, X, pushMarked, numArg, argIs, argIsDataView, intArg,
+    ...f, b, d, V, W, X, Y, pushMarked, numArg, argIs, argIsDataView, intArg,
     // `derived`: the receiver is a dynamic byte array already, whose own box
     // counted (dynb/bytes-dyn.ts).
     box: (push, pushIsBuffer) => b.boxBytes(c, (x) => b.pushNewBytesPayload(x, push, pushIsBuffer, "derived")),
@@ -322,7 +332,10 @@ function emitMethod(f: BytesFrame): void {
       return emitBytesToReversed(f);
     case "hasOwnProperty": case "propertyIsEnumerable": case "isPrototypeOf":
       return emitOwnName(f);
+    case "write":
+      return emitBufferWrite(f);
     default:
+      if (BUFFER_IO_METHODS.has(f.method)) return emitBufferIo(f);
       throw new Error(`wasm emitter bug: no byte array arm for dyn invoke '${f.method}'`);
   }
 }
@@ -343,7 +356,7 @@ export function bytesInvoke(b: DynBuilder, d: BytesMethodDeps, method: string): 
       b.bytesLenI32(c, (x) => x.localGet(f.V));
       c.localSet(f.N);
       emitMethod(f);
-      b.mb.setBody(idx, [...invokeLocals(b), b.deps.bytesRefU8(), b.deps.bytesRefU8(), F64], c.bytes());
+      b.mb.setBody(idx, [...invokeLocals(b), b.deps.bytesRefU8(), b.deps.bytesRefU8(), F64, F64], c.bytes());
     });
   const callsUser = CALLBACK_METHODS.has(method) || /^(reduce|reduceRight|sort|toSorted)$/.test(method);
   if (!callsUser) return body(`bytesInvoke:${method}`);
@@ -372,5 +385,88 @@ export function bytesInvoke(b: DynBuilder, d: BytesMethodDeps, method: string): 
     c.call(b.thisPop());
     c.localGet(R);
     b.mb.setBody(idx, [b.dynRef()], c.bytes());
+  });
+}
+
+/** `(d) → f64`, ToNumber of an argument. A 32-bit typed array, which the
+ * module's own ToNumber stops on, is the number its joined text reads as:
+ * 0 for none, its element for one, NaN for more. */
+function argNumber(b: DynBuilder, d: BytesMethodDeps): number {
+  if (!b.typedLive) return d.toNumber();
+  return b.cached("bytesArgNumber", [b.dynRef()], [F64], (idx) => {
+    const c = new Code();
+    const K = 1, LEN = 2;
+    c.localGet(0);
+    c.structGet(b.dynT(), DYN_KIND);
+    c.localSet(K);
+    b.typedArm(c, 0, K, () => {
+      b.typedLength(c, 0);
+      c.localTee(LEN);
+      c.f64Const(1);
+      c.f64Eq();
+      c.ifVoid();
+      c.localGet(0);
+      b.deps.lit(c, "0");
+      c.call(b.typedKey());
+      c.structGet(b.dynT(), DYN_NUM);
+      c.f64Const(0);
+      c.f64Add(); // the text of -0 is "0"
+      c.return_();
+      c.end();
+      c.f64Const(0);
+      c.f64Const(NaN);
+      c.localGet(LEN);
+      c.f64Const(0);
+      c.f64Eq();
+      c.select();
+    });
+    c.localGet(0);
+    c.call(d.toNumber());
+    b.mb.setBody(idx, [I32, F64], c.bytes());
+  });
+}
+
+/** `%w.dyn.bufferCall:<method>(callee, args, what, recv) → dyn`, in place of
+ * callFn after the read `recv.<method>` of a name in BUFFER_ONLY_METHODS.
+ * That read is undefined on every byte array (GH #898 gives it the
+ * function), so a marked Buffer is called here and everything else as
+ * before: an unmarked one is Node's is-not-a-function, as a Uint8Array is
+ * (SEMANTICS.md S037). */
+export function bufferCall(b: DynBuilder, d: BytesMethodDeps, method: string): number {
+  const strRef = b.deps.strRef();
+  return b.cached(`bufferCall:${method}`, [b.dynRef(), b.arrRef(), strRef, b.dynRef()], [b.dynRef()], (idx) => {
+    const c = new Code();
+    const CALLEE = 0, ARGS = 1, WHAT = 2, RECV = 3;
+    const kindIs = (at: number, kind: number): void => {
+      c.localGet(at);
+      c.structGet(b.dynT(), DYN_KIND);
+      c.i32Const(kind);
+      c.i32Eq();
+    };
+    kindIs(CALLEE, DK.UNDEF);
+    kindIs(RECV, DK.BYTES);
+    c.i32And();
+    c.ifVoid();
+    c.localGet(RECV);
+    c.structGet(b.dynT(), DYN_REF);
+    c.refTest(dataViewPayloadT(b));
+    c.i32Eqz();
+    c.ifVoid();
+    b.bytesPayload(c, (x) => x.localGet(RECV));
+    c.structGet(b.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
+    c.ifVoid();
+    c.localGet(RECV);
+    c.localGet(ARGS);
+    c.localGet(WHAT);
+    c.call(bytesInvoke(b, d, method));
+    c.return_();
+    c.end();
+    c.end();
+    c.end();
+    c.localGet(CALLEE);
+    c.localGet(ARGS);
+    c.localGet(WHAT);
+    c.call(b.callFn());
+    b.mb.setBody(idx, [], c.bytes());
   });
 }
