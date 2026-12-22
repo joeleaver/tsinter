@@ -111,9 +111,10 @@ export const dynPropIcPart = {
    * `dynInvoke`), the receiver box in local `recv`: the lookup, then the
    * arguments into locals, then the member's direct entry, or an argument
    * vector and invokeFound (asking for a view of the result when
-   * `viewResult`). Leaves the call's answer (the caller owns the
-   * pending check). */
-  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true): void {
+   * `viewResult`). `onString`, when given, emits the answer for a string
+   * receiver instead, from the argument locals. Leaves the call's answer
+   * (the caller owns the pending check). */
+  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true, onString?: (args: readonly number[]) => void): void {
     const code = this.fn.code;
     const dynRef = this.dyn.dynRef();
     const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX);
@@ -123,6 +124,15 @@ export const dynPropIcPart = {
       const a = this.acquireScratch(dynRef);
       code.localSet(a);
       locals.push(a);
+    }
+    if (onString !== undefined) {
+      code.localGet(recv);
+      code.structGet(this.dyn.dynT(), DYN_KIND);
+      code.i32Const(DK.STR);
+      code.i32Eq();
+      code.ifResult(dynRef);
+      onString(locals);
+      code.else_();
     }
     this.emitAskingView(code, viewResult, member, () => this.callIc().emitCall(code, {
       recv,
@@ -146,6 +156,7 @@ export const dynPropIcPart = {
         this.releaseScratch(this.dyn.arrRef(), vec);
       },
     }));
+    if (onString !== undefined) code.end();
     for (let i = locals.length - 1; i >= 0; i--) this.releaseScratch(dynRef, locals[i]!);
     this.releaseScratch(dynRef, member);
   },
