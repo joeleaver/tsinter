@@ -29,7 +29,8 @@ export function localTestRefusal(path = markPath()) {
   return `tsinter tests do not run on this machine (${path} exists).${advice === "" ? "" : `\n${advice}`}`;
 }
 
-export default function setup() {
-  const refusal = localTestRefusal();
+/** vitest passes its project; the tests pass their own mark. */
+export default function setup(_project, path = markPath()) {
+  const refusal = localTestRefusal(path);
   if (refusal !== null) throw new Error(refusal);
 }

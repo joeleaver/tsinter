@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import config from "../../vitest.config.js";
-import { localTestRefusal, markPath } from "./local-guard.mjs";
+import setup, { localTestRefusal, markPath } from "./local-guard.mjs";
 
 let home: string;
 beforeEach(() => {
@@ -34,6 +34,12 @@ test("a marked machine refuses, with the file's advice", () => {
 test("an empty mark still refuses", () => {
   const path = mark("");
   expect(localTestRefusal(path)).toBe(`tsinter tests do not run on this machine (${path} exists).`);
+});
+
+test("the setup stops the run on a marked machine only", () => {
+  expect(() => setup(undefined, markPath(home))).not.toThrow();
+  const path = mark("Use the other host.");
+  expect(() => setup(undefined, path)).toThrow("tsinter tests do not run on this machine");
 });
 
 test("the guard is the first global setup", () => {
