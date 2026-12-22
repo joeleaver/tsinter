@@ -24,6 +24,7 @@ import {
   typeEquals,
   typeKey,
 } from "../../../ir/nodes.js";
+import { heldArm } from "./held-options.js";
 import { BYTES } from "./shared.js";
 
 /* ── option callbacks (the leading-`this` closures) ─────────────────── */
@@ -171,13 +172,16 @@ export function errorOrNull(L: Lowerer): IrType {
  * DIVERGENCE (SEMANTICS.md): Node binds `this` to the stream when it
  * calls option callbacks; a value adapted through the dyn boundary is
  * called with `this` undefined (the dyn call ABI carries no receiver) —
- * reference the stream through a lexical binding instead. */
+ * reference the stream through a lexical binding instead. `held`: the value
+ * the program holds where evaluating `node` here would be a second time (an
+ * options literal followed through a `const`). */
 export function lowerStreamCallbackValue(
   L: Lowerer,
   ctorName: string,
   which: string,
   node: ts.Expression,
   fullLen: number,
+  held: (again: IrExpr) => IrExpr = (again) => again,
 ): IrExpr {
   const loc = locOf(node);
   const getRecord = (id: string) => L.shapes.get(id);
@@ -189,12 +193,18 @@ export function lowerStreamCallbackValue(
   } catch {
     t = null;
   }
+  const lowered = (): IrExpr => {
+    const again = L.lowerExpr(node);
+    const e = held(again);
+    // An optional member holds the function the literal gave it.
+    return e.type.kind === "union" ? heldArm(L, e, again.type) ?? L.coerceInto(node, e, again.type) : e;
+  };
   let cbDyn: IrExpr;
   if (t?.kind === "dyn" || (L.sharedDynamic && t?.kind === "jsval")) {
-    const v = asDynOperand(L.lowerExpr(node));
+    const v = asDynOperand(lowered());
     cbDyn = v.type.kind === "dyn" ? v : { kind: "dynFrom", value: v, type: DYN, loc };
   } else if (t?.kind === "func") {
-    const cb0 = L.lowerExpr(node);
+    const cb0 = lowered();
     // One world (U1b): a function the checker types but the lowering
     // already holds as a dynamic value (a JS wrapper's boxed closure).
     const cb = L.sharedDynamic ? asDynOperand(cb0) : cb0;

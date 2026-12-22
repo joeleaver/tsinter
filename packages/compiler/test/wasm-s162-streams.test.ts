@@ -26,7 +26,7 @@ import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 type Lane = "wasm" | "wasm-native";
-interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[] }
+interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[]; fence?: Row["fence"] }
 interface Stop extends Case { what: string; lit: string; line: number; stdout: string }
 
 const NATIVE: readonly Lane[] = ["wasm-native"];
@@ -84,6 +84,19 @@ const o = { highWaterMark: log('once', 4), defaultEncoding: 'nope', read() {} };
   { id: "toWeb", entry: "main.cjs", src: `${JS}const r = new Readable({ read() {} });
 try { Readable.toWeb(r, { highWaterMark: log('h', 3), type: ${typed("nope", "log('t', 'nope')")} }); } catch (e) { console.log(e.message); }
 try { Readable.toWeb(r, { type: 'zip', highWaterMark: log('h', 3) }); } catch (e) { console.log(e.message); }` },
+  // GH #851's review: the call throws whatever its other operands are, so one with no lowering stops nothing
+  { id: "toWeb-unlowerable", entry: "main.cjs", src: `${JS}const r = new Readable({ read() {} });
+try { Readable.toWeb(r, { strategy: new globalThis.ByteLengthQueuingStrategy({ highWaterMark: 1 }), highWaterMark: log('h', 3), type: 'nope' }); } catch (e) { console.log(e.message); }
+try { Readable.toWeb(r, { type: 'zip', strategy: new Proxy({}, {}) }); } catch (e) { console.log(e.message); }` },
+  { id: "push-unlowerable", entry: "main.cjs", src: `${JS}const r = new Readable({ read() {} }); r.on('data', (c) => console.log(c.toString()));
+try { r.push(String(new Proxy({}, {})), 'nope'); } catch (e) { console.log(e.message); }
+r.push(Buffer.from('a'), /** @type {'utf8'} */ (new Proxy({ e: 'utf8' }, {}).e));` },
+  // a chunk of either kind: the encoding counts only where the run finds a string
+  { id: "push-union", src: `${PRE}const put = (r: Readable, c: string | Buffer | null, e: 'utf8'): boolean => r.push(c, e); const r = show(new Readable({ read() {} }));
+put(r, Buffer.from('b'), as<'utf8'>('hex')); put(r, 'x', as<'utf8'>('UTF-8')); put(r, null, as<'utf8'>('nope'));` },
+  // a rejected defaultEncoding throws before the stale encoding beside it is looked at
+  { id: "rejected-first", entry: "main.cjs", src: `${JS}
+try { new Readable({ read() {}, defaultEncoding: 'bad', encoding: ${typed("utf8", "log('e', 'hex')")} }); } catch (e) { console.log(e.message); }` },
   { id: "net-bytes", entry: "main.cjs", lanes: NATIVE, src: net(`c.write(Buffer.from('hi'), ${typed("utf8", "log('e', 'hex')")});`) },
   { id: "net-empty", entry: "main.cjs", lanes: NATIVE, src: net("c.write('hi', '');") },
   { id: "net-rejected", entry: "main.cjs", lanes: NATIVE, src: net(`const f = () => { console.log('f'); return 'q'; };
@@ -102,6 +115,24 @@ new Transform({ highWaterMark: log('t', 5), transform(c, _e, cb) { cb(null, c); 
   { id: "binding", src: `${PRE}const o = { highWaterMark: log('o', 5), autoDestroy: log('a', true), read() {} }; class R extends Readable { constructor() { super(o); } }
 new Readable(o); console.log(new R().readableHighWaterMark); let hw = 3; const p = { highWaterMark: hw, defaultEncoding: as<'hex'>('HEX'), read() {} }; hw = 9;
 const r = new Readable(p); console.log(r.readableHighWaterMark); show(r).push('6869');` },
+  // GH #851's review: at whatever type the binding holds them. A JavaScript object is dynamic
+  { id: "binding-js-encoding", entry: "main.cjs", src: `${JS}const p = { defaultEncoding: ${typed("utf8", "log('e', 'utf8')")}, highWaterMark: 3 }; console.log(new Readable(p).readableHighWaterMark);
+const q = { defaultEncoding: ${typed("utf8", "log('u', undefined)")}, read() {} }; const r = new Readable(q); r.on('data', (c) => console.log(c.toString())); r.push('q');` },
+  { id: "binding-js", entry: "main.cjs", src: `${JS}const o = { highWaterMark: log('h', 5), emitClose: log('c', false), read() {} }; const r = new Readable(o); console.log(r.readableHighWaterMark);
+r.on('close', () => console.log('close')); r.destroy(); const p = { highWaterMark: log('p', 6), read: () => {} }; class R extends Readable { constructor() { super(p); } } console.log(new R().readableHighWaterMark);` },
+  // a function declaration or class cannot read a JavaScript object with a shorthand method off its module binding (an arrow can): a stop, never a second evaluation (GH #840)
+  { id: "binding-js-unread", entry: "main.cjs", fence: { text: /an options binding whose 'highWaterMark' cannot be read off it.*\[SC2020 at .*main\.cjs:2\]/, stdout: "h\n5\n" },
+    src: `${JS}const o = { highWaterMark: log('h', 5), read() {} }; const mk = () => new Readable(o); console.log(mk().readableHighWaterMark);
+function un() { return new Readable(o); } un(); console.log('ran');` },
+  { id: "binding-any", src: `${PRE}const f = (v: any): any => log('f', v); const base = new Readable().readableHighWaterMark; const o = { highWaterMark: f(5), read() {} }; console.log(new Readable(o).readableHighWaterMark);
+const cfg = JSON.parse('{"h":5}'); const p = { highWaterMark: cfg.h, read() {} }; cfg.h = 9; console.log(new Readable(p).readableHighWaterMark); const n = { highWaterMark: f(null), read() {} }; console.log(new Readable(n).readableHighWaterMark === base);
+for (const v of [false, 0, undefined]) { const q = { emitClose: f(v), read() {} }; const r = new Readable(q); r.on('close', () => console.log('close', v)); r.destroy(); }` },
+  { id: "binding-optional", src: `${PRE}const f = <T>(v?: T): T | undefined => log('f', v); const base = new Readable().readableHighWaterMark; const o = { highWaterMark: f(5), emitClose: f(false), read() {} }; const r = new Readable(o);
+console.log(r.readableHighWaterMark); r.on('close', () => console.log('no')); r.destroy(); const p = { highWaterMark: f<number>(), emitClose: f<boolean>(), read() {} }; const s = new Readable(p); console.log(s.readableHighWaterMark === base);
+s.on('close', () => console.log('close')); s.destroy(); const q: { [k: string]: unknown } = { highWaterMark: log('i', 4), read() {} }; console.log(new Readable(q).readableHighWaterMark);` },
+  { id: "binding-callback", src: `${PRE}let rd = (): void => { console.log('rd1'); }; const o = { read: rd }; rd = () => { console.log('rd2'); }; new Readable(o).on('data', () => {});
+const mk = (s: string) => { console.log('mk', s); return (c: Buffer, _e: string, cb: () => void): void => { console.log(s, c.toString()); cb(); }; }; const p = { write: mk('w') }; new Writable(p).write('a');
+class W extends Writable { constructor() { super(p); } } new W().write('b'); const go = (read: () => void): void => { const q: { read?: () => void } = { read: log('q', read) }; new Readable(q).on('data', () => {}); }; go(() => console.log('rd3'));` },
 ];
 
 const enc = (site: string): string => `the encoding of ${site}`;
@@ -118,6 +149,8 @@ const STOPS: Stop[] = [
     src: `${PRE}try { sink().setDefaultEncoding(as<'utf8'>('')); } catch (e) { console.log((e as Error).message); }` },
   { id: "push", what: enc("readable.push"), lit: "hex", line: 7, stdout: "r\ns\nenc latin1\n",
     src: `${PRE}log('r', show(new Readable({ read() {} }))).push(log('s', '6869'), as<'hex'>('latin1'));` },
+  { id: "push-union", what: enc("readable.push"), lit: "utf8", line: 8, stdout: "enc hex\nenc hex\n",
+    src: `${PRE}const put = (r: Readable, c: string | Buffer, e: 'utf8'): boolean =>\n  r.push(c, e); const r = show(new Readable({ read() {} })); put(r, Buffer.from('b'), as<'utf8'>('hex')); put(r, '6869', as<'utf8'>('hex'));` },
   { id: "unshift", what: enc("readable.unshift"), lit: "utf8", line: 7, stdout: "r\ns\nenc hex\n",
     src: `${PRE}log('r', show(new Readable({ read() {} }))).unshift(log('s', '6869'), as<'utf8'>('hex'));` },
   { id: "push-rejected", entry: "main.cjs", what: enc("readable.push"), lit: "nope", line: 2, stdout: "e\n",
@@ -181,7 +214,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     describe(`S162 stream encodings (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
       const row = (kind: string, r: Case | Stop): void => {
         if (r.lanes && !r.lanes.includes(backend)) return;
-        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...(overlay && { narrowingOverlay: true }) };
+        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...("fence" in r && { fence: r.fence }), ...(overlay && { narrowingOverlay: true }) };
         const full: Row = "what" in r ? { ...base, fence: { text: stop(r), stdout: r.stdout } } : base;
         test(`${kind}: ${r.id}`, () => check(full, backend), 120_000);
       };

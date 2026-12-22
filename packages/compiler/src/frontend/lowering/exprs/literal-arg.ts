@@ -11,8 +11,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { BOOL, DYN, NULL_T, STRING, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
-import { constantValueOf, constDecl, elseStop, keyIs, keyText, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
+import { BOOL, DYN, NULL_T, STRING, UNDEFINED_T, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { constantValueOf, constDecl, elseStop, keyIs, keyText, keyValue, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
 import { readableLater } from "./operand-hold.js";
 import { droppableStatic } from "./operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
@@ -68,8 +68,8 @@ export interface ArgGuard {
   bind: IrStmt[];
   value: IrExpr;
   check: IrStmt[];
-  /** `value` is a string slot that may hold undefined (S119: `e!` over
-   * an optional parameter). */
+  /** `value` may be undefined: a string slot's (S119: `e!` over an
+   * optional parameter), or a held option's own (holdsUndefined). */
   mayBeUndefined: boolean;
 }
 
@@ -97,10 +97,10 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
   } else {
     const c = constantValueOf(L, node);
     if (c !== null && (accepted as readonly (string | number)[]).includes(c)) return null;
-    raw = read ? read() : loose ? orDefault(L.lowerExpr(unasserted(L, node, LOOSE_STRING)), String(first)) : lowerKeyValue(L, node);
+    raw = read ? keyValue(L, read(), node) : loose ? orDefault(L.lowerExpr(unasserted(L, node, LOOSE_STRING)), String(first)) : lowerKeyValue(L, node);
   }
   const { bind, value: held } = heldValue(L, raw, loc);
-  const mayBeUndefined = held.type.kind === "string" && mayHoldSlotUndef(raw);
+  const mayBeUndefined = mayHoldUndefined(L, raw);
   let value = held;
   const absent = loose && typeof first === "string" ? absentTests(L, held, loc) : [];
   if (loose && typeof first === "string" && value.type.kind !== "string" && value.type.kind !== "f64") {
@@ -129,7 +129,22 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
  * FoldedGuardRules'. */
 export function evaluatedArg(L: Lowerer, node: ts.Expression, read?: () => IrExpr): Omit<ArgGuard, "check"> {
   const raw = read ? read() : lowerKeyValue(L, node);
-  return { ...heldValue(L, raw, locOf(node)), mayBeUndefined: raw.type.kind === "string" && mayHoldSlotUndef(raw) };
+  return { ...heldValue(L, raw, locOf(node)), mayBeUndefined: mayHoldUndefined(L, raw) };
+}
+
+/** May the argument's value be undefined: a string slot (S119), a dynamic
+ * value, or a union with that arm? */
+function mayHoldUndefined(L: Lowerer, e: IrExpr): boolean {
+  if (e.type.kind === "string") return mayHoldSlotUndef(e);
+  return e.type.kind === "dyn" || (e.type.kind === "union" && L.armTag(e.type.unionId, UNDEFINED_T) >= 0);
+}
+
+/** Does `value`, an ArgGuard's that may be undefined, hold it? */
+export function holdsUndefined(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr {
+  if (value.type.kind === "dyn") return { kind: "dynTest", test: "undefined", value, type: BOOL, loc };
+  if (value.type.kind !== "union") return isUndefExpr(value, false, loc);
+  const { unionId } = value.type;
+  return { kind: "unionIsTag", unionId, tag: L.armTag(unionId, UNDEFINED_T), negated: false, value, type: BOOL, loc };
 }
 
 /** The kinds a loose guard reads itself, without an assertion's check: a
@@ -232,7 +247,7 @@ export function foldedArgGuard(L: Lowerer, node: ts.Expression, literal: string,
   );
   const matches: IrExpr = trimmed ? { kind: "logical", op: "&&", left: named, right: trimmed.onlyAscii, type: BOOL, loc } : named;
   const cond: IrExpr = rules.undefinedOk && mayBeUndefined
-    ? { kind: "logical", op: "||", left: isUndefExpr(value, false, loc), right: matches, type: BOOL, loc }
+    ? { kind: "logical", op: "||", left: holdsUndefined(L, value, loc), right: matches, type: BOOL, loc }
     : matches;
   const stop = elseStop(L, cond, `${what} whose value is not '${literal}'`, loc, ARG_S162);
   check.push({ kind: "exprStmt", expr: stop, loc });

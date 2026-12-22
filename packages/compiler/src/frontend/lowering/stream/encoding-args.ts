@@ -31,20 +31,51 @@ export function utf8ArgGuard(L: Lowerer, what: string, node: ts.Expression, lite
 }
 
 /** An argument Node evaluates and never looks at: no check, and nothing at
- * all where evaluating it has no effect. */
+ * all where evaluating it has no effect or no lowering. */
 function evaluatedOnly(L: Lowerer, node: ts.Expression, literal: string): ArgGuard | null {
   if (constantValueOf(L, node) === literal) return null;
   const probed = probeLower(L, node);
-  if (probed !== null && droppableStatic(probed)) return null;
+  if (probed === null || droppableStatic(probed)) return null;
   return { ...evaluatedArg(L, node), check: [] };
 }
 
+/** Does `e` read one of Node's own globals off the global object's dynamic
+ * value (`new globalThis.ByteLengthQueuingStrategy()`)? Such a read lowers
+ * but always stops by name (objmodel/builtin-box.ts): it has no lowering in
+ * effect. A name the program put there, and `console`, read as they are. */
+function readsNodeGlobal(e: IrExpr): boolean {
+  let found = false;
+  const scan = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    const r = v as IrExpr;
+    if (r.kind === "dynKeyGet" && r.key.kind === "strLit" && r.key.value !== "console" && globalNames(r.value).includes(r.key.value)) found = true;
+    else Object.values(v).forEach(scan);
+  };
+  scan(e);
+  return found;
+}
+
+/** Node's global names where `e` is the global object's dynamic value. */
+function globalNames(e: IrExpr): readonly string[] {
+  if (e.kind === "dynFromJsval" || e.kind === "jsMarshal") return globalNames(e.value);
+  if (e.kind !== "libCall" || e.fn !== "om.builtinValue") return [];
+  const [name, globals] = e.args;
+  return name?.kind === "strLit" && name.value === "globalThis" && globals?.kind === "strLit" ? globals.value.split("\n") : [];
+}
+
 /** A call Node always rejects for its argument `node`, typed `literal`:
- * `operands` evaluated, then the argument, then `after`, then the check that
- * the argument holds that very text, then `thrown`. */
-export function rejectedCall(L: Lowerer, what: string, node: ts.Expression, literal: string, operands: readonly IrExpr[],
-  thrown: IrExpr, loc: SrcLoc, after: readonly IrExpr[] = []): IrExpr {
+ * the operands `before` it evaluated, then the argument, then those `after`
+ * it, then the check that the argument holds that very text, then `thrown`.
+ * No operand reaches a call, so one with no lowering is left out and the
+ * rest of the program still runs. */
+export function rejectedCall(L: Lowerer, what: string, node: ts.Expression, literal: string, before: readonly ts.Expression[],
+  thrown: IrExpr, loc: SrcLoc, after: readonly ts.Expression[] = []): IrExpr {
+  const lowered = (nodes: readonly ts.Expression[]): IrExpr[] => nodes.flatMap((n) => {
+    const e = probeLower(L, n);
+    return e === null || readsNodeGlobal(e) ? [] : [e];
+  });
+  const operands = lowered(before);
   const guard = argGuard(L, node, [literal], what);
-  const stmts: IrStmt[] = [...evaluatedAround(L, operands, guard?.bind ?? [], after, loc).stmts, ...(guard?.check ?? [])];
+  const stmts: IrStmt[] = [...evaluatedAround(L, operands, guard?.bind ?? [], lowered(after), loc).stmts, ...(guard?.check ?? [])];
   return stmts.length === 0 ? thrown : { kind: "seqExpr", stmts, result: thrown, type: thrown.type, loc };
 }

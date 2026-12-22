@@ -10,11 +10,10 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { argGuard, foldedArgGuard, type ArgGuard } from "../exprs/literal-arg.js";
-import { readableLater } from "../exprs/operand-hold.js";
-import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
+import { heldNumber, heldOption, heldSwitch } from "./held-options.js";
 import { OptionOrder } from "./option-order.js";
 import { streamCtorShape, strLit, boolLit, f64Lit } from "./shared.js";
 
@@ -112,8 +111,9 @@ function propMutatedSymbols(L: Lowerer): Set<ts.Symbol> {
  * followed symbol is checked against the program's property mutations
  * (propMutatedSymbols). Returns the argument unchanged when the chain
  * breaks; `undefined`/null arguments answer null (Node's `if (options)`
- * guard — all defaults). */
-function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined): ts.Expression | null | undefined {
+ * guard — all defaults). `holders` collects the bindings followed, the
+ * argument's own first. */
+function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined, holders: ts.Expression[] = []): ts.Expression | null | undefined {
   let node: ts.Expression | undefined = arg;
   for (let hops = 0; node !== undefined && hops < 16; hops++) {
     if (ts.isObjectLiteralExpression(node)) return node;
@@ -134,6 +134,7 @@ function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined): ts.Expres
     if (!sym || !decl || !ts.isVariableDeclaration(decl) || decl.initializer === undefined) return node;
     if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return node;
     if (propMutatedSymbols(L).has(sym)) return node;
+    holders.push(node);
     node = decl.initializer;
   }
   return node;
@@ -190,7 +191,11 @@ function parseStreamOptions(
     order: new OptionOrder(),
     viaBinding: false,
   };
-  const followed = followOptionsArg(L, arg);
+  // The bindings the options were followed through: their initializers
+  // already ran, so an option is read off them, never evaluated again.
+  const holders: ts.Expression[] = [];
+  const followed = followOptionsArg(L, arg, holders);
+  out.viaBinding = holders.length > 0;
   const optsLit = followed === null ? undefined : followed;
   if (optsLit !== undefined && !ts.isObjectLiteralExpression(optsLit)) {
     L.noLowering(
@@ -202,13 +207,22 @@ function parseStreamOptions(
   const tuples = cbTuples(L);
   const present = new Map<string, IrExpr>();
   const seen = (e: IrExpr): IrExpr => out.order.value(e);
-  // Where the options were followed through a `const`, its initializer
-  // already ran: a member is read off the binding, never evaluated again.
-  out.viaBinding = optsLit !== undefined && arg !== undefined && skipParens(arg) !== optsLit;
-  const scalar = (name: string, value: ts.Expression, type: IrType): IrExpr => {
-    const e = L.lowerExprExpecting(value, type);
-    return seen(out.viaBinding && !readableLater(L, e) ? heldMember(L, arg!, name, type, locOf(value)) ?? e : e);
+  /** The option's value, `again` where it is evaluated here. */
+  const held = (name: string, value: ts.Expression, again: IrExpr): IrExpr =>
+    (out.viaBinding ? heldOption(L, holders, name, value, again) : again);
+  const number = (name: string, value: ts.Expression): IrExpr => {
+    const again = L.lowerExprExpecting(value, F64);
+    const e = held(name, value, again);
+    return seen(e === again ? e : heldNumber(L, e, value));
   };
+  const toggle = (name: string, value: ts.Expression): IrExpr => {
+    const again = L.lowerExprExpecting(value, BOOL);
+    const e = held(name, value, again);
+    return seen(e === again ? e : heldSwitch(L, e));
+  };
+  /** How an encoding's guard reads a held value (FoldedGuardRules). */
+  const readHeld = (name: string, value: ts.Expression): (() => IrExpr) | undefined =>
+    (out.viaBinding ? () => held(name, value, L.lowerExpr(value)) : undefined);
   for (const prop of optsLit?.properties ?? []) {
     const propName = ts.isSpreadAssignment(prop) ? undefined : prop.name;
     const name =
@@ -246,7 +260,7 @@ function parseStreamOptions(
             "write the callback inline (method shorthand or an inline function/arrow), or pass a function value",
           );
         }
-        present.set(name, seen(lowerStreamCallbackValue(L, ctorName, name, valueNode, tuples[name]!.length)));
+        present.set(name, seen(lowerStreamCallbackValue(L, ctorName, name, valueNode, tuples[name]!.length, (again) => held(name, valueNode, again))));
         continue;
       }
       const full = tuples[name]!.map((t) => (t === "fn" ? null : t));
@@ -275,25 +289,25 @@ function parseStreamOptions(
     const value = prop.initializer;
     switch (name) {
       case "highWaterMark": {
-        const v = scalar(name, value, F64);
+        const v = number(name, value);
         out.hwmR = v;
         out.hwmW = v;
         break;
       }
       case "readableHighWaterMark":
-        out.hwmR = scalar(name, value, F64);
+        out.hwmR = number(name, value);
         break;
       case "writableHighWaterMark":
-        out.hwmW = scalar(name, value, F64);
+        out.hwmW = number(name, value);
         break;
       case "autoDestroy":
-        out.autoDestroy = scalar(name, value, BOOL);
+        out.autoDestroy = toggle(name, value);
         break;
       case "emitClose":
-        out.emitClose = scalar(name, value, BOOL);
+        out.emitClose = toggle(name, value);
         break;
       case "allowHalfOpen":
-        out.allowHalfOpen = scalar(name, value, BOOL);
+        out.allowHalfOpen = toggle(name, value);
         break;
       case "objectMode":
       case "readableObjectMode":
@@ -322,7 +336,7 @@ function parseStreamOptions(
         if (ctorName === "Writable") L.noLowering(`the Writable option 'encoding'`, prop);
         const t = L.typeOf(value);
         const what = `the ${ctorName} option 'encoding'`;
-        const read = out.viaBinding ? () => memberOfBinding(L, arg!, name, value) : undefined;
+        const read = readHeld(name, value);
         out.encoding = null;
         out.checks.encoding = { guard: null, unknown: null };
         if (t.isStringLiteralType() && t.value === "") {
@@ -347,7 +361,7 @@ function parseStreamOptions(
         // classes. undefined is utf8.
         const t = L.typeOf(value);
         const what = `the ${ctorName} option 'defaultEncoding'`;
-        const read = out.viaBinding ? () => memberOfBinding(L, arg!, name, value) : undefined;
+        const read = readHeld(name, value);
         const canonical = t.isStringLiteralType() ? knownBufEncoding(t.value) : undefined;
         out.pushEncoding = null;
         out.checks.defaultEncoding = { guard: null, unknown: null };
@@ -420,29 +434,6 @@ function parseStreamOptions(
     }
   }
   return out;
-}
-
-const skipParens = (e: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(e) ? skipParens(e.expression) : e);
-
-/** The member `name` of the options binding `arg` (a `const`-initialized
- * record), read at run time. A binding that is no record here gives the
- * initializer `value` itself where nothing can have changed it. */
-function memberOfBinding(L: Lowerer, arg: ts.Expression, name: string, value: ts.Expression): IrExpr {
-  const member = heldMember(L, arg, name, null, locOf(value));
-  if (member !== null) return member;
-  const again = L.lowerExpr(value);
-  if (readableLater(L, again)) return again;
-  L.noLowering(`an options binding whose '${name}' the program text does not prove`, value, "write the option in the options literal at the construction");
-}
-
-/** The member `name` of the options binding `arg`, or null where the
- * binding is no record or (with `type`) the member is of another type. */
-function heldMember(L: Lowerer, arg: ts.Expression, name: string, type: IrType | null, loc: SrcLoc): IrExpr | null {
-  const obj = probeLower(L, arg);
-  if (obj?.type.kind !== "record") return null;
-  const field = L.shapes.get(obj.type.shapeId)?.fields.find((f) => f.name === name);
-  if (field === undefined || (type !== null && !typeEquals(field.type, type))) return null;
-  return { kind: "recordGet", obj, shapeId: obj.type.shapeId, field: name, type: field.type, loc };
 }
 
 /** A stream construction's operands, and what surrounds it. */

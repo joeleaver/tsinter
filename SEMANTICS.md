@@ -15474,13 +15474,23 @@ really differs from the literal and the tier cannot give Node's answer:
    write, end and `socket.write` (push decodes by the `defaultEncoding`
    option then, whatever the type names), and undefined runs as utf8 for
    the option. Beside a Buffer, push and unshift never look at the
-   encoding, so any value runs; write, end and `socket.write` run with any
+   encoding, so any value runs (a chunk typed `string | Buffer` is told
+   apart at run time); write, end and `socket.write` run with any
    encoding Node knows and stop on `'buffer'`, which Node takes, and on a
    name it rejects, where Node throws. A name Node rejects whose type
    says so (`push(s, 'nope')`, `defaultEncoding: ''`) throws Node's error
    while the program holds that text and stops otherwise. The checks come
    after every argument, or every option of the constructor, was
-   evaluated, `defaultEncoding`'s before `encoding`'s.
+   evaluated, `defaultEncoding`'s before `encoding`'s. Options followed
+   through a `const` are read off it at the type it holds them, each
+   converted as Node reads it, and never evaluated again (GH #840):
+   encodings, numbers, booleans and callback values. Where the binding
+   cannot be read at the construction (a JavaScript module `const` whose
+   object has a shorthand method, used in a function declaration or a
+   class), an option its literal does not settle stops by name. A call Node always
+   rejects (an unknown encoding at push or `socket.write`, toWeb's `type`)
+   leaves out an operand this tier has no lowering for and throws Node's
+   error.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15533,8 +15543,10 @@ proven names compiling to the literal's bytes),
 `packages/compiler/test/wasm-s162-streams.test.ts` (stream encodings at
 push, unshift, write, end, setDefaultEncoding, `defaultEncoding` and
 `socket.write`, and toWeb's `type`: each stop with its evaluation order,
-the values that run, constructor options evaluated once in source order,
-operands a later one reassigns, proven encodings without a check), and
+the values that run, constructor options evaluated once in source order
+and read off the `const` that holds them at every type, rejected calls
+beside an operand with no lowering,
+operands a later one reassigns, proven encodings without a check),
 `packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
 other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for
 `"wx"` and `let`s holding their literal matching Node, each operand

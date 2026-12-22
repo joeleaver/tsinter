@@ -125,8 +125,8 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     const receiver = L.lowerExpr(access.expression);
     /** The runtime entry over the receiver and the chunk, the encoding
      * evaluated and checked between them and the call. */
-    const pushed = (fn: IrLibFn, chunk: IrExpr | null, type: IrType): IrExpr =>
-      guardedOperands(L, enc, chunk === null ? [receiver] : [receiver, chunk], [],
+    const pushed = (fn: IrLibFn, chunk: IrExpr | null, type: IrType, guard = enc): IrExpr =>
+      guardedOperands(L, guard, chunk === null ? [receiver] : [receiver, chunk], [],
         (operands) => ({ kind: "libCall", fn, args: operands, type, loc }), loc);
     if (kind === "null") return pushed("readable.pushNull", null, BOOL);
     if (kind === "dyn") return pushed("readable.pushDyn", L.lowerExprExpecting(args[0]!, DYN), BOOL);
@@ -134,10 +134,21 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
       // The lowered value may have collapsed to one arm (checker
       // narrowing) — re-dispatch on its IR type.
       const chunk = L.lowerExpr(args[0]!);
-      if (chunk.type.kind === "union") return pushed("readable.pushU", chunk, BOOL);
-      if (chunk.type.kind === "bytes") return pushed("readable.push", chunk, BOOL);
+      if (chunk.type.kind === "union") {
+        // The encoding is checked where the chunk holds a string, and never
+        // looked at beside bytes or null.
+        const { unionId } = chunk.type;
+        return guardedOperands(L, enc, [receiver, chunk], [], (operands, _after, checked) => {
+          const push: IrExpr = { kind: "libCall", fn: "readable.pushU", args: operands, type: BOOL, loc };
+          if (enc === null) return push;
+          const isText: IrExpr = { kind: "unionIsTag", unionId, tag: L.armTag(unionId, STRING), negated: false, value: operands[1]!, type: BOOL, loc };
+          return { kind: "ternary", cond: isText, then: checked(push), else_: push, type: BOOL, loc };
+        }, loc, true);
+      }
+      const unread = enc && { ...enc, check: [] };
+      if (chunk.type.kind === "bytes") return pushed("readable.push", chunk, BOOL, unread);
       if (chunk.type.kind === "string") return pushed("readable.pushStr", chunk, BOOL);
-      return pushed("readable.pushNull", null, BOOL);
+      return pushed("readable.pushNull", null, BOOL, unread);
     }
     const chunk = kind === "bytes" ? L.lowerExprExpecting(args[0]!, BYTES) : L.lowerExprExpecting(args[0]!, STRING);
     const fn = member === "push"
@@ -392,15 +403,15 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
 function pushWithEncoding(L: Lowerer, recv: ts.Expression, chunkNode: ts.Expression, encNode: ts.Expression, literal: string,
   loc: SrcLoc): IrExpr {
   const what = "the encoding of readable.push";
-  const operands = [L.lowerExpr(recv), L.lowerExprExpecting(chunkNode, STRING)];
   const byDefault = (args: IrExpr[]): IrExpr => ({ kind: "libCall", fn: "readable.pushStr", args, type: BOOL, loc });
-  if (literal === "") {
-    return guardedOperands(L, foldedArgGuard(L, encNode, "", [], what, { undefinedOk: true }), operands, [], byDefault, loc);
-  }
   const canonical = knownBufEncoding(literal);
-  if (canonical === undefined) {
-    return rejectedCall(L, what, encNode, literal, operands,
+  if (literal !== "" && canonical === undefined) {
+    return rejectedCall(L, what, encNode, literal, [recv, chunkNode],
       nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${literal}`, BOOL, loc), loc);
+  }
+  const operands = [L.lowerExpr(recv), L.lowerExprExpecting(chunkNode, STRING)];
+  if (canonical === undefined) {
+    return guardedOperands(L, foldedArgGuard(L, encNode, "", [], what, { undefinedOk: true }), operands, [], byDefault, loc);
   }
   const guard = foldedArgGuard(L, encNode, literal, encodingSpellings(canonical), what);
   return guardedOperands(L, guard, operands, [], (args, _after, checked) => {
