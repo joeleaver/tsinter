@@ -24,17 +24,16 @@ export const jbDynEntryPart = {
    * read-before-any-recursion, the same discipline `pos`/`src` already
    * lean on for the parser side). `jbToJsonKey` is the property name /
    * array index (as a string) / `""` at the root — SerializeJSONProperty's
-   * own `key` argument to a found `toJSON`. `jbSkipToJson` is 1 for
-   * EXACTLY one call shape: re-entering `putDyn` on a toJSON CALL's own
-   * RESULT — the spec runs SerializeJSONProperty's toJSON step ONCE per
-   * property (oracle-measured: `{toJSON:()=>({toJSON:()=>99})}`
+   * own `key` argument to a found `toJSON`. `jbSkipToJson` is 1 where
+   * the value's toJSON has already run: a toJSON CALL's own RESULT, and
+   * an object member (to-json.ts emitToJsonMember). The spec runs
+   * SerializeJSONProperty's toJSON step ONCE per property (oracle-measured: `{toJSON:()=>({toJSON:()=>99})}`
    * stringifies as `{}`, NOT `99` — the result's OWN "toJSON" member is
-   * just a dropped function property, never re-invoked); every OTHER
-   * call (children reached through the normal member/element walk) sets
-   * it 0, since those ARE fresh SerializeJSONProperty invocations.
+   * just a dropped function property, never re-invoked); the root and
+   * array elements set it 0, since putDyn runs their toJSON.
    * PUBLIC: the emitter's own hybrid-record overflow-map walker (a
    * STATIC-record JSON writer whose `dyn`-typed index-signature values
-   * fall through to `putDyn`) sets both directly, the same way it
+   * fall through to `putDyn`) sets the skip flag directly, the same way it
    * already calls other json.ts globals/helpers by index. */
   jbToJsonKey(): number {
     this.jbToJsonKeyG ??= this.mb.addGlobal(this.deps.strRef(), true, (w) => {

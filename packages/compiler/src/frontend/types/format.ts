@@ -185,6 +185,8 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
       return `Promise<${formatIrType(t.inner, shapes, unions, seen)}>`;
     case "generator":
       return `Generator<${formatIrType(t.yieldT, shapes, unions, seen)}, ${formatIrType(t.retT, shapes, unions, seen)}, ${formatIrType(t.nextT, shapes, unions, seen)}>`;
+    case "voidResult":
+      return "void";
     default: {
       const _exhaustive: never = t;
       void _exhaustive;

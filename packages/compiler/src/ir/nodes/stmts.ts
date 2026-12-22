@@ -76,8 +76,9 @@ export type IrStmt =
    * documented divergence), value an f64 coerced per the element kind
    * (ToUint8/ToUint32 modular truncation, double→float rounding). Unlike
    * arraySet there is NO append at i == len: typed arrays are
-   * fixed-length. */
-  | { kind: "bytesSet"; arr: IrExpr; index: IrExpr; value: IrExpr; loc: SrcLoc }
+   * fixed-length. `sure`: the value is an element a sort read from the
+   * array it sorts, so a float store needn't look for an empty slot. */
+  | { kind: "bytesSet"; arr: IrExpr; index: IrExpr; value: IrExpr; sure?: true; loc: SrcLoc }
   /** `for (const x of arr)`: iterates by ascending index, re-reading the
    * length each iteration (JS-exact for arrays). `localId` is a fresh const
    * binding per iteration holding the element (for refcounted elements: an

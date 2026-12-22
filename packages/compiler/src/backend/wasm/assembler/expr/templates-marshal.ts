@@ -181,6 +181,10 @@ export const exprTemplatesMarshalPart = {
        * second walker family. */
       case "jsMarshal": {
         const vt = e.value.type;
+        if (vt.kind === "f64" && this.isSureValue(e.value as WExpr)) {
+          this.dyn.boxSureNum(code, () => this.walkExpr(e.value));
+          return;
+        }
         if (this.undefSlots && (vt.kind === "f64" || vt.kind === "bool" || vt.kind === "string") && mayBeSlotUndef(e.value as WExpr)) {
           // Unit U (SEMANTICS.md S119): the slot's undefined crosses as the
           // island's undefined (dynFrom's helper tests for it).

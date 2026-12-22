@@ -5,7 +5,7 @@ import type { IrExpr, IrLocal, IrRecordShape, IrType } from "../../../ir/nodes.j
 import type { MapInfo } from "../maps.js";
 import { Code } from "../code.js";
 import type { ValType } from "../module.js";
-import type { WFunction } from "../smb/wir.js";
+import type { WExpr, WFunction } from "../smb/wir.js";
 import type { Range } from "../i32.js";
 import { FRAME_SHAPE_PREFIX } from "./consts/layout.js";
 import type { TupleElems } from "./record/fields.js";
@@ -13,6 +13,28 @@ import type { TupleElems } from "./record/fields.js";
 /** A resolution value cast from an `any` into a typed slot (board #234):
  * the checked-dynamic `dynCheck` or the island's `jsExit`. */
 export type TypedDynResolution = Extract<IrExpr, { kind: "dynCheck" | "jsExit" }>;
+
+/** Is `e` a resolution value this tier must offer to adoption first: a
+ * checked cast of a dyn value to a typed slot the walkers can build
+ * (`dynCheck`), or the island's validated exit of an `any` (`jsExit`,
+ * jsval ≡ dyn on this tier) — a `// @dynamic` module's `x: any`. */
+export function isTypedDynResolution(e: WExpr | null): e is TypedDynResolution {
+  if (e === null) return false;
+  const t = e.type;
+  if (e.kind === "jsExit") {
+    if (e.value.type.kind !== "jsval") return false;
+    return (
+      t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "record" ||
+      t.kind === "bytes" || t.kind === "union" || t.kind === "array"
+    );
+  }
+  if (e.kind !== "dynCheck" || e.value.type.kind !== "dyn") return false;
+  return (
+    t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "record" ||
+    t.kind === "array" || t.kind === "union" || t.kind === "func" || t.kind === "bytes" ||
+    (t.kind === "object" && t.className === "%Error")
+  );
+}
 
 /* ── per-function state ────────────────────────────────────────────────── */
 

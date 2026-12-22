@@ -6,7 +6,7 @@ import type { IrExpr } from "../../../../ir/nodes.js";
 import type { WExpr } from "../../smb/wir.js";
 import { pushMissingArg, strAtOptionalOffsetHelper } from "../../typed/optional-args.js";
 import {
-  indexOfValueRequiredHelper, numberOfSlotHelper, readVarRequiredHelper, writeVarRequiredHelper,
+  indexOfValueRequiredHelper, readVarRequiredHelper, writeVarRequiredHelper,
 } from "../../typed/required-args.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
@@ -55,7 +55,7 @@ export const exprBytesPart = {
         }
         if (e.source.type.kind === "array") {
           this.walkExpr(e.source);
-          code.call(this.bytesB.fromArrLit(elem));
+          code.call(this.bytesB.fromArrLit(elem, this.fromMayStoreSlotUndef(elem, e.source)));
           return;
         }
         throw new Error(`emitter bug: bytesNew source of kind ${e.source.type.kind}`);
@@ -77,11 +77,6 @@ export const exprBytesPart = {
         const maybeUndef = (arg: IrExpr): boolean =>
           // (An i32 binding, such as a loop counter, is always a number.)
           this.undefSlots && mayBeSlotUndef(arg as WExpr) && !(arg.kind === "varRef" && this.isI32Binding(arg.localId));
-        /** A number the method converts and stores: undefined is NaN. */
-        const converted = (arg: IrExpr): void => {
-          this.walkExpr(arg);
-          if (maybeUndef(arg)) code.call(numberOfSlotHelper(this.bytesB));
-        };
         switch (e.method) {
           case "length":
             this.walkExpr(e.receiver);
@@ -130,7 +125,7 @@ export const exprBytesPart = {
             this.walkExpr(e.args[0]!);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(0);
-            code.call(this.bytesB.setFromArrayHelper(elem));
+            code.call(this.bytesB.setFromArrayHelper(elem, this.fromMayStoreSlotUndef(elem, e.args[0]!)));
             this.emitPendingCheck();
             return;
           case "toArray":
@@ -155,7 +150,7 @@ export const exprBytesPart = {
             return;
           case "fillElem":
             this.walkExpr(e.receiver);
-            if (elem === "f32" || elem === "f64") converted(e.args[0]!);
+            if (elem === "f32" || elem === "f64") this.walkFloatStored(e.args[0]!);
             else this.walkExpr(e.args[0]!);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(0);
@@ -207,7 +202,7 @@ export const exprBytesPart = {
               this.walkExpr(e.args[1]!); // offset
               code.call(isFloat ? this.bytesB.readNumFloatHelper(kind) : this.bytesB.readNumHelper(kind));
             } else {
-              if (isFloat) converted(e.args[1]!); // value
+              if (isFloat) this.walkFloatStored(e.args[1]!); // value
               else this.walkExpr(e.args[1]!);
               this.walkExpr(e.args[2]!); // offset
               code.call(isFloat ? this.bytesB.writeNumFloatHelper(kind) : this.bytesB.writeNumHelper(kind));
@@ -417,7 +412,7 @@ export const exprBytesPart = {
           case "dvSetFloat64":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!); // offset
-            converted(e.args[1]!); // value
+            this.walkFloatStored(e.args[1]!); // value
             if (e.args[2] !== undefined) this.walkExpr(e.args[2]);
             else code.i32Const(0);
             code.call(this.bytesB.dvSetFloatHelper(e.method));

@@ -24,8 +24,15 @@ export type IrExprCall =
    * function lowers to a zero-capture closure — backends must intern that
    * case so `f === f` is true (JS function identity).
    * A closure over a compiler adapter (the target's `adapterOf`) has the
-   * identity of the function it wraps. */
-  | { kind: "closure"; fnName: string; captures: string[]; type: IrType; loc: SrcLoc }
+   * identity of the function it wraps.
+   * `fresh`: a function literal that captures nothing and is evaluated more
+   * than once, whose every evaluation is a function of its own, as in Node
+   * (set in void mode only, calls/lambdas.ts; elsewhere the evaluations
+   * share the interned closure, GH #224). Such a node may not be copied.
+   * `heldIn`: not an evaluation of the literal but a read of the binding
+   * that holds one (`heldIn`, a function value; `captures` is empty). The
+   * result calls `fnName` and has the identity of the function held. */
+  | { kind: "closure"; fnName: string; captures: string[]; fresh?: true; heldIn?: IrExpr; type: IrType; loc: SrcLoc }
   /** Indirect call of a func-typed value. Args follow `call`'s convention
    * (callee owns its params, callers pass +1). The callee expression is an
    * ordinary owned temp, released at statement end. */

@@ -219,7 +219,7 @@ export const fnEvalValuesPart = {
     const dyn = this.dyn;
     switch (v.kind) {
       case "num":
-        dyn.boxNum(c, (x) => x.f64Const(v.value));
+        dyn.boxSureNum(c, (x) => x.f64Const(v.value));
         return true;
       case "str":
         dyn.boxStr(c, (x) => this.pushStrLitInto(x, v.value));

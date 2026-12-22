@@ -144,4 +144,7 @@ export interface TypeMapperCtx {
   /** Where the program keeps what a `() => void` function gave
    * (lowering/thenables/void-places.ts). */
   voidPlaces?: VoidPlaces;
+  /** Whether the program uses a `() => void` call's value as a value
+   * (lowering/thenables/void-mode.ts): its void mode. */
+  voidMode?: boolean;
 }

@@ -125,7 +125,7 @@ export const processOutputStreamsPart = {
     c.end();
     is("fd");
     c.ifVoid();
-    this.dyn.boxNum(c, (x) => {
+    this.dyn.boxSureNum(c, (x) => {
       this.psFd(x, D);
       x.f64ConvertI32S();
     });

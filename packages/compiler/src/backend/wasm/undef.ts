@@ -18,6 +18,11 @@
  * "undef" — a signaling NaN no arithmetic produces. */
 export const UNDEF_F64_BITS = BigInt.asIntN(64, 0xfff4_756e_6465_6600n);
 
+/** The sign and the quiet bit: negating, Math.abs and arithmetic change
+ * them on the f64 undefined and keep its payload. Two values equal once both
+ * are set carry that payload. */
+export const UNDEF_F64_SIGN_AND_QUIET = BigInt.asIntN(64, 0x8008_0000_0000_0000n);
+
 /** The bool undefined (false is 0, true is 1). */
 export const UNDEF_BOOL = 2;
 

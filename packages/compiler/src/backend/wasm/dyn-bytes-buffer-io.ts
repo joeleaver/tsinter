@@ -64,7 +64,7 @@ function bytesArg(f: BytesFrame, i: number, name: string): void {
 function boxNumResult(f: BytesFrame): void {
   f.c.localSet(f.F0);
   f.bailIfPending();
-  f.b.boxNum(f.c, (x) => x.localGet(f.F0));
+  f.b.boxSureNum(f.c, (x) => x.localGet(f.F0));
 }
 
 /** compare(target, targetStart, targetEnd, sourceStart, sourceEnd). */
@@ -202,7 +202,7 @@ function emitToJson(f: BytesFrame): void {
     () => c.localGet(N),
     () => {
       c.localGet(OUT);
-      b.boxNum(c, (x) => {
+      b.boxSureNum(c, (x) => {
         x.localGet(V);
         x.localGet(I);
         x.f64ConvertI32U();

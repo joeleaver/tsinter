@@ -27,6 +27,7 @@ import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
 import { noteDropped } from "../thenables/dropped-arguments.js";
+import { voidCallAsPromise } from "../thenables/void-narrow.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const lwFnAdaptersPart = {
@@ -273,6 +274,7 @@ export const lwFnAdaptersPart = {
         keepThis: true,
         loc,
       }, toT.params.length === 0 ? undefined : { kind: "varRef", localId: "a.0", type: toT.params[0]!, loc });
+      let handed: IrExpr | null = null;
       if (toT.ret.kind === "void") {
         body = [
           { kind: "exprStmt", expr: call, gives: true, loc },
@@ -288,6 +290,10 @@ export const lwFnAdaptersPart = {
           { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, loc },
         ];
+      } else if (voidRet === "strand" && (handed = voidCallAsPromise(this, call, toT.ret)) !== null) {
+        // S083: a `() => void` function through a `() => Promise<void>`
+        // slot hands over what it gave (thenables/void-narrow.ts).
+        body = [{ kind: "return", value: handed, loc }];
       } else if (voidRet === "strand") {
         body = [
           { kind: "exprStmt", expr: call, loc },

@@ -173,3 +173,16 @@ export async function checkRow(scratch: string, row: Row, backend: "wasm" | "was
     : await nativeRun(res.binaryPath!, args, envOf(row));
   expect(got, row.id).toEqual(node);
 }
+
+/** A row whose program an error ends, in Node and here: both runs. The wasm
+ * lane's exit-1 channel is a trap. */
+export async function runCrash(scratch: string, row: Row, backend: "wasm" | "wasm-native"): Promise<{ node: Out; got: Out }> {
+  const entry = write(scratch, row, `${backend}-crash`);
+  const dir = join(entry, "..");
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+  if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+  const got: Out = backend === "wasm"
+    ? await runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 }))
+    : await nativeRun(res.binaryPath!, []);
+  return { node: nodeRun(entry, []), got };
+}
