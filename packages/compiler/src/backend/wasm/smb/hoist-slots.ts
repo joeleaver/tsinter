@@ -39,9 +39,9 @@ export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   new: [{ list: "args" }],
   newValue: ["callee", { list: "args" }],
   virtualCall: [{ list: "args" }],
-  // The island's engine ops are argument lists like any call (the C
-  // emitter evaluates them left to right); a jsval TEMP is out of tier on
-  // its own, which is the refusal such a program should be wearing.
+  // The island's engine ops are argument lists like any call. A method
+  // call also reads its member between the receiver and the arguments:
+  // hoist.ts's splitDynCallee takes that out with the receiver.
   jsOp: [{ list: "args" }],
   strIntrinsic: ["receiver", { list: "args" }],
   arrIntrinsic: ["receiver", { list: "args" }],

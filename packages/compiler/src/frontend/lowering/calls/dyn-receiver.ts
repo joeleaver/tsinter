@@ -380,6 +380,16 @@ function builtinContainerType(L: Lowerer, node: ts.Expression): boolean {
   return decls.length > 0 && decls.every((d) => d.getSourceFile().isDeclarationFile);
 }
 
+/** GH #900: more shared prototype names, handed to the runtime dispatch
+ * where a TypeScript call site's receiver is dynamic but not by its checker
+ * type (call-island.ts); it answers each on an array or a byte array, or
+ * stops by name. */
+export const DYN_LATE_DISPATCH_METHODS = new Set([
+  "findLast", "findLastIndex", "reduce", "reduceRight", "fill", "with",
+  "toReversed", "toSorted", "copyWithin", "entries", "keys", "values",
+  "hasOwnProperty", "propertyIsEnumerable", "isPrototypeOf",
+]);
+
 export const DYN_DISPATCH_METHODS = new Set([
   "apply", "call",
   "push", "pop", "shift", "unshift", "slice", "at",
@@ -411,6 +421,8 @@ export const DYN_DISPATCH_METHODS = new Set([
   // exactly what the stored-member path did (OBJ own members call; the
   // rest throw Node's is-not-a-function).
   "get", "set", "has", "delete", "add", "clear",
+  // GH #900: a byte array's view method; no other dyn prototype declares it.
+  "subarray",
   // The netServer half of the handle surface (`let server; server =
   // createServer(...)` — the handle lives in a dyn binding whose
   // closures the checker cannot narrow): listen/close dispatch onto the

@@ -155,6 +155,8 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
         // Prototype dispatch throws the same family (not-a-function,
         // cannot-read, the loud unimplemented fence, callback throws).
         case "dynInvoke":
+        // Its member read alone (smb/hoist.ts): a nullish receiver, a getter.
+        case "%dyn.method":
           // Calling a dyn value throws catchably: the not-a-function
           // TypeError, the boxed thunk's per-argument checks, and
           // whatever the boxed closure itself throws all surface here.

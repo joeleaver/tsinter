@@ -62,7 +62,7 @@ export const bytesBufferSearchPart = {
       c.f64Trunc();
       c.end();
       c.localSet(O);
-      // if (o < 0) { o += len; if (o < 0) { !fwd -> return -1; else o = 0; } }
+      // if (o < 0) { o += len; if (o < 0) { if (!fwd && nlen) return -1; o = 0; } }
       c.localGet(O);
       c.f64Const(0);
       c.f64Lt();
@@ -78,13 +78,17 @@ export const bytesBufferSearchPart = {
         c.f64Lt();
         c.ifVoid();
         {
+          // node_buffer.cc IndexOfOffset: before the start, a backward
+          // search finds nothing but an empty needle, which is at 0.
           if (!fwd) {
+            c.localGet(NLEN);
+            c.ifVoid();
             c.f64Const(-1);
             c.return_();
-          } else {
-            c.f64Const(0);
-            c.localSet(O);
+            c.end();
           }
+          c.f64Const(0);
+          c.localSet(O);
         }
         c.end();
       }

@@ -381,6 +381,14 @@ export const dynFnBoundaryPart = {
     const direct = this.dynFnDirect(t, loc);
     if (direct !== null) this.mb.declareFuncRef(direct.thunk);
     const c = new Code();
+    // A function slot holding undefined (SEMANTICS.md S119) crosses as the
+    // dynamic undefined: there is no function to box.
+    c.localGet(0);
+    this.emitIsUndefOnStack(t, c);
+    c.ifVoid();
+    c.globalGet(this.dyn.undefinedGlobal());
+    c.return_();
+    c.end();
     // GH #647: a dynamic function converted to a typed signature is that
     // function under an adapter (dynFnAdapter), whatever other adapters it
     // went through since. Back in a dynamic value it is its own box again:

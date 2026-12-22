@@ -104,6 +104,8 @@ export interface BytesDeps {
    * negative-from-end handling is simply never triggered — reused
    * as-is rather than duplicated. */
   strSlice: () => number;
+  /** %w.insp.str's index — util.inspect of a string: (str) → str. */
+  inspectStr: () => number;
   /** The interned `vec(f64)` info — number[]'s own representation
    * (arrays.ts), needed by bytesNew's array-literal source and toArray. */
   f64Vec: () => VecInfo;

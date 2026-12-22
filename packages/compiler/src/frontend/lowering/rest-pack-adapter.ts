@@ -18,6 +18,7 @@
  * parameter (`allPassed`, containers/hof.ts). Leading parameters bind
  * positionally, where omitted and `undefined` are the same in JS too. */
 import { type IrExpr, type IrStmt, type IrType, type SrcLoc, typeEquals, typeKey } from "../../ir/nodes.js";
+import { adapterFactory } from "./fn-adapter-factory.js";
 import { absentArg, slotTakesAbsent } from "./fn-value-arity.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -142,21 +143,6 @@ export function restPackAdapter(
     body,
     loc,
   });
-  L.liftedFns.push({
-    name,
-    params: [{ localId: "f.0", name: "f", type: fromT }],
-    returnType: toT,
-    locals: [{ id: "f.0", name: "f", type: fromT, mutable: false, boxed: true }],
-    body: [
-      {
-        kind: "return",
-        // The adapter function carries `adapterOf: "f.0"`, so identity sites
-        // answer for the wrapped original.
-        value: { kind: "closure", fnName: impl, captures: ["f.0"], type: toT, loc },
-        loc,
-      },
-    ],
-    loc,
-  });
+  L.liftedFns.push(adapterFactory(name, impl, fromT, toT, loc));
   return name;
 }

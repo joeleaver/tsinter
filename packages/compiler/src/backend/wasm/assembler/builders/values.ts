@@ -261,6 +261,7 @@ export const buildersValuesPart = {
       strType: () => this.strType,
       toInt32: () => this.toInt32Helper(),
       strSlice: () => this.strs.slice(),
+      inspectStr: () => this.insp.str(),
       f64Vec: () => this.f64VecInfo(),
       f64VecNewLen: () => this.vecs.newLen(this.f64VecInfo()),
       f64VecPush1: () => this.vecs.pushOne(this.f64VecInfo()),
