@@ -49,10 +49,11 @@ export type IrExprLibIsland =
    * `fmtS` (GH #134, insp.dynS only): the call is util.format's `%s`
    * specifier, which String()s an object with a user-defined toString;
    * a plain console argument (no flag) always inspects. Backends without
-   * the object protocol may ignore it.
+   * the object protocol may ignore it. `inherited` (dyn.errInstanceof* only)
+   * is dynTest's.
    * `tupleOf` (big.lit only): the literal was made from this tuple's length
    * (`BigInt(t.length)`), as on `numLit`. */
-  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; tupleOf?: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; inherited?: true; tupleOf?: IrExpr; type: IrType; loc: SrcLoc }
   /** `JSON.stringify(v)` — type-DIRECTED serialization: `value`'s static IR
    * type must be JSON-safe (f64/string/bool/record/array/union of those,
    * recursively — validated), and backends emit one serializer per type used
@@ -178,8 +179,11 @@ export type IrExprLibIsland =
       orNull?: true }
   /** Is the dynamic value a class-instance VIEW whose instance is a
    * `className` (subclasses included)? `type` is bool; never throws. The
-   * dynamic side of `v instanceof C` for a program class C (class-views.ts). */
-  | { kind: "jsViewOfClass"; value: IrExpr; className: string; type: IrType; loc: SrcLoc }
+   * dynamic side of `v instanceof C` for a program class C (class-views.ts):
+   * with `inherited`, exactly that test, which a byte array passes through
+   * an instance on its replaced prototype chain; without it, the value itself
+   * must be the view (a brand check, a method's receiver). */
+  | { kind: "jsViewOfClass"; value: IrExpr; className: string; inherited?: true; type: IrType; loc: SrcLoc }
   /** Does the dynamic value hold a promise? `type` is bool; never throws. A
    * jsUnview into a promise<void> then answers that promise itself. */
   | { kind: "jsHoldsPromise"; value: IrExpr; type: IrType; loc: SrcLoc }

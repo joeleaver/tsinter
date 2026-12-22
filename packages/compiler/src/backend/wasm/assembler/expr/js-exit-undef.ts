@@ -2,6 +2,7 @@
  * typed-slot undefined tests and host calls.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { bytesInstance, bytesProtoLive } from "../../dynb/bytes-proto.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, VIEW_SIG, VIEW_TOKEN } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { F64, I32, type ValType } from "../../module.js";
@@ -354,6 +355,7 @@ export const exprJsExitUndefPart = {
         const dynRef = this.dyn.dynRef();
         const d = this.acquireScratch(dynRef);
         this.walkExpr(e.value);
+        if (e.inherited === true && bytesProtoLive(this.dyn)) code.call(bytesInstance(this.dyn));
         code.localSet(d);
         this.dyn.isView(code, (c) => c.localGet(d));
         this.openIfResult(I32);

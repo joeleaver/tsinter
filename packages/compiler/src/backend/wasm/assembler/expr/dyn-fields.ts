@@ -6,6 +6,7 @@
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
+import { bytesInstance, bytesProtoLive, invokeUnlooked } from "../../dynb/bytes-proto.js";
 import { callCacheableName } from "../../ic-call.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { checksNarrowing } from "../../../../ir/class-unions.js";
@@ -94,7 +95,7 @@ export const exprDynFieldsPart = {
           code.call(this.callIc().invokeFound(e.method));
           this.close();
           this.releaseScratch(dynRef, m);
-        } else code.call(this.dyn.invoke(e.method));
+        } else code.call(invokeUnlooked(this.dyn, e.method));
         this.releaseScratch(arrRef, a);
         this.releaseScratch(dynRef, d);
         this.emitPendingCheck();
@@ -220,6 +221,7 @@ export const exprDynFieldsPart = {
             code.localTee(d);
             this.dyn.errProtoGuard(code, (c) => c.localGet(d), "'instanceof' with, on its left,");
           }
+          if (e.inherited === true && bytesProtoLive(this.dyn)) code.call(bytesInstance(this.dyn));
           code.call(this.dyn.isError());
           if (e.negated === true) code.i32Eqz();
           return;

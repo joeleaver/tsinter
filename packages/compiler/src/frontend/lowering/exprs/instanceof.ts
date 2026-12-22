@@ -410,7 +410,7 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
     // the fence. Reads past the narrow bridge through maybeNarrow's
     // validated %Error extraction. SEMANTICS.md 67.
     if (left.type.kind === "dyn" && target.def.name === "%Error") {
-      return { kind: "dynTest", test: "error", value: left, type: BOOL, loc };
+      return { kind: "dynTest", test: "error", inherited: true, value: left, type: BOOL, loc };
     }
     // `u instanceof TypeError` (and the other BUILTIN error classes) on a
     // dyn value: the from_error cache holds the checked-dynamic tree↔error identity edge,
@@ -424,12 +424,13 @@ export function dynInstanceOfProgramClass(L: Lowerer, left: IrExpr, target: Clas
         kind: "libCall",
         fn: "dyn.errInstanceof",
         args: [left, { kind: "numLit", value: rec.kind, type: F64, loc }],
+        inherited: true,
         type: BOOL,
         loc,
       };
     }
     const dynTest = dynInstanceOfProgramClass(L, left, target, loc);
-    if (dynTest !== null) return dynTest;
+    if (dynTest !== null) return dynTest.kind === "libCall" || dynTest.kind === "jsViewOfClass" ? { ...dynTest, inherited: true } : dynTest;
     if (left.type.kind === "dyn") {
       L.unsupported(
         "SC1090",
