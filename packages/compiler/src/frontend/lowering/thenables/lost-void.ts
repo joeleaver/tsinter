@@ -107,6 +107,7 @@ export const droppedGiven = (L: Lowerer): boolean => notes.get(L)?.fromGiven ===
 export function refuseLostVoid(L: Lowerer, drops: boolean): void {
   const n = notes.get(L);
   if (n === undefined || !drops) return;
+  L.voidReads.lost ||= n.sites.length > 0;
   for (const s of n.sites) L.pushDiag(unsupportedDiag("SC1090", s.loc, s.feature));
 }
 

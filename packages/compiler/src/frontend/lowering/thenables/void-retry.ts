@@ -21,6 +21,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { LowerResult } from "../lower-api.js";
 import type { ArmOutcome } from "../arm-rounds.js";
+import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import type { IrExpr, SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { madeForms, voidModeOn } from "./void-kept.js";
@@ -38,8 +39,12 @@ export interface VoidRetryMode {
 export interface VoidReads {
   /** The expressions that gave a voidResult, by `readKey`. */
   readonly nodes: Map<string, ts.Expression>;
-  /** Where a place refused a voidResult because it is one. */
-  readonly refused: SrcLoc[];
+  /** The refusals of a voidResult because it is one, those of attempts the
+   * lowering gave up among them. */
+  readonly refused: ScrDiagnostic[];
+  /** Whether lost-void.ts refused the program: a promise may adopt what the
+   * program dropped. That is no fault of void mode, and stays refused. */
+  lost: boolean;
 }
 
 const readKey = (loc: SrcLoc): string => `${loc.file}:${loc.start}:${loc.end}`;
@@ -99,8 +104,20 @@ function readsAt(reads: VoidReads, at: SrcLoc): string[] {
   return inside.length > 0 || around === null ? inside : [around.key];
 }
 
-const pointedAt = (L: Lowerer, refusals: readonly SrcLoc[]): Set<string> => new Set(refusals.flatMap((at) => readsAt(L.voidReads, at)));
-const locsOf = (r: LowerResult, of: "diagnostics" | "runtimeFences"): SrcLoc[] => r[of].map((d) => d.loc);
+const pointedAt = (L: Lowerer, refusals: readonly ScrDiagnostic[]): Set<string> => new Set(refusals.flatMap((d) => readsAt(L.voidReads, d.loc)));
+
+/** The program's refusals of a voidResult because it is one. (A diagnostic
+ * of a generic instance says which: its message is longer there.) */
+const voidRefusals = ({ emit, result }: ArmOutcome): ScrDiagnostic[] =>
+  result.diagnostics.filter((d) => emit.voidReads.refused.some((r) => r.code === d.code && readKey(r.loc) === readKey(d.loc) && d.message.startsWith(r.message)));
+
+/** `outcome`, refused for another cause than its void results, without what
+ * those were refused for. */
+function withoutVoidRefusals(outcome: ArmOutcome): ArmOutcome {
+  const ours = voidRefusals(outcome);
+  const diagnostics = outcome.result.diagnostics.filter((d) => !ours.includes(d));
+  return diagnostics.length === 0 ? outcome : { ...outcome, result: { ...outcome.result, diagnostics } };
+}
 
 /** The program lowered by `lower`, again as often as void mode's refusals
  * ask for. `voidRetry` says which retry built it. */
@@ -119,7 +136,7 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): { out
     if (result.module !== null) {
       // A JavaScript statement's refusal is a run-time stop in a module
       // that builds (stmts/dispatch.ts).
-      const behind = pointedAt(emit, locsOf(result, "runtimeFences"));
+      const behind = pointedAt(emit, result.runtimeFences);
       if (behind.size === 0) return built(outcome);
       const reads = new Set([...checkedReads, ...behind]);
       const again = pass(reads);
@@ -127,12 +144,13 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): { out
       [outcome, checkedReads] = [again, reads];
       continue;
     }
-    let behind = pointedAt(emit, emit.voidReads.refused);
+    if (emit.voidReads.lost) return { outcome: withoutVoidRefusals(outcome), voidRetry: undefined };
+    let behind = pointedAt(emit, voidRefusals(outcome));
     if (behind.size === 0) {
       // (Without the forms, what is still refused is not refused for them.)
       const bare = madeForms(emit) ? pass(checkedReads, { keptOpaque: true }) : outcome;
       if (bare.result.module !== null) return built(bare, { opaque: true });
-      behind = pointedAt(bare.emit, locsOf(bare.result, "diagnostics"));
+      behind = pointedAt(bare.emit, bare.result.diagnostics);
     }
     if (behind.size === 0) {
       // Refused this way too, the program is refused for something else,

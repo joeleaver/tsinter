@@ -95,7 +95,7 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.checkedReads, and what this lowering read
    * (thenables/void-retry.ts). */
   readonly checkedReads: ReadonlySet<string>;
-  readonly voidReads: VoidReads = { nodes: new Map(), refused: [] };
+  readonly voidReads: VoidReads = { nodes: new Map(), refused: [], lost: false };
   /** LowererMode.voidChecked (thenables/void-checked.ts). */
   readonly voidChecked: boolean;
   /** M0 (arm-failures.ts): the failed share attempts by site. */

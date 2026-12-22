@@ -251,8 +251,9 @@ const sourceIn = (L: Lowerer, e: IrExpr, type: UnionT): IrExpr & { kind: "unionW
 const sourceOf = (L: Lowerer, e: IrExpr): IrExpr => ({ ...sourceIn(L, e, keptType(L)), type: VOID_RESULT });
 
 function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
-  L.voidReads.refused.push(loc);
-  L.pushDiag(unsupportedDiag("SC1090", loc, feature));
+  const d = unsupportedDiag("SC1090", loc, feature);
+  L.voidReads.refused.push(d);
+  L.pushDiag(d);
   throw new PoisonError();
 }
 
