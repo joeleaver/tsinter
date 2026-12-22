@@ -35,8 +35,10 @@ export let hostImports = new Map<string, NonNullable<IrModule["wasmLib"]>["impor
  * value whose write guards its receiver); the C emission point cannot. */
 export let seqIfOk = false;
 
-export function validateModule(mod: IrModule): IrValidationError[] {
-  hostImports = new Map((mod.wasmLib?.imports ?? []).map((i) => [`${i.module}.${i.name}`, i]));
+/** `imports` are a library's host imports, for a module that does not carry
+ * them yet (the library driver adds them after the lowering). */
+export function validateModule(mod: IrModule, imports = mod.wasmLib?.imports ?? []): IrValidationError[] {
+  hostImports = new Map(imports.map((i) => [`${i.module}.${i.name}`, i]));
   seqIfOk = mod.undefSlots === true;
   const errors: IrValidationError[] = [];
   const functionsByName = new Map<string, IrFunction>();

@@ -8341,7 +8341,9 @@ own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic op
 twice gives two functions (`const g: () => void = () => () => 1; g() === g()` is false), where a program that
 uses no void call's value still shares one that captures nothing (GH #224, to be fixed); read again through
 its variable, it is the same function, with its own `length`, `name` and added properties. `new Array(f())` takes
-a number as the length and any other value as the one element. A `void` variable that
+a number as the length and any other value as the one element. The separator of `join`, the bounds of
+`ArrayBuffer.slice` and the count of `toSpliced` are the value too, an object there stopping by name except in
+an array's `join`. A `void` variable that
 only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
 *Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.

@@ -214,3 +214,23 @@ row("p5-ambient-array-results",
   "bump": {"params": [["idx", "f64"]], "result": "string"},
  }),
  comment="a vec3 and a quaternion read through ambient tuple declarations of functions a bridge stored on the global object")
+
+# A void call's kept value, and one checked where it is read (SEMANTICS.md
+# S083): the frontend validates such a module before the driver has added the
+# host imports to it.
+row("p5-void-results", {
+ "pw.d.ts": dts(["note_f64", "note_bool", "give_f64"]),
+ "main.ts": '''import { note_f64, note_bool, give_f64 } from "pw";
+
+const five = (): number => 5;
+const g: () => void = five;
+const nothing = (): undefined => { note_f64(0); return undefined; };
+
+export function run(k: number): number {
+  const kept = g();
+  note_bool(kept === undefined);
+  return "a,b,c".split(",", nothing()).length + give_f64(k);
+}
+'''}, '''call _initialize
+repeat 3 run f64:$i -> f64
+''', comment="A void function's result compared, and one passed as split's limit, beside host calls.")

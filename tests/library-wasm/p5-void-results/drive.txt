@@ -1,0 +1,3 @@
+# A void function's result compared, and one passed as split's limit, beside host calls.
+call _initialize
+repeat 3 run f64:$i -> f64

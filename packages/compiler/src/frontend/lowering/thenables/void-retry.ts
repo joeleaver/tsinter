@@ -16,6 +16,9 @@
  * A refusal may instead come from a dynamic form made only to keep a value
  * (void-kept.ts): the program is then lowered without those forms.
  *
+ * A lowering whose module the validator finds a fault in is refused too, at
+ * the fault: the operation got a void value where it takes another type.
+ *
  * A program that stays refused says what it said before void mode
  * (`refusedAsBefore`), never what a retry ran into. */
 import * as ts from "../../ts7/adapter.js";
@@ -24,6 +27,9 @@ import type { LowerResult } from "../lower-api.js";
 import type { ArmOutcome } from "../arm-rounds.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import type { IrExpr, SrcLoc } from "../../../ir/nodes.js";
+import { validateModule } from "../../../ir/validate/module.js";
+import { iceDiag } from "../../../diagnostics/registry/process.js";
+import { libHost } from "../../lib-host.js";
 import { locOf } from "../../program.js";
 import { madeForms, voidModeOn } from "./void-kept.js";
 import { checkedVoid } from "./void-narrow.js";
@@ -151,15 +157,28 @@ const voidRefusals = ({ emit, result }: ArmOutcome): ScrDiagnostic[] =>
 
 const sameDiagnostic = (a: ScrDiagnostic, b: ScrDiagnostic): boolean => a.code === b.code && a.message === b.message && readKey(a.loc) === readKey(b.loc);
 
+const isInternal = (d: ScrDiagnostic): boolean => d.code === "SC9001";
+
+/** `outcome`, refused where its module is not valid, with the internal errors
+ * the driver reports for one. */
+function validated(outcome: ArmOutcome): ArmOutcome {
+  const { module } = outcome.result;
+  if (module === null) return outcome;
+  const faults = validateModule(module, libHost()?.imports());
+  if (faults.length === 0) return outcome;
+  return { ...outcome, result: { ...outcome.result, module: null, diagnostics: faults.map((f) => iceDiag(f.message, f.loc)) } };
+}
+
 /** The refusal of a program no retry built, in the words it had before void
  * mode: what it is refused for with void mode off (`before`), without what
  * void mode compiles, which the last retry (`last`) no longer met. What only
  * `last` says came of a retry, and is not shown. Where the two have nothing in
  * common, all that `before` names; where that names nothing (an internal
- * error is no refusal by name), void mode's own refusal, `first`. */
+ * error is no refusal by name), void mode's own refusal, `first`, unless that
+ * is an internal error as well. */
 function refusedAsBefore(first: ArmOutcome, last: ArmOutcome, before: ArmOutcome): ArmOutcome {
-  const named = before.result.module !== null ? [] : before.result.diagnostics.filter((d) => d.code !== "SC9001");
-  if (named.length === 0) return first;
+  const named = before.result.module !== null ? [] : before.result.diagnostics.filter((d) => !isInternal(d));
+  if (named.length === 0) return before.result.module === null && first.result.diagnostics.every(isInternal) ? before : first;
   const shared = named.filter((d) => last.result.diagnostics.some((l) => sameDiagnostic(d, l)));
   return { ...last, result: { ...last.result, module: null, diagnostics: shared.length > 0 ? shared : named } };
 }
@@ -168,8 +187,11 @@ function refusedAsBefore(first: ArmOutcome, last: ArmOutcome, before: ArmOutcome
  * ask for. `voidRetry` says which retry built it. */
 export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): { outcome: ArmOutcome; voidRetry: LowerResult["voidRetry"] } {
   let checkedReads: ReadonlySet<string> = new Set();
-  const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome =>
-    lower({ checkedReads: reads, keptOpaque: false, voidOff: false, ...more });
+  const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome => {
+    const outcome = lower({ checkedReads: reads, keptOpaque: false, voidOff: false, ...more });
+    // (Outside void mode the driver alone validates, once.)
+    return more.voidOff === true || voidModeOn(outcome.emit) ? validated(outcome) : outcome;
+  };
   const built = (outcome: ArmOutcome, opaque = false): ReturnType<typeof lowerVoidMode> => ({
     outcome,
     voidRetry: checkedReads.size === 0 && !opaque ? undefined : { checkedReads: checkedReads.size, opaque },

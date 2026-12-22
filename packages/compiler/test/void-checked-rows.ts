@@ -36,6 +36,8 @@ export const CHECKED_ROWS: readonly MatrixRow[] = [
   row("CK07", `${NONE}console.log([1, 2, 3].copyWithin(0, 1, un()).join(), n);`, "2,3,3 1"),
   row("CK08", `${NONE}console.log((255).toString(un()), n);`, "255 1"),
   row("CK09", `${NONE}console.log(new Uint8Array(new ArrayBuffer(4), un()).length, n);`, "4 1"),
+  row("CK10", `${NONE}console.log(new ArrayBuffer(8).slice(un()).byteLength, new ArrayBuffer(8).slice(1, un()).byteLength, n);`, "8 7 2"),
+  row("CK11", `${NONE}console.log(new Uint8Array(2).join(un()), [1, 2, 3].toSpliced(1, un()).join(), n);`, "0,0 1,2,3 2"),
 
   // Wherever the read is.
   row("CP01", `${NONE}console.log("abc".substr(1, un()).startsWith("b", un()), "a,b,c".split(",", "a,b".split(",", un()).length).length, n);`, "true 2 3"),
@@ -57,6 +59,11 @@ export const CHECKED_ROWS: readonly MatrixRow[] = [
   row("CV03", `${GIVES}console.log("abcdefgh".startsWith("f", u()));`, "true", stops()),
   row("CV04", `${GIVES}console.log("abcdefgh".substr(1, u()));`, "bcdef", stops()),
   row("CV05", `${GIVES}console.log([1, 2].fill(3, u()).join());`, "1,2", stops()),
+  // (These read the value itself. They took it for undefined before.)
+  row("CV06", `${GIVES}const z = (() => 0) as unknown as () => undefined; console.log(new ArrayBuffer(8).slice(1, u()).byteLength, new ArrayBuffer(8).slice(z(), z()).byteLength, new ArrayBuffer(8).slice(1, void u()).byteLength);`, "4 0 7"),
+  row("CV07", `${GIVES}const nul = (() => null) as unknown as () => undefined; const s = (() => "-") as unknown as () => undefined; console.log(new Uint8Array(2).join(u()), new Uint8Array(2).join(nul()), new Uint8Array(2).join(s()));`, "050 0null0 0-0"),
+  row("CV08", `${GIVES}const t = (() => "2") as unknown as () => undefined; const b = (() => true) as unknown as () => undefined; console.log([1, 2, 3, 4, 5, 6, 7].toSpliced(0, u()).join(), [1, 2, 3].toSpliced(0, t()).join(), [1, 2, 3].toSpliced(0, b()).join());`, "6,7 3 2,3"),
+  row("CV09", `${GIVES}const o = (() => ({ a: 1 })) as unknown as () => undefined; console.log("before"); console.log(new Uint8Array(2).join(o()));`, "before\n0[object Object]0", { stop: "a '() => void' function's result as a library method's argument, where the function returned an object", out: "before\n" }),
 
   // A returned value that no refused operation reads never stops the program.
   row("CU01", `${BOTH}const wrap = (f: () => void) => f(); wrap(() => log.push(1)); console.log("a,b".split(",", un()).length, log.length);`, "2 1"),
