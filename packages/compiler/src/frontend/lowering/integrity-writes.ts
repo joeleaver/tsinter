@@ -35,6 +35,7 @@ import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";
+import { keepWithoutForm } from "./thenables/void-kept.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
 import { presencePass } from "./integrity-presence.js";
@@ -328,7 +329,11 @@ export function typedIntegrityPass(L: Lowerer, functions: IrFunction[]): void {
     const rewriteExpr = (r: Record<string, unknown>): IrExpr | null => {
       if (r["kind"] === "dynFrom") {
         if (!anyFrozen || inFrozenView || guarded.has(r) || clones.has(r)) return null;
-        return copyCarryingLevel(copyCx, r as unknown as IrExpr & { kind: "dynFrom" });
+        const copy = r as unknown as IrExpr & { kind: "dynFrom" };
+        // A `() => void` function's kept result (SEMANTICS.md S083) does
+        // without a copy that would have to carry a level.
+        if (copyCx.reaches(copy.value.type) && keepWithoutForm(L, fn.name, copy)) return null;
+        return copyCarryingLevel(copyCx, copy);
       }
       if (r["kind"] === "fieldIncDec") return rewriteIncDec(r as unknown as IrExpr & { kind: "fieldIncDec" });
       if (r["kind"] === "arrIntrinsic" || r["kind"] === "call") return guardArrayMutator(arrays, r as unknown as IrExpr);

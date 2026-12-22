@@ -23,6 +23,9 @@ import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
 import { BOOL, DYN, F64, typeEquals, type IrExpr, type IrType, type SrcLoc } from "../../ir/nodes.js";
 import { mayHoldNumber } from "./dyn-array-make.js";
+import { voidModeOn } from "./thenables/void-kept.js";
+import { isUnitOnly } from "./thenables/void-mode.js";
+import { readVoid } from "./thenables/void-narrow.js";
 import { lowerNewArrayLength } from "./stdlib-members/array-length-fill.js";
 
 type ArrayT = IrType & { kind: "array" };
@@ -41,6 +44,13 @@ export function lowerTypedNewArray(L: Lowerer, expr: ts.NewExpression, loc: SrcL
   }
   const t = typedTarget(L, expr);
   if (t === null) L.badType(expr, L.typeOf(expr));
+  if (args.length === 1 && voidModeOn(L) && isUnitOnly(L.typeOf(args[0]!))) {
+    // A `() => void` call's value: its type says undefined, and it may be
+    // a number (S083).
+    const v = L.lowerExpr(args[0]!);
+    if (v.type.kind === "voidResult") return decidedAtRunTime(L, expr, args[0]!, loc, v);
+    return { kind: "arrayLit", elems: [L.coerceInto(args[0]!, v, t.elem)], type: t, loc };
+  }
   const elems = args.map((a) => L.lowerExprExpecting(a, t.elem));
   return { kind: "arrayLit", elems, type: t, loc };
 }
@@ -63,18 +73,18 @@ function lengthForm(L: Lowerer, expr: ts.NewExpression, n: IrExpr, loc: SrcLoc):
   return holes ?? L.noLowering("new Array(count)", expr, COUNT_HINT);
 }
 
-/** `new Array(x)` with an `x` that may or may not be a number: x is
- * evaluated once, then its run-time kind picks the length or the one
- * element. */
-function decidedAtRunTime(L: Lowerer, expr: ts.NewExpression, arg: ts.Expression, loc: SrcLoc): IrExpr {
+/** `new Array(x)` with an `x` that may or may not be a number: x (`lowered`,
+ * where the caller has it) is evaluated once, then its run-time kind picks
+ * the length or the one element. */
+function decidedAtRunTime(L: Lowerer, expr: ts.NewExpression, arg: ts.Expression, loc: SrcLoc, lowered?: IrExpr): IrExpr {
   const t = typedTarget(L, expr);
   if (t === null) L.badType(expr, L.typeOf(expr));
-  let v = L.lowerExpr(arg);
+  let v = lowered ?? L.lowerExpr(arg);
   if (v.type.kind === "f64") return lengthForm(L, expr, v, loc);
   if (v.type.kind === "jsval" || v.type.kind === "caught") v = L.coerceToExpected(v, DYN);
   const x = L.declareHiddenLocal("%newArrArg", v.type);
   const ref: IrExpr = { kind: "varRef", localId: x.id, type: v.type, loc };
-  const probe = numberProbe(L, ref, loc);
+  const probe = numberProbe(L, readVoid(L, ref), loc);
   if (probe === null) {
     L.noLowering(`new Array(x) of a '${L.fmt(v.type)}' value`, arg, "pass a number (the length) or build the array with the elements form");
   }

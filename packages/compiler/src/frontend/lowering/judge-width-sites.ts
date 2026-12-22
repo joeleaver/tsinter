@@ -10,7 +10,7 @@ import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, key
 import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
 import type { WidthCx } from "./width-cx.js";
 import { callReach, pairsOf } from "./width-reach.js";
-import { refsOf } from "./width-uses.js";
+import { noteOpaqueIdentity, refsOf } from "./width-uses.js";
 
 /** S125 (b): every width copy the program could observe refuses by name
  * (SC1090), and so does GH #148's island spread into a declared record
@@ -23,6 +23,7 @@ export function judgeWidthSites(cx: WidthCx): void {
   // values by identity, every type so crossed is identity-observed, so a
   // width copy of it (S125 (b)) — a different object in the slot — is
   // refused rather than compared unequal.
+  noteOpaqueIdentity(cx);
   if (cx.dynIdentity) {
     // (the one-world lanes: a typed composite enters the island as its
     // view or marshal — islandEntered)
