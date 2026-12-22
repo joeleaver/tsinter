@@ -6,6 +6,7 @@ import { Code } from "../code.js";
 import { emitOwnEnumWalk, ownEnumWalkLocalTypes, ownEnumWalkLocalsAt } from "../dyn-assign-walk.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
+import { emitBytesPropertyKey } from "./bytes-proto-text.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -186,6 +187,7 @@ export const dynRestCopyPart = {
         c.end();
         this.boxStr(c, (x) => x.localGet(S));
       };
+      emitBytesPropertyKey(this, c, this.dynT()); // GH #914
       kindOf0();
       this.arm(c, K, [DK.OBJ, DK.FUNC], () => {
         c.localGet(0);

@@ -4561,8 +4561,15 @@ stops by name on them, since it may be a Buffer, GH #901; where
 canonical numeric string is asked of the new one instead, S015, and so are
 member reads and calls, `constructor`, `__proto__` and `instanceof`, GH #914:
 a member the new prototype has from a built-in prototype, or as an instance
-of a class, stops by name; `u.toString()` still answers the bytes, and
-`instanceof` on a catch variable still asks the old prototype), and
+of a class, stops by name; so do conversion to a string or a number,
+`JSON.stringify`, `for…in`, `util.inspect` and the text of an error that
+names the value. Inspecting stops by name where Node prints from the
+prototype itself: an error, a Map or another built-in object, an object
+with a symbol key, or a chain that ends in null further up. The message of
+a failed assertion then prints the array as if its prototype were the old
+one, a symbol key aside, since the message is made whether or not it is
+read. `instanceof` on a catch variable and deep equality still ask the old
+prototype), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)

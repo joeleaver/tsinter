@@ -7,6 +7,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
 import { I32 } from "../module.js";
+import { emitPutLinkedBytes, memberDrop } from "./put-bytes-proto.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -62,6 +63,7 @@ export const jbPutDynPart = {
       const SAVEDCIRC = 21;
       const ISERR = 22; // hideErr: the OBJ is the %error encoding
       const SAVEDLEN = hideErr ? 23 : 22; // the outer walk's buffer length (SAVEDBUF is its buffer)
+      emitPutLinkedBytes(this, c, idx, TJ); // GH #914
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -487,6 +489,7 @@ export const jbPutDynPart = {
         }
         c.i32Eqz();
         c.ifVoid();
+        const drop = memberDrop(this, c, FIRST, PRESENT, BUF); // GH #914
         if (hideErr) {
           // GH #193: an own `name` a program wrote serializes in its
           // place; a `message` written over "" stops by name (err-own.ts).
@@ -523,7 +526,7 @@ export const jbPutDynPart = {
         c.globalSet(this.jbSkipToJson());
         dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
         c.call(idx);
-        c.drop(); // present: the kind test above already established it
+        drop();
         c.globalGet(this.deps.excKind());
         c.ifVoid();
         c.i32Const(0);

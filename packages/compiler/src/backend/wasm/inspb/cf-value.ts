@@ -7,6 +7,8 @@
  *
  * Installed on InspectBuilder.prototype by installPart (inspect.ts). */
 import { Code } from "../code.js";
+import { bytesPrinted } from "../dynb/bytes-proto-object.js";
+import { bytesLink, bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
 import { I32, type ValType } from "../module.js";
 import { EQ_REF } from "./consts.js";
 import type { CfValueFrame } from "./cf-valueb/frame.js";
@@ -111,6 +113,7 @@ export const inspCfValuePart = {
       const FSIDX = 34;
       const FSTMP = 35;
       const AJ = 36; // the ARR arm's hole-run end (GH #214 H1)
+      const LINKED = 37; // the value is a byte array with a replaced prototype (GH #914)
       const c = new Code();
       const putLit = (s: string): void => {
         this.deps.lit(c, s);
@@ -125,10 +128,33 @@ export const inspCfValuePart = {
         c.call(this.ibSpaces());
       };
 
+      const linked = bytesProtoLive(dyn);
+      if (linked) {
+        // GH #914: a byte array with a replaced prototype prints as the
+        // object it now looks like
+        pushHasBytesLink(dyn, c, D);
+        c.localSet(LINKED);
+        c.localGet(D);
+        c.call(bytesPrinted(dyn, true));
+        c.localSet(D);
+        // still itself: LINKED now says whether its prototype is null
+        pushHasBytesLink(dyn, c, D);
+        c.ifVoid();
+        dyn.objPayload(c, (x) => {
+          x.localGet(D);
+          x.call(bytesLink(dyn));
+        });
+        c.call(dyn.om.protoEnd());
+        c.i32Const(1);
+        c.i32Eq();
+        c.localSet(LINKED);
+        c.end();
+      }
+
       const f: CfValueFrame = {
         c, dyn, dynT, D, INDENT, RT, K, BREF, ISBUF, BLEN, BI, AVEC, ALEN, AI, OP, ONULLP, OLEN, OENTRIES, OI, OENTRY,
         OMARK, OSTRARR, SJ, SIDX, STMP, FNM, FCLOS, FENTS, FVEC, FLEN, FI, FPAIR, FPP, FMARK, FSTRARR, FSJ, FSIDX, FSTMP,
-        AJ, putLit, putc, spaces,
+        AJ, LINKED: linked ? LINKED : null, putLit, putc, spaces,
       };
 
       emitScalarArms.call(this, f);
@@ -155,6 +181,7 @@ export const inspCfValuePart = {
           // P4 SITE D — the FUNC arm's own locals (FNM..FSTMP, 23-35).
           strRefT, EQ_REF, dyn.dynRef(), dyn.arrRef(), I32, I32, dyn.dynRef(), dyn.arrRef(), I32, strArrRefT, I32,
           I32, strRefT, I32,
+          ...(linked ? [I32] : []),
         ],
         c.bytes(),
       );

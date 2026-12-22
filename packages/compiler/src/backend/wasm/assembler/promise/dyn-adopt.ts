@@ -4,6 +4,7 @@
  * %w.prom.readDyn.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { bytesProtoLive, pushHasBytesLink } from "../../dynb/bytes-proto.js";
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { PROM_KIND, PROM_REF, PROM_STATE, RACEE_DST, RACEE_SRC } from "../../promisesb/fields.js";
@@ -175,6 +176,11 @@ export const promiseDynAdoptPart = {
         c.i32Const(k);
         c.i32Eq();
         if (i > 0) c.i32Or();
+      }
+      if (bytesProtoLive(this.dyn)) {
+        // A typed array has a `then` only from a replaced prototype (GH #914).
+        pushHasBytesLink(this.dyn, c, V);
+        c.i32Or();
       }
       c.ifVoid();
       c.localGet(V);

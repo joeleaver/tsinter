@@ -8,6 +8,7 @@ import { noteDynType } from "../ic-stats.js";
 import { VEC_LEN, emitArrGet, emitArrHas, emitArrMove, emitArrOwn, emitArrSet, type OwnReason } from "../dyn-array.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32, type ValType } from "../module.js";
+import { emitBytesPropertyKey } from "./bytes-proto-text.js";
 import { DK, DYN_KIND, DYN_REF, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -49,6 +50,7 @@ export const dynBasePart = {
       const c = new Code();
       const K = 1;
       const P = 2;
+      emitBytesPropertyKey(this, c, this.deps.strType()); // GH #914
       c.localGet(0);
       c.structGet(this.dynT(), DYN_KIND);
       c.localSet(K);

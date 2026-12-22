@@ -7,9 +7,27 @@ import type { CfValueFrame } from "./frame.js";
 /** OBJ: the cycle trap, the empty and elided forms, then the sorted entries. */
 export function emitObjArm(this: InspectBuilder, f: CfValueFrame): void {
   const {
-    c, dyn, D, INDENT, RT, K, OP, ONULLP, OLEN, OENTRIES, OI, OENTRY, OMARK, OSTRARR, SJ, SIDX, STMP, putLit, putc,
+    c, dyn, D, INDENT, RT, K, OP, ONULLP, OLEN, OENTRIES, OI, OENTRY, OMARK, OSTRARR, SJ, SIDX, STMP, LINKED, putLit, putc,
     spaces,
   } = f;
+  /** A byte array with a replaced prototype names the class it is now an
+   * instance of (GH #914). */
+  const putCtor = (): void => {
+    if (LINKED === null) return;
+    c.localGet(LINKED);
+    c.ifVoid();
+    c.localGet(D);
+    c.call(dyn.om.ctorName());
+    c.localTee(STMP);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(STMP);
+    c.call(this.ibPuts());
+    putc(" ");
+    c.end();
+    c.end();
+  };
   // OBJ — empty and null-proto forms, then the depth gate, then
   // entries (A.4's sort). Every entry's TEXT (key + ": " + value) is
   // rendered into its own region and taken BEFORE the sort — the
@@ -54,6 +72,7 @@ export function emitObjArm(this: InspectBuilder, f: CfValueFrame): void {
   c.ifVoid();
   putLit("[Object: null prototype] {}");
   c.else_();
+  putCtor();
   putLit("{}");
   c.end();
   c.call(this.cfSeenPop());
@@ -193,6 +212,7 @@ export function emitObjArm(this: InspectBuilder, f: CfValueFrame): void {
   c.ifVoid();
   putLit("[Object: null prototype] ");
   c.end();
+  putCtor();
   putc("{");
   c.i32Const(0);
   c.localSet(OI);

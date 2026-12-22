@@ -4,6 +4,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
+import { emitLinkedBytesText } from "../dyn-arg-type.js";
 import { dataViewPayloadT } from "../dyn-typed-ctor.js";
 import { F64, I32 } from "../module.js";
 import {
@@ -59,6 +60,7 @@ export const dynTypeCheckPart = {
       this.deps.lit(c, "undefined");
       c.return_();
       c.end();
+      emitLinkedBytesText(this, c);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);

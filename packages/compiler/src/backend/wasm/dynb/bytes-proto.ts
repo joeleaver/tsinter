@@ -1,6 +1,7 @@
 /* A typed array, Uint8Array or Buffer held in a dynamic value whose
  * prototype `Object.setPrototypeOf` replaced (GH #914): what its members,
- * its prototype and `instanceof` answer. `in` is bytes-has.ts's.
+ * its prototype and `instanceof` answer. `in` is bytes-has.ts's, conversion to
+ * a string or number bytes-proto-text.ts's, printing bytes-proto-object.ts's.
  *
  * The array's `$bytes`, which every dynamic reference to it shares, holds
  * its LINK (typedarrays.ts withProto): an empty dynamic object whose own
@@ -17,13 +18,9 @@ import { DK, DYN_KIND, DYN_REF, FN_NAME } from "./layout.js";
 import { REGEX_ACCESSORS, REGEX_PROTO_FNS, TYPED_ELEMS, URL_FENCED } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 
-/** Calls whose answer stays invoke's: the receiver's own-key test, and the
- * conversion to a string. */
-const INVOKE_ALWAYS = ["hasOwnProperty", "toString"];
-
 /** Object.prototype's methods invoke answers for a byte array (or stops
  * on), once the lookup has found that the array inherits them. */
-const INVOKE_INHERITED = ["propertyIsEnumerable", "isPrototypeOf", "valueOf"];
+const INVOKE_INHERITED = ["hasOwnProperty", "propertyIsEnumerable", "isPrototypeOf", "valueOf", "toString"];
 
 const REGEX_MEMBERS = [...REGEX_ACCESSORS.keys(), ...REGEX_PROTO_FNS, "lastIndex", "constructor"];
 const URL_MEMBERS = [...URL_FENCED, "href", "protocol", "host", "hostname", "pathname", "search"];
@@ -40,7 +37,7 @@ function protoField(d: DynBuilder): number {
 }
 
 /** Pushes i32: the `$dyn` in local `at` has one of `kinds`. */
-function pushKindIn(d: DynBuilder, c: Code, at: number, kinds: readonly number[]): void {
+export function pushKindIn(d: DynBuilder, c: Code, at: number, kinds: readonly number[]): void {
   kinds.forEach((k, i) => {
     c.localGet(at);
     c.structGet(d.dynT(), DYN_KIND);
@@ -107,7 +104,7 @@ export function bytesChain(d: DynBuilder): number {
 /** `%w.dyn.bytesLinkInstance(link) → dyn`: the first error or view of a
  * static value (a class instance, a typed record) on the chain of `link`,
  * or null. */
-function bytesLinkInstance(d: DynBuilder): number {
+export function bytesLinkInstance(d: DynBuilder): number {
   return d.cached("bytesLinkInstance", [d.dynRef()], [d.dynRef()], (idx) => {
     const c = new Code();
     c.block();
@@ -128,6 +125,29 @@ function bytesLinkInstance(d: DynBuilder): number {
     c.end();
     c.end();
     c.localGet(0);
+    d.mb.setBody(idx, [], c.bytes());
+  });
+}
+
+/** `%w.dyn.bytesLinkError(link) → dyn`: the error on the chain of `link`,
+ * where no class instance comes before it, or null. */
+export function bytesLinkError(d: DynBuilder): number {
+  return d.cached("bytesLinkError", [d.dynRef()], [d.dynRef()], (idx) => {
+    const c = new Code();
+    c.localGet(0);
+    c.call(bytesLinkInstance(d));
+    c.localTee(0);
+    c.refIsNull();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(0);
+    c.call(d.isError());
+    c.ifVoid();
+    c.localGet(0);
+    c.return_();
+    c.end();
+    c.end();
+    c.refNull(d.dynT());
     d.mb.setBody(idx, [], c.bytes());
   });
 }
@@ -215,13 +235,29 @@ function bytesLinkBuiltin(d: DynBuilder): number {
   });
 }
 
+/** `%w.dyn.bytesInheritsBuiltin(link) → i32`: is a Map, WeakMap, WeakSet,
+ * RegExp or URL on the chain of `link`? */
+export function bytesInheritsBuiltin(d: DynBuilder): number {
+  return d.cached("bytesInheritsBuiltin", [d.dynRef()], [I32], (idx) => {
+    const c = new Code();
+    c.localGet(0);
+    d.deps.lit(c, "constructor");
+    c.call(bytesLinkBuiltin(d));
+    c.localGet(0);
+    d.deps.lit(c, "toString");
+    c.call(bytesLinkBuiltin(d));
+    c.i32Or();
+    d.mb.setBody(idx, [], c.bytes());
+  });
+}
+
 /** `%w.dyn.bytesMember(u, link, key, call) → dyn`: `u[key]` for a byte
  * array with a replaced prototype, null with an error pending. An element
  * is the array's own; no other canonical numeric string is a member at all;
  * everything else is the chain's, a getter run with `u` as `this`.
  * With `call`, the read is the callee of `u.key(...)`: a null with nothing
  * pending leaves the call to invoke. */
-function bytesMember(d: DynBuilder): number {
+export function bytesMember(d: DynBuilder): number {
   return d.cached("bytesMember", [d.dynRef(), d.dynRef(), d.deps.strRef(), I32], [d.dynRef()], (idx) => {
     const c = new Code();
     const [U, L, KEY, CALL, M, P, I] = [0, 1, 2, 3, 4, 5, 6];
@@ -250,7 +286,6 @@ function bytesMember(d: DynBuilder): number {
     c.call(d.keyGetUnreplaced());
     c.return_();
     c.end();
-    toInvoke(INVOKE_ALWAYS);
     c.localGet(L);
     c.call(d.om.getProto());
     c.localTee(P);
@@ -307,6 +342,7 @@ function bytesMember(d: DynBuilder): number {
     c.localGet(M);
     c.return_();
     c.end();
+    toInvoke(["toString"]);
     c.end();
     c.end();
     // A member that is no entry: a built-in object's, or a class instance's
@@ -421,12 +457,20 @@ export function invokeUnlooked(d: DynBuilder, name: string): number {
     c.localGet(0);
     c.localGet(M);
     d.deps.lit(c, name);
-    c.i32Const(0);
+    c.i32Const(1);
     c.call(bytesMember(d));
     c.localTee(M);
     c.refIsNull();
     c.ifVoid();
+    c.globalGet(d.deps.excKind());
+    c.ifVoid();
     c.refNull(d.dynT());
+    c.return_();
+    c.end();
+    c.localGet(0);
+    c.localGet(1);
+    c.localGet(2);
+    c.call(plain);
     c.return_();
     c.end();
     c.localGet(0);

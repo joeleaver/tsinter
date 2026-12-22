@@ -1,8 +1,10 @@
 /* dynV's BYTES arm (inspb/dyn-walk.ts runs it last, after obj.ts). */
+import { bytesProtoLive, pushHasBytesLink } from "../../dynb/bytes-proto.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK } from "../../dynb/layout.js";
 import { I32 } from "../../module.js";
 import { MAX_ARRAY_LENGTH, MAX_DYN_DEPTH, INTERRUPTED } from "../consts.js";
 import type { InspectBuilder } from "../../inspect.js";
+import { pushByNullProto, pushPrintsAsBuffer } from "./bytes-proto.js";
 import type { DynWalkFrame } from "./frame.js";
 
 // BYTES has a real arm (increment 18 stage C: dyn↔bytes crossing made
@@ -31,8 +33,7 @@ export function emitBytesArm(this: InspectBuilder, f: DynWalkFrame): void {
       this.hiddenFence(c, "a Uint8Array value");
       c.end();
     }
-    dyn.bytesPayload(c, (x) => x.localGet(D));
-    c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
+    pushPrintsAsBuffer.call(this, f);
     c.ifResult(strRef);
     dyn.bytesPayloadBytes(c, (x) => x.localGet(D));
     c.call(this.bufferForm());
@@ -47,22 +48,32 @@ export function emitBytesArm(this: InspectBuilder, f: DynWalkFrame): void {
     // Uint8Array(0)}}}` still prints `Uint8Array(0) []`) — so this
     // check, like the ARR arm's own N===0 shortcut (arr.ts), comes
     // BEFORE the depth check, not after.
+    // One whose prototype is now null has that cutoff (GH #914).
     c.localGet(N);
     c.i32Eqz();
+    if (bytesProtoLive(dyn)) {
+      pushHasBytesLink(dyn, c, D);
+      c.localGet(RECURSE);
+      c.localGet(DEPTH);
+      c.f64Gt();
+      c.i32And();
+      c.i32Eqz();
+      c.i32And();
+    }
     c.ifResult(strRef);
-    this.deps.lit(c, "Uint8Array(0) []");
+    pushByNullProto.call(this, f, "Uint8Array(0) []", "[Uint8Array(0): null prototype] [  ]");
     c.else_();
     c.localGet(RECURSE);
     c.localGet(DEPTH);
     c.f64Gt();
     c.ifResult(strRef);
-    this.deps.lit(c, "[Uint8Array]");
+    pushByNullProto.call(this, f, "[Uint8Array]", "[Uint8Array: null prototype]");
     c.else_();
     c.localGet(RECURSE);
     c.f64Const(MAX_DYN_DEPTH);
     c.f64Gt();
     c.ifResult(strRef);
-    this.deps.lit(c, `[Uint8Array${INTERRUPTED}`);
+    pushByNullProto.call(this, f, `[Uint8Array${INTERRUPTED}`, `[[Uint8Array: null prototype]${INTERRUPTED}`);
     c.else_();
     // The "Uint8Array(N)" prefix, built through the append buffer
     // directly (there is no static literal for a runtime count). NO
@@ -72,14 +83,19 @@ export function emitBytesArm(this: InspectBuilder, f: DynWalkFrame): void {
     // this arm printed "Uint8Array(3)  [" and this comment is why).
     c.globalGet(this.len());
     c.localSet(MARK);
-    this.deps.lit(c, "Uint8Array(");
+    pushByNullProto.call(this, f, "Uint8Array(", "[Uint8Array(");
     c.call(this.ibPuts());
     c.localGet(N);
     c.f64ConvertI32U();
     c.call(this.deps.f64ToStr());
     c.call(this.ibPuts());
-    c.i32Const(0x29); // ')'
-    c.call(this.ibPutc());
+    if (bytesProtoLive(dyn)) {
+      pushByNullProto.call(this, f, ")", "): null prototype]");
+      c.call(this.ibPuts());
+    } else {
+      c.i32Const(0x29); // ')'
+      c.call(this.ibPutc());
+    }
     c.localGet(MARK);
     c.call(this.ibTake());
     c.localSet(BASE);

@@ -3,6 +3,8 @@
  *
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, FN_PROTO, OBJ_ENTRIES, OBJ_LEN } from "../dynb/layout.js";
+import { bytesOwnKeys } from "../dynb/bytes-proto-object.js";
+import { bytesLink, bytesProtoLive } from "../dynb/bytes-proto.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { I32 } from "../module.js";
 import { MARK_SHIFT } from "./layout.js";
@@ -330,9 +332,19 @@ export const omKeysPart = {
         c.structGet(dynT, DYN_KIND);
         c.localSet(K);
         this.k.arm(c, K, [DK.UNDEF, DK.NULL], () => this.d.boxArr(c, (x) => this.d.pushNewArr(x)));
+        const linked = bytesProtoLive(this.d);
+        if (linked) {
+          // GH #914: a byte array with a replaced prototype goes on to the
+          // chain, after its indices
+          c.localGet(0);
+          c.call(bytesLink(this.d));
+          c.localTee(P);
+          c.refIsNull();
+        }
         c.localGet(K);
         c.i32Const(DK.OBJ);
         c.i32Ne();
+        if (linked) c.i32And();
         c.ifVoid();
         // arrays, strings, functions: own enumerable keys (no modeled
         // prototype carries enumerable keys)
@@ -363,7 +375,22 @@ export const omKeysPart = {
         c.localSet(OUT);
         this.d.pushNewObj(c, false);
         c.localSet(SEEN);
-        c.localGet(0);
+        if (linked) {
+          c.localGet(P);
+          c.refIsNull();
+          c.ifResult(this.d.dynRef());
+          c.localGet(0);
+          c.else_();
+          c.localGet(0);
+          c.localGet(OUT);
+          c.localGet(SEEN);
+          c.call(bytesOwnKeys(this.d));
+          c.localGet(P);
+          c.call(this.protoBox());
+          c.end();
+        } else {
+          c.localGet(0);
+        }
         c.localSet(P);
         c.block();
         c.loop();

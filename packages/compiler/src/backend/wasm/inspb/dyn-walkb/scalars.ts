@@ -2,12 +2,14 @@
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../dynb/layout.js";
 import type { InspectBuilder } from "../../inspect.js";
+import { emitBytesProtoSubject } from "./bytes-proto.js";
 import type { DynWalkFrame } from "./frame.js";
 
 /** The kind read, the typed-array fence and the scalar arms (NULL, the getter cell,
  * SYMBOL, BIGINT, UNDEF, BOOL, NUM, STR). */
 export function emitScalarArms(this: InspectBuilder, f: DynWalkFrame): void {
   const { c, dyn, dynT, strT, strRef, D, K } = f;
+  emitBytesProtoSubject.call(this, f);
   c.localGet(D);
   c.structGet(dynT, DYN_KIND);
   c.localSet(K);

@@ -7,6 +7,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
+import { emitBytesToPrimitive } from "./bytes-proto-text.js";
 import { DK, DYN_KIND, OBJ_PROTO } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -49,6 +50,7 @@ export const dynToPrimitivePart = {
       const M = 2;
       const R = 3;
       const S = 4;
+      emitBytesToPrimitive(this, c, M, hint); // GH #914
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);

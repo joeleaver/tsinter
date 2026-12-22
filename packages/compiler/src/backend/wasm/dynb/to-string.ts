@@ -4,6 +4,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { FN_PROTO_SRC_TS } from "../../../ir/nodes.js";
+import { emitBytesToStr } from "./bytes-proto-text.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { F64, I32 } from "../module.js";
 import {
@@ -142,6 +143,7 @@ export const dynToStringPart = {
       this.bigArm(c, K, () => { this.bigPayload(c, 0); c.call(this.deps.big!.toStr10()); });
       this.symFence(c, K, "converting to a string");
       this.errProtoGuard(c, (x) => x.localGet(0), "converting to a string"); // GH #238 (review)
+      emitBytesToStr(this, c, E); // GH #914
       this.typedArm(c, 0, K, () => {
         // Unit I: Array.prototype.join over the elements is not built; the
         // conversion sites are not catchable, so this refuses uncaught.

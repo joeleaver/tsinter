@@ -69,7 +69,7 @@ export function pushIsByteArray(d: DynBuilder, c: Code, at: number): void {
 }
 
 /** Pushes f64: the element count of the byte array in local `at`. */
-function pushLength(d: DynBuilder, c: Code, at: number): void {
+export function pushLength(d: DynBuilder, c: Code, at: number): void {
   if (d.typedLive) {
     pushIsBytesKind(d, c, at);
     c.ifResult(F64);

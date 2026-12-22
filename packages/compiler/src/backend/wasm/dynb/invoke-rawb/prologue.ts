@@ -1,6 +1,7 @@
 /* invokeRaw's first steps (dynb/invoke-raw.ts runs them first, in this order): the kind read,
  * the BigInt / Symbol / typed-array arms and fences, then the rungs every receiver takes first. */
 import type { Code } from "../../code.js";
+import { emitBytesInvokeToString } from "../bytes-proto-text.js";
 import { DK, DYN_KIND, DYN_NUM } from "../layout.js";
 import { isIndexName, isProtoMethod, VIEW_MUTATORS, FN_METHODS } from "../names.js";
 import type { DynBuilder } from "../../dyn.js";
@@ -10,6 +11,7 @@ import type { InvokeFrame } from "./frame.js";
  * ARGC, and the template-view mutators. */
 export function emitKindFences(this: DynBuilder, f: InvokeFrame): void {
   const { method, dynT, concat, c, K, ARGC, E, S, throwNotFn } = f;
+  if (method === "toString") emitBytesInvokeToString(this, c, S); // GH #914
   c.localGet(0);
   c.structGet(dynT, DYN_KIND);
   c.localSet(K);

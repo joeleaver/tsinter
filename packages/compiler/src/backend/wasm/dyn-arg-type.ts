@@ -5,6 +5,8 @@
  * where it traps; this adds both. No user code runs: a member is looked up,
  * never read through a getter. */
 import { Code } from "./code.js";
+import { pushLength } from "./dynb/bytes-has.js";
+import { bytesInstance, bytesLink, bytesProtoLive, pushHasBytesLink, pushKindIn } from "./dynb/bytes-proto.js";
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_LEN, OBJ_PROTO, OBJ_PROTO_NULL, VIEW_F3, VIEW_LABEL } from "./dynb/layout.js";
 import { TYPED_ELEMS } from "./dynb/names.js";
@@ -15,6 +17,7 @@ export function argTypeText(b: DynBuilder): number {
   return b.cached("argTypeText", [b.dynRef()], [b.deps.strRef()], (idx) => {
     const c = new Code();
     const K = 1;
+    emitLinkedBytesText(b, c);
     c.localGet(0);
     c.structGet(b.dynT(), DYN_KIND);
     c.localSet(K);
@@ -43,6 +46,71 @@ export function argTypeText(b: DynBuilder): number {
     c.call(b.specificType());
     b.mb.setBody(idx, [I32], c.bytes());
   });
+}
+
+/** Returns the text for a byte array in local 0 with a replaced prototype (GH #914):
+ * that of the error or class instance on its new chain, else of its link. */
+export function emitLinkedBytesText(b: DynBuilder, c: Code): void {
+  const link = (): void => {
+    c.localGet(0);
+    c.call(bytesLink(b));
+  };
+  if (!bytesProtoLive(b)) return;
+  /** Returns what an array with no constructor to name is called. */
+  const byEnd = (name: string): void => {
+    b.objPayload(c, link);
+    c.call(b.om.protoEnd());
+    c.i32Const(1);
+    c.i32Eq();
+    c.ifResult(b.deps.strRef());
+    b.deps.lit(c, `[${name}: null prototype]`);
+    c.else_();
+    pushLength(b, c, 0);
+    c.f64Const(0);
+    c.f64Eq();
+    c.ifResult(b.deps.strRef());
+    b.deps.lit(c, `${name} <Complex prototype> {}`);
+    c.else_();
+    b.deps.lit(c, `[${name} <Complex prototype>]`);
+    c.end();
+    c.end();
+    c.return_();
+  };
+  pushHasBytesLink(b, c, 0);
+  c.ifVoid();
+  b.objPayload(c, link);
+  c.call(b.om.protoEnd());
+  c.ifVoid();
+  b.objPayload(c, link);
+  b.deps.lit(c, "constructor");
+  c.call(b.memberLookup());
+  c.refIsNull();
+  c.ifVoid();
+  if (b.typedLive) {
+    pushKindIn(b, c, 0, [DK.BYTES]);
+    c.i32Eqz();
+    c.ifVoid();
+    for (const [, code, name] of TYPED_ELEMS) {
+      c.localGet(0);
+      c.structGet(b.dynT(), DYN_REF);
+      c.refCast(b.typedT());
+      c.structGet(b.typedT(), 1);
+      c.i32Const(code);
+      c.i32Eq();
+      c.ifVoid();
+      byEnd(name);
+      c.end();
+    }
+    c.end();
+  }
+  byEnd("Uint8Array");
+  c.end();
+  c.end();
+  c.localGet(0);
+  c.call(bytesInstance(b));
+  c.call(objTypeText(b));
+  c.return_();
+  c.end();
 }
 
 /** `%w.dyn.objTypeText(d) → str`: an object's, after the `constructor` it

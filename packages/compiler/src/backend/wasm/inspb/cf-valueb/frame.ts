@@ -88,6 +88,8 @@ export interface CfValueFrame {
   readonly FSTMP: number;
   /** Local 36 (ARR): the hole-run end. */
   readonly AJ: number;
+  /** Local 37: the value is a byte array whose prototype was replaced, printed as an object or, of kind BYTES, with a null prototype; null in a module where none can be. */
+  readonly LINKED: number | null;
   /** Appends a literal string (this.deps.lit + ibPuts). */
   readonly putLit: (s: string) => void;
   /** Appends one character (ibPutc). */
