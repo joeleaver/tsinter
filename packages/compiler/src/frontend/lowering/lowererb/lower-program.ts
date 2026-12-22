@@ -183,8 +183,10 @@ export const lwLowerProgramPart = {
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
     // Dual members (dual-pass.ts): reads and writes of a member an
-    // accessor may satisfy dispatch at run time. Before the integrity pass,
-    // which then guards the helpers' field writes.
+    // accessor may satisfy dispatch at run time, and its presence tests ask
+    // for the accessor first (resolvePresenceTests, below, then settles
+    // what is left of them). Before the integrity pass, which then guards
+    // the helpers' field writes.
     {
       const liftedBefore = this.liftedFns.length;
       dualMemberPass(this, functions, this.typeCtx.dualMembers?.any === true);

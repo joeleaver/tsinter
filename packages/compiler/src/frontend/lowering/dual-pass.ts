@@ -12,6 +12,13 @@
  *          (strict code; sloppy code skips the write).  Otherwise write
  *          the field.
  *
+ * A test that only asks whether the member is there (`in`, a for-in
+ * re-check, `Object.keys`' guards) reads the field too, but Node answers it
+ * without calling the getter, so it goes through a third helper (GH #856):
+ *
+ *   presence: getter or setter set?  the key is there.  Otherwise the
+ *          test itself, on the field.
+ *
  * The integrity pass then guards the helper's field write like any other,
  * so a frozen value refuses the field write and still runs a setter, as in
  * Node. The helpers read and write the slots themselves (raw), and so do
@@ -142,9 +149,55 @@ function writeHelper(cx: DualCx, shapeId: string, field: string, type: IrType, s
   });
 }
 
+/** The field read under a key-presence test: a test L.markPresence marked,
+ * or plainFieldPresent's `undef.fieldAbsent(isUndef(o.x))`. Null for any
+ * other node. */
+function presenceRead(cx: DualCx, e: IrExpr): (IrExpr & { kind: "recordGet" }) | null {
+  let value: IrExpr | undefined;
+  if (e.kind === "unionIsTag" && cx.L.presenceTests.has(e)) value = e.value;
+  else if (e.kind === "libCall" && e.fn === "undef.fieldAbsent" && e.args[0]?.kind === "isUndef") value = e.args[0].operand;
+  return value?.kind === "recordGet" ? value : null;
+}
+
+/** `(o) => getter or setter set ? <the key is there> : <test on o.x>`, for
+ * the presence test `test` over the field read `read`. The test keeps its
+ * mark: resolvePresenceTests still answers it for a required field. */
+function presenceHelper(cx: DualCx, test: IrExpr, read: IrExpr & { kind: "recordGet" }): string {
+  const { shapeId, field, loc } = read;
+  const shape = cx.L.shapes.get(shapeId)!;
+  const recT: IrType = { kind: "record", shapeId };
+  const absence = test.kind === "libCall";
+  return lift(cx.L, `dual.${absence ? "a" : "p"}:${shapeId}:${field}`, [{ id: "o.0", type: recT }], BOOL, loc, () => {
+    const o = ref("o.0", recT, loc);
+    const isSet = (slot: string): IrExpr =>
+      not(isUndef({ kind: "recordGet", obj: o, shapeId, field: slot, type: slotOf(shape, slot), loc }, loc), loc);
+    const data: IrExpr = { ...read, obj: o };
+    const onField: IrExpr = test.kind === "unionIsTag"
+      ? cx.L.markPresence({ ...test, value: data }, shapeId, field)
+      : { ...(test as IrExpr & { kind: "libCall" }), args: [isUndef(data, loc)] };
+    return [
+      {
+        kind: "if",
+        cond: { kind: "logical", op: "||", left: isSet(`%get:${field}`), right: isSet(`%set:${field}`), type: BOOL, loc },
+        then: [{ kind: "return", value: { kind: "boolLit", value: !absence, type: BOOL, loc }, loc }],
+        else_: null,
+        loc,
+      },
+      { kind: "return", value: onField, loc },
+    ];
+  });
+}
+
 /** The replacement for an expression node, or null to keep it. */
 function rewriteExpr(cx: DualCx, r: Record<string, unknown>): IrExpr | null {
   switch (r["kind"]) {
+    case "unionIsTag":
+    case "libCall": {
+      const e = r as unknown as IrExpr;
+      const read = presenceRead(cx, e);
+      if (read === null || !dualsOf(cx, read.shapeId).has(read.field)) return null;
+      return { kind: "call", callee: presenceHelper(cx, e, read), args: [read.obj], type: BOOL, loc: e.loc };
+    }
     case "recordGet": {
       const e = r as unknown as IrExpr & { kind: "recordGet" };
       if (!dualsOf(cx, e.shapeId).has(e.field)) return null;
