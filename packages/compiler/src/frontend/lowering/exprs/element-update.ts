@@ -35,7 +35,7 @@ import { anyIncDecSteps, asDynOperand } from "./unary.js";
 import { isUndefExpr, mayHoldSlotUndef, toNumberCanon } from "./undef-values.js";
 
 /** A compound assignment operator's binary twin (`+=` → `+`). */
-const BINARY_TWIN: Partial<Record<ts.SyntaxKind, ts.SyntaxKind>> = {
+export const BINARY_TWIN: Partial<Record<ts.SyntaxKind, ts.SyntaxKind>> = {
   [ts.SyntaxKind.PlusEqualsToken]: ts.SyntaxKind.PlusToken,
   [ts.SyntaxKind.MinusEqualsToken]: ts.SyntaxKind.MinusToken,
   [ts.SyntaxKind.AsteriskEqualsToken]: ts.SyntaxKind.AsteriskToken,
@@ -50,7 +50,7 @@ const BINARY_TWIN: Partial<Record<ts.SyntaxKind, ts.SyntaxKind>> = {
   [ts.SyntaxKind.CaretEqualsToken]: ts.SyntaxKind.CaretToken,
 };
 
-const LOGICAL: Partial<Record<ts.SyntaxKind, "&&" | "||" | "??">> = {
+export const LOGICAL: Partial<Record<ts.SyntaxKind, "&&" | "||" | "??">> = {
   [ts.SyntaxKind.AmpersandAmpersandEqualsToken]: "&&",
   [ts.SyntaxKind.BarBarEqualsToken]: "||",
   [ts.SyntaxKind.QuestionQuestionEqualsToken]: "??",

@@ -14,6 +14,7 @@ import {
   STRING,
   SrcLoc,
 } from "../../../ir/nodes.js";
+import { lowerProcessEnvWriteValue } from "../builtins/process-env-write.js";
 import { lowerConstructorName } from "../class-views.js";
 import { locOf } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
@@ -164,6 +165,9 @@ export function lowerObjModelForm(L: Lowerer, expr: ts.Expression, loc: SrcLoc):
     const cn = lowerConstructorName(L, expr.expression.expression, loc);
     if (cn !== null) return cn;
   }
+  // GH #864: every write of `process.env.X`, in value position.
+  const envWrite = lowerProcessEnvWriteValue(L, expr);
+  if (envWrite !== null) return envWrite;
   if (ts.isDeleteExpression(expr)) {
     const del = lowerObjModelDelete(L, expr);
     if (del !== null) return del;

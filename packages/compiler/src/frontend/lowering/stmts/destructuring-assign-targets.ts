@@ -11,6 +11,7 @@ import { orderedRecordWrite } from "../exprs/element-write.js";
 import { tupleTailValue, undefArmDefault, arrayPositionDefaultValue } from "./binding-defaults.js";
 import { patternKeyNameOf } from "./destructure-common.js";
 import { dynamicWalkMayClose } from "../class-view-iter.js";
+import { envTargetOf, lowerProcessEnvTargetInto } from "../builtins/process-env-write.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { lowerPatternWalk } from "./dynamic-walk.js";
 import { destructuringAssignInto } from "./destructuring-assign.js";
@@ -47,6 +48,12 @@ import { destructuringAssignInto } from "./destructuring-assign.js";
       }
       const sub = destructuringAssignInto(L, t, valueOf(null), null, blame, loc);
       out.push(...sub.stmts);
+      return;
+    }
+    // GH #864: `[process.env.X] = parts` writes the environment.
+    const envTarget = envTargetOf(L, t);
+    if (envTarget !== null) {
+      lowerProcessEnvTargetInto(L, out, envTarget, valueOf, blame);
       return;
     }
     if (ts.isPropertyAccessExpression(t) && !t.questionDotToken) {
