@@ -364,8 +364,8 @@ export function validateFunction(
         // Catch bindings are introduced by tryCatch alone.
         if (local?.type.kind === "caught") err(`varDecl of caught-typed local "${s.localId}"`, s.loc);
         if (s.init === null) {
-          // Declared, uninitialized: reads before assignment are impossible
-          // (tsc TS2454); an uninitialized immutable local is nonsense —
+          // Declared, nothing written (ir/nodes/stmts.ts says for which
+          // locals); an uninitialized immutable local is nonsense —
           // EXCEPT a TDZ const (forward-captured): its box is allocated
           // empty at scope entry and the source declaration assigns once.
           if (local && !local.mutable && !local.tdz) {

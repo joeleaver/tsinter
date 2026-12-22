@@ -122,7 +122,8 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
   let rest: Mode = PRINT_KINDS.has(k) || KEYS_KINDS.has(k) ? "r" : "w";
   switch (k) {
     case "varDecl":
-      if (r["init"]) noteAssign(cx, r, r["localId"] as string, r["init"] as IrExpr);
+      // (a declaration without a value holds no object: slotUndef)
+      if (r["init"] && (r["init"] as IrExpr).kind !== "slotUndef") noteAssign(cx, r, r["localId"] as string, r["init"] as IrExpr);
       break;
     case "assign":
     case "assignExpr":

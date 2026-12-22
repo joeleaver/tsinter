@@ -249,7 +249,7 @@ export const lwPresencePart = {
       const rec = n as { kind?: unknown; localId?: unknown; init?: { kind?: unknown; fnName?: unknown } | null; value?: { kind?: unknown; fnName?: unknown } };
       if ((rec.kind === "varDecl" || rec.kind === "assign") && typeof rec.localId === "string") {
         const v = rec.kind === "varDecl" ? rec.init : rec.value;
-        if (rec.kind !== "varDecl" || v !== null) {
+        if (rec.kind !== "varDecl" || (v !== null && v?.kind !== "slotUndef")) {
           const name = v?.kind === "closure" && typeof v.fnName === "string" ? v.fnName : null;
           const had = boundFn.get(rec.localId);
           boundFn.set(rec.localId, had === undefined || had === name ? name : null);
@@ -284,7 +284,7 @@ export const lwPresencePart = {
         const rec = n as { kind?: unknown; localId?: unknown; init?: { kind?: unknown; fnName?: unknown } | null; value?: { kind?: unknown; fnName?: unknown } };
         if ((rec.kind === "varDecl" || rec.kind === "assign") && typeof rec.localId === "string") {
           const v = rec.kind === "varDecl" ? rec.init : rec.value;
-          if (rec.kind !== "varDecl" || v !== null) {
+          if (rec.kind !== "varDecl" || (v !== null && v?.kind !== "slotUndef")) {
             const name = v?.kind === "closure" && typeof v.fnName === "string" ? v.fnName : null;
             const k = bindKey(curFn, rec.localId);
             const had = localBind.get(k);

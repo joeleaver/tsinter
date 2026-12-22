@@ -333,6 +333,13 @@ export const inspErrorsPart = {
           c.call(which === "head" ? this.deps.errHead() : this.deps.errCtor());
         }
       };
+      // An empty slot's undefined (S119).
+      c.localGet(0);
+      c.refIsNull();
+      c.ifVoid();
+      this.deps.lit(c, "undefined");
+      c.return_();
+      c.end();
       c.localGet(E);
       c.structGet(errT, this.deps.errCode());
       c.localSet(CODE);

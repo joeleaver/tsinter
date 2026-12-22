@@ -484,8 +484,17 @@ export const libCallFsPromisesEventsPart = {
           return;
         }
         if (e.fn === "sym.toString") {
+          const sym = this.acquireScratch(this.syms.symRef());
           this.walkExpr(e.args[0]!);
+          code.localTee(sym);
+          code.refIsNull();
+          this.openIfResult(this.strRef);
+          this.pushStrLit("undefined"); // an empty slot (S119)
+          code.else_();
+          code.localGet(sym);
           code.call(this.syms.toStringHelper());
+          this.close();
+          this.releaseScratch(this.syms.symRef(), sym);
           return;
         }
         if (e.fn === "sym.desc") {

@@ -8,6 +8,7 @@ import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
+import { mayBeSlotUndef } from "../ir-facts.js";
 import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_HEAP } from "../consts/layout.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -77,7 +78,16 @@ export const promisePayloadPart = {
         code.i32Const(EXC_OBJ);
         code.f64Const(0);
         code.localGet(o);
-        this.emitDynamicPre(o, info);
+        if (this.undefSlots && info.meta.hierarchy && mayBeSlotUndef(v)) {
+          // a slot holding undefined has no class to read (S119)
+          code.localGet(o);
+          code.refIsNull();
+          code.ifResult(I32);
+          code.i32Const(-1);
+          code.else_();
+          this.emitDynamicPre(o, info);
+          code.end();
+        } else this.emitDynamicPre(o, info);
         this.releaseScratch(ref, o);
         return;
       }

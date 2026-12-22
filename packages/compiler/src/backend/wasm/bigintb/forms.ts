@@ -102,9 +102,16 @@ export const bigFormsPart = {
     });
   },
 
-  /** A hash of the value (equal values hash equal: the canonical form). */
+  /** A hash of the value (equal values hash equal: the canonical form;
+   * null, a slot's undefined, is a key of its own). */
   hash(): number {
     return this.def("hash", [this.bigRef()], [I32], [], (c) => {
+      c.localGet(0);
+      c.refIsNull();
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
       this.isSmall(c, 0);
       c.ifResult(I32);
       c.localGet(0);

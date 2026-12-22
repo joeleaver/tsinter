@@ -91,7 +91,7 @@ export const opsArrayPart = {
         // and String()/template-literal ToString already share).
         let refJoinToStr: (() => number) | null = null;
         if (info.elemKind === "ref" && rt.elem.kind === "bigint") {
-          refJoinToStr = () => this.big.toStr10();
+          refJoinToStr = () => this.big.joinText();
         } else if (info.elemKind === "ref") {
           if (rt.elem.kind !== "union") {
             this.refuse("arrIntrinsic:join:ref-elem", e.loc);

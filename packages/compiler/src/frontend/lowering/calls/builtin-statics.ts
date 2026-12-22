@@ -7,6 +7,7 @@ import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { lowerUrlBaseArgs } from "../builtins/url.js";
 import { undefinedAsText } from "../exprs/undef-values.js";
+import { undefRecvGuard } from "../exprs/undef-guards.js";
 
 /** `Object.keys(r)` / `Object.values(r)` / `Object.entries(r)` over FIXED
    * record shapes: the field list is compile-time-known, so each lowers to
@@ -88,7 +89,7 @@ import { undefinedAsText } from "../exprs/undef-values.js";
     if (name === "toString" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);
       if (receiver.type.kind !== "symbol") return null;
-      return { kind: "libCall", fn: "sym.toString", args: [receiver], type: STRING, loc };
+      return { kind: "libCall", fn: "sym.toString", args: [undefRecvGuard(L, receiver, name, loc)], type: STRING, loc };
     }
     if (name === "valueOf" && call.arguments.length === 0) {
       const receiver = L.lowerExpr(access.expression);

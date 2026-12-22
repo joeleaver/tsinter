@@ -145,10 +145,32 @@ export const bigStringsPart = {
     });
   },
 
+  /** (big) -> an element's text in `join`: toStr10, "" for undefined. */
+  joinText(): number {
+    const S = this.deps.strRef();
+    return this.def("joinText", [this.bigRef()], [S], [], (c) => {
+      c.localGet(0);
+      c.refIsNull();
+      c.ifResult(S);
+      this.deps.lit(c, "");
+      c.else_();
+      c.localGet(0);
+      c.call(this.toStr10());
+      c.end();
+    });
+  },
+
   /** (big) -> inspect's `123n`. */
   inspect(): number {
     const S = this.deps.strRef();
     return this.def("inspect", [this.bigRef()], [S], [], (c) => {
+      // An empty slot's undefined (S119).
+      c.localGet(0);
+      c.refIsNull();
+      c.ifVoid();
+      this.deps.lit(c, "undefined");
+      c.return_();
+      c.end();
       c.localGet(0);
       c.call(this.toStr10());
       this.deps.lit(c, "n");
@@ -200,6 +222,7 @@ declare module "../bigint.js" {
     fromStr: (typeof bigStringsPart)["fromStr"];
     toStr: (typeof bigStringsPart)["toStr"];
     toStr10: (typeof bigStringsPart)["toStr10"];
+    joinText: (typeof bigStringsPart)["joinText"];
     inspect: (typeof bigStringsPart)["inspect"];
     toStrRadix: (typeof bigStringsPart)["toStrRadix"];
   }

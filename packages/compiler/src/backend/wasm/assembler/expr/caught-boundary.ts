@@ -351,7 +351,7 @@ export const exprCaughtBoundaryPart = {
        * not just "dynFrom". */
       case "dynFrom": {
         const vt = e.value.type;
-        if (this.undefSlots && (vt.kind === "f64" || vt.kind === "bool" || vt.kind === "string") && mayBeSlotUndef(e.value as WExpr)) {
+        if (this.undefSlots && (vt.kind === "f64" || vt.kind === "bool" || vt.kind === "string" || vt.kind === "symbol") && mayBeSlotUndef(e.value as WExpr)) {
           // Unit U (SEMANTICS.md S119): the slot's undefined crosses as the
           // dynamic undefined — through the helper, which tests for it.
           const h = this.dynFromHelper(vt, e.loc);

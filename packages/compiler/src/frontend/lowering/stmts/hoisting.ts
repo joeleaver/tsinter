@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import { type Lowerer } from "../lowerer.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { dynFallbackType, jsMixedObjectUnion, dynUndefinedExpr, importCallHandleType, neverResidueTsBinding, uncheckedOverloadHandleCall } from "../binding-types.js";
-import { DYN, IrLocal, IrStmt, IrType, JSVAL, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrLocal, IrStmt, IrType, JSVAL, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 
 /** The TDZ kinds: pointer-backed representations, where the box's empty
@@ -285,11 +285,8 @@ import { isJsSourceFile, locOf } from "../../program.js";
    * (never popped by block exits) whose `varDecl` is PUSHED into the
    * function-root statement list at the current position — everything
    * already lowered never referenced the symbol (resolution would have
-   * found it), so the position is observationally function entry. Types
-   * with an undefined arm initialize to the interned undefined (JS's
-   * hoisted value — reads before the first assignment are `undefined`, and
-   * tsc's flow analysis rejects such reads for every OTHER type); the rest
-   * start empty, their pre-assignment reads impossible by that analysis.
+   * found it), so the position is observationally function entry. The slot
+   * starts as its undefined, JS's hoisted value (undefinedAtDecl).
    * A `var` merging with a PARAMETER of the same name (one symbol in JS
    * and in tsc's binder) resolves to the parameter's slot — `var x = 2`
    * simply overwrites the argument, exactly Node. The source declaration
@@ -316,13 +313,21 @@ import { isJsSourceFile, locOf } from "../../program.js";
     const local: IrLocal = { id: `${name}.${count}`, name, type, mutable: true };
     L.ctx.locals.push(local);
     L.ctx.scopes[0]!.set(symbol, local);
-    // A checked-dynamic slot holds the dyn undefined (a NULL dyn is a
-    // trap); everything else rides unassignedSlotInit (interned union arm,
-    // engine undefined for jsval).
-    const wrapped = type.kind === "dyn" ? dynUndefinedExpr(locOf(nameNode)) : L.unassignedSlotInit(type, locOf(nameNode));
-    root.out.push({ kind: "varDecl", localId: local.id, init: wrapped, loc: locOf(nameNode) });
+    root.out.push({ kind: "varDecl", localId: local.id, init: undefinedAtDecl(L, type, locOf(nameNode)), loc: locOf(nameNode) });
     L.ctx.hoistedVars.set(symbol, local);
     return local;
+  }
+
+/** What a local declared without a value is written with where it is
+   * declared: its slot's undefined, always (GH #937). A wasm local keeps
+   * the last value stored in it, and the declaration can run again: in a
+   * loop body, or in a callback or function the backend inlines into a
+   * loop. A promise slot stays as it is: `await` of an empty one traps
+   * (GH #917). */
+  export function undefinedAtDecl(L: Lowerer, type: IrType, loc: SrcLoc): IrExpr | null {
+    if (type.kind === "dyn") return dynUndefinedExpr(loc);
+    if (type.kind === "promise") return null;
+    return L.unassignedSlotInit(type, loc) ?? { kind: "slotUndef", type, loc };
   }
 
 /** The forward twin of hoistVarBinding, entered from resolution failure: a

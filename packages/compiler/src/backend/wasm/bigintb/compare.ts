@@ -8,10 +8,22 @@ import type { BigBuilder } from "../bigint.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bigComparePart = {
-  /** a === b -> i32 (by value: the canonical form). */
+  /** a === b -> i32 (by value: the canonical form). Null, a slot's
+   * undefined, equals only itself. */
   eq(): number {
     const B = this.bigRef();
     return this.def("eq", [B, B], [I32], [], (c) => {
+      c.localGet(0);
+      c.refIsNull();
+      c.localGet(1);
+      c.refIsNull();
+      c.i32Or();
+      c.ifVoid();
+      c.localGet(0);
+      c.localGet(1);
+      c.refEq();
+      c.return_();
+      c.end();
       this.isSmall(c, 0);
       c.ifVoid();
       this.isSmall(c, 1);
@@ -39,10 +51,20 @@ export const bigComparePart = {
     });
   },
 
-  /** The order of a against b -> i32 -1/0/1. */
+  /** The order of a against b -> i32 -1/0/1, or 2 when either is null, a
+   * slot's undefined (every relation is false). */
   cmp(): number {
     const B = this.bigRef();
     return this.def("cmp", [B, B], [I32], [], (c) => {
+      c.localGet(0);
+      c.refIsNull();
+      c.localGet(1);
+      c.refIsNull();
+      c.i32Or();
+      c.ifVoid();
+      c.i32Const(2);
+      c.return_();
+      c.end();
       this.bothSmall(c, 0, 1);
       c.ifVoid();
       c.localGet(0);
@@ -67,7 +89,7 @@ export const bigComparePart = {
   },
 
   /** The order of a against the double d -> i32 -1/0/1, or 2 when d is NaN
-   * (every relation is false). */
+   * or a is null, a slot's undefined (every relation is false). */
   cmpF64(): number {
     const B = this.bigRef();
     return this.def("cmpF64", [B, F64], [I32], [F64], (c) => {
@@ -75,6 +97,9 @@ export const bigComparePart = {
       c.localGet(1);
       c.localGet(1);
       c.f64Ne();
+      c.localGet(0);
+      c.refIsNull();
+      c.i32Or();
       c.ifVoid();
       c.i32Const(2);
       c.return_();
@@ -109,10 +134,17 @@ export const bigComparePart = {
     });
   },
 
-  /** Number(a): the nearest double, ties to even. */
+  /** Number(a): the nearest double, ties to even; NaN for null, a slot's
+   * undefined. */
   toF64(): number {
     const B = this.bigRef();
     return this.def("toF64", [B], [F64], [], (c) => {
+      c.localGet(0);
+      c.refIsNull();
+      c.ifVoid();
+      c.f64Const(NaN);
+      c.return_();
+      c.end();
       this.isSmall(c, 0);
       c.ifResult(F64);
       c.localGet(0);

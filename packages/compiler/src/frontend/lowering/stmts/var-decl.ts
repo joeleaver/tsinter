@@ -19,9 +19,8 @@ import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { builtinMemberRequireDecl } from "../builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
-import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
+import { isVarDeclared, hoistVarBinding, undefinedAtDecl } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
-import { needsUndefinedEachRun } from "./loop-let.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
 
 /** The union a JavaScript `let` binding of class type `t` must hold: the
@@ -312,14 +311,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
       type = voidVarType(L, decl.name, type);
       if (type.kind === "void") L.badType(decl.name, L.typeOf(decl.name));
       const local = L.declareLocal(decl.name, decl.name.text, type, isLet);
-      // tsc's definite-assignment analysis never guards `any` reads, so
-      // uninitialized bindings must hold their world's undefined, never
-      // NULL: unions the interned arm, dyn the dyn undefined, jsval the
-      // engine's — all readable immediately, exactly Node.
-      let init = type.kind === "dyn" ? dynUndefinedExpr(locOf(decl)) : L.unassignedSlotInit(type, locOf(decl));
-      // A slot left empty still holds the last pass's value (GH #937).
-      if (init === null && needsUndefinedEachRun(decl, type)) init = { kind: "slotUndef", type, loc: locOf(decl) };
-      return { kind: "varDecl", localId: local.id, init, loc: locOf(decl) };
+      return { kind: "varDecl", localId: local.id, init: undefinedAtDecl(L, type, locOf(decl)), loc: locOf(decl) };
     }
 
     // Initializer first: `const f = () => ...` should report the arrow

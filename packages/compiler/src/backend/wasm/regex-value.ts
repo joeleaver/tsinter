@@ -134,7 +134,7 @@ export class RegexBuilder {
     return { kind: "ref", nullable: true, typeIndex: this.strArrType };
   }
 
-  private regexRef(): ValType {
+  regexRef(): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.regexType };
   }
 

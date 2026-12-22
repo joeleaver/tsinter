@@ -5,13 +5,12 @@ import type { SrcLoc } from "./types.js";
 /* ── statements ────────────────────────────────────────────────────────── */
 
 export type IrStmt =
-  /** First initialization of a local at its source position. `init: null`
-   * means "declared, uninitialized" (`let x: number;`) — the local must be
-   * `mutable`. SOUNDNESS: tsc strict-mode definite-assignment analysis
-   * (TS2454 "used before being assigned") rejects any READ before an
-   * assignment on every path, so backends never need a runtime
-   * initialized-check; refcounted locals simply stay NULL until the first
-   * `assign`. */
+  /** A local's declaration at its source position. A declaration without a
+   * value (`let x: string;`) writes its slot's undefined (slotUndef): it runs
+   * again on every turn of a loop, and a wasm local keeps the last turn's
+   * value (GH #937). `init: null` writes nothing: a local the compiler
+   * declares itself and assigns before any read, or a `let` holding a
+   * promise. The local must then be `mutable`. */
   | { kind: "varDecl"; localId: string; init: IrExpr | null; loc: SrcLoc }
   | { kind: "assign"; localId: string; value: IrExpr; loc: SrcLoc }
   /** `gives`: the function ends here and `expr` is what it returned, though

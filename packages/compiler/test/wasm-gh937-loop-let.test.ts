@@ -1,24 +1,8 @@
 /* GH #937: a `let` without a value in a loop body kept the previous turn's
  * value when its slot was a reference (string, object, array, function,
- * union). Node starts it as `undefined` every turn.
- *
- * Every row equals Node (spawned at test time) on the wasm and wasm-native
- * lanes. */
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
-import { compile } from "../src/index.js";
-import { runWasm } from "./wasm-host.js";
-
-const scratch = mkdtempSync(join(tmpdir(), "tsinter-gh937-"));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-
-interface Row {
-  id: string;
-  src: string;
-}
+ * union). Node starts it as `undefined` every turn. What an empty slot then
+ * answers, kind by kind: wasm-gh937-empty-slots.test.ts. */
+import { type Row, rowsAsNode } from "./gh937-rows.js";
 
 const ROWS: Row[] = [
   {
@@ -174,41 +158,52 @@ t(() => { for (let i = 0; i < 2; i++) { let u: string | number; if (i === 0) u =
   console.log(i, s);
 }`,
   },
+  {
+    id: "GH937-09 a callback that runs for every element, named or wrapped",
+    src: `const two = [0, 1];
+function named(i: number): void { let s!: string; if (i === 0) s = "n"; console.log("named", i, s); }
+const held = (i: number): void => { let o!: { a: number }; if (i === 0) o = { a: 1 }; console.log("held", i, o); };
+function body(): void {
+  two.forEach(named); two.forEach(held);
+  two.forEach(((i: number) => { let s!: string; if (i === 0) s = "as"; console.log(i, s); }) as (i: number) => void);
+  two.forEach(((i: number) => { let s!: string; if (i === 0) s = "sat"; console.log(i, s); }) satisfies (i: number) => void);
+  two.forEach(((i: number) => { let s!: string; if (i === 0) s = "bang"; console.log(i, s); })!);
+  console.log(two.filter((i) => { let s!: string; if (i === 0) s = "f"; return s === undefined; }), two.some((i) => { let s!: string; if (i === 0) s = "f"; return s === undefined; }));
+  console.log(two.reduce((t, i) => { let a!: number[]; if (i === 0) a = [1]; return t + String(a) + ";"; }, ""));
+  two.forEach((i) => { var v!: string; if (i === 0) v = "v"; console.log("var", i, v); });
+  for (const i of two) named(i);
+}
+body(); two.forEach(named); two.forEach(held);`,
+  },
+  {
+    id: "GH937-10 a read TypeScript accepts without the exclamation mark",
+    src: `function body(): void {
+  for (let i = 0; i < 2; i++) { let s: string; if (i === 0) s = "a"; [1].forEach(() => console.log(i, s)); }
+  for (let i = 0; i < 2; i++) { let s: string; if (i === 0) s = "a"; console.log([1].map(() => s), [1].some(() => !s), [1].filter(() => s === undefined), [1].reduce((t) => t + s, "r")); }
+  for (let i = 0; i < 2; i++) { let o: { a: number }; if (i === 0) o = { a: 1 }; [1].forEach(() => console.log(i, o)); }
+  for (let i = 0; i < 2; i++) { let s: string; s ??= "n" + i; console.log(s); }
+  for (let i = 0; i < 2; i++) { let s: string; const f = (): void => { s ??= "m" + i; }; const g = (): string => s; f(); f(); console.log(g()); }
+}
+body();
+for (let i = 0; i < 2; i++) { let s: string; if (i === 0) s = "a"; [1].forEach(() => console.log(i, s)); }`,
+  },
+  {
+    id: "GH937-11 what keeps its value, and what the compiler declares itself",
+    src: `const two = [0, 1];
+var top!: string;
+for (const i of two) { if (i === 0) top = "t"; console.log(top); }
+function body(): void {
+  for (const i of two) { var v!: string; if (i === 0) v = "keep"; console.log("var", i, v); }
+  let o!: string; two.forEach((i) => { if (i === 0) o = "out"; console.log("outer", o); });
+  const fs: (() => string)[] = [];
+  for (const i of two) { let s!: string; fs.push(() => s); if (i === 0) s = "late"; }
+  console.log(fs.map((f) => f()));
+  for (const i of two) { let f: (n: number) => number; f = (n) => (n < 2 ? 1 : n * f(n - 1)); console.log("self", f(5 + i)); }
+  for (const i of two) { try { const g = (): number => late; if (i === 1) console.log(g()); const late = i; console.log("tdz", g()); } catch (e) { console.log((e as Error).name); } }
+  for (const [a = "d", { b } = { b: 2 }] of [["x", { b: 1 }], [undefined, undefined]] as [string?, { b: number }?][]) console.log("pattern", a, b);
+}
+body();`,
+  },
 ];
 
-interface Out {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-}
-
-function spawned(cmd: string, args: string[]): Out {
-  const r = spawnSync(cmd, args, { encoding: "utf8", input: "" });
-  return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? -1 };
-}
-
-async function build(row: Row, backend: "wasm" | "wasm-native"): Promise<{ entry: string; run: () => Promise<Out> }> {
-  const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
-  mkdirSync(dir, { recursive: true });
-  const entry = join(dir, "main.ts");
-  writeFileSync(entry, row.src + "\n");
-  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
-  if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
-  return {
-    entry,
-    run: async () => {
-      if (backend === "wasm-native") return spawned(res.binaryPath!, []);
-      const r = await runWasm(res.binaryPath!);
-      return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode };
-    },
-  };
-}
-
-describe.for(["wasm", "wasm-native"] as const)("GH #937: a `let` without a value starts undefined every turn (%s lane)", (backend) => {
-  test.for(ROWS.map((r) => [r.id, r] as const))("%s: as Node", async ([, row]) => {
-    const { entry, run } = await build(row, backend);
-    const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry]);
-    expect(node.exitCode, node.stderr).toBe(0);
-    expect(await run()).toEqual(node);
-  }, 600_000);
-});
+rowsAsNode("GH #937: a `let` without a value starts undefined every turn", ROWS);

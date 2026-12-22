@@ -102,6 +102,12 @@ export const mapHashPart = {
       return;
     }
     if (m.keyKind === "sym") {
+      // An empty slot's undefined (S119) hashes to 0.
+      c.localGet(KL);
+      c.refIsNull();
+      c.ifResult(I32);
+      c.i32Const(0);
+      c.else_();
       c.localGet(KL);
       this.deps.readSymId(c);
       c.i64ExtendI32U();
@@ -110,6 +116,7 @@ export const mapHashPart = {
       c.i64Const(32n);
       c.i64ShrU();
       c.i32WrapI64();
+      c.end();
       return;
     }
     if (m.keyKind === "ref") {

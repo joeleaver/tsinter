@@ -192,6 +192,13 @@ export const inspFramesPart = {
       const BYTE = 5;
       const NIB = 6;
       const MAX_SHOWN = 50;
+      // An empty slot's undefined (S119).
+      c.localGet(0);
+      c.refIsNull();
+      c.ifVoid();
+      this.deps.lit(c, "undefined");
+      c.return_();
+      c.end();
       c.globalGet(this.len());
       c.localSet(MARK);
       this.deps.lit(c, "<Buffer ");

@@ -57,10 +57,10 @@ export function ensureStringCall(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
 export function ensureString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     fenceDynamicU8Text(L, e, node, "ToString");
     const k = e.type.kind;
-    // GH #101 (SEMANTICS.md S119): a record, array or class-instance slot
+    // GH #101 (SEMANTICS.md S119): a record, array, class-instance or ArrayBuffer slot
     // holding undefined converts to the text "undefined" (the string,
     // number and boolean slots' own ToString already answers it).
-    if (k === "record" || k === "array" || k === "object") {
+    if (k === "record" || k === "array" || k === "object" || k === "arraybuffer") {
       return undefElse(L, e, e.loc, (t) => ({ kind: "strLit", value: "undefined", type: t, loc: e.loc }), (read) => ensureStringOf(L, read, node));
     }
     return ensureStringOf(L, e, node);

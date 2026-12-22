@@ -181,8 +181,17 @@ export const libCallIslandInspectPart = {
           // unconditionally — regexes "never carry extra own properties"
           // (that C source's own comment) and render fully at any depth.
           // Never throws.
+          const re = this.acquireScratch(this.regex.regexRef());
           this.walkExpr(e.args[0]!);
+          code.localTee(re);
+          code.refIsNull();
+          this.openIfResult(this.strRef);
+          this.pushStrLit("undefined"); // an empty slot (S119)
+          code.else_();
+          code.localGet(re);
           code.call(this.regex.inspectHelper());
+          this.close();
+          this.releaseScratch(this.regex.regexRef(), re);
           return;
         }
         if (e.fn === "insp.dyn" || e.fn === "insp.dynS" || e.fn === "insp.jsval") {

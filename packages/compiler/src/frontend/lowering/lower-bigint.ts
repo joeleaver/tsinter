@@ -108,7 +108,7 @@ export function lowerBigBinary(L: Lowerer, expr: ts.BinaryExpression, left: IrEx
   // string + bigint: the bigint's decimal text (pure, so converting after
   // both operands evaluate is exact)
   if (op === "+" && (left.type.kind === "string" || right.type.kind === "string")) {
-    const s = (e: IrExpr): IrExpr => (e.type.kind === "bigint" ? bigCall("big.toStr", [e], e.loc) : e);
+    const s = (e: IrExpr): IrExpr => (e.type.kind === "bigint" ? { kind: "toString", operand: e, type: STRING, loc: e.loc } : e);
     return { kind: "strConcat", left: s(left), right: s(right), type: STRING, loc };
   }
   const nl = left.type.kind === "f64";
