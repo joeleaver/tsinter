@@ -328,7 +328,7 @@ function parseStreamOptions(
         if (t.isStringLiteralType() && t.value === "") {
           out.checks.encoding.guard = foldedArgGuard(L, value, "", [], what, { read, undefinedOk: true });
         } else if (t.isStringLiteralType() && knownBufEncoding(t.value) === undefined) {
-          out.checks.encoding = { guard: argGuard(L, value, [t.value], `the encoding of ${what}`, read), unknown: t.value };
+          out.checks.encoding = { guard: argGuard(L, value, [t.value], `the encoding of ${what}`, { read }), unknown: t.value };
         } else {
           const enc = bufEncoding(L, what, value, false, read, false);
           out.encoding = enc.canonical;
@@ -352,7 +352,7 @@ function parseStreamOptions(
         out.pushEncoding = null;
         out.checks.defaultEncoding = { guard: null, unknown: null };
         if (t.isStringLiteralType() && canonical === undefined) {
-          out.checks.defaultEncoding = { guard: argGuard(L, value, [t.value], `the encoding of ${what}`, read), unknown: t.value };
+          out.checks.defaultEncoding = { guard: argGuard(L, value, [t.value], `the encoding of ${what}`, { read }), unknown: t.value };
         } else if (t.isStringLiteralType() && (canonical === "utf8" || ctorName === "Readable")) {
           out.checks.defaultEncoding.guard = bufEncoding(L, what, value, false, read).guard;
           if (ctorName === "Readable" && t.value !== "utf8" && t.value !== "utf-8") out.pushEncoding = canonical!;
