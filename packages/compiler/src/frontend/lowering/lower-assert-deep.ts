@@ -5,6 +5,7 @@
  * surface; assert/equal.ts calls in here. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { comparisonFieldOrder, reachesAccessor, retryingCompareHelper } from "./assert/getter-runs.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
 import { holeFenceStmt } from "./exprs/holes.js";
@@ -192,7 +193,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           body.push(bailIf(neq(pa, pb)));
         }
       }
-      for (const f of shape.fields) {
+      for (const f of comparisonFieldOrder(L, shape)) {
         if (isUnitType(f.type)) continue; // a unit field is equal by type
         // Accessor slots hold closures, not values. A dual member's data
         // field read (below) already dispatches to its getter (dual-pass.ts),
@@ -203,7 +204,9 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         if (slot !== null) {
           if (slot.kind === "set" || shape.fields.some((d) => d.name === slot.prop) || f.type.kind !== "func") continue;
           const call = (o: IrExpr): IrExpr => ({ kind: "callValue", callee: get(o, f.name, f.type), args: [], type: (f.type as IrType & { kind: "func" }).ret, loc });
-          body.push(bailIf(not(deq(f.type.ret, call(a()), call(b())))));
+          // A getter of nothing but undefined or null is still read.
+          if (isUnitType(f.type.ret)) body.push({ kind: "exprStmt", expr: call(a()), loc }, { kind: "exprStmt", expr: call(b()), loc });
+          else body.push(bailIf(not(deq(f.type.ret, call(a()), call(b())))));
           continue;
         }
         body.push(bailIf(not(deq(f.type, get(a(), f.name, f.type), get(b(), f.name, f.type)))));
@@ -306,6 +309,15 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       throw new Error(`assert deep-equal helper over unexpected type ${typeKey(t)}`);
   }
 
+  // Node answers identical references without reading them
+  // (innerDeepEqual's first line), so no getter runs (GH #884). Only a
+  // type that reaches an accessor can tell the difference.
+  const selfReaching = (t.kind === "record" || t.kind === "array" || t.kind === "map") && typeReachesItself(L, t);
+  const identical: IrStmt = { kind: "if", cond: { kind: "bin", op: "===", left: a(), right: b(), type: BOOL, loc }, then: [ret(boolLit(true))], else_: null, loc };
+  if (!selfReaching && (t.kind === "record" || t.kind === "array" || t.kind === "map" || t.kind === "set") && reachesAccessor(L, t)) {
+    body.unshift(identical);
+  }
+
   // CYCLE-CAPABLE containers (recursive record types and their arrays/
   // maps) wrap the structural walk in the runtime CYCLE MEMO: identical
   // references are deep-equal without walking (Node's own val1===val2
@@ -324,7 +336,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   // state machine carries the phases. The walk moves into a sibling
   // function; `name` becomes the memo wrapper every caller (recursion
   // included) enters through.
-  if ((t.kind === "record" || t.kind === "array" || t.kind === "map") && typeReachesItself(L, t)) {
+  if (selfReaching) {
     const walkName = `${name}.walk`;
     L.liftedFns.push({
       name: walkName,
@@ -344,7 +356,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       { id: "eq.0", name: "eq", type: BOOL, mutable: false },
     ];
     body = [
-      { kind: "if", cond: { kind: "bin", op: "===", left: a(), right: b(), type: BOOL, loc }, then: [ret(boolLit(true))], else_: null, loc },
+      identical,
       {
         kind: "varDecl",
         localId: "dq.0",
@@ -407,5 +419,7 @@ export function lowerIsDeepStrictEqualCall(L: Lowerer, expr: ts.CallExpression, 
     ? "dynamic and unit values have no static deep comparison here"
     : deepUnsupportedReason(L, a.type, new Set());
   if (unsupported !== null) L.noLowering(`util.isDeepStrictEqual of '${L.fmt(a.type)}' values`, expr, unsupported);
-  return { kind: "call", callee: deepEqHelper(L, a.type, loc), args: [a, b], type: BOOL, loc };
+  const helper = deepEqHelper(L, a.type, loc);
+  const callee = reachesAccessor(L, a.type) ? retryingCompareHelper(L, a.type, helper, loc) : helper;
+  return { kind: "call", callee, args: [a, b], type: BOOL, loc };
 }

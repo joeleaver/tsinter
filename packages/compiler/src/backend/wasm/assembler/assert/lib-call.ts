@@ -343,8 +343,9 @@ export const assertLibCallPart = {
       }
       // (a, b) -> F64 (3-way verdict) / () -> void. deepStrictEqual's
       // cycle-safe memo (deepEqHelper's own wrapper, lower-assert-deep.ts) —
-      // NEVER throws (not in the may-throw seed set; every deepEqHelper
-      // walk body is straight-line, no suspension or throw mid-compare).
+      // Neither throws itself (not in the may-throw seed set). A getter
+      // read mid-compare can, past the open frames' deqLeave;
+      // assert.compareThrew empties the memo then (assert/getter-runs.ts).
       // Modeled on inspb/circular.ts's circCheck/seenPush eqref-stack
       // machinery, doubled into a two-column stack (%w.assert.deqEnter/
       // deqLeave below): concrete record/array/map struct refs are
@@ -357,6 +358,19 @@ export const assertLibCallPart = {
         this.walkExpr(e.args[0]!);
         this.walkExpr(e.args[1]!);
         code.call(this.deqEnterHelper());
+        return true;
+      }
+      case "assert.pathEnter": {
+        this.walkExpr(e.args[0]!);
+        code.call(this.pathEnterHelper());
+        return true;
+      }
+      case "assert.pathLeave": {
+        code.call(this.pathLeaveHelper());
+        return true;
+      }
+      case "assert.compareThrew": {
+        code.call(this.compareThrewHelper());
         return true;
       }
       case "assert.deqLeave": {

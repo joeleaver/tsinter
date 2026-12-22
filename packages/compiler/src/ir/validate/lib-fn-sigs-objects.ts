@@ -322,6 +322,9 @@ export const LIB_FN_SIGS_OBJECTS = {
   // Node's real set-of-values memo.
   "assert.deqEnter": { argTypes: [null, null], result: F64 },
   "assert.deqLeave": { argTypes: [], result: VOID },
+  "assert.pathEnter": { argTypes: [null], result: BOOL },
+  "assert.pathLeave": { argTypes: [], result: VOID },
+  "assert.compareThrew": { argTypes: [], result: BOOL },
   "assert.match": { argTypes: [STRING, REGEX, BOOL, STRING, BOOL], result: VOID },
   "assert.throwsNone": { argTypes: [BOOL, STRING, BOOL, STRING, BOOL], result: VOID },
   "assert.throwsMismatch": { argTypes: [STRING, { kind: "object", className: "%Error" }, STRING, BOOL], result: VOID },

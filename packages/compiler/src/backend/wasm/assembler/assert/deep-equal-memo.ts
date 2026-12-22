@@ -19,7 +19,7 @@ export const assertDeepEqualMemoPart = {
     return { kind: "ref", nullable: true, typeIndex: this.deqArrType() };
   },
 
-  deqSideGlobal(field: "deqAG" | "deqBG"): number {
+  deqSideGlobal(field: "deqAG" | "deqBG" | "pathG"): number {
     if (this[field] === null) {
       const t = this.deqArrType();
       this[field] = this.mb.addGlobal({ kind: "ref", nullable: true, typeIndex: t }, true, (w) => {
@@ -78,12 +78,12 @@ export const assertDeepEqualMemoPart = {
 
   /** Grow one deq pair-memo side to hold `need` slots, preserving
    * `keep` — the exact shape of inspb/circular.ts's growEq. */
-  growDeqSide(cacheField: "growDeqAFunc" | "growDeqBFunc", global: number): number {
+  growDeqSide(cacheField: "growDeqAFunc" | "growDeqBFunc" | "growPathFunc", global: number): number {
     if (this[cacheField] !== null) return this[cacheField]!;
     const arrT = this.deqArrType();
     const idx = this.mb.declareFunc(
       this.mb.funcType([I32, I32], []),
-      cacheField === "growDeqAFunc" ? "%w.assert.growDeqA" : "%w.assert.growDeqB",
+      `%w.assert.${cacheField.slice(0, -"Func".length)}`,
     );
     this[cacheField] = idx;
     const c = new Code();
@@ -146,6 +146,112 @@ export const assertDeepEqualMemoPart = {
     c.localGet(NA);
     c.globalSet(global);
     this.mb.setBody(idx, [I32, this.deqArrRef()], c.bytes());
+    return idx;
+  },
+
+  pathLenGlobal(): number {
+    this.pathLenG ??= this.mb.addGlobal(I32, true, (w) => {
+      w.u8(0x41);
+      w.sleb(0);
+    });
+    return this.pathLenG;
+  },
+
+  /** %w.assert.pathEnter(v) → i32: 0 when `v` is on the getter walk's path,
+   * else push it and answer 1. A stack of its own: a getter the walk runs
+   * may inspect or compare, which resets those walkers' stacks. */
+  pathEnterHelper(): number {
+    if (this.pathEnterFunc !== null) return this.pathEnterFunc;
+    const arrT = this.deqArrType();
+    const path = this.deqSideGlobal("pathG");
+    const len = this.pathLenGlobal();
+    const grow = this.growDeqSide("growPathFunc", path);
+    const idx = this.mb.declareFunc(this.mb.funcType([EQ_REF], [I32]), "%w.assert.pathEnter");
+    this.pathEnterFunc = idx;
+    const c = new Code();
+    const V = 0;
+    const I = 1;
+    c.block();
+    c.loop();
+    c.localGet(I);
+    c.globalGet(len);
+    c.i32GeS();
+    c.brIf(1);
+    c.globalGet(path);
+    c.localGet(I);
+    c.arrayGet(arrT);
+    c.localGet(V);
+    c.refEq();
+    c.ifVoid();
+    c.i32Const(0);
+    c.return_();
+    c.end();
+    c.localGet(I);
+    c.i32Const(1);
+    c.i32Add();
+    c.localSet(I);
+    c.br(0);
+    c.end();
+    c.end();
+    c.globalGet(len);
+    c.i32Const(1);
+    c.i32Add();
+    c.globalGet(len);
+    c.call(grow);
+    c.globalGet(path);
+    c.globalGet(len);
+    c.localGet(V);
+    c.arraySet(arrT);
+    c.globalGet(len);
+    c.i32Const(1);
+    c.i32Add();
+    c.globalSet(len);
+    c.i32Const(1);
+    this.mb.setBody(idx, [I32], c.bytes());
+    return idx;
+  },
+
+  /** %w.assert.pathLeave() */
+  pathLeaveHelper(): number {
+    if (this.pathLeaveFunc !== null) return this.pathLeaveFunc;
+    const len = this.pathLenGlobal();
+    const idx = this.mb.declareFunc(this.mb.funcType([], []), "%w.assert.pathLeave");
+    this.pathLeaveFunc = idx;
+    const c = new Code();
+    c.globalGet(len);
+    c.i32Const(1);
+    c.i32Sub();
+    c.globalSet(len);
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
+  },
+
+  /** %w.assert.compareThrew() → i32: a comparison unwound past its
+   * deqLeave calls, so empty the memo; 1 the first time, 0 after. */
+  compareThrewHelper(): number {
+    if (this.compareThrewFunc !== null) return this.compareThrewFunc;
+    const thrown = this.mb.addGlobal(I32, true, (w) => {
+      w.u8(0x41);
+      w.sleb(0);
+    });
+    const zeroed = [this.deqDepthGlobal(), this.deqDeepGlobal(), this.deqSetActiveGlobal(), this.deqLenGlobal()];
+    const mids = [this.deqScalarGlobal("deqMidAG"), this.deqScalarGlobal("deqMidBG")];
+    const idx = this.mb.declareFunc(this.mb.funcType([], [I32]), "%w.assert.compareThrew");
+    this.compareThrewFunc = idx;
+    const c = new Code();
+    for (const g of zeroed) {
+      c.i32Const(0);
+      c.globalSet(g);
+    }
+    for (const g of mids) {
+      c.refNull(EQ_HEAP);
+      c.globalSet(g);
+    }
+    c.globalGet(thrown);
+    c.i32Eqz();
+    c.i32Const(1);
+    c.globalSet(thrown);
+    this.mb.setBody(idx, [], c.bytes());
     return idx;
   },
 
@@ -472,6 +578,10 @@ declare module "../../emitter.js" {
     deqSetActiveGlobal: (typeof assertDeepEqualMemoPart)["deqSetActiveGlobal"];
     deqDepthGlobal: (typeof assertDeepEqualMemoPart)["deqDepthGlobal"];
     growDeqSide: (typeof assertDeepEqualMemoPart)["growDeqSide"];
+    pathLenGlobal: (typeof assertDeepEqualMemoPart)["pathLenGlobal"];
+    pathEnterHelper: (typeof assertDeepEqualMemoPart)["pathEnterHelper"];
+    pathLeaveHelper: (typeof assertDeepEqualMemoPart)["pathLeaveHelper"];
+    compareThrewHelper: (typeof assertDeepEqualMemoPart)["compareThrewHelper"];
     pushDeqPairHelper: (typeof assertDeepEqualMemoPart)["pushDeqPairHelper"];
     deqEnterHelper: (typeof assertDeepEqualMemoPart)["deqEnterHelper"];
     deqLeaveHelper: (typeof assertDeepEqualMemoPart)["deqLeaveHelper"];

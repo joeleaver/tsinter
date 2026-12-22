@@ -116,6 +116,13 @@ export type IrLibFnAssertInspect =
    * has the table). */
   | "assert.deqEnter"
   | "assert.deqLeave"
+  /* The getter walk's path stack (assert/getter-runs.ts): pathEnter(v) is
+   * false when v is already on the path, else pushes it; pathLeave pops. */
+  | "assert.pathEnter"
+  | "assert.pathLeave"
+  /* A comparison threw: drops the cycle memo its open frames left, and is
+   * true only the first time (the one retry Node makes). */
+  | "assert.compareThrew"
   | "assert.match"
   | "assert.throwsNone"
   | "assert.throwsMismatch"

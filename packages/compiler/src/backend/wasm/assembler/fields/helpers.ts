@@ -81,6 +81,12 @@ export class AssemblerHelperState extends AssemblerPromiseState {
   deqDeepG: number | null = null;
   deqSetActiveG: number | null = null;
   deqDepthG: number | null = null;
+  pathG: number | null = null;
+  pathLenG: number | null = null;
+  growPathFunc: number | null = null;
+  pathEnterFunc: number | null = null;
+  pathLeaveFunc: number | null = null;
+  compareThrewFunc: number | null = null;
   growDeqAFunc: number | null = null;
   growDeqBFunc: number | null = null;
   pushDeqPairFunc: number | null = null;
