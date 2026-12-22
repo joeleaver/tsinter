@@ -285,36 +285,17 @@ export const jsOpCallMethodPart = {
             // reusing the SAME tables rather than a second port).
             // Receiver-kind checked at runtime (compile-time `name` is
             // known, but the receiver's KIND is not); any OTHER kind
-            // (Node would throw "X.prototype.toUpperCase is not a
-            // function" or similar) falls through to the normal
-            // `dyn.invoke` path below, which answers Node's own
-            // catchable "not a function" — no measured corpus need
-            // exercises that mismatch, but it is not a silent wrong
-            // answer either way.
+            // takes the ordinary call: its own or inherited member with
+            // the arguments, or Node's catchable "not a function".
             if (name === "toUpperCase" || name === "toLowerCase") {
-              code.localGet(recv);
-              code.structGet(this.dyn.dynT(), DYN_KIND);
-              code.i32Const(DK.STR);
-              code.i32Eq();
-              code.ifResult(this.dyn.dynRef());
-              this.dyn.boxStr(code, (c) => {
-                c.localGet(recv);
-                c.structGet(this.dyn.dynT(), DYN_REF);
-                emitFlatCast(c, this.strType);
-                c.call(name === "toUpperCase" ? this.casing.toUpperCase() : this.casing.toLowerCase());
+              this.emitCachedCall(e.args.slice(1), name, what, recv, e.viewResult, () => {
+                this.dyn.boxStr(code, (c) => {
+                  c.localGet(recv);
+                  c.structGet(this.dyn.dynT(), DYN_REF);
+                  emitFlatCast(c, this.strType);
+                  c.call(name === "toUpperCase" ? this.casing.toUpperCase() : this.casing.toLowerCase());
+                });
               });
-              code.else_();
-              {
-                const argsVec0 = this.acquireScratch(this.dyn.arrRef());
-                this.newArgVec(code);
-                code.localSet(argsVec0);
-                code.localGet(recv);
-                code.localGet(argsVec0);
-                this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
-                this.releaseScratch(this.dyn.arrRef(), argsVec0);
-              }
-              code.end();
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
@@ -326,7 +307,7 @@ export const jsOpCallMethodPart = {
             // form was missing). Its result is a vector of RAW strings
             // (strings.ts's own vec(str) type), each boxed into a dyn
             // STR to build the dyn ARR jsval callers expect. The
-            // separator gets `dyn.toStr()` (review round 1, SB6 —
+            // separator, unless undefined, gets `dyn.toStr()` (review round 1, SB6 —
             // ECMA-262 String.prototype.split ToString's its separator
             // argument; oracle-measured `"a1b2c1d".split(1)` →
             // `["a","b2c","d"]`, a bare `refCast` on a non-STR argument
@@ -335,33 +316,55 @@ export const jsOpCallMethodPart = {
               const strValType: ValType = this.strVal;
               const vecInfo = this.vecs.info("vec(str)", strValType, strValType, "string");
               const vecOfStrType: ValType = { kind: "ref", nullable: true, typeIndex: vecInfo.struct };
-              code.localGet(recv);
-              code.structGet(this.dyn.dynT(), DYN_KIND);
-              code.i32Const(DK.STR);
-              code.i32Eq();
-              code.ifResult(this.dyn.dynRef());
-              {
-                const vecOfStr = this.acquireScratch(vecOfStrType);
-                this.walkExpr(e.args[1]!);
-                const sepRecv = this.acquireScratch(this.dyn.dynRef());
-                code.localSet(sepRecv);
-                // The limit (both arguments evaluate before the call): an
-                // undefined one is the no-limit form.
-                const limRecv = e.args.length >= 3 ? this.acquireScratch(this.dyn.dynRef()) : -1;
-                if (limRecv >= 0) {
-                  this.walkExpr(e.args[2]!);
-                  code.localSet(limRecv);
-                  for (let k = 3; k < e.args.length; k++) {
-                    this.walkExpr(e.args[k]!);
-                    code.drop();
-                  }
-                }
+              // Any other receiver (`(5 as any).split(...)`) takes the
+              // ordinary call, as for toUpperCase above.
+              this.emitCachedCall(e.args.slice(1), name, what, recv, e.viewResult, (args) => {
+                const sepRecv = args[0];
+                // The limit: an undefined one is the no-limit form.
+                const limRecv = args[1] ?? -1;
                 const limGiven = (): void => {
                   code.localGet(limRecv);
                   code.structGet(this.dyn.dynT(), DYN_KIND);
                   code.i32Const(DK.UNDEF);
                   code.i32Ne();
                 };
+                // A missing or undefined separator (GH #881): the whole
+                // string is the one element, unless ToUint32(limit) is 0.
+                const wholeString = (): void => {
+                  const whole = this.acquireScratch(this.dyn.arrRef());
+                  this.newArgVec(code);
+                  code.localSet(whole);
+                  if (limRecv >= 0) {
+                    limGiven();
+                    code.ifResult(I32);
+                    code.localGet(limRecv);
+                    code.call(this.dynToNumberFn());
+                    code.call(this.toInt32Helper()); // 0 exactly when ToUint32 is
+                    code.else_();
+                    code.i32Const(1);
+                    code.end();
+                    code.ifVoid();
+                  }
+                  code.localGet(whole);
+                  code.localGet(recv);
+                  code.call(this.dyn.arrPush());
+                  if (limRecv >= 0) code.end();
+                  this.dyn.boxArr(code, (c) => c.localGet(whole));
+                  this.releaseScratch(this.dyn.arrRef(), whole);
+                };
+                if (sepRecv === undefined) {
+                  wholeString();
+                  return;
+                }
+                // Undefined is known only at run time, and is never ToString'd.
+                code.localGet(sepRecv);
+                code.structGet(this.dyn.dynT(), DYN_KIND);
+                code.i32Const(DK.UNDEF);
+                code.i32Eq();
+                code.ifResult(this.dyn.dynRef());
+                wholeString();
+                code.else_();
+                const vecOfStr = this.acquireScratch(vecOfStrType);
                 const splitByString = (): void => {
                   if (limRecv >= 0) {
                     // A string separator with a limit: not modelled here.
@@ -457,31 +460,9 @@ export const jsOpCallMethodPart = {
                 this.dyn.boxArr(code, (c) => c.localGet(outArr));
                 this.releaseScratch(I32, i);
                 this.releaseScratch(this.dyn.arrRef(), outArr);
-                this.releaseScratch(this.dyn.dynRef(), sepRecv);
-                if (limRecv >= 0) this.releaseScratch(this.dyn.dynRef(), limRecv);
                 this.releaseScratch(vecOfStrType, vecOfStr);
-              }
-              code.else_();
-              {
-                // Receiver is not a string at runtime (`(5 as
-                // any).split(...)`) — NOT a static-refusal case (the
-                // program compiles fine; this is a real, reachable JS
-                // scenario), so this must NOT call `this.refuse` (a
-                // compile-time census diagnostic) — it needs Node's own
-                // catchable "is not a function" instead. `dyn.invoke`
-                // does not model "split" for any kind, so routing
-                // through it here reuses its EXISTING throwNotFn tail
-                // rather than duplicating that message-building logic.
-                const argsVec0 = this.acquireScratch(this.dyn.arrRef());
-                this.newArgVec(code);
-                code.localSet(argsVec0);
-                code.localGet(recv);
-                code.localGet(argsVec0);
-                this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
-                this.releaseScratch(this.dyn.arrRef(), argsVec0);
-              }
-              code.end();
+                code.end();
+              });
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), recv);
               return;
