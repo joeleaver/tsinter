@@ -210,7 +210,7 @@ export function lowerBigIntCall(arg: IrExpr, loc: SrcLoc): IrExpr | null {
       return arg;
     case "f64":
       if (arg.kind === "numLit" && Number.isInteger(arg.value)) return bigLitOf(BigInt(arg.value), loc);
-      return bigCall("big.fromNum", [arg], loc);
+      return bigCall("big.fromNum", [arg], loc); // (a tuple's length: tuple-length-settle.ts folds it)
     case "string":
       return bigCall("big.fromStr", [arg], loc);
     case "bool":

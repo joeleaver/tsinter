@@ -38,6 +38,7 @@ import { chainTailClaimed, chainPending } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
 import { undefIndexRecv } from "./undef-guards.js";
 import { isArrayLikeMember } from "../island/detect.js";
+import { isLengthConstant } from "../tuple-length.js";
 
 /** A template piece's RAW text (String.raw's contract: escapes stay
  * characters). 7's client AST ships no rawText at runtime (the typing
@@ -423,7 +424,8 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
           // Unit U (SEMANTICS.md S119): past the end, a fraction or NaN
           // names no element — `undefined`, charAt's "" is its own.
           const wholeLit = index.kind === "numLit" && Number.isInteger(index.value);
-          return bindOnce(L, rawRecv, locOf(expr), (r) => bindOnce(L, index, locOf(expr), (i) => { const recv = undefIndexRecv(L, r, index.kind === "numLit" ? index : i, locOf(expr)); return ({ kind: "strIntrinsic", method: "charAt", receiver: recv, args: [i], undefOob: wholeLit ? "at" : "index", type: STRING, loc: locOf(expr) }); }));
+          const fromLength = isLengthConstant(index);
+          return bindOnce(L, rawRecv, locOf(expr), (r) => bindOnce(L, index, locOf(expr), (i) => { const recv = undefIndexRecv(L, r, index.kind === "numLit" || fromLength ? index : i, locOf(expr)); return ({ kind: "strIntrinsic", method: "charAt", receiver: recv, args: [i], undefOob: wholeLit ? "at" : "index", ...(fromLength && { wholeIndex: index }), type: STRING, loc: locOf(expr) }); }));
         }
         L.unsupported(
           "SC1090",

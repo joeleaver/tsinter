@@ -252,6 +252,7 @@ export function validateFunction(
         return;
       case "tupleOpen":
       case "tupleLength":
+      case "lengthHeld":
       case "tupleCheck":
       case "recordLit":
       case "recordGet":

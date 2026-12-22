@@ -225,11 +225,6 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     case "arraySet":
       noteWrite(cx, tkey((r["arr"] as IrExpr).type));
       break;
-    // A folded tuple `t.length` reads its tuple's arity (tuple-length.ts):
-    // a read in place, like an array's `xs.length`.
-    case "numLit":
-      kids = ["tupleOf"];
-      break;
     case "recordLit":
       if (cx.L.classRests.has(r)) cx.classRests.push({ lit: n as IrExpr & { kind: "recordLit" }, dest: destOf(cx, parent, pkey, r) });
       break;
@@ -292,7 +287,9 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
   for (const key of Object.keys(r)) {
     if (key === "type" || key === "loc") continue;
     cx.stack.push([r, key]);
-    visit(cx, r[key], kids.includes(key) ? "t" : rest, r, key);
+    // (`tupleOf`: a constant made from a tuple's length, tuple-length.ts: a
+    // read in place, like an array's `xs.length`.)
+    visit(cx, r[key], key === "tupleOf" || kids.includes(key) ? "t" : rest, r, key);
     cx.stack.pop();
   }
 }

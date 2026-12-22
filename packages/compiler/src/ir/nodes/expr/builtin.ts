@@ -24,6 +24,9 @@ export type IrExprBuiltin =
        * undefined, and for "index" also a fractional or NaN index, which
        * names no element. args[0] is then a pure read. */
       undefOob?: "index" | "at";
+      /** Lowering only: `undefOob` is "at" once this index, made from a
+       * tuple's length, settles to a whole constant. */
+      wholeIndex?: IrExpr;
       type: IrType;
       loc: SrcLoc;
     }

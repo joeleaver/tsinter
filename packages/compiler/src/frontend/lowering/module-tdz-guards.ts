@@ -137,7 +137,7 @@ export function insertModuleTdzChecks(tdz: ModuleTdz, functions: IrFunction[], g
       // `tupleOf`, which nothing evaluates. A receiver that now holds a
       // TDZ check may throw, as JavaScript's read of it does, so it is
       // evaluated for effect before the constant.
-      if (kind === "numLit" && node["tupleOf"] !== undefined && holdsCheck(node["tupleOf"] as object)) {
+      if (node["tupleOf"] !== undefined && holdsCheck(node["tupleOf"] as object)) {
         const recv = node["tupleOf"] as IrExpr;
         delete node["tupleOf"];
         return mark({ kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: recv, loc: recv.loc }], result: node, type: node["type"], loc });

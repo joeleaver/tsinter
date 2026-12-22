@@ -264,6 +264,9 @@ export const exprDispatchPart = {
         this.walkExprJsExitUndef(e);
         return;
 
+      case "lengthHeld":
+        throw new Error("emitter bug: a lengthHeld left by the lowering");
+
       default: {
         const rest: never = e;
         this.refuse(`expr:${(rest as WExpr).kind}`, (rest as WExpr).loc);

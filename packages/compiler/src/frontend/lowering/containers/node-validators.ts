@@ -3,6 +3,7 @@
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { holdLengths } from "../tuple-length.js";
 
 /** The validated size: Node's validateNumber(size, "size", 0, kMaxLength)
  * range clause — NaN fails it too — throwing ERR_OUT_OF_RANGE with the
@@ -150,7 +151,7 @@ export function checkedFileMode(L: Lowerer, mode: IrExpr, loc: SrcLoc, name = "m
 export function fspCheckedFileMode(L: Lowerer, mode: IrExpr, loc: SrcLoc, name: string, build: (mode: IrExpr) => IrExpr): IrExpr {
   const stmts: IrStmt[] = [];
   const bind = (e: IrExpr, tag: string): IrExpr => {
-    if (droppableStatic(e)) return e;
+    if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
     const t = L.declareHiddenLocal(tag, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };

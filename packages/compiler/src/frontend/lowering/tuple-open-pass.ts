@@ -19,16 +19,17 @@
  * A shape no flow names is left as it was, so a program without one
  * compiles to what it always did.
  *
- * Where a shape opens, its length is no longer a constant (settle, below):
- * a folded `t.length` becomes a live read, and a reader that takes the
- * arity from the type checks it first (SEMANTICS.md S164).
+ * Where a shape opens, its length is no longer a constant: the length is
+ * read live, and a reader that takes the arity from the type checks it
+ * first (SEMANTICS.md S164). tuple-length-settle.ts makes both so, and
+ * makes the lengths of every other shape the constants they are.
  *
  * It runs before every pass that asks what a type's values share: the
  * integrity pass and S125's judgement read the shapes' `opens`. */
-import { type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { type IrExpr, type IrFunction, type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
-import { pureReemittable } from "./exprs/operands.js";
-import { openedAs, tupleOverArray } from "./tuple-pairs.js";
+import { become, eachNode, settleTupleLengths } from "./tuple-length-settle.js";
+import { tupleOverArray } from "./tuple-pairs.js";
 import { isCopyHelper, spreadSources } from "./width-copy-tables.js";
 
 const TUPLE_COPY = /^%tup\.arr\.\d+$/;
@@ -44,29 +45,6 @@ function sameElements(L: Lowerer, f: IrFunction): IrRecordShape | null {
   return tuple !== null && typeEquals(tuple.elem, to.elem) ? tuple.shape : null;
 }
 
-/** Calls `f` on every node once, a node's children after it. */
-function eachNode(functions: IrFunction[], f: (node: Record<string, unknown>, fn: IrFunction) => void): void {
-  const seen = new Set<object>();
-  const walk = (node: unknown, fn: IrFunction): void => {
-    if (node === null || typeof node !== "object" || seen.has(node)) return;
-    seen.add(node);
-    if (Array.isArray(node)) {
-      for (const item of node) walk(item, fn);
-      return;
-    }
-    f(node as Record<string, unknown>, fn);
-    for (const [k, v] of Object.entries(node)) if (k !== "type" && k !== "loc") walk(v, fn);
-  };
-  for (const fn of functions) walk(fn.body, fn);
-}
-
-/** Makes `node` the node `now`, for everything that holds it. */
-function become(node: Record<string, unknown>, now: IrExpr): void {
-  const next = { ...now };
-  for (const k of Object.keys(node)) delete node[k];
-  Object.assign(node, next);
-}
-
 export function tupleOpenPass(L: Lowerer, functions: IrFunction[]): void {
   const helpers = new Map<string, IrRecordShape>();
   for (const f of functions) {
@@ -76,7 +54,7 @@ export function tupleOpenPass(L: Lowerer, functions: IrFunction[]): void {
   }
   if (helpers.size > 0) openFlows(functions, helpers);
   openViews(L, functions);
-  settle(L, functions);
+  settleTupleLengths(L, functions);
 }
 
 function openFlows(functions: IrFunction[], helpers: ReadonlyMap<string, IrRecordShape>): void {
@@ -127,62 +105,4 @@ function openViews(L: Lowerer, functions: IrFunction[]): void {
     const tuple = tupleOverArray(L, t);
     if (tuple !== null && viewed.has(arrayKey(tuple.elem))) tuple.shape.opens = "either";
   }
-}
-
-/** Settles what the lowering could not know while it built the functions,
- * whether a tuple's shape opens: the length of one that does is read live,
- * and the marks on one that does not come off. */
-function settle(L: Lowerer, functions: IrFunction[]): void {
-  const opens = (t: IrExpr): IrRecordShape | null => {
-    const shape = t.type.kind === "record" ? L.shapes.get(t.type.shapeId) : undefined;
-    return shape?.opens === undefined ? null : shape;
-  };
-  const lengthOf = (tuple: IrExpr, at: IrExpr): IrExpr => ({ kind: "tupleLength", tuple, type: at.type, loc: at.loc });
-  /** Is `s` the check of a tuple that never opens, reading it for nothing
-   * else? */
-  const idle = (s: unknown): boolean => {
-    const x = s as IrStmt;
-    return x?.kind === "exprStmt" && x.expr.kind === "tupleCheck" && opens(x.expr.tuple) === null && pureReemittable(x.expr.tuple);
-  };
-  const dropIdle = (list: unknown[]): boolean => {
-    const before = list.length;
-    for (let i = before - 1; i >= 0; i--) if (idle(list[i])) list.splice(i, 1);
-    return list.length < before;
-  };
-  for (const f of functions) dropIdle(f.body);
-  eachNode(functions, (node) => {
-    let dropped = false;
-    for (const list of Object.values(node)) if (Array.isArray(list)) dropped = dropIdle(list) || dropped;
-    const e = node as unknown as IrExpr;
-    if (dropped && e.kind === "seqExpr" && e.stmts.length === 0) become(node, e.result);
-    switch (e.kind) {
-      case "numLit":
-        if (e.tupleOf !== undefined && opens(e.tupleOf) !== null) become(node, lengthOf(e.tupleOf, e));
-        return;
-      case "seqExpr": {
-        const r = e.result;
-        if (r.kind !== "numLit" || r.tupleBefore === undefined) return;
-        const last = e.stmts.at(-1) as IrStmt & { kind: "exprStmt" };
-        if (opens(last.expr) !== null) become(node, { ...e, stmts: e.stmts.slice(0, -1), result: lengthOf(last.expr, r) });
-        else delete r.tupleBefore;
-        return;
-      }
-      case "arrayLit": {
-        if (e.sameTuple === undefined) return;
-        const t = e.sameTuple;
-        const array = openedAs(opens(t) ?? undefined);
-        if (array !== null && typeEquals(array, e.type)) become(node, { kind: "tupleOpen", tuple: t, type: e.type, loc: e.loc });
-        else delete e.sameTuple;
-        return;
-      }
-      case "typedLevel":
-        // Whether a tuple is frozen can depend on its having elements.
-        if (e.value.kind !== "tupleCheck" && opens(e.value) !== null) e.value = { kind: "tupleCheck", tuple: e.value, type: e.value.type, loc: e.loc };
-        return;
-      case "tupleCheck":
-        if (opens(e.tuple) === null) become(node, e.tuple);
-        return;
-      default:
-    }
-  });
 }

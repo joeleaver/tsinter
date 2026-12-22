@@ -28,6 +28,7 @@ import { undefRecvGuard, undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { v8Callee } from "./call-printer.js";
+import { holdLengths } from "../tuple-length.js";
 
 /** `r.hasOwnProperty(k)` on a RECORD receiver, inherited from
    * Object.prototype (the shape declares no member of that name): the
@@ -63,7 +64,7 @@ import { v8Callee } from "./call-printer.js";
     const loc = locOf(call);
     const stmts: IrStmt[] = [];
     const bind = (e: IrExpr, tag: string): IrExpr => {
-      if (droppableStatic(e)) return e;
+      if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
       const t = L.declareHiddenLocal(tag, e.type);
       stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
       return { kind: "varRef", localId: t.id, type: e.type, loc };
@@ -106,7 +107,7 @@ import { v8Callee } from "./call-printer.js";
     if (keyT !== "f64" && literal === null && !(keyT === "string" && forInArrayKey(L, keyNode))) return null;
     const stmts: IrStmt[] = [];
     const bind = (e: IrExpr, tag: string): IrExpr => {
-      if (droppableStatic(e)) return e;
+      if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
       const t = L.declareHiddenLocal(tag, e.type);
       stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
       return { kind: "varRef", localId: t.id, type: e.type, loc };

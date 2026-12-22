@@ -16,6 +16,10 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
   const k = e.type.kind;
   if (isUnitType(e.type) || k === "void" || k === "dyn" || k === "jsval" || k === "caught") return false;
   switch (e.kind) {
+    case "tupleLength":
+      return e.dropped !== true; // (evaluated first, its receiver may)
+    case "lengthHeld":
+      return mayHoldSlotUndef(e.value);
     case "numLit":
     case "strLit":
     case "boolLit":

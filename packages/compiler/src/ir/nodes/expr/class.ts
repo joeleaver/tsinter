@@ -14,8 +14,18 @@ export type IrExprClass =
    * slot's undefined passes through. */
   | { kind: "tupleOpen"; tuple: IrExpr; type: IrType; loc: SrcLoc }
   /** The live length (f64) of a tuple whose shape `opens`: its arity, or
-   * what the array it also is was resized to. */
-  | { kind: "tupleLength"; tuple: IrExpr; type: IrType; loc: SrcLoc }
+   * what the array it also is was resized to. The lowering makes one for
+   * every tuple length, with the `arity` it is if the shape never opens
+   * (`dropped`: the tuple then needs no evaluation), and must not take it
+   * for a constant; frontend tuple-length-settle.ts takes `arity` and
+   * `dropped` off, or makes the node the constant. */
+  | { kind: "tupleLength"; tuple: IrExpr; arity?: number; dropped?: true; type: IrType; loc: SrcLoc }
+  /** Lowering only: a read of the hidden local `localId`, into which
+   * `value`, an expression over tuple lengths, was evaluated ahead of
+   * something that may change them. The settling makes it a `varRef`, or
+   * `value` itself (and drops the local) when every length in it turned
+   * out to be a constant. */
+  | { kind: "lengthHeld"; localId: string; value: IrExpr; type: IrType; loc: SrcLoc }
   /** The tuple itself, once its length is known to be its arity: a tuple
    * resized through the array it also is stops the program by name
    * (SEMANTICS.md S164). For readers that take the arity from the type and

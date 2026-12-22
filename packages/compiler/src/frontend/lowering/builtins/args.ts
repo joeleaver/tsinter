@@ -10,6 +10,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, STRING, SrcLoc } from "../../../ir/nodes.js";
+import { holdLengths } from "../tuple-length.js";
 
 /** The literal `{ flag: true/false }` options shape: every property a
  * plain assignment with an identifier name from `allowed` and a boolean
@@ -134,7 +135,7 @@ export function optionMember(p: ts.ObjectLiteralElementLike): { name: string; va
     if (first < 0 || args.slice(first + 1).every((a) => isCheck(a) ? droppableStatic(a.args[0]!) : droppableStatic(a))) return build(args);
     const stmts: IrStmt[] = [];
     const bind = (e: IrExpr): IrExpr => {
-      if (droppableStatic(e)) return e;
+      if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
       const t = L.declareHiddenLocal("%arg", e.type);
       stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
       return { kind: "varRef", localId: t.id, type: e.type, loc };

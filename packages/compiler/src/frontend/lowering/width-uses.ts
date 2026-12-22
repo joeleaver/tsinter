@@ -167,6 +167,8 @@ export function readsPart(cx: WidthCx, parent: Record<string, unknown>, key: str
 /** The use a parent of kind `pk` makes of its child under `key`. */
 export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string): Use {
   const pk = parent["kind"] as string;
+  // The tuple a constant's length was read from (tuple-length.ts).
+  if (key === "tupleOf") return "read";
   switch (pk) {
     // GH #132: the own-key order slot is bookkeeping, not a field.
     case "recordOrder":
@@ -175,10 +177,7 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
       return "read";
     case "recordGet":
       return key === "obj" && !parent["spreadCopy"] ? "read" : "other";
-    // A folded tuple `t.length` (tuple-length.ts): the arity read.
-    case "numLit":
-      return key === "tupleOf" ? "read" : "other";
-    // The same read, live, of a tuple that is also an array.
+    // The length, live, of a tuple that is also an array.
     case "tupleLength":
       return "read";
     // A value evaluated for effect and discarded (a tuple `.length`
@@ -374,7 +373,7 @@ export function typedOwnUseAt(cx: WidthCx, i: number, t: IrType): { ok: boolean;
     return { ok: !hasRef(cx, anc["type"] as IrType) };
   }
   if ((ak === "recordSet" || ak === "fieldSet" || ak === "recordKeySet") && key === "obj") return { ok: true, stored: [anc["value"] as IrExpr] };
-  if ((ak === "fieldIncDec" && key === "obj") || ak === "toBool" || ak === "isUndef" || (ak === "numLit" && key === "tupleOf") || ak === "tupleLength" || ak === "exprStmt") return { ok: true };
+  if ((ak === "fieldIncDec" && key === "obj") || ak === "toBool" || ak === "isUndef" || key === "tupleOf" || ak === "tupleLength" || ak === "exprStmt") return { ok: true };
   if (ak === "arraySet" && key === "arr") return { ok: true, stored: [anc["value"] as IrExpr] };
   if (ak === "arrIntrinsic" && key === "receiver") {
     const m = anc["method"] as string;

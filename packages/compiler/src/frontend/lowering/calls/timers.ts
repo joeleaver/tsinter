@@ -6,6 +6,7 @@ import { DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, canBoxFunc
 import { typeKey } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
+import { holdLengths } from "../tuple-length.js";
 
 /** setTimeout invokes its callback with NO arguments, but @types/node's
    * generic signature admits callbacks DECLARED with parameters — the
@@ -233,7 +234,7 @@ import { checkAfterArgs, undefFnParamGuard } from "../exprs/undef-guards.js";
   function timerWithArgs(L: Lowerer, expr: ts.CallExpression, what: string, loc: SrcLoc, build: (cb: IrExpr, ms: IrExpr) => IrExpr): IrExpr {
     const stmts: IrStmt[] = [];
     const bind = (e: IrExpr): IrExpr => {
-      if (droppableStatic(e)) return e;
+      if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
       const t = L.declareHiddenLocal("%targ", e.type);
       stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
       return { kind: "varRef", localId: t.id, type: e.type, loc };
