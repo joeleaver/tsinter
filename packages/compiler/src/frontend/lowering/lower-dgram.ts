@@ -11,6 +11,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { ladderFenceExpr } from "./lower-errors.js";
 import { isJsSourceFile, locOf } from "../program.js";
+import { argGuard, guardedOperands, type ArgGuard } from "./exprs/literal-arg.js";
 import { builtinEventName } from "./events/builtin-names.js";
 import { BOOL, canBoxFuncIntoDyn, DGRAMSOCK_T, DYN, F64, funcOf, IrExpr, IrLibFn, IrType, SrcLoc, STRING, UNDEFINED_T, VOID } from "../../ir/nodes.js";
 import { DNS_LOOKUP_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "./surfaces/options.js";
@@ -102,6 +103,8 @@ function isRecordOfFields(L: Lowerer, t: IrType, fields: [string, "string" | "f6
 const ADDRINFO_FIELDS: [string, "string" | "f64"][] = [
   ["address", "string"], ["family", "string"], ["port", "f64"],
 ];
+const SOCKET_TYPE = "the type of dgram.createSocket";
+
 const RINFO_FIELDS: [string, "string" | "f64"][] = [
   ["address", "string"], ["family", "string"], ["port", "f64"], ["size", "f64"],
 ];
@@ -132,11 +135,10 @@ export function lowerDgramDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
       if (argT.value !== "udp4") {
         L.noLowering(`createSocket("${argT.value}")`, arg, '"udp4" is the supported socket type');
       }
-      L.lowerExpr(arg); // side-effect order (a call producing the literal type)
-      return {
+      return guardedOperands(L, argGuard(L, arg, ["udp4"], SOCKET_TYPE), [], [], () => ({
         kind: "libCall", fn: "dgram.createSocket",
         args: [boolLit(false, loc)], type: DGRAMSOCK_T, loc,
-      };
+      }), loc);
     }
     // createSocket({ type: "udp4", reuseAddr?: <bool> }) — an OBJECT
     // LITERAL with literal keys; type must be the "udp4" literal.
@@ -149,6 +151,11 @@ export function lowerDgramDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
     }
     let sawType = false;
     let reuseAddr: IrExpr | null = null;
+    // A type the text does not prove (S162 item 8): evaluated where it
+    // stands among the options, checked once they all are.
+    let typeGuard: ArgGuard | null = null;
+    let reuseAddrFirst = false;
+    const guardOf = (type: ts.Expression): ArgGuard | null => argGuard(L, type, ["udp4"], SOCKET_TYPE);
     for (const prop of arg.properties) {
       if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) {
         L.noLowering(
@@ -168,6 +175,8 @@ export function lowerDgramDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
           );
         }
         sawType = true;
+        typeGuard = guardOf(prop.initializer);
+        reuseAddrFirst = reuseAddr !== null;
       } else if (name === "reuseAddr") {
         reuseAddr = L.lowerExprExpecting(prop.initializer, BOOL);
       } else if (name === "signal" && isJsSourceFile(expr.getSourceFile())) {
@@ -179,17 +188,22 @@ export function lowerDgramDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
         const provablyNot = raw.type.kind === "string" || raw.type.kind === "f64" ||
           raw.type.kind === "bool" || raw.type.kind === "record" || raw.type.kind === "array";
         if (provablyNot && L.dynConvertible(raw.type)) {
-          return {
+          // Node looks at the type before the signal, wherever it stands.
+          const later = sawType ? undefined : arg.properties.slice(arg.properties.indexOf(prop) + 1)
+            .find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "type" && L.typeOf(p.initializer).isStringLiteralType());
+          const guard = typeGuard ?? (later ? guardOf(later.initializer) : null);
+          const signal: IrExpr = { kind: "dynFrom", value: raw, type: DYN, loc };
+          return guardedOperands(L, guard, later ? [signal] : [], later ? [] : [signal], (b, a) => ({
             kind: "libCall",
             fn: "error.propTypeThrow",
             args: [
               { kind: "strLit", value: "options.signal", type: STRING, loc },
               { kind: "strLit", value: "an instance of AbortSignal", type: STRING, loc },
-              { kind: "dynFrom", value: raw, type: DYN, loc },
+              [...b, ...a][0]!,
             ],
             type: DGRAMSOCK_T,
             loc,
-          };
+          }), loc);
         }
         L.noLowering(
           `createSocket option 'signal'`,
@@ -211,10 +225,11 @@ export function lowerDgramDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
         'the supported form is createSocket({ type: "udp4", reuseAddr? })',
       );
     }
-    return {
+    const reuse = reuseAddr ?? boolLit(false, loc);
+    return guardedOperands(L, typeGuard, reuseAddrFirst ? [reuse] : [], reuseAddrFirst ? [] : [reuse], (b, a) => ({
       kind: "libCall", fn: "dgram.createSocket",
-      args: [reuseAddr ?? boolLit(false, loc)], type: DGRAMSOCK_T, loc,
-    };
+      args: [...b, ...a], type: DGRAMSOCK_T, loc,
+    }), loc);
   }
   L.noLowering(
     `dgram.${bi.member}`,
@@ -260,6 +275,7 @@ function lowerDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
     );
   }
   let family: IrExpr | null = null;
+  let familyGuard: ArgGuard | null = null;
   for (const prop of opts.properties) {
     if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name)) {
       L.noLowering(
@@ -289,7 +305,8 @@ function lowerDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
         "IPv4 lookups ({ family: 4 }) are the supported form",
       );
     }
-    family = L.lowerExprExpecting(prop.initializer, F64);
+    familyGuard = argGuard(L, prop.initializer, [4], "the family of dns.lookup");
+    family = familyGuard?.value ?? L.lowerExprExpecting(prop.initializer, F64);
   }
   if (!family) {
     L.noLowering(
@@ -306,7 +323,8 @@ function lowerDnsModuleCall(L: Lowerer, expr: ts.CallExpression,
       : p.kind === "f64",
     "use (err, address) — err is Error | null, address a string",
   );
-  return { kind: "libCall", fn: "dns.lookup", args: [hostname, family, cb], type: VOID, loc };
+  const pinned = family;
+  return guardedOperands(L, familyGuard, [hostname], [cb], (b, a) => ({ kind: "libCall", fn: "dns.lookup", args: [b[0]!, pinned, a[0]!], type: VOID, loc }), loc);
 }
 
 /** Method calls on dgram.Socket receivers — one entry in calls/call-method.ts's

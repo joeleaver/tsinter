@@ -18,6 +18,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isNodeEsmFile } from "../../program.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { provenKey } from "../exprs/literal-key.js";
 import { foldedStringKeyOf } from "../exprs/object-literal-keys.js";
 import { syntacticFnName } from "../fn-names.js";
 import type { Lowerer } from "../lowerer.js";
@@ -220,7 +221,15 @@ export const lwPresencePart = {
           // alone fixes it (its own name, else SetFunctionName's at a
           // variable binding or a literal key) — a closure boxed where it
           // is created is that definition's fresh function.
-          const nm = syntacticFnName(n, (e) => foldedStringKeyOf(this, e));
+          // A computed key counts only where the text proves its value: its
+          // literal type may name another (S162). One that is not proven
+          // names its function where the member is built (fn-names.ts
+          // namedByKey, namedByCheckedKey), so the proof asked for here is
+          // a safety net: a member they miss gets no name, not a wrong one.
+          const nm = syntacticFnName(n, (e) => {
+            const key = foldedStringKeyOf(this, e);
+            return key !== null && provenKey(this, e, key) ? key : null;
+          });
           if (nm !== null) for (const key of keys) defNames.set(`${file}:${key}`, nm);
         }
         return undefined;
@@ -390,8 +399,9 @@ export const lwPresencePart = {
           // and so does a binding every write of which is that one function
           // (`let late; late = () => 1`) or a parameter only ever passed it;
           // a box already named by its site keeps that name.
-          const r2 = rec as { fnName?: string };
-          if (r2.fnName === undefined) {
+          // (or by the run-time key it was written under, namedByKey)
+          const r2 = rec as { fnName?: string; fnNameKey?: unknown };
+          if (r2.fnName === undefined && r2.fnNameKey === undefined) {
             const nm = defNames.get(`${loc.file}:${loc.start}`);
             if (nm !== undefined) r2.fnName = nm;
           }
