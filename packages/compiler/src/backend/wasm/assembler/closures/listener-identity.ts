@@ -23,9 +23,7 @@ export const closuresListenerIdentityPart = {
   /** The ADAPTER struct of a closure struct: what every closure the
    * compiler puts around another function value is an instance of, and
    * nothing else. Field 1 holds the wrapped function: a typed closure, or
-   * the `$dyn` box of a dynamic one. Four producers build one:
-   *  - a closure node with `heldIn` (a literal read again through its
-   *    binding; expr/core.ts, the struct itself);
+   * the `$dyn` box of a dynamic one. Three producers build one:
    *  - a closure over an `adapterOf` function (a converted parameter or
    *    result; envTypeFor, a final subtype that adds the captures);
    *  - listenerAdapterFn's (fewer parameters, the struct itself);

@@ -81,6 +81,6 @@ const picked = pick(1, 2);
 const big = 10n;
 console.log(big);
 
-// A void operand compiles: the value the function returned is kept (S083).
+// A void operand: the function may return a value the lowering drops.
 const returnsFive: () => void = () => 5;
 const voidIs = Object.is(returnsFive(), undefined);

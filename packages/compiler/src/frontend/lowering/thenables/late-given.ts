@@ -120,9 +120,8 @@ export function lateGivenPass(L: Lowerer, functions: readonly IrFunction[]): voi
   for (const place of places.get(L) ?? []) ask(place);
   const given = typeKey(givenType(L));
   const globals = L.globalsList.filter((g) => typeKey(g.type) === given).map((g) => g.id);
-  // (A thenable helper asks for itself, or hands the value on; so does the
-  // one that keeps a given value as a void one, void-kept.ts.)
-  for (const fn of functions) if (!fn.name.startsWith("%thenable.") && !fn.name.startsWith("%void.kept.")) showAsked(L, fn, given, globals, ask);
+  // (A thenable helper asks for itself, or hands the value on.)
+  for (const fn of functions) if (!fn.name.startsWith("%thenable.")) showAsked(L, fn, given, globals, ask);
 }
 
 /** Each read of a variable of the given type in `fn`: undefined where its

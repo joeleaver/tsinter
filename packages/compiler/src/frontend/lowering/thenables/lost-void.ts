@@ -38,7 +38,6 @@ import { unsupportedDiag } from "../../../diagnostics/registry/unsupported.js";
 import { locOf } from "../../program.js";
 import { thenableSlotOf } from "../../types/thenable-slot.js";
 import { isVoidPromiseUnion, keptTypeOf, storedInGiven } from "./void-places.js";
-import { isUnitOnly } from "./void-mode.js";
 
 type Notes = { sites: { loc: SrcLoc; feature: string }[]; fromGiven: boolean };
 const notes = new WeakMap<Lowerer, Notes>();
@@ -56,7 +55,7 @@ const isVoidThenable = (L: Lowerer, t: IrType): boolean => t.kind === "record" &
  * results.ts reads it beside the call), the promise a given value is
  * awaited as (settle.ts), or a dynamic value. */
 function keepsGiven(L: Lowerer, t: IrType): boolean {
-  if (t.kind === "void" || t.kind === "voidResult" || t.kind === "promise" || t.kind === "dyn" || t.kind === "jsval") return true;
+  if (t.kind === "void" || t.kind === "promise" || t.kind === "dyn" || t.kind === "jsval") return true;
   return armsOf(L, t).some((a) => isVoidThenable(L, a));
 }
 
@@ -127,10 +126,6 @@ export function noteVoidCast(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertio
   if (!hasVoid(from)) return;
   const to = L.checker.getTypeFromTypeNode(expr.type);
   if (hasVoid(to) || (to.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return;
-  // In void mode a call's or a variable's value read as undefined is
-  // checked where it is read (void-narrow.ts): a run-time stop by name
-  // when it was more than undefined, not this compile-time one.
-  if (L.typeCtx.voidMode === true && isUnitOnly(to) && (ts.isCallExpression(operand) || ts.isIdentifier(operand))) return;
   const places = L.typeCtx.voidPlaces;
   if (storedInGiven(L.checker, places, expr) || (places?.unions === true && isVoidPromiseUnion(L.checker, to))) return;
   notesOf(L).sites.push({
