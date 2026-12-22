@@ -230,6 +230,12 @@ try { console.log(g()[t.length]); } catch (x) { console.log((x as Error).message
 const bad = () => q[7]!;
 a.push(4);
 for (const g of [() => bad()[t.length], () => bad()[-t.length], () => q[7]![t.length]]) try { console.log(g()); } catch (e) { console.log((e as Error).message); }`),
+  shared("L70 case tests of a switch over a union", `const f = (x: number | string | null): string => {
+  switch (x) { case t.length: return "len"; case -t.length: return "neg"; case null: return "null"; default: return "?"; }
+};
+console.log(f(2), f(3), f(-2), f(null));
+push();
+console.log(f(2), f(3), f(-3), f("a"));`),
   stops("L63 spreading the grown tuple", `push();
 console.log([...t]);`, WHOLE),
   stops("L64 destructuring the grown tuple", `push(); const [p, q] = t; console.log(p, q);`, WHOLE),
@@ -277,7 +283,11 @@ console.log(t, -${n}, BigInt(${n}), -BigInt(${n}), "abc"[${n}], l.slice(-${n}, $
 console.log(l, ${n}, l.push(3), Math.max(d, ${n}, l.push(1)), f(${n}, l.push(2)), new Uint8Array(new ArrayBuffer(${n})).length);
 for (let i = 0; i < ${n}; i++) l.push(${n});
 switch (l.length) { case ${n}: console.log("two"); }
-console.log(l, l[${n}], [${n}, l.push(4)], { n: ${n} });`;
+console.log(l, l[${n}], [${n}, l.push(4)], { n: ${n} });
+class C { x = 1; }
+const o: { n?: number } = l.length > 99 ? { n: 5 } : {};
+const n1 = { n: ${n} as number };
+console.log((${n} as unknown) instanceof C, { ...n1, ...o }, Reflect.get(l, ${n}), l.hasOwnProperty(${n}));`;
   test("its length compiles to the bytes of the number", async () => {
     const [length, number] = await wasmOf(program("t.length"), program("2"));
     expect(length!.equals(number!)).toBe(true);
