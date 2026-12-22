@@ -10,11 +10,15 @@ import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
 import { EXC_STR, ERR_NAME, ERR_MESSAGE, ERR_CODE, ERR_BOX, FETCH_CAUSE } from "../consts/layout.js";
 import { NULL_PROTO_TOSTR_REFUSAL, ACCESSOR_READ_REFUSAL, PROTO_LINK_REFUSAL } from "../consts/limits.js";
+import type { BytesMethodDeps } from "../../dynb/deps.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartAccessors } from "../../../../partial-class/install-part.js";
 
 export const buildersDynPart = {
   get dyn(): DynBuilder {
+    const bytesMethods = (): BytesMethodDeps | undefined => this.bytesDyn.live
+      ? { bytes: this.bytesB, toNumber: () => this.dynToNumberFn(), sliceUnmarked: this.netModule }
+      : undefined;
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
       // ctorPlaceholderHelper's boxes; run() builds what needs them last
@@ -77,9 +81,11 @@ export const buildersDynPart = {
               },
             }
           : {}),
-      ...(this.bytesValuesLive
-        ? { bytesMethods: { bytes: this.bytesB, toNumber: () => this.dynToNumberFn(), sliceUnmarked: this.netModule } }
-        : {}),
+      // Asked where a method is emitted, so a module that never does is not
+      // built twice (dynb/bytes-dyn.ts).
+      get bytesMethods() {
+        return bytesMethods();
+      },
       strRef: () => this.strRef,
       strType: () => this.strType,
       strEq: () => this.strEqHelper(),

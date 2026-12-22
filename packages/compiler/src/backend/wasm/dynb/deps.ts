@@ -85,8 +85,8 @@ export interface DynDeps {
   /** INC-29 U1: see DynHandleDeps. */
   handle?: DynHandleDeps;
   /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
-   * that holds a byte array; every other module keeps its bytes. */
-  bytesMethods?: BytesMethodDeps;
+   * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
+  readonly bytesMethods?: BytesMethodDeps | undefined;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */
