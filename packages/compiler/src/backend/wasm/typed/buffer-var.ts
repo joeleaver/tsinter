@@ -310,6 +310,167 @@ export const bytesBufferVarPart = {
     });
   },
 
+  /** writeNumVar's value check, over the byte length in i32 local `WIDTH`:
+   * throws and returns 0 from the enclosing function when the f64 in
+   * `VALUE` is out of range. The other locals are scratch. */
+  emitVarRange(
+    c: Code,
+    at: { VALUE: number; WIDTH: number; POW: number; MAXV: number; MINV: number; I: number },
+    signed: boolean,
+  ): void {
+    const { VALUE, WIDTH, POW, MAXV, MINV, I } = at;
+    // pow = 256 ** width, via a runtime loop (no ** in this tier).
+    c.f64Const(1);
+    c.localSet(POW);
+    c.i32Const(0);
+    c.localSet(I);
+    c.block();
+    c.loop();
+    c.localGet(I);
+    c.localGet(WIDTH);
+    c.i32GeS();
+    c.brIf(1);
+    c.localGet(POW);
+    c.f64Const(256);
+    c.f64Mul();
+    c.localSet(POW);
+    c.localGet(I);
+    c.i32Const(1);
+    c.i32Add();
+    c.localSet(I);
+    c.br(0);
+    c.end();
+    c.end();
+    if (signed) {
+      c.localGet(POW);
+      c.f64Const(2);
+      c.f64Div();
+      c.f64Const(1);
+      c.f64Sub();
+      c.localSet(MAXV);
+      c.localGet(POW);
+      c.f64Const(2);
+      c.f64Div();
+      c.f64Const(-1);
+      c.f64Mul();
+      c.localSet(MINV);
+    } else {
+      c.localGet(POW);
+      c.f64Const(1);
+      c.f64Sub();
+      c.localSet(MAXV);
+      c.f64Const(0);
+      c.localSet(MINV);
+    }
+    c.localGet(VALUE);
+    c.localGet(MAXV);
+    c.f64Gt();
+    c.localGet(VALUE);
+    c.localGet(MINV);
+    c.f64Lt();
+    c.i32Or();
+    c.ifVoid();
+    {
+      // Node's value-range message SWITCHES FORMAT at width > 4 —
+      // measured directly, not assumed from the C reference (which
+      // doesn't mention this at all): byteLength 1-4 renders the usual
+      // decimal "must be >= MIN and <= MAX"; byteLength 5-6 renders a
+      // SYMBOLIC "must be >= -(2 ** N) and < 2 ** N" (note also: "<",
+      // not "<=", and the literal text "2 ** N", not a computed
+      // decimal). `width` is only known at RUNTIME here (unlike the
+      // fixed-width family, where each kind is its own compile-time-
+      // known width), so this branches in the emitted bytecode itself,
+      // not at TS build time. `signed` IS compile-time-known (kind is
+      // fixed per interned function), so only the width>4 split needs
+      // a real wasm `if`.
+      this.deps.throwError(
+        c,
+        "%RangeError",
+        "RangeError",
+        (x) => {
+          x.localGet(WIDTH);
+          x.i32Const(4);
+          x.i32GtS();
+          x.ifResult(this.strRefN());
+          {
+            if (signed) {
+              this.deps.lit(x, 'The value of "value" is out of range. It must be >= -(2 ** ');
+              x.localGet(WIDTH);
+              x.i32Const(8);
+              x.i32Mul();
+              x.i32Const(1);
+              x.i32Sub();
+              x.f64ConvertI32S();
+              x.call(this.deps.f64ToStr());
+              x.call(this.deps.concat());
+              this.deps.lit(x, ") and < 2 ** ");
+              x.call(this.deps.concat());
+              x.localGet(WIDTH);
+              x.i32Const(8);
+              x.i32Mul();
+              x.i32Const(1);
+              x.i32Sub();
+              x.f64ConvertI32S();
+              x.call(this.deps.f64ToStr());
+              x.call(this.deps.concat());
+            } else {
+              this.deps.lit(x, 'The value of "value" is out of range. It must be >= 0 and < 2 ** ');
+              x.localGet(WIDTH);
+              x.i32Const(8);
+              x.i32Mul();
+              x.f64ConvertI32S();
+              x.call(this.deps.f64ToStr());
+              x.call(this.deps.concat());
+            }
+            this.deps.lit(x, ". Received ");
+            x.call(this.deps.concat());
+          }
+          x.else_();
+          {
+            this.deps.lit(x, 'The value of "value" is out of range. It must be >= ');
+            x.localGet(MINV);
+            x.call(this.deps.f64ToStr());
+            x.call(this.deps.concat());
+            this.deps.lit(x, " and <= ");
+            x.call(this.deps.concat());
+            x.localGet(MAXV);
+            x.call(this.deps.f64ToStr());
+            x.call(this.deps.concat());
+            this.deps.lit(x, ". Received ");
+            x.call(this.deps.concat());
+          }
+          x.end();
+          x.localGet(VALUE);
+          x.call(this.numReceivedHelper());
+          x.call(this.deps.concat());
+        },
+        "ERR_OUT_OF_RANGE",
+      );
+      c.f64Const(0);
+      c.return_();
+    }
+    c.end();
+  },
+
+  /** %w.bytes.writeNumVarRange:<ube|ule|ibe|ile> — (f64 value, f64
+   * byteLength 1..6) → f64: the value check alone (writeNumRangeHelper's
+   * reason). */
+  writeNumVarRangeHelper(kind: string): number {
+    const { signed } = this.parseVarNumKind(kind);
+    return this.cached(`writeNumVarRange:${signed ? "i" : "u"}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([F64, F64], [F64]), `%w.bytes.writeNumVarRange:${signed ? "i" : "u"}`);
+      const c = new Code();
+      const WIDTH = 2;
+      c.localGet(1);
+      c.i32TruncF64S();
+      c.localSet(WIDTH);
+      this.emitVarRange(c, { VALUE: 0, WIDTH, POW: 3, MAXV: 4, MINV: 5, I: 6 }, signed);
+      c.localGet(0);
+      this.mb.setBody(idx, [I32, F64, F64, F64, I32], c.bytes());
+      return idx;
+    });
+  },
+
   /** %w.bytes.writeNumVar:<ube|ule|ibe|ile> — (bytes<u8>, f64 value, f64
    * offset, f64 byteLength) → f64 (offset + byteLength); writeUIntLE/BE,
    * writeIntLE/BE (scr_bytes_write_var). Node's own check order,
@@ -364,137 +525,7 @@ export const bytesBufferVarPart = {
       c.localGet(BLRAW);
       c.i32TruncF64S();
       c.localSet(WIDTH);
-      // pow = 256 ** width, via a runtime loop (no ** in this tier).
-      c.f64Const(1);
-      c.localSet(POW);
-      c.i32Const(0);
-      c.localSet(I);
-      c.block();
-      c.loop();
-      c.localGet(I);
-      c.localGet(WIDTH);
-      c.i32GeS();
-      c.brIf(1);
-      c.localGet(POW);
-      c.f64Const(256);
-      c.f64Mul();
-      c.localSet(POW);
-      c.localGet(I);
-      c.i32Const(1);
-      c.i32Add();
-      c.localSet(I);
-      c.br(0);
-      c.end();
-      c.end();
-      if (signed) {
-        c.localGet(POW);
-        c.f64Const(2);
-        c.f64Div();
-        c.f64Const(1);
-        c.f64Sub();
-        c.localSet(MAXV);
-        c.localGet(POW);
-        c.f64Const(2);
-        c.f64Div();
-        c.f64Const(-1);
-        c.f64Mul();
-        c.localSet(MINV);
-      } else {
-        c.localGet(POW);
-        c.f64Const(1);
-        c.f64Sub();
-        c.localSet(MAXV);
-        c.f64Const(0);
-        c.localSet(MINV);
-      }
-      c.localGet(VALUE);
-      c.localGet(MAXV);
-      c.f64Gt();
-      c.localGet(VALUE);
-      c.localGet(MINV);
-      c.f64Lt();
-      c.i32Or();
-      c.ifVoid();
-      {
-        // Node's value-range message SWITCHES FORMAT at width > 4 —
-        // measured directly, not assumed from the C reference (which
-        // doesn't mention this at all): byteLength 1-4 renders the usual
-        // decimal "must be >= MIN and <= MAX"; byteLength 5-6 renders a
-        // SYMBOLIC "must be >= -(2 ** N) and < 2 ** N" (note also: "<",
-        // not "<=", and the literal text "2 ** N", not a computed
-        // decimal). `width` is only known at RUNTIME here (unlike the
-        // fixed-width family, where each kind is its own compile-time-
-        // known width), so this branches in the emitted bytecode itself,
-        // not at TS build time. `signed` IS compile-time-known (kind is
-        // fixed per interned function), so only the width>4 split needs
-        // a real wasm `if`.
-        this.deps.throwError(
-          c,
-          "%RangeError",
-          "RangeError",
-          (x) => {
-            x.localGet(WIDTH);
-            x.i32Const(4);
-            x.i32GtS();
-            x.ifResult(this.strRefN());
-            {
-              if (signed) {
-                this.deps.lit(x, 'The value of "value" is out of range. It must be >= -(2 ** ');
-                x.localGet(WIDTH);
-                x.i32Const(8);
-                x.i32Mul();
-                x.i32Const(1);
-                x.i32Sub();
-                x.f64ConvertI32S();
-                x.call(this.deps.f64ToStr());
-                x.call(this.deps.concat());
-                this.deps.lit(x, ") and < 2 ** ");
-                x.call(this.deps.concat());
-                x.localGet(WIDTH);
-                x.i32Const(8);
-                x.i32Mul();
-                x.i32Const(1);
-                x.i32Sub();
-                x.f64ConvertI32S();
-                x.call(this.deps.f64ToStr());
-                x.call(this.deps.concat());
-              } else {
-                this.deps.lit(x, 'The value of "value" is out of range. It must be >= 0 and < 2 ** ');
-                x.localGet(WIDTH);
-                x.i32Const(8);
-                x.i32Mul();
-                x.f64ConvertI32S();
-                x.call(this.deps.f64ToStr());
-                x.call(this.deps.concat());
-              }
-              this.deps.lit(x, ". Received ");
-              x.call(this.deps.concat());
-            }
-            x.else_();
-            {
-              this.deps.lit(x, 'The value of "value" is out of range. It must be >= ');
-              x.localGet(MINV);
-              x.call(this.deps.f64ToStr());
-              x.call(this.deps.concat());
-              this.deps.lit(x, " and <= ");
-              x.call(this.deps.concat());
-              x.localGet(MAXV);
-              x.call(this.deps.f64ToStr());
-              x.call(this.deps.concat());
-              this.deps.lit(x, ". Received ");
-              x.call(this.deps.concat());
-            }
-            x.end();
-            x.localGet(VALUE);
-            x.call(this.numReceivedHelper());
-            x.call(this.deps.concat());
-          },
-          "ERR_OUT_OF_RANGE",
-        );
-        c.f64Const(0);
-        c.return_();
-      }
-      c.end();
+      this.emitVarRange(c, { VALUE, WIDTH, POW, MAXV, MINV, I }, signed);
       c.localGet(V);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
@@ -553,6 +584,27 @@ export const bytesBufferVarPart = {
       c.localGet(T);
       c.i64TruncF64S();
       c.localSet(BITS);
+      if (signed) {
+        // Node takes the bytes past the fourth from floor(value * 2 ** -32),
+        // the fraction included: -0.5 has a high part of -1 and a low of 0.
+        c.localGet(VALUE);
+        c.localGet(T);
+        c.f64Lt();
+        c.ifVoid();
+        c.localGet(BITS);
+        c.i64Const(0xffffffffn);
+        c.i64And();
+        c.localGet(VALUE);
+        c.f64Const(2 ** -32);
+        c.f64Mul();
+        c.f64Floor();
+        c.i64TruncF64S();
+        c.i64Const(32n);
+        c.i64Shl();
+        c.i64Or();
+        c.localSet(BITS);
+        c.end();
+      }
       this.emitScatterI64Runtime(c, BUFL, ADDR, WIDTH, le, BITS, I);
       c.localGet(OFFSET);
       c.localGet(WIDTH);
@@ -576,5 +628,7 @@ declare module "../typedarrays.js" {
     emitScatterI64Runtime: (typeof bytesBufferVarPart)["emitScatterI64Runtime"];
     readNumVarHelper: (typeof bytesBufferVarPart)["readNumVarHelper"];
     writeNumVarHelper: (typeof bytesBufferVarPart)["writeNumVarHelper"];
+    emitVarRange: (typeof bytesBufferVarPart)["emitVarRange"];
+    writeNumVarRangeHelper: (typeof bytesBufferVarPart)["writeNumVarRangeHelper"];
   }
 }

@@ -669,10 +669,11 @@ test("H04 HOISTVOID: a dropped record field holding a void await, in a try", asy
   expect(exitCode).toBe(0);
 });
 
-test("H05 HOISTVOID: NOT-LIFTED: a void await in a ternary arm", async () => {
-  const { diagnostics, survey } = await refuseRow("H05", "async function v(): Promise<void> {}\nasync function f(c: boolean): Promise<void> { const x = c ? await v() : 1; console.log(\"x\", x); }\nf(true); f(false);\nconsole.log(\"sync\");", "ts");
-  expect(diagnostics).toEqual(["SC3001:the wasm backend does not support this construct yet (fn:async:await-conditional)"]);
-  expect(survey).toEqual(["expr:awaitExpr", "fn:async", "fn:async:await-conditional"]);
+test("H05 HOISTVOID: a void await in a ternary arm", async () => {
+  const { stdout, stderr, exitCode } = await runRow("H05", "async function v(): Promise<void> {}\nasync function f(c: boolean): Promise<void> { const x = c ? await v() : 1; console.log(\"x\", x); }\nf(true); f(false);\nconsole.log(\"sync\");", "ts");
+  expect(stdout).toBe("x 1\nsync\nx undefined\n");
+  expect(stderr).toBe("");
+  expect(exitCode).toBe(0);
 });
 
 test("H06 HOISTVOID: control: a void await statement", async () => {

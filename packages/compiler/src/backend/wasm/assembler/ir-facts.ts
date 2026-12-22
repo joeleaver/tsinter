@@ -48,6 +48,7 @@ export function canonicalBool(e: WExpr): boolean {
     case "dynTest":
     case "dynHasKey":
     case "dynScalarEq":
+    case "%isNullish":
       return true;
     case "logical":
       return canonicalBool(e.left as WExpr) && canonicalBool(e.right as WExpr);

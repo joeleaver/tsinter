@@ -46,6 +46,8 @@ export const DECLS = {
       " * operand slots of each expression and statement kind a suspension may\n" +
       " * be hoisted out of, which kinds evaluate an operand conditionally, and\n" +
       " * which expressions are stable to read twice.",
+    // The base's names: CONDITIONAL_KINDS has since gone (smb/conditional.ts
+    // rewrites those operators), but the base this unit runs on declares it.
     names: ["HoistSlot", "HOIST_SLOTS", "STMT_HOIST_SLOTS", "CONDITIONAL_KINDS", "isStable"],
   },
   bail: {
