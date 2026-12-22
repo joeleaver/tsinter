@@ -115,11 +115,11 @@ export function lowerFspMkdir(
   const type: IrType = { kind: "promise", inner: VOID };
   if (!recursive) {
     return mode
-      ? deferArgChecks(L, [path, mode], loc, ([p, m]) => fspCheckedFileMode(L, m!, loc, "mode", (cm) => ({ kind: "libCall", fn: "fsp.mkdirMode", args: [p!, cm], type, loc })))
+      ? deferArgChecks(L, [path, mode], loc, ([p, m]) => fspCheckedFileMode(L, [p!], m!, loc, "mode", (held, cm) => ({ kind: "libCall", fn: "fsp.mkdirMode", args: [...held, cm], type, loc })))
       : { kind: "libCall", fn: "fsp.mkdir", args: [path], type, loc };
   }
   return mode
-    ? deferArgChecks(L, [path, mode], loc, ([p, m]) => fspCheckedFileMode(L, m!, loc, "mode", (cm) => ({ kind: "libCall", fn: "fsp.mkdirRecursiveMode", args: [p!, cm], type, loc })))
+    ? deferArgChecks(L, [path, mode], loc, ([p, m]) => fspCheckedFileMode(L, [p!], m!, loc, "mode", (held, cm) => ({ kind: "libCall", fn: "fsp.mkdirRecursiveMode", args: [...held, cm], type, loc })))
     : { kind: "libCall", fn: "fsp.mkdirRecursive", args: [path], type, loc };
 }
 

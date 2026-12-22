@@ -2,14 +2,17 @@
  * program compiled for the wasm and wasm-native lanes and compared with
  * Node byte for byte (stdout, stderr, exit code), Node spawned at test
  * time. A `nodeArgs` row runs Node with extra flags (S132's rows compare
- * against `--disallow-code-generation-from-strings`). */
+ * against `--disallow-code-generation-from-strings`). Every row's tuple
+ * lengths must be read in the source's order too (eval-order-trace.ts). */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
+import typescript from "typescript5";
 import { compile } from "../src/index.js";
+import { lengthOrderFaults, traceEvaluation } from "./eval-order-trace.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
@@ -69,7 +72,9 @@ export function defineRows(title: string, rows: Row[]): void {
     const entry = join(dir, row.entry ?? "main.js");
     writeFileSync(entry, row.src + "\n");
     for (const [name, src] of Object.entries(row.files ?? {})) { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), src + "\n"); }
-    const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic ? { npmStatic: row.npmStatic } : {}) });
+    const build = () => compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic ? { npmStatic: row.npmStatic } : {}) });
+    const { result: res, trace } = await traceEvaluation(build);
+    if (res.ok) expect(lengthOrderFaults(typescript.createSourceFile(entry, row.src, typescript.ScriptTarget.Latest, true), trace)).toEqual([]);
     if (row.refused !== undefined) {
       expect(res.ok).toBe(false);
       expect(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")).toMatch(row.refused);

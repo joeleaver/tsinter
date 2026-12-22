@@ -15,6 +15,7 @@ import { sideEffectFreeOptionValue } from "../surfaces/options.js";
 import { boundTargetParts } from "../exprs/dispatch.js";
 import { lowerAnyIncDec } from "../exprs/unary.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { readableLater } from "../exprs/operand-hold.js";
 import { ensureConcatString } from "../exprs/to-string.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/undef-values.js";
@@ -244,41 +245,47 @@ export function stablePart(L: Lowerer, e: ts.Expression): boolean {
   return ts.isFunctionDeclaration(decl) || ts.isClassDeclaration(decl) || ts.isImportSpecifier(decl) || ts.isNamespaceImport(decl) || ts.isImportClause(decl);
 }
 
+/** The kinds of value a target part has when bindAssignTargetParts always
+ * binds it. */
+const BOUND_PARTS: ReadonlySet<IrType["kind"]> = new Set<IrType["kind"]>(["record", "object", "array", "map", "string", "f64", "dyn"]);
+
 /** GH #194: for `recv.f = rhs` / `recv[k] = rhs` (and `??=`) whose rhs may
  * write a binding, the receiver (and key) evaluate into hidden locals
  * first; lowerExpr answers those locals for the part nodes while the
- * statement lowers. Only value-typed parts bind (records, class objects,
- * arrays, maps, strings, numbers, checked-dynamic values) — module objects,
- * process.env and other builtin roots keep their own lowering. Null when
- * nothing needs binding. */
+ * statement lowers. Only value-typed parts bind (BOUND_PARTS): module
+ * objects, process.env and other builtin roots keep their own lowering.
+ * A key that binds runs ahead of a receiver left in place, so there a
+ * typed array or an island value binds too, unless reading it later is
+ * the same read. Null when nothing needs binding. */
 export function bindAssignTargetParts(L: Lowerer, expr: ts.BinaryExpression): { stmts: IrStmt[]; nodes: ts.Node[] } | null {
   const left = expr.left;
   if (!ts.isPropertyAccessExpression(left) && !ts.isElementAccessExpression(left)) return null;
   if (left.questionDotToken) return null;
   if (!mayWriteBindings(expr.right)) return null;
-  const parts: ts.Expression[] = [left.expression];
-  if (ts.isElementAccessExpression(left)) parts.push(left.argumentExpression);
+  const kindOf = (e: ts.Expression): IrType["kind"] | null =>
+    stablePart(L, e) || boundTargetParts.has(e) || L.isProcessEnv(e) ? null : L.mapTypeOf(L.typeOf(e))?.kind ?? null;
   const bindable = (e: ts.Expression): boolean => {
-    if (stablePart(L, e) || boundTargetParts.has(e)) return false;
-    if (L.isProcessEnv(e)) return false;
-    const t = L.mapTypeOf(L.typeOf(e));
-    return t !== null && t !== undefined &&
-      (t.kind === "record" || t.kind === "object" || t.kind === "array" || t.kind === "map" ||
-        t.kind === "string" || t.kind === "f64" || t.kind === "dyn");
+    const kind = kindOf(e);
+    return kind !== null && BOUND_PARTS.has(kind);
   };
-  const toBind = parts.filter(bindable);
-  if (toBind.length === 0) return null;
   const stmts: IrStmt[] = [];
   const nodes: ts.Node[] = [];
   const loc = locOf(expr);
-  for (const p of toBind) {
-    const v = L.lowerExpr(p);
+  const bind = (p: ts.Expression, v: IrExpr): void => {
     const t = L.declareHiddenLocal("%asg.part", v.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: v, loc });
     boundTargetParts.set(p, { kind: "varRef", localId: t.id, type: v.type, loc: v.loc });
     nodes.push(p);
+  };
+  const receiver = left.expression;
+  const key = ts.isElementAccessExpression(left) && bindable(left.argumentExpression) ? left.argumentExpression : null;
+  if (bindable(receiver)) bind(receiver, L.lowerExpr(receiver));
+  else if (key !== null && (kindOf(receiver) === "bytes" || kindOf(receiver) === "jsval")) {
+    const v = L.lowerExpr(receiver);
+    if (!readableLater(L, v)) bind(receiver, v);
   }
-  return { stmts, nodes };
+  if (key !== null) bind(key, L.lowerExpr(key));
+  return nodes.length === 0 ? null : { stmts, nodes };
 }
 
 /** True for a statement-position expression whose evaluation cannot be
