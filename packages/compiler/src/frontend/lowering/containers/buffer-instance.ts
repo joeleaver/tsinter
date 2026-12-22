@@ -1,52 +1,13 @@
-/* Buffer encodings, and the Buffer-only instance methods. */
+/* The Buffer-only instance methods (the encoding argument: buf-encoding.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, BYTES_U8, DYN, F64, IrExpr, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { dynUndefinedExpr } from "../binding-types.js";
-import { own } from "../own.js";
+import { bufEncoding, type BufEnc } from "./buf-encoding.js";
+import { guardedOperands } from "../exprs/literal-arg.js";
 import { withEsFnName } from "../fn-names.js";
-
-/** Node's Buffer encoding names → the runtime's canonical spelling (every
- * alias folds at compile time; the runtime sees only canonical names).
- * Shared by toString, Buffer.from, and Buffer.byteLength. */
-const BUF_ENCODINGS: Record<string, string | undefined> = {
-  utf8: "utf8",
-  "utf-8": "utf8",
-  hex: "hex",
-  base64: "base64",
-  base64url: "base64url",
-  latin1: "latin1",
-  binary: "latin1",
-  ascii: "ascii",
-  utf16le: "utf16le",
-  "utf-16le": "utf16le",
-  ucs2: "utf16le",
-  "ucs-2": "utf16le",
-};
-
-/** A literal encoding's canonical name, or undefined for a spelling Node
- * does not know — the ladder callers (stream options) turn unknown
- * literals into Node's runtime ERR_UNKNOWN_ENCODING throw. */
-export function knownBufEncoding(name: string): string | undefined {
-  return own(BUF_ENCODINGS, name);
-}
-
-/** The literal encoding argument of a Buffer surface, normalized — or a
- * fence when it isn't a literal alias Node knows. */
-export function bufEncoding(L: Lowerer, what: string, encNode: ts.Expression): string {
-  const t = L.typeOf(encNode);
-  const v = t.isStringLiteralType() ? own(BUF_ENCODINGS, t.value) : undefined;
-  if (v === undefined) {
-    L.noLowering(
-      `${what} with this encoding`,
-      encNode,
-      'a literal "utf8", "hex", "base64", "base64url", "latin1", "binary", "ascii", "utf16le", or "ucs2" spelling is the lowered encoding surface',
-    );
-  }
-  return v;
-}
 
 /** The Buffer-declared comparison/search/mutation methods on a u8
  * receiver: equals, compare, indexOf/lastIndexOf/includes (number,
@@ -133,32 +94,33 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
     if (nArgs < 1 || nArgs > 3) L.noLowering(`.${name} with ${nArgs} arguments`, call);
     // The overloads: (v), (v, byteOffset), (v, encoding), (v, byteOffset,
     // encoding) — a trailing string-typed arg is the encoding.
-    let encName = "utf8";
+    let enc: BufEnc = { canonical: "utf8", guard: null };
     let offNode: ts.Expression | undefined;
     if (nArgs === 3) {
       offNode = args[1]!;
-      encName = bufEncoding(L, `.${name}`, args[2]!);
+      enc = bufEncoding(L, `.${name}`, args[2]!);
     } else if (nArgs === 2) {
-      if (isStringArg(1)) encName = bufEncoding(L, `.${name}`, args[1]!);
+      if (isStringArg(1)) enc = bufEncoding(L, `.${name}`, args[1]!);
       else offNode = args[1]!;
     }
+    const encName = enc.canonical;
     const resultT = name === "includes" ? BOOL : F64;
     const vT = L.mapTypeOf(L.typeOf(args[0]!));
     const receiver = lowerMemberRecv(L, access);
     if (vT?.kind === "f64") {
-      // A number needle wraps & 0xFF at runtime (Buffer semantics; the
-      // encoding is irrelevant, like Node).
+      // A number needle wraps & 0xFF at runtime (Buffer semantics; Node
+      // never looks at the encoding: it is evaluated, not checked).
       const v = L.lowerExprExpecting(args[0]!, F64);
-      const numArgs = [v, ...(offNode ? [L.lowerExprExpecting(offNode, F64)] : [])];
+      const off = offNode ? [L.lowerExprExpecting(offNode, F64)] : [];
       const method = name === "indexOf" ? "indexOfNum" : name === "lastIndexOf" ? "lastIndexOfNum" : "includesNum";
-      return { kind: "bytesIntrinsic", method, receiver, args: numArgs, type: resultT, loc };
+      const evalOnly = enc.guard && { ...enc.guard, check: [] };
+      return guardedOperands(L, evalOnly, [receiver, v, ...off], [],
+        ([r, ...numArgs]) => ({ kind: "bytesIntrinsic", method, receiver: r!, args: numArgs, type: resultT, loc }), loc);
     }
     let needle: IrExpr;
     let align = 1;
     if (vT?.kind === "string") {
-      const s = L.lowerExprExpecting(args[0]!, STRING);
-      const enc: IrExpr = { kind: "strLit", value: encName, type: STRING, loc };
-      needle = { kind: "libCall", fn: "buffer.fromStr", args: [s, enc], type: BYTES_U8, loc };
+      needle = L.lowerExprExpecting(args[0]!, STRING);
       if (encName === "utf16le") align = 2;
     } else if (vT?.kind === "bytes" && vT.elem === "u8") {
       needle = L.lowerExpr(args[0]!);
@@ -170,8 +132,14 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
       );
     }
     const alignLit: IrExpr = { kind: "numLit", value: align, type: F64, loc };
-    const searchArgs = [needle, alignLit, ...(offNode ? [L.lowerExprExpecting(offNode, F64)] : [])];
-    return { kind: "bytesIntrinsic", method: name, receiver, args: searchArgs, type: resultT, loc };
+    const off = offNode ? [L.lowerExprExpecting(offNode, F64)] : [];
+    return guardedOperands(L, enc.guard, [receiver, needle, ...off], [], ([r, n, ...o]) => {
+      // A string needle is encoded with the encoding, inside the call.
+      const encoded: IrExpr = vT?.kind === "string"
+        ? { kind: "libCall", fn: "buffer.fromStr", args: [n!, { kind: "strLit", value: encName, type: STRING, loc }], type: BYTES_U8, loc }
+        : n!;
+      return { kind: "bytesIntrinsic", method: name, receiver: r!, args: [encoded, alignLit, ...o], type: resultT, loc };
+    }, loc);
   }
   if (name === "fill") {
     if (nArgs < 1 || nArgs > 4) L.noLowering(`.fill with ${nArgs} arguments`, call);
@@ -189,10 +157,11 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
     const vT = L.mapTypeOf(L.typeOf(args[0]!));
     const receiver = lowerMemberRecv(L, access);
     if (vT?.kind === "string") {
-      const encName = encNode ? bufEncoding(L, ".fill", encNode) : "utf8";
+      const enc = encNode ? bufEncoding(L, ".fill", encNode, true) : { canonical: "utf8", guard: null };
       const s = L.lowerExprExpecting(args[0]!, STRING);
-      const enc: IrExpr = { kind: "strLit", value: encName, type: STRING, loc };
-      return { kind: "bytesIntrinsic", method: "fillStr", receiver, args: [s, enc, ...idx], type: BYTES_U8, loc };
+      const encLit: IrExpr = { kind: "strLit", value: enc.canonical, type: STRING, loc };
+      return guardedOperands(L, enc.guard, [receiver, s, ...idx], [], ([r, v, ...i]) =>
+        ({ kind: "bytesIntrinsic", method: "fillStr", receiver: r!, args: [v!, encLit, ...i], type: BYTES_U8, loc }), loc);
     }
     if (encNode) L.noLowering(".fill with an encoding on a non-string value", encNode);
     if (vT?.kind === "f64") {
@@ -225,15 +194,16 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
       idxNodes = idxNodes.slice(0, -1);
     }
     if (idxNodes.length > 2) L.noLowering(`.write with ${nArgs} arguments`, call);
-    const encName = encNode ? bufEncoding(L, "Buffer.write", encNode) : "utf8";
+    const enc = encNode ? bufEncoding(L, "Buffer.write", encNode, true) : { canonical: "utf8", guard: null };
     const s = L.lowerExprExpecting(args[0]!, STRING);
-    const enc: IrExpr = { kind: "strLit", value: encName, type: STRING, loc };
+    const encLit: IrExpr = { kind: "strLit", value: enc.canonical, type: STRING, loc };
     const offset: IrExpr = idxNodes[0]
       ? L.lowerExprExpecting(idxNodes[0], F64)
       : { kind: "numLit", value: 0, type: F64, loc };
-    const writeArgs = [s, enc, offset, ...(idxNodes[1] ? [L.lowerExprExpecting(idxNodes[1], F64)] : [])];
+    const len = idxNodes[1] ? [L.lowerExprExpecting(idxNodes[1], F64)] : [];
     const receiver = lowerMemberRecv(L, access);
-    return { kind: "bytesIntrinsic", method: "writeStr", receiver, args: writeArgs, type: F64, loc };
+    return guardedOperands(L, enc.guard, [receiver, s, offset, ...len], [], ([r, v, o, ...n]) =>
+      ({ kind: "bytesIntrinsic", method: "writeStr", receiver: r!, args: [v!, encLit, o!, ...n], type: F64, loc }), loc);
   }
   return null;
 }
