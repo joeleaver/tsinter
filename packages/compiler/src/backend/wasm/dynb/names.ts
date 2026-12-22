@@ -36,8 +36,7 @@ export const TYPED_ELEMS: readonly (readonly ["u32" | "i32" | "f32" | "f64", num
 
 /** The names `in` finds on a typed array besides its indices: every
  * %TypedArray%.prototype and Uint32Array.prototype own name (Node v24's
- * lists, read off the prototypes). Object.prototype's names stay false,
- * S015's stance for every dynamic object. */
+ * lists, read off the prototypes). bytes-has.ts adds Object.prototype's. */
 export const TYPED_IN_NAMES: ReadonlySet<string> = new Set([
   "constructor", "buffer", "byteLength", "byteOffset", "length", "entries", "keys", "values", "at",
   "copyWithin", "every", "fill", "filter", "find", "findIndex", "findLast", "findLastIndex", "forEach",

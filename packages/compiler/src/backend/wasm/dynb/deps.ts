@@ -343,6 +343,8 @@ export interface DynDeps {
    * strings array (jsOp tplStrings), whose `raw` member keyGet, hasOwn
    * and `in` answer. */
   tpl?: true;
+  /** A typed array, Uint8Array or Buffer can be a dynamic value here. */
+  bytesDyn?: true;
   /** Unit F1: present ONLY in a module that builds an island RegExp value
    * (the island's `new RegExp(source, flags)` over compile-time strings):
    * `reType` is the static tier's compiled-regex struct (source, flags,

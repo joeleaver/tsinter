@@ -83,6 +83,10 @@ export const dynAccessorsPart = {
     return this.deps.url !== undefined;
   },
 
+  get bytesDynLive(): boolean {
+    return this.deps.bytesDyn === true;
+  },
+
   get typedLive(): boolean {
     return this.deps.typed !== undefined;
   },
@@ -137,6 +141,7 @@ declare module "../dyn.js" {
     readonly tplLive: (typeof dynAccessorsPart)["tplLive"];
     readonly regexLive: (typeof dynAccessorsPart)["regexLive"];
     readonly urlLive: (typeof dynAccessorsPart)["urlLive"];
+    readonly bytesDynLive: (typeof dynAccessorsPart)["bytesDynLive"];
     readonly typedLive: (typeof dynAccessorsPart)["typedLive"];
     readonly builtinTablesLive: (typeof dynAccessorsPart)["builtinTablesLive"];
     readonly viewsLive: (typeof dynAccessorsPart)["viewsLive"];

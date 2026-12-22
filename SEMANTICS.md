@@ -886,6 +886,8 @@ counts[k]++` stays exact for every ordinary word and stops by name on
 of that name answers true as before; `Object.hasOwn` is own-only and
 unaffected; a dynamic object with no prototype (`Object.create(null)`)
 fences too, where Node answers false (the over-approximation is loud).
+A typed array, Uint8Array or Buffer held in a dynamic value answers true
+for these names (GH #904).
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
 Array.prototype names) keep this entry's answer. (GH #86 review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
@@ -4539,8 +4541,11 @@ Float32Array crosses BY REFERENCE (S014's bytes rule) as a JSVAL-tagged
 answer `{}`, `[]` or `undefined`. Answered (Node's values): `length`,
 canonical index reads (out of range `undefined`), `BYTES_PER_ELEMENT`,
 `byteLength`, `typeof` ("object"), truthiness, `===` (the same bytes),
-`"k" in u` (an index by range, a TypedArray.prototype name true, any
-other name false — S015 keeps Object.prototype's names false), and
+`"k" in u` (an index by range, a TypedArray.prototype or
+Object.prototype name true, any other name false, GH #904; a Uint8Array
+and a Buffer answer the same way, a Buffer's own method names true where
+it carries the Buffer mark, and under a run-time key an unmarked value
+stops by name on them, since it may be a Buffer, GH #901), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)
@@ -4550,8 +4555,9 @@ dynamic value now answers the same way; a Buffer's reads as Uint8Array's
 crossed into a dynamic value.
 Refused by name, catchable, where Node answers: JSON.stringify, method
 calls and TypedArray.prototype functions read as values, member writes,
-spread, Object.assign from one, key walks, `Object.hasOwn`, iteration
-and inspect; refused by name UNCAUGHT (the sites cannot throw
+spread, Object.assign from one, key walks, iteration
+and inspect (`in` and `Object.hasOwn` answered since GH #904: elements,
+and for `in` the inherited names); refused by name UNCAUGHT (the sites cannot throw
 catchably): `String(u)`, template conversion, arithmetic and deep
 equality. Calling or constructing through a `constructor` read this
 way refuses by name ("calling the Uint32Array constructor read from a

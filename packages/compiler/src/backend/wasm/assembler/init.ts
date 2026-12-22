@@ -111,6 +111,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
+  "bytesDynLive",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
@@ -460,6 +461,8 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
     asm.typedDynLive = asm.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
     asm.bytesMarkLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
     if (asm.bytesMarkLive) asm.bytesB.openForMarks();
+    // GH #904: does any value here have a byte-array type?
+    asm.bytesDynLive = asm.typedDynLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "bytes");
     // GH #382: where dynamic code can freeze, seal or preventExtensions
     // a value, a typed array it holds can lose its extensibility, which
     // $bytes then records (dyn-typed-integrity.ts); so it does where
