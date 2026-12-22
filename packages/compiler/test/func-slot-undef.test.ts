@@ -4,7 +4,7 @@
  * record whose members an accessor may satisfy converts its unused accessor
  * slots this way, so an adapter over an empty one read as an accessor. */
 import { describe, test } from "vitest";
-import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("func-slot-undef");
 
@@ -264,7 +264,93 @@ t("okon", () => { e.on("x", ok); e.emit("x"); e.off("x", ok); console.log(e.list
 setTimeout(ok, 0);
 `,
   ),
+  row(
+    "FU-17 optional callback field, missing and undefined, beside a checked value lacking a key: record copy, array element, argument",
+    `interface R { id: number; note: string }
+function first(u: unknown): R { const l = u as [R, number]; const [r] = l; return r; }
+const r = first(JSON.parse("[{\\"id\\":1},2]"));
+const c: R = { ...r };
+console.log("note" in c, Object.keys(c));
+interface A { cb?: (x: number) => string; n: number; m: number }
+interface B { cb?: (x: number) => string; n: number }
+function show(b: B): void { console.log("cb" in b, b.cb === undefined, b.cb?.(1), b.n); }
+const a: A = { n: 1, m: 1 }; const u: A = { cb: undefined, n: 2, m: 1 }; const f: A = { cb: (x) => "v" + x, n: 3, m: 1 };
+const as: A[] = [{ n: 4, m: 1 }, { cb: undefined, n: 5, m: 1 }];
+show(a); show(u); show(f); show(as[0]!); show(as[1]!);
+const b: B = a; console.log(b.cb === undefined, b.cb?.(1), b.n);
+`,
+  ),
+  row(
+    "FU-18 optional callback field of a class instance, a missing one and an undefined one",
+    `interface R { id: number; note: string }
+function first(u: unknown): R { const l = u as [R, number]; const [r] = l; return r; }
+const r = first(JSON.parse("[{\\"id\\":1},2]"));
+const c: R = { ...r };
+console.log("note" in c, Object.keys(c));
+interface A { cb?: (x: number) => string; n: number; m: number }
+interface B { cb?: (x: number) => string; n: number }
+function show(b: B): void { console.log(b.cb === undefined, b.cb?.(1), b.n); }
+class C { cb?: (x: number) => string; n = 1; m = 2; }
+show(new C());
+const a: A = { n: 1, m: 1 }; const u: A = { cb: undefined, n: 2, m: 1 };
+show(a); show(u);
+`,
+  ),
+  row(
+    "FU-19 optional callback field, missing: in, keys, spread, ?.()",
+    `interface R { id: number; note: string }
+function first(u: unknown): R { const l = u as [R, number]; const [r] = l; return r; }
+const r = first(JSON.parse("[{\\"id\\":1},2]"));
+const c: R = { ...r };
+console.log("note" in c, Object.keys(c));
+
+interface A { cb?: (x: number) => string; n: number }
+interface B { cb?: (x: number) => string; n: number }
+function show(b: B): void {
+  console.log("cb" in b, Object.keys(b), b.cb === undefined);
+  b.cb?.(1);
+  const s = { ...b };
+  console.log("cb" in s, Object.keys(s), s.cb === undefined, s.n);
+}
+
+const a: A = { n: 1 };
+const b: B = a;
+show(b);
+`,
+  ),
+  row(
+    "FU-20 optional callback field, undefined: in, keys, spread, ?.()",
+    `interface R { id: number; note: string }
+function first(u: unknown): R { const l = u as [R, number]; const [r] = l; return r; }
+const r = first(JSON.parse("[{\\"id\\":1},2]"));
+const c: R = { ...r };
+console.log("note" in c, Object.keys(c));
+
+interface A { cb?: (x: number) => string; n: number }
+interface B { cb?: (x: number) => string; n: number }
+function show(b: B): void {
+  console.log("cb" in b, Object.keys(b), b.cb === undefined);
+  b.cb?.(1);
+  const s = { ...b };
+  console.log("cb" in s, Object.keys(s), s.cb === undefined, s.n);
+}
+
+const a: A = { cb: undefined, n: 1 };
+const b: B = a;
+show(b);
+`,
+  ),
 ];
+
+/** An optional callback field whose function type would change is refused
+ * at compile time, so no missing callback reaches an adapter. */
+const REFUSED = row("FU-21", `interface A { cb?: (x: number) => string; n: number }
+interface B { cb?: (x: number) => void; n: number }
+const a: A = { n: 1 };
+const b: B = a;
+b.cb?.(1);
+console.log(b.cb === undefined);
+`);
 
 /** SEMANTICS.md S119 (k): a then handler holding undefined stops by name,
  * converted or not, even on a promise that rejects (Node prints "no"). */
@@ -290,4 +376,8 @@ describe("an empty function slot stays empty through a conversion (GH #895, #886
 
 test("FU-16 a converted then handler holding undefined stops by name (SEMANTICS.md S119 (k))", async () => {
   for (const lane of ["wasm", "wasm-native"] as const) await checkFenced(scratch, STOP, lane, "start\n", "a promise handler holding undefined");
+});
+
+test("FU-21 an optional callback field converted to another function type is refused (SC2002)", async () => {
+  for (const lane of ["wasm", "wasm-native"] as const) await checkRefuses(scratch, REFUSED, "does not lift into", undefined, lane);
 });
