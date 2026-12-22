@@ -6,17 +6,32 @@
 import { Code } from "../code.js";
 import { F64 } from "../module.js";
 import type { BytesBuilder } from "../typedarrays.js";
-import { emitArgDefault, emitIsMissing } from "./optional-args.js";
+import { emitIsMissing } from "./optional-args.js";
+import { CANONICAL_NAN } from "../assembler/consts/layout.js";
+import { UNDEF_F64_BITS } from "../undef.js";
 
-/** (f64) → f64: ToNumber of a number slot: undefined is NaN, so a method
- * given one doesn't store the slot's own pattern. (An element write and
- * the float arrays' constructors still do.) */
+/** The sign and the quiet bit: negating, Math.abs and arithmetic change
+ * them on the slot's undefined and keep its payload. */
+const SIGN_AND_QUIET = BigInt.asIntN(64, 0x8008_0000_0000_0000n);
+
+/** (f64) → f64: ToNumber of a number slot: undefined, or a NaN arithmetic
+ * made of it, is the canonical NaN, so it isn't stored with the slot's own
+ * payload. */
 export function numberOfSlotHelper(bytes: BytesBuilder): number {
   return bytes.cached("numberOfSlot", () => {
     const idx = bytes.mb.declareFunc(bytes.mb.funcType([F64], [F64]), "%w.bytes.numberOfSlot");
     const c = new Code();
-    emitArgDefault(c, 0, () => c.f64Const(NaN));
     c.localGet(0);
+    c.i64ReinterpretF64();
+    c.i64Const(SIGN_AND_QUIET);
+    c.i64Or();
+    c.i64Const(UNDEF_F64_BITS | SIGN_AND_QUIET);
+    c.i64Eq();
+    c.ifResult(F64);
+    c.f64Const(CANONICAL_NAN);
+    c.else_();
+    c.localGet(0);
+    c.end();
     bytes.mb.setBody(idx, [], c.bytes());
     return idx;
   });

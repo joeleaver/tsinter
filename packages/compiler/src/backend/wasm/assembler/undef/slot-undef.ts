@@ -11,7 +11,9 @@ import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN, STR_VAL } from "../consts/layout.js";
-import { mayBeSlotUndef } from "../ir-facts.js";
+import { mayBeSlotUndef, mayStoreSlotUndef } from "../ir-facts.js";
+import { numberOfSlotHelper } from "../../typed/required-args.js";
+import type { BytesElem } from "../../typedarrays.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -37,6 +39,26 @@ export const undefSlotUndefPart = {
     code.localGet(t);
     code.end();
     this.releaseScratch(F64, t);
+  },
+
+  /** The number a float array, a DataView or a float write converts: an
+   * empty slot's undefined is stored as NaN. Adds nothing where the value
+   * is surely a number. */
+  walkFloatStored(this: Assembler, value: WExpr): void {
+    this.walkExpr(value);
+    if (this.undefSlots && mayStoreSlotUndef(value, (id) => this.isI32Binding(id))) {
+      this.fn.code.call(numberOfSlotHelper(this.bytesB));
+    }
+  },
+
+  /** Must a copy of the number[] `source` into a byte array of `elem` look
+   * for empty slots? Not where it is a literal of sure numbers, or a float
+   * array's elements. */
+  fromMayStoreSlotUndef(this: Assembler, elem: BytesElem, source: WExpr): boolean {
+    if (!this.undefSlots || (elem !== "f32" && elem !== "f64")) return false;
+    if (source.kind === "bytesIntrinsic" && source.method === "toArray") return false;
+    if (source.kind !== "arrayLit") return true;
+    return (source.elems as WExpr[]).some((x) => mayStoreSlotUndef(x, (id) => this.isI32Binding(id)));
   },
 
   /** Unit U (SEMANTICS.md S119 (i)): the two flags that keep a plain record
@@ -273,6 +295,8 @@ export const undefSlotUndefPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitUndefPatternToNaN: (typeof undefSlotUndefPart)["emitUndefPatternToNaN"];
+    walkFloatStored: (typeof undefSlotUndefPart)["walkFloatStored"];
+    fromMayStoreSlotUndef: (typeof undefSlotUndefPart)["fromMayStoreSlotUndef"];
     undefFlag: (typeof undefSlotUndefPart)["undefFlag"];
     fieldAbsentHelper: (typeof undefSlotUndefPart)["fieldAbsentHelper"];
     emitNoteExplicitUndef: (typeof undefSlotUndefPart)["emitNoteExplicitUndef"];
