@@ -15,6 +15,13 @@ import { EXC_F64, EXC_BOOL, EXC_STR, EXC_REF, EXC_OBJ, ANY_HEAP } from "../const
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
+/** An object-typed value that is always an instance, never its slot's
+ * undefined: one built here (`Promise.reject(new Error(m))`). */
+function isInstance(v: WExpr): boolean {
+  if (v.kind === "upcast") return isInstance(v.value);
+  return !mayBeSlotUndef(v) || (v.kind === "libCall" && (v.fn === "error.new" || v.fn === "error.newCoded" || v.fn === "error.newDom"));
+}
+
 export const promisePayloadPart = {
   /** Push a settled promise's (kind, f64, ref) payload triple from a
    * value's STATIC type — emitThrowValue's dispatch, answering the same
@@ -80,7 +87,7 @@ export const promisePayloadPart = {
         code.i32Const(EXC_OBJ);
         code.f64Const(0);
         code.localGet(o);
-        if (this.undefSlots && info.meta.hierarchy && mayBeSlotUndef(v)) {
+        if (this.undefSlots && info.meta.hierarchy && !isInstance(v)) {
           // a slot holding undefined has no class to read (S119)
           code.localGet(o);
           code.refIsNull();
