@@ -127,7 +127,7 @@ export const dynSpreadPart = {
         c.i32GeU();
         c.brIf(1);
         c.localGet(0);
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           x.localGet(BR);
           x.localGet(I);
           x.f64ConvertI32U();

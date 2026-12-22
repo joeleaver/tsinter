@@ -9,7 +9,6 @@ import { foldNegation } from "../../../float-fold.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
-import { mayBeSlotUndef } from "../ir-facts.js";
 import type { TypedDynResolution } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -248,13 +247,8 @@ export const exprCorePart = {
               return;
             }
             this.walkExpr(e.operand);
-            if (this.undefSlots && mayBeSlotUndef(e.operand as WExpr)) {
-              // Unit U (SEMANTICS.md S119): negation only flips the sign
-              // bit, so the undefined pattern would survive `-(-x)` —
-              // ToNumber the operand first (the pattern becomes NaN).
-              this.emitUndefPatternToNaN();
-            }
             code.f64Neg();
+            if (this.undefSlots && !this.isQuietValue(e.operand as WExpr)) this.emitNegatedNaN();
             return;
           }
           case "!":

@@ -172,7 +172,7 @@ export function pushConvFnConstant(d: DynBuilder, c: Code): void {
     d.deps.lit(c, key);
     c.call(d.deps.strEq());
     c.ifVoid();
-    d.boxNum(c, (x) => x.f64Const(value));
+    d.boxSureNum(c, (x) => x.f64Const(value));
     c.return_();
     c.end();
   }

@@ -6,7 +6,9 @@
 import { Code } from "../code.js";
 import { dynBufType, emitBufCopyOwn, emitBufOwn } from "../dyn-array.js";
 import { emitFlatCast } from "../stringsb/flat.js";
-import { I32, type ValType } from "../module.js";
+import { F64, I32, type ValType } from "../module.js";
+import { UNDEF_F64_BITS, UNDEF_F64_SIGN_AND_QUIET } from "../undef.js";
+import { CANONICAL_NAN } from "../assembler/consts/layout.js";
 import { DK, DYN_KIND, DYN_REF, FN_NAME, EQ_HEAP } from "./layout.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -223,12 +225,62 @@ export const dynReceiverConstsPart = {
 
   /* ── construction (the scalar arms of the C emitter's to-dyn walkers) ── */
 
-  /** Box an f64 the caller pushes: `scr_dyn_new_num`. */
+  /** Box an f64 the caller pushes: `scr_dyn_new_num`. A slot's undefined
+   * (SEMANTICS.md S119) becomes the dynamic undefined, and a NaN arithmetic
+   * made of it the canonical NaN, so no box carries the slot's payload
+   * (GH #939). */
   boxNum(c: Code, pushValue: (c: Code) => void): void {
+    if (!this.deps.undefSlots) {
+      this.boxSureNum(c, pushValue);
+      return;
+    }
+    pushValue(c);
+    c.call(this.boxSlotNumFn());
+  },
+
+  /** boxNum for a value that is surely a number (sure-numbers.ts), kept bit
+   * for bit: one read from bytes, a length, an index, a parsed number, or
+   * arithmetic on what boxes hold. Any other value goes through boxNum. */
+  boxSureNum(c: Code, pushValue: (c: Code) => void): void {
     c.i32Const(DK.NUM);
     pushValue(c);
     c.refNull(EQ_HEAP);
     c.structNew(this.dynT());
+  },
+
+  /** (f64) → $dyn: boxNum's box of what a number slot holds. */
+  boxSlotNumFn(): number {
+    return this.cached("boxSlotNum", [F64], [this.dynRef()], (idx) => {
+      const c = new Code();
+      const box = (): void => {
+        this.boxSureNum(c, (x) => x.localGet(0));
+        c.return_();
+        c.end();
+      };
+      c.localGet(0);
+      c.localGet(0);
+      c.f64Eq();
+      c.ifVoid();
+      box();
+      c.localGet(0);
+      c.i64ReinterpretF64();
+      c.i64Const(UNDEF_F64_BITS);
+      c.i64Eq();
+      c.ifVoid();
+      c.globalGet(this.undefinedGlobal());
+      c.return_();
+      c.end();
+      c.localGet(0);
+      c.i64ReinterpretF64();
+      c.i64Const(UNDEF_F64_SIGN_AND_QUIET);
+      c.i64Or();
+      c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
+      c.i64Ne();
+      c.ifVoid();
+      box();
+      this.boxSureNum(c, (x) => x.f64Const(CANONICAL_NAN));
+      this.mb.setBody(idx, [], c.bytes());
+    });
   },
 
   /** Box an i32 boolean the caller pushes: `scr_dyn_new_bool`. The flag
@@ -346,6 +398,8 @@ declare module "../dyn.js" {
     boolGlobal: (typeof dynReceiverConstsPart)["boolGlobal"];
     constGlobal: (typeof dynReceiverConstsPart)["constGlobal"];
     boxNum: (typeof dynReceiverConstsPart)["boxNum"];
+    boxSureNum: (typeof dynReceiverConstsPart)["boxSureNum"];
+    boxSlotNumFn: (typeof dynReceiverConstsPart)["boxSlotNumFn"];
     boxBool: (typeof dynReceiverConstsPart)["boxBool"];
     boxStr: (typeof dynReceiverConstsPart)["boxStr"];
     built: (typeof dynReceiverConstsPart)["built"];
