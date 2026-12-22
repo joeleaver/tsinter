@@ -12,11 +12,15 @@ import { F64, I32 } from "../../module.js";
 import { asIrModule, type WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN, STR_VAL } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
-import { isSureNumber, planSureNumbers } from "../../sure-numbers.js";
-import { emitNumberOfSlot } from "../../typed/required-args.js";
+import { foldNegation } from "../../../float-fold.js";
+import { isQuietNumber, isSureNumber, planSureNumbers, type SureNumbers } from "../../sure-numbers.js";
+import { emitNumberOfSlot, negatedNaNHelper } from "../../typed/required-args.js";
 import type { BytesElem } from "../../typedarrays.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
+
+/** An f64's sign bit. */
+const SIGN = BigInt.asIntN(64, 1n << 63n);
 
 export const undefSlotUndefPart = {
   /* ── unit U: the undefined of a typed slot (SEMANTICS.md S119) ────────
@@ -42,13 +46,37 @@ export const undefSlotUndefPart = {
     this.releaseScratch(F64, t);
   },
 
+  /** The negation on the stack, as JavaScript has it. Negating only flips
+   * the sign bit, so it would keep the payload of a slot's undefined, and
+   * would make that undefined of its mirror image, a NaN a program can read
+   * from bytes (GH #939). Any other number costs one compare. */
+  emitNegatedNaN(this: Assembler, code: Code = this.fn.code): void {
+    const t = this.acquireScratch(F64);
+    code.localTee(t);
+    code.i64ReinterpretF64();
+    code.i64Const(SIGN);
+    code.i64Or();
+    code.i64Const(UNDEF_F64_BITS);
+    code.i64Eq();
+    code.ifResult(F64);
+    code.localGet(t);
+    code.call(negatedNaNHelper(this.bytesB));
+    code.else_();
+    code.localGet(t);
+    code.end();
+    this.releaseScratch(F64, t);
+  },
+
   /** The number a float array, a DataView, a float write, Math.fround or
    * Math.f16round converts: an empty slot's undefined, or a NaN arithmetic
    * made of it, reads as NaN. Adds nothing where the value is surely a
    * number. */
   walkFloatStored(this: Assembler, value: WExpr): void {
+    if (!this.undefSlots || this.isSureValue(value)) {
+      this.walkFloatRaw(value);
+      return;
+    }
     this.walkExpr(value);
-    if (!this.undefSlots || this.isSureValue(value)) return;
     if (value.kind === "jsExit" || value.kind === "dynCheck") {
       // A box holds no NaN arithmetic made of a slot's undefined
       // (DynBuilder.boxNum), so another NaN keeps its bits.
@@ -62,12 +90,38 @@ export const undefSlotUndefPart = {
     this.releaseScratch(F64, t);
   },
 
+  /** A sure number on its way into bytes. No slot holds it, so a negation
+   * may leave the undefined pattern there, as Node leaves those bits. */
+  walkFloatRaw(this: Assembler, value: WExpr): void {
+    const code = this.fn.code;
+    if (value.kind === "unary" && value.op === "-" && foldNegation(value) === undefined) {
+      this.walkFloatRaw(value.operand as WExpr);
+      code.f64Neg();
+    } else if (value.kind === "libCall" && value.fn === "math.abs") {
+      this.walkFloatRaw(value.args[0] as WExpr);
+      code.f64Abs();
+    } else {
+      this.walkExpr(value);
+    }
+  },
+
   /** sure-numbers.ts's question of a value in the current function. */
   isSureValue(this: Assembler, value: WExpr): boolean {
     this.sureNumbers ??= planSureNumbers(asIrModule(this.mod), this.i32Plan);
-    const { globals, locals } = this.sureNumbers;
+    return isSureNumber(value as IrExpr, this.bindingIn(this.sureNumbers));
+  },
+
+  /** Is the value in the current function surely no signaling NaN
+   * (isQuietNumber)? */
+  isQuietValue(this: Assembler, value: WExpr): boolean {
+    this.quietNumbers ??= planSureNumbers(asIrModule(this.mod), this.i32Plan, isQuietNumber);
+    return isQuietNumber(value as IrExpr, this.bindingIn(this.quietNumbers));
+  },
+
+  /** Is a binding of the current function an i32, or in `plan`? */
+  bindingIn(this: Assembler, { globals, locals }: SureNumbers): (localId: string) => boolean {
     const local = locals.get(this.fn.fn.name);
-    return isSureNumber(value as IrExpr, (id) => this.isI32Binding(id) || globals.has(id) || local?.has(id) === true);
+    return (id) => this.isI32Binding(id) || globals.has(id) || local?.has(id) === true;
   },
 
   /** Must a copy of the number[] `source` into a byte array of `elem` look
@@ -314,7 +368,11 @@ export const undefSlotUndefPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitUndefPatternToNaN: (typeof undefSlotUndefPart)["emitUndefPatternToNaN"];
+    emitNegatedNaN: (typeof undefSlotUndefPart)["emitNegatedNaN"];
+    walkFloatRaw: (typeof undefSlotUndefPart)["walkFloatRaw"];
     walkFloatStored: (typeof undefSlotUndefPart)["walkFloatStored"];
+    isQuietValue: (typeof undefSlotUndefPart)["isQuietValue"];
+    bindingIn: (typeof undefSlotUndefPart)["bindingIn"];
     isSureValue: (typeof undefSlotUndefPart)["isSureValue"];
     fromMayStoreSlotUndef: (typeof undefSlotUndefPart)["fromMayStoreSlotUndef"];
     undefFlag: (typeof undefSlotUndefPart)["undefFlag"];

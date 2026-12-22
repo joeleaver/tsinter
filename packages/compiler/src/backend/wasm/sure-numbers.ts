@@ -58,13 +58,50 @@ export function isSureNumber(e: IrExpr, sureBinding: (localId: string) => boolea
   }
 }
 
+/** Is `e`'s value surely no signaling NaN, given which bindings are not?
+ * A slot's undefined is one, and so may be a number read from bytes; what
+ * computes or converts quiets it. */
+export function isQuietNumber(e: IrExpr, quietBinding: (localId: string) => boolean): boolean {
+  const quiet = (x: IrExpr): boolean => isQuietNumber(x, quietBinding);
+  switch (e.kind) {
+    case "numLit":
+    case "bin":
+    case "unary": // (Assembler.emitNegatedNaN)
+      return true;
+    case "varRef":
+      return quietBinding(e.localId);
+    case "assignExpr":
+      return quiet(e.value);
+    case "seqExpr":
+      return quiet(e.result);
+    case "ternary":
+      return quiet(e.then) && quiet(e.else_);
+    case "libCall":
+      switch (e.fn) {
+        case "math.fround": case "math.f16round": case "math.clz32": case "math.imul": case "math.sqrt":
+        case "math.floor": case "math.ceil": case "math.trunc":
+          return true;
+        default:
+          return e.fn === "math.abs" && e.args.every(quiet);
+      }
+    case "bytesIntrinsic":
+      return e.method === "length" || e.method === "byteLength" || e.method === "byteOffset";
+    case "arrIntrinsic":
+    case "strIntrinsic":
+      return e.method === "length";
+    default:
+      return false;
+  }
+}
+
 interface Write {
   key: string;
   fn: string;
   value: IrExpr | null;
 }
 
-export function planSureNumbers(mod: IrModule, i32: I32Plan): SureNumbers {
+/** The bindings `holds` (isSureNumber or isQuietNumber) is true of. */
+export function planSureNumbers(mod: IrModule, i32: I32Plan, holds: typeof isSureNumber = isSureNumber): SureNumbers {
   const writes: Write[] = [];
   const { candidates, escaped, keyOf } = scanF64Bindings(mod, () => ({
     write: (o: IrObject, key, fn) => {
@@ -90,7 +127,7 @@ export function planSureNumbers(mod: IrModule, i32: I32Plan): SureNumbers {
       else known.push(w);
       return true;
     };
-    if (w.value !== null && isSureNumber(w.value, read)) continue;
+    if (w.value !== null && holds(w.value, read)) continue;
     sure.delete(w.key);
     for (const reader of readers.get(w.key) ?? []) queue.push(reader);
     readers.delete(w.key);

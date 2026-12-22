@@ -351,6 +351,7 @@ export const jsOpValuesPart = {
               c.localGet(a);
               c.call(this.jsToNumberHelper());
               c.f64Neg();
+              if (this.undefSlots) this.emitNegatedNaN(c);
             });
             this.closeBigDyn(false);
             this.releaseScratch(this.dyn.dynRef(), a);

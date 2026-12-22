@@ -47,6 +47,37 @@ export function numberOfSlotHelper(bytes: BytesBuilder): number {
   });
 }
 
+/** (f64) → f64: the NaN a negation left (Assembler.emitNegatedNaN). The
+ * undefined pattern, whose operand was a NaN, is quieted; its mirror image,
+ * whose operand was a slot's undefined, is NaN negated. */
+export function negatedNaNHelper(bytes: BytesBuilder): number {
+  return bytes.cached("negatedNaN", () => {
+    const idx = bytes.mb.declareFunc(bytes.mb.funcType([F64], [F64]), "%w.negatedNaN");
+    const c = new Code();
+    const is = (bits: bigint): void => {
+      c.localGet(0);
+      c.i64ReinterpretF64();
+      c.i64Const(bits);
+      c.i64Eq();
+    };
+    is(UNDEF_F64_BITS);
+    c.ifVoid();
+    c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
+    c.f64ReinterpretI64();
+    c.return_();
+    c.end();
+    is(UNDEF_F64_BITS & 0x7fff_ffff_ffff_ffffn);
+    c.ifVoid();
+    c.f64Const(CANONICAL_NAN);
+    c.f64Neg();
+    c.return_();
+    c.end();
+    c.localGet(0);
+    bytes.mb.setBody(idx, [], c.bytes());
+    return idx;
+  });
+}
+
 /** Fills the exception cell with Node's ERR_INVALID_ARG_TYPE and returns a
  * dummy from the helper where the argument in local `x` is missing. */
 function emitRequire(bytes: BytesBuilder, c: Code, x: number, message: string): void {

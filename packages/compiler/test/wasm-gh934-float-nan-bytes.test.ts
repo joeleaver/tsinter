@@ -4,7 +4,7 @@
  * on it that reached the store as an any value or through one.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
- * lanes. */
+ * lanes, but CHANGED's, which pin both answers. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -336,7 +336,96 @@ re.lastIndex = ns[9]! * 2; st("lastIndex computed", ar.lastIndex);
 async function t(): Promise<number> { throw ns[9]!; }
 t().catch((e: any) => { st("rejected", e); st("rejected*", e * 2); });`,
   },
+  {
+    id: "GH939-14 the negation of a NaN read from bytes is a number, never an empty slot",
+    src: `const x = new Float64Array(new Uint8Array([0, 102, 101, 100, 110, 117, 244, 127]).buffer)[0]!;
+const n = -x; const eq: any = undefined; const a: any = -x; const an: any = n; const neg: any = x; const m = -neg;
+console.log(typeof n, typeof -x, n === eq, n, String(-x), \`\${n}\`, [n], { n }, JSON.stringify({ n }), JSON.stringify([-x]));
+console.log(typeof a, a ?? 7, a === undefined, typeof an, an ?? 7, typeof m, m);
+function opt(v?: number): string { return typeof v + " " + (v ?? 7) + " " + (v === undefined); } console.log(opt(-x), opt(n));
+function def(v: number = 5): number { return v; } console.log(def(-x), def(n));
+const rec: { q: number; p?: number } = { q: n, p: -x }; const { p = 3 } = rec; const [z = 4] = [n]; console.log(rec, rec.p ?? 7, p, z, JSON.stringify(rec));
+console.log(Number.isNaN(n), Object.is(n, NaN), new Map([[NaN, 1]]).get(n), new Set([NaN, -x]).size, [n].includes(NaN));
+let y = x; for (let i = 0; i < 3; i++) { y = -y; console.log(typeof y, y); }`,
+  },
+  {
+    id: "GH939-15 GH #908: such a negation as a builtin's argument is given, not missing",
+    src: `const x = new Float64Array(new Uint8Array([0, 102, 101, 100, 110, 117, 244, 127]).buffer)[0]!; const n = -x;
+console.log("abcdef".slice(1, -x), "abcdef".substring(2, n), "abcdef".slice(1, n), [1, 2, 3].slice(0, -x), [1, 2, 3].slice(0, n));
+const b = Buffer.from("abcdef"); console.log(b.toString("utf8", 0, -x), b.toString("utf8", 0, n), b.subarray(0, n).length);
+try { console.log(Buffer.alloc(6, 46).write("ab", -x)); } catch (e) { console.log(String(e)); }`,
+  },
+  {
+    id: "GH939-18 the untyped negation of such a NaN is a number",
+    src: `const s = new Float64Array(new Uint8Array([0, 102, 101, 100, 110, 117, 244, 127]).buffer);
+const as: any = s; const a: any = -as[0]; console.log(String(a), typeof a, a ?? 7, JSON.stringify({ a })); const n: number = a; console.log(typeof n, n);
+const t: any = -(-as[0]); console.log(typeof t, t); function def(v: number = 5): number { return v; } console.log(def(-as[0]));`,
+  },
+  {
+    id: "GH939-16 an empty slot negated once, twice and through Math.abs is NaN",
+    src: `const ns: number[] = [0]; const eq: any = undefined;
+function nn(v: number | undefined): string { return String(v ?? 7) + " " + (v === undefined) + " " + typeof v; }
+function t(l: string, v: number): void { console.log(l, typeof v, v === eq, String(v), v, nn(v), Number.isNaN(v), JSON.stringify({ v })); }
+t("twice", -(-ns[9]!)); t("abs", -Math.abs(ns[9]!)); t("abs of negated", Math.abs(-ns[9]!)); t("0 -", 0 - ns[9]!);
+const m = -ns[9]!; const n = -m; t("m", m); t("n", n); console.log(typeof n, n === eq, n, nn(n));
+let x = ns[9]!; for (let i = 0; i < 2; i++) x = -x; t("loop 2", x);
+let y = ns[9]!; for (let i = 0; i < 3; i++) y = -y; t("loop 3", y);
+t("times 1", -(ns[9]! * 1)); t("minus 0", -(ns[9]! - 0)); t("floor", -Math.floor(-ns[9]!)); t("sqrt", -Math.sqrt(-ns[9]!)); t("max", -Math.max(-ns[9]!));
+const a: any = -(-ns[9]!); const b: any = ns[9]!; console.log(typeof a, a, a === undefined, typeof -b, -(-b));`,
+  },
+  {
+    id: "GH939-17 a negation stored straight into float bytes keeps Node's bytes",
+    src: `const x = new Float64Array(new Uint8Array([0, 102, 101, 100, 110, 117, 244, 127]).buffer)[0]!;
+const out = new Float64Array(1), f = new Float32Array(out.buffer), dv = new DataView(out.buffer), buf = Buffer.from(out.buffer);
+const show = (l: string): void => { console.log(l, new Uint8Array(out.buffer).join(".")); out[0] = 0; };
+out[0] = -x; show("index"); dv.setFloat64(0, -x, true); show("setFloat64"); out.fill(-x); show("fill");
+buf.writeDoubleLE(-x, 0); show("writeDoubleLE"); buf.writeDoubleBE(-x, 0); show("writeDoubleBE");
+out[0] = -(-x); show("twice"); out[0] = Math.abs(-x); show("abs"); out[0] = x; show("copied");
+f[0] = -x; show("Float32Array"); dv.setFloat32(0, -x, true); show("setFloat32"); buf.writeFloatLE(-x, 0); show("writeFloatLE"); f.fill(-x); show("Float32Array fill");
+out[0] = Math.fround(-x); show("fround"); out[0] = Math.f16round(-x); show("f16round"); out.set(new Float64Array([-x])); show("through an array");`,
+  },
 ];
+
+/** SEMANTICS.md S119 (d): the routes on which a NaN read from bytes changes
+ * them. `nan` is its upper 32 bits, `[route, Node's, ours]` what is written. */
+const CHANGED: { nan: string; routes: [string, string, string][] }[] = [
+  {
+    nan: "fff4756e",
+    routes: [
+      ["set", "fff4756e", "fff4756e"], ["copy", "fff4756e", "fffc756e"], ["any", "fff4756e", "fffc756e"], ["negated", "7ff4756e", "7ffc756e"],
+      ["binding", "7ff4756e", "7ffc756e"], ["param", "fff4756e", "7ff80000"], ["return", "fff4756e", "7ff80000"], ["element", "fffc756e", "7ff80000"],
+      ["field", "fff4756e", "7ff80000"], ["map", "fff4756e", "7ff80000"], ["thrown", "fff4756e", "7ff80000"],
+    ],
+  },
+  {
+    nan: "fffc756e",
+    routes: [
+      ["set", "fffc756e", "fffc756e"], ["copy", "fffc756e", "fffc756e"], ["any", "fffc756e", "fffc756e"], ["negated", "7ffc756e", "7ffc756e"],
+      ["binding", "7ffc756e", "7ffc756e"], ["param", "fffc756e", "7ff80000"], ["return", "fffc756e", "7ff80000"], ["element", "fffc756e", "7ff80000"],
+      ["field", "fffc756e", "7ff80000"], ["map", "fffc756e", "7ff80000"], ["thrown", "fffc756e", "7ff80000"],
+    ],
+  },
+  {
+    nan: "7ff4756e",
+    routes: [
+      ["set", "7ff4756e", "7ff4756e"], ["copy", "7ff4756e", "7ff4756e"], ["any", "7ff4756e", "7ff4756e"], ["negated", "fff4756e", "fff4756e"],
+      ["binding", "fff4756e", "fffc756e"], ["param", "7ff4756e", "7ff80000"], ["return", "7ff4756e", "7ff80000"], ["element", "7ffc756e", "7ff80000"],
+      ["field", "7ff4756e", "7ff80000"], ["map", "7ff4756e", "7ff80000"], ["thrown", "7ff4756e", "7ff80000"],
+    ],
+  },
+];
+
+const changedSource = (nan: string): string => `const top = 0x${nan};
+const src = new Float64Array(new Uint32Array([0x64656600, top]).buffer), out = new Float64Array(1), words = new Uint32Array(out.buffer);
+const show = (route: string): void => { console.log(route, words[1]!.toString(16), Number.isNaN(out[0]!)); out[0] = 0; };
+function param(v: number): void { out[0] = v; }
+function ret(a: Float64Array): number { return a[0]!; }
+out.set(src); show("set"); out[0] = src[0]!; show("copy"); const a: any = src[0]!; out[0] = a; show("any");
+out[0] = -src[0]!; show("negated"); const n = -src[0]!; out[0] = n; show("binding");
+param(src[0]!); show("param"); out[0] = ret(src); show("return");
+const ns: number[] = [src[0]!]; out[0] = ns[0]!; show("element"); const r: { n: number } = { n: src[0]! }; out[0] = r.n; show("field");
+const m = new Map<string, number>([["k", src[0]!]]); out[0] = m.get("k")!; show("map");
+try { throw src[0]!; } catch (e) { const t: any = e; out[0] = t; show("thrown"); }`;
 
 interface Out {
   stdout: string;
@@ -372,5 +461,13 @@ describe.for(["wasm", "wasm-native"] as const)("GH #934, #939: an empty number s
     const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry]);
     expect(node.exitCode, node.stderr).toBe(0);
     expect(await run()).toEqual(node);
+  }, 600_000);
+
+  test.for(CHANGED)("SEMANTICS.md S119 (d): the bytes of the NaN $nan…, route by route", async ({ nan, routes }) => {
+    const { entry, run } = await build({ id: `changed-${nan}`, src: changedSource(nan) }, backend);
+    const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry]);
+    const lines = (side: 1 | 2): string => routes.map((r) => `${r[0]} ${r[side]} true\n`).join("");
+    expect(node).toEqual({ stdout: lines(1), stderr: "", exitCode: 0 });
+    expect(await run()).toEqual({ stdout: lines(2), stderr: "", exitCode: 0 });
   }, 600_000);
 });
