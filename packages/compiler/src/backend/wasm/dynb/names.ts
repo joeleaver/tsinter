@@ -116,8 +116,8 @@ export const ARR_METHODS = new Set([
   "with", "splice", "fill", "toString",
 ]);
 
-/** String.prototype's legacy HTML methods (Annex B): a STR receiver
- * takes the loud named fence, never the is-not-a-function tail. Every
+/** String.prototype methods with no arm here, the legacy HTML ones
+ * (Annex B) first: a STR receiver takes the loud named fence, never the is-not-a-function tail. Every
  * other kind (an OBJ owning the member — picocolors' `pc.bold`) takes
  * its ordinary rung. */
 export const STR_UNSUPPORTED = new Set([
@@ -126,6 +126,12 @@ export const STR_UNSUPPORTED = new Set([
   // here (a RegExp argument would need Symbol.match/search dispatch), so
   // they stop by name rather than throwing a wrong "is not a function".
   "match", "matchAll", "search",
+  // The methods the front end answers itself for the dotted spelling
+  // (calls/dyn-receiver.ts): a literal-keyed call (`s["trim"]()`,
+  // `s?.["trim"]()`) dispatches here instead.
+  "charCodeAt", "codePointAt", "endsWith", "isWellFormed", "localeCompare", "normalize", "padEnd", "padStart", "repeat",
+  "split", "startsWith", "substr", "substring", "toLocaleLowerCase", "toLocaleString", "toLocaleUpperCase", "toLowerCase",
+  "toUpperCase", "toWellFormed", "trim", "trimEnd", "trimLeft", "trimRight", "trimStart",
 ]);
 
 /** String.prototype names with an arm — implemented or fenced. */
@@ -143,7 +149,8 @@ export const FN_METHODS = new Set(["apply", "call", "bind"]);
  * island object threw "is not a function" while `String(o)` worked) are
  * answered only on OBJ receivers, as the ToString conversion: Array's,
  * Number's and Function's own versions differ, and those kinds keep
- * their own arms or the is-not-a-function tail below. */
+ * their own arms or the is-not-a-function tail below. (String's and
+ * Boolean's toString is that conversion too: invoke-rawb/inherited.ts.) */
 export const OBJPROTO_METHODS = new Set(["hasOwnProperty", "propertyIsEnumerable", "isPrototypeOf", "valueOf", "toLocaleString", "toString"]);
 
 /** Number.prototype names with an arm (increment 21 stage B, gate 2;

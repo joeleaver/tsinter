@@ -15,6 +15,16 @@ export function emitInheritedArms(this: DynBuilder, o: InvokeProtoFrame): void {
     this.arm(c, K, [DK.NUM, DK.BOOL, DK.STR, DK.ARR, DK.FUNC, DK.PROMISE], objProtoCall);
   }
 
+  // String.prototype.toString / Boolean.prototype.toString: the value's text.
+  if (method === "toString") {
+    this.arm(c, K, [DK.STR, DK.BOOL], () => {
+      this.boxStr(c, (x) => {
+        x.localGet(0);
+        x.call(this.toStr());
+      });
+    });
+  }
+
   // Units U3 + U4: a FUNC's own member (an ES5 constructor's static,
   // the Object value's non-enumerable statics) called with `this`
   // bound to the function.
