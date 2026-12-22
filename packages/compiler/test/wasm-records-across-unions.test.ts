@@ -249,10 +249,14 @@ describe("the list of sources", () => {
     const answers = (type: object): boolean => !kept([use({ kind: "brandNew", type })]);
     expect(Object.fromEntries(kinds.map((kind) => [kind, answers(holds[kind]![0])]))).toEqual(Object.fromEntries(kinds.map((kind) => [kind, holds[kind]![1]])));
     expect(kinds.filter((kind) => holds[kind]![1]).sort().join(" ")).toBe("array classval func generator map object promise record set union");
-    expect(kinds.length).toBe(43);
+    expect(kinds.length).toBe(44);
     // A record holds the record through its fields, and only then.
     expect(answers({ kind: "record", shapeId: "r" })).toBe(true);
     expect(answers({ kind: "record", shapeId: "s" })).toBe(false);
+    // A class whose constructor takes a `void` parameter in void mode.
+    const takesVoid = { ...cls, def: { name: "V" }, fields: new Map(), ctorParams: [{ type: { kind: "voidResult" } }] };
+    (L.classes as unknown as Map<string, unknown>).set("V", takesVoid);
+    expect(answers({ kind: "object", className: "V" })).toBe(false);
   });
 
   test("a literal the lowering made refuses", () => {

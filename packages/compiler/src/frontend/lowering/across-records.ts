@@ -35,6 +35,7 @@
  * each on the walk. */
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { typeEquals, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { thenableSlotOf } from "../types/thenable-slot.js";
 import type { Lowerer } from "./lowerer.js";
 import { NARROW_FIRST } from "./surfaces/syntax.js";
 
@@ -316,6 +317,10 @@ export class RecordSources {
         return this.reaches(t.inner, seen);
       case "generator":
         return any([t.yieldT, t.retT, t.nextT]);
+      // A `() => void` call's value leaves as a dynamic value, or as what a
+      // promise adopts: only a void thenable is held as the record it is.
+      case "voidResult":
+        return thenableSlotOf(this.L, { kind: "record", shapeId: this.shapeId })?.inner.kind === "void";
       // Scalars, and the runtime's own handles. A dynamic value leaves the
       // dynamic world only through a node with a type of its own.
       case "f64": case "string": case "bool": case "bigint": case "symbol":
