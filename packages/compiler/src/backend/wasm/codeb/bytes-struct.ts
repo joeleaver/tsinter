@@ -7,10 +7,12 @@
  *   - `$bytes`'s type index is a BytesStructType, which Code.structNew and
  *     the DSL's `new_` do not take (OtherStructType): a direct site is a
  *     type error;
- *   - Code.structNew refuses the index while a module is emitted
- *     (codeb/state.ts addOwnAllocatorType), for a site that reached it
- *     through a plain `number`. */
-import type { IrBytesKind } from "../../../ir/nodes.js";
+ *   - Code.structNew and structNewDefault refuse the index, and that of
+ *     any subtype, while a module is emitted (codeb/state.ts
+ *     addOwnAllocatorType), for a site that reached them through a plain
+ *     `number`. A global's initializer is raw bytes neither sees:
+ *     test/wasm-bytes-alloc-boundary.test.ts pins what those make. */
+import type { IrBytesResultKind } from "../../../ir/nodes.js";
 
 declare const bytesStruct: unique symbol;
 
@@ -21,9 +23,11 @@ export type BytesStructType = number & { readonly [bytesStruct]: true };
 export type OtherStructType = number & { readonly [bytesStruct]?: never };
 
 /** The kind of a value made by a helper several callers share: what the
- * program gets, or "receiver", the class of the value the call is on (a
- * Buffer's `slice` is a Buffer). */
-export type SharedBytesKind = IrBytesKind | "receiver";
+ * program gets, or a class only the value the call is on knows, at run
+ * time. "receiver" is that value's own (a Buffer's `slice` is a Buffer);
+ * "clone" is that of its structuredClone (a DataView's is a DataView, a
+ * Buffer's a Uint8Array). */
+export type SharedBytesKind = IrBytesResultKind | "clone";
 
 /** The kind of one allocation. `{ receiver }` is the class of the bytes
  * value in that local; a bare "receiver" is that of a value the
@@ -39,4 +43,5 @@ export const BYTES_KIND_SUFFIX: Readonly<Record<SharedBytesKind, string>> = {
   DataView: "",
   internal: "",
   receiver: "",
+  clone: "",
 };

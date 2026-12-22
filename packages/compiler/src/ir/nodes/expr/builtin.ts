@@ -5,7 +5,7 @@
  * barrel does not re-export this module, so the family's name is not part of
  * the public `ir` namespace. */
 import type { IrStrIntrinsicMethod, IrRegexIntrinsicMethod, IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrMapIntrinsicMethod, IrSetIntrinsicMethod } from "../intrinsics.js";
-import type { IrBytesKind, IrType, SrcLoc } from "../types.js";
+import type { IrBytesKind, IrBytesResultKind, IrType, SrcLoc } from "../types.js";
 import type { IrExpr } from "../expr.js";
 
 export type IrExprBuiltin =
@@ -157,18 +157,20 @@ export type IrExprBuiltin =
    * MAY_THROW_BYTES_METHODS raise catchable RangeErrors (may-throw
    * seeds); `get` traps on invalid indices instead (the array runtime's
    * discipline — never catchable). `bytesKind` is what the program gets for
-   * the result: `dataViewNew` always has it (a DataView, or the Buffer of
-   * `Buffer.from(x.buffer)`); a `slice` has it only where the result is not
-   * of the receiver's own class (toSorted's copy). */
+   * the result, on the two methods whose result is not always of one class:
+   * `dataViewNew` (a DataView, or the Buffer of `Buffer.from(x.buffer)`) and
+   * `slice` (the receiver's class, or toSorted's Uint8Array). */
   | {
       kind: "bytesIntrinsic";
-      method: IrBytesIntrinsicMethod;
+      method: Exclude<IrBytesIntrinsicMethod, "dataViewNew" | "slice">;
       receiver: IrExpr;
       args: IrExpr[];
-      bytesKind?: IrBytesKind;
+      bytesKind?: undefined;
       type: IrType;
       loc: SrcLoc;
     }
+  | { kind: "bytesIntrinsic"; method: "dataViewNew"; receiver: IrExpr; args: IrExpr[]; bytesKind: IrBytesKind; type: IrType; loc: SrcLoc }
+  | { kind: "bytesIntrinsic"; method: "slice"; receiver: IrExpr; args: IrExpr[]; bytesKind: IrBytesResultKind; type: IrType; loc: SrcLoc }
   /** `new Map<K, V>()` — allocate an empty map. `type` is the map type
    * (key/value fences already enforced by the frontend); the result is
    * owned (+1). `seed` carries the entries of the SUPPORTED seeded form —

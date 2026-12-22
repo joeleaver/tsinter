@@ -20,7 +20,6 @@
  * otherwise nothing here is emitted and `$bytes` stays final. */
 import { Code } from "./code.js";
 import type { BytesStructType } from "./codeb/bytes-struct.js";
-import { addOwnAllocatorType } from "./codeb/state.js";
 import type { DynBuilder } from "./dyn.js";
 import { boxDataView } from "./dyn-typed-ctor.js";
 import { I32, type ModuleBuilder } from "./module.js";
@@ -52,7 +51,6 @@ export class BytesMarks {
     if (this.markedField !== null) return this.markedField;
     const bt = this.bytesB.bytesType();
     this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesB.bytesFields(), { storage: I32, mutable: false }], bt) as BytesStructType;
-    addOwnAllocatorType(this.markedField);
     return this.markedField;
   }
 

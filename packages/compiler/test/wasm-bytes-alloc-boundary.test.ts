@@ -6,17 +6,19 @@
  *  1. the type checker: `$bytes`'s type index is a BytesStructType, which
  *     Code.structNew and the DSL's `new_` do not take
  *     (codeb/bytes-struct.ts). `pnpm typecheck` and the build run it;
- *  2. Code.structNew refuses the index while a module is emitted, for a
- *     site the types cannot see (below);
+ *  2. Code.structNew and structNewDefault refuse the index, and that of
+ *     any subtype, while a module is emitted, for a site the types cannot
+ *     see (below);
  *  3. a source lint: nothing declares the index as a plain number, which
- *     would hide it from guard 1, and only the allocator names the
- *     instruction that skips guard 2 (below). */
+ *     would hide it from guard 1, only the allocator names the
+ *     instruction that skips guard 2, and the GC instructions written as
+ *     raw bytes, which guard 2 does not see, are a pinned list (below). */
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { Code } from "../src/backend/wasm/code.js";
 import { addZeroTailType, swapZeroTailTypes } from "../src/backend/wasm/codeb/state.js";
-import { ModuleBuilder } from "../src/backend/wasm/module.js";
+import { I32, ModuleBuilder } from "../src/backend/wasm/module.js";
 import { BytesBuilder, type BytesDeps } from "../src/backend/wasm/typedarrays.js";
 import { BYTES_U8, STRING, type IrExpr, type SrcLoc } from "../src/ir/nodes.js";
 import type { CheckCx } from "../src/ir/validate/context.js";
@@ -61,6 +63,27 @@ test("Code.structNew refuses $bytes; alloc makes it, with the instruction struct
   expect(made.bytes()).toEqual(plain.bytes());
 });
 
+test("Code.structNewDefault refuses $bytes", () => {
+  const t = builder().bytesType();
+  expect(() => new Code().structNewDefault(t as number)).toThrow(/direct struct\.new_default of \$bytes/);
+  swapZeroTailTypes(new Map());
+  expect(() => new Code().structNewDefault(t as number)).not.toThrow();
+});
+
+test("a subtype of $bytes is refused without being registered, and so is a subtype of that", () => {
+  const b = builder();
+  b.markable = true;
+  const t = b.bytesType();
+  const sub = b.mb.subStructType("sub", [...b.bytesFields(), { storage: I32, mutable: false }], t, false);
+  const subsub = b.mb.subStructType("subsub", [...b.bytesFields(), { storage: I32, mutable: false }], sub);
+  for (const s of [sub, subsub]) {
+    expect(() => new Code().structNew(s)).toThrow(/direct struct\.new of \$bytes/);
+    expect(() => new Code().structNewDefault(s)).toThrow(/direct struct\.new_default of \$bytes/);
+  }
+  const other = b.mb.openStructType("other", []);
+  expect(() => new Code().structNew(b.mb.subStructType("otherSub", [], other))).not.toThrow();
+});
+
 test("the refusal survives the tails a $bytes may have", () => {
   const b = builder();
   b.withIntegrityLevel();
@@ -77,6 +100,36 @@ test("lint: no declaration widens $bytes's type index to a number", () => {
 
 test("lint: only the allocator names structNewOwn", () => {
   expect(linesMatching(/\bstructNewOwn\b/, ["codeb/gc.ts", "typedarrays.ts"])).toEqual([]);
+});
+
+test("lint: no GC instruction written as raw bytes makes a $bytes", () => {
+  // A global's initializer is written byte by byte, past Code. Each entry is
+  // the file, the sub-opcode (0x00 and 0x01 are struct.new and
+  // struct.new_default) and the type operand: a new one is added here only
+  // after checking that its type is not $bytes or a subtype.
+  const sites: string[] = [];
+  for (const f of readdirSync(wasmDir, { recursive: true, encoding: "utf8" })) {
+    if (!f.endsWith(".ts") || f.startsWith("codeb/")) continue;
+    const text = readFileSync(join(wasmDir, f), "utf8");
+    for (const m of text.matchAll(/\bu8\((?:0x0*fb|251)\);[^\n]*\n\s*(?:\w+\.uleb\((\w+)\);[^\n]*\n\s*\w+\.uleb\((\w+)\);)?/gi)) {
+      sites.push(`${f} ${m[1]} ${m[2]}`);
+    }
+  }
+  expect(sites.sort()).toEqual([
+    "bigintb/forms.ts 0x00 big",
+    "bigintb/forms.ts 0x08 ia",
+    "box-intern.ts 0x00 dynT",
+    "box-intern.ts 0x07 t",
+    "classes.ts 0x00 ci",
+    "classes.ts 0x00 vtt",
+    "csubset.ts 0x08 T",
+    "dynb/receiver-consts.ts 0x00 dynT",
+    "jsonb/number.ts 0x08 t",
+    "jsonb/sdc-shift.ts 0x07 t",
+    "jsonb/sdc.ts 0x08 t",
+    "shapes.ts 0x01 t",
+    "unions.ts 0x00 base",
+  ]);
 });
 
 /** The validator's messages for `e`, its operands taken as valid. */
@@ -97,7 +150,13 @@ test("the IR validator wants the kind where a node makes bytes, and only there",
   const view: IrExpr = { kind: "bytesIntrinsic", method: "dataViewNew", receiver: bytes, args: [], bytesKind: "DataView", type: BYTES_U8, loc };
   expect(messages(checkCollectionExprs, view)).toEqual([]);
   expect(messages(checkCollectionExprs, { ...view, bytesKind: undefined } as unknown as IrExpr)).toEqual(["bytesIntrinsic dataViewNew without a kind of result"]);
-  expect(messages(checkCollectionExprs, { ...view, method: "subarray" } as IrExpr)).toContain("bytesIntrinsic subarray with a kind of result");
+  expect(messages(checkCollectionExprs, { ...view, bytesKind: "receiver" } as unknown as IrExpr)).toEqual(["bytesIntrinsic dataViewNew without a kind of result"]);
+  expect(messages(checkCollectionExprs, { ...view, method: "subarray" } as unknown as IrExpr)).toContain("bytesIntrinsic subarray with a kind of result");
+
+  const slice: IrExpr = { kind: "bytesIntrinsic", method: "slice", receiver: bytes, args: [], bytesKind: "receiver", type: BYTES_U8, loc };
+  expect(messages(checkCollectionExprs, slice)).toEqual([]);
+  expect(messages(checkCollectionExprs, { ...slice, bytesKind: "Uint8Array" } as IrExpr)).toEqual([]);
+  expect(messages(checkCollectionExprs, { ...slice, bytesKind: undefined } as unknown as IrExpr)).toEqual(["bytesIntrinsic slice without a kind of result"]);
 
   const encoded: IrExpr = { kind: "libCall", fn: "buffer.fromStr", args: [text, text], bytesKind: "internal", type: BYTES_U8, loc };
   expect(messages(checkLibCallExpr, encoded)).toEqual([]);

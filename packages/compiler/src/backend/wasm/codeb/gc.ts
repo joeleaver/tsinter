@@ -4,9 +4,14 @@
  * Installed on Code.prototype by installPart (code.ts). */
 import { countDynAlloc } from "../ic-stats.js";
 import type { OtherStructType } from "./bytes-struct.js";
-import { guardChars, zeroTail, NULL_TAIL, OWN_ALLOCATOR } from "./state.js";
+import { guardChars, isOwnAllocatorType, zeroTail, NULL_TAIL } from "./state.js";
 import type { Code } from "../code.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+
+function refuseOwnAllocator(typeIndex: number, instruction: string): void {
+  if (!isOwnAllocatorType(typeIndex)) return;
+  throw new Error(`wasm emitter bug: a direct ${instruction} of $bytes — make it with BytesBuilder.alloc (typedarrays.ts), which takes the kind of value the program gets`);
+}
 
 export const codeGcPart = {
   refFunc(funcIndex: number): void {
@@ -79,9 +84,7 @@ export const codeGcPart = {
   },
 
   structNew(typeIndex: OtherStructType): void {
-    if (((zeroTail.get(typeIndex) ?? 0) & OWN_ALLOCATOR) !== 0) {
-      throw new Error("wasm emitter bug: a direct struct.new of $bytes — make it with BytesBuilder.alloc (typedarrays.ts), which takes the kind of value the program gets");
-    }
+    refuseOwnAllocator(typeIndex, "struct.new");
     this.structNewOwn(typeIndex);
   },
 
@@ -103,7 +106,8 @@ export const codeGcPart = {
     this.w.uleb(typeIndex);
   },
 
-  structNewDefault(typeIndex: number): void {
+  structNewDefault(typeIndex: OtherStructType): void {
+    refuseOwnAllocator(typeIndex, "struct.new_default");
     this.w.u8(0xfb);
     this.w.uleb(0x01);
     this.w.uleb(typeIndex);

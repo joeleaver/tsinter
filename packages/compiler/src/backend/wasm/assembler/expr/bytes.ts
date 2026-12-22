@@ -101,7 +101,7 @@ export const exprBytesPart = {
             else code.f64Const(0);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(Infinity);
-            code.call(this.bytesB.sliceHelper(elem, e.bytesKind ?? "receiver"));
+            code.call(this.bytesB.sliceHelper(elem, e.bytesKind));
             return;
           case "subarray":
             this.walkExpr(e.receiver);
@@ -357,7 +357,6 @@ export const exprBytesPart = {
             else code.i32Const(hasLen ? 1 : 0);
             if (hasLen) this.walkExpr(e.args[1]!);
             else code.f64Const(0);
-            if (e.bytesKind === undefined) throw new Error("emitter bug: dataViewNew without the kind of view it makes");
             code.call(this.bytesB.dataViewNewHelper(e.bytesKind));
             this.emitPendingCheck();
             return;

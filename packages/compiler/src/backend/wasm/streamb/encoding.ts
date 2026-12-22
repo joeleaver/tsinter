@@ -266,8 +266,10 @@ export const sbEncodingPart = {
    * chunk-list machinery — appendChunk/takeFromChunks/emitDataFrom's
    * bytes-box path — needs no second representation; only emitDataFrom's
    * dyn-box CHOICE changes for encoded streams, decoding back to a string
-   * at the very last step, never twice). Returns a real (possibly
-   * zero-length) bytes value, never null — the caller tests `.length`.
+   * at the very last step, never twice). The bytes are a Buffer to the program:
+   * a stream/consumers `buffer()` resolves with a stream's only chunk as it
+   * is (flow.ts emitDataFrom). Returns a real (possibly zero-length) bytes
+   * value, never null — the caller tests `.length`, and drops an empty one.
    * Updates RS_DEC_PENDING as a side effect. */
   decodeUtf8Step(): number {
     return this.cached("decodeUtf8Step", () => {
@@ -310,7 +312,7 @@ export const sbEncodingPart = {
       c.f64ConvertI32S();
       c.call(this.deps.bytesSlice("internal"));
       c.call(this.deps.toStrUtf8());
-      c.call(this.deps.bytesFromStrUtf8("internal"));
+      c.call(this.deps.bytesFromStrUtf8("Buffer"));
       c.else_();
       c.f64Const(0);
       c.call(this.deps.bytesNewLen("internal"));
@@ -365,7 +367,8 @@ export const sbEncodingPart = {
    * stateless bytes→bytes transform, no RS_DEC_PENDING analog needed.
    * The result is ASCII (trivially valid utf8), so emitDataFrom's
    * existing string-boxing path (`toStrUtf8`) decodes it back to a JS
-   * string correctly with no changes there. */
+   * string correctly with no changes there. A Buffer to the program, as
+   * decodeUtf8Step's result is. */
   hexEncodeStep(): number {
     return this.cached("hexEncodeStep", () => {
       const idx = this.mb.declareFunc(this.mb.funcType([this.deps.bytesRef()], [this.deps.bytesRef()]), "%w.rs.hexEncode");
@@ -429,7 +432,7 @@ export const sbEncodingPart = {
       c.localGet(N);
       c.i32Const(2);
       c.i32Mul();
-      this.deps.allocBytes(c, "internal");
+      this.deps.allocBytes(c, "Buffer");
       this.mb.setBody(
         idx,
         [I32, { kind: "ref", nullable: false, typeIndex: this.deps.bytesBufType() }, I32, I32, I32, I32],

@@ -55,8 +55,10 @@ export function checkCollectionExprs(cx: CheckCx, e: IrExpr): void {
           break;
         }
         const recv = e.receiver.type;
-        if (e.method === "dataViewNew" ? e.bytesKind === undefined : e.bytesKind !== undefined && e.method !== "slice") {
-          err(`bytesIntrinsic ${e.method} ${e.bytesKind === undefined ? "without" : "with"} a kind of result`, e.loc);
+        const made = e.method === "dataViewNew" || e.method === "slice";
+        const known = BYTES_KINDS.some((k) => k === e.bytesKind) || (e.method === "slice" && e.bytesKind === "receiver");
+        if (made ? !known : e.bytesKind !== undefined) {
+          err(`bytesIntrinsic ${e.method} ${made ? "without" : "with"} a kind of result`, e.loc);
         }
         // The dvGet* getters read through a DataView — always a bytes<u8>
         // view; dataViewNew and byteOffset take ANY elem kind (views form

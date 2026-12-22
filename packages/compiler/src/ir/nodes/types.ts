@@ -25,6 +25,10 @@ export type IrBytesElem = "u8" | "u32" | "i32" | "f32" | "f64";
 export type IrBytesKind = "Buffer" | "Uint8Array" | "DataView" | "internal";
 export const BYTES_KINDS: readonly IrBytesKind[] = ["Buffer", "Uint8Array", "DataView", "internal"];
 
+/** The kind of an operation's result: "receiver" is the class of the value
+ * the operation is on, known only at run time. */
+export type IrBytesResultKind = IrBytesKind | "receiver";
+
 /** Each element kind's constructor name and element size in bytes: the
  * one table every site that names or sizes a kind reads. */
 const BYTES_ELEM_INFO: Readonly<Record<IrBytesElem, { ctor: string; size: 1 | 4 | 8 }>> = {

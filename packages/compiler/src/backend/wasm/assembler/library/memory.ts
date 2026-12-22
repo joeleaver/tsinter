@@ -155,6 +155,7 @@ export const libMemoryPart = {
     c.refAsNonNull();
     c.i32Const(0);
     c.localGet(LEN);
+    // GH #901: also for a parameter declared Buffer, whose class (list<u8>) no longer says so.
     this.bytesB.alloc(c, "Uint8Array");
     this.mb.setBody(idx, [I32, I32, { kind: "ref", nullable: true, typeIndex: buf }, I64], c.bytes());
     return idx;
