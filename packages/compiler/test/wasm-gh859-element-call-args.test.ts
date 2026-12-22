@@ -132,6 +132,45 @@ t(() => [s["toUpperCase"](), s["toLowerCase"](), s["toUpperCase"](a("arg"))]);
 console.log(log.length);`,
   },
   {
+    id: "GH881-TS-01 an undefined separator, literal or run-time, leaves the string whole; null is text",
+    entry: "main.ts",
+    src: `${TS}const s: any = JSON.parse('"xundefinedynullz"');
+const none: any = JSON.parse("{}").nope;
+const nil: any = JSON.parse("null");
+const empty: any = JSON.parse('""');
+t(() => s["split"](undefined));
+t(() => s["split"](none));
+t(() => empty["split"](undefined));
+t(() => empty["split"](none));
+t(() => s["split"](null));
+t(() => s["split"](nil));
+t(() => s["split"]("undefined"));
+t(() => s["split"](a(none)));
+console.log(log.length);`,
+  },
+  {
+    id: "GH881-TS-02 an undefined separator with a limit: ToUint32 of it, then nothing or the whole",
+    entry: "main.ts",
+    src: `${TS}const s: any = JSON.parse('"xundefinedy"');
+const none: any = JSON.parse("{}").nope;
+for (const lim of [0, 1, 2, undefined, none, null, -1, 0.5, 4294967296, 4294967297, NaN, Infinity, "0", "3", "q", true, false, [], {}] as any[]) {
+  t(() => [s["split"](undefined, lim), s["split"](none, lim)]);
+}
+t(() => s["split"](undefined, 0));
+t(() => s["split"](a(none), a({ valueOf: () => a(0) }), a("extra")));
+t(() => s["split"](none, { valueOf: (): number => { throw new TypeError("limit"); } }));
+console.log(log.length);`,
+  },
+  {
+    id: "GH881-TS-03 an undefined separator in a module that also splits by RegExp",
+    entry: "main.ts",
+    src: `${TS}const s: any = JSON.parse('"xundefinedy"');
+const none: any = JSON.parse("{}").nope;
+const re: any = /n/;
+t(() => [s["split"](re), s["split"](re, 1)]);
+t(() => [s["split"](none), s["split"](undefined), s["split"](none, 0), s["split"](undefined, 1)]);`,
+  },
+  {
     id: "GH859-ARGS-TS-05 the dotted calls on an ambient global that take the same path",
     entry: "main.ts",
     src: `interface H { split(i: number): number[]; toUpperCase(i: number): number[] }
