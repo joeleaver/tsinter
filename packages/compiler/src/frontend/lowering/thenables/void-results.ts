@@ -42,6 +42,10 @@ type UnionT = IrType & { kind: "union" };
 const GIVEN = "%g.%given";
 const HELD = "%g.%given.held";
 
+/** The names of the values this pass binds, each read once: a call's
+ * operands, the register's value (width-collect.ts asks). */
+export const CALL_OPERAND = /^%given\d+$/;
+
 const isExpr = (n: Node): n is IrExpr & Node => "type" in n && "kind" in n;
 const isVoid = (e: IrExpr): boolean => e.type.kind === "void";
 const bareReturn = (loc: SrcLoc): IrStmt => ({ kind: "return", value: null, loc });

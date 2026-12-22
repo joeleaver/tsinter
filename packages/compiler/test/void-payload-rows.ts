@@ -45,6 +45,8 @@ export const PAYLOADS: readonly Payload[] = [
   { name: "plain object", expr: "obj", setup: "const obj = { n: 1 };", stops: unread("{ n: number }") },
   { name: "array", expr: "arr", setup: "const arr = [1, 2];", stops: unread("number[]") },
   { name: "function", expr: "fn", setup: "const fn = (a: number): number => a + 1;", stops: { text: "converting a compiled function to a string" } },
+  // (Its parameter cannot cross into dynamic code.)
+  { name: "function with no dynamic form", expr: "fn", setup: "const fn = (m: Map<string, number>): number => m.size;", stops: { print: "a function that cannot run in this build", text: "converting a compiled function to a string" } },
   { name: "class instance", expr: "new Box(3)", setup: "class Box { n: number; constructor(n: number) { this.n = n; } }", stops: { print: "printing a 'Box' instance shared with dynamic code" } },
   { name: "object whose then is absent", expr: "late", setup: "type Then = (done: (x: number) => void) => void;\nconst late: { n: number; then?: Then } = { n: 1 };", stops: unread("{ n: number; then: ((number) => void) => void | undefined }") },
   { name: "promise", expr: 'new Promise<number>((r) => setTimeout(() => { console.log("p"); r(1); }, 5))', stops: { print: "util.inspect of a promise value" } },

@@ -8289,32 +8289,48 @@ function that can return something (`thenables/void-mode.ts` decides this once, 
 object, a promise, whatever it is. That holds for a call typed `void`, and for one typed `undefined` (`const h
 = g as () => undefined; h()`), in variables a void call's value is stored in (typed `void`, or `undefined`
 from such a call), in parameters typed `void` (of functions, constructors and methods), in what a function
-typed `void` returns, across closures, and in `unknown` and `any` values, which get the value itself.
+typed `void` returns, in an assignment read as a value (`w = v = f()`, `v ??= f()`), across closures, and in
+`unknown` and `any` values, which get the value itself.
 
 *Match Node*, whatever was returned: `===`/`!==` against `undefined`, `null` and another void value, `==
 null`, truthiness, `typeof`, `Object.is`, `switch`, `throw`, and `await`, an async function's `return` and a
 then callback adopting it (what they adopt; not the value they give, below). For a value with a dynamic form
-(a primitive, and whatever else can cross into an `unknown`), so do printing it, a template, `String()`,
-`Number()`, `Boolean()`, `??` and the arithmetic operators. A `void` variable that only ever holds other
+(a primitive, and whatever else can cross into an `unknown`), so do `console.log` of it as an argument of its
+own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic operators. A `void` variable that only ever holds other
 values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
-*Stop by name at run time (SC1090), never a wrong answer.* An object with no dynamic form here (a `Map`, a
-generator), or whose dynamic form would be a copy the program could tell from it (S125), is only looked at:
+*Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.
+An object with no dynamic form here (a `Map`, a generator), or whose dynamic form the program refuses (a copy
+it could tell from the object, S125; a frozen object's integrity, S156), is only looked at:
 printing it, converting it to a string, and reading into it or awaiting it through
-`unknown` (which asks for its `then`; #795) stop. So does printing a promise
-or a class instance, as for any `unknown` value. A value read where TypeScript says `undefined` or `never`
-(`v!`) in a place that can hold only undefined stops when the function returned something else. A void
+`unknown` (which asks for its `then`; #795) stop. A function with no dynamic form (one that takes a `Map`) has
+its identity, truthiness and `typeof`; calling it, and reading its name, its length or its text, stop.
+Printing a promise or a class instance stops too, as for any `unknown` value. A value read where TypeScript
+says `undefined`, or `never` by narrowing (`v!`), in a place that can hold only undefined stops when the
+function returned something else. A value cast to `never` (`k(f() as never)`) stops there only where it goes to
+a variable or parameter that the program reads. A void
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none. An operator the compiler has not been taught about a void value is
-refused at compile time (`thenables/void-verify.ts`).
+refused at compile time (`thenables/void-verify.ts`); so are the printing calls that take no dynamic value
+(`console.log("%s", f())`, `util.format`, `util.inspect`; SC2020).
+
+*Refused at compile time, as a copy (S125).* A function handed a width copy of an object and returning it
+(`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy. The program builds,
+and `typeof` and a test against undefined match Node, unless it compares dynamic values by identity (`===`, a
+Set, `includes`), where the copy would be another object.
 
 *Known wrong answers, still to be fixed.* These read as undefined where Node gives the value; none is a chosen
 difference.
 - The value a promise fulfils with after adopting one (#686): `const r = await g()` with `const g: () => void
   = () => 5` gives undefined, Node 5; so does the value of an async function that returned it.
+- The value a generator returned: `r.value` of the last `next()` of `function* it(): Generator<number, void> {
+  yield 1; return g(); }` is undefined, Node 5.
+- `typeof` of a class the function returned is "object", Node "function"; a property the program added to a
+  returned function (`f.tag = 1`) reads as undefined, as through any `unknown`.
 - A void result kept in a field, an element, a container or a union with other arms (#806): `[g()]`, `{ r:
-  g() }`, `const x: void | number = g()`, `b && g()`, and `r` of `const r: void | Promise<void> = g()`. Until those hold the value, a program
-  that binds a parameter of type `void`, and one that casts a void value to `undefined` where that cast value
+  g() }`, `const x: void | number = g()`, `b && g()`, `r` of `const r: void | Promise<void> = g()`,
+  and a field written with `g() as never`. Until those hold the value, a program that reaches a function with a parameter of type
+  `void` (which had no build before), and one that casts a void value to `undefined` where that cast value
   loses a promise or a thenable, stops by name there instead.
 - A void function called through a function type that returns `unknown`, or through an `any`, in a program
   that uses no void call's value (#686): `const h: () => unknown = g; h()`.

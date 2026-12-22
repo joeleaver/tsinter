@@ -161,6 +161,42 @@ export function readsPart(cx: WidthCx, parent: Record<string, unknown>, key: str
   }
 }
 
+/** An opaque view of what a `() => void` function returned, kept without a
+ * dynamic form (thenables/void-kept.ts opaqueForm): it has the value's
+ * identity and `typeof`, and every access to it stops the program. */
+export const isKeptOpaque = (view: Record<string, unknown>): boolean =>
+  view["kind"] === "jsView" && String(view["typeKey"]).startsWith("returned-opaque:");
+
+/** Where the program compares dynamic values by identity, an opaque view
+ * may be one of them: a width copy of its value is another object. */
+export function noteOpaqueIdentity(cx: WidthCx): void {
+  if (cx.dynIdentity || cx.dynSearch) for (const k of cx.keptOpaque) cx.identity.add(k);
+}
+
+/** The helpers that keep a returned value (void-kept.ts asKept), and take
+ * from it what a promise adopts (given-value.ts asGiven). */
+const KEEPING_HELPER = /^%(void\.kept|thenable\.given)\./;
+
+/** Whether the helper `callee` lets nobody see into the value it is given:
+ * it only tests which value that is, holds it as an opaque view, or hands
+ * it to another such helper. */
+function keepsUnseen(cx: WidthCx, callee: string): boolean {
+  const fn = cx.byName.get(callee);
+  const held = fn?.params[0]?.localId;
+  if (fn === undefined || held === undefined) return false;
+  const sees = (n: unknown, unseen: boolean): boolean => {
+    if (n === null || typeof n !== "object") return false;
+    if (Array.isArray(n)) return n.some((x) => sees(x, unseen));
+    const r = n as Record<string, unknown>;
+    const k = r["kind"];
+    if (k === "varRef") return r["localId"] === held && !unseen;
+    const only = k === "isUndef" || k === "unionIsTag" || isKeptOpaque(r) || (k === "call" && KEEPING_HELPER.test(r["callee"] as string) && keepsUnseen(cx, r["callee"] as string)) ||
+      (k === "unionNarrow" && unseen);
+    return Object.keys(r).some((key) => key !== "type" && key !== "loc" && sees(r[key], only));
+  };
+  return !sees(fn.body, false);
+}
+
 /** The use a parent of kind `pk` makes of its child under `key`. */
 export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string): Use {
   const pk = parent["kind"] as string;
@@ -230,6 +266,7 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
       if (PRINT_HELPER.test(callee)) return "print";
       if (KEYS_HELPER.test(callee)) return "keys";
       if (ORDER_HELPER.test(callee) || cx.L.otherKeys.has(callee)) return "read";
+      if (KEEPING_HELPER.test(callee) && keepsUnseen(cx, callee)) return "read";
       return "other";
     }
     default:

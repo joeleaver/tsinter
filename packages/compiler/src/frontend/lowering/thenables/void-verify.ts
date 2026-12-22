@@ -66,7 +66,10 @@ export function untaughtReads(L: Lowerer, functions: readonly IrFunction[]): { l
       switch (parent["kind"]) {
         case "varDecl":
           return key === "init" && isVoidResult(locals.get(parent["localId"] as string));
+        // (An assignment's own value is a voidResult too, or the view of
+        // it a door of void-narrow.ts reads.)
         case "assign":
+        case "assignExpr":
           return key === "value" && isVoidResult(locals.get(parent["localId"] as string));
         case "seqExpr":
           return key === "result" && isVoidResult(parent["type"] as IrType);

@@ -89,6 +89,8 @@ export class Lowerer extends LowererTypeState {
    * dynamic arm did not build, which therefore copy only exactly-fitting
    * values (dyn-arm-exits.ts exactGuard). */
   readonly exactSites: ReadonlySet<string>;
+  /** LowererMode.keptOpaque (thenables/void-kept.ts). */
+  readonly keptOpaque: boolean;
   /** M0 (arm-failures.ts): the failed share attempts by site. */
   readonly armFailures: ArmFailures;
   /** LowererMode.emitterStatic: families kept static (events/dyn-family.ts). */
@@ -205,6 +207,7 @@ export class Lowerer extends LowererTypeState {
     this.dynArmSites = mode.dynArmSites ?? new Set();
     this.noSpec = mode.noSpec ?? new Set();
     this.exactSites = mode.exactSites ?? new Set();
+    this.keptOpaque = mode.keptOpaque ?? false;
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
     this.externalFns = new Set(mode.externalFns ?? []);

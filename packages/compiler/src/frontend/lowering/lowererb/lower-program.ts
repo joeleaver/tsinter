@@ -17,7 +17,8 @@ import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
-import { finishDrops, voidModeOn } from "../thenables/void-kept.js";
+import { settleNevers } from "../thenables/void-never.js";
+import { finishDrops, noteVoidParameters, voidModeOn } from "../thenables/void-kept.js";
 import { verifyVoidResults } from "../thenables/void-verify.js";
 import { eraseVoidResults } from "../thenables/void-erase.js";
 import { widthCopyPass } from "../width-copies.js";
@@ -161,6 +162,8 @@ export const lwLowerProgramPart = {
     if (voidModeOn(this)) {
       const lowered = [...functions, ...this.liftedFns, ...this.implicitFns];
       verifyVoidResults(this, lowered);
+      noteVoidParameters(this, lowered);
+      settleNevers(this, lowered);
       eraseVoidResults(this, [lowered, this.globalsList, this.shapes.shapes, this.unions.unions]);
     }
     // S083: what a `() => void` function really returned, where a promise

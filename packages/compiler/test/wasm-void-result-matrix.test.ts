@@ -1,4 +1,5 @@
-/* The void-result matrix (SEMANTICS.md S083; void-result-rows.ts): every
+/* The void-result matrix (SEMANTICS.md S083; void-result-rows.ts and
+ * void-kept-rows.ts): every
  * row on both lanes, each against Node's own run, with the payload and the
  * nothing prelude. Then the void-mode gate (thenables/void-mode.ts) and the
  * void verifier (thenables/void-verify.ts) on their own. */
@@ -15,6 +16,7 @@ import type { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { F64, type IrExpr, type IrFunction, type IrType, UNDEFINED_T, VOID, VOID_RESULT } from "../src/ir/nodes.js";
 import { options7 } from "./ts7/harness.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { KEPT_ROWS } from "./void-kept-rows.js";
 import { type MatrixRow, NOTHING, type Outcome, OWN_ROWS, PAYLOAD, programOf, ROWS } from "./void-result-rows.js";
 
 const lanes = scratchDir("void-result-matrix");
@@ -34,7 +36,7 @@ async function check(row: Row, outcome: Outcome, lane: (typeof LANES)[number]): 
   return checkRefuses(lanes, row, outcome.refuse, undefined, lane);
 }
 
-const cases = [...ROWS, ...OWN_ROWS].flatMap((r: MatrixRow) => [
+const cases = [...ROWS, ...OWN_ROWS, ...KEPT_ROWS].flatMap((r: MatrixRow) => [
   [`${r.id} payload`, r, r.prelude ?? r.payloadPrelude ?? PAYLOAD, r.node, r.payload] as const,
   ...(r.prelude === undefined ? [[`${r.id} nothing`, r, NOTHING, r.nothingNode ?? r.node.replaceAll("p\n", ""), r.nothing] as const] : []),
 ]);
@@ -119,6 +121,7 @@ describe("the void verifier", () => {
     const body = [
       { kind: "varDecl", localId: "v", init: source, loc },
       { kind: "assign", localId: "v", value: source, loc },
+      { kind: "exprStmt", expr: { kind: "assignExpr", localId: "v", value: source, type: VOID_RESULT, loc }, loc },
       { kind: "exprStmt", expr: source, loc },
       { kind: "exprStmt", expr: { kind: "call", callee: "h", args: [source], type: VOID, loc }, loc },
       { kind: "varDecl", localId: "v", init: { kind: "seqExpr", stmts: [], result: source, type: VOID_RESULT, loc }, loc },
@@ -129,6 +132,7 @@ describe("the void verifier", () => {
 
   test.each<[string, unknown, [string, IrType][]]>([
     ["a variable that is no voidResult", { kind: "varDecl", localId: "u", init: source, loc }, [["u", UNDEFINED_T]]],
+    ["an assignment expression to a variable that is no voidResult", { kind: "exprStmt", expr: { kind: "assignExpr", localId: "u", value: source, type: UNDEFINED_T, loc }, loc }, [["u", UNDEFINED_T]]],
     ["an untaught operator", { kind: "exprStmt", expr: { kind: "bin", op: "===", left: source, right: source, type: F64, loc }, loc }, []],
     ["an argument for a parameter that is no voidResult", { kind: "exprStmt", expr: { kind: "call", callee: "g", args: [source], type: VOID, loc }, loc }, []],
     ["a sequence whose result is no voidResult", { kind: "exprStmt", expr: { kind: "seqExpr", stmts: [], result: source, type: VOID, loc }, loc }, []],

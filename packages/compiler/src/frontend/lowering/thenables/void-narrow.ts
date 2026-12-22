@@ -26,6 +26,10 @@
  *   undefined           a cast (`g() as undefined`) keeps the voidResult;
  *                       a place that holds only undefined is a run-time
  *                       check (`voidNarrow`) that stops on anything else
+ *   never               a cast (`g() as never`) keeps the voidResult; a
+ *                       variable or parameter with undefined in its
+ *                       type takes undefined, and stops on anything else
+ *                       if it is ever read (void-never.ts)
  *   another union       a void field or element, a `T | void`: undefined,
  *                       which is wrong where something else was returned,
  *                       and still to be fixed (void-kept.ts `keptDrop`)
@@ -38,8 +42,9 @@ import { PoisonError } from "../lower-errors.js";
 import { thenableSlot } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
 import { givenInto, givenType, takesGiven } from "./given-value.js";
-import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptValue, noteVoidCast, noteVoidParameter, voidModeOn } from "./void-kept.js";
+import { asKept, keptCheck, keptDrop, keptDropNever, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptValue, noteVoidCast, voidModeOn } from "./void-kept.js";
 import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
+import { markNever, mayBeNever } from "./void-never.js";
 import { hasVoidPart, isUnitOnly, voidCallUsed } from "./void-mode.js";
 import { noteVoidCoercion } from "./lost-void.js";
 
@@ -54,7 +59,6 @@ const isVoidResult = (t: IrType): boolean => t.kind === "voidResult";
  * to `type`: voidResult for a `void` one in void mode. */
 export function voidParameterType(L: Lowerer, own: ts.Type, type: IrType): IrType {
   if (!voidModeOn(L) || (own.flags & ts.TypeFlags.Void) === 0 || own.isUnionType()) return type;
-  noteVoidParameter(L);
   return VOID_RESULT;
 }
 
@@ -134,14 +138,16 @@ function mayBeCast(e: IrExpr): boolean {
 
 /** `e as T` (as-expression.ts) over `e`, with `to` the target's TypeScript
  * type: a voidResult `e` converted to what `T` maps to (itself where `T`
- * still has `void` in it, or is `undefined`); any other `e` unchanged. */
+ * still has `void` in it, or is `undefined` or `never`); any other `e` unchanged. */
 export function voidCast(L: Lowerer, e: IrExpr, cast: ts.AsExpression | ts.TypeAssertion): IrExpr {
   if (e.type.kind !== "voidResult") return e;
   const to = L.checker.getTypeFromTypeNode(cast.type);
   const target = hasVoidPart(to) ? null : L.mapTypeOf(to);
   if (target === null) return e;
   // (`undefined` alone maps to VOID. A cast converts nothing: the value
-  // stays what the function gave, whatever reads it next.)
+  // stays what the function gave, whatever reads it next. So with `never`,
+  // which maps to a placeholder.)
+  if ((to.flags & ts.TypeFlags.Never) !== 0) return markNever(e);
   if (target.kind !== "void" && !isUnitType(target)) return L.coerceToExpected(e, target);
   noteVoidCast(L);
   const same = { ...e };
@@ -150,12 +156,13 @@ export function voidCast(L: Lowerer, e: IrExpr, cast: ts.AsExpression | ts.TypeA
 }
 
 /** The operand `e as T` lowers: in void mode, under a cast to a type of
- * only `undefined` (`g() as unknown as undefined`), the `as unknown` and
+ * only `undefined`, or to `never` (`g() as unknown as undefined`), the `as unknown` and
  * `as any` steps over a `void` value are skipped — pure typing, so the
  * value stays the voidResult it is (voidCast), and is not checked as a
  * dynamic value read as undefined. Otherwise the operand itself. */
 export function voidCastOperand(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion): ts.Expression {
-  if (!voidModeOn(L) || !isUnitOnly(L.checker.getTypeFromTypeNode(expr.type))) return expr.expression;
+  const to = L.checker.getTypeFromTypeNode(expr.type);
+  if (!voidModeOn(L) || !(isUnitOnly(to) || (to.flags & ts.TypeFlags.Never) !== 0)) return expr.expression;
   let op = expr.expression;
   for (;;) {
     let inner: ts.Expression = op;
@@ -242,7 +249,9 @@ function dropping(L: Lowerer, expr: IrExpr, adopted: boolean, into: (held: IrExp
   const { loc } = expr;
   if (!adopted) {
     const result = into(expr);
-    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: keptDrop(L, keptView(L, expr), mayBeCast(expr) ? "cast" : "all"), loc }], result, type: result.type, loc };
+    const held = keptView(L, expr);
+    const drop = mayBeNever(expr) ? keptDropNever(L, held) : keptDrop(L, held, mayBeCast(expr) ? "cast" : "all");
+    return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: drop, loc }], result, type: result.type, loc };
   }
   const type = into(expr).type;
   const callee = defineHelper(L, `void.into:${typeKey(type)}`, loc, { params: [keptType(L)], ret: type }, (_, held) => [

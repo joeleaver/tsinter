@@ -66,7 +66,8 @@ const callTakers = new WeakMap<Lowerer, Set<ts.Symbol>>();
 
 /** The variables a void value is stored in: a declaration's initializer or
  * an assignment's right side typed void (under parentheses, `as`, `<T>`,
- * `!` or `satisfies`), and with `calls` a call typed `undefined` too. Found once
+ * `!` or `satisfies`), and with `calls` a call typed `undefined` or a
+ * `??=` too. Found once
  * per program. */
 function takersOfVoid(L: Lowerer): Set<ts.Symbol> {
   return storers(L, takers, false);
@@ -96,9 +97,10 @@ function storers(L: Lowerer, cache: WeakMap<Lowerer, Set<ts.Symbol>>, calls: boo
     const sym = L.checker.getSymbolAtLocation(to);
     if (sym !== undefined) found.add(sym);
   };
+  const stores = new Set([ts.SyntaxKind.EqualsToken, ...(calls ? [ts.SyntaxKind.QuestionQuestionEqualsToken] : [])]);
   const visit = (n: ts.Node): void => {
     if (ts.isVariableDeclaration(n)) note(n.name, n.initializer);
-    else if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken) note(n.left, n.right);
+    else if (ts.isBinaryExpression(n) && stores.has(n.operatorToken.kind)) note(n.left, n.right);
     ts.forEachChild(n, visit);
   };
   for (const sf of L.program.getSourceFiles()) if (!sf.isDeclarationFile) visit(sf);

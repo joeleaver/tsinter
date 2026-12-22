@@ -11,15 +11,13 @@
  *               promise only fulfils with
  *   %value      the value itself, as the dynamic value it is wherever
  *               `unknown` holds it: a number, null, the live view of an
- *               object, a promise. One with no dynamic form (a Map, a
- *               generator) is an opaque view (stmts/throw-value.ts): its
- *               kind, truthiness and identity are its own, and any read
- *               inside it stops the program by name
- *   %kind       PLAIN; ASKS, whose %given is asked of %value when a
- *               promise adopts it (a value that was dynamic already); or
- *               FUNCTION, a function with no dynamic form: %value stands
- *               for it where only its truthiness counts, and any other
- *               read but `typeof` stops by name
+ *               object, a promise. One with no dynamic form is opaque: a
+ *               Map or a generator an opaque view (stmts/throw-value.ts),
+ *               a function a stand-in (`opaqueFunction`). Its `typeof`,
+ *               truthiness and identity are its own, and any read inside
+ *               it stops the program by name
+ *   %kind       PLAIN, or ASKS, whose %given is asked of %value when a
+ *               promise adopts it (a value that was dynamic already)
  *
  * So whether something else than undefined was returned is recorded where
  * the function returns it, and nothing about it is guessed at compile time.
@@ -27,7 +25,7 @@
  * value a promise adopts, or that is only compared with undefined, costs no
  * view. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, type IrExpr, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, FN_PROTO_STUB, type IrExpr, type IrFunction, type IrStmt, type IrType, isUnitType, JSVAL, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
 import { opaqueView } from "../stmts/throw-value.js";
 import { unitEffects } from "../unit-values.js";
 import { asGiven, givenIntoDynamic, givenType } from "./given-value.js";
@@ -42,7 +40,7 @@ type RecordT = IrType & { kind: "record" };
 const GIVEN = "%given";
 const VALUE = "%value";
 const KIND = "%kind";
-type Kind = "plain" | "asks" | "function";
+type Kind = "plain" | "asks";
 
 /** Whether the program's void mode is on (void-mode.ts). */
 export const voidModeOn = (L: Lowerer): boolean => L.typeCtx.voidMode === true;
@@ -91,10 +89,20 @@ export function noteValueRead(L: Lowerer): void {
 /** Whether it does. Only once everything is lowered (void-results.ts). */
 export const readsValues = (L: Lowerer): boolean => reading.has(L);
 
-/** `value` as a dynamic value, or null where it has no dynamic form: a
- * conversion that refuses says nothing here, as the value may never be
- * read. */
+/** A returned value nobody reads must never refuse the program, so what
+ * its dynamic form runs into is that form's loss, not the program's: the
+ * value is kept opaque instead. Three ways, from the finest:
+ *
+ *   - a conversion that refuses on the spot (`dynamicForm`);
+ *   - a pass after lowering that refuses the form where it is made
+ *     (`keepWithoutForm`: S125's copy judge, S156's integrity pass);
+ *   - any other refusal in a program with such forms: it is lowered again
+ *     with none (`madeForms`, asked by lower-entry.ts, and the lowerer's
+ *     `keptOpaque`). */
+
+/** `value` as a dynamic value, or null where it has no dynamic form. */
 function dynamicForm(L: Lowerer, value: IrExpr): IrExpr | null {
+  if (L.keptOpaque && !SCALAR.has(value.type.kind)) return null;
   const before = L.diags.length;
   const lifted = L.coerceToExpected(value, DYN);
   const refused = L.diags.length > before;
@@ -106,43 +114,87 @@ function dynamicForm(L: Lowerer, value: IrExpr): IrExpr | null {
   eachNode(lifted, (n) => {
     if (n["kind"] === "call" && String(n["callee"]).startsWith("%fenced.")) fenced = true;
   });
-  return fenced ? null : lifted;
+  if (fenced) return null;
+  if (!SCALAR.has(value.type.kind)) forms.add(L);
+  return lifted;
+}
+/** The kinds whose dynamic form is the value itself. */
+const SCALAR: ReadonlySet<string> = new Set(["f64", "bool", "string", "bigint", "symbol", "nullT"]);
+
+const forms = new WeakSet<Lowerer>();
+
+/** Whether the program holds a dynamic form made only to keep a value. */
+export const madeForms = (L: Lowerer): boolean => forms.has(L);
+
+/** The mark on a function's form (a `dynFrom` of it), which stays where the
+ * function is returned: an enumerable symbol, so a pass that rebuilds the
+ * node by spreading it keeps the mark, and none that walks a node's keys
+ * sees it. */
+const KEPT_FUNCTION = Symbol("a kept function's dynamic form");
+
+const formHelpers = new WeakMap<Lowerer, Map<string, () => void>>();
+
+/** The dynamic form of `v`, whose type it is that has one: made in a helper
+ * of its own, so that whatever a later pass makes of its nodes, a refusal
+ * in that function is this form's. The form that takes its place there is
+ * opaque. */
+function formOf(L: Lowerer, v: IrExpr): IrExpr {
+  const { loc, type } = v;
+  const form = dynamicForm(L, v);
+  if (form === null) return opaqueForm(L, v);
+  if (SCALAR.has(type.kind)) return form;
+  const name = defineHelper(L, `void.form:${typeKey(type)}`, loc, { params: [type], ret: DYN }, (_, held) => [{ kind: "return", value: dynamicForm(L, held!)!, loc }]);
+  let helpers = formHelpers.get(L);
+  if (helpers === undefined) formHelpers.set(L, (helpers = new Map()));
+  if (!helpers.has(name)) {
+    const fn = L.liftedFns.find((f) => f.name === name)!;
+    const held: IrExpr = { kind: "varRef", localId: fn.params[0]!.localId, type, loc };
+    helpers.set(name, () => {
+      fn.body = [{ kind: "return", value: opaqueForm(L, held), loc }];
+    });
+  }
+  return { kind: "call", callee: name, args: [v], type: DYN, loc };
 }
 
-/** What to do when the copy judge (judge-dyn-sites.ts) refuses a dynamic
- * form made here, by each node of the form. */
-const fallbacks = new WeakMap<object, () => void>();
+/** `v`, kept without a dynamic form (a function: `opaqueFunction`). */
+const opaqueForm = (L: Lowerer, v: IrExpr): IrExpr =>
+  ({ kind: "dynFromJsval", value: opaqueView(L, v, v.loc, "returned"), type: DYN, loc: v.loc });
 
-/** Notes that `form` becomes `instead()` when it is refused. */
-function orInstead(form: IrExpr, instead: () => IrExpr): IrExpr {
-  let done = false;
-  const fall = (): void => {
-    if (done) return;
-    done = true;
-    const node = form as unknown as Record<string, unknown>;
-    const other = instead();
-    for (const k of Object.keys(node)) delete node[k];
-    Object.assign(node, other);
-  };
-  eachNode(form, (n) => fallbacks.set(n, fall));
-  return form;
+/** The function `f` as a dynamic value that only stands for it: a function
+ * equal to `f` (an adapter of it, IrFunction.adapterOf), whose call, name,
+ * length and text stop by name. (Made by a helper, so that presence.ts
+ * does not read the adapter's own facts off the box.) */
+function opaqueFunction(L: Lowerer, f: IrExpr): IrExpr {
+  const { loc } = f;
+  const type: IrType & { kind: "func" } = { kind: "func", params: [], ret: VOID };
+  const name = defineHelper(L, `void.function:${typeKey(f.type)}`, loc, { params: [f.type], ret: type }, (fn, held) => [
+    { kind: "return", value: fn.closure([held!], type, () => [fence("calling a '() => void' function's result that is a function with no dynamic form is not supported yet (SEMANTICS.md S083)", loc)], held), loc },
+  ]);
+  return { kind: "dynFrom", value: { kind: "call", callee: name, args: [f], type, loc }, fnProto: FN_PROTO_STUB, type: DYN, loc };
 }
 
-/** A kept value's dynamic form is a copy where it is an object's own data,
- * and one the program could tell from the object is refused (SEMANTICS.md
- * S125). The program never asked for this copy, so it is not the program
- * that is refused: the value is kept without one. Whether `node` was such
- * a form. */
-export function keepWithoutForm(node: unknown): boolean {
-  const fall = typeof node === "object" && node !== null ? fallbacks.get(node) : undefined;
-  fall?.();
-  return fall !== undefined;
+/** Whether a refusal of `node`, in the function `where`, is one of a kept
+ * value's dynamic form, which the value then does without. (Such a form is
+ * a copy where it is an object's own data, and one the program could tell
+ * from the object is refused, SEMANTICS.md S125 and S156. The program never
+ * asked for the copy, so it is not the program that is refused.) */
+export function keepWithoutForm(L: Lowerer, where: string, node: unknown): boolean {
+  const helper = formHelpers.get(L)?.get(where);
+  if (helper !== undefined) {
+    helper();
+    return true;
+  }
+  if (typeof node !== "object" || node === null || !(KEPT_FUNCTION in node)) return false;
+  const form = node as Record<string, unknown>;
+  const other = opaqueFunction(L, form["value"] as IrExpr);
+  for (const k of Reflect.ownKeys(form)) delete form[k as string];
+  Object.assign(form, other);
+  return true;
 }
 
 /** `value`, what a function returned, kept. With `lifts` off (a program
- * that reads no kept value itself) its `%value` only stands for it; with
- * `forms` off a function is kept without a dynamic form. */
-export function asKept(L: Lowerer, value: IrExpr, lifts = true, forms = true): IrExpr {
+ * that reads no kept value itself) its `%value` only stands for it. */
+export function asKept(L: Lowerer, value: IrExpr, lifts = true): IrExpr {
   const kept = keptType(L);
   const { loc, type } = value;
   if (typeEquals(type, kept)) return value;
@@ -154,12 +206,13 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true, forms = true): I
   }
   // A function's dynamic form carries its name and length, which only the
   // returned expression shows (lowererb/presence.ts).
-  if (type.kind === "func" && lifts && forms) {
+  if (type.kind === "func" && lifts) {
     const form = dynamicForm(L, value);
-    if (form !== null) return orInstead(asKept(L, form), () => asKept(L, value, true, false));
+    if (form?.kind === "dynFrom") return asKept(L, { ...form, [KEPT_FUNCTION]: true } as IrExpr);
+    if (form !== null) return asKept(L, form);
   }
   const given = givenType(L);
-  const how = isDynamic(type) ? "" : !lifts ? "unread:" : forms ? "" : "formless:";
+  const how = isDynamic(type) || lifts ? "" : "unread:";
   const name = defineHelper(L, `void.kept:${how}${typeKey(type)}`, loc, { params: [type], ret: kept }, (_, held) => {
     const none: IrStmt = { kind: "return", value: keptNothing(L, loc), loc };
     const give = (g: IrExpr, v: IrExpr, kind: Kind): IrStmt => ({ kind: "return", value: keptRecord(L, g, v, kind, loc), loc });
@@ -174,11 +227,7 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true, forms = true): I
       if (v.type.kind === "undefinedT") return [none];
       const g = v.type.kind === "nullT" ? wrapArm(L, undefinedLit(loc), given) : asGiven(L, v);
       if (!lifts) return [give(g, { kind: "dynFrom", value: boolLit(true, loc), type: DYN, loc }, "plain")];
-      const form = v.type.kind === "func" ? null : dynamicForm(L, v);
-      const opaque = (): IrExpr => ({ kind: "dynFromJsval", value: opaqueView(L, v, loc, "returned"), type: DYN, loc });
-      if (form !== null) return [give(g, orInstead(form, opaque), "plain")];
-      if (v.type.kind === "func") return [give(g, { kind: "dynFrom", value: boolLit(true, loc), type: DYN, loc }, "function")];
-      return [give(g, opaque(), "plain")];
+      return [give(g, v.type.kind === "func" ? opaqueFunction(L, v) : formOf(L, v), "plain")];
     };
     // A given value is what an earlier function gave, kept by a place of
     // the given type (a field, an element). Its thenable may stand for an
@@ -226,10 +275,7 @@ export function keptGiven(L: Lowerer, held: IrExpr): IrExpr {
 export function keptValue(L: Lowerer, held: IrExpr): IrExpr {
   noteValueRead(L);
   const { loc } = held;
-  return over(L, "value", held, DYN, (r) => [
-    { kind: "if", cond: isKind(L, r, "function"), then: [fence("reading a '() => void' function's result that is a function with no dynamic form is not supported yet (SEMANTICS.md S083)", loc)], else_: null, loc },
-    { kind: "return", value: field(L, r, VALUE, DYN), loc },
-  ], dynUndefined(loc));
+  return over(L, "value", held, DYN, (r) => [{ kind: "return", value: field(L, r, VALUE, DYN), loc }], dynUndefined(loc));
 }
 
 /** `typeof` the value. */
@@ -237,7 +283,6 @@ export function keptTypeof(L: Lowerer, held: IrExpr): IrExpr {
   noteValueRead(L);
   const { loc } = held;
   return over(L, "typeof", held, STRING, (r) => [
-    { kind: "if", cond: isKind(L, r, "function"), then: [{ kind: "return", value: strLit("function", loc), loc }], else_: null, loc },
     { kind: "return", value: { kind: "jsOp", op: "typeof", args: [{ kind: "jsMarshal", value: field(L, r, VALUE, DYN), type: JSVAL, loc }], type: STRING, loc }, loc },
   ], strLit("undefined", loc));
 }
@@ -298,9 +343,11 @@ function dropsOf(L: Lowerer): Drops {
   return d;
 }
 
-/** Notes a `void` parameter (`(x: void) => …`). */
-export function noteVoidParameter(L: Lowerer): void {
-  dropsOf(L).bindsVoid = true;
+/** Notes the `void` parameters (`(x: void) => …`) of `functions`, the whole
+ * lowered program before voidResult is erased. A function nothing reaches is
+ * not lowered, and develop built a program with a `void` parameter in one. */
+export function noteVoidParameters(L: Lowerer, functions: readonly IrFunction[]): void {
+  if (functions.some((fn) => fn.params.some((p) => p.type.kind === "voidResult"))) dropsOf(L).bindsVoid = true;
 }
 
 /** Notes a cast of a void value to `undefined` (`g() as undefined`). */
@@ -342,6 +389,15 @@ export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast
   });
   return { kind: "call", callee, args: [held], type: VOID, loc };
 }
+
+/** `held`, cast to `never` on its way to a place that holds undefined for
+ * it (void-never.ts): a void call, which stops the program by name unless
+ * `held` is undefined, where `settleNevers` leaves it. */
+export const keptDropNever = (L: Lowerer, held: IrExpr): IrExpr =>
+  keptCheck(L, "dropNever", held, "a '() => void' function's result cast to 'never' where the function returned a value the place it goes to does not keep is not supported yet (SEMANTICS.md S083)");
+
+/** Whether `callee` is `keptDropNever`'s helper. */
+export const isNeverDrop = (callee: string): boolean => callee.startsWith("%void.dropNever.");
 
 /** Writes the stops of `keptDrop`'s helpers, in a program that has a `void`
  * parameter or a cast to `undefined`. Once everything is lowered. */
