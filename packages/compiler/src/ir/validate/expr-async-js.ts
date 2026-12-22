@@ -351,8 +351,9 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         if (jsHoles !== null) err(`jsOp ${e.op}: ${jsHoles}`, e.loc);
         if (e.recvThis !== undefined) {
           const callee = e.args[0];
-          if (e.op !== "callFn" || callee === undefined || keyedReadRecv(callee) === null) {
-            err(`jsOp ${e.op} recvThis requires callFn over a keyed-read callee`, e.loc);
+          const callsValue = e.op === "callFn" || (e.op === "callSpread" && e.args.length === 3);
+          if (!callsValue || callee === undefined || keyedReadRecv(callee) === null) {
+            err(`jsOp ${e.op} recvThis requires callFn, or callSpread's function form, over a keyed-read callee`, e.loc);
           }
         }
         const arity: Record<string, number | null> = {

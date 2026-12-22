@@ -293,7 +293,10 @@ export const jsOpCallsPart = {
               return;
             }
             const spelling = e.name === undefined || e.name === "" ? null : e.name;
-            this.walkExpr(e.args[0]!);
+            // An element call's function form (`recvThis`): callFn's rule.
+            const spreadRecv = e.recvThis === true ? this.acquireScratch(this.dyn.dynRef()) : -1;
+            if (spreadRecv >= 0) this.emitKeyedReadKeepRecv(e.args[0]!, spreadRecv);
+            else this.walkExpr(e.args[0]!);
             const fn = this.acquireScratch(this.dyn.dynRef());
             code.localSet(fn);
             // The method form's member is looked up before the arguments.
@@ -359,10 +362,18 @@ export const jsOpCallsPart = {
               return;
             }
             if (e.spelling === undefined) throw new Error("emitter bug: jsOp callSpread's function form without a callee spelling");
+            if (spreadRecv >= 0) {
+              code.localGet(spreadRecv);
+              code.call(this.dyn.thisPush());
+            }
             code.localGet(fn);
             code.localGet(argsVec);
             this.pushStrLit(e.spelling);
             code.call(this.dyn.callFn());
+            if (spreadRecv >= 0) {
+              code.call(this.dyn.thisPop());
+              this.releaseScratch(this.dyn.dynRef(), spreadRecv);
+            }
             this.emitPendingCheck();
             this.releaseScratch(this.dyn.dynRef(), src);
             this.releaseScratch(this.dyn.dynRef(), fn);

@@ -2,9 +2,10 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, JSVAL, STRING, SrcLoc, canBoxFuncIntoDyn, canConvertToDyn } from "../../../ir/nodes.js";
-import { isJsSourceFile } from "../../program.js";
+import { asDynOperand } from "../exprs/unary.js";
+import { isJsSourceFile, locOf } from "../../program.js";
 import type { ParamShape } from "./params.js";
-import { calleeNameOf, v8Source } from "./call-printer.js";
+import { calleeNameOf, elementCallBindsThis, v8Source } from "./call-printer.js";
 
 /** An island call result the .d.ts DECLARES as a primitive exits eagerly
  * to that static type — the member-read rule's call sibling (see the
@@ -79,7 +80,8 @@ export function islandPrimitiveExit(L: Lowerer, call: ts.CallExpression, result:
         }
       }
       const boxed = callee.type.kind === "dyn" ? callee : L.coerceInto(expr.expression, callee, DYN);
-      return { kind: "dynCall", callee: boxed, calleeName, args, spreads, type: DYN, loc };
+      const recvThis = elementCallBindsThis(expr, boxed, L.chainHandled);
+      return { kind: "dynCall", callee: boxed, calleeName, args, spreads, ...(recvThis ? { recvThis: true as const } : {}), type: DYN, loc };
     }
     if (
       spreadParts.length > 0 &&
@@ -102,7 +104,8 @@ export function islandPrimitiveExit(L: Lowerer, call: ts.CallExpression, result:
       // The spelling rides in `name` for V8's nullish spread-call
       // TypeError ("v is not iterable (cannot read property ...)"), the
       // callee's in `spelling` for "<f> is not a function".
-      return { kind: "jsOp", op: "callSpread", name: v8Source(last.spreadOf!) ?? "", spelling: calleeName, args: [f, preArr, last.v], type: JSVAL, loc };
+      const recvThis = elementCallBindsThis(expr, f, L.chainHandled);
+      return { kind: "jsOp", op: "callSpread", name: v8Source(last.spreadOf!) ?? "", spelling: calleeName, ...(recvThis ? { recvThis: true as const } : {}), args: [f, preArr, last.v], type: JSVAL, loc };
     }
     // No lane fits (a spread source outside both tiers, a callee neither
     // boxable nor marshalable, mixed dyn/jsval spreads): fence HERE — the
@@ -124,6 +127,18 @@ export function islandPrimitiveExit(L: Lowerer, call: ts.CallExpression, result:
         ts.isSpreadElement(a) && (restAt < 0 || i < restAt || shapes[restAt]!.mode !== "rest"),
     );
   }
+
+/** `o.m(...xs)` on the checked-dynamic `recv` of the one-world lanes: the
+ * island method form below over the same value. Null for a call with no
+ * spread; a spread that is not the one last argument refuses. */
+export function dynMethodSpreadCall(L: Lowerer, expr: ts.CallExpression, recv: IrExpr, method: string): IrExpr | null {
+  const at = expr.arguments.findIndex((a) => ts.isSpreadElement(a));
+  if (at < 0) return null;
+  if (!L.sharedDynamic || at !== expr.arguments.length - 1) {
+    L.unsupported("SC1090", expr, "spread arguments in calls through 'unknown' values");
+  }
+  return asDynOperand(islandMethodSpreadCall(L, expr, L.coerceToExpected(recv, JSVAL), method, locOf(expr)));
+}
 
 /** `o.m(...pre, ...s)` / `o["m"](...)` on an island receiver (board #243):
  * jsOp callSpread's METHOD form — args (receiver, pre, spread, the method

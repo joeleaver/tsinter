@@ -6,28 +6,27 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { declaredOverDynamic } from "../../declared-dynamic.js";
-import { bufEncoding } from "../containers/buf-encoding.js";
+import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
-import { dynStringReceiver, lowerDynArrayFilterCall, lowerDynArrayFlatMapCall } from "../containers/dyn-receivers.js";
+import { lowerDynArrayFilterCall, lowerDynArrayFlatMapCall } from "../containers/dyn-receivers.js";
 import { lowerRegexMethodCall, lowerStringMethodCall } from "../containers/string-regex.js";
 import { codePointAtOn } from "../stdlib-members/strings.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { probeLowerHeld, holdProbe } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { calleeNameOf } from "./call-printer.js";
+import { ownOrBuiltinString } from "./own-or-builtin.js";
+import { dynMethodSpreadCall } from "./spread-args.js";
 
 /** METHOD calls on dyn receivers (`pkg.name.replace(...)`, `rawName.split`,
- * `ws.packages.filter(...)` — JSON.parse-derived values): validate the
- * receiver's dyn kind, extract, and ride the STATIC method machinery — the
- * dyn boundary's trust-but-verify stance extended to receivers. The
- * receiver-kind mismatch throws V8's own catchable TypeErrors (nullish:
- * "Cannot read properties of undefined (reading 'replace')"; other kinds:
- * "pkg.name.replace is not a function") — though BEFORE the arguments
- * evaluate, where JS evaluates them first for the non-nullish case
- * (SEMANTICS.md). String methods ride the string/regex intrinsic tables
- * through a validated-string receiver; `.filter` runs the predicate over
- * the dyn array and validated-extracts the survivors into the element type
- * the checker committed the result to. Null when the receiver isn't a dyn
+ * `ws.packages.filter(...)` — JSON.parse-derived values): the receiver's
+ * runtime kind decides. A real string rides the string/regex intrinsic
+ * tables, a real array the typed `.filter`/`.flatMap` walks (survivors
+ * validated-extracted into the element type the checker committed the
+ * result to); any other value's own or inherited member is called, else
+ * V8's own catchable TypeErrors (nullish: "Cannot read properties of
+ * undefined (reading 'replace')"; other kinds: "pkg.name.replace is not a
+ * function") — own-or-builtin.ts. Null when the receiver isn't a dyn
  * value or the method isn't claimable (the method-call fence stays). */
 /** An argument of a call through a dynamic value. A FRESH object literal
  * (zod's `.datetime({ offset: true })` options) is built as the dynamic
@@ -111,6 +110,11 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       return cpAt ?? lowerRegexMethodCall(L, call, access, () => recv) ?? lowerStringMethodCall(L, call, access, () => recv);
     }
     if (recv.type.kind !== "dyn") return null;
+    // `o.m(...xs)`: the runtime's receiver-kind dispatch, for every name.
+    if (!L.chainBlocked(call, access)) {
+      const spread = dynMethodSpreadCall(L, call, recv, access.name.text);
+      if (spread) return spread;
+    }
     // A declared interface over a dynamic implementation (S133 (k)): the
     // method is the implementation's own member (zod's `z.string().trim()`
     // is a schema method, not String.prototype.trim), so no name-based
@@ -122,9 +126,6 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       !access.questionDotToken &&
       declaredOverDynamic(L.checker.getNonNullableType(recvTs), L.typeCtx)
     ) {
-      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
-        L.unsupported("SC1090", call, "spread arguments in calls through 'unknown' values");
-      }
       const args = call.arguments.map((a) => dynCallArg(L, a));
       // The result crosses into the declared return type at the use: a
       // declared primitive (`error.format(): string`) checks its kind.
@@ -137,7 +138,11 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       const extracted = lowerDynArrayFilterCall(L, call, access, recv);
       if (extracted) return extracted;
     }
-    if (access.name.text === "flatMap") return lowerDynArrayFlatMapCall(L, call, access, recv);
+    // (An argument that is no function can only be meant for an object's own
+    // flatMap: the runtime dispatch below.)
+    if (access.name.text === "flatMap" && !(call.arguments.length === 1 && notCallable(L, call.arguments[0]!))) {
+      return lowerDynArrayFlatMapCall(L, call, access, recv);
+    }
     // `x.localeCompare(y)` over a dynamic receiver (commander's help sort,
     // `a.name().localeCompare(b.name())`): a STRING receiver collates as
     // the typed form does (ICU root, SEMANTICS.md S120) — a non-string
@@ -151,23 +156,17 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       const args = call.arguments.map((a) => dynCallArg(L, a));
       return { kind: "call", callee: dynLocaleCompareHelper(L, calleeNameOf(L, access), args.length, loc), args: [recv, ...args], type: DYN, loc };
     }
-    // String methods claim only names NO other dyn-representable kind's
-    // prototype declares (Array carries includes/indexOf/slice too): for
-    // these, "the receiver is a string, or the call throws V8's TypeError"
-    // IS Node's semantics for every possible dyn value. Shared names would
-    // need a receiver-kind dispatch — they keep the fence.
-    // codePointAt is String.prototype's alone too; its result is a number
-    // or undefined, which an f64 slot holds on the WasmGC lanes (S119).
-    if (
-      access.name.text === "codePointAt" && call.arguments.length === 1 &&
-      !call.arguments.some(ts.isSpreadElement) && !call.questionDotToken && !access.questionDotToken
-    ) {
-      const cp = codePointAtOn(L, call, dynStringReceiver(L, recv, access), F64);
-      if (cp) return cp;
-    }
+    // String methods whose names no other dyn-representable kind's
+    // prototype declares: a real string rides the static string/regex
+    // tables; any other value takes the runtime dispatch (its own or
+    // inherited member, else V8's TypeError). codePointAt's result is a
+    // number or undefined, which an f64 slot holds on the WasmGC lanes
+    // (S119).
     if (DYN_STRING_ONLY_METHODS.has(access.name.text)) {
-      const checked = (): IrExpr => dynStringReceiver(L, recv, access);
-      return lowerRegexMethodCall(L, call, access, checked) ?? lowerStringMethodCall(L, call, access, checked);
+      return ownOrBuiltinString(L, call, access, recv, (a) => dynCallArg(L, a), (str) => {
+        if (access.name.text === "codePointAt") return call.arguments.length === 1 ? codePointAtOn(L, call, str, F64) : null;
+        return lowerRegexMethodCall(L, call, access, () => str) ?? lowerStringMethodCall(L, call, access, () => str);
+      });
     }
     // toString() is a shared prototype name with its OWN receiver-kind
     // dispatched runtime lowering (dyn.toString: Buffer-flavored bytes
@@ -176,7 +175,9 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     // The optional argument is a literal encoding (meaningful for bytes;
     // JS ignores extra toString arguments on the other kinds, and so
     // does the runtime dispatch).
-    if (access.name.text === "toString" && call.arguments.length <= 1) {
+    // Any other argument (a number's radix, whatever an own toString
+    // takes) goes to the receiver-kind dispatch below.
+    if (access.name.text === "toString" && (call.arguments.length === 0 || (call.arguments.length === 1 && namesEncoding(L, call.arguments[0]!)))) {
       // "" when the call has NO argument (GH #134: an own toString member
       // is called with the call's arguments, so the backends tell the two
       // apart; for a Buffer "" is the utf8 default).
@@ -223,10 +224,7 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     // color table) join the dispatch on the WasmGC lanes, whose ladder
     // fences a STR receiver by name and calls an OBJ's own member.
     const legacyHtml = L.sharedDynamic === true && STR_LEGACY_HTML_METHODS.has(access.name.text);
-    if ((containerMethod || legacyHtml || DYN_DISPATCH_METHODS.has(access.name.text)) && !call.questionDotToken && !access.questionDotToken) {
-      if (call.arguments.some((a) => ts.isSpreadElement(a))) {
-        L.unsupported("SC1090", call, "spread arguments in calls through 'unknown' values");
-      }
+    if ((containerMethod || legacyHtml || access.name.text === "toString" || access.name.text === "flatMap" || DYN_DISPATCH_METHODS.has(access.name.text)) && !call.questionDotToken && !access.questionDotToken) {
       const args = call.arguments.map((a) => dynCallArg(L, a));
       return {
         kind: "dynInvoke",
@@ -254,9 +252,6 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
     // machinery's short-circuit semantics — not modeled here yet.
     if (call.questionDotToken || access.questionDotToken) return null;
     const loc = locOf(call);
-    if (call.arguments.some((a) => ts.isSpreadElement(a))) {
-      L.unsupported("SC1090", call, "spread arguments in calls through 'unknown' values");
-    }
     const member: IrExpr = {
       kind: "dynKeyGet",
       key: { kind: "strLit", value: access.name.text, type: STRING, loc: locOf(access) },
@@ -438,5 +433,17 @@ const DYN_STRING_ONLY_METHODS = new Set([
   "charCodeAt", "charAt", "startsWith", "endsWith", "substring", "repeat",
   "trim", "trimStart", "trimEnd", "split", "padStart", "padEnd",
   "toLowerCase", "toUpperCase", "replace", "replaceAll", "match", "matchAll",
-  "search",
+  "search", "codePointAt",
 ]);
+
+/** Does the argument's literal type name a Buffer encoding Node knows? */
+function namesEncoding(L: Lowerer, a: ts.Expression): boolean {
+  const t = L.typeOf(a);
+  return t.isStringLiteralType() && knownBufEncoding(t.value) !== undefined;
+}
+
+/** Does the checker know the argument to be no function? */
+function notCallable(L: Lowerer, a: ts.Expression): boolean {
+  const t = L.typeOf(a);
+  return (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0 && L.checker.getCallSignatures(t).length === 0;
+}

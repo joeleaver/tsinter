@@ -9,7 +9,7 @@ import { declaredOverDynamic } from "../../declared-dynamic.js";
 import { probeLower } from "../exprs/probes.js";
 import { liftClassReceiver } from "../class-views.js";
 import { lowerDynReceiverMethodCall } from "./dyn-receiver.js";
-import { islandPrimitiveExit, lowerSpreadArgsCall, islandMethodSpreadCall } from "./spread-args.js";
+import { dynMethodSpreadCall, islandPrimitiveExit, lowerSpreadArgsCall, islandMethodSpreadCall } from "./spread-args.js";
 import { calleeNameOf, elementCallBindsThis, v8Source } from "./call-printer.js";
 
 /** Island and checked-dynamic calls: the composed Date forms, method calls on
@@ -150,8 +150,12 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
       };
       return islandPrimitiveExit(L, expr, result);
     }
-    // (Spread arguments on a checked-dynamic receiver keep the
-    // stored-member path below, as for `o.m(...xs)`.)
+    // One last spread takes the method form; other spread shapes keep the
+    // stored-member path below.
+    if (recvProbe?.type.kind === "dyn" && L.sharedDynamic && expr.arguments.findIndex((a) => ts.isSpreadElement(a)) === expr.arguments.length - 1 && expr.arguments.length > 0) {
+      const spreadServed = dynMethodSpreadCall(L, expr, recvProbe, key);
+      if (spreadServed) return spreadServed;
+    }
     if (recvProbe?.type.kind === "dyn" && !expr.arguments.some((a) => ts.isSpreadElement(a))) {
       const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
       return {
@@ -244,6 +248,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
         op: "callSpread",
         name: v8Source(spread.expression) ?? "",
         spelling: calleeNameOf(L, expr.expression),
+        ...(recvThis ? { recvThis: true as const } : {}),
         args: [callee, { kind: "jsOp", op: "arrLit", args: leading, type: JSVAL, loc }, spreadV],
         type: JSVAL,
         loc,

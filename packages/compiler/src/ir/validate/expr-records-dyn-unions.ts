@@ -246,8 +246,8 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
         checkExpr(e.callee);
         expectType(e.callee, DYN, "dynCall callee");
         if (e.type.kind !== "dyn") err(`dynCall must be dyn-typed, got ${e.type.kind}`, e.loc);
-        if (e.recvThis !== undefined && (keyedReadRecv(e.callee) === null || e.spreads !== undefined)) {
-          err("dynCall recvThis requires a keyed-read callee and no spreads", e.loc);
+        if (e.recvThis !== undefined && keyedReadRecv(e.callee) === null) {
+          err("dynCall recvThis requires a keyed-read callee", e.loc);
         }
         for (const a of e.args) {
           checkExpr(a);

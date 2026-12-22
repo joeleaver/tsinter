@@ -31,6 +31,7 @@ import { takesGiven } from "../thenables/given-value.js";
 import { noteVoidCoercion } from "../thenables/lost-void.js";
 import { isTypedComposite } from "../island-views/shared.js";
 import { dynboxClosure } from "../width-instances.js";
+import { exitOwnOrBuiltin } from "../calls/own-or-builtin.js";
 import { islandRegexpOf } from "../island/marshal-in.js";
 import { bindOnce } from "../exprs/operands.js";
 import { intoNullSlot } from "../exprs/non-null.js";
@@ -45,6 +46,9 @@ export const lwCoercePart = {
     if (isUnitSeq(expr0)) return sinkIntoUnitSeq(expr0, (unit) => this.coerceToExpected(unit, expected));
     const asserted = intoNullSlot(this, expr0, expected, (value) => this.coerceToExpected(value, expected));
     if (asserted !== null) return asserted;
+    // GH #859: a dynamic receiver's method call, taken apart for its typed slot.
+    const ownCall = exitOwnOrBuiltin(this, expr0, expected);
+    if (ownCall !== null) return ownCall;
     // S125 A4: a declared function crossing into a dynamic slot boxes its
     // boxed instance (dynboxClosure).
     const expr = (expected.kind === "dyn" || expected.kind === "jsval") && expr0.kind === "closure" ? dynboxClosure(this, expr0) : expr0;

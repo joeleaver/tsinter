@@ -5,6 +5,7 @@ import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { fencedValue } from "./class-views.js";
+import { ownMemberExits } from "./calls/own-or-builtin.js";
 import * as ts from "../ts7/adapter.js";
 import { dynArmKey } from "./dyn-arm.js";
 import { isJsSourceFileName } from "../shared.js";
@@ -397,7 +398,11 @@ export function judgeDynSites(base: WidthCx): void {
     // a reach-only named stop (SEMANTICS.md S149 (c)).
     const fromEntriesArg = unwrap(cx, s.arg);
     const fromEntriesDyn = fromEntriesArg?.kind === "call" && /^%obj\.fromEntries\.dyn\.\d+$/.test(fromEntriesArg.callee);
-    if ((npmStaticPackageOfPath(s.loc.file) !== null || fromEntriesDyn) && s.node !== null && typeof s.node === "object" && typeof (s.node as { kind?: unknown }).kind === "string") {
+    // And an own member's result where the call's built-in arm fills the same
+    // typed slot (calls/own-or-builtin.ts): only an object with such a
+    // member meets it.
+    const ownMemberExit = s.node !== null && typeof s.node === "object" && ownMemberExits.has(s.node);
+    if ((npmStaticPackageOfPath(s.loc.file) !== null || fromEntriesDyn || ownMemberExit) && s.node !== null && typeof s.node === "object" && typeof (s.node as { kind?: unknown }).kind === "string") {
       const node = s.node as unknown as Record<string, unknown>;
       const orig = { ...node };
       for (const k of Object.keys(node)) delete node[k];
