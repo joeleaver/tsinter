@@ -20,7 +20,7 @@ import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { pureReemittable } from "./operands.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
-import { lowerConditionalSpreadMember, lowerUnionSourceSpread, spreadDisjointFromEarlier } from "./object-literal-spread-arms.js";
+import { heldSpreadSource, holdEarlierEntry, holdSpreadSource, lowerConditionalSpreadMember, lowerUnionSourceSpread, spreadDisjointFromEarlier } from "./object-literal-spread-arms.js";
 import { isLengthConstant } from "../tuple-length.js";
 
 // A spread member of the field-by-field desugar: a conditional spread
@@ -61,7 +61,7 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
   }
   let srcNode: ts.Expression = prop.expression;
   while (ts.isParenthesizedExpression(srcNode)) srcNode = srcNode.expression;
-  const srcLowered = ts.isIdentifier(srcNode) ? null : L.lowerExpr(srcNode);
+  const srcLowered = ts.isIdentifier(srcNode) ? null : holdSpreadSource(L, cx, L.lowerExpr(srcNode));
   const srcType = srcLowered ? srcLowered.type : L.mapTypeOf(L.typeOf(srcNode));
   // `...options.installConfig` — a spread of `Partial<X> | undefined`
   // (the optional-options merge idiom `{ ...DEFAULTS, ...overrides }`):
@@ -229,12 +229,15 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
       );
     }
     const at = fields.findIndex((x) => x.name === f.name);
-    if (at >= 0) {
-      // (GH #307: with added keys about, an optional key may be there and
-      // hold undefined, which Node copies.)
-      const present = rawRead.kind !== "recordGet" ? null
-        : L.restKeysOn && f.optional === true ? hasOwnField(L, rawRead.obj, rawRead.shapeId, f.name, locOf(prop))
-        : spreadFieldPresent(L, rawRead, locOf(prop));
+    // (GH #307: with added keys about, an optional key may be there and
+    // hold undefined, which Node copies.)
+    const present = at < 0 || rawRead.kind !== "recordGet" ? null
+      : L.restKeysOn && f.optional === true ? hasOwnField(L, rawRead.obj, rawRead.shapeId, f.name, locOf(prop))
+      : spreadFieldPresent(L, rawRead, locOf(prop));
+    if (at >= 0 && heldSpreadSource(cx, srcLowered)) {
+      const earlier = holdEarlierEntry(L, cx, prop, at);
+      fields.push({ name: f.name, value: present === null ? value : { kind: "ternary", cond: present, then: value, else_: earlier, type: targetType, loc: locOf(prop) } });
+    } else if (at >= 0) {
       const earlier = fields[at]!.value;
       if (present !== null) {
         const lit = earlier.kind === "numLit" || isLengthConstant(earlier) || earlier.kind === "strLit" || earlier.kind === "boolLit" || earlier.kind === "ternary" || earlier.kind === "seqExpr";

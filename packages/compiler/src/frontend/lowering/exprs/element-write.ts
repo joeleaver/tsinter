@@ -28,7 +28,7 @@ import { symbolFieldTarget } from "./field-target.js";
 import { recordKeyLiteralText, recordKeyTypeLiteralText } from "./keyed-reads.js";
 import { keyIs, keyText, lowerKeyValue, provenKey, readableAfter } from "./literal-key.js";
 import { otherKeyWrite } from "./other-key.js";
-import { pureReemittable } from "./operands.js";
+import { holdWriteOperands } from "./operand-hold.js";
 import { probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefinedAsText, isUndefExpr } from "./undef-values.js";
@@ -58,28 +58,6 @@ export interface ElementWriteSite {
 
   function lowerElementWriteRaw(L: Lowerer, expr: ElementWriteSite): IrStmt {
     const target = expr.left;
-    // `process.env[key] = v` — the computed twin of the dotted env write:
-    // setenv(3), string keys and string values only.
-    if (L.isProcessEnv(target.expression) && !target.questionDotToken) {
-      const loc = locOf(expr.at);
-      const key = L.lowerExpr(target.argumentExpression);
-      if (key.type.kind !== "string") {
-        L.unsupported("SC1090", target.argumentExpression, "indexing process.env with non-string keys");
-      }
-      const value = L.lowerExpr(expr.right);
-      if (value.type.kind !== "string") {
-        L.unsupported(
-          "SC1090",
-          expr.right,
-          `assigning '${L.fmt(value.type)}' values to process.env (env values are strings — convert first: \`\${v}\`)`,
-        );
-      }
-      return {
-        kind: "exprStmt",
-        expr: { kind: "libCall", fn: "process.envSet", args: [key, value], type: VOID, loc },
-        loc,
-      };
-    }
     // Symbol-keyed property WRITES (`this[kLimit] = v`): the read path's
     // twin — a statically-resolvable unique-symbol key declared on the
     // receiver's class writes the hidden field slot; everything else keeps
@@ -338,15 +316,7 @@ export interface ElementWriteSite {
           if (orderedShape(L, receiverIr.shapeId) !== null) {
             const kloc = locOf(expr.at);
             const stmts: IrStmt[] = [];
-            const once = (e: IrExpr, name: string): IrExpr => {
-              if (pureReemittable(e)) return e;
-              const t = L.declareHiddenLocal(name, e.type);
-              stmts.push({ kind: "varDecl", localId: t.id, init: e, loc: kloc });
-              return { kind: "varRef", localId: t.id, type: e.type, loc: kloc };
-            };
-            const o2 = once(obj, "%kwo");
-            const k2 = once(key, "%kwk");
-            const v2 = once(value, "%kwv");
+            const [o2, k2, v2] = holdWriteOperands(L, [obj, key, value], "%kw", kloc, stmts) as [IrExpr, IrExpr, IrExpr];
             stmts.push({ ...keyed, obj: o2, key: k2, value: v2 } as IrStmt, ...orderNoteKeyedWrite(L, o2, receiverIr.shapeId, k2, kloc));
             return { kind: "block", body: stmts, loc: kloc };
           }
@@ -499,14 +469,7 @@ export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSe
   if (shape === null || !shape.fields.some((f) => f.name === write.field)) return wrap(write);
   const loc = write.loc;
   const stmts: IrStmt[] = [];
-  const once = (e: IrExpr): IrExpr => {
-    if (pureReemittable(e)) return e;
-    const t = L.declareHiddenLocal("%ordw", e.type);
-    stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
-    return { kind: "varRef", localId: t.id, type: e.type, loc };
-  };
-  const o = once(write.obj);
-  const value = once(write.value);
+  const [o, value] = holdWriteOperands(L, [write.obj, write.value], "%ordw", loc, stmts) as [IrExpr, IrExpr];
   const writePrefix = stmts.length; // S156: guarded together past here (IrStmt block)
   const note = orderNoteWrite(L, o, write.shapeId, write.field, value, loc);
   if (note.length > 0) {
@@ -539,17 +502,11 @@ export function undefWriteGuard(L: Lowerer, write: IrStmt): IrStmt {
   if (obj.kind === "varRef" && obj.localId === L.bindingIn(L.ctx, THIS_BINDING)?.id) return write;
   const loc = write.loc;
   const stmts: IrStmt[] = [];
-  const once = (e: IrExpr): IrExpr => {
-    if (pureReemittable(e)) return e;
-    const t = L.declareHiddenLocal("%undef", e.type);
-    stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
-    return { kind: "varRef", localId: t.id, type: e.type, loc };
-  };
-  const o = once(obj);
-  let key: IrExpr | null = null;
-  if (write.kind === "arraySet") key = once(write.index);
-  if (write.kind === "recordKeySet") key = once(write.key);
-  const value = once(write.value);
+  const keyed = write.kind === "arraySet" ? write.index : write.kind === "recordKeySet" ? write.key : null;
+  const held = holdWriteOperands(L, keyed === null ? [obj, write.value] : [obj, keyed, write.value], "%undef", loc, stmts);
+  const o = held[0]!;
+  const key = keyed === null ? null : held[1]!;
+  const value = held[held.length - 1]!;
   let call: IrExpr;
   const staticKey = write.kind === "recordSet" || write.kind === "fieldSet" ? write.field : key?.kind === "numLit" ? String(key.value) : key?.kind === "strLit" ? key.value : null;
   if (staticKey !== null) {

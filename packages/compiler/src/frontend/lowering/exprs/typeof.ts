@@ -4,7 +4,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, CAUGHT, DYN, IrExpr, IrType, STRING, SrcLoc, UNDEFINED_T, typeEquals } from "../../../ir/nodes.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { implicitMonoFile } from "../calls/implicit-instances.js";
-import { pureReemittable } from "./operands.js";
+import { holdGetterRead, pureReemittable } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { probeLowerDyn, probeLower } from "./probes.js";
 import { asDynOperand } from "./unary.js";
@@ -292,47 +292,55 @@ import { asDynOperand } from "./unary.js";
       if (!ts.isStringLiteral(b)) continue; // bare-typeof + strEq handles pure operands
       const value = L.lowerExpr(a.expression);
       if (value.type.kind !== "union") continue; // defensive: an already-narrowed use
-      const unionId = value.type.unionId;
-      const def = L.unions.get(unionId);
-      const answers = def?.arms.map((a) => typeofAnswer(L, a));
-      if (!def || !answers || !answers.every((s): s is string => s !== null)) continue;
-      const tags = answers.flatMap((s, i) => (s === b.text ? [i] : []));
-      // Unit U (SEMANTICS.md S119): a union with no undefined arm still
-      // holds undefined where a read found nothing (an array element past
-      // the end, a hole). Its typeof is "undefined", which no arm answers.
-      if (!answers.includes("undefined") && mayHoldSlotUndef(value)) {
-        if (b.text === "undefined") return isUndefExpr(value, negated, loc);
-        if (tags.length === def.arms.length) return isUndefExpr(value, !negated, loc);
-      }
-      if (tags.length === 0 || tags.length === def.arms.length) {
-        if (!pureReemittable(value)) {
-          L.unsupported(
-            "SC1090",
-            expr,
-            "statically-decided 'typeof' tests over effectful operands (bind the value to a const first)",
-          );
-        }
-        return { kind: "boolLit", value: (tags.length !== 0) !== negated, type: BOOL, loc };
-      }
-      const isTag = (tag: number): IrExpr => ({
-        kind: "unionIsTag", unionId, tag, negated, value, type: BOOL, loc,
-      });
-      if (tags.length === 1) return isTag(tags[0]!);
+      const test = holdGetterRead(L, value, loc, (read) => unionTypeofIs(L, expr, read, b.text, negated, loc));
+      if (test !== null) return test;
+    }
+    return null;
+  }
+
+/** lowerUnionTypeofTest's test of one operand: is `typeof value` the text
+   * `text`? Null when an arm's typeof is not static. */
+  function unionTypeofIs(L: Lowerer, expr: ts.BinaryExpression, value: IrExpr, text: string, negated: boolean, loc: SrcLoc): IrExpr | null {
+    if (value.type.kind !== "union") return null;
+    const unionId = value.type.unionId;
+    const def = L.unions.get(unionId);
+    const answers = def?.arms.map((a) => typeofAnswer(L, a));
+    if (!def || !answers || !answers.every((s): s is string => s !== null)) return null;
+    const tags = answers.flatMap((s, i) => (s === text ? [i] : []));
+    // Unit U (SEMANTICS.md S119): a union with no undefined arm still
+    // holds undefined where a read found nothing (an array element past
+    // the end, a hole). Its typeof is "undefined", which no arm answers.
+    if (!answers.includes("undefined") && mayHoldSlotUndef(value)) {
+      if (text === "undefined") return isUndefExpr(value, negated, loc);
+      if (tags.length === def.arms.length) return isUndefExpr(value, !negated, loc);
+    }
+    if (tags.length === 0 || tags.length === def.arms.length) {
       if (!pureReemittable(value)) {
         L.unsupported(
           "SC1090",
           expr,
-          "'typeof' tests matching several union arms over operands that aren't plain reads (bind the value to a const first)",
+          "statically-decided 'typeof' tests over effectful operands (bind the value to a const first)",
         );
       }
-      // Tag-in-set as a short-circuit chain (De Morgan for `!==`).
-      let acc = isTag(tags[0]!);
-      for (const t of tags.slice(1)) {
-        acc = { kind: "logical", op: negated ? "&&" : "||", left: acc, right: isTag(t), type: BOOL, loc };
-      }
-      return acc;
+      return { kind: "boolLit", value: (tags.length !== 0) !== negated, type: BOOL, loc };
     }
-    return null;
+    const isTag = (tag: number): IrExpr => ({
+      kind: "unionIsTag", unionId, tag, negated, value, type: BOOL, loc,
+    });
+    if (tags.length === 1) return isTag(tags[0]!);
+    if (!pureReemittable(value)) {
+      L.unsupported(
+        "SC1090",
+        expr,
+        "'typeof' tests matching several union arms over operands that aren't plain reads (bind the value to a const first)",
+      );
+    }
+    // Tag-in-set as a short-circuit chain (De Morgan for `!==`).
+    let acc = isTag(tags[0]!);
+    for (const t of tags.slice(1)) {
+      acc = { kind: "logical", op: negated ? "&&" : "||", left: acc, right: isTag(t), type: BOOL, loc };
+    }
+    return acc;
   }
 
 /** `typeof v === "lit"` / `typeof v !== "lit"` where v is `unknown`-typed
