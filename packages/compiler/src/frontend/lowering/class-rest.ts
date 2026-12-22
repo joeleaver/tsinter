@@ -81,6 +81,7 @@ export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
   if (restShape.indexValue || restShape.tuple) {
     L.unsupported("SC1031", blame, "rest bindings over index-signature shapes (the undeclared entries would need overflow packing)");
   }
+  L.generics.takenWhole.add(info);
   const remaining = info.def.fields.filter((f) => copiedByRest(f.name) && !consumed.has(f.name));
   const declared = restShape.fields.filter((f) => f.added !== true);
   for (const f of remaining) {

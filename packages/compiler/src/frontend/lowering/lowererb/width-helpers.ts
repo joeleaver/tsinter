@@ -329,6 +329,7 @@ export const lwWidthHelpersPart = {
     if (!to) return null;
     const plan = this.objToRecordPlan(className, toId);
     if (!plan) return null;
+    this.generics.takenWhole.add(this.classes.get(className)!);
     const key = `obj:${className}:${toId}`;
     const existing = this.widthHelpers.get(key);
     if (existing) return existing;

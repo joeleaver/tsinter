@@ -21,11 +21,15 @@
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
+/** The refusal of a generic function in an `any` slot, develop's. */
+const REFUSAL = /generic function/;
 /** Written first in a program, a line develop refuses: such a program may
  * hold a function that stops when it is called. */
 const NEW = "function nw<T>(x: T): T { return x; } const nv: any = nw; if (nv(1) !== 1) console.log(nv);\n";
 const C = "class C { q = 1; m() { return this.q; } }\n";
 const ID = "function id<T>(x: T): T { return x; }\n";
+/** The same, then a class with a field that holds a generic function. */
+const FIELD = `${ID}const f: any = id; class K { a = <T,>(x: T): T => x; b = 1; }\n`;
 
 const FIXED: Row[] = [
   { id: "GAF-01 a declared function: its type, identity, name, length, print and calls", src: `function id<T>(x: T): T { return x; }
@@ -284,6 +288,16 @@ const f: any = id; console.log(f(1));` },
   { id: "GAF-160 a key a declared type's literal gives undefined is there, one it leaves out is not", src: `${ID}type T = { h: any; k?: number; z?: string };
 const o: T = { k: undefined, h: id }; const n: T = { h: 1, z: undefined }; const m: T = { h: 1 };
 console.log(Object.keys(o), "k" in o, "z" in o, o.h(3), o, Object.keys(n), Object.keys(m), m);` },
+  { id: "GAF-164 a class with a generic field, only called", src: `import { out } from "./m.ts"; ${ID}
+const handlers: Record<string, any> = { id }; out.level = 3;
+console.log(out.time("x", () => 4), out.time("y", () => "s"), out.level, handlers["id"](5), Object.keys(handlers));`, files: { "m.ts": `class Output { level = 2; time = <T,>(label: string, fn: () => T): T => { console.log(label, this.level); return fn(); }; }
+export const out = new Output();
+` } },
+  { id: "GAF-165 the same through a parameter, an inherited member, a generic class and a private one", src: `${FIELD}class L extends K { c = 2; }
+class G<U> { a = <T,>(x: T): T => x; u: U; constructor(u: U) { this.u = u; } } class P { #a = <T,>(x: T): T => x; b(): number { return this.#a(6); } }
+const use = (k: K): number => k.a(k.b); console.log(use(new K()), use(new L()), new L().c, new G("u").a(3), new G("u").u, new P().b(), f(1)); console.log([new K()].length, new K() instanceof K);` },
+  { id: "GAF-166 print of a class whose generic members are methods, or private names", src: `${ID}const f: any = id; class K { b = 1; #a = <T,>(x: T): T => x; m<T>(x: T): T { return this.#a(x); } }
+const k = new K(); console.log(k, [k], k.m(3), f(2));` },
 ];
 
 const KEPT: Row[] = [
@@ -454,6 +468,8 @@ const p: { a: any; b: number } = { a: structuredClone, b: 2 }; console.log(o.b, 
   { id: "GAF-161 the same in a conditional's arm", src: `${ID}type T = { h: any; k: number | undefined };
 function f(b: boolean): T { return b ? { h: id, k: undefined } : { h: null, k: 2 }; }
 console.log(Object.keys(f(true)).includes("k"), "k" in f(true), f(false).k);` },
+  { id: "GAF-183 a guarded call of a function one of whose parameters takes no dynamic value", src: `class K { q = 1; } function f<T>(x: T, k: K, m: Map<K, K>): T { return x; }
+const o: { a: any; b: number } = { a: f, b: 1 }; console.log(o.b); if (o.a) o.a(1, new K());` },
 ];
 
 const STOPS: Row[] = [
@@ -493,6 +509,26 @@ const REFUSED: Row[] = [
   { id: "GAF-159 two literals differing only in their functions, beside a Map", refuses: /SC1090/, src: `import * as assert from "node:assert";
 ${NEW}${ID}function no<T>(x: T): T { return x; }
 assert.notDeepStrictEqual({ a: id, m: new Map([[1, 2]]) }, { a: no, m: new Map([[1, 2]]) }); console.log("ok");` },
+  { id: "GAF-167 an instance printed without its generic field", refuses: /SC1090/, refusesText: REFUSAL, src: `${FIELD}console.log(new K()); console.log(typeof f);` },
+  { id: "GAF-168 the same as another module's", refuses: /SC1090/, refusesText: REFUSAL, src: `import { out } from "./m.ts"; ${ID}const handlers: Record<string, any> = { id }; const f: any = id; console.log(out, Object.keys(handlers), f(1));`, files: { "m.ts": `class Output { level = 2; time = <T,>(label: string, fn: () => T): T => fn(); }
+export const out = new Output();
+` } },
+  { id: "GAF-169 the other forms of the field, printed", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; class K { b = 1; a = function <T>(x: T): T { return x; }; } console.log(new K(), typeof f);` },
+  { id: "GAF-170 a private async one, the class's only field", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; class K { private a = async <T,>(x: T): Promise<T> => x; m(): void { void this.a(1); } } console.log(new K(), typeof f);` },
+  { id: "GAF-171 an inherited one", refuses: /SC1090/, refusesText: REFUSAL, src: `${FIELD}class L extends K { c = 2; } console.log(new L(), typeof f);` },
+  { id: "GAF-172 a generic class's", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; class K<U> { a = <T,>(x: T): T => x; u: U; constructor(u: U) { this.u = u; } } console.log(new K(3), typeof f);` },
+  { id: "GAF-173 a class expression's", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; const K = class { a = <T,>(x: T): T => x; b = 1; }; console.log(new K(), typeof f);` },
+  { id: "GAF-174 an instance printing itself", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; class K { a = <T,>(x: T): T => x; b = 1; show(): void { console.log(this); } } new K().show(); console.log(typeof f);` },
+  { id: "GAF-175 formatted with %O", refuses: /SC1090/, refusesText: REFUSAL, src: `${FIELD}console.log("%O", new K(), typeof f);` },
+  { id: "GAF-176 util.inspect", refuses: /SC1090/, refusesText: REFUSAL, src: `import { inspect } from "node:util"; ${FIELD}console.log(inspect(new K()), typeof f);` },
+  { id: "GAF-177 printed inside a record, an array and a Map", refuses: /SC1090/, refusesText: REFUSAL, src: `${FIELD}console.log({ k: new K() }, [new K()], new Map([[1, new K()]]), typeof f);` },
+  { id: "GAF-178 the rest of a subclass's, taken through its base", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; class B { b = 1; c = 2; } class K extends B { a = <T,>(x: T): T => x; } const k: B = new K(); const { b, ...rest } = k; console.log(b, rest, typeof f);` },
+  { id: "GAF-179 an instance's keys, listed through an any", refuses: /SC1090/, refusesText: REFUSAL, src: `${FIELD}const v: any = new K(); console.log(Object.keys(v), typeof f);` },
+  { id: "GAF-180 a subclass's, listed through its base", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; class B { b = 1; } class K extends B { a = <T,>(x: T): T => x; } const k: B = new K(); const v: any = k; console.log(Object.keys(v), typeof f);` },
+  { id: "GAF-181 the rest of an instance", refuses: /SC1090/, refusesText: REFUSAL, src: `${FIELD}const { b, ...rest } = new K(); console.log(b, rest, typeof f);` },
+  { id: "GAF-182 an instance copied into a record, whose keys are listed", refuses: /SC1090/, refusesText: REFUSAL, src: `${FIELD}const r: { b: number } = new K(); console.log(Object.keys(r), typeof f);` },
+  { id: "GAF-184 what Object.assign answers, at a type that names the function", refuses: /SC1090/, refusesText: REFUSAL, src: `${ID}const f: any = id; const w = Object.assign({ b: 1 }, { a: id }); console.log(w, Object.keys(w), typeof f);` },
+  { id: "GAF-185 util.inspect of a generic function with members of its own", refuses: /SC1090/, refusesText: REFUSAL, src: `import { inspect } from "node:util"; ${ID}function g<T>(x: T): T { return x; } g.b = 1; const f: any = id; console.log(inspect(g), typeof f);` },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {

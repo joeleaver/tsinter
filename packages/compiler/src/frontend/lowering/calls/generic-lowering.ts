@@ -10,6 +10,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import { validateModule } from "../../../ir/validate/module.js";
 import type { LowerResult } from "../lower-api.js";
+import type { ClassInfo } from "../classes/class-info.js";
 import type { Lowerer } from "../lowerer.js";
 import { locatedStops, nextGenericTwins, type GenericStops } from "./generic-any-value.js";
 
@@ -20,6 +21,12 @@ export class GenericLowering {
   /** Does an object lack a generic function, or a function a member of its
    * own, that something may miss? */
   lost = false;
+  /** The classes whose instances something takes with every own property
+   * they have: prints, copies, or hands to dynamic code, which may list
+   * them. A field that holds a generic function has no slot in an instance
+   * (ClassInfo.genericMethods), so each of these would do without it. Asked
+   * once the lowering is over, when every subclass is known. */
+  readonly takenWhole = new Set<ClassInfo>();
   /** Is some function a stand-in that stops when it is called? */
   stopped = false;
   /** The functions whose value stops when called, and those both an `any`
@@ -31,10 +38,15 @@ export class GenericLowering {
    * stand-in (the program did not compile without them)? */
   constructor(readonly values: boolean, readonly mayStop: boolean) {}
 
+  /** `lost`, or an instance taken whole lacks a field. */
+  private losesAny(): boolean {
+    return this.lost || [...this.takenWhole].some(lacksField);
+  }
+
   /** Prepares the next round of this lowering after `L`'s, which gave
    * `result`; false when it was the last. */
   again(L: Lowerer, result: LowerResult): boolean {
-    if (!this.values || this.lost || (this.stopped && !this.mayStop)) return false;
+    if (!this.values || this.losesAny() || (this.stopped && !this.mayStop)) return false;
     if (result.module === null || validateModule(result.module).length > 0) {
       const stops = this.mayStop ? locatedStops(L, result, this.stops) : null;
       if (stops === null) return false;
@@ -51,8 +63,10 @@ export class GenericLowering {
    * slots take? None is left out and, where the program compiled without
    * them (`base`), nothing stops that did not stop there. */
   isWhole(result: LowerResult, base: LowerResult): boolean {
-    if (result.module === null || this.lost) return false;
+    if (result.module === null || this.losesAny()) return false;
     if (this.mayStop) return true;
+    // `stopped` too, for the stand-in no fence is recorded for: that of an
+    // instance whose parameters take no dynamic value (lowerBuiltInstance).
     const known = new Set(base.runtimeFences.map(fenceKey));
     return !this.stopped && result.runtimeFences.every((d) => known.has(fenceKey(d)));
   }
@@ -65,6 +79,19 @@ export class GenericLowering {
     const refusals = result.diagnostics.filter((d) => d.code !== INHERITED);
     return refusals.length > 0 && refusals.every((d) => [...this.sites].some((s) => overlaps(s, d)));
   }
+}
+
+/** Can an instance of `info`, or of a subclass, own a field that holds a
+ * generic function? Its methods are the prototype's, and a private name is
+ * no property: Node neither prints nor lists those. */
+function lacksField(info: ClassInfo): boolean {
+  for (let c: ClassInfo | null = info; c !== null; c = c.base) if (declaresGenericField(c)) return true;
+  const below = (c: ClassInfo): boolean => c.subclasses.some((s) => declaresGenericField(s) || below(s));
+  return below(info);
+}
+
+function declaresGenericField(info: ClassInfo): boolean {
+  return [...(info.genericMethods ?? [])].some(([name, m]) => !name.startsWith("#") && !ts.isMethodDeclaration(m.decl));
 }
 
 /** "uses of 'x' inherit the blocker on its declaration": says nothing of its

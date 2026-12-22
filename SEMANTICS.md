@@ -15692,9 +15692,20 @@ differs from Node:
   the `any` stops by name (SC1100, such as `expected number at $[1], got
   string`), and no `catch` sees it; Node hands it on. A function that is not generic stops the same way, with
   the same words. **A program that matched Node before GH #870 can stop
-  here:** in `if (o.a) o.a(1, "s")`, with a second parameter `k: number`,
-  `o.a` was undefined, so the call was skipped and a program that didn't
-  show its result printed what Node prints.
+  here.** Code it skipped because the function was missing now runs, so
+  whatever stops by name for a function that is not generic stops here too.
+  `if (o.m) o.m(…)`, `o.m && …`, `(o.m ?? other)(…)` and `typeof o.m ===
+  "function"` all skipped it. What such code can stop at:
+  - a `Date` made for the call: `if (h.onSave) h.onSave(row, new Date(0))`
+    stops because no `Date` can reach a dynamic slot yet (S149, GH #960),
+    not because of the generic function;
+  - an argument of another type than an ordinary, optional, default or rest
+    parameter declares (`o.m(1, "s")` with a second parameter `k: number`),
+    than a class parameter, or without what a constraint reads;
+  - a callback argument that answers another type than declared;
+  - the function's text (`` `${o.m}` ``) and `Object.freeze(o.m)`;
+  - a body that itself stops on some values: `String(x)` of a function,
+    `JSON.stringify(x)` with a `Date` inside.
 - **(d) Two typed slots at different type arguments**, in a program with
   no `any` slot holding the function, are two instances and compare
   unequal (GH #924).
@@ -15720,13 +15731,19 @@ differs from Node:
   at such a slot, it is lowered again with them. That module is used only if it
   compiles, no generic function was left out of an object, and, where the
   first lowering compiled, no function is one of (a) or (b). Otherwise the
-  first result stands, a refusal included. So one function that cannot be
-  kept takes the others of its program with it: a literal copied, printed
-  or passed at a type that names its generic member leaves that member out
-  (GH #923), and a function with members of its own (`id.x = 1`) does not
-  carry them into an `any` slot. A generic member left out where nothing
-  can tell does not count: `JSON.stringify` and `Object.is` of a literal,
-  and a literal whose variable is only ever read as `s.member`.
+  first result stands, a refusal included. So one function that cannot be kept
+  takes the others of its program with it: a literal copied, printed or passed
+  at a type that names its generic member leaves that member out (GH #923), a
+  function with members of its own (`id.x = 1`) does not carry them into an
+  `any` slot or `util.inspect`, and `Object.assign` read as a typed record
+  leaves the sources' generic members out. An instance of a class with a field
+  that holds a generic function (`a = <T,>(x: T): T => x`) has no slot for it:
+  it counts as left out once such an instance, or one of a class above or
+  below it, is printed, copied into a record, or enters an `any` or `unknown`
+  slot. A generic member left out where nothing can tell does not count:
+  `JSON.stringify` and `Object.is` of a literal, a literal whose variable is
+  only ever read as `s.member`, a field of a class whose instances are only
+  asked for their members, and a `#private` one.
 
 **Tested by:** the STOPS rows (a, c), the FIXED rows, and the KEPT and REFUSED
 rows (a, f, g) of `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`.

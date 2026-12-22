@@ -154,14 +154,19 @@ export function stoppedLiteral(L: Lowerer, fn: FnLiteral, why: string): IrExpr {
   return { kind: "closure", fnName: name, captures: [], type: { kind: "func", params: shapes.map((s) => s.type), ret: dynamicTypeArg(L) }, loc: locOf(fn) };
 }
 
+/** Members the program gives the function `ref` names (`f.x = 1`, a namespace
+ * of its name) are globals of their own (lower-expando.ts), not the value's:
+ * what takes or prints the function does without them. */
+export function noteOwnMembers(L: Lowerer, ref: ts.Expression): void {
+  if (L.checker.getPropertiesOfType(L.typeOf(ref)).length > 0) L.generics.lost = true;
+}
+
 /** The instance of `info` an `any` slot takes: `make`'s (over the dynamic
  * bindings), or the stopped one where a pass before this one, or the
  * signature itself, showed it cannot lower. */
 export function genericAnyInstance(L: Lowerer, ref: ts.Expression, info: GenericFnInfo, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): GenericInstance {
   noteValue(L, info.decl, ref);
-  // Members the program gives the function (`f.x = 1`, a namespace of its
-  // name) are globals of their own (lower-expando.ts), not the value's.
-  if (L.checker.getPropertiesOfType(L.typeOf(ref)).length > 0) L.generics.lost = true;
+  noteOwnMembers(L, ref);
   return anyInstance(L, info, make);
 }
 
