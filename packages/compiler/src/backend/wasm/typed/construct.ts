@@ -9,7 +9,7 @@ import { buildSetFromArray } from "../typedarrays-set-array.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
 import { emitArgDefault } from "./optional-args.js";
-import { numberOfSlotHelper } from "./required-args.js";
+import { emitNumberOfSlot } from "./required-args.js";
 import type { BytesBuilder, BytesElem } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -86,7 +86,6 @@ export const bytesConstructPart = {
     const esz = this.esize(elem);
     const name = `fromArrLit:${elem}${slots ? ":slots" : ""}`;
     return this.cached(name, () => {
-      const convert = slots ? numberOfSlotHelper(this) : null;
       const vinfo = this.deps.f64Vec();
       const vref: ValType = { kind: "ref", nullable: true, typeIndex: vinfo.struct };
       const idx = this.mb.declareFunc(this.mb.funcType([vref], [this.bytesRef()]), `%w.bytes.${name}`);
@@ -118,8 +117,11 @@ export const bytesConstructPart = {
       c.structGet(vinfo.struct, BUF);
       c.localGet(I);
       c.arrayGet(vinfo.bufType);
-      if (convert !== null) c.call(convert);
       c.localSet(EL);
+      if (slots) {
+        emitNumberOfSlot(this, c, EL);
+        c.localSet(EL);
+      }
       c.localGet(I);
       if (esz > 1) {
         c.i32Const(esz);
@@ -341,7 +343,6 @@ export const bytesConstructPart = {
   setFromArrayHelper(elem: BytesElem, slots: boolean): number {
     const name = `setFromArray:${elem}${slots ? ":slots" : ""}`;
     return this.cached(name, () => {
-      const convert = slots ? numberOfSlotHelper(this) : null;
       return buildSetFromArray(
         {
           mb: this.mb,
@@ -355,9 +356,8 @@ export const bytesConstructPart = {
             this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "offset is out of bounds"), null),
           scatter: (c, VAL, BUFL, ADDR, BITS) => {
             // An element may be its slot's undefined (S119), stored as NaN.
-            if (convert !== null) {
-              c.localGet(VAL);
-              c.call(convert);
+            if (slots) {
+              emitNumberOfSlot(this, c, VAL);
               c.localSet(VAL);
             } else if (elem === "f32" || elem === "f64") emitArgDefault(c, VAL, () => c.f64Const(NaN));
             this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS);

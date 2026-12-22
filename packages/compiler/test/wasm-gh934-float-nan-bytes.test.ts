@@ -81,6 +81,63 @@ console.log("cross", hex(new Float32Array(new Float64Array([ns[5]!]))));
 let s = 0; for (let i = 0; i < 3; i++) s += i; f[0] = s; console.log("sum", hex(f), f[0]);`,
   },
   {
+    id: "GH934-05 arithmetic on a value that may be empty, wherever it was read from",
+    src: `const ns: number[] = [0];
+const h = ns[5]!;
+const mp = new Map<string, number>();
+const os: { v: number }[] = [{ v: ns[5]! }];
+class S { static s: number = ns[5]!; n: number = ns[5]!; }
+const o: { q?: number } = {};
+function id(): number { return ns[5]!; }
+const hex = (a: Float64Array | Float32Array): string => Array.from(new Uint8Array(a.buffer, a.byteOffset, a.byteLength)).join(".");
+const c = ns.length > 0;
+function put(label: string, v: number): void { const f = new Float64Array(1); f[0] = v * 2; console.log(label, hex(f)); }
+put("param", ns[5]!);
+const f = new Float64Array(1);
+function p(label: string): void { console.log(label, hex(f)); f[0] = 0; }
+f[0] = h * 2; p("mul");
+f[0] = h % 2; p("mod");
+f[0] = 2 - h; p("rsub");
+f[0] = h ** 2; p("pow");
+f[0] = h / 3; p("div");
+f[0] = new S().n + 1; p("field");
+f[0] = o.q! * 2; p("optfield");
+f[0] = os[0]!.v * 2; p("elemfield");
+f[0] = S.s * 2; p("static");
+f[0] = id() + 1; p("call");
+f[0] = mp.get("x")! * 2; p("mapget");
+const [d] = [ns[5]!] as [number]; f[0] = d * 2; p("destr");
+for (const x of [ns[5]!]) { f[0] = x + 1; p("forof"); }
+const st: number[] = []; f[0] = st.pop()! * 2; p("pop");
+f[0] = (h ?? 3) * 2; p("nullish");
+f[0] = (c ? ns[5]! : 1) * 2; p("ternmul");
+f[0] = (ns[0]! || ns[5]!) * 2; p("ormul");
+f[0] += h; p("upd");
+f[0] += h * 2; p("updmul");
+f[0] += new S().n; p("updfield");
+f[0] += id(); p("updcall");
+f[0] += mp.get("x")!; p("updmap");
+f[0] += c ? ns[5]! : 1; p("updtern");
+const r = (f[0] += h); p("updvalue"); console.log(String(r));
+f[0] = ns[5]!; f[0]++; p("inc");
+f[0] = Math.abs(h); p("abs");
+f[0] = Math.pow(h, 2); p("mpow");
+f[0] = Math.max(h, 1); p("max");
+f[0] = Math.fround(h); p("fround");
+f[0] = Math.floor(h); p("floor");
+console.log("lit", hex(new Float64Array([h * 2])));
+console.log("fill", hex(new Float64Array(1).fill(h * 2)));
+const s = new Float64Array(1); s.set([h * 2]); console.log("set", hex(s));
+console.log("lit32", hex(new Float32Array([h * 2])));
+const u = new Uint8Array(8); const dv = new DataView(u.buffer);
+dv.setFloat64(0, h * 2); console.log("dv", Array.from(u).join("."));
+const b = Buffer.alloc(8); b.writeDoubleLE(h * 2, 0); console.log("buf", Array.from(b).join("."));
+let acc = 0; for (let i = 0; i < 3; i++) acc += ns[i]!; f[0] = acc; p("accum");
+let ok = 0; for (let i = 0; i < 3; i++) ok += i * 0.5; f[0] = ok; p("sureaccum");`,
+  },
+  // 03 and 04 held before the fix: they guard the untyped stores and the
+  // read back, which must stay as Node.
+  {
     id: "GH934-03 through untyped code",
     src: `const ns: number[] = [0];
 function show(label: string, a: Float64Array | Float32Array): void {

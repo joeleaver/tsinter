@@ -14,6 +14,20 @@ import { UNDEF_F64_BITS } from "../undef.js";
  * them on the slot's undefined and keep its payload. */
 const SIGN_AND_QUIET = BigInt.asIntN(64, 0x8008_0000_0000_0000n);
 
+/** Pushes the f64 in local `x` as numberOfSlotHelper has it, calling it
+ * only for a NaN: any other number costs one compare. */
+export function emitNumberOfSlot(bytes: BytesBuilder, c: Code, x: number): void {
+  c.localGet(x);
+  c.localGet(x);
+  c.f64Eq();
+  c.ifResult(F64);
+  c.localGet(x);
+  c.else_();
+  c.localGet(x);
+  c.call(numberOfSlotHelper(bytes));
+  c.end();
+}
+
 /** (f64) → f64: ToNumber of a number slot: undefined, or a NaN arithmetic
  * made of it, is the canonical NaN, so it isn't stored with the slot's own
  * payload. */

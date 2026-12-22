@@ -31,37 +31,6 @@ export function mayBeSlotUndef(e: WExpr): boolean {
   }
 }
 
-/** Can the number a float store converts carry the undefined pattern
- * into its bytes (GH #934)? Stricter than mayBeSlotUndef about what is
- * surely a number (a byte array's element, an i32-held binding), and
- * looser about arithmetic, which keeps an empty element's payload. */
-export function mayStoreSlotUndef(e: WExpr, isI32: (localId: string) => boolean): boolean {
-  switch (e.kind) {
-    case "varRef":
-    case "incDec":
-      return !isI32(e.localId);
-    case "bytesIntrinsic":
-      return e.method !== "get" && mayBeSlotUndef(e);
-    case "unary":
-      return readsElement(e.operand as WExpr);
-    case "ternary":
-      return mayStoreSlotUndef(e.then as WExpr, isI32) || mayStoreSlotUndef(e.else_ as WExpr, isI32);
-    case "bin":
-      return readsElement(e.left as WExpr) || readsElement(e.right as WExpr);
-    case "libCall":
-      return e.fn.startsWith("math.") ? (e.args as WExpr[]).some(readsElement) : mayBeSlotUndef(e);
-    default:
-      return mayBeSlotUndef(e);
-  }
-}
-
-/** Is an element of an array, which may be empty, an operand here? */
-function readsElement(e: WExpr): boolean {
-  if (e.kind === "bin") return readsElement(e.left as WExpr) || readsElement(e.right as WExpr);
-  if (e.kind === "unary") return readsElement(e.operand as WExpr);
-  return e.kind === "arrayGet";
-}
-
 /** Unit U: a bool expression that only ever answers 0 or 1 (never the
  * stored bool undefined, 2) — comparisons, tests and conversions. */
 export function canonicalBool(e: WExpr): boolean {
