@@ -252,24 +252,30 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         valueT.kind === "union" &&
         (L.unions.get(valueT.unionId)?.arms.some((arm) => arm.kind === "undefinedT") ?? false);
       const getT = hasUndefArm ? valueT : L.withUndefinedArm(valueT);
+      // Node goes through `expected` and looks its keys up in `actual`
+      // (mapEquiv). Only getters in the values show which side leads.
+      const expectedLeads = reachesAccessor(L, t);
+      const [lead, other] = expectedLeads ? [b, a] : [a, b];
+      const [leadV, otherV] = expectedLeads ? ["bv", "av"] : ["av", "bv"];
       locals.push(
         { id: "i.0", name: "i", type: F64, mutable: true },
         { id: "k.0", name: "k", type: t.key, mutable: false },
-        { id: "av.0", name: "av", type: valueT, mutable: false },
-        { id: "bv.0", name: "bv", type: getT, mutable: false },
+        { id: `${leadV}.0`, name: leadV, type: valueT, mutable: false },
+        { id: `${otherV}.0`, name: otherV, type: getT, mutable: false },
       );
       const i = (): IrExpr => ref("i.0", F64);
       const k = (): IrExpr => ref("k.0", t.key);
-      // The b-side value: get() answers `V | undefined`; has() already
+      const leadValue = ref(`${leadV}.0`, valueT);
+      // The other side's value: get() answers `V | undefined`; has() already
       // proved presence, so a plain V narrows through the value arm.
-      const bValue: IrExpr =
+      const otherValue: IrExpr =
         getT === valueT
-          ? ref("bv.0", getT)
+          ? ref(`${otherV}.0`, getT)
           : {
               kind: "unionNarrow",
               unionId: (getT as IrType & { kind: "union" }).unionId,
               tag: L.armTag((getT as IrType & { kind: "union" }).unionId, valueT),
-              value: ref("bv.0", getT),
+              value: ref(`${otherV}.0`, getT),
               type: valueT,
               loc,
             };
@@ -278,15 +284,15 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
         {
           kind: "for",
           init: { kind: "varDecl", localId: "i.0", init: num(0), loc },
-          cond: { kind: "bin", op: "<", left: i(), right: mi("iterCount", a(), [], F64), type: BOOL, loc },
+          cond: { kind: "bin", op: "<", left: i(), right: mi("iterCount", lead(), [], F64), type: BOOL, loc },
           update: { kind: "assign", localId: "i.0", value: { kind: "bin", op: "+", left: i(), right: num(1), type: F64, loc }, loc },
           body: [
-            { kind: "if", cond: not(mi("iterLive", a(), [i()], BOOL)), then: [{ kind: "continue", loc }], else_: null, loc },
-            { kind: "varDecl", localId: "k.0", init: mi("iterKey", a(), [i()], t.key), loc },
-            bailIf(not(mi("has", b(), [k()], BOOL))),
-            { kind: "varDecl", localId: "av.0", init: mi("iterValue", a(), [i()], valueT), loc },
-            { kind: "varDecl", localId: "bv.0", init: mi("get", b(), [k()], getT), loc },
-            bailIf(not(deq(valueT, ref("av.0", valueT), bValue))),
+            { kind: "if", cond: not(mi("iterLive", lead(), [i()], BOOL)), then: [{ kind: "continue", loc }], else_: null, loc },
+            { kind: "varDecl", localId: "k.0", init: mi("iterKey", lead(), [i()], t.key), loc },
+            bailIf(not(mi("has", other(), [k()], BOOL))),
+            { kind: "varDecl", localId: `${leadV}.0`, init: mi("iterValue", lead(), [i()], valueT), loc },
+            { kind: "varDecl", localId: `${otherV}.0`, init: mi("get", other(), [k()], getT), loc },
+            bailIf(not(expectedLeads ? deq(valueT, otherValue, leadValue) : deq(valueT, leadValue, otherValue))),
           ],
           loc,
         },

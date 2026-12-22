@@ -142,6 +142,11 @@ const o: N = { n: null, d: 1, get x(): number {
 run("nested", () => assert.deepStrictEqual(o, { n: null, d: 2, x: 1 } as N));`),
   row("AG-18 comparing small cycles far down the stack needs little of it", CYCLES + `const down = (n: number, f: () => boolean): boolean => n === 0 ? f() : !down(n - 1, f);
 console.log(down(4000, () => isDeepStrictEqual(loop(() => 1), loop(() => 1))));`),
+  row("AG-19 a Map's entries are compared in the order of the expected one", `interface T { a: number; u: number }
+const mk = (tag: string): T => ({ a: 1, get u(): number { log.push(tag); return 1; } });
+const m = (...keys: string[]): Map<string, T> => new Map(keys.map((k): [string, T] => [k, mk(k)]));
+run("order", () => assert.deepStrictEqual(m("a", "b", "c"), m("c", "a", "b")));
+run("missing", () => assert.notDeepStrictEqual(m("a", "b"), m("b", "x")));`),
 ];
 
 describeRows("assert deep equality: getter runs (GH #884)", ROWS);
