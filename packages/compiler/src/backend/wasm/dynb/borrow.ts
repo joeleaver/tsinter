@@ -87,10 +87,26 @@ function readable(b: DynBuilder): number {
 }
 
 /** `%w.dyn.borrowTextless(d) → i32`: would converting `d` stop the program
- * by name (to-string.ts), or print what Node does not? */
+ * by name (to-string.ts), or print what Node does not? A list is asked
+ * through its elements, a list met again inside itself holding nothing new
+ * (its conversion renders ""). What a user's own `toString` does is not
+ * asked. */
 function textless(b: DynBuilder): number {
   return b.cached("borrowTextless", [b.dynRef()], [I32], (idx) => {
     const a = new A(new Fn(1));
+    a.if(isKind(b, a, 0, DK.ARR), () => {
+      a.if(a.not(a.call(b.joinEnter(), a.l(0))), () => a.ret(a.i(0)));
+      const vec = a.local(b.arrRef());
+      const i = a.local(I32);
+      const found = a.local(I32);
+      a.put(vec, a.raw((c) => b.arrPayload(c, a.l(0))));
+      a.while(a.andThen(a.not(a.l(found)), a.lt(a.l(i), a.raw((c) => b.arrLen(c, a.l(vec))))), () => {
+        a.put(found, a.call(idx, a.raw((c) => emitArrGetLive(b, c, a.l(vec), a.l(i)))));
+        a.put(i, a.add(a.l(i), a.i(1)));
+      });
+      a.run(b.joinLeave());
+      a.ret(a.l(found));
+    });
     a.if(a.orElse(isErrorProto(b, a, 0), a.orElse(isDataView(b, a, 0), isKind(b, a, 0, DK.JSVAL))), () => a.ret(a.i(1)));
     if (b.bytesDynLive && bytesProtoLive(b)) {
       a.if(a.raw((c) => pushIsByteArray(b, c, 0)), () => a.ret(a.notNull(a.call(bytesLink(b), a.l(0)))));
@@ -159,7 +175,7 @@ class Frame {
   /** dyn local: the value being converted to a number. */
   private readonly value: number;
 
-  constructor(readonly b: DynBuilder, readonly method: BorrowedMethod, private readonly toNumber: number) {
+  constructor(readonly b: DynBuilder, private readonly toNumber: number) {
     this.value = this.a.local(b.dynRef());
   }
 
@@ -204,7 +220,7 @@ class Frame {
   open(): void {
     const { a, b } = this;
     a.if(a.either(isKind(b, a, 0, DK.UNDEF), isKind(b, a, 0, DK.NULL)), () => {
-      b.deps.throwTypeError(a.c, (c) => b.deps.lit(c, `Array.prototype.${this.method} called on null or undefined`));
+      b.pushToObjectFail(a.c);
       this.bail();
     });
     const state = a.local(I32);
@@ -358,7 +374,7 @@ function emitBorrowedJoin(f: Frame): void {
  * the emitter's ToNumber (`dyn → f64`, pending on a throw). */
 export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, toNumber: number): number {
   return b.cached(`borrow:${method}`, [b.dynRef(), b.arrRef(), b.deps.strRef()], [b.dynRef()], (idx) => {
-    const f = new Frame(b, method, toNumber);
+    const f = new Frame(b, toNumber);
     f.open();
     if (method === "slice") emitBorrowedSlice(f);
     else emitBorrowedJoin(f);

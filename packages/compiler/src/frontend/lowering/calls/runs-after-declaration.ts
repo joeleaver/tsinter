@@ -34,14 +34,16 @@ function calls(L: Lowerer, n: ts.Node): boolean {
     ts.isAwaitExpression(n) || ts.isYieldExpression(n) || ts.isForOfStatement(n) || ts.isSpreadElement(n);
 }
 
-/** Is `id` only stored in a property (`module.exports = f`)? */
+/** Is `id` only stored in a property (`module.exports = f`)? Not as a
+ * `toString` or `valueOf`, which run without a call being written. */
 function isStored(id: ts.Identifier): boolean {
   let n: ts.Expression = id;
   for (;;) {
     const p: ts.Node = n.parent;
     if (ts.isParenthesizedExpression(p)) n = p;
     else if (ts.isBinaryExpression(p) && p.right === n && p.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-      if (!ts.isPropertyAccessExpression(strip(p.left))) return false;
+      const to = strip(p.left);
+      if (!ts.isPropertyAccessExpression(to) || to.name.text === "toString" || to.name.text === "valueOf") return false;
       if (ts.isExpressionStatement(p.parent)) return true;
       n = p;
     } else return false;
