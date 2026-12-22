@@ -207,6 +207,23 @@ class Stack<T> { items: T[] = []; pop(): T { return this.items.pop()!; } peek():
   ["callback", async () => { const r = [none[0]!].map((p) => p); log(String(await r[0]!)); const h = [num(1)].map(async (p) => (await p) + 1); log(String(await h[0]!)); }],
 `,
   ),
+  // Constants that read one another: sixty in a chain, each read twice by the
+  // next (a build that asks again for every read never ends), and functions
+  // that call each other, one of which gives an empty value at the end.
+  row(
+    "chained-constants",
+    `const yes = none.length === 0;
+function ping(k: number): Promise<number> { const a = k === 0 ? num(1) : pong(k - 1); const b = yes ? a : a; return b; }
+function pong(k: number): Promise<number> { const a = k === 0 ? none[0]! : ping(k - 1); const b = yes ? a : a; return b; }
+function chain(p0: Promise<number>): Promise<number> {
+${Array.from({ length: 60 }, (_, i) => `  const p${i + 1} = yes ? p${i} : p${i};\n`).join("")}  return p60;
+}
+`,
+    `  ["full", async () => { log(String(await chain(num(1)))); }],
+  ["empty", async () => { log(String(await chain(none[0]!))); }],
+  ["mutual", async () => { for (const k of [0, 1, 2, 3]) { log(String(await ping(k))); log(String(await pong(k))); } }],
+`,
+  ),
   row(
     "optional-call-results",
     `class K { p(): Promise<number> { return num(1); } }

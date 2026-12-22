@@ -37,6 +37,9 @@ export class PromiseFacts {
   private readonly facts = new Map<string, FnFacts>();
   private readonly globalWrites = new Map<string, IrExpr[]>();
   private readonly calls = new Map<string, CallSite[]>();
+  /** `<function> <constant>`: whether it holds a promise, as far as
+   * `mayReturnNone` and `mayBePassedNone` stand (solve). */
+  private readonly constantAnswers = new Map<string, boolean>();
   private readonly methods = new Map<string, readonly string[]>();
   /** Functions called in a way this scan does not see the arguments of. */
   private readonly escaped = new Set<string>();
@@ -81,12 +84,27 @@ export class PromiseFacts {
         return this.holdsPromise(e.then, inFn) && this.holdsPromise(e.else_, inFn);
       case "varRef": {
         if (this.isParam(inFn, e.localId)) return !this.mayBePassedNone.has(`${inFn} ${e.localId}`);
-        const value = this.constantValue(e.localId, inFn);
-        return value !== null && this.holdsPromise(value, inFn);
+        return this.constantHoldsPromise(e.localId, inFn);
       }
       default:
         return false;
     }
+  }
+
+  /** A constant's answer, worked out once: a constant may be read many times
+   * by the next (`const b = c ? a : a`). While its value is being followed
+   * the answer is no, so constants that only lead back to themselves hold
+   * nothing. That no is final for each of them, wherever the walk entered:
+   * an expression holds a promise only if every value it may take does. */
+  private constantHoldsPromise(id: string, inFn: string): boolean {
+    const key = `${inFn} ${id}`;
+    const known = this.constantAnswers.get(key);
+    if (known !== undefined) return known;
+    this.constantAnswers.set(key, false);
+    const value = this.constantValue(id, inFn);
+    const holds = value !== null && this.holdsPromise(value, inFn);
+    this.constantAnswers.set(key, holds);
+    return holds;
   }
 
   /** The functions a virtual call of `method` may reach, in any class. */
@@ -191,7 +209,9 @@ export class PromiseFacts {
   }
 
   /** Starts from "always a promise" and takes back what a `return` or a call
-   * contradicts, until nothing changes. */
+   * contradicts, until nothing changes. A constant's answer rests on what is
+   * still assumed, so each round works them out afresh; those kept are the
+   * last round's, in which nothing was taken back. */
   private solve(): void {
     const functions: { name: string; returns: (IrExpr | null)[] }[] = [];
     const params: { name: string; id: string; index: number }[] = [];
@@ -207,6 +227,7 @@ export class PromiseFacts {
     }
     for (let changed = true; changed; ) {
       changed = false;
+      this.constantAnswers.clear();
       for (const { name, returns } of functions) {
         if (this.mayReturnNone.has(name) || returns.every((v) => v !== null && this.holdsPromise(v, name))) continue;
         this.mayReturnNone.add(name);
