@@ -3,14 +3,16 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
-import { unitEffects } from "../unit-values.js";
+import { droppedUnit } from "../thenables/void-results.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
+import { evaluatedOnce } from "../fn-box-facts.js";
 import { THIS_BINDING, lexThisEntry, newFnCtx } from "../fn-ctx.js";
 import { isIteratorLambda, markIteratorMethodCtx } from "../lower-iterables.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { isStreamUndefCallExpr } from "../server/http-req.js";
+import { voidModeOn } from "../thenables/void-kept.js";
 import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
@@ -247,13 +249,31 @@ import { ownResult } from "../island-views/forwarded.js";
         loc,
       };
     }
-    const lam = lowerLambdaInner(L, node, opts);
+    const lam = freshLiteral(L, node, lowerLambdaInner(L, node, opts));
     // S125 A4 extension: a capture-free function literal, remembered so a
     // const binding holding it can cross into dynamic code as the closure
     // itself (its dynamic-arm parameters and result included).
     if (lam.kind === "closure" && lam.captures.length === 0 && (ts.isArrowFunction(node) || ts.isFunctionExpression(node))) L.lambdaClosures.set(node, lam);
     return lam;
   }
+
+/** `lam`, the closure of the literal `node`, which in void mode is a
+ * function of its own at each evaluation (IrExpr closure's `fresh`): there
+ * a void call hands out functions, and `g() === g()` asks whether two of
+ * them are one (SEMANTICS.md S083). */
+function freshLiteral(L: Lowerer, node: ts.Node, lam: IrExpr): IrExpr {
+  if (!voidModeOn(L) || lam.kind !== "closure" || lam.captures.length > 0 || evaluatedOnce(node)) return lam;
+  return { ...lam, fresh: true };
+}
+
+/** The closure `lam` of a function literal, read again through `bound`, the
+ * binding that holds it: the same node, so that whatever knows the literal
+ * by its closure knows this one. A `fresh` literal's is the function
+ * `bound` holds now (IrExpr closure's `heldIn`), not another evaluation. */
+export function literalAgain(lam: IrExpr & { kind: "closure" }, bound: IrExpr): IrExpr {
+  if (lam.fresh !== true) return { ...lam, loc: bound.loc };
+  return { kind: "closure", fnName: lam.fnName, captures: [], heldIn: bound, type: lam.type, loc: bound.loc };
+}
 
 /** Does this arrow read `this` — its own body or a nested arrow's (nested
  * functions, methods and classes have their own)? */
@@ -385,7 +405,7 @@ function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpres
             // RESOLVED with p, so it adopts p (Lowerer.adoptPromise) —
             // dropping the value would settle before p does.
             if (isAsync && value.type.kind === "promise") value = L.adoptPromise(value);
-            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : isUnitType(value.type) ? unitEffects(value, locOf(node.body!)) : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
+            body = delegated !== null ? [{ kind: "return", value: delegated, loc: locOf(node.body!) }] : isUnitType(value.type) ? droppedUnit(L, value, locOf(node.body!)) : [{ kind: "exprStmt", expr: value, gives: true, loc: locOf(node.body!) }];
           }
         } else {
           let value = ownResult(L, bodyExpr, L.lowerExpr(bodyExpr), bodyReturn);

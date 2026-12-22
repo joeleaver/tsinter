@@ -4,34 +4,47 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, isUnitType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import { keptApart } from "../thenables/void-narrow.js";
+
+/** The temp of one lowering; `kept`: its read, where that is a void call's
+ * value (thenables/void-narrow.ts keptApart). */
+type Captured = { id: string; type: IrType; kept?: IrExpr };
 
 /** Nodes whose lowered value something besides its own consumer reads, each
- * with what keeps it: given the value, it answers an expression of the same
- * type that also stores it. A member/element assignment in VALUE position
+ * with what keeps it: given the node's lowering and the type its place
+ * wants, it answers what the place gets, an expression that also stores the
+ * value. A member/element assignment in VALUE position
  * (lowerMemberAssignValue) and a stream option in a `const`'s literal
  * (stream/option-capture.ts) register one while the node's statement
  * lowers; every lowering of the node goes through it. */
-export const capturedValues = new Map<ts.Node, (L: Lowerer, value: IrExpr) => IrExpr>();
+export const capturedValues = new Map<ts.Node, (L: Lowerer, lower: () => IrExpr, to?: IrType) => IrExpr>();
 
 /** The capture hook (lowerExpr / lowerExprExpecting): lower the node
  * through `lower` with the capture lifted (no nested capture), and hand
  * back what the capture makes of it. Undefined when the node is not
  * captured. */
-export function captureValue(L: Lowerer, node: ts.Expression, lower: () => IrExpr): IrExpr | undefined {
+export function captureValue(L: Lowerer, node: ts.Expression, lower: () => IrExpr, to?: IrType): IrExpr | undefined {
   const keep = capturedValues.get(node);
   if (keep === undefined) return undefined;
   capturedValues.delete(node);
   try {
-    return keep(L, lower());
+    return keep(L, lower, to);
   } finally {
     capturedValues.set(node, keep);
   }
 }
 
-/** lowerMemberAssignValue's capture: `t = v; t`, the temp recorded in
- * `caps`. The caller accepts the result only when exactly one of the
- * recorded temps reached the output. */
-const intoTemp = (caps: { id: string; type: IrType }[]) => (L: Lowerer, v: IrExpr): IrExpr => {
+/** lowerMemberAssignValue's capture of its right-hand side `node`: `t = v;
+ * t`, the temp recorded in `caps`. The caller accepts the result only when
+ * exactly one of the recorded temps reached the output. */
+const intoTemp = (node: ts.Expression, caps: Captured[]) => (L: Lowerer, lower: () => IrExpr, to?: IrType): IrExpr => {
+  // (What a void call gave, beside what the place holds of it.)
+  const apart = to === undefined ? null : keptApart(L, node, to);
+  if (apart !== null && apart.decl !== null && apart.kept !== null) {
+    caps.push({ id: (apart.kept as IrExpr & { kind: "varRef" }).localId, type: apart.kept.type, kept: apart.kept });
+    return { kind: "seqExpr", stmts: [apart.decl], result: apart.stored, type: apart.stored.type, loc: apart.stored.loc };
+  }
+  const v = apart?.stored ?? lower();
   // A bare unit value has no standalone slot (GH #107): no temp, and the
   // caller sees no capture for this lowering.
   if (isUnitType(v.type) || v.type.kind === "void") return v;
@@ -78,8 +91,8 @@ function countVarDecls(node: unknown, ids: ReadonlySet<string>): { n: number; la
  * the caller's fence names it then. */
 export function lowerMemberAssignValue(L: Lowerer, expr: ts.BinaryExpression): IrExpr | null {
   const loc = locOf(expr);
-  const caps: { id: string; type: IrType }[] = [];
-  capturedValues.set(expr.right, intoTemp(caps));
+  const caps: Captured[] = [];
+  capturedValues.set(expr.right, intoTemp(expr.right, caps));
   let stmt: IrStmt;
   try {
     stmt = L.lowerExprStatement(expr);
@@ -95,7 +108,7 @@ export function lowerMemberAssignValue(L: Lowerer, expr: ts.BinaryExpression): I
   return {
     kind: "seqExpr",
     stmts: [stmt],
-    result: { kind: "varRef", localId: last, type: local.type, loc },
+    result: local.kept ?? { kind: "varRef", localId: last, type: local.type, loc },
     type: local.type,
     loc,
   };
