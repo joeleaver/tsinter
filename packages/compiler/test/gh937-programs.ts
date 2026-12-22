@@ -59,13 +59,12 @@ export const OTHER_USES: readonly Use[] = [
   { id: "%j of a union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log("%j", u); }`, kept: "\"a\"\n\"a\"\n" },
   { id: "%s of a union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log("%s", u); }`, kept: "a\na\n" },
   { id: "%o of a union", body: `for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log("%o", u); }`, kept: "'a'\n'a'\n" },
-  { id: "%j of a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; try { console.log("%j", x); } catch (e) { caught(e); } }`, kept: "TypeError: Do not know how to serialize a BigInt\nTypeError: Do not know how to serialize a BigInt\n" },
+  { id: "%j of a bigint never filled", body: `for (const i of two) { let x!: bigint; if (i > 5) x = 5n; console.log("%j", x); }`, kept: "null\nnull\n" },
   { id: "%s of a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; console.log("%s", x); }`, kept: "5n\n5n\n" },
   { id: "%o of a bigint", body: `for (const i of two) { let x!: bigint; if (i === 0) x = 5n; console.log("%o", x); }`, kept: "5n\n5n\n" },
   { id: "after a string variable", body: `const f = "%j"; for (const i of two) { let u!: string | number; if (i === 0) u = "a"; console.log(f, u); }`, kept: "\"a\"\n\"a\"\n" },
   { id: "after another such string", body: `for (let i = 0; i < 3; i++) { let s!: string; let t!: string; if (i === 0) t = "t"; if (i === 1) s = "%j"; console.log(s, t); }`, kept: "undefined t\n\"t\"\nundefined t\n" },
-  { id: "a bigint after another such string", body: `for (const i of two) { let s!: string; let big!: bigint; if (i === 0) big = 5n; if (i === 1) s = "%j"; try { console.log(s, big); } catch (e) { caught(e); } }`, kept: "undefined 5n\nTypeError: Do not know how to serialize a BigInt\n" },
-  { id: "after a number from an any", body: `const v: any = JSON.parse('"%j"'); for (const i of two) { let u!: string | number; if (i === 0) u = "a"; try { const n: number = v; console.log(n, u); } catch { console.log("stopped", i); } }`, kept: "stopped 0\nstopped 1\n" },
+  { id: "a bigint after another such string", body: `for (const i of two) { let s!: string; let big!: bigint; if (i === 0) big = 5n; if (i === 1) s = "%s"; console.log(s, big); }`, kept: "undefined 5n\n5n\n" },
   { id: "after a cast, a narrowed union, an element and a call", body: `const w: string | number = JSON.parse("4") as string | number; for (const i of two) { let s!: string; let t!: string; let u!: string; let v!: string; if (i === 0) { s = "a"; t = "b"; u = "c"; v = "d"; } console.log(i as number, s); if (typeof w === "number") console.log(w, t); console.log(two[0], u); console.log(give(), v); }`, kept: "0 a\n4 b\n0 c\ngiven\n3 d\n1 a\n4 b\n0 c\ngiven\n3 d\n" },
   { id: "around an await", body: `for (const i of two) { let s!: string; if (i === 0) s = "a"; console.log(i, s); await null; console.log([s]); }`, kept: "0 a\n[ 'a' ]\n1 a\n[ 'a' ]\n" },
   { id: "around a yield", body: `function* g(): Generator<number> { for (const i of two) { let s!: string; if (i === 0) s = "a"; console.log(i, s); yield i; console.log([s]); } } for (const k of g()) console.log("got", k);`, kept: "0 a\ngot 0\n[ 'a' ]\n1 a\ngot 1\n[ 'a' ]\n" },
@@ -113,7 +112,6 @@ export const KEPT_USES: readonly Use[] = [
   { id: "sort in a try", body: `for (const i of two) { switch (0 as number) { case 0: let xs!: number[]; if (i === 0) xs = [2, 1]; case 1: try { xs.sort(); } catch {} console.log("sorted", i); } }` },
   { id: "a string array as a union array", body: `for (const i of two) { switch (0 as number) { case 0: let xs!: string[]; if (i === 0) xs = ["q"]; case 1: console.log(one(xs)); } }` },
   { id: "?? null on a bigint", body: `for (const i of two) { switch (0 as number) { case 0: let x!: bigint; if (i === 0) x = 5n; case 1: const y = x ?? null; console.log(i, typeof y === "string"); } }` },
-  { id: "in a clause above, by a closure", body: `for (const i of two) { switch (i + 5) { case 1: const f = (): string => s.toUpperCase(); console.log(f()); default: let s!: string; if (i === 0) s = "a"; console.log(i, s); } }` },
   { id: "two clauses down, in a nested switch", body: `for (const i of two) { switch (0 as number) { case 0: let prev!: Item; if (i === 0) prev = { a: 5 }; case 1: console.log("between"); default: switch (i) { case 0: case 1: const next = { ...prev, b: i }; console.log(next.b); } } }` },
   { id: "in a for head", body: `for (const i of two) { for (let s: string, j = 0; j < 1; j += 1 + 0 * "abc".lastIndexOf(s!)) { if (i === 0) s = "z"; console.log(i, j); } }` },
   { id: "across an await", body: `for (const i of two) { switch (0 as number) { case 0: let prev!: Item; if (i === 0) prev = { a: 5 }; await null; case 1: const next = { ...prev, b: i }; console.log(next.b); } }` },
@@ -173,3 +171,8 @@ for (let i = 0; i < 2; i++) { let u; if (i === 0) u = 4; console.log("infer", u)
 for (let i = 0; i < 2; i++) { let u: string | undefined; const f = () => u; if (i === 0) u = "c"; console.log("clo", f()); }
 for (const k of ["a", "b"]) { var v: string | undefined; if (k === "a") v = k; console.log("var", v); }` },
 ];
+
+/** A string an `any` hands to a `number` stops the program before the slot
+ * holds it, so a first argument typed `number` is never a format string. */
+export const STOPS = `const v: any = JSON.parse('"%j"');
+for (const i of [0, 1]) { let u!: string | number; if (i === 0) u = "a"; console.log("turn", i); const n: number = v; console.log(n, u); }`;

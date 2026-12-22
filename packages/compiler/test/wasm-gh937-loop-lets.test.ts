@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm } from "./wasm-host.js";
-import { DECLARATIONS, KEPT_USES, OTHER_USES, SAFE_USES, SLOT_USES, WHOLE_PROGRAMS, type Use } from "./gh937-programs.js";
+import { DECLARATIONS, KEPT_USES, OTHER_USES, SAFE_USES, SLOT_USES, STOPS, WHOLE_PROGRAMS, type Use } from "./gh937-programs.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-gh937-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -20,22 +20,28 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 const LANES = ["wasm", "wasm-native"] as const;
 const LIMIT = 600_000;
 
-/** `src`'s standard output in Node and on the lane; both exit 0. */
-async function outputs(name: string, src: string, backend: (typeof LANES)[number]): Promise<{ node: string; lane: string }> {
+/** `src` written to a folder of its own and built for the lane. */
+async function build(name: string, src: string, backend: (typeof LANES)[number]): Promise<{ entry: string; program: string }> {
   const dir = join(scratch, `${name}-${backend}`);
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.ts");
   writeFileSync(entry, src + "\n");
-  const node = spawnSync(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry], { encoding: "utf8" });
-  expect(node.status, node.stderr).toBe(0);
   const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
   if (!res.ok) throw new Error(`${name} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+  return { entry, program: res.binaryPath! };
+}
+
+/** `src`'s standard output in Node and on the lane; both exit 0. */
+async function outputs(name: string, src: string, backend: (typeof LANES)[number]): Promise<{ node: string; lane: string }> {
+  const { entry, program } = await build(name, src, backend);
+  const node = spawnSync(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry], { encoding: "utf8" });
+  expect(node.status, node.stderr).toBe(0);
   if (backend === "wasm") {
-    const r = await runWasm(res.binaryPath!);
+    const r = await runWasm(program);
     expect(r.exitCode, String(r.stderr)).toBe(0);
     return { node: node.stdout, lane: String(r.stdout) };
   }
-  const r = spawnSync(res.binaryPath!, [], { encoding: "utf8" });
+  const r = spawnSync(program, [], { encoding: "utf8" });
   expect(r.status, r.stderr).toBe(0);
   return { node: node.stdout, lane: r.stdout };
 }
@@ -81,5 +87,17 @@ describe.for(LANES)("GH #937 (%s lane)", (backend) => {
       expect(lane).toBe(p.kept);
       expect(node, "as Node now: drop `kept`").not.toBe(p.kept);
     }
+  }, LIMIT);
+
+  test("a string stops where a number is wanted, before console.log", async () => {
+    const { program } = await build("stops", STOPS, backend);
+    if (backend === "wasm") {
+      await expect(runWasm(program)).rejects.toThrow("unreachable");
+      return;
+    }
+    const r = spawnSync(program, [], { encoding: "utf8" });
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("turn 0\n");
+    expect(r.stderr).toContain("expected number, got string");
   }, LIMIT);
 });
