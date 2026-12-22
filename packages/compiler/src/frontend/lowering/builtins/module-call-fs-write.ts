@@ -20,6 +20,8 @@ import {
   checkedStrParam,
   deferArgChecks,
 } from "./args.js";
+import { CallGuards, argProven, sameWriteFlags, utf8Proven } from "./option-guards.js";
+import { literalArgOf } from "../exprs/literal-arg.js";
 
 // fs.promises.writeFile(p, data, options): writeFileSync's options
 // matrix behind a settled promise — a literal { mode?: <number>,
@@ -34,14 +36,17 @@ export function lowerFspWriteFile(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     const t = L.typeOf(optsNode);
     if (t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8") &&
         L.mapTypeOf(L.typeOf(expr.arguments[1]!))?.kind === "string") {
-      const path = checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, true);
-      const data = checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true);
+      const g = new CallGuards(L, !utf8Proven(L, optsNode, true));
+      const path = g.hold(checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, true));
+      const data = g.hold(checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true));
+      g.utf8(optsNode, "an fs.promises.writeFile encoding", true);
       const type: IrType = { kind: "promise", inner: VOID };
-      return deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fsp.writeFile", args, type, loc }));
+      return g.wrap(deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fsp.writeFile", args, type, loc })));
     }
   }
   let modeNode: ts.Expression | null = null;
   let exclusive = false;
+  let active = false;
   let ok = ts.isObjectLiteralExpression(optsNode) && L.mapTypeOf(L.typeOf(expr.arguments[1]!))?.kind === "string";
   if (ok) {
     for (const p of (optsNode as ts.ObjectLiteralExpression).properties) {
@@ -51,9 +56,11 @@ export function lowerFspWriteFile(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       if (m.name === "mode") modeNode = m.value;
       else if (m.name === "encoding") {
         if (!t.isStringLiteralType() || (t.value !== "utf8" && t.value !== "utf-8")) { ok = false; break; }
+        active ||= !utf8Proven(L, m.value, true);
       } else if (m.name === "flag") {
         if (!t.isStringLiteralType() || (t.value !== "w" && t.value !== "wx")) { ok = false; break; }
         exclusive = t.value === "wx";
+        active ||= !argProven(L, m.value, sameWriteFlags(t.value));
       } else { ok = false; break; }
     }
   }
@@ -64,14 +71,36 @@ export function lowerFspWriteFile(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       'the supported options are a literal { mode: <number>, flag: "w" | "wx", encoding: "utf8" } over string data',
     );
   }
-  const path = checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, true);
-  const data = checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true);
+  const g = new CallGuards(L, active);
+  const path = g.hold(checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, true));
+  const data = g.hold(checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true));
+  const lowered = lowerOptionMembers(L, g, optsNode as ts.ObjectLiteralExpression, "an fs.promises.writeFile");
   const type: IrType = { kind: "promise", inner: VOID };
   if (!exclusive && modeNode === null) {
-    return deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fsp.writeFile", args, type, loc }));
+    return g.wrap(deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fsp.writeFile", args, type, loc })));
   }
-  const mode: IrExpr = modeNode === null ? { kind: "numLit", value: 0o666, type: F64, loc } : L.lowerExprExpecting(modeNode, F64);
-  return deferArgChecks(L, [path, data, mode], loc, ([p, d, m]) => fspCheckedFileMode(L, m!, loc, "mode", (cm) => ({ kind: "libCall", fn: exclusive ? "fsp.writeFileExclMode" : "fsp.writeFileMode", args: [p!, d!, cm], type, loc })));
+  const mode: IrExpr = lowered ?? { kind: "numLit", value: 0o666, type: F64, loc };
+  return g.wrap(deferArgChecks(L, [path, data, mode], loc, ([p, d, m]) => fspCheckedFileMode(L, m!, loc, "mode", (cm) => ({ kind: "libCall", fn: exclusive ? "fsp.writeFileExclMode" : "fsp.writeFileMode", args: [p!, d!, cm], type, loc }))));
+}
+
+/** The members of a write's options literal, already checked, lowered in
+ * property order: `mode` (its value, answered), and the guarded
+ * `encoding` and `flag` (each a value the site lowers as its literal: a
+ * UTF-8 name, a flag of the same disposition, or no value at all where
+ * the default is that literal). Other members are dropped
+ * pure values (fenceOrDropOptionKey). */
+function lowerOptionMembers(L: Lowerer, g: CallGuards, obj: ts.ObjectLiteralExpression, what: string): IrExpr | null {
+  let mode: IrExpr | null = null;
+  for (const p of obj.properties) {
+    const m = optionMember(p)!;
+    if (m.name === "mode") mode = g.hold(L.lowerExprExpecting(m.value, F64));
+    else if (m.name === "encoding") g.utf8(m.value, `${what} encoding`, true);
+    else if (m.name === "flag") {
+      const flag = String(literalArgOf(L, m.value).value);
+      g.guard(m.value, sameWriteFlags(flag), `${what} flag`, flag === "w");
+    }
+  }
+  return mode;
 }
 
 // writeFileSync(path, data) with bytes-typed data (one of the Buffer forms
@@ -122,30 +151,34 @@ export function lowerFsWriteFileSyncOptions(
       t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8") &&
       L.mapTypeOf(L.typeOf(expr.arguments[1]!))?.kind === "string"
     ) {
-      const path = checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true);
-      const data = checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true);
-      return deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileSync", args, type: VOID, loc }));
+      const g = new CallGuards(L, !utf8Proven(L, optsNode, true));
+      const path = g.hold(checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true));
+      const data = g.hold(checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true));
+      g.utf8(optsNode, `a ${bi.member} encoding`, true);
+      return g.wrap(deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileSync", args, type: VOID, loc })));
     }
   }
-  let modeNode: ts.Expression | null = null;
   // flag: "w" is the default disposition (truncate-or-create); "wx"
   // adds open(2)'s O_EXCL (EEXIST when the path exists, Node's own
   // error). Other flags keep the fence ('a' IS appendFileSync).
   let exclusive = false;
+  let active = false;
   let ok = ts.isObjectLiteralExpression(optsNode);
   if (ok) {
     for (const p of (optsNode as ts.ObjectLiteralExpression).properties) {
       const m = optionMember(p);
       if (!m) { ok = false; break; }
       if (m.name === "mode") {
-        modeNode = m.value;
+        // any number: lowered in property order (lowerOptionMembers)
       } else if (m.name === "encoding") {
         const t = L.typeOf(m.value);
         if (!t.isStringLiteralType() || (t.value !== "utf8" && t.value !== "utf-8")) { ok = false; break; }
+        active ||= !utf8Proven(L, m.value, true);
       } else if (m.name === "flag") {
         const t = L.typeOf(m.value);
         if (t.isStringLiteralType() && (t.value === "w" || t.value === "wx")) {
           exclusive = t.value === "wx";
+          active ||= !argProven(L, m.value, sameWriteFlags(t.value));
           continue;
         }
         // Documented, behavior-changing (open(2)'s disposition — 'a'
@@ -172,16 +205,18 @@ export function lowerFsWriteFileSyncOptions(
       'the supported options are { mode: <number>, encoding: "utf8" } over string data',
     );
   }
-  const path = checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true);
-  const data = checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true);
+  const g = new CallGuards(L, active);
+  const path = g.hold(checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true));
+  const data = g.hold(checkedStrParam(L, expr.arguments[1]!, "data", FS_DATA_TEXT, true));
+  const lowered = lowerOptionMembers(L, g, optsNode as ts.ObjectLiteralExpression, `a ${bi.member}`);
   if (exclusive) {
-    const exclMode: IrExpr = modeNode === null ? { kind: "numLit", value: 0o666, type: F64, loc } : checkedFileMode(L, L.lowerExprExpecting(modeNode, F64), loc);
-    return deferArgChecks(L, [path, data, exclMode], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileExclModeSync", args, type: VOID, loc }));
+    const exclMode: IrExpr = lowered === null ? { kind: "numLit", value: 0o666, type: F64, loc } : checkedFileMode(L, lowered, loc);
+    return g.wrap(deferArgChecks(L, [path, data, exclMode], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileExclModeSync", args, type: VOID, loc })));
   }
-  if (modeNode === null) {
+  if (lowered === null) {
     // encoding-only options change nothing: the plain write.
-    return deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileSync", args, type: VOID, loc }));
+    return g.wrap(deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileSync", args, type: VOID, loc })));
   }
-  const mode = checkedFileMode(L, L.lowerExprExpecting(modeNode, F64), loc);
-  return deferArgChecks(L, [path, data, mode], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileModeSync", args, type: VOID, loc }));
+  const mode = checkedFileMode(L, lowered, loc);
+  return g.wrap(deferArgChecks(L, [path, data, mode], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileModeSync", args, type: VOID, loc })));
 }
