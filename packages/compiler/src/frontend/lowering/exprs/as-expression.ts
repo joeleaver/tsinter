@@ -353,7 +353,7 @@ export function jsonDocCopyDrops(L: Lowerer, value: ts.Expression, target: IrTyp
  * jsval casts to targets only this arm knows. */
 function lowerDynCastTo(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertion, inner: IrExpr, target: IrType): IrExpr {
     {
-    if (target.kind === "void" || !L.jsonSafe(target)) {
+    if (target.kind === "void" || !L.checkable(target)) {
       // Bare undefined-armed targets pass when every OTHER arm is
       // JSON-safe: the checked-dynamic tree holds a first-class undefined value now
       // (index-signature overflow reads produce it for missing keys), and

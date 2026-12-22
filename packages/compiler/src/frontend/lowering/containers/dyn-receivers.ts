@@ -109,7 +109,7 @@ import { hofCallbackArg } from "./hof.js";
       const pred = sigs.length === 1 ? L.checker.getTypePredicateOfSignature(sigs[0]!) : undefined;
       if (pred?.type) elemT = L.mapTypeOf(pred.type);
     }
-    if (!elemT || !L.jsonSafe(elemT)) {
+    if (!elemT || !L.checkable(elemT)) {
       // No JSON-representable destination (`const failed = checks.filter(
       // fn)` in untyped JS — test/common's runCallChecks): the result
       // STAYS in the checked-dynamic tree — the runtime prototype dispatch (scr_dyn_invoke)

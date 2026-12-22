@@ -3,7 +3,7 @@
  * value, or throw the path-annotated TypeError.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
+import { type IrType, type SrcLoc, isUnitType, isVoidValueShape, typeKey } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_SIG, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedExit } from "../../dyn-typed.js";
 import { emitCheckedOrder } from "./check-order.js";
@@ -99,6 +99,28 @@ export const dynCheckPart = {
         const shape = this.recordShapes.get(t.shapeId);
         const info = this.recordInfo(t.shapeId, loc, false);
         if (shape === undefined || info === null) return false;
+        if (isVoidValueShape(shape)) {
+          // Any value a `void` or `undefined` slot is told it holds, kept as
+          // it is: what thenables/void-kept.ts asKept makes of a dynamic
+          // value (its %given is asked of it when a promise adopts it).
+          if (info.tuple) return false;
+          const [given, kind, value] = ["%given", "%kind", "%value"].map((name) => info.fieldIndex.get(name));
+          if (given === undefined || kind === undefined || value === undefined) return false;
+          const r = this.wlocal(w, val);
+          c.structNewDefault(info.struct);
+          c.localSet(r);
+          c.localGet(r);
+          c.globalGet(this.unions.undefGlobal());
+          c.structSet(info.struct, given);
+          c.localGet(r);
+          this.pushStrLitInto(c, "asks");
+          c.structSet(info.struct, kind);
+          c.localGet(r);
+          c.localGet(0);
+          c.structSet(info.struct, value);
+          c.localGet(r);
+          return true;
+        }
         if (info.tuple) {
           const fields = this.tupleFieldOrder(shape);
           kindGuard(DK.ARR);

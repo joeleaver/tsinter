@@ -38,7 +38,7 @@ export function eraseVoidResults(L: Lowerer, roots: readonly unknown[]): void {
     // (A container crossing into dynamic code: the value is read there.)
     if (rec["kind"] === "dynFrom" || rec["kind"] === "jsMarshal") {
       const crossing = (rec["value"] as { type?: IrType } | undefined)?.type;
-      if (crossing !== undefined && holdsValue(L, crossing, new Set())) noteValueRead(L);
+      if (crossing !== undefined && holdsValue(L, crossing)) noteValueRead(L);
     }
     for (const key of Object.keys(rec)) {
       if (key === "loc") continue;
@@ -52,7 +52,7 @@ export function eraseVoidResults(L: Lowerer, roots: readonly unknown[]): void {
 
 /** Whether a value of type `t` can hold a kept value (voidValue, erased or
  * not) that a crossing into dynamic code reads. */
-function holdsValue(L: Lowerer, t: IrType, seen: Set<string>): boolean {
+export function holdsValue(L: Lowerer, t: IrType, seen: Set<string> = new Set()): boolean {
   const key = typeKey(t);
   if (seen.has(key)) return false;
   seen.add(key);
@@ -61,6 +61,8 @@ function holdsValue(L: Lowerer, t: IrType, seen: Set<string>): boolean {
     : t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? [])
     : t.kind === "record" ? [...(L.shapes.get(t.shapeId)?.fields.map((f) => f.type) ?? []), ...(L.shapes.get(t.shapeId)?.indexValue ? [L.shapes.get(t.shapeId)!.indexValue!] : [])]
     : t.kind === "promise" ? [t.inner]
+    : t.kind === "map" ? [t.key, t.value]
+    : t.kind === "set" ? [t.elem]
     : t.kind === "func" ? [t.ret]
     : [];
   return parts.some((p) => holdsValue(L, p, seen));

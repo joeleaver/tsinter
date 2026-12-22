@@ -351,7 +351,7 @@ export const lwCoercePart = {
         expected.kind === "union" &&
         (this.unions
           .get(expected.unionId)
-          ?.arms.every((a) => a.kind === "undefinedT" || this.jsonSafe(a)) ??
+          ?.arms.every((a) => a.kind === "undefinedT" || this.checkable(a)) ??
           false);
       // (The one-world lanes: every typed-array kind, by reference.)
       const bytesOk = expected.kind === "bytes" && (expected.elem === "u8" || this.sharedDynamic);
@@ -369,7 +369,7 @@ export const lwCoercePart = {
       // which stay the dynamic values they are.
       const dynLeafOk = (expected.kind === "record" || expected.kind === "array" || expected.kind === "union") &&
         canDynCheckTo(expected, (id) => this.shapes.get(id), (id) => this.unions.get(id), this.sharedDynamic);
-      if (this.jsonSafe(expected) || undefArmedOk || bytesOk || errorOk || funcOk || dynLeafOk) {
+      if (this.checkable(expected) || undefArmedOk || bytesOk || errorOk || funcOk || dynLeafOk) {
         return { kind: "dynCheck", value: expr, type: expected, loc: expr.loc };
       }
       // A class slot takes the instance a view holds (class-views.ts).

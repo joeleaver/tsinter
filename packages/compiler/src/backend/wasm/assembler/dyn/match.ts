@@ -2,7 +2,7 @@
  * does a dyn value fit a type, building nothing.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
+import { type IrType, isVoidValueShape, type SrcLoc } from "../../../../ir/nodes.js";
 import { DK, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedIs } from "../../dyn-typed.js";
 import { I32 } from "../../module.js";
@@ -49,6 +49,12 @@ export const dynMatchPart = {
       case "record": {
         const shape = this.recordShapes.get(t.shapeId);
         if (shape === undefined) return false;
+        if (isVoidValueShape(shape)) {
+          // What a `() => void` function gave: any value but undefined.
+          this.emitKindIs(c, DK.UNDEF);
+          c.i32Eqz();
+          return true;
+        }
         const fields = this.tupleOrCanonical(shape);
         if (shape.tuple) {
           // Arity is part of a tuple's type: width tolerance is an

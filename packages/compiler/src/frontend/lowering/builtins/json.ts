@@ -2,6 +2,7 @@
 import { accessorJsonValue } from "./accessor-json.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { holdsValue } from "../thenables/void-erase.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
 import { bindOnce } from "../exprs/operands.js";
@@ -130,14 +131,14 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
           loc,
         };
       }
+      // What a `() => void` function gave is dynamic: a container of one
+      // stringifies as the dynamic value it is.
+      if (L.typeCtx.voidMode === true && holdsValue(L, value.type) && L.dynConvertible(value.type)) value = L.coerceToExpected(value, DYN);
       // A root union with an undefined arm (`number | undefined`): Node's
       // stringify of undefined is the undefined VALUE, which a string slot
       // holds on the WasmGC lanes (S119); every other arm stringifies as
       // the union without it does (unit N4 of
       // docs/design/narrowing-after-calls.md).
-      // What a `() => void` function gave is dynamic: a container of one
-      // stringifies as the dynamic value it is.
-      if (L.typeCtx.voidMode === true && value.type.kind !== "dyn" && !L.jsonSafe(value.type) && L.dynConvertible(value.type)) value = L.coerceToExpected(value, DYN);
       if (!L.jsonSafe(value.type)) {
         const viaUndef = stringifyUndefinedArmed(L, value, indent, loc);
         if (viaUndef !== null) return viaUndef;

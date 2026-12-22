@@ -53,7 +53,7 @@ import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
  * callback flowing into setTimeout's `() => void` slot adapts through
  * the per-target shim). */
 function dynCheckable(L: Lowerer, want: IrType): boolean {
-  if (L.jsonSafe(want)) return true;
+  if (L.checkable(want)) return true;
   if (want.kind === "bytes" && want.elem === "u8") return true;
   if (want.kind === "object" && want.className === "%Error") return true;
   if (want.kind === "func") {
@@ -61,7 +61,7 @@ function dynCheckable(L: Lowerer, want: IrType): boolean {
   }
   if (want.kind === "union") {
     const def = L.unions.get(want.unionId);
-    return !!def && def.arms.every((a) => a.kind === "undefinedT" || L.jsonSafe(a));
+    return !!def && def.arms.every((a) => a.kind === "undefinedT" || L.checkable(a));
   }
   return false;
 }

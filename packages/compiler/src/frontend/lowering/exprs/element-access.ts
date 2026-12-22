@@ -14,7 +14,7 @@ import {
   JSVAL,
   STRING,
   UNDEFINED_T,
-  isJsonSafeType,
+  isCheckableType,
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
@@ -447,7 +447,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
     // can validate, and fences by name when it is not — an arrayGet over a
     // dyn receiver is never emitted (the validator ICE).
     if (arr.type.kind === "dyn") {
-      if (isJsonSafeType(receiverIr, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
+      if (isCheckableType(receiverIr, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
         arr = { kind: "dynCheck", value: arr, type: receiverIr, loc: locOf(expr) };
       } else if (L.sharedDynamic && receiverIr.kind === "array" && (viewableClass(L, receiverIr.elem) !== null ||
           (receiverIr.elem.kind === "union" && (L.unions.get(receiverIr.elem.unionId)?.arms ?? []).some((a) => viewableClass(L, a) !== null)))) {

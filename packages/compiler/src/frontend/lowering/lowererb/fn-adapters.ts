@@ -126,7 +126,7 @@ export const lwFnAdaptersPart = {
       // takes dynCheck's per-target shim (coerceToExpected's funcOk rule
       // — the production/development function-choice ternary shape).
       return (
-        this.jsonSafe(dst) ||
+        this.checkable(dst) ||
         (dst.kind === "func" && canAdaptDynFuncTo(dst, (id) => this.shapes.get(id), (id) => this.unions.get(id), this.sharedDynamic))
       );
     }

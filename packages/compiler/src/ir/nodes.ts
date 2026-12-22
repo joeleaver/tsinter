@@ -40,7 +40,7 @@ export type * from "./nodes/lib-fn.js";
 export * from "./nodes/expr.js";
 // IrJsOp, jsOpResultKind, canCrossIslandBoundary, canMarshal*IntoIsland, canExitIslandToType
 export * from "./nodes/island.js";
-// isUndefinedArmedUnion, isJsonSafeType, DYN_HANDLE_KINDS, canConvertToDyn, canDynCheckTo, canBoxFuncIntoDyn, canAdaptDynFuncTo
+// isUndefinedArmedUnion, isJsonSafeType, isCheckableType, DYN_HANDLE_KINDS, canConvertToDyn, canDynCheckTo, canBoxFuncIntoDyn, canAdaptDynFuncTo
 export * from "./nodes/dyn.js";
 // moduleUsesSymbol, moduleUsesBigint, moduleHasDynValues, moduleHasJsvalValues
 export * from "./nodes/module-scans.js";

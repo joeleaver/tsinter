@@ -2,7 +2,7 @@
  * does a dyn value have exactly a type's shape.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import type { IrType, SrcLoc } from "../../../../ir/nodes.js";
+import { type IrType, isVoidValueShape, type SrcLoc } from "../../../../ir/nodes.js";
 import { DK, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN, OBJ_PROTO } from "../../dynb/layout.js";
 import { I32 } from "../../module.js";
 import type { WalkerCtx } from "../state.js";
@@ -57,6 +57,11 @@ export const dynFitsPart = {
       case "record": {
         const shape = this.recordShapes.get(t.shapeId);
         if (shape === undefined) return false;
+        if (isVoidValueShape(shape)) {
+          // (dynCheckHelper keeps the value itself.)
+          c.i32Const(1);
+          return true;
+        }
         if (shape.tuple) {
           const fields = this.tupleFieldOrder(shape);
           this.emitKindIs(c, DK.ARR);

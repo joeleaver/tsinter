@@ -50,6 +50,17 @@ export function isJsonSafeType(
   return isJsonSafeAt(t, getRecord, getUnion, false, new Set(), 0);
 }
 
+/** A type a dynamic value can be checked against: JSON-safe data, whose
+ * `void` and `undefined` places may hold what a `() => void` function gave
+ * (isVoidValueShape), which no JSON writer writes field by field. */
+export function isCheckableType(
+  t: IrType,
+  getRecord: (shapeId: string) => IrRecordShape | undefined,
+  getUnion: (unionId: string) => IrUnionDef | undefined,
+): boolean {
+  return isJsonSafeAt(t, getRecord, getUnion, false, new Set(), 0, "kept");
+}
+
 /** The recursion behind isJsonSafeType. `inRecordField` is the ONE position
  * where an undefined arm is JSON-representable: an undefined-armed union as
  * a record field (the `a?: T` spelling) serializes by DROPPING the field
@@ -68,12 +79,13 @@ function isJsonSafeAt(
   inRecordField: boolean,
   visiting: Set<string>,
   depth: number,
-  /** canDynCheckTo's walk: an `unknown` (dyn) leaf inside a record, tuple
-   * or array validates as itself (the walker's pass-through arm) — never a
-   * JSON writer's question. */
-  allowDyn = false,
+  /** The leaves a checked cast takes whatever they are, never a JSON
+   * writer's question: "kept", what a `() => void` function gave (its slot
+   * holds any value, isVoidValueShape); "dyn", those and an `unknown` leaf
+   * inside a record, tuple or array (canDynCheckTo's walk). */
+  leaves: "none" | "kept" | "dyn" = "none",
 ): boolean {
-  if (allowDyn && t.kind === "dyn") return true;
+  if (leaves === "dyn" && t.kind === "dyn") return true;
   // A type graph nested deeper than the budget (a package's generated
   // types — drizzle's table builders — can chain thousands of distinct
   // records): answered NOT JSON-safe, so the value refuses by name at its
@@ -91,11 +103,12 @@ function isJsonSafeAt(
     case "bigint":
       return true;
     case "array":
-      return isJsonSafeAt(t.elem, getRecord, getUnion, false, visiting, depth + 1, allowDyn);
+      return isJsonSafeAt(t.elem, getRecord, getUnion, false, visiting, depth + 1, leaves);
     case "record": {
       const shape = getRecord(t.shapeId);
       if (!shape) return false;
       if (isNodeClassShape(shape)) return false;
+      if (isVoidValueShape(shape)) return leaves !== "none";
       // The recursive knot: answer true and let the rest of the graph
       // decide (any unsafe constituent is found on its own path; a false
       // short-circuits every `every` up the walk).
@@ -104,7 +117,7 @@ function isJsonSafeAt(
       // TUPLE positions are array slots, not droppable object keys: an
       // undefined-armed position would stringify as `null` in JS (not
       // drop), so tuples keep the array rule for their fields.
-      if (!shape.fields.every((f) => isJsonSafeAt(f.type, getRecord, getUnion, !shape.tuple, visiting, depth + 1, allowDyn))) {
+      if (!shape.fields.every((f) => isJsonSafeAt(f.type, getRecord, getUnion, !shape.tuple, visiting, depth + 1, leaves))) {
         return false;
       }
       // Overflow values sit in record-key position too: dyn is JSON-safe
@@ -112,7 +125,7 @@ function isJsonSafeAt(
       // like any undefined-valued key), everything else follows the
       // record-field rule.
       if (shape.indexValue && shape.indexValue.kind !== "dyn") {
-        return isJsonSafeAt(shape.indexValue, getRecord, getUnion, true, visiting, depth + 1, allowDyn);
+        return isJsonSafeAt(shape.indexValue, getRecord, getUnion, true, visiting, depth + 1, leaves);
       }
       return true;
     }
@@ -122,7 +135,7 @@ function isJsonSafeAt(
       const key = `${t.unionId}:${inRecordField}`;
       if (visiting.has(key)) return true; // the recursive knot, union-flavored
       visiting.add(key);
-      return def.arms.every((a) => isJsonSafeAt(a, getRecord, getUnion, inRecordField, visiting, depth + 1, allowDyn));
+      return def.arms.every((a) => isJsonSafeAt(a, getRecord, getUnion, inRecordField, visiting, depth + 1, leaves));
     }
     case "func":
     case "object":
@@ -175,8 +188,9 @@ function isJsonSafeAt(
     case "generator":
     case "void":
     case "voidResult":
-    case "voidValue":
       return false;
+    case "voidValue":
+      return leaves !== "none";
     // Representable exactly as a union arm in record-field position (the
     // optional-field story above); bare undefined-armed unions stay fenced
     // out of both stringify and dynCheck (narrow with '!== undefined'
@@ -378,7 +392,7 @@ export function canDynCheckTo(
   // amendment), bare or as a union arm (`Float32Array | null`).
   oneWorld = false,
 ): boolean {
-  if (isJsonSafeType(t, getRecord, getUnion)) return true;
+  if (isCheckableType(t, getRecord, getUnion)) return true;
   if (t.kind === "bytes" && (t.elem === "u8" || oneWorld)) return true;
   if (t.kind === "object" && t.className === "%Error") return true;
   if (t.kind === "func") return canAdaptDynFuncTo(t, getRecord, getUnion, oneWorld);
@@ -386,12 +400,12 @@ export function canDynCheckTo(
   if (t.kind === "union") {
     const def = getUnion(t.unionId);
     return !!def && def.arms.every((a) =>
-      a.kind === "undefinedT" || (oneWorld && a.kind === "bytes") || isJsonSafeAt(a, getRecord, getUnion, false, new Set(), 0, true));
+      a.kind === "undefinedT" || (oneWorld && a.kind === "bytes") || isJsonSafeAt(a, getRecord, getUnion, false, new Set(), 0, "dyn"));
   }
   // Data holding `unknown` leaves (`[string, unknown]` entry tuples, a
   // `{ status?: string; extra?: unknown }` record): the leaves pass
   // through the check as the dynamic values they are.
-  if (t.kind === "record" || t.kind === "array") return isJsonSafeAt(t, getRecord, getUnion, false, new Set(), 0, true);
+  if (t.kind === "record" || t.kind === "array") return isJsonSafeAt(t, getRecord, getUnion, false, new Set(), 0, "dyn");
   return false;
 }
 

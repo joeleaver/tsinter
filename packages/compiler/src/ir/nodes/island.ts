@@ -2,7 +2,7 @@
  * result kinds, and which values may cross into and out of the island
  * (callbacks, promises, marshalled values). */
 import type { IrRecordShape } from "./classes.js";
-import { isJsonSafeType } from "./dyn.js";
+import { isCheckableType } from "./dyn.js";
 import type { IrExpr } from "./expr.js";
 import type { IrUnionDef } from "./module.js";
 import { type IrType, isUnitType } from "./types.js";
@@ -129,7 +129,7 @@ export function jsOpResultKind(op: IrJsOp): "jsval" | "bool" | "string" | "void"
  * the island (jsMarshal — primitives by value, composites as deep JSON
  * copies) and back out (jsExit — strict primitive extraction, composites
  * through the dynCheck walker). Primitives are JSON-safe, so the rule
- * coincides with isJsonSafeType; it has its own name because the boundary
+ * coincides with isCheckableType; it has its own name because the boundary
  * is its own concept — the frontend's implicit coercions, the explicit-cast
  * lowering, and the validator's jsMarshal/jsExit rules all ask this ONE
  * question, and the boundary rejection messages describe exactly this set. */
@@ -138,7 +138,7 @@ export function canCrossIslandBoundary(
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
 ): boolean {
-  return isJsonSafeType(t, getRecord, getUnion);
+  return isCheckableType(t, getRecord, getUnion);
 }
 
 /** True for a closure type that can cross INTO the island as a host
@@ -178,12 +178,12 @@ export function isIslandCallbackParamType(
   getUnion: (unionId: string) => IrUnionDef | undefined,
 ): boolean {
   if (t.kind === "jsval") return true;
-  if (isJsonSafeType(t, getRecord, getUnion)) return true;
+  if (isCheckableType(t, getRecord, getUnion)) return true;
   if (t.kind === "union") {
     // A bare undefined-armed union: every non-undefined arm must be
-    // JSON-safe (arms never nest unions, so plain isJsonSafeType applies).
+    // JSON-safe (arms never nest unions, so plain isCheckableType applies).
     const def = getUnion(t.unionId);
-    return !!def && def.arms.every((a) => a.kind === "undefinedT" || isJsonSafeType(a, getRecord, getUnion));
+    return !!def && def.arms.every((a) => a.kind === "undefinedT" || isCheckableType(a, getRecord, getUnion));
   }
   return false;
 }
@@ -218,7 +218,7 @@ export function islandCallbackRet(
   // (data kinds only; boxed functions/handles throw the catchable
   // TypeError). Sync only — no engine-promise tag exists for dyn values.
   if (t.kind === "dyn") return { async: false, tag: "dyn" };
-  return isJsonSafeType(t, getRecord, getUnion) ? { async: false, tag: "json" } : null;
+  return isCheckableType(t, getRecord, getUnion) ? { async: false, tag: "json" } : null;
 }
 
 /** The TYPED extension of canMarshalFuncIntoIsland (a strict superset):
@@ -264,7 +264,7 @@ export function canMarshalIntoIsland(
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
 ): boolean {
-  return isJsonSafeType(t, getRecord, getUnion) || canMarshalFuncIntoIsland(t);
+  return isCheckableType(t, getRecord, getUnion) || canMarshalFuncIntoIsland(t);
 }
 
 /** The EXIT-direction boundary (jsExit): everything round-trippable
@@ -310,7 +310,7 @@ export function canExitIslandToType(
   if (t.kind === "union") {
     const def = getUnion(t.unionId);
     if (!def || !def.arms.some((a) => a.kind === "undefinedT")) return false;
-    if (def.arms.every((a) => isUnitType(a) || isJsonSafeType(a, getRecord, getUnion))) return true;
+    if (def.arms.every((a) => isUnitType(a) || isCheckableType(a, getRecord, getUnion))) return true;
     // `any[] | undefined` (the defaulted-parameter spelling): exactly one
     // jsval-element-array data arm beside units — the engine's undefined
     // takes the undefined arm, everything else the array exit.

@@ -13,6 +13,7 @@ import {
   type IrType,
   canCrossIslandBoundary,
   canExitIslandToType,
+  isCheckableType,
   isJsonSafeType,
   isUndefinedArmedUnion,
   typeEquals,
@@ -363,10 +364,20 @@ export const lwTypeQueriesPart = {
     return formatIrType(t, this.shapes, this.unions);
   },
 
-  /** isJsonSafeType with this Lowerer's registries — the shared fence for
-   * what JSON.stringify accepts and what a checked cast can validate. */
+  /** isJsonSafeType with this Lowerer's registries: what JSON.stringify
+   * accepts. */
   jsonSafe(t: IrType): boolean {
     return isJsonSafeType(
+      t,
+      (id) => this.shapes.get(id),
+      (id) => this.unions.get(id),
+    );
+  },
+
+  /** isCheckableType with this Lowerer's registries: what a checked cast of
+   * a dynamic value can validate. */
+  checkable(t: IrType): boolean {
+    return isCheckableType(
       t,
       (id) => this.shapes.get(id),
       (id) => this.unions.get(id),
@@ -493,6 +504,7 @@ declare module "../lowerer.js" {
     chainBlocked: (typeof lwTypeQueriesPart)["chainBlocked"];
     fmt: (typeof lwTypeQueriesPart)["fmt"];
     jsonSafe: (typeof lwTypeQueriesPart)["jsonSafe"];
+    checkable: (typeof lwTypeQueriesPart)["checkable"];
     bareUndefinedArmedUnion: (typeof lwTypeQueriesPart)["bareUndefinedArmedUnion"];
     boundarySafe: (typeof lwTypeQueriesPart)["boundarySafe"];
     boundaryExitSafe: (typeof lwTypeQueriesPart)["boundaryExitSafe"];

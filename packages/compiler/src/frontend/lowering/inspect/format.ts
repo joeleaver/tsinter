@@ -4,6 +4,7 @@
  * lowerFormatCall. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { holdsValue } from "../thenables/void-erase.js";
 import { BOOL, DYN, F64, JSVAL, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { noLoweringDiag } from "../../../diagnostics/registry/type-rules.js";
 import type { ClassInfo } from "../classes/class-info.js";
@@ -222,6 +223,9 @@ export function convertSpecArg(L: Lowerer, spec: number, node: ts.Expression, va
       // walk stringifies JS-exactly (root undefined/function prints
       // "undefined"; a handle in the tree throws the loud fence).
       if (t.kind === "dyn") return { kind: "libCall", fn: "insp.jsonDyn", args: [value], type: STRING, loc };
+      // (A container of what a `() => void` function gave, as builtins/json.ts
+      // stringifies it.)
+      if (L.typeCtx.voidMode === true && holdsValue(L, t) && L.dynConvertible(t)) return { kind: "libCall", fn: "insp.jsonDyn", args: [L.coerceToExpected(value, DYN)], type: STRING, loc };
       if (!L.jsonSafe(t)) {
         L.noLowering(`util.format %j of '${L.fmt(t)}' values`, node, "only JSON-safe static types lower");
       }

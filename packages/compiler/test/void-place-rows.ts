@@ -15,6 +15,8 @@ export interface Place {
   whole?: string;
   /** Each read calls `g` again. */
   calls?: true;
+  /** Its type is `void` and another: a cast makes it a `void`. */
+  wider?: true;
 }
 
 export const PLACES: readonly Place[] = [
@@ -41,8 +43,8 @@ export const PLACES: readonly Place[] = [
   { name: "generic class", make: 'class Box<T> { constructor(public r: T) {} } const o = new Box<void>(g()); const other = new Box("s"); console.log(other.r);', read: "o.r", write: "o.r = V;" },
   { name: "generic record", make: 'interface Box<T> { r: T } const o: Box<void> = { r: g() }; const other: Box<string> = { r: "s" }; console.log(other.r);', read: "o.r", write: "o.r = V;" },
   { name: "generic function", make: 'function id<T>(x: T): T { return x; } console.log(id("s")); const o = id<void>(g());', read: "o" },
-  { name: "union variable", make: "let o: void | number = g();", read: "o", write: "o = V;" },
-  { name: "union field", make: "const o: { r: void | string } = { r: g() };", read: "o.r", write: "o.r = V;", whole: "o" },
+  { name: "union variable", make: "const f = (): void | number => g(); let o!: void | number; o = f();", read: "o", write: "o = V;", wider: true },
+  { name: "union field", make: "const o: { r: void | string } = { r: g() };", read: "o.r", write: "o.r = V;", whole: "o", wider: true },
   { name: "cast record", make: "const o = { r: g() } as { r: undefined };", read: "o.r" },
   { name: "cast through unknown", make: "const o = { r: g() } as unknown as { r: undefined };", read: "o.r" },
   { name: "cast array", make: "const o = [g()] as undefined[];", read: "o[0]" },
@@ -60,7 +62,7 @@ export type Payload = keyof typeof PAYLOADS;
 export const PAYLOAD_NAMES = Object.keys(PAYLOADS) as Payload[];
 
 /** Each look at the place `R`. */
-const looks = (r: string): string => `console.log(${r} === undefined, undefined !== ${r}, ${r} == null);
+const looks = (r: string, wider = false): string => `console.log(${r} === undefined, undefined !== ${r}, ${r} == null);
 console.log(typeof ${r}, Boolean(${r}), Object.is(${r}, undefined));
 console.log(${r});
 console.log(\`\${${r}}\`);
@@ -68,14 +70,14 @@ if (${r} !== undefined) console.log("kept"); else console.log("nothing");
 switch (typeof ${r}) { case "undefined": console.log("case undefined"); break; default: console.log("case other"); }
 { const c = ${r} as undefined; console.log(c === undefined, typeof c); }
 { const u: unknown = ${r}; console.log(u === undefined, typeof u); }
-{ const pass = (x: void): void => console.log(typeof x); pass(${r}); }
+{ const pass = (x: void): void => console.log(typeof x); pass(${r}${wider ? " as void" : ""}); }
 { const again = { r: ${r} }; console.log(typeof again.r); }
 `;
 
 /** Every look at `place`, then its overwriting. */
 export const looksProgram = (p: Place, payload: Payload): string => `${PAYLOADS[payload]}
 ${p.make}
-${looks(p.read)}${p.whole === undefined ? "" : `console.log(${p.whole});\n`}${p.write === undefined ? "" : `${p.write.replace("V", "undefined")}
+${looks(p.read, p.wider)}${p.whole === undefined ? "" : `console.log(${p.whole});\n`}${p.write === undefined ? "" : `${p.write.replace("V", "undefined")}
 console.log(${p.read} === undefined, typeof ${p.read});
 ${p.write.replace("V", "g()")}
 console.log(${p.read} === undefined, typeof ${p.read});
