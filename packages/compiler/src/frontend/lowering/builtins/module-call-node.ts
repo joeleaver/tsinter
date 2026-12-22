@@ -12,6 +12,7 @@ import {
   VOID,
 } from "../../../ir/nodes.js";
 import { dcChannelNameArg, dcSubscriberArg, DC_TRACE_EVENTS } from "./diagnostics-channel.js";
+import { CallGuards, argProven } from "./option-guards.js";
 
 // node:timers/promises — setTimeout([delay]) and setImmediate(): void
 // promises the shared timer heap settles. The omitted delay completes
@@ -139,6 +140,11 @@ export function lowerReadlineCreateInterface(L: Lowerer, expr: ts.CallExpression
   // falsy, when absent).
   let sawOutput = false;
   let crlfDelay: IrExpr = { kind: "numLit", value: 0, type: F64, loc };
+  // `terminal` typed false where the text does not prove it: the members
+  // are evaluated in property order and the held value checked before
+  // the interface is made.
+  const g = new CallGuards(L, optsNode.properties.some((p) =>
+    ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "terminal" && !argProven(L, p.initializer, [false])));
   for (const p of optsNode.properties) {
     if (!ts.isPropertyAssignment(p) || !ts.isIdentifier(p.name)) {
       L.noLowering(
@@ -177,10 +183,11 @@ export function lowerReadlineCreateInterface(L: Lowerer, expr: ts.CallExpression
           "terminal line editing has no lowering — the pipe behavior is what compiles",
         );
       }
+      g.guard(p.initializer, [false], "a createInterface terminal", true);
     } else if (member === "crlfDelay") {
       // The splitter compares the time since a chunk-final \r with
       // the delay (Node's kSawReturnAt), so any number lowers.
-      crlfDelay = L.lowerExprExpecting(p.initializer, F64);
+      crlfDelay = g.hold(L.lowerExprExpecting(p.initializer, F64));
     } else if (member === "completer") {
       L.noLowering(
         "createInterface with a completer",
@@ -202,11 +209,11 @@ export function lowerReadlineCreateInterface(L: Lowerer, expr: ts.CallExpression
       "pass { input: process.stdin, output: process.stdout }",
     );
   }
-  return {
+  return g.wrap({
     kind: "libCall",
     fn: "rl.create",
     args: [{ kind: "boolLit", value: sawOutput, type: BOOL, loc }, crlfDelay],
     type: F64,
     loc,
-  };
+  });
 }
