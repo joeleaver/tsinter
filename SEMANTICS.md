@@ -992,7 +992,9 @@ chain-guarded keyed read (`o?.[k]`, `o?.toString`) whose receiver lowered
 as a checked-dynamic value (a local bound straight from `JSON.parse`, say);
 the same read through an island value fences. Programs with a JavaScript source keep the body unchanged until
 U1b. **Tested by:** `packages/compiler/test/wasm-u1-shared-dynamic.test.ts`
-(U1-S015-01..04).
+(U1-S015-01..04), and for a typed parameter of a generic instance over
+`unknown` `packages/compiler/test/wasm-generic-unknown-records.test.ts`
+(GUR-60..69).
 
 **Amendment (unit U1b, wasm and wasm-native): JavaScript sources keep this
 entry's body.** A keyed or dot read in a JavaScript source answers the

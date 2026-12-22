@@ -115,6 +115,52 @@ function fence(L: Lowerer, code: "SC1090" | "SC1100", loc: SrcLoc, feature: stri
   throw new PoisonError();
 }
 
+/** An engine operation's operand as the dynamic value it must be, or null
+ * when its type has no way in. The producing sites marshal with jsvalIn, but
+ * an expression of dynamic checker type can LOWER to another world (dyn.this,
+ * the checked-dynamic tree WeakSet placeholder, JS rest-args, a generic
+ * instance's typed parameter), so jsvalIn's rules apply here again: units
+ * become the engine's own units, typed values with an island representation
+ * marshal in, and dyn values (no dyn→engine bridge that preserves
+ * handles/functions) fence with jsvalIn's own message. */
+export function islandOperand(L: Lowerer, a: IrExpr): IrExpr | null {
+  if (a.type.kind === "jsval") return a;
+  if (isUnitType(a.type)) {
+    // The engine's own unit, after the value's effects (`(f(),
+    // undefined)`, GH #797): they stay at the argument's position.
+    const unit: IrExpr = { kind: "jsOp", op: a.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: a.loc };
+    const effects = unitEffects(a, a.loc);
+    return effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: JSVAL, loc: a.loc };
+  }
+  // One world (U1a): a checked-dynamic value IS the island value, and
+  // a typed value takes jsvalIn's one-world entrances (the box / the
+  // error encoding).
+  if (L.sharedDynamic) {
+    if (a.type.kind === "dyn") return { kind: "jsMarshal", value: a, type: JSVAL, loc: a.loc };
+    const boxed = L.oneWorldDynFrom(a, null);
+    if (boxed) return boxed;
+  }
+  if (a.type.kind === "dyn") {
+    fence(L, "SC1100", a.loc, "passing 'unknown' values into dynamically-executed ('any'-typed) code (validate with 'as <type>' first)");
+  }
+  if (
+    L.boundarySafe(a.type) ||
+    (a.type.kind === "func" && canMarshalTypedFuncIntoIsland(a.type, (id) => L.shapes.get(id), (id) => L.unions.get(id)))
+  ) {
+    return { kind: "jsMarshal", value: a, type: JSVAL, loc: a.loc };
+  }
+  // Any other typed value shares as the live view a binding of dynamic
+  // type gets (coerceToExpected). `m[k]` on a parameter `m: { a: T }`
+  // of a generic instance with T = unknown lands here (GH #735): the
+  // caller passes a record where the body's own type for `m` is a
+  // dynamic value.
+  if (L.sharedDynamic) {
+    const view = L.coerceToExpected(a, JSVAL);
+    if (view.type.kind === "jsval") return view;
+  }
+  return null;
+}
+
 /** Walks one lowered statement's IR in place, coercing or fencing every
  * signature-table argument slot. Idempotent: a wrapped argument matches its
  * slot on a revisit (nested statement lists are walked by their own
@@ -199,61 +245,11 @@ export function enforceLibBoundary(L: Lowerer, node: unknown): void {
     return;
   }
   if (kind === "jsOp") {
-    // Engine-op arguments must be jsval. The producing sites marshal with
-    // jsvalIn, but a checker-`any` expression can LOWER to another world
-    // (dyn.this, the checked-dynamic tree WeakSet placeholder, JS rest-args) — re-apply
-    // jsvalIn's rules here: units become the engine's own units, typed
-    // values with an island representation marshal in, and dyn values (no
-    // dyn→engine bridge that preserves handles/functions) fence with
-    // jsvalIn's own message.
     const e = rec as unknown as Extract<IrExpr, { kind: "jsOp" }>;
     e.args.forEach((a, i) => {
-      if (a.type.kind === "jsval") return;
-      if (isUnitType(a.type)) {
-        // The engine's own unit, after the value's effects (`(f(),
-        // undefined)`, GH #797): they stay at the argument's position.
-        const unit: IrExpr = { kind: "jsOp", op: a.type.kind === "undefinedT" ? "undefLit" : "nullLit", args: [], type: JSVAL, loc: a.loc };
-        const effects = unitEffects(a, a.loc);
-        e.args[i] = effects.length === 0 ? unit : { kind: "seqExpr", stmts: effects, result: unit, type: JSVAL, loc: a.loc };
-        return;
-      }
-      // One world (U1a): a checked-dynamic value IS the island value, and
-      // a typed value takes jsvalIn's one-world entrances (the box / the
-      // error encoding).
-      if (L.sharedDynamic) {
-        if (a.type.kind === "dyn") {
-          e.args[i] = { kind: "jsMarshal", value: a, type: JSVAL, loc: a.loc };
-          return;
-        }
-        const boxed = L.oneWorldDynFrom(a, null);
-        if (boxed) {
-          e.args[i] = boxed;
-          return;
-        }
-      }
-      if (a.type.kind === "dyn") {
-        fence(L, "SC1100", a.loc, "passing 'unknown' values into dynamically-executed ('any'-typed) code (validate with 'as <type>' first)");
-      }
-      if (
-        L.boundarySafe(a.type) ||
-        (a.type.kind === "func" && canMarshalTypedFuncIntoIsland(a.type, (id) => L.shapes.get(id), (id) => L.unions.get(id)))
-      ) {
-        e.args[i] = { kind: "jsMarshal", value: a, type: JSVAL, loc: a.loc };
-        return;
-      }
-      // Any other typed value shares as the live view a binding of dynamic
-      // type gets (coerceToExpected). `m[k]` on a parameter `m: { a: T }`
-      // of a generic instance with T = unknown lands here (GH #735): the
-      // caller passes a record where the body's own type for `m` is a
-      // dynamic value.
-      if (L.sharedDynamic) {
-        const view = L.coerceToExpected(a, JSVAL);
-        if (view.type.kind === "jsval") {
-          e.args[i] = view;
-          return;
-        }
-      }
-      fence(L, "SC1090", a.loc, `'${L.fmt(a.type)}' values crossing into dynamically-executed ('any'-typed) code`);
+      const entered = islandOperand(L, a);
+      if (entered === null) fence(L, "SC1090", a.loc, `'${L.fmt(a.type)}' values crossing into dynamically-executed ('any'-typed) code`);
+      e.args[i] = entered;
     });
     return;
   }

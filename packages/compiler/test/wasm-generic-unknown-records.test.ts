@@ -10,7 +10,9 @@
  * FIXED rows crash or are refused without the fix. KEPT rows are values that
  * live only inside the body: they run before and after, as dynamic values,
  * and pin that the body's mapping has not changed (typing them as static
- * records loses all but GUR-31, 38 and 40). STOPS rows end by name.
+ * records loses all but GUR-31, 38 and 40). STOPS rows are
+ * refused by name. INHERITED rows read a member the value has only through
+ * its prototype, and end at S015's named stop after printing Node's prefix.
  *
  * Every row that runs equals Node, on both lanes, overlay off and on. */
 import { describe, test } from "vitest";
@@ -91,6 +93,49 @@ console.log(f<any>(a), f<unknown>(u), g<unknown>(u), g<any>(a));` },
 function d<T>(s: Set<{ a: T }>, e: { a: T }) { return [s.delete(e), s.has(e)]; }
 const e: { a: unknown } = { a: 1 }; const s = new Set<{ a: unknown }>();
 console.log(f<unknown>(s, e), s); e.a = 2; console.log(s, d<unknown>(s, e), s.size);` },
+  { id: "GUR-21 a missing key, and own keys that name inherited members", src: `const g = <T,>(m: Record<string, { a: T }>, k: string) => (m[k] === undefined ? 'none' : m[k].a);
+const at = <T,>(m: { constructor: T; b: T }, k: 'b') => m[k];
+const r: Record<string, { a: unknown }> = { q: { a: 1 } };
+r['constructor'] = { a: 2 }; r['valueOf'] = { a: undefined };
+for (const k of ['q', 'zz', 'constructor', 'valueOf', '']) console.log(k, g<unknown>(r, k));
+console.log(at<unknown>({ constructor: 7, b: 8 } as { constructor: unknown; b: unknown }, JSON.parse('"constructor"')));
+function l<T>(m: { a: T }[], k: any) { console.log(m[k]); }
+const xs: { a: unknown }[] = [{ a: 3 }];
+for (const k of [0, '0', 5, -1, 'length', 'nope']) l<unknown>(xs, k);` },
+  { id: "GUR-22 get-or-create and ??= over ordinary keys", src: `function add<T>(m: Record<string, { a: T }>, k: string, e: { a: T }) { if (!m[k]) m[k] = e; return m[k].a; }
+function put<T>(m: Record<string, { a: T }>, k: string, e: { a: T }) { m[k] ??= e; return m[k] === e; }
+const r: Record<string, { a: unknown }> = {}; const e: { a: unknown } = { a: 9 };
+for (const w of ['x', 'y', 'x']) console.log(add<unknown>(r, w, { a: w + Object.keys(r).length }));
+console.log(put<unknown>(r, 'x', e), put<unknown>(r, 'z', e), r.z === e, r);` },
+  { id: "GUR-23 the receiver runs before the key, once each", src: `const log: string[] = [];
+const f = <T,>(m: () => { a: T; b: T }, k: () => 'a' | 'b') => m()[k()];
+const r: { a: unknown; b: unknown } = { a: 1, b: 2 };
+console.log(f<unknown>(() => { log.push('m'); return r; }, () => { log.push('k'); r.b = 5; return 'b'; }), log.join());` },
+];
+
+/** S015: the read of a member the value inherits ends the program by name. */
+const inherits = { text: /a keyed read of a member a dynamic value inherits from its prototype .*SEMANTICS\.md S015/ };
+const REC = `const r: Record<string, { a: unknown }> = { q: { a: 4 } };\n`;
+const INHERITED: (Row & { fence: { text: RegExp; stdout: string } })[] = [
+  { id: "GUR-60 a record", fence: { ...inherits, stdout: "number\n" }, src: `${AT}console.log(typeof at<unknown>({ a: 1, b: 2 }, 'a')); console.log(typeof at<unknown>({ a: 1, b: 2 }, JSON.parse('"valueOf"')));` },
+  { id: "GUR-61 an index signature", fence: { ...inherits, stdout: "false true\n" }, src: `const g = <T,>(m: Record<string, { a: T }>, k: string) => m[k] === undefined;
+${REC}console.log(g<unknown>(r, 'q'), g<unknown>(r, 'zz')); console.log(g<unknown>(r, 'constructor'));` },
+  { id: "GUR-62 an array", fence: { ...inherits, stdout: "object number\n" }, src: `function g<T>(m: { a: T }[], k: any) { return typeof m[k]; }
+const l: { a: unknown }[] = [{ a: 1 }]; console.log(g<unknown>(l, 0), g<unknown>(l, 'length')); console.log(g<unknown>(l, 'push'));` },
+  { id: "GUR-63 a tuple", fence: { ...inherits, stdout: "number number\n" }, src: `function g<T>(m: [T, T], k: any) { return typeof m[k]; }
+console.log(g<unknown>([1, 2], 0), g<unknown>([1, 2], 'length')); console.log(g<unknown>([1, 2], 'map'));` },
+  { id: "GUR-64 a Map's value", fence: { ...inherits, stdout: "number\n" }, src: `function g<T>(m: Map<string, { a: T }>, k: string) { return typeof m.get('q')![k as 'a']; }
+const m = new Map<string, { a: unknown }>([['q', { a: 1 }]]); console.log(g<unknown>(m, 'a')); console.log(g<unknown>(m, 'toString'));` },
+  { id: "GUR-65 get-or-create", fence: { ...inherits, stdout: "x\n" }, src: `function add<T>(m: Record<string, { a: T }>, k: string, e: { a: T }) { if (!m[k]) m[k] = e; return m[k].a; }
+${REC}for (const w of ['x', 'constructor']) console.log(add<unknown>(r, w, { a: w }));` },
+  { id: "GUR-66 ??=", fence: { ...inherits, stdout: "true\n" }, src: `function put<T>(m: Record<string, { a: T }>, k: string, e: { a: T }) { m[k] ??= e; return m[k] === e; }
+${REC}console.log(put<unknown>(r, 'z', { a: 1 })); console.log(put<unknown>(r, 'constructor', { a: 1 }));` },
+  { id: "GUR-67 a default parameter", fence: { ...inherits, stdout: "number\n" }, src: `function f<T>(m: { a: T }, k: string, x: T = m[k as 'a']) { return typeof x; }
+console.log(f<unknown>({ a: 1 }, 'a')); console.log(f<unknown>({ a: 1 }, 'hasOwnProperty'));` },
+  { id: "GUR-68 the key __proto__", fence: { ...inherits, stdout: "false\n" }, src: `const g = <T,>(m: Record<string, { a: T }>, k: string) => m[k] === undefined;
+${REC}console.log(g<unknown>(r, 'q')); console.log(g<unknown>(r, '__proto__'));` },
+  { id: "GUR-69 an index signature of T, which read as undefined before", fence: { ...inherits, stdout: "number undefined\n" }, src: `function g<T>(m: Record<string, T>, k: string) { return typeof m[k]; }
+console.log(g<unknown>({ a: 1 }, 'a'), g<unknown>({ a: 1 }, 'zz')); console.log(g<unknown>({ a: 1 }, 'constructor'));` },
 ];
 
 const body = (code: string): string => `function f<T>(x: T, y: T) { ${code} }\nconsole.log(f<unknown>(1, 2)); console.log(f<unknown>("s", [1])); console.log(f<object>({ q: 1 }, [2]));`;
@@ -111,6 +156,9 @@ const a: any = JSON.parse('{"q":[1,2]}'); const u: unknown = JSON.parse('{"q":[3
   { id: "GUR-40 a parameter under an alias, returned and stored", src: `const reg: { a: unknown }[] = [];
 function f<T>(m: { a: T }, x: T): { a: T } { const q: { a: T } = m; q.a = x; reg.push(m as { a: unknown }); console.log(q === m); return m; }
 const r: { a: unknown } = { a: 1 }; const s = f<unknown>(r, 5); s.a = [6]; console.log(r.a, s === r, reg[0] === r);` },
+  { id: "GUR-41 an index signature of T: missing keys and own keys that name inherited members", src: `function g<T>(m: Record<string, T>, k: string) { return m[k]; }
+const r: Record<string, unknown> = { a: 1, constructor: 2, toString: 'own' };
+for (const k of ['a', 'zz', 'constructor', 'toString', '']) console.log(k, g<unknown>(r, k));` },
 ];
 
 const STOPS: (Row & { refuses: RegExp })[] = [
@@ -123,7 +171,7 @@ const m = new Map<string, { a: unknown }>(); f<unknown>(m, 1); console.log(m);` 
 for (const backend of ["wasm", "wasm-native"] as const) {
   for (const overlay of [false, true]) {
     describe(`GH #735 generic unknown records: ${backend}${overlay ? ", overlay" : ""}`, () => {
-      for (const row of [...FIXED, ...KEPT, ...STOPS]) {
+      for (const row of [...FIXED, ...INHERITED, ...KEPT, ...STOPS]) {
         test.concurrent(row.id, () => check(overlay ? { ...row, narrowingOverlay: true } : row, backend), 240_000);
       }
     });

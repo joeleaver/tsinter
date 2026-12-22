@@ -38,6 +38,7 @@ import { chainTailClaimed, chainPending } from "./optional-chain.js";
 import { asDynOperand } from "./unary.js";
 import { undefIndexRecv } from "./undef-guards.js";
 import { isArrayLikeMember } from "../island/detect.js";
+import { islandOperand } from "../lib-boundary.js";
 
 /** A template piece's RAW text (String.raw's contract: escapes stay
  * characters). 7's client AST ships no rawText at runtime (the typing
@@ -517,8 +518,13 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
    * short-circuiting chain on the OUTERMOST expression, so chain tails
    * never map primitive here). Chain-handled reads (`v?.[0]`) stay jsval
    * — the chain's unit path is the engine's undefined. */
-  function islandElementRead(L: Lowerer, expr: ts.ElementAccessExpression, obj: IrExpr): IrExpr {
+  function islandElementRead(L: Lowerer, expr: ts.ElementAccessExpression, recv: IrExpr): IrExpr {
     const loc = locOf(expr);
+    // A generic instance's typed parameter behind a dynamic checker type
+    // (GH #735) enters here, not at the lib boundary, so that a miss on it
+    // meets the S015 fence below. A JavaScript source keeps the own-members
+    // answer for it (S015's U1b amendment).
+    const obj = L.sharedDynamic && !isJsSourceFile(expr.getSourceFile()) ? islandOperand(L, recv) ?? recv : recv;
     const key = L.jsvalIn(L.lowerExpr(expr.argumentExpression), expr.argumentExpression);
     // One world (U1a, SEMANTICS.md S015): a keyed read that misses on a key
     // naming an inherited member ends at a named fence instead of the
