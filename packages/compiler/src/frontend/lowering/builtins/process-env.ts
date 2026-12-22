@@ -30,6 +30,14 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
     return { kind: "libCall", fn: "process.envGet", args: [key], type: L.envValueType(), loc };
   }
 
+/** A key asked of `process.env`'s snapshot record (run-time `in`, own-key
+   * tests), as the name the environment holds it under (GH #867); any other
+   * receiver's key unchanged. */
+  export function envNameOf(L: Lowerer, receiver: ts.Expression, key: IrExpr): IrExpr {
+    if (!L.isProcessEnv(receiver)) return key;
+    return { kind: "libCall", fn: "process.envName", args: [key], type: STRING, loc: key.loc };
+  }
+
 /** The interned `%env.snapshot` helper behind `process.env` as a VALUE: a
    * fresh `{ [k: string]: string | undefined }` record built over environ —
    * envPairs hands the [k0, v0, k1, v1, ...] strings in environ order and

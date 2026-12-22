@@ -241,6 +241,15 @@ export const processArgvEnvPart = {
     });
   },
 
+  /** Rewrites a string local as the environment holds it (GH #867): a name
+   * or value goes through UTF-8, so a lone surrogate becomes U+FFFD.
+   * toWellFormed hands a well-formed string back uncopied. */
+  emitEnvText(c: Code, local: number): void {
+    c.localGet(local);
+    c.call(this.deps.toWellFormed());
+    c.localSet(local);
+  },
+
   /** `%w.proc.envGet(key) -> nullable string` — a linear scan; the union
    * wrap (found ? string arm : the interned undefined singleton) is the
    * DISPATCH ARM's job (emitter.ts), matching `error.code`'s own
@@ -252,6 +261,8 @@ export const processArgvEnvPart = {
       const KEY = 0;
       const N = 1;
       const I = 2;
+      // Only a module that writes the environment pays for the conversion.
+      if (this.deps.envWritten()) this.emitEnvText(c, KEY);
       c.call(this.ensureEnv());
       c.globalGet(this.envKeysGlobalIdx());
       c.structGet(this.deps.stringVecInfo().struct, LEN);
@@ -327,6 +338,8 @@ export const processArgvEnvPart = {
       c.i32LtS();
       c.brIf(0);
       c.end();
+      this.emitEnvText(c, KEY);
+      this.emitEnvText(c, VALUE);
       c.call(this.ensureEnv());
       c.globalGet(this.envKeysGlobalIdx());
       c.structGet(this.deps.stringVecInfo().struct, LEN);
@@ -376,6 +389,7 @@ export const processArgvEnvPart = {
       const KEY = 0;
       const N = 1;
       const I = 2;
+      this.emitEnvText(c, KEY);
       c.call(this.ensureEnv());
       c.globalGet(this.envKeysGlobalIdx());
       c.structGet(this.deps.stringVecInfo().struct, LEN);
@@ -476,6 +490,7 @@ declare module "../process.js" {
     ensureArgv: (typeof processArgvEnvPart)["ensureArgv"];
     argvGlobalForRead: (typeof processArgvEnvPart)["argvGlobalForRead"];
     ensureEnv: (typeof processArgvEnvPart)["ensureEnv"];
+    emitEnvText: (typeof processArgvEnvPart)["emitEnvText"];
     envGetLookup: (typeof processArgvEnvPart)["envGetLookup"];
     envSet: (typeof processArgvEnvPart)["envSet"];
     envUnset: (typeof processArgvEnvPart)["envUnset"];

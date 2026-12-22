@@ -108,7 +108,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "fetchModule", "fetchEvents", "fetchBlocked", "eventModule", "pipeModule", "evPollFunc",
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
-  "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
+  "needsExitDrain", "usesExitCode", "envWritten", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
@@ -403,6 +403,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   // process.exit/onExit/offExit is reached anywhere in the module.
   asm.needsExitDrain = asm.exitFunc !== null || exitListenerSurfaceReachable(mod);
   asm.usesExitCode = libCallWhere(mod, (fn) => fn === "process.setExitCode" || fn === "process.clearExitCode");
+  asm.envWritten = libCallWhere(mod, (fn) => fn === "process.envSet" || fn === "process.envUnset");
   asm.needsUnhandledRejectionDispatch = unhandledRejectionReachable(mod);
   asm.needsRejectionHandledDispatch = rejectionHandledReachable(mod);
   asm.needsListenerLoopTerm = asm.needsUnhandledRejectionDispatch || asm.needsRejectionHandledDispatch;

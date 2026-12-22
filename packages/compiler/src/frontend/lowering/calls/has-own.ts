@@ -1,5 +1,6 @@
 /* Own-key tests: hasOwnProperty and Object.hasOwn on records, arrays and
  * classes, and the record presence helpers behind them. */
+import { envNameOf } from "../builtins/process-env.js";
 import { extrasHasOwn } from "../array-extras/table.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -76,7 +77,7 @@ import { v8Callee } from "./call-printer.js";
       key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
     }
     if (key.type.kind !== "string") return null;
-    key = bind(undefinedAsText(key, locOf(keyNode)), "%hop.k");
+    key = bind(envNameOf(L, access.expression, undefinedAsText(key, locOf(keyNode))), "%hop.k");
     const recShapeId = (receiver.type as IrType & { kind: "record" }).shapeId;
     const helper = iv ? recordHasOwnIndexHelper(L, recShapeId, loc) : recordHasOwnHelper(L, recShapeId, loc);
     if (iv) {
@@ -359,7 +360,8 @@ export function lowerHasOwnCall(L: Lowerer, call: ts.CallExpression, recvNode: t
       key = { kind: "toString", operand: key, type: STRING, loc: locOf(keyNode) };
     }
     if (key.type.kind !== "string") return null;
-    key = undefinedAsText(key, locOf(keyNode)); // GH #104: ToPropertyKey of undefined is "undefined"
+    // GH #104: ToPropertyKey of undefined is "undefined"
+    key = envNameOf(L, recvNode, undefinedAsText(key, locOf(keyNode)));
     // Index-signature shapes (Step 2B): own membership is the declared
     // names plus the overflow keys (stdlib-members/object-statics.ts).
     const helper = shape.indexValue ? recordHasOwnIndexHelper(L, receiver.type.shapeId, loc) : recordHasOwnHelper(L, receiver.type.shapeId, loc);
