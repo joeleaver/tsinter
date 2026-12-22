@@ -224,7 +224,8 @@ export const lwPresencePart = {
           // A computed key counts only where the text proves its value: its
           // literal type may name another (S162). One that is not proven
           // names its function where the member is built (fn-names.ts
-          // namedByKey, namedByCheckedKey).
+          // namedByKey, namedByCheckedKey), so the proof asked for here is
+          // a safety net: a member they miss gets no name, not a wrong one.
           const nm = syntacticFnName(n, (e) => {
             const key = foldedStringKeyOf(this, e);
             return key !== null && provenKey(this, e, key) ? key : null;

@@ -5,6 +5,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, IrExpr, IrLocal, IrType, SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { holdGetterRead } from "../exprs/operands.js";
 import { isArrayKind } from "../isarray-narrowing.js";
 
 /** `Array.isArray(v)` — a real runtime test on `unknown` values (the checked-dynamic tree's
@@ -20,8 +21,12 @@ import { isArrayKind } from "../isarray-narrowing.js";
     if (L.stdlibGlobalMember(access, "Array") !== "isArray") return null;
     if (call.arguments.length !== 1) return null; // the stdlib chokepoint fences
     const argNode = call.arguments[0]!;
-    const arg = L.lowerExpr(argNode);
     const loc = locOf(call);
+    return holdGetterRead(L, L.lowerExpr(argNode), loc, (arg) => isArrayTest(L, call, argNode, arg, loc));
+  }
+
+/** lowerArrayIsArrayCall's test of the lowered argument `arg`. */
+  function isArrayTest(L: Lowerer, call: ts.CallExpression, argNode: ts.Expression, arg: IrExpr, loc: SrcLoc): IrExpr | null {
     if (arg.type.kind === "dyn") {
       return { kind: "dynTest", test: "array", value: arg, type: BOOL, loc };
     }
@@ -107,7 +112,12 @@ import { isArrayKind } from "../isarray-narrowing.js";
  * Array.isArray discipline); a plain value folds over a side-effect-free
  * read (a slot that may hold undefined answers false then). Opaque
  * operands (dyn, jsval, caught arms) refuse with the narrow-first hint. */
-  export function staticKindTest(L: Lowerer, arg: IrExpr, argNode: ts.Node,
+  export function staticKindTest(L: Lowerer, value: IrExpr, argNode: ts.Node,
+    pred: (t: IrType) => boolean, what: string, loc: SrcLoc,): IrExpr {
+    return holdGetterRead(L, value, loc, (arg) => staticKindOf(L, arg, argNode, pred, what, loc));
+  }
+
+  function staticKindOf(L: Lowerer, arg: IrExpr, argNode: ts.Node,
     pred: (t: IrType) => boolean, what: string, loc: SrcLoc,): IrExpr {
     const freeRead = arg.kind === "varRef" || arg.kind === "recordGet" || arg.kind === "fieldGet";
     const opaqueKind = (t: IrType): boolean => t.kind === "dyn" || t.kind === "caught" || t.kind === "jsval";

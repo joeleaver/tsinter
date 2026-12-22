@@ -31,6 +31,7 @@ import { lowerCjsExportStatement, isEsModuleStamp } from "./cjs-exports.js";
 import { lowerDestructuringAssignParts } from "./destructuring-assign.js";
 import { lowerDeleteStatement, bindAssignTargetParts, lowerMemberNullishAssign, lowerCompoundToTarget, lowerIncDecToTarget, droppedPureStdlibStatement } from "./expr-statement-helpers.js";
 import { lowerJsvalDestructuringChain } from "./jsval-patterns.js";
+import { lowerProcessEnvWriteStmt } from "../builtins/process-env-write.js";
 import { lowerDynPrivateAssign } from "../exprs/private-dyn.js";
 import { lowerStaticFieldWrite } from "./static-field-write.js";
 import { lowerClassIntegrityStatement } from "../integrity-classes.js";
@@ -220,10 +221,14 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
       // defineProperty fence would throw at module load.
       if (isEsModuleStamp(expr)) return { kind: "block", body: [], loc: locOf(expr) };
     }
-    // Statement-position `delete` — the two honest receivers: process.env
-    // keys (unsetenv(3) — later reads and spawned children observe the
-    // removal, exactly Node) and PURE index-signature records (an overflow
-    // Map delete; hybrids fence — a declared struct slot cannot be
+    {
+      // GH #864: every write of `process.env.X`, `delete` included
+      // (builtins/process-env-write.ts).
+      const envWrite = lowerProcessEnvWriteStmt(L, expr);
+      if (envWrite) return envWrite;
+    }
+    // Statement-position `delete` of PURE index-signature records (an
+    // overflow Map delete; hybrids fence — a declared struct slot cannot be
     // removed). JS's boolean result is constant true in these shapes, and
     // statement position discards it anyway; value-position deletes keep
     // the expression fence.
@@ -292,28 +297,6 @@ import { lowerClassIntegrityStatement } from "../integrity-classes.js";
         }
         if (ts.isElementAccessExpression(expr.left)) return L.lowerElementWrite(expr);
         if (ts.isPropertyAccessExpression(expr.left)) {
-          // `process.env.NAME = v` — setenv(3): later env reads and spawned
-          // children observe the write, exactly Node. Values are strings
-          // (Node stringifies everything; a non-string RHS fences instead
-          // of silently diverging). The computed-key form lands in
-          // lowerElementWrite.
-          if (L.isProcessEnv(expr.left.expression) && !expr.left.questionDotToken) {
-            const loc = locOf(expr);
-            const key: IrExpr = { kind: "strLit", value: expr.left.name.text, type: STRING, loc: locOf(expr.left.name) };
-            const value = L.lowerExpr(expr.right);
-            if (value.type.kind !== "string") {
-              L.unsupported(
-                "SC1090",
-                expr.right,
-                `assigning '${L.fmt(value.type)}' values to process.env (env values are strings — convert first: \`\${v}\`)`,
-              );
-            }
-            return {
-              kind: "exprStmt",
-              expr: { kind: "libCall", fn: "process.envSet", args: [key, value], type: VOID, loc },
-              loc,
-            };
-          }
           if (expr.left.expression.kind === ts.SyntaxKind.SuperKeyword) {
             // `super.x = v`: the base chain's SETTER, called directly over
             // this method's own `this` — super dispatch is static in JS.

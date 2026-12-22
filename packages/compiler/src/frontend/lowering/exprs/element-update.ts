@@ -30,12 +30,14 @@ import { mayWriteBindings, stablePart } from "../stmts/expr-statement-helpers.js
 import { requireSeqExprBody } from "./assign-capture.js";
 import { lowerBinaryValues } from "./binary.js";
 import { boundTargetParts } from "./dispatch.js";
+import { readableLater } from "./operand-hold.js";
+import { programSpellsGetter } from "./operands.js";
 import { lowerElementWriteAt } from "./element-write.js";
 import { anyIncDecSteps, asDynOperand } from "./unary.js";
 import { isUndefExpr, mayHoldSlotUndef, toNumberCanon } from "./undef-values.js";
 
 /** A compound assignment operator's binary twin (`+=` → `+`). */
-const BINARY_TWIN: Partial<Record<ts.SyntaxKind, ts.SyntaxKind>> = {
+export const BINARY_TWIN: Partial<Record<ts.SyntaxKind, ts.SyntaxKind>> = {
   [ts.SyntaxKind.PlusEqualsToken]: ts.SyntaxKind.PlusToken,
   [ts.SyntaxKind.MinusEqualsToken]: ts.SyntaxKind.MinusToken,
   [ts.SyntaxKind.AsteriskEqualsToken]: ts.SyntaxKind.AsteriskToken,
@@ -50,7 +52,7 @@ const BINARY_TWIN: Partial<Record<ts.SyntaxKind, ts.SyntaxKind>> = {
   [ts.SyntaxKind.CaretEqualsToken]: ts.SyntaxKind.CaretToken,
 };
 
-const LOGICAL: Partial<Record<ts.SyntaxKind, "&&" | "||" | "??">> = {
+export const LOGICAL: Partial<Record<ts.SyntaxKind, "&&" | "||" | "??">> = {
   [ts.SyntaxKind.AmpersandAmpersandEqualsToken]: "&&",
   [ts.SyntaxKind.BarBarEqualsToken]: "||",
   [ts.SyntaxKind.QuestionQuestionEqualsToken]: "??",
@@ -119,9 +121,13 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
   try {
     // 1. The receiver, then the raw key — once each.
     const recvKind = L.mapTypeOf(L.typeOf(target.expression))?.kind;
-    const quiet = !mayWriteBindings(target.argumentExpression) && (right === null || !mayWriteBindings(right));
+    const operands = right === null ? [target.argumentExpression] : [target.argumentExpression, right];
+    const quiet = !operands.some(mayWriteBindings) && (recvKind === "array" || recvKind === "bytes");
+    const getter = quiet && programSpellsGetter() && operands.some(readsMember);
     for (const part of [target.expression, target.argumentExpression]) {
-      if (!needsBinding(L, part, quiet && (recvKind === "array" || recvKind === "bytes"))) continue;
+      if (!needsBinding(L, part, quiet && !getter)) continue;
+      // Only a getter could write the identifier: one nothing writes stays.
+      if (getter && ts.isIdentifier(unparen(part)) && readableLater(L, L.lowerExpr(part))) continue;
       const kind = L.mapTypeOf(L.typeOf(part))?.kind;
       if (kind === undefined || !BINDABLE.has(kind)) {
         L.unsupported("SC1090", part, "an element update (a[i] op= v, a[i]++) whose receiver or key cannot be evaluated once here — bind it to a const first");
@@ -222,6 +228,20 @@ function needsBinding(L: Lowerer, part: ts.Expression, quietIdent: boolean): boo
   if (stablePart(L, part) || boundTargetParts.has(part) || L.isProcessEnv(part)) return false;
   if (quietIdent && ts.isIdentifier(unparen(part))) return false;
   return true;
+}
+
+/** Does `e` read a member (`.k`, `[k]`, a spread) outside the functions it
+ * makes? In a program with a getter, any such read may run one: the parts
+ * are bound before the right side lowers, so none is told from another
+ * here, and a local that was not needed changes nothing. */
+function readsMember(e: ts.Node): boolean {
+  if (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e)) return false;
+  if (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e) || ts.isSpreadAssignment(e) || ts.isSpreadElement(e)) return true;
+  let found = false;
+  ts.forEachChild(e, (c) => {
+    if (!found && readsMember(c)) found = true;
+  });
+  return found;
 }
 
 /** The value type of `a[i] ??= e` when the checker drops the element's

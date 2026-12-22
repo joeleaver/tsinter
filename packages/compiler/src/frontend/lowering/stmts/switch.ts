@@ -5,7 +5,7 @@ import { type Lowerer } from "../lowerer.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { pureReemittable } from "../exprs/operands.js";
+import { mayRunGetter, pureReemittable } from "../exprs/operands.js";
 import { sameUnionEquality } from "../exprs/union-equality.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
@@ -358,7 +358,14 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
     if (dk === "dyn") {
       L.unsupported("SC1100", stmt.expression, "switch statements on 'unknown' values");
     }
-    if (dk === "union") return lowerUnionSwitch(L, stmt, disc);
+    if (dk === "union") {
+      if (!mayRunGetter(disc)) return lowerUnionSwitch(L, stmt, disc);
+      // The tests re-read the discriminant, and a getter runs once.
+      const loc = locOf(stmt);
+      const held = L.declareHiddenLocal("%switch", disc.type);
+      const chain = lowerUnionSwitch(L, stmt, { kind: "varRef", localId: held.id, type: disc.type, loc: disc.loc });
+      return { kind: "block", body: [{ kind: "varDecl", localId: held.id, init: disc, loc }, chain], loc };
+    }
     if (dk !== "f64" && dk !== "string" && dk !== "bool") {
       L.unsupported("SC1090", stmt.expression, "switch on non-primitive values");
     }

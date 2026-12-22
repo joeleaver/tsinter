@@ -172,16 +172,24 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     // The node CARRYING the ?. token and the receiver expression it guards.
     let dotNode: ts.Node;
     let recvNode: ts.Expression;
-    if (ts.isCallExpression(expr) && expr.questionDotToken) {
+    // A call whose callee is a member step carrying its own token — `a?.m()`,
+    // `a?.[k]()`, and `a?.m?.()` before its callee's guard — is that step's
+    // chain: a nullish `a` skips the key, the call and its arguments, and
+    // past the guard the call lowers as the plain method call over the
+    // bound `a` (its `this`). `a?.m?.()` re-enters below as `f?.()` with
+    // the callee's token handled.
+    const callee = ts.isCallExpression(expr) ? expr.expression : undefined;
+    if (
+      callee !== undefined &&
+      (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) &&
+      callee.questionDotToken &&
+      !L.chainHandled.has(callee)
+    ) {
+      dotNode = callee; // a?.m() / a?.[k]() / a?.m?.()
+      recvNode = callee.expression;
+    } else if (ts.isCallExpression(expr) && expr.questionDotToken) {
       dotNode = expr; // f?.()
       recvNode = expr.expression;
-    } else if (
-      ts.isCallExpression(expr) &&
-      ts.isPropertyAccessExpression(expr.expression) &&
-      expr.expression.questionDotToken
-    ) {
-      dotNode = expr.expression; // a?.m()
-      recvNode = expr.expression.expression;
     } else if (
       (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) &&
       expr.questionDotToken
@@ -235,7 +243,8 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
           return L.maybeNarrow({ kind: "dynKeyGet", key: skey, optional: true, value: receiver, type: DYN, loc }, expr);
         }
       }
-      // The METHOD-call step (`rawName?.match(re)` on a dyn value): a
+      // The METHOD-call step (`rawName?.match(re)`, `handlers?.[k](x)` on a
+      // dyn value; `o?.m?.()` re-enters for its own token): a
       // nullish receiver short-circuits to the undefined dyn singleton
       // (dyn represents undefined directly); anything else runs the
       // VALIDATED dynamic dispatch — the same one the truthy-guarded
@@ -245,10 +254,10 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // the error-any world's `any`, so dyn IS its representation).
       if (
         ts.isCallExpression(expr) &&
-        ts.isPropertyAccessExpression(dotNode) &&
+        (ts.isPropertyAccessExpression(dotNode) || ts.isElementAccessExpression(dotNode)) &&
         dotNode === expr.expression
       ) {
-        const m = dotNode.name.text;
+        const m = ts.isPropertyAccessExpression(dotNode) ? `.${dotNode.name.text}` : `[${dotNode.argumentExpression.getText()}]`;
         const id = `chain.${L.chainCounter++}`;
         const recvRef: IrExpr = { kind: "chainRecv", id, type: DYN, loc: locOf(recvNode) };
         L.chainRecvByNode.set(recvNode, recvRef);
@@ -266,7 +275,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
               "SC1100",
               expr,
               `optional METHOD calls on 'unknown' values where the result ('${L.fmt(body.type)}' ` +
-                `from '.${m}(...)') has no dynamic representation`,
+                `from '${m}(...)') has no dynamic representation`,
             );
           }
           if (body.type.kind === "void") {
@@ -296,11 +305,13 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
         // `a` and short-circuits a nullish member — exactly the engine's
         // own `o.name?.()` (optCallMethod: the RECEIVER is `a`, evaluated
         // once through the chain; a nullish `a` itself short-circuits
-        // earlier like any optional chain). Computed members keep a fence.
+        // earlier like any optional chain; `a?.m?.()` binds `a` first, so
+        // its member step arrives here handled). Computed members keep a
+        // fence.
         if (ts.isPropertyAccessExpression(recvNode) || ts.isElementAccessExpression(recvNode)) {
           if (
             ts.isPropertyAccessExpression(recvNode) &&
-            !recvNode.questionDotToken
+            (!recvNode.questionDotToken || L.chainHandled.has(recvNode))
           ) {
             const obj = L.lowerExpr(recvNode.expression);
             if (obj.type.kind !== "jsval") L.badType(recvNode.expression, L.typeOf(recvNode.expression));

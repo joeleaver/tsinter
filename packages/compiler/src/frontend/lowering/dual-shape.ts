@@ -16,6 +16,11 @@ export function dualMembersOf(shape: IrRecordShape): Set<string> {
   return out;
 }
 
+/** Whether `field` is a dual member of `shape`. */
+export function isDualMember(shape: IrRecordShape, field: string): boolean {
+  return shape.fields.some((f) => f.name === `%get:${field}`) && dualMembersOf(shape).has(field);
+}
+
 /** True when `shape` has at least one dual member. */
 export function hasDualMembers(shape: IrRecordShape): boolean {
   return dualMembersOf(shape).size > 0;

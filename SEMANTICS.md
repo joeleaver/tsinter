@@ -1624,9 +1624,11 @@ first stored at their function type, the function value carries no name, so
 one converted to `unknown` or `any` later answers `''` where Node answers
 the key. That is a record of functions (`const o: Record<string, () =>
 number> = { [k]: () => 1 }; const u: unknown = o`, and
-`Object.assign(reg, { [n]: () => n })`; under a spelled key as well), and
-a literal of known fields with a key the program text does not prove, read
-through `any`. The name is then missing, never another key's.
+`Object.assign(reg, { [n]: () => n })`; under a spelled key as well), and,
+with a key the program text does not prove, a `Record<string, any>` and a
+literal of known fields. The literal itself then gives no name, never
+another key's; stored again under another field, a function whose value
+carries no name may answer that field's, by the binding rule above.
 
 **`f.length` is the DECLARED parameter count**, where JS stops counting
 at the first parameter with a DEFAULT. The two markers that look alike

@@ -105,12 +105,17 @@ const LOGICAL_OPS = new Set([ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandA
 /** GH #133: whether a call through `callee` (the lowered callee of
  * `expr`) is an ELEMENT call that binds `this` to the keyed read's
  * receiver — a bare `o[k](...)` (no optional token, no spread argument)
- * whose callee lowered to a plain keyed read. */
-export function elementCallBindsThis(expr: ts.CallExpression, callee: IrExpr): boolean {
-  const elemRead = ts.isElementAccessExpression(expr.expression) && !expr.expression.questionDotToken && !expr.questionDotToken;
+ * whose callee lowered to a plain keyed read. The callee's own token
+ * counts as absent once its chain has handled it (`handled`): past the
+ * guard of `o?.[k]()` the call is the plain `o[k]()` over the bound `o`
+ * (exprs/optional-chain.ts). */
+export function elementCallBindsThis(expr: ts.CallExpression, callee: IrExpr, handled: ReadonlySet<ts.Node>): boolean {
+  const plainStep = (m: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean =>
+    (!m.questionDotToken || handled.has(m)) && !expr.questionDotToken;
+  const elemRead = ts.isElementAccessExpression(expr.expression) && plainStep(expr.expression);
   // A JavaScript member call `o.m()` over a checked-dynamic receiver binds
   // `this` the same way (S042's JS residue, GH #145; unit U2 review).
-  const memberRead = ts.isPropertyAccessExpression(expr.expression) && !expr.expression.questionDotToken && !expr.questionDotToken &&
+  const memberRead = ts.isPropertyAccessExpression(expr.expression) && plainStep(expr.expression) &&
     isJsSourceFile(expr.getSourceFile());
   return (elemRead || memberRead) && !expr.arguments.some((a) => ts.isSpreadElement(a)) && keyedReadRecv(callee) !== null;
 }

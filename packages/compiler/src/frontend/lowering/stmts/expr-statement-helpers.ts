@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteDelete } from "../record-order/writes.js";
 import { orderedShape } from "../record-order/shape.js";
-import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, VOID, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
 import { lowerObjModelDelete } from "../objmodel/operators.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigArith, bigLitOf } from "../lower-bigint.js";
@@ -14,13 +14,14 @@ import { isStdlibMember, stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { sideEffectFreeOptionValue } from "../surfaces/options.js";
 import { boundTargetParts } from "../exprs/dispatch.js";
 import { lowerAnyIncDec } from "../exprs/unary.js";
-import { droppableStatic } from "../exprs/operands.js";
+import { readableLater } from "../exprs/operand-hold.js";
+import { droppableStatic, mayReachGetter } from "../exprs/operands.js";
 import { ensureConcatString } from "../exprs/to-string.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/undef-values.js";
 
-/** Statement-position `delete`: process.env keys → process.envUnset
-   * (unsetenv), pure `Record<string, T>` keys → recordKeyDelete (the
+/** Statement-position `delete` (a process.env key is claimed earlier, by
+   * builtins/process-env-write.ts): pure `Record<string, T>` keys → recordKeyDelete (the
    * overflow Map delete), declared OPTIONAL fields → the undefined-arm
    * write (absence IS the undefined arm; divergence 60). Everything else
    * fences with the honest reason — a required field is a struct slot no
@@ -52,13 +53,6 @@ import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/unde
       }
       return key;
     };
-    if (L.isProcessEnv(target.expression)) {
-      return {
-        kind: "exprStmt",
-        expr: { kind: "libCall", fn: "process.envUnset", args: [lowerKey()], type: VOID, loc },
-        loc,
-      };
-    }
     const obj0 = L.lowerExpr(target.expression);
     if (obj0.type.kind === "record") {
       const shape = L.shapes.get(obj0.type.shapeId);
@@ -144,7 +138,8 @@ import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/unde
  * { value: true })` interop stamp (see the no-op lowering above). */
 /** A side-effect-free member chain: identifiers, `this`, literals, and
  * property / element reads over those (no calls, no optional chaining).
- * Re-evaluating it reads the same storage again. */
+ * Re-evaluating it reads the same storage again, unless a getter answers
+ * a read of it (lowerMemberNullishAssign holds the target's parts then). */
 function pureMemberChain(L: Lowerer, e: ts.Expression): boolean {
   while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
   if (ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword || ts.isStringLiteralLike(e) || ts.isNumericLiteral(e)) return true;
@@ -168,13 +163,29 @@ function noAccessor(L: Lowerer, e: ts.PropertyAccessExpression): boolean {
  * `issues.parameters[name] ??= []`): JS reads the target once and writes
  * only when it is nullish, so the statement is `if (target == null)
  * target = e` with the receiver and key re-read (pure: same storage) and e
- * evaluated only on the write path. */
+ * evaluated only on the write path. Where the target's read may run a
+ * getter, the receiver and the key are read into locals first. */
 export function lowerMemberNullishAssign(L: Lowerer, expr: ts.BinaryExpression): IrStmt | null {
   const left = expr.left;
   if (!ts.isPropertyAccessExpression(left) && !ts.isElementAccessExpression(left)) return null;
   if (!pureMemberChain(L, left)) return null;
-  const loc = locOf(expr);
   const read = L.lowerExpr(left);
+  if (!mayReachGetter(read)) return nullishMemberWrite(L, expr, left, read);
+  const parts: ts.Expression[] = [left.expression];
+  if (ts.isElementAccessExpression(left)) parts.push(left.argumentExpression);
+  const bound = bindParts(L, parts.filter((p) => bindablePart(L, p, true) && !readableLater(L, L.lowerExpr(p))), locOf(expr));
+  if (bound === null) return nullishMemberWrite(L, expr, left, read);
+  try {
+    const write = nullishMemberWrite(L, expr, left, L.lowerExpr(left));
+    return write === null ? null : { kind: "block", body: [...bound.stmts, write], loc: locOf(expr) };
+  } finally {
+    for (const n of bound.nodes) boundTargetParts.delete(n);
+  }
+}
+
+/** lowerMemberNullishAssign's test and write, over the lowered target. */
+function nullishMemberWrite(L: Lowerer, expr: ts.BinaryExpression, left: ts.PropertyAccessExpression | ts.ElementAccessExpression, read: IrExpr): IrStmt | null {
+  const loc = locOf(expr);
   let cond: IrExpr;
   if (read.type.kind === "union") {
     const def = L.unions.get(read.type.unionId);
@@ -211,7 +222,9 @@ export function lowerMemberNullishAssign(L: Lowerer, expr: ts.BinaryExpression):
 
 /** Can evaluating `e` run code that writes a binding (a call, `new`, an
  * assignment, `++`/`--`, `delete`, `await`, `yield`, a tagged template)?
- * Nested function bodies do not run here. */
+ * Nested function bodies do not run here. Not asked here: a member read a
+ * getter answers. The source does not say which those are; the lowered
+ * operands do (mayReachGetter), and holdWriteOperands asks them. */
 export function mayWriteBindings(e: ts.Node): boolean {
   if (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e)) return false;
   if (
@@ -258,20 +271,29 @@ export function bindAssignTargetParts(L: Lowerer, expr: ts.BinaryExpression): { 
   if (!mayWriteBindings(expr.right)) return null;
   const parts: ts.Expression[] = [left.expression];
   if (ts.isElementAccessExpression(left)) parts.push(left.argumentExpression);
-  const bindable = (e: ts.Expression): boolean => {
-    if (stablePart(L, e) || boundTargetParts.has(e)) return false;
-    if (L.isProcessEnv(e)) return false;
-    const t = L.mapTypeOf(L.typeOf(e));
-    return t !== null && t !== undefined &&
-      (t.kind === "record" || t.kind === "object" || t.kind === "array" || t.kind === "map" ||
-        t.kind === "string" || t.kind === "f64" || t.kind === "dyn");
-  };
-  const toBind = parts.filter(bindable);
-  if (toBind.length === 0) return null;
+  return bindParts(L, parts.filter((p) => bindablePart(L, p)), locOf(expr));
+}
+
+/** Can a hidden local stand for the target part `e`, and is one needed?
+ * `anyValue` takes every kind that is a value of its own. */
+function bindablePart(L: Lowerer, e: ts.Expression, anyValue = false): boolean {
+  if (stablePart(L, e) || boundTargetParts.has(e)) return false;
+  if (L.isProcessEnv(e)) return false;
+  const t = L.mapTypeOf(L.typeOf(e));
+  if (anyValue && t && ["union", "bytes", "set", "jsval", "bool", "bigint", "symbol"].includes(t.kind)) return true;
+  return t !== null && t !== undefined &&
+    (t.kind === "record" || t.kind === "object" || t.kind === "array" || t.kind === "map" ||
+      t.kind === "string" || t.kind === "f64" || t.kind === "dyn");
+}
+
+/** Evaluates `parts` into hidden locals, in order, and has lowerExpr answer
+ * those for their nodes until the caller deletes them from
+ * boundTargetParts. Null when there are none. */
+function bindParts(L: Lowerer, parts: readonly ts.Expression[], loc: SrcLoc): { stmts: IrStmt[]; nodes: ts.Node[] } | null {
+  if (parts.length === 0) return null;
   const stmts: IrStmt[] = [];
   const nodes: ts.Node[] = [];
-  const loc = locOf(expr);
-  for (const p of toBind) {
+  for (const p of parts) {
     const v = L.lowerExpr(p);
     const t = L.declareHiddenLocal("%asg.part", v.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: v, loc });

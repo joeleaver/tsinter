@@ -5,6 +5,7 @@ import { BOOL, DYN, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType } from ".
 import type { ClassInfo } from "../classes/class-info.js";
 import { PRIMITIVE_ARMS, classUnionInstanceOf } from "../lower-class-unions.js";
 import { dynInstanceOfProgramClass } from "./instanceof.js";
+import { holdGetterRead } from "./operands.js";
 import { asDynOperand } from "./unary.js";
 import { privateNameOwner } from "./private-guard.js";
 
@@ -64,7 +65,11 @@ import { privateNameOwner } from "./private-guard.js";
         `'${pname} in …' inside a generic class (JS shares one brand across every instantiation; these layouts mint one class per instantiation)`,
       );
     }
-    const recv = L.lowerExpr(expr.right);
+    return holdGetterRead(L, L.lowerExpr(expr.right), loc, (recv) => brandIn(L, expr, pname, info, recv, loc));
+  }
+
+/** lowerPrivateIn's answer for the lowered receiver `recv`. */
+  function brandIn(L: Lowerer, expr: ts.BinaryExpression, pname: string, info: ClassInfo, recv: IrExpr, loc: SrcLoc): IrExpr {
     const declName = info.def.name;
     // A UNION of class instances (`o: Counter | Helper` — the
     // discriminating use): every object arm answers membership STATICALLY
