@@ -17,6 +17,7 @@ import {
   OBJ_PROTO_WEAKSET,
   EQ_HEAP,
 } from "./layout.js";
+import { bytesKeyGet, bytesProtoLive } from "./bytes-proto.js";
 import { isIndexName, VIEW_MUTATORS, VIEW_WALKERS, VIEW_LIVE_WALKERS, BUILTIN_METHODS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -25,6 +26,13 @@ export const dynFrontsPart = {
   /* ── the view-aware fronts (unit H) — only where views are live ───── */
 
   keyGet(): number {
+    const plain = this.keyGetUnreplaced();
+    return bytesProtoLive(this) ? bytesKeyGet(this, plain) : plain;
+  },
+
+  /** keyGet, but a byte array answers as with the prototype it was made
+   * with, whatever Object.setPrototypeOf gave it (bytes-proto.ts). */
+  keyGetUnreplaced(): number {
     if (!this.viewsLive) return this.keyGetRaw();
     return this.viewFront("keyGetV", [this.dynRef(), this.deps.strRef(), I32], [this.dynRef()], [], () => this.keyGetRaw(), (c) => {
       c.localGet(0);
@@ -551,6 +559,7 @@ export const dynFrontsPart = {
 declare module "../dyn.js" {
   interface DynBuilder {
     keyGet: (typeof dynFrontsPart)["keyGet"];
+    keyGetUnreplaced: (typeof dynFrontsPart)["keyGetUnreplaced"];
     keySet: (typeof dynFrontsPart)["keySet"];
     strictEq: (typeof dynFrontsPart)["strictEq"];
     assign: (typeof dynFrontsPart)["assign"];

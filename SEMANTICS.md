@@ -886,8 +886,14 @@ counts[k]++` stays exact for every ordinary word and stops by name on
 of that name answers true as before; `Object.hasOwn` is own-only and
 unaffected; a dynamic object with no prototype (`Object.create(null)`)
 fences too, where Node answers false (the over-approximation is loud).
+A typed array, Uint8Array or Buffer held in a dynamic value answers true
+for these names (GH #904), also through a prototype
+`Object.setPrototypeOf` gave it; where that chain ends at null they stop by
+name, as on `Object.create(null)`.
 The other reads above (`u["toString"]`, `"slice" in` a dynamic array's
-Array.prototype names) keep this entry's answer. (GH #86 review, wasm and
+Array.prototype names) keep this entry's answer, except that a byte array
+whose prototype was replaced stops by name on `u["toString"]` where the new
+chain has it only from a built-in prototype (GH #914). (GH #86 review, wasm and
 wasm-native: a function's OWN `prototype` — which Node's ordinary functions
 have and arrows and methods lack — is recorded on the boxed function when
 the box is built from a known function; a box that lost it ends
@@ -3332,7 +3338,7 @@ cannot say "Uint8Array". Board #206 owns the fix;
 `wasm-dynsmalls-u5.test.ts` pins this tier's answer (row R42c) beside the
 Node-exact dynamic-value row (R42b). The entry count is unchanged.
 
-**Amendment (INC-29 U1): `slice()` through a dynamic value follows the flag exactly.** On the wasm lane a checked-dynamic `slice()` of bytes is `Buffer.prototype.slice`, a VIEW, when the payload carries the Buffer flag (a `'data'` chunk), and `TypedArray.prototype.slice`, a COPY, when it does not. Without the flag it copies only in a module that uses node:net; in any other module it stops by name, as does every other method call that a Uint8Array and a Buffer answer differently (GH #900), since the value may be either. The one exception is a dotted `v.toString()`, which does not stop: it decodes the bytes as UTF-8, a Buffer's answer, for a Uint8Array too (Node joins its elements); `v["toString"]()` stops. In a node:net module a `Buffer` that crossed the generic path without the flag (this entry) slices as the Uint8Array it reads as everywhere else on the far side: a copy, where Node's Buffer slice is a view — a write through the slice is not seen in the source, nor the reverse. A provable Buffer carries the flag, passed directly (`pass(Buffer.from("abcd"))`, since GH #138, below) or nested (`pass({ b: Buffer.from("abcd") }).b.slice(1, 3)[0] = 65` writes the source's byte, 65, as in Node, since the item-10 amendment below), and slices as a view. Board #25 (the provenance marker) retires this with the rest of the entry. **Tested by:** N1-REG-03 (`tests/harness/wasm-differential.test.ts`), with Node's answer in a comment beside it, and the corpus program 2640 (a slice that is only read, the same on both).
+**Amendment (INC-29 U1): `slice()` through a dynamic value follows the flag exactly.** On the wasm lane a checked-dynamic `slice()` of bytes is `Buffer.prototype.slice`, a VIEW, when the payload carries the Buffer flag (a `'data'` chunk), and `TypedArray.prototype.slice`, a COPY, when it does not. Without the flag it copies only in a module that uses node:net; in any other module it stops by name, as does every other method call that a Uint8Array and a Buffer answer differently (GH #900), since the value may be either. The one exception is a dotted `v.toString()`, which does not stop: it decodes the bytes as UTF-8, a Buffer's answer, for a Uint8Array too (Node joins its elements); `v["toString"]()` stops. A method only a Buffer has (`equals`, `readUInt8`, `swap16`) does not stop either: without the flag the call throws a Uint8Array's `TypeError: v.equals is not a function`, for a real Buffer too (one from `fs.readFileSync`), where Node runs the method. In a node:net module a `Buffer` that crossed the generic path without the flag (this entry) slices as the Uint8Array it reads as everywhere else on the far side: a copy, where Node's Buffer slice is a view — a write through the slice is not seen in the source, nor the reverse. A provable Buffer carries the flag, passed directly (`pass(Buffer.from("abcd"))`, since GH #138, below) or nested (`pass({ b: Buffer.from("abcd") }).b.slice(1, 3)[0] = 65` writes the source's byte, 65, as in Node, since the item-10 amendment below), and slices as a view. Board #25 (the provenance marker) retires this with the rest of the entry. **Tested by:** N1-REG-03 (`tests/harness/wasm-differential.test.ts`), with Node's answer in a comment beside it, and the corpus program 2640 (a slice that is only read, the same on both).
 
 
 **Amendment (GH #138, wasm and wasm-native): a crossing whose expression
@@ -4546,8 +4552,17 @@ Float32Array crosses BY REFERENCE (S014's bytes rule) as a JSVAL-tagged
 answer `{}`, `[]` or `undefined`. Answered (Node's values): `length`,
 canonical index reads (out of range `undefined`), `BYTES_PER_ELEMENT`,
 `byteLength`, `typeof` ("object"), truthiness, `===` (the same bytes),
-`"k" in u` (an index by range, a TypedArray.prototype name true, any
-other name false — S015 keeps Object.prototype's names false), and
+`"k" in u` (an index by range, a TypedArray.prototype or
+Object.prototype name true, any other name false, GH #904; a Uint8Array
+and a Buffer answer the same way, a Buffer's own method names true where
+it carries the Buffer mark, and under a run-time key an unmarked value
+stops by name on them, since it may be a Buffer, GH #901; where
+`Object.setPrototypeOf` replaced the prototype, every name that is no
+canonical numeric string is asked of the new one instead, S015, and so are
+member reads and calls, `constructor`, `__proto__` and `instanceof`, GH #914:
+a member the new prototype has from a built-in prototype, or as an instance
+of a class, stops by name; `u.toString()` still answers the bytes, and
+`instanceof` on a catch variable still asks the old prototype), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)
@@ -4557,8 +4572,9 @@ dynamic value now answers the same way; a Buffer's reads as Uint8Array's
 crossed into a dynamic value.
 Refused by name, catchable, where Node answers: JSON.stringify, method
 calls and TypedArray.prototype functions read as values, member writes,
-spread, Object.assign from one, key walks, `Object.hasOwn`, iteration
-and inspect; refused by name UNCAUGHT (the sites cannot throw
+spread, Object.assign from one, key walks, iteration
+and inspect (`in` and `Object.hasOwn` answered since GH #904: elements,
+and for `in` the inherited names); refused by name UNCAUGHT (the sites cannot throw
 catchably): `String(u)`, template conversion, arithmetic and deep
 equality. Calling or constructing through a `constructor` read this
 way refuses by name ("calling the Uint32Array constructor read from a

@@ -13,6 +13,13 @@ import type { SettledPlan } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
+/** The inner type of the entries `arg` may hold undefined among: those of
+ * any array but a literal, whose elements given-promises.ts resolved. */
+function unresolvedInner(arg: IrExpr): IrType | null {
+  if (arg.kind === "arrayLit" || arg.type.kind !== "array" || arg.type.elem.kind !== "promise") return null;
+  return arg.type.elem.inner;
+}
+
 export const promiseAllPart = {
   /** A reaction's closure VALUE: the resume signature's closure struct
    * holding nothing but the code pointer (reactions capture nothing — all
@@ -96,8 +103,12 @@ export const promiseAllPart = {
         c.structGet(promT, PROM_F64);
       } else if (values.elemKind === "bool") {
         c.structGet(promT, PROM_F64);
-        c.f64Const(0);
-        c.f64Ne();
+        // the slot's undefined (2) survives the promise (S119)
+        if (this.undefSlots) c.i32TruncF64S();
+        else {
+          c.f64Const(0);
+          c.f64Ne();
+        }
       } else if (values.key === "vec(dyn)") {
         // A dyn element (`Promise<any>` entries; array<jsval> keys as
         // `vec(dyn)`, vecKeyFor): the entry may be a typed
@@ -107,7 +118,8 @@ export const promiseAllPart = {
       } else {
         if (values.elemVal.kind !== "ref") throw new Error("ref-kind all element without a ref valtype");
         c.structGet(promT, PROM_REF);
-        c.refCast(values.elemVal.typeIndex);
+        if (this.undefSlots) c.refCastNull(values.elemVal.typeIndex);
+        else c.refCast(values.elemVal.typeIndex);
       }
       c.call(this.vecs.set(values));
     }
@@ -150,13 +162,14 @@ export const promiseAllPart = {
   /** `Promise.all(ps)`'s body, interned per (entries, values) pair: mint,
    * pre-size the values array to the entry count, and subscribe one
    * reaction per entry in INPUT order (each carrying its index, which is
-   * what makes the result input-ordered).
+   * what makes the result input-ordered). `given`: the inner type of
+   * entries that may be undefined, each resolved first (promiseGivenFn).
    *
    * Only an EMPTY all can be complete when the loop ends: reactions are
    * microtasks, so none has run yet, which is exactly why the spec's
    * "+1 for the iteration" needs no counterpart here. */
-  promiseAllFor(entries: VecInfo, values: VecInfo | null, settled: SettledPlan | null = null): number {
-    const key = `${settled === null ? "" : `settled:${settled.key}|`}${entries.key}|${values?.key ?? "void"}`;
+  promiseAllFor(entries: VecInfo, values: VecInfo | null, settled: SettledPlan | null = null, given: IrType | null = null): number {
+    const key = `${settled === null ? "" : `settled:${settled.key}|`}${entries.key}|${values?.key ?? "void"}${given === null ? "" : "|given"}`;
     const hit = this.allFns.get(key);
     if (hit !== undefined) return hit;
     const promRef = this.proms.promRef();
@@ -200,6 +213,7 @@ export const promiseAllPart = {
     c.localGet(I);
     c.f64ConvertI32S();
     c.call(this.vecs.get(entries));
+    if (given !== null) c.call(this.promiseGivenFn(given, undefined));
     c.localSet(P);
     c.localGet(P);
     c.localGet(CLOS);
@@ -507,7 +521,7 @@ export const promiseAllPart = {
       code.unreachable();
       return;
     }
-    const fn = this.promiseAllFor(entries, values, plan);
+    const fn = this.promiseAllFor(entries, values, plan, unresolvedInner(arg));
     this.walkExpr(arg);
     code.call(fn);
   },
@@ -535,7 +549,7 @@ export const promiseAllPart = {
       code.unreachable();
       return;
     }
-    const fn = this.promiseAllFor(entries, values);
+    const fn = this.promiseAllFor(entries, values, null, unresolvedInner(arg));
     this.walkExpr(arg);
     code.call(fn);
   },

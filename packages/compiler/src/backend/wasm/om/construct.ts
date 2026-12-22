@@ -2,6 +2,7 @@
  * `prototype`, `new` on a dynamic callee (construct) and instanceof.
  *
  * Installed on ObjModel.prototype by installPart (objmodel.ts). */
+import { bytesChain, bytesInstance, bytesProtoLive } from "../dynb/bytes-proto.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_VALUE, FN_CLOS, FN_PROTO, FN_SIG } from "../dynb/layout.js";
 import { TYPED_CTOR_SIG } from "../dyn-typed-ctor.js";
 import { FN_PROTO_GENERATOR } from "../../../ir/nodes.js";
@@ -328,6 +329,13 @@ export const omConstructPart = {
   instanceOf(): number {
     const dynT = this.d.dynT();
     return this.fn("instanceOf", [this.d.dynRef(), this.d.dynRef()], [I32], [this.d.dynRef(), this.d.dynRef(), I32, this.d.dynRef(), this.d.arrRef()], (c) => {
+      // GH #914: a byte array whose prototype was replaced answers with its
+      // new chain; a Symbol.hasInstance method gets the array itself.
+      const replaced = bytesProtoLive(this.d);
+      const pushChain = (): void => {
+        c.localGet(0);
+        if (replaced) c.call(bytesChain(this.d));
+      };
       const PR = 2;
       const W = 3;
       const G = 4;
@@ -362,6 +370,7 @@ export const omConstructPart = {
       c.i32Eq();
       c.ifVoid();
       c.localGet(0);
+      if (replaced) c.call(bytesInstance(this.d));
       c.call(this.d.isError());
       c.return_();
       c.end();
@@ -373,7 +382,7 @@ export const omConstructPart = {
         c.i32Const(TYPED_CTOR_SIG);
         c.i32Eq();
         c.ifVoid();
-        c.localGet(0);
+        pushChain();
         c.localGet(1);
         c.call(this.d.typedCtor.isInstance());
         c.return_();
@@ -430,6 +439,10 @@ export const omConstructPart = {
       c.return_();
       c.end();
       // GH #647: the Function and Object constructors held as values
+      if (replaced) {
+        pushChain();
+        c.localSet(0);
+      }
       c.localGet(0);
       c.localGet(1);
       c.call(builtinInstance(this));

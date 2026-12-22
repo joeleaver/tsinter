@@ -6,7 +6,9 @@
 import { CONV_FNS } from "../../dynb/conv-fn-members.js";
 import { type SrcLoc, RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { CI_PRE } from "../../classes.js";
-import { DK, DYN_KIND } from "../../dynb/layout.js";
+import type { ClassMeta } from "../../../shared/class-graph.js";
+import { bytesProtoLive, pushHasBytesLink } from "../../dynb/bytes-proto.js";
+import { DK, DYN_KIND, VIEW_F3, VIEW_LABEL } from "../../dynb/layout.js";
 import { I32, type ValType } from "../../module.js";
 import { isJsSourceLoc } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
@@ -105,6 +107,14 @@ export const objmodelConstructorReadPart = {
     c.localGet(r);
     c.return_();
     c.end();
+    if (bytesProtoLive(this.dyn)) {
+      // GH #914: a replaced prototype's chain has answered.
+      pushHasBytesLink(this.dyn, c, 0);
+      c.ifVoid();
+      c.localGet(r);
+      c.return_();
+      c.end();
+    }
     c.localGet(0);
     c.structGet(dynT, DYN_KIND);
     c.localTee(k);
@@ -210,6 +220,55 @@ export const objmodelConstructorReadPart = {
     return fn === undefined ? 0 : Math.max(0, fn.params.length - 1);
   },
 
+  /** GH #914: the `constructor` a byte array inherits from the error or view
+   * in its replaced chain, `(d) -> dyn`: an error's as ctorGetHelper answers
+   * it, Object for a typed record, and for a class instance its class, told
+   * by the label its view carries (a class is no dynamic value elsewhere). A
+   * label two classes share, and a class with its own static `name` or
+   * `length`, end at a named fence. */
+  instanceCtorHelper(): number {
+    if (this.instanceCtorFn !== null) return this.instanceCtorFn;
+    const dynRef = this.dyn.dynRef();
+    const idx = this.mb.declareFunc(this.mb.funcType([dynRef], [dynRef]), "%w.dyn.instanceConstructor");
+    this.instanceCtorFn = idx;
+    const w = this.newWalker(1);
+    const c = w.c;
+    c.localGet(0);
+    c.call(this.dyn.isError());
+    c.ifVoid();
+    c.localGet(0);
+    c.call(this.ctorGetHelper(true, false, undefined));
+    c.return_();
+    c.end();
+    if (this.dyn.viewsLive) {
+      this.dyn.viewField(c, (x) => x.localGet(0), VIEW_F3);
+      c.refIsNull();
+      c.i32Eqz();
+      c.ifVoid();
+      const byLabel = new Map<string, ClassMeta[]>();
+      for (const meta of this.classes.allClasses()) {
+        const label = meta.def.name.replace(/^%m\d+\./, "").replace(/^%/, "");
+        byLabel.set(label, [...(byLabel.get(label) ?? []), meta]);
+      }
+      for (const [label, metas] of byLabel) {
+        const meta = metas[0]!;
+        if (metas.length > 1 || meta.def.jsName === undefined || meta.def.staticNameOrLength === true) continue;
+        this.dyn.viewField(c, (x) => x.localGet(0), VIEW_LABEL);
+        this.pushStrLitInto(c, label);
+        c.call(this.strEqHelper());
+        c.ifVoid();
+        c.call(this.ctorPlaceholderHelper(meta.def.name, meta.def.jsName, this.ctorLength(meta.def.name), true));
+        c.return_();
+        c.end();
+      }
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, "reading 'constructor' of a typed array or Buffer whose replaced prototype is an instance of this class is not supported yet"), null);
+      c.end();
+    }
+    c.call(this.builtinValueHelper("Object", []));
+    this.mb.setBody(idx, w.locals, c.bytes());
+    return idx;
+  },
+
   /** The constructor of a primitive or an array (Number, String, Boolean,
    * Array). Its key, and so its identity, is its own: a user error class
    * of the same name is another function. */
@@ -308,6 +367,7 @@ declare module "../../emitter.js" {
   interface Assembler {
     ctorKeepsUndefined: (typeof objmodelConstructorReadPart)["ctorKeepsUndefined"];
     ctorGetHelper: (typeof objmodelConstructorReadPart)["ctorGetHelper"];
+    instanceCtorHelper: (typeof objmodelConstructorReadPart)["instanceCtorHelper"];
     ctorLength: (typeof objmodelConstructorReadPart)["ctorLength"];
     primitiveCtorHelper: (typeof objmodelConstructorReadPart)["primitiveCtorHelper"];
     primitiveCtorBuilt: (typeof objmodelConstructorReadPart)["primitiveCtorBuilt"];

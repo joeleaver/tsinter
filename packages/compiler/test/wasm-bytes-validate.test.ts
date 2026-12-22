@@ -18,6 +18,7 @@ import { expect, test } from "vitest";
 import { VecBuilder } from "../src/backend/wasm/arrays.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import { BytesDyn } from "../src/backend/wasm/dynb/bytes-dyn.js";
 import { InspectBuilder } from "../src/backend/wasm/inspect.js";
 import { JsonBuilder } from "../src/backend/wasm/json.js";
 import { F64, I32, ModuleBuilder, type ValType } from "../src/backend/wasm/module.js";
@@ -551,6 +552,7 @@ test("dyn.ts/json.ts/inspect.ts: every function with a BYTES arm emits a VALID m
     strIndexOf: () => strIndexOfFn,
     strMatchAt: () => strMatchAtFn,
     bytesRefU8: () => bytesB.bytesRef(),
+    bytesDyn: new BytesDyn(true),
     bytesTypeU8: () => bytesB.bytesType(),
     bytesEquals: () => bytesB.equalsHelper("u8"),
     bytesLen: () => bytesB.length(),

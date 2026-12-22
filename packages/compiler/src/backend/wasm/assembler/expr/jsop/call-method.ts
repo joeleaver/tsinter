@@ -3,6 +3,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, arrayOf, STRING } from "../../../../../ir/nodes.js";
+import { invokeUnlooked } from "../../../dynb/bytes-proto.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
 import { emitFlatCast } from "../../../stringsb/flat.js";
@@ -595,7 +596,7 @@ export const jsOpCallMethodPart = {
                 code.localGet(recv);
                 code.localGet(argsVecT);
                 this.pushStrLit(what);
-                code.call(this.dyn.invoke(name));
+                code.call(invokeUnlooked(this.dyn, name));
                 this.releaseScratch(this.dyn.arrRef(), argsVecT);
               }
               code.end();
@@ -621,7 +622,7 @@ export const jsOpCallMethodPart = {
             code.localGet(recv);
             code.localGet(argsVec);
             this.pushStrLit(what);
-            code.call(this.dyn.invoke(name));
+            code.call(invokeUnlooked(this.dyn, name));
             this.emitPendingCheck();
             this.releaseScratch(this.dyn.dynRef(), recv);
             this.releaseScratch(this.dyn.arrRef(), argsVec);

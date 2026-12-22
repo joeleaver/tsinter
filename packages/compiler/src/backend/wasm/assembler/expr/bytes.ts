@@ -5,6 +5,9 @@
 import type { IrExpr } from "../../../../ir/nodes.js";
 import type { WExpr } from "../../smb/wir.js";
 import { pushMissingArg, strAtOptionalOffsetHelper } from "../../typed/optional-args.js";
+import {
+  indexOfValueRequiredHelper, readVarRequiredHelper, writeVarRequiredHelper,
+} from "../../typed/required-args.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
@@ -52,7 +55,7 @@ export const exprBytesPart = {
         }
         if (e.source.type.kind === "array") {
           this.walkExpr(e.source);
-          code.call(this.bytesB.fromArrLit(elem));
+          code.call(this.bytesB.fromArrLit(elem, this.fromMayStoreSlotUndef(elem, e.source)));
           return;
         }
         throw new Error(`emitter bug: bytesNew source of kind ${e.source.type.kind}`);
@@ -70,6 +73,10 @@ export const exprBytesPart = {
           if (arg !== undefined) this.walkExpr(arg);
           else pushMissingArg(code);
         };
+        /** Can this required number hold its slot's undefined? */
+        const maybeUndef = (arg: IrExpr): boolean =>
+          // (An i32 binding, such as a loop counter, is always a number.)
+          this.undefSlots && mayBeSlotUndef(arg as WExpr) && !(arg.kind === "varRef" && this.isI32Binding(arg.localId));
         switch (e.method) {
           case "length":
             this.walkExpr(e.receiver);
@@ -118,7 +125,7 @@ export const exprBytesPart = {
             this.walkExpr(e.args[0]!);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(0);
-            code.call(this.bytesB.setFromArrayHelper(elem));
+            code.call(this.bytesB.setFromArrayHelper(elem, this.fromMayStoreSlotUndef(elem, e.args[0]!)));
             this.emitPendingCheck();
             return;
           case "toArray":
@@ -143,7 +150,8 @@ export const exprBytesPart = {
             return;
           case "fillElem":
             this.walkExpr(e.receiver);
-            this.walkExpr(e.args[0]!);
+            if (elem === "f32" || elem === "f64") this.walkFloatStored(e.args[0]!);
+            else this.walkExpr(e.args[0]!);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(0);
             if (e.args[2] !== undefined) this.walkExpr(e.args[2]);
@@ -194,7 +202,8 @@ export const exprBytesPart = {
               this.walkExpr(e.args[1]!); // offset
               code.call(isFloat ? this.bytesB.readNumFloatHelper(kind) : this.bytesB.readNumHelper(kind));
             } else {
-              this.walkExpr(e.args[1]!); // value
+              if (isFloat) this.walkFloatStored(e.args[1]!); // value
+              else this.walkExpr(e.args[1]!);
               this.walkExpr(e.args[2]!); // offset
               code.call(isFloat ? this.bytesB.writeNumFloatHelper(kind) : this.bytesB.writeNumHelper(kind));
             }
@@ -212,12 +221,12 @@ export const exprBytesPart = {
             if (e.method === "readNumVar") {
               this.walkExpr(e.args[1]!); // offset
               this.walkExpr(e.args[2]!); // byteLength
-              code.call(this.bytesB.readNumVarHelper(kind));
+              code.call(maybeUndef(e.args[1]!) || maybeUndef(e.args[2]!) ? readVarRequiredHelper(this.bytesB, kind) : this.bytesB.readNumVarHelper(kind));
             } else {
               this.walkExpr(e.args[1]!); // value
               this.walkExpr(e.args[2]!); // offset
               this.walkExpr(e.args[3]!); // byteLength
-              code.call(this.bytesB.writeNumVarHelper(kind));
+              code.call(maybeUndef(e.args[2]!) || maybeUndef(e.args[3]!) ? writeVarRequiredHelper(this.bytesB, kind) : this.bytesB.writeNumVarHelper(kind));
             }
             this.emitPendingCheck();
             return;
@@ -247,21 +256,21 @@ export const exprBytesPart = {
             return;
           case "indexOfNum":
           case "lastIndexOfNum":
+          case "includesNum": {
+            const fwd = e.method !== "lastIndexOfNum";
+            const checked = maybeUndef(e.args[0]!);
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!); // value
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(NaN);
-            code.call(this.bytesB.indexOfNumHelper(e.method === "indexOfNum"));
+            code.call(checked ? indexOfValueRequiredHelper(this.bytesB, fwd) : this.bytesB.indexOfNumHelper(fwd));
+            if (checked) this.emitPendingCheck();
+            if (e.method === "includesNum") {
+              code.f64Const(-1);
+              code.f64Ne();
+            }
             return;
-          case "includesNum":
-            this.walkExpr(e.receiver);
-            this.walkExpr(e.args[0]!); // value
-            if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
-            else code.f64Const(NaN);
-            code.call(this.bytesB.indexOfNumHelper(true));
-            code.f64Const(-1);
-            code.f64Ne();
-            return;
+          }
           case "swap16":
           case "swap32":
           case "swap64": {
@@ -403,7 +412,7 @@ export const exprBytesPart = {
           case "dvSetFloat64":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!); // offset
-            this.walkExpr(e.args[1]!); // value
+            this.walkFloatStored(e.args[1]!); // value
             if (e.args[2] !== undefined) this.walkExpr(e.args[2]);
             else code.i32Const(0);
             code.call(this.bytesB.dvSetFloatHelper(e.method));

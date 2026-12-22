@@ -5,6 +5,7 @@ import type { BytesBuilder } from "../typedarrays.js";
 import type { VecInfo } from "../arrays.js";
 import { Code } from "../code.js";
 import type { TypedCtorDeps } from "../dyn-typed-ctor.js";
+import type { BytesDyn } from "./bytes-dyn.js";
 import type { ArraySort } from "../sort.js";
 import type { ValType } from "../module.js";
 
@@ -84,8 +85,8 @@ export interface DynDeps {
   /** INC-29 U1: see DynHandleDeps. */
   handle?: DynHandleDeps;
   /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
-   * that holds a byte array; every other module keeps its bytes. */
-  bytesMethods?: BytesMethodDeps;
+   * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
+  readonly bytesMethods?: BytesMethodDeps | undefined;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */
@@ -160,6 +161,10 @@ export interface DynDeps {
    * 1 TypeError, 2 RangeError, 3 SyntaxError), or -1 for any other class
    * (a user subclass, DOMException). Absent: no error class. */
   errExactKind?: () => number;
+  /** `(err) -> str`, the name of the class an error was built from, null
+   * where this tier cannot say (a static `name`, a DOMException). Absent: no
+   * error class. */
+  errClassName?: () => number;
   /** S138: pushes i32, is the error an instance of a user Error subclass
    * that sets an own `name`? JSON, key listings and Object.assign of its
    * encoding stop (Node lists the own name; the encoding hides it). */
@@ -353,6 +358,19 @@ export interface DynDeps {
    * strings array (jsOp tplStrings), whose `raw` member keyGet, hasOwn
    * and `in` answer. */
   tpl?: true;
+  /** Can a typed array, Uint8Array or Buffer be a dynamic value here? */
+  bytesDyn: BytesDyn;
+  /** GH #904: present ONLY in a module that can replace the prototype of a
+   * dynamic byte array (`om.setPrototypeOf` reachable): the `$bytes` field
+   * index of the replaced prototype (typedarrays.ts withProto; written by
+   * bytes-proto.ts, read by it and bytes-has.ts). */
+  bytesProto?: number;
+  /** With `bytesProto`: the Object constructor held as a value, which a
+   * replaced prototype's chain answers for `constructor`. */
+  objectCtor?: () => number;
+  /** With `bytesProto`: `(d) -> dyn`, the constructor inherited from an
+   * error or a view (assembler/objmodel/constructor-read.ts). */
+  instanceCtor?: () => number;
   /** Unit F1: present ONLY in a module that builds an island RegExp value
    * (the island's `new RegExp(source, flags)` over compile-time strings):
    * `reType` is the static tier's compiled-regex struct (source, flags,

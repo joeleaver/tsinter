@@ -6,6 +6,7 @@
  * Assembler has every one set (ASSEMBLER_INIT_FIELDS). */
 import type { IrWasmLib } from "../../../../ir/nodes.js";
 import { Ropes } from "../../ropes.js";
+import type { BytesDyn } from "../../dynb/bytes-dyn.js";
 import type { IntegrityLive } from "../integrity/live.js";
 import type { ExtrasLive } from "../extras/live.js";
 import type { CopyOriginLive } from "../record/copy-origin.js";
@@ -265,15 +266,14 @@ export class AssemblerConstructed {
   readonly urlDynLive!: boolean;
   /** Unit I: a non-u8 typed array crosses into a dynamic value. */
   readonly typedDynLive!: boolean;
+  /** GH #904: can a dynamic value be a byte array (dynb/bytes-dyn.ts)? */
+  readonly bytesDyn!: BytesDyn;
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
   readonly bytesCtorLive!: boolean;
   /** Item 10: the program marks a Buffer or DataView on the value
    * (`bytes.mark`; bytes-mark.ts), so bytes<u8> boxing reads the mark. */
   readonly bytesMarkLive!: boolean;
-  /** The module can hold a byte array: a bytes<u8> value in its code, a
-   * typed-array constructor it can call, or node:net's Buffers. */
-  readonly bytesValuesLive!: boolean;
   readonly mayThrow!: Set<string>;
   readonly mayThrowIndirect!: boolean;
   readonly asyncEntry!: boolean;

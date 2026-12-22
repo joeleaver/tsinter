@@ -57,9 +57,10 @@
 import { bytesElemSize, type IrBytesElem } from "../../ir/nodes.js";
 import type { VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
-import { addZeroTailType } from "./codeb/state.js";
+import { addNullTailType, addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { BYTES_LEVEL } from "./typed/bytes-fields.js";
+import { EQ_HEAP } from "./dynb/layout.js";
 import { installPart } from "../../partial-class/install-part.js";
 import { bytesElementPart } from "./typed/element.js";
 import { bytesArrayBufferPart } from "./typed/array-buffer.js";
@@ -139,6 +140,8 @@ export interface BytesDeps {
     pushMessage: (c: Code) => void,
     codeLit: string | null,
   ) => void;
+  /** Pushes an i32: does the exception cell hold a throw? */
+  pending: (c: Code) => void;
 }
 
 export class BytesBuilder {
@@ -146,6 +149,8 @@ export class BytesBuilder {
   bufField: number | null = null;
   markable = false;
   levelLive = false;
+  /** Does $bytes carry a replaced prototype (`withProto`)? */
+  protoLive = false;
   readonly fns = new Map<string, number>();
 
   constructor(
@@ -176,18 +181,22 @@ export class BytesBuilder {
       // The integrity level starts 0 (extensible): every `struct.new` of
       // $bytes pushes it in codeb/gc.ts structNew, so no allocation site spells it.
       if (this.levelLive) addZeroTailType(this.structField);
+      // The replaced prototype starts null (none), pushed there too.
+      if (this.protoLive) addNullTailType(this.structField);
     }
     return this.structField;
   }
 
   /** $bytes's fields: storage, offset in bytes, length in elements, and
-   * (only where `withIntegrityLevel` ran) the integrity level. */
+   * (only where `withIntegrityLevel` ran) the integrity level and (only
+   * where `withProto` ran) the replaced prototype. */
   bytesFields(): FieldType[] {
     return [
       { storage: this.bufRefNN(), mutable: false },
       { storage: I32, mutable: false }, // off, in BYTES from storage start
       { storage: I32, mutable: false }, // len, in ELEMENTS
       ...(this.levelLive ? [{ storage: I32, mutable: true }] : []), // BYTES_LEVEL
+      ...(this.protoLive ? [{ storage: { kind: "ref", nullable: true, typeIndex: EQ_HEAP } as const, mutable: true }] : []),
     ];
   }
 
@@ -215,6 +224,21 @@ export class BytesBuilder {
    * none. */
   levelField(): number | null {
     return this.levelLive ? BYTES_LEVEL : null;
+  }
+
+  /** Give $bytes a slot for the prototype `Object.setPrototypeOf` gave it
+   * (GH #904): a `$dyn` (null or an object), or a null ref while it has its
+   * own. Only a module that can call that on a dynamic byte array has it.
+   * Must run before the type is first asked for. */
+  withProto(): void {
+    if (this.structField !== null) throw new Error("emitter bug: $bytes declared before it was known whether its prototype can be replaced");
+    this.protoLive = true;
+  }
+
+  /** The replaced prototype's field index in $bytes (its last), or null
+   * where it has none. */
+  protoField(): number | null {
+    return this.protoLive ? this.bytesFields().length - 1 : null;
   }
 
   bytesRef(): ValType {

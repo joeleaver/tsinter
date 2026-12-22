@@ -524,7 +524,6 @@ const STOPS: [id: string, call: string, says: string][] = [
   ["GH900-25 toLocaleString", "v.toLocaleString()", "it may be a Buffer or a Uint8Array"],
   ["GH900-26 keys", "v.keys()", "calling 'keys' on a typed array"],
   ["GH900-27 a method a DataView does have", "box(new DataView(new ArrayBuffer(4))).hasOwnProperty(0)", "this operation on a typed array"],
-  ["GH900-28 a search for an object", "box(Buffer.from('a')).indexOf({ a: 1 })", "'Buffer.prototype.indexOf' with an object of this kind as an argument"],
 ];
 
 describe.for(["wasm", "wasm-native"] as const)("GH #900: methods of an untyped byte array (%s lane)", (backend) => {

@@ -4,14 +4,17 @@
  * and dyn nullishness.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
+import { type IrExpr, type IrType, type SrcLoc, isUnitType } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { UNDEF_BOOL, UNDEF_F64_BITS, UNDEF_UNION_TAG } from "../../undef.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
-import type { WExpr } from "../../smb/wir.js";
+import { asIrModule, type WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN, STR_VAL } from "../consts/layout.js";
 import { mayBeSlotUndef } from "../ir-facts.js";
+import { isSureNumber, planSureNumbers } from "../../sure-numbers.js";
+import { emitNumberOfSlot } from "../../typed/required-args.js";
+import type { BytesElem } from "../../typedarrays.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -37,6 +40,37 @@ export const undefSlotUndefPart = {
     code.localGet(t);
     code.end();
     this.releaseScratch(F64, t);
+  },
+
+  /** The number a float array, a DataView or a float write converts: an
+   * empty slot's undefined, or a NaN arithmetic made of it, is stored as
+   * NaN. Adds nothing where the value is surely a number. */
+  walkFloatStored(this: Assembler, value: WExpr): void {
+    this.walkExpr(value);
+    if (!this.undefSlots || this.isSureValue(value)) return;
+    const code = this.fn.code;
+    const t = this.acquireScratch(F64);
+    code.localSet(t);
+    emitNumberOfSlot(this.bytesB, code, t);
+    this.releaseScratch(F64, t);
+  },
+
+  /** sure-numbers.ts's question of a value in the current function. */
+  isSureValue(this: Assembler, value: WExpr): boolean {
+    this.sureNumbers ??= planSureNumbers(asIrModule(this.mod), this.i32Plan);
+    const { globals, locals } = this.sureNumbers;
+    const local = locals.get(this.fn.fn.name);
+    return isSureNumber(value as IrExpr, (id) => this.isI32Binding(id) || globals.has(id) || local?.has(id) === true);
+  },
+
+  /** Must a copy of the number[] `source` into a byte array of `elem` look
+   * for empty slots? Not where it is a literal of sure numbers, or a byte
+   * array's elements. */
+  fromMayStoreSlotUndef(this: Assembler, elem: BytesElem, source: WExpr): boolean {
+    if (!this.undefSlots || (elem !== "f32" && elem !== "f64")) return false;
+    if (source.kind === "bytesIntrinsic" && source.method === "toArray") return false;
+    if (source.kind !== "arrayLit") return true;
+    return !(source.elems as WExpr[]).every((x) => this.isSureValue(x));
   },
 
   /** Unit U (SEMANTICS.md S119 (i)): the two flags that keep a plain record
@@ -228,6 +262,29 @@ export const undefSlotUndefPart = {
     code.refIsNull();
   },
 
+  /** Pushes whether the union box in local `u` is null or undefined, off
+   * its tag (left in the i32 local `t`): one of `unitTags`, its null and
+   * undefined arms', or the reserved tag of an undefined it has no arm for
+   * (SEMANTICS.md S119). */
+  emitUnionNullish(unitTags: number[], u: number, t: number): void {
+    const code = this.fn.code;
+    code.localGet(u);
+    code.structGet(this.unions.base(), 0);
+    code.localSet(t);
+    unitTags.forEach((tag, i) => {
+      code.localGet(t);
+      code.i32Const(tag);
+      code.i32Eq();
+      if (i > 0) code.i32Or();
+    });
+    if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
+      code.localGet(t);
+      code.i32Const(UNDEF_UNION_TAG);
+      code.i32Eq();
+      code.i32Or();
+    }
+  },
+
   /** `scr_dyn_is_nullish` inline: the two unit kinds, off the tag. The
    * short-circuit test behind `??` and `?.` over a dyn value — the
    * FALSY scalars (0, "", false) are emphatically not nullish. */
@@ -250,6 +307,9 @@ export const undefSlotUndefPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     emitUndefPatternToNaN: (typeof undefSlotUndefPart)["emitUndefPatternToNaN"];
+    walkFloatStored: (typeof undefSlotUndefPart)["walkFloatStored"];
+    isSureValue: (typeof undefSlotUndefPart)["isSureValue"];
+    fromMayStoreSlotUndef: (typeof undefSlotUndefPart)["fromMayStoreSlotUndef"];
     undefFlag: (typeof undefSlotUndefPart)["undefFlag"];
     fieldAbsentHelper: (typeof undefSlotUndefPart)["fieldAbsentHelper"];
     emitNoteExplicitUndef: (typeof undefSlotUndefPart)["emitNoteExplicitUndef"];
@@ -258,6 +318,7 @@ declare module "../../emitter.js" {
     emitStrUndefAsText: (typeof undefSlotUndefPart)["emitStrUndefAsText"];
     emitSlotUndef: (typeof undefSlotUndefPart)["emitSlotUndef"];
     emitIsUndefOnStack: (typeof undefSlotUndefPart)["emitIsUndefOnStack"];
+    emitUnionNullish: (typeof undefSlotUndefPart)["emitUnionNullish"];
     emitDynNullish: (typeof undefSlotUndefPart)["emitDynNullish"];
   }
 }

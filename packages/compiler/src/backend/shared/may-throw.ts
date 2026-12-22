@@ -1,7 +1,11 @@
 /* Cheap whole-module may-throw analysis (see computeMayThrow). Pure function
  * of the IR module; the emitter consults the result to place unwind checks. */
 import type { IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrLibFn, IrModule } from "../../ir/nodes.js";
+import { mayBeSlotUndef } from "../wasm/assembler/ir-facts.js";
+import type { WExpr } from "../wasm/smb/wir.js";
 import { MAY_THROW_ARR_METHODS, MAY_THROW_BYTES_METHODS, MAY_THROW_LIB_FNS, moduleHasDynValues, moduleHasJsvalValues } from "../../ir/nodes.js";
+
+const NUMBER_SEARCHES: ReadonlySet<string> = new Set(["indexOfNum", "lastIndexOfNum", "includesNum"]);
 
 /** S119 (a) on the WasmGC lanes: a receiver a member read need not test
  * for the slot's undefined. `this`, a value built right there, a guard
@@ -261,6 +265,9 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
           if (MAY_THROW_BYTES_METHODS.has(rec["method"] as IrBytesIntrinsicMethod)) {
             f.throws = true;
           }
+          // indexOf and friends throw Node's TypeError for a needle that
+          // holds its slot's undefined (the emitter asks the same).
+          if (undefSlots && NUMBER_SEARCHES.has(rec["method"] as string) && mayBeSlotUndef((rec["args"] as WExpr[])[0]!)) f.throws = true;
           break;
         case "arrIntrinsic":
           if (MAY_THROW_ARR_METHODS.has(rec["method"] as IrArrIntrinsicMethod)) {

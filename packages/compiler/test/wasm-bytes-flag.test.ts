@@ -23,6 +23,7 @@ import { expect, test } from "vitest";
 import { VecBuilder } from "../src/backend/wasm/arrays.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import { BytesDyn } from "../src/backend/wasm/dynb/bytes-dyn.js";
 import { DYN_NUM } from "../src/backend/wasm/dynb/layout.js";
 import { InspectBuilder } from "../src/backend/wasm/inspect.js";
 import { JsonBuilder } from "../src/backend/wasm/json.js";
@@ -264,6 +265,7 @@ async function buildHarness(
     strSlice: () => strSliceFn,
     strIndexOf: () => strIndexOfFn,
     strMatchAt: () => strMatchAtFn,
+    bytesDyn: new BytesDyn(true),
     bytesRefU8: () => bytesB.bytesRef(),
     bytesTypeU8: () => bytesB.bytesType(),
     bytesEquals: () => bytesB.equalsHelper("u8"),

@@ -60,9 +60,11 @@ import { setFlatCrossing } from "./stringsb/flat.js";
 import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./codeb/state.js";
 import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
+import { resolveGivenPromises } from "./given-promises.js";
 import type { WModule } from "./smb/wir.js";
 import { WasmUnsupportedError } from "./unsupported.js";
 import type { I32Plan, Range } from "./i32.js";
+import type { SureNumbers } from "./sure-numbers.js";
 import { inlineArrayCallbacks } from "./inline-hof.js";
 import type {
   FnState,
@@ -275,19 +277,38 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
     throw new WasmUnsupportedError(kind, loc);
   };
   fenceSourceTexts = sourceTexts ?? null;
+  // Whether a dynamic value can be a byte array is known only once the
+  // module is built (dynb/bytes-dyn.ts): where the first guess was wrong and
+  // mattered, it is built again. A `true` that came from a build stands: the
+  // code it adds takes no box maker away.
+  let bytesDyn: boolean | null = null;
   try {
-    const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse);
-    asm.run();
-    return asm.finish();
+    for (;;) {
+      const asm = assemble(mod, refuse, bytesDyn);
+      if (!asm.bytesDyn.misjudged || bytesDyn === true) return asm.finish();
+      bytesDyn = asm.bytesDyn.made;
+      resetEmission();
+    }
   } finally {
     fenceSourceTexts = null;
-    setTrapHook(null);
-    clearIcStats();
-    setCanonNaNFunc(null);
-    setFlatCrossing(null);
-    setCharsType(null);
-    resetZeroTailTypes();
+    resetEmission();
   }
+}
+
+function assemble(mod: IrModule, refuse: Refuse, bytesDyn: boolean | null): Assembler {
+  const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(resolveGivenPromises(mod), refuse)), refuse, bytesDyn);
+  asm.run();
+  return asm;
+}
+
+/** Clears the module-level settings one emission installs. */
+function resetEmission(): void {
+  setTrapHook(null);
+  clearIcStats();
+  setCanonNaNFunc(null);
+  setFlatCrossing(null);
+  setCharsType(null);
+  resetZeroTailTypes();
 }
 
 /** Every distinct construct this module needs from the wasm backend, in
@@ -300,14 +321,9 @@ export function surveyWasmModule(mod: IrModule): string[] {
     seen.add(kind);
   };
   try {
-    new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse).run();
+    assemble(mod, refuse, null);
   } finally {
-    setTrapHook(null);
-    clearIcStats();
-    setCanonNaNFunc(null);
-    setFlatCrossing(null);
-    setCharsType(null);
-    resetZeroTailTypes();
+    resetEmission();
   }
   return [...seen];
 }
@@ -318,6 +334,8 @@ export class Assembler extends AssemblerHelperState {
   readonly mb = new ModuleBuilder();
   /** Perf unit P1: integer lowering's plan (i32.ts). */
   i32Plan: I32Plan = { locals: new Map(), globals: new Map(), guardedSteps: new Set() };
+  /** sure-numbers.ts's plan, made at the first float store that asks. */
+  sureNumbers: SureNumbers | null = null;
   libRandomFunc: number | null = null;
   libWriteFunc: number | null = null;
   fn!: FnState;
@@ -325,9 +343,10 @@ export class Assembler extends AssemblerHelperState {
   constructor(
     readonly mod: WModule,
     readonly refuse: Refuse,
+    bytesDyn: boolean | null,
   ) {
     super();
-    initAssembler(this, mod);
+    initAssembler(this, mod, bytesDyn);
   }
 
   readonly i32Lookup = (id: string): Range | null => this.fn.i32Locals.get(id) ?? this.i32Plan.globals.get(id) ?? null;
