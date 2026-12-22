@@ -9,8 +9,8 @@
  *
  * FIXED rows crash or are refused without the fix. KEPT rows are values that
  * live only inside the body: they run before and after, as dynamic values,
- * and pin that the body's mapping has not changed (a first attempt typed
- * them as static records and lost each one). STOPS rows end by name.
+ * and pin that the body's mapping has not changed (typing them as static
+ * records loses all but GUR-31, 38 and 40). STOPS rows end by name.
  *
  * Every row that runs equals Node, on both lanes, overlay off and on. */
 import { describe, test } from "vitest";
