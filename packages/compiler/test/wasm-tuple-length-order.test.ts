@@ -163,24 +163,30 @@ const CHILD = `import { execFile, execFileSync, execSync, spawn, spawnSync } fro
 import { promisify } from "node:util";
 const run = promisify(execFile);
 const root = (deep: boolean): string => (deep ? "/usr" : "/");\n`;
+// No row may depend on timing: a child reads whatever input it is given
+// (else the parent's write can fail with EPIPE), output is printed whole
+// and not per chunk, a timeout meant to pass is minutes long, and one
+// meant to strike does so long before the child would end.
 const spawns = (id: string, src: string): Row => ({ ...row(id, src, CHILD), spawns: true });
 const CHILDREN: Row[] = [
   spawns("X01 execSync: options in source order", `console.log(execSync("pwd; cat", { cwd: root(t.length > 2), input: "i" + push(), encoding: "utf8" }));
-console.log(execSync("pwd; cat", { timeout: 9000 + push(), input: "i" + t.length, cwd: root(t.length > 4), encoding: "utf8" }));
+console.log(execSync("pwd; cat", { timeout: 600000 + push(), input: "i" + t.length, cwd: root(t.length > 4), encoding: "utf8" }));
 console.log(execSync("echo $A; cat", { env: { ...process.env, A: "e" + t.length }, input: "i" + push(), encoding: "utf8" }));`),
   spawns("X02 execSync: a conditional env, and options nothing takes", `console.log(execSync("pwd; echo $A; cat", { cwd: root(t.length > 2), ...(push() > 1 ? { env: { ...process.env, A: "e" + t.length } } : {}), input: "i" + push(), encoding: "utf8" }));
 const utf8 = (): "utf8" => { push(); return "utf8"; };
 console.log(execSync("pwd", { maxBuffer: 9000 * push(), encoding: utf8(), cwd: root(t.length > 5) }), t.length);`),
   spawns("X03 execFileSync: the file and the arguments first", `const sh = (): string => { push(); return "sh"; };
-console.log(execFileSync(sh(), ["-c", "pwd; echo " + t.length + push()], { cwd: root(t.length > 3), input: "i" + push(), encoding: "utf8" }), t.length);`),
+console.log(execFileSync(sh(), ["-c", "pwd; cat; echo " + t.length + push()], { cwd: root(t.length > 3), input: "i" + push(), encoding: "utf8" }), t.length);`),
   spawns("X04 spawnSync: stdio ahead of the timeout", `const io = (): "ignore" | "inherit" => { push(); return "ignore"; };
 const utf8 = (): "utf8" => { push(); return "utf8"; };
-console.log(spawnSync("sh", ["-c", "sleep 1"], { stdio: io(), timeout: t.length > 2 ? 100 : 9000 }).status);
-console.log(spawnSync("sh", ["-c", "sleep 1"], { timeout: t.length > 3 ? 100 : 9000, encoding: utf8() }).status, t.length);`),
+console.log(spawnSync("sh", ["-c", "exec sleep 20"], { stdio: io(), timeout: t.length > 2 ? 100 : 600000 }).status);
+console.log(spawnSync("sh", ["-c", "sleep 1"], { timeout: t.length > 3 ? 100 : 600000, encoding: utf8() }).status, t.length);`),
   spawns("X05 spawn: cwd ahead of env", `const c = spawn("sh", ["-c", "pwd; echo $A"], { cwd: root(push() > 1), env: { ...process.env, A: "e" + t.length }, windowsHide: push() > 1, stdio: ["ignore", "pipe", "pipe"] });
-c.stdout!.on("data", (d) => console.log(d.toString(), t.length));`),
+let all = "";
+c.stdout!.on("data", (d) => { all += d.toString(); });
+c.stdout!.on("end", () => console.log(all, t.length));`),
   spawns("X06 promisified execFile", `const main = async (): Promise<void> => {
-  const { stdout: one } = await run("sh", ["-c", "pwd; echo $A"], { env: { ...process.env, A: "e" + t.length }, cwd: root(push() > 1), timeout: 9000 + push() });
+  const { stdout: one } = await run("sh", ["-c", "pwd; echo $A"], { env: { ...process.env, A: "e" + t.length }, cwd: root(push() > 1), timeout: 600000 + push() });
   console.log(one, t.length);
   const { stdout: two } = await run("sh", ["-c", "pwd; echo $A"], { cwd: root(t.length > 4), maxBuffer: 9000 * push(), ...(t.length > 1 ? { env: { ...process.env, A: "e" + push() + t.length } } : {}) });
   console.log(two, t.length);
@@ -188,7 +194,7 @@ c.stdout!.on("data", (d) => console.log(d.toString(), t.length));`),
 void main();`),
   spawns("X07 a variable the options write", `let n = 1;
 const up = (): string => { n++; return "x" + n; };
-console.log(execSync("pwd; cat; echo $A", { cwd: root(n > 1), input: up(), env: { ...process.env, A: up() }, timeout: 9000 * n, encoding: "utf8" }), n);`),
+console.log(execSync("pwd; cat; echo $A", { cwd: root(n > 1), input: up(), env: { ...process.env, A: up() }, timeout: 600000 * n, encoding: "utf8" }), n);`),
 ];
 
 const GETTERS: Row[] = [
