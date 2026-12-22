@@ -1,5 +1,6 @@
 /* Constructing typed arrays and DataViews, including views over an
  * ArrayBuffer. */
+import { answerIfEmpty } from "../exprs/empty-use.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import {
@@ -83,7 +84,8 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
     // `new T(ab, byteOffset?, length?)` over an ArrayBuffer VALUE (WasmGC
     // lanes; docs/design/arraybuffer.md step 2): a view sharing ab's
     // storage, V8's RangeErrors for the indices.
-    const viewed = arrayBufferView(L, args, `new ${name}`, (a) => ({ kind: "libCall", fn: "ab.view", args: a, type, loc }));
+    const viewed = arrayBufferView(L, args, `new ${name}`, ([ab, ...at]) =>
+      answerIfEmpty(L, ab!, loc, () => ({ kind: "bytesNew", source: null, type, loc }), (read) => ({ kind: "libCall", fn: "ab.view", args: [read, ...at], type, loc })));
     if (viewed) return viewed;
     if (args.length === 1 && !ts.isSpreadElement(args[0]!)) {
       const argNode = args[0]!;

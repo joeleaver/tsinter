@@ -26,7 +26,7 @@ export const undefReceiverThrowsPart = {
     // the receiver slot of a string/array intrinsic, an index read, or a
     // lowered helper call (its first argument — the HOF helpers)
     const r = (
-      e.kind === "strIntrinsic" || e.kind === "arrIntrinsic" ? e.receiver
+      e.kind === "strIntrinsic" || e.kind === "arrIntrinsic" || e.kind === "regexIntrinsic" ? e.receiver
         : e.kind === "arrayGet" ? e.arr
           : e.kind === "call" ? e.args[0]
             : undefined
@@ -80,9 +80,9 @@ export const undefReceiverThrowsPart = {
 
   /** `node`'s late test (ir/empty-use.ts's undefLate): its receiver `recv`
    * lies on the stack under values of the types `over`, all evaluated; an
-   * unnamed message names the index, the first of them. Leaves all of them
-   * on the stack. */
-  emitLateEmptyUse(node: object, recv: WExpr, over: readonly ValType[], what: "reading" | "setting"): void {
+   * unnamed message names the index or key, the first of them. Leaves all
+   * of them on the stack, the receiver as `use` turns it. */
+  emitLateEmptyUse(node: object, recv: WExpr, over: readonly ValType[], what: "reading" | "setting", use?: () => void): void {
     const message = emptyUse(node).undefLate;
     const t = message !== undefined && this.undefSlots ? this.mapType(recv.type, recv.loc) : null;
     if (t === null || t.kind !== "ref") return;
@@ -96,11 +96,12 @@ export const undefReceiverThrowsPart = {
     if (message != null) this.emitTypeErrorThunk(message);
     else {
       code.localGet(held[0]!);
-      code.call(this.undefIndexThrowHelper(what));
+      code.call(over[0]!.kind === "f64" ? this.undefIndexThrowHelper(what) : this.undefKeyThrowHelper("undefined", what));
       this.emitUnwind();
     }
     this.close();
     code.localGet(r);
+    use?.();
     for (const l of held) code.localGet(l);
     this.releaseScratch(t, r);
     over.forEach((o, i) => this.releaseScratch(o, held[i]!));
@@ -179,15 +180,16 @@ export const undefReceiverThrowsPart = {
   },
 
   /** %w.undef.key(k), %w.null.key(k): the same for a read of the run-time
-   * key `k` of undefined, or of null. */
-  undefKeyThrowHelper(unit: "undefined" | "null"): number {
-    const hit = this.undefKeyThrowFuncs[unit];
+   * key `k` of undefined, or of null. %w.undef.setkey(k): for a write. */
+  undefKeyThrowHelper(unit: "undefined" | "null", what: "reading" | "setting" = "reading"): number {
+    const which = what === "setting" ? "set" : unit;
+    const hit = this.undefKeyThrowFuncs[which];
     if (hit !== undefined) return hit;
-    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), unit === "null" ? "%w.null.key" : "%w.undef.key");
-    this.undefKeyThrowFuncs[unit] = idx;
+    const idx = this.mb.declareFunc(this.mb.funcType([this.strRef], []), what === "setting" ? "%w.undef.setkey" : unit === "null" ? "%w.null.key" : "%w.undef.key");
+    this.undefKeyThrowFuncs[which] = idx;
     const c = new Code();
     this.emitSetCellError(c, "%TypeError", "TypeError", (x) => {
-      this.pushStrLitInto(x, `Cannot read properties of ${unit} (reading '`);
+      this.pushStrLitInto(x, `Cannot ${what === "reading" ? "read" : "set"} properties of ${unit} (${what} '`);
       x.localGet(0);
       x.call(this.concatHelper());
       this.pushStrLitInto(x, "')");

@@ -14,6 +14,7 @@ import { builtinTokenUseOk } from "../exprs/builtin-tokens.js";
 import { isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf } from "../exprs/regex-groups.js";
 import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
 import { checkerStringSource, staticStringPattern, patternKeyNameOf } from "./destructure-common.js";
+import { NOT_ITERABLE } from "../exprs/empty-use.js";
 import { destructureNullishMessage, undefDestrCheck } from "./destructure-nullish.js";
 import { isVarDeclared } from "./hoisting.js";
 import { enginePatternSpec } from "./jsval-patterns.js";
@@ -282,6 +283,9 @@ import { enginePatternSpec } from "./jsval-patterns.js";
       : ts.isCallExpression(src) && ts.isIdentifier(src.expression)
         ? `${src.expression.text} is not a function or its return value is not iterable`
         : undefined;
+    if (ts.isArrayBindingPattern(decl.name) && init.type.kind === "record" && mayHoldSlotUndef(init)) {
+      out.push(undefDestrCheck({ kind: "varRef", localId: tmp.id, type: init.type, loc }, dynSpell ?? NOT_ITERABLE, loc));
+    }
     L.lowerBindingPattern(
       decl.name as ts.ArrayBindingPattern | ts.ObjectBindingPattern,
       () => ({ kind: "varRef", localId: tmp.id, type: init.type, loc }),

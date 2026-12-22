@@ -1,5 +1,6 @@
 /* Assignable field targets (FieldTarget): resolving one, symbol-keyed
  * fields, and reading, writing and compound-assigning through it. */
+import { lateIndexUse, lateWrite } from "./empty-use.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
@@ -319,15 +320,8 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
         if (!armed) L.badType(blame, L.typeOf(blame));
         t = armed;
       }
-      return {
-        kind: "recordKeyGet",
-        obj: target.obj,
-        shapeId: target.shapeId,
-        key: { kind: "strLit", value: target.field, type: STRING, loc },
-        overflowOnly: true,
-        type: t,
-        loc,
-      };
+      const key: IrExpr = { kind: "strLit", value: target.field, type: STRING, loc };
+      return lateIndexUse({ kind: "recordKeyGet", obj: target.obj, shapeId: target.shapeId, key, overflowOnly: true, type: t, loc }, target.obj, key, "reading");
     }
     if (target.container === "class") {
       const read: IrExpr = { kind: "fieldGet", obj: target.obj, className: target.className, field: target.field, type: target.fieldType, loc };
@@ -416,7 +410,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     // field, so no declared collision exists to validate). The value was
     // coerced into the index-value slot type by the caller.
     if (target.container === "recordOvf") {
-      return {
+      return lateWrite<IrStmt>({
         kind: "recordKeySet",
         obj: target.obj,
         shapeId: target.shapeId,
@@ -424,7 +418,7 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
         value,
         overflowOnly: true,
         loc,
-      };
+      }, target.obj, target.field);
     }
     if (target.container !== "class") {
       return orderedRecordWrite(L, { kind: "recordSet", obj: target.obj, shapeId: target.shapeId, field: target.field, value, loc }, true);

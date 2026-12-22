@@ -11033,7 +11033,11 @@ named fence instead (S122) is what Node's text cannot be spelled for: a
 `for…of` over an array whose iterable is not a variable/member/literal-index
 read, a spread source V8's spelling does not cover, a call through a callee
 that is not a plain name, member chain or simple element access, and a destructuring of a source V8
-spells some other way. None of them traps bare.
+spells some other way. None of them traps bare. The same holds of every
+other slot kind (GH #937: Map, Set, regex, bigint, symbol, Buffer, typed
+array, URL, `Error`, class value, dictionary …), as a receiver, operand,
+iterable, constructor, callee or library argument (Node's
+`ERR_INVALID_ARG_TYPE` included).
 
 (h) **`+` of a string-typed value holding `undefined` and a non-string.**
 `m[1] + 1`, `xs[3] + true` and `xs[3] + xs[4]` (both undefined) are the

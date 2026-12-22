@@ -2,6 +2,7 @@
  * safely, binding an operand once, and evaluating arguments first. */
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js";
+import { throwsWhenEmpty } from "../../../ir/empty-use.js";
 import { checksNarrowing } from "../../../ir/class-unions.js";
 
   /** A static expression whose evaluation is unobservable — safe to DROP
@@ -13,6 +14,7 @@ import { checksNarrowing } from "../../../ir/class-unions.js";
    * leaves compose; anything with a call, an island op, an index read (can
    * trap), or an unknown kind answers false. */
   export function droppableStatic(e: IrExpr): boolean {
+    if (throwsWhenEmpty(e)) return false;
     switch (e.kind) {
       case "numLit":
       case "strLit":

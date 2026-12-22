@@ -6,6 +6,8 @@ import { type Row, rowsAsNode } from "./gh937-rows.js";
 /** Each kind: its type, the value of turn 0, another value to compare with,
  * and the uses the compiler refuses for the kind. */
 const KINDS: readonly (readonly [string, string, string, string, string?])[] = [
+  ["number", "number", "1", "2"],
+  ["boolean", "boolean", "true", "false"],
   ["string", "string", '"a"', '"b"'],
   ["record", "{ a: number }", "{ a: 1 }", "{ a: 2 }"],
   ["class", "C", "new C()", "new C()", "text plus"],
@@ -94,6 +96,16 @@ async function main(): Promise<void> {
   for (const i of two) { let p: Promise<string> | undefined; if (i === 0) p = Promise.resolve("p"); console.log(await p); }
 }
 main();`,
+  },
+  {
+    id: "GH937-23 a function assigned after its declaration keeps its name and length",
+    src: `type F = (a: number, b?: number) => number;
+function viaParam(q: F): void { const p: any = q; console.log(p.length); }
+for (const i of [0, 1]) {
+  let g!: F; g = (a, b = 2) => a + b;
+  const v: any = g; console.log(i, v.length, v.name);
+  let h!: F; h = (a, b = 3) => a * b; viaParam(h);
+}`,
   },
 ];
 

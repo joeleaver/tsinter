@@ -2,6 +2,7 @@
  * runtime fences, throw, rethrow and try/catch.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { emptyUse } from "../../../../ir/empty-use.js";
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr, WStmt } from "../../smb/wir.js";
@@ -43,9 +44,10 @@ export const stmtStoresThrowPart = {
             throw new Error(`emitter bug: recordKeySet overflowOnly on non-hybrid shape ${objT.shapeId}`);
           }
           this.walkExpr(s.obj);
-          code.structGet(info.struct, info.fieldIndex.size);
+          if (emptyUse(s).undefLate === undefined) code.structGet(info.struct, info.fieldIndex.size);
           this.walkExpr(s.key);
           this.walkExpr(s.value);
+          this.emitLateEmptyUse(s, s.obj as WExpr, [this.strRef, this.mapTypeSoft(s.value.type)], "setting", () => code.structGet(info.struct, info.fieldIndex.size));
           code.call(this.maps.set(info.overflow));
           return;
         }
@@ -54,6 +56,7 @@ export const stmtStoresThrowPart = {
         this.walkExpr(s.obj);
         this.walkExpr(s.key);
         this.walkExpr(s.value);
+        this.emitLateEmptyUse(s, s.obj as WExpr, [this.strRef, this.mapTypeSoft(s.value.type)], "setting");
         code.call(helper);
         // MAY THROW: a dyn-valued declared field validating, or a
         // signature-free shape's key MISS — may-throw.ts's own condition,

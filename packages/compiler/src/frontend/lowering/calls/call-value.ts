@@ -11,7 +11,7 @@ import {
   SrcLoc,
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
-import { undefIterGuard } from "../exprs/undef-guards.js";
+import { checkAfterArgs, undefIterGuard } from "../exprs/undef-guards.js";
 import { slotTakesAbsent } from "../fn-value-arity.js";
 import { omittedArgFor, type ParamShape } from "./params.js";
 import { lowerPrimitiveProtoCall } from "./proto-methods.js";
@@ -126,8 +126,10 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
   // Node's catchable `TypeError: <f> is not a function`, the callee as
   // V8 prints it (a callee it does not print meets the named fence).
   const spelled = v8Callee(expr.expression);
-  const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
-  return { kind: "callValue", callee: checked, args, type: callee.type.ret, loc };
+  const { ret } = callee.type;
+  return checkAfterArgs(L, callee, args, loc,
+    (fn) => undefIterGuard(L, fn, spelled === null ? null : `${spelled} is not a function`, loc),
+    (fn, rest) => ({ kind: "callValue", callee: fn, args: rest, type: ret, loc }));
 }
 
 /** The parameter shapes a call through a SPELLED-REST func value

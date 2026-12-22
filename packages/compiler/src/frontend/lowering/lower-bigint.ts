@@ -217,10 +217,10 @@ export function lowerBigIncDec(L: Lowerer, target: { id: string }, op: "+" | "-"
 /** `BigInt(x)`: from a bigint (itself), a number (RangeError unless an
  * integer), a string (SyntaxError unless StringToBigInt accepts it), or a
  * boolean. Null for other argument types. */
-export function lowerBigIntCall(arg: IrExpr, loc: SrcLoc): IrExpr | null {
+export function lowerBigIntCall(L: Lowerer, arg: IrExpr, loc: SrcLoc): IrExpr | null {
   switch (arg.type.kind) {
     case "bigint":
-      return throwIfEmpty(arg, "Cannot convert undefined to a BigInt");
+      return throwIfEmpty(L, arg, "Cannot convert undefined to a BigInt");
     case "f64":
       if (arg.kind === "numLit" && Number.isInteger(arg.value)) return bigLitOf(BigInt(arg.value), loc);
       return bigCall("big.fromNum", [arg], loc);
@@ -257,7 +257,7 @@ export function lowerBigIntGlobalCall(L: Lowerer, call: ts.CallExpression): IrEx
     if (v !== null) return bigLitOf(v, loc);
   }
   const arg = L.lowerExpr(argNode);
-  const out = lowerBigIntCall(arg, loc);
+  const out = lowerBigIntCall(L, arg, loc);
   if (out !== null) return out;
   // A union of convertible arms (`BigInt(x ?? "1")`, number | string):
   // per arm at run time; an undefined/null arm is V8's TypeError.
@@ -274,7 +274,7 @@ export function lowerBigIntGlobalCall(L: Lowerer, call: ts.CallExpression): IrEx
         const branch: IrExpr =
           a.kind === "undefinedT" || a.kind === "nullT"
             ? nodeThrowExpr(1, "", `Cannot convert ${a.kind === "nullT" ? "null" : "undefined"} to a BigInt`, BIGINT_T, loc)
-            : lowerBigIntCall({ kind: "unionNarrow", unionId, tag: i, value: read(), type: a, loc }, loc)!;
+            : lowerBigIntCall(L, { kind: "unionNarrow", unionId, tag: i, value: read(), type: a, loc }, loc)!;
         result = result === null
           ? branch
           : {
@@ -311,7 +311,7 @@ export function lowerBigIntStaticCall(L: Lowerer, call: ts.CallExpression, acces
   if (bits.type.kind !== "f64" || x.type.kind !== "bigint") {
     L.noLowering(`BigInt.${member} over ${L.fmt(bits.type)}, ${L.fmt(x.type)}`, call, "a number bit count and a bigint lower");
   }
-  return bigCall(member === "asIntN" ? "big.asIntN" : "big.asUintN", [bits, throwIfEmpty(x, "Cannot convert undefined to a BigInt")], loc);
+  return bigCall(member === "asIntN" ? "big.asIntN" : "big.asUintN", [bits, throwIfEmpty(L, x, "Cannot convert undefined to a BigInt")], loc);
 }
 
 /** Methods on a bigint receiver: toString(radix?), toLocaleString("en-US")

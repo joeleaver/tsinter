@@ -60,6 +60,7 @@ export function emptyArgument(L: Lowerer, call: ts.CallExpression | ts.NewExpres
   if (index !== 0) return undefined;
   if (name === "keyFor" && L.isStdlibGlobal(access.expression, "Symbol")) return { throws: "undefined is not a symbol" };
   if (name === "fromEntries" && L.isStdlibGlobal(access.expression, "Object")) return { throws: "undefined is not iterable" };
+  if (t.kind === "array") return undefined;
   if (name === "from" && L.isStdlibGlobal(access.expression, "Array")) return { throws: "undefined is not iterable (cannot read property Symbol(Symbol.iterator))" };
   const recv = L.mapTypeOf(L.typeOf(access.expression))?.kind;
   if (recv === "string" && t.kind === "regex") return searched(name, loc);
@@ -84,7 +85,8 @@ function constructed(L: Lowerer, call: ts.NewExpression, t: IrType, loc: SrcLoc,
   if (C.text === "DataView") return { throws: "First argument to DataView constructor must be an ArrayBuffer" };
   // (`new Uint8Array(undefined, 1, 2)` is empty too, but an offset into
   // an empty buffer is refused: its own lowering answers it.)
-  if (C.text.endsWith("Array") && count === 1 && (t.kind === "bytes" || t.kind === "arraybuffer")) {
+  if (C.text.endsWith("Array") && count === 1 && C.text !== "Array" && (t.kind === "bytes" || t.kind === "arraybuffer" || t.kind === "array")) {
+    if (t.kind === "array") return { acts: { kind: "arrayLit", elems: [], type: t, loc } };
     return t.kind === "bytes" ? { acts: emptyBytes(t, loc) } : { acts: { kind: "libCall", fn: "ab.new", args: [{ kind: "numLit", value: 0, type: F64, loc }], type: t, loc } };
   }
   return undefined;

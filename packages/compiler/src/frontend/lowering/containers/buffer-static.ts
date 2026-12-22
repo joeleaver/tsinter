@@ -2,6 +2,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, BYTES_U8, DYN, F64, IrExpr, IrType, STRING, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
+import { checkAfterArgs } from "../exprs/undef-guards.js";
+import { throwIfEmpty } from "../exprs/empty-use.js";
 import { checkedBufferList } from "../exprs/empty-arguments.js";
 import { undefElse, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { nodeThrowExpr } from "../lower-errors.js";
@@ -28,7 +30,13 @@ import { checkedBufferSize } from "./node-validators.js";
       // Buffer.from(ab[, byteOffset[, length]]) over an ArrayBuffer VALUE
       // (WasmGC lanes): Node's fromArrayBuffer — a u8 view sharing ab's
       // storage, ERR_BUFFER_OUT_OF_BOUNDS for the indices.
-      const viewed = arrayBufferView(L, args, "Buffer.from", (a) => ({ kind: "libCall", fn: "ab.bufferFrom", args: a, type: BYTES_U8, loc }));
+      const viewed = arrayBufferView(L, args, "Buffer.from", ([ab, ...at]) => ({
+        kind: "libCall",
+        fn: "ab.bufferFrom",
+        args: [throwIfEmpty(L, ab!, "The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received undefined", "ERR_INVALID_ARG_TYPE"), ...at],
+        type: BYTES_U8,
+        loc,
+      }));
       if (viewed) return viewed;
       // Buffer.from(x.buffer[, byteOffset[, length]]): a u8 VIEW sharing
       // x's storage (Node shares the ArrayBuffer; length is in BYTES).
@@ -190,7 +198,9 @@ import { checkedBufferSize } from "./node-validators.js";
       }
       const sides = args.map((a) => L.lowerExpr(a));
       if (sides.every((v) => v.type.kind === "bytes" && v.type.elem === "u8")) {
-        return { kind: "bytesIntrinsic", method: "compareBuf", receiver: sides[0]!, args: [sides[1]!], type: F64, loc };
+        return checkAfterArgs(L, sides[0]!, [sides[1]!], loc,
+          (a) => throwIfEmpty(L, a, 'The "buf1" argument must be an instance of Buffer or Uint8Array. Received undefined', "ERR_INVALID_ARG_TYPE"),
+          (a, rest) => ({ kind: "bytesIntrinsic", method: "compareBuf", receiver: a, args: rest, type: F64, loc }));
       }
       // A side that is not statically bytes (the invalid-input probes,
       // untyped JS helpers): Node's "buf1"/"buf2" argument ladder runs

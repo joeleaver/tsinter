@@ -253,8 +253,8 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         // `let x: string | undefined;` at file scope: READABLE before any
         // assignment — JS gives undefined, so the slot must hold the
         // interned undefined arm, not stay NULL (a tag test on NULL would
-        // fault). Other uninitialized globals need no statement (tsc's
-        // definite-assignment analysis guards their reads).
+        // fault). Every other slot starts null, its undefined already, and
+        // a file-scope declaration runs once.
         // `var x: string | undefined;` emits nothing HERE: its undefined
         // arm was assigned at the file init's entry (lowerFileInit's var
         // hoisting), and re-running the statement — a declaration inside
@@ -298,8 +298,9 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     }
 
     if (!decl.initializer) {
-      // `let x: number;` — declared, uninitialized. tsc guarantees no read
-      // before assignment (TS2454) and rejects uninitialized const (TS1155).
+      // `let x: number;` — writes its slot's undefined each time it runs:
+      // `let x!: number` and closures read it before the first assignment.
+      // (tsc rejects an uninitialized const, TS1155.)
       // Unannotated `let x;` is an evolving `any` — the checked-dynamic
       // binding fallback (irTypeOf → dynFallbackType).
       // Undefined-armed unions (`let x: string | undefined;`) are readable

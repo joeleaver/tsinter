@@ -103,7 +103,8 @@ export const lwFunctionsPart = {
    * analysis never guards `any` reads, so a jsval slot IS readable before
    * any assignment and must never stay a C-level NULL (a validated exit
    * or engine op on NULL is memory-unsafe, not a TypeError). Null for
-   * every other type: tsc rejects their pre-assignment reads. */
+   * every other type: their slots start as their undefined (a declaration
+   * that can run again writes it: undefinedAtDecl). */
   unassignedSlotInit(type: IrType, loc: SrcLoc): IrExpr | null {
     if (type.kind === "jsval") {
       return { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc };

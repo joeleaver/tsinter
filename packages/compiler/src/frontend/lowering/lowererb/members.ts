@@ -4,6 +4,7 @@
  * record, object and super method calls, and super accessors.
  *
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
+import { testedClassValue } from "../exprs/empty-use.js";
 import * as ts from "../../ts7/adapter.js";
 import { dtsCallResult } from "../lower-dts.js";
 import { type IrExpr, type IrStmt, type IrType, type SrcLoc, BOOL, DYN, F64, JSVAL } from "../../../ir/nodes.js";
@@ -229,7 +230,7 @@ export const lwMembersPart = {
     // `C.x` static reads first (the receiver is a CLASS, not an instance
     // — the instance field path below could never claim it), then static
     // access through class VALUES (classval-typed bindings).
-    return lowerStaticFieldRead(this, expr) ?? lowerClassValueProperty(this, expr) ?? lowerFieldRead(this, expr);
+    return lowerStaticFieldRead(this, expr) ?? testedClassValue(this, expr, lowerClassValueProperty(this, expr)) ?? lowerFieldRead(this, expr);
   },
 
   lowerUnionProperty(expr: ts.PropertyAccessExpression): IrExpr | null {

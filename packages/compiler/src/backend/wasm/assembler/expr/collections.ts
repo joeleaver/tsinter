@@ -429,6 +429,7 @@ export const exprCollectionsPart = {
         }
         this.walkExpr(e.obj);
         this.walkExpr(e.key);
+        this.emitLateEmptyUse(e, e.obj as WExpr, [this.strRef], "reading");
         code.call(helper);
         return;
       }

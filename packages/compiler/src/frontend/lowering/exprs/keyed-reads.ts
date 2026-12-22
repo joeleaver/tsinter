@@ -1,5 +1,6 @@
 /* Keyed reads of records and dynamic values: record keys, checked
  * dynamic gets, and the inherited-key helper. */
+import { lateIndexUse } from "./empty-use.js";
 import { refuseAddedKeyedAccess } from "../rest-keys.js";
 import * as ts from "../../ts7/adapter.js";
 import { guardDynKeyLoc } from "../objmodel/keys.js";
@@ -159,7 +160,7 @@ import { lowerRecordUnionRead, recordUnionKeys } from "./record-union-key.js";
         `dynamic keyed reads of '${L.fmt({ kind: "record", shapeId })}' as '${L.fmt(declared)}' (every declared field must be readable at that type)`,
       );
     }
-    return { kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(key, loc), ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc };
+    return lateIndexUse({ kind: "recordKeyGet", obj, shapeId, key: undefinedAsText(key, loc), ...(overflowOnly ? { overflowOnly: true as const } : {}), type: declared, loc }, obj, key, "reading");
   }
 
   /** The compile-time string spelling of a record key literal: a string

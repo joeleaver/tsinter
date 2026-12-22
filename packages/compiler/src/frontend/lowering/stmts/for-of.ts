@@ -1,5 +1,6 @@
 /* for-of: the entry, the not-iterable check, and the
  * main iterable dispatch (lowerForOfImpl0). */
+import { undefRecvGuard } from "../exprs/undef-guards.js";
 import { countTypedForOf, walksItself, withoutTypedWalk } from "../regex/match-walks.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -228,7 +229,7 @@ import { numericIteratorSourceOf } from "./var-statement.js";
         // the index or the [index, element] pair (containers/for-of-iters.ts).
         // `values` falls through to the receiver unwrap below.
         if (recv?.kind === "array" && (proj === "keys" || proj === "entries")) {
-          const container = L.lowerExpr(src.expression.expression);
+          const container = undefRecvGuard(L, L.lowerExpr(src.expression.expression), proj, locOf(src));
           if (container.type.kind === "array") {
             return lowerForOfArrayIter(L, stmt, container as IrExpr & { type: IrType & { kind: "array" } }, proj);
           }

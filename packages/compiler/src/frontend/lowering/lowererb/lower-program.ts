@@ -307,9 +307,9 @@ export const lwLowerProgramPart = {
     this.markCheckedShapesOptional(functions);
     this.resolvePresenceTests(functions);
     dropNeedlessEmptyTests(functions, {
-      emptyGlobals: [...this.emptyGlobals, ...[...this.varGlobalEntryInits.values()].flat()],
+      emptyGlobals: this.emptyGlobals,
       unionArms: (id) => this.unions.get(id)?.arms ?? [],
-      shapeFields: (id) => this.shapes.get(id)?.fields ?? [],
+      shape: (id) => this.shapes.get(id),
     });
     this.locateRuntimeFences(functions);
     this.markSloppyWrites(functions);

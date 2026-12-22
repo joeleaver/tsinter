@@ -358,11 +358,11 @@ export interface ElementWriteSite {
           const loc = locOf(expr.at);
           return unprovenKeyWrite(L, target.expression, obj, shape, target.argumentExpression, litKey, loc,
             () => L.intoIndexValueSlot(L.lowerExpr(expr.right), indexValue, expr.right),
-            (o, v) => ({ kind: "recordKeySet", obj: o, shapeId: shape.id, key, value: v, overflowOnly: true, loc }),
+            (o, v) => lateIndexUse<IrStmt>({ kind: "recordKeySet", obj: o, shapeId: shape.id, key, value: v, overflowOnly: true, loc }, o, key, "setting"),
             (o, name, v) => orderedRecordWrite(L, { kind: "recordSet", obj: o, shapeId: shape.id, field: name, value: v, loc }, false));
         }
         const value = L.intoIndexValueSlot(L.lowerExpr(expr.right), indexValue, expr.right);
-        return {
+        return lateIndexUse<IrStmt>({
           kind: "recordKeySet",
           obj,
           shapeId: receiverIr.shapeId,
@@ -370,7 +370,7 @@ export interface ElementWriteSite {
           value,
           ...(overflowOnly ? { overflowOnly: true as const } : {}),
           loc: locOf(expr.at),
-        };
+        }, obj, key, "setting");
       }
     }
     // Keyed write `d[k] = v` on a CHECKED-DYNAMIC receiver (a JS `any`

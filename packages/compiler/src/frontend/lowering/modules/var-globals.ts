@@ -45,6 +45,7 @@ export function deferJsCollectionDiags(L: Lowerer, sf: ts.SourceFile, diagsBefor
    * undefined the same way (GH #255: a closure may read it first); every
    * ref-typed slot starts null, its undefined already. */
   export function noteVarGlobalEntryInit(L: Lowerer, sf: ts.SourceFile, g: IrGlobal): void {
+    L.emptyGlobals.add(g);
     // 'any' globals need the entry init exactly like undefined-armed
     // unions: tsc never guards `any` reads, so `var x: any;` is readable
     // before any assignment and its slot must hold its world's undefined

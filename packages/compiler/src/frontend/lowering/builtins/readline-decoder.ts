@@ -1,4 +1,5 @@
 /* readline Interface methods and string_decoder's StringDecoder. */
+import { throwIfEmpty } from "../exprs/empty-use.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
@@ -137,7 +138,8 @@ import { BYTES_U8, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID } from "../
         );
       }
       const helper = L.strdecHelper("write", receiver.type.shapeId, loc);
-      return { kind: "call", callee: helper, args: [receiver, chunk], type: STRING, loc };
+      const checked = throwIfEmpty(L, chunk, 'The "buf" argument must be an instance of Buffer, TypedArray, or DataView. Received undefined', "ERR_INVALID_ARG_TYPE");
+      return { kind: "call", callee: helper, args: [receiver, checked], type: STRING, loc };
     }
     if (name === "end") {
       if (call.arguments.length !== 0) {

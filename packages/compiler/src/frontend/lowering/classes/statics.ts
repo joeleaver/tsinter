@@ -1,6 +1,7 @@
 /* The static side of a class: static field initializers and blocks,
  * the class taken as a value, static field reads, and static method
  * calls and member access on the class name or a class value. */
+import { testedClassValue } from "../exprs/empty-use.js";
 import { constantGuard, unprovenName } from "../exprs/literal-key.js";
 import { classMemberNameOf } from "./members.js";
 import * as ts from "../../ts7/adapter.js";
@@ -322,7 +323,8 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
       throughValue = true;
     }
     if (!info) return null;
-    return staticCallOn(L, call, access, info, throughValue);
+    const result = staticCallOn(L, call, access, info, throughValue);
+    return throughValue ? testedClassValue(L, access, result) : result;
   }
 
 /** True when a class-VALUE receiver can only hold `info`'s own class

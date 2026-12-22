@@ -1,5 +1,6 @@
 /* fs writes: writeFileSync's bytes and options forms and fs/promises
  * writeFile (builtins/module-call.ts dispatches here). */
+import { throwIfEmpty } from "../exprs/empty-use.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { FS_WRITE_FILE_DOCUMENTED_OPTIONS, fenceOrDropOptionKey } from "../surfaces/options.js";
@@ -122,7 +123,7 @@ export function lowerFsWriteFileSyncBytes(
       );
     }
     const path = checkedStrParam(L, expr.arguments[0]!, "path", FS_PATH_TEXT, FS_FD_MEMBERS.has(bi.member) ? "fd" : true);
-    const data = L.lowerExprExpecting(expr.arguments[1]!, BYTES_U8);
+    const data = throwIfEmpty(L, L.lowerExprExpecting(expr.arguments[1]!, BYTES_U8), 'The "data" argument must be of type string or an instance of Buffer, TypedArray, or DataView. Received undefined', "ERR_INVALID_ARG_TYPE");
     return deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fs.writeFileSyncBytes", args, type: VOID, loc }));
   }
   return undefined;

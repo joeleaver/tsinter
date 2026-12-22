@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, STRING, SrcLoc, VOID, typeKey } from "../../../ir/nodes.js";
+import { throwsWhenEmpty } from "../../../ir/empty-use.js";
 import { locOf } from "../../program.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { tupleRecvCopy } from "../containers/tuple-receivers.js";
@@ -24,11 +25,13 @@ export function undefToObjectGuard(L: Lowerer, operand: IrExpr, loc: SrcLoc): Ir
   return undefThrowGuard(L, operand, "Cannot convert undefined or null to object", loc);
 }
 
-/** The interned check: `operand`, or Node's TypeError `message`. */
-export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, loc: SrcLoc): IrExpr {
+/** The interned check: `operand`, or Node's TypeError `message`, with its
+ * `code` if it has one. */
+export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, loc: SrcLoc, code?: string): IrExpr {
   if (!mayHoldSlotUndef(operand)) return operand;
   const t = operand.type;
-  if (markedWhenEmpty(t)) return throwIfEmpty(operand, message);
+  if (throwsWhenEmpty(operand)) return operand;
+  if (markedWhenEmpty(L, t)) return throwIfEmpty(L, operand, message, code);
   const key = `undefrecv:${typeKey(t)}:${message}`;
   let name = L.retagHelpers.get(key);
   if (!name) {
@@ -49,8 +52,8 @@ export function undefThrowGuard(L: Lowerer, operand: IrExpr, message: string, lo
               kind: "throw",
               value: {
                 kind: "libCall",
-                fn: "error.new",
-                args: [{ kind: "strLit", value: message, type: STRING, loc }],
+                fn: code === undefined ? "error.new" : "error.newCoded",
+                args: (code === undefined ? [message] : [message, code]).map((value): IrExpr => ({ kind: "strLit", value, type: STRING, loc })),
                 type: { kind: "object", className: "%TypeError" },
                 loc,
               },

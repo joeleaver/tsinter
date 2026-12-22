@@ -4,16 +4,21 @@
  *
  * Over the whole lowered program, a type kind is EMPTIABLE when some
  * expression makes an undefined of it: a declaration without a value, an
- * array read, `x!`. A test on a value of any other kind goes; so does one
+ * array read, a write that can leave holes, `x!`. A test on a value of any other kind goes; so does one
  * on a variable every write of which is known to hold a value. */
 import { EMPTY_CHECK, emptyUse } from "../../ir/empty-use.js";
+import { slotKind } from "./exprs/empty-use.js";
 import type { IrExpr, IrFunction, IrLocal, IrType } from "../../ir/nodes.js";
 
 type Rec = Record<string, unknown>;
 
-/** Expressions that build a value: never undefined. */
+/** Expressions whose value is undefined only where their operand is. */
+const CARRIES: ReadonlySet<string> = new Set(["awaitExpr", "upcast", "downcast"]);
+
+/** Expressions that build a value, or prove one there: never undefined. */
 const FRESH: ReadonlySet<string> = new Set([
   "mapNew", "setNew", "regexLit", "bytesNew", "classRef", "new", "newPromise", "libCall", "bytesIntrinsic", "strIntrinsic",
+  "recordLit", "arrayLit", "closure", "caughtCheck", "caughtNarrow",
 ]);
 
 /** Expressions that hand on a value made elsewhere: of a variable, a
@@ -22,27 +27,28 @@ const FRESH: ReadonlySet<string> = new Set([
  * that can make an undefined. */
 const HANDS_ON: ReadonlySet<string> = new Set([
   "varRef", "call", "callValue", "virtualCall", "fieldGet", "recordGet", "ternary", "logical", "nullish", "orDefault", "seqExpr",
-  "assignExpr", "chainRecv", "upcast", "downcast", "selfRef", "mapIntrinsic", "setIntrinsic", "promiseVoidWiden",
+  "assignExpr", "chainRecv", "selfRef", "mapIntrinsic", "setIntrinsic", "promiseVoidWiden",
 ]);
 
 export interface EmptySlotFacts {
   /** Module globals that hold undefined until their first write. */
-  readonly emptyGlobals: readonly { id: string; type: IrType }[];
+  readonly emptyGlobals: Iterable<{ id: string; type: IrType }>;
   readonly unionArms: (unionId: string) => readonly IrType[];
-  readonly shapeFields: (shapeId: string) => readonly { name: string; type: IrType }[];
+  readonly shape: (shapeId: string) => { readonly fields: readonly { name: string; type: IrType }[]; readonly indexValue?: IrType | undefined } | undefined;
 }
 
 export function dropNeedlessEmptyTests(functions: IrFunction[], facts: EmptySlotFacts): void {
   const emptiable = new Set<string>();
   const marked: { node: Rec; fn: string }[] = [];
-  const awaits: Rec[] = [];
+  const carriers: Rec[] = [];
   /** Each variable's written values; null where one is not known. */
   const writes = new Map<string, Rec[] | null>();
 
   const boxed = new Set<string>();
   const key = (fn: string, id: string): string => (id.startsWith("%g.") ? id : `${fn}\0${id}`);
   const spoil = (k: string): void => void writes.set(k, null);
-  const typeKind = (r: Rec): string | undefined => (r["type"] as { kind?: string } | undefined)?.kind;
+  const slot = (t: IrType): string => slotKind(t, (id) => facts.shape(id)?.indexValue !== undefined);
+  const typeKind = (r: Rec): string | undefined => (r["type"] === undefined ? undefined : slot(r["type"] as IrType));
 
   const collect = (n: unknown, fn: string, locals: ReadonlyMap<string, IrLocal>, seen: Set<unknown>): void => {
     if (n === null || typeof n !== "object" || seen.has(n)) return;
@@ -62,7 +68,7 @@ export function dropNeedlessEmptyTests(functions: IrFunction[], facts: EmptySlot
         spoil(k);
         // (a constant a closure reads early throws the ReferenceError)
         const local = locals.get(r["localId"] as string);
-        if (local !== undefined && local.tdz !== true) emptiable.add(local.type.kind);
+        if (local !== undefined && local.tdz !== true) emptiable.add(slot(local.type));
       } else if (had !== null) writes.set(k, [...(had ?? []), value]);
     } else if (kind !== "varRef") {
       // Any other node naming a variable (a `for…of`, a `catch`) writes it.
@@ -70,24 +76,29 @@ export function dropNeedlessEmptyTests(functions: IrFunction[], facts: EmptySlot
         if (typeof v === "string" && (v.startsWith("%g.") || locals.has(v))) spoil(key(fn, v));
       }
     }
+    if (kind === "arraySet") {
+      // (a write past the end leaves holes, which a `for…of` hands on)
+      const t = (r["arr"] as { type: IrType }).type;
+      if (t.kind === "array") emptiable.add(slot(t.elem));
+    }
     if (kind !== undefined && typeof r["type"] === "object") source(r, kind);
     for (const [name, v] of Object.entries(r)) if (name !== "type" && name !== "loc") collect(v, fn, locals, seen);
   };
 
   const source = (r: Rec, kind: string): void => {
     const made = typeKind(r);
-    if (kind === "awaitExpr") {
-      awaits.push(r);
+    if (CARRIES.has(kind)) {
+      carriers.push(r);
       return;
     }
     if (kind === "arrayNewLen" || (kind === "arrayLit" && r["holes"] === true)) {
-      emptiable.add((r["type"] as IrType & { kind: "array" }).elem.kind);
+      emptiable.add(slot((r["type"] as IrType & { kind: "array" }).elem));
       return;
     }
     if (kind === "recordLit") {
       const given = new Set((r["fields"] as { name: string }[]).map((f) => f.name));
       const shapeId = (r["type"] as { shapeId?: string }).shapeId;
-      if (shapeId !== undefined) for (const f of facts.shapeFields(shapeId)) if (!given.has(f.name)) emptiable.add(f.type.kind);
+      if (shapeId !== undefined) for (const f of facts.shape(shapeId)?.fields ?? []) if (!given.has(f.name)) emptiable.add(slot(f.type));
       return;
     }
     if (made === undefined || FRESH.has(kind) || HANDS_ON.has(kind)) return;
@@ -108,11 +119,11 @@ export function dropNeedlessEmptyTests(functions: IrFunction[], facts: EmptySlot
   if (marked.length === 0) return;
   for (const g of facts.emptyGlobals) {
     spoil(g.id);
-    emptiable.add(g.type.kind);
+    emptiable.add(slot(g.type));
   }
   for (let grew = true; grew; ) {
     grew = false;
-    for (const a of awaits) {
+    for (const a of carriers) {
       const inner = typeKind(a);
       if (inner === undefined || emptiable.has(inner) || !emptiable.has(typeKind(a["value"] as Rec) ?? "")) continue;
       emptiable.add(inner);
@@ -167,6 +178,6 @@ function dropMarks(node: Rec, present: (e: Rec) => boolean, emptiable: (kind: st
     delete m.undefThrow;
     delete m.undefStop;
   }
-  if (m.undefLate !== undefined && present((node["receiver"] ?? node["arr"] ?? node["callee"]) as Rec)) delete m.undefLate;
+  if (m.undefLate !== undefined && present((node["receiver"] ?? node["arr"] ?? node["obj"] ?? node["callee"]) as Rec)) delete m.undefLate;
   if (m.undefMix !== undefined && (node["args"] as IrExpr[]).every((a) => present(a as unknown as Rec))) delete m.undefMix;
 }
