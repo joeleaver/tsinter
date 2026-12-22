@@ -102,6 +102,37 @@ class D extends C {}
 const o: any = { c: new C(), b: 1, d: new D(), arr: [new C(), new D()] };
 console.log(JSON.stringify(o));`,
   },
+  {
+    id: "GH943-05 a toJSON whose name is made at run time, and a symbol",
+    src: `const j: any = ["to", "JSON"].join("");
+const name: any = "to" + "JSON";
+const u = (): any => { const o: any = {}; o[name] = (): any => undefined; return o; };
+const show = (label: string, v: any): void => { console.log(label, JSON.stringify(v)); };
+show("concat", { a: u(), b: 1 });
+const joined: any = { x: 1 };
+joined[j] = (): any => undefined;
+show("join", [u(), joined]);
+const assigned: any = Object.assign({}, u());
+show("assign", { a: assigned, b: 1 });
+const spread: any = { ...u() };
+show("spread", { b: 1, a: spread });
+const entries: any = Object.fromEntries([[name, (): any => undefined]]);
+show("fromEntries", { a: entries, b: 1 });
+const defined: any = {};
+Object.defineProperty(defined, name, { value: (): any => undefined });
+show("defineProperty", { a: defined, b: 1 });
+const parsed: any = {};
+parsed[Object.keys(JSON.parse('{"toJSON":0}'))[0]!] = (): any => undefined;
+show("parsedKey", { a: parsed, b: 1 });
+const sym: any = {};
+sym[name] = (): any => Symbol("s");
+show("symbolResult", { a: sym, b: [sym], c: 1 });
+show("symbolMember", { a: Symbol("m"), b: [Symbol("n")], c: 1 });
+const rec: Record<string, unknown> = {};
+rec.a = u(); rec.s = sym; rec.b = 1;
+show("record", rec);
+console.log("typed record", JSON.stringify(rec));`,
+  },
 ];
 
 interface Out {

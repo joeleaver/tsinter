@@ -63,7 +63,6 @@ export const jbPutDynPart = {
       const ISERR = 22; // hideErr: the OBJ is the %error encoding
       const SAVEDLEN = hideErr ? 23 : 22; // the outer walk's buffer length (SAVEDBUF is its buffer)
       const toJsonLocals = { TJ, AV, TR, SAVEDBUF, SAVEDLEN, SAVEDSEEN, SAVEDSEENLEN, SAVEDDEPTH, SAVEDCIRC };
-      const live = this.deps.toJsonLive === true;
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -77,7 +76,7 @@ export const jbPutDynPart = {
       }
       // Absent under stringify. C returns false here and so do we; the
       // three callers differ only in what they do about it.
-      this.emitKindArm(c, K, live ? [DK.UNDEF, DK.FUNC, DK.SYMBOL] : [DK.UNDEF, DK.FUNC], () => {
+      this.emitKindArm(c, K, [DK.UNDEF, DK.FUNC, DK.SYMBOL], () => {
         c.i32Const(0);
         c.return_();
       });
@@ -234,16 +233,17 @@ export const jbPutDynPart = {
         // thisPop bracket a program-defined method call already uses
         // (dyn.invoke's OBJ arm). SB9: `jbSkipToJson` gates the WHOLE
         // check — 0 for a fresh SerializeJSONProperty invocation
-        // (every caller below except the one immediately following),
-        // 1 for the recursive call on THIS toJSON's own RESULT, which
+        // (the root and array elements),
+        // 1 where toJSON has already run (an object member, to-json.ts)
+        // and for the recursive call on THIS toJSON's own RESULT, which
         // must NOT be re-checked for its own "toJSON" (oracle-measured:
         // `{toJSON:()=>({toJSON:()=>99})}` stringifies `{}`, not `99` —
         // the spec runs SerializeJSONProperty's toJSON step exactly
         // once per property, then serializes the result STRUCTURALLY
         // only). A result that is itself an object still walks its OWN
-        // members through the ordinary loop below, and THOSE recurse
-        // with skip=0 — a CHILD is always a fresh property, so its own
-        // toJSON (if any) still fires (oracle-measured:
+        // members through the ordinary loop below, which runs each
+        // CHILD's own toJSON (a fresh property) before writing it, so
+        // that still fires (oracle-measured:
         // `{toJSON:()=>({x:{toJSON:()=>7}})}` → `{"x":7}`).
         if (dyn.urlLive) {
           // Unit I: a URL serializes through its toJSON — its href string.
@@ -407,16 +407,14 @@ export const jbPutDynPart = {
           c.end();
         }
         // GH #943: a toJSON can turn the member absent; it runs first.
-        if (live) {
-          this.emitToJsonMember(c, TR, () => {
-            dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
-            c.structGet(dynT, DYN_REF);
-            emitFlatCast(c, strT);
-          }, () => dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair"), () => {
-            c.i32Const(0);
-            c.return_();
-          });
-        }
+        this.emitToJsonMember(c, TR, () => {
+          dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
+          c.structGet(dynT, DYN_REF);
+          emitFlatCast(c, strT);
+        }, () => dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair"), () => {
+          c.i32Const(0);
+          c.return_();
+        });
         c.localGet(FIRST);
         c.i32Eqz();
         c.ifVoid();
@@ -436,15 +434,9 @@ export const jbPutDynPart = {
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.call(this.jbEdgeProp());
-        // SB8: the member's key is its OWN name.
-        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
-        c.structGet(dynT, DYN_REF);
-        emitFlatCast(c, strT);
-        c.globalSet(this.jbToJsonKey());
-        c.i32Const(live ? 1 : 0); // live: its toJSON has run
+        c.i32Const(1); // its toJSON has run
         c.globalSet(this.jbSkipToJson());
-        if (live) c.localGet(TR);
-        else dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
+        c.localGet(TR);
         c.call(idx);
         c.drop(); // present: the kind test above already established it
         c.globalGet(this.deps.excKind());
@@ -452,7 +444,7 @@ export const jbPutDynPart = {
         c.i32Const(0);
         c.return_();
         c.end();
-        if (live) c.end();
+        c.end(); // emitToJsonMember's block
         c.end();
         c.localGet(I);
         c.i32Const(1);

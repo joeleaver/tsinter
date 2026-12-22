@@ -5,7 +5,6 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { jsonQuote } from "../../json.js";
 import { UNDEF_BOOL, UNDEF_UNION_TAG } from "../../undef.js";
 import { I32 } from "../../module.js";
@@ -326,11 +325,10 @@ export const jsonWritePart = {
           // own undefined arm e.g. `[k: string]: number | undefined`, and
           // a plain required concrete type never need the drop):
           //  - `dyn` ('unknown'): no static arm to test, so THIS site
-          //    peeks the entry's runtime KIND directly (UNDEF or FUNC —
-          //    jsonb/put-dyn.ts's putDyn OBJ-arm applies the identical rule to its
-          //    own members, "no probe buffer needed" — decide from the
-          //    kind BEFORE writing anything, exactly like here) instead
-          //    of going through jsonWriteHelper (which refuses a bare
+          //    runs the entry's toJSON and tests the result's runtime
+          //    KIND (jsonb/to-json.ts emitToJsonMember, as putDyn's OBJ
+          //    arm does for its own members: decide BEFORE writing
+          //    anything) instead of going through jsonWriteHelper (which refuses a bare
           //    "dyn" arm — a fully general dyn-tree writer with its own
           //    cycle detection already exists as jsonb/put-dyn.ts's putDyn, so the
           //    VALUE itself routes there directly rather than duplicating
@@ -362,28 +360,10 @@ export const jsonWritePart = {
           c.drop();
           const ovfUtag = this.undefinedArmTag2(ovfType);
           const ovfSlotDrop = !ovfIsDyn && slotDrop(ovfType);
-          const ovfToJson = ovfIsDyn && json.deps.toJsonLive === true;
-          if (ovfToJson) {
-            // GH #943: toJSON runs first; its result decides.
+          if (ovfIsDyn) {
+            // putDyn's own absence rule, decided BEFORE writing the comma
+            // and key: toJSON runs first and its result decides (GH #943).
             json.emitToJsonMember(c, oval, () => c.localGet(okey), () => c.localGet(oval), () => this.emitWalkerPending(c, null));
-          } else if (ovfIsDyn) {
-            // putDyn's own absence rule (undefined OR function), read
-            // straight off the entry's kind tag — no side effects, so
-            // deciding this BEFORE writing the comma/key is exactly
-            // jsonb/put-dyn.ts's OBJ-arm pattern for its own members.
-            const mk = this.wlocal(w, I32);
-            c.localGet(oval);
-            c.structGet(this.dyn.dynT(), DYN_KIND);
-            c.localSet(mk);
-            c.localGet(mk);
-            c.i32Const(DK.UNDEF);
-            c.i32Eq();
-            c.localGet(mk);
-            c.i32Const(DK.FUNC);
-            c.i32Eq();
-            c.i32Or();
-            c.i32Eqz();
-            c.ifVoid();
           } else if (ovfSlotDrop) {
             // Unit U (SEMANTICS.md S119): an overflow value holding its
             // slot's undefined drops, as `{a: undefined}` does in Node.
@@ -415,10 +395,7 @@ export const jsonWritePart = {
             c.call(json.jbEdgeProp());
           }
           if (ovfIsDyn) {
-            // SB8: this overflow entry's own key, same one just written.
-            c.localGet(okey);
-            c.globalSet(json.jbToJsonKey());
-            c.i32Const(ovfToJson ? 1 : 0);
+            c.i32Const(1); // its toJSON has run
             c.globalSet(json.jbSkipToJson());
             c.localGet(oval);
             c.call(json.putDyn());

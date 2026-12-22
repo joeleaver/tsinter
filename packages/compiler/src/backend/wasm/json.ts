@@ -102,8 +102,6 @@ import { jbToJsonPart } from "./jsonb/to-json.js";
 export interface JsonDeps {
   /** A module that uses BigInt: a dynamic BIGINT throws Node's TypeError. */
   bigLive?: boolean;
-  /** A module that names "toJSON": object members run theirs first. */
-  toJsonLive?: boolean;
   strRef: () => ValType;
   strType: () => number;
   concat: () => number;

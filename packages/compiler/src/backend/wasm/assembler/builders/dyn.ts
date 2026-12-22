@@ -304,7 +304,6 @@ export const buildersDynPart = {
   get json(): JsonBuilder {
     this.jsonField ??= new JsonBuilder(this.mb, {
       ...(this.bigModule ? { bigLive: true } : {}),
-      ...(this.toJsonLive ? { toJsonLive: true } : {}),
       strEq: () => this.strEqHelper(),
       strRef: () => this.strRef,
       strType: () => this.strType,

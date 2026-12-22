@@ -1,8 +1,8 @@
 /* JsonBuilder part: the toJSON step of SerializeJSONProperty over a dyn
- * value. putDyn runs it in place (emitToJsonCall). A module with a toJSON
- * (deps.toJsonLive) also runs it for an object member BEFORE the comma and
- * key, through `%w.json.toJson`, so a result with no JSON form drops the
- * member (GH #943).
+ * value. putDyn runs it in place (emitToJsonCall) for the root and array
+ * elements. An object member runs it BEFORE the comma and key, through
+ * `%w.json.toJson`, so a result with no JSON form drops the member
+ * (GH #943).
  *
  * Installed on JsonBuilder.prototype by installPart (json.ts). */
 import { Code } from "../code.js";
