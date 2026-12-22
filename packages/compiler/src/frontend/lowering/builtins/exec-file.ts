@@ -205,7 +205,8 @@ import { optionMember } from "./args.js";
         }
       }
     }
-    // The normalized options read `env` more than once.
+    // The normalized options read `env` more than once: one record serves
+    // them all, not a new copy of the environment for each.
     if (inOrder) env = hold(env);
     return afterArgs(pre, execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc), loc);
   }

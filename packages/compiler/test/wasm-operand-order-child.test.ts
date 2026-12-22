@@ -126,7 +126,7 @@ let cur = one;
 const reset = (): void => { cur = one; one.A = "one"; };
 const cwd = (): string => { one.A = "one, changed"; cur = two; return "/"; };
 ${everywhere("env: cur, cwd: cwd(),")}`),
-  row("P04 process.env chosen by a ternary, by ?? and by a call", `type E = Record<string, string | undefined>;
+  row("P04 process.env chosen by a ternary, by ??, by a call and in a sequence", `type E = Record<string, string | undefined>;
 const other: E = { A: "other", PATH: process.env.PATH };
 const none: E | undefined = n > 5 ? other : undefined;
 const get = () => process.env;
@@ -134,7 +134,8 @@ const cwd = (): string => { process.env.A = "" + up(); other.A = "other" + n; re
 console.log(execSync("echo $A", { env: n === 0 ? process.env : other, cwd: cwd(), encoding: "utf8" }));
 console.log(execSync("echo $A", { env: n === 0 ? process.env : other, cwd: cwd(), encoding: "utf8" }));
 console.log(execSync("echo $A", { env: none ?? process.env, cwd: cwd(), encoding: "utf8" }));
-console.log(execSync("echo $A", { env: get(), cwd: cwd(), encoding: "utf8" }));`),
+console.log(execSync("echo $A", { env: get(), cwd: cwd(), encoding: "utf8" }));
+console.log(execSync("echo $A", { env: (n++, process.env), cwd: cwd(), encoding: "utf8" }), n);`),
   row("P05 the last env whose condition holds wins", `type E = Record<string, string>;
 const a: E = { A: "a", B: "", PATH: process.env.PATH! };
 const b: E = { A: "b", B: "", PATH: process.env.PATH! };
