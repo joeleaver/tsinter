@@ -395,9 +395,7 @@ export const jsonWritePart = {
             c.call(json.jbEdgeProp());
           }
           if (ovfIsDyn) {
-            c.i32Const(1); // its toJSON has run
-            c.globalSet(json.jbSkipToJson());
-            c.localGet(oval);
+            c.localGet(oval); // emitToJsonMember left its result here
             c.call(json.putDyn());
             c.drop();
             this.emitWalkerPending(c, null);
