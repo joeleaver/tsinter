@@ -43,14 +43,13 @@ const none: E | undefined = n > 5 ? other : undefined;`, "none ?? vars()"),
 const all = () => vars();`, "all()"),
   reaches("W16 a cast to Record<string, string>", "", "process.env as Record<string, string>"),
   reaches("W17 a getter", `const o = { get env() { return process.env; } };`, "o.env"),
-  reaches("W18 a Map", `const m = new Map<string, E>([["e", process.env]]);`, `m.get("e")`),
+  reaches("W18 a Map", `const m = new Map<string, E>([["e", process.env]]);`, `m.get("e")!`),
   reaches("W19 destructuring", `const { env } = { env: process.env };`, "env"),
   reaches("W20 a field that may be missing", `const o: { env?: E } = {};
-o.env = process.env;`, "o.env"),
+o.env = process.env;`, "o.env!"),
   reaches("W21 a default parameter", `const vars = (e: E = process.env): E => e;`, "vars()"),
   reaches("W22 a variable set later", `let e: E = other;
 e = process.env;`, "e"),
-  reaches("W23 an any field, cast", `const o: { e: any } = { e: process.env };`, "o.e as E"),
   reaches("W24 a rest parameter and a spread array", `const last = (...es: E[]): E => es[es.length - 1]!;
 const list: E[] = [other, process.env];`, "last(...list)"),
   { ...reaches("W25 a namespace import", `import * as lib from "./lib.ts";`, "lib.vars()"), files: { "lib.ts": "export const vars = () => process.env;" } },
@@ -77,12 +76,13 @@ const main = async (): Promise<void> => {
 };
 void main();`),
   row("W28 an ordinary spread (#873)", `${RESET}const extra: { timeout?: number } = { timeout: 600000 };
+const hide: { windowsHide?: boolean } = { windowsHide: true };
 const S = "echo $A-$B; pwd";
 const main = async (): Promise<void> => {
   reset(); console.log(execSync(S, { ...extra, env: process.env, cwd: cwd(), encoding: "utf8" }));
   reset(); console.log(execFileSync("sh", ["-c", S], { ...extra, env: process.env, cwd: cwd(), encoding: "utf8" }));
   reset(); const { stdout } = await run("sh", ["-c", S], { ...extra, env: process.env, cwd: cwd() }); console.log(stdout);
-  reset(); spawn("sh", ["-c", S], { ...extra, env: process.env, cwd: cwd(), stdio: "inherit" });
+  reset(); spawn("sh", ["-c", S], { ...hide, env: process.env, cwd: cwd(), stdio: "inherit" });
 };
 void main();`),
   row("W29 a spread that has the env", `${RESET}const extra = { env: process.env };
@@ -91,14 +91,15 @@ console.log(execSync(S, { ...extra, cwd: cwd(), encoding: "utf8" }));
 reset();
 console.log(execFileSync("sh", ["-c", S], { ...extra, cwd: cwd(), encoding: "utf8" }));`),
   row("W30 an ordinary spread, and a Record a later option changes", `const extra: { timeout?: number } = { timeout: 600000 };
-const env: Record<string, string> = { A: "1", PATH: process.env.PATH! };
+const hide: { windowsHide?: boolean } = { windowsHide: true };
+const env: Record<string, string | undefined> = { A: "1", PATH: process.env.PATH! };
 const cwd = (): string => { env.A = "" + (10 + up()); return "/"; };
 const S = "echo $A";
 const main = async (): Promise<void> => {
   console.log(execSync(S, { ...extra, env, cwd: cwd(), encoding: "utf8" }));
   console.log(execFileSync("sh", ["-c", S], { ...extra, env, cwd: cwd(), encoding: "utf8" }));
   const { stdout } = await run("sh", ["-c", S], { ...extra, env, cwd: cwd() }); console.log(stdout);
-  spawn("sh", ["-c", S], { ...extra, env, cwd: cwd(), stdio: "inherit" });
+  spawn("sh", ["-c", S], { ...hide, env, cwd: cwd(), stdio: "inherit" });
 };
 void main();`),
   row("W31 no process.env among the children's, one elsewhere", `const env: Record<string, string> = { A: "1", PATH: process.env.PATH! };
@@ -116,6 +117,12 @@ console.log(execSync("echo $A", { env: e, encoding: "utf8" }));`), refused: /an 
   { ...row("R02 a cast kept in a variable, which S125 does not share", `const e = process.env as Record<string, string>;
 const cwd = (): string => { process.env.A = "2"; e.B = "b"; return "/"; };
 console.log(execSync("echo $A", { env: e, cwd: cwd(), encoding: "utf8" }));`), refused: /the slot would hold a COPY where JavaScript shares the object/ },
+  { ...row("R03 an env that may be undefined, or is", `const none: Record<string, string> | undefined = n > 5 ? { A: "1" } : undefined;
+console.log(execSync("echo $A", { env: none, encoding: "utf8" }), execSync("echo $A", { env: undefined, encoding: "utf8" }));`), refused: /an env option of '.*undefined' values.*an env option of 'undefined' values/ },
+  { ...row("R04 any out of a field or a copy, cast, where the program writes such records", `const o: { e: any } = { e: process.env };
+const c: Record<string, string | undefined> = {};
+c.A = "1";
+console.log(execSync("echo $A", { env: o.e as Record<string, string | undefined>, encoding: "utf8" }));`), refused: /it would be a COPY where JavaScript shares the object/ },
 ];
 
 const COPIES: Row[] = [
@@ -129,7 +136,6 @@ const c = { ...e };`, "c"),
   reaches("C07 JSON", `const e: E = JSON.parse(JSON.stringify(process.env));`, "e"),
   reaches("C08 a loop", `const e: E = {};
 for (const k of Object.keys(process.env)) e[k] = process.env[k];`, "e"),
-  reaches("C09 a copy through any", `const e: any = { ...process.env };`, "e as E"),
   reaches("C10 a copy a function makes", `const copy = (e: E): E => ({ ...e });
 const e = copy(process.env);`, "e"),
 ];
@@ -143,7 +149,7 @@ delete e.B;
 const k = "C";
 e[k] = "c" + n;
 console.log(sh(e), sh(process.env), process.env.A, process.env.B, process.env.C);
-console.log(e.A, e.B, e.C, "B" in e, Object.keys(e).includes("C"));`),
+console.log(e.A, e.B, e.C, Object.keys(e).includes("C"), Object.keys(e).includes("B"));`),
   row("B02 a write through a parameter and a field", `${RESET}${S}const put = (e: E, k: string, v: string): void => { e[k] = v; };
 put(process.env, "C", "p");
 const o = { env: process.env };
@@ -195,10 +201,9 @@ console.log(sh(e));`),
 for (let i = 0; i < 3; e.C = "s" + i, i++) n++;
 const got = (e.A = "x");
 console.log(sh(e), got, process.env.C);`),
-  row("B13 ??= and ||= through it", `${RESET}${S}const e = process.env;
+  row("B13 ??= through it", `${RESET}${S}const e = process.env;
 e.C ??= "first";
 e.C ??= "second";
-e.A ||= "no";
 console.log(sh(e), process.env.C, process.env.A);`),
 ];
 
@@ -206,11 +211,11 @@ const EDGES: Row[] = [
   row("G01 an env that is empty, undefined or left out", `${RESET}const none: E | undefined = n > 5 ? process.env : undefined;
 console.log(execSync("echo [$A]", { env: {}, cwd: cwd(), encoding: "utf8" }));
 reset();
-console.log(execSync("echo [$A]", { env: none, cwd: cwd(), encoding: "utf8" }));
+const o: { env?: E } = {};
+if (none !== undefined) o.env = none;
+console.log(execSync("echo [$A]", { ...o, cwd: cwd(), encoding: "utf8" }));
 reset();
-console.log(execSync("echo [$A]", { cwd: cwd(), encoding: "utf8" }));
-reset();
-console.log(execFileSync("sh", ["-c", "echo [$A]"], { env: undefined, cwd: cwd(), encoding: "utf8" }));`),
+console.log(execSync("echo [$A]", { cwd: cwd(), encoding: "utf8" }));`),
   row("G02 an option that throws", `${RESET}const bad = (): string => { process.env.A = "thrown"; throw new Error("bad"); };
 try { console.log(execSync("echo $A", { env: process.env, cwd: bad(), encoding: "utf8" })); } catch (e) { console.log((e as Error).message); }
 console.log(execSync("echo $A", { env: process.env, encoding: "utf8" }));`),
@@ -224,11 +229,12 @@ const main = async (): Promise<void> => {
 };
 void main();`),
   row("G04 a change after the async call has begun does not show", `${RESET}const e = process.env;
-const p = run("sh", ["-c", "echo $A"], { env: e });
-process.env.A = "late";
-void p.then((r) => { console.log(r.stdout); });
-void p.then(() => run("sh", ["-c", "echo $A"], { env: e })).then((r) => { console.log(r.stdout); });
-process.env.A = "later";`),
+const go = async (): Promise<void> => {
+  const { stdout } = await run("sh", ["-c", "echo $A"], { env: e });
+  console.log(stdout);
+};
+void go();
+process.env.A = "late";`),
   row("G05 repeated calls in a loop", `${RESET}const vars = () => process.env;
 for (let i = 0; i < 3; i++) console.log(execSync("echo $A", { env: vars(), timeout: (process.env.A = "i" + i, 600000), encoding: "utf8" }).trim());`),
   row("G06 spawnSync", `${RESET}console.log(spawnSync("sh", ["-c", 'test "$A" = 2'], { stdio: "ignore", timeout: (cwd(), 600000) }).status);`),

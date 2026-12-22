@@ -41,6 +41,11 @@ const c = new C();
 c.i = undefined;
 c.fill();`, "c.i"),
   fed("J19 nested choices", B, "n > 5 ? undefined : (n > 5 ? undefined : b) ?? undefined"),
+  fed("J21 nested choices of no input, each arm's effects once", `const none = (tag: string): undefined => { up(); console.log(tag); return undefined; };`,
+    `(say("a", n) > 100 ? none("b") : n % 2 === 0 ? (up(), none("c")) : (none("d"), undefined))`),
+  fed("J22 ?? of no input on both sides", `const none = (tag: string): undefined => { up(); console.log(tag); return undefined; };`, `none("a") ?? (none("b"), none("c"))`),
+  fed("J23 effects beside an input that is there", `${B}
+const none = (tag: string): undefined => { up(); console.log(tag); return undefined; };`, `(none("a"), n > 100 ? none("b") : (say("c", 0), b)) ?? none("d")`),
   row("J20 with a spread and later options", `${B}
 const extra: { timeout?: number } = { timeout: 600000 };
 console.log(execSync("cat; echo .", { ...extra, input: b, encoding: "utf8" }));

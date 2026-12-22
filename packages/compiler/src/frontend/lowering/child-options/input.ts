@@ -48,12 +48,11 @@ function choice(node: ts.Expression): { op: "??" | "||" | "&&" | ","; left: ts.E
 }
 
 /** Is `node` undefined or null whatever ran before it: the literal, a place
- * declared so, or a call (whose type is its own, never narrowed)? */
+ * declared so, or a call (whose type is its own, never narrowed)? A form
+ * that chooses answers no: its arms are asked apart. */
 export function neverInput(L: Lowerer, node: ts.Expression): boolean {
   const e = bare(node);
-  if (ts.isConditionalExpression(e)) return neverInput(L, e.whenTrue) && neverInput(L, e.whenFalse);
-  const c = choice(e);
-  if (c !== null) return neverInput(L, c.right) && (c.op === "," || neverInput(L, c.left));
+  if (ts.isConditionalExpression(e) || choice(e) !== null) return false;
   if ((L.typeOf(e).flags & UNIT) === 0 || ts.isElementAccessExpression(e)) return false;
   if (ts.isPropertyAccessExpression(e) || (ts.isIdentifier(e) && e.text !== "undefined")) {
     const declared = declaredIr(L, e)?.kind;
