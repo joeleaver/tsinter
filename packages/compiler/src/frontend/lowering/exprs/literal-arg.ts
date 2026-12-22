@@ -13,7 +13,7 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { constantValueOf, constDecl, elseStop, keyIs, lowerKeyValue, symbolOf } from "./literal-key.js";
-import { droppableStatic } from "./operands.js";
+import { readableLater } from "./operand-hold.js";
 
 /** The literal an argument's TYPE names (null where it names none), and
  * whether the program text proves the argument holds it. */
@@ -81,22 +81,14 @@ export interface ArgGuard {
 export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]] | readonly [boolean], what: string, set = false): ArgGuard | null {
   const first = accepted[0];
   const loc = locOf(node);
-  let raw: IrExpr;
-  if (typeof first === "boolean") {
+  const isBool = typeof first === "boolean";
+  if (isBool) {
     if (provenBoolean(L, node, first)) return null;
-    raw = L.lowerExprExpecting(node, BOOL);
   } else {
     const c = constantValueOf(L, node);
     if (c !== null && (accepted as readonly (string | number)[]).includes(c)) return null;
-    raw = lowerKeyValue(L, node);
   }
-  const bind: IrStmt[] = [];
-  let value = raw;
-  if (!droppableStatic(raw)) {
-    const t = L.declareHiddenLocal("%argv", raw.type);
-    bind.push({ kind: "varDecl", localId: t.id, init: raw, loc });
-    value = { kind: "varRef", localId: t.id, type: raw.type, loc };
-  }
+  const { bind, value } = evaluatedArg(L, node, isBool);
   const is = (a: string | number | boolean): IrExpr =>
     typeof a !== "boolean" ? keyIs(value, String(a), loc) : a ? value : { kind: "unary", op: "!", operand: value, type: BOOL, loc };
   const cond = accepted.slice(1).reduce<IrExpr>(
@@ -109,4 +101,18 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
     : spell(first);
   const stop = elseStop(L, cond, `${what} whose value is not ${named}`, loc, ARG_S162);
   return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }] };
+}
+
+/** An unproven argument evaluated once (ArgGuard's `bind` and `value`),
+ * for a site that decides itself what the held value does: a string or a
+ * number, or with `bool` a boolean. */
+export function evaluatedArg(L: Lowerer, node: ts.Expression, bool = false): Omit<ArgGuard, "check"> {
+  const loc = locOf(node);
+  const raw = bool ? L.lowerExprExpecting(node, BOOL) : lowerKeyValue(L, node);
+  if (readableLater(L, raw)) return { bind: [], value: raw };
+  const t = L.declareHiddenLocal("%argv", raw.type);
+  return {
+    bind: [{ kind: "varDecl", localId: t.id, init: raw, loc }],
+    value: { kind: "varRef", localId: t.id, type: raw.type, loc },
+  };
 }

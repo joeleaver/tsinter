@@ -87,39 +87,6 @@ export const dynOf = (value: IrExpr, loc: SrcLoc): IrExpr => ({ kind: "dynFrom",
 export const unitDyn = (unit: "null" | "undefined", loc: SrcLoc): IrExpr =>
   dynOf({ kind: "unitLit", unit, type: unit === "null" ? NULL_T : UNDEFINED_T, loc }, loc);
 
-/** Every spelling Node reads as utf8 for a child_process encoding: "utf8"
- * and "utf-8" in any letter case (Buffer's normalizeEncoding lowercases a
- * spelling it does not know at once). The two lowercase ones come first. */
-export const UTF8_SPELLINGS: readonly [string, ...string[]] = (() => {
-  const out: string[] = [];
-  for (const base of ["utf8", "utf-8"]) {
-    for (let bits = 0; bits < 8; bits++) {
-      out.push([...base].map((c, i) => (i < 3 && bits & (1 << i) ? c.toUpperCase() : c)).join(""));
-    }
-  }
-  return [out[0]!, out[8]!, ...out.filter((_, i) => i !== 0 && i !== 8)];
-})();
-
-/** Is `s` one of UTF8_SPELLINGS? */
-export const isUtf8Spelling = (s: string): boolean => /^utf-?8$/i.test(s);
-
-/** Does the string `s` hold one of UTF8_SPELLINGS? One interned helper
- * per program, `%cpopts.isUtf8(s) -> bool`, that every reader calls. */
-export function utf8Test(L: Lowerer, s: IrExpr, loc: SrcLoc): IrExpr {
-  const key = "cpopts.isUtf8";
-  let name = L.widthHelpers.get(key);
-  if (name === undefined) {
-    name = `%cpopts.isUtf8.${L.widthHelpers.size}`;
-    L.widthHelpers.set(key, name);
-    const f = new Fn(loc);
-    const p = f.local("s", STRING, false);
-    const v = ref(p, STRING, loc);
-    const test = UTF8_SPELLINGS.slice(1).reduce<IrExpr>((l, w) => or(l, strEq(v, str(w, loc), loc), loc), strEq(v, str(UTF8_SPELLINGS[0], loc), loc));
-    L.liftedFns.push({ name, params: [{ localId: p, name: "s", type: STRING }], returnType: BOOL, locals: f.locals, body: [{ kind: "return", value: test, loc }], loc });
-  }
-  return { kind: "call", callee: name, args: [s], type: BOOL, loc };
-}
-
 /** The S122 run-time fence for an option this build does not implement,
  * worded like the compile-time SC2020 fence it stands in for. */
 export function optionFence(what: string, loc: SrcLoc): IrStmt {

@@ -1,0 +1,35 @@
+// GH #625: ++/-- on a BigInt-valued property of an 'any' object is
+// Node's update (ToNumeric, then the BigInt step by 1n).
+const o: any = { n: 10n, s: "5", u: undefined, b: true };
+o.n++;
+console.log(o.n, typeof o.n);
+++o.n;
+console.log(o.n);
+o.n--;
+--o.n;
+--o.n;
+console.log(o.n);
+o.s++;
+console.log(o.s, typeof o.s);
+o.u--;
+o.b++;
+console.log(o.u, o.b);
+const vo: any = { inner: { valueOf() { return 41n; } } };
+vo.inner++;
+console.log(vo.inner, typeof vo.inner);
+const arr: any = [5n, -1n];
+arr[0]++;
+--arr[1];
+console.log(arr[0], arr[1], arr[0]++, --arr[1], arr);
+class Box { n: any = 7n; bump(): void { this.n++; } }
+const box = new Box();
+box.bump();
+console.log(box.n);
+const nested: any = { inner: { n: 0n } };
+const inner = nested.inner;
+inner.n--;
+console.log(nested.inner.n);
+class Num { n: any = 1; s: any = "4"; bump(): void { this.n++; --this.s; } }
+const nb = new Num();
+nb.bump();
+console.log(nb.n, nb.s);

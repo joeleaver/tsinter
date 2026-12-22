@@ -17,7 +17,8 @@ import {
   funcOf,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { bindOnce, droppableStatic } from "../exprs/operands.js";
+import { afterArgs, droppableStatic } from "../exprs/operands.js";
+import { holdOperands } from "../exprs/operand-hold.js";
 import { holeFencedCall } from "../exprs/holes.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { undefFnArgGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
@@ -304,8 +305,8 @@ function arrayAppend(fnRet: IrType & { kind: "array" }, loc: SrcLoc): FlatMapApp
     if (!mayHoldSlotUndef(fnArg)) return build(fnArg, init);
     if (init === null || droppableStatic(init)) return build(undefFnArgGuard(L, fnArg, loc), init);
     // The receiver evaluates before both arguments (JS order).
-    return bindOnce(L, receiver, loc, (rv) => bindOnce(L, fnArg, loc, (f) => bindOnce(L, init, loc, (z) =>
-      ({ kind: "call", callee: helper, args: [rv, undefFnArgGuard(L, f, loc), z], type: accT, loc }))));
+    const { stmts, values: [rv, f, z] } = holdOperands(L, [receiver, fnArg, init], "%undef", loc);
+    return afterArgs(stmts, { kind: "call", callee: helper, args: [rv!, undefFnArgGuard(L, f!, loc), z!], type: accT, loc }, loc);
   }
 
 /** The reduce/reduceRight loops, from existing IR nodes:

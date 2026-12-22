@@ -4,12 +4,12 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { isUtf8Spelling, lowerOptionsValue } from "../child-options/shared.js";
+import { lowerOptionsValue } from "../child-options/shared.js";
 import { spawnValueCall } from "../child-options/spawn.js";
 import { BOOL, CHILD_T, F64, IrExpr, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { spawnOptionsAtRuntime } from "./exec-file.js";
-import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
+import { OptionGuards, isUtf8Spelling, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
 import { literalArgOf } from "../exprs/literal-arg.js";
 
 /** The child-process args list: one string[] value. An omitted list
@@ -144,7 +144,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
           // The runtime maps the value by its length and first letter, as
           // the type allows: any other value stops by name first (Node
           // throws ERR_INVALID_ARG_VALUE for it).
-          stdioStr = g.guarded(node, ["pipe", "ignore", "inherit"], "a spawnSync stdio", true) ?? L.lowerExprExpecting(node, STRING);
+          stdioStr = g.guard(node, ["pipe", "ignore", "inherit"], "a spawnSync stdio", true) ?? L.lowerExprExpecting(node, STRING);
           return;
         }
         L.noLowering(
@@ -198,7 +198,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
             plain = false;
             break;
           case "windowsHide":
-            L.lowerExpr(m.value); // Node no-op on POSIX
+            g.effect(L.lowerExpr(m.value)); // Node no-op on POSIX
             break;
           default:
             L.noLowering(
@@ -268,14 +268,13 @@ import { literalArgOf } from "../exprs/literal-arg.js";
     const argsNode = expr.arguments.length === 3 ? expr.arguments[1] : undefined;
     const optsNode = expr.arguments[expr.arguments.length - 1];
     // The WasmGC lanes: an options VALUE (a typed SpawnOptions, a spread
-    // with overrides, a literal whose stdio the text does not prove) is
-    // read at run time (child-options/spawn.ts).
+    // with overrides) is read at run time (child-options/spawn.ts).
     if (optsNode && expr.arguments.length >= 2 && spawnOptionsAtRuntime(L, optsNode)) {
       const opts = lowerOptionsValue(L, optsNode, "spawn");
       return spawnValueCall(L, cmd0, L.lowerChildArgsArg(argsNode, loc), opts, optsNode, loc);
     }
-    // A literal the reader cannot take (a piped slot, the conditional
-    // spread) with an unproven stdio: checked before the call (S162 item 8).
+    // A literal whose stdio the text does not prove: checked before the
+    // call (S162 item 8).
     const g = new OptionGuards(L, optsNode !== undefined && ts.isObjectLiteralExpression(optsNode) && expr.arguments.length >= 2 &&
       !literalMembersProven(L, optsNode, ["stdio"]));
     const cmd = g.hold(cmd0);
@@ -431,7 +430,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
           }
           case "env":
             hasEnv = bool(true);
-            envPairs = g.hold(L.recordToEnvPairs(m.value));
+            envPairs = g.env(m.value);
             plain = false;
             break;
           case "cwd":
@@ -439,7 +438,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
             plain = false;
             break;
           case "windowsHide":
-            L.lowerExpr(m.value); // Node no-op on POSIX
+            g.effect(L.lowerExpr(m.value)); // Node no-op on POSIX
             break;
           default:
             L.noLowering(

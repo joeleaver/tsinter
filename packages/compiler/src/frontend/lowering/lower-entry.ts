@@ -2,7 +2,10 @@
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
+import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
+import { noteLiteralExits } from "./record-order/exits.js";
+import { grownOrderShapes } from "./record-order/live.js";
 import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -167,6 +170,9 @@ function lowerSetUp(
   const reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
   const armFailures: ArmFailures = new Map();
+  // The shapes found to need each record's own key order (GH #633), kept
+  // across the arm rounds: a choice of layout, right for every round.
+  let orderLive: ReadonlySet<string> = new Set();
   // S162 item 8 (events/dyn-family.ts): the emitter families every later
   // pass keeps static, grown by passes whose dynamic mode refused them
   // where the family rule could not know it would (it only grows, so the
@@ -198,6 +204,7 @@ function lowerSetUp(
         extrasLive,
         matchRows,
         keyedLive,
+        orderLive,
         restKeys,
         narrowingFacts,
         narrowingMarks: narrowing.marks,
@@ -274,6 +281,15 @@ function lowerSetUp(
           continue;
         }
       }
+      // A spread literal whose key order its shape cannot answer
+      // (record-order/live.ts): lower again with the order slot.
+      // (the module's list copies the shapes of prototype literals)
+      if (l.sharedDynamic && !l.engine && lowered !== null) noteLiteralExits(l, lowered);
+      const grown = grownOrderShapes(l, orderLive, [...l.shapes.shapes, ...(lowered?.records ?? [])], (s) => orderedShape(l, s.id) !== null);
+      if (grown !== null) {
+        orderLive = grown;
+        continue;
+      }
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
@@ -302,6 +318,7 @@ function lowerSetUp(
     extrasLive: emit.extrasLive,
     matchRows: emit.matchRows,
     keyedLive: emit.keyedLive,
+    orderLive: emit.orderLive,
     sharedDynamic,
     dynArmSites,
     noSpec,

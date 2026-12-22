@@ -4,11 +4,11 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
-import { isUtf8Spelling, lowerOptionsValue } from "../child-options/shared.js";
+import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
-import { execSyncOptionsAtRuntime, execSyncTypedMembers } from "./exec-file.js";
-import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
+import { execSyncOptionsAtRuntime } from "./exec-file.js";
+import { OptionGuards, isUtf8Spelling, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
    * → the ONE cp.execSync libCall. execSync wraps the command in
@@ -37,14 +37,13 @@ import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option
     if (expr.arguments.some(ts.isSpreadElement)) {
       L.noLowering(`${shell ? "execSync" : "execFileSync"} with a spread call`, expr);
     }
-    // A literal the reader cannot take (beside the conditional env spread,
-    // or with a result it cannot type) whose stdio, encoding, killSignal
-    // or shell the text does not prove: every operand evaluates in Node's
-    // order and the call stops by name unless each holds what its type
-    // says (S162 item 8).
+    // A literal whose stdio, encoding, killSignal or shell the text does
+    // not prove: every operand evaluates in Node's order and the call
+    // stops by name unless each holds what its type says (S162 item 8).
     const opts0 = expr.arguments[shell ? 1 : 2];
     const g = new OptionGuards(L, opts0 !== undefined && ts.isObjectLiteralExpression(opts0) &&
-      !literalMembersProven(L, opts0, execSyncTypedMembers(shell)) && !execSyncOptionsAtRuntime(L, opts0, expr, shell));
+      !execSyncOptionsAtRuntime(L, opts0) &&
+      !literalMembersProven(L, opts0, shell ? ["stdio", "encoding", "killSignal"] : ["stdio", "encoding", "killSignal", "shell"]));
     const fam = shell ? "an execSync" : "an execFileSync";
     const cmd = g.hold(L.lowerExprExpecting(expr.arguments[0]!, STRING));
     // execSync: /bin/sh -c <command>; execFileSync: file + its args list.
@@ -104,7 +103,7 @@ import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option
     // The WasmGC lanes: an options VALUE other than the interned
     // exec-options record below (a typed ExecSyncOptions, a spread with
     // overrides) is read at run time (child-options/exec-sync.ts).
-    if (optsNode && execSyncOptionsAtRuntime(L, optsNode, expr, shell)) {
+    if (optsNode && execSyncOptionsAtRuntime(L, optsNode)) {
       const opts = lowerOptionsValue(L, optsNode, shell ? "execSync" : "execFileSync");
       return execSyncValueCall(L, expr, cmdArg, argvExpr, shell, opts, optsNode, loc);
     }
@@ -204,12 +203,7 @@ import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
             const cond = g.hold(L.lowerCondition(cs.cond));
-            let pairs = L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer);
-            // Guarded, the pairs build here, in their arm, so that each
-            // member evaluates in its place.
-            if (g.active) {
-              pairs = g.hold({ kind: "ternary", cond, then: cs.whenTrue ? pairs : emptyPairs, else_: cs.whenTrue ? emptyPairs : pairs, type: arrayOf(STRING), loc });
-            }
+            const pairs = g.envWhere(cond, cs.whenTrue, (cs.props[0] as ts.PropertyAssignment).initializer);
             condEnvSpread = { cond, pairs, whenTrue: cs.whenTrue };
             continue;
           }
@@ -285,7 +279,7 @@ import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option
           }
           case "env": {
             hasEnv = bool(true);
-            envPairs = g.hold(L.recordToEnvPairs(m.value));
+            envPairs = g.env(m.value);
             // A later inline env member overrides an earlier conditional
             // spread (JS object-literal order); an earlier member stays
             // the spread's false-arm fallback.
@@ -301,7 +295,7 @@ import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option
           case "maxBuffer":
             // Accepted, not enforced (the capture grows unbounded — no
             // real corpus hits the cap); evaluate for side effects.
-            L.lowerExpr(m.value);
+            g.effect(L.lowerExpr(m.value));
             break;
           case "killSignal": {
             const t = L.typeOf(m.value);
@@ -316,11 +310,11 @@ import { OptionGuards, literalMembersProven, utf8Accepted } from "./child-option
             break;
           }
           case "windowsHide":
-            L.lowerExpr(m.value); // Node no-op on POSIX
+            g.effect(L.lowerExpr(m.value)); // Node no-op on POSIX
             break;
           case "shell":
             if (shell) {
-              L.lowerExpr(m.value);
+              g.effect(L.lowerExpr(m.value));
             } else {
               const t = L.typeOf(m.value);
               if (t.flags & ts.TypeFlags.BooleanLiteral && L.checker.typeToString(t) === "false") {

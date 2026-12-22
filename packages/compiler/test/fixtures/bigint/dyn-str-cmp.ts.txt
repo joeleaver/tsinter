@@ -1,0 +1,18 @@
+// GH #625: a BigInt against a string on 'any' values — IsLessThan's
+// StringToBigInt (text that is not an integer literal: every relation
+// false), each operator on both sides.
+const show = (label: string, a: any, b: any): void => {
+  console.log(label, a < b, a > b, a <= b, a >= b, b < a, b > a, b <= a, b >= a);
+};
+const big: any = 10n;
+const texts: any[] = ["11", "10", "9", "-11", "1.5", "", " 7 ", "0x1f", "0o17", "0b1010", "abc", "1e3", "+5", "-0", "\t12\n", "99999999999999999999999"];
+for (const t of texts) show(JSON.stringify(t), big, t);
+const huge: any = 123456789012345678901234567890n;
+show("huge", huge, "123456789012345678901234567889");
+show("huge-eq", huge, "123456789012345678901234567890");
+const neg: any = -5n;
+show("neg", neg, "-6");
+const boxed: any = { valueOf() { return 10n; } };
+console.log(boxed < "11", boxed > "11", "9" < boxed, "abc" >= boxed);
+const textObj: any = { toString() { return "12"; } };
+console.log(big < textObj, textObj <= big);

@@ -1,6 +1,9 @@
 /* Spreads merged into a declared record shape (lowerDeclaredSpreadMerge). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { NUMS, decl, emptyOrder, ref as orderRef, setOrd } from "../record-order/ir.js";
+import { orderFields, orderedShape } from "../record-order/shape.js";
+import { addKey } from "../record-order/writes.js";
 import {
   BOOL,
   F64,
@@ -13,6 +16,7 @@ import {
   SrcLoc,
   UNDEFINED_T,
   arrayOf,
+  isArrayIndexKey,
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
@@ -125,6 +129,22 @@ import {
       const outRef = ref("out.0", type);
       const ksT = arrayOf(STRING);
       const locals: IrLocal[] = [{ id: "out.0", name: "out", type, mutable: false }];
+      // Each key enters where a source first brings it (GH #633), an
+      // undefined value's included: the record keeps that order.
+      const ordered = orderedShape(L, type.shapeId);
+      const ofields = ordered === null ? [] : orderFields(ordered);
+      const order = orderRef("a.0", NUMS, loc);
+      if (ordered !== null) {
+        locals.push(
+          { id: "a.0", name: "a", type: NUMS, mutable: true },
+          { id: "c.0", name: "c", type: F64, mutable: true },
+          { id: "j.0", name: "j", type: F64, mutable: true },
+        );
+      }
+      const noteKey = (name: string): IrStmt[] => {
+        const i = ofields.findIndex((f) => f.name === name);
+        return i < 0 ? [] : addKey(ofields.length, order, num(i), num(isArrayIndexKey(name) ? 1 : 0), "c.0", "j.0", loc);
+      };
       const params = srcs.map((s, j) => {
         locals.push({ id: `s${j}.0`, name: `s${j}`, type: s.value.type, mutable: true });
         return { localId: `s${j}.0`, name: `s${j}`, type: s.value.type };
@@ -142,6 +162,13 @@ import {
           loc,
         },
       ];
+      if (ordered !== null) {
+        body.push(
+          decl("a.0", emptyOrder(ofields.length, loc), loc),
+          decl("c.0", num(0), loc),
+          decl("j.0", num(0), loc),
+        );
+      }
       srcs.forEach((s, j) => {
         const sRef = ref(`s${j}.0`, s.value.type);
         const kRef = ref(`k${j}.0`, STRING);
@@ -156,7 +183,7 @@ import {
         const dispatch = shape.fields.reduceRight<IrStmt[]>((rest, f) => {
           const write = (value: IrExpr): IrStmt => ({ kind: "recordSet", obj: outRef, shapeId: type.shapeId, field: f.name, value, loc });
           const c = conv(s.iv, f, vRef);
-          const thenBody = "value" in c ? [write(c.value)] : c.stmts(write);
+          const thenBody = [...("value" in c ? [write(c.value)] : c.stmts(write)), ...noteKey(f.name)];
           return [{
             kind: "if",
             cond: { kind: "strEq", negated: false, left: kRef, right: { kind: "strLit", value: f.name, type: STRING, loc }, type: BOOL, loc },
@@ -181,6 +208,7 @@ import {
           },
         );
       });
+      if (ordered !== null) body.push(setOrd(outRef, type.shapeId, order, loc));
       body.push({ kind: "return", value: outRef, loc });
       L.liftedFns.push({
         name: helper,

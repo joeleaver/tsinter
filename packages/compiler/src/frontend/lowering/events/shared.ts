@@ -49,6 +49,7 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { argGuard, literalArgOf, type ArgGuard } from "../exprs/literal-arg.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { readableLater } from "../exprs/operand-hold.js";
 import { streamForcedTuple } from "../stream/shared.js";
 import { isDynamicEmitter } from "./dyn-family.js";
 
@@ -252,26 +253,37 @@ export const eventNameGuard = (L: Lowerer, arg: ts.Expression, name: string, pro
  * on what they evaluated. `call` itself where there is no guard. */
 export function guardedEmitterCall(L: Lowerer, guard: ArgGuard | null, call: IrExpr, at: ts.Node): IrExpr {
   if (guard === null) return call;
+  const { stmts, call: rebound } = rebindArgs(L, call, 1, guard.bind, at);
+  stmts.push(...guard.check);
+  return { kind: "seqExpr", stmts, result: rebound, type: call.type, loc: call.loc };
+}
+
+/** `call`'s arguments evaluated once each, in order, into hidden locals,
+ * with `bind` (an event name's evaluation) after the first `leading` of
+ * them (the receiver, where the call has one): the statements, and the
+ * call on what they evaluated. One that nothing can change before the call
+ * needs no local (readableLater). */
+export function rebindArgs(L: Lowerer, call: IrExpr, leading: number, bind: IrStmt[], at: ts.Node): { stmts: IrStmt[]; call: IrExpr } {
   if (call.kind !== "libCall" && call.kind !== "call" && call.kind !== "virtualCall") {
     L.noLowering("an EventEmitter call whose event name the program text does not prove", at, "the name is checked before a direct call only");
   }
   const loc = call.loc;
-  const stmts: IrStmt[] = [];
+  const stmts: IrStmt[] = leading === 0 ? [...bind] : [];
+  const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : []));
   const args = call.args.map((a, i): IrExpr => {
     let out = a;
     if (isUnitType(a.type)) {
       if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
       out = { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
-    } else if (!droppableStatic(a)) {
+    } else if (!readableLater(L, a, [...call.args.slice(i + 1), ...(i < leading ? bound : [])])) {
       const t = L.declareHiddenLocal("%eva", a.type);
       stmts.push({ kind: "varDecl", localId: t.id, init: a, loc });
       out = { kind: "varRef", localId: t.id, type: a.type, loc };
     }
-    if (i === 0) stmts.push(...guard.bind);
+    if (i === leading - 1) stmts.push(...bind);
     return out;
   });
-  stmts.push(...guard.check);
-  return { kind: "seqExpr", stmts, result: { ...call, args }, type: call.type, loc };
+  return { stmts, call: { ...call, args } };
 }
 
 export const strLit = (value: string, loc: SrcLoc): IrExpr => ({ kind: "strLit", value, type: STRING, loc });

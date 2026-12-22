@@ -19,9 +19,9 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { ARRAY_METHODS } from "../surfaces/methods.js";
-import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
+import { mayHoldSlotUndef, optionalArmOf, undefElse, undefinedAsAbsent } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { bindOnce } from "../exprs/operands.js";
+import { bindOnce, droppableStatic } from "../exprs/operands.js";
 import { ensureString } from "../exprs/to-string.js";
 import { undefCallSpreadGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
 import { holeFencedCall } from "../exprs/holes.js";
@@ -417,11 +417,18 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
       // is the result type.
       const receiver = lowerMemberRecv(L, access);
       const args = call.arguments.map((a) => L.lowerExpr(a));
+      // GH #632: a `number | undefined` start's undefined arm is an absent
+      // start (0). (A plain number's slot undefined is NaN to the
+      // backend's ToIntegerOrInfinity, which is 0 already.)
+      if (args.length >= 1 && optionalArmOf(L, args[0]!.type) !== null) {
+        args[0] = undefinedAsAbsent(L, args[0]!, { kind: "numLit", value: 0, type: F64, loc });
+      }
+      // Unit U (SEMANTICS.md S119): an undefined end is an absent one,
+      // as is a `number | undefined` end's undefined arm (GH #632).
+      if (args.length === 2) args[1] = undefinedAsAbsent(L, args[1]!, { kind: "numLit", value: Infinity, type: F64, loc });
       for (let i = 0; i < args.length; i++) {
         if (args[i]!.type.kind !== "f64") L.badType(call.arguments[i]!, L.typeOf(call.arguments[i]!));
       }
-      // Unit U (SEMANTICS.md S119): an undefined end is an absent one.
-      if (args.length === 2) args[1] = undefinedAsAbsent(L, args[1]!, { kind: "numLit", value: Infinity, type: F64, loc });
       return { kind: "arrIntrinsic", method: "slice", receiver, args, type: receiverIr, loc };
     }
     if (name === "splice") {
@@ -574,17 +581,38 @@ function indexOfHelper(L: Lowerer, elem: IrType, arrT: IrType, loc: SrcLoc): str
   return name;
 }
 
-/** Array.prototype.join's separator (ECMA-262 23.1.3.18 steps 3-4):
- * undefined is ",", anything else is ToString(separator) — so a dynamic
- * (`any`) separator converts at run time: a number or object to its text
- * (an object's own toString first, ToPrimitive's string hint), a symbol to
- * Node's "Cannot convert a Symbol value to a string" TypeError (GH #623).
- * The receiver is already evaluated, and the static elements' own
- * conversions have no effects, so converting here keeps Node's order. */
+/** Array.prototype.join's separator (ECMA-262 23.1.3.18 steps 3-4),
+ * evaluated once: undefined is ",", anything else is ToString(separator).
+ *
+ * Every static kind (SEMANTICS.md S119) can hold undefined at run time
+ * whatever TypeScript says — an array read past the end, a Map.get miss,
+ * an absent optional field: the scalar slot's own pattern, a string's
+ * null, a union's reserved tag (the SAME tag as its undefined arm, so one
+ * `isUndef` sees both). So every separator that may hold it is tested
+ * (undefElse) and only the rest converts by ensureString — `null` is
+ * "null", 5 is "5", true is "true"; a kind with no text (a class instance)
+ * stops at ensureString's own named fence. The unit literals are
+ * constants after their operand's effects. A dynamic (`any`) separator
+ * converts at run time: a number or object to its text (an object's own
+ * toString first, ToPrimitive's string hint), a symbol to Node's "Cannot
+ * convert a Symbol value to a string" TypeError (GH #623). The receiver
+ * is already evaluated, and the static elements' own conversions have no
+ * effects, so converting here keeps Node's order. */
 function joinSeparator(L: Lowerer, e: IrExpr, node: ts.Node, loc: SrcLoc): IrExpr {
   const comma: IrExpr = { kind: "strLit", value: ",", type: STRING, loc };
   const d = asDynOperand(e);
-  if (d.type.kind !== "dyn") return undefinedAsAbsent(L, e, comma);
+  if (d.type.kind !== "dyn") {
+    const k = e.type.kind;
+    if (k === "undefinedT" || k === "void" || k === "nullT") {
+      const text: IrExpr = k === "nullT" ? { kind: "strLit", value: "null", type: STRING, loc } : comma;
+      if (droppableStatic(e)) return text;
+      return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: text, type: STRING, loc };
+    }
+    // A string, or `string | undefined` narrowed to its string arm.
+    const sep = undefinedAsAbsent(L, e, comma);
+    if (sep.type.kind === "string") return sep;
+    return undefElse(L, e, loc, () => comma, (read) => ensureString(L, read, node));
+  }
   return bindOnce(L, d, loc, (read) => ({
     kind: "ternary",
     cond: { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc },

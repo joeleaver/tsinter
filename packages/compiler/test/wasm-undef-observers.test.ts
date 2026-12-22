@@ -5,7 +5,8 @@
  * `as`, returns, bindings, closures, generators and async). An exact row
  * equals Node (spawned at test time) on the wasm and wasm-native lanes; a
  * `fence` row is one where Node answers and this tier stops by name
- * (SEMANTICS.md S015, S119, S122). The helpers are
+ * (SEMANTICS.md S015, S119, S122); a `refuse` row is one whose build stops
+ * by a named diagnostic on both lanes. The helpers are
  * wasm-review-repros.test.ts's. */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +16,7 @@ import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
+import { type Row, ROWS_632 } from "./undef-observers-632-rows.js";
 
 const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-undef-observers-"));
@@ -55,12 +57,6 @@ async function nativeRun(id: string, file: string): Promise<Out> {
 
 const PROTO_FENCE = /^tsinter: unsupported: 'in' with a key naming an Object\.prototype member the object does not own \(Node answers true through the prototype chain, which this tier does not model — SEMANTICS\.md S015\) \[SC1090( at <ROW>:\d+)?\]\n$/;
 
-interface Row {
-  id: string;
-  src: string;
-  /** absent: the row equals Node */
-  fence?: { stdout: string; stderr: RegExp };
-}
 
 const ROWS: Row[] = [
   {
@@ -514,6 +510,43 @@ const plain = { z: 5, host: "y", port: 4 };
 console.log(JSON.stringify(plain));
 console.log(Object.keys(plain).join(","));`,
   },
+  // GH #633: a spread literal's key order is its own. A later literal of the
+  // same shape built in another order keeps Node's order, wherever it is.
+  {
+    id: "rv-s9-plain-literal-order-fns",
+    src: `function merge() {
+  const a = { port: 1, z: 2 };
+  const b = { host: "x", port: 3 };
+  return { ...a, ...b };
+}
+function outer() {
+  function inner() { return { z: 5, host: "y", port: 4 }; }
+  return inner();
+}
+const m = merge();
+const p = outer();
+console.log(Object.keys(m).join(","), JSON.stringify(p), Object.keys(p).join(","));`,
+  },
+  {
+    id: "rv-s9-plain-literal-order-loop",
+    src: `const a = { w: 1, q: 2 };
+const b = { r: "x", w: 3 };
+const m = { ...a, ...b };
+const outs: { q: number; r: string; w: number }[] = [];
+for (let i = 0; i < 2; i++) outs.push({ q: i, r: "y", w: i * 2 });
+console.log(Object.keys(m).join(","), JSON.stringify(outs));
+for (const o of outs) console.log(Object.keys(o).join(","));`,
+  },
+  {
+    id: "rv-s9-plain-literal-order-computed",
+    src: `const k = "e" as const;
+const a = { d: 1, e: 2 };
+const b = { f: "x", d: 3 };
+const m = { ...a, ...b };
+const plain = { [k]: 5, f: "y", d: 4 };
+console.log(Object.keys(m).join(","), JSON.stringify(plain), Object.keys(plain).join(","));
+for (const key in plain) console.log("in", key);`,
+  },
   {
     id: "rv-reduce-order",
     src: `function log<T>(s: string, v: T): T { console.log("eval", s); return v; }
@@ -529,6 +562,7 @@ console.log(log("recv2", [1, 2]).reduce(log("fn2", (a: number, b: number) => a +
 Promise.resolve(1).then(fs[0]).then((v) => console.log("then passes", v));`,
     fence: { stdout: "", stderr: /^tsinter: unsupported: a promise handler holding undefined \(Node treats it as absent and passes the settlement through — SEMANTICS\.md S119\) \[SC1090 at <ROW>:2\]\n$/ },
   },
+  ...ROWS_632,
   // S015 (lead ruling): `in` with a key naming an Object.prototype member
   // the object does not own stops by name — Node answers true.
   {
@@ -592,10 +626,22 @@ function expectRow(row: Row, got: Out, node: Out): void {
   expect(stderr).toMatch(row.fence.stderr);
 }
 
+/** A `refuse` row: Node answers, and this lane's build stops by name. */
+async function expectRefusal(row: Row & { refuse: NonNullable<Row["refuse"]> }, file: string, backend: "wasm" | "wasm-native"): Promise<void> {
+  expect(nodeRun(file).exitCode).toBe(0);
+  const dir = join(scratch, `${row.id}-${backend}-refuse`);
+  const res = await compile(file, { outPath: join(dir, "program"), outDir: dir, backend });
+  expect(res.ok).toBe(false);
+  if (res.ok) return;
+  expect(res.diagnostics.map((d) => d.code)).not.toContain("SC9001");
+  expect(res.diagnostics.some((d) => d.code === row.refuse.code && row.refuse.message.test(d.message))).toBe(true);
+}
+
 describe("GH #101-#105: undefined-slot observers (wasm lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}.ts`);
     writeFileSync(file, row.src + "\n");
+    if (row.refuse) return expectRefusal({ ...row, refuse: row.refuse }, file, "wasm");
     expectRow(row, await wasmRun(id, file, row.fence !== undefined), nodeRun(file));
   });
 });
@@ -604,6 +650,7 @@ describe("GH #101-#105: undefined-slot observers (wasm-native lane vs Node)", ()
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([id, row]) => {
     const file = join(scratch, `${id}-n.ts`);
     writeFileSync(file, row.src + "\n");
+    if (row.refuse) return expectRefusal({ ...row, refuse: row.refuse }, file, "wasm-native");
     expectRow(row, await nativeRun(id, file), nodeRun(file));
   }, 600_000);
 });

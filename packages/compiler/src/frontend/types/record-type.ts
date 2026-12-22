@@ -30,6 +30,7 @@ import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { isNodeOptionRecordType, isNodeOptionMember, nodeOptionMemberSlot, slotOfMember } from "./node-options.js";
 import { isCjsExportLiteral } from "./provenance.js";
 import { keyedIndexShape } from "./keyed-index.js";
+import { inSpreadOrder, spreadLiteralOf } from "./spread-key-order.js";
 import { hookDepth, frameHookDepth } from "./record-groups.js";
 import { esOwnKeyOrder, unitOnlyUnion, isUnitOnlyTsType } from "./type-queries.js";
 import { unitSlotType } from "./thenable-slot.js";
@@ -105,6 +106,9 @@ export interface RecordShapeParts {
   declaredOrder?: string[];
   memberOrder?: string[];
   literalKeys?: true;
+  /** declaredOrder is the order a spread literal creates its keys in
+   * (inSpreadOrder; ShapeRegistry.spreadOrdered) */
+  spreadOrder?: true;
 }
 
 /** mapRecordType's walk of a record type not on the stack. */
@@ -131,10 +135,10 @@ export function mapRecordTypeWalk(widened: ts.Type, ctx: TypeMapperCtx, sensitiv
       if (contextResolutions !== sensitivityAtEntry) return null;
       return {
         kind: "record",
-        shapeId: shapes.finalizeRecursive(widened, inner.fields, inner.indexValue, inner.declaredOrder, inner.memberOrder, inner.literalKeys),
+        shapeId: shapes.finalizeRecursive(widened, inner.fields, inner.indexValue, inner.declaredOrder, inner.memberOrder, inner.literalKeys, inner.spreadOrder),
       };
     }
-    return { kind: "record", shapeId: shapes.intern(inner.fields, false, inner.indexValue, inner.declaredOrder, inner.memberOrder, inner.literalKeys) };
+    return { kind: "record", shapeId: shapes.intern(inner.fields, false, inner.indexValue, inner.declaredOrder, inner.memberOrder, inner.literalKeys, inner.spreadOrder) };
   } finally {
     shapes.inProgress.delete(widened);
     mapRecordStack.pop();
@@ -277,7 +281,8 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     // methods live on the literal (proto-literal.ts), behind the record's
     // hidden prototype id, so they take no field.
     const proto = widenedSym === undefined || computed ? undefined : ctx.protoLiterals?.ofIface(widenedSym);
-    const props = checker.getPropertiesOfType(widened).filter((p) => proto === undefined || !proto.methods.has(p.name));
+    // (a spread literal's in the order Node creates them, GH #633)
+    const props = inSpreadOrder(widened, checker.getPropertiesOfType(widened), checker).filter((p) => proto === undefined || !proto.methods.has(p.name));
     // A computed shape with NO members is not a real empty record: inside a
     // generic body `Partial<T>` resolves to no members at all (keyof T is
     // still unknown there) — interning `{}` would be silently wrong. The
@@ -494,7 +499,17 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
     const literalKeys = indexValue === undefined && keyed.length > 1 &&
       fields.every((f) => accessorSlotProp(f.name) === null) &&
       props.some((p) => checker.declarationsOf(p).length === 0);
+    // GH #633: a spread literal's order is that literal's, not every
+    // record's of its shape (record-order/live.ts noteContestedOrder)
+    const spreadOrder = keyed.length > 1 && spreadLiteralOf(widened, checker) !== null;
     fields.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    return { fields, ...(indexValue ? { indexValue } : {}), declaredOrder, ...(memberOrder ? { memberOrder } : {}), ...(literalKeys ? { literalKeys: true as const } : {}) };
+    return {
+      fields,
+      ...(indexValue ? { indexValue } : {}),
+      declaredOrder,
+      ...(memberOrder ? { memberOrder } : {}),
+      ...(literalKeys ? { literalKeys: true as const } : {}),
+      ...(spreadOrder ? { spreadOrder: true as const } : {}),
+    };
   }
 }

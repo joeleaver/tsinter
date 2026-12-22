@@ -11,7 +11,7 @@ import { keySetReceiver, orderedRecordWrite, undefWriteGuard } from "./element-w
 import { checkedDynKeyGet } from "./keyed-reads.js";
 import { probeLowerDyn } from "./probes.js";
 import { ensureConcatString } from "./to-string.js";
-import { asDynOperand } from "./unary.js";
+import { anyIncDecSteps, asDynOperand } from "./unary.js";
 import { undefPlusGuard } from "./undef-values.js";
 import { lowerUnionFieldWrite } from "./union-field-write.js";
 import { fitsIndexValue, isDataProperty } from "../../types/keyed-index.js";
@@ -453,12 +453,27 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     // TypeError where JS would ToNumber-coerce; loud, never a silent
     // NaN — SEMANTICS.md), combine, write back (dyn.keySet). The
     // receiver is an identifier (checked above), so evaluating it for
-    // read and write matches JS's once-evaluation observably.
+    // read and write matches JS's once-evaluation observably. A
+    // TypeScript source's `o.n++` is Node's ToNumeric update instead
+    // (anyMemberUpdate).
     if (ts.isPropertyAccessExpression(access)) {
       const probed = probeLowerDyn(L, access.expression);
       if (probed?.type.kind === "dyn") {
         const key: IrExpr = { kind: "strLit", value: access.name.text, type: STRING, loc: locOf(access.name) };
         const read: IrExpr = { kind: "dynKeyGet", key, value: probed, type: DYN, loc };
+        const update = anyMemberUpdate(access, rhsNode);
+        if (update !== null) {
+          const step = anyIncDecSteps(L, update, read, op === "+");
+          const recv = L.lowerExpr(access.expression);
+          const write: IrExpr = {
+            kind: "libCall",
+            fn: "dyn.keySet",
+            args: [L.sharedDynamic ? asDynOperand(recv) : recv, { ...key }, L.coerceInto(update, step.next, DYN)],
+            type: VOID,
+            loc,
+          };
+          return { kind: "block", body: [...step.stmts, { kind: "exprStmt", expr: write, loc }], loc };
+        }
         const cur: IrExpr = { kind: "dynCheck", value: read, type: F64, loc };
         const rhs: IrExpr = rhsNode
           ? L.lowerExpr(rhsNode)
@@ -500,6 +515,21 @@ function isWriteTarget(access: ts.PropertyAccessExpression): boolean {
     return L.fieldSetStmt(target2, islandField ? L.jsvalIn(value, access) : value, loc, access);
   }
 
+/** The `++`/`--` over `access` when it is Node's update of an 'any'-valued
+ * member in a TypeScript source (GH #625): ToNumeric of the member — a
+ * string converts, a bigint steps by 1n — the steps an 'any' variable takes
+ * (unary.ts anyIncDecSteps). Null for a compound assignment (`rhsNode`) and
+ * in JavaScript sources, whose checked-dynamic members keep S009's
+ * number-validating stance. */
+function anyMemberUpdate(
+  access: ts.PropertyAccessExpression | ts.ElementAccessExpression,
+  rhsNode: ts.Expression | null,
+): ts.PrefixUnaryExpression | ts.PostfixUnaryExpression | null {
+  const update = access.parent;
+  if (rhsNode !== null || isJsSourceFile(access.getSourceFile())) return null;
+  return ts.isPrefixUnaryExpression(update) || ts.isPostfixUnaryExpression(update) ? update : null;
+}
+
 /** The value `obj.f op= e` (`obj.f++` with `rhsNode` null ≡ 1) writes,
  * from `read0`, the member's current value of type `fieldType`
  * (`islandField`: an island-typed field, whose value goes back as the
@@ -516,6 +546,12 @@ function compoundValue(
   loc: SrcLoc,
 ): IrExpr {
   const read = islandField ? asDynOperand(read0) : read0;
+  const update = fieldType.kind === "dyn" || fieldType.kind === "jsval" ? anyMemberUpdate(access, rhsNode) : null;
+  if (update !== null) {
+    const step = anyIncDecSteps(L, update, read, op === "+");
+    const into = islandField ? DYN : fieldType;
+    return { kind: "seqExpr", stmts: step.stmts, result: L.coerceInto(update, step.next, into), type: into, loc };
+  }
   const rhs0: IrExpr = rhsNode
     ? L.lowerExpr(rhsNode)
     : fieldType.kind === "bigint"
