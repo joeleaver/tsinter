@@ -74,7 +74,9 @@ export const exprBytesPart = {
           else pushMissingArg(code);
         };
         /** Can this required number hold its slot's undefined? */
-        const maybeUndef = (arg: IrExpr): boolean => this.undefSlots && mayBeSlotUndef(arg as WExpr);
+        const maybeUndef = (arg: IrExpr): boolean =>
+          // (An i32 binding, such as a loop counter, is always a number.)
+          this.undefSlots && mayBeSlotUndef(arg as WExpr) && !(arg.kind === "varRef" && this.isI32Binding(arg.localId));
         /** A number the method converts and stores: undefined is NaN. */
         const converted = (arg: IrExpr): void => {
           this.walkExpr(arg);
