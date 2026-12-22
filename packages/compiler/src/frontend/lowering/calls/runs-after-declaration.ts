@@ -66,6 +66,15 @@ function reachedBefore(
     } else if (s.pos < decl.pos) code.push(s);
   }
   if (fn.name === undefined) return false;
+  /** Does `id` name a function declaration of the block, not a parameter
+   * or a property that is spelled alike? (A shorthand property does.) */
+  const names = (id: ts.Identifier): boolean => {
+    const f = hoisted.get(id.text);
+    if (f === undefined) return false;
+    if (ts.isShorthandPropertyAssignment(id.parent)) return true;
+    const s = L.checker.getSymbolAtLocation(id);
+    return s === undefined || s === L.checker.getSymbolAtLocation(f.name!);
+  };
   const own = code.length;
   const named = new Set<string>();
   // A function that is only stored runs when something called later finds it.
@@ -77,7 +86,7 @@ function reachedBefore(
       if (i < own && n.pos >= decl.pos) return "skip";
       if (calls(L, n)) lastCall = i < own ? Math.max(lastCall, i) : Infinity;
       // (An exported name is the module's, whose cycles module-tdz.ts guards.)
-      if (!ts.isIdentifier(n) || !hoisted.has(n.text) || ts.isExportSpecifier(n.parent)) return undefined;
+      if (!ts.isIdentifier(n) || ts.isExportSpecifier(n.parent) || !names(n)) return undefined;
       if (isStored(n)) firstStored = Math.min(firstStored, i < own ? i : 0);
       else if (!named.has(n.text)) {
         named.add(n.text);

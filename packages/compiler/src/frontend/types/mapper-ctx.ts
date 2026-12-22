@@ -107,6 +107,10 @@ export interface TypeMapperCtx {
    * the object model, so a JavaScript empty object literal's type is a
    * dynamic object, not the empty record. */
   es5EmptyDyn?: boolean;
+  /** GH #961 (lowering/objmodel/borrowed-results.ts): the program slices
+   * another value through the empty list literal, whose `never` elements
+   * then are values: `never` maps as `any` does. */
+  neverIsAny?: boolean;
   es5DynSymbol?: (s: ts.Symbol) => boolean;
   /** docs/design/vue-object-model.md D1: program interfaces some `as` cast
    * targets (collected before lowering, lowering/objmodel/es5-analysis.ts). */

@@ -16,7 +16,7 @@ import {
 } from "../../../ir/nodes.js";
 import { lowerProcessEnvWriteValue } from "../builtins/process-env-write.js";
 import { lowerConstructorName } from "../class-views.js";
-import { lowerBorrowedArrayCall } from "../calls/borrowed-array-method.js";
+import { lowerBorrowedArrayCall, lowerBorrowedInitialiser } from "../calls/borrowed-array-method.js";
 import { locOf } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { lowerAmbientGlobalUse } from "../ambient-globals.js";
@@ -133,6 +133,8 @@ export function lowerObjModelForm(L: Lowerer, expr: ts.Expression, loc: SrcLoc):
     const cg = lowerCodegenSite(L, expr);
     if (cg !== null) return cg;
   }
+  const initialiser = lowerBorrowedInitialiser(L, expr);
+  if (initialiser !== null) return initialiser;
   if (ts.isCallExpression(expr)) {
     const hop = lowerHasOwnPropertyCall(L, expr);
     if (hop !== null) return hop;

@@ -86,6 +86,8 @@ const p = { 0: "x", length: 2, toString() { return "P(" + [].join.call(this) + "
 const q = { 0: "y", 1: p, length: 2, toString() { return "Q(" + [].join.call(this) + ")"; } };
 p[1] = q;
 const list = [1]; list.push(list);
+const deep = [1, ["a", [2]]]; deep[1].push(deep, deep[1]);
+console.log([].join.call(deep, "-"), [].join.call([deep, deep], "|"));
 const f = function () {}; f[0] = f; Object.defineProperty(f, "length", { value: 1 }); f.toString = function () { return "F" + [].join.call(this); };
 class C { constructor() { this[0] = "x"; this[1] = this; this.length = 2; } toString() { return "C" + [].join.call(this); } }
 console.log(String(o), [].join.call(o, "+"), String(p), String(q), [].join.call(list, "-"), String(f), String(new C()));`],
@@ -134,6 +136,39 @@ say(() => { try { return g(false, "abc"); } catch { return "own loop"; } });`],
 
   ["B17 a parameter named Array is not the library's", `function f(Array, x) { return Array.prototype.join.call(x); }
 console.log(f({ prototype: { join() { return "mine"; } } }, [1]));`],
+
+  ["B19 the result of a function, whatever else the function returns", `${SAY}const none = [0];
+function direct(x) { return [].slice.call(x); }
+const twice = (x) => direct(x);
+function caught(x) { try { return [].slice.call(x); } catch (e) { return []; } }
+function looped(x) { try { return [].slice.call(x); } catch (e) { var r = []; for (var i = 0; i < x.length; i++) r.push(x[i]); return r; } }
+function chosen(x) { return x ? [].slice.call(x) : [0]; }
+function shared(x) { return x ? Array.prototype.slice.call(x) : none; }
+for (const x of ["ab", ["x", 1], [1, , 3], { length: 2, 0: "p", 1: { q: 1 } }]) for (const f of [direct, twice, caught, looped, chosen, shared]) say(() => f(x));
+console.log(chosen(null), shared(null));`],
+
+  ["B20 what is computed from the result", `const a = [].slice.call("bca");
+const b = a[0];
+console.log(b, b + "x", typeof b, a.length + 1, a.indexOf("c"), [].slice.call("ab")[1]);
+a.forEach(function (v, i) { console.log(i, v, typeof v); });
+console.log(a.map((v) => v + "!"), a.map((v) => ({ v })), a.map((v) => [v, 1]), a.filter((v) => v !== "a"), a.reduce((t, v) => t + v, ""));
+for (const c of [].slice.call("xy")) console.log(c);
+const [p, ...q] = [].slice.call(["m", 2, { n: 1 }]);
+console.log(p, q, [0, ...[].slice.call("z")], a.concat([1]), a.reverse());`],
+
+  ["B21 a binding that held numbers", `let a = [1, 2];
+console.log(a[0] + a[1]);
+a = [].slice.call("ab");
+console.log(a, a[0], a.length);
+function f(x) { return (a = Array.prototype.slice.call(x), a); }
+console.log(f(["q", , 1]), a.length);`],
+
+  ["B22 a helper's parameter spelled like the function that slices", `var slice = Array.prototype.slice;
+function run(f) { return f(); }
+console.log(run(() => 1));
+var join = [].join;
+function f(x) { return join.call(slice.call(x, 1), "-"); }
+console.log(f("abc"), f([1, [2, 3], null]));`],
 ];
 
 /** What `[].join.call(x)` does with `x`, and what a program that catches it
@@ -154,6 +189,7 @@ const KEPT: readonly (readonly [string, string])[] = [
   ["K08 an Int32Array length", `[].slice.call({ 0: 1, length: new Int32Array([1]) })`],
   ["K09 an error as this", `[].slice.call(new Error("boom"))`],
   ["K10 a join longer than 2^24", `[].join.call({ length: 2 ** 24 + 1, 5: "a" }, "")`],
+  ["K12 an Int32Array deep in a list", `[].join.call(["a", [1, [new Int32Array(1)]]])`],
   ["K11 a slice longer than 2^24", `[].slice.call({ length: 2 ** 24 + 2 }, 1)`],
 ];
 

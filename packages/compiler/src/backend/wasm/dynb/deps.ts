@@ -99,6 +99,11 @@ export interface DynDeps {
   strEq: () => number;
   /** %w.concat — the runtime message builder. */
   concat: () => number;
+  /** %w.str.cat — `a + b` of two string values, in constant time, with the
+   * pending RangeError past Node's longest string; and %w.str.flat, its
+   * result as a `strRef` (ropes.ts). For a text built piece by piece. */
+  cat: () => number;
+  flat: () => number;
   /** %w.f64ToStr — the path renderer's index digits. */
   f64ToStr: () => number;
   /** Push an interned string literal onto `c`'s stack. */

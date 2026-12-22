@@ -1268,7 +1268,8 @@ against Node, and `packages/compiler/test/array-iface-symbol.test.ts`
 and `[].slice.call(x)`.** In JavaScript sources a call of Array.prototype's
 own `join` or `slice` on another value runs Node's method: over arrays, byte
 arrays, plain array-like objects, strings, functions, numbers and booleans,
-with Node's TypeError for null and undefined. The rule goes by spelling. The
+with Node's errors: the TypeError for null and undefined, whatever user code
+throws, and the RangeError for a text longer than a string can be. The rule goes by spelling. The
 method is read from an empty array literal or from `Array.prototype`, by a
 fixed name, and called through `.call(this, …)`, `.apply(this)` or
 `.apply(this, [a, b])` with the list written out. The same holds for `m.call(…)`
@@ -1286,17 +1287,22 @@ answer is out of reach here; it is never one of this build's uncatchable
 stops. Kept for:
 - a `join` over more than 2^24 (16,777,216) elements, and a `slice` whose
   result would be longer than that (Node runs both, up to its own limits);
-- an element, separator, position or `length` whose own kind has no
-  conversion here: a typed array other than Uint8Array, a DataView, a byte
-  array whose prototype was replaced, `Error.prototype` and its like, and a
-  function whose source text this build does not hold;
+- an element, separator, position or `length` that has no conversion here, or
+  a list holding one at any depth: a typed array other than Uint8Array, a
+  DataView, a byte array whose prototype was replaced, `Error.prototype` and
+  its like, and a function whose source text this build does not hold;
 - a `this` that is an Error object, a runtime handle (a socket, a stream), or
   a function whose `length` this build does not know.
 
-A value nested deeper, an Int32Array inside a list inside the list being
-joined, still stops by name, as `String()` of that inner list does.
+A stop is still possible inside the user code such a call runs (a `toString`
+that itself does something this build stops on), and where the result is put
+into a place the program's own code types otherwise (S125's checked copy): a
+class field or a defaulted parameter whose other value is a list of numbers.
+The checker types `[].slice.call(x)` as a list of nothing, so in a program
+with such a call that type (`never`) holds any value, as `any` does.
+
 **Tested by:** `packages/compiler/test/wasm-gh961-borrowed-methods.test.ts`
-(K01..K11 the kept TypeError, B18 the limit) and corpus 3278.
+(K01..K12 the kept TypeError, B18 the limit) and corpus 3278.
 
 ## S016 — Keyed writes on `unknown`: what the dyn tree cannot store *(inherited)*
 

@@ -15,6 +15,7 @@ import type { Code } from "../code.js";
 import { emitArrGetLive, emitArrMove } from "../dyn-array.js";
 import { dataViewPayloadT } from "../dyn-typed-ctor.js";
 import type { DynBuilder } from "../dyn.js";
+import { EQ_REF } from "../ropesb/layout.js";
 import type { BorrowedMethod } from "../../../ir/borrowed-call.js";
 import { FN_PROTO_SRC_TS, FN_PROTO_STUB } from "../../../ir/nodes.js";
 import { pushIsByteArray } from "./bytes-has.js";
@@ -161,7 +162,7 @@ function element(b: DynBuilder, method: BorrowedMethod): number {
       // A built-in constructor stops on a name it does not have.
       ask(isKind(b, a, 0, DK.FUNC), a.call(b.hasKey(), a.l(0), a.l(key)));
     }
-    a.do(a.call(b.keyGet(), a.l(0), a.l(key)));
+    a.do(a.call(b.keyGet(), a.l(0), a.l(key), a.i(0)));
     b.mb.setBody(idx, a.f.locals, a.c.bytes());
   });
 }
@@ -227,7 +228,7 @@ class Frame {
     a.put(state, a.call(readable(b), a.l(0)));
     a.if(a.eq(a.l(state), a.i(REFUSED)), () => this.refuse());
     a.if(a.eq(a.l(state), a.i(READABLE)), () => {
-      a.put(this.value, a.call(b.keyGet(), a.l(0), text(b, a, "length")));
+      a.put(this.value, a.call(b.keyGet(), a.l(0), text(b, a, "length"), a.i(0)));
       this.bailIfPending();
       this.integer(this.value, this.len);
       a.put(this.len, a.raw((c) => {
@@ -321,13 +322,13 @@ function emitBorrowedJoin(f: Frame): void {
   const str = b.deps.strRef();
   const item = a.local(b.dynRef());
   const sep = a.local(str);
-  const out = a.local(str);
+  const out = a.local(EQ_REF);
   const part = a.local(str);
   const i = a.local(F64);
   // Whether `this` is on the join stack.
   const entered = a.local(I32);
   const leave = (): void => a.if(a.l(entered), () => a.run(b.joinLeave()));
-  const answer: X = a.raw((c) => b.boxStr(c, a.l(out)));
+  const answer: X = a.raw((c) => b.boxStr(c, a.call(b.deps.flat(), a.l(out))));
   a.put(sep, text(b, a, ","));
   a.put(out, text(b, a, ""));
   f.arg(0, item, () => {
@@ -348,7 +349,7 @@ function emitBorrowedJoin(f: Frame): void {
       f.bail();
     });
   const append = (s: number): void => {
-    a.put(out, a.call(b.deps.concat(), a.l(out), a.l(s)));
+    a.put(out, a.call(b.deps.cat(), a.l(out), a.l(s)));
     leaveIfPending();
   };
   f.each(i, a.l(len), () => {

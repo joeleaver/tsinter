@@ -7,6 +7,7 @@ import * as ts from "../../ts7/adapter.js";
 import { isDtsMirrorPath, npmStaticPackageOfPath } from "../../npm-static.js";
 import { thisAsTypeOf } from "../this-uses.js";
 import { builtinBoxPosition } from "../objmodel/builtin-box.js";
+import { borrowedTypeOf } from "../objmodel/borrowed-results.js";
 import { es5TypeOf } from "../objmodel/es5-types.js";
 import { memberClassType } from "../narrowing-checked.js";
 import {
@@ -94,6 +95,10 @@ export const lwTypeQueriesPart = {
     }
     if (this.es5 !== null) {
       const t = es5TypeOf(this, this.es5, node);
+      if (t !== null) return t;
+    }
+    if (this.borrowedLists !== null) {
+      const t = borrowedTypeOf(this, this.borrowedLists, node);
       if (t !== null) return t;
     }
     if (this.dynJsonImportSyms.size > 0 && this.dynJsonRooted(node)) return this.checker.getAnyType();

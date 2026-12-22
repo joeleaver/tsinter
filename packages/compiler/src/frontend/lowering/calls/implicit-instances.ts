@@ -2,6 +2,7 @@
  * binds to the caller's types, the instances of calls, tagged templates and
  * defaults, and local function bindings compiled the same way. */
 import * as ts from "../../ts7/adapter.js";
+import { borrowedResultType } from "../objmodel/borrowed-results.js";
 import { isDynNode } from "../objmodel/shared.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrType } from "../../../ir/nodes.js";
@@ -207,7 +208,7 @@ import { iterableParamSymbolsOf, iterableSlotBinding, refuseIterableFnValue } fr
       if (!declSig) return null;
       const retTs = L.checker.getReturnTypeOfSignature(declSig);
       if (retTs.flags & ts.TypeFlags.Any) return null;
-      return L.mapTypeOf(retTs);
+      return borrowedResultType(L, info.decl) ?? L.mapTypeOf(retTs);
     } catch (e) {
       if (!(e instanceof PoisonError)) throw e;
       return null;

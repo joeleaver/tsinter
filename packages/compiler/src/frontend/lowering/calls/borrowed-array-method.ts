@@ -10,9 +10,11 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BORROWED_CALL, type BorrowedMethod, isBorrowedMethod } from "../../../ir/borrowed-call.js";
-import { DYN, type IrExpr } from "../../../ir/nodes.js";
+import { DYN, type IrExpr, UNDEFINED_T } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
+import { everyLocalRef } from "../exprs/builtin-tokens.js";
+import { unitIn } from "../exprs/other-key-answer.js";
 import { omActive, strip } from "../objmodel/shared.js";
 import { bindingNeverWritten } from "../surfaces/provenance.js";
 import { dynCallArg } from "./dyn-receiver.js";
@@ -57,8 +59,14 @@ function listed(list: ts.Expression | undefined): readonly ts.Expression[] | nul
   return lit.elements.some((e) => ts.isSpreadElement(e) || ts.isOmittedExpression(e)) ? null : lit.elements;
 }
 
-/** The borrowed call `call` spells, or null. */
-export function lowerBorrowedArrayCall(L: Lowerer, call: ts.CallExpression): IrExpr | null {
+interface Spelled {
+  method: BorrowedMethod;
+  via: "call" | "apply";
+  args: readonly ts.Expression[];
+}
+
+/** What a borrowed call spells, or null for any other call. */
+function spelled(L: Lowerer, call: ts.CallExpression): Spelled | null {
   if (!omActive(L) || call.questionDotToken !== undefined || !isJsSourceFile(call.getSourceFile())) return null;
   const callee = strip(call.expression);
   if (!ts.isPropertyAccessExpression(callee) || callee.questionDotToken !== undefined) return null;
@@ -69,7 +77,19 @@ export function lowerBorrowedArrayCall(L: Lowerer, call: ts.CallExpression): IrE
   const args = via === "call" ? call.arguments.slice(1) : listed(call.arguments[1]);
   if (args === null) return null;
   const method = borrowedRead(L, callee.expression) ?? borrowedBinding(L, callee.expression);
-  if (method === null) return null;
+  return method === null ? null : { method, via, args };
+}
+
+/** The method a borrowed call calls, or null for any other call. */
+export function borrowedMethodOf(L: Lowerer, call: ts.CallExpression): BorrowedMethod | null {
+  return spelled(L, call)?.method ?? null;
+}
+
+/** The borrowed call `call` spells, lowered, or null. */
+export function lowerBorrowedArrayCall(L: Lowerer, call: ts.CallExpression): IrExpr | null {
+  const what = spelled(L, call);
+  if (what === null) return null;
+  const { method, via, args } = what;
   const loc = locOf(call);
   const self = call.arguments[0];
   return L.maybeNarrow({
@@ -81,4 +101,35 @@ export function lowerBorrowedArrayCall(L: Lowerer, call: ts.CallExpression): IrE
     type: DYN,
     loc,
   }, call);
+}
+
+/** `Array.prototype.slice` as the initialiser of a binding every use of
+ * which is a borrowed call: nothing reads the binding, so it holds
+ * undefined, as one initialised with `[].slice` does. Null for any other
+ * expression: elsewhere the read has no lowering, and says so. */
+export function lowerBorrowedInitialiser(L: Lowerer, e: ts.Expression): IrExpr | null {
+  if (!ts.isPropertyAccessExpression(e) || !omActive(L) || !isJsSourceFile(e.getSourceFile())) return null;
+  if (borrowedRead(L, e) === null || ts.isArrayLiteralExpression(strip(e.expression))) return null;
+  let at: ts.Node = e;
+  while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
+  const decl = at.parent;
+  if (!ts.isVariableDeclaration(decl) || decl.initializer !== at || !ts.isIdentifier(decl.name)) return null;
+  // (Another module reads an exported one.)
+  const statement = decl.parent.parent;
+  if (ts.isVariableStatement(statement) && (statement.modifiers?.length ?? 0) > 0) return null;
+  let uses = 0;
+  const called = (ref: ts.Identifier): boolean => {
+    uses++;
+    let callee: ts.Node = ref;
+    while (ts.isParenthesizedExpression(callee.parent)) callee = callee.parent;
+    const member = callee.parent;
+    if (!ts.isPropertyAccessExpression(member) || member.expression !== callee) return false;
+    let whole: ts.Node = member;
+    while (ts.isParenthesizedExpression(whole.parent)) whole = whole.parent;
+    const call = whole.parent;
+    return ts.isCallExpression(call) && call.expression === whole && spelled(L, call) !== null;
+  };
+  if (!everyLocalRef(L, decl.name, called) || uses === 0) return null;
+  const type = L.irTypeOf(decl.name);
+  return unitIn(L, UNDEFINED_T, type, locOf(e));
 }
