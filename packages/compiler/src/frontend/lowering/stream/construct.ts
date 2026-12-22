@@ -1,6 +1,5 @@
 /* Stream construction (`new Readable({ ... })`, the OPTIONS-OBJECT form):
- * following the options argument to its literal (followOptionsArg), the
- * static option walk (parseStreamOptions), the checked-dynamic options
+ * the static option walk (parseStreamOptions), the checked-dynamic options
  * value (dynOptionsValue), and lowerStreamNew. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -11,10 +10,10 @@ import { locOf } from "../../program.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { argGuard, foldedArgGuard, type ArgGuard } from "../exprs/literal-arg.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
+import { IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
-import { heldNumber, heldOption, heldSwitch } from "./held-options.js";
-import { propWrites } from "./option-writes.js";
+import { heldEncoding, heldNumber, heldSwitch } from "./held-options.js";
+import { followOptionsArg } from "./option-writes.js";
 import { OptionOrder } from "./option-order.js";
 import { streamCtorShape, strLit, boolLit, f64Lit } from "./shared.js";
 
@@ -59,45 +58,6 @@ interface EncodingCheck {
   /** A LITERAL spelling Node does not know: the construction lowers to
    * Node's runtime ERR_UNKNOWN_ENCODING TypeError. */
   unknown: string | null;
-}
-
-/** Follows a non-literal options argument to its compile-time object
- * literal: a chain of const-declared, initialized variables ending at an
- * object literal (`const opts = { read() {} }; new Readable(opts)`).
- * Lowering the SAME literal at every construction site is sound for
- * scoping — the declaration's scope is an ancestor of every use site, so
- * each identifier in a callback body resolves to the identical binding
- * and captures it the ordinary way — and sound for identity because a
- * followed symbol is checked against the program's property mutations
- * (propWrites). Returns the argument unchanged when the chain
- * breaks; `undefined`/null arguments answer null (Node's `if (options)`
- * guard — all defaults). `holders` collects the bindings followed, the
- * argument's own first. */
-function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined, holders: ts.Expression[] = []): ts.Expression | null | undefined {
-  let node: ts.Expression | undefined = arg;
-  for (let hops = 0; node !== undefined && hops < 16; hops++) {
-    if (ts.isObjectLiteralExpression(node)) return node;
-    if (ts.isParenthesizedExpression(node)) {
-      node = node.expression;
-      continue;
-    }
-    if (node.kind === ts.SyntaxKind.NullKeyword) return null;
-    if (!ts.isIdentifier(node)) return node;
-    if (node.text === "undefined") return null;
-    let sym: ts.Symbol | null;
-    try {
-      sym = L.resolveValueSymbol(node);
-    } catch {
-      return node;
-    }
-    const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
-    if (!sym || !decl || !ts.isVariableDeclaration(decl) || decl.initializer === undefined) return node;
-    if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return node;
-    if (propWrites(L).symbols.has(sym)) return node;
-    holders.push(node);
-    node = decl.initializer;
-  }
-  return node;
 }
 
 /** A checked-dynamic options VALUE (the JS lane's `super(options)`
@@ -152,8 +112,8 @@ function parseStreamOptions(
     viaBinding: false,
   };
   // The bindings the options were followed through: their initializers
-  // already ran, so an option is read off them, never evaluated again.
-  const holders: ts.Expression[] = [];
+  // already ran, so an option is read where they left it (held-options.ts).
+  const holders: ts.Identifier[] = [];
   const followed = followOptionsArg(L, arg, holders);
   out.viaBinding = holders.length > 0;
   const optsLit = followed === null ? undefined : followed;
@@ -167,22 +127,11 @@ function parseStreamOptions(
   const tuples = cbTuples(L);
   const present = new Map<string, IrExpr>();
   const seen = (e: IrExpr): IrExpr => out.order.value(e);
-  /** The option's value, `again` where it is evaluated here. */
-  const held = (name: string, value: ts.Expression, again: IrExpr): IrExpr =>
-    (out.viaBinding ? heldOption(L, holders, name, value, again) : again);
-  const number = (name: string, value: ts.Expression): IrExpr => {
-    const again = L.lowerExprExpecting(value, F64);
-    const e = held(name, value, again);
-    return seen(e === again ? e : heldNumber(L, e, value));
-  };
-  const toggle = (name: string, value: ts.Expression): IrExpr => {
-    const again = L.lowerExprExpecting(value, BOOL);
-    const e = held(name, value, again);
-    return seen(e === again ? e : heldSwitch(L, e));
-  };
+  const number = (value: ts.Expression): IrExpr => seen(heldNumber(L, value));
+  const toggle = (value: ts.Expression): IrExpr => seen(heldSwitch(L, value));
   /** How an encoding's guard reads a held value (FoldedGuardRules). */
   const readHeld = (name: string, value: ts.Expression): (() => IrExpr) | undefined =>
-    (out.viaBinding ? () => held(name, value, L.lowerExpr(value)) : undefined);
+    (out.viaBinding ? () => heldEncoding(L, holders, name, value) : undefined);
   for (const prop of optsLit?.properties ?? []) {
     const propName = ts.isSpreadAssignment(prop) ? undefined : prop.name;
     const name =
@@ -220,7 +169,7 @@ function parseStreamOptions(
             "write the callback inline (method shorthand or an inline function/arrow), or pass a function value",
           );
         }
-        present.set(name, seen(lowerStreamCallbackValue(L, ctorName, name, valueNode, tuples[name]!.length, (again) => held(name, valueNode, again))));
+        present.set(name, seen(lowerStreamCallbackValue(L, ctorName, name, valueNode, tuples[name]!.length)));
         continue;
       }
       const full = tuples[name]!.map((t) => (t === "fn" ? null : t));
@@ -249,25 +198,25 @@ function parseStreamOptions(
     const value = prop.initializer;
     switch (name) {
       case "highWaterMark": {
-        const v = number(name, value);
+        const v = number(value);
         out.hwmR = v;
         out.hwmW = v;
         break;
       }
       case "readableHighWaterMark":
-        out.hwmR = number(name, value);
+        out.hwmR = number(value);
         break;
       case "writableHighWaterMark":
-        out.hwmW = number(name, value);
+        out.hwmW = number(value);
         break;
       case "autoDestroy":
-        out.autoDestroy = toggle(name, value);
+        out.autoDestroy = toggle(value);
         break;
       case "emitClose":
-        out.emitClose = toggle(name, value);
+        out.emitClose = toggle(value);
         break;
       case "allowHalfOpen":
-        out.allowHalfOpen = toggle(name, value);
+        out.allowHalfOpen = toggle(value);
         break;
       case "objectMode":
       case "readableObjectMode":

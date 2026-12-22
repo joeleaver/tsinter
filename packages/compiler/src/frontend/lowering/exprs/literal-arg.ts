@@ -205,8 +205,8 @@ function heldValue(L: Lowerer, raw: IrExpr, loc: SrcLoc): Pick<ArgGuard, "bind" 
 
 /** foldedArgGuard's site rules. `read` lowers the value where the
  * argument node is not the place to evaluate it (an options literal
- * followed through a `const`: its member, read off the binding, is what
- * the program holds). `undefinedOk`: the site reads undefined as it
+ * followed through a `const`: the value kept where the literal evaluated
+ * it is what the program holds, stream/held-options.ts). `undefinedOk`: the site reads undefined as it
  * reads the literal (a Buffer encoding's utf8 default; a Readable's ''
  * no-encoding), so a held undefined passes (`e!` over an optional
  * parameter). `trimAsciiWhitespace`: the site strips ASCII whitespace
@@ -292,9 +292,11 @@ export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: rea
   const stmts: IrStmt[] = [];
   const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : []));
   const hold = (a: IrExpr, later: readonly IrExpr[]): IrExpr => {
-    if (isUnitType(a.type)) {
+    // No local holds null, undefined or a void call's answer: it runs here,
+    // and its value is the unit's literal.
+    if (isUnitType(a.type) || a.type.kind === "void") {
       if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
-      return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
+      return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type.kind === "void" ? UNDEFINED_T : a.type, loc };
     }
     if (readableLater(L, a, later)) return a;
     const t = L.declareHiddenLocal("%eva", a.type);

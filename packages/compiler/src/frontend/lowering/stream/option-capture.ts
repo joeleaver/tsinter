@@ -1,0 +1,398 @@
+/* The options of a stream constructor that a `const` holds (`const o =
+ * { highWaterMark: f() }; new Readable(o)`). The construction follows the
+ * binding to its literal (followOptionsArg) to learn which options there
+ * are, but Node evaluated each value once, where the literal stands (GH
+ * #833, #840). So an option whose expression may answer otherwise the
+ * second time (not `settled`) is kept where the literal evaluates it: its
+ * value also goes, as a dynamic value, into a hidden slot beside the
+ * binding, and the constructions read the slot (keptOption).
+ *
+ * The slot, not the object, because the object is only as readable as its
+ * representation. A JavaScript module's options object often has no static
+ * type, and then no storage a function or a class can reach; and a read of
+ * a typed one is one more use of the record for S125 to weigh, which
+ * refuses programs that run without it. The slot is a primitive or a
+ * function in storage of its own: the object is built exactly as it was.
+ *
+ *   - A module's own literal: a hidden global.
+ *   - A function's: a hidden `const` declared right after the binding, a
+ *     fresh one per call and per iteration, which nested functions capture
+ *     as they capture the binding. A function that comes ahead of the
+ *     literal captures an empty box instead (predeclareForwardCapture's
+ *     TDZ box), and a construction that runs before the literal throws
+ *     Node's ReferenceError.
+ *
+ * Where no slot can serve, the expression is evaluated again at the
+ * construction: a literal in a loop's head or a switch clause, a
+ * generator's, a value of another type, and an object that other code may
+ * hold and write a member of that name (`mayBeWritten`), whose value the
+ * slot would not follow. */
+import * as ts from "../../ts7/adapter.js";
+import type { Lowerer } from "../lowerer.js";
+import { locOf } from "../../program.js";
+import { DYN, canBoxFuncIntoDyn, isUnitType, type IrExpr, type IrGlobal, type IrLocal, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { dynFallbackType, dynUndefinedExpr } from "../binding-types.js";
+import { bindingNeverReassigned, stripValueWrappers } from "../calls/nullish-bindings.js";
+import { builtinStreamInfoOf } from "../classes/builtin-bases.js";
+import { capturedValues } from "../exprs/assign-capture.js";
+import { constantValueOf, symbolOf, written } from "../exprs/literal-key.js";
+import { asDynOperand } from "../exprs/unary.js";
+import type { FnCtx } from "../fn-ctx.js";
+import { followOptionsArg, propWrites } from "./option-writes.js";
+
+/** The options a construction evaluates, and those that are functions. */
+const SCALARS: ReadonlySet<string> = new Set([
+  "highWaterMark", "readableHighWaterMark", "writableHighWaterMark", "autoDestroy", "emitClose", "allowHalfOpen", "encoding", "defaultEncoding",
+]);
+const CALLBACKS: ReadonlySet<string> = new Set(["read", "write", "final", "destroy", "transform", "flush"]);
+
+/** One option kept where its literal evaluates it. */
+interface KeptOption {
+  /** The value's expression (a shorthand's name). */
+  node: ts.Expression;
+  /** The declaration whose initializer is the literal. */
+  decl: ts.VariableDeclaration;
+  /** A module's literal: the hidden global. */
+  global: IrGlobal | null;
+  /** A function's literal: what its hidden local is registered under in
+   * the scopes (the THIS_BINDING precedent), so that nested functions
+   * capture it like any binding. */
+  key: ts.Symbol;
+}
+
+interface OptionFacts {
+  byNode: Map<ts.Node, KeptOption>;
+  byDecl: Map<ts.VariableDeclaration, KeptOption[]>;
+  /** The options of followed literals that `mayBeWritten`. */
+  shared: Set<ts.Node>;
+}
+
+/* ── which options to keep ───────────────────────────────────────────── */
+
+const PRIMITIVE = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.Undefined | ts.TypeFlags.Null;
+
+const allOf = (t: ts.Type, flags: number): boolean =>
+  (t.isUnionType() ? t.getTypes() : [t]).every((m) => (m.flags & flags) !== 0);
+
+/** Does evaluating `node` again, anywhere its bindings are visible, give
+ * the value it gave, with no effect: a constant, a binding nothing writes,
+ * or an operator over those? */
+export function settled(L: Lowerer, node: ts.Expression): boolean {
+  const e = stripValueWrappers(node);
+  if (constantValueOf(L, e) !== null) return true;
+  if (e.kind === ts.SyntaxKind.TrueKeyword || e.kind === ts.SyntaxKind.FalseKeyword || e.kind === ts.SyntaxKind.NullKeyword) return true;
+  if (ts.isArrowFunction(e) || ts.isFunctionExpression(e)) return true;
+  if (ts.isIdentifier(e)) {
+    const sym = L.resolveValueSymbol(e);
+    const decls = sym ? L.checker.declarationsOf(sym) : [];
+    // `undefined`, NaN, Infinity: no declaration of the program's.
+    if (!sym || decls.length === 0) return e.text === "undefined";
+    if (decls.every((d) => d.getSourceFile().isDeclarationFile)) return e.text === "undefined" || e.text === "NaN" || e.text === "Infinity";
+    const decl = decls.length === 1 ? decls[0]! : null;
+    if (decl === null) return false;
+    if ((ts.isVariableDeclaration(decl) || ts.isBindingElement(decl)) && (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) !== 0) return true;
+    // A parameter's `arguments` alias (a sloppy function writes one through
+    // the other) counts as a write no scan sees: develop's reading too.
+    return (ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isBindingElement(decl) || ts.isFunctionDeclaration(decl)) &&
+      bindingNeverReassigned(L, sym, decl);
+  }
+  // An operator converts an object by calling into it: primitives only.
+  const plain = (x: ts.Expression): boolean => allOf(L.typeOf(x), PRIMITIVE) && settled(L, x);
+  if (ts.isPrefixUnaryExpression(e)) {
+    return e.operator !== ts.SyntaxKind.PlusPlusToken && e.operator !== ts.SyntaxKind.MinusMinusToken && plain(e.operand);
+  }
+  if (ts.isVoidExpression(e)) return settled(L, e.expression);
+  if (ts.isBinaryExpression(e)) {
+    const op = e.operatorToken.kind;
+    return (op < ts.SyntaxKind.FirstAssignment || op > ts.SyntaxKind.LastAssignment) && plain(e.left) && plain(e.right);
+  }
+  return ts.isConditionalExpression(e) && plain(e.condition) && settled(L, e.whenTrue) && settled(L, e.whenFalse);
+}
+
+/** Can the option's value cross into a dynamic slot and back: a primitive
+ * or a dynamic value; for a callback, a function that boxes? */
+function keepable(L: Lowerer, name: string, node: ts.Expression): boolean {
+  const t = L.typeOf(node);
+  if (SCALARS.has(name)) return allOf(t, PRIMITIVE | ts.TypeFlags.Any | ts.TypeFlags.Unknown);
+  let mapped: IrType | null;
+  try {
+    mapped = L.mapTypeOf(t) ?? dynFallbackType(L, node, t);
+  } catch {
+    return false;
+  }
+  return mapped !== null && boxes(L, mapped);
+}
+
+const boxes = (L: Lowerer, t: IrType): boolean =>
+  t.kind === "dyn" || t.kind === "jsval" || canBoxFuncIntoDyn(t, (id) => L.shapes.get(id), (id) => L.unions.get(id));
+
+/** The stream class `new X(...)` or `super(...)` constructs, if one. */
+function constructsStream(L: Lowerer, call: ts.NewExpression | ts.CallExpression): boolean {
+  let callee: ts.Expression = call.expression;
+  if (callee.kind === ts.SyntaxKind.SuperKeyword) {
+    let cls: ts.Node = call;
+    while (cls !== undefined && !ts.isClassDeclaration(cls) && !ts.isClassExpression(cls)) cls = cls.parent;
+    const base = cls?.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+    if (base === undefined) return false;
+    callee = base.expression;
+  }
+  callee = stripValueWrappers(callee);
+  const sym = ts.isIdentifier(callee) ? L.resolveValueSymbol(callee) : ts.isPropertyAccessExpression(callee) ? symbolOf(L, callee.name) : null;
+  return builtinStreamInfoOf(L, sym) !== null;
+}
+
+/** Can code that does not name the options binding hold its object: is one
+ * of the bindings `syms` exported, or named other than as a stream
+ * construction's argument (`args`), as the receiver of a member's read, or
+ * as the initializer of another of them? */
+function escapes(L: Lowerer, syms: ReadonlySet<ts.Symbol>, args: ReadonlySet<ts.Node>): boolean {
+  const names = new Set<string>();
+  for (const s of syms) {
+    const decl = L.checker.valueDeclarationOf(s);
+    if (decl === undefined || !ts.isVariableDeclaration(decl) || (ts.getCombinedModifierFlags(decl) & ts.ModifierFlags.Export) !== 0) return true;
+    names.add(s.name);
+  }
+  const heldBy = (d: ts.Node): boolean => {
+    if (!ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name)) return false;
+    const sym = L.checker.getSymbolAtLocation(d.name);
+    return sym !== undefined && syms.has(sym);
+  };
+  let out = false;
+  const visit = (n: ts.Node): void => {
+    if (out || ts.isTypeQueryNode(n)) return;
+    ts.forEachChild(n, visit);
+    if (!ts.isIdentifier(n) || !names.has(n.text) || args.has(n)) return;
+    const p = n.parent;
+    // A property's or a member's name, not the binding.
+    if ((ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n) || ts.isMethodDeclaration(p)) return;
+    const sym = ts.isShorthandPropertyAssignment(p) ? L.checker.getShorthandAssignmentValueSymbol(p)
+      : ts.isExportSpecifier(p) ? null : L.resolveValueSymbol(n);
+    if (sym !== null && (sym === undefined || !syms.has(sym))) return;
+    if (ts.isVariableDeclaration(p) && p.name === n) return;
+    let e: ts.Node = n;
+    while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent) || ts.isAsExpression(e.parent)) e = e.parent;
+    if (args.has(e) || (ts.isVariableDeclaration(e.parent) && e.parent.initializer === e && heldBy(e.parent))) return;
+    if (ts.isPropertyAccessExpression(e.parent) && e.parent.expression === e && !written(e.parent)) {
+      // A method called on the object gets it as `this`.
+      const up = e.parent.parent;
+      if (!((ts.isCallExpression(up) || ts.isTaggedTemplateExpression(up)) && (ts.isCallExpression(up) ? up.expression : up.tag) === e.parent)) return;
+    }
+    out = true;
+  };
+  for (const sf of L.program.getSourceFiles()) if (!sf.isDeclarationFile) visit(sf);
+  return out;
+}
+
+const factsOf = new WeakMap<Lowerer, OptionFacts>();
+
+/** The program's kept options. Found ahead of any lowering that needs one,
+ * since a function's construction may lower before the literal it reads,
+ * or after. */
+function optionFacts(L: Lowerer): OptionFacts {
+  const known = factsOf.get(L);
+  if (known !== undefined) return known;
+  const out: OptionFacts = { byNode: new Map(), byDecl: new Map(), shared: new Set() };
+  factsOf.set(L, out);
+  const files = L.program.getSourceFiles().filter((sf) => !sf.isDeclarationFile);
+  if (!files.some((sf) => sf.text.includes("stream"))) return out;
+  // The literals constructions follow a binding to, with the bindings.
+  const literals = new Map<ts.ObjectLiteralExpression, Set<ts.Symbol>>();
+  const args = new Set<ts.Node>();
+  for (const sf of files) {
+    ts.walkPreorder(sf, (n) => {
+      if (!ts.isNewExpression(n) && !(ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.SuperKeyword)) return;
+      const arg = n.arguments?.[0];
+      if (arg === undefined || n.arguments!.length !== 1) return;
+      let named: ts.Expression = arg;
+      while (ts.isParenthesizedExpression(named)) named = named.expression;
+      if (!ts.isIdentifier(named) || !constructsStream(L, n)) return;
+      args.add(named).add(arg);
+      const holders: ts.Identifier[] = [];
+      const lit = followOptionsArg(L, named, holders);
+      if (!lit || !ts.isObjectLiteralExpression(lit)) return;
+      let syms = literals.get(lit);
+      if (syms === undefined) literals.set(lit, (syms = new Set()));
+      for (const h of holders) syms.add(L.resolveValueSymbol(h)!);
+    });
+  }
+  for (const [lit, syms] of literals) {
+    let up: ts.Node = lit.parent;
+    while (ts.isParenthesizedExpression(up)) up = up.parent;
+    const decl = up as ts.VariableDeclaration;
+    const home = decl.parent.parent;
+    const list = ts.isVariableStatement(home) ? home.parent : null;
+    const once = list !== null && (ts.isSourceFile(list) || L.nsBlocks.get(list) === "flattened");
+    let escaped: boolean | undefined;
+    for (const p of lit.properties) {
+      if (!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p)) continue;
+      const node = ts.isPropertyAssignment(p) ? p.initializer : p.name as ts.Identifier;
+      const name = ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) ? p.name.text : null;
+      if (name === null || (!SCALARS.has(name) && !CALLBACKS.has(name))) continue;
+      const writes = propWrites(L);
+      if ((writes.anyName || writes.names.has(name)) && (escaped ??= escapes(L, syms, args))) {
+        out.shared.add(node);
+        // Nothing read a held `defaultEncoding` before S162: evaluating it
+        // again would be the first time a construction did.
+        if (name !== "defaultEncoding") continue;
+      }
+      if (list === null || (!once && !ts.isBlock(list)) || settled(L, node) || !keepable(L, name, node)) continue;
+      const index = out.byNode.size;
+      const global: IrGlobal | null = once ? { id: `%g.sopt.${index}`, name: `%sopt.${name}`, type: DYN, mutable: true } : null;
+      if (global !== null) L.globalsList.push(global);
+      const kept: KeptOption = { node, decl, global, key: { name: `%sopt.${name}` } as unknown as ts.Symbol };
+      out.byNode.set(node, kept);
+      out.byDecl.set(decl, [...(out.byDecl.get(decl) ?? []), kept]);
+    }
+  }
+  return out;
+}
+
+/** May other code hold the options object and write the option whose value
+ * is `node`? */
+export const mayBeWritten = (L: Lowerer, node: ts.Expression): boolean => optionFacts(L).shared.has(node);
+
+/* ── the literal's side ──────────────────────────────────────────────── */
+
+/** `v` as the dynamic value a slot holds; null and undefined have no
+ * standalone local, so they are their literals. */
+function boxed(v: IrExpr): IrExpr {
+  const d = asDynOperand(v);
+  return d.type.kind === "dyn" ? d : { kind: "dynFrom", value: d, type: DYN, loc: v.loc };
+}
+
+/** Does `root` (IR) store into the slot `id`? */
+function stores(root: unknown, id: string): boolean {
+  const stack: unknown[] = [root];
+  while (stack.length > 0) {
+    const n = stack.pop();
+    if (n === null || typeof n !== "object") continue;
+    const rec = n as Record<string, unknown>;
+    if (rec["kind"] === "assign" && rec["localId"] === id) return true;
+    for (const k in rec) if (k !== "loc" && k !== "type") stack.push(rec[k]);
+  }
+  return false;
+}
+
+/** The statements of `const opts = <literal>` (`lower`), keeping the
+ * options its constructions read. Statements as they are for any other
+ * declaration. */
+export function keepOptions(L: Lowerer, decl: ts.VariableDeclaration, lower: () => IrStmt[]): IrStmt[] {
+  const kept = optionFacts(L).byDecl.get(decl);
+  if (kept === undefined) return lower();
+  const loc = locOf(decl);
+  const nodes: ts.Node[] = [];
+  const before: IrStmt[] = [];
+  const slots = kept.map((o) => {
+    let slot: IrGlobal | IrLocal | null = o.global;
+    if (slot === null) {
+      slot = L.declareHiddenMutableLocal("%sopt.v", DYN);
+      before.push({ kind: "varDecl", localId: slot.id, init: dynUndefinedExpr(loc), loc });
+    }
+    const { id } = slot;
+    const keep = (_: Lowerer, v: IrExpr): IrExpr => {
+      const at = v.loc;
+      const into = (value: IrExpr): IrStmt => ({ kind: "assign", localId: id, value, loc: at });
+      if (v.type.kind === "void") return { kind: "seqExpr", stmts: [into(dynUndefinedExpr(at))], result: v, type: v.type, loc: at };
+      if (isUnitType(v.type)) {
+        const unit: IrExpr = { kind: "unitLit", unit: v.type.kind === "nullT" ? "null" : "undefined", type: v.type, loc: at };
+        const run: IrStmt[] = v.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: v, loc: at }];
+        return { kind: "seqExpr", stmts: [...run, into(boxed(unit))], result: unit, type: v.type, loc: at };
+      }
+      const t = L.declareHiddenLocal("%sopt.t", v.type);
+      const ref = (): IrExpr => ({ kind: "varRef", localId: t.id, type: v.type, loc: at });
+      return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: v, loc: at }, into(boxed(ref()))], result: ref(), type: v.type, loc: at };
+    };
+    // The assertions around a value are lowered through or past: whichever
+    // the literal's lowering reaches stores the value.
+    for (let e = o.node; ; ) {
+      capturedValues.set(e, keep);
+      nodes.push(e);
+      if (!ts.isParenthesizedExpression(e) && !ts.isAsExpression(e) && !ts.isNonNullExpression(e) && !ts.isSatisfiesExpression(e) && !ts.isTypeAssertion(e)) break;
+      e = e.expression;
+    }
+    return { o, id };
+  });
+  let stmts: IrStmt[];
+  try {
+    stmts = lower();
+  } finally {
+    for (const n of nodes) capturedValues.delete(n);
+  }
+  const after: IrStmt[] = [];
+  for (const { o, id } of slots) {
+    // A member the object's type has no slot for, dropped with its value:
+    // it is evaluated here.
+    if (!stores(stmts, id)) after.push({ kind: "assign", localId: id, value: boxed(L.lowerExpr(o.node)), loc });
+    if (o.global !== null) continue;
+    const value: IrExpr = { kind: "varRef", localId: id, type: DYN, loc };
+    const box = L.bindingIn(L.ctx, o.key);
+    if (box !== null) {
+      after.push({ kind: "assign", localId: box.id, value: { kind: "recordLit", fields: [{ name: "value", value }], type: box.type, loc }, loc });
+      continue;
+    }
+    const slot = L.declareHiddenLocal("%sopt", DYN);
+    L.scopes[L.scopes.length - 1]!.set(o.key, slot);
+    after.push({ kind: "varDecl", localId: slot.id, init: value, loc });
+  }
+  return [...before, ...stmts, ...after];
+}
+
+/* ── the construction's side ─────────────────────────────────────────── */
+
+/** The value kept for the option whose expression is `node`, or null where
+ * none is or this place cannot reach it. */
+export function keptOption(L: Lowerer, node: ts.Expression): IrExpr | null {
+  const o = optionFacts(L).byNode.get(node);
+  if (o === undefined) return null;
+  const loc = locOf(node);
+  if (o.global !== null) return { kind: "varRef", localId: o.global.id, type: DYN, loc };
+  const local = slotOf(L, o, loc);
+  if (local === null) return null;
+  const ref: IrExpr = { kind: "varRef", localId: local.id, type: local.type, loc };
+  return local.type.kind === "record" ? { kind: "recordGet", obj: ref, shapeId: local.type.shapeId, field: "value", type: DYN, loc } : ref;
+}
+
+function slotOf(L: Lowerer, o: KeptOption, loc: SrcLoc): IrLocal | null {
+  const own = L.bindingIn(L.ctx, o.key);
+  if (own !== null) return own;
+  let at = L.fnStack.length - 2;
+  while (at >= 0 && L.bindingIn(L.fnStack[at]!, o.key) === null) at--;
+  if (at >= 0) return reachable(L, L.fnStack[at]!) ? L.resolveKey(o.key) : null;
+  // A function ahead of the literal: the box it will fill, empty.
+  const stmt = o.decl.parent.parent;
+  for (let i = L.activeStmtLists.length - 1; i >= 0; i--) {
+    const entry = L.activeStmtLists[i]!;
+    const idx = entry.stmts.indexOf(stmt as ts.Statement);
+    if (idx < 0) continue;
+    if (idx < entry.index || entry.ctx === L.ctx || !reachable(L, entry.ctx)) return null;
+    // An async function's body has no box per iteration for a closure built
+    // ahead of the declaration (smb/hoist.ts, planBoxes).
+    if (entry.ctx.isAsync === true && inLoop(stmt)) return null;
+    const { ctx } = entry;
+    const name = (o.decl.name as ts.Identifier).text;
+    const count = ctx.localCounters.get(name) ?? 0;
+    ctx.localCounters.set(name, count + 1);
+    const type: IrType = { kind: "record", shapeId: L.shapes.intern([{ name: "value", type: DYN }]) };
+    const local: IrLocal = { id: `${name}.${count}`, name, type, mutable: false, boxed: true, tdz: true };
+    ctx.locals.push(local);
+    entry.frame.set(o.key, local);
+    entry.out.push({ kind: "varDecl", localId: local.id, init: null, loc });
+    return L.resolveKey(o.key);
+  }
+  return null;
+}
+
+/** Can the function being lowered capture a binding of `owner`: every
+ * function between takes captures, and `owner` is no generator, whose
+ * resumption keeps no box of a loop's (smb/hoist.ts, planBoxes)? */
+function reachable(L: Lowerer, owner: FnCtx): boolean {
+  const from = L.fnStack.indexOf(owner);
+  return from >= 0 && owner.generator == null && L.fnStack.slice(from + 1).every((c) => c.captures !== null);
+}
+
+function inLoop(node: ts.Node): boolean {
+  for (let n = node.parent; n !== undefined && !ts.isFunctionLike(n); n = n.parent) {
+    if (ts.isForStatement(n) || ts.isForOfStatement(n) || ts.isForInStatement(n) || ts.isWhileStatement(n) || ts.isDoStatement(n)) return true;
+  }
+  return false;
+}

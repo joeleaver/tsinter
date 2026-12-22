@@ -67,11 +67,11 @@ function globalNames(e: IrExpr): readonly string[] {
  * the operands `before` it evaluated, then the argument, then those `after`
  * it, then the check that the argument holds that very text, then `thrown`.
  * No operand reaches a call, so one with no lowering is left out and the
- * rest of the program still runs. */
+ * rest of the program still runs, but for `needed`, which stops by name. */
 export function rejectedCall(L: Lowerer, what: string, node: ts.Expression, literal: string, before: readonly ts.Expression[],
-  thrown: IrExpr, loc: SrcLoc, after: readonly ts.Expression[] = []): IrExpr {
+  thrown: IrExpr, loc: SrcLoc, after: readonly ts.Expression[] = [], needed?: ts.Expression): IrExpr {
   const lowered = (nodes: readonly ts.Expression[]): IrExpr[] => nodes.flatMap((n) => {
-    const e = probeLower(L, n);
+    const e = n === needed ? L.lowerExpr(n) : probeLower(L, n);
     return e === null || readsNodeGlobal(e) ? [] : [e];
   });
   const operands = lowered(before);

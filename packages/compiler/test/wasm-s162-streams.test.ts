@@ -10,8 +10,8 @@
  *           encoding beside a Buffer (Node decodes nothing), and a name
  *           Node rejects, thrown after the call's operands ran;
  *   options the options of a stream constructor are evaluated once each,
- *           in source order, and read off the binding that holds them (GH
- *           #833, #840);
+ *           in source order, a `const`'s where its literal is (GH #833,
+ *           #840);
  *   stop    any other value stops by name after Node's prefix, having
  *           evaluated the receiver and every argument once in order;
  *   held    GH #839: a receiver, an operand or the encoding itself that a
@@ -94,6 +94,11 @@ r.push(Buffer.from('a'), /** @type {'utf8'} */ (new Proxy({ e: 'utf8' }, {}).e))
   // a chunk of either kind: the encoding counts only where the run finds a string
   { id: "push-union", src: `${PRE}const put = (r: Readable, c: string | Buffer | null, e: 'utf8'): boolean => r.push(c, e); const r = show(new Readable({ read() {} }));
 put(r, Buffer.from('b'), as<'utf8'>('hex')); put(r, 'x', as<'utf8'>('UTF-8')); put(r, null, as<'utf8'>('nope'));` },
+  // an operand of type void beside a rejected one: evaluated, not held (GH #851's second review)
+  { id: "rejected-void", entry: "main.cjs", src: `${JS}function check() { console.log('check'); } const fail = () => { throw new Error('x'); }; const r = new Readable({ read() {} });
+try { Readable.toWeb(r, { strategy: check(), type: 'nope' }); } catch (e) { console.log(e.message); } if (process.argv.length > 50) Readable.toWeb(r, { strategy: fail(), type: 'nope' }); console.log('end');` },
+  // toWeb's stream is needed: with no lowering it stops, though the call throws in Node
+  { id: "rejected-needed", entry: "main.cjs", fence: { text: /'Readable'.*\[SC\d+ at .*main\.cjs:2\]/, stdout: "" }, src: `${JS}try { Readable.toWeb(log('r', new Readable({ read() {} })), { type: 'nope', strategy: 1 }); } catch { console.log('threw'); }` },
   // a rejected defaultEncoding throws before the stale encoding beside it is looked at
   { id: "rejected-first", entry: "main.cjs", src: `${JS}
 try { new Readable({ read() {}, defaultEncoding: 'bad', encoding: ${typed("utf8", "log('e', 'hex')")} }); } catch (e) { console.log(e.message); }` },
@@ -111,33 +116,44 @@ class R extends Readable { constructor() { super({ emitClose: log('ec', true), d
   // GH #840: a Duplex's one highWaterMark runs once
   { id: "once", src: `${PRE}const d = new Duplex({ highWaterMark: log('d', 5), read() {}, write(_c, _e, cb) { cb(); } }); console.log(d.readableHighWaterMark, d.writableHighWaterMark);
 new Transform({ highWaterMark: log('t', 5), transform(c, _e, cb) { cb(null, c); } }); class D extends Duplex { constructor() { super({ highWaterMark: log('s', 5), read() {}, write(_c, _e, cb) { cb(); } }); } } new D();` },
-  // GH #840: options a `const` holds are read off it
+  // GH #840: options a `const` holds are the ones its literal evaluated
   { id: "binding", src: `${PRE}const o = { highWaterMark: log('o', 5), autoDestroy: log('a', true), read() {} }; class R extends Readable { constructor() { super(o); } }
 new Readable(o); console.log(new R().readableHighWaterMark); let hw = 3; const p = { highWaterMark: hw, defaultEncoding: as<'hex'>('HEX'), read() {} }; hw = 9;
 const r = new Readable(p); console.log(r.readableHighWaterMark); show(r).push('6869');` },
-  // GH #851's review: at whatever type the binding holds them. A JavaScript object is dynamic
+  // GH #851's review: at whatever type the literal gives them. A JavaScript object is dynamic
   { id: "binding-js-encoding", entry: "main.cjs", src: `${JS}const p = { defaultEncoding: ${typed("utf8", "log('e', 'utf8')")}, highWaterMark: 3 }; console.log(new Readable(p).readableHighWaterMark);
 const q = { defaultEncoding: ${typed("utf8", "log('u', undefined)")}, read() {} }; const r = new Readable(q); r.on('data', (c) => console.log(c.toString())); r.push('q');` },
   { id: "binding-js", entry: "main.cjs", src: `${JS}const o = { highWaterMark: log('h', 5), emitClose: log('c', false), read() {} }; const r = new Readable(o); console.log(r.readableHighWaterMark);
 r.on('close', () => console.log('close')); r.destroy(); const p = { highWaterMark: log('p', 6), read: () => {} }; class R extends Readable { constructor() { super(p); } } console.log(new R().readableHighWaterMark);` },
-  // a function declaration or class cannot read a JavaScript object with a shorthand method off its module binding (an arrow can): a stop, never a second evaluation (GH #840)
-  { id: "binding-js-unread", entry: "main.cjs", fence: { text: /an options binding whose 'highWaterMark' cannot be read off it.*\[SC2020 at .*main\.cjs:2\]/, stdout: "h\n5\n" },
-    src: `${JS}const o = { highWaterMark: log('h', 5), read() {} }; const mk = () => new Readable(o); console.log(mk().readableHighWaterMark);
-function un() { return new Readable(o); } un(); console.log('ran');` },
   { id: "binding-any", src: `${PRE}const f = (v: any): any => log('f', v); const base = new Readable().readableHighWaterMark; const o = { highWaterMark: f(5), read() {} }; console.log(new Readable(o).readableHighWaterMark);
 const cfg = JSON.parse('{"h":5}'); const p = { highWaterMark: cfg.h, read() {} }; cfg.h = 9; console.log(new Readable(p).readableHighWaterMark); const n = { highWaterMark: f(null), read() {} }; console.log(new Readable(n).readableHighWaterMark === base);
 for (const v of [false, 0, undefined]) { const q = { emitClose: f(v), read() {} }; const r = new Readable(q); r.on('close', () => console.log('close', v)); r.destroy(); }` },
   { id: "binding-optional", src: `${PRE}const f = <T>(v?: T): T | undefined => log('f', v); const base = new Readable().readableHighWaterMark; const o = { highWaterMark: f(5), emitClose: f(false), read() {} }; const r = new Readable(o);
 console.log(r.readableHighWaterMark); r.on('close', () => console.log('no')); r.destroy(); const p = { highWaterMark: f<number>(), emitClose: f<boolean>(), read() {} }; const s = new Readable(p); console.log(s.readableHighWaterMark === base);
 s.on('close', () => console.log('close')); s.destroy(); const q: { [k: string]: unknown } = { highWaterMark: log('i', 4), read() {} }; console.log(new Readable(q).readableHighWaterMark);` },
-  // a write through an alias of the object, after a constant initializer
-  { id: "binding-alias", src: `${PRE}const o = { highWaterMark: 5, emitClose: true, read() {} }; const go = (q: typeof o): void => { q.highWaterMark++; q.emitClose = false; }; console.log(new Readable(o).readableHighWaterMark); go(o);
-const r = new Readable(o); console.log(r.readableHighWaterMark); r.on('close', () => console.log('close')); r.destroy(); class R extends Readable { constructor() { super(o); } } go(o); console.log(new R().readableHighWaterMark);` },
-  { id: "binding-alias-js", entry: "main.cjs", src: `${JS}const o = { highWaterMark: 5, emitClose: true, read() {} }; function go(q) { q.highWaterMark = 9; q['emitClose'] = false; } go(o);
-const r = new Readable(o); console.log(r.readableHighWaterMark); r.on('close', () => console.log('close')); r.destroy();` },
   { id: "binding-callback", src: `${PRE}let rd = (): void => { console.log('rd1'); }; const o = { read: rd }; rd = () => { console.log('rd2'); }; new Readable(o).on('data', () => {});
 const mk = (s: string) => { console.log('mk', s); return (c: Buffer, _e: string, cb: () => void): void => { console.log(s, c.toString()); cb(); }; }; const p = { write: mk('w') }; new Writable(p).write('a');
 class W extends Writable { constructor() { super(p); } } new W().write('b'); const go = (read: () => void): void => { const q: { read?: () => void } = { read: log('q', read) }; new Readable(q).on('data', () => {}); }; go(() => console.log('rd3'));` },
+  // GH #851's second review: a JavaScript module object no function declaration or class can read off its binding
+  { id: "binding-js-function", entry: "main.cjs", src: `${JS}const o = { highWaterMark: log('h', 5), read() {} }; const mk = () => new Readable(o); console.log(mk().readableHighWaterMark);
+function un() { return new Readable(o); } console.log(un().readableHighWaterMark); const cfg = { hwm: 7 }; const p = { highWaterMark: cfg.hwm, read() { this.push(null); } }; cfg.hwm = 1; function mp() { return new Readable(p); } console.log(mp().readableHighWaterMark);` },
+  { id: "binding-js-class", entry: "main.cjs", src: `${JS}const o = { highWaterMark: Number(process.env.TSINTER_NO_HWM) || 5, emitClose: log('c', false), read() { this.push(null); } };
+class R extends Readable { constructor() { super(o); } } const r = new R(); console.log(r.readableHighWaterMark); r.on('close', () => console.log('close')); r.destroy(); console.log(new R().readableHighWaterMark);` },
+  { id: "binding-jsdoc", entry: "main.cjs", src: `${JS}const cfg = { hwm: 6 }; /** @type {import('stream').ReadableOptions} */ const o = { highWaterMark: cfg.hwm, read() { this.push(null); } };
+function mk() { return new Readable(o); } class R extends Readable { constructor() { super(o); } } console.log(mk().readableHighWaterMark, new R().readableHighWaterMark);` },
+  // its object also in a slot of another shape, and the name written on another object: not an alias's write to refuse (S125)
+  { id: "binding-slot", src: `${PRE}interface Settings { emitClose?: boolean; name?: string } const o = { emitClose: false, read() {} }; const seen: Settings[] = [o]; const s: Settings = {}; s.emitClose = true; console.log(seen.length, s.emitClose);
+const r = new Readable(o); r.on('close', () => console.log('close')); r.destroy();` },
+  { id: "binding-slot-value", src: `${PRE}interface Size { highWaterMark?: number; tag?: string } class Other { highWaterMark = 1; up(): void { this.highWaterMark = 2; } } new Other().up(); const cfg = { n: 5 };
+const o = { highWaterMark: cfg.n, read() {} }; const seen: Size[] = [o]; const s: Size = {}; s.tag = 'q'; console.log(seen.length, s.tag, new Readable(o).readableHighWaterMark);` },
+  { id: "binding-increment", src: `${PRE}const o = { highWaterMark: 5, read() {} }; const r = new Readable(o); console.log(r.readableHighWaterMark); o.highWaterMark++; console.log(o.highWaterMark);` },
+  // each evaluation of the literal keeps its own, for every function that constructs from it
+  { id: "binding-scopes", src: `${PRE}const all: Readable[] = []; for (let i = 1; i < 3; i++) { let n = i; const o = { highWaterMark: log('l' + i, n * 2), read() {} }; n = 50; const f = () => new Readable(o); all.push(f(), new Readable(o)); }
+function make(k: number): () => Readable { const mk = () => new Readable(o); try { mk(); } catch (e) { console.log((e as Error).message); } let c = k; const o = { highWaterMark: c * 3, read() {} }; c = 100; return mk; }
+const a = make(1); const b = make(2); all.push(a(), b(), a()); console.log(all.map((r) => r.readableHighWaterMark).join());` },
+  { id: "binding-async", src: `${PRE}async function f(): Promise<void> { for (let i = 1; i < 3; i++) { let c = i; const o = { highWaterMark: await Promise.resolve(log('a', c * 2)), read() {} }; c = 70; await null; const mk = () => new Readable(o); console.log(mk().readableHighWaterMark, new Readable(o).readableHighWaterMark); } } f();` },
+  // an object an alias writes: evaluated again, as before GH #840, and never refused
+  { id: "binding-escaped", src: `${PRE}let hw = 5; const o = { highWaterMark: hw, read() {} }; const grow = (q: { highWaterMark: number }): void => { hw *= 2; q.highWaterMark = hw; }; console.log(new Readable(o).readableHighWaterMark); grow(o); console.log(new Readable(o).readableHighWaterMark);` },
 ];
 
 const enc = (site: string): string => `the encoding of ${site}`;

@@ -159,7 +159,7 @@ function onlyMemberReads(L: Lowerer, decl: ts.VariableDeclaration, members: Read
 const fixedLiterals = new WeakMap<ts.VariableDeclaration, boolean>();
 
 /** Is the member access `p` written (assigned, updated, deleted)? */
-function written(p: ts.Expression): boolean {
+export function written(p: ts.Expression): boolean {
   let e: ts.Node = p;
   while (ts.isParenthesizedExpression(e.parent) || ts.isNonNullExpression(e.parent)) e = e.parent;
   const up = e.parent;

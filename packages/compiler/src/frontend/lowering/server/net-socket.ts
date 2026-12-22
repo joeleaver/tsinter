@@ -58,7 +58,7 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
         const unknown = lit !== "" && knownBufEncoding(lit) === undefined;
         const rejected = (code: string, message: string): IrExpr =>
           rejectedCall(L, what, args[1]!, lit, [access.expression, args[0]!],
-            nodeThrowExpr(1, code, message, VOID, loc), loc);
+            nodeThrowExpr(1, code, message, VOID, loc), loc, [], lit === "buffer" ? args[0] : undefined);
         if (lit === "buffer" && chunkT.kind === "string" && isJsSourceFile(call.getSourceFile())) {
           return rejected("ERR_INVALID_ARG_TYPE", "Second argument must be a buffer");
         }

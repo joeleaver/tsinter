@@ -15482,17 +15482,23 @@ really differs from the literal and the tier cannot give Node's answer:
    while the program holds that text and stops otherwise. The checks come
    after every argument, or every option of the constructor, was
    evaluated, `defaultEncoding`'s before `encoding`'s. Options followed
-   through a `const` are read off it at the type it holds them, each
-   converted as Node reads it, and never evaluated again (GH #840):
-   encodings, numbers, booleans and callback values. A constant one is
-   too where the program writes that name on some object, which may be an
-   alias. Where the binding
-   cannot be read at the construction (a JavaScript module `const` whose
-   object has a shorthand method, used in a function declaration or a
-   class), an option its literal does not settle stops by name. A call Node always
-   rejects (an unknown encoding at push or `socket.write`, toWeb's `type`)
-   leaves out an operand this tier has no lowering for and throws Node's
-   error.
+   through a `const` were evaluated by its literal, once: an option whose
+   expression could answer otherwise later (a call, a property, a variable
+   the program reassigns) is kept there in a hidden slot beside the
+   binding (`stream/option-capture.ts`), which every construction reads,
+   converted as Node reads it (GH #840): encodings, numbers, booleans and
+   callback values. The object itself is not read, and is built as
+   without the stream. Still evaluated again at each construction, never
+   stopped for it: an option of an object other code may hold (an alias,
+   an argument, an export) where the program writes that name on some
+   object, or a name its text does not give, and a literal in a loop's
+   head, in a `switch` clause or, for a nested function's construction, in
+   a generator or later in the same loop of an async function. A write through such an alias is not seen, but for an
+   unproven `encoding`, which is read off the binding or stops by name.
+   A call Node always rejects (an unknown encoding at push or
+   `socket.write`, toWeb's `type`) leaves out an operand this tier has no
+   lowering for and throws Node's error; toWeb's stream, and the chunk
+   beside `'buffer'`, stop by name instead.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15546,8 +15552,9 @@ proven names compiling to the literal's bytes),
 push, unshift, write, end, setDefaultEncoding, `defaultEncoding` and
 `socket.write`, and toWeb's `type`: each stop with its evaluation order,
 the values that run, constructor options evaluated once in source order
-and read off the `const` that holds them at every type, rejected calls
-beside an operand with no lowering,
+and kept where a `const`'s literal evaluated them, at every type and from
+functions, classes and closures, rejected calls beside an operand with no
+lowering or of type void,
 operands a later one reassigns, proven encodings without a check),
 `packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
 other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for

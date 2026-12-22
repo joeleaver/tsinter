@@ -74,7 +74,7 @@ export function lowerStreamStaticCall(L: Lowerer, call: ts.CallExpression,
         loc,
       );
       const after = props.slice(i + 1).flatMap((q) => (ts.isPropertyAssignment(q) ? [q.initializer] : []));
-      return rejectedCall(L, "the Readable.toWeb option 'type'", p.initializer, t.value, operands, thrown, loc, after);
+      return rejectedCall(L, "the Readable.toWeb option 'type'", p.initializer, t.value, operands, thrown, loc, after, call.arguments[0]);
     }
   }
   if (member !== "from") {

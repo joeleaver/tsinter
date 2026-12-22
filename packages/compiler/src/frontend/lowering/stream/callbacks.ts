@@ -24,7 +24,7 @@ import {
   typeEquals,
   typeKey,
 } from "../../../ir/nodes.js";
-import { heldArm } from "./held-options.js";
+import { keptOption } from "./option-capture.js";
 import { BYTES } from "./shared.js";
 
 /* ── option callbacks (the leading-`this` closures) ─────────────────── */
@@ -172,16 +172,15 @@ export function errorOrNull(L: Lowerer): IrType {
  * DIVERGENCE (SEMANTICS.md): Node binds `this` to the stream when it
  * calls option callbacks; a value adapted through the dyn boundary is
  * called with `this` undefined (the dyn call ABI carries no receiver) —
- * reference the stream through a lexical binding instead. `held`: the value
- * the program holds where evaluating `node` here would be a second time (an
- * options literal followed through a `const`). */
+ * reference the stream through a lexical binding instead. A value a
+ * `const`'s options literal holds is the one kept where the literal
+ * evaluated it (option-capture.ts). */
 export function lowerStreamCallbackValue(
   L: Lowerer,
   ctorName: string,
   which: string,
   node: ts.Expression,
   fullLen: number,
-  held: (again: IrExpr) => IrExpr = (again) => again,
 ): IrExpr {
   const loc = locOf(node);
   const getRecord = (id: string) => L.shapes.get(id);
@@ -193,25 +192,20 @@ export function lowerStreamCallbackValue(
   } catch {
     t = null;
   }
-  const lowered = (): IrExpr => {
-    const again = L.lowerExpr(node);
-    const e = held(again);
-    // An optional member holds the function the literal gave it.
-    return e.type.kind === "union" ? heldArm(L, e, again.type) ?? L.coerceInto(node, e, again.type) : e;
-  };
+  const adapterT = funcOf(Array.from({ length: fullLen }, () => DYN), VOID);
+  const kept = keptOption(L, node);
+  if (kept !== null) return { kind: "dynCheck", value: kept, type: adapterT, loc };
   let cbDyn: IrExpr;
   if (t?.kind === "dyn" || (L.sharedDynamic && t?.kind === "jsval")) {
-    const v = asDynOperand(lowered());
+    const v = asDynOperand(L.lowerExpr(node));
     cbDyn = v.type.kind === "dyn" ? v : { kind: "dynFrom", value: v, type: DYN, loc };
   } else if (t?.kind === "func") {
-    const cb0 = lowered();
+    const cb0 = L.lowerExpr(node);
     // One world (U1b): a function the checker types but the lowering
     // already holds as a dynamic value (a JS wrapper's boxed closure).
     const cb = L.sharedDynamic ? asDynOperand(cb0) : cb0;
     if (cb.type.kind === "dyn") {
-      cbDyn = cb;
-      const adapterT0 = funcOf(Array.from({ length: fullLen }, () => DYN), VOID);
-      return { kind: "dynCheck", value: cbDyn, type: adapterT0, loc };
+      return { kind: "dynCheck", value: cb, type: adapterT, loc };
     }
     if (cb.type.kind !== "func" || !canBoxFuncIntoDyn(cb.type, getRecord, getUnion)) {
       L.noLowering(
@@ -228,7 +222,6 @@ export function lowerStreamCallbackValue(
       "the callback slot takes an inline function (fully static) or a function value that crosses the checked-dynamic boundary",
     );
   }
-  const adapterT = funcOf(Array.from({ length: fullLen }, () => DYN), VOID);
   return { kind: "dynCheck", value: cbDyn, type: adapterT, loc };
 }
 
