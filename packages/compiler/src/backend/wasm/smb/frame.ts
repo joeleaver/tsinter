@@ -45,7 +45,7 @@ export const smbFramePart = {
   /** Adds %pending.kind/%pending.value/%pending.exc to the frame on
    * first use, a no-op after (mirrors awaitSlot's lazy append, but ONE
    * set for the whole function rather than one per site — see
-   * PENDING_KIND_FIELD's own doc comment for why one set is enough).
+   * PENDING_KIND_FIELD's own doc comment for when one set is enough).
    * %pending.value's type is `this.fn.returnType` — ALREADY the lane's
    * completion-value type, not the wrapper's own declared signature:
    * `this.promiseType` above is built by WRAPPING `fn.returnType`
