@@ -4,9 +4,7 @@
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
-import { voidModeOn } from "./thenables/void-kept.js";
-import { CALL_OPERAND } from "./thenables/void-results.js";
-import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isKeptOpaque, isSpread, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isSpread, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
@@ -54,11 +52,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     const repoint = viewArg && lid !== null && lid.endsWith("%spec.t") && outer !== null && outer["kind"] === "assign" &&
       outer["localId"] === lid.slice(0, -"%spec.t".length);
     const specView = repoint || /^%view\./.test(cx.curFn);
-    // What a `() => void` function returned, kept without a dynamic form:
-    // nothing reads or writes through that view, but its identity is
-    // compared as that of any dynamic value (noteOpaqueIdentity).
-    if (parent !== null && isKeptOpaque(parent)) cx.keptOpaque.add(tkey(t));
-    else escape(cx, t, mode === "w", viewArg, specView);
+    escape(cx, t, mode === "w", viewArg, specView);
   }
   if (k === "varRef" && parent) {
     // A pass-through check answers its argument: the use is its own
@@ -136,10 +130,6 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       break;
     case "incDec":
       noteAssign(cx, r, r["localId"] as string, r as unknown as IrExpr);
-      break;
-    case "promiseVoidWiden":
-      // What a kept promise is adopted as: nothing reads its value there.
-      if (voidModeOn(cx.L)) kids = ["value"];
       break;
     case "closure":
       for (const c of (r["captures"] as string[] | undefined) ?? []) binding(cx, bkey(cx, cx.curFn, c)).captured = true;
@@ -495,7 +485,6 @@ function noteDynNode(cx: WidthCx, r: Record<string, unknown>, parent: Record<str
         }
       } else if (op === "setProp" || op === "setIdx" || op === "callMethod" || op === "optCallMethod" || op === "defineGetter") noteDynWrite(cx, null);
       else if (JS_WRITING_OPS.has(op) && (args.slice(1).some((a) => passesJs(cx, a)) || r["recvThis"] === true)) noteDynWrite(cx, null);
-      if ((op === "callMethod" || op === "optCallMethod") && !/^(push|unshift)$/.test(String(r["name"])) && args.slice(1).some((a) => passesJs(cx, a))) cx.dynSearch = true;
       if (op === "eq" || op === "neq") {
         cx.dynIdentity = true;
         cx.dynIdentityOps.push(null);
@@ -555,11 +544,6 @@ export function passesDyn(cx: WidthCx, a: IrExpr): boolean {
 function destOf(cx: WidthCx, parent: Record<string, unknown> | null, pkey: string, call: Record<string, unknown>): Site["dest"] {
   if (!parent) return null;
   const pk = parent["kind"];
-  // (An operand of a call that void-results.ts evaluates ahead of the call
-  // is handed to it like one written in place: its name holds nothing. As
-  // with every rule here for kept results, only void mode asks: any other
-  // program is judged as it was.)
-  if (voidModeOn(cx.L) && pk === "varDecl" && CALL_OPERAND.test(parent["localId"] as string)) return null;
   if ((pk === "varDecl" && pkey === "init") || (pk === "assign" && pkey === "value")) {
     return { key: bkey(cx, cx.curFn, parent["localId"] as string), param: false };
   }

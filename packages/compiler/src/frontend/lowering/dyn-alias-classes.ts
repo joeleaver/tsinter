@@ -341,7 +341,6 @@ export function dynAliasClasses(cx: WidthCx): DynAliasClasses {
           if (gc) union(bkey(cx, fn, c), bkey(cx, g!.name, gc.localId));
           else union(bkey(cx, fn, c), UNKNOWN);
         });
-        if (r["heldIn"] !== undefined) walk(r["heldIn"] as IrExpr, fn, null);
         return;
       }
       case "recordLit": {

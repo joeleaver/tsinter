@@ -8,7 +8,6 @@ import { asDynOperand } from "./unary.js";
 import { undefElse, undefinedAsText } from "./undef-values.js";
 import { unionArmsToString } from "./union-to-string.js";
 import { fenceUnknownU8Text } from "../u8-view-text.js";
-import { readVoid } from "../thenables/void-narrow.js";
 
 export function templateRawTextOf(
   node: ts.NoSubstitutionTemplateLiteral | ts.TemplateHead | ts.TemplateMiddle | ts.TemplateTail,
@@ -47,7 +46,6 @@ export function ensureConcatString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr
  * operand's symbol is its descriptive text ("Symbol(desc)"), where every
  * other ToString of a symbol is a TypeError (GH #600). */
 export function ensureStringCall(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
-  if (e.type.kind === "voidResult") return ensureStringCall(L, readVoid(L, e), node);
   const d = e.type.kind === "jsval" && L.sharedDynamic ? asDynOperand(e) : e;
   fenceDynamicU8Text(L, e, node, "String()");
   if (d.type.kind === "dyn") {
@@ -57,8 +55,6 @@ export function ensureStringCall(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
 }
 
 export function ensureString(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
-    // A `() => void` call's value (thenables/void-narrow.ts).
-    if (e.type.kind === "voidResult") return ensureString(L, readVoid(L, e), node);
     fenceDynamicU8Text(L, e, node, "ToString");
     const k = e.type.kind;
     // GH #101 (SEMANTICS.md S119): a record, array or class-instance slot

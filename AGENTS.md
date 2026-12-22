@@ -7,12 +7,17 @@ Guidance for agents (and humans) working on this repository. These conventions a
 ```bash
 pnpm install && pnpm -r build                    # build the workspace
 pnpm lint && pnpm typecheck                      # eslint, tsc --noEmit (needs the build)
-SCRIPTC_TEST_WORKERS=4 pnpm test                 # plain lane
-SCRIPTC_TEST_WORKERS=4 SCRIPTC_SAN=1 pnpm test  # sanitized lane
+pnpm vitest run <file>                           # one test file (the path before any flag)
 ```
 
-Use focused local tests while iterating. What has to pass before a change
-merges, and where the full suite runs, is set by the CI tiers in
+**On Joe's machine (beastie), no tests run at all**, not even one file, and no
+compiled test programs: run them on a test host with
+`/home/joe/dev/tsinter-tools/heavy.sh <worktree> -- <command>`. Only editing,
+git, and one build, typecheck or lint at a time stay there. If no host is free,
+the run waits. `tests/harness/local-guard.mjs` refuses vitest there.
+
+While iterating, run only the test files for what you changed. What has to pass
+before a change merges, and where the full suite runs, is set by the CI tiers in
 [How work lands](#how-work-lands). (`pnpm test:sandbox` is upstream's Vercel
 Sandbox gate; its credentials are not available on this fork.)
 
@@ -269,8 +274,9 @@ run by the master session on nico until a scheduled workflow does it. Details:
 
 ### nico and `gate.sh`
 
-Heavy local runs still go to nico-top through `tsinter-tools/nico.sh`, never
-to the laptop. The tiers above are the merge gate now, not `gate.sh`, and the
+Test runs outside CI go through `tsinter-tools/heavy.sh`, which picks
+joe-laptop (02:00–17:00) or nico-top; `gate.sh`, real apps and the survey run
+only on nico-top. The tiers above are the merge gate now, not `gate.sh`, and the
 two line up:
 
 | `gate.sh` stage | CI tier |
