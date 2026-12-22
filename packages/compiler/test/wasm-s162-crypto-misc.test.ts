@@ -74,6 +74,39 @@ const n: number = ks.length; names({ [n]: () => 1, [n / 2]: () => 2 }); const u 
   { id: "fn-name-js", src: `import { f } from "./h.js"; f("b");`, files: { "h.js": `export function f(k) { const o = { [k]: () => 1, [k + "2"]: function () {}, c: () => 2 }; console.log(o); const p = { ...o, [k]: async () => {} }; console.log(p); }\n` } },
 ];
 
+/** A function under a cast is still written directly at its key, so Node
+ * names it by the key held: one row per cast, under a stale literal key
+ * and under a `string` key. */
+const CASTS: Record<string, string> = {
+  "as-unknown": "(() => 1) as unknown",
+  "as-any": "(() => 1) as any",
+  "angle-any": "<any>(() => 1)",
+  "as-Function": "(() => 1) as Function",
+  "as-unknown-as-Function": "(() => 1) as unknown as Function",
+  "function-as-unknown": "(function () {}) as unknown",
+  "async-as-any": "((async () => 1) as any)",
+};
+for (const [id, fn] of Object.entries(CASTS)) {
+  RIGHT.push(
+    { id: `fn-name-cast ${id}`, src: `${AS} ${NAMES} let k: 'a' = 'a'; k = as<'a'>('b'); names({ [k]: ${fn}, c: ${fn} });` },
+    { id: `fn-name-cast ${id}, string key`, src: `${NAMES} const f = (s: string): void => names({ [s]: ${fn}, [s + '2']: ${fn} }); f('p');` },
+  );
+}
+RIGHT.push(
+  { id: "fn-name-cast const key", src: `${AS} const k = as<'a'>('b'); const o: Record<string, unknown> = { [k]: (() => 1) as unknown }; console.log((o['b'] as Function).name);` },
+  { id: "fn-name-cast console.log", src: `${AS} const k = as<'a'>('b'); const o: Record<string, unknown> = { [k]: (() => 1) as unknown, c: 1 }; console.log(o);` },
+  { id: "fn-name-cast spread", src: `${AS} let k: 'a' = 'a'; k = as<'a'>('b'); const m: Record<string, unknown> = { z: 1 }; const o: Record<string, unknown> = { ...m, [k]: (() => 1) as unknown }; console.log(o);` },
+  // a function not written there keeps the name it has, cast or not
+  { id: "fn-name, not the key's: a variable's function", src: `${AS} ${NAMES} let k: 'a' = 'a'; k = as<'a'>('b'); const vf = () => 1; function decl() {} names({ [k]: vf as unknown, [k + '2']: vf, [k + '3']: decl as any, [k + '4']: <any>decl });` },
+  { id: "fn-name, not the key's: a call's result", src: `${AS} ${NAMES} let k: 'a' = 'a'; k = as<'a'>('b'); const mk = () => () => 1; names({ [k]: mk() as unknown, [k + '2']: mk(), [k + '3']: (k.length > 0 ? () => 1 : () => 2) as unknown });` },
+  { id: "fn-name, not the key's: a named function", src: `${AS} ${NAMES} let k: 'a' = 'a'; k = as<'a'>('b'); names({ [k]: (function own() {}) as unknown, [k + '2']: <any>(function own2() {}), [k + '3']: (async function own3() {}) as unknown as Function });` },
+  // a field's key that is compared with its literal first names by it
+  { id: "fn-name checked key", src: `${AS} let k: 'a' = 'a'; k = as<'a'>('a'); interface R { a: unknown } const show = (r: R): void => { console.log(JSON.stringify((r.a as Function).name), r); };
+show({ [k]: () => 1 }); show({ [k]: (() => 1) as unknown }); show({ [k]() { return 1; } }); show({ [k]: function own() {} });` },
+  // a proven key names as before
+  { id: "fn-name proven key", src: `enum E { A = 'ea' } const K = 'kk'; const T = { X: 'tx' } as const; const o: Record<string, unknown> = { [E.A]: () => 1, [K]: (() => 1) as unknown, [T.X]: () => 1, [\`\${K}-1\`]: () => 1, ['q']: <any>(() => 1) }; console.log(o);` },
+);
+
 const ARG = "(the argument's type names one value, but the program holds another — SEMANTICS.md S162)";
 const KEY = "(the key's type names one value, but the program holds another — SEMANTICS.md S162)";
 const stop = (text: string, line: number): RegExp => new RegExp(

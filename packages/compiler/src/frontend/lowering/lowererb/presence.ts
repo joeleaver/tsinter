@@ -18,6 +18,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isNodeEsmFile } from "../../program.js";
 import { droppableStatic } from "../exprs/operands.js";
+import { provenKey } from "../exprs/literal-key.js";
 import { foldedStringKeyOf } from "../exprs/object-literal-keys.js";
 import { syntacticFnName } from "../fn-names.js";
 import type { Lowerer } from "../lowerer.js";
@@ -220,7 +221,14 @@ export const lwPresencePart = {
           // alone fixes it (its own name, else SetFunctionName's at a
           // variable binding or a literal key) — a closure boxed where it
           // is created is that definition's fresh function.
-          const nm = syntacticFnName(n, (e) => foldedStringKeyOf(this, e));
+          // A computed key counts only where the text proves its value: its
+          // literal type may name another (S162). One that is not proven
+          // names its function where the member is built (fn-names.ts
+          // namedByKey, namedByCheckedKey).
+          const nm = syntacticFnName(n, (e) => {
+            const key = foldedStringKeyOf(this, e);
+            return key !== null && provenKey(this, e, key) ? key : null;
+          });
           if (nm !== null) for (const key of keys) defNames.set(`${file}:${key}`, nm);
         }
         return undefined;

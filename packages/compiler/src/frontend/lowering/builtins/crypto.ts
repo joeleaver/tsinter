@@ -48,6 +48,11 @@ import { BOOL, BYTES_U8, F64, IrExpr, IrStmt, STRING, SrcLoc, arrayOf } from "..
     return { kind: "libCall", fn: "crypto.randomBytesToString", args: [size, enc], type: STRING, loc };
   }
 
+/** The names the runtime hashes right, lower-case (Node folds case): it
+ * takes a four-letter name for SHA-1 and any other for SHA-256, so the
+ * longer spellings of SHA-1 are not here. */
+const HASH_ALGORITHMS = ["sha256", "sha1", "sha-256", "sha2-256", "rsa-sha256"];
+
 /** The composed hash chain — `createHash("sha256").update(data).digest("hex")`
    * — fused into ONE libCall: the Hash handle never materializes (no Hash
    * type exists in the value model), exactly the randomBytesToString
@@ -58,11 +63,6 @@ import { BOOL, BYTES_U8, F64, IrExpr, IrStmt, STRING, SrcLoc, arrayOf } from "..
    * one string- or Buffer-typed update, hex digests. Null when the callee
    * isn't this chain at all (other Hash-typed code lands on the ordinary
    * Hash.<member> fences). */
-  /** The names the runtime hashes right, lower-case (Node folds case): it
-   * takes a four-letter name for SHA-1 and any other for SHA-256, so the
-   * longer spellings of SHA-1 are not here. */
-  const HASH_ALGORITHMS = ["sha256", "sha1", "sha-256", "sha2-256", "rsa-sha256"];
-
   function lowerHashDigestChain(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
     const updateCall = access.expression;
@@ -94,6 +94,11 @@ import { BOOL, BYTES_U8, F64, IrExpr, IrStmt, STRING, SrcLoc, arrayOf } from "..
           "(sha1 exists for the RFC 6455 Sec-WebSocket-Accept hash)",
       );
     }
+    // (Whoever adds `update(data, inputEncoding)`: Node reads the bytes at
+    // the update call, after BOTH its arguments evaluated, so the encoding's
+    // evaluation may still write to them. Do not copy the bytes before it;
+    // guardedHashDigest's copy is for DIGEST's encoding, which evaluates
+    // after update has run.)
     if (updateCall.arguments.length !== 1) {
       L.noLowering(
         `Hash.update with ${updateCall.arguments.length} arguments`,

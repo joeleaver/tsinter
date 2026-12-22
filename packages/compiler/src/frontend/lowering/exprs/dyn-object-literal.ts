@@ -248,9 +248,9 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
         // where that is certain (esDefinedFuncNameOf). A binding's mere
         // spelling (a const holding a call's result, a conditional or an
         // alias) names nothing here. (A computed key's
-        // function is named, where its key folds, by its definition at the
-        // end of lowering: stampCloneFunctionSources; by a run-time key,
-        // below: namedByKey.)
+        // function is named, where its key is proven, by its definition at
+        // the end of lowering: stampCloneFunctionSources; by a run-time
+        // key, below: namedByKey.)
         const dv = v as { fnName?: string };
         if (dv.fnName === undefined) {
           const nm = esDefinedFuncNameOf(L, valueExpr);
@@ -351,7 +351,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
           }
         }
       }
-      if (runTimeKey && ts.isPropertyAssignment(prop)) ({ key, value: v } = namedByKey(L, prop, key, v));
+      if (runTimeKey) ({ key, value: v } = namedByKey(L, prop, key, v));
       if (tail !== null) {
         tail.push({ kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [objRef(), key, v], type: VOID, loc: locOf(prop) }, loc: locOf(prop) });
         continue;
