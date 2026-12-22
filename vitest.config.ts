@@ -48,9 +48,14 @@ export default defineConfig({
     hookTimeout: 300_000,
     env: { SCRIPTC_CACHE_DIR: cacheDir },
     ...(workers !== undefined && workers !== "" ? { maxWorkers: Number(workers) } : {}),
-    // suite-lock first: a queued full suite must not build OpenSSL while it
-    // waits; then the vendored OpenSSL, built once before any test starts
-    // (openssl-prebuild.ts)
-    globalSetup: ["./tests/harness/suite-lock.mjs", "./tests/harness/openssl-prebuild.ts"],
+    // local-guard first: a machine marked as not for tests refuses at once
+    // (local-guard.mjs). Then suite-lock: a queued full suite must not build
+    // OpenSSL while it waits; then the vendored OpenSSL, built once before any
+    // test starts (openssl-prebuild.ts)
+    globalSetup: [
+      "./tests/harness/local-guard.mjs",
+      "./tests/harness/suite-lock.mjs",
+      "./tests/harness/openssl-prebuild.ts",
+    ],
   },
 });
