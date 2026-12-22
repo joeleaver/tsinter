@@ -59,14 +59,13 @@ function lowerRegexLastIndexUpdate(L: Lowerer, target: ts.Expression, op: "=" | 
   const left = unparen(target);
   if (!ts.isPropertyAccessExpression(left) || left.name.text !== "lastIndex" || left.questionDotToken) return null;
   if (L.mapTypeOf(L.typeOf(left.expression))?.kind !== "regex") return null;
-  const set = (receiver: IrExpr, value: IrExpr): IrStmt => ({
-    kind: "exprStmt",
-    expr: { kind: "regexIntrinsic", method: "setLastIndex", receiver, args: [value], type: VOID, loc },
-    loc,
-  });
+  const set = (receiver: IrExpr, value: IrExpr, tested = false): IrStmt => {
+    const expr: IrExpr = { kind: "regexIntrinsic", method: "setLastIndex", receiver, args: [value], type: VOID, loc };
+    return { kind: "exprStmt", expr: tested ? lateWrite(expr, receiver, "lastIndex") : expr, loc };
+  };
   if (op === "=") {
     const receiver = L.lowerExpr(left.expression);
-    return set(receiver, L.lowerExprExpecting(rhsNode!, F64));
+    return set(receiver, L.lowerExprExpecting(rhsNode!, F64), true);
   }
   // The receiver evaluates once: a hidden local holds it.
   const reLocal = L.declareHiddenLocal("%re", REGEX);

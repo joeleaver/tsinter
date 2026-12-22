@@ -1,0 +1,139 @@
+/* Uses of a value whose slot may hold undefined, for the types no other
+ * guard covers (SEMANTICS.md S119 (a)): Map, Set, RegExp, typed arrays and
+ * Buffer, ArrayBuffer, URL, symbol, bigint, generators, class values and
+ * the library handles. Each use is marked with Node's TypeError (ir/
+ * empty-use.ts), which the emitter throws where the slot is empty.
+ *
+ * The receiver, iterable or right operand of a use is found from the
+ * source around the expression, in lowerExpr itself, so that no member's
+ * own lowering has to remember the test. Uses whose test waits for other
+ * operands (an index, an assigned value, constructor arguments) are marked
+ * by their own lowering, through the functions below. */
+import * as ts from "../../ts7/adapter.js";
+import { emptyUse, withEmptyUse } from "../../../ir/empty-use.js";
+import { type IrExpr, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { v8ArraySpreadMessage, v8Callee, v8ForOfMessage, v8Source } from "../calls/call-printer.js";
+import type { Lowerer } from "../lowerer.js";
+import { undefFenceGuard } from "./undef-guards.js";
+import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
+import { bindOnce } from "./operands.js";
+
+/** Types another guard covers, and those with no slot undefined. */
+const OTHERWISE: ReadonlySet<IrType["kind"]> = new Set<IrType["kind"]>([
+  "string", "array", "record", "object", "func", "union", "f64", "bool", "procStream",
+  "dyn", "jsval", "caught", "void", "undefinedT", "nullT",
+]);
+
+/** Whether an undefined of type `t` is this file's to answer for. */
+export function markedWhenEmpty(t: IrType): boolean {
+  return !OTHERWISE.has(t.kind);
+}
+
+const NOT_ITERABLE = "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
+
+/** `node`'s lowering `e`, marked with the TypeError its use throws where
+ * the slot is empty. */
+export function markEmptyUse(L: Lowerer, node: ts.Expression, e: IrExpr): IrExpr {
+  if (!markedWhenEmpty(e.type) || emptyUse(e).undefThrow !== undefined || !mayHoldSlotUndef(e)) return e;
+  const message = useMessage(node);
+  if (message === undefined) return e;
+  if (message === null) {
+    return undefFenceGuard(L, e, "iterating a value holding undefined (Node throws a catchable TypeError: <the source> is not iterable — SEMANTICS.md S119 (a)) [SC1090 at an iteration]", e.loc);
+  }
+  return throwIfEmpty(e, message);
+}
+
+/** `e`, throwing the TypeError `message` where its slot is empty. */
+export function throwIfEmpty(e: IrExpr, message: string): IrExpr {
+  if (!markedWhenEmpty(e.type) || !mayHoldSlotUndef(e)) return e;
+  return withEmptyUse(e, { undefThrow: message });
+}
+
+/** `e`, or `onUndef` where its slot is empty (undefElse, for these types:
+ * the test goes where no undefined can reach it). */
+export function answerIfEmpty(L: Lowerer, e: IrExpr, loc: SrcLoc, onUndef: (t: IrType) => IrExpr, f: (read: IrExpr) => IrExpr): IrExpr {
+  if (!markedWhenEmpty(e.type) || !mayHoldSlotUndef(e)) return f(e);
+  return bindOnce(L, e, loc, (read) => {
+    const body = f(read);
+    return withEmptyUse<IrExpr>({ kind: "ternary", cond: isUndefExpr(read, false, loc), then: onUndef(body.type), else_: body, type: body.type, loc }, { undefAnswer: true });
+  });
+}
+
+/** The parenthesis, assertion or `!` around `node`, if it is one. */
+function erasedParent(node: ts.Node): ts.Expression | null {
+  const p = node.parent;
+  return ts.isParenthesizedExpression(p) || ts.isNonNullExpression(p) || ts.isAsExpression(p) || ts.isSatisfiesExpression(p) || ts.isTypeAssertionExpression(p) ? p : null;
+}
+
+/** The TypeError Node throws where `node` is undefined, by how it is used;
+ * undefined where this use throws nothing or marks itself, null where V8's
+ * text is not printed. */
+function useMessage(node: ts.Expression): string | null | undefined {
+  let child: ts.Expression = node;
+  for (let up = erasedParent(child); up !== null; up = erasedParent(child)) child = up;
+  const p = child.parent;
+  if (ts.isPropertyAccessExpression(p) && p.expression === child) {
+    return p.questionDotToken || assignedPlain(p) ? undefined : `Cannot read properties of undefined (reading '${p.name.text}')`;
+  }
+  if (ts.isForOfStatement(p) && p.expression === child) {
+    return p.awaitModifier ? undefined : v8ForOfMessage(child) || (v8ForOfMessage(child) === null ? null : NOT_ITERABLE);
+  }
+  if (ts.isSpreadElement(p)) return spreadMessage(p, child);
+  if (ts.isVariableDeclaration(p) && p.initializer === child && ts.isArrayBindingPattern(p.name)) {
+    // V8 names a plain name and a plain call here, and nothing else.
+    const src = p.initializer;
+    if (ts.isIdentifier(src)) return `${src.text} is not iterable`;
+    if (ts.isCallExpression(src) && ts.isIdentifier(src.expression)) return `${src.expression.text} is not a function or its return value is not iterable`;
+    return NOT_ITERABLE;
+  }
+  if (ts.isBinaryExpression(p)) {
+    if (p.right !== child) return undefined;
+    if (p.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) return "Right-hand side of 'instanceof' is not an object";
+    if (p.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isArrayLiteralExpression(p.left)) return NOT_ITERABLE;
+  }
+  return undefined;
+}
+
+function spreadMessage(p: ts.SpreadElement, child: ts.Expression): string | null | undefined {
+  const list = p.parent;
+  if (ts.isArrayLiteralExpression(list)) return v8ArraySpreadMessage(child);
+  if (!ts.isCallExpression(list) && !ts.isNewExpression(list)) return undefined;
+  // V8 collects the arguments into an array first where one follows the
+  // spread, and then names no source.
+  if (list.arguments?.at(-1) !== p) return NOT_ITERABLE;
+  const src = v8Source(child);
+  return src === null ? null : `${src} is not iterable (cannot read property undefined)`;
+}
+
+/** Whether `access` is what a plain `=` writes: Node evaluates the value
+ * before it finds the receiver missing (lateWrite). */
+function assignedPlain(access: ts.Expression): boolean {
+  let e = access;
+  for (let up = erasedParent(e); up !== null; up = erasedParent(e)) e = up;
+  const p = e.parent;
+  return ts.isBinaryExpression(p) && p.left === e && p.operatorToken.kind === ts.SyntaxKind.EqualsToken;
+}
+
+/** An element read or write `node` of `recv` at `index`: its receiver
+ * tested once the index, and a written value, have run. */
+export function lateIndexUse<T extends object>(node: T, recv: IrExpr, index: IrExpr, what: "reading" | "setting"): T {
+  if (!mayHoldSlotUndef(recv)) return node;
+  const of = what === "reading" ? "read" : "set";
+  return withEmptyUse(node, {
+    undefLate: index.kind === "numLit" ? `Cannot ${of} properties of undefined (${what} '${index.value}')` : null,
+  });
+}
+
+/** A write `node` of `recv`'s property `name`, tested the same way. */
+export function lateWrite<T extends object>(node: T, recv: IrExpr, name: string): T {
+  return mayHoldSlotUndef(recv) ? withEmptyUse(node, { undefLate: `Cannot set properties of undefined (setting '${name}')` }) : node;
+}
+
+/** The construction `node` through the class value `callee` of source
+ * `src`, tested once the arguments have run. */
+export function lateConstruct<T extends object>(L: Lowerer, node: T, callee: IrExpr, src: ts.Expression): T {
+  if (!mayHoldSlotUndef(callee)) return node;
+  const name = v8Callee(src);
+  if (name === null) L.unsupported("SC1090", src, "a constructor V8's TypeError names in a form this tier does not print (SEMANTICS.md S018)");
+  return withEmptyUse(node, { undefLate: `${name} is not a constructor` });
+}

@@ -228,7 +228,7 @@ export function forInArrayKey(L: Lowerer, node: ts.Expression): boolean {
       if (index.type.kind !== "f64") {
         L.unsupported("SC1090", expr.argumentExpression, "indexing with non-number keys");
       }
-      return { kind: "bytesIntrinsic", method: "get", receiver: recv, args: [index], type: F64, loc: locOf(expr) };
+      return lateIndexUse<IrExpr>({ kind: "bytesIntrinsic", method: "get", receiver: recv, args: [index], type: F64, loc: locOf(expr) }, recv, index, "reading");
     }
     // Tuple element read `t[0]`: a positional-field read of the tuple's
     // record shape — LITERAL indices only (the checker's per-index types

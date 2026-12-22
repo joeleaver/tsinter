@@ -198,13 +198,8 @@ export function lowerClassValueNew(L: Lowerer, expr: ts.NewExpression, loc: SrcL
     };
     below(info);
     const args = L.completeArgs(expr.arguments ?? [], info.ctorParams, loc, expr);
-    return {
-      kind: "newValue",
-      callee,
-      args,
-      type: { kind: "object", className: info.def.name },
-      loc,
-    };
+    const made: IrExpr = { kind: "newValue", callee, args, type: { kind: "object", className: info.def.name }, loc };
+    return lateConstruct(L, made, callee, expr.expression);
   }
   if (calleeT?.kind === "union") {
     const def = L.unions.get(calleeT.unionId);

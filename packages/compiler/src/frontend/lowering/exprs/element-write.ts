@@ -166,7 +166,7 @@ export interface ElementWriteSite {
         L.unsupported("SC1090", target.argumentExpression, "indexing with non-number keys");
       }
       const value = L.lowerExprExpecting(expr.right, F64);
-      return { kind: "bytesSet", arr: recv, index, value, loc: locOf(expr.at) };
+      return lateIndexUse<IrStmt>({ kind: "bytesSet", arr: recv, index, value, loc: locOf(expr.at) }, recv, index, "setting");
     }
     // Tuple element write `t[0] = v`: a positional-field write (recordSet)
     // — literal indices only, like the read.

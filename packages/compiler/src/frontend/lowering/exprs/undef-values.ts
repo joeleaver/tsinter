@@ -16,6 +16,8 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
   if (definedReads.has(e)) return false;
   const k = e.type.kind;
   if (isUnitType(e.type) || k === "void" || k === "dyn" || k === "jsval" || k === "caught") return false;
+  // (A bigint operator answers a bigint, or throws.)
+  if (e.kind === "libCall" && e.fn.startsWith("big.")) return false;
   switch (e.kind) {
     case "numLit":
     case "strLit":
@@ -35,6 +37,8 @@ export function mayHoldSlotUndef(e: IrExpr): boolean {
     case "new":
     case "regexLit":
     case "classRef":
+    case "mapNew":
+    case "setNew":
       return false;
     default:
       return true;
