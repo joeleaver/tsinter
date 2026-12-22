@@ -5,33 +5,30 @@
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import { emitIsMissing } from "./optional-args.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const bytesBufferCompareCopyPart = {
-  /** %w.bytes.compareBuf — (src, target, i32 nargs, f64 ts, f64 te, f64
-   * ss, f64 se) → f64 (-1/0/1); scr_bytes_compare, THROWS via
-   * validateOffHelper. `nargs` counts the PRESENT index args (0-4),
-   * skipping validation for omitted ones exactly like fillCoreHelper's
-   * own convention — an omitted arg's default (0 or a length) is always
-   * trivially valid, so skipping vs validating-the-default is
-   * observationally identical; `nargs` exists to pick the right skip,
-   * not because the defaults could ever fail. Push order for validateOff
-   * calls below: (name, value, max) as always. Byte-compare is the same
+  /** %w.bytes.compareBuf — (src, target, f64 ts, f64 te, f64 ss, f64 se)
+   * → f64 (-1/0/1); scr_bytes_compare, THROWS via validateOffHelper. An
+   * index that is undefined is missing (optional-args.ts) and takes its
+   * default, 0 or a length. Push order for validateOff calls below:
+   * (name, value, max) as always. Byte-compare is the same
    * hand-rolled loop shape as indexOfHelper's (no memcmp in WasmGC),
    * returning the sign of the first mismatch directly via `return_()`. */
   compareBufHelper(): number {
     return this.cached("compareBuf", () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType(
-          [this.bytesRef(), this.bytesRef(), I32, F64, F64, F64, F64],
+          [this.bytesRef(), this.bytesRef(), F64, F64, F64, F64],
           [F64],
         ),
         "%w.bytes.compareBuf",
       );
       const c = new Code();
-      const SRC = 0, TARGET = 1, NARGS = 2, TS = 3, TE = 4, SS = 5, SE = 6;
-      const TLEN = 7, SLEN = 8, T0 = 9, S0 = 10, TN = 11, SN = 12, M = 13, I = 14, BUFS = 15, BUFT = 16;
+      const SRC = 0, TARGET = 1, TS = 2, TE = 3, SS = 4, SE = 5;
+      const TLEN = 6, SLEN = 7, T0 = 8, S0 = 9, TN = 10, SN = 11, M = 12, I = 13, BUFS = 14, BUFT = 15;
       c.localGet(TARGET);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(TLEN);
@@ -39,9 +36,7 @@ export const bytesBufferCompareCopyPart = {
       c.structGet(this.bytesType(), BLEN);
       c.localSet(SLEN);
       // ts: default 0, else validateOff("targetStart", ts, MAX_SAFE_INT)
-      c.localGet(NARGS);
-      c.i32Const(1);
-      c.i32LtS();
+      emitIsMissing(c, TS);
       c.ifVoid();
       {
         c.f64Const(0);
@@ -63,9 +58,7 @@ export const bytesBufferCompareCopyPart = {
       }
       c.end();
       // te: default target.len, else validateOff("targetEnd", te, target.len)
-      c.localGet(NARGS);
-      c.i32Const(2);
-      c.i32LtS();
+      emitIsMissing(c, TE);
       c.ifVoid();
       {
         c.localGet(TLEN);
@@ -89,9 +82,7 @@ export const bytesBufferCompareCopyPart = {
       }
       c.end();
       // ss: default 0, else validateOff("sourceStart", ss, MAX_SAFE_INT)
-      c.localGet(NARGS);
-      c.i32Const(3);
-      c.i32LtS();
+      emitIsMissing(c, SS);
       c.ifVoid();
       {
         c.f64Const(0);
@@ -113,9 +104,7 @@ export const bytesBufferCompareCopyPart = {
       }
       c.end();
       // se: default src.len, else validateOff("sourceEnd", se, src.len)
-      c.localGet(NARGS);
-      c.i32Const(4);
-      c.i32LtS();
+      emitIsMissing(c, SE);
       c.ifVoid();
       {
         c.localGet(SLEN);
@@ -333,10 +322,10 @@ export const bytesBufferCompareCopyPart = {
     c.end();
   },
 
-  /** %w.bytes.copy — (src, dst, i32 nargs, f64 ts, f64 ss, f64 se) → f64
-   * (bytes copied); scr_bytes_copy_into, overlap-capable (array.copy is
-   * memmove-safe in WasmGC, the same discipline setFromHelper already
-   * uses — measured: `buf.copy(buf, 1, 0, 3)` on a self-overlapping
+  /** %w.bytes.copy — (src, dst, f64 ts, f64 ss, f64 se) → f64 (bytes
+   * copied); an undefined index is missing (optional-args.ts).
+   * scr_bytes_copy_into, overlap-capable (array.copy is memmove-safe in
+   * WasmGC, the same discipline setFromHelper already uses — measured: `buf.copy(buf, 1, 0, 3)` on a self-overlapping
    * region matches Node exactly). THROWS via validateOffHelper for a
    * genuinely out-of-range (negative, or a too-large sourceStart)
    * argument; a `targetStart` at/past `dst.length`, or an empty/reversed
@@ -347,12 +336,12 @@ export const bytesBufferCompareCopyPart = {
   copyHelper(): number {
     return this.cached("copy", () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), this.bytesRef(), I32, F64, F64, F64], [F64]),
+        this.mb.funcType([this.bytesRef(), this.bytesRef(), F64, F64, F64], [F64]),
         "%w.bytes.copy",
       );
       const c = new Code();
-      const SRC = 0, DST = 1, NARGS = 2, TS = 3, SS = 4, SE = 5;
-      const TMP = 6, SLEN = 7, DLEN = 8, T0 = 9, S0 = 10, E0 = 11, COUNT = 12;
+      const SRC = 0, DST = 1, TS = 2, SS = 3, SE = 4;
+      const TMP = 5, SLEN = 6, DLEN = 7, T0 = 8, S0 = 9, E0 = 10, COUNT = 11;
       c.localGet(SRC);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(SLEN);
@@ -360,9 +349,7 @@ export const bytesBufferCompareCopyPart = {
       c.structGet(this.bytesType(), BLEN);
       c.localSet(DLEN);
       // ts: default 0, else floorOrZero(ts) then validateOff("targetStart", ts, -1)
-      c.localGet(NARGS);
-      c.i32Const(1);
-      c.i32LtS();
+      emitIsMissing(c, TS);
       c.ifVoid();
       {
         c.f64Const(0);
@@ -386,9 +373,7 @@ export const bytesBufferCompareCopyPart = {
       }
       c.end();
       // ss: default 0, else floorOrZero(ss) then validateOff("sourceStart", ss, src.len)
-      c.localGet(NARGS);
-      c.i32Const(2);
-      c.i32LtS();
+      emitIsMissing(c, SS);
       c.ifVoid();
       {
         c.f64Const(0);
@@ -413,9 +398,7 @@ export const bytesBufferCompareCopyPart = {
       }
       c.end();
       // se: default src.len, else floorOrZero(se) then validateOff("sourceEnd", se, -1)
-      c.localGet(NARGS);
-      c.i32Const(3);
-      c.i32LtS();
+      emitIsMissing(c, SE);
       c.ifVoid();
       {
         c.localGet(SLEN);

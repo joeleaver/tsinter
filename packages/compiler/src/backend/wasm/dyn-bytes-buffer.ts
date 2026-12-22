@@ -194,7 +194,6 @@ export function emitBufferFill(f: BytesFrame): void {
 
   /** The checked offsets, both given. */
   const range = (): void => {
-    c.i32Const(2);
     c.localGet(F0);
     c.localGet(F1);
   };

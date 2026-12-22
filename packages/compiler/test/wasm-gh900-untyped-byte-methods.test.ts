@@ -1,6 +1,7 @@
 /* GH #900: the methods of a Uint8Array or Buffer held in a dynamic value,
  * called by name and by a literal key, from JavaScript and TypeScript. They
- * stopped (SC1090), or refused to build.
+ * stopped (SC1090), or refused to build. Rows 14 to 17 are statically typed:
+ * an undefined optional number is one that was not given, there too.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
  * lanes, but the stops: a value with no Buffer mark may still be a Buffer
@@ -355,6 +356,132 @@ values.forEach((x, i) => {
   t(i + " A sort", () => hold([2, 1]).sort(x()));
   t(i + " A toSorted", () => hold([2, 1]).toSorted(x()));
 });`,
+  },
+  {
+    id: "GH900-14 fill of a value typed Buffer: an undefined offset or end is missing",
+    ext: "ts",
+    src: `function t(n: string, f: () => Buffer): void { try { console.log(n, f().toString("hex")); } catch (e) { console.log(n, "!", String(e)); } }
+const B = (): Buffer => Buffer.from([1, 2, 3, 4, 5]);
+const ns: number[] = [0];
+const at: (number | undefined)[] = [undefined, 0, 2, 5, 6, -1, 1.5, NaN];
+function each(l: string, f: (o?: number, e?: number) => Buffer): void {
+  t(l + " missing", () => f());
+  for (const o of at) {
+    t([l, o].join(" "), () => f(o));
+    for (const e of at) t([l, o, e].join(" "), () => f(o, e));
+  }
+  t(l + " slots", () => f(ns[5]!, ns[6]!));
+  t(l + " slot end", () => f(1, ns[5]!));
+}
+each("number", (o, e) => B().fill(7, o, e));
+each("bytes", (o, e) => B().fill(Buffer.from([8, 9]), o, e));
+each("empty bytes", (o, e) => B().fill(Buffer.alloc(0), o, e));
+each("offset only", (o) => B().fill(Buffer.alloc(0), o));
+each("text", (o, e) => B().fill("ab", o, e));
+each("empty text", (o, e) => B().fill("", o, e));
+each("hex", (o, e) => B().fill("6162", o, e, "hex"));
+each("bad hex", (o, e) => B().fill("zz", o, e, "hex"));
+each("latin1", (o, e) => B().fill("é", o, e, "latin1"));
+t("literal", () => B().fill(7, undefined));
+t("literals", () => B().fill(7, undefined, undefined));
+t("literal offset", () => B().fill(7, undefined, 2));
+t("literal end", () => B().fill(7, 1, undefined));
+t("slot, encoding", () => B().fill("6162", ns[5]!, "hex"));
+t("offset, encoding", () => B().fill("6162", 1, "hex"));
+t("encoding", () => B().fill("6162", "hex"));`,
+  },
+  {
+    id: "GH900-15 the same for the other optional numbers of a value typed Buffer",
+    ext: "ts",
+    src: `function t(n: string, f: () => unknown): void { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", (e as Error).name, (e as Error).message, String(e)); } }
+const ns: number[] = [0];
+const B = (): Buffer => Buffer.from([1, 2, 3, 1, 2]);
+const T = (): Buffer => Buffer.from("abcab");
+function go(l: string, u: number | undefined): void {
+  t(l + " indexOf n", () => B().indexOf(2, u)); t(l + " lastIndexOf n", () => B().lastIndexOf(2, u)); t(l + " includes n", () => B().includes(1, u));
+  t(l + " indexOf s", () => T().indexOf("b", u)); t(l + " lastIndexOf s", () => T().lastIndexOf("b", u)); t(l + " includes s", () => T().includes("a", u));
+  t(l + " indexOf s enc", () => T().indexOf("62", u, "hex")); t(l + " lastIndexOf s enc", () => T().lastIndexOf("62", u, "hex")); t(l + " includes s enc", () => T().includes("61", u, "hex"));
+  t(l + " indexOf b", () => T().indexOf(Buffer.from("ab"), u)); t(l + " lastIndexOf b", () => T().lastIndexOf(Buffer.from("ab"), u)); t(l + " includes b", () => T().includes(Buffer.from("ab"), u));
+  t(l + " lastIndexOf empty", () => T().lastIndexOf("", u)); t(l + " indexOf empty", () => T().indexOf("", u));
+  t(l + " copy1", () => { const d = Buffer.alloc(6); return [B().copy(d, u), d.join()].join("/"); });
+  t(l + " copy2", () => { const d = Buffer.alloc(6); return [B().copy(d, 1, u), d.join()].join("/"); });
+  t(l + " copy3", () => { const d = Buffer.alloc(6); return [B().copy(d, 1, 1, u), d.join()].join("/"); });
+  t(l + " copy4", () => { const d = Buffer.alloc(6); return [B().copy(d, u, u, u), d.join()].join("/"); });
+  t(l + " copy5", () => { const d = Buffer.alloc(6); return [B().copy(d, u, 2, 4), d.join()].join("/"); });
+  t(l + " toString1", () => T().toString("utf8", u)); t(l + " toString2", () => T().toString("utf8", 1, u)); t(l + " toString3", () => T().toString("hex", u, u)); t(l + " toString4", () => T().toString("latin1", u, 2));
+  t(l + " write1", () => { const d = Buffer.alloc(4); return [d.write("xyz", u), d.join()].join("/"); });
+  t(l + " write2", () => { const d = Buffer.alloc(4); return [d.write("xyz", 1, u), d.join()].join("/"); });
+  t(l + " write3", () => { const d = Buffer.alloc(4); return [d.write("xyz", u, u), d.join()].join("/"); });
+  t(l + " write4", () => { const d = Buffer.alloc(4); return [d.write("xyz", u, 2), d.join()].join("/"); });
+  t(l + " write5", () => { const d = Buffer.alloc(4); return [d.write("6162", 1, u, "hex"), d.join()].join("/"); });
+  t(l + " write6", () => { const d = Buffer.alloc(4); return [d.write("6162", u, u, "hex"), d.join()].join("/"); });
+  t(l + " write7", () => { const d = Buffer.alloc(4); return [d.write("é", u, 9, "latin1"), d.join()].join("/"); });
+  t(l + " slice1", () => B().slice(u).join()); t(l + " slice2", () => B().slice(1, u).join()); t(l + " slice3", () => B().slice(u, u).join()); t(l + " slice4", () => B().slice(u, 2).join());
+  t(l + " subarray1", () => B().subarray(u).join()); t(l + " subarray2", () => B().subarray(1, u).join()); t(l + " subarray3", () => B().subarray(u, u).join()); t(l + " subarray4", () => B().subarray(u, 2).join());
+  t(l + " readUInt8", () => B().readUInt8(u)); t(l + " readInt16LE", () => B().readInt16LE(u)); t(l + " readFloatBE", () => B().readFloatBE(u)); t(l + " readUInt32BE", () => B().readUInt32BE(u));
+  t(l + " writeUInt8", () => { const d = B(); return [d.writeUInt8(9, u), d.join()].join("/"); });
+  t(l + " writeUInt16BE", () => { const d = B(); return [d.writeUInt16BE(9, u), d.join()].join("/"); });
+  t(l + " writeFloatLE", () => { const d = B(); return [d.writeFloatLE(1.5, u), d.join()].join("/"); });
+  t(l + " compare1", () => B().compare(T(), u)); t(l + " compare2", () => B().compare(B(), 1, u)); t(l + " compare3", () => B().compare(B(), 0, 2, u)); t(l + " compare4", () => B().compare(B(), 0, 2, 3, u)); t(l + " compare5", () => B().compare(B(), u, u, u, u));
+}
+function slots(l: string, i: number): void {
+  const u = (): number => ns[i]!;
+  t(l + " s compare1", () => B().compare(T(), u())); t(l + " s compare2", () => B().compare(B(), 1, u())); t(l + " s compare3", () => B().compare(B(), 0, 2, u())); t(l + " s compare4", () => B().compare(B(), 0, 2, 3, u())); t(l + " s compare5", () => B().compare(B(), u(), u(), u(), u()));
+  t(l + " s write", () => { const d = Buffer.alloc(4); return [d.write("6162", u(), "hex"), d.join()].join("/"); });
+  t(l + " s concat", () => Buffer.concat([B()], u()).join());
+  t(l + " bigread", () => Buffer.alloc(8).readBigInt64LE(u())); t(l + " bigwrite", () => Buffer.alloc(8).writeBigInt64LE(3n, u()));
+}
+go("undef", undefined); go("slot", ns[5]!); go("one", 1); go("nan", NaN); slots("slot", 5); slots("zero", 0);
+t("lit indexOf", () => B().indexOf(2, undefined)); t("lit lastIndexOf", () => B().lastIndexOf(2, undefined)); t("lit includes", () => T().includes("b", undefined, "utf8"));
+t("lit copy", () => { const d = Buffer.alloc(6); return [B().copy(d, undefined, undefined, undefined), d.join()].join("/"); });
+t("lit toString", () => T().toString("utf8", undefined, undefined));
+t("lit write", () => { const d = Buffer.alloc(4); return [d.write("xyz", undefined), d.write("6162", undefined, undefined, "hex"), d.join()].join("/"); });
+t("lit slice", () => B().slice(undefined, undefined).join()); t("lit subarray", () => B().subarray(undefined, undefined).join());
+t("lit read", () => B().readUInt8(undefined)); t("lit writeU", () => B().writeUInt8(5, undefined)); t("lit compare", () => B().compare(B(), undefined, undefined, undefined, undefined));`,
+  },
+  {
+    id: "GH900-16 the same for typed arrays, and for a NaN that is no undefined",
+    ext: "ts",
+    src: `function t(n: string, f: () => unknown): void { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e)); } }
+const ns: number[] = [0];
+function go(l: string, u?: number): void {
+  t(l + " u8", () => { const a = new Uint8Array([1, 2, 3]); return [a.slice(1, u).join(), a.slice(u, 2).join(), a.subarray(1, u).join(), a.subarray(u, u).join()].join("/"); });
+  t(l + " f64", () => { const a = new Float64Array([1, 2, 3]); const f = a.fill(9, 1, u)[2]; const s = a.slice(1, u); const v = a.subarray(1, u); return [f, a[0], a[1], s.length, v.length, a.slice(u, 2).length, a.subarray(u, u).length].join("/"); });
+  t(l + " i32", () => { const a = new Int32Array([1, 2, 3]); a.set(new Int32Array([8]), u); a.fill(9, u, 2); const x = [a[0], a[1], a[2]].join(); a.fill(7, u, u); return x + [a[0], a[1], a[2]].join(); });
+  t(l + " ab", () => { const a = new Uint8Array([1, 2, 3]); return new Uint8Array(a.buffer.slice(1, u)).join(); });
+}
+go("missing"); go("undef", undefined); go("slot", ns[3]!); go("nan", NaN); go("nan2", ns[3]! + 1); go("two", 2);
+function anyArg(b: Buffer, o: any, e: any): string { return Array.from(b.fill(7, o, e)).join(); }
+t("any1", () => anyArg(Buffer.alloc(4), 1, 2));
+t("any2", () => anyArg(Buffer.alloc(4), undefined, undefined));
+t("any3", () => anyArg(Buffer.alloc(4), 1, undefined));`,
+  },
+  {
+    id: "GH900-17 literal undefined from JavaScript, an encoding after it, and the order of the checks",
+    ext: "js",
+    src: `function t(n, f) { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e), e.code); } }
+const B = () => Buffer.from([1, 2, 3, 4, 5]);
+t("1", () => B().fill("a", undefined, "hex").toString("hex"));
+t("2", () => B().fill("a", undefined, undefined, "hex").toString("hex"));
+t("3", () => B().fill("é", 1, undefined, "latin1").toString("hex"));
+t("4", () => B().fill("é", 1, "latin1").toString("hex"));
+t("5", () => B().fill("6162", undefined, 2, "hex").toString("hex"));
+t("6", () => B().fill("zz", undefined, "hex").toString("hex"));
+t("7", () => B().fill("zz", 0, undefined, "hex").toString("hex"));
+t("8", () => B().fill("zz", 9, undefined, "hex").toString("hex"));
+t("9", () => B().fill("zz", -1, 99, "hex").toString("hex"));
+t("10", () => B().fill("zz", 1, 99, "hex").toString("hex"));
+t("11", () => B().fill("", undefined, "hex").toString("hex"));
+t("12", () => B().fill("a", undefined, undefined).toString("hex"));
+t("13", () => B().fill(Buffer.alloc(0), -1, undefined).toString("hex"));
+t("14", () => B().fill(Buffer.alloc(0), 5, undefined).toString("hex"));
+t("15", () => { const d = B(); return "" + [d.write("é", undefined, "latin1"), d.toString("hex"), d.write("é", undefined, undefined, "latin1"), d.write("é", 4, undefined, "latin1"), d.toString("hex")].join("/"); });
+t("16", () => B().slice(1, undefined).length + B().toString("hex", 2, undefined));
+let log = []; const s = (n, v) => { log.push(n); return v; };
+t("18", () => B().fill(7, void 0, void 0).toString("hex"));
+t("17", () => { const h = s("r", B()).fill(s("v", 7), s("o", undefined), s("e", 2)).toString("hex"); return h + String(log); });
+t("19", () => Buffer.alloc(3, "é", "latin1").toString("hex") + Buffer.alloc(0, "zz", "hex").toString("hex"));
+t("20", () => Buffer.alloc(0).fill(Buffer.alloc(0)).toString("hex") + Buffer.alloc(0).fill(Buffer.alloc(0), undefined).toString("hex") + Buffer.alloc(0).fill("zz", "hex").toString("hex"));`,
   },
 ];
 

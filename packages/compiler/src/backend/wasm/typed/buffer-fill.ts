@@ -6,6 +6,7 @@ import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import { emitArgDefault, emitIsMissing } from "./optional-args.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -162,12 +163,12 @@ export const bytesBufferFillPart = {
     });
   },
 
-  /** %w.bytes.fillCore — (b, pattern, i32 nargs, f64 offset, f64 end, str
-   * empty) → b (chains, in-place — no struct.new, same as swapHelper), or
-   * null with an exception pending: lib/buffer.js `_fill` past the value's
-   * own checks, and node_buffer.cc's Fill. `nargs` counts the PRESENT
-   * offset/end args (0-2), mirroring compareBuf's own omitted-arg
-   * convention.
+  /** %w.bytes.fillCore — (b, pattern, f64 offset, f64 end, str empty) → b
+   * (chains, in-place — no struct.new, same as swapHelper), or null with an
+   * exception pending: lib/buffer.js `_fill` past the value's own checks,
+   * and node_buffer.cc's Fill. An undefined offset or end is missing
+   * (optional-args.ts); with no offset the end is not read, whatever it
+   * holds.
    *
    * The order is Node's: the offsets are validated first, an empty range
    * returns `b` untouched, and only then does a pattern with no bytes
@@ -182,12 +183,16 @@ export const bytesBufferFillPart = {
     return this.cached("fillCore", () => {
       const strRef = this.deps.strRef();
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), this.bytesRef(), I32, F64, F64, strRef], [this.bytesRef()]),
+        this.mb.funcType([this.bytesRef(), this.bytesRef(), F64, F64, strRef], [this.bytesRef()]),
         "%w.bytes.fillCore",
       );
       const c = new Code();
-      const B = 0, PATTERN = 1, NARGS = 2, OFFSET = 3, END = 4, EMPTY = 5;
-      const PATN = 6, LENI = 7, BUFL = 8, BASE = 9, FILL = 10, DONE = 11, N = 12;
+      const B = 0, PATTERN = 1, OFFSET = 2, END = 3, EMPTY = 4;
+      const PATN = 5, LENI = 6, BUFL = 7, BASE = 8, FILL = 9, DONE = 10, N = 11;
+      const pushLen = (): void => {
+        c.localGet(LENI);
+        c.f64ConvertI32S();
+      };
       const bailUnlessValid = (): void => {
         c.call(this.validateOffHelper());
         c.i32Eqz();
@@ -199,30 +204,21 @@ export const bytesBufferFillPart = {
       c.localGet(B);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
-      c.localGet(NARGS);
-      c.i32Const(1);
-      c.i32LtS();
+      emitIsMissing(c, OFFSET);
       c.ifVoid();
       c.f64Const(0);
       c.localSet(OFFSET);
+      pushLen();
+      c.localSet(END);
       c.else_();
       this.deps.lit(c, "offset");
       c.localGet(OFFSET);
       c.f64Const(9007199254740991);
       bailUnlessValid();
-      c.end();
-      c.localGet(NARGS);
-      c.i32Const(2);
-      c.i32LtS();
-      c.ifVoid();
-      c.localGet(LENI);
-      c.f64ConvertI32S();
-      c.localSet(END);
-      c.else_();
+      emitArgDefault(c, END, pushLen);
       this.deps.lit(c, "end");
       c.localGet(END);
-      c.localGet(LENI);
-      c.f64ConvertI32S();
+      pushLen();
       bailUnlessValid();
       c.end();
       c.localGet(OFFSET);
@@ -339,16 +335,16 @@ export const bytesBufferFillPart = {
     });
   },
 
-  /** %w.bytes.fill — (b, pattern, i32 nargs, f64 offset, f64 end) → b, for a
+  /** %w.bytes.fill — (b, pattern, f64 offset, f64 end) → b, for a
    * statically typed Buffer pattern. */
   fillHelper(): number {
     return this.cached("fill", () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), this.bytesRef(), I32, F64, F64], [this.bytesRef()]),
+        this.mb.funcType([this.bytesRef(), this.bytesRef(), F64, F64], [this.bytesRef()]),
         "%w.bytes.fill",
       );
       const c = new Code();
-      for (let i = 0; i < 5; i++) c.localGet(i);
+      for (let i = 0; i < 4; i++) c.localGet(i);
       this.deps.lit(c, "<Buffer >");
       c.call(this.fillCoreHelper());
       this.mb.setBody(idx, [], c.bytes());
@@ -356,20 +352,20 @@ export const bytesBufferFillPart = {
     });
   },
 
-  /** %w.bytes.fillNum — (b, f64 value, i32 nargs, f64 offset, f64 end) →
-   * b; builds a fresh 1-byte pattern (value masked & 0xFF, same
+  /** %w.bytes.fillNum — (b, f64 value, f64 offset, f64 end) → b;
+   * builds a fresh 1-byte pattern (value masked & 0xFF, same
    * coercion as an element write and indexOfNumHelper's needle) and
    * defers to fillCoreHelper — the pattern is never empty, so its `empty`
    * is moot here. */
   fillNumHelper(): number {
     return this.cached("fillNum", () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), F64, I32, F64, F64], [this.bytesRef()]),
+        this.mb.funcType([this.bytesRef(), F64, F64, F64], [this.bytesRef()]),
         "%w.bytes.fillNum",
       );
       const c = new Code();
-      const B = 0, V = 1, NARGS = 2, OFFSET = 3, END = 4;
-      const BYTE = 5, ARR = 6, PATTERN = 7;
+      const B = 0, V = 1, OFFSET = 2, END = 3;
+      const BYTE = 4, ARR = 5, PATTERN = 6;
       c.localGet(V);
       c.call(this.deps.toInt32());
       c.i32Const(0xff);
@@ -389,7 +385,6 @@ export const bytesBufferFillPart = {
       c.localSet(PATTERN);
       c.localGet(B);
       c.localGet(PATTERN);
-      c.localGet(NARGS);
       c.localGet(OFFSET);
       c.localGet(END);
       c.refNull(this.deps.strType());
@@ -399,20 +394,21 @@ export const bytesBufferFillPart = {
     });
   },
 
-  /** %w.bytes.fillStr:<enc> — (b, str s, i32 nargs, f64 offset, f64 end) →
-   * b; builds the pattern via fromStrHelper(enc) (the SAME encode path
+  /** %w.bytes.fillStr:<enc> — (b, str s, f64 offset, f64 end) → b;
+   * builds the pattern via fromStrHelper(enc) (the SAME encode path
    * `Buffer.from(str, enc)` uses) and defers to fillCoreHelper: an empty
    * string zero-fills, but a string that DECODES to no bytes ("zz" as hex)
-   * is Node's ERR_INVALID_ARG_VALUE. */
+   * is Node's ERR_INVALID_ARG_VALUE. An offset that may be undefined goes
+   * through strAtOptionalOffsetHelper. */
   fillStrHelper(enc: string): number {
     return this.cached(`fillStr:${enc}`, () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), this.strRefN(), I32, F64, F64], [this.bytesRef()]),
+        this.mb.funcType([this.bytesRef(), this.strRefN(), F64, F64], [this.bytesRef()]),
         `%w.bytes.fillStr:${enc}`,
       );
       const c = new Code();
-      const B = 0, S = 1, NARGS = 2, OFFSET = 3, END = 4;
-      const PATTERN = 5, EMPTY = 6;
+      const B = 0, S = 1, OFFSET = 2, END = 3;
+      const PATTERN = 4, EMPTY = 5;
       c.localGet(S);
       c.call(this.fromStrHelper(enc));
       c.localSet(PATTERN);
@@ -447,7 +443,6 @@ export const bytesBufferFillPart = {
       }
       c.localGet(B);
       c.localGet(PATTERN);
-      c.localGet(NARGS);
       c.localGet(OFFSET);
       c.localGet(END);
       c.localGet(EMPTY);
