@@ -15,6 +15,7 @@ import { locOf } from "../../program.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { indexMergeArgs, IndexMergeContributor, lowerIndexMergeHelper } from "../containers/index-merge.js";
 import { noteSpreadRead } from "../record-order/live.js";
+import { namedByKey } from "../fn-names.js";
 import { propNameText } from "./object-literal-keys.js";
 import { fenceAccessorSpreadSource, conditionalSpreadOf } from "./object-literal-members.js";
 import { droppableStatic } from "./operands.js";
@@ -137,7 +138,7 @@ export function lowerIndexSignatureMergeLiteral(
       }
       k = undefinedAsText(k, locOf(prop.name));
       const value = L.intoIndexValueSlot(L.lowerExpr(prop.initializer), shape.indexValue, prop.initializer);
-      contributors.push({ kind: "keyedField", key: k, value });
+      contributors.push({ kind: "keyedField", ...namedByKey(L, prop, k, value) });
       continue;
     }
     mergeable = false;

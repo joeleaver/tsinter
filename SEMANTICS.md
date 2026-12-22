@@ -1613,6 +1613,23 @@ U1a, TypeScript programs on the wasm lanes: a cast `f as unknown` is a box
 site too, so a function re-boxed there answers that binding's spelling —
 "f" — where Node answers its definition's name.)*
 
+An anonymous function written directly as the value of a COMPUTED key in
+an object literal, `{ [k]: () => 1 }`, through parentheses and TypeScript
+casts too (`(() => 1) as unknown`), is named by the key the program holds,
+as Node names it, where the literal builds an object of `unknown` values
+(a `Record<string, unknown>`, a JavaScript object with a run-time key; GH
+#722: before, by the key's literal type, or not at all for a `string`,
+number or template key). The exception: where the literal's functions are
+first stored at their function type, the function value carries no name, so
+one converted to `unknown` or `any` later answers `''` where Node answers
+the key. That is a record of functions (`const o: Record<string, () =>
+number> = { [k]: () => 1 }; const u: unknown = o`, and
+`Object.assign(reg, { [n]: () => n })`; under a spelled key as well), and,
+with a key the program text does not prove, a `Record<string, any>` and a
+literal of known fields. The literal itself then gives no name, never
+another key's; stored again under another field, a function whose value
+carries no name may answer that field's, by the binding rule above.
+
 **`f.length` is the DECLARED parameter count**, where JS stops counting
 at the first parameter with a DEFAULT. The two markers that look alike
 here behave oppositely, and the split is the whole rule: TypeScript's
@@ -15493,12 +15510,34 @@ really differs from the literal and the tier cannot give Node's answer:
    an argument, an export) where the program writes that name on some
    object, or a name its text does not give, and a literal in a loop's
    head, in a `switch` clause or, for a nested function's construction, in
-   a generator or later in the same loop of an async function. A write through such an alias is not seen, but for an
-   unproven `encoding`, which is read off the binding or stops by name.
+   a generator or later in the same loop of an async function. A write
+   through such an alias is not seen, but for an unproven `encoding`,
+   which is read off the binding or stops by name.
    A call Node always rejects (an unknown encoding at push or
    `socket.write`, toWeb's `type`) leaves out an operand this tier has no
    lowering for and throws Node's error; toWeb's stream, and the chunk
    beside `'buffer'`, stop by name instead.
+   The rest are of the same kind too. "the algorithm of createHash" runs
+   with the algorithm held when that is a name the tier hashes, in any
+   case (`sha1`, `sha256`, `sha-256`, `sha2-256`, `rsa-sha256`; every
+   other name OpenSSL knows stops), and stops before the hashed data
+   evaluates, where Node looks the name up. "the encoding of
+   Hash.digest" runs `hex` or `base64` as held, in any case, and stops for
+   every other value after the data is hashed: another encoding (Node
+   answers the digest decoded in it) or a name Node does not know (Node
+   answers a Buffer). `randomBytes(n).toString(e)` stops as
+   `Buffer.toString`. "the type of dgram.createSocket" and "the family of
+   dns.lookup" (a call the wasm backend refuses today) run on the
+   literal's value only. A header's computed name (`{ [k]: v }` at
+   `writeHead`, `respond` and a client request's `headers`) stops as "a
+   header name whose value is not '<name>'", with the text the key stops
+   end with, unless it holds the name exactly: `writeHead` after the
+   headers literal evaluates, a client request after its options and its
+   callback do.
+   `k in x` where the type names a method of x's prototype literal (S161)
+   answers a data key it holds instead, and stops for any other string as
+   item 1's `in` does. The key of every such `in` is read before the
+   receiver evaluates.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15585,7 +15624,16 @@ site that runs; a receiver, an operand, a stream option or the encoding
 itself that a later operand reassigns, directly or in a function it
 calls, on Buffer methods, `new` streams and stream subclasses (`held,
 …`); and proven encodings keeping the literal's bytes while
-a `let` does not).
+a `let` does not), and
+`packages/compiler/test/wasm-s162-crypto-misc.test.ts` (part 7:
+createHash's algorithm and its aliases, digest's and randomBytes'
+encodings, dgram's socket type bare and in options, a header's computed
+name in a response and in a request, `in` over a prototype literal, the
+name a function takes from a computed key (S020), under every cast and
+not where the function is a variable's, a call's or named, each running where the
+value is the literal's and stopping at its line where it is not; an
+operand a later one reassigns in both directions (`held, …`), the key of
+an ordinary `in` too; and proven arguments carrying no stop).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 

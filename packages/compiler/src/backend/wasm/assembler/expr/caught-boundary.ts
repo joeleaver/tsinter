@@ -456,7 +456,8 @@ export const exprCaughtBoundaryPart = {
             // at definition and never re-infers it. An anonymous value
             // stores NULL rather than "" — keyGet is where the empty
             // string appears, at read time.
-            if (e.fnName !== undefined && e.fnName !== "") this.pushStrLitInto(code, e.fnName);
+            if (e.fnNameKey !== undefined) this.walkExpr(e.fnNameKey);
+            else if (e.fnName !== undefined && e.fnName !== "") this.pushStrLitInto(code, e.fnName);
             else code.refNull(this.strType);
             if (e.srcText !== undefined) this.pushStrLitInto(code, e.srcText);
             else code.refNull(this.strType);

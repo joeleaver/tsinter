@@ -56,7 +56,7 @@ repro|gh303	wrong	ba4eed8f
 repro|gh304	right	160f4f46
 repro|gh305-1	right	69daba66
 repro|gh305-2	crash	15d0dbd2
-repro|gh306	wrong	5fe186e8
+repro|gh306	right	5fe186e8
 repro|gh307	right	53d8ff7d
 repro|gh292-captured-local	wrong	6ea90951
 repro|gh292-instanceof	right	744f251b

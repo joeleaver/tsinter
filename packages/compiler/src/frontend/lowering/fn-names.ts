@@ -72,11 +72,11 @@ export function jsFuncNameOf(node: ts.Node): string | null {
  * where the syntax alone fixes it: a declaration's or a function
  * expression's own name; an anonymous function or arrow by its
  * NamedEvaluation home (nameHomeOf: a computed key only where `foldKey`
- * folds it to one string); an object literal's method by its key. Null
+ * proves it one string); an object literal's method by its key. Null
  * elsewhere (an unfolded computed key, an argument, a class member...),
  * where the box keeps its site's rule. */
 export function syntacticFnName(n: ts.Node, foldKey?: (e: ts.Expression) => string | null): string | null {
-  // a computed key Node evaluates to one string the lowering folds too
+  // a computed key: its value where the program text proves it
   const keyName = (k: ts.PropertyName): string | null =>
     ts.isComputedPropertyName(k) ? (foldKey?.(k.expression) ?? null) : objLitKeyName(k);
   if ((ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n)) && n.name) return n.name.text;
@@ -85,6 +85,59 @@ export function syntacticFnName(n: ts.Node, foldKey?: (e: ts.Expression) => stri
   const home = nameHomeOf(n);
   if (home === null) return null;
   return "name" in home ? home.name : keyName(home.key);
+}
+
+/** Is the value of the object literal's `member` a function Node names by
+ * the member's key (ECMA-262's NamedEvaluation): an anonymous function or
+ * arrow written directly there, or a method? A variable's
+ * function, a call's result and a function with a name of its own keep
+ * the name they have. */
+function takesKeyName(member: ts.ObjectLiteralElementLike): boolean {
+  if (ts.isMethodDeclaration(member)) return true;
+  if (!ts.isPropertyAssignment(member)) return false;
+  const fn = stripTsWrappers(member.initializer);
+  return ts.isArrowFunction(fn) || (ts.isFunctionExpression(fn) && !fn.name);
+}
+
+type FnBox = IrExpr & { kind: "dynFrom" };
+
+/** The box of the function value `value` is, through the conversions a
+ * cast leaves around it (`(() => 1) as unknown` boxes, then crosses to
+ * `any` and back): null where there is none or its site named it. */
+function unnamedFnBox(value: IrExpr): FnBox | null {
+  let e = value;
+  while (e.kind === "dynFromJsval" || (e.kind === "jsMarshal" && e.value.type.kind !== "func")) e = e.value;
+  return e.kind === "dynFrom" && e.value.type.kind === "func" && e.fnName === undefined ? e : null;
+}
+
+/** `value` with the box `box` inside it (unnamedFnBox) replaced. */
+function withFnBox(value: IrExpr, box: FnBox, named: FnBox): IrExpr {
+  return value === box ? named : { ...value, value: withFnBox((value as { value: IrExpr }).value, box, named) } as IrExpr;
+}
+
+/** The run-time key and the value of a computed-key member `{ [k]: v }`,
+ * lowered. A function that takes the key as its name (takesKeyName) can
+ * only learn it when the program runs: the value's box reads the name from
+ * the key, which goes into a hidden local where it is not one already. */
+export function namedByKey(L: Lowerer, member: ts.ObjectLiteralElementLike, key: IrExpr, value: IrExpr): { key: IrExpr; value: IrExpr } {
+  const box = takesKeyName(member) ? unnamedFnBox(value) : null;
+  if (box === null) return { key, value };
+  const named = (fnNameKey: IrExpr): IrExpr => withFnBox(value, box, { ...box, fnNameKey });
+  if (key.kind === "strLit" || key.kind === "varRef") return { key, value: named(key) };
+  const t = L.declareHiddenLocal("%fnkey", key.type);
+  const read: IrExpr = { kind: "varRef", localId: t.id, type: key.type, loc: key.loc };
+  return {
+    key: { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: key, loc: key.loc }], result: read, type: key.type, loc: key.loc },
+    value: named(read),
+  };
+}
+
+/** The value of a computed-key member whose key is compared with `name`
+ * before the value evaluates (computed-member.ts): past that stop the key
+ * holds `name`, so a function that takes the key's name takes it. */
+export function namedByCheckedKey(member: ts.ObjectLiteralElementLike, name: string, value: IrExpr): IrExpr {
+  const box = takesKeyName(member) ? unnamedFnBox(value) : null;
+  return box === null ? value : withFnBox(value, box, { ...box, fnName: name });
 }
 
 /** An object-literal key's string where the source spells it: an

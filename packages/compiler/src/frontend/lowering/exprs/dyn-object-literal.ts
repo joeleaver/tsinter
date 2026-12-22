@@ -8,7 +8,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { PoisonError } from "../lower-errors.js";
 import { fnProtoOfValueNode } from "../fn-box-facts.js";
-import { esDefinedFuncNameOf, jsFuncNameOf } from "../fn-names.js";
+import { esDefinedFuncNameOf, jsFuncNameOf, namedByKey } from "../fn-names.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { isTypedErrorNode, typedErrorAsDyn } from "../typed-error-dyn.js";
 import { noteSpreadRead } from "../record-order/live.js";
@@ -142,6 +142,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
       }
       const name = prop.name;
       let key: IrExpr;
+      let runTimeKey = false;
       if (ts.isComputedPropertyName(name)) {
         const folded = provenComputedKey(L, name) ? literalComputedKey(L, name) : null;
         const symKey = folded === null ? symbolKeyOf(L, name.expression) : null;
@@ -167,6 +168,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
           // GH #104 (SEMANTICS.md S119): a key slot holding undefined is
           // the key "undefined".
           key = undefinedAsText(k, locOf(name));
+          runTimeKey = true;
         }
       } else if (ts.isIdentifier(name) || ts.isStringLiteral(name)) {
         key = { kind: "strLit", value: name.text, type: STRING, loc: locOf(name) };
@@ -246,8 +248,9 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
         // where that is certain (esDefinedFuncNameOf). A binding's mere
         // spelling (a const holding a call's result, a conditional or an
         // alias) names nothing here. (A computed key's
-        // function is named, where its key folds, by its definition at the
-        // end of lowering: stampCloneFunctionSources.)
+        // function is named, where its key is proven, by its definition at
+        // the end of lowering: stampCloneFunctionSources; by a run-time
+        // key, below: namedByKey.)
         const dv = v as { fnName?: string };
         if (dv.fnName === undefined) {
           const nm = esDefinedFuncNameOf(L, valueExpr);
@@ -348,6 +351,7 @@ export function jsLiteralBuildsDynamic(L: Lowerer, lit: ts.ObjectLiteralExpressi
           }
         }
       }
+      if (runTimeKey) ({ key, value: v } = namedByKey(L, prop, key, v));
       if (tail !== null) {
         tail.push({ kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [objRef(), key, v], type: VOID, loc: locOf(prop) }, loc: locOf(prop) });
         continue;
