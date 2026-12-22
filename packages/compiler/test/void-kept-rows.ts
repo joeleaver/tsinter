@@ -109,12 +109,16 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KI08", "class A { h = (n: number) => n; } const a = new A(), b = new A(); const g: (x: A) => void = (x) => x.h; console.log(g(a) === g(b), g(a) === g(a));", "false true"),
   row("KI09", 'import { EventEmitter } from "node:events"; const e = new EventEmitter(); const add = () => { const h = () => console.log("h"); e.on("x", h); return h; }; const g: () => void = () => add(); const r = g(); const k = add(); e.emit("x"); e.off("x", k); e.off("x", add()); e.emit("x"); console.log(e.listenerCount("x"), typeof r);', "h\nh\nh\n1 function"),
   row("KI10", `${MK}const e: any = g(); console.log(e.prototype);`, "undefined", { stop: "a function that cannot run in this build" }),
+  row("KI11", `const d: any = function () {}; if (typeof d.prototype !== "object") console.log("x"); ${MK}const e: any = g(); console.log(e.prototype);`, "undefined", { stop: "a function that cannot run in this build" }),
 
   // The assignment's own value is the call's, whatever its target keeps.
   row("KA14", `${FIVE}const o: { v: void } = { v: undefined }; let w: void; w = o.v = h(); console.log(w); const f = (): void => (o.v = h()); console.log(f(), typeof (o.v = h()));`, "5\n5 number"),
   row("KA15", `${FIVE}const xs: void[] = [undefined]; const p: { v: void } = { v: undefined }; let w: void; w = p.v = xs[0] = h(); console.log(w); if ((xs[0] = h()) === undefined) console.log("u");`, "5"),
   row("KA16", `${FIVE}let a: void | number; let b: void; b = a = h(); console.log(b); const z = true ? (a = h()) : undefined; console.log(z);`, "5\n5"),
   row("KA17", `${FIVE}const z: () => void = () => {}; const o: { v: void } = { v: undefined }; let w: void = h(); w = o.v = z(); console.log(w, o.v);`, "undefined undefined"),
+
+  row("KA21", `${FIVE}const o: { v: undefined } = { v: undefined }; let w: void; w = o.v = h() as undefined; console.log(w);`, "5"),
+  row("KA22", `${FIVE}const p: () => void = async () => {}; console.log(typeof (h() as undefined)); const o: { v: void } = { v: undefined }; let w: void; w = o.v = p(); console.log(typeof w);`, "number\nobject"),
 
   // A value cast away where JavaScript tests it.
   row("KA18", `${FIVE}const xs: unknown[] = new Array(h()); console.log(xs.length); const ys: unknown[] = Array(h() as never); console.log(ys.length);`, "5\n5"),
@@ -168,4 +172,17 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KV37", `${G5}const v: ${S} = (await (g() as never)) as never; console.log(typeof v);`, "number", NEVER_STOPS),
   // Known stops where nothing reads the value (S083).
   row("KV38", `${G5}class A { x: ${S} = g() as never; } new A(); console.log("k");`, "k", NEVER_STOPS),
+  // Overwritten later, and read before that: straight on, from a catch, by
+  // a function that holds the variable.
+  row("KV39", `${G5}function f() { let a: ${S}; a = g() as never; console.log(a); a = "y"; } f();`, "5", NEVER_STOPS),
+  row("KV40", `${G5}const h = (): void => { throw new Error("x"); }; function f() { let a: ${S}; try { a = g() as never; h(); a = "y"; } catch { console.log(a); } } f();`, "5", NEVER_STOPS),
+  row("KV41", `${G5}function f() { let a: ${S}; const s = () => { console.log(a); }; a = g() as never; s(); a = "y"; s(); } f();`, "5\ny", NEVER_STOPS),
+  // A method runs without a call that names it: through its own object's
+  // dynamic view, an override, an interface.
+  row("KV42", `${G5}class A { m(): ${S} { return g() as never; } } const u: any = new A(); console.log(u.m());`, "5", NEVER_STOPS),
+  row("KV43", `${G5}class A { m(): ${S} { return "a"; } } class B extends A { m(): ${S} { return g() as never; } } const xs: A[] = [new B()]; console.log(xs[0]!.m());`, "5", NEVER_STOPS),
+  row("KV44", `${G5}interface I { m(): ${S} } class A implements I { m(): ${S} { return g() as never; } } const i: I = new A(); console.log(i.m());`, "5", NEVER_STOPS),
+  row("KV45", `${G5}function* it(): Generator<number, ${S}> { yield 1; return g() as never; } const i = it(); i.next(); console.log(i.next().value); const mk = it; const j = mk(); j.next(); j.next();`, "5", NEVER_STOPS),
+  // Only the assignment's own value is read, not its variable.
+  row("KV46", `${G5}let a: ${S}; const c = g() === undefined; const r = (a = c ? "s" : (g() as never)); console.log(r);`, "5", NEVER_STOPS),
 ];

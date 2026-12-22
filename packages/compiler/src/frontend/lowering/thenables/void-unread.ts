@@ -153,14 +153,14 @@ class Readers {
     this.values = functions.filter((f) => made.has(f.name));
     const classes = [...L.classes.keys()].map((c) => `%${c}.`);
     const isMember = (name: string): boolean => classes.some((c) => name.startsWith(c));
-    // (A generator's result is read off its `next`; a method is also run
-    // through a view, a getter or `toString`; an ES5 constructor through
-    // `new`; a library's export by its host.)
+    // (A method is also run through a view, a getter or `toString`; an ES5
+    // constructor through `new`; a library's export by its host. A
+    // generator's result is read off the object its call gives.)
     for (const root of L.externalFns) {
       this.ask(this.result(root), ALL);
       this.handedOut(this.byName.get(root));
     }
-    for (const f of functions) if (f.generator !== undefined || L.es5 !== null || isMember(f.name)) {
+    for (const f of functions) if (L.es5 !== null || isMember(f.name)) {
       this.ask(this.result(f.name), ALL);
       this.handedOut(f);
     }
