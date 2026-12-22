@@ -20,6 +20,7 @@ import { streamClassAliasDecl } from "../stream/module-calls.js";
 import { builtinMemberRequireDecl } from "../builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
 import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
+import { emptiesEachTurn } from "./loop-lets.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
 
@@ -316,6 +317,10 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
       // NULL: unions the interned arm, dyn the dyn undefined, jsval the
       // engine's — all readable immediately, exactly Node.
       const init = type.kind === "dyn" ? dynUndefinedExpr(locOf(decl)) : L.unassignedSlotInit(type, locOf(decl));
+      if (init === null && emptiesEachTurn(L, decl, type)) {
+        L.emptiedLets = true;
+        return { kind: "varDecl", localId: local.id, init, empties: true, loc: locOf(decl) };
+      }
       return { kind: "varDecl", localId: local.id, init, loc: locOf(decl) };
     }
 

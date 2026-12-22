@@ -13,6 +13,7 @@ import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
 import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
+import { writeEmptiedLets } from "../stmts/loop-lets.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
@@ -308,6 +309,7 @@ export const lwLowerProgramPart = {
     this.locateRuntimeFences(functions);
     this.markSloppyWrites(functions);
     this.stampCloneFunctionSources(functions);
+    if (this.emptiedLets) writeEmptiedLets(functions);
 
     // Computed before the module gate: retention resolves every class name
     // the emitted program references, flushing deferred class diagnostics

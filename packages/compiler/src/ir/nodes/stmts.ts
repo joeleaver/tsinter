@@ -11,8 +11,11 @@ export type IrStmt =
    * (TS2454 "used before being assigned") rejects any READ before an
    * assignment on every path, so backends never need a runtime
    * initialized-check; refcounted locals simply stay NULL until the first
-   * `assign`. */
-  | { kind: "varDecl"; localId: string; init: IrExpr | null; loc: SrcLoc }
+   * `assign`. `empties`: it runs again on every turn of a loop and `x!`
+   * can read it first, so it is to write its slot's undefined; no backend
+   * sees the mark (frontend/lowering/stmts/loop-lets.ts turns it into the
+   * `init` once the program is lowered). */
+  | { kind: "varDecl"; localId: string; init: IrExpr | null; empties?: true; loc: SrcLoc }
   | { kind: "assign"; localId: string; value: IrExpr; loc: SrcLoc }
   /** `gives`: the function ends here and `expr` is what it returned, though
    * its type is void (`() => p`, `return p`, an adapter's call). The value

@@ -10913,7 +10913,8 @@ array's end (the gap), a `T | undefined = undefined` default the checker
 narrows to `T` (GH #77), a `T`-typed field read before its first assignment
 (`x!: number`), a `let` or `var` binding read before its first assignment
 (`let n!: number`, or one a closure reads first; GH #255 — a number or
-boolean binding used to start at 0 / false), `Array.from({ length })`'s unassigned slots, and a lying
+boolean binding used to start at 0 / false; on a later turn of a loop,
+S167), `Array.from({ length })`'s unassigned slots, and a lying
 `undefined!` / `undefined as any as T`. On the WasmGC lanes each slot kind
 has one `undefined`: an f64 holds one signaling NaN (bits
 `0xFFF4756E64656600` — arithmetic quiets it, so `undefined + 1` is an
@@ -15660,3 +15661,47 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 **Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
+
+## S167 — A `let` without a value in a loop body keeps the previous turn's value, unless every use of it is on a list of safe ones *(wasm and wasm-native)*
+
+In Node such a variable (`let s!: string;`, `let u: string | number;`)
+starts every turn as `undefined`. Here it holds what the previous turn
+stored, unless **both** of these hold (GH #937):
+
+1. Its type is a string, object, class instance, array, typed array or
+   Buffer, Map, Set, function, promise, RegExp, bigint, or a union.
+2. **Every** use of it, anywhere in its scope, is one of these (parentheses
+   and `!` around it change nothing):
+   - the target of `=`;
+   - compared by `===`, `!==`, `==` or `!=` with `undefined` or `null`;
+   - the operand of `typeof`;
+   - the operand of `!`, or the whole condition of an `if`, `while`, `do`,
+     `for` or `?:`;
+   - a direct argument of `console.log`, the only argument of `String`, or
+     alone in the `${}` of an untagged template;
+   - an operand of `+` whose other operand is a string or template literal
+     (not for a bigint);
+   - for a string, the left operand of `??` or `??=` whose right operand is
+     a string too.
+
+   A use where the checker has narrowed the variable to another type than
+   its declared one (`if (!o) console.log(o)`) counts only as the target of
+   `=`, and `console.log` does not count in a program that takes
+   `globalThis` as a value (S155).
+
+One other use anywhere (`s.length`, `f(s)`, `const t = s`, `return s`,
+`[s]`, `{ ...o }`, `s && x`, `x ?? null`) and the variable keeps the
+previous turn's value at all of them; so do symbols, class values, `URL`,
+`URLSearchParams` and `ArrayBuffer`. The list holds what answers as Node
+does for an empty slot and hands the value on to nothing: emptying a slot
+that anything else reads would reach operations with no answer for it.
+
+As in Node whatever the uses: numbers, booleans, types that include
+`undefined`, `any` and `unknown`, a variable captured by a closure, and a
+`var` or a `let` outside the loop, which keep their value in Node too. A
+callback the compiler runs as a loop of its own (`xs.forEach((x) => { let
+s!: string; … })`) is no loop body here: such a variable keeps the previous
+call's value.
+
+**Tested by:** `packages/compiler/test/wasm-gh937-loop-lets.test.ts`: the
+safe uses on every type of the list, and the other uses' output.
