@@ -1,18 +1,26 @@
-/* Programs that void mode refuses at first and that had a build before it: a
- * void call's value read by an operation that was never taught one
- * (SEMANTICS.md S083, thenables/void-retry.ts). They are lowered again with
- * that read checked. Run by wasm-void-result-matrix.test.ts.
+/* A void call's value as an argument of a library method (SEMANTICS.md S083).
+ * All of them had a build before void mode.
+ *
+ * READ_ROWS and CHECKED_ROWS: the method reads what the function returned, as
+ * Node does (wasm-void-result-matrix.test.ts).
+ *
+ * CHECKED_ROWS again, with the methods' optional numbers not taught to read a
+ * void call's value (wasm-void-retry.test.ts): void mode refuses the program,
+ * and it is lowered again with that read checked (thenables/void-retry.ts).
+ * `untaught` is what the program does then.
  *
  *   CK  the call returns undefined: Node's answer, as before void mode
  *   CP  the same in a loop, a closure and other places of a program
  *   CA  the same beside a result kept for a promise, which is still adopted
- *   CV  the call returns something else: a stop by name, never undefined
+ *   CV  the call returns something else: when checked a stop by name
  *   CU  a value nothing refused reads, beside a read that is refused: kept
- *   CE  the call runs once, in its place, and the stop comes at the read */
+ *   CE  the call runs once, in its place, and a stop comes at the read */
 import type { MatrixRow, Outcome } from "./void-result-rows.js";
 
 const M = "match" as const;
-const row = (id: string, body: string, node: string, payload: Outcome = M): MatrixRow => ({ id, prelude: "", body, node: `${node}\na\n`, payload, nothing: M });
+type CheckedRow = MatrixRow & { untaught: Outcome };
+const read = (id: string, body: string, node: string, payload: Outcome = M): MatrixRow => ({ id, prelude: "", body, node: `${node}\na\n`, payload, nothing: M });
+const row = (id: string, body: string, node: string, untaught: Outcome = M): CheckedRow => ({ ...read(id, body, node), untaught });
 
 /** `un` and `vo` return nothing, where another function gives a value (or
  * void mode stays off). */
@@ -25,19 +33,27 @@ const cu = (): undefined => { console.log("call"); return undefined; }; const c5
 const PROMISE = 'let n = 0; const pr = async (): Promise<number> => { await null; console.log("p"); return 1; }; const g: () => void = () => pr(); function un(): undefined { n++; return undefined; }\n';
 const stops = (out?: string): Outcome => ({ stop: "a '() => void' function's result read as 'undefined' where the function returned another value", ...(out === undefined ? {} : { out }) });
 
-export const CHECKED_ROWS: readonly MatrixRow[] = [
+/** Methods whose argument is read by a path of its own, and values of every
+ * kind. */
+export const READ_ROWS: readonly MatrixRow[] = [
+  read("CK01", `${NONE}console.log([1, 2].join(un()), n);`, "1,2 1"),
+  read("CK02", `${NONE}\n// @ts-expect-error void is no separator to TypeScript\nconsole.log([1, 2].join(vo()), n);`, "1,2 1"),
+  read("CV01", `${GIVES}console.log([1, 2].join(u()), [1, 2].join(h() as undefined));`, "152 152"),
+  read("CV06", `${GIVES}const un = (): undefined => undefined; const z = (() => 0) as unknown as () => undefined; console.log(new ArrayBuffer(8).slice(1, u()).byteLength, new ArrayBuffer(8).slice(z(), z()).byteLength, new ArrayBuffer(8).slice(1, un()).byteLength);`, "4 0 7"),
+  read("CV07", `${GIVES}const un = (): undefined => undefined; const nul = (() => null) as unknown as () => undefined; const s = (() => "-") as unknown as () => undefined; console.log(new Uint8Array(2).join(u()), new Uint8Array(2).join(nul()), new Uint8Array(2).join(s()), new Uint8Array(2).join(un()), new Uint8Array(2).join(void u()));`, "050 0null0 0-0 0,0 0,0"),
+  read("CV08", `${GIVES}const un = (): undefined => undefined; const t = (() => "2") as unknown as () => undefined; const b = (() => true) as unknown as () => undefined; console.log([1, 2, 3, 4, 5, 6, 7].toSpliced(0, u()).join(), [1, 2, 3].toSpliced(0, t()).join(), [1, 2, 3].toSpliced(0, b()).join(), [1, 2, 3].toSpliced(1, un()).join());`, "6,7 3 2,3 1,2,3"),
+  read("CV09", `${GIVES}const o = (() => ({ a: 1 })) as unknown as () => undefined; console.log(new Uint8Array(2).join(o()), "abc".substr(o()), "abc".substr(o(), 2));`, "0[object Object]0 abc ab"),
+  read("CV10", `${GIVES}const o = (() => ({ valueOf() { console.log("v"); return 1; } })) as unknown as () => undefined; const say = (x: number): number => { console.log("say"); return x; }; console.log("before"); console.log("abcdef".substr(o(), say(2)));`, "before\nsay\nv\nbc", { stop: "a '() => void' function's result as a library method's argument, where the function returned an object and other arguments follow", out: "before\n" }),
+];
+
+export const CHECKED_ROWS: readonly CheckedRow[] = [
   // The library's arguments that take undefined.
-  row("CK01", `${NONE}console.log([1, 2].join(un()), n);`, "1,2 1"),
-  row("CK02", `${NONE}\n// @ts-expect-error void is no separator to TypeScript\nconsole.log([1, 2].join(vo()), n);`, "1,2 1"),
   row("CK03", `${NONE}console.log("a,b".split(",", un()).length, n);`, "2 1"),
   row("CK04", `${NONE}console.log("abc".startsWith("a", un()), "abc".endsWith("c", un()), n);`, "true true 2"),
   row("CK05", `${NONE}console.log("abc".substr(1, un()), n);`, "bc 1"),
   row("CK06", `${NONE}console.log([1, 2].fill(3, un()).join(), [1, 2].fill(4, 1, un()).join(), n);`, "3,3 1,4 2"),
   row("CK07", `${NONE}console.log([1, 2, 3].copyWithin(0, 1, un()).join(), n);`, "2,3,3 1"),
-  row("CK08", `${NONE}console.log((255).toString(un()), n);`, "255 1"),
   row("CK09", `${NONE}console.log(new Uint8Array(new ArrayBuffer(4), un()).length, n);`, "4 1"),
-  row("CK10", `${NONE}console.log(new ArrayBuffer(8).slice(un()).byteLength, new ArrayBuffer(8).slice(1, un()).byteLength, n);`, "8 7 2"),
-  row("CK11", `${NONE}console.log(new Uint8Array(2).join(un()), [1, 2, 3].toSpliced(1, un()).join(), n);`, "0,0 1,2,3 2"),
 
   // Wherever the read is.
   row("CP01", `${NONE}console.log("abc".substr(1, un()).startsWith("b", un()), "a,b,c".split(",", "a,b".split(",", un()).length).length, n);`, "true 2 3"),
@@ -53,17 +69,11 @@ export const CHECKED_ROWS: readonly MatrixRow[] = [
   row("CA02", `${PROMISE}async function f() { const v = g(); return v; } await f(); console.log("a,b".split(",", un()).length);`, "p\n2"),
   row("CA03", `${PROMISE}const u: void | Promise<void> = g(); await u; const o = { r: g() }; await o.r; console.log("a,b".split(",", un()).length);`, "p\np\n2"),
 
-  // Another value: Node's answer where the operation reads it, or a stop.
-  row("CV01", `${GIVES}console.log([1, 2].join(u()), [1, 2].join(h() as undefined));`, "152 152"),
+  // Another value.
   row("CV02", `${GIVES}console.log("a,b,c,d,e,f".split(",", u()).length);`, "5", stops()),
   row("CV03", `${GIVES}console.log("abcdefgh".startsWith("f", u()));`, "true", stops()),
   row("CV04", `${GIVES}console.log("abcdefgh".substr(1, u()));`, "bcdef", stops()),
   row("CV05", `${GIVES}console.log([1, 2].fill(3, u()).join());`, "1,2", stops()),
-  // (These read the value itself. They took it for undefined before.)
-  row("CV06", `${GIVES}const z = (() => 0) as unknown as () => undefined; console.log(new ArrayBuffer(8).slice(1, u()).byteLength, new ArrayBuffer(8).slice(z(), z()).byteLength, new ArrayBuffer(8).slice(1, void u()).byteLength);`, "4 0 7"),
-  row("CV07", `${GIVES}const nul = (() => null) as unknown as () => undefined; const s = (() => "-") as unknown as () => undefined; console.log(new Uint8Array(2).join(u()), new Uint8Array(2).join(nul()), new Uint8Array(2).join(s()));`, "050 0null0 0-0"),
-  row("CV08", `${GIVES}const t = (() => "2") as unknown as () => undefined; const b = (() => true) as unknown as () => undefined; console.log([1, 2, 3, 4, 5, 6, 7].toSpliced(0, u()).join(), [1, 2, 3].toSpliced(0, t()).join(), [1, 2, 3].toSpliced(0, b()).join());`, "6,7 3 2,3"),
-  row("CV09", `${GIVES}const o = (() => ({ a: 1 })) as unknown as () => undefined; console.log("before"); console.log(new Uint8Array(2).join(o()));`, "before\n0[object Object]0", { stop: "a '() => void' function's result as a library method's argument, where the function returned an object", out: "before\n" }),
 
   // A returned value that no refused operation reads never stops the program.
   row("CU01", `${BOTH}const wrap = (f: () => void) => f(); wrap(() => log.push(1)); console.log("a,b".split(",", un()).length, log.length);`, "2 1"),

@@ -16,7 +16,7 @@ import type { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { F64, type IrExpr, type IrFunction, type IrType, UNDEFINED_T, VOID, VOID_RESULT } from "../src/ir/nodes.js";
 import { options7 } from "./ts7/harness.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
-import { CHECKED_ROWS } from "./void-checked-rows.js";
+import { CHECKED_ROWS, READ_ROWS } from "./void-checked-rows.js";
 import { KEPT_ROWS } from "./void-kept-rows.js";
 import { type MatrixRow, NOTHING, type Outcome, OWN_ROWS, PAYLOAD, programOf, ROWS } from "./void-result-rows.js";
 
@@ -37,7 +37,7 @@ async function check(row: Row, outcome: Outcome, lane: (typeof LANES)[number]): 
   return checkRefuses(lanes, row, outcome.refuse, undefined, lane);
 }
 
-const cases = [...ROWS, ...OWN_ROWS, ...KEPT_ROWS, ...CHECKED_ROWS].flatMap((r: MatrixRow) => [
+const cases = [...ROWS, ...OWN_ROWS, ...KEPT_ROWS, ...READ_ROWS, ...CHECKED_ROWS].flatMap((r: MatrixRow) => [
   [`${r.id} payload`, r, r.prelude ?? r.payloadPrelude ?? PAYLOAD, r.node, r.payload] as const,
   ...(r.prelude === undefined ? [[`${r.id} nothing`, r, NOTHING, r.nothingNode ?? r.node.replaceAll("p\n", ""), r.nothing] as const] : []),
 ]);
@@ -79,22 +79,6 @@ main();
 `,
   };
   await checkRow(lanes, { id: "VR-literal-length", files }, lane);
-});
-
-// A read the compiler checks on its second lowering (void-retry.ts), in a
-// module that is not the entry.
-test.each(LANES)("a read refused in another module is checked there (%s)", async (lane) => {
-  const files = {
-    "dep.ts": `export const count = { n: 0 };
-export function un(): undefined { count.n++; return undefined; }
-export function pieces(s: string, limit: () => undefined): number { return s.split(",", limit()).length; }
-`,
-    "main.ts": `import { count, pieces, un } from "./dep.ts";
-const five = (): number => 5; five();
-console.log(pieces("a,b", un), "abc".substr(1, un()), count.n);
-`,
-  };
-  await checkRow(lanes, { id: "VR-checked-module", files }, lane);
 });
 
 // A program no retry builds: what refused it before void mode, or, where that

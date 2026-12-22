@@ -19,6 +19,7 @@ import { BOOL, F64, type IrExpr, type IrLocal, type IrStmt, type IrType, type Sr
 import { droppableStatic } from "../exprs/operands.js";
 import { optionalArmOf, undefinedAsAbsent, undefinedAsText } from "../exprs/undef-values.js";
 import { undefRecvGuard } from "../exprs/undef-guards.js";
+import { voidArgument } from "../thenables/void-argument.js";
 
 /* ── IR spelling helpers ─────────────────────────────────────────────── */
 
@@ -95,7 +96,8 @@ export function internHelper(
 }
 
 /** An optional numeric argument: a number (whose slot's undefined is the
- * absent value), the `undefined` literal, or `number | undefined` — each
+ * absent value), the `undefined` literal, `number | undefined`, or a
+ * `() => void` call's value (what the function returned, S083) — each
  * answering `absent` where the argument is undefined. Null for anything
  * else (the caller keeps its fence). */
 export function optionalNumber(L: Lowerer, node: ts.Expression, absent: IrExpr): IrExpr | null {
@@ -106,6 +108,7 @@ export function optionalNumber(L: Lowerer, node: ts.Expression, absent: IrExpr):
     if (droppableStatic(v)) return absent;
     return { kind: "seqExpr", stmts: [exprStmt(v, v.loc)], result: absent, type: F64, loc: v.loc };
   }
+  if (v.type.kind === "voidResult") return voidArgument(L, v, node, F64, absent);
   if (optionalArmOf(L, v.type)?.kind === "f64") return undefinedAsAbsent(L, v, absent);
   return null;
 }

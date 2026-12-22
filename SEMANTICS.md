@@ -8341,9 +8341,9 @@ own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic op
 twice gives two functions (`const g: () => void = () => () => 1; g() === g()` is false), where a program that
 uses no void call's value still shares one that captures nothing (GH #224, to be fixed); read again through
 its variable, it is the same function, with its own `length`, `name` and added properties. `new Array(f())` takes
-a number as the length and any other value as the one element. The separator of `join`, the bounds of
-`ArrayBuffer.slice` and the count of `toSpliced` are the value too, an object there stopping by name except in
-an array's `join`. A `void` variable that
+a number as the length and any other value as the one element. A method's optional
+number or separator (`split`'s limit, `startsWith`, `substr`, `fill`, `join`, `ArrayBuffer.slice`, `toSpliced`'s
+count) is the value too; an object there stops by name where an argument that is no literal follows it. A `void` variable that
 only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
 *Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.
@@ -8370,8 +8370,7 @@ A sort's comparator that is a void result cast to `never` or `undefined` stops w
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none.
 
-An operation the compiler has not been taught about a void value (`"a,b".split(",", f())`;
-`thenables/void-verify.ts` finds it), or anything else that refuses a program at such a value, does not refuse the
+An operation the compiler has not been taught about a void value (`thenables/void-verify.ts` finds it), or anything else that refuses a program at such a value, does not refuse the
 program by itself: the program is lowered again with the reads its refusals point at *checked*
 (`thenables/void-retry.ts`), and so on until none is left. A checked read takes undefined on as it was before the
 value was kept, and any other value stops by name there, when the operand is evaluated (so before the effects of
