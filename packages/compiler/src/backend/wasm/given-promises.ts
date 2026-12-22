@@ -20,16 +20,10 @@
  * It also takes out what the frontend wrote without knowing the module:
  * `Promise.resolve(p)` of a certain promise is `p`, and a certain promise
  * needs no check before `.then`. */
-import type { IrExpr, IrFunction, IrModule, IrStmt } from "../../ir/nodes.js";
-import { BOOL, VOID } from "../../ir/nodes.js";
+import type { IrExpr, IrFunction, IrModule } from "../../ir/nodes.js";
 import { anyNode } from "../../ir/suspension.js";
 import { PromiseFacts, isReceiverCheck } from "./promise-facts.js";
-import { VOID_DONE } from "./smb/frame-names.js";
-import { isHopCall } from "./smb/suspensions.js";
-import { undefinedOf } from "./smb/conditional.js";
-
-type Ref = Extract<IrExpr, { kind: "varRef" }>;
-type Seq = Extract<IrExpr, { kind: "seqExpr" }>;
+import { adoptIfPromise, adoption } from "./smb/adoption.js";
 
 export function resolveGivenPromises(mod: IrModule): IrModule {
   if (!anyNode(mod.functions, consumesPromise)) return mod;
@@ -52,29 +46,6 @@ function consumesPromise(rec: Record<string, unknown>): boolean {
 /** `p`, or a promise fulfilled with undefined where it holds that. */
 function given(p: IrExpr): IrExpr {
   return { kind: "intrinsic", name: "promise.resolve", args: [p], type: p.type, loc: p.loc };
-}
-
-/** Lowerer.adoptPromise's shape: `p` held in a local, the turn of the
- * thenable job, then the await. */
-function adoption(e: Seq): { decl: IrStmt & { kind: "varDecl" }; hop: IrExpr; held: Ref } | null {
-  const first = e.stmts[0];
-  if (e.stmts.length !== 1 || first?.kind !== "exprStmt" || first.expr.kind !== "seqExpr") return null;
-  const [decl] = first.expr.stmts;
-  const hop = first.expr.result;
-  if (first.expr.stmts.length !== 1 || decl?.kind !== "varDecl" || decl.init === null || !isHopCall(hop)) return null;
-  const held = e.result.kind === "awaitExpr" ? e.result.value : null;
-  return held?.kind === "varRef" && held.localId === decl.localId ? { decl, hop, held } : null;
-}
-
-/** An adoption of a value that may be undefined: the turn and the await run
- * only for a promise. */
-function adoptIfPromise(e: Seq, init: IrExpr, { decl, hop, held }: NonNullable<ReturnType<typeof adoption>>): IrExpr {
-  const { loc, type } = e;
-  const none = type.kind === "void" ? (VOID_DONE as unknown as IrExpr) : undefinedOf(type, loc);
-  const turn: IrStmt = { kind: "exprStmt", expr: { kind: "seqExpr", stmts: [], result: hop, type: VOID, loc }, loc };
-  const adopted: IrExpr = { kind: "seqExpr", stmts: [turn], result: e.result, type, loc };
-  const isNone: IrExpr = { kind: "isUndef", operand: held, type: BOOL, loc };
-  return { kind: "seqExpr", stmts: [{ ...decl, init }], result: { kind: "ternary", cond: isNone, then: none, else_: adopted, type, loc }, type, loc };
 }
 
 /** The function body with its consumers rewritten. The IR is shared and may
@@ -119,8 +90,8 @@ function rewrite<T>(body: T, inFn: string, facts: PromiseFacts): T {
       }
       case "seqExpr": {
         const shape = adoption(e);
-        if (shape === null || holds(shape.decl.init)) return null;
-        return adoptIfPromise(e, walk(shape.decl.init) as IrExpr, shape);
+        if (shape === null || holds(shape.init)) return null;
+        return adoptIfPromise(e, walk(shape.init) as IrExpr, shape);
       }
       case "intrinsic": {
         const arg = e.args[0];

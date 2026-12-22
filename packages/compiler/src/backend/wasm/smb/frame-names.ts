@@ -191,6 +191,16 @@ export const PENDING_GENRET = 3;
  * runs once no finally is left. */
 export const PENDING_DELEGATE = 4;
 export const PENDING_DELEGATE_FIELD = "%pending.delegate";
+/** `return p` of a promise: `%pending.leave` holds the state that resolves
+ * the function with it, entered once no finally is left (leave.ts). */
+export const PENDING_LEAVE = 5;
+export const PENDING_LEAVE_FIELD = "%pending.leave";
+/** The `any` value a return cast to the function's result type, uncast: the
+ * promise it may be is adopted, not cast. */
+export const PENDING_ANY_FIELD = "%pending.any";
+/** Labels the block that resolves the function with a promise returned
+ * inside a try. */
+export const LEAVE_LABEL = "%leave";
 
 export function slotOf(localId: string): string {
   return `%l_${localId}`;

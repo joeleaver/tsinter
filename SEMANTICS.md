@@ -8386,7 +8386,9 @@ covers a `then`/`catch` handler returning a promise, an async function's `return
 async concise arrow `async () => p`, and `Promise.try`'s callback. The front end lowers each of these as a
 `return await p`. They are now ADOPTED: `p` evaluates, one microtask hop stands for
 NewPromiseResolveThenableJob, and then the await subscribes to `p` from inside that job. That is Node's two
-jobs, with Node's registration order on `p`. Every lane runs the same IR (`Lowerer.adoptPromise`). The
+jobs, with Node's registration order on `p`. Inside a `try`, `return p` leaves the `try` with `p`: its
+`finally` runs first, its `catch` never sees `p`'s rejection, and the adoption follows (GH #46,
+`return-promise-in-try.test.ts`). Every lane runs the same IR (`Lowerer.adoptPromise`). The
 formerly divergent cells now print Node's answers on wasm:
 - a `then` handler returning a promise prints `o1|o2|o3|adopted 9|o4|o5`;
 - a `catch` handler, `o1|o2|o3|catch-adopt 9|o4|o5`;

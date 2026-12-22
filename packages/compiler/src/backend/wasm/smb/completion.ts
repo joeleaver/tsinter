@@ -17,6 +17,7 @@ import {
   PENDING_GENRET,
   PENDING_DELEGATE,
   PENDING_DELEGATE_FIELD,
+  PENDING_LEAVE,
 } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -400,6 +401,7 @@ export const smbCompletionPart = {
       const delegate: IrExpr = { kind: "asyncDelegate", executor, type: this.fn.returnType, loc: this.loc };
       cases.push({ test: this.num(PENDING_DELEGATE), body: widenBody(this.completeOrPark(state, delegate)) });
     }
+    if (this.pendingLeaveAdded) cases.push({ test: this.num(PENDING_LEAVE), body: widenBody(this.resumeLeave(state)) });
     // Unreachable: this pass is the only writer of %pending.kind.
     cases.push({ test: null, body: widenBody([this.ret()]) });
     return [{ kind: "switch", disc: widenExpr(this.get(PENDING_KIND_FIELD, F64)), cases, loc: this.loc }];
