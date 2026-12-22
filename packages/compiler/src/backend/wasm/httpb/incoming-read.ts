@@ -326,7 +326,7 @@ export const httpbIncomingReadPart = {
   /** A view of bytes `b` from `off` for `len` (Buffer.slice shares). */
   sliceBytes($: A, b: X, off: X, len: X): X {
     const BT = this.deps.bytesType();
-    return $.new_(BT, $.get(BT, 0, b), $.add($.get(BT, 1, b), off), len);
+    return $.newBytes(this.deps.allocBytes, "Buffer", $.get(BT, 0, b), $.add($.get(BT, 1, b), off), len);
   },
 
   /** fromList(n, state) — n > 0 bytes off the front of the buffer. */
@@ -355,7 +355,7 @@ export const httpbIncomingReadPart = {
         $.set(IT, I_RHEAD, s, $.i(0));
         $.set(IT, I_RN, s, $.i(0));
       };
-      const out = (n: X): X => $.new_(BT, $.raw((c) => {
+      const out = (n: X): X => $.newBytes(this.deps.allocBytes, "Buffer", $.raw((c) => {
         c.localGet(DST);
         c.refAsNonNull();
       }), $.i(0), n);

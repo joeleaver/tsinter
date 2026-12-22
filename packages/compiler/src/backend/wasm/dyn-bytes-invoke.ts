@@ -171,7 +171,7 @@ function asArrFrame(f: BytesFrame): ArrInvokeFrame {
   const newBytes = (pushLen: () => void): void => {
     pushLen();
     c.f64ConvertI32U();
-    c.call(d.bytes.newLen("u8"));
+    c.call(d.bytes.newLen("u8", "receiver"));
     c.localSet(W);
   };
   const boxResult = (): void => f.box((x) => x.localGet(W), f.pushMarked);

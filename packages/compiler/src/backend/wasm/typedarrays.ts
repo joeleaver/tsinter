@@ -57,7 +57,8 @@
 import { bytesElemSize, type IrBytesElem } from "../../ir/nodes.js";
 import type { VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
-import { addNullTailType, addZeroTailType } from "./codeb/state.js";
+import type { BytesKind, BytesStructType } from "./codeb/bytes-struct.js";
+import { addNullTailType, addOwnAllocatorType, addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
 import { BYTES_LEVEL } from "./typed/bytes-fields.js";
 import { EQ_HEAP } from "./dynb/layout.js";
@@ -145,7 +146,7 @@ export interface BytesDeps {
 }
 
 export class BytesBuilder {
-  structField: number | null = null;
+  structField: BytesStructType | null = null;
   bufField: number | null = null;
   markable = false;
   levelLive = false;
@@ -173,18 +174,29 @@ export class BytesBuilder {
    * static from the IR type and never stored (the design doc's stance).
    * Open (a keyed root) when the program marks Buffers or DataViews on
    * the value (`openForMarks`; bytes-mark.ts subtypes it), else final. */
-  bytesType(): number {
+  bytesType(): BytesStructType {
     if (this.structField === null) {
-      this.structField = this.markable
+      this.structField = (this.markable
         ? this.mb.openStructType("bytes", this.bytesFields())
-        : this.mb.structType(this.bytesFields());
+        : this.mb.structType(this.bytesFields())) as BytesStructType;
+      addOwnAllocatorType(this.structField);
       // The integrity level starts 0 (extensible): every `struct.new` of
-      // $bytes pushes it in codeb/gc.ts structNew, so no allocation site spells it.
+      // $bytes pushes it in codeb/gc.ts structNewOwn, so no allocation site spells it.
       if (this.levelLive) addZeroTailType(this.structField);
       // The replaced prototype starts null (none), pushed there too.
       if (this.protoLive) addNullTailType(this.structField);
     }
     return this.structField;
+  }
+
+  /** Makes a `$bytes` of the storage, byte offset and element count on
+   * the stack: the only place one is made (codeb/bytes-struct.ts). `kind`
+   * is what the program gets in Node for this value; it changes nothing
+   * that is emitted yet. `as`: the marked subtype, whose own field is on
+   * the stack too (bytes-mark.ts). */
+  alloc(c: Code, kind: BytesKind, as: BytesStructType = this.bytesType()): void {
+    void kind;
+    c.structNewOwn(as);
   }
 
   /** $bytes's fields: storage, offset in bytes, length in elements, and

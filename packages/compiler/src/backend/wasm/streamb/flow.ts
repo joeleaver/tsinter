@@ -145,7 +145,7 @@ export const sbFlowPart = {
     c.structGet(this.stateT(), RS_CONSUMER_ACC);
     c.refAsNonNull();
     c.localGet(bytesLocal);
-    c.call(this.concatTwoBytes());
+    c.call(this.concatTwoBytes("Buffer"));
     c.end();
     c.structSet(this.stateT(), RS_CONSUMER_ACC);
     c.end();

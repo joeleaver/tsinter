@@ -399,7 +399,7 @@ export const zlInflatePart = {
               c.arrayCopy(this.B, this.B);
               $.gput(this.IN, $.nul(this.B));
               $.gput(this.OUT, $.nul(this.B));
-              k.ret($.new_(this.BT, $.raw((cc) => {
+              k.ret($.newBytes(this.deps.allocBytes, "Buffer", $.raw((cc) => {
                 cc.localGet(R);
                 cc.refAsNonNull();
               }), k.i(0), k.l(PUT)));

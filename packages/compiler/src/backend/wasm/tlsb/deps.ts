@@ -1,6 +1,7 @@
 /* What tls.ts's TlsBuilder needs from the module it builds into:
  * TlsDeps. */
 import { Code } from "../code.js";
+import type { BytesKind, BytesStructType } from "../codeb/bytes-struct.js";
 import type { DynArrX } from "../dyn-array.js";
 import type { ValType } from "../module.js";
 import { NetBuilder } from "../net.js";
@@ -32,7 +33,11 @@ export interface TlsDeps {
   errType: () => number;
   newError: (c: Code, className: string, name: string, pushMessage: (c: Code) => void, pushCode: (c: Code) => void) => void;
   throwStack: (c: Code) => void;
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   bufType: () => number;
   /** `(string) -> bytes`, Buffer.from(s, 'utf8'). */
   strToBytes: () => number;

@@ -132,7 +132,7 @@ function copyTarget(f: BytesFrame): void {
     c.call(d.bytes.byteOffset());
     c.i32Const(1);
     c.localGet(X);
-    c.call(d.bytes.abViewHelper("u8"));
+    c.call(d.bytes.abViewHelper("u8", "internal"));
     c.localSet(W);
     c.else_();
   }

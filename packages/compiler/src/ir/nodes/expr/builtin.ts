@@ -5,7 +5,7 @@
  * barrel does not re-export this module, so the family's name is not part of
  * the public `ir` namespace. */
 import type { IrStrIntrinsicMethod, IrRegexIntrinsicMethod, IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrMapIntrinsicMethod, IrSetIntrinsicMethod } from "../intrinsics.js";
-import type { IrType, SrcLoc } from "../types.js";
+import type { IrBytesKind, IrType, SrcLoc } from "../types.js";
 import type { IrExpr } from "../expr.js";
 
 export type IrExprBuiltin =
@@ -148,18 +148,24 @@ export type IrExprBuiltin =
    *   throws.
    * - array of f64 — a per-element-coerced copy (ToUint8/ToUint32/float).
    *   Never throws.
-   * The source is BORROWED; the result is owned (+1). */
-  | { kind: "bytesNew"; source: IrExpr | null; type: IrType; loc: SrcLoc }
+   * The source is BORROWED; the result is owned (+1). `bytesKind` is what the
+   * program gets for it in Node: `new Uint8Array(n)` and `Buffer.alloc(n)`
+   * are the same construction otherwise. */
+  | { kind: "bytesNew"; source: IrExpr | null; bytesKind: IrBytesKind; type: IrType; loc: SrcLoc }
   /** Typed-array/Buffer method or property on a bytes receiver — see
    * IrBytesIntrinsicMethod for the surface and conventions. Methods in
    * MAY_THROW_BYTES_METHODS raise catchable RangeErrors (may-throw
    * seeds); `get` traps on invalid indices instead (the array runtime's
-   * discipline — never catchable). */
+   * discipline — never catchable). `bytesKind` is what the program gets for
+   * the result: `dataViewNew` always has it (a DataView, or the Buffer of
+   * `Buffer.from(x.buffer)`); a `slice` has it only where the result is not
+   * of the receiver's own class (toSorted's copy). */
   | {
       kind: "bytesIntrinsic";
       method: IrBytesIntrinsicMethod;
       receiver: IrExpr;
       args: IrExpr[];
+      bytesKind?: IrBytesKind;
       type: IrType;
       loc: SrcLoc;
     }

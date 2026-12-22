@@ -18,6 +18,13 @@ export interface SrcLoc {
  * frontend-fenced. */
 export type IrBytesElem = "u8" | "u32" | "i32" | "f32" | "f64";
 
+/** What Node gives the program where a bytes value is made. "Uint8Array"
+ * stands for a plain typed array of any element kind; "internal" is a value
+ * no program sees (a decoder's input, a search pattern, bytes on their way
+ * to the host). */
+export type IrBytesKind = "Buffer" | "Uint8Array" | "DataView" | "internal";
+export const BYTES_KINDS: readonly IrBytesKind[] = ["Buffer", "Uint8Array", "DataView", "internal"];
+
 /** Each element kind's constructor name and element size in bytes: the
  * one table every site that names or sizes a kind reads. */
 const BYTES_ELEM_INFO: Readonly<Record<IrBytesElem, { ctor: string; size: 1 | 4 | 8 }>> = {

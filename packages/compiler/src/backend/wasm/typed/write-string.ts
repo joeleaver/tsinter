@@ -164,7 +164,7 @@ export const bytesWriteStringPart = {
       }
       c.end();
       c.localGet(S);
-      c.call(this.fromStrHelper(enc));
+      c.call(this.fromStrHelper(enc, "internal"));
       c.localSet(ENCD);
       c.localGet(ENCD);
       c.structGet(this.bytesType(), BLEN);
@@ -269,7 +269,7 @@ export const bytesWriteStringPart = {
       const N = 1;
       if (enc === "utf8") {
         c.localGet(S);
-        c.call(this.fromStrHelper(enc));
+        c.call(this.fromStrHelper(enc, "internal"));
         c.structGet(this.bytesType(), BLEN);
         c.f64ConvertI32S();
       } else if (enc === "latin1" || enc === "ascii") {
@@ -519,7 +519,7 @@ export const bytesWriteStringPart = {
       c.localGet(START);
       c.i32Sub();
       c.end();
-      c.structNew(this.bytesType());
+      this.alloc(c, "internal");
       c.localSet(VIEW);
       c.localGet(VIEW);
       c.call(this.toStrHelper(enc));

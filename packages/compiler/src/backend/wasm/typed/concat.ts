@@ -55,7 +55,7 @@ export const bytesConcatPart = {
         c.arrayNewDefault(this.bufType());
         c.i32Const(0);
         c.i32Const(0);
-        c.structNew(this.bytesType());
+        this.alloc(c, "Buffer");
         c.return_();
       }
       c.end();
@@ -136,7 +136,7 @@ export const bytesConcatPart = {
       c.localGet(OUT);
       c.i32Const(0);
       c.localGet(TOTALI);
-      c.structNew(this.bytesType());
+      this.alloc(c, "Buffer");
       this.mb.setBody(
         idx,
         [I32, this.bytesVecBufRefNN(), I32, this.bufRefNN(), I32, I32, this.bytesRef(), I32],

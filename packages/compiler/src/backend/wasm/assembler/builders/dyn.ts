@@ -265,7 +265,7 @@ export const buildersDynPart = {
       ...(this.bytesCtorLive
         ? {
             bytesCtor: {
-              newLen: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.newLen(elem),
+              newLen: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.newLen(elem, "Uint8Array"),
               get: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.get(elem),
               set: (elem: "u8" | "u32" | "i32" | "f32" | "f64") => this.bytesB.setElem(elem),
             },

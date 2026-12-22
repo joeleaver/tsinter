@@ -301,7 +301,7 @@ export const bytesBufferSearchPart = {
       c.localGet(ARR);
       c.i32Const(0);
       c.i32Const(1);
-      c.structNew(this.bytesType());
+      this.alloc(c, "internal");
       c.localSet(NEEDLE);
       c.localGet(B);
       c.localGet(NEEDLE);

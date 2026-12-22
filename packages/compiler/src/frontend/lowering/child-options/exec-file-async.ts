@@ -10,6 +10,7 @@ import {
   BYTES_U8,
   DYN,
   F64,
+  type IrBytesKind,
   type IrExpr,
   type IrStmt,
   type IrType,
@@ -55,10 +56,15 @@ function outKindOf(L: Lowerer, t: IrType, blame: ts.Node): OutKind {
   L.noLowering(`the promisified execFile with a '${L.fmt(t)}' result`, blame);
 }
 
+/** The bytes a latin1 text stands for, one per character. */
+function latin1Bytes(text: IrExpr, bytesKind: IrBytesKind, loc: SrcLoc): IrExpr {
+  return { kind: "libCall", fn: "buffer.fromStr", args: [text, str("latin1", loc)], bytesKind, type: BYTES_U8, loc };
+}
+
 /** One captured stream as the result field's type, given the run-time
  * enc (0 utf8 / 1 Buffer) and the captured text (latin1 under enc 1). */
 function outValue(L: Lowerer, kind: OutKind, t: IrType, text: IrExpr, raw: IrExpr, loc: SrcLoc): { pre: IrStmt[]; value: IrExpr } {
-  const bytes: IrExpr = lib("buffer.fromStr", [text, str("latin1", loc)], BYTES_U8, loc);
+  const bytes: IrExpr = latin1Bytes(text, "Buffer", loc);
   if (kind === "string") {
     return { pre: [ifs(raw, [optionFence("the promisified execFile with a Buffer encoding where the result is typed as a string", loc)], null, loc)], value: text };
   }
@@ -138,7 +144,7 @@ function execFileAsyncValueHelper(L: Lowerer, optsT: IrType, resT: IrType & { ki
   });
   const outDyn = (kind: OutKind, text: string): IrExpr => {
     const s = ref(text, STRING, loc);
-    const asBytes = dynOf(lib("buffer.fromStr", [s, str("latin1", loc)], BYTES_U8, loc), loc);
+    const asBytes = dynOf(latin1Bytes(s, "Buffer", loc), loc);
     if (kind === "string") return dynOf(s, loc);
     if (kind === "bytes") return asBytes;
     return { kind: "ternary", cond: ref(raw, BOOL, loc), then: asBytes, else_: dynOf(s, loc), type: DYN, loc };
@@ -232,7 +238,7 @@ function execFileAsyncValueHelper(L: Lowerer, optsT: IrType, resT: IrType & { ki
       init: {
         kind: "ternary",
         cond: ref(raw, BOOL, loc),
-        then: { kind: "bytesIntrinsic", method: "toString", receiver: lib("buffer.fromStr", [ref(errS, STRING, loc), str("latin1", loc)], BYTES_U8, loc), args: [str("utf8", loc)], type: STRING, loc },
+        then: { kind: "bytesIntrinsic", method: "toString", receiver: latin1Bytes(ref(errS, STRING, loc), "internal", loc), args: [str("utf8", loc)], type: STRING, loc },
         else_: ref(errS, STRING, loc),
         type: STRING,
         loc,

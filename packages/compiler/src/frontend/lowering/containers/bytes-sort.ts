@@ -108,7 +108,7 @@ function buildWasmBytesSortFn(name: string, bytesT: IrType & { kind: "bytes" }, 
       ? [{
           kind: "assign" as const,
           localId: "a.0",
-          value: { kind: "bytesIntrinsic" as const, method: "slice" as const, receiver: a, args: [], type: bytesT, loc },
+          value: { kind: "bytesIntrinsic" as const, method: "slice" as const, receiver: a, args: [], bytesKind: "Uint8Array" as const, type: bytesT, loc },
           loc,
         }]
       : []),

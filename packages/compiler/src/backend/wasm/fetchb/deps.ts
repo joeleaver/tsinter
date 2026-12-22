@@ -1,6 +1,7 @@
 /* What fetch.ts's FetchBuilder needs from the module it builds into:
  * FetchDeps. */
 import { Code } from "../code.js";
+import type { BytesKind, BytesStructType } from "../codeb/bytes-struct.js";
 import type { DynBuilder } from "../dyn.js";
 import type { ValType } from "../module.js";
 
@@ -25,7 +26,11 @@ export interface FetchDeps {
   ensureCapacity: (c: Code, need: () => void) => void;
   stageCursor: () => number;
   namedTrap: (c: Code, message: string) => void;
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   bufType: () => number;
   /** `(string) -> bytes`, UTF-8 (lone surrogates as U+FFFD). */
   strToUtf8: () => number;

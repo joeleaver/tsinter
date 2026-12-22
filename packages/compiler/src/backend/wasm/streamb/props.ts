@@ -105,7 +105,7 @@ export const sbPropsPart = {
       c.structGet(this.chunkT(), CHUNK_BYTES);
       c.structGet(this.deps.bytesStructType(), BYTES_LEN);
       c.f64ConvertI32S();
-      c.call(this.deps.bytesSlice());
+      c.call(this.deps.bytesSlice("internal"));
       c.localSet(SLICE);
       c.localGet(SLICE);
       c.call(this.deps.toStrUtf8());

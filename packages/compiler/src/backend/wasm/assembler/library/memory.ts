@@ -89,7 +89,6 @@ export const libMemoryPart = {
    * i32 0), which would pass the memory check with the wrong length. */
   libMemToBytes(): number {
     if (this.libMemToBytesFunc !== null) return this.libMemToBytesFunc;
-    const bt = this.bytesB.bytesType();
     const buf = this.bytesB.bufType();
     const idx = this.mb.declareFunc(this.mb.funcType([I32, I32, I32], [this.bytesB.bytesRef()]), "%lib.memToBytes");
     this.libMemToBytesFunc = idx;
@@ -156,7 +155,7 @@ export const libMemoryPart = {
     c.refAsNonNull();
     c.i32Const(0);
     c.localGet(LEN);
-    c.structNew(bt);
+    this.bytesB.alloc(c, "Uint8Array");
     this.mb.setBody(idx, [I32, I32, { kind: "ref", nullable: true, typeIndex: buf }, I64], c.bytes());
     return idx;
   },
