@@ -217,6 +217,84 @@ console.log(key(S), index(S), bits(S), concat("ab"), grow(S), inner(S), hash(S),
 const own = { trim: () => 5, charAt: (i) => i * 2 };
 console.log(grow(own), own.trim() + 1);`;
 
+/** A result held in a variable that a later construct needs typed, beside
+ * declarations the function hoists: a function, a `var`, a closure
+ * over a later `const`; and inside a loop, a `try`, a method, a generator. */
+const HELD_AND_HOISTED = `const nums§ = [1, 2, 3], rec§ = { ob: 7, a: 1, b: 2 }, S§ = JSON.parse('" ob "');
+function pick(v§) { const n = v.search(/o/); const r = nums[n]; return add(r, n); function add(a§, b§) { return a + b; } }
+function late(v§) { x = 5; const n = v.search(/o/); const r = nums[n]; var x§; return [x, r, n]; }
+function before(v§) { const k = v.trim(); const r = help(); function help() { return rec[k]; } return [r, help()]; }
+function looped(v§) { const out§ = []; for (const p of v.split(" ")) { const n = p.length; out.push(tag(nums[n])); } var t§ = "t"; function tag(q§) { return "t" + q; } return [out, t]; }
+function forward(v§) { const get = () => later + 1; const n = v.search(/o/); const later = 10; return get() + nums[n]; }
+function tried(v§) { try { const n = v.search(/o/); if (nums[n] === 2) throw new Error(say(n)); } catch (e§) { return e.message; } finally { done(); } function say(q§) { return "n" + q; } function done() { console.log("done"); } }
+function nested(v§) { const k = v.trim(); const f = (i§) => { const j = i; return two(rec[k], j); function two(a§, b§) { return a * b; } }; return [f(1), f(2)]; }
+function* gen(v§) { const n = v.search(/o/); yield nums[n]; yield more(); function more() { return n; } }
+function drawn(v§) { const out§ = []; for (const x of gen(v)) out.push(x); return out; }
+class Holder { constructor(v§) { const k = v.trim(); this.r = rec[k]; this.f = own(); function own() { return k + "!"; } } r§; f§; read(v§) { const n = v.search(/o/); return up(nums[n]); function up(q§) { return q + 1; } } }
+function counted(v§) { let c = 0; const next = () => ++c; next(); const n = v.search(/o/); next(); const r = nums[n]; return [r, c, next()]; }
+console.log(pick(S), late(S), before(S), looped(S), forward(S), tried(S), nested(S), drawn(S), counted(S));
+const h§ = new Holder(S); console.log(h.r, h.f, h.read(S));
+const o§ = { search: () => 2 }; console.log(pick(o), late(o), forward(o));`;
+
+/** The answer of an awaited call where a construct reads it at once, for a
+ * string and for an object's own method. */
+const AWAITED = `const id = (x§) => x;
+const S§ = JSON.parse('" ob "'), rec§ = { ob: 7 }, nums§ = [1, 2, 3], o§ = id({ trim: () => 5, split: () => ["own", 1, 2], search: async () => "found" });
+async function run(v§) {
+  if (await v.trim() === "ob") console.log("yes"); else console.log("no");
+  console.log((await v.trim()).length, (await v.split("o"))[0], (await v.split("o")).length, typeof await v.trim());
+  console.log((await v.trim()).toString(), (await v.split("o")).map((x§) => x + "."));
+  console.log(await v.trim() !== "ob", "ob" === await v.trim(), await v.trim() === await v.trim(), !(await v.trim()), [await v.trim(), 1]);
+  try { if (await v.search(/b/) === 2) console.log("two"); } catch (e§) { console.log("caught"); } finally { console.log(await v.trim() === "ob"); }
+  for (let i = 0; i < 2; i++) { const t = await v.trim(); console.log(i, t, (await v.trim()) === t); }
+  const f = async () => (await v.trim()) === "ob"; console.log(await f());
+  return await v.search(/b/);
+}
+async function typed(v§) { const k = await v.trim(); const n = await v.search(/o/); return [rec[k], nums[n], after(n)]; function after(q§) { return q + 1; } }
+class Reader { async read(v§) { if (await v.trim() === "ob") return (await v.trim()).length; return "other"; } }
+(async () => { console.log(await run(S)); console.log(await run(o)); console.log(await typed(S)); console.log(await new Reader().read(S), await new Reader().read(o)); })();`;
+
+/** What an awaited dynamic value meets runs in Node's order: a receiver
+ * before its key, a member read before the arguments. */
+const AWAIT_ORDER = `const S = JSON.parse('" ob "'), o = { trim: () => 5, split: (x) => ["q", x], a: { s: " z " }, nil: null };
+const p = async (v) => { await null; console.log("p", v); return v; };
+const cases = {
+  key: async () => o.split(",")[await p("0")],
+  eq: async () => (await p(S)).trim() === (await p("ob")), eqm: async () => S.trim() === await p("ob"),
+  nullkey: async () => (await p(null))[await p("k")], inn: async () => "length" in (await o.split(",")), des: async () => { const [a, b] = await S.split("o"); return [a, b]; },
+  arr: async () => [S.trim(), await p(1), await p(2)], getter: async () => { const g = {}; Object.defineProperty(g, "trim", { get() { console.log("get"); return () => 1; } }); return g.trim(await p("arg")); },
+  inv: async () => (await S.split("o")).join("+"), inva: async () => o.split(await p("late")).length, neq: async () => (await p(NaN)) !== (await p(NaN)), tr: async () => { if (await o.trim()) return "T"; return "F"; },
+  recmut: async () => { const h = { v: S.trim() }; return h.v === (await (h.v = "changed", p("ob"))); }, tmpl: async () => \`\${await S.trim()}|\${await o.trim()}\`,
+};
+(async () => { for (const k of Object.keys(cases)) { try { console.log(k, await cases[k]()); } catch (e) { console.log(k, e.name, e.message); } } })();`;
+
+/** GH #859: a lowering that typed a held result by taking statements back
+ * lost what they hoisted, and an awaited dynamic result had no reader. */
+const REVIEWED: Row[] = [
+  {
+    id: "js-hoisted-function-after-typed-result",
+    entry: "main.js",
+    src: `const nums = [1, 2, 3];
+function pick(v) { const n = v.search(/o/); const r = nums[n]; return add(r, n);
+  function add(a, b) { return a + b; } }
+console.log(pick(JSON.parse('" ob "')));`,
+  },
+  {
+    id: "js-hoisted-var-after-typed-result",
+    entry: "main.js",
+    src: `const nums = [1, 2, 3];
+function pick(v) { const n = v.search(/o/); x = 5; const r = nums[n]; const y = x + r; var x; return y; }
+console.log(pick(JSON.parse('" ob "')));`,
+  },
+  {
+    id: "js-awaited-result-compared",
+    entry: "main.js",
+    src: `const S = JSON.parse('" ob "');
+async function main() { if (await S.trim() === "ob") console.log("yes"); }
+main();`,
+  },
+];
+
 /** An object's own method answers what it likes: nothing takes its result
  * for the built-in method's type. */
 const OWN_RESULTS = `const id = (x§) => x;
@@ -266,6 +344,10 @@ each(new Uint8Array(2)); each(Buffer.from("ab")); each(new Float64Array(1)); eac
 const RESULT_ROWS: Row[] = [
   ...both("consumers", CONSUMERS),
   { id: "js-through-variables", entry: "main.js", src: THROUGH_VARIABLES },
+  ...REVIEWED,
+  ...both("held-and-hoisted", HELD_AND_HOISTED),
+  ...both("awaited", AWAITED),
+  { id: "js-await-order", entry: "main.js", src: AWAIT_ORDER },
   ...both("own-results", OWN_RESULTS),
   ...both("lookup-first", LOOKUP_FIRST),
   ...both("not-a-string", NOT_A_STRING),

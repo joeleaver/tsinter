@@ -13,6 +13,7 @@ import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
+import type { OwnResultTyping } from "./calls/own-result-types.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -180,6 +181,10 @@ export interface LowererMode {
    * unproven names do not make them dynamic, after a pass where dynamic
    * mode refused one of their uses. */
   emitterStatic?: ReadonlySet<string>;
+  /** GH #859 (calls/own-result-types.ts): the dynamic receivers' method
+   * calls typed as the built-in's, and what this pass finds needs it. One
+   * object for every pass over a program. */
+  ownResults?: OwnResultTyping;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

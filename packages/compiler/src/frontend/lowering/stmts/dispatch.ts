@@ -9,7 +9,7 @@ import { stmtUsesIsland } from "../lower-api.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
 import { dropsGeneratorReturnValue, lowerDroppingReturn } from "../gen-dropped-returns.js";
 import { DYN, IrExpr, IrStmt, JSVAL } from "../../../ir/nodes.js";
-import { OwnResultRewind } from "../calls/own-result-types.js";
+import { noteRefusal } from "../calls/own-result-types.js";
 import { lowerSpecDecl, lowerSpecSplit } from "../dyn-arm-spec.js";
 import { isDynClassDecl, lowerDynClass } from "../objmodel/dyn-class.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
@@ -52,10 +52,8 @@ import { lowerForIn } from "./for-in.js";
       out,
     };
     L.activeStmtLists.push(entry);
-    const rewind = new OwnResultRewind(L, stmts, out, entry.frame);
     try {
-      for (let i = 0; i < stmts.length; i = rewind.next(i)) {
-        rewind.enter(i);
+      for (let i = 0; i < stmts.length; i++) {
         const stmt = stmts[i]!;
         entry.index = i;
         // Unit U2b (dyn-arm-spec.ts): the first statement naming a speculative
@@ -116,7 +114,7 @@ import { lowerForIn } from "./for-in.js";
             throw e;
           }
           outcome = "failed";
-          rewind.failed(i, e);
+          noteRefusal(L, stmt, e as object, true);
           L.noteBlockedBindings(stmt);
           // The runtime-fence conversion (JS sources, direct diagnostics
           // only — a capture wrapper in force means collection owns the

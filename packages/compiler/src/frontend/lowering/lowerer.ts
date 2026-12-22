@@ -68,6 +68,7 @@ import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
+import { OwnResultTyping } from "./calls/own-result-types.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
 
@@ -95,6 +96,8 @@ export class Lowerer extends LowererTypeState {
   /** The families this pass found dynamic mode cannot lower: the next
    * pass keeps them static (lower-entry.ts). */
   readonly emitterStaticRetry = new Set<string>();
+  /** LowererMode.ownResults: which own-or-built-in calls are typed. */
+  readonly ownResults: OwnResultTyping;
   /** LowererMode.externalFns: functions called from outside the program. */
   readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
@@ -206,6 +209,7 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
+    this.ownResults = mode.ownResults ?? new OwnResultTyping();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

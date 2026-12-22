@@ -14,8 +14,8 @@ export type HoistSlot = string | { list: string } | { each: string; field: strin
  * in JS evaluation order — the register the header's HOISTING section
  * describes. Absence is a refusal, so this table is the whole contract:
  * every kind here evaluates its operands unconditionally, in this order,
- * and every kind NOT here — the conditional operators, most of the dyn
- * surface, anything the IR grows later — refuses instead of guessing. */
+ * and every kind NOT here — the conditional operators, a dyn call and
+ * object literal, anything the IR grows later — refuses instead of guessing. */
 export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   // Operators. `bin` is the non-short-circuit family by construction
   // (IrNumBinOp); `logical`/`nullish`/`ternary`/`orDefault`/`optChain` are
@@ -63,13 +63,10 @@ export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   fieldGet: ["obj"],
   fieldIncDec: ["obj"],
   jsonStringify: ["value"],
-  // The two marshalling conversions. The rest of the dyn surface stays
-  // out: `dynObjLit` and `mapNew` interleave key and value per entry,
-  // which the slot vocabulary above cannot even spell, and the kinds that
-  // could be spelled would only trade one out-of-tier refusal for
-  // another. These two are here because a single operand has no order to
-  // get wrong, and a dyn/jsval TEMP is the honest refusal for the
-  // programs that reach them.
+  // The two marshalling conversions: a single operand has no order to get
+  // wrong. Of the dyn surface, `dynObjLit` and `mapNew` stay out, which
+  // interleave key and value per entry (the slot vocabulary above cannot
+  // spell that), and `dynCall`, whose callee may read its receiver itself.
   dynFrom: ["value"],
   dynFromJsval: ["value"],
   // A checked "as" cast crossing FROM dyn/unknown (S009) — one operand,
@@ -88,6 +85,20 @@ export const HOIST_SLOTS: Partial<Record<IrExpr["kind"], HoistSlot[]>> = {
   // The island's entry (a JavaScript `return await f()` over a dynamic
   // callee wraps the await in the dyn -> jsval retype): one operand.
   jsMarshal: ["value"],
+  // What a dynamic await's answer meets (GH #859: `await o.trim() === "x"`,
+  // `(await o.split(","))[0]`): a test of its kind, a strict equality, a
+  // member read (the receiver before a computed key), an iteration step.
+  dynTest: ["value"],
+  dynScalarEq: ["left", "right"],
+  dynKeyGet: ["value", "key"],
+  dynHasKey: ["value"],
+  dynDestrCheck: ["value"],
+  dynIterN: ["value"],
+  dynArrLit: [{ list: "elems" }],
+  // A method call reads the member once its receiver is known and before
+  // its arguments run, so only the receiver may be hoisted: a suspension
+  // left in `args` still refuses (checkPositions).
+  dynInvoke: ["recv"],
   // Type-only and tag-only nodes: one operand, nothing else to order.
   upcast: ["value"],
   downcast: ["value"],

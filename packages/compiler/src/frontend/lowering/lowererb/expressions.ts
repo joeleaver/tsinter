@@ -29,7 +29,7 @@ import {
 } from "../surfaces/provenance.js";
 import { ParamShape } from "../calls/params.js";
 import { lowerCall, isTopLevelFnSymbol } from "../calls/call.js";
-import { retryTyped } from "../calls/own-result-types.js";
+import { lowerNoted } from "../calls/own-result-types.js";
 import { lowerNestedFunctionDecl } from "../calls/fn-decls.js";
 import { lambdaSignature, lowerLambda } from "../calls/lambdas.js";
 import { lowerArrayMethodCall } from "../containers/array-method.js";
@@ -78,8 +78,8 @@ export const lwExpressionsPart = {
     if (held !== undefined) return held;
     try {
       // GH #656: a typed walk of what may be matchAll()'s iterator.
-      // GH #859: again with an own-or-built-in call's static type, where it needs one.
-      return typedMatchWalk(this, expr, retryTyped(this, expr, () => this.lowerExprUntagged(expr)));
+      // GH #859: a refusal for want of an own-or-built-in call's static type.
+      return typedMatchWalk(this, expr, lowerNoted(this, expr, () => this.lowerExprUntagged(expr)));
     } catch (err) {
       throw tagLowererBug(err, expr);
     }

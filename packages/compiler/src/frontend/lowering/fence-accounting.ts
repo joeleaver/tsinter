@@ -109,17 +109,11 @@ export class FenceLedger {
   private readonly rejections = new Map<ScrDiagnostic, Rejection>();
   private readonly open: CountedStmt[] = [];
   private readonly closed = new Map<string, CountedStmt[]>();
-  /** The counted statements in the order they closed. */
-  private readonly finished: CountedStmt[] = [];
 
   constructor(private readonly L: Pick<Lowerer, "stats" | "statsByFile" | "bumpFileStat" | "suppressStats">) {}
 
   get length(): number {
     return this.entries.length;
-  }
-
-  get countedLength(): number {
-    return this.finished.length;
   }
 
   all(): ScrDiagnostic[] {
@@ -167,34 +161,6 @@ export class FenceLedger {
     for (const d of drop) if (FenceLedger.goesWithItsLowering(this.rejections.get(d))) this.rejections.delete(d);
   }
 
-  /** The source `range` lowers again from `mark` on: what its statements
-   * counted and recorded since goes. An instance's record stays (keepSince),
-   * and so does a declaration's failure. */
-  takeBack(mark: { fences: number; counted: number }, range: Range): void {
-    for (const s of this.finished.splice(mark.counted)) {
-      if (s.file !== range.file || s.start < range.start || s.end > range.end) {
-        this.finished.push(s);
-        continue;
-      }
-      const list = this.closed.get(s.file)!;
-      list.splice(list.lastIndexOf(s), 1);
-      this.L.stats.statementsTotal--;
-      const byFile = this.L.statsByFile.get(s.file);
-      if (byFile !== undefined) byFile.total--;
-      if (s.outcome === "failed") {
-        this.L.stats.statementsFailed--;
-        if (byFile !== undefined) byFile.failed--;
-      } else if (s.outcome === "island") {
-        this.L.stats.statementsIsland--;
-        if (byFile !== undefined) byFile.island--;
-      }
-    }
-    this.remove(this.entries.slice(mark.fences).filter((d) => {
-      const r = this.rejections.get(d);
-      return holds(range, d) && (r === undefined || FenceLedger.goesWithItsLowering(r));
-    }));
-  }
-
   /** Starts counting `node`: one more statement in the total. Every begin
    * needs its `finish`, however the lowering ends. */
   begin(node: ts.Node, counts: boolean): CountedStmt {
@@ -224,7 +190,6 @@ export class FenceLedger {
     let list = this.closed.get(s.file);
     if (list === undefined) this.closed.set(s.file, (list = []));
     list.push(s);
-    this.finished.push(s);
   }
 
   /** The rejections of one analysis (the emit pass and the unreached

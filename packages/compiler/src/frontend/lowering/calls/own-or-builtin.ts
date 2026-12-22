@@ -18,7 +18,7 @@ import { heldProbes, releaseHeldProbe } from "../exprs/probes.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { askTyped, ownResultTyped } from "./own-result-types.js";
+import { noteRefusal } from "./own-result-types.js";
 import { calleeNameOf } from "./call-printer.js";
 
 /** One lowered call: `stmts` evaluate the receiver and the arguments once,
@@ -115,7 +115,7 @@ function evaluated(
 function joinArms(L: Lowerer, call: ts.CallExpression, parts: OwnOrBuiltin): IrExpr {
   const joined = ternary(parts, L.coerceToExpected(parts.builtin, DYN), parts.member, locOf(call));
   madeCalls.set(joined, parts);
-  if (parts.builtin.type.kind !== "dyn" && parts.builtin.type.kind !== "jsval" && ownResultTyped(L, call)) {
+  if (parts.builtin.type.kind !== "dyn" && parts.builtin.type.kind !== "jsval" && L.ownResults.site(call)) {
     const typed = exitOwnOrBuiltin(L, joined, parts.builtin.type);
     if (typed !== null) return typed;
   }
@@ -221,10 +221,7 @@ function lowerHeld(L: Lowerer, call: ts.CallExpression, args: readonly IrExpr[],
   const first = captured[0];
   if (first === undefined) throw new PoisonError();
   // An argument's static type may be all it lacks (own-result-types.ts).
-  if (askTyped(L, call)) {
-    L.pushDiag(first);
-    throw new PoisonError();
-  }
+  noteRefusal(L, call, first);
   return stop(L, call, first);
 }
 

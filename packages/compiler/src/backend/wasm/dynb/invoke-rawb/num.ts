@@ -7,7 +7,7 @@ import type { InvokeFrame } from "./frame.js";
 
 /** NUM: the Number.prototype methods. */
 export function emitNumArm(this: DynBuilder, f: InvokeFrame): void {
-  const { method, dynT, c, K, F0, F1, M, J, argAt } = f;
+  const { method, dynT, c, K, F0, F1, M, J, argAt, throwUnsupported } = f;
   // Number.prototype (increment 21 stage B, gate 2/review round 1):
   // toString (base-10 fast path via f64ToStr; an EXPLICIT non-10
   // radix FENCES loudly rather than silently answering the base-10
@@ -16,12 +16,12 @@ export function emitNumArm(this: DynBuilder, f: InvokeFrame): void {
   // wrong-base digit string is exactly the "silently wrong" shape
   // the project's absolute rule forbids) and toFixed (2084/761/
   // 765's measured need, ECMA-262 Number::toFixed ported to
-  // %w.dyn.toFixed). Every OTHER NUM receiver call — the
-  // remaining four placeholder names (toLocaleString/valueOf/
-  // toExponential/toPrecision) reached this way rather than
-  // through the callFn placeholder rescue, and any name NUM's
-  // prototype does not declare — falls through to `throwNotFn()`
-  // at invokeRaw's end, Node's own answer for a missing method.
+  // %w.dyn.toFixed). A name Number.prototype (or Boolean's) declares
+  // and this lane has no form for stops by name; one it does not
+  // declare falls through to `throwNotFn()` at invokeRaw's end,
+  // Node's own answer for a missing method.
+  if (method === "toExponential" || method === "toLocaleString") this.arm(c, K, [DK.NUM], () => throwUnsupported("Number"));
+  if (method === "toLocaleString") this.arm(c, K, [DK.BOOL], () => throwUnsupported("Boolean"));
   if (NUM_METHODS.has(method)) {
     this.arm(c, K, [DK.NUM], () => {
       if (method === "toFixed") {

@@ -4442,9 +4442,13 @@ run the spread method form (the dotted form was fenced), and
 `o[k](...xs)` calls the element with its receiver. Still different, each by
 name: a string form the typed lowering refuses (`s.trim(1)`) stops where a
 string reaches it; `o.toString("hex")`, an argument naming a Buffer
-encoding, stops over an object's own `toString`; and an own member's result
+encoding, stops over an object's own `toString`; an own member's result
 entering a typed composite slot (`const xs: string[] = o.split(",")`) stops
-where S125 refuses the copy.
+where S125 refuses the copy; and where a construct lowers only over the
+built-in's type (`rec[o.trim()]`, `nums[o.search(re)]`, `f(...o.split(","))`,
+directly or through a variable), the call's result is checked to be of that
+type where the call runs, and an own member's of another type stops there
+("expected number at $, got string").
 **Tested by:** `packages/compiler/test/wasm-own-method-names.test.ts`.
 
 **Amendment (unit F1): an island RegExp value.** A RegExp crossing into
