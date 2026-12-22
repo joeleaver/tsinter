@@ -256,7 +256,7 @@ const ticks = (): void => { void Promise.resolve().then(() => log("1")).then(() 
 class B { n = 1; } class C extends B { then?: Then }
 const up = (x: B): B => x;
 `;
-test.each<[string, string, string | null | { stop: string }]>([
+test.each<[string, string, string | null]>([
   ["assigned before the await", "const o: P = { n: 1 }; const f: () => void = () => o; void (async () => { const r = f(); o.then = t; await r; log('a'); })();", null],
   ["never assigned", "const o: P = { n: 1 }; const f: () => void = () => o; void (async () => { const r = f(); await r; log('a'); })(); ticks();", "a\n1\n2\n3\n"],
   ["deleted before the await", "const o: P = { n: 1, then: t }; const f: () => void = () => o; void (async () => { const r = f(); delete o.then; await r; log('a'); })(); ticks();", "a\n1\n2\n3\n"],
@@ -267,7 +267,7 @@ test.each<[string, string, string | null | { stop: string }]>([
   ["assigned, a typed variable", "const o: P = { n: 1 }; const f: () => void = () => o; const r: void | PromiseLike<void> = f(); o.then = t; void (async () => { await r; log('a'); })();", null],
   ["assigned, a typed parameter", "const o: P = { n: 1 }; const f: () => void = () => o; const h = async (x: void | PromiseLike<void>): Promise<void> => { o.then = t; await x; log('a'); }; void h(f());", null],
   ["a getter, read at the await", "class G { n = 1; get then(): Then | undefined { log('get'); return undefined; } } const f: () => void = () => new G(); void (async () => { const r = f(); log('called'); await r; log('a'); })();", "called\nget\na\n"],
-  ["assigned on a dynamic object", "const o: any = { n: 1 }; const g: any = () => o; const f: () => void = g; void (async () => { const r = f(); o.then = t; await r; log('a'); })();", { stop: "Cannot store object into a '() => void' function's result that a promise adopts" }],
+  ["assigned on a dynamic object", "const o: any = { n: 1 }; const g: any = () => o; const f: () => void = g; void (async () => { const r = f(); o.then = t; await r; log('a'); })();", null],
   ["a dynamic object and promise", "const o: any = { n: 1 }; const g: any = () => o; const f: () => void = g; void (async () => { await f(); log('a'); const p: any = Promise.reject(new Error('x')); const h: () => void = (() => p) as any; try { await h(); } catch (e) { log(String(e)); } })(); ticks();", "a\n1\nError: x\n2\n3\n"],
   ["assigned while a promise of it is adopted", "const o = new C(); const p = (async (): Promise<B> => up(o))(); const f: () => void = () => p; void (async () => { await null; const q = Promise.resolve().then(f); q.then(() => log('a')); await null; o.then = t; })();", null],
   ["assigned, a promise of it an async function returns", "const o = new C(); const p = (async (): Promise<B> => up(o))(); const f: () => void = () => p; void (async () => { const r = (async (): Promise<void> => { return f(); })(); o.then = t; await r; log('a'); })();", null],
@@ -277,8 +277,8 @@ test.each<[string, string, string | null | { stop: string }]>([
   await writeFile(entry, `${GIVEN_LATE}${body}\nexport {};\n`);
   const res = await compile(entry, { outPath: entry.replace(".ts", ".wasm"), outDir: scratch, backend: "wasm" });
   if (!res.ok) throw new Error(`${id} refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
-  if (typeof node === "string") return expect((await runWasm(res.binaryPath)).stdout).toBe(node);
+  if (node !== null) return expect((await runWasm(res.binaryPath)).stdout).toBe(node);
   const run = await runWasmToTrap(res.binaryPath);
   expect(run.stdout).toBe("");
-  expect(run.stderr).toContain(node?.stop ?? "an object with a 'then' method");
+  expect(run.stderr).toContain("an object with a 'then' method");
 });

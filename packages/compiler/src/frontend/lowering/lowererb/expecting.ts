@@ -22,8 +22,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
-import { isUnitSeq, sinkIntoUnitSeq, unitLitOf } from "../unit-values.js";
-import { droppedUnit } from "../thenables/void-results.js";
+import { isUnitSeq, sinkIntoUnitSeq, unitEffects, unitLitOf } from "../unit-values.js";
 import { isUnitOnlyTsType, withUndefinedArm as withUndefinedArmCanonical } from "../../types/type-queries.js";
 import {
   exitIsConsumedCopy,
@@ -54,7 +53,6 @@ import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { ownResult } from "../island-views/forwarded.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
-import { adoptVoid } from "../thenables/void-narrow.js";
 
 export const lwExpectingPart = {
   coerceInto(this: Lowerer, node: ts.Node, expr: IrExpr, expected: IrType): IrExpr {
@@ -243,7 +241,7 @@ export const lwExpectingPart = {
   lowerExprExpecting(node: ts.Expression, expected: IrType | undefined): IrExpr {
     // A member assignment's value in value position (exprs/assign-capture.ts
     // lowerMemberAssignValue): this lowering's value lands in a temp.
-    const captured = captureAssignValue(this, node, () => this.lowerExprExpecting(node, expected), expected);
+    const captured = captureAssignValue(this, node, () => this.lowerExprExpecting(node, expected));
     if (captured !== undefined) return captured;
     if (expected?.kind === "array") {
       let x: ts.Expression = node;
@@ -468,17 +466,14 @@ export const lwExpectingPart = {
   lowerReturnStmt(node: ts.Expression, loc: SrcLoc): IrStmt {
     const expected = this.ctx.returnType;
     if (expected.kind === "void") {
-      // (A `() => void` call's value: an async function's promise adopts
-      // what it gave; a void one hands it to its caller, gives below.)
-      let e = this.ctx.isAsync ? adoptVoid(this, this.lowerExpr(node)) : this.lowerExpr(node);
+      let e = this.lowerExpr(node);
       const delegated = this.resolvedByThenable(node, e);
       if (delegated !== null) return { kind: "return", value: delegated, loc };
       if (this.ctx.isAsync && e.type.kind === "promise") e = this.adoptPromise(e);
       // A unit has no value to drop; one with effects (`return (f(),
-      // undefined)`, GH #163) runs them first. (In void mode a null is
-      // what it gives: thenables/void-results.ts.)
+      // undefined)`, GH #163) runs them first.
       if (isUnitType(e.type)) {
-        const effects = droppedUnit(this, e, loc);
+        const effects = unitEffects(e, loc);
         const bare: IrStmt = { kind: "return", value: null, loc };
         return effects.length === 0 ? bare : { kind: "block", body: [...effects, bare], loc };
       }

@@ -116,21 +116,6 @@ export const exprCorePart = {
         if (e.captures.length === 0) {
           // Interned: `f === f` is true for a top-level function value.
           const pair = this.fnClosPair(callee);
-          if (e.heldIn !== undefined) {
-            // An adapter struct around the function held (fnAdapterBase),
-            // so every identity site sees that one; the code is the
-            // literal's own, which reads nothing of its closure but the
-            // function itself (selfRef).
-            code.refFunc(index);
-            this.walkExpr(e.heldIn as WExpr);
-            code.structNew(this.fnAdapterBase(pair.clos, pair.fn));
-            return;
-          }
-          if (e.fresh === true) {
-            code.refFunc(index);
-            code.structNew(pair.clos);
-            return;
-          }
           const g = this.closInternGlobal(e.fnName, pair.clos);
           code.globalGet(g);
           code.refIsNull();

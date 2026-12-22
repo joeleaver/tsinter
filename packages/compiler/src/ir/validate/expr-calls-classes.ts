@@ -104,11 +104,6 @@ export function checkCallClassExprs(cx: CheckCx, e: IrExpr): void {
             err(`closure capture "${id}" type ${local.type.kind} != ${want.type.kind}`, e.loc);
           }
         });
-        if (e.heldIn !== undefined) {
-          checkExpr(e.heldIn);
-          if (e.heldIn.type.kind !== "func") err(`closure ${e.fnName}: heldIn is not func-typed`, e.loc);
-          if (e.captures.length > 0 || e.fresh === true) err(`closure ${e.fnName}: heldIn on an evaluation of the literal`, e.loc);
-        }
         // An adapter's wrapped function must be one of its captures.
         if (target.adapterOf !== undefined) {
           const wrapped = wantCaps.find((c) => c.localId === target.adapterOf);
