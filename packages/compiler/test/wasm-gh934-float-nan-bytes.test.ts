@@ -135,6 +135,34 @@ const b = Buffer.alloc(8); b.writeDoubleLE(h * 2, 0); console.log("buf", Array.f
 let acc = 0; for (let i = 0; i < 3; i++) acc += ns[i]!; f[0] = acc; p("accum");
 let ok = 0; for (let i = 0; i < 3; i++) ok += i * 0.5; f[0] = ok; p("sureaccum");`,
   },
+  {
+    id: "GH934-06 a binding written from a closure, or declared without a value",
+    src: `const ns: number[] = [0];
+const f = new Float64Array(1);
+function show(label: string): void { console.log(label, Array.from(new Uint8Array(f.buffer)).join(".")); }
+let x = 1;
+const set = (): void => { x = ns[5]!; };
+set();
+f[0] = x * 2; show("closure");
+function local(): void {
+  let y = 1;
+  const put = (): void => { y = ns[5]!; };
+  put();
+  f[0] = y + 1; show("closurelocal");
+}
+local();
+let u: number;
+if (ns.length > 0) u = ns[5]!; else u = 1;
+f[0] = u * 2; show("novalue");
+function late(): void {
+  let w: number;
+  w = 3;
+  f[0] = w; show("novaluesure");
+  w = ns[5]!;
+  f[0] = w - 1; show("novaluelater");
+}
+late();`,
+  },
   // 03 and 04 held before the fix: they guard the untyped stores and the
   // read back, which must stay as Node.
   {

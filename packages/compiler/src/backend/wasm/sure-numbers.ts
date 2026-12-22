@@ -50,8 +50,14 @@ export function isSureNumber(e: IrExpr, sureBinding: (localId: string) => boolea
   }
 }
 
+interface Write {
+  key: string;
+  fn: string;
+  value: IrExpr | null;
+}
+
 export function planSureNumbers(mod: IrModule, i32: I32Plan): SureNumbers {
-  const writes: { key: string; fn: string; value: IrExpr | null }[] = [];
+  const writes: Write[] = [];
   const { candidates, escaped, keyOf } = scanF64Bindings(mod, () => ({
     write: (o: IrObject, key, fn) => {
       // ++ and -- keep what the binding holds.
@@ -59,20 +65,27 @@ export function planSureNumbers(mod: IrModule, i32: I32Plan): SureNumbers {
     },
   }));
   // Every candidate with a write starts sure; one with a write that isn't
-  // is dropped, until nothing changes.
+  // is dropped, and the writes that read it are looked at again.
   const sure = new Set(writes.map((w) => w.key).filter((k) => candidates.has(k) && !escaped.has(k)));
   const isI32 = (fn: string, id: string): boolean => i32.globals.has(id) || i32.locals.get(fn)?.has(id) === true;
-  const sureIn = (fn: string) => (id: string): boolean => {
-    const key = keyOf(fn, id);
-    return isI32(fn, id) || (key !== null && sure.has(key));
-  };
-  for (let changed = true; changed; ) {
-    changed = false;
-    for (const w of writes) {
-      if (!sure.has(w.key) || (w.value !== null && isSureNumber(w.value, sureIn(w.fn)))) continue;
-      sure.delete(w.key);
-      changed = true;
-    }
+  const readers = new Map<string, Write[]>();
+  const queue = [...writes];
+  for (let next = 0; next < queue.length; next++) {
+    const w = queue[next]!;
+    if (!sure.has(w.key)) continue;
+    const read = (id: string): boolean => {
+      if (isI32(w.fn, id)) return true;
+      const key = keyOf(w.fn, id);
+      if (key === null || !sure.has(key)) return false;
+      const known = readers.get(key);
+      if (known === undefined) readers.set(key, [w]);
+      else known.push(w);
+      return true;
+    };
+    if (w.value !== null && isSureNumber(w.value, read)) continue;
+    sure.delete(w.key);
+    for (const reader of readers.get(w.key) ?? []) queue.push(reader);
+    readers.delete(w.key);
   }
   const plan: SureNumbers = { globals: new Set(), locals: new Map() };
   for (const key of sure) {
