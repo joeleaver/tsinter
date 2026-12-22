@@ -150,7 +150,7 @@ export function emitBufferSearch(f: BytesFrame): void {
  * returns the receiver, so what the value is, and any code its conversion
  * runs, matters only after both. */
 export function emitBufferFill(f: BytesFrame): void {
-  const { b, c, d, dynT, N, V, F0, F1, S, W, X: NUM, bailIfPending } = f;
+  const { b, c, d, N, V, F0, F1, S, W, X: NUM, bailIfPending } = f;
   // A string value takes an encoding: in place of the offset or the end, or
   // after them (never read when there is no offset). Any other ignores it.
   f.argIs(0, DK.STR);
