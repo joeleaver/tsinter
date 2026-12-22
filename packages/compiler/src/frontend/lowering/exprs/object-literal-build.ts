@@ -9,6 +9,7 @@ import { PoisonError } from "../lower-errors.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
+import { genericMember, genericMemberValue, type FnMember } from "../calls/generic-any-value.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
 
 /** The field-by-field desugar's shared state: lowerObjectLiteralCore builds it
@@ -96,7 +97,12 @@ export function lowerPlainMember(
   // function-creating forms skip outright (creating a closure has no
   // side effects; calls resolve statically against this declaration);
   // a computed initializer would need its evaluation kept — fenced.
-  if (!fieldType && !ts.isSpreadAssignment(prop)) {
+  // A literal built for a dynamic slot, and a type whose field is `unknown`,
+  // have a dynamic field for it (object-literal-generic.ts), as an index
+  // signature of `unknown` has: the function is that field's value.
+  const dynamicField = fieldType ?? shape.indexValue;
+  const genericFn = dynamicField?.kind === "dyn" || dynamicField?.kind === "jsval" ? genericMember(L, prop) : null;
+  if (!fieldType && genericFn === null && !ts.isSpreadAssignment(prop)) {
     const memberSym = prop.name && L.checker.getSymbolAtLocation(prop.name);
     const memberT = memberSym ? L.checker.getTypeOfSymbol(memberSym) : undefined;
     if (memberT && isGenericCallableMemberType(memberT, L.checker)) {
@@ -148,7 +154,10 @@ export function lowerPlainMember(
   let valueNode: ts.Node = prop;
   const propDiagsBefore = L.diags.length;
   try {
-  if (ts.isPropertyAssignment(prop)) {
+  if (genericFn !== null) {
+    if (ts.isPropertyAssignment(genericFn)) valueNode = genericFn.initializer;
+    value = genericMemberValue(L, genericFn, () => lowerGenericMember(L, genericFn));
+  } else if (ts.isPropertyAssignment(prop)) {
     valueNode = prop.initializer;
     // ARRAY-LITERAL initializers route through the expected-type
     // lowering: a union field with one array-family arm builds the
@@ -222,4 +231,10 @@ export function lowerPlainMember(
   const at = fields.findIndex((x) => x.name === name);
   if (at >= 0) fields.splice(at, 1);
   fields.push(...computedMember(L, cx, prop, name, value));
+}
+
+/** A generic function member's value, before genericMemberValue's stand-in. */
+function lowerGenericMember(L: Lowerer, prop: FnMember): IrExpr {
+  if (ts.isPropertyAssignment(prop)) return L.lowerExpr(prop.initializer);
+  return ts.isShorthandPropertyAssignment(prop) ? L.lowerShorthandValue(prop) : L.lowerLambda(prop);
 }

@@ -4,6 +4,7 @@
  * lowerFormatCall. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { genericLiteralAsDynamic } from "../exprs/object-literal-generic.js";
 import { BOOL, DYN, F64, JSVAL, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { noLoweringDiag } from "../../../diagnostics/registry/type-rules.js";
 import type { ClassInfo } from "../classes/class-info.js";
@@ -144,6 +145,7 @@ export function convertSpecArg(L: Lowerer, spec: number, node: ts.Expression, va
         : { kind: "libCall", fn: "num.parseFloat", args: [text], type: F64, loc },
     );
   }
+  if (spec === 106) value = genericLiteralAsDynamic(L, node, value);
   value = jsvalAsDyn(value);
   // GH #102/#104 (SEMANTICS.md S119): a plain slot holding undefined is
   // `undefined` to every specifier — NaN to the numeric ones.

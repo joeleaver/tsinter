@@ -19,6 +19,8 @@ import {
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
+import { losesGenericMember, markTypedSlot, sameGenericMembers, writesGenericMember } from "../exprs/object-literal-generic.js";
+import { buildsDynamic } from "../exprs/expr-island-literal.js";
 import { requireStatementPosition, lowerMessageArg } from "./common.js";
 import { unitEffects } from "../unit-values.js";
 
@@ -46,6 +48,18 @@ export function lowerAssertEqual(
   // side effects, so lowering order is unobservable.
   const aNode = expr.arguments[0]!;
   const bNode = expr.arguments[1]!;
+  // A side whose static type leaves a generic function out compares with
+  // what the other side's type holds (GH #870).
+  // Likewise two literals that cannot be dynamic objects (a Map inside):
+  // the rest decides where it differs. Where it does not, functions that are
+  // the same leave the two equal, and others stop by name (undecided).
+  const written = !(losesGenericMember(L, aNode) || losesGenericMember(L, bNode)) &&
+    (writesGenericMember(L, aNode) || writesGenericMember(L, bNode)) && !(buildsDynamic(L, aNode) && buildsDynamic(L, bNode));
+  const undecided = deep && written && !sameGenericMembers(L, aNode, bNode);
+  if (written || losesGenericMember(L, aNode) || losesGenericMember(L, bNode)) {
+    markTypedSlot(L, aNode);
+    markTypedSlot(L, bNode);
+  }
   const emptyArrayLit = (n: ts.Expression): boolean =>
     ts.isArrayLiteralExpression(n) && n.elements.length === 0;
   const emptyOf = (t: IrType): IrExpr => ({ kind: "arrayLit", elems: [], type: t, loc });
@@ -290,7 +304,10 @@ export function lowerAssertEqual(
     L.noLowering(`${surface} of '${L.fmt(a.type)}' values`, expr, unsupported);
   }
   const helper = deepEqHelper(L, a.type, loc);
-  const verdict: IrExpr = { kind: "call", callee: helper, args: [a, b], type: BOOL, loc };
+  const rest: IrExpr = { kind: "call", callee: helper, args: [a, b], type: BOOL, loc };
+  const verdict: IrExpr = undecided
+    ? { kind: "ternary", cond: rest, then: undecidedStop(L, surface, loc), else_: flag(false), type: BOOL, loc }
+    : rest;
   return {
     kind: "libCall",
     fn: "assert.deepResult",
@@ -298,6 +315,15 @@ export function lowerAssertEqual(
     type: VOID,
     loc,
   };
+}
+
+/** A call that stops by name: all but the generic function members of two
+ * literals is equal, and whether those are is not known (GH #870). */
+function undecidedStop(L: Lowerer, surface: string, loc: SrcLoc): IrExpr {
+  const name = `%fn${L.lambdaCounter++}_genericequal`;
+  const message = `${surface} of values that differ at most in their generic function members`;
+  L.liftedFns.push({ name, params: [], returnType: BOOL, locals: [], body: [{ kind: "runtimeFence", code: "SC1090", message, loc }], loc });
+  return { kind: "call", callee: name, args: [], type: BOOL, loc };
 }
 
 /** The TOP-LEVEL checker brand of a bytes-typed argument: the constructor

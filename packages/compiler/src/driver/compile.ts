@@ -15,6 +15,7 @@ import type { CompileOptions, CompileResult } from "./options.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
+import { withGenericAnyRetry, type GenericAnyRound } from "./generic-any-retry.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
 /** The whole pipeline: load → preflight → lower → validate → emit (the
@@ -31,7 +32,12 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // N4 (native): an unset backend is wasm-native, the native build; a
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
-  if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
+  const { library } = opts;
+  if (library !== undefined) return withGenericAnyRetry((round) => compileWasmLibrary(entryPath, opts, library, round));
+  return withGenericAnyRetry((round) => compileExecutable(entryPath, opts, round));
+}
+
+async function compileExecutable(entryPath: string, opts: CompileOptions, round: GenericAnyRound): Promise<CompileResult> {
   const fe = frontendOrGate(entryPath, opts.npmStatic);
   if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
   let lowered: LowerResult;
@@ -50,6 +56,7 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
     try {
       lowered = fe.lower({
         dynamic: opts.dynamic ?? false,
+        ...(round.stop ? { stopGenericAnyValues: true } : {}),
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
       });
@@ -63,6 +70,7 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
       ]);
     }
     if (lowered.module === null) return fail(lowered.diagnostics);
+    round.lowered(lowered);
 
     const validation = validateModule(lowered.module);
     if (validation.length > 0) {

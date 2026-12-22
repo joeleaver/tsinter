@@ -207,13 +207,8 @@ export function literalUnionArmOf(
         L.admitFunctionValue(prop, propName, sig.params, funcType);
         return { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc };
       }
-      if (L.genericFnsBySymbol.has(resolved)) {
-        L.unsupported(
-          "SC1090",
-          prop,
-          `generic functions as values (call '${propName.text}' directly)`,
-        );
-      }
+      const generic = L.genericFnsBySymbol.get(resolved);
+      if (generic !== undefined) return L.lowerGenericFnValue(propName, generic);
     }
     L.rejectUnresolvedSymbol(
       symbol ? (symbol.flags & ts.SymbolFlags.Alias ? L.checker.getAliasedSymbol(symbol) : symbol) : null,

@@ -17,6 +17,7 @@ import {
 import { fencedValue } from "../class-views.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
+import { stripParens } from "../calls/generic-any-value.js";
 import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "../fn-box-facts.js";
 import { islandHoleStep, islandLitElems } from "../dyn-array-make.js";
 import { armBag, bagPart } from "../dyn-arm-bag.js";
@@ -28,7 +29,14 @@ import { arraySpreadText } from "./array-literal.js";
 import { pureCondExpr } from "./conditional.js";
 import { stdlibAnyArgument } from "./dispatch.js";
 import { literalComputedKey } from "./object-literal-keys.js";
+import { writesGenericMember } from "./object-literal-generic.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
+
+/** A literal with a generic function member and a getter: the member needs
+ * the dynamic object (GH #870), whose literal form installs getters. */
+function genericBesideGetter(L: Lowerer, expr: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression): boolean {
+  return ts.isObjectLiteralExpression(expr) && expr.properties.some((p) => ts.isGetAccessorDeclaration(p)) && writesGenericMember(L, expr);
+}
 
 /** An object or array literal that builds as the island (engine) literal:
  * one spreading an island value, one the object model or the dynamic arm
@@ -126,6 +134,12 @@ export function lowerIslandLiteral(L: Lowerer, expr: ts.Expression, loc: SrcLoc)
   return undefined;
 }
 
+/** Is `e` a literal that builds as the dynamic object? */
+export function buildsDynamic(L: Lowerer, e: ts.Expression): boolean {
+  const x = stripParens(e);
+  return (ts.isObjectLiteralExpression(x) || ts.isArrayLiteralExpression(x)) && islandLiteralClaims(L, x);
+}
+
 /** Whether the literal builds as the island literal (lowerIslandLiteral's
  * guard). */
 export function islandLiteralClaims(
@@ -174,7 +188,7 @@ export function islandLiteralClaims(
   // value (inspect, console.log) or the checked-dynamic box.
   if (L.sharedDynamic && !L.engine) {
     const own = L.mapTypeOf(L.typeOf(expr));
-    if ((own?.kind === "record" || own?.kind === "array") && !L.boundarySafe(own) && !L.jsvalLiftable(own)) return false;
+    if ((own?.kind === "record" || own?.kind === "array") && !L.boundarySafe(own) && !L.jsvalLiftable(own) && !genericBesideGetter(L, expr)) return false;
   }
   // With or without --dynamic (a TypeScript program on the one-world
   // lanes builds the same module either way when it never reaches
@@ -186,9 +200,11 @@ export function islandLiteralClaims(
     // An argument of a STANDARD-LIBRARY call whose parameter is
     // `any` (Object.is, util.inspect, assert, JSON.stringify): the
     // library has a static lowering over the literal's own type,
-    // which it took when `any` had no mapping.
+    // which it took when `any` had no mapping. (One with a generic
+    // function member, which that type leaves out, is the dynamic
+    // object: GH #870.)
     const own = L.mapTypeOf(L.typeOf(expr));
-    if ((own?.kind === "record" || own?.kind === "array") && stdlibAnyArgument(L, expr)) return false;
+    if ((own?.kind === "record" || own?.kind === "array") && stdlibAnyArgument(L, expr) && !writesGenericMember(L, expr)) return false;
     // The source of a destructuring assignment (`[h, ...t] = [1, 2,
     // 3]`): its contextual type is the PATTERN's (a rest element
     // reads `any[]`), not a slot's — the literal builds its own
@@ -228,7 +244,7 @@ export function islandLiteralClaims(
   // checked-dynamic slot takes the dyn conversion. Genuinely
   // island slots (npm .d.ts provenance, plain `any`) keep the
   // native build.
-  if (ctxTs !== undefined && (ctxTs.flags & ts.TypeFlags.Any) === 0) {
+  if (ctxTs !== undefined && (ctxTs.flags & ts.TypeFlags.Any) === 0 && !genericBesideGetter(L, expr)) {
     // Intersection/tuple typedefs (`Line & {readonly soft: true}`)
     // carry provenance on the ALIAS symbol.
     const sym = ctxTs.getSymbol() ?? ctxTs.getAliasSymbol();

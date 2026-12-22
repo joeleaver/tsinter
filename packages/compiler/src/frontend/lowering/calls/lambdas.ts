@@ -15,6 +15,7 @@ import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
+import { isGenericAnyLiteral, stoppedLiteral, withDynamicTypeParams } from "./generic-any-value.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
 import { isThenableMethod } from "../thenables/literal.js";
@@ -33,7 +34,7 @@ import { ownResult } from "../island-views/forwarded.js";
     ) {
       L.unsupported("SC1071", node, "async generators (async function*)");
     }
-    if (node.typeParameters && !isThenableMethod(node)) {
+    if (node.typeParameters && !isThenableMethod(node) && !isGenericAnyLiteral(L, node)) {
       // Generic function-like forms monomorphize only where a static home
       // exists: top-level generic function declarations, generic methods
       // (class and object-literal), and module-scope never-reassigned
@@ -211,6 +212,15 @@ import { ownResult } from "../island-views/forwarded.js";
    * object-literal shorthand method to a module-level function and yields
    * the `closure` expression creating it. */
   export function lowerLambda(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration | ts.GetAccessorDeclaration | ts.SetAccessorDeclaration, opts?: { selfBinding?: boolean }): IrExpr {
+    // GH #870: a generic literal an `any` slot takes (generic-any-value.ts).
+    if (node.typeParameters && !isThenableMethod(node) && isGenericAnyLiteral(L, node)) {
+      const why = L.genericStops.get(node);
+      return why !== undefined ? stoppedLiteral(L, node, why) : withDynamicTypeParams(L, node, () => lowerLambdaValue(L, node, opts));
+    }
+    return lowerLambdaValue(L, node, opts);
+  }
+
+function lowerLambdaValue(L: Lowerer, node: Parameters<typeof lowerLambda>[1], opts?: { selfBinding?: boolean }): IrExpr {
     // GH #133 review: a JavaScript ARROW's `this` is lexical — the `this`
     // of the code that CREATES it, fixed then. Where no binding is in
     // scope (the creator is a plain function or the module, whose `this`

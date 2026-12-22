@@ -22,10 +22,11 @@ import { DEFAULT_MAX_DEPTH, loadWasmProfile, type WasmLibProfile } from "../libr
 import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budget.js";
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
+import type { GenericAnyRound } from "./generic-any-retry.js";
 import { frontendOrGate } from "./frontend.js";
 import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE, wasmLibIrRefusals } from "./wasm-library-refusals.js";
 
-export async function compileWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }): Promise<CompileResult> {
+export async function compileWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }, round: GenericAnyRound): Promise<CompileResult> {
   const entryLoc = { file: entryPath, start: 0, end: 0 };
   if (opts.backend !== "wasm") {
     return {
@@ -71,6 +72,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
       try {
         lowered = fe.lower({
           dynamic: false,
+          ...(round.stop ? { stopGenericAnyValues: true } : {}),
           libRoots: exportNames,
           ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
           ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
@@ -80,6 +82,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
         return fail([checkerPanicDiag(e.message.split("\n", 1)[0]!, entryLoc)]);
       }
       if (lowered.module === null) return fail(lowered.diagnostics);
+      round.lowered(lowered);
       const mod = lowered.module;
       // The exports' IR functions and classes.
       const fnByName = new Map(mod.functions.map((f) => [f.name, f]));

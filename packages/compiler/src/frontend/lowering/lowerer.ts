@@ -38,6 +38,7 @@ import { fieldArmParamType } from "./island-views/field-arm.js";
 import { collectDynArmSyms, dynArmResultType } from "./dyn-arm.js";
 import { registerBuiltinEmitterClass, registerBuiltinStreamClasses } from "./classes/builtin-bases.js";
 import { mixinIntersectionInstanceType } from "./lower-mixins.js";
+import type { GenericStops } from "./calls/generic-any-value.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
 import type { LowererMode } from "./lower-api.js";
@@ -95,6 +96,20 @@ export class Lowerer extends LowererTypeState {
   /** The families this pass found dynamic mode cannot lower: the next
    * pass keeps them static (lower-entry.ts). */
   readonly emitterStaticRetry = new Set<string>();
+  /** LowererMode.genericStops, and the generic functions this pass gave an
+   * `any` slot, by declaration, with the reads (calls/generic-any-value.ts). */
+  readonly genericStops: GenericStops;
+  readonly genericAnyValues = new Map<ts.Node, Set<ts.Node>>();
+  /** The functions this pass gave a typed slot, and those an earlier pass
+   * gave both kinds (sameFunctionValue). */
+  readonly genericTypedValues = new Set<ts.Node>();
+  readonly genericTwins: ReadonlySet<ts.Node>;
+  /** The expressions and methods whose value a record's dynamic slot takes
+   * where the checker's contextual type does not say so. */
+  readonly genericAnySlots = new Set<ts.Node>();
+  /** The literals a library call reads at their static types though its
+   * parameter is `any` (an emitted payload, against its event's tuple). */
+  readonly typedSlotLiterals = new Set<ts.Node>();
   /** LowererMode.externalFns: functions called from outside the program. */
   readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
@@ -206,6 +221,8 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
+    this.genericTwins = mode.genericTwins ?? new Set();
+    this.genericStops = mode.genericStops ?? new Map();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

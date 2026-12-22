@@ -2,6 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
+import type { GenericStops } from "./calls/generic-any-value.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -110,6 +111,9 @@ export interface LowerResult {
    * as their class and a conflict kept as records, by name: the program was
    * lowered again without them (types/sole-class.ts TestedInterfaces). */
   recordsKept?: readonly string[];
+  /** The module holds generic functions over dynamic values that an `any`
+   * slot takes and LowerOptions.stopGenericAnyValues would stop. */
+  genericAnyValues?: true;
 }
 
 export interface LowerOptions {
@@ -142,6 +146,10 @@ export interface LowerOptions {
    * stale narrowed reads widened (frontend/overlay), and the reads it puts
    * back are checked (narrowing-setup.ts). */
   narrowingOverlay?: boolean;
+  /** GH #870: every generic function value an `any` slot takes stops when
+   * called (driver/generic-any-retry.ts: the module with their bodies was
+   * refused after the lowering). */
+  stopGenericAnyValues?: boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -180,6 +188,12 @@ export interface LowererMode {
    * unproven names do not make them dynamic, after a pass where dynamic
    * mode refused one of their uses. */
   emitterStatic?: ReadonlySet<string>;
+  /** GH #870 (calls/generic-any-value.ts): the generic functions whose value
+   * in an `any` slot stops when called, after a pass that could not lower
+   * their body over dynamic values. */
+  genericStops?: GenericStops;
+  /** The generic functions both an `any` slot and a typed one hold. */
+  genericTwins?: ReadonlySet<ts.Node>;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

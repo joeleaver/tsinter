@@ -15622,3 +15622,38 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 **Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
+
+## S165 — A generic function in an `any` or `unknown` slot is one instance over dynamic values; a call of one with no such instance stops by name *(wasm and wasm-native)*
+
+A generic function compiles as one instance per set of type arguments. A
+slot typed `any` or `unknown` (a binding, a field of a record literal, an
+array element, an argument, a result) names none, so it takes the instance
+whose type parameters are dynamic values (GH #870). Every such slot holds
+the same function: its name, `length`, print, identity and calls are
+Node's. A typed slot that holds the function too compares equal to it.
+
+- **(a) A body with no lowering over dynamic values stops when called.**
+  Examples: a result of `Generator<T>`, `T[K]`, `Map<string, T>` or
+  `Box<T>[]`, or an optional parameter of a function type. The value is
+  still a function with its name, `length` and identity, and the program
+  builds, so one that only holds it runs as in Node. A call ends the
+  program: `calling a generic function through an 'any' or 'unknown'
+  value, where its type parameters are dynamic values: <the refusal>`.
+- **(b) A library function with no lowering** (`{ a: structuredClone }`)
+  answers `typeof` and stops when called or asked its name.
+- **(c) A constrained read of a value of another type stops.** With
+  `T extends { n: number }`, `x.n` of `{ n: "3" }` passed through the `any`
+  is the checked exit's TypeError (`expected number, got string`); Node
+  hands the string on.
+- **(d) Two typed slots at different type arguments**, in a program with
+  no `any` slot holding the function, are two instances and compare
+  unequal (GH #924).
+- **(e) A value read from a typed binding** (`const f: (x: number) =>
+  number = id`) prints and answers `name` with the binding's name, as a
+  non-generic function in one does; its identity is the function's.
+- **(f) Deep equality of two literals that hold generic functions beside a
+  value with no dynamic form** (a `Map`) stops by name where everything but
+  the functions is equal and they are not known to be the same ones.
+
+**Tested by:** the STOPS rows (a, c, f) and FIXED rows of
+`packages/compiler/test/wasm-generic-fn-any-fields.test.ts`.

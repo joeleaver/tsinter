@@ -6,6 +6,8 @@ import type { Lowerer } from "../lowerer.js";
 import { IrType } from "../../../ir/nodes.js";
 import { isConstAssertionTypeNode } from "../../types/const-assertion.js";
 import { thenableLiteralType } from "../thenables/literal.js";
+import { anySlot } from "../calls/generic-any-value.js";
+import { withGenericMembers } from "./object-literal-generic.js";
 import { literalUnionArmOf } from "./object-literal-members.js";
 
 /** What resolveObjectLiteralTarget answers. */
@@ -58,6 +60,9 @@ export function resolveObjectLiteralTarget(
     tsType = L.checker.getAwaitedType(tsType) ?? tsType;
   }
   let mapped = L.mapTypeOf(tsType);
+  // A slot that says nothing of the literal's members (an `any`, a record
+  // holding one, a type with no mapping, `{}`) reads them off the object.
+  let dynamicSlot = mapped === null || mapped.kind === "dyn" || mapped.kind === "jsval" || anySlot(L, expr);
   // The one-world lanes: an island context the island-literal rule
   // declined (lowerExpr's static-literal rules) builds as the literal's
   // own type.
@@ -74,6 +79,7 @@ export function resolveObjectLiteralTarget(
     const ctxShape = L.shapes.get(mapped.shapeId);
     if (ctxShape && ctxShape.fields.length === 0 && !ctxShape.indexValue && !ctxShape.tuple) {
       mapped = L.mapTypeOf(L.typeOf(expr)) ?? mapped;
+      dynamicSlot ||= tsType !== L.typeOf(expr) && L.checker.getContextualType(expr) !== undefined;
     }
   }
   // A literal with a property the contextual TYPE ITSELF lacks — only
@@ -183,5 +189,6 @@ export function resolveObjectLiteralTarget(
       }
     }
   }
+  if (dynamicSlot && mapped?.kind === "record") mapped = withGenericMembers(L, expr, mapped);
   return { tsType, mapped };
 }

@@ -161,6 +161,12 @@ export interface GenericInstance {
    * wider-record argument (widthSpecializedCall) — the source body also
    * lowers as itself, so coverage never counts the instance. */
   widthInstance?: true;
+  /** GH #870 (generic-any-value.ts): the function an `any` slot holds where
+   * no instance over dynamic values lowers — why a call of it stops. */
+  stopped?: string;
+  /** GH #870: the instance this one calls, converting the dynamic values an
+   * `any` caller passes and takes. */
+  adapts?: GenericInstance;
   /** Same-key recursion observed the fallback return type mid-lowering, so
    * the ABI is locked to it — the return post-pass coerces every return
    * value to the pinned type instead of adopting the inferred one. */

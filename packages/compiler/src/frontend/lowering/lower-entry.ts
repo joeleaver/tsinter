@@ -17,6 +17,7 @@ import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
+import { holdsGenericAnyValues, nextGenericStops, nextGenericTwins, type GenericStops } from "./calls/generic-any-value.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -163,8 +164,13 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
+  // GH #870 (calls/generic-any-value.ts): the generic functions whose value
+  // in an `any` slot stops when called; it only grows, so its rounds end.
+  let genericStops: GenericStops = new Map();
+  let genericTwins: ReadonlySet<ts.Node> = new Set();
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
+    genericStops,
     testedInterfaces,
   });
   const reachRoots = [...(options.libRoots ?? [])];
@@ -216,6 +222,8 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
+        genericStops,
+        genericTwins,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -305,7 +313,21 @@ function lowerSetUp(
       return step.done === "base" ? restBase! : built;
     }
   };
-  const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
+  let outcome = runArmRounds(pass);
+  const stops = (): GenericStops | null => nextGenericStops(outcome.emit, outcome.result, genericStops, options.stopGenericAnyValues === true);
+  for (;;) {
+    const next = stops();
+    const twins = next === null ? nextGenericTwins(outcome.emit, genericTwins) : null;
+    if (next === null && twins === null) break;
+    genericStops = next ?? genericStops;
+    genericTwins = twins ?? genericTwins;
+    armFailures.clear();
+    // (what only a stopped body reached is no longer reached)
+    reachable = discovery().discover(reachRoots);
+    outcome = runArmRounds(pass);
+  }
+  const { emit, dynArmSites, noSpec, exactSites } = outcome;
+  const result: LowerResult = holdsGenericAnyValues(emit, genericStops) ? { ...outcome.result, genericAnyValues: true } : outcome.result;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
@@ -325,6 +347,8 @@ function lowerSetUp(
     exactSites,
     armFailures,
     emitterStatic,
+    genericStops,
+    genericTwins,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });
