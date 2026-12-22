@@ -6,9 +6,9 @@
 import { Code } from "../code.js";
 import { TYPED_CTOR_SIG } from "../dyn-typed-ctor.js";
 import { F64, I32, type ValType } from "../module.js";
-import { noteBytesBoxed } from "./bytes-members.js";
+import { bytesMember, noteBytesBoxed } from "./bytes-members.js";
 import { DK, DYN_REF, OBJ_PROTO_PLAIN, BYTES_PAYLOAD_REF } from "./layout.js";
-import { URL_FENCED, TYPED_ELEMS, TYPED_PROTO_FNS } from "./names.js";
+import { URL_FENCED, TYPED_ELEMS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -173,9 +173,8 @@ export const dynTypedUrlPart = {
   },
 
   /** %w.dyn.typedKey(d, key) -> dyn: length, canonical index reads,
-   * BYTES_PER_ELEMENT, byteLength, constructor; a TypedArray.prototype
-   * method read as a value refuses by name; any other key is undefined
-   * (a typed array has no other own properties). */
+   * BYTES_PER_ELEMENT, byteLength, constructor, then the members it
+   * inherits (bytes-members.ts). */
   typedKey(): number {
     return this.cached("typedKey", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
       const typedT = this.typedT();
@@ -266,18 +265,10 @@ export const dynTypedUrlPart = {
       c.globalGet(this.undefinedGlobal());
       c.return_();
       c.end();
-      for (const name of TYPED_PROTO_FNS) {
-        c.localGet(1);
-        this.deps.lit(c, name);
-        c.call(this.deps.strEq());
-        c.ifVoid();
-        this.deps.fence(c, (x) =>
-          this.deps.lit(x, `'TypedArray.prototype.${name}' on a typed array held in a dynamic value is not supported yet`));
-        c.refNull(this.dynT());
-        c.return_();
-        c.end();
-      }
-      c.globalGet(this.undefinedGlobal());
+      noteBytesBoxed(this);
+      c.localGet(0);
+      c.localGet(1);
+      c.call(bytesMember(this));
       this.mb.setBody(idx, [this.deps.bytesRefU8(), I32, I32], c.bytes());
     });
   },
@@ -389,7 +380,7 @@ export const dynTypedUrlPart = {
 
   /** Wrap a BYTES payload the caller pushes into a DK.BYTES box. */
   boxBytes(c: Code, pushPayload: (c: Code) => void): void {
-    if (!this.bytesBoxed) noteBytesBoxed(this);
+    noteBytesBoxed(this);
     c.i32Const(DK.BYTES);
     c.f64Const(0);
     pushPayload(c);

@@ -1,6 +1,7 @@
 /* GH #893: a member a Uint8Array, Buffer or DataView inherits, read off a
- * dynamic value, never reads `undefined`: it gives Node's answer, or stops
- * by name (SEMANTICS.md S015's GH #893 amendment). Names Node does not have
+ * dynamic value, never reads `undefined`: a method reads as Node's function,
+ * an accessor gives Node's answer or stops by name, and so does a call
+ * (SEMANTICS.md S015's GH #893 amendment). Names Node does not have
  * and out-of-range indexes stay `undefined`. Every row runs against Node
  * (spawned at test time), on the wasm lane and on wasm-native. A stop ends
  * the program, so each stop is a row of its own. */
@@ -35,42 +36,73 @@ interface Row {
   fence?: { text: RegExp; stdout: string };
 }
 
-/** Holds `value` in an `any` and reads member `key` of it by a run-time key,
- * after printing its `typeof length`. */
-const keyed = (value: string, key: string): string =>
-  `const u: any = ${value};
-const names: any[] = ["length", ${JSON.stringify(key)}];
-for (const k of names) console.log(k, typeof u[k]);`;
+/** Passes `args` to `body`, a function of a JavaScript source or, with its
+ * parameters `any`, of a TypeScript one: dynamic values in both. */
+const inBoth = (id: string, params: string, body: string, args: string, rest: Omit<Row, "id" | "src" | "entry"> = {}): Row[] => [
+  { id: `${id}-js`, entry: "main.js", src: `function go(${params}) {\n${body}\n}\ngo(${args});`, ...rest },
+  { id: `${id}-ts`, src: `function go(${params.split(", ").map((p) => `${p}: any`).join(", ")}): any {\n${body}\n}\ngo(${args});`, ...rest },
+];
 
-const stop = (id: string, value: string, key: string, cls: string, noun: string, length = "number"): Row => ({
+/** Reads accessor `key`, which stops, after printing `typeof length`. */
+const stop = (id: string, value: string, key: string, cls: string, noun: string): Row => ({
   id,
-  src: keyed(value, key),
-  fence: { text: new RegExp(`'${cls}\\.prototype\\.${key}' on ${noun} held in a dynamic value is not supported yet`), stdout: `length ${length}\n` },
+  src: `const u: any = ${value};
+const names: any[] = ["byteLength", ${JSON.stringify(key)}];
+for (const k of names) console.log(k, typeof u[k]);`,
+  fence: { text: new RegExp(`'${cls}\\.prototype\\.${key}' on ${noun} held in a dynamic value is not supported yet`), stdout: "byteLength number\n" },
 });
 
+/** Every member name of the prototypes in question, and near misses. */
+const MEMBER_NAMES = ((): string[] => {
+  const names = new Set<string>();
+  for (const p of [Buffer.prototype, Object.getPrototypeOf(Uint8Array.prototype), DataView.prototype, Object.prototype, Array.prototype]) {
+    for (const k of Object.getOwnPropertyNames(p)) names.add(k);
+  }
+  for (const k of [...names]) for (const near of [`${k}x`, k.slice(0, -1), k.toLowerCase(), k.toUpperCase(), k.replace("I", "i"), k.replace("i", "I")]) names.add(near);
+  // stops (rows 02 to 05), or answered elsewhere
+  for (const k of ["constructor", "buffer", "parent", "__proto__", "length", "byteLength"]) names.delete(k);
+  return [...names];
+})();
+
+/** For each value: every function member's name, length and identity, and
+ * which names share one function. */
+const survey = (values: string): string => `function go(names, values) {
+  const first = [];
+  for (const u of values) {
+    const seen = [];
+    const at = [];
+    for (const k of names) {
+      const f = u[k];
+      if (k === "byteOffset" || k === "offset") { console.log(k, typeof f); continue; }
+      if (typeof f !== "function") { if (f !== undefined) console.log(k, "is", f); continue; }
+      console.log(k, JSON.stringify(f.name), f.length, f === u[k]);
+      let j = 0;
+      for (const g of seen) { if (g === f) console.log(k, "is", at[j]); j++; }
+      seen.push(f);
+      at.push(k);
+      if (first.length > 0) console.log(first[0][k] === f);
+    }
+    first.push(u);
+  }
+}
+go(${JSON.stringify(MEMBER_NAMES)}, [${values}]);`;
+
+const NOT_YET = /this operation on a typed array or .* held in a dynamic value is not supported yet/;
+
 const ROWS: Row[] = [
-  stop("GH893-01 Uint8Array slice", "new Uint8Array([1, 2, 3])", "slice", "TypedArray", "a typed array"),
+  { id: "GH893-01 every member of a Uint8Array, Buffer and DataView", entry: "main.js", src: survey('new Uint8Array([1]), Buffer.from("ab"), new DataView(new ArrayBuffer(2)), new Uint8Array([2])') },
   stop("GH893-02 Uint8Array buffer", "new Uint8Array([1, 2, 3])", "buffer", "TypedArray", "a typed array"),
-  stop("GH893-03 Uint8Array __defineGetter__", "new Uint8Array([1, 2, 3])", "__defineGetter__", "TypedArray", "a typed array"),
-  stop("GH893-04 Buffer readUInt8", 'Buffer.from("abc")', "readUInt8", "Buffer", "a Buffer"),
-  stop("GH893-05 Buffer fill", 'Buffer.from("abc")', "fill", "TypedArray", "a typed array"),
-  {
-    id: "GH893-06 DataView getInt8",
-    src: `const u: any = new DataView(new ArrayBuffer(4));
-const names: any[] = ["byteLength", "BYTES_PER_ELEMENT", "readUInt8", "slice", "getInt8"];
-for (const k of names) console.log(k, typeof u[k]);`,
-    fence: {
-      text: /'DataView\.prototype\.getInt8' on a DataView held in a dynamic value is not supported yet/,
-      stdout: "byteLength number\nBYTES_PER_ELEMENT undefined\nreadUInt8 undefined\nslice undefined\n",
-    },
-  },
+  stop("GH893-03 Buffer parent", 'Buffer.from("abc")', "parent", "Buffer", "a Buffer"),
+  stop("GH893-04 DataView buffer", "new DataView(new ArrayBuffer(4))", "buffer", "DataView", "a DataView"),
+  stop("GH893-05 Uint8Array __proto__", "new Uint8Array([1, 2, 3])", "__proto__", "Object", "a typed array"),
+  { id: "GH893-06 every member of the other typed arrays", entry: "main.js", src: survey("new Uint32Array([1]), new Float64Array([2])") },
   {
     id: "GH893-07 the issue's call through a run-time key",
     src: `const u: any = new Uint8Array([1, 2, 3]);
 const k: any = ["indexOf"][0];
 console.log(u.length);
 console.log(u[k](2));`,
-    fence: { text: /'TypedArray\.prototype\.indexOf' on a typed array held in a dynamic value is not supported yet/, stdout: "3\n" },
+    fence: { text: NOT_YET, stdout: "3\n" },
   },
   {
     // Node throws a TypeError: a strict function has no `caller` to read.
@@ -81,16 +113,11 @@ const names: any[] = ["length", "caller"];
 for (const k of names) console.log(k, typeof f[k]);`,
     fence: { text: /reading 'caller' of a function held as a dynamic value/, stdout: "length number\n" },
   },
-  {
-    id: "GH893-09 a JavaScript source stops too, by key",
-    entry: "main.js",
-    src: `function go(o, k) { console.log(typeof o[k]); }
-const u = new Uint8Array([1, 2]);
-go(u, "length");
-go(u, "nope");
-go(u, "fill");`,
-    fence: { text: /'TypedArray\.prototype\.fill' on a typed array held in a dynamic value is not supported yet/, stdout: "number\nundefined\n" },
-  },
+  ...inBoth("GH893-09 the toJSON test", "v, w", `for (const x of [v, w, { toJSON() { return 7; } }]) {
+  let y = x;
+  if (y && typeof y.toJSON === "function") y = y.toJSON();
+  console.log(JSON.stringify(y));
+}`, 'Buffer.from("ab"), new Uint8Array([1, 2])'),
   {
     id: "GH893-10 names Node does not have, indexes and BYTES_PER_ELEMENT",
     src: `const values: any[] = [new Uint8Array([7, 8]), Buffer.from("ab")];
@@ -102,7 +129,7 @@ const plain: any = JSON.parse('{"slice": 1, "buffer": 2}');
 for (const k of ["slice", "buffer", "readUInt8"] as any[]) console.log(plain[k]);`,
   },
   {
-    id: "GH893-11 slice and at are functions where node:net brings them",
+    id: "GH893-11 slice and at run where node:net brings them",
     src: `import * as net from "node:net";
 const values: any[] = [Buffer.from("hello"), new Uint8Array([1, 2, 3, 4])];
 const s: any = "slice";
@@ -117,10 +144,69 @@ const m = values[0][s];
 console.log(m.call(values[0], 2).length);
 if (process.argv.length > 7) net.createServer(() => {}).close();`,
   },
+  ...inBoth("GH893-12 the map test", "v, w", `for (const x of [v, w]) console.log(typeof x.entries === "function" && typeof x.get === "function" ? "map" : "other");`, 'new Uint8Array(2), Buffer.from("a")'),
+  ...inBoth("GH893-13 the valueOf test", "v, w, z", `for (const x of [v, w, z]) {
+  const p = typeof x.valueOf === "function" ? x.valueOf() : x;
+  console.log(p.length, p === x);
+}`, 'new Uint8Array([1, 2]), Buffer.from("abc"), new Float64Array([1])'),
+  ...inBoth("GH893-14 the is-buffer test", "v, w, z", `for (const x of [v, w, z]) console.log(typeof x.copy === "function" && typeof x.fill === "function" && typeof x.write === "function");`, 'Buffer.from("a"), new Uint8Array(1), { copy: 1 }'),
+  ...inBoth("GH893-15 calls through a variable and .call", "b, u", `const j = b.toJSON;
+console.log(j.call(b), j.name, j.length);
+const f = u.valueOf;
+console.log(f.call(u) === u, f.call(b) === b);
+try { f(); } catch (e) { console.log(e instanceof TypeError, String(e)); }`, 'Buffer.from("xy"), new Uint8Array([1, 2])'),
+  ...inBoth("GH893-16 a native method's text", "u, b", "console.log(String(u.indexOf), `${u.valueOf}`, b.every + '', u.slice, b.slice, b.readUInt8);", 'new Uint8Array(1), Buffer.from("a")'),
+  ...inBoth("GH893-17 a Buffer method's text", "b", 'console.log(typeof b.slice);\nconsole.log(String(b.slice));', 'Buffer.from("a")', {
+    fence: { text: /converting a compiled function to a string .*SEMANTICS\.md S019/, stdout: "function\n" },
+  }),
+  {
+    id: "GH893-18 a Buffer method's text where node:net brings slice",
+    src: `import * as net from "node:net";
+const b: any = Buffer.from("a");
+console.log(typeof b.slice);
+console.log(String(b.slice));
+if (process.argv.length > 7) net.createServer(() => {}).close();`,
+    fence: { text: /converting a compiled function to a string .*SEMANTICS\.md S019/, stdout: "function\n" },
+  },
+  ...inBoth("GH893-19 a method without a body, through .call", "u", 'const f = u.indexOf;\nconsole.log(typeof f);\nconsole.log(f.call(u, 2));', "new Uint8Array([1, 2])", {
+    fence: { text: NOT_YET, stdout: "function\n" },
+  }),
+  ...inBoth("GH893-20 a method without a body, on no receiver", "u", 'const f = u.indexOf;\nconsole.log(typeof f);\nconsole.log(f(2));', "new Uint8Array([1, 2])", {
+    nodeExit: 1,
+    fence: { text: /calling 'indexOf', read from a byte array, on another receiver is not supported yet/, stdout: "function\n" },
+  }),
+  ...inBoth("GH893-21 a method without a body, on another typed array", "u", 'const f = u.indexOf;\nconsole.log(typeof f);\nconsole.log(f.call(u, 2));', "new Uint32Array([1, 2])", {
+    fence: { text: /calling 'indexOf' on a typed array held in a dynamic value is not supported yet/, stdout: "function\n" },
+  }),
+  ...inBoth("GH893-22 offsets", "u, d, f", "console.log(u.byteOffset, u.offset, d.byteOffset, d.offset, f.byteOffset);", "new Uint8Array(new ArrayBuffer(8), 2, 3), new DataView(new ArrayBuffer(8), 4), new Float64Array(new ArrayBuffer(32), 8, 2)"),
+  ...inBoth("GH893-24 typeof toJSON, by dot and by a key in a variable", "u, b, k", `for (const v of [u, b]) {
+  console.log(typeof v.toJSON, typeof v[k], v.toJSON === v[k]);
+  if (typeof v[k] === "function") console.log(v[k]());
+}`, 'new Uint8Array([1, 2]), Buffer.from("ab"), "toJSON"'),
+  // a call that would stop, in code that does not run
+  ...inBoth("GH893-25 a method without a body that is never called", "u, b, never", `for (const v of [u, b]) {
+  if (never) console.log(v.indexOf(2), v.forEach(() => 1), v.equals(v), v["map"](() => 2));
+  console.log(typeof v.indexOf, typeof v.equals);
+}`, 'new Uint8Array([1, 2]), Buffer.from("ab"), false'),
+  {
+    id: "GH893-23 what the runtime reads itself",
+    src: `import assert from "node:assert";
+async function main(): Promise<void> {
+  const u: any = new Uint8Array([1, 2]);
+  const b: any = Buffer.from("xy");
+  console.log(u, b, { u, b });
+  console.log(JSON.stringify(u), JSON.stringify(b), JSON.stringify({ u, b: [b] }));
+  console.log(String(u), \`\${b}\`, u + "", Object.keys(u));
+  console.log({ ...u }, (await u) === u, (await Promise.resolve(b)) === b);
+  assert.deepStrictEqual(u, new Uint8Array([1, 2]) as any);
+  assert.deepStrictEqual(b, Buffer.from("xy") as any);
+}
+main();`,
+  },
 ];
 
 function write(row: Row, backend: string): string {
-  const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
+  const dir = join(scratch, `${row.id.replace(/\W+/g, "-")}-${backend}`);
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, row.entry ?? "main.ts");
   writeFileSync(entry, row.src + "\n");

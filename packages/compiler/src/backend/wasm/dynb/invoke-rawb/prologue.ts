@@ -79,7 +79,8 @@ export function emitKindFences(this: DynBuilder, f: InvokeFrame): void {
   } else {
     this.symFence(c, K, `calling '${method}' on`);
   }
-  this.typedArm(c, 0, K, () => this.typedFence(c, `calling '${method}' on`, (x) => x.refNull(dynT))); // Unit I
+  if (method === "valueOf") this.typedArm(c, 0, K, () => c.localGet(0));
+  else this.typedArm(c, 0, K, () => this.typedFence(c, `calling '${method}' on`, (x) => x.refNull(dynT))); // Unit I
   this.arrLen(c, (x) => x.localGet(1));
   c.localSet(ARGC);
   if (this.tplLive && VIEW_MUTATORS.has(method)) {

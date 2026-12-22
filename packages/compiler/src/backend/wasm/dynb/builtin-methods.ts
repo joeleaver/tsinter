@@ -140,45 +140,47 @@ export const dynBuiltinMethodsPart = {
     return idx;
   },
 
-  /** %w.dyn.rmethod:<label>() → the interned FUNC box a built-in method
-   * reads as (`re.test`, `u[k]`): Node's name and length, one box per label
-   * (`a.test === b.test`), whose thunk runs the method on its `this`; a
-   * receiver `pushIsReceiver` (i32, from its local) turns down stops by
-   * name. `nativeText`: its string is the native-code text; without it the
-   * conversion stops by name (S019). */
-  receiverMethodFn(m: {
-    label: string;
-    method: string;
-    arity: number;
-    nativeText: boolean;
-    receiver: string;
-    pushIsReceiver: (c: Code, recv: number) => void;
-  }): number {
-    const { label, method } = m;
-    const hit = this.builtinMethodFns.get(label);
+  /** %w.dyn.rmethod:test() → the interned FUNC box an island RegExp's
+   * `test` reads as (`re.test` before a call through the value — a
+   * JavaScript source's member call reads the member, then calls it with
+   * `this` the receiver): RegExp.prototype.test's name, length and
+   * native-code text, one box (`a.test === b.test`), whose thunk runs the
+   * method on its `this`; a receiver that is no island RegExp stops by
+   * name. */
+  regexMethodFn(method: "test"): number {
+    const key = `RegExp.${method}`;
+    const hit = this.builtinMethodFns.get(key);
     if (hit !== undefined) return hit;
     const g = this.mb.addGlobal(this.dynRef(), true, (w) => {
       w.u8(0xd0);
       w.sleb(this.dynT());
     });
-    const idx = this.mb.declareFunc(this.mb.funcType([], [this.dynRef()]), `%w.dyn.rmethod:${label}`);
-    this.builtinMethodFns.set(label, idx);
-    const thunk = this.mb.declareFunc(this.thunkSig(), `%w.dyn.rthunk:${label}`);
+    const idx = this.mb.declareFunc(this.mb.funcType([], [this.dynRef()]), `%w.dyn.rmethod:${method}`);
+    this.builtinMethodFns.set(key, idx);
+    const thunk = this.mb.declareFunc(this.thunkSig(), `%w.dyn.rthunk:${method}`);
     this.mb.declareFuncRef(thunk);
     {
       const c = new Code();
       const R = 2;
       c.call(this.thisGet());
-      c.localSet(R);
-      m.pushIsReceiver(c, R);
+      c.localTee(R);
+      c.structGet(this.dynT(), DYN_KIND);
+      c.i32Const(DK.OBJ);
+      c.i32Eq();
+      c.ifResult(I32);
+      this.objPayload(c, (x) => x.localGet(R));
+      c.refTest(this.objRegexT());
+      c.else_();
+      c.i32Const(0);
+      c.end();
       c.ifVoid();
       c.localGet(R);
       c.localGet(1);
-      this.deps.lit(c, label);
+      this.deps.lit(c, `RegExp.prototype.${method}`);
       c.call(this.invoke(method));
       c.return_();
       c.end();
-      this.deps.fence(c, (x) => this.deps.lit(x, `${label} called on a receiver that is not a ${m.receiver}`));
+      this.deps.fence(c, (x) => this.deps.lit(x, `RegExp.prototype.${method} called on a receiver that is not a RegExp shared into dynamic code`));
       c.refNull(this.dynT());
       this.mb.setBody(thunk, [this.dynRef()], c.bytes());
     }
@@ -188,44 +190,18 @@ export const dynBuiltinMethodsPart = {
     c.ifVoid();
     this.boxFn(
       c,
-      (x) => this.deps.lit(x, label),
+      (x) => this.deps.lit(x, `RegExp.prototype.${method}`),
       (x) => x.refFunc(thunk),
       -1,
       (x) => this.deps.lit(x, method),
-      m.arity,
-      m.nativeText ? (x) => this.deps.lit(x, `function ${method}() { [native code] }`) : undefined,
+      1,
+      (x) => this.deps.lit(x, `function ${method}() { [native code] }`),
     );
     c.globalSet(g);
     c.end();
     c.globalGet(g);
     this.mb.setBody(idx, [], c.bytes());
     return idx;
-  },
-
-  /** The function value an island RegExp's `test` reads as (`re.test`
-   * before a call through the value — a JavaScript source's member call
-   * reads the member, then calls it with `this` the receiver):
-   * RegExp.prototype.test, on an island RegExp only. */
-  regexMethodFn(method: "test"): number {
-    return this.receiverMethodFn({
-      label: `RegExp.prototype.${method}`,
-      method,
-      arity: 1,
-      nativeText: true,
-      receiver: "RegExp shared into dynamic code",
-      pushIsReceiver: (c, r) => {
-        c.localGet(r);
-        c.structGet(this.dynT(), DYN_KIND);
-        c.i32Const(DK.OBJ);
-        c.i32Eq();
-        c.ifResult(I32);
-        this.objPayload(c, (x) => x.localGet(r));
-        c.refTest(this.objRegexT());
-        c.else_();
-        c.i32Const(0);
-        c.end();
-      },
-    });
   },
 
   /** %w.dyn.pmethod:<name>() → the interned FUNC box a dynamic PROMISE's
@@ -364,7 +340,6 @@ declare module "../dyn.js" {
     builtinOf: (typeof dynBuiltinMethodsPart)["builtinOf"];
     iterSrc: (typeof dynBuiltinMethodsPart)["iterSrc"];
     builtinMethodFn: (typeof dynBuiltinMethodsPart)["builtinMethodFn"];
-    receiverMethodFn: (typeof dynBuiltinMethodsPart)["receiverMethodFn"];
     regexMethodFn: (typeof dynBuiltinMethodsPart)["regexMethodFn"];
     promiseMethodFn: (typeof dynBuiltinMethodsPart)["promiseMethodFn"];
     builtinMember: (typeof dynBuiltinMethodsPart)["builtinMember"];
