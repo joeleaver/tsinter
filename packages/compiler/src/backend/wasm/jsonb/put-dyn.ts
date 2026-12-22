@@ -315,9 +315,17 @@ export const jbPutDynPart = {
         c.localSet(RUNS);
         c.i32Const(0);
         c.localSet(AT);
+        if (dyn.viewsLive) {
+          // a view's payload is a snapshot already: list that one
+          dyn.isView(c, (x) => x.localGet(0));
+          c.ifResult(dyn.dynRef());
+          dyn.boxObj(c, (x) => x.localGet(OP));
+          c.else_();
+        }
         c.localGet(0);
         // GH #191: a mirrored error lists its own keys (errListBox)
         if (dyn.errViewLive) c.call(dyn.errListBox());
+        if (dyn.viewsLive) c.end();
         c.i32Const(dyn.accessorsLive ? 3 : 2); // Object.entries mode
         c.call(dyn.objWalk());
         c.localSet(ENTS);

@@ -200,6 +200,52 @@ class E1 extends Error { extra: any = 1; constructor(m: string) { super(m); this
 { const e: any = new TypeError("plain"); e.name = "Nm"; e.t = T((): any => { e.name = "Nm2"; e.z = 9; return 1; }); e.z = 1; f("err name", { e, k: 1 }); }
 f("err ret", { a: T((): any => new Error("q")) });`,
   },
+  {
+    id: "GH945-11 a typed record's later key deleted, set, added again: a toJSON, a getter",
+    src: `function f(label: string, fn: () => any): void { try { const s: any = fn(); console.log(label, s); } catch (e) { console.log(label, "threw", (e as Error).name, (e as Error).message); } }
+const T = (fn: any): any => ({ toJSON: fn });
+const G = (o: any, k: string, fn: any): void => { Object.defineProperty(o, k, { enumerable: true, configurable: true, get: fn }); };
+{ const r: Record<string, unknown> = {}; r.a = T((): any => { delete r.b; return 1; }); r.b = 1; r.c = 2; f("del", () => JSON.stringify(r)); f("del2", () => JSON.stringify(r, null, 2)); }
+{ const r: Record<string, unknown> = {}; r.a = T((): any => { r.b = 5; r.z = 1; return 1; }); r.b = 1; r.c = 2; f("set", () => JSON.stringify(r)); }
+{ const r: Record<string, unknown> = {}; r.a = T((): any => { delete r.b; r.b = 9; return 1; }); r.b = 1; r.c = 2; f("readd", () => JSON.stringify(r)); f("keys", () => Object.keys(r).join()); }
+{ const r: Record<string, unknown> = {}; r.a = T((): any => { for (const k of Object.keys(r)) delete r[k]; return 1; }); r.b = 1; r.c = 2; f("del all", () => JSON.stringify(r)); f("again", () => JSON.stringify(r)); }
+{ const r: Record<string, unknown> = {}; const h: any = {}; G(h, "g", (): any => { delete r.b; r.c = 8; return 1; }); r.a = h; r.b = 1; r.c = 2; r.d = 3; f("getter", () => JSON.stringify(r)); }
+{ const r: Record<string, unknown[]> = {}; r.a = [T((): any => { delete r.b; return 1; })]; r.b = [1]; r.c = [2]; f("arrays", () => JSON.stringify(r)); }
+{ const r: Record<string, Record<string, unknown>> = {}; const i: Record<string, unknown> = {}; r.a = i; r.b = { q: 1 }; r.c = { w: 2 }; i.x = T((): any => { delete r.b; delete i.y; return 1; }); i.y = 2; i.z = 3; f("nested", () => JSON.stringify(r)); }`,
+  },
+  {
+    id: "GH945-12 the same beside named and optional fields, in creation order",
+    src: `function f(label: string, fn: () => any): void { try { const s: any = fn(); console.log(label, s); } catch (e) { console.log(label, "threw", (e as Error).name, (e as Error).message); } }
+const T = (fn: any): any => ({ toJSON: fn });
+const G = (o: any, k: string, fn: any): void => { Object.defineProperty(o, k, { enumerable: true, configurable: true, get: fn }); };
+interface N { n: number; s?: string; [k: string]: unknown }
+interface H { b?: number; c?: string; [k: string]: unknown }
+function S(v: any): any { return JSON.stringify(v); }
+{ const r: N = { n: 1 }; r.a = T((): any => { r.b = 4; r.n = 7; r.z = 1; return 1; }); r.b = 1; r.c = 2; f("named", () => JSON.stringify(r)); f("named again", () => JSON.stringify(r)); }
+{ const r: N = { n: 1 }; r.a = T((): any => { r.b = undefined; r.c = [1]; return 1; }); r.b = 1; r.c = 2; f("named set", () => JSON.stringify(r)); }
+{ const r: H = {}; r.a = T((): any => { delete r.b; return 1; }); r.b = 1; r.c = "z"; r.d = 4; f("H del", () => JSON.stringify(r)); f("H del view", () => S(r)); f("H keys", () => Object.keys(r).join()); }
+{ const r: H = {}; r.c = "z"; r.a = T((): any => { delete r.c; delete r.b; return 1; }); r.b = 1; r.d = 4; f("H del back", () => JSON.stringify(r)); f("H keys", () => Object.keys(r).join()); }
+{ const r: H = {}; r.c = "z"; r.a = T((): any => { delete r.b; r.b = 6; return 1; }); r.b = 1; r.d = 4; f("H readd", () => JSON.stringify(r)); f("H keys", () => Object.keys(r).join()); f("H readd2", () => JSON.stringify(r, null, 2)); }
+{ const r: H = {}; r.c = "z"; r.a = T((): any => { r.b = 6; r.d = 5; r.e = 1; return 1; }); r.b = 1; r.d = 4; f("H set", () => JSON.stringify(r)); }
+{ const r: H = {}; r.c = "z"; const h: any = {}; G(h, "g", (): any => { delete r.c; delete r.b; r.c = "w"; return 1; }); r.a = h; r.b = 1; r.d = 4; f("H getter", () => JSON.stringify(r)); }
+{ const r: H = {}; r["5"] = T((): any => { delete r.b; delete r.c; return 1; }); r.c = "z"; r.a = 0; r.b = 1; r["7"] = 4; f("H ints", () => JSON.stringify(r)); }
+{ const r: H = { b: 1, c: "z" }; r.a = T((): any => { delete r.b; return 1; }); r.d = 4; f("H literal", () => JSON.stringify(r)); f("H literal again", () => JSON.stringify(r)); }`,
+  },
+  {
+    id: "GH945-13 a record of class instances, read through any",
+    src: `function f(label: string, fn: () => any): void { try { const s: any = fn(); console.log(label, s); } catch (e) { console.log(label, "threw", (e as Error).name, (e as Error).message); } }
+const T = (fn: any): any => ({ toJSON: fn });
+class K { id: number; hook: any = null; constructor(id: number) { this.id = id; } toJSON(): any { if (this.hook !== null) this.hook(); return this.id; } }
+class P { id: number; m: any = 1; constructor(id: number) { this.id = id; } }
+function S(v: any): any { return JSON.stringify(v); }
+function S2(v: any): any { return JSON.stringify(v, null, 2); }
+{ const r: Record<string, K> = {}; const k = new K(1); r.a = k; r.b = new K(2); r.c = new K(3); k.hook = (): void => { delete r.b; }; f("cls del", () => S(r)); }
+{ const r: Record<string, K> = {}; const k = new K(1); r.a = k; r.b = new K(2); r.c = new K(3); k.hook = (): void => { r.b = new K(9); r.d = new K(5); }; f("cls set", () => S(r)); }
+{ const r: Record<string, K> = {}; const k = new K(1); r.a = k; r.b = new K(2); r.c = new K(3); k.hook = (): void => { delete r.b; r.b = new K(8); }; f("cls readd", () => S(r)); const w: any = { r, z: 1 }; f("cls in any", () => S(w)); }
+{ const r: Record<string, K[]> = {}; const k = new K(1); r.a = [k]; r.b = [new K(2)]; r.c = [new K(3)]; k.hook = (): void => { delete r.b; }; f("cls arr del", () => S(r)); }
+{ const r: Record<string, { k: K }> = {}; const k = new K(1); r.a = { k }; r.b = { k: new K(2) }; r.c = { k: new K(3) }; k.hook = (): void => { delete r.b; }; f("rec cls del", () => S(r)); }
+{ const r: Record<string, P> = {}; const p = new P(1); r.a = p; r.b = new P(2); r.c = new P(3); p.m = T((): any => { delete r.b; return 0; }); f("plain cls del", () => S(r)); }`,
+  },
 ];
 
 interface Out {

@@ -124,8 +124,9 @@ export const jbToJsonPart = {
   },
 
   /** `%w.json.liveMember(v, key, at)` → Get(v, key) now: the own entry
-   * (searched from position `at`, the one after the last member found, so a
-   * walk in listing order finds each at once), else the prototype chain's,
+   * (searched outward from position `at`, the one after the last member
+   * found, so a walk in listing order finds each at once), else the
+   * prototype chain's; a view of a typed value reads the original's member;
    * a getter run with `this` = v; undefined where there is none. Null with
    * the getter's exception pending. jbLiveAt = the next call's `at`. */
   liveMember(): number {
@@ -135,71 +136,108 @@ export const jbToJsonPart = {
       const AT = 2;
       const O = 3;
       const N = 4;
-      const LEFT = 5;
+      const D = 5;
       const E = 6;
       const M = 7;
       const saved: WalkLocals = { SAVEDBUF: 8, SAVEDLEN: 9, SAVEDSEEN: 10, SAVEDSEENLEN: 11, SAVEDDEPTH: 12, SAVEDCIRC: 13 };
-      dyn.objPayload(c, (x) => {
-        x.localGet(0);
-        // GH #191: a mirrored error's own members, as the walk lists them
-        if (dyn.errViewLive) x.call(dyn.errListBox());
-      });
+      const I = 14;
+      if (dyn.viewsLive) {
+        // a view of a typed value: its one member, never a snapshot
+        dyn.isView(c, (x) => x.localGet(0));
+        c.ifVoid();
+        c.localGet(0);
+        c.localGet(1);
+        c.call(dyn.viewMemberNow());
+        c.localTee(M);
+        c.refIsNull();
+        c.ifVoid();
+        c.refNull(dyn.dynT());
+        c.return_();
+        c.end();
+        c.else_();
+      }
+      dyn.objPayload(c, (x) => x.localGet(0));
+      if (dyn.errViewLive) {
+        // GH #191: a mirrored error's member, as the walk lists it
+        c.localGet(1);
+        c.call(dyn.errListMember());
+      }
       c.localTee(O);
       c.structGet(dyn.objT(), OBJ_LEN);
-      c.localTee(N);
-      c.localSet(LEFT);
-      c.block();
-      c.loop();
-      c.localGet(LEFT);
-      c.i32Eqz();
-      c.brIf(1);
+      c.localSet(N);
       c.localGet(AT);
       c.localGet(N);
-      c.i32GeU();
+      c.i32GtU();
       c.ifVoid();
-      c.i32Const(0);
+      c.localGet(N);
       c.localSet(AT);
       c.end();
-      c.localGet(O);
-      c.structGet(dyn.objT(), OBJ_ENTRIES);
-      c.localGet(AT);
-      c.arrayGet(dyn.entriesArrayType());
-      c.localSet(E);
-      c.localGet(AT);
+      // outward from AT: AT, AT-1, AT+1, AT-2, ... (index keys are listed
+      // ascending wherever they sit, so the next may be on either side)
+      c.block();
+      c.loop();
+      for (const up of [true, false]) {
+        c.localGet(AT);
+        c.localGet(D);
+        if (up) {
+          c.i32Add();
+        } else {
+          c.i32Sub();
+          c.i32Const(1);
+          c.i32Sub();
+        }
+        c.localTee(I);
+        c.localGet(N);
+        c.i32LtU(); // below zero is past the end too
+        c.ifVoid();
+        c.localGet(O);
+        c.structGet(dyn.objT(), OBJ_ENTRIES);
+        c.localGet(I);
+        c.arrayGet(dyn.entriesArrayType());
+        c.localTee(E);
+        c.structGet(dyn.entryT(), ENTRY_KEY);
+        c.localGet(1);
+        c.call(this.deps.strEq!());
+        c.ifVoid();
+        c.localGet(E);
+        c.structGet(dyn.entryT(), ENTRY_VALUE);
+        c.localSet(M);
+        c.localGet(I);
+        c.i32Const(1);
+        c.i32Add();
+        c.localSet(AT);
+        c.br(3);
+        c.end();
+        c.end();
+      }
+      c.localGet(D);
       c.i32Const(1);
       c.i32Add();
-      c.localSet(AT);
-      c.localGet(E);
-      c.structGet(dyn.entryT(), ENTRY_KEY);
-      c.localGet(1);
-      c.call(this.deps.strEq!());
-      c.ifVoid();
-      c.localGet(E);
-      c.structGet(dyn.entryT(), ENTRY_VALUE);
-      c.localSet(M);
-      c.br(2);
-      c.end();
-      c.localGet(LEFT);
-      c.i32Const(1);
-      c.i32Sub();
-      c.localSet(LEFT);
-      c.br(0);
+      c.localTee(D);
+      c.localGet(N);
+      c.i32LtU();
+      c.brIf(0);
       c.end();
       c.end();
       c.localGet(M);
       c.refIsNull();
       c.ifVoid();
-      // deleted since, or made non-enumerable: what a read answers now
-      c.localGet(O);
-      c.localGet(1);
-      c.call(dyn.memberLookup());
-      c.localTee(M);
+      if (dyn.protoLinkLive || dyn.objModelLive) {
+        // deleted since, or made non-enumerable: what a read answers now
+        c.localGet(O);
+        c.localGet(1);
+        c.call(dyn.memberLookup());
+        c.localSet(M);
+      }
+      // (else the entries just searched are every place it could be)
+      c.localGet(M);
       c.refIsNull();
       c.ifVoid();
       c.globalGet(dyn.undefinedGlobal());
       c.localSet(M);
       c.end();
       c.end();
+      if (dyn.viewsLive) c.end();
       if (dyn.accessorsLive) {
         c.localGet(M);
         dyn.isAccessorCell(c);
@@ -229,6 +267,7 @@ export const jbToJsonPart = {
           I32,
           I32,
           I32,
+          I32, // I
         ],
         c.bytes(),
       );
