@@ -993,6 +993,13 @@ as a checked-dynamic value (a local bound straight from `JSON.parse`, say);
 the same read through an island value fences. Programs with a JavaScript source keep the body unchanged until
 U1b. **Tested by:** `packages/compiler/test/wasm-u1-shared-dynamic.test.ts`
 (U1-S015-01..04).
+One more keeps it: in a generic instance over `unknown` or `object`, a keyed
+read of a typed `Record<string, T>` parameter written in a statement or a
+closure, as before GH #735 (GH #899). The keyed reads GH #735 made compile (on
+`{ a: T }`, on arrays, tuples and Maps of them, and `Record<string, T>` read
+directly in a concise body or a default parameter) stop by name. **Tested by:**
+`packages/compiler/test/wasm-generic-unknown-records.test.ts` (the silent
+reads GUR-41..45, the stops GUR-60..74).
 
 **Amendment (unit U1b, wasm and wasm-native): JavaScript sources keep this
 entry's body.** A keyed or dot read in a JavaScript source answers the
