@@ -4,7 +4,6 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
-import { dynUndefinedExpr } from "../binding-types.js";
 
 /** The validated size: Node's validateNumber(size, "size", 0, kMaxLength)
  * range clause — NaN fails it too — throwing ERR_OUT_OF_RANGE with the
@@ -46,11 +45,11 @@ export function checkedBufferSize(L: Lowerer, size: IrExpr, loc: SrcLoc, given: 
     cond: isUndefExpr(size, false, loc),
     then: {
       kind: "libCall",
-      fn: "error.argTypeThrow",
+      fn: "error.nodeThrow",
       args: [
-        { kind: "strLit", value: "size", type: STRING, loc },
-        { kind: "strLit", value: "of type number", type: STRING, loc },
-        dynUndefinedExpr(loc),
+        n(1),
+        { kind: "strLit", value: "ERR_INVALID_ARG_TYPE", type: STRING, loc },
+        { kind: "strLit", value: 'The "size" argument must be of type number. Received undefined', type: STRING, loc },
       ],
       type: F64,
       loc,

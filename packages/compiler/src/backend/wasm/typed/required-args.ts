@@ -8,8 +8,9 @@ import { F64 } from "../module.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import { emitArgDefault, emitIsMissing } from "./optional-args.js";
 
-/** (f64) → f64: ToNumber of a number slot, so undefined is NaN and its
- * slot pattern never reaches a byte-array's storage. */
+/** (f64) → f64: ToNumber of a number slot: undefined is NaN, so a method
+ * given one doesn't store the slot's own pattern. (An element write and
+ * the float arrays' constructors still do.) */
 export function numberOfSlotHelper(bytes: BytesBuilder): number {
   return bytes.cached("numberOfSlot", () => {
     const idx = bytes.mb.declareFunc(bytes.mb.funcType([F64], [F64]), "%w.bytes.numberOfSlot");
