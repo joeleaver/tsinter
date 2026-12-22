@@ -8,8 +8,9 @@ import type { Lowerer } from "./lowerer.js";
 import { exitArg, liftOut } from "./class-view-calls.js";
 import { undef, userErrorClass, viewableClass } from "./class-views.js";
 import { isTypedComposite } from "./island-views/shared.js";
+import { onGenericTwinValue } from "./calls/generic-twins.js";
 import { recordFieldArm } from "./island-views/field-arm.js";
-import { JSVAL, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, JSVAL, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 /** Does `t` mention a class instance anywhere a function signature
  * crossing into dynamic code would need it converted? */
@@ -68,8 +69,6 @@ export function classFuncBox(L: Lowerer, e: IrExpr, loc: SrcLoc, force = false):
     name = `%cfbox.${L.jsinHelpers.size}`;
     L.jsinHelpers.set(key, name);
     const f = (): IrExpr => ({ kind: "varRef", localId: "f.0", type: ft, loc });
-    const cap = { localId: "f.0", name: "f", type: ft as IrType };
-    const capLocal = { id: "f.0", name: "f", type: ft as IrType, mutable: false as const, boxed: true as const };
     const params = ft.params.map((_, i) => ({ localId: `a.${i}`, name: `a${i}`, type: JSVAL as IrType }));
     // the box is transparent: the function runs with the box call's own
     // receiver (a dynamic method call binds it), not the plain-call bracket
@@ -78,29 +77,39 @@ export function classFuncBox(L: Lowerer, e: IrExpr, loc: SrcLoc, force = false):
       L.jsinHelpers.delete(key);
       return null;
     }
-    const inner = `${name}.fn`;
-    L.liftedFns.push({
-      name: inner,
-      params,
-      returnType: JSVAL,
-      captures: [cap],
-      // GH #870: a generic function held by an `any` slot and a typed one is
-      // one function, so the typed one's box has its identity (SEMANTICS.md
-      // S165). Other programs' boxes are their own functions (GH #14).
-      ...(L.genericTwins.size > 0 ? { adapterOf: "f.0" } : {}),
-      locals: [capLocal, ...params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: true }))],
-      body,
-      loc,
-    });
+    const cap = { localId: "f.0", name: "f", type: ft as IrType };
+    const capLocal = { id: "f.0", name: "f", type: ft as IrType, mutable: false as const, boxed: true as const };
     const innerT: IrType = { kind: "func", params: params.map(() => JSVAL), ret: JSVAL };
-    L.liftedFns.push({
-      name,
-      params: [{ localId: "f.0", name: "f", type: ft }],
-      returnType: JSVAL,
-      locals: [capLocal],
-      body: [{ kind: "return", value: { kind: "jsMarshal", value: { kind: "closure", fnName: inner, captures: ["f.0"], type: innerT, loc }, type: JSVAL, loc }, loc }],
-      loc,
+    // The value a box over the held function is; `same` where it has that
+    // function's identity.
+    const boxed = (inner: string, same: boolean): IrStmt => {
+      L.liftedFns.push({
+        name: inner,
+        params,
+        returnType: JSVAL,
+        captures: [cap],
+        ...(same ? { adapterOf: "f.0" } : {}),
+        locals: [capLocal, ...params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: true }))],
+        body,
+        loc,
+      });
+      return { kind: "return", value: { kind: "jsMarshal", value: { kind: "closure", fnName: inner, captures: ["f.0"], type: innerT, loc }, type: JSVAL, loc }, loc };
+    };
+    const helperBody: IrStmt[] = [];
+    const own = boxed(`${name}.fn`, false);
+    // GH #870: a generic function held by an `any` slot and a typed one is
+    // one function, so a box over it has its identity (SEMANTICS.md S165).
+    // Which function a box holds is known only as it is made, so it asks.
+    // Every other function's box is its own (GH #14, GH #224): two
+    // closures of one function without captures share the closure value,
+    // and only their boxes tell them apart.
+    let twin: IrStmt | null = null;
+    onGenericTwinValue(L, (value) => {
+      twin ??= boxed(`${name}.same`, true);
+      helperBody.unshift({ kind: "if", cond: { kind: "bin", op: "===", left: f(), right: value, type: BOOL, loc }, then: [twin], else_: null, loc });
     });
+    helperBody.push(own);
+    L.liftedFns.push({ name, params: [cap], returnType: JSVAL, locals: [capLocal], body: helperBody, loc });
   }
   return { kind: "call", callee: name, args: [e], type: JSVAL, loc };
 }

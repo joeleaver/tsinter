@@ -39,6 +39,8 @@ import { collectDynArmSyms, dynArmResultType } from "./dyn-arm.js";
 import { registerBuiltinEmitterClass, registerBuiltinStreamClasses } from "./classes/builtin-bases.js";
 import { mixinIntersectionInstanceType } from "./lower-mixins.js";
 import type { GenericStops } from "./calls/generic-any-value.js";
+import type { GenericsLeftOut } from "./exprs/object-literal-generic.js";
+import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
 import type { LowererMode } from "./lower-api.js";
@@ -104,12 +106,17 @@ export class Lowerer extends LowererTypeState {
    * gave both kinds (sameFunctionValue). */
   readonly genericTypedValues = new Set<ts.Node>();
   readonly genericTwins: ReadonlySet<ts.Node>;
+  readonly genericTwinValues: GenericTwinValues = { values: new Map(), readers: [] };
   /** The expressions and methods whose value a record's dynamic slot takes
    * where the checker's contextual type does not say so. */
   readonly genericAnySlots = new Set<ts.Node>();
   /** The literals a library call reads at their static types though its
    * parameter is `any` (an emitted payload, against its event's tuple). */
   readonly typedSlotLiterals = new Set<ts.Node>();
+  /** LowererMode.genericsLeftOut, and the literals this pass gave a dynamic
+   * field for a generic member (exprs/object-literal-generic.ts). */
+  readonly genericsLeftOut: GenericsLeftOut;
+  readonly genericLiterals = new Set<ts.Node>();
   /** LowererMode.externalFns: functions called from outside the program. */
   readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
@@ -223,6 +230,7 @@ export class Lowerer extends LowererTypeState {
     this.emitterStatic = mode.emitterStatic ?? new Set();
     this.genericTwins = mode.genericTwins ?? new Set();
     this.genericStops = mode.genericStops ?? new Map();
+    this.genericsLeftOut = mode.genericsLeftOut ?? new Set();
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

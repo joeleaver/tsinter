@@ -72,7 +72,7 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
       try {
         lowered = fe.lower({
           dynamic: false,
-          ...(round.stop ? { stopGenericAnyValues: true } : {}),
+          genericGiveUp: round.giveUp,
           libRoots: exportNames,
           ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
           ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),

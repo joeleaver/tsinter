@@ -15638,32 +15638,51 @@ spread), GR-10 (a subclass instance parks as its base), all in `packages/compile
 A generic function compiles as one instance per set of type arguments. A
 slot typed `any` or `unknown` (a binding, a field of a record literal, an
 array element, an argument, a result) names none, so it takes the instance
-whose type parameters are dynamic values (GH #870). Every such slot holds
-the same function: its name, `length`, print, identity and calls are
-Node's. A typed slot that holds the function too compares equal to it.
+whose type parameters are dynamic values (GH #870). Every such slot that
+takes one declared function holds one value, equal to the function in a
+typed slot. What differs from Node:
 
 - **(a) A body with no lowering over dynamic values stops when called.**
   Examples: a result of `Generator<T>`, `T[K]`, `Map<string, T>` or
-  `Box<T>[]`, or an optional parameter of a function type. The value is
-  still a function with its name, `length` and identity, and the program
-  builds, so one that only holds it runs as in Node. A call ends the
-  program: `calling a generic function through an 'any' or 'unknown'
-  value, where its type parameters are dynamic values: <the refusal>`.
+  `Box<T>[]`, an optional parameter of a function type, or a `this`
+  parameter. The value is still a function with its name, `length` and
+  identity, and the program builds, so one that only holds it runs as in
+  Node. A call ends the program: `calling a generic function through an
+  'any' or 'unknown' value, where its type parameters are dynamic values:
+  <the refusal>`.
 - **(b) A library function with no lowering** (`{ a: structuredClone }`)
   answers `typeof` and stops when called or asked its name.
-- **(c) A constrained read of a value of another type stops.** With
-  `T extends { n: number }`, `x.n` of `{ n: "3" }` passed through the `any`
-  is the checked exit's TypeError (`expected number, got string`); Node
-  hands the string on.
+- **(c) A value of another type than the function declares stops.** Only
+  the type parameters are dynamic. An ordinary parameter (`k: number`), an
+  ordinary result, and a read a constraint types (`x.n` with `T extends {
+  n: number }`) keep their types, so a value of another type passed through
+  the `any` is the checked exit's TypeError (`expected number, got
+  string`); Node hands it on.
 - **(d) Two typed slots at different type arguments**, in a program with
   no `any` slot holding the function, are two instances and compare
   unequal (GH #924).
-- **(e) A value read from a typed binding** (`const f: (x: number) =>
-  number = id`) prints and answers `name` with the binding's name, as a
-  non-generic function in one does; its identity is the function's.
+- **(e) Names and identity that non-generic functions get wrong too.** A
+  function read from a typed binding (`const f: (x: number) => number =
+  id; const g: any = f`) can answer `name` with '' or the binding's name,
+  and print so (GH #929, #14). A function expression that captures nothing is
+  one object however often it is evaluated: with `const mk = (): any =>
+  <T,>(x: T): T => x`, `mk() === mk()` is true, and a property set on one
+  is on the other (GH #224).
 - **(f) Deep equality of two literals that hold generic functions beside a
   value with no dynamic form** (a `Map`) stops by name where everything but
   the functions is equal and they are not known to be the same ones.
+- **(g) A literal that cannot be built with its generic functions is built
+  without them.** A literal's static type leaves its generic members out.
+  One in a dynamic slot is built with a dynamic field for each; where the
+  program does not compile so, the compiler gives up as little as may help:
+  first the bodies (a), then the members of the literals a refusal lies in,
+  at last those of every literal. In such a literal the member is absent:
+  `typeof o.a` is "undefined" and a call is the TypeError `o.a is not a
+  function`. This is how every literal was built before GH #870, so no
+  program is refused because of a generic member of a literal. Known case:
+  a literal an immediately called function returns, `const o: { a: any } =
+  (() => ({ a: id }))()` (GH #936). A literal in a typed slot, or read
+  through its own inferred type, leaves the member out too (GH #923).
 
-**Tested by:** the STOPS rows (a, c, f) and FIXED rows of
-`packages/compiler/test/wasm-generic-fn-any-fields.test.ts`.
+**Tested by:** the STOPS rows (a, c, f), the FIXED rows, and the KEPT rows (g)
+of `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`.

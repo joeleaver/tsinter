@@ -56,7 +56,7 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, round:
     try {
       lowered = fe.lower({
         dynamic: opts.dynamic ?? false,
-        ...(round.stop ? { stopGenericAnyValues: true } : {}),
+        genericGiveUp: round.giveUp,
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
       });

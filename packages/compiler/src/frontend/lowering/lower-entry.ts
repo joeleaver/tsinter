@@ -17,7 +17,8 @@ import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
-import { holdsGenericAnyValues, nextGenericStops, nextGenericTwins, type GenericStops } from "./calls/generic-any-value.js";
+import { holdsGenericAnyValues, nextGenericTwins } from "./calls/generic-any-value.js";
+import { GenericRounds } from "./calls/generic-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -164,16 +165,17 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
-  // GH #870 (calls/generic-any-value.ts): the generic functions whose value
-  // in an `any` slot stops when called; it only grows, so its rounds end.
-  let genericStops: GenericStops = new Map();
+  // GH #870 (calls/generic-rounds.ts): what this round does with the generic
+  // functions `any` slots take.
+  const generics = new GenericRounds(options.genericGiveUp ?? "none");
   let genericTwins: ReadonlySet<ts.Node> = new Set();
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
-    genericStops,
+    genericStops: generics.round.stops,
+    genericsLeftOut: generics.round.leftOut,
     testedInterfaces,
   });
-  const reachRoots = [...(options.libRoots ?? [])];
+  let reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   // The shapes found to need each record's own key order (GH #633), kept
@@ -222,7 +224,8 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
-        genericStops,
+        genericStops: generics.round.stops,
+        genericsLeftOut: generics.round.leftOut,
         genericTwins,
         externalFns: options.libRoots ?? [],
         subclassChecks,
@@ -314,20 +317,22 @@ function lowerSetUp(
     }
   };
   let outcome = runArmRounds(pass);
-  const stops = (): GenericStops | null => nextGenericStops(outcome.emit, outcome.result, genericStops, options.stopGenericAnyValues === true);
   for (;;) {
-    const next = stops();
+    const next = generics.next(outcome.emit, outcome.result);
     const twins = next === null ? nextGenericTwins(outcome.emit, genericTwins) : null;
     if (next === null && twins === null) break;
-    genericStops = next ?? genericStops;
     genericTwins = twins ?? genericTwins;
+    // Each round starts as the first did: what only a stopped body or a
+    // literal's other form reached, or asked for, is no part of it.
     armFailures.clear();
-    // (what only a stopped body reached is no longer reached)
+    orderLive = new Set();
+    emitterStatic = new Set();
+    reachRoots = [...(options.libRoots ?? [])];
     reachable = discovery().discover(reachRoots);
     outcome = runArmRounds(pass);
   }
   const { emit, dynArmSites, noSpec, exactSites } = outcome;
-  const result: LowerResult = holdsGenericAnyValues(emit, genericStops) ? { ...outcome.result, genericAnyValues: true } : outcome.result;
+  const result: LowerResult = holdsGenericAnyValues(emit, generics.round.stops) ? { ...outcome.result, genericAnyValues: true } : outcome.result;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
@@ -347,7 +352,8 @@ function lowerSetUp(
     exactSites,
     armFailures,
     emitterStatic,
-    genericStops,
+    genericStops: generics.round.stops,
+    genericsLeftOut: generics.round.leftOut,
     genericTwins,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,

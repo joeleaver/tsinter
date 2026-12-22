@@ -1,9 +1,10 @@
 /* Conditionals and truthiness: the ternary, conditions and ToBoolean
  * (lowerCondition, ensureBool), and the union-comparison checks. */
 import * as ts from "../../ts7/adapter.js";
+import { dynamicArms } from "./object-literal-generic.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNotedValue } from "../fresh-literal-keys.js";
-import { BOOL, DYN, IrExpr, IrType, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrType, JSVAL, REF_TRUTHY_KINDS, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { unitEffects } from "../unit-values.js";
 import { NARROW_FIRST } from "../surfaces/syntax.js";
@@ -81,6 +82,9 @@ import { isArrayKind } from "../isarray-narrowing.js";
       if (decided !== null) {
         const arm = L.lowerExpr(decided.value ? expr.whenTrue : expr.whenFalse);
         return { kind: "seqExpr", stmts: decided.effects, result: arm, type: arm.type, loc: locOf(expr) };
+      }
+      if (dynamicArms(L, expr)) {
+        return { kind: "ternary", cond, then: L.jsvalIn(L.lowerExpr(expr.whenTrue), expr.whenTrue), else_: L.jsvalIn(L.lowerExpr(expr.whenFalse), expr.whenFalse), type: JSVAL, loc };
       }
       const ctxTs = L.checker.getContextualType(expr);
       const ctxMapped = ctxTs ? L.mapTypeOf(ctxTs) : null;

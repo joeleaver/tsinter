@@ -3,6 +3,8 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import type { GenericStops } from "./calls/generic-any-value.js";
+import type { GenericGiveUp } from "./calls/generic-rounds.js";
+import type { GenericsLeftOut } from "./exprs/object-literal-generic.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -111,8 +113,7 @@ export interface LowerResult {
    * as their class and a conflict kept as records, by name: the program was
    * lowered again without them (types/sole-class.ts TestedInterfaces). */
   recordsKept?: readonly string[];
-  /** The module holds generic functions over dynamic values that an `any`
-   * slot takes and LowerOptions.stopGenericAnyValues would stop. */
+  /** The module holds something LowerOptions.genericGiveUp would give up. */
   genericAnyValues?: true;
 }
 
@@ -146,10 +147,10 @@ export interface LowerOptions {
    * stale narrowed reads widened (frontend/overlay), and the reads it puts
    * back are checked (narrowing-setup.ts). */
   narrowingOverlay?: boolean;
-  /** GH #870: every generic function value an `any` slot takes stops when
-   * called (driver/generic-any-retry.ts: the module with their bodies was
-   * refused after the lowering). */
-  stopGenericAnyValues?: boolean;
+  /** GH #870: what the lowering gives up of the generic functions `any`
+   * slots take (driver/generic-any-retry.ts: the module with it was refused
+   * after the lowering). */
+  genericGiveUp?: GenericGiveUp;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -192,6 +193,9 @@ export interface LowererMode {
    * in an `any` slot stops when called, after a pass that could not lower
    * their body over dynamic values. */
   genericStops?: GenericStops;
+  /** GH #870 (exprs/object-literal-generic.ts): the literals built without
+   * their generic members, after a pass that refused them. */
+  genericsLeftOut?: GenericsLeftOut;
   /** The generic functions both an `any` slot and a typed one hold. */
   genericTwins?: ReadonlySet<ts.Node>;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from

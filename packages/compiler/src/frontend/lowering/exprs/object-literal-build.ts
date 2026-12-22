@@ -10,6 +10,8 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
 import { genericMember, genericMemberValue, type FnMember } from "../calls/generic-any-value.js";
+import { writesGenericMember } from "./object-literal-generic.js";
+import { asDynOperand } from "./unary.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
 
 /** The field-by-field desugar's shared state: lowerObjectLiteralCore builds it
@@ -101,7 +103,8 @@ export function lowerPlainMember(
   // have a dynamic field for it (object-literal-generic.ts), as an index
   // signature of `unknown` has: the function is that field's value.
   const dynamicField = fieldType ?? shape.indexValue;
-  const genericFn = dynamicField?.kind === "dyn" || dynamicField?.kind === "jsval" ? genericMember(L, prop) : null;
+  const genericFn = dynamicField?.kind === "dyn" || dynamicField?.kind === "jsval" &&
+    (fieldType !== undefined || writesGenericMember(L, expr)) ? genericMember(L, prop) : null;
   if (!fieldType && genericFn === null && !ts.isSpreadAssignment(prop)) {
     const memberSym = prop.name && L.checker.getSymbolAtLocation(prop.name);
     const memberT = memberSym ? L.checker.getTypeOfSymbol(memberSym) : undefined;
@@ -213,6 +216,11 @@ export function lowerPlainMember(
     const slotted = L.intoIndexValueSlot(value, shape.indexValue!, valueNode);
     for (const f of computedMember(L, cx, prop, name, slotted)) fields.push({ ...f, overflow: true });
     return;
+  }
+  // A nested literal with generic members lifts as the literal around it
+  // would lift it (object-literal-generic.ts nestedType).
+  if (fieldType.kind === "dyn" && genericFn === null && ts.isPropertyAssignment(prop) && writesGenericMember(L, prop.initializer)) {
+    value = asDynOperand(L.jsvalIn(value, valueNode));
   }
   value = L.coerceInto(valueNode, value, fieldType); // union-typed fields wrap arm values
   if (!typeEquals(value.type, fieldType)) L.badType(valueNode, L.typeOf(valueNode));

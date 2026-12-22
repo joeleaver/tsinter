@@ -11,7 +11,6 @@
 import * as ts from "../../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import { DYN, FN_PROTO_STUB, JSVAL, type IrExpr, type IrFunction, type IrParam, type IrType } from "../../../ir/nodes.js";
-import { validateModule } from "../../../ir/validate/module.js";
 import { locOf } from "../../program.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { stubByDefinition } from "../island/marshal-in.js";
@@ -21,6 +20,7 @@ import type { Lowerer } from "../lowerer.js";
 import type { GenericFnInfo, GenericInstance } from "./generic-instances.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { adapterBody, takesClassBox } from "../class-func-box.js";
+import { noteGenericTwinValue } from "./generic-twins.js";
 
 /** Why a call of each stopped function stops, by its declaration. */
 export type GenericStops = ReadonlyMap<ts.Node, string>;
@@ -180,7 +180,10 @@ export function sameFunctionValue(L: Lowerer, info: GenericFnInfo, inst: Generic
   L.genericTypedValues.add(info.decl);
   if (!L.genericTwins.has(info.decl) || value.type.kind !== "func" || inst.params.some((p) => p.mode === "dynRest")) return null;
   const any = anyInstance(L, info, make);
-  if (any === inst) return null;
+  if (any === inst) {
+    noteGenericTwinValue(L, any.name, value);
+    return null;
+  }
   const loc = value.loc;
   const wrapped = funcTypeOfShapes(any.params, any.returnType);
   const key = `gensame:${inst.name}`;
@@ -212,7 +215,9 @@ export function sameFunctionValue(L: Lowerer, info: GenericFnInfo, inst: Generic
     });
   }
   L.noteEdge(any.name);
-  return { kind: "call", callee: name, args: [{ kind: "closure", fnName: any.name, captures: [], type: wrapped, loc }], type: value.type, loc };
+  const shared: IrExpr = { kind: "closure", fnName: any.name, captures: [], type: wrapped, loc };
+  noteGenericTwinValue(L, any.name, shared);
+  return { kind: "call", callee: name, args: [shared], type: value.type, loc };
 }
 
 /** The functions a pass gave both an `any` slot and a typed one, or null
@@ -320,29 +325,37 @@ function stopText(program: ts.Program, at: ts.Node, d: ScrDiagnostic): string {
 }
 
 /** Does this pass's program hold a generic function over dynamic values
- * that is not stopped? */
+ * that is not stopped, or a literal with one that its static type leaves
+ * out? */
 export function holdsGenericAnyValues(L: Lowerer, stops: GenericStops): boolean {
-  return [...L.genericAnyValues.keys()].some((d) => !stops.has(d));
+  return L.genericLiterals.size > 0 || [...L.genericAnyValues.keys()].some((d) => !stops.has(d));
 }
 
-/** After a lowering that refused (or whose module does not validate, or,
- * with `all`, whatever it gave): the stops the next one takes, or null when
- * no further stop can help. First the functions with a refusal in their own
- * text or at a read of them, then every one left. */
-export function nextGenericStops(L: Lowerer, result: LowerResult, stops: GenericStops, all: boolean): GenericStops | null {
+/** The functions with a refusal of a lowering in their own text or at a read
+ * of them, beside `stops`; or null when there is no other. */
+export function locatedStops(L: Lowerer, result: LowerResult, stops: GenericStops): GenericStops | null {
   const left = [...L.genericAnyValues.keys()].filter((d) => !stops.has(d));
-  if (left.length === 0) return null;
-  const built = result.module !== null && validateModule(result.module).length === 0;
-  if (built && !all) return null;
   const next = new Map(stops);
   for (const decl of left) {
     const own = result.diagnostics.find((d) => [decl, ...L.genericAnyValues.get(decl)!].some((n) =>
       n.getSourceFile().fileName === d.loc.file && d.loc.start >= n.pos && d.loc.start < n.end));
     if (own !== undefined) next.set(decl, stopText(L.program, decl, own));
   }
-  if (next.size > stops.size) return next;
+  return next.size > stops.size ? next : null;
+}
+
+/** Every function an `any` slot took, or those read in `within`, stopped
+ * beside `stops`; or null when all are. */
+export function addStops(L: Lowerer, result: LowerResult, stops: GenericStops, within?: ReadonlySet<ts.Node>): GenericStops | null {
+  const inside = (read: ts.Node): boolean => {
+    for (let n: ts.Node | undefined = read; n !== undefined; n = n.parent) if (within!.has(n)) return true;
+    return false;
+  };
+  const left = [...L.genericAnyValues].filter(([d, reads]) => !stops.has(d) && (within === undefined || [...reads].some(inside)));
+  if (left.length === 0) return null;
+  const next = new Map(stops);
   const first = result.diagnostics[0];
-  for (const decl of left) {
+  for (const [decl] of left) {
     next.set(decl, first !== undefined ? stopText(L.program, decl, first) : `${STOP_LEAD}: code it uses does not compile over them [SC1090]`);
   }
   return next;
