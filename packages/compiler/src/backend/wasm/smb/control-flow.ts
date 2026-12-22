@@ -283,7 +283,12 @@ export const smbControlFlowPart = {
     }
 
     this.finallyRegions.pop();
+    const before = ++this.finallysLowered;
+    this.finallyBodies++;
     const finallyEnd = this.lowerList(s.finallyBody, finallyEntry);
+    this.finallyBodies--;
+    // A finally inside this one's body parks completions of its own.
+    if (this.finallysLowered > before) this.keepPending(finallyEntry, finallyEnd);
     if (finallyEnd !== null) this.emit(finallyEnd, ...this.reraisePending(finallyEnd, joinState));
 
     return joinState;

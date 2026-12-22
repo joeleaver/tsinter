@@ -11,6 +11,7 @@ import { isUnitSeq, unitEffects } from "../unit-values.js";
 import { inspectExpr, undefGuard } from "./render-expr.js";
 import { constAfter, str, num } from "./shared.js";
 import { inspectSupport } from "./support.js";
+import { readVoid } from "../thenables/void-narrow.js";
 
 /* ── the console/format top-level value rendering ────────────────────── */
 
@@ -105,6 +106,8 @@ export function lowerConsoleInspectArg(
   surface: string,
   loc: SrcLoc,
 ): IrExpr {
+  // A `() => void` call's value (thenables/void-narrow.ts).
+  if (value.type.kind === "voidResult") return lowerConsoleInspectArg(L, node, readVoid(L, value), surface, loc);
   const t = value.type;
   if (t.kind === "undefinedT" || t.kind === "nullT") {
     // The baked text ("undefined"/"null"): the operand is a literal or a

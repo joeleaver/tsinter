@@ -8322,7 +8322,80 @@ type-checks, and Node waits for the promise wherever one adopts the call's resul
 in an async function (through a `finally` too), a `then`, `catch` or `finally` callback, `Promise.try(f)`,
 and a variable that held it (`const r = f(); await r`). So does this tier: in a module where such a function
 can return something to adopt, the result travels beside the call (`thenables/void-results.ts`), whether the
-function is passed along, a method, or one from dynamic code. A void function that returned a promise
+function is passed along, a method, or one from dynamic code. In a program that uses a void call's value
+as a value (`const v = f()`, an argument, `f() === undefined`, a return of a dynamic type), and has a
+function that can return something (`thenables/void-mode.ts` decides this once, before any type is mapped),
+**the call's value is what the function returned** (`thenables/void-kept.ts`): a number, a string, `null`, an
+object, a promise, whatever it is. That holds for a call typed `void`, and for one typed `undefined` (`const h
+= g as () => undefined; h()`) or `never` where a cast lets the function return (`return g() as never`, `g as () =>
+never`), in variables a void call's value is stored in (typed `void`, or `undefined`
+from such a call), in parameters typed `void` (of functions, constructors and methods), in what a function
+typed `void` returns, in an assignment read as a value (`w = v = f()`, `v ??= f()`), across closures, and in
+`unknown` and `any` values, which get the value itself.
+
+*Match Node*, whatever was returned: `===`/`!==` against `undefined`, `null` and another void value, `==
+null`, truthiness, `typeof`, `Object.is`, `switch`, `throw`, and `await`, an async function's `return` and a
+then callback adopting it (what they adopt; not the value they give, below). For a value with a dynamic form
+(a primitive, and whatever else can cross into an `unknown`), so do `console.log` of it as an argument of its
+own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic operators. A function literal evaluated
+twice gives two functions (`const g: () => void = () => () => 1; g() === g()` is false), where a program that
+uses no void call's value still shares one that captures nothing (GH #224, to be fixed); read again through
+its variable, it is the same function, with its own `length`, `name` and added properties. `new Array(f())` takes
+a number as the length and any other value as the one element. A `void` variable that
+only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
+
+*Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.
+An object with no dynamic form here (a `Map`, a generator), or whose dynamic form the program refuses (a copy
+it could tell from the object, S125; a frozen object's integrity, S156), is only looked at:
+printing it, converting it to a string, and reading into it or awaiting it through
+`unknown` (which asks for its `then`; #795) stop. A function with no dynamic form (one that takes a `Map`) has
+its identity, truthiness and `typeof`; calling it, and reading its name, its length, its `prototype` or its
+text, stop.
+Printing a promise or a class instance stops too, as for any `unknown` value. A value read where TypeScript
+says `undefined`, or `never` by narrowing (`v!`), in a place that can hold only undefined stops when the
+function returned something else. A value cast to `never` (`k(f() as never)`) goes into a place of any type.
+A place of type string, number, boolean or bigint, and of a union, takes undefined and every value its type
+has room for (also `null`, a promise or a thenable, in a union that has it), and holds Node's value. For any
+other value (5 into a `string | undefined`) the cast stops, unless the compiler proves that nothing reads the
+place: it follows variables, parameters, function results, and the fields and elements of a literal, through the
+whole program (`thenables/void-unread.ts`), and what it does not follow counts as read. So the cast also
+stops, where Node goes on, for a value nobody reads that goes into a class field, a `Map` or a `Set`, a `yield`,
+an array of which another element is read, an object written through a second variable, an object asked
+`"a" in o` or whose keys are listed (`Object.keys(o)`), a method's result, an object's method that ignores its
+parameter, a variable only `??=` tests, a parameter an async function overwrites before reading it, or a
+variable overwritten inside an expression (`(x = "a", x)`).
+A sort's comparator that is a void result cast to `never` or `undefined` stops when the function returned something. A void
+function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
+returned, and stops when it returned none. An operator the compiler has not been taught about a void value is
+refused at compile time (`thenables/void-verify.ts`); so are the printing calls that take no dynamic value
+(`console.log("%s", f())`, `util.format`, `util.inspect`; SC2020).
+
+*Refused at compile time, as a copy (S125).* A function handed a width copy of an object and returning it
+(`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy. The program builds,
+and `typeof` and a test against undefined match Node, unless it compares dynamic values by identity (`===`, a
+Set, `includes`), where the copy would be another object.
+
+*Known wrong answers, still to be fixed.* These read as undefined where Node gives the value; none is a chosen
+difference.
+- The value a promise fulfils with after adopting one (#686): `const r = await g()` with `const g: () => void
+  = () => 5` gives undefined, Node 5; so does the value of an async function that returned it, one typed
+  `Promise<never>` included.
+- The value a generator returned: `r.value` of the last `next()` of `function* it(): Generator<number, void> {
+  yield 1; return g(); }` is undefined, Node 5.
+- `typeof` of a class the function returned is "object", Node "function"; a property the program added to a
+  returned function (`f.tag = 1`) reads as undefined, as through any `unknown`.
+- A void result kept in a field, an element, a container or a union with other arms (#806): `[g()]`, `{ r:
+  g() }`, `const x: void | number = g()`, `b && g()`, and `r` of `const r: void | Promise<void> = g()`. An
+  assignment to such a place is itself the value (`w = o.r = g()` gives `w` Node's). Until such places hold the value, a
+  program that reaches a function with a parameter of type `void` (which had no build before), and one that casts a void value to `undefined` where that cast value
+  loses a promise or a thenable, stops by name there instead.
+- A void function called through a function type that returns `unknown`, or through an `any`, in a program
+  that uses no void call's value (#686): `const h: () => unknown = g; h()`.
+
+(Rows in `wasm-void-payload-matrix.test.ts`, generated from a table of every kind of value against every way
+of looking at it, and `wasm-void-result-matrix.test.ts`.)
+
+A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as
 in Node, not when it returned, and so is a variable `r` was copied to, a `void | PromiseLike<void>`
 variable or parameter, and a dynamic object: a `then` deleted before then is not called. The same
@@ -8343,23 +8416,19 @@ identifier's, a dotted field's `o.r`, an array or tuple element's `xs[0]`), wher
 (`await`, an async function's `return`, a then callback's result); a value holding only undefined, where
 it is copied into a place that keeps the result; and a cast out of `void`: `e as T` or `<T>e` whose
 innermost operand (under parentheses, `as`, `<T>`, `!` and `satisfies`) has `void` in its type, read the
-same way, and whose target has no `void` and is not `unknown` or `any` (`f() as undefined`,
-`<undefined>f()`, `f() as void as undefined`, `v as undefined` of a void variable), unless its value goes
+same way, and whose target has no `void` and is not `unknown` or `any` (`o.r as undefined` of a void
+field; a cast of a call's or a variable's value, `f() as undefined`, `<undefined>f()`, `f() as unknown as
+undefined`, keeps the value instead, as above), unless its value goes
 into a place that keeps the result (a `void | Promise<void>` or `undefined | Promise<void>` the program
 keeps void results in, or a void field or element a promise may adopt from). That covers a tuple's rest
 elements, and a tuple or record seen through a wider type (`(number | void)[]`, `{ r: void | number }`,
 also narrowed in a branch), even where no `then` is ever added. In a program that drops no such result,
 tsinter reads every such value as undefined, and nothing is refused: `function h(): void {} const q = h() as undefined`
-builds and prints `undefined`, and so does `undefined as void as undefined` anywhere. A void function that returns a primitive or a
-plain object rather than a promise is read as undefined too, with or without a cast, where Node gives
-the returned value (`const g2: () => void = () => 5; console.log(g2() as undefined)` prints `undefined`
-where Node prints `5`); that is #686, outside this guard. Not covered, and
+builds and prints `undefined`, and so does `undefined as void as undefined` anywhere. Not covered, and
 able to give a wrong answer (#806, https://github.com/joeleaver/tsinter/issues/806): a narrowed read
 through a string-key index (`o['r']`, `o[k]`), whose declared type the guard does not look up, and a cast
 of a whole object, array or tuple holding the result (`{ r: g() } as { r: undefined }`,
-`[g()] as undefined[]`), whose operand's type has no `void` at its top. A result kept in `unknown` or
-`any` (`f() as unknown`, a variable or field of either type) and later awaited is not checked by the
-guard either (#795).
+`[g()] as undefined[]`), whose operand's type has no `void` at its top.
 Void fields are told apart by name, void tuple elements by position, and array elements all together:
 every other void field and element holds undefined and prints as before, while a void field of the same
 name elsewhere (or any void array element, where one is adopted from) holds the given type too, and a
@@ -8370,8 +8439,8 @@ it is declared; so is `await (c && f())` (logical operators on a void operand). 
 assigned after it returned (`const r = f(); o.then = …; await r`), which Node calls, stops the program
 by name here, wherever the result was kept. A
 promise of such an object is adopted as the promise, and the value it fulfils with is asked in turn.
-Elsewhere the object reads as undefined (`console.log(r)`, `r === undefined` of a typed union), as it
-did. The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
+Read from a place of the given type (`r === undefined` of a `void | Promise<void>`), any other value the
+function returned is still undefined (#806). The `resolve` of a `Promise<void>` takes no argument here, and is called through wider types
 (`(v: PromiseLike<void>) => void`, `forEach`, an event listener, dynamic code): given a promise or
 thenable it settles its promise as Node does, waiting for it, and rejects with Node's TypeError when
 given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
@@ -8386,7 +8455,9 @@ covers a `then`/`catch` handler returning a promise, an async function's `return
 async concise arrow `async () => p`, and `Promise.try`'s callback. The front end lowers each of these as a
 `return await p`. They are now ADOPTED: `p` evaluates, one microtask hop stands for
 NewPromiseResolveThenableJob, and then the await subscribes to `p` from inside that job. That is Node's two
-jobs, with Node's registration order on `p`. Every lane runs the same IR (`Lowerer.adoptPromise`). The
+jobs, with Node's registration order on `p`. Inside a `try`, `return p` leaves the `try` with `p`: its
+`finally` runs first, its `catch` never sees `p`'s rejection, and the adoption follows (GH #46,
+`return-promise-in-try.test.ts`). Every lane runs the same IR (`Lowerer.adoptPromise`). The
 formerly divergent cells now print Node's answers on wasm:
 - a `then` handler returning a promise prints `o1|o2|o3|adopted 9|o4|o5`;
 - a `catch` handler, `o1|o2|o3|catch-adopt 9|o4|o5`;
@@ -11093,11 +11164,29 @@ exactly and the fenced observers above stop on. `sort` and `toSorted`
 themselves are exact, comparator calls included, except that a comparator which
 shrinks the array leaves it one element longer per hole than Node does (S024).
 
-(d) **The one f64 pattern.** A double read from bytes (`readDoubleLE`,
-`DataView.getFloat64`, a Float64Array element) whose bits are exactly
-`0xFFF4756E64656600` reads as
-a `NaN` with its quiet bit set, where Node keeps the signaling bits — the
-same `NaN` to every observer but a write back to bytes (S036's territory).
+(d) **The one f64 pattern.** A program can build from bytes a NaN with the
+slot's own pattern, `0xFFF4756E64656600`, or with one of the patterns
+arithmetic and negation make of it: `0xFFFC756E64656600` (quieted),
+`0x7FF4756E64656600` and `0x7FFC756E64656600` (the sign flipped). It stays
+a `NaN` to every observer; only its bits, written back to bytes, may differ
+from Node's, which keeps them (since GH #934 and GH #939):
+- An element read, `readDoubleLE` or `DataView.getFloat64` of
+  `0xFFF4756E64656600` sets its quiet bit. A copy from one float array to
+  another that reads no element (`set`) keeps it.
+- The other three keep their bits when copied from bytes to bytes, through a
+  `const` or through `any`.
+- All four become the ordinary NaN `0x7FF8000000000000` when stored in
+  bytes from a slot that may hold `undefined`: a parameter, a return value,
+  a `number[]` element, a record field, a Map's value, a thrown value.
+- `-x` of `0x7FF4756E64656600` would be the slot's `undefined`. It keeps
+  Node's bytes, `0xFFF4756E64656600`, only when the negation is itself the
+  value stored in the bytes (`out[0] = -x`, also inside another `-` or
+  `Math.abs`). Everywhere else its quiet bit is set: held in a binding or as
+  `any`, in `out[0] = out[1] = -x`, `out[0] = c ? -x : 0` or
+  `Math.sign(-x)`, stored through an `any` receiver, and in
+  `Math.hypot(-x)`, which is `0x7FFC756E64656600` where Node has
+  `0x7FF4756E64656600`.
+
 The host's own numbers (its imports) are trusted never to be that pattern.
 
 (e) *Retired by the GH #86 re-review:* a union with no undefined arm holding
@@ -11145,6 +11234,8 @@ unit's report; a later unit proves presence statically to drop the tests.
 **Tested by:** `packages/compiler/test/wasm-undefined-slots.test.ts` (each
 row against Node spawned at test time, on the wasm lane and — the native
 rows — on the wasm-native lane; (b) and (c) pinned by their fence text);
+`packages/compiler/test/wasm-gh934-float-nan-bytes.test.ts` ((d), both answers
+pinned route by route on both lanes);
 `packages/compiler/test/wasm-undef-observers.test.ts` (GH #101-#105's
 observers and their neighbours, every row on both lanes; (k) pinned by its
 fence text); the wasm and wasm-native censuses (every corpus program

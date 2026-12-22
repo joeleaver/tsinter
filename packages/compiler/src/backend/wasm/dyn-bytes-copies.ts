@@ -57,7 +57,7 @@ export function emitBytesAt(f: BytesFrame): void {
   c.globalGet(b.undefinedGlobal());
   c.return_();
   c.end();
-  b.boxNum(c, (x) => {
+  b.boxSureNum(c, (x) => {
     x.localGet(V);
     x.localGet(F0);
     x.call(d.bytes.get("u8"));

@@ -76,6 +76,8 @@ export class AssemblerPromiseState extends AssemblerDynamicState {
   readonly allFns = new Map<string, number>();
   readonly allRxFns = new Map<string, number>();
   readonly raceRxFns = new Map<string, number>();
+  /** `promiseGivenFn`, by payload representation. */
+  readonly givenFns = new Map<string, number>();
   /* ── the import bridge's promise machinery (increment 21, stage C) ────
    *
    * `Promise.resolve().then(builder)` (lowering/island/dynamic-import.ts lowerOwnModuleImport) and

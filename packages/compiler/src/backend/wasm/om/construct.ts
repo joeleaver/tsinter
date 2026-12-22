@@ -74,6 +74,7 @@ export const omConstructPart = {
       c.ifVoid();
       this.k.deps.fence(c, (x) => this.lit(x, "a generator function's 'prototype' (the prototype its generator objects inherit) is not supported yet"));
       c.end();
+      if (this.d.formlessFns) this.d.stubFence(c, "prototype");
       c.end();
       c.localGet(0);
       c.call(this.fnPrototypeRaw());

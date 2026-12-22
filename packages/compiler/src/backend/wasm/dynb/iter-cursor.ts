@@ -95,7 +95,7 @@ export const dynIterCursorPart = {
    * (undefined when absent). */
   cursorCall(c: Code, pushCur: (c: Code) => void, pushOp: (c: Code) => void, pushArg?: (c: Code) => void): void {
     pushCur(c);
-    this.boxNum(c, pushOp);
+    this.boxSureNum(c, pushOp);
     if (pushArg) pushArg(c);
     else c.globalGet(this.undefinedGlobal());
     c.call(this.viewCall(2));

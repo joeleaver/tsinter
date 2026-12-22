@@ -55,12 +55,11 @@ export const GEN_FIELD = "%gen";
  * THROW needs `%pending.exc` instead (below) — GENRET needs neither, its
  * payload staying in `$gen.retPark` throughout.
  *
- * ONE SLOT, NO STACK (reviewer pre-read, measured — the inner-finalizer-
- * return-override probe, built specifically to try to break this, shows
- * REPLACEMENT never stacking): nested finallys process their parked
- * completion sequentially, one at a time, so a single %pending.kind/
- * %pending.value/%pending.exc set covers every finally region in the
- * function.
+ * ONE SET AT WORK: the finallys around a completion run one after the
+ * other, so a single %pending.kind/%pending.value/%pending.exc set serves
+ * them all. A finally whose own BODY holds another finally still owes its
+ * completion while the inner one runs, so it keeps it in a set of its
+ * nesting depth meanwhile (keepPending, GH #946).
  *
  * WRITE DISCIPLINE, the FULL requirement after the reviewer's pre-read
  * AND two rounds of crashes/miscompiles a mandated pin test found in
@@ -148,6 +147,8 @@ export const GEN_FIELD = "%gen";
  * broken, now fixed) — and a sentence about one is never evidence about
  * the other. */
 export const PENDING_KIND_FIELD = "%pending.kind";
+/** What every `%pending.*` field's name starts with. */
+export const PENDING_PREFIX = "%pending.";
 /** this.fn.returnType is the LANE's completion-value type, not
  * necessarily the wrapper's own declared signature: for async it is the
  * unwrapped settle payload T (`this.promiseType` is built by WRAPPING
@@ -191,6 +192,16 @@ export const PENDING_GENRET = 3;
  * runs once no finally is left. */
 export const PENDING_DELEGATE = 4;
 export const PENDING_DELEGATE_FIELD = "%pending.delegate";
+/** `return p` of a promise: `%pending.leave` holds the state that resolves
+ * the function with it, entered once no finally is left (leave.ts). */
+export const PENDING_LEAVE = 5;
+export const PENDING_LEAVE_FIELD = "%pending.leave";
+/** The `any` value a return cast to the function's result type, uncast: the
+ * promise it may be is adopted, not cast. */
+export const PENDING_ANY_FIELD = "%pending.any";
+/** Labels the block that resolves the function with a promise returned
+ * inside a try. */
+export const LEAVE_LABEL = "%leave";
 
 export function slotOf(localId: string): string {
   return `%l_${localId}`;

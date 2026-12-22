@@ -54,7 +54,7 @@ export const dynViewOpsPart = {
       c.end();
       this.pushIsLength(c, (x) => x.localGet(1));
       c.ifVoid();
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(0);
         x.call(this.viewLen());
         x.f64ConvertI32U();
@@ -453,7 +453,7 @@ export const dynViewOpsPart = {
         case "findLastIndex":
           truthyR();
           c.ifVoid();
-          this.boxNum(c, (x) => {
+          this.boxSureNum(c, (x) => {
             x.localGet(I);
             x.f64ConvertI32U();
           });
@@ -486,7 +486,7 @@ export const dynViewOpsPart = {
           break;
         case "findIndex":
         case "findLastIndex":
-          this.boxNum(c, (x) => x.f64Const(-1));
+          this.boxSureNum(c, (x) => x.f64Const(-1));
           break;
         default:
           c.globalGet(this.undefinedGlobal());
@@ -530,7 +530,7 @@ export const dynViewOpsPart = {
       c.br(0);
       c.end();
       c.end();
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(0);
         x.call(this.viewLen());
         x.f64ConvertI32U();

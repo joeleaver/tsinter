@@ -43,8 +43,8 @@ function truthy(value: IrExpr, loc: SrcLoc): IrExpr {
   }
 }
 
-/** The undefined a skipped chain of result type `type` answers. */
-function skippedValue(type: IrType, loc: SrcLoc): IrExpr {
+/** The undefined a value of type `type` holds. */
+export function undefinedOf(type: IrType, loc: SrcLoc): IrExpr {
   if (type.kind === "dyn") return { kind: "dynFrom", value: { kind: "unitLit", unit: "undefined", type: { kind: "undefinedT" }, loc }, type, loc };
   if (type.kind === "jsval") return { kind: "jsOp", op: "undefLit", args: [], type, loc };
   return { kind: "slotUndef", type, loc };
@@ -135,7 +135,7 @@ export const smbConditionalPart = {
           taken.push({ kind: "assign", localId: bound, value: this.narrowTo(receiver, payload.type, loc), loc });
         }
         taken.push(...this.hoistArm(bindChain(e.body, e.id, bound), result));
-        const skipped = result === null ? [] : this.hoistArm(skippedValue(e.type, loc), result);
+        const skipped = result === null ? [] : this.hoistArm(undefinedOf(e.type, loc), result);
         const nullish = widenExpr({ kind: "%isNullish", value: receiver, type: BOOL, loc });
         branch({ kind: "unary", op: "!", operand: nullish, type: BOOL, loc }, taken, skipped);
         break;

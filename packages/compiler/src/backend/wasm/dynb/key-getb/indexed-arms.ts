@@ -27,7 +27,7 @@ export function emitArrArm(this: DynBuilder, f: KeyGetFrame): void {
     }
     this.pushIsLength(c, (x) => x.localGet(1));
     c.ifVoid();
-    this.boxNum(c, (x) => {
+    this.boxSureNum(c, (x) => {
       this.arrLen(x, (y) => this.arrPayload(y, (z) => z.localGet(0)));
       x.f64ConvertI32U();
     });
@@ -96,7 +96,7 @@ export function emitBytesArm(this: DynBuilder, f: KeyGetFrame): void {
     c.call(this.deps.strEq());
     c.i32Or();
     c.ifVoid();
-    this.boxNum(c, (x) => {
+    this.boxSureNum(c, (x) => {
       this.bytesLenI32(x, (y) => this.bytesPayloadBytes(y, (z) => z.localGet(0)));
       x.f64ConvertI32U();
     });
@@ -112,7 +112,7 @@ export function emitBytesArm(this: DynBuilder, f: KeyGetFrame): void {
     this.bytesLenI32(c, (x) => this.bytesPayloadBytes(x, (y) => y.localGet(0)));
     c.i32LtU();
     c.ifVoid();
-    this.boxNum(c, (x) => {
+    this.boxSureNum(c, (x) => {
       this.bytesPayloadBytes(x, (y) => y.localGet(0));
       x.localGet(IDX);
       x.f64ConvertI32U();
@@ -131,7 +131,7 @@ export function emitStrArm(this: DynBuilder, f: KeyGetFrame): void {
   this.arm(c, K, [DK.STR], () => {
     this.pushIsLength(c, (x) => x.localGet(1));
     c.ifVoid();
-    this.boxNum(c, (x) => {
+    this.boxSureNum(c, (x) => {
       x.localGet(0);
       x.structGet(dynT, DYN_REF);
       emitFlatCast(x, this.deps.strType());

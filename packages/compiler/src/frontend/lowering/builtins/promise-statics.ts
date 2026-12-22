@@ -457,7 +457,8 @@ import {
     // Promise.resolve — the already-settled promise. Zero arguments is
     // Promise<void>; a PROMISE argument is returned as-is (the spec's
     // native-promise identity — every scriptc promise is native, so
-    // Promise.resolve(p) === p exactly); a plain representable value
+    // Promise.resolve(p) === p exactly; a slot that holds undefined gives
+    // a promise fulfilled with it); a plain representable value
     // fulfills a fresh promise immediately. Thenables (a `then`-carrying
     // object would be ADOPTED in JS, not wrapped) and promise-armed
     // unions (wrap-or-identity depends on the runtime arm) fence.
@@ -472,7 +473,7 @@ import {
         if (argIr?.kind === "promise") {
           const v = L.lowerExpr(argNode);
           if (v.type.kind !== "promise") L.badType(argNode, argT);
-          return v;
+          return { kind: "intrinsic", name: "promise.resolve", args: [v], type: v.type, loc };
         }
         if (argIr?.kind === "union" &&
             (L.unions.get(argIr.unionId)?.arms ?? []).some((a) => a.kind === "promise")) {

@@ -85,3 +85,11 @@ function moduleHasTypeKind(mod: IrModule, kind: "dyn" | "jsval"): boolean {
   for (const fn of mod.functions) visit(fn.body);
   return found;
 }
+
+/** The name (after `%`) of the helpers that make a function with no dynamic
+ * form a dynamic value (frontend/lowering/thenables/void-kept.ts). */
+export const FORMLESS_FN = "void.function";
+
+/** True when the module makes one: the switch for the stop where such a
+ * function's `prototype` is read, which only its definition could tell. */
+export const moduleHasFormlessFns = (mod: IrModule): boolean => mod.functions.some((f) => f.name.startsWith(`%${FORMLESS_FN}.`));

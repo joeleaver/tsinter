@@ -340,6 +340,9 @@ export class DynBuilder {
    * error), and every helper that could expose their members stops on
    * them (errProtoGuard). */
   errProtoLive = false;
+  /** Set by the emitter: a function stand-in with no visible definition may
+   * be asked for its `prototype`, and stops (om/construct.ts). */
+  formlessFns = false;
   errProtoGl: (number | null)[] = [null, null, null, null];
 
   /** Set by the emitter where a typed closure can be an adapter around the

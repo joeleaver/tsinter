@@ -60,6 +60,7 @@ import { setFlatCrossing } from "./stringsb/flat.js";
 import { resetZeroTailTypes, setCanonNaNFunc, setCharsType, setTrapHook } from "./codeb/state.js";
 import { ModuleBuilder } from "./module.js";
 import { lowerResumableFunctions, type Refuse } from "./statemachine.js";
+import { resolveGivenPromises } from "./given-promises.js";
 import type { WModule } from "./smb/wir.js";
 import { WasmUnsupportedError } from "./unsupported.js";
 import type { I32Plan, Range } from "./i32.js";
@@ -295,7 +296,7 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
 }
 
 function assemble(mod: IrModule, refuse: Refuse, bytesDyn: boolean | null): Assembler {
-  const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, bytesDyn);
+  const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(resolveGivenPromises(mod), refuse)), refuse, bytesDyn);
   asm.run();
   return asm;
 }
@@ -335,6 +336,8 @@ export class Assembler extends AssemblerHelperState {
   i32Plan: I32Plan = { locals: new Map(), globals: new Map(), guardedSteps: new Set() };
   /** sure-numbers.ts's plan, made at the first float store that asks. */
   sureNumbers: SureNumbers | null = null;
+  /** The same of isQuietNumber, made at the first negation that asks. */
+  quietNumbers: SureNumbers | null = null;
   libRandomFunc: number | null = null;
   libWriteFunc: number | null = null;
   fn!: FnState;

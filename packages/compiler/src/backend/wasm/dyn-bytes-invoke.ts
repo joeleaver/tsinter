@@ -154,7 +154,7 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
 function asArrFrame(f: BytesFrame): ArrInvokeFrame {
   const { b, c, d, V, W, N, I, R, OUT, J, F0, bailIfPending } = f;
   const elem = (cursor: number): void =>
-    b.boxNum(c, (x) => {
+    b.boxSureNum(c, (x) => {
       x.localGet(V);
       x.localGet(cursor);
       x.f64ConvertI32U();

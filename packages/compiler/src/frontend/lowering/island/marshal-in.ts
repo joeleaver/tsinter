@@ -124,6 +124,9 @@ import { unitEffects } from "../unit-values.js";
 
   export function jsvalIn(L: Lowerer, e: IrExpr, node: ts.Node): IrExpr {
     if (e.type.kind === "jsval") return e;
+    // A `() => void` call's value: what it gave, as the dynamic value
+    // (thenables/void-narrow.ts).
+    if (e.type.kind === "voidResult") return L.coerceToExpected(e, JSVAL);
     const forwarded = liftForwarded(L, e, e.loc);
     if (forwarded !== null) return forwarded;
     // Unit values (`undefined` / `null` in an 'any' slot): the engine's own

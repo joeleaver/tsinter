@@ -19,9 +19,9 @@ export const dynFromPart = {
   emitDynFromBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined): boolean {
     const c = w.c;
     const dyn = this.dyn;
-    if (this.undefSlots && t.kind !== "dyn" && t.kind !== "jsval" && !isUnitType(t) && t.kind !== "void" && t.kind !== "caught") {
+    if (this.undefSlots && t.kind !== "f64" && t.kind !== "dyn" && t.kind !== "jsval" && !isUnitType(t) && t.kind !== "void" && t.kind !== "caught") {
       // Unit U (SEMANTICS.md S119): a typed slot's undefined crosses as
-      // the dynamic undefined.
+      // the dynamic undefined (an f64's by boxNum).
       c.localGet(0);
       this.emitIsUndefOnStack(t, c);
       c.ifVoid();

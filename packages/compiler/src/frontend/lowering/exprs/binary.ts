@@ -5,7 +5,7 @@
  * binary-static.ts (loose equality and the typed-operand operators). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { lowerBigBinary } from "../lower-bigint.js";
 import { seqExprSafeStmt } from "./assign-capture.js";
@@ -17,6 +17,7 @@ import { lowerAssignmentExpr } from "./binary-assign.js";
 import { lowerDynBinary, lowerJsvalBinary } from "./binary-dynamic.js";
 import { lowerLogicalAndOr } from "./binary-logical.js";
 import { lowerLooseEquality, lowerStaticBinary } from "./binary-static.js";
+import { readVoid, voidIsUndefined } from "../thenables/void-narrow.js";
 
 export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     const loc = locOf(expr);
@@ -90,6 +91,20 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
  * element-update.ts) passes its own BinaryExpression with the compound
  * operator's binary twin. */
 export function lowerBinaryValues(L: Lowerer, expr: ts.BinaryExpression, op: ts.SyntaxKind, loc: SrcLoc, left: IrExpr, right: IrExpr): IrExpr {
+    // A `() => void` call's value (thenables/void-narrow.ts): compared with
+    // undefined, whether it gave anything; to every other operator, the
+    // value itself.
+    const negated = op === ts.SyntaxKind.ExclamationEqualsEqualsToken;
+    if (negated || op === ts.SyntaxKind.EqualsEqualsEqualsToken) {
+      const other = left.type.kind === "voidResult" ? right : left;
+      const kept = other === left ? right : left;
+      if (kept.type.kind === "voidResult" && other.kind === "unitLit" && other.unit === "undefined") {
+        const test = voidIsUndefined(L, kept);
+        return negated ? { kind: "unary", op: "!", operand: test, type: BOOL, loc } : test;
+      }
+    }
+    left = readVoid(L, left);
+    right = readVoid(L, right);
     // One world (U1a): beside a checked-dynamic operand, an island operand
     // is the same \$dyn value — the dyn arms (binary-dynamic.ts) answer the pair.
     if (L.sharedDynamic && (left.type.kind === "dyn" || right.type.kind === "dyn")) {

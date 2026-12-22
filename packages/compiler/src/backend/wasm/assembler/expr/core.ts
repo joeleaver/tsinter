@@ -9,8 +9,7 @@ import { foldNegation } from "../../../float-fold.js";
 import { F64, I32, type ValType } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
-import { mayBeSlotUndef } from "../ir-facts.js";
-import type { TypedDynResolution } from "../state.js";
+import { type TypedDynResolution, isTypedDynResolution } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -117,6 +116,21 @@ export const exprCorePart = {
         if (e.captures.length === 0) {
           // Interned: `f === f` is true for a top-level function value.
           const pair = this.fnClosPair(callee);
+          if (e.heldIn !== undefined) {
+            // An adapter struct around the function held (fnAdapterBase),
+            // so every identity site sees that one; the code is the
+            // literal's own, which reads nothing of its closure but the
+            // function itself (selfRef).
+            code.refFunc(index);
+            this.walkExpr(e.heldIn as WExpr);
+            code.structNew(this.fnAdapterBase(pair.clos, pair.fn));
+            return;
+          }
+          if (e.fresh === true) {
+            code.refFunc(index);
+            code.structNew(pair.clos);
+            return;
+          }
           const g = this.closInternGlobal(e.fnName, pair.clos);
           code.globalGet(g);
           code.refIsNull();
@@ -170,11 +184,11 @@ export const exprCorePart = {
         // adopted before the cast — when the closure IS T's settler.
         const arg0 = e.args[0];
         const adopt =
-          e.args.length === 1 && ct.ret.kind === "void" && this.isTypedDynResolution(arg0 ?? null) &&
+          e.args.length === 1 && ct.ret.kind === "void" && isTypedDynResolution(arg0 ?? null) &&
           this.typedResolverKeys().has(typeKey(arg0!.type))
             ? this.adoptAsFn(arg0 as TypedDynResolution, e.loc)
             : null;
-        if (adopt !== null && arg0 !== undefined && this.isTypedDynResolution(arg0)) {
+        if (adopt !== null && arg0 !== undefined && isTypedDynResolution(arg0)) {
           const val = this.mapTypeSoft(arg0.type);
           const { env } = this.settlerEnvFor(val, 1);
           const dynRef = this.dyn.dynRef();
@@ -248,13 +262,8 @@ export const exprCorePart = {
               return;
             }
             this.walkExpr(e.operand);
-            if (this.undefSlots && mayBeSlotUndef(e.operand as WExpr)) {
-              // Unit U (SEMANTICS.md S119): negation only flips the sign
-              // bit, so the undefined pattern would survive `-(-x)` —
-              // ToNumber the operand first (the pattern becomes NaN).
-              this.emitUndefPatternToNaN();
-            }
             code.f64Neg();
+            if (this.undefSlots && !this.isQuietValue(e.operand as WExpr)) this.emitNegatedNaN();
             return;
           }
           case "!":

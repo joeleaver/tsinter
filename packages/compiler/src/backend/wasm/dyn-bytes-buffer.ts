@@ -142,7 +142,7 @@ export function emitBufferSearch(f: BytesFrame): void {
       x.f64Ne();
     });
   } else {
-    b.boxNum(c, (x) => x.localGet(F0));
+    b.boxSureNum(c, (x) => x.localGet(F0));
   }
 }
 

@@ -308,7 +308,7 @@ export const jbNumberPart = {
       c.localSet(V);
       c.end();
       c.end();
-      dyn.boxNum(c, (x) => {
+      dyn.boxSureNum(c, (x) => {
         x.localGet(NEG);
         x.ifResult(F64);
         x.localGet(V);
@@ -321,7 +321,7 @@ export const jbNumberPart = {
       c.end();
       // Stage 2: Simple Decimal Conversion over the validated span. The
       // sign is read there too, so the box takes its answer directly.
-      dyn.boxNum(c, (x) => {
+      dyn.boxSureNum(c, (x) => {
         x.localGet(START);
         x.globalGet(this.pos());
         x.call(this.sdc());

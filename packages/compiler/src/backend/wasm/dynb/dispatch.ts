@@ -172,7 +172,7 @@ export const dynDispatchPart = {
         c.localGet(1);
         c.call(this.arrPush());
         c.localGet(V);
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           x.localGet(2);
           x.f64ConvertI32U();
         });

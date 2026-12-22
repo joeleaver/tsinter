@@ -195,7 +195,7 @@ export const dynTypedUrlPart = {
       c.localSet(E);
       this.pushIsLength(c, (x) => x.localGet(1));
       c.ifVoid();
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(B);
         x.call(this.deps.bytesLen());
       });
@@ -206,7 +206,7 @@ export const dynTypedUrlPart = {
         this.deps.lit(c, name);
         c.call(this.deps.strEq());
         c.ifVoid();
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           if (name === "BYTES_PER_ELEMENT") {
             this.typedElemSize(x, E);
           } else {
@@ -253,7 +253,7 @@ export const dynTypedUrlPart = {
         c.i32Const(code);
         c.i32Eq();
         c.ifVoid();
-        this.boxNum(c, (x) => {
+        this.boxSureNum(c, (x) => {
           x.localGet(B);
           x.localGet(IX);
           x.f64ConvertI32U();

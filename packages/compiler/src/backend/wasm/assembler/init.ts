@@ -4,7 +4,7 @@
  * after the state bases' fields (assembler/fields/) and its own are
  * defined; the statements run in the order they always did, each `this`
  * written `asm`. */
-import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
+import { ITER_PROBE, type IrType, moduleHasFormlessFns, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
 import {
   IMPORT_CHDIR,
@@ -105,7 +105,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
   "chdirFunc", "umaskFunc", "fsCallFunc", "cpCallFunc", "cpEventModule", "netModule",
-  "procStreamModule", "bigModule", "symModule", "reservedKeysLive", "closeOverride", "httpModule",
+  "procStreamModule", "bigModule", "symModule", "formlessFns", "reservedKeysLive", "closeOverride", "httpModule",
   "fetchModule", "fetchEvents", "fetchBlocked", "eventModule", "pipeModule", "evPollFunc",
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
@@ -327,6 +327,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
   asm.netModule = netMod;
   asm.procStreamModule = procStreamReachable(mod);
   asm.bigModule = moduleUsesBigint(asIrModule(mod));
+  asm.formlessFns = moduleHasFormlessFns(asIrModule(mod));
   asm.symModule = moduleUsesSymbol(asIrModule(mod));
   asm.reservedKeysLive = asm.symModule || irHasReservedKeyLit(mod);
   asm.closeOverride = closeOverrideReachable(mod);
@@ -426,7 +427,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
   asm.objModelLive = (mod as { objModel?: true }).objModel === true || asm.irNodeReachable(mod, (rec) => isObjModelNode(rec)) ||
     (asm.irNodeReachable(mod, isConvFnClosure) && asm.irNodeReachable(mod, isDynPrototypeRead));
   const adapters = new Set(mod.functions.filter((f) => f.adapterOf !== undefined).map((f) => f.name));
-  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && adapters.has(rec["fnName"] as string)) || rec["kind"] === "arityWiden");
+  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && (rec["heldIn"] !== undefined || adapters.has(rec["fnName"] as string))) || rec["kind"] === "arityWiden");
   // Units U3 + U4 (review): globalThis taken as a dynamic value — every
   // reflection helper stops on its box (dyn.globalReflectGuard).
   asm.globalBoxLive = asm.objModelLive && asm.irNodeReachable(mod, (rec) => {

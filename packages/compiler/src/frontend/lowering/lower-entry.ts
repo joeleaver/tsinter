@@ -1,6 +1,7 @@
 /* lowerToIr, the lowering's entry point: the narrowing set-up, then
  * the discovery, emit (arm rounds) and coverage-remainder passes, each a
  * fresh Lowerer over the same program. */
+import { madeForms } from "./thenables/void-kept.js";
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
@@ -20,7 +21,7 @@ import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
-import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
+import { runArmRounds, type ArmOutcome, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -204,6 +205,7 @@ function lowerSetUp(
   // where the family rule could not know it would (it only grows, so the
   // passes it adds end).
   let emitterStatic: ReadonlySet<string> = new Set();
+  let keptOpaque = false;
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -243,6 +245,7 @@ function lowerSetUp(
         armFailures,
         emitterStatic,
         generics,
+        keptOpaque,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -332,7 +335,19 @@ function lowerSetUp(
       return step.done === "base" ? restBase! : built;
     }
   };
-  let outcome = runArmRounds(pass);
+  // SEMANTICS.md S083: a `() => void` function's result nobody reads never
+  // refuses the program. Refused with dynamic forms made to keep such
+  // results (thenables/void-kept.ts), it is lowered again without them; one
+  // that is refused all the same keeps its first diagnostics.
+  const lowerOnce = (): ArmOutcome => {
+    keptOpaque = false;
+    const first = runArmRounds(pass);
+    if (first.result.module !== null || !madeForms(first.emit)) return first;
+    keptOpaque = true;
+    const again = runArmRounds(pass);
+    return again.result.module !== null ? again : first;
+  };
+  let outcome = lowerOnce();
   while (generics.again(outcome.emit, outcome.result)) {
     // Each round starts as the first did: what only a stopped body reached,
     // or asked for, is no part of it.
@@ -341,7 +356,7 @@ function lowerSetUp(
     emitterStatic = new Set();
     reachRoots = [...(options.libRoots ?? [])];
     reachable = discovery().discover(reachRoots);
-    outcome = runArmRounds(pass);
+    outcome = lowerOnce();
   }
   const { emit, result, dynArmSites, noSpec, exactSites } = outcome;
   testedInterfaces.conflicts.clear();

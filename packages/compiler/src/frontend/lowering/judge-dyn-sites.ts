@@ -9,6 +9,7 @@ import * as ts from "../ts7/adapter.js";
 import { dynArmKey } from "./dyn-arm.js";
 import { isJsSourceFileName } from "../shared.js";
 import { armFailureNote } from "./arm-failures.js";
+import { keepWithoutForm } from "./thenables/void-kept.js";
 import { dynAliasClasses } from "./dyn-alias-classes.js";
 import { dynDeepFresh, onlyValue, ownedTyped, resultOnArm, rootKey, uniqueDyn, unwrap } from "./dyn-copy-fresh.js";
 import { anyIdentity, anyWritten, copyWindow, dynDestReadOnly, dynWritten, holderBinding, lastUse, origWrittenWhileHeld, ownedLocal, typedSideWritten } from "./dyn-copy-written.js";
@@ -16,7 +17,7 @@ import { destBinding, fresh } from "./width-copy-fresh.js";
 import { closedRecordArms, isDynType, tkey } from "./width-copy-tables.js";
 import type { DynJudgeCx, DynSite, Site, WidthCx } from "./width-cx.js";
 import { callReach } from "./width-reach.js";
-import { bkey, hasRef, refsOf } from "./width-uses.js";
+import { bkey, hasRef, noteOpaqueIdentity, refsOf } from "./width-uses.js";
 
 const DYN_WRITE_TO = "the program writes to dynamic values, and a write through the copy would not reach the original";
 const DYN_WRITE_FROM = "the program writes to dynamic values, and the copy would not see the write";
@@ -238,6 +239,7 @@ export function judgeDynSites(base: WidthCx): void {
   const reportedDyn = new Set<string>();
   let armParam: string | null = null;
   const judgedFns = new Map<string, { why: string; what: string; param?: string } | null>();
+  noteOpaqueIdentity(cx);
   if (cx.dynIdentity) for (const k of cx.islandEntered) cx.identity.add(k);
   // The program functions boxed into dynamic values (dynamic code calls
   // them, and what they return is handed to it), and the functions whose
@@ -377,6 +379,12 @@ export function judgeDynSites(base: WidthCx): void {
       // checked-dynamic storage wherever its program builds.)
       const k = s.dir === "out" ? cx.L.dynArmExitNodes.get(s.node as object) : undefined;
       if (k !== undefined && (widthOnly || !k.startsWith("ret:")) && !isJsSourceFileName(k.replace(/:\d+:\d+$/, ""))) cx.L.dynArmSoft.add(k);
+      continue;
+    }
+    // A `() => void` function's kept result (SEMANTICS.md S083) does
+    // without the copy.
+    if (keepWithoutForm(cx.L, s.where, s.node)) {
+      armParam = null;
       continue;
     }
     // Unit U2a (dyn-arm.ts): a refused crossing at a contained slot

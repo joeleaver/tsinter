@@ -94,7 +94,7 @@ export function emitKindFences(this: DynBuilder, f: InvokeFrame): void {
     c.refTest(this.tplT());
     c.ifVoid();
     const lenStr = (x: Code, delta: number): void => {
-      this.boxNum(x, (y) => {
+      this.boxSureNum(x, (y) => {
         this.arrLen(y, (z) => this.arrPayload(z, (w) => w.localGet(0)));
         y.f64ConvertI32S();
         if (delta !== 0) {
