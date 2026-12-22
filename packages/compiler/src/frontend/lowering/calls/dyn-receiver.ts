@@ -6,7 +6,8 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, JSVAL, STRING, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { declaredOverDynamic } from "../../declared-dynamic.js";
-import { bufEncoding } from "../containers/buffer-instance.js";
+import { bufEncoding } from "../containers/buf-encoding.js";
+import { guardedOperands } from "../exprs/literal-arg.js";
 import { dynStringReceiver, lowerDynArrayFilterCall, lowerDynArrayFlatMapCall } from "../containers/dyn-receivers.js";
 import { lowerRegexMethodCall, lowerStringMethodCall } from "../containers/string-regex.js";
 import { codePointAtOn } from "../stdlib-members/strings.js";
@@ -181,21 +182,22 @@ function freshDynLiteral(L: Lowerer, lit: ts.ObjectLiteralExpression): boolean {
       // apart; for a Buffer "" is the utf8 default).
       const enc = call.arguments[0]
         ? bufEncoding(L, "toString", call.arguments[0])
-        : "";
+        : { canonical: "", guard: null };
       // The source spelling rides along for the ONE receiver whose
       // prototype lacks toString: a null-prototype dictionary throws
       // Node's "<spelling> is not a function" at runtime.
-      return {
+      const at = locOf(call);
+      return guardedOperands(L, enc.guard, [recv], [], ([r]) => ({
         kind: "libCall",
         fn: "dyn.toString",
         args: [
-          recv,
-          { kind: "strLit", value: enc, type: STRING, loc: locOf(call) },
-          { kind: "strLit", value: calleeNameOf(L, access), type: STRING, loc: locOf(call) },
+          r!,
+          { kind: "strLit", value: enc.canonical, type: STRING, loc: at },
+          { kind: "strLit", value: calleeNameOf(L, access), type: STRING, loc: at },
         ],
         type: STRING,
-        loc: locOf(call),
-      };
+        loc: at,
+      }), at);
     }
     // SHARED prototype names with a runtime dispatch (scr_dyn_invoke):
     // push/slice/join/forEach/map/apply/... dispatch on the receiver's

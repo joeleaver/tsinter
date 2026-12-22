@@ -13,24 +13,18 @@
  * member never sends one there. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { argGuard, literalArgOf } from "../exprs/literal-arg.js";
+import { argGuard, foldedArgGuard, literalArgOf, type ArgGuard } from "../exprs/literal-arg.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { STRING, arrayOf, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 
-/** Every spelling Node reads as utf8 for a child_process encoding: "utf8"
- * and "utf-8" in any letter case (Buffer's normalizeEncoding lowercases a
- * spelling it does not know at once). */
-const UTF8_SPELLINGS: readonly string[] = ["utf8", "utf-8"].flatMap((base) =>
-  Array.from({ length: 8 }, (_, bits) => [...base].map((c, i) => (i < 3 && bits & (1 << i) ? c.toUpperCase() : c)).join("")));
+/** The names Node reads as utf8 for a child_process encoding, once
+ * lowercased (Buffer's normalizeEncoding). */
+const UTF8_NAMES: readonly string[] = ["utf8", "utf-8"];
 
-/** Is `s` one of UTF8_SPELLINGS? */
-export const isUtf8Spelling = (s: string): boolean => UTF8_SPELLINGS.includes(s);
-
-/** A guard's accepted values for an encoding member typed `typed` (a utf8
- * spelling): every spelling Node reads as utf8, the typed one first. */
-export const utf8Accepted = (typed: string): [string, ...string[]] => [typed, ...UTF8_SPELLINGS.filter((w) => w !== typed)];
+/** Does Node read the encoding name `s` as utf8? */
+export const isUtf8Spelling = (s: string): boolean => UTF8_NAMES.includes(s.toLowerCase());
 
 /** Does the program text prove every member of the options literal `obj`
  * named in `keys` whose type names one literal (each element of an array
@@ -133,7 +127,16 @@ export class OptionGuards {
    * whose value the call also takes (spawnSync's union-typed stdio) reads
    * the answer, its one evaluation. */
   guard(node: ts.Expression, accepted: Parameters<typeof argGuard>[2], what: string, set = false): IrExpr | null {
-    const g = this.active ? argGuard(this.L, node, accepted, what, set) : null;
+    return this.queue(this.active ? argGuard(this.L, node, accepted, what, set) : null);
+  }
+
+  /** The encoding member `node`, typed `typed` (a utf8 spelling): guarded
+   * unless proven, and any spelling Node reads as utf8 passes. */
+  guardUtf8(node: ts.Expression, typed: string, what: string): void {
+    this.queue(this.active ? foldedArgGuard(this.L, node, typed, UTF8_NAMES, what) : null);
+  }
+
+  private queue(g: ArgGuard | null): IrExpr | null {
     if (g === null) return null;
     this.stmts.push(...g.bind);
     this.checks.push(...g.check);

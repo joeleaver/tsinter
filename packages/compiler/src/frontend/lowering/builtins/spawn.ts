@@ -9,7 +9,7 @@ import { spawnValueCall } from "../child-options/spawn.js";
 import { BOOL, CHILD_T, F64, IrExpr, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { spawnOptionsAtRuntime } from "./exec-file.js";
-import { OptionGuards, isUtf8Spelling, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
+import { OptionGuards, isUtf8Spelling, literalMembersProven } from "./child-option-guards.js";
 import { literalArgOf } from "../exprs/literal-arg.js";
 
 /** The child-process args list: one string[] value. An omitted list
@@ -172,7 +172,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
-            g.guard(m.value, utf8Accepted(t.value), "a spawnSync encoding");
+            g.guardUtf8(m.value, t.value, "a spawnSync encoding");
             break;
           }
           case "timeout":

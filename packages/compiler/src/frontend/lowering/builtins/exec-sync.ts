@@ -8,7 +8,7 @@ import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { execSyncOptionsAtRuntime } from "./exec-file.js";
-import { OptionGuards, isUtf8Spelling, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
+import { OptionGuards, isUtf8Spelling, literalMembersProven } from "./child-option-guards.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
    * → the ONE cp.execSync libCall. execSync wraps the command in
@@ -232,7 +232,7 @@ import { OptionGuards, isUtf8Spelling, literalMembersProven, utf8Accepted } from
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
-            g.guard(m.value, utf8Accepted(t.value), `${fam} encoding`);
+            g.guardUtf8(m.value, t.value, `${fam} encoding`);
             hasEncoding = true;
             break;
           }

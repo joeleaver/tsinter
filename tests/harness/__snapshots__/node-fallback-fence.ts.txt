@@ -23,7 +23,7 @@ node-fallback-fence.ts:29:49 - error SC2020: 'Buffer.toString with this encoding
      |                                                 ^~~~~~~~~~~~~~~~~~~~~~
   30 | 
 
-  hint: a literal "utf8", "hex", "base64", "base64url", "latin1", "binary", "ascii", "utf16le", or "ucs2" spelling is the lowered encoding surface
+  hint: a literal "utf8", "hex", "base64", "base64url", "latin1", "binary", "ascii", "utf16le", or "ucs2" spelling (in any case) is the lowered encoding surface
 
 node-fallback-fence.ts:32:28 - error SC2020: 'deflateSync of 'string' data' is part of the standard library types but has no tsinter lowering yet
 

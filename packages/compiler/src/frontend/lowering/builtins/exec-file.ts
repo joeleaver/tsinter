@@ -10,7 +10,7 @@ import { lowerOptionsValue } from "../child-options/shared.js";
 import { registerHttpClientFnBinding } from "../server/client-fn.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SPAWNRES_T, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
-import { OptionGuards, isUtf8Spelling, literalMembersProven, utf8Accepted } from "./child-option-guards.js";
+import { OptionGuards, isUtf8Spelling, literalMembersProven } from "./child-option-guards.js";
 
 /** `const execFileAsync = promisify(execFile)` — the ONE lowered
    * util.promisify shape. Returns true (and registers the declared symbol
@@ -166,7 +166,7 @@ import { OptionGuards, isUtf8Spelling, literalMembersProven, utf8Accepted } from
                 'outputs are captured as utf8 — pass { encoding: "utf8" } (Node\'s own default here)',
               );
             }
-            g.guard(m.value, utf8Accepted(t.value), "a promisified execFile encoding");
+            g.guardUtf8(m.value, t.value, "a promisified execFile encoding");
             break;
           }
           case "cwd":
