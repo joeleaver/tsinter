@@ -6,6 +6,7 @@
 import { Code } from "../code.js";
 import { TYPED_CTOR_SIG } from "../dyn-typed-ctor.js";
 import { F64, I32, type ValType } from "../module.js";
+import { noteBytesBoxed } from "./bytes-members.js";
 import { DK, DYN_REF, OBJ_PROTO_PLAIN, BYTES_PAYLOAD_REF } from "./layout.js";
 import { URL_FENCED, TYPED_ELEMS, TYPED_PROTO_FNS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
@@ -388,6 +389,7 @@ export const dynTypedUrlPart = {
 
   /** Wrap a BYTES payload the caller pushes into a DK.BYTES box. */
   boxBytes(c: Code, pushPayload: (c: Code) => void): void {
+    if (!this.bytesBoxed) noteBytesBoxed(this);
     c.i32Const(DK.BYTES);
     c.f64Const(0);
     pushPayload(c);

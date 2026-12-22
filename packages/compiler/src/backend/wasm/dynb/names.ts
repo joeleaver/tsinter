@@ -50,6 +50,34 @@ export const TYPED_PROTO_FNS = [
   "forEach", "includes", "indexOf", "join", "keys", "lastIndexOf", "map", "reduce", "reduceRight", "reverse",
   "set", "slice", "some", "sort", "subarray", "toLocaleString", "toReversed", "toSorted", "toString", "values",
   "with", "buffer", "byteOffset", "hasOwnProperty", "valueOf", "propertyIsEnumerable", "isPrototypeOf",
+  "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__",
+];
+
+/** Object.prototype's own names but `constructor`, for a receiver whose
+ * nearer prototypes have none of them (a DataView). */
+export const OBJECT_PROTO_KEYS = [
+  "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "valueOf", "toLocaleString",
+  "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__",
+];
+
+/** DataView.prototype's own names (Node v24) but `constructor`, and
+ * `byteLength`, which the BYTES arm answers. */
+export const DATAVIEW_PROTO_MEMBERS = [
+  "buffer", "byteOffset",
+  ...["Int8", "Uint8", "Int16", "Uint16", "Int32", "Uint32", "Float16", "Float32", "Float64", "BigInt64", "BigUint64"]
+    .flatMap((t) => [`get${t}`, `set${t}`]),
+];
+
+/** Buffer.prototype's own names (Node v24) that %TypedArray%.prototype has
+ * not (those are in TYPED_PROTO_FNS). */
+export const BUFFER_PROTO_MEMBERS = [
+  ...["read", "write"].flatMap((op) => [
+    ...["UInt8", "Uint8", "Int8"].map((t) => op + t),
+    ...["BigUInt64", "BigUint64", "BigInt64", "UInt", "UInt32", "UInt16", "Uint", "Uint32", "Uint16", "Int", "Int32", "Int16", "Float", "Double"]
+      .flatMap((t) => [`${op}${t}LE`, `${op}${t}BE`]),
+  ]),
+  ...["ascii", "base64", "base64url", "latin1", "hex", "ucs2", "utf8"].flatMap((e) => [`${e}Slice`, `${e}Write`]),
+  "parent", "offset", "copy", "equals", "inspect", "compare", "write", "toJSON", "swap16", "swap32", "swap64",
 ];
 
 /** The RegExp.prototype members (functions and accessors) that a read

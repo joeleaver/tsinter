@@ -233,25 +233,26 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
     c.return_();
     c.end();
     c.end();
-    if (this.objModelLive) {
-      // Units U3 + U4: a key the function does not own is read from
-      // Function.prototype (then Object.prototype) in Node; neither
-      // is modeled as an object here, so their members stop by name
-      // rather than reading undefined. (Calls of call/apply/bind
-      // keep their own lowering.)
-      pushKeyIn(this, c, FN_PROTO_MEMBERS);
-      c.ifVoid();
-      this.deps.lit(c, "reading '");
-      c.localGet(1);
-      c.call(this.deps.concat());
-      this.deps.lit(c, "' of a function held as a dynamic value (a Function.prototype member) is not supported yet");
-      c.call(this.deps.concat());
-      c.localSet(MSG);
-      this.deps.fence(c, (x) => x.localGet(MSG));
-      c.refNull(this.dynT());
-      c.return_();
-      c.end();
-    }
+    // Units U3 + U4: a key the function does not own is read from
+    // Function.prototype (then Object.prototype) in Node; neither is
+    // modeled as an object here, so with the object model their members
+    // stop by name rather than reading undefined. (Calls of call/apply/bind
+    // keep their own lowering.) Without it the rest keep S015's answers, but
+    // `caller` and `arguments` stop as their dotted reads do
+    // (protoFenceGetPropHelper): no function reads undefined there in Node
+    // (null, or a TypeError; GH #893).
+    pushKeyIn(this, c, this.objModelLive ? FN_PROTO_MEMBERS : ["arguments", "caller"]);
+    c.ifVoid();
+    this.deps.lit(c, "reading '");
+    c.localGet(1);
+    c.call(this.deps.concat());
+    this.deps.lit(c, "' of a function held as a dynamic value (a Function.prototype member) is not supported yet");
+    c.call(this.deps.concat());
+    c.localSet(MSG);
+    this.deps.fence(c, (x) => x.localGet(MSG));
+    c.refNull(this.dynT());
+    c.return_();
+    c.end();
     c.globalGet(this.undefinedGlobal());
   });
 }
