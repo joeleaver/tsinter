@@ -26,6 +26,10 @@ const WIDE = "const o = { x: 1, y: 2 }; const f = (a: { x: number }) => a.x; con
 const DYN_WRITE = 'const d: any = JSON.parse("{}"); d.x = 1;\n';
 const NARROW = "const vis: (p: { x: number; y: number }) => void = (p) => p; const q = { x: 2, y: 3, z: 4 };\n";
 const COPY_COMPARED = "the slot would hold a COPY where JavaScript shares the object";
+/** Void mode, and functions of dynamic code that ask about a function. */
+const ASKS = 'const g: () => void = () => {}; const five = () => 5; five(); const r = g(); if (r === undefined) console.log("nothing");\nfunction arity(f: any) { return f.length; } function same(a: any, b: any) { return a === b; }\n';
+const COLLECT = "function collect(v: string, prev: string[] = []): string[] { return [...prev, v]; }";
+const JOIN = "(a: string, sep: string[] = []) => [...sep, a]";
 const G5 = "const g: () => void = () => 5; ";
 const S = "string | undefined";
 const NEVER_STOPS = { stop: "a '() => void' function's result cast to 'never', where the function returned a value that a '" };
@@ -125,6 +129,20 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KA19", "const by = (a: number, b: number) => b - a; const h: () => void = () => by; console.log([3, 1, 2].sort(h() as never).join());", "3,2,1", { stop: "a '() => void' function's result as a sort's comparator" }),
   row("KA20", `${FIVE}const z: () => void = () => {}; h(); console.log([3, 1, 2].sort(z() as never).join());`, "1,2,3"),
 
+  // Review 6: a literal read again through its const is still that literal,
+  // with its length and name, wherever it is written.
+  row("KI20", `${ASKS}function main() { const join = ${JOIN}; console.log(arity(join)); } main();`, "nothing\n1"),
+  row("KI21", `${ASKS}function main() { const join = (a: string, o: { x: number } = { x: 1 }) => a + o.x; console.log(arity(join)); } main();`, "nothing\n1"),
+  row("KI22", `const log = (s: string): void => console.log(s); const n = () => 5; const show: unknown = n() > 9 ? log("a") : null; console.log(show);\nfunction arity(f: any) { return f.length; } function main() { const join = ${JOIN}; console.log(arity(join)); } main();`, "null\n1"),
+  row("KI23", `${ASKS}function run(f: any) { return f.length > 1 ? "with done" : String(f("t")); } function main() { const join = ${JOIN}; console.log(run(join)); } main();`, "nothing\nt"),
+  row("KI24", `${ASKS}function main() { const c = function ${COLLECT.slice(9)}; console.log(same(c, c), c("k").length); } main();`, "nothing\ntrue 1"),
+  row("KI25", `${ASKS}function mark(f: any) { f.seen = true; } function seen(f: any) { return f.seen; } function main() { const c = ${COLLECT}; const before = seen(c); mark(c); console.log(before, seen(c)); } main(); main();`, "nothing\nundefined true\nundefined true"),
+  row("KI26", `${ASKS}const reg = new Set<any>(); function main() { const c = ${COLLECT}; reg.add(c); reg.add(c); console.log(reg.has(c), reg.size); } main(); main();`, "nothing\ntrue 1\ntrue 2"),
+  row("KI27", `${ASKS}const seen: any[] = []; function run(f: any) { return f("k"); } function main() { const c = function me(a: string, p: string[] = []): number { seen.push(me); return p.length; }; c("a"); run(c); seen.push(c); console.log(seen[0] === seen[1], seen[1] === seen[2], seen[0] === seen[seen.length - 1]); } main(); main();`, "nothing\ntrue true true\ntrue true false"),
+  row("KI28", `${ASKS}function run(f: any) { return String(f("a")); } function main() { const c = function nf(a: string, p: string[] = []): string[] { return p.length > 2 ? p : nf(a, [...p, a]); }; console.log(run(c)); } main();`, "nothing\na,a,a"),
+  row("KI29", `${ASKS}for (let i = 0; i < 2; i++) { const c = ${COLLECT}; console.log(arity(c), c("k").length); }\nclass K { run() { const c = ${JOIN}; return arity(c); } }\nfunction u(x: number = (() => { const c = ${JOIN}; return arity(c); })()) { return x; } console.log(new K().run(), u());`, "nothing\n1 1\n1 1\n1 1"),
+  row("KI30", `${ASKS}function main() { const c = (a: string, ...rest: string[]) => a + rest.length; console.log(arity(c), same(c, c)); return c; } console.log(same(main(), main()));`, "nothing\n1 true\n1 true\nfalse"),
+
   // `as never`: a place holds every value its type has room for. Another
   // value stops, unless it is proven that nothing reads the place.
   row("KV01", "const g: () => void = () => {}; const f = () => 5; f(); function u(x: string | undefined) { console.log(x === undefined); } u(g() as never);", "true"),
@@ -185,4 +203,17 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KV45", `${G5}function* it(): Generator<number, ${S}> { yield 1; return g() as never; } const i = it(); i.next(); console.log(i.next().value); const mk = it; const j = mk(); j.next(); j.next();`, "5", NEVER_STOPS),
   // Only the assignment's own value is read, not its variable.
   row("KV46", `${G5}let a: ${S}; const c = g() === undefined; const r = (a = c ? "s" : (g() as never)); console.log(r);`, "5", NEVER_STOPS),
+  // Review 6: through a function typed `never`, which the cast lets return.
+  row("KV47", `${G5}const v: number | undefined = (() => g() as never)(); console.log(v);`, "5"),
+  row("KV48", `${G5}const v: ${S} = (() => g() as never)(); console.log(v);`, "5", NEVER_STOPS),
+  row("KV49", `${G5}function nv(): never { return g() as never; } const v: number | undefined = nv(); console.log(v, typeof nv()); class A { m(): never { return nv(); } } const w: number = new A().m(); console.log(w);`, "5 number\n5"),
+  row("KV50", `${G5}const k = g as () => never; const v: number | undefined = k(); console.log(v);`, "5"),
+  row("KV51", `${G5}const k = g as () => never; function fail(m: string): never { throw new Error(m); } const s: string = (k as unknown) === g ? "s" : fail("x"); try { const t: string = s === "s" ? fail("y") : s; console.log(t); } catch (e) { console.log(s, (e as Error).message); }`, "s y"),
+  // `new Array(n)` of a void call's value, with no annotation.
+  row("KV52", `${G5}const xs = new Array(g()); console.log(xs.length); const v = g(); console.log(new Array(v).length, new Array(g(), g()).length);`, "5\n5 2"),
+  row("KV53", 'const s: () => void = () => "s"; const u: () => void = () => {}; console.log(new Array(s()).length, new Array(u()).length);', "1 1"),
+  // Extra stops S083 lists: nobody reads the value, and the proof does not follow the place.
+  row("KV54", `${G5}async function f(p: ${S}) { p = "a"; console.log(p); } f(g() as never);`, "a", NEVER_STOPS),
+  row("KV55", `${G5}let x: ${S} = g() as never; const y = (x = "a", x); console.log(y);`, "a", NEVER_STOPS),
+  row("KV56", `${G5}const o: { a: ${S} } = { a: g() as never }; console.log(Object.keys(o).length);`, "1", NEVER_STOPS),
 ];

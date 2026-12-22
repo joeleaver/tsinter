@@ -558,7 +558,7 @@ export const lwJsvalPart = {
     let init: ts.Node = d.initializer;
     while (ts.isParenthesizedExpression(init)) init = init.expression;
     const lam = this.lambdaClosures.get(init);
-    return lam !== undefined && lam.kind === "closure" ? literalAgain(this, init, lam, e) : null;
+    return lam !== undefined && lam.kind === "closure" ? literalAgain(lam, e) : null;
   },
 
   jsvalIn(e0: IrExpr, node: ts.Node): IrExpr {

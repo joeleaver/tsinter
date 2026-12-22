@@ -424,7 +424,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule): void {
   asm.objModelLive = (mod as { objModel?: true }).objModel === true || asm.irNodeReachable(mod, (rec) => isObjModelNode(rec)) ||
     (asm.irNodeReachable(mod, isConvFnClosure) && asm.irNodeReachable(mod, isDynPrototypeRead));
   const adapters = new Set(mod.functions.filter((f) => f.adapterOf !== undefined).map((f) => f.name));
-  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && adapters.has(rec["fnName"] as string)) || rec["kind"] === "arityWiden");
+  asm.fnAdaptersLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "closure" && (rec["heldIn"] !== undefined || adapters.has(rec["fnName"] as string))) || rec["kind"] === "arityWiden");
   // Units U3 + U4 (review): globalThis taken as a dynamic value — every
   // reflection helper stops on its box (dyn.globalReflectGuard).
   asm.globalBoxLive = asm.objModelLive && asm.irNodeReachable(mod, (rec) => {

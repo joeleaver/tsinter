@@ -15,7 +15,8 @@
  * when both of these hold:
  *
  *   (a) a call whose type is `void` or `undefined` (after generic
- *       instantiation: a call whose IR result is void) is
+ *       instantiation: a call whose IR result is void), or `never` where a
+ *       cast lets such a function return (`someNeverReturns`), is
  *       used: it is in no discard context (the closed
  *       list in `voidCallUsed`); a context not on the list counts as used,
  *       so a missed one costs size, never correctness;
@@ -35,6 +36,8 @@ export const isUnitOnly = (t: ts.Type): boolean => parts(t).every((p) => (p.flag
  * any value is typed (a call typed `undefined` alone hides one only through
  * a cast of the function). */
 export const hasVoidPart = (t: ts.Type): boolean => parts(t).some((p) => (p.flags & ts.TypeFlags.Void) !== 0);
+
+const isNever = (t: ts.Type): boolean => (t.flags & ts.TypeFlags.Never) !== 0;
 
 const isAsync = (fn: ts.SignatureDeclaration): boolean => (ts.getCombinedModifierFlags(fn as ts.Declaration) & ts.ModifierFlags.Async) !== 0;
 
@@ -145,18 +148,46 @@ function someFunctionGives(checker: ts.TypeChecker, files: readonly ts.SourceFil
   return false;
 }
 
-/** Whether a used void call (typed `void` or `undefined`) is written in
- * `files` (gate (a)). */
+/** Whether a used void call (typed `void` or `undefined`, or `never` where
+ * such a function can return) is written in `files` (gate (a)). */
 function someVoidCallUsed(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): boolean {
+  const nevers = someNeverReturns(checker, files);
   let used = false;
   for (const sf of files) {
     if (sf.isDeclarationFile) continue;
     walkPreorder(sf, (n) => {
-      if (!ts.isCallExpression(n) || !isUnitOnly(checker.getTypeAtLocation(n)) || !voidCallUsed(checker, n)) return;
+      if (!ts.isCallExpression(n)) return;
+      const type = checker.getTypeAtLocation(n);
+      if (!isUnitOnly(type) && !(nevers && isNever(type))) return;
+      if (!voidCallUsed(checker, n)) return;
       used = true;
       return "stop";
     });
     if (used) return true;
+  }
+  return false;
+}
+
+/** Whether a cast in `files` lets a function typed `never` return: one of a
+ * void call's value to `never` (`return g() as never`), or of a function to
+ * a type that returns it (`g as () => never`). Without one, such a function
+ * only throws or runs forever. */
+export function someNeverReturns(checker: ts.TypeChecker, files: readonly ts.SourceFile[]): boolean {
+  let found = false;
+  for (const sf of files) {
+    if (sf.isDeclarationFile) continue;
+    walkPreorder(sf, (n) => {
+      if (!ts.isAsExpression(n) && !ts.isTypeAssertion(n)) return;
+      const to = checker.getTypeFromTypeNode(n.type);
+      if (isNever(to)) {
+        let of: ts.Expression = n.expression;
+        while (ts.isParenthesizedExpression(of) || ts.isAsExpression(of) || ts.isTypeAssertion(of)) of = of.expression;
+        if (!hasVoidPart(checker.getTypeAtLocation(of)) && !isUnitOnly(checker.getTypeAtLocation(of))) return;
+      } else if (!checker.getCallSignatures(to).some((sig) => isNever(checker.getReturnTypeOfSignature(sig)))) return;
+      found = true;
+      return "stop";
+    });
+    if (found) return true;
   }
   return false;
 }

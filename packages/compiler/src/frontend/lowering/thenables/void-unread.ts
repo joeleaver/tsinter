@@ -345,6 +345,7 @@ class Readers {
         if (demand.has(ESCAPES)) this.handedOut(made);
         if (demand.has(AWAITED)) this.ask(this.result(e.fnName), ADOPT);
         if (demand.has(CALLED) || demand.has(ESCAPES)) this.ask(this.result(e.fnName), ALL);
+        if (e.heldIn !== undefined) this.expr(fn, e.heldIn, demand);
         // (A captured variable is one variable in both functions.)
         e.captures.forEach((id, i) => {
           const outer = this.key(fn, id);

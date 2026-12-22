@@ -8287,7 +8287,8 @@ as a value (`const v = f()`, an argument, `f() === undefined`, a return of a dyn
 function that can return something (`thenables/void-mode.ts` decides this once, before any type is mapped),
 **the call's value is what the function returned** (`thenables/void-kept.ts`): a number, a string, `null`, an
 object, a promise, whatever it is. That holds for a call typed `void`, and for one typed `undefined` (`const h
-= g as () => undefined; h()`), in variables a void call's value is stored in (typed `void`, or `undefined`
+= g as () => undefined; h()`) or `never` where a cast lets the function return (`return g() as never`, `g as () =>
+never`), in variables a void call's value is stored in (typed `void`, or `undefined`
 from such a call), in parameters typed `void` (of functions, constructors and methods), in what a function
 typed `void` returns, in an assignment read as a value (`w = v = f()`, `v ??= f()`), across closures, and in
 `unknown` and `any` values, which get the value itself.
@@ -8298,7 +8299,9 @@ then callback adopting it (what they adopt; not the value they give, below). For
 (a primitive, and whatever else can cross into an `unknown`), so do `console.log` of it as an argument of its
 own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic operators. A function literal evaluated
 twice gives two functions (`const g: () => void = () => () => 1; g() === g()` is false), where a program that
-uses no void call's value still shares one that captures nothing (GH #224, to be fixed). A `void` variable that
+uses no void call's value still shares one that captures nothing (GH #224, to be fixed); read again through
+its variable, it is the same function, with its own `length`, `name` and added properties. `new Array(f())` takes
+a number as the length and any other value as the one element. A `void` variable that
 only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
 *Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.
@@ -8318,7 +8321,9 @@ place: it follows variables, parameters, function results, and the fields and el
 whole program (`thenables/void-unread.ts`), and what it does not follow counts as read. So the cast also
 stops, where Node goes on, for a value nobody reads that goes into a class field, a `Map` or a `Set`, a `yield`,
 an array of which another element is read, an object written through a second variable, an object asked
-`"a" in o`, a method's result, an object's method that ignores its parameter, or a variable only `??=` tests.
+`"a" in o` or whose keys are listed (`Object.keys(o)`), a method's result, an object's method that ignores its
+parameter, a variable only `??=` tests, a parameter an async function overwrites before reading it, or a
+variable overwritten inside an expression (`(x = "a", x)`).
 A sort's comparator that is a void result cast to `never` or `undefined` stops when the function returned something. A void
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none. An operator the compiler has not been taught about a void value is
@@ -8333,7 +8338,8 @@ Set, `includes`), where the copy would be another object.
 *Known wrong answers, still to be fixed.* These read as undefined where Node gives the value; none is a chosen
 difference.
 - The value a promise fulfils with after adopting one (#686): `const r = await g()` with `const g: () => void
-  = () => 5` gives undefined, Node 5; so does the value of an async function that returned it.
+  = () => 5` gives undefined, Node 5; so does the value of an async function that returned it, one typed
+  `Promise<never>` included.
 - The value a generator returned: `r.value` of the last `next()` of `function* it(): Generator<number, void> {
   yield 1; return g(); }` is undefined, Node 5.
 - `typeof` of a class the function returned is "object", Node "function"; a property the program added to a

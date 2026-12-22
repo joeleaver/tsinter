@@ -67,6 +67,19 @@ run(true); run(false);
   await checkRow(lanes, { id: "VR-literal-again", files }, lane);
 });
 
+// Dynamic code that picks a path by a callback's length (review 6).
+test.each(LANES)("a dynamic module reads a const literal's own length (%s)", async (lane) => {
+  const files = {
+    "dep.mjs": 'export function run(fn) { return fn.length > 1 ? "with done" : String(fn("t")); }\n',
+    "main.ts": `import { run } from "./dep.mjs";
+const g: () => void = () => {}; const five = () => 5; five(); const r = g(); if (r === undefined) console.log("nothing");
+function main() { const join = (a: string, sep: string[] = []) => [...sep, a]; console.log(run(join)); }
+main();
+`,
+  };
+  await checkRow(lanes, { id: "VR-literal-length", files }, lane);
+});
+
 describe("the void-mode gate", () => {
   const programs: ad.Ts7Program[] = [];
   afterAll(() => {
@@ -97,6 +110,8 @@ describe("the void-mode gate", () => {
     ["kept, from a void arrow whose body is an any", "const h = (x: any): void => x; const v = h(5); console.log(v);", true],
     ["kept, where a void function returns another void call", "function h(): void {} function k(): void { return h(); } const v = k(); console.log(v);", false],
     ["async functions and void callbacks, values never used (P05)", "async function run(): Promise<void> { await null; } const cbs: (() => void)[] = [() => { void run(); }]; for (const cb of cbs) cb();", false],
+    ["a kept call typed never, of a function cast to it", `${pre}const h = g as () => never; const x: string | undefined = h(); console.log(x);`, true],
+    ["a kept call typed never, where such functions only throw", `${pre}const fail = (): never => { throw new Error("x"); }; const y = JSON.parse("1") as never; const x: string = Math.random() < 2 ? "a" : fail(); console.log(x, y);`, false],
     ["a kept call typed undefined (U07)", `${pre}const h = g as () => undefined; const x = h(); console.log(x === undefined);`, true],
   ])("%s", (_, src, on) => {
     expect(modeOf(src)).toBe(on);

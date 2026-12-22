@@ -2,7 +2,7 @@
  * `arguments` captures, and lowering. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType, typeKey } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
 import { droppedUnit } from "../thenables/void-results.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
@@ -12,7 +12,6 @@ import { isIteratorLambda, markIteratorMethodCtx } from "../lower-iterables.js";
 import { dynArmResultType } from "../dyn-arm.js";
 import { enforceLibBoundary } from "../lib-boundary.js";
 import { isStreamUndefCallExpr } from "../server/http-req.js";
-import { defineHelper } from "../thenables/helper-fn.js";
 import { voidModeOn } from "../thenables/void-kept.js";
 import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
@@ -267,33 +266,13 @@ function freshLiteral(L: Lowerer, node: ts.Node, lam: IrExpr): IrExpr {
   return { ...lam, fresh: true };
 }
 
-const againOf = new WeakMap<Lowerer, Map<string, string>>();
-/** The literal's function that a call of `literalAgain`'s helper `callee`
- * gives, for the judge of what crosses into dynamic code. */
-export const literalGivenBy = (L: Lowerer, callee: string): string | undefined => againOf.get(L)?.get(callee);
-
-/** The closure `lam` of the function literal `node`, read again through
- * `bound`, the binding that holds it: the literal's own closure, or for a
- * `fresh` one an adapter of the function `bound` holds now, which runs the
- * literal's body. Null where that adapter cannot stand for it (a rest
- * parameter; a literal that can name itself). */
-export function literalAgain(L: Lowerer, node: ts.Node, lam: IrExpr & { kind: "closure" }, bound: IrExpr): IrExpr | null {
-  const { type, fnName } = lam;
-  const { loc } = bound;
-  if (lam.fresh !== true) return { ...lam, loc };
-  if (type.kind !== "func" || type.rest === true || (ts.isFunctionExpression(node) && node.name !== undefined)) return null;
-  const callee = defineHelper(L, `fn.again:${fnName}:${typeKey(bound.type)}`, loc, { params: [bound.type], ret: type }, (fn, held) => [{
-    kind: "return",
-    value: fn.closure([held!], type, (_, ...args) => {
-      const call: IrExpr = { kind: "callValue", callee: { kind: "closure", fnName, captures: [], type, loc }, args, type: type.ret, keepThis: true, loc };
-      return type.ret.kind === "void" ? [{ kind: "exprStmt", expr: call, gives: true, loc }, { kind: "return", value: null, loc }] : [{ kind: "return", value: call, loc }];
-    }, held),
-    loc,
-  }]);
-  let known = againOf.get(L);
-  if (known === undefined) againOf.set(L, (known = new Map()));
-  known.set(callee, fnName);
-  return { kind: "call", callee, args: [bound], type, loc };
+/** The closure `lam` of a function literal, read again through `bound`, the
+ * binding that holds it: the same node, so that whatever knows the literal
+ * by its closure knows this one. A `fresh` literal's is the function
+ * `bound` holds now (IrExpr closure's `heldIn`), not another evaluation. */
+export function literalAgain(lam: IrExpr & { kind: "closure" }, bound: IrExpr): IrExpr {
+  if (lam.fresh !== true) return { ...lam, loc: bound.loc };
+  return { kind: "closure", fnName: lam.fnName, captures: [], heldIn: bound, type: lam.type, loc: bound.loc };
 }
 
 /** Does this arrow read `this` — its own body or a nested arrow's (nested

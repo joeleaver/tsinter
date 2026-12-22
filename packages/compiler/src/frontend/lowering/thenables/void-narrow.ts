@@ -45,7 +45,7 @@ import { givenInto, givenType, takesGiven } from "./given-value.js";
 import { asKept, keptCheck, keptDrop, keptGiven, keptIsUndefined, keptNothing, keptTruthy, keptType, keptTypeof, keptUnlessAdopted, keptValue, noteVoidCast, voidModeOn } from "./void-kept.js";
 import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
-import { hasVoidPart, isUnitOnly, voidCallUsed } from "./void-mode.js";
+import { hasVoidPart, isUnitOnly, someNeverReturns, voidCallUsed } from "./void-mode.js";
 import { noteVoidCoercion } from "./lost-void.js";
 
 type UnionT = IrType & { kind: "union" };
@@ -118,14 +118,25 @@ export const voidTruthy = (L: Lowerer, e: IrExpr): IrExpr => keptTruthy(L, keptV
 /** Whether a voidResult is undefined, or with `nullish` null too. */
 export const voidIsUndefined = (L: Lowerer, e: IrExpr, nullish = false): IrExpr => keptIsUndefined(L, keptView(L, e), nullish);
 
+const giving = new WeakMap<Lowerer, boolean>();
+/** Whether the program has a cast that lets a function typed `never` return. */
+function neversGive(L: Lowerer): boolean {
+  let known = giving.get(L);
+  if (known === undefined) giving.set(L, (known = someNeverReturns(L.checker, L.program.getSourceFiles())));
+  return known;
+}
+
 /** The call `e`, lowered from `node`: in void mode, a used call typed
  * `void` or `undefined` (void-mode.ts isUnitOnly) whose IR result is void
  * is a source of voidResult, what the function gave (void-results.ts reads
- * it from the register right after the call). */
+ * it from the register right after the call). So is one typed `never`, in a
+ * program where such a function can return (`neversGive`). */
 export function voidSource(L: Lowerer, node: ts.CallExpression, e: IrExpr): IrExpr {
   if (!voidModeOn(L) || e.type.kind !== "void") return e;
-  if (!isUnitOnly(L.checker.getTypeAtLocation(node)) || !voidCallUsed(L.checker, node)) return e;
-  return sourceOf(L, e);
+  const type = L.checker.getTypeAtLocation(node);
+  const never = (type.flags & ts.TypeFlags.Never) !== 0;
+  if (!(never ? neversGive(L) : isUnitOnly(type)) || !voidCallUsed(L.checker, node)) return e;
+  return never ? markNever(sourceOf(L, e)) : sourceOf(L, e);
 }
 
 /** The void call `call` (an adapter's, fn-adapters.ts) as a promise-typed
