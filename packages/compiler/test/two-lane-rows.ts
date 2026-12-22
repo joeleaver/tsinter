@@ -38,6 +38,8 @@ export interface Row {
   refusesText?: RegExp;
   /** With refuses: what each diagnostic's message must match. */
   refusesWith?: RegExp;
+  /** Built with --dynamic (CompileOptions.dynamic). */
+  dynamic?: true;
   /** Built in narrowing assert mode (CompileOptions.narrowingAssert). */
   narrowingAssert?: true;
   /** Built with the narrowing overlay (CompileOptions.narrowingOverlay). */
@@ -80,6 +82,7 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
     outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"),
     outDir: dir,
     backend,
+    dynamic: row.dynamic,
     narrowingAssert: row.narrowingAssert,
     narrowingOverlay: row.narrowingOverlay,
   });

@@ -1,4 +1,4 @@
-/* GH #117 / #119: evaluation order against Node.
+/* GH #117 / #119 / #839: evaluation order against Node.
  *
  * #117 — every argument of a console method (and of util.format) is
  * evaluated BEFORE any is formatted, so a later argument that mutates an
@@ -16,6 +16,8 @@
  * reduce/reduceRight/flatMap skip the indices their callback removed),
  * typed arrays, strings, Map/Set (and their forEach). Array.of and
  * JSON.stringify's replacer refuse by name.
+ * #839 — an operand a later operand of the same call reassigns keeps the
+ * value it had at its own place (the `held-` rows).
  *
  * Every row runs under Node (spawned at test time) and must match it
  * byte-for-byte on the wasm and wasm-native lanes. */
@@ -133,6 +135,16 @@ const ROWS: { id: string; src: string }[] = [
   // The tuple map's array parameter, read only: its length, or its
   // elements where nothing in the callback can write the tuple.
   { id: "n2-tuple-map-array-param", src: "const t: [number, number] = [1, 2];\nconsole.log(t.map((v, i, arr) => v + arr.length));\nconsole.log(t.map((v, i, arr) => arr[1 - i]! * 10 + v));\nconst u: [string, string, string] = [\"a\", \"b\", \"c\"];\nconsole.log(u.map((v, i, arr) => `${v}/${arr.length}/${arr[(i + 1) % arr.length]}`));\nconsole.log(u.map(function (v, i, arr) { const n = arr.length; let s = 0; for (let k = 0; k < n; k++) s += k; return String(v) + s; }));\nconst w: [number, number, number] = [5, 6, 7];\nconsole.log(w.map((v, i, arr) => { const f = () => arr.length; return f() + v; }));\nconsole.log(w.map((v, _i, arr) => arr.length > 2 ? v : -v));\nconsole.log(t.map((v, i, arr) => { t[1] = 4; return v + arr.length; }), t);" },
+  // GH #839: an operand a later one reassigns is used as it was at its own place, where the lowering checks or defers it (exprs/operand-hold.ts)
+  { id: "held-timer-callback", src: `let f = (): void => console.log('first'); setTimeout(f, ((f = () => console.log('second')), 1));` },
+  { id: "held-timer-callback-args", src: `let f = (x: number): void => console.log('first', x); let ms = 1; setTimeout(f, ms, ((f = (x) => console.log('second', x)), 3));` },
+  { id: "held-timer-delay-args", src: `let ms = 40; const f = (x: number): void => console.log('late', x); setTimeout(f, ms, ((ms = 1), 3)); setTimeout(() => console.log('early'), 10);` },
+  { id: "held-arraybuffer-view", src: `let b = new ArrayBuffer(8); const c = new ArrayBuffer(4); const u = new Uint8Array(b, ((b = c), 0)); console.log(u.length);` },
+  { id: "held-view-offset", src: `const b = new ArrayBuffer(16); let o = 1; const d = new DataView(b, o + 1, ((o = 4), 1)); o = 1; const u = new Uint8Array(b, o + 1, ((o = 4), 1)); console.log(d.byteOffset, u.byteOffset);` },
+  { id: "held-path-join", src: `import * as path from "node:path"; const a: any = JSON.parse('"q"'); let v = 'one'; const g = (): string => { v = 'two'; return 'z'; }; console.log(path.join(a, "x" + v, g()));` },
+  { id: "held-reduce", src: `let a = [1, 2]; const fs: ((p: number, c: number) => number)[] = [(p, c) => p + c]; let f = fs[0]!;
+console.log(a.reduce(f, ((a = [10, 20]), 0)), a.reduce(f, ((f = (p, c) => p * c + 100), 0)));` },
+  { id: "held-regex", src: `let r = /a/; const ss = ['a']; const g = (): string[] => { r = /b/; return ss; }; console.log(r.test(g()[0]!), r.exec(((r = /a/), ss[0]!)));` },
 ];
 
 /** Rows where Node answers and this tier stops by name at run time: the

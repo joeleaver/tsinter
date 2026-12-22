@@ -6,7 +6,8 @@ import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
-import { bufEncoding, knownBufEncoding } from "../containers/buffer-instance.js";
+import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
+import { guardedOperands } from "../exprs/literal-arg.js";
 import { probeLower } from "../exprs/probes.js";
 import { BOOL, DYN, F64, IrExpr, IrType, STRING, VOID, funcOf } from "../../../ir/nodes.js";
 import { unionOf } from "./callbacks.js";
@@ -363,9 +364,10 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     if (args.length !== 1) {
       L.noLowering(`setEncoding with ${args.length} arguments`, call, "one literal encoding is the supported form");
     }
-    const enc = bufEncoding(L, "setEncoding", args[0]!);
+    const enc = bufEncoding(L, "setEncoding", args[0]!, true);
     const receiver = L.lowerExpr(access.expression);
-    return { kind: "libCall", fn: "readable.setEncoding", args: [receiver, strLit(enc, loc)], type: receiver.type, loc };
+    return guardedOperands(L, enc.guard, [receiver], [], ([r]) =>
+      ({ kind: "libCall", fn: "readable.setEncoding", args: [r!, strLit(enc.canonical, loc)], type: r!.type, loc }), loc);
   }
 
   if (member === "setDefaultEncoding") {

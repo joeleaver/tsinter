@@ -18,28 +18,12 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { optionalNumber } from "../stdlib-members/shared.js";
-import { afterArgs, droppableStatic } from "../exprs/operands.js";
+import { argGuard } from "../exprs/literal-arg.js";
+import { readLater } from "../exprs/operand-hold.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typedNewCrossKind } from "../typed-ctor-value.js";
 import { markBytesView } from "../bytes-view-mark.js";
-import { holdLengths, isLengthConstant } from "../tuple-length.js";
-import { argGuard } from "../exprs/literal-arg.js";
-
-/** The element count of a view over the erased `new ArrayBuffer(lenArg)`,
- * whose type says it is `byteLen` long. A tuple's length has a literal type
- * too, but may be live (tuple-length.ts): bytes are counted by it, and wider
- * elements, like every other length the text does not prove, stop where
- * the value is another one (SEMANTICS.md S162). */
-function bufferCount(L: Lowerer, lenArg: ts.Expression, byteLen: number, elemSize: number, loc: SrcLoc): IrExpr {
-  if (elemSize === 1 && ts.isPropertyAccessExpression(lenArg)) {
-    const length = L.lowerExpr(lenArg);
-    if (isLengthConstant(length)) return length;
-  }
-  const count: IrExpr = { kind: "numLit", value: byteLen / elemSize, type: F64, loc };
-  const guard = argGuard(L, lenArg, [byteLen], "an ArrayBuffer's length");
-  return guard === null ? count : afterArgs([...guard.bind, ...guard.check], count, loc);
-}
 
 /* ── typed arrays / Buffer ─────────────────────────────────────────────── */
 
@@ -148,7 +132,8 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
             `the byte length must be a number literal divisible by ${elemSize} — new ${name}(new ${bufCtor}(${elemSize}))`,
           );
         }
-        return { kind: "bytesNew", source: bufferCount(L, lenArg!, byteLen, elemSize, loc), type, loc };
+        const count: IrExpr = { kind: "numLit", value: byteLen / elemSize, type: F64, loc };
+        return lengthChecked(L, lenArg!, byteLen, bufCtor, { kind: "bytesNew", source: count, type, loc });
       }
       const src = L.lowerExpr(argNode);
       if (
@@ -204,7 +189,8 @@ export function arrayBufferView(L: Lowerer, args: readonly ts.Expression[], what
     );
   const stmts: IrStmt[] = [];
   const bind = (e: IrExpr, tag: string): IrExpr => {
-    if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
+    const now = readLater(L, e, stmts, loc);
+    if (now !== null) return now;
     const t = L.declareHiddenLocal(tag, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
@@ -262,7 +248,8 @@ function viewIndexArgs(
 function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expression[], loc: SrcLoc): IrExpr {
   const stmts: IrStmt[] = [];
   const bind = (e: IrExpr, tag: string): IrExpr => {
-    if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
+    const now = readLater(L, e, stmts, loc);
+    if (now !== null) return now;
     const t = L.declareHiddenLocal(tag, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
@@ -347,7 +334,8 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
           "the byte length must be a non-negative integer literal — new DataView(new ArrayBuffer(8))",
         );
       }
-      const receiver: IrExpr = { kind: "bytesNew", source: bufferCount(L, lenArg!, byteLen, 1, loc), type: BYTES_U8, loc };
+      const count: IrExpr = { kind: "numLit", value: byteLen, type: F64, loc };
+      const receiver = lengthChecked(L, lenArg!, byteLen, "ArrayBuffer", { kind: "bytesNew", source: count, type: BYTES_U8, loc });
       return dataViewNewOf(L, receiver, args.slice(1), loc);
     }
     const hint =
@@ -368,3 +356,14 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     const receiver = L.lowerExpr(bufNode.expression);
     return dataViewNewOf(L, receiver, args.slice(1), loc);
   }
+
+/** `made`, a fresh buffer of the byte length `len`'s literal type names,
+ * after the length's check where the text does not prove it (SEMANTICS.md
+ * S162 item 8): the length is evaluated, and any other value stops by
+ * name before the buffer is made (Node would make another length, or
+ * throw its RangeError). */
+function lengthChecked(L: Lowerer, len: ts.Expression, byteLen: number, ctor: string, made: IrExpr): IrExpr {
+  const guard = argGuard(L, len, [byteLen], `the byte length of new ${ctor}`);
+  if (guard === null) return made;
+  return { kind: "seqExpr", stmts: [...guard.bind, ...guard.check], result: made, type: made.type, loc: made.loc };
+}

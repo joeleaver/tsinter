@@ -9,8 +9,9 @@ import { tupleRecvCopy } from "../containers/tuple-receivers.js";
 import { tupleUnderArrayType } from "../tuple-array-casts.js";
 import { v8Source } from "../calls/call-printer.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
+import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
-import { holdLengths, isLengthConstant, lengthConstant, withSettledRecv } from "../tuple-length.js";
+import { isLengthConstant, lengthConstant, withSettledRecv } from "../tuple-length.js";
 
 export function undefRecvGuard(L: Lowerer, operand: IrExpr, member: string, loc: SrcLoc): IrExpr {
   return undefThrowGuard(L, operand, `Cannot read properties of undefined (reading '${member}')`, loc);
@@ -244,16 +245,8 @@ export function undefFenceGuard(L: Lowerer, e: IrExpr, message: string, loc: Src
  * check runs — later arguments with effects bind to hidden locals first. */
 export function checkAfterArgs(L: Lowerer, first: IrExpr, later: IrExpr[], loc: SrcLoc, check: (e: IrExpr) => IrExpr, build: (first: IrExpr, later: IrExpr[]) => IrExpr): IrExpr {
   if (!mayHoldSlotUndef(first) || later.every(droppableStatic)) return build(check(first), later);
-  const stmts: IrStmt[] = [];
-  const bind = (e: IrExpr): IrExpr => {
-    if (droppableStatic(e)) return holdLengths(L, e, stmts, loc);
-    const t = L.declareHiddenLocal("%arg", e.type);
-    stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
-    return { kind: "varRef", localId: t.id, type: e.type, loc };
-  };
-  const f = bind(first);
-  const rest = later.map(bind);
-  const result = build(check(f), rest);
+  const { stmts, values } = holdOperands(L, [first, ...later], "%arg", loc);
+  const result = build(check(values[0]!), values.slice(1));
   return { kind: "seqExpr", stmts, result, type: result.type, loc };
 }
 

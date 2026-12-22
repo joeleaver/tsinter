@@ -86,11 +86,12 @@ export function lengthConstant(e: IrExpr): number | null {
 
 export const isLengthConstant = (e: IrExpr): boolean => lengthConstant(e) !== null;
 
-/** Does evaluating `e` read a tuple's length? */
+/** Does evaluating `e` read a tuple's length, one already held apart? */
 export function readsLength(e: unknown): boolean {
   if (e === null || typeof e !== "object") return false;
   if (Array.isArray(e)) return e.some(readsLength);
   if ((e as IrExpr).kind === "tupleLength") return true;
+  if ((e as IrExpr).kind === "lengthHeld") return false;
   return Object.entries(e).some(([k, v]) => k !== "type" && k !== "loc" && k !== "tupleOf" && readsLength(v));
 }
 

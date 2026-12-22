@@ -123,12 +123,31 @@ const d: any = { valueOf() { a[0] = 50; return 0; } };
 console.log(Math.max(d, t[0]), t[0]);
 a[0] = 1;
 console.log(Math.max(d, t[0] + 1, f(4)));`),
-  shared("L39 the call that answers the tuple runs once each", `let c = 0;
+  shared("L39 a stream option ahead of an encoding a call answers", `import { Readable } from "node:stream";
+const enc = (): "utf8" => { push(); return "utf8"; };
+const r = new Readable({ highWaterMark: t.length, encoding: enc(), read() {} });
+console.log(r.readableHighWaterMark, t.length);`),
+  shared("L40 a Buffer's bounds beside an unproven encoding", `const e: { enc: "utf8" } = { enc: "utf8" };
+const b = Buffer.from("abcdef");
+const f = () => { push(); return 4; };
+console.log(b.toString(e.enc, t.length, f()), b.indexOf("e", t.length, e.enc), b.toString(e.enc, t.length + 1, f() + 1));`),
+  shared("L41 emit under an event name written between the arguments", `import { EventEmitter } from "node:events";
+const em = new EventEmitter();
+em.on("a", (...x: number[]) => console.log(x.join()));
+let n: "a" = "a";
+em.emit(n, t.length, push(), t.length);
+em.emit(n, -t.length, ((n = "a"), push()), t.length * 2);`),
+  shared("L42 reduce's first value", `const x = [1, 2].reduce((p, c) => p + c * push(1), t.length);
+console.log(x, [1, 2].reduceRight((p, c) => p + c * push(1), -t.length), t.length);`),
+  shared("L43 Buffer write and fill", `const d = Buffer.alloc(8);
+const o: { e: "utf8" } = { e: "utf8" };
+console.log(d.write("abcd", t.length, push(2), o.e), d.fill("z", t.length, push(5), o.e).toString(), d.write("q", t.length));`),
+  shared("L44 the call that answers the tuple runs once each", `let c = 0;
 const cnt = () => { c++; return t; };
 console.log(cnt().length + push() + cnt().length, -cnt().length, BigInt(cnt().length), "abcdef"[cnt().length], c);
 cnt().length;
 console.log(c);`),
-  { id: "L40 a surplus argument, in JavaScript", src: `/** @type {[number, number]} */
+  { id: "L45 a surplus argument, in JavaScript", src: `/** @type {[number, number]} */
 const t = [1, 2];
 /** @type {number[]} */
 const a = t;
@@ -138,61 +157,59 @@ console.log(f(t.length, t.length), a);` },
 ];
 
 const PLACES: Row[] = [
-  shared("L41 loop bounds, up and down", `for (let i = 0; i < t.length; i++) { if (i < 3) push(i); console.log(i, t.length); }
+  shared("L46 loop bounds, up and down", `for (let i = 0; i < t.length; i++) { if (i < 3) push(i); console.log(i, t.length); }
 for (let i = t.length - 1; i >= 0; i--) { if (i === 2) pop(); console.log(a[i]); }`),
-  shared("L42 while and do-while", `let n = 0;
+  shared("L47 while and do-while", `let n = 0;
 while (n < t.length) { n++; if (n < 4) push(); } console.log(n);
 do { pop(); } while (t.length > 2);
 console.log(t.length, a);`),
-  shared("L43 a bound read once, and a negative one", `for (let i = 0, n = t.length; i < n; i++) push();
+  shared("L48 a bound read once, and a negative one", `for (let i = 0, n = t.length; i < n; i++) push();
 console.log(t.length);
 for (let i = -t.length; i < 0; i++) pop();
 console.log(t.length, a.pop(), a);`),
-  shared("L44 nested loops with continue", `const lbl = [] as number[];
+  shared("L49 nested loops with continue", `const lbl = [] as number[];
 outer: for (let i = 0; i < t.length; i++) { for (let j = 0; j < t.length; j++) { if (i + j === 3) continue outer; if (t.length < 4) push(j); lbl.push(i * 10 + j); } } console.log(lbl, t.length);`),
-  shared("L45 bounds checks", `const at = (i: number) => (i < t.length ? a[i] : -1);
+  shared("L50 bounds checks", `const at = (i: number) => (i < t.length ? a[i] : -1);
 console.log(at(1), at(2), push(), at(2), at(3), pop(), at(2));
 if (t.length > 2) console.log("more");
 else console.log("two");`),
-  shared("L46 a bounds check in an arrow and in an if", `const xs = [1, 2, 3];
+  shared("L51 a bounds check in an arrow and in an if", `const xs = [1, 2, 3];
 const at = (i: number) => (i < t.length ? a[i] : -1);
 console.log(at(2), push(), at(2), xs[t.length], xs[t.length - 1]);
 if (t.length > 2 && a[2] !== undefined) console.log("ok");`),
-  shared("L47 an index at and past the length", `console.log(a[t.length], push(), a[t.length], a[t.length - 1], a.at(-t.length), a[-t.length]);`),
-  shared("L48 arrays spread beside the length", `const b = [0, ...a, t.length, ...a];
+  shared("L52 an index at and past the length", `console.log(a[t.length], push(), a[t.length], a[t.length - 1], a.at(-t.length), a[-t.length]);`),
+  shared("L53 arrays spread beside the length", `const b = [0, ...a, t.length, ...a];
 push();
 const c = [t.length, ...a, -t.length];
 console.log(b, c);
 const f = (...x: number[]) => x.length;
 console.log(f(...a), push(), f(...a, t.length));`),
-  shared("L49 destructuring before the change, and of the array after it", `const { 0: x, 1: y } = t;
+  shared("L54 destructuring before the change, and of the array after it", `const { 0: x, 1: y } = t;
 const [first, ...rest] = a;
 push();
 const [p, , r] = a;
 console.log(x, y, first, rest, p, r, t.length);`),
-  shared("L50 a rest pattern and defaults", `const [p, ...rest] = a;
+  shared("L55 a rest pattern and defaults", `const [p, ...rest] = a;
 push();
 console.log(p, rest, t.length);
 const [m = t.length, k = push(), j = t.length] = [undefined, undefined, undefined] as (number | undefined)[];
 console.log(m, k, j);`),
-  shared("L51 typed arrays over new ArrayBuffer(t.length)", `a.push(1);
+  shared("L56 typed arrays over new ArrayBuffer(t.length)", `a.push(1);
 console.log(new Uint8Array(new ArrayBuffer(t.length)).length, new DataView(new ArrayBuffer(t.length)).byteLength);`),
-  shared("L52 a buffer sized by the length, before and after", `const show = (u: Uint8Array) => console.log(u.length, u.join());
+  shared("L57 a buffer sized by the length, before and after", `const show = (u: Uint8Array) => console.log(u.length, u.join());
 show(new Uint8Array(t.length));
 show(new Uint8Array(new ArrayBuffer(t.length)));
 push();
 show(new Uint8Array(new ArrayBuffer(t.length)));
 console.log(new Uint8Array(t.length).length);`),
-  shared("L53 a typed array over new SharedArrayBuffer(t.length)", `push();
-console.log(new Uint8Array(new SharedArrayBuffer(t.length)).length);`),
-  shared("L54 the error of a write into an undefined array", `const q: number[][] = [];
+  shared("L58 the error of a write into an undefined array", `const q: number[][] = [];
 const tr = (f: () => void) => { try { f(); } catch (e) { console.log((e as Error).message); } };
 tr(() => { q[3]![t.length] = 1; });
 push();
 tr(() => { q[3]![t.length] = 1; });
 tr(() => { q[3]![t.length] += 1; });
 tr(() => { q[3]![-t.length] = 1; });`),
-  shared("L55 keys of a record and of a dynamic object", `const o: { [k: number]: number } = { 1: 1 };
+  shared("L59 keys of a record and of a dynamic object", `const o: { [k: number]: number } = { 1: 1 };
 o[t.length] = push();
 o[t.length] = push();
 console.log(o);
@@ -200,29 +217,31 @@ const p2: any = {};
 p2[t.length] = push();
 p2["x" + t.length] = t.length;
 console.log(p2);`),
-  shared("L56 the error of an undefined string indexed by the length", `let s: string[] = [];
+  shared("L60 the error of an undefined string indexed by the length", `let s: string[] = [];
 const e = s[4]!;
 try { console.log(e[t.length]); } catch (x) { console.log((x as Error).message); } a.push(1);
 try { console.log(e[t.length]); } catch (x) { console.log((x as Error).message); }`),
-  shared("L57 the error of an undefined array indexed by the length", `const s: number[][] = [];
+  shared("L61 the error of an undefined array indexed by the length", `const s: number[][] = [];
 a.push(1);
 const q = s[3]!;
 try { console.log(q[t.length]); } catch (x) { console.log((x as Error).message); } const g = () => s[9]!;
 try { console.log(g()[t.length]); } catch (x) { console.log((x as Error).message); }`),
-  shared("L58 the same with a negated length and calls", `const q: string[] = [];
+  shared("L62 the same with a negated length and calls", `const q: string[] = [];
 const bad = () => q[7]!;
 a.push(4);
 for (const g of [() => bad()[t.length], () => bad()[-t.length], () => q[7]![t.length]]) try { console.log(g()); } catch (e) { console.log((e as Error).message); }`),
-  stops("L59 spreading the grown tuple", `push();
+  stops("L63 spreading the grown tuple", `push();
 console.log([...t]);`, WHOLE),
-  stops("L60 destructuring the grown tuple", `push(); const [p, q] = t; console.log(p, q);`, WHOLE),
-  stops("L61 Object.isExtensible of a grown tuple", `push();
+  stops("L64 destructuring the grown tuple", `push(); const [p, q] = t; console.log(p, q);`, WHOLE),
+  stops("L65 Object.isExtensible of a grown tuple", `push();
 console.log(Object.isExtensible(t));`, WHOLE),
-  stops("L62 Object.isSealed of a grown tuple", `push();
+  stops("L66 Object.isSealed of a grown tuple", `push();
 console.log(Object.isSealed(t));`, WHOLE),
-  stops("L63 Object.isFrozen of a grown tuple", `push();
+  stops("L67 Object.isFrozen of a grown tuple", `push();
 console.log(Object.isFrozen(t));`, WHOLE),
-  stops("L64 a grown tuple in a union told apart by length", `const u: [number, number] | [number, number, number] = Math.random() < 2 ? t : [1, 2, 3];
+  stops("L68 a typed array over a SharedArrayBuffer sized by a grown tuple", `push();
+console.log(new Uint8Array(new SharedArrayBuffer(t.length)).length);`, /the byte length of new SharedArrayBuffer whose value is not .2.*S162/),
+  stops("L69 a grown tuple in a union told apart by length", `const u: [number, number] | [number, number, number] = Math.random() < 2 ? t : [1, 2, 3];
 push();
 if (u.length === 2) console.log("two"); else console.log(u[2]);`, /a value narrowed to one member of a union holds another member/),
 ];
