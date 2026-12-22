@@ -131,8 +131,7 @@ export function noteVoidCast(L: Lowerer, expr: ts.AsExpression | ts.TypeAssertio
   // In void mode a call's or a variable's value read as undefined is
   // checked where it is read (void-narrow.ts): a run-time stop by name
   // when it was more than undefined, not this compile-time one.
-  // (In a checked program a call's only: a variable has develop's type.)
-  if (L.typeCtx.voidMode === true && isUnitOnly(to) && (ts.isCallExpression(operand) || (!L.voidChecked && ts.isIdentifier(operand)))) return;
+  if (L.typeCtx.voidMode === true && isUnitOnly(to) && (ts.isCallExpression(operand) || ts.isIdentifier(operand))) return;
   const places = L.typeCtx.voidPlaces;
   if (storedInGiven(L.checker, places, expr) || (places?.unions === true && isVoidPromiseUnion(L.checker, to))) return;
   notesOf(L).sites.push({

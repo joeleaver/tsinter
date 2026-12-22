@@ -15,7 +15,7 @@
  * promise and such an object beside its own arms, and is refused by name. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { type IrType, typeEquals, VOID_RESULT } from "../../../ir/nodes.js";
+import { type IrType, typeEquals, VOID, VOID_RESULT } from "../../../ir/nodes.js";
 import { isUnitOnlyTsType, unitOnlyUnion } from "../../types/type-queries.js";
 import { givenType } from "./given-value.js";
 import { storedInGiven } from "./void-places.js";
@@ -31,15 +31,32 @@ export function voidVarType(L: Lowerer, name: ts.Node, type: IrType): IrType {
   // that a call typed so is stored in (`const x = h()`, `h` a cast
   // `() => void`). One that only ever holds other values (`const v: void =
   // JSON.parse(s)`) keeps the unit-only union below, its null included.
-  if (type.kind === "void" && voidModeOn(L) && !L.voidChecked && !own.isUnionType() && (own.flags & UNIT_PART) !== 0) {
+  if (type.kind === "void" && voidModeOn(L) && !own.isUnionType() && (own.flags & UNIT_PART) !== 0) {
     // (A destructured `void` binding holds a void element's value.)
     const declared = ts.isIdentifier(name) && ts.isVariableDeclaration(name.parent);
     const keeps = declared ? takesVoidCall(L, name) : (own.flags & ts.TypeFlags.Void) !== 0;
     if (keeps) return VOID_RESULT;
   }
+  return plainVarType(L, name, own, type);
+}
+
+/** The slot of `name` with void mode off. */
+function plainVarType(L: Lowerer, name: ts.Node, own: ts.Type, type: IrType): IrType {
   if (type.kind === "union") return ts.isIdentifier(name) ? unionPlace(L, name, own, type) : type;
   if (type.kind !== "void" || !isUnitOnlyTsType(own)) return type;
   return (own.flags & ts.TypeFlags.Void) !== 0 && ts.isIdentifier(name) && isAdopted(L, name) ? givenType(L) : unitOnlyUnion(L.unions);
+}
+
+/** The type that `read`, whose value void mode keeps, had with void mode
+ * off: a variable's slot, else a void call's plain void. */
+export function typeBeforeVoidMode(L: Lowerer, read: ts.Expression): IrType {
+  if (!ts.isIdentifier(read)) return VOID;
+  let sym = ts.isShorthandPropertyAssignment(read.parent) ? L.checker.getShorthandAssignmentValueSymbol(read.parent) : L.checker.getSymbolAtLocation(read);
+  if (sym !== undefined && (sym.flags & ts.SymbolFlags.Alias) !== 0) sym = L.checker.getAliasedSymbol(sym);
+  for (const decl of sym === undefined ? [] : L.checker.declarationsOf(sym)) {
+    if (ts.isVariableDeclaration(decl) || ts.isBindingElement(decl)) return plainVarType(L, decl.name!, L.typeOf(decl.name!), VOID);
+  }
+  return VOID;
 }
 
 const UNIT_PART = ts.TypeFlags.Void | ts.TypeFlags.Undefined;

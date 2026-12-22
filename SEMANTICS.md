@@ -8368,18 +8368,19 @@ A sort's comparator that is a void result cast to `never` or `undefined` stops w
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none.
 
-An operation the compiler has not been taught about a void value (`thenables/void-verify.ts` finds it:
-`"abc".slice(f())`, a printing call that takes no dynamic value), or anything else that refuses a program using
-such values, does not refuse the program by itself: it is compiled once more as a *checked* program
-(`thenables/void-checked.ts`), where every used void call's value is checked where it is called. Undefined goes
-on as it did before the value was kept, a promise or a thenable that a promise adopts from a variable, field
-or element is still adopted, and any other value stops by name, anywhere in that program. Only a program that
-is refused that way too is refused, with the first diagnostics.
+An operation the compiler has not been taught about a void value (`"a,b".split(",", f())`;
+`thenables/void-verify.ts` finds it), or anything else that refuses a program at such a value, does not refuse the
+program by itself: the program is lowered again with the reads its refusals point at *checked*
+(`thenables/void-retry.ts`), and so on until none is left. A checked read takes undefined on as it was before the
+value was kept, and any other value stops by name there, when the operand is evaluated (so before the effects of
+the operands after it). The call still runs once, in its place, and every other read keeps the value: one nobody
+reads, or that a promise adopts, never stops the program. A program that is refused all the same shows what refuses
+it with no void value kept, and only where that is nothing the refusal of the value itself.
 
 *Stopped by name, as a copy (S125).* A function handed a width copy of an object and returning it
 (`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy. The program builds,
 and `typeof` and a test against undefined match Node, unless it compares dynamic values by identity (`===`, a
-Set, `includes`), where the copy would be another object: that program is a checked one.
+Set, `includes`), where the copy would be another object: there the read of the result is a checked one.
 
 *Known wrong answers, still to be fixed.* These read as undefined where Node gives the value; none is a chosen
 difference.

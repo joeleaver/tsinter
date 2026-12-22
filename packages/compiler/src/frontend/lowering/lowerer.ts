@@ -96,8 +96,6 @@ export class Lowerer extends LowererTypeState {
    * (thenables/void-retry.ts). */
   readonly checkedReads: ReadonlySet<string>;
   readonly voidReads: VoidReads = { nodes: new Map(), refused: [], lost: false };
-  /** LowererMode.voidChecked (thenables/void-checked.ts). */
-  readonly voidChecked: boolean;
   /** M0 (arm-failures.ts): the failed share attempts by site. */
   readonly armFailures: ArmFailures;
   /** LowererMode.emitterStatic: families kept static (events/dyn-family.ts). */
@@ -216,7 +214,6 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.keptOpaque = mode.keptOpaque ?? false;
     this.checkedReads = mode.checkedReads ?? new Set();
-    this.voidChecked = mode.voidChecked ?? false;
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
     this.externalFns = new Set(mode.externalFns ?? []);
@@ -283,7 +280,7 @@ export class Lowerer extends LowererTypeState {
     // Whether a void call's value is used as a value (thenables/void-mode.ts).
     // Decided before anything maps a type.
     const voidFiles = this.moduleOrder.length > 0 ? this.moduleOrder : [entry];
-    (this.typeCtx as { voidMode?: boolean }).voidMode = buildVoidMode(this.checker, voidFiles);
+    (this.typeCtx as { voidMode?: boolean }).voidMode = mode.voidOff !== true && buildVoidMode(this.checker, voidFiles);
     this.registerBuiltinErrorClasses();
     registerBuiltinEmitterClass(this);
     registerBuiltinStreamClasses(this);

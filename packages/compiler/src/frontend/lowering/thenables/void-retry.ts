@@ -14,9 +14,10 @@
  *   the end  is reached because each pass checks at least one read more
  *
  * A refusal may instead come from a dynamic form made only to keep a value
- * (void-kept.ts): the program is then lowered without those forms. One that
- * points at no read is left to a lowering that checks every used void call
- * (void-checked.ts). */
+ * (void-kept.ts): the program is then lowered without those forms.
+ *
+ * A program that stays refused says what it said before void mode
+ * (`refusedAsBefore`), never what a retry ran into. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { LowerResult } from "../lower-api.js";
@@ -26,13 +27,15 @@ import type { IrExpr, SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { madeForms, voidModeOn } from "./void-kept.js";
 import { checkedVoid } from "./void-narrow.js";
+import { typeBeforeVoidMode } from "./void-vars.js";
 
 /** The part of a lowering's configuration a retry changes. */
 export interface VoidRetryMode {
   /** The reads (`readKey`) that are checked to be undefined. */
   checkedReads: ReadonlySet<string>;
   keptOpaque: boolean;
-  voidChecked: boolean;
+  /** Void mode is off, whatever the program does. */
+  voidOff: boolean;
 }
 
 /** One lowering's void results. */
@@ -54,7 +57,7 @@ const readKey = (loc: SrcLoc): string => `${loc.file}:${loc.start}:${loc.end}`;
 export function readOfVoid(L: Lowerer, node: ts.Expression, e: IrExpr): IrExpr {
   if (e.type.kind !== "voidResult") return e;
   const key = readKey(locOf(node));
-  if (L.checkedReads.has(key)) return checkedVoid(L, e);
+  if (L.checkedReads.has(key)) return checkedVoid(L, e, typeBeforeVoidMode(L, node));
   L.voidReads.nodes.set(key, node);
   return e;
 }
@@ -69,54 +72,96 @@ function sameBody(inner: ts.Node, outer: SrcLoc): boolean {
   return true;
 }
 
-/** Whether `at` lies in `outer` and in no function inside it. */
-function directlyIn(at: SrcLoc, outer: ts.Node): boolean {
-  let n: ts.Node = outer;
+/** The nodes around `at`, from `outer` inwards. */
+function pathTo(outer: ts.Node, at: SrcLoc): ts.Node[] {
+  const path = [outer];
   for (;;) {
-    if (ts.isFunctionLike(n)) return false;
     let next: ts.Node | undefined;
-    ts.forEachChild(n, (c) => {
+    ts.forEachChild(path.at(-1)!, (c) => {
       const loc = locOf(c);
       if (next === undefined && loc.start <= at.start && at.end <= loc.end) next = c;
     });
-    if (next === undefined) return true;
-    n = next;
+    if (next === undefined) return path;
+    path.push(next);
   }
+}
+
+/** The reads whose value the read `node` passes on: the branches of a
+ * ternary, the operand of a cast, the last of a sequence. Checked there,
+ * each has the type it had before void mode. */
+function sourcesOf(reads: VoidReads, node: ts.Expression): string[] {
+  const inner = ts.isParenthesizedExpression(node) || ts.isAsExpression(node) || ts.isTypeAssertion(node) || ts.isNonNullExpression(node) || ts.isSatisfiesExpression(node) ? [node.expression]
+    : ts.isConditionalExpression(node) ? [node.whenTrue, node.whenFalse]
+    : ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.CommaToken ? [node.right] : [];
+  const from = inner.flatMap((n) => sourcesOf(reads, n));
+  if (from.length > 0) return from;
+  const key = readKey(locOf(node));
+  return reads.nodes.has(key) ? [key] : [];
+}
+
+/** The reads in the smallest expression around `at` that has one: the
+ * refusal of a method for its argument is reported at the method's name. */
+function readsBeside(L: Lowerer, at: SrcLoc): string[] {
+  const file = L.program.getSourceFile(at.file);
+  if (file === undefined) return [];
+  for (const outer of pathTo(file, at).reverse()) {
+    if (ts.isFunctionLike(outer) || ts.isClassDeclaration(outer) || ts.isClassExpression(outer)) return [];
+    if (!ts.isExpression(outer) && !ts.isVariableDeclaration(outer)) continue;
+    const found = readsIn(L.voidReads, locOf(outer));
+    if (found.length > 0) return found;
+  }
+  return [];
+}
+
+/** The reads in the code at `at`, those in a function inside it left out. */
+function readsIn(reads: VoidReads, at: SrcLoc): string[] {
+  const found: string[] = [];
+  for (const node of reads.nodes.values()) {
+    const loc = locOf(node);
+    if (loc.file === at.file && at.start <= loc.start && loc.end <= at.end && sameBody(node, at)) found.push(...sourcesOf(reads, node));
+  }
+  return found;
 }
 
 /** The reads that a refusal at `at` points at: the read there, else those
- * the refused code contains, else the smallest one around it. */
-function readsAt(reads: VoidReads, at: SrcLoc): string[] {
-  const exact = readKey(at);
-  if (reads.nodes.has(exact)) return [exact];
-  const inside: string[] = [];
-  let around: { key: string; size: number } | null = null;
-  for (const [key, node] of reads.nodes) {
+ * the refused code contains, else the smallest one around it, else those
+ * beside it. */
+function readsAt(L: Lowerer, at: SrcLoc): string[] {
+  const reads = L.voidReads;
+  const exact = reads.nodes.get(readKey(at));
+  if (exact !== undefined) return sourcesOf(reads, exact);
+  const inside = readsIn(reads, at);
+  if (inside.length > 0) return inside;
+  let around: { node: ts.Expression; size: number } | null = null;
+  for (const node of reads.nodes.values()) {
     const loc = locOf(node);
-    if (loc.file !== at.file) continue;
-    if (at.start <= loc.start && loc.end <= at.end) {
-      if (sameBody(node, at)) inside.push(key);
-    } else if (loc.start <= at.start && at.end <= loc.end) {
-      const size = loc.end - loc.start;
-      if ((around === null || size < around.size) && directlyIn(at, node)) around = { key, size };
-    }
+    if (loc.file !== at.file || loc.start > at.start || at.end > loc.end) continue;
+    const size = loc.end - loc.start;
+    if ((around === null || size < around.size) && !pathTo(node, at).some((n) => ts.isFunctionLike(n))) around = { node, size };
   }
-  return inside.length > 0 || around === null ? inside : [around.key];
+  return around === null ? readsBeside(L, at) : sourcesOf(reads, around.node);
 }
 
-const pointedAt = (L: Lowerer, refusals: readonly ScrDiagnostic[]): Set<string> => new Set(refusals.flatMap((d) => readsAt(L.voidReads, d.loc)));
+const pointedAt = (L: Lowerer, refusals: readonly ScrDiagnostic[]): Set<string> => new Set(refusals.flatMap((d) => readsAt(L, d.loc)));
 
 /** The program's refusals of a voidResult because it is one. (A diagnostic
  * of a generic instance says which: its message is longer there.) */
 const voidRefusals = ({ emit, result }: ArmOutcome): ScrDiagnostic[] =>
   result.diagnostics.filter((d) => emit.voidReads.refused.some((r) => r.code === d.code && readKey(r.loc) === readKey(d.loc) && d.message.startsWith(r.message)));
 
-/** `outcome`, refused for another cause than its void results, without what
- * those were refused for. */
-function withoutVoidRefusals(outcome: ArmOutcome): ArmOutcome {
-  const ours = voidRefusals(outcome);
-  const diagnostics = outcome.result.diagnostics.filter((d) => !ours.includes(d));
-  return diagnostics.length === 0 ? outcome : { ...outcome, result: { ...outcome.result, diagnostics } };
+const sameDiagnostic = (a: ScrDiagnostic, b: ScrDiagnostic): boolean => a.code === b.code && a.message === b.message && readKey(a.loc) === readKey(b.loc);
+
+/** The refusal of a program no retry built, in the words it had before void
+ * mode: what it is refused for with void mode off (`before`), without what
+ * void mode compiles, which the last retry (`last`) no longer met. What only
+ * `last` says came of a retry, and is not shown. Where the two have nothing in
+ * common, all that `before` names; where that names nothing (an internal
+ * error is no refusal by name), void mode's own refusal, `first`. */
+function refusedAsBefore(first: ArmOutcome, last: ArmOutcome, before: ArmOutcome): ArmOutcome {
+  const named = before.result.module !== null ? [] : before.result.diagnostics.filter((d) => d.code !== "SC9001");
+  if (named.length === 0) return first;
+  const shared = named.filter((d) => last.result.diagnostics.some((l) => sameDiagnostic(d, l)));
+  return { ...last, result: { ...last.result, module: null, diagnostics: shared.length > 0 ? shared : named } };
 }
 
 /** The program lowered by `lower`, again as often as void mode's refusals
@@ -124,12 +169,15 @@ function withoutVoidRefusals(outcome: ArmOutcome): ArmOutcome {
 export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): { outcome: ArmOutcome; voidRetry: LowerResult["voidRetry"] } {
   let checkedReads: ReadonlySet<string> = new Set();
   const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome =>
-    lower({ checkedReads: reads, keptOpaque: false, voidChecked: false, ...more });
-  const built = (outcome: ArmOutcome, more: { opaque?: true; everyCall?: true } = {}): ReturnType<typeof lowerVoidMode> => ({
+    lower({ checkedReads: reads, keptOpaque: false, voidOff: false, ...more });
+  const built = (outcome: ArmOutcome, opaque = false): ReturnType<typeof lowerVoidMode> => ({
     outcome,
-    voidRetry: checkedReads.size === 0 && Object.keys(more).length === 0 ? undefined : { checkedReads: checkedReads.size, opaque: more.opaque === true, everyCall: more.everyCall === true },
+    voidRetry: checkedReads.size === 0 && !opaque ? undefined : { checkedReads: checkedReads.size, opaque },
   });
-  let outcome = pass(checkedReads);
+  const first = pass(checkedReads);
+  const refused = (last: ArmOutcome): ReturnType<typeof lowerVoidMode> =>
+    ({ outcome: refusedAsBefore(first, last, pass(new Set(), { voidOff: true })), voidRetry: undefined });
+  let outcome = first;
   for (;;) {
     const { emit, result } = outcome;
     if (!voidModeOn(emit)) return built(outcome);
@@ -144,21 +192,17 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): { out
       [outcome, checkedReads] = [again, reads];
       continue;
     }
-    if (emit.voidReads.lost) return { outcome: withoutVoidRefusals(outcome), voidRetry: undefined };
+    // (Refused before void mode too, for good.)
+    if (emit.voidReads.lost) return refused(outcome);
+    let last = outcome;
     let behind = pointedAt(emit, voidRefusals(outcome));
     if (behind.size === 0) {
       // (Without the forms, what is still refused is not refused for them.)
-      const bare = madeForms(emit) ? pass(checkedReads, { keptOpaque: true }) : outcome;
-      if (bare.result.module !== null) return built(bare, { opaque: true });
-      behind = pointedAt(bare.emit, bare.result.diagnostics);
+      if (madeForms(emit)) last = pass(checkedReads, { keptOpaque: true });
+      if (last.result.module !== null) return built(last, true);
+      behind = pointedAt(last.emit, last.result.diagnostics);
     }
-    if (behind.size === 0) {
-      // Refused this way too, the program is refused for something else,
-      // and these are the diagnostics it had before void mode.
-      const all = pass(new Set(), { voidChecked: true });
-      checkedReads = new Set();
-      return all.result.module === null ? { outcome: all, voidRetry: undefined } : built(all, { everyCall: true });
-    }
+    if (behind.size === 0) return refused(last);
     checkedReads = new Set([...checkedReads, ...behind]);
     outcome = pass(checkedReads);
   }

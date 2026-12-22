@@ -117,9 +117,8 @@ export interface LowerResult {
    * `runtimeFences` says so: whoever compares two lowerings of a program
    * has to look here. `checkedReads`: how many reads of a void result are
    * checked to be undefined; `opaque`: some returned values are kept
-   * without their dynamic form; `everyCall`: each used void call is
-   * checked. */
-  voidRetry?: { checkedReads: number; opaque: boolean; everyCall: boolean };
+   * without their dynamic form. */
+  voidRetry?: { checkedReads: number; opaque: boolean };
 }
 
 export interface LowerOptions {
@@ -211,11 +210,10 @@ export interface LowererMode {
   /** SEMANTICS.md S083: the reads of a void result that are checked to be
    * undefined, those an earlier lowering was refused for. */
   checkedReads?: ReadonlySet<string>;
-  /** SEMANTICS.md S083: a used void call's value is checked to be undefined
-   * and then read as it was before void mode existed
-   * (thenables/void-checked.ts). lowerToIr sets it for a void-mode program
-   * refused without it. */
-  voidChecked?: boolean;
+  /** SEMANTICS.md S083: void mode stays off, for what the program was
+   * refused for without it (thenables/void-retry.ts). Never for a module:
+   * a void result read as undefined there may be a wrong answer. */
+  voidOff?: boolean;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

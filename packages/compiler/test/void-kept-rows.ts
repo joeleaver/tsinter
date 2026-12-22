@@ -25,8 +25,8 @@ const OTHER = "const o = { b: 2 }; const h: () => void = () => o;\n";
 const WIDE = "const o = { x: 1, y: 2 }; const f = (a: { x: number }) => a.x; const g: () => void = () => o;\n";
 const DYN_WRITE = 'const d: any = JSON.parse("{}"); d.x = 1;\n';
 const NARROW = "const vis: (p: { x: number; y: number }) => void = (p) => p; const q = { x: 2, y: 3, z: 4 };\n";
-/** (Kept, the copy would be compared with the object: refused, so the
- * program is a checked one, which stops where the value is not undefined.) */
+/** (Kept, the copy would be compared with the object: that is refused, so
+ * the read is checked, and stops where the value is not undefined.) */
 const COPY_STOPS = { stop: "a '() => void' function's result read as 'undefined' where the function returned another value" };
 /** Void mode, and functions of dynamic code that ask about a function. */
 const ASKS = 'const g: () => void = () => {}; const five = () => 5; five(); const r = g(); if (r === undefined) console.log("nothing");\nfunction arity(f: any) { return f.length; } function same(a: any, b: any) { return a === b; }\n';

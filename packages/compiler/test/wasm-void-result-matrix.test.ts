@@ -81,6 +81,34 @@ main();
   await checkRow(lanes, { id: "VR-literal-length", files }, lane);
 });
 
+// A read the compiler checks on its second lowering (void-retry.ts), in a
+// module that is not the entry.
+test.each(LANES)("a read refused in another module is checked there (%s)", async (lane) => {
+  const files = {
+    "dep.ts": `export const count = { n: 0 };
+export function un(): undefined { count.n++; return undefined; }
+export function pieces(s: string, limit: () => undefined): number { return s.split(",", limit()).length; }
+`,
+    "main.ts": `import { count, pieces, un } from "./dep.ts";
+const five = (): number => 5; five();
+console.log(pieces("a,b", un), "abc".substr(1, un()), count.n);
+`,
+  };
+  await checkRow(lanes, { id: "VR-checked-module", files }, lane);
+});
+
+// A program no retry builds: what refused it before void mode, or, where that
+// was an internal error, the refusal of the read; never what a retry met.
+const RETRY = "internal compiler error";
+const READS = "const five = (): number => 5; five(); const un = (): undefined => undefined; const u = five as unknown as () => undefined; const h: () => void = five;\n";
+test.each([
+  ["a variable", 'const v = un(); console.log("abc".slice(v));', "SC2003 union types must match exactly: expected 'number', got 'null | undefined'"],
+  ["another refusal", 'console.log(h(), "abc".slice(u()));', "SC1090 console.log of a void call result"],
+  ["the read alone", 'console.log("abc".slice(un()));', "SC1090 a '() => void' function's result used by an operation that cannot take the value it returned"],
+])("a program refused with its reads checked too: %s", async (name, body, text) => {
+  await checkRefuses(lanes, { id: `VR-refused-${name.replaceAll(" ", "-")}`, files: { "main.ts": `${READS}${body}\nexport {};\n` } }, text, RETRY);
+});
+
 describe("the void-mode gate", () => {
   const programs: ad.Ts7Program[] = [];
   afterAll(() => {
