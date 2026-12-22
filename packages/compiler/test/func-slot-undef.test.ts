@@ -4,7 +4,7 @@
  * record whose members an accessor may satisfy converts its unused accessor
  * slots this way, so an adapter over an empty one read as an accessor. */
 import { describe, test } from "vitest";
-import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("func-slot-undef");
 
@@ -209,7 +209,75 @@ const list: any[] = [fs[0], fs[1]];
 console.log(typeof list[0], typeof list[1]);
 `,
   ),
+  row(
+    "FU-13 converted to a wider result or more parameters: === undefined, typeof, ?.(), ??, ||, a call; a real function beside each",
+    `const fs: ((x: number) => string)[] = [(x) => "v" + x];
+const h: (x: number) => string | number = fs[3]!;
+const w: (x: number, y: number) => string = fs[3]!;
+const ok: (x: number) => string | number = fs[0]!;
+const ok2: (x: number, y: number) => string = fs[0]!;
+const other = (x: number): string | number => "other" + x;
+const other2 = (x: number, y: number): string => "other" + (x + y);
+console.log(h === undefined, w === undefined, ok === undefined, ok2 === undefined);
+console.log(typeof h, typeof w, typeof ok, h == null, !h, Boolean(w), Boolean(ok2));
+console.log(h?.(1), w?.(1, 2), ok?.(1), ok2?.(1, 2));
+console.log((h ?? other)(1), (w ?? other2)(1, 2), (ok ?? other)(1), (ok2 ?? other2)(1, 2));
+console.log((h || other)(1), (w || other2)(1, 2), (ok || other)(1));
+try { h(1); } catch (e) { console.log((e as Error).name, (e as Error).message); }
+try { w(1, 2); } catch (e) { console.log((e as Error).name, (e as Error).message); }
+`,
+  ),
+  row(
+    "FU-14 handed to array callbacks, one of them over an empty array",
+    `const fs: ((x: number) => string)[] = [(x) => "v" + x];
+const h: (x: number) => void = fs[3]!;
+const w: (x: number, y: number) => string = fs[4]!;
+const ok: (x: number) => void = fs[0]!;
+const ok2: (x: number, y: number) => string = fs[0]!;
+const other = (x: number): void => { console.log("other", x); };
+const other2 = (x: number, y: number): string => "other2 " + (x + y);
+
+const t = (n: string, f: () => void): void => { try { f(); console.log(n, "ok"); } catch (e) { console.log(n, (e as Error).message); } };
+t("map", () => { [1].map(w!); });
+t("mapempty", () => { ([] as number[]).map(w!); });
+t("forEach", () => { [1].forEach(h!); });
+t("forEachempty", () => { ([] as number[]).forEach(h!); });
+t("okmap", () => { console.log([1, 2].map(ok2)); });
+`,
+  ),
+  row(
+    "FU-15 handed to timers, nextTick, queueMicrotask and an emitter",
+    `import { EventEmitter } from "node:events";
+const zs: (() => string)[] = [() => "z"];
+const h: () => void = zs[3]!;
+const ok: () => void = zs[0]!;
+const t = (n: string, f: () => void): void => { try { f(); console.log(n, "ok"); } catch (e) { console.log(n, (e as Error).message); } };
+t("timeout", () => { clearTimeout(setTimeout(h, 0)); });
+t("immediate", () => { clearImmediate(setImmediate(h)); });
+t("tick", () => { process.nextTick(h); });
+t("micro", () => { queueMicrotask(h); });
+const e = new EventEmitter();
+t("on", () => { e.on("x", h); });
+t("once", () => { e.once("x", h); });
+t("off", () => { e.off("x", h); });
+t("okon", () => { e.on("x", ok); e.emit("x"); e.off("x", ok); console.log(e.listenerCount("x")); });
+setTimeout(ok, 0);
+`,
+  ),
 ];
+
+/** SEMANTICS.md S119 (k): a then handler holding undefined stops by name,
+ * converted or not, even on a promise that rejects (Node prints "no"). */
+const STOP = row("FU-16", `console.log("start");
+const fs: ((x: number) => string)[] = [(x) => "v" + x];
+const zs: (() => string)[] = [() => "z"];
+async function main(): Promise<void> {
+  const h: (x: number) => void = fs[3]!;
+  const p: Promise<number> = Promise.reject(new Error("no"));
+  try { await p.then(h); console.log("fulfilled"); } catch (e) { console.log((e as Error).message); }
+}
+main();
+`);
 
 describe("an empty function slot stays empty through a conversion (GH #895, #886)", () => {
   for (const r of ROWS) {
@@ -218,4 +286,8 @@ describe("an empty function slot stays empty through a conversion (GH #895, #886
       await checkRow(scratch, r, "wasm-native");
     });
   }
+});
+
+test("FU-16 a converted then handler holding undefined stops by name (SEMANTICS.md S119 (k))", async () => {
+  for (const lane of ["wasm", "wasm-native"] as const) await checkFenced(scratch, STOP, lane, "start\n", "a promise handler holding undefined");
 });
