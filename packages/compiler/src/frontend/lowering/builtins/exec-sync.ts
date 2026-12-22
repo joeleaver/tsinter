@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
+import { afterArgs, mayReachGetter, mayRunGetter, programSpellsGetter } from "../exprs/operands.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
@@ -63,12 +64,20 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     }
     // The shell command itself is /bin/sh; the "command" string rides as
     // the argv[1] the display formatter reads.
-    const cmdArg: IrExpr = shell ? { kind: "strLit", value: "/bin/sh", type: STRING, loc } : cmd;
+    let cmdArg: IrExpr = shell ? { kind: "strLit", value: "/bin/sh", type: STRING, loc } : cmd;
 
     const bool = (v: boolean): IrExpr => ({ kind: "boolLit", value: v, type: BOOL, loc });
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     const emptyStr: IrExpr = { kind: "strLit", value: "", type: STRING, loc };
     const emptyPairs: IrExpr = { kind: "arrayLit", elems: [], type: arrayOf(STRING), loc };
+    // What runs before the call: each value `hold` evaluates into a local.
+    const pre: IrStmt[] = [];
+    const hold = (e: IrExpr): IrExpr => {
+      if (e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit") return e;
+      const t = L.declareHiddenLocal("%execopt", e.type);
+      pre.push({ kind: "varDecl", localId: t.id, init: e, loc });
+      return { kind: "varRef", localId: t.id, type: e.type, loc };
+    };
 
     // Defaults: no shell input, inherit cwd/env, no timeout, capture
     // stdout (mode 1), capture+echo stderr (mode 0 — Node's inheritStderr).
@@ -109,15 +118,22 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
         // as the literal path — anything else throws a catchable
         // TypeError, as does a non-utf8 runtime encoding: outputs are
         // captured utf8, and silently mislabeling them would be worse).
-        const runtime = lowerExecSyncRuntimeOptions(L, expr, shell, optsNode, loc);
+        let options = L.lowerExpr(optsNode);
+        if (mayRunGetter(options)) {
+          // Its members are read one by one: the getter answers once.
+          cmdArg = hold(cmdArg);
+          argvExpr = hold(argvExpr);
+          options = hold(options);
+        }
+        const runtime = lowerExecSyncRuntimeOptions(L, options, shell, optsNode, loc);
         if (runtime) {
-          return {
+          return afterArgs(pre, {
             kind: "libCall",
             fn: "cp.execSync",
             args: [cmdArg, argvExpr, bool(shell), runtime.input, runtime.hasInput, runtime.cwd, bool(false), emptyPairs, runtime.timeout, runtime.stdoutMode, runtime.stderrMode],
             type: STRING,
             loc,
-          };
+          }, loc);
         }
         L.noLowering(
           `${shell ? "execSync" : "execFileSync"} with a non-literal options argument`,
@@ -179,6 +195,21 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
         );
       };
 
+      // The call takes its arguments in its own order, and reads an optional
+      // input twice. In a program with a getter each value is evaluated
+      // here instead: once, in the order the source spells them.
+      const inOrder = programSpellsGetter();
+      const value = (e: IrExpr): IrExpr => (inOrder ? hold(e) : e);
+      const unused = (e: IrExpr): void => {
+        if (mayReachGetter(e)) pre.push({ kind: "exprStmt", expr: e, loc });
+      };
+      // A member its type decides: only a getter's read is left to run.
+      const typed = (e: ts.Expression): void => {
+        if (inOrder && (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e))) unused(L.lowerExpr(e));
+      };
+      cmdArg = value(cmdArg);
+      argvExpr = value(argvExpr);
+
       for (const p of optsNode.properties) {
         // The conditional-spread idiom carrying `env` — the openssl-runner
         // shape: `...(c ? { env: { ...process.env, ...extra } } : {})`
@@ -192,7 +223,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
             condEnvSpread = {
-              cond: L.lowerCondition(cs.cond),
+              cond: value(L.lowerCondition(cs.cond)),
               pairs: L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer),
               whenTrue: cs.whenTrue,
             };
@@ -223,11 +254,12 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
+            typed(m.value);
             hasEncoding = true;
             break;
           }
           case "cwd":
-            cwd = L.lowerExprExpecting(m.value, STRING);
+            cwd = value(L.lowerExprExpecting(m.value, STRING));
             break;
           case "input": {
             // string | undefined, Node's exact member semantics: the
@@ -251,7 +283,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
                   "the undefined test re-reads the expression — bind the input to a const first",
                 );
               }
-              const read = L.lowerExpr(m.value);
+              const read = value(L.lowerExpr(m.value));
               hasInput = { kind: "unionIsTag", unionId: it.unionId, tag: uTag, negated: true, value: read, type: BOOL, loc };
               input = {
                 kind: "ternary",
@@ -263,13 +295,13 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
               };
               break;
             }
-            input = L.lowerExprExpecting(m.value, STRING);
+            input = value(L.lowerExprExpecting(m.value, STRING));
             hasInput = bool(true);
             break;
           }
           case "env": {
             hasEnv = bool(true);
-            envPairs = L.recordToEnvPairs(m.value);
+            envPairs = value(L.recordToEnvPairs(m.value));
             // A later inline env member overrides an earlier conditional
             // spread (JS object-literal order); an earlier member stays
             // the spread's false-arm fallback.
@@ -277,15 +309,16 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
             break;
           }
           case "timeout":
-            timeout = L.lowerExprExpecting(m.value, F64);
+            timeout = value(L.lowerExprExpecting(m.value, F64));
             break;
           case "stdio":
             applyStdio(m.value);
+            typed(m.value);
             break;
           case "maxBuffer":
             // Accepted, not enforced (the capture grows unbounded — no
             // real corpus hits the cap); evaluate for side effects.
-            L.lowerExpr(m.value);
+            unused(L.lowerExpr(m.value));
             break;
           case "killSignal": {
             const t = L.typeOf(m.value);
@@ -296,18 +329,20 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
                 "only the SIGTERM default is implemented for the timeout kill",
               );
             }
+            typed(m.value);
             break;
           }
           case "windowsHide":
-            L.lowerExpr(m.value); // Node no-op on POSIX
+            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
             break;
           case "shell":
             if (shell) {
-              L.lowerExpr(m.value);
+              unused(L.lowerExpr(m.value));
             } else {
               const t = L.typeOf(m.value);
               if (t.flags & ts.TypeFlags.BooleanLiteral && L.checker.typeToString(t) === "false") {
                 // execFileSync's default — a no-op.
+                typed(m.value);
               } else {
                 L.noLowering(
                   "execFileSync with shell enabled",
@@ -416,16 +451,16 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
       // (where the condition's narrowing holds).
       const withEnv = execCall(bool(true), condEnvSpread.pairs);
       const without = execCall(hasEnv, envPairs);
-      return {
+      return afterArgs(pre, {
         kind: "ternary",
         cond: condEnvSpread.cond,
         then: condEnvSpread.whenTrue ? withEnv : without,
         else_: condEnvSpread.whenTrue ? without : withEnv,
         type: STRING,
         loc,
-      };
+      }, loc);
     }
-    return execCall(hasEnv, envPairs);
+    return afterArgs(pre, execCall(hasEnv, envPairs), loc);
   }
 
 /** The RUNTIME half of the exec-options story: a non-literal options
@@ -434,13 +469,13 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
    * fields with the literal path's defaults on the undefined arm; the
    * stdio modes (and the encoding gate) compute through interned helpers
    * over the record. The options expression re-reads per member, so only
-   * side-effect-free reads qualify (the `in`-operator fold discipline) —
-   * bind computed options to a const first. Null when the shape isn't the
+   * side-effect-free reads qualify (the `in`-operator fold discipline; the
+   * caller holds one a getter may answer) — bind computed options to a
+   * const first. Null when the shape isn't the
    * exec-options record (the caller keeps its fence). */
-  function lowerExecSyncRuntimeOptions(L: Lowerer, expr: ts.CallExpression, shell: boolean,
+  function lowerExecSyncRuntimeOptions(L: Lowerer, opts: IrExpr, shell: boolean,
     optsNode: ts.Expression, loc: SrcLoc,):
     { input: IrExpr; hasInput: IrExpr; cwd: IrExpr; timeout: IrExpr; stdoutMode: IrExpr; stderrMode: IrExpr } | null {
-    const opts = L.lowerExpr(optsNode);
     if (opts.type.kind !== "record") return null;
     const shapeId = opts.type.shapeId;
     const shape = L.shapes.get(shapeId);

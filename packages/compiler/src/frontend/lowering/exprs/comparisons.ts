@@ -3,7 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, REF_TRUTHY_KINDS, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { unitEffects } from "../unit-values.js";
-import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
+import { droppableStatic, bindOnce, holdGetterRead, mayRunGetter, pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { readVoid } from "../thenables/void-narrow.js";
@@ -196,16 +196,17 @@ import { readVoid } from "../thenables/void-narrow.js";
         // No unit arms: never null-ish (defensive — the fold below).
         return { kind: "boolLit", value: negated, type: BOOL, loc };
       }
-      const isTag = (tag: number): IrExpr => ({
-        kind: "unionIsTag", unionId: ut.unionId, tag, negated, value: other, type: BOOL, loc,
+      const isTag = (tag: number, value: IrExpr): IrExpr => ({
+        kind: "unionIsTag", unionId: ut.unionId, tag, negated, value, type: BOOL, loc,
       });
-      if (tags.length === 1) return isTag(tags[0]!);
+      if (tags.length === 1) return isTag(tags[0]!, other);
       // Both null AND undefined arms: tag-in-set as a short-circuit pair
       // (De Morgan for `!=`). The operand IrExpr rides both tests, so the
       // backend emits it per test — restricted to re-emittable pure reads;
-      // anything effectful gets its own actionable fence (the generic
-      // SC1040 hint would wrongly suggest `== null` as the fix).
-      if (!pureReemittable(other)) {
+      // a read a getter may answer rides them in a local, and anything else
+      // effectful gets its own actionable fence (the generic SC1040 hint
+      // would wrongly suggest `== null` as the fix).
+      if (!pureReemittable(other) && !mayRunGetter(other)) {
         L.unsupported(
           "SC1090",
           expr,
@@ -213,14 +214,14 @@ import { readVoid } from "../thenables/void-narrow.js";
             `(both unit arms need the operand twice — bind it to a const first)`,
         );
       }
-      return {
+      return holdGetterRead(L, other, loc, (read): IrExpr => ({
         kind: "logical",
         op: negated ? "&&" : "||",
-        left: isTag(tags[0]!),
-        right: isTag(tags[1]!),
+        left: isTag(tags[0]!, read),
+        right: isTag(tags[1]!, read),
         type: BOOL,
         loc,
-      };
+      }));
     }
     if (other.type.kind === "jsval" || other.type.kind === "void") {
       return null; // no static tag to test — keep the fence

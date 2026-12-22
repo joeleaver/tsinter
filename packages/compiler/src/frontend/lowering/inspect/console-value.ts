@@ -5,7 +5,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, SrcLoc, typeKey } from "../../../ir/nodes.js";
-import { pureReemittable } from "../exprs/operands.js";
+import { mayRunGetter, pureReemittable } from "../exprs/operands.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { isUnitSeq, unitEffects } from "../unit-values.js";
 import { inspectExpr, undefGuard } from "./render-expr.js";
@@ -115,8 +115,10 @@ export function lowerConsoleInspectArg(
     // effects (`(f(), undefined)`, GH #163), whose statements run first.
     // Other effectful unit-typed operands keep a fence — a silent skip is
     // banned.
-    const text = str(t.kind === "undefinedT" ? "undefined" : "null", loc);
+    const spelled = t.kind === "undefinedT" ? "undefined" : "null";
+    const text = str(spelled, loc);
     if (isUnitSeq(value)) return { kind: "seqExpr", stmts: unitEffects(value, loc), result: text, type: text.type, loc };
+    if (mayRunGetter(value)) return constAfter(value, spelled, loc);
     if (value.kind !== "unitLit" && !pureReemittable(value)) {
       L.unsupported(
         "SC1090",
