@@ -177,7 +177,7 @@ function bytesProtoHas(d: DynBuilder, field: number): number {
  * (`"-0"`, or its own ToString(ToNumber)): an element or nothing. */
 export function pushIsCanonicalNumeric(d: DynBuilder, c: Code, key: number): void {
   c.localGet(key);
-  d.boxNum(c, (x) => {
+  d.boxSureNum(c, (x) => {
     d.boxStr(x, (y) => y.localGet(key));
     x.call(d.deps.jsToNumber());
   });

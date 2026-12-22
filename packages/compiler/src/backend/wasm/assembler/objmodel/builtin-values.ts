@@ -271,7 +271,7 @@ export const objmodelBuiltinValuesPart = {
         x.globalGet(prepG);
       }, DATA | A_W | A_C);
       define(c, "isError", (x) => dyn.boxFn(x, marker, (y) => y.refFunc(isErrThunk), -9, (y) => this.pushStrLitInto(y, "isError"), 1, undefined, (y) => y.i32Const(2)), DATA | A_W | A_C);
-      define(c, "stackTraceLimit", (x) => dyn.boxNum(x, (y) => y.f64Const(10)), DATA | A_W | A_E | A_C);
+      define(c, "stackTraceLimit", (x) => dyn.boxSureNum(x, (y) => y.f64Const(10)), DATA | A_W | A_E | A_C);
       // (no own `prototype` entry: its read stops by name, om.fnPrototype)
     } else if (name === "Object") {
       const objThunk = this.omThunk("ObjectCtor", [dyn.dynRef(), I32], (x) => {
@@ -452,7 +452,7 @@ export const objmodelBuiltinValuesPart = {
     c.i32Eqz();
     c.ifVoid();
     if (name === "String") dyn.boxStr(c, (x) => this.pushStrLitInto(x, ""));
-    else if (name === "Number") dyn.boxNum(c, (x) => x.f64Const(0));
+    else if (name === "Number") dyn.boxSureNum(c, (x) => x.f64Const(0));
     else dyn.boxBool(c, (x) => x.i32Const(0));
     c.return_();
     c.end();
@@ -473,7 +473,7 @@ export const objmodelBuiltinValuesPart = {
       c.call(this.dynNumberCallFn());
       c.localSet(N);
       pending();
-      dyn.boxNum(c, (x) => x.localGet(N));
+      dyn.boxSureNum(c, (x) => x.localGet(N));
     } else {
       dyn.boxBool(c, (x) => {
         x.localGet(A);

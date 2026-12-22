@@ -4,11 +4,12 @@
  * finally's re-raise, and the fall-through.
  *
  * Installed on FunctionLowering.prototype by installPart (function-lowering.ts). */
-import { type IrExpr, type IrStmt, type SrcLoc, CAUGHT, F64 } from "../../../ir/nodes.js";
+import { type IrExpr, type IrStmt, type SrcLoc, BOOL, CAUGHT, F64 } from "../../../ir/nodes.js";
 import { type WStmt, type WExpr, widenBody, widenExpr } from "./wir.js";
 import {
   PROMISE_FIELD,
   PENDING_KIND_FIELD,
+  PENDING_PREFIX,
   PENDING_VALUE_FIELD,
   PENDING_EXC_FIELD,
   PENDING_NORMAL,
@@ -17,6 +18,7 @@ import {
   PENDING_GENRET,
   PENDING_DELEGATE,
   PENDING_DELEGATE_FIELD,
+  PENDING_LEAVE,
 } from "./frame-names.js";
 import type { FunctionLowering } from "./function-lowering.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -364,6 +366,32 @@ export const smbCompletionPart = {
     ];
   },
 
+  /** A finally body from state `entry` to `end`, which holds another
+   * finally: the completion it was entered with waits in frame fields of
+   * this nesting depth while the inner one uses `%pending.*`, and is back
+   * for reraisePending. Every such completion was parked before the body was
+   * lowered, but fields the body added are copied too: they are unset. */
+  keepPending(this: FunctionLowering, entry: number, end: number | null): void {
+    this.pendingFields();
+    const suffix = `@${this.finallyBodies}`;
+    const have = new Set(this.frameFields.map((f) => f.name));
+    const fields = this.frameFields.filter((f) => f.name.startsWith(PENDING_PREFIX) && !f.name.includes("@") && f.type.kind !== "void");
+    for (const { name, type } of fields) if (!have.has(name + suffix)) this.frameFields.push({ name: name + suffix, type });
+    const copy = (to: string, from: string): WStmt[] => fields.map(({ name, type }) => this.set(name + to, this.get(name + from, type)));
+    const keep = copy(suffix, "");
+    const { returnType, loc } = this.fn;
+    if (this.genType !== null && returnType.kind !== "void") {
+      // A `.return(v)`'s value is in the generator, where a second one made
+      // inside the body replaces it: kept as a return of `v`.
+      const injected: IrExpr = { kind: "bin", op: "===", left: widenExpr(this.get(PENDING_KIND_FIELD, F64)), right: this.num(PENDING_GENRET), type: BOOL, loc };
+      const value: WExpr = { kind: "%gen.retPark", gen: this.genRef(), type: returnType, loc };
+      const then = [this.set(PENDING_VALUE_FIELD + suffix, value), this.set(PENDING_KIND_FIELD + suffix, this.num(PENDING_RETURN))];
+      keep.push({ kind: "if", cond: injected, then: widenBody(then), else_: null, loc });
+    }
+    this.states[entry]!.unshift(...keep);
+    if (end !== null) this.emit(end, ...copy("", suffix));
+  },
+
   reraisePending(state: number, joinState: number): WStmt[] {
     // F3: reraisePending is the ONE place that reads %pending.* without
     // necessarily having gone through a park call first on every path —
@@ -400,6 +428,7 @@ export const smbCompletionPart = {
       const delegate: IrExpr = { kind: "asyncDelegate", executor, type: this.fn.returnType, loc: this.loc };
       cases.push({ test: this.num(PENDING_DELEGATE), body: widenBody(this.completeOrPark(state, delegate)) });
     }
+    if (this.pendingLeaveAdded) cases.push({ test: this.num(PENDING_LEAVE), body: widenBody(this.resumeLeave(state)) });
     // Unreachable: this pass is the only writer of %pending.kind.
     cases.push({ test: null, body: widenBody([this.ret()]) });
     return [{ kind: "switch", disc: widenExpr(this.get(PENDING_KIND_FIELD, F64)), cases, loc: this.loc }];
@@ -444,6 +473,7 @@ declare module "./function-lowering.js" {
     dispatchToHandler: (typeof smbCompletionPart)["dispatchToHandler"];
     parkNormal: (typeof smbCompletionPart)["parkNormal"];
     throwFinalExit: (typeof smbCompletionPart)["throwFinalExit"];
+    keepPending: (typeof smbCompletionPart)["keepPending"];
     reraisePending: (typeof smbCompletionPart)["reraisePending"];
     fellThrough: (typeof smbCompletionPart)["fellThrough"];
   }

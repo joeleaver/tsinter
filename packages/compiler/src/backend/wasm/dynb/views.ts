@@ -255,7 +255,7 @@ export const dynViewsPart = {
     return this.cached("viewGetI", [this.dynRef(), I32], [this.dynRef()], (idx) => {
       const c = new Code();
       this.viewField(c, (x) => x.localGet(0), VIEW_F1);
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(1);
         x.f64ConvertI32U();
       });
@@ -270,7 +270,7 @@ export const dynViewsPart = {
     return this.cached("viewSetI", [this.dynRef(), I32, this.dynRef()], [], (idx) => {
       const c = new Code();
       this.viewField(c, (x) => x.localGet(0), VIEW_F2);
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(1);
         x.f64ConvertI32U();
       });
@@ -320,7 +320,7 @@ export const dynViewsPart = {
     return this.cached("viewTrunc", [this.dynRef(), I32], [], (idx) => {
       const c = new Code();
       this.viewField(c, (x) => x.localGet(0), VIEW_F3);
-      this.boxNum(c, (x) => {
+      this.boxSureNum(c, (x) => {
         x.localGet(1);
         x.f64ConvertI32U();
       });

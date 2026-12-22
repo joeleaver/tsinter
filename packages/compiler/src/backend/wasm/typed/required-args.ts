@@ -8,11 +8,7 @@ import { F64 } from "../module.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import { emitIsMissing } from "./optional-args.js";
 import { CANONICAL_NAN } from "../assembler/consts/layout.js";
-import { UNDEF_F64_BITS } from "../undef.js";
-
-/** The sign and the quiet bit: negating, Math.abs and arithmetic change
- * them on the slot's undefined and keep its payload. */
-const SIGN_AND_QUIET = BigInt.asIntN(64, 0x8008_0000_0000_0000n);
+import { UNDEF_F64_BITS, UNDEF_F64_SIGN_AND_QUIET } from "../undef.js";
 
 /** Pushes the f64 in local `x` as numberOfSlotHelper has it, calling it
  * only for a NaN: any other number costs one compare. */
@@ -37,15 +33,46 @@ export function numberOfSlotHelper(bytes: BytesBuilder): number {
     const c = new Code();
     c.localGet(0);
     c.i64ReinterpretF64();
-    c.i64Const(SIGN_AND_QUIET);
+    c.i64Const(UNDEF_F64_SIGN_AND_QUIET);
     c.i64Or();
-    c.i64Const(UNDEF_F64_BITS | SIGN_AND_QUIET);
+    c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
     c.i64Eq();
     c.ifResult(F64);
     c.f64Const(CANONICAL_NAN);
     c.else_();
     c.localGet(0);
     c.end();
+    bytes.mb.setBody(idx, [], c.bytes());
+    return idx;
+  });
+}
+
+/** (f64) → f64: the NaN a negation left (Assembler.emitNegatedNaN). The
+ * undefined pattern, whose operand was a NaN, is quieted; its mirror image,
+ * whose operand was a slot's undefined, is NaN negated. */
+export function negatedNaNHelper(bytes: BytesBuilder): number {
+  return bytes.cached("negatedNaN", () => {
+    const idx = bytes.mb.declareFunc(bytes.mb.funcType([F64], [F64]), "%w.negatedNaN");
+    const c = new Code();
+    const is = (bits: bigint): void => {
+      c.localGet(0);
+      c.i64ReinterpretF64();
+      c.i64Const(bits);
+      c.i64Eq();
+    };
+    is(UNDEF_F64_BITS);
+    c.ifVoid();
+    c.i64Const(UNDEF_F64_BITS | UNDEF_F64_SIGN_AND_QUIET);
+    c.f64ReinterpretI64();
+    c.return_();
+    c.end();
+    is(UNDEF_F64_BITS & 0x7fff_ffff_ffff_ffffn);
+    c.ifVoid();
+    c.f64Const(CANONICAL_NAN);
+    c.f64Neg();
+    c.return_();
+    c.end();
+    c.localGet(0);
     bytes.mb.setBody(idx, [], c.bytes());
     return idx;
   });

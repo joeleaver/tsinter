@@ -7,7 +7,7 @@ import { emitFlatCast } from "../stringsb/flat.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
 import { I32 } from "../module.js";
-import { emitPutLinkedBytes, memberDrop } from "./put-bytes-proto.js";
+import { emitPutLinkedBytes } from "./put-bytes-proto.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -47,7 +47,7 @@ export const jbPutDynPart = {
       const TJ = 14; // OBJ: the own "toJSON" member, if any
       const AV = 15; // OBJ: the toJSON call's args vector (one element: the key, SB8)
       const TR = 16; // OBJ: the toJSON call's result, re-serialized via `idx`
-      // Reentrancy save/restore around the toJSON CALL (review round 1
+      // Reentrancy save/restore around the toJSON CALL (to-json.ts; review round 1
       // ruling): a toJSON that itself calls JSON.stringify shares this
       // walker's own globals — the buffer TEXT, the cycle-detection
       // stack, the recursion depth, and the circular-hit flag — with
@@ -64,6 +64,7 @@ export const jbPutDynPart = {
       const ISERR = 22; // hideErr: the OBJ is the %error encoding
       const SAVEDLEN = hideErr ? 23 : 22; // the outer walk's buffer length (SAVEDBUF is its buffer)
       emitPutLinkedBytes(this, c, idx, TJ); // GH #914
+      const toJsonLocals = { TJ, AV, TR, SAVEDBUF, SAVEDLEN, SAVEDSEEN, SAVEDSEENLEN, SAVEDDEPTH, SAVEDCIRC };
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -77,7 +78,7 @@ export const jbPutDynPart = {
       }
       // Absent under stringify. C returns false here and so do we; the
       // three callers differ only in what they do about it.
-      this.emitKindArm(c, K, [DK.UNDEF, DK.FUNC], () => {
+      this.emitKindArm(c, K, [DK.UNDEF, DK.FUNC, DK.SYMBOL], () => {
         c.i32Const(0);
         c.return_();
       });
@@ -234,16 +235,17 @@ export const jbPutDynPart = {
         // thisPop bracket a program-defined method call already uses
         // (dyn.invoke's OBJ arm). SB9: `jbSkipToJson` gates the WHOLE
         // check — 0 for a fresh SerializeJSONProperty invocation
-        // (every caller below except the one immediately following),
-        // 1 for the recursive call on THIS toJSON's own RESULT, which
+        // (the root and array elements),
+        // 1 where toJSON has already run (an object member, to-json.ts)
+        // and for the recursive call on THIS toJSON's own RESULT, which
         // must NOT be re-checked for its own "toJSON" (oracle-measured:
         // `{toJSON:()=>({toJSON:()=>99})}` stringifies `{}`, not `99` —
         // the spec runs SerializeJSONProperty's toJSON step exactly
         // once per property, then serializes the result STRUCTURALLY
         // only). A result that is itself an object still walks its OWN
-        // members through the ordinary loop below, and THOSE recurse
-        // with skip=0 — a CHILD is always a fresh property, so its own
-        // toJSON (if any) still fires (oracle-measured:
+        // members through the ordinary loop below, which runs each
+        // CHILD's own toJSON (a fresh property) before writing it, so
+        // that still fires (oracle-measured:
         // `{toJSON:()=>({x:{toJSON:()=>7}})}` → `{"x":7}`).
         if (dyn.urlLive) {
           // Unit I: a URL serializes through its toJSON — its href string.
@@ -258,112 +260,21 @@ export const jbPutDynPart = {
           c.return_();
           c.end();
         }
-        if (dyn.accessorsLive) {
-          // Unit A2: a `toJSON` that is an island GETTER would run from the
-          // keyGet below, outside the reentrancy bracket the call itself
-          // gets — refused by name.
-          dyn.objPayload(c, (x) => x.localGet(0));
-          this.deps.lit(c, "toJSON");
-          c.call(dyn.objGetRaw());
-          c.localTee(TJ);
-          c.refIsNull();
-          c.i32Eqz();
-          c.ifVoid();
-          c.localGet(TJ);
-          dyn.isAccessorCell(c);
-          c.ifVoid();
-          dyn.refuseAccessor(c);
-          c.unreachable();
-          c.end();
-          c.end();
-        }
+        this.emitToJsonGetterFence(c, TJ);
         c.globalGet(this.jbSkipToJson());
         c.i32Eqz();
         c.ifVoid();
         {
-          if (dyn.errViewLive) {
-            // GH #191: a mirrored error's toJSON method is called here (the
-            // call-mode read; reading a method as a value stops)
-            dyn.objPayload(c, (x) => x.localGet(0));
-            this.deps.lit(c, "toJSON");
-            c.call(dyn.errLiveMemberCall());
-            c.localTee(TJ);
-            c.refIsNull();
-            c.ifVoid();
-            c.localGet(0);
-            this.deps.lit(c, "toJSON");
-            c.i32Const(0); // opt=false
-            c.call(dyn.keyGetUnreplaced());
-            c.localSet(TJ);
-            c.end();
-          } else {
-            c.localGet(0);
-            this.deps.lit(c, "toJSON");
-            c.i32Const(0); // opt=false
-            c.call(dyn.keyGetUnreplaced());
-            c.localSet(TJ);
-          }
-          c.localGet(TJ);
-          c.structGet(dynT, DYN_KIND);
-          c.i32Const(DK.FUNC);
-          c.i32Eq();
-          c.ifVoid();
-          // SAVE: the outer walk's own progress, before handing control
-          // to arbitrary user code that may reenter this SAME machinery.
-          this.emitJbSwapOut(c, SAVEDBUF, SAVEDLEN);
-          c.globalGet(this.seen());
-          c.localSet(SAVEDSEEN);
-          c.refNull(this.seenArr()); // isolate: the reentrant call gets a FRESH stack (jbEnter allocates on null), never touching the outer's frames
-          c.globalSet(this.seen());
-          c.globalGet(this.seenLen());
-          c.localSet(SAVEDSEENLEN);
-          c.globalGet(this.jbDepth());
-          c.localSet(SAVEDDEPTH);
-          c.globalGet(this.circHit());
-          c.localSet(SAVEDCIRC);
-          c.localGet(0);
-          c.call(dyn.thisPush());
-          c.localGet(TJ);
-          dyn.pushNewArr(c);
-          c.localSet(AV);
-          c.localGet(AV);
-          dyn.boxStr(c, (x) => x.globalGet(this.jbToJsonKey()));
-          c.call(dyn.arrPush());
-          c.localGet(AV);
-          this.deps.lit(c, "value");
-          c.call(dyn.callFn());
-          c.localSet(TR);
-          c.call(dyn.thisPop());
-          // RESTORE: unconditionally — on the throw path the outer walk
-          // is about to unwind anyway (nothing further reads this
-          // state), and on the success path this is EXACTLY what makes
-          // the container write that continues below pick up where it
-          // left off, byte for byte and cycle-detection-frame for frame
-          // (frame-for-frame is now LITERALLY true again: `v` itself was
-          // NEVER pushed in this branch, so there is nothing of THIS
-          // call's own to have leaked in the first place — N1's earlier
-          // "add jbLeave here" patch is GONE, not merely redundant: with
-          // jbEnter relocated below, this branch has no frame to leave).
-          this.emitJbSwapIn(c, SAVEDBUF, SAVEDLEN);
-          c.localGet(SAVEDSEEN);
-          c.globalSet(this.seen());
-          c.localGet(SAVEDSEENLEN);
-          c.globalSet(this.seenLen());
-          c.localGet(SAVEDDEPTH);
-          c.globalSet(this.jbDepth());
-          c.localGet(SAVEDCIRC);
-          c.globalSet(this.circHit());
-          c.globalGet(this.deps.excKind());
-          c.ifVoid();
-          c.i32Const(0);
-          c.return_();
-          c.end();
-          c.i32Const(1);
-          c.globalSet(this.jbSkipToJson());
-          c.localGet(TR);
-          c.call(idx);
-          c.return_();
-          c.end();
+          this.emitToJsonCall(c, toJsonLocals, () => {
+            c.i32Const(0);
+            c.return_();
+          }, () => {
+            c.i32Const(1);
+            c.globalSet(this.jbSkipToJson());
+            c.localGet(TR);
+            c.call(idx);
+            c.return_();
+          });
         }
         c.end();
         // Reached with skip=1 (this `v` IS already a post-toJSON value —
@@ -489,7 +400,6 @@ export const jbPutDynPart = {
         }
         c.i32Eqz();
         c.ifVoid();
-        const drop = memberDrop(this, c, FIRST, PRESENT, BUF); // GH #914
         if (hideErr) {
           // GH #193: an own `name` a program wrote serializes in its
           // place; a `message` written over "" stops by name (err-own.ts).
@@ -498,6 +408,15 @@ export const jbPutDynPart = {
           dyn.errOwn.jsonEntry(c, P, OP);
           c.end();
         }
+        // GH #943: a toJSON can turn the member absent; it runs first.
+        this.emitToJsonMember(c, TR, () => {
+          dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
+          c.structGet(dynT, DYN_REF);
+          emitFlatCast(c, strT);
+        }, () => dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair"), () => {
+          c.i32Const(0);
+          c.return_();
+        });
         c.localGet(FIRST);
         c.i32Eqz();
         c.ifVoid();
@@ -517,21 +436,17 @@ export const jbPutDynPart = {
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.call(this.jbEdgeProp());
-        // SB8: the member's key is its OWN name.
-        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
-        c.structGet(dynT, DYN_REF);
-        emitFlatCast(c, strT);
-        c.globalSet(this.jbToJsonKey());
-        c.i32Const(0);
+        c.i32Const(1); // its toJSON has run
         c.globalSet(this.jbSkipToJson());
-        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
+        c.localGet(TR);
         c.call(idx);
-        drop();
+        c.drop(); // present: the block above already established it
         c.globalGet(this.deps.excKind());
         c.ifVoid();
         c.i32Const(0);
         c.return_();
         c.end();
+        c.end(); // emitToJsonMember's block
         c.end();
         c.localGet(I);
         c.i32Const(1);

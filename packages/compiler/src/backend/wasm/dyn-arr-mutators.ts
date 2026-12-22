@@ -21,7 +21,7 @@ export function emitPush(f: ArrInvokeFrame): void {
       c.call(b.arrPush());
     },
   );
-  b.boxNum(c, (x) => {
+  b.boxSureNum(c, (x) => {
     b.arrLen(x, (y) => y.localGet(A));
     x.f64ConvertI32U();
   });
@@ -137,7 +137,7 @@ export function emitUnshift(f: ArrInvokeFrame): void {
       );
     },
   );
-  b.boxNum(c, (x) => {
+  b.boxSureNum(c, (x) => {
     b.arrLen(x, (y) => y.localGet(A));
     x.f64ConvertI32U();
   });

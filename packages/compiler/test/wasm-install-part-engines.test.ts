@@ -39,6 +39,7 @@ import { smbCompletionPart } from "../src/backend/wasm/smb/completion.js";
 import { smbStatesPart } from "../src/backend/wasm/smb/states.js";
 import { smbSuspensionPart } from "../src/backend/wasm/smb/suspension.js";
 import { smbControlFlowPart } from "../src/backend/wasm/smb/control-flow.js";
+import { smbLeavePart } from "../src/backend/wasm/smb/leave.js";
 import { smbEmittedPart } from "../src/backend/wasm/smb/emitted.js";
 import { RegexCompilerBuilder } from "../src/backend/wasm/regex-compiler.js";
 import { rxcInlinePart } from "../src/backend/wasm/rxc/inline.js";
@@ -173,6 +174,7 @@ describe("the FunctionLowering's parts", () => {
     ["smbStatesPart", smbStatesPart],
     ["smbSuspensionPart", smbSuspensionPart],
     ["smbControlFlowPart", smbControlFlowPart],
+    ["smbLeavePart", smbLeavePart],
     ["smbEmittedPart", smbEmittedPart],
   ];
 

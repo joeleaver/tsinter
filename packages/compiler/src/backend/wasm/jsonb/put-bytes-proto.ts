@@ -107,6 +107,19 @@ function putBytesObj(jb: JsonBuilder): number {
   });
 }
 
+/** In toJson, the value in local 0: answers for a byte array with a replaced
+ * prototype. */
+export function emitLinkedBytesToJson(jb: JsonBuilder, c: Code): void {
+  const dyn = jb.deps.dyn();
+  if (!bytesProtoLive(dyn)) return;
+  pushHasBytesLink(dyn, c, 0);
+  c.ifVoid();
+  c.localGet(0);
+  c.call(bytesToJson(jb));
+  c.return_();
+  c.end();
+}
+
 /** In putDyn (`self`), the value in local 0 and `m` a free `$dyn` local:
  * answers for a byte array with a replaced prototype. */
 export function emitPutLinkedBytes(jb: JsonBuilder, c: Code, self: number, m: number): void {
@@ -137,25 +150,4 @@ export function emitPutLinkedBytes(jb: JsonBuilder, c: Code, self: number, m: nu
   c.i32Const(1);
   c.return_();
   c.end();
-}
-
-/** Before putDyn writes a member's key. The function returned takes the i32
- * the member's own putDyn answers: where that is 0, a `toJSON` answered
- * undefined, and the key goes again. `len` and `was` are free i32 locals. */
-export function memberDrop(jb: JsonBuilder, c: Code, first: number, len: number, was: number): () => void {
-  // Elsewhere the kind of the member has already said it is there.
-  if (!bytesProtoLive(jb.deps.dyn())) return () => c.drop();
-  c.globalGet(jb.jbLen());
-  c.localSet(len);
-  c.localGet(first);
-  c.localSet(was);
-  return () => {
-    c.i32Eqz();
-    c.ifVoid();
-    c.localGet(len);
-    c.globalSet(jb.jbLen());
-    c.localGet(was);
-    c.localSet(first);
-    c.end();
-  };
 }

@@ -97,6 +97,7 @@ import { jbIndentPart } from "./jsonb/indent.js";
 import { jbCircularPart } from "./jsonb/circular.js";
 import { jbDynEntryPart } from "./jsonb/dyn-entry.js";
 import { jbPutDynPart } from "./jsonb/put-dyn.js";
+import { jbToJsonPart } from "./jsonb/to-json.js";
 
 export interface JsonDeps {
   /** A module that uses BigInt: a dynamic BIGINT throws Node's TypeError. */
@@ -348,6 +349,7 @@ installPart(JsonBuilder, jbIndentPart);
 installPart(JsonBuilder, jbCircularPart);
 installPart(JsonBuilder, jbDynEntryPart);
 installPart(JsonBuilder, jbPutDynPart);
+installPart(JsonBuilder, jbToJsonPart);
 
 /** One record KEY (or any compile-time-known string) as a quoted JSON
  * string literal, escaped by exactly the rule `jbPutStr` applies at

@@ -171,6 +171,7 @@ export const buildersValuesPart = {
       viewsLive: () => this.viewsLive,
       tplLive: () => this.tplLive,
       walkExpr: (x) => this.walkExpr(x),
+      isSureValue: (x) => this.isSureValue(x),
       acquireScratch: (t) => this.acquireScratch(t),
       releaseScratch: (t, i) => this.releaseScratch(t, i),
       openIfResult: (t) => this.openIfResult(t),

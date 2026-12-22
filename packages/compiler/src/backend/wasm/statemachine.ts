@@ -316,7 +316,9 @@
  * v)` + `return`, wherever it appears (returns inside statements the pass
  * keeps VERBATIM are rewritten in place). A synchronous throw anywhere in
  * the body has to become a rejection instead of unwinding into the
- * caller, which is what resume's one tryCatch is for.
+ * caller, which is what resume's one tryCatch is for. `return p` of a
+ * promise inside a try leaves the try first and adopts `p` in states of
+ * its own, which no try covers (smb/leave.ts).
  *
  * TRY/CATCH ACROSS A SUSPENSION — AND WHY THE FRAME NEEDS NOTHING FOR IT.
  * regenerator carries an explicit try-entry STACK in the generator object,

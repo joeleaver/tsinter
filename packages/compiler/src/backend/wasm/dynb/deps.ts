@@ -73,6 +73,9 @@ export interface DynDeps {
   /** Object keys (docs/design/object-keys.md): `$dynObj` carries the
    * identity-hash slot (OBJ_IDH). */
   idSlot?: boolean;
+  /** Number slots can hold undefined (SEMANTICS.md S119): boxNum tests
+   * for it. */
+  undefSlots?: boolean;
   /** The owner boxes built-in constructors as dynamic values
    * (ctorPlaceholderHelper) and builds the bodies that depend on which
    * boxes the module ended up with last, by finishCtorFns

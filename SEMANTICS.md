@@ -8404,7 +8404,9 @@ covers a `then`/`catch` handler returning a promise, an async function's `return
 async concise arrow `async () => p`, and `Promise.try`'s callback. The front end lowers each of these as a
 `return await p`. They are now ADOPTED: `p` evaluates, one microtask hop stands for
 NewPromiseResolveThenableJob, and then the await subscribes to `p` from inside that job. That is Node's two
-jobs, with Node's registration order on `p`. Every lane runs the same IR (`Lowerer.adoptPromise`). The
+jobs, with Node's registration order on `p`. Inside a `try`, `return p` leaves the `try` with `p`: its
+`finally` runs first, its `catch` never sees `p`'s rejection, and the adoption follows (GH #46,
+`return-promise-in-try.test.ts`). Every lane runs the same IR (`Lowerer.adoptPromise`). The
 formerly divergent cells now print Node's answers on wasm:
 - a `then` handler returning a promise prints `o1|o2|o3|adopted 9|o4|o5`;
 - a `catch` handler, `o1|o2|o3|catch-adopt 9|o4|o5`;
@@ -11108,11 +11110,29 @@ exactly and the fenced observers above stop on. `sort` and `toSorted`
 themselves are exact, comparator calls included, except that a comparator which
 shrinks the array leaves it one element longer per hole than Node does (S024).
 
-(d) **The one f64 pattern.** A double read from bytes (`readDoubleLE`,
-`DataView.getFloat64`, a Float64Array element) whose bits are exactly
-`0xFFF4756E64656600` reads as
-a `NaN` with its quiet bit set, where Node keeps the signaling bits — the
-same `NaN` to every observer but a write back to bytes (S036's territory).
+(d) **The one f64 pattern.** A program can build from bytes a NaN with the
+slot's own pattern, `0xFFF4756E64656600`, or with one of the patterns
+arithmetic and negation make of it: `0xFFFC756E64656600` (quieted),
+`0x7FF4756E64656600` and `0x7FFC756E64656600` (the sign flipped). It stays
+a `NaN` to every observer; only its bits, written back to bytes, may differ
+from Node's, which keeps them (since GH #934 and GH #939):
+- An element read, `readDoubleLE` or `DataView.getFloat64` of
+  `0xFFF4756E64656600` sets its quiet bit. A copy from one float array to
+  another that reads no element (`set`) keeps it.
+- The other three keep their bits when copied from bytes to bytes, through a
+  `const` or through `any`.
+- All four become the ordinary NaN `0x7FF8000000000000` when stored in
+  bytes from a slot that may hold `undefined`: a parameter, a return value,
+  a `number[]` element, a record field, a Map's value, a thrown value.
+- `-x` of `0x7FF4756E64656600` would be the slot's `undefined`. It keeps
+  Node's bytes, `0xFFF4756E64656600`, only when the negation is itself the
+  value stored in the bytes (`out[0] = -x`, also inside another `-` or
+  `Math.abs`). Everywhere else its quiet bit is set: held in a binding or as
+  `any`, in `out[0] = out[1] = -x`, `out[0] = c ? -x : 0` or
+  `Math.sign(-x)`, stored through an `any` receiver, and in
+  `Math.hypot(-x)`, which is `0x7FFC756E64656600` where Node has
+  `0x7FF4756E64656600`.
+
 The host's own numbers (its imports) are trusted never to be that pattern.
 
 (e) *Retired by the GH #86 re-review:* a union with no undefined arm holding
@@ -11160,6 +11180,8 @@ unit's report; a later unit proves presence statically to drop the tests.
 **Tested by:** `packages/compiler/test/wasm-undefined-slots.test.ts` (each
 row against Node spawned at test time, on the wasm lane and — the native
 rows — on the wasm-native lane; (b) and (c) pinned by their fence text);
+`packages/compiler/test/wasm-gh934-float-nan-bytes.test.ts` ((d), both answers
+pinned route by route on both lanes);
 `packages/compiler/test/wasm-undef-observers.test.ts` (GH #101-#105's
 observers and their neighbours, every row on both lanes; (k) pinned by its
 fence text); the wasm and wasm-native censuses (every corpus program
