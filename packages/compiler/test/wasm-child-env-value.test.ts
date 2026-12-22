@@ -118,11 +118,11 @@ console.log(execSync("echo $A", { env: e, encoding: "utf8" }));`), refused: /an 
 const cwd = (): string => { process.env.A = "2"; e.B = "b"; return "/"; };
 console.log(execSync("echo $A", { env: e, cwd: cwd(), encoding: "utf8" }));`), refused: /the slot would hold a COPY where JavaScript shares the object/ },
   { ...row("R03 an env that may be undefined, or is", `const none: Record<string, string> | undefined = n > 5 ? { A: "1" } : undefined;
-console.log(execSync("echo $A", { env: none, encoding: "utf8" }), execSync("echo $A", { env: undefined, encoding: "utf8" }));`), refused: /an env option of '.*undefined' values.*an env option of 'undefined' values/ },
-  { ...row("R04 any out of a field or a copy, cast, where the program writes such records", `const o: { e: any } = { e: process.env };
-const c: Record<string, string | undefined> = {};
-c.A = "1";
-console.log(execSync("echo $A", { env: o.e as Record<string, string | undefined>, encoding: "utf8" }));`), refused: /it would be a COPY where JavaScript shares the object/ },
+console.log(execSync("echo $A", { env: none, encoding: "utf8" }));
+console.log(execSync("echo $A", { env: undefined, encoding: "utf8" }));`), refused: /an env option of '.*undefined' values.*an env option of 'undefined' values/ },
+  { ...row("R04 any out of a field, cast in place", `const o: { e: any } = { e: process.env };
+console.log(execSync("echo $A", { env: o.e as Record<string, string | undefined>, encoding: "utf8" }));`), refused: /an env option of 'any' values/ },
+  { ...reaches("R05 any out of a field, cast, where the program writes such records", `const o: { e: any } = { e: process.env };`, "o.e as E"), refused: /it would be a COPY where JavaScript shares the object/ },
 ];
 
 const COPIES: Row[] = [
