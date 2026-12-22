@@ -50,7 +50,8 @@
  * site does too: the lookup (emitLookup: the cache, else calleeFn) comes
  * first and its answer is held in a local; then the arguments; then the
  * call of exactly what was found. An argument that replaces, deletes or
- * adds the method is too late. `invoke` (which looks up after the
+ * adds the method is too late. (An argument that suspends parts the two:
+ * the lookup is then `%dyn.method`, ahead of it; smb/hoist.ts.) `invoke` (which looks up after the
  * arguments) answers only where the lookup left it the call: a receiver
  * that is not a plain object or a function, or a member only invoke knows
  * (calleeFn). `dynCall` reads its callee before the arguments already.

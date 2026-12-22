@@ -6,6 +6,7 @@ import { locOf } from "../../program.js";
 import { BOOL, type IrExpr, type IrRecordShape, type IrStmt, UNDEFINED_T, accessorSlotProp, isInternalField, typeEquals } from "../../../ir/nodes.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
 import { foldedStringKeyOf, literalComputedKey, propNameText } from "./object-literal-keys.js";
+import { namedByCheckedKey } from "../fn-names.js";
 import { elseStop, keyIs, lowerKeyValue, unprovenName } from "./literal-key.js";
 import { undefinedIn } from "./other-key.js";
 
@@ -58,7 +59,7 @@ export function computedMember(
   const known = [name, ...others.map((f) => f.name)].map((n) => keyIs(k, n, loc))
     .reduce((left, right): IrExpr => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }));
   stmts.push({ kind: "exprStmt", expr: elseStop(L, known, `a computed property name whose value is not '${name}'`, loc), loc });
-  if (others.length === 0) return [{ name, value: { kind: "seqExpr", stmts, result: value, type: value.type, loc } }];
+  if (others.length === 0) return [{ name, value: { kind: "seqExpr", stmts, result: namedByCheckedKey(prop, name, value), type: value.type, loc } }];
   const kept = L.declareHiddenLocal("%rkv", value.type);
   stmts.push({ kind: "varDecl", localId: kept.id, init: value, loc });
   const v: IrExpr = { kind: "varRef", localId: kept.id, type: value.type, loc };

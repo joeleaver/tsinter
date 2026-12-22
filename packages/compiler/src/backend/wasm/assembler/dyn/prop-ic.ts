@@ -97,32 +97,63 @@ export const dynPropIcPart = {
 
   /** U8e: the member lookup of a method call by a literal name, before
    * its arguments (ic-call.ts emitLookup), into a scratch local the caller
-   * releases. */
-  emitMethodLookup(name: string, recv: number, cached: boolean): number {
+   * releases. `found`: the answer of a lookup a suspension in the
+   * arguments took out of the call (`%dyn.method`), used as it is. */
+  emitMethodLookup(name: string, recv: number, cached: boolean, found?: IrExpr): number {
     const code = this.fn.code;
     const m = this.acquireScratch(this.dyn.dynRef());
+    if (found !== undefined) {
+      this.walkExpr(found);
+      code.localSet(m);
+      return m;
+    }
     this.callIc().emitLookup(code, name, recv, cached ? this.scratchLocals() : null);
     code.localSet(m);
     this.emitPendingCheck();
     return m;
   },
 
+  /** `%dyn.method`: that lookup as an expression of its own, leaving its
+   * answer (null where the call is invoke's to answer). */
+  emitSplitMethodLookup(e: Extract<WExpr, { kind: "%dyn.method" }>): void {
+    const code = this.fn.code;
+    const dynRef = this.dyn.dynRef();
+    const recv = this.acquireScratch(dynRef);
+    this.walkExpr(e.recv);
+    code.localSet(recv);
+    const m = this.emitMethodLookup(e.name, recv, true);
+    code.localGet(m);
+    this.releaseScratch(dynRef, m);
+    this.releaseScratch(dynRef, recv);
+  },
+
   /** U8e: `recv.name(...args)` through the call cache (`jsOp callMethod`,
    * `dynInvoke`), the receiver box in local `recv`: the lookup, then the
    * arguments into locals, then the member's direct entry, or an argument
    * vector and invokeFound (asking for a view of the result when
-   * `viewResult`). Leaves the call's answer (the caller owns the
-   * pending check). */
-  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true): void {
+   * `viewResult`). `onString`, when given, emits the answer for a string
+   * receiver instead, from the argument locals; `found` is
+   * emitMethodLookup's. Leaves the call's answer
+   * (the caller owns the pending check). */
+  emitCachedCall(args: IrExpr[], name: string, what: string, recv: number, viewResult?: true, onString?: (args: readonly number[]) => void, found?: IrExpr): void {
     const code = this.fn.code;
     const dynRef = this.dyn.dynRef();
-    const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX);
+    const member = this.emitMethodLookup(name, recv, args.length <= DIRECT_MAX, found);
     const locals: number[] = [];
     for (const arg of args) {
       this.walkExpr(arg);
       const a = this.acquireScratch(dynRef);
       code.localSet(a);
       locals.push(a);
+    }
+    if (onString !== undefined) {
+      code.localGet(recv);
+      code.structGet(this.dyn.dynT(), DYN_KIND);
+      code.i32Const(DK.STR);
+      code.i32Eq();
+      code.ifResult(dynRef);
+      onString(locals);
+      code.else_();
     }
     this.emitAskingView(code, viewResult, member, () => this.callIc().emitCall(code, {
       recv,
@@ -146,6 +177,7 @@ export const dynPropIcPart = {
         this.releaseScratch(this.dyn.arrRef(), vec);
       },
     }));
+    if (onString !== undefined) code.end();
     for (let i = locals.length - 1; i >= 0; i--) this.releaseScratch(dynRef, locals[i]!);
     this.releaseScratch(dynRef, member);
   },
@@ -400,6 +432,7 @@ declare module "../../emitter.js" {
     theReadIc: (typeof dynPropIcPart)["theReadIc"];
     callIc: (typeof dynPropIcPart)["callIc"];
     emitMethodLookup: (typeof dynPropIcPart)["emitMethodLookup"];
+    emitSplitMethodLookup: (typeof dynPropIcPart)["emitSplitMethodLookup"];
     emitCachedCall: (typeof dynPropIcPart)["emitCachedCall"];
     walkStoredValue: (typeof dynPropIcPart)["walkStoredValue"];
     emitIcSet: (typeof dynPropIcPart)["emitIcSet"];

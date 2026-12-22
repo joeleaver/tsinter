@@ -1,163 +1,51 @@
 /* invokeRaw's BYTES and HANDLE arms (dynb/invoke-raw.ts runs them after num.ts). */
-import type { Code } from "../../code.js";
-import { DK, BYTES_PAYLOAD_IS_BUFFER } from "../layout.js";
+import { BYTES_METHODS, bytesInvoke } from "../../dyn-bytes-invoke.js";
+import { dataViewPayloadT } from "../../dyn-typed-ctor.js";
+import { DK, DYN_REF } from "../layout.js";
+import { DATAVIEW_METHODS, isProtoMethod } from "../names.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { InvokeFrame } from "./frame.js";
 
-/** BYTES (slice / at, sort, constructor), a node:net HANDLE's members, and the
- * unmodeled-kind fences. */
+/** BYTES (its methods, dyn-bytes-invoke.ts; constructor), a node:net
+ * HANDLE's members, and the unmodeled-kind fences. */
 export function emitBytesAndHandleArms(this: DynBuilder, f: InvokeFrame): void {
-  const { method, dynT, c, K, N, I, E, F0, F1, J, B, bailIfPending } = f;
-  // BYTES, HANDLE and JSVAL boxes are UNCONSTRUCTIBLE on this tier
-  // (their producers are libCalls the backend refuses), so their
-  // arms cannot be reached — and a trap says so, where the
-  // is-not-a-function tail (invokeRaw's end) would be a quiet wrong answer for
-  // the names their prototypes really do declare.
+  const { method, dynT, c, K, throwNotFn } = f;
+  // A name with no arm for one of these kinds stops by name at the end,
+  // where the is-not-a-function tail (invokeRaw's end) would be a quiet
+  // wrong answer for the names their prototypes really do declare.
   const bytesMethods = this.deps.bytesMethods;
-  if (bytesMethods !== undefined && (method === "slice" || method === "at")) {
-    // INC-29 U1: Buffer.prototype.slice (a VIEW: adjustOffset's
-    // clamps, the bytes shared) or TypedArray.prototype.slice (a
-    // copy) by the payload's Buffer flag, and
-    // TypedArray.prototype.at. Index arguments are numbers (idxArg
-    // fences any other kind, loudly).
-    this.arm(c, K, [DK.BYTES], () => {
-      const bt = this.deps.bytesTypeU8();
-      const bufT = bytesMethods.bufType();
-      const bytes = (x: Code): void => this.bytesPayloadBytes(x, (y) => y.localGet(0));
-      this.bytesLenI32(c, bytes);
-      c.localSet(N);
-      c.localGet(1);
-      c.i32Const(0);
-      c.f64Const(0);
-      c.f64Const(0);
-      c.f64Const(0);
-      c.localGet(2);
-      c.call(this.idxArg());
-      c.localSet(F0);
-      bailIfPending();
-      if (method === "at") {
-        c.localGet(F0);
-        c.f64Const(0);
-        c.f64Lt();
-        c.ifVoid();
-        c.localGet(N);
-        c.f64ConvertI32U();
-        c.localGet(F0);
-        c.f64Add();
-        c.localSet(F0);
-        c.end();
-        c.localGet(F0);
-        c.f64Const(0);
-        c.f64Lt();
-        c.localGet(F0);
-        c.localGet(N);
-        c.f64ConvertI32U();
-        c.f64Ge();
-        c.i32Or();
-        c.ifVoid();
-        c.globalGet(this.undefinedGlobal());
-        c.return_();
-        c.end();
-        this.boxNum(c, (x) => {
-          bytes(x);
-          x.localGet(F0);
-          x.call(this.deps.bytesGet());
-        });
-        return;
-      }
-      c.localGet(1);
-      c.i32Const(1);
-      c.localGet(N);
-      c.f64ConvertI32U();
-      c.localGet(N);
-      c.f64ConvertI32U();
-      c.f64Const(0);
-      c.localGet(2);
-      c.call(this.idxArg());
-      c.localSet(F1);
-      bailIfPending();
-      c.localGet(F0);
-      c.localGet(N);
-      c.call(this.relIdx());
-      c.localSet(I);
-      c.localGet(F1);
-      c.localGet(N);
-      c.call(this.relIdx());
-      c.localSet(J);
-      c.localGet(J);
-      c.localGet(I);
-      c.i32Sub();
-      c.localTee(B);
-      c.i32Const(0);
-      c.i32LtS();
-      c.ifVoid();
-      c.i32Const(0);
-      c.localSet(B);
-      c.end();
-      this.bytesPayload(c, (x) => x.localGet(0));
-      c.structGet(this.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
-      c.ifResult(this.dynRef());
-      // A Buffer: the view.
-      this.boxBytes(c, (x) => {
-        this.pushNewBytesPayload(
-          x,
-          (y) => {
-            bytes(y);
-            y.structGet(bt, 0);
-            bytes(y);
-            y.structGet(bt, 1);
-            y.localGet(I);
-            y.i32Add();
-            y.localGet(B);
-            y.structNew(bt);
-          },
-          (y) => y.i32Const(1),
-        );
-      });
-      c.else_();
-      // No Buffer flag: a Uint8Array, so TypedArray.prototype.slice,
-      // a copy. A Buffer that crossed the generic path is a
-      // Uint8Array on this side (SEMANTICS.md S037), so it slices as
-      // one too — a copy where Node's Buffer slice is a view (S037's
-      // INC-29 U1 amendment registers it).
-      this.boxBytes(c, (x) => {
-        this.pushNewBytesPayload(
-          x,
-          (y) => {
-            y.localGet(B);
-            y.arrayNewDefault(bufT);
-            y.refAsNonNull();
-            y.i32Const(0);
-            y.localGet(B);
-            y.structNew(bt);
-          },
-          (y) => y.i32Const(0),
-        );
-      });
-      c.localTee(E);
-      this.bytesPayloadBytes(c, (x) => x.localGet(E));
-      c.structGet(bt, 0);
-      c.i32Const(0);
-      bytes(c);
-      c.structGet(bt, 0);
-      bytes(c);
-      c.structGet(bt, 1);
-      c.localGet(I);
-      c.i32Add();
-      c.localGet(B);
-      c.arrayCopy(bufT, bufT);
-      c.end();
-    });
-  }
-  if (method === "sort" || method === "toSorted") {
-    // Sorting a typed array through a dynamic value, where the static
-    // lowering's element type is out of reach.
-    this.arm(c, K, [DK.BYTES], () => {
+  /** What a DataView, a BYTES value too, answers: a name it does not have
+   * is Node's is-not-a-function, and none it has is modeled. In a module
+   * with no byte array, sort's stop is catchable. */
+  const dataViewStop = (): void => {
+    if (bytesMethods !== undefined && !isProtoMethod(method, DATAVIEW_METHODS)) {
+      throwNotFn();
+    } else if (method === "sort" || method === "toSorted") {
       this.deps.throwError(c, "%Error", "Error", (x) =>
         this.deps.lit(x, `calling '${method}' on a typed array held in a dynamic value is not supported yet`),
       );
       c.refNull(dynT);
+    } else {
+      this.unmodeledKindFence(c, [DK.BYTES]);
+    }
+  };
+  if (bytesMethods !== undefined && BYTES_METHODS.has(method)) {
+    this.arm(c, K, [DK.BYTES], () => {
+      c.localGet(0);
+      c.structGet(dynT, DYN_REF);
+      c.refTest(dataViewPayloadT(this));
+      c.ifResult(this.dynRef());
+      dataViewStop();
+      c.else_();
+      c.localGet(0);
+      c.localGet(1);
+      c.localGet(2);
+      c.call(bytesInvoke(this, bytesMethods, method));
+      c.end();
     });
+  } else if (method === "sort" || method === "toSorted") {
+    // A module with no byte array: only a DataView gets here.
+    this.arm(c, K, [DK.BYTES], dataViewStop);
   }
   if (method === "constructor" && this.deps.bytesCtor !== undefined) {
     // Unit I: `a.constructor(...)` on a Uint8Array / Buffer held in
@@ -168,6 +56,21 @@ export function emitBytesAndHandleArms(this: DynBuilder, f: InvokeFrame): void {
       this.deps.fence(c, (x) =>
         this.deps.lit(x, "calling 'constructor' on a typed array held in a dynamic value is not supported yet"));
       c.refNull(dynT);
+    });
+  }
+  if (bytesMethods !== undefined) {
+    this.arm(c, K, [DK.BYTES], () => {
+      if (!isProtoMethod(method, DATAVIEW_METHODS)) {
+        c.localGet(0);
+        c.structGet(dynT, DYN_REF);
+        c.refTest(dataViewPayloadT(this));
+        c.ifVoid();
+        throwNotFn();
+        c.return_();
+        c.end();
+      }
+      this.deps.fence(c, (x) => this.deps.lit(x, `calling '${method}' on a typed array held in a dynamic value is not supported yet`));
+      c.unreachable();
     });
   }
   const handle = this.deps.handle;

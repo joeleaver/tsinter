@@ -31,6 +31,7 @@ import { inspect } from "node:util";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { Code } from "../src/backend/wasm/code.js";
 import { DynBuilder } from "../src/backend/wasm/dyn.js";
+import { BytesDyn } from "../src/backend/wasm/dynb/bytes-dyn.js";
 import { DK } from "../src/backend/wasm/dynb/layout.js";
 import type { DynDeps } from "../src/backend/wasm/dynb/deps.js";
 import { InspectBuilder } from "../src/backend/wasm/inspect.js";
@@ -268,6 +269,9 @@ function makeHarness(): Harness {
     strType: () => realStrType,
     toInt32: () => toInt32Fn,
     strSlice: () => strSliceFn,
+    inspectStr: () => {
+      throw new Error("no hex or base64 fill here");
+    },
     f64Vec: () => f64VecInfo,
     f64VecNewLen: () => vecs.newLen(f64VecInfo),
     f64VecPush1: () => vecs.pushOne(f64VecInfo),
@@ -477,6 +481,7 @@ function makeHarness(): Harness {
     strMatchAt: () => strMatchAtFn,
     jsonQuoteStr: () => noopFn,
     bytesRefU8: () => bytesB.bytesRef(),
+    bytesDyn: new BytesDyn(true),
     bytesTypeU8: () => bytesB.bytesType(),
     bytesEquals: () => bytesB.equalsHelper("u8"),
     bytesLen: () => bytesB.length(),

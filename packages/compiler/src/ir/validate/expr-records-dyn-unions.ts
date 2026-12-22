@@ -234,6 +234,10 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
           break;
         }
         checkExpr(e.value);
+        if (e.fnNameKey !== undefined) {
+          checkExpr(e.fnNameKey);
+          if (e.fnNameKey.type.kind !== "string" || e.value.type.kind !== "func") err("a dynFrom's fnNameKey is the string key of a function value", e.loc);
+        }
         // Domain: JSON-safe, bytes<u8> (the checked-dynamic tree's bytes kind — payload
         // copied), an undefined-armed union of JSON-safe arms (the
         // undefined arm becomes the undefined dyn value), or a BOXABLE

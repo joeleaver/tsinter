@@ -45,6 +45,8 @@ export interface ProcessDeps {
   /** The output-stage bump-cursor global (emitter.ts's `cursorGlobal`) —
    * hostStr writes AT this value without advancing it (abi.ts §2.2/M-17). */
   stageCursor: () => number;
+  /** `%w.str.toWellFormed`: environment values go through UTF-8. */
+  toWellFormed: () => number;
   /** The `arrayOf(STRING)` VecInfo/ops, shared by argv and both env vecs —
    * structurally one vec type, reused three times. */
   stringVecInfo: () => VecInfo;

@@ -5,6 +5,7 @@
 import { Code } from "../code.js";
 import { F64, I32, I64 } from "../module.js";
 import { STORAGE, OFF, BLEN, emitNotUndefBits } from "./bytes-fields.js";
+import { emitArgDefault } from "./optional-args.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -101,6 +102,7 @@ export const bytesBufferFloatPart = {
       const c = new Code();
       const V = 0, OFFSET = 1;
       const LENI = 2, CAP = 3, ADDR = 4, BUFL = 5, BITS32 = 6, BITS64 = 7;
+      emitArgDefault(c, OFFSET, () => c.f64Const(0));
       c.localGet(V);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
@@ -188,6 +190,7 @@ export const bytesBufferFloatPart = {
       const c = new Code();
       const V = 0, VALUE = 1, OFFSET = 2;
       const LENI = 3, CAP = 4, ADDR = 5, BUFL = 6, BITS32 = 7, BITS64 = 8;
+      emitArgDefault(c, OFFSET, () => c.f64Const(0));
       c.localGet(V);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);

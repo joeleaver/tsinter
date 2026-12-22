@@ -5,6 +5,7 @@
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import { emitArgDefault, emitIsMissing } from "./optional-args.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -90,14 +91,14 @@ export const bytesWriteStringPart = {
     c.end();
   },
 
-  /** %w.bytes.writeStr:<enc> — (b, str s, f64 offset, i32 hasLen, f64
-   * length) → f64 (bytes written); scr_bytes_write_str. THROWS via
-   * validateOffHelper for offset/length out of [0, b.len]. `hasLen` is a
-   * compile-time-known flag (the lowering always backfills `offset`, but
-   * `length` is only present when the source actually wrote it) — when
-   * false, the budget is simply the remaining space after offset, no
-   * length validation at all (measured: `buf.write(s, offset)` never
-   * throws ERR_OUT_OF_RANGE for "length"). The boundary truncation is
+  /** %w.bytes.writeStr:<enc> — (b, str s, f64 offset, f64 length) →
+   * f64 (bytes written); scr_bytes_write_str. THROWS via validateOffHelper
+   * for offset/length out of [0, b.len]. An undefined length is missing
+   * (optional-args.ts): the budget is then the remaining space after
+   * offset, no length validation at all (measured: `buf.write(s, offset)`
+   * never throws ERR_OUT_OF_RANGE for "length"). The offset is always a
+   * value here (the lowering backfills 0; one that may be undefined goes
+   * through strAtOptionalOffsetHelper). The boundary truncation is
    * ENCODING-SPECIFIC at COMPILE TIME: utf16le backs K off to an even
    * count; utf8 uses emitUtf8WriteBackoff; every other encoding
    * (hex/base64/base64url/latin1/ascii) never needs adjustment (measured
@@ -106,12 +107,12 @@ export const bytesWriteStringPart = {
   writeStrHelper(enc: string): number {
     return this.cached(`writeStr:${enc}`, () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), this.strRefN(), F64, I32, F64], [F64]),
+        this.mb.funcType([this.bytesRef(), this.strRefN(), F64, F64], [F64]),
         `%w.bytes.writeStr:${enc}`,
       );
       const c = new Code();
-      const B = 0, S = 1, OFFSET = 2, HASLEN = 3, LENGTH = 4;
-      const LENI = 5, BUDGET = 6, ENCD = 7, ENCBUF = 8, ENCLEN = 9, K = 10, LEAD = 11, NEED = 12, BUFL = 13;
+      const B = 0, S = 1, OFFSET = 2, LENGTH = 3;
+      const LENI = 4, BUDGET = 5, ENCD = 6, ENCBUF = 7, ENCLEN = 8, K = 9, LEAD = 10, NEED = 11, BUFL = 12;
       c.localGet(B);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
@@ -127,7 +128,8 @@ export const bytesWriteStringPart = {
         c.return_();
       }
       c.end();
-      c.localGet(HASLEN);
+      emitIsMissing(c, LENGTH);
+      c.i32Eqz();
       c.ifVoid();
       {
         this.deps.lit(c, "length");
@@ -144,26 +146,21 @@ export const bytesWriteStringPart = {
         c.end();
       }
       c.end();
-      // budget = min(hasLen ? length : remaining, remaining), remaining = len - offset
+      // budget = min(length, remaining), or remaining with no length, remaining = len - offset
       c.localGet(LENI);
       c.f64ConvertI32S();
       c.localGet(OFFSET);
       c.f64Sub();
       c.localSet(BUDGET); // BUDGET = remaining (f64, reused as scratch before truncation)
-      c.localGet(HASLEN);
+      // BUDGET already holds "remaining"; only overwrite it when length is
+      // the smaller one (a missing length is a NaN, smaller than nothing).
+      c.localGet(LENGTH);
+      c.localGet(BUDGET);
+      c.f64Lt();
       c.ifVoid();
       {
-        // budget = min(length, remaining) — BUDGET already holds
-        // "remaining"; only overwrite it when length is the smaller one.
         c.localGet(LENGTH);
-        c.localGet(BUDGET);
-        c.f64Lt();
-        c.ifVoid();
-        {
-          c.localGet(LENGTH);
-          c.localSet(BUDGET);
-        }
-        c.end();
+        c.localSet(BUDGET);
       }
       c.end();
       c.localGet(S);
@@ -454,11 +451,9 @@ export const bytesWriteStringPart = {
    * clamped down to `b.len` — answers "" (empty), never throws. Reuses
    * toStrHelper for the actual decode by building a temporary VIEW over
    * exactly [start, end) — the SAME storage array, a fresh $bytes struct
-   * — rather than duplicating any decode logic. The emitter pushes
-   * `f64Const(0)` for an omitted start and `f64Const(Infinity)` for an
-   * omitted end (Infinity is not NaN, so it takes the "truncate" branch
-   * unchanged, then clamps down to `b.len` — no separate "omitted"
-   * sentinel needed). */
+   * — rather than duplicating any decode logic. An undefined end is
+   * missing (optional-args.ts) and becomes Infinity, which clamps down to
+   * `b.len`; an undefined start is a NaN, so 0. */
   toStrRangeHelper(enc: string): number {
     return this.cached(`toStrRange:${enc}`, () => {
       const idx = this.mb.declareFunc(
@@ -471,6 +466,7 @@ export const bytesWriteStringPart = {
       c.localGet(B);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
+      emitArgDefault(c, RAWEND, () => c.f64Const(Infinity));
       // start = isNaN(rawStart) ? 0 : trunc(rawStart); clamp to [0, len]
       c.localGet(RAWSTART);
       c.localGet(RAWSTART);

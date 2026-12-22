@@ -84,9 +84,15 @@ export const exprCorePart = {
         // A class method called directly: its receiver (`this`) meets the
         // S119 (a) undefined-receiver fence like a virtual call's.
         const methodRecv = callee.params[0]?.localId === "this.0" && !e.callee.endsWith(".constructor") ? e.args[0] : undefined;
-        for (const a of e.args) {
-          this.walkValue(a);
-          if (a === methodRecv) this.emitUndefRecvFence(a, e.callee.slice(e.callee.lastIndexOf(".") + 1), code);
+        const member = e.callee.slice(e.callee.lastIndexOf(".") + 1);
+        if (methodRecv !== undefined && this.setterChecksLate(methodRecv, member, e.args[1])) {
+          this.walkValue(methodRecv);
+          this.walkSetterValue(methodRecv, member, e.args[1]!, code);
+        } else {
+          for (const a of e.args) {
+            this.walkValue(a);
+            if (a === methodRecv) this.emitUndefRecvFence(a, member, code);
+          }
         }
         // GH #133: a plain call of a receiver-reading function runs with
         // `this` undefined, whatever call encloses it (thisReaders' doc).

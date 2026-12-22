@@ -8,6 +8,7 @@ import { Code } from "../code.js";
 import { buildSetFromArray } from "../typedarrays-set-array.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import { emitArgDefault } from "./optional-args.js";
 import type { BytesBuilder, BytesElem } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -156,6 +157,7 @@ export const bytesConstructPart = {
       c.localSet(LENI);
       this.emitRelIndex(c, A, LENI);
       c.localSet(S);
+      emitArgDefault(c, B, () => c.f64Const(Infinity));
       this.emitRelIndex(c, B, LENI);
       c.localSet(E);
       c.localGet(E);
@@ -222,6 +224,7 @@ export const bytesConstructPart = {
       c.localSet(LENI);
       this.emitRelIndex(c, A, LENI);
       c.localSet(S);
+      emitArgDefault(c, B, () => c.f64Const(Infinity));
       this.emitRelIndex(c, B, LENI);
       c.localSet(E);
       c.localGet(E);
@@ -343,7 +346,11 @@ export const bytesConstructPart = {
           f64Vec: this.deps.f64Vec(),
           throwOutOfBounds: (c) =>
             this.deps.throwError(c, "%RangeError", "RangeError", (x) => this.deps.lit(x, "offset is out of bounds"), null),
-          scatter: (c, VAL, BUFL, ADDR, BITS) => this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS),
+          scatter: (c, VAL, BUFL, ADDR, BITS) => {
+            // An element may be its slot's undefined (S119), stored as NaN.
+            if (elem === "f32" || elem === "f64") emitArgDefault(c, VAL, () => c.f64Const(NaN));
+            this.emitScatterElem(c, elem, VAL, BUFL, ADDR, BITS);
+          },
         },
         elem,
       ),

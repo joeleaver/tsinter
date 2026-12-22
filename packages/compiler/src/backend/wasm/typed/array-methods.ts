@@ -7,6 +7,7 @@ import { Code } from "../code.js";
 import { buildTypedEquals } from "../typed-equals.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import { emitArgDefault } from "./optional-args.js";
 import type { BytesBuilder, BytesElem } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -328,6 +329,7 @@ export const bytesArrayMethodsPart = {
       c.localSet(LENI);
       this.emitRelIndex(c, A, LENI);
       c.localSet(S);
+      emitArgDefault(c, B, () => c.f64Const(Infinity));
       this.emitRelIndex(c, B, LENI);
       c.localSet(E);
       c.localGet(V);

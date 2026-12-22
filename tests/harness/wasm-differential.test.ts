@@ -90,7 +90,7 @@ import { makeFetchHost } from "../../packages/compiler/test/wasm-fetch-host.js";
 import { makeTzHost } from "../../packages/compiler/test/wasm-tz-host.js";
 import { osTableHostNum, uvErrno } from "../../packages/compiler/test/wasm-os-tables-host.js";
 // eslint-disable-next-line import/no-relative-packages
-import { startFetchServers } from "../fixtures/fetch/servers.mjs";
+import { REFUSED_PORT, startFetchServers } from "../fixtures/fetch/servers.mjs";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -5224,11 +5224,7 @@ describe("INC-29 U1 node:net rows", () => {
     const memory = new WebAssembly.Memory({ initial: 1 });
     const queued: HostEvent[] = [];
     const host = makeNetHost({ memory: () => memory, push: (e) => queued.push(e), purge: () => {}, take: () => [], live: () => {} });
-    const probe = netCreateServer();
-    await new Promise<void>((r) => probe.listen(0, "127.0.0.1", () => r()));
-    const port = (probe.address() as { port: number }).port;
-    await new Promise<void>((r) => probe.close(() => r()));
-    const req = netConcat([netU32(port), netU32(4), netRunBytes("127.0.0.1")]);
+    const req = netConcat([netU32(REFUSED_PORT), netU32(4), netRunBytes("127.0.0.1")]);
     new Uint8Array(memory.buffer, 0, req.length).set(req);
     const h = host.netCall(2, 0, req.length, 0, 0);
     for (let i = 0; i < 400 && !queued.some((e) => e.handle === h && e.kind === 2); i++) await new Promise((r) => setTimeout(r, 5));

@@ -99,8 +99,9 @@ export type IrExprClass =
    * consulting universalUnwrapFn sees straight through it. Never produced
    * for the param/return-COERCING or STRANDED (trap-only) funcCoerceAdapter
    * dispositions — those keep minting a real wrapper (board #89 tracks
-   * their own residual identity loss). Ownership of the operand transfers
-   * to the result, like upcast. */
+   * their own residual identity loss). An operand holding undefined
+   * (SEMANTICS.md S119) stays undefined. Ownership of the operand
+   * transfers to the result, like upcast. */
   | { kind: "arityWiden"; value: IrExpr; type: IrType; loc: SrcLoc }
   /** Checker-trusted narrowing of a base-class value to a subclass (`type`
    * is the subclass). The frontend emits this only where tsc's control-flow

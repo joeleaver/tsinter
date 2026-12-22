@@ -11,14 +11,17 @@ import {
   HTTPREQ_T,
   IrExpr,
   IrLibFn,
+  IrStmt,
   STRING,
   UNDEFINED_T,
   SrcLoc,
 } from "../../../ir/nodes.js";
 import { fenceOrDropOptionKey, HTTP_CLIENT_DOCUMENTED_OPTIONS, HTTPS_CLIENT_DOCUMENTED_OPTIONS } from "../surfaces/options.js";
+import { evaluatedAround } from "../exprs/literal-arg.js";
+import { readableLater } from "../exprs/operand-hold.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import type { HttpClientFnBinding } from "./client-fn.js";
-import { staticHeaderKeyOf } from "./h2-headers.js";
+import { atHeaderKey, checkedHeaders, headerKeyGuard, staticHeaderKeyOf } from "./h2-headers.js";
 import { stripParensAndCasts } from "./http2-module.js";
 import { lowerCallbackArg, boolLit } from "./shared.js";
 
@@ -121,6 +124,8 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
   let agentVal: IrExpr | null = null;
   /** The agent: false entry, when agentVal is its dyn false. */
   let agentFalse: ts.Node | null = null;
+  /** The checks of the header names the text does not prove (S162). */
+  const headerChecks: IrStmt[] = [];
   for (const prop of optsNode.properties) {
     // Shorthand entries ({ port } for { port: port }) are the natural
     // spelling at these call sites — the shorthand's VALUE lowering
@@ -237,7 +242,7 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
         if (initializer === null) {
           L.noLowering(`${member} with a shorthand headers option`, prop, "spell it out: headers: theHeaders");
         }
-        headers = lowerClientHeadersOption(L, initializer);
+        headers = lowerClientHeadersOption(L, initializer, headerChecks);
         break;
       case "createConnection": {
         // The caller's own dialer: a `() => net.Socket` closure the
@@ -423,6 +428,38 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
       "call http.request/https.request directly when passing an Agent",
     );
   }
+  // The library call takes the options in its own order, not the
+  // literal's. Where a header name is checked, an option may write the key
+  // another reads, so each is evaluated at its place in the literal.
+  const held: IrStmt[] = [];
+  if (headerChecks.length > 0) {
+    const hold = (e: IrExpr | null): IrExpr | null => {
+      if (e === null || readableLater(L, e)) return e;
+      const t = L.declareHiddenLocal("%opt", e.type);
+      held.push({ kind: "varDecl", localId: t.id, init: e, loc });
+      return { kind: "varRef", localId: t.id, type: e.type, loc };
+    };
+    for (const prop of optsNode.properties) {
+      const key = ts.isSpreadAssignment(prop) ? "rejectUnauthorized" : (prop.name as ts.Identifier | ts.StringLiteral).text;
+      if (key === "hostname" || key === "host") host = hold(host);
+      else if (key === "port") port = hold(port);
+      else if (key === "path") path = hold(path);
+      else if (key === "method") method = hold(method);
+      else if (key === "timeout") timeout = hold(timeout);
+      else if (key === "headers") headers = hold(headers);
+      else if (key === "createConnection") connCb = hold(connCb);
+      else if (key === "rejectUnauthorized") reject = hold(reject);
+      else if (key === "ca") ca = hold(ca);
+      else if (key === "agent") agentVal = hold(agentVal);
+    }
+  }
+  /** The request, once the callback has evaluated and the names are checked. */
+  const request = (fn: IrLibFn, opts: IrExpr[], cb: IrExpr[]): IrExpr => {
+    const call = (after: IrExpr[]): IrExpr => ({ kind: "libCall", fn, args: [...opts, ...after], type: HTTPCLIENTREQ_T, loc });
+    if (headerChecks.length === 0) return call(cb);
+    const { stmts, after } = evaluatedAround(L, [], [], cb, loc);
+    return { kind: "seqExpr", stmts: [...held, ...stmts, ...headerChecks], result: call(after), type: HTTPCLIENTREQ_T, loc };
+  };
   host ??= strLit("localhost");
   // The binding mode's default port follows the runtime dial: 443 on the
   // TLS arm, 80 on the plain one — exactly each client's own default.
@@ -445,7 +482,7 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
   if (connCb !== null) {
     const base = [connCb, path, method, timeout, headers, autoEnd];
     if (args.length === 1) {
-      return { kind: "libCall", fn: "http.requestConn", args: base, type: HTTPCLIENTREQ_T, loc };
+      return request("http.requestConn", base, []);
     }
     const { cb } = lowerCallbackArg(
       L, args[1]!, "response callbacks", 1,
@@ -453,7 +490,7 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
       "use (res) or ()",
       [HTTPREQ_T],
     );
-    return { kind: "libCall", fn: "http.requestConnCb", args: [...base, cb], type: HTTPCLIENTREQ_T, loc };
+    return request("http.requestConnCb", base, [cb]);
   }
   const base = [host, port, path, method, timeout, headers, autoEnd];
   if (secureish) {
@@ -467,7 +504,7 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
     const fn: IrLibFn = binding !== null ? "https.requestFn"
       : secure === true ? (agentVal !== null ? "https.requestAgent" : "https.request")
       : agentVal !== null ? "http.requestAgent" : "http.request";
-    return { kind: "libCall", fn, args: base, type: HTTPCLIENTREQ_T, loc };
+    return request(fn, base, []);
   }
   const { cb } = lowerCallbackArg(
     L, args[1]!, "response callbacks", 1,
@@ -478,18 +515,22 @@ export function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member:
   const fn: IrLibFn = binding !== null ? "https.requestFnCb"
     : secure === true ? (agentVal !== null ? "https.requestAgentCb" : "https.requestCb")
     : agentVal !== null ? "http.requestAgentCb" : "http.requestCb";
-  return { kind: "libCall", fn, args: [...base, cb], type: HTTPCLIENTREQ_T, loc };
+  return request(fn, base, [cb]);
 }
 
 /** The headers option of http.request: an object literal with literal
  * keys and string values packs into the flat [k0, v0, k1, v1, ...] pairs
  * array directly; any other expression must be a Record whose values are
  * strings (or `string | undefined` — absent entries drop, the env-option
- * rule), flattened by the interned env.pairs helper. */
-export function lowerClientHeadersOption(L: Lowerer, node: ts.Expression): IrExpr {
+ * rule), flattened by the interned env.pairs helper. `late` takes the
+ * checks of the keys the text does not prove (headerKeyGuard) where the
+ * caller evaluates more before Node reads the names; without it they run
+ * right after the literal. */
+export function lowerClientHeadersOption(L: Lowerer, node: ts.Expression, late?: IrStmt[]): IrExpr {
   const loc = locOf(node);
   if (ts.isObjectLiteralExpression(node)) {
     const elems: IrExpr[] = [];
+    const checks: IrStmt[] = late ?? [];
     for (const prop of node.properties) {
       const key = ts.isPropertyAssignment(prop) ? staticHeaderKeyOf(L, prop) : null;
       if (!ts.isPropertyAssignment(prop) || key === null) {
@@ -499,6 +540,7 @@ export function lowerClientHeadersOption(L: Lowerer, node: ts.Expression): IrExp
           "each header must be a `name: value` entry whose key is a literal (or a string-literal-typed const: [PORTLESS_HEADER])",
         );
       }
+      const guard = headerKeyGuard(L, prop, key);
       let value = L.lowerExpr(prop.initializer);
       if (value.type.kind === "f64") {
         // Node formats number values via String(n) — the same ToString.
@@ -512,9 +554,11 @@ export function lowerClientHeadersOption(L: Lowerer, node: ts.Expression): IrExp
         );
       }
       elems.push({ kind: "strLit", value: key, type: STRING, loc });
-      elems.push(value);
+      elems.push(atHeaderKey(guard, value));
+      if (guard !== null) checks.push(...guard.check);
     }
-    return { kind: "arrayLit", elems, type: arrayOf(STRING), loc };
+    const pairs: IrExpr = { kind: "arrayLit", elems, type: arrayOf(STRING), loc };
+    return late === undefined ? checkedHeaders(L, pairs, checks, loc) : pairs;
   }
   const v = L.lowerExpr(node);
   if (v.type.kind !== "record") {
