@@ -4,7 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, arrayOf, isUnitType, typeEquals } from "../../../ir/nodes.js";
-import { afterArgs, bindOnce, pureReemittable } from "../exprs/operands.js";
+import { afterArgs, bindOnce } from "../exprs/operands.js";
 import { lowerMemberRecv } from "../exprs/undef-guards.js";
 import { locOf } from "../../program.js";
 import { isTupleWalkMethod, lowerTupleWalk } from "./tuple-hofs.js";
@@ -138,10 +138,9 @@ export function tupleAsArray(L: Lowerer, receiver: IrExpr, loc: SrcLoc, elem?: I
 /** READ-ONLY array methods on TUPLE receivers — `t.slice(...)` and the
    * callback methods (`t.map(f)`, `t.every(f)`, `t.reduce(f, z)`, ...): a
    * tuple is a fixed-shape record, but these methods never write it. slice
-   * snapshots the positions into a fresh array after its arguments run
-   * (pure receivers only, since the reads re-emit per position) and the
-   * ordinary array machinery runs over it; the callback methods walk the
-   * positions live (tuple-hofs.ts). The element type is the one position
+   * evaluates the receiver once, snapshots the positions into a fresh array
+   * after its arguments run, and the ordinary array machinery runs over it;
+   * the callback methods walk the positions live (tuple-hofs.ts). The element type is the one position
    * type, or the positions' interned union with each read wrapped into its
    * arm (exactly the checker's callback parameter type). Null when this
    * isn't one of those methods on a tuple — writers and the rest of the
@@ -158,13 +157,6 @@ export function tupleAsArray(L: Lowerer, receiver: IrExpr, loc: SrcLoc, elem?: I
     if (!shape?.tuple) return null;
     const receiver = lowerMemberRecv(L, access);
     if (receiver.type.kind !== "record") return null;
-    if (name === "slice" && !pureReemittable(receiver)) {
-      L.noLowering(
-        `${L.checker.typeToString(L.typeOf(access.expression))}.${name}`,
-        call,
-        "tuple receivers snapshot per position, so only effect-free receivers lower — bind the tuple to a const first",
-      );
-    }
     const loc = locOf(call);
     const byIndex = [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name));
     let elemT: IrType | null = null;

@@ -149,14 +149,14 @@ function pureMemberChain(L: Lowerer, e: ts.Expression): boolean {
   while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) e = e.expression;
   if (ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword || ts.isStringLiteralLike(e) || ts.isNumericLiteral(e)) return true;
   if (ts.isPropertyAccessExpression(e)) return !e.questionDotToken && noAccessor(L, e) && pureMemberChain(L, e.expression);
-  if (ts.isElementAccessExpression(e)) return !e.questionDotToken && pureMemberChain(L, e.expression) && pureMemberChain(L, e.argumentExpression);
+  if (ts.isElementAccessExpression(e)) return !e.questionDotToken && noAccessor(L, e) && pureMemberChain(L, e.expression) && pureMemberChain(L, e.argumentExpression);
   return false;
 }
 
 /** The property read is a plain slot: the receiver's shape declares no
  * get/set accessor under that name (an accessor would make the second read
  * of the desugared form observable). */
-function noAccessor(L: Lowerer, e: ts.PropertyAccessExpression): boolean {
+function noAccessor(L: Lowerer, e: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean {
   const recv = L.mapTypeOf(L.typeOf(e.expression));
   if (recv?.kind !== "record") return recv?.kind !== "object"; // class instances: getters possible
   const shape = L.shapes.get(recv.shapeId);
@@ -210,22 +210,31 @@ export function lowerMemberNullishAssign(L: Lowerer, expr: ts.BinaryExpression):
 }
 
 /** Can evaluating `e` run code that writes a binding (a call, `new`, an
- * assignment, `++`/`--`, `delete`, `await`, `yield`, a tagged template)?
- * Nested function bodies do not run here. */
-export function mayWriteBindings(e: ts.Node): boolean {
+ * assignment, `++`/`--`, `delete`, `await`, `yield`, a tagged template, a
+ * member read a getter answers)? Nested function bodies do not run here. */
+export function mayWriteBindings(L: Lowerer, e: ts.Node): boolean {
   if (ts.isArrowFunction(e) || ts.isFunctionExpression(e) || ts.isClassExpression(e)) return false;
   if (
     ts.isCallExpression(e) || ts.isNewExpression(e) || ts.isTaggedTemplateExpression(e) ||
     ts.isDeleteExpression(e) || ts.isAwaitExpression(e) || ts.isYieldExpression(e) ||
     ts.isPrefixUnaryExpression(e) && (e.operator === ts.SyntaxKind.PlusPlusToken || e.operator === ts.SyntaxKind.MinusMinusToken) ||
     ts.isPostfixUnaryExpression(e) ||
-    ts.isBinaryExpression(e) && e.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && e.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ts.isBinaryExpression(e) && e.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && e.operatorToken.kind <= ts.SyntaxKind.LastAssignment ||
+    (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e)) && readsAccessor(L, e)
   ) return true;
   let found = false;
   ts.forEachChild(e, (c) => {
-    if (!found && mayWriteBindings(c)) found = true;
+    if (!found && mayWriteBindings(L, c)) found = true;
   });
   return found;
+}
+
+/** Whether a getter may answer the member read `e`: an accessor member, or a
+ * data member some literal supplies with one (types/dual-members.ts). */
+function readsAccessor(L: Lowerer, e: ts.PropertyAccessExpression | ts.ElementAccessExpression): boolean {
+  const sym = L.checker.getSymbolAtLocation(ts.isPropertyAccessExpression(e) ? e.name : e.argumentExpression);
+  if (sym === undefined) return false;
+  return (sym.flags & ts.SymbolFlags.GetAccessor) !== 0 || L.typeCtx.dualMembers?.isDual(sym) === true;
 }
 
 /** A target part that re-reads the same value however the right-hand side
@@ -255,7 +264,7 @@ export function bindAssignTargetParts(L: Lowerer, expr: ts.BinaryExpression): { 
   const left = expr.left;
   if (!ts.isPropertyAccessExpression(left) && !ts.isElementAccessExpression(left)) return null;
   if (left.questionDotToken) return null;
-  if (!mayWriteBindings(expr.right)) return null;
+  if (!mayWriteBindings(L, expr.right)) return null;
   const parts: ts.Expression[] = [left.expression];
   if (ts.isElementAccessExpression(left)) parts.push(left.argumentExpression);
   const bindable = (e: ts.Expression): boolean => {

@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
+import { mayRunGetter } from "../exprs/operands.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
@@ -244,14 +245,14 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
             const uTag = it?.kind === "union" ? L.armTag(it.unionId, UNDEFINED_T) : -1;
             const sTag = it?.kind === "union" ? L.armTag(it.unionId, STRING) : -1;
             if (it?.kind === "union" && uTag >= 0 && sTag >= 0) {
-              if (!isPureReadShape(m.value)) {
+              const read = L.lowerExpr(m.value);
+              if (!isPureReadShape(m.value) || mayRunGetter(read)) {
                 L.noLowering(
                   `${shell ? "execSync" : "execFileSync"} with a computed optional input`,
                   m.value,
                   "the undefined test re-reads the expression — bind the input to a const first",
                 );
               }
-              const read = L.lowerExpr(m.value);
               hasInput = { kind: "unionIsTag", unionId: it.unionId, tag: uTag, negated: true, value: read, type: BOOL, loc };
               input = {
                 kind: "ternary",
@@ -446,7 +447,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     const shape = L.shapes.get(shapeId);
     const names = shape?.fields.map((f) => f.name).join(",");
     if (names !== "cwd,encoding,input,maxBuffer,stdio,timeout,windowsHide") return null;
-    if (opts.kind !== "varRef" && opts.kind !== "recordGet" && opts.kind !== "fieldGet") {
+    if ((opts.kind !== "varRef" && opts.kind !== "recordGet" && opts.kind !== "fieldGet") || mayRunGetter(opts)) {
       L.noLowering(
         `${shell ? "execSync" : "execFileSync"} with a computed options argument`,
         optsNode,

@@ -4,11 +4,6 @@ import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checksNarrowing } from "../../../ir/class-unions.js";
 
-/** Safe to EMIT twice: plain reads with no side effects — local/global
-   * reads and record/class field reads over such (accessor properties
-   * lower to getter CALLS, so they never appear as field reads). Used by
-   * the two-unit-arm `== null` composition, the union `typeof` forms, and
-   * the union-switch desugar, whose operands ride several tests. */
   /** A static expression whose evaluation is unobservable — safe to DROP
    * (typeof's constant fold: JS evaluates the operand, but when nothing in
    * it can throw, call, write, or allocate observably, folding it away
@@ -147,12 +142,53 @@ export function withCheckedNarrowings<T>(armsOf: ((unionId: string) => readonly 
   }
 }
 
+/** Which record fields a getter may answer: the DUAL members
+ * (types/dual-members.ts), set for the run of a Lowerer (withGetterFields)
+ * whose program has one. The read of such a field is a plain recordGet
+ * until the dual pass (dual-pass.ts) makes it call the getter, so a fold
+ * made before then must know it for the call it will be. Null, no field
+ * has a getter: every other accessor lowers to a call in the first place. */
+let getterFields: ((shapeId: string, field: string) => boolean) | null = null;
+
+/** `f()` with getterFields set to `isGetter`, restored after. */
+export function withGetterFields<T>(isGetter: ((shapeId: string, field: string) => boolean) | null, f: () => T): T {
+  const outer = getterFields;
+  getterFields = isGetter;
+  try {
+    return f();
+  } finally {
+    getterFields = outer;
+  }
+}
+
+/** Is `e` a chain of field reads that may run a getter on the way (`x.v`,
+ * or the `x.v` of `x.v.w`)? It is evaluated once, and never dropped. */
+export function mayRunGetter(e: IrExpr): boolean {
+  if (getterFields === null) return false;
+  if (e.kind === "recordGet") return getterFields(e.shapeId, e.field) || mayRunGetter(e.obj);
+  if (e.kind === "fieldGet") return mayRunGetter(e.obj);
+  if (e.kind === "unionNarrow" || e.kind === "downcast") return mayRunGetter(e.value);
+  return false;
+}
+
+/** `f(e)`, where `f` drops or repeats a field read it is given: a read that
+ * may run a getter is evaluated once into a hidden local first, and `f`
+ * takes the local. Any other `e` goes to `f` as it is. */
+export function holdGetterRead<T extends IrExpr | null>(L: Lowerer, e: IrExpr, loc: SrcLoc, f: (read: IrExpr) => T): IrExpr | T {
+  if (!mayRunGetter(e)) return f(e);
+  const t = L.declareHiddenLocal("%getter", e.type);
+  const result = f({ kind: "varRef", localId: t.id, type: e.type, loc });
+  return result === null ? result : { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: e, loc }], result, type: result.type, loc };
+}
+
 /** Can `e` be evaluated again, or not at all, with nothing observable
  * changed? What every fold asks of an operand it drops (the leaves of
- * droppableStatic), and every rewrite of a value it reads twice. */
+ * droppableStatic), and every rewrite of a value it reads twice. Local and
+ * global reads, and record and class field reads over them that no getter
+ * may answer (mayRunGetter). */
 export function pureReemittable(e: IrExpr): boolean {
     if (e.kind === "varRef") return true;
-    if (e.kind === "recordGet" || e.kind === "fieldGet") return pureReemittable(e.obj);
+    if (e.kind === "recordGet" || e.kind === "fieldGet") return !mayRunGetter(e) && pureReemittable(e.obj);
     // The trust-the-checker narrowing bridges over a pure read: extraction
     // and downcast are reads too (the +1 on ref payloads is RC bookkeeping,
     // not an observable effect — each emission owns its own copy). Where

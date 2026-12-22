@@ -119,7 +119,7 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
   try {
     // 1. The receiver, then the raw key — once each.
     const recvKind = L.mapTypeOf(L.typeOf(target.expression))?.kind;
-    const quiet = !mayWriteBindings(target.argumentExpression) && (right === null || !mayWriteBindings(right));
+    const quiet = !mayWriteBindings(L, target.argumentExpression) && (right === null || !mayWriteBindings(L, right));
     for (const part of [target.expression, target.argumentExpression]) {
       if (!needsBinding(L, part, quiet && (recvKind === "array" || recvKind === "bytes"))) continue;
       const kind = L.mapTypeOf(L.typeOf(part))?.kind;

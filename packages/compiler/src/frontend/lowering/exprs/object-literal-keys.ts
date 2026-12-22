@@ -125,6 +125,8 @@ import type { Lowerer } from "../lowerer.js";
       if ((L.typeOf(expr.expression).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return false;
       const sym = L.checker.getSymbolAtLocation(expr.name);
       if (!sym || sym.flags & (ts.SymbolFlags.GetAccessor | ts.SymbolFlags.SetAccessor)) return false;
+      // A data member some literal supplies with a getter (types/dual-members.ts).
+      if (L.typeCtx.dualMembers?.isDual(sym) === true) return false;
       return pureKeyExpr(L, expr.expression);
     }
     if (ts.isPrefixUnaryExpression(expr) &&
