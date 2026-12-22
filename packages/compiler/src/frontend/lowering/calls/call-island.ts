@@ -74,7 +74,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
       // A JavaScript source (U1b): main's checked-dynamic receiver call —
       // the runtime's receiver-kind dispatch (Object.prototype's own
       // methods included, board #191), as for every dyn receiver there.
-      if (isJsSourceFile(expr.getSourceFile()) && !expr.questionDotToken && !expr.expression.questionDotToken &&
+      if (isJsSourceFile(expr.getSourceFile()) && !L.chainBlocked(expr, expr.expression) &&
           !expr.arguments.some((a) => ts.isSpreadElement(a))) {
         return {
           kind: "dynInvoke",
@@ -130,8 +130,7 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     !indexKey &&
     (ts.isStringLiteral(elemKeyNode) || ts.isNoSubstitutionTemplateLiteral(elemKeyNode) || ts.isNumericLiteral(elemKeyNode)) &&
     ts.isElementAccessExpression(expr.expression) &&
-    !expr.expression.questionDotToken &&
-    !expr.questionDotToken &&
+    !L.chainBlocked(expr, expr.expression) &&
     (L.isIslandExpr(expr.expression.expression) ||
       L.isIslandExpr(expr.expression) ||
       probeLower(L, expr.expression.expression)?.type.kind === "dyn")
@@ -204,8 +203,8 @@ export function lowerIslandCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc
     // receiver (SEMANTICS.md S043's GH #133 amendment). `recvThis` asks
     // the backend for that binding: the receiver evaluates once, inside
     // the read, and the backend keeps it for the call. Only the bare
-    // keyed reads carry it (the validator checks the shape); `a?.[k]()`
-    // and `a[k]?.()` keep their own lowerings.
+    // keyed reads carry it (the validator checks the shape), `a?.[k]()`
+    // past its chain's guard included; `a[k]?.()` keeps its own lowering.
     const recvThis = elementCallBindsThis(expr, callee, L.chainHandled);
     // A checker-`any` callee that LOWERED checked-dynamic (a dyn member
     // chain's stored function): the checked-dynamic tree's own call — dynCall reads and

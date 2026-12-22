@@ -243,7 +243,8 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
           return L.maybeNarrow({ kind: "dynKeyGet", key: skey, optional: true, value: receiver, type: DYN, loc }, expr);
         }
       }
-      // The METHOD-call step (`rawName?.match(re)` on a dyn value): a
+      // The METHOD-call step (`rawName?.match(re)`, `handlers?.[k](x)` on a
+      // dyn value; `o?.m?.()` re-enters for its own token): a
       // nullish receiver short-circuits to the undefined dyn singleton
       // (dyn represents undefined directly); anything else runs the
       // VALIDATED dynamic dispatch — the same one the truthy-guarded
@@ -253,10 +254,10 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // the error-any world's `any`, so dyn IS its representation).
       if (
         ts.isCallExpression(expr) &&
-        ts.isPropertyAccessExpression(dotNode) &&
+        (ts.isPropertyAccessExpression(dotNode) || ts.isElementAccessExpression(dotNode)) &&
         dotNode === expr.expression
       ) {
-        const m = dotNode.name.text;
+        const m = ts.isPropertyAccessExpression(dotNode) ? `.${dotNode.name.text}` : `[${dotNode.argumentExpression.getText()}]`;
         const id = `chain.${L.chainCounter++}`;
         const recvRef: IrExpr = { kind: "chainRecv", id, type: DYN, loc: locOf(recvNode) };
         L.chainRecvByNode.set(recvNode, recvRef);
@@ -274,7 +275,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
               "SC1100",
               expr,
               `optional METHOD calls on 'unknown' values where the result ('${L.fmt(body.type)}' ` +
-                `from '.${m}(...)') has no dynamic representation`,
+                `from '${m}(...)') has no dynamic representation`,
             );
           }
           if (body.type.kind === "void") {
