@@ -28,7 +28,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
   // skip both (HasProperty false, H).
   const visitsAll = method === "find" || method === "findIndex";
   c.localGet(1);
-  c.call(b.cbGate());
+  c.call(b.cbGate(method === "map" && collect !== undefined));
   c.i32Eqz();
   c.ifVoid();
   c.refNull(dynT);

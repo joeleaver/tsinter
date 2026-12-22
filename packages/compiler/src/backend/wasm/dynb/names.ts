@@ -153,6 +153,17 @@ export const FN_METHODS = new Set(["apply", "call", "bind"]);
  * Boolean's toString is that conversion too: invoke-rawb/inherited.ts.) */
 export const OBJPROTO_METHODS = new Set(["hasOwnProperty", "propertyIsEnumerable", "isPrototypeOf", "valueOf", "toLocaleString", "toString"]);
 
+/** Whether an object inheriting straight from Object.prototype — a DataView,
+ * a Symbol's or BigInt's wrapper — has a method `name`, given its own
+ * prototype's (`own`). For any other name a call is Node's "is not a
+ * function"; for these, one with no implementation stops by name. */
+export function isProtoMethod(name: string, own?: RegExp): boolean {
+  return OBJPROTO_METHODS.has(name) || name === "constructor" || /^__(define|lookup)[GS]etter__$/.test(name) || own?.test(name) === true;
+}
+
+/** DataView.prototype's methods. */
+export const DATAVIEW_METHODS = /^[gs]et(U?[Ii]nt(8|16|32)|Float(16|32|64)|Big(Int|Uint)64)$/;
+
 /** Number.prototype names with an arm (increment 21 stage B, gate 2;
  * INC-25 P4 gains "toPrecision" and toString's non-10 radix, D4 ii/iii
  * — the header comment below the OLD radix-fence framing is corrected

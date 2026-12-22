@@ -18,9 +18,10 @@ import {
   emitBytesAt, emitBytesCopyWithin, emitBytesFill, emitBytesRange, emitBytesReverse, emitBytesSet, emitBytesToReversed, emitBytesWith,
 } from "./dyn-bytes-copies.js";
 import { emitBytesSort } from "./dyn-bytes-sort.js";
+import { dataViewPayloadT } from "./dyn-typed-ctor.js";
 import type { BytesMethodDeps } from "./dynb/deps.js";
 import { invokeFrame, invokeLocals, type InvokeFrame } from "./dynb/invoke-rawb/frame.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM } from "./dynb/layout.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { F64 } from "./module.js";
 
 /** Methods whose first argument is called per element with the second as
@@ -60,6 +61,9 @@ export interface BytesFrame extends InvokeFrame {
   readonly intArg: (i: number, dflt: number, into: number) => void;
   /** Pushes i32: argument `i`'s kind is `kind`. */
   readonly argIs: (i: number, kind: number) => void;
+  /** Pushes i32: argument `i` is a DataView, whose kind is BYTES too. A
+   * DataView is no array of bytes to any method that takes one but `fill`. */
+  readonly argIsDataView: (i: number) => void;
   /** Stops where a Uint8Array and a Buffer would answer differently and the
    * receiver carries no Buffer mark. */
   readonly stopIfUnmarked: () => void;
@@ -102,6 +106,11 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
     c.i32Const(kind);
     c.i32Eq();
   };
+  const argIsDataView = (i: number): void => {
+    f.argAt(i);
+    c.structGet(f.dynT, DYN_REF);
+    c.refTest(dataViewPayloadT(b));
+  };
   const intArg = (i: number, dflt: number, into: number): void => {
     argIs(i, DK.UNDEF);
     c.ifVoid();
@@ -122,7 +131,7 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
     c.end();
   };
   return {
-    ...f, b, d, V, W, X, pushMarked, numArg, argIs, intArg,
+    ...f, b, d, V, W, X, pushMarked, numArg, argIs, argIsDataView, intArg,
     box: (push, pushIsBuffer) => b.boxBytes(c, (x) => b.pushNewBytesPayload(x, push, pushIsBuffer)),
     stopIfUnmarked: () => emitUnmarkedStop(f, b, pushMarked),
   };

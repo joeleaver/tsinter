@@ -268,6 +268,12 @@ export function emitBytesSet(f: BytesFrame): void {
   c.localTee(E);
   c.structGet(dynT, DYN_KIND);
   c.localSet(K);
+  // A DataView has no `length`: no elements, as a number has none.
+  f.argIsDataView(0);
+  c.ifVoid();
+  c.i32Const(DK.NUM);
+  c.localSet(K);
+  c.end();
   const kindIs = (k: number): void => {
     c.localGet(K);
     c.i32Const(k);

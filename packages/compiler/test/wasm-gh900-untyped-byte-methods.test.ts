@@ -182,6 +182,180 @@ const lost = randomBytes(4);
 lost.set([97, 98, 99, 97]);
 go(lost);`,
   },
+  {
+    id: "GH900-07 a DataView, a Symbol and a BigInt have none of these methods",
+    ext: "js",
+    src: `function t(n, f) { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e), e.code); } }
+
+const box = {};
+function hold(x) { box.v = x; return box.v; }
+
+t("dv subarray", () => { const v = hold(new DataView(new ArrayBuffer(4))); return v.subarray(0); });
+t("dv set", () => { const v = hold(new DataView(new ArrayBuffer(4))); return v.set([1]); });
+t("dv sort", () => { const v = hold(new DataView(new ArrayBuffer(4))); return v.sort(); });
+t("dv push", () => { const v = hold(new DataView(new ArrayBuffer(4))); return v.push(1); });
+t("sym subarray", () => { const v = hold(Symbol("s")); return v.subarray(0); });
+t("sym map", () => { const v = hold(Symbol("s")); return v.map((x) => x); });
+t("big subarray", () => { const v = hold(5n); return v.subarray(0); });
+t("big fill", () => { const v = hold(5n); return v.fill(0); });
+t("others", () => { const o = []; for (const x of [() => hold(1), () => hold("s"), () => hold(true), () => hold({}), () => hold([1]), () => hold(() => 1)]) { const v = x(); try { v.subarray(0); } catch (e) { o.push(String(e)); } } return o.join("|"); });
+const u = hold(new Uint8Array([1, 2]));
+t("u8", () => u.subarray(1).join());`,
+  },
+  {
+    id: "GH900-08 a DataView is no array of bytes to set or a search, but is to fill",
+    ext: "js",
+    src: `function t(n, f) { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e), e.code); } }
+
+const box = {};
+function hold(x) { box.v = x; return box.v; }
+
+const B = () => hold(Buffer.from([5, 1, 200, 5]));
+const dv = (n) => new DataView(new ArrayBuffer(n));
+t("set", () => { const b = B(); b.set(dv(2)); return b.join(); });
+t("set long", () => { const b = B(); b.set(dv(8), 1); return b.join(); });
+t("set u8", () => { const b = hold(new Uint8Array([5, 1])); b.set(dv(8)); return b.join(); });
+t("set off", () => B().set(dv(2), 5));
+for (const get of [() => hold(dv(2)), () => hold(dv(0)), () => hold(undefined), () => hold(null), () => hold(true), () => hold([5]), () => hold(2n), () => hold(Symbol("q")), () => hold(() => 1)]) {
+  const x = get();
+  t("indexOf", () => B().indexOf(x));
+  t("lastIndexOf", () => B().lastIndexOf(x));
+  t("includes", () => B().includes(x));
+}
+t("fill", () => B().fill(dv(2), 1).join());`,
+  },
+  {
+    id: "GH900-09 fill: the offsets, then the range, then the value",
+    ext: "js",
+    src: `function t(n, f) { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e), e.code); } }
+
+const box = {};
+function hold(x) { box.v = x; return box.v; }
+
+const B = () => hold(Buffer.from([5, 1, 200, 5]));
+const ran = [];
+function vo(r) { return { valueOf() { ran.push(r); return r; } }; }
+const values = [() => hold(7), () => hold(2n), () => hold(Symbol("q")), () => hold("a"), () => hold(""), () => hold(vo(3)), () => hold(Buffer.alloc(0)), () => hold(new Uint8Array(0)), () => hold(Buffer.from("xy"))];
+values.forEach((x, i) => {
+  const v = x();
+  t(i + " bad offset", () => B().fill(v, -1));
+  t(i + " frac offset", () => B().fill(v, 1.5));
+  t(i + " bad end", () => B().fill(v, 2, 9));
+  t(i + " null offset", () => B().fill(v, null));
+  t(i + " null end", () => B().fill(v, 1, null));
+  t(i + " past", () => B().fill(v, 9).join());
+  t(i + " none", () => B().fill(v, 3, 1).join());
+  t(i + " one", () => B().fill(v, 1, 2).join());
+  t(i + " all", () => B().fill(v, undefined, 99, 5).join());
+  t(i + " empty", () => hold(Buffer.alloc(0)).fill(v).length);
+});
+t("ran", () => ran.join());
+t("number, encodings", () => [B().fill(1, 1, 2, "x").join(), B().fill(1, undefined, "x").join()].join("/"));
+t("number, string offset", () => B().fill(1, "x"));`,
+  },
+  {
+    id: "GH900-10 fill from its own bytes, and an empty needle",
+    ext: "js",
+    src: `function t(n, f) { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e), e.code); } }
+
+const box = {};
+function hold(x) { box.v = x; return box.v; }
+const B = () => hold(Buffer.from([5, 1, 200, 5, 9, 7]));
+t("ahead", () => { const b = B(); b.fill(b.subarray(1, 3)); return b.join(); });
+t("behind", () => { const b = B(); b.fill(b.subarray(0, 2), 1); return b.join(); });
+t("partial", () => { const b = B(); b.fill(b.subarray(1, 4), 0, 5); return b.join(); });
+t("itself", () => { const b = B(); b.fill(b, 1); return b.join(); });
+t("longer", () => { const b = B(); b.fill(Buffer.from("abcdefgh"), 1); return b.join(); });
+t("repeat", () => Buffer.alloc(11).fill("abc", 1, 10).join());
+t("empty needle", () => [B().lastIndexOf("", -9), B().lastIndexOf("", -6), B().lastIndexOf("", -1), B().lastIndexOf("", 0), B().lastIndexOf("", 9), B().lastIndexOf(""), B().indexOf("", -9), B().indexOf("", 9)].join());
+t("empty buffer needle", () => [B().lastIndexOf(Buffer.alloc(0), -9), B().lastIndexOf(Buffer.alloc(0), 2), B().indexOf(Buffer.alloc(0), -9)].join());
+t("before the start", () => [B().lastIndexOf("a", -9), B().lastIndexOf(5, -9), B().indexOf(5, -9)].join());`,
+  },
+  {
+    id: "GH900-11 the same on a value typed Buffer",
+    ext: "ts",
+    src: `function t(n: string, f: () => any): void { try { console.log(n, String(f())); } catch (e: any) { console.log(n, "!", String(e), e.code); } }
+const B = (): Buffer => Buffer.from([5, 1, 200, 5, 9, 7]);
+t("ahead", () => { const b = B(); b.fill(b.subarray(1, 3)); return b.join(); });
+t("behind", () => { const b = B(); b.fill(b.subarray(0, 2), 1); return b.join(); });
+t("partial", () => { const b = B(); b.fill(b.subarray(1, 4), 0, 5); return b.join(); });
+t("itself", () => { const b = B(); b.fill(b, 1); return b.join(); });
+t("longer", () => { const b = B(); b.fill(Buffer.from("abcdefgh"), 1); return b.join(); });
+t("repeat", () => Buffer.alloc(11).fill("abc", 1, 10).join());
+t("empty needle", () => [B().lastIndexOf("", -9), B().lastIndexOf("", -6), B().lastIndexOf("", -1), B().lastIndexOf("", 0), B().lastIndexOf("", 9), B().lastIndexOf(""), B().indexOf("", -9), B().indexOf("", 9)].join());
+t("empty buffer needle", () => [B().lastIndexOf(Buffer.alloc(0), -9), B().lastIndexOf(Buffer.alloc(0), 2), B().indexOf(Buffer.alloc(0), -9)].join());
+t("before the start", () => [B().lastIndexOf("a", -9), B().lastIndexOf(5, -9), B().indexOf(5, -9)].join());
+
+t("empty value, no range", () => [B().fill(Buffer.alloc(0), 9).join(), B().fill(Buffer.alloc(0), 3, 1).join(), Buffer.alloc(0).fill(Buffer.alloc(0)).length].join("/"));
+t("empty value", () => B().fill(Buffer.alloc(0)).length);
+t("empty value, bad offset", () => B().fill(Buffer.alloc(0), -1).length);
+t("empty text", () => B().fill("", 1, 3).join());
+t("no bytes in hex", () => B().fill("zz", "hex").length);
+t("no bytes in hex, quoted", () => B().fill("it's", "hex").length);
+t("no bytes in hex, long", () => B().fill("z".repeat(200), "hex").length);
+t("no bytes in hex, no range", () => B().fill("zz", 3, 3, "hex").join());
+t("no bytes in base64", () => B().fill("!", "base64").length);
+t("empty hex", () => B().fill("", "hex").join());`,
+  },
+  {
+    id: "GH900-12 a value that is no function: map of a byte array names it by its short text, every other method by its type",
+    ext: "js",
+    src: `function t(n, f) { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e), e.code); } }
+
+const box = {};
+function hold(x) { box.v = x; return box.v; }
+
+class K { constructor() { this.z = 1; } }
+class S { toString() { return "s"; } }
+class E extends Error {}
+function Old() { this.q = 1; }
+const bare = Object.create(null);
+bare.a = 1;
+const values = [
+  () => hold(5), () => hold(-0), () => hold("s"), () => hold(true), () => hold(null), () => hold(undefined), () => hold(2n), () => hold(Symbol("q")),
+  () => hold({}), () => hold([1]), () => hold(/x/), () => hold(new K()), () => hold(new S()), () => hold(new Old()), () => hold(bare), () => hold({ constructor: 5 }), () => hold({ toString: 1 }),
+  () => hold(new Error("e")), () => hold(new E("e")), () => hold(Promise.resolve(1)), () => hold(new URL("http://a/b")),
+  () => hold(new Uint8Array(1)), () => hold(Buffer.from("a")), () => hold(new DataView(new ArrayBuffer(1))), () => hold(new Uint32Array(1)), () => hold(new Float64Array(1)),
+];
+
+values.forEach((x, i) => {
+  t(i + " B map", () => hold(Buffer.from([1])).map(x()));
+  t(i + " U map", () => hold(new Uint8Array(1)).map(x()));
+  t(i + " A map", () => hold([1]).map(x()));
+  t(i + " B filter", () => hold(Buffer.from([1])).filter(x()));
+  t(i + " U reduce", () => hold(new Uint8Array(1)).reduce(x()));
+});
+t("none", () => hold(new Uint8Array(1)).map());`,
+  },
+  {
+    id: "GH900-13 a comparator that is no function, on a byte array and an array",
+    ext: "js",
+    src: `function t(n, f) { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e), e.code); } }
+
+const box = {};
+function hold(x) { box.v = x; return box.v; }
+
+class K { constructor() { this.z = 1; } }
+class S { toString() { return "s"; } }
+class E extends Error {}
+function Old() { this.q = 1; }
+const bare = Object.create(null);
+bare.a = 1;
+const values = [
+  () => hold(5), () => hold(-0), () => hold("s"), () => hold(true), () => hold(null), () => hold(undefined), () => hold(2n), () => hold(Symbol("q")),
+  () => hold({}), () => hold([1]), () => hold(/x/), () => hold(new K()), () => hold(new S()), () => hold(new Old()), () => hold(bare), () => hold({ constructor: 5 }), () => hold({ toString: 1 }),
+  () => hold(new Error("e")), () => hold(new E("e")), () => hold(Promise.resolve(1)), () => hold(new URL("http://a/b")),
+  () => hold(new Uint8Array(1)), () => hold(Buffer.from("a")), () => hold(new DataView(new ArrayBuffer(1))), () => hold(new Uint32Array(1)), () => hold(new Float64Array(1)),
+];
+
+values.forEach((x, i) => {
+  if (i === 5) return;
+  t(i + " B sort", () => hold(Buffer.from([1])).sort(x()));
+  t(i + " U toSorted", () => hold(new Uint8Array(1)).toSorted(x()));
+  t(i + " A sort", () => hold([2, 1]).sort(x()));
+  t(i + " A toSorted", () => hold([2, 1]).toSorted(x()));
+});`,
+  },
 ];
 
 interface Out {
@@ -222,6 +396,8 @@ const STOPS: [id: string, call: string, says: string][] = [
   ["GH900-24 a negative fill offset", "v.fill(1, -1)", "it may be a Buffer or a Uint8Array"],
   ["GH900-25 toLocaleString", "v.toLocaleString()", "it may be a Buffer or a Uint8Array"],
   ["GH900-26 keys", "v.keys()", "calling 'keys' on a typed array"],
+  ["GH900-27 a method a DataView does have", "box(new DataView(new ArrayBuffer(4))).hasOwnProperty(0)", "this operation on a typed array"],
+  ["GH900-28 a search for an object", "box(Buffer.from('a')).indexOf({ a: 1 })", "'Buffer.prototype.indexOf' with an object of this kind as an argument"],
 ];
 
 describe.for(["wasm", "wasm-native"] as const)("GH #900: methods of an untyped byte array (%s lane)", (backend) => {
@@ -233,7 +409,7 @@ describe.for(["wasm", "wasm-native"] as const)("GH #900: methods of an untyped b
   }, 600_000);
 
   test.for(STOPS)("%s: stops by name", async ([id, call, says]) => {
-    const src = `function f(v) { return ${call}; }\nconsole.log("before");\ntry { f(new Uint8Array([3, 1, 2])); } catch { console.log("caught"); }`;
+    const src = `function box(x) { return x; }\nfunction f(v) { return ${call}; }\nconsole.log("before");\ntry { f(new Uint8Array([3, 1, 2])); } catch { console.log("caught"); }`;
     const { run } = await build({ id, src, ext: "js" }, backend);
     const got = await run(true);
     expect(got.stdout).toBe("before\n");
