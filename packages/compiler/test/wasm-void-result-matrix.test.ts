@@ -48,6 +48,25 @@ test.each(cases)("%s: as Node, or stopped by name, on both lanes", async (name, 
   for (const lane of LANES) await check(r, outcome, lane);
 });
 
+// A const's function literal is remembered, so it can cross into dynamic code
+// as the function it is (S125); in void mode each evaluation of the literal
+// is another function, and what crosses is the one the const holds.
+test.each(LANES)("a function made twice and handed to a dynamic module is two functions there (%s)", async (lane) => {
+  const files = {
+    "dep.mjs": "let saved = null;\nexport function keep(fn) { saved = fn; return fn; }\nexport function isKept(fn) { return saved === fn; }\nexport function same(a, b) { return a === b; }\n",
+    "main.ts": `import { isKept, keep, same } from "./dep.mjs";
+const five = (): number => 5; const g: () => void = () => five(); console.log(typeof g());
+function run(first: boolean) {
+  const collect = (value: string, previous: string[] = []): string[] => [...previous, value];
+  if (first) keep(collect);
+  console.log(isKept(collect), same(collect, collect), collect("x").join());
+}
+run(true); run(false);
+`,
+  };
+  await checkRow(lanes, { id: "VR-literal-again", files }, lane);
+});
+
 describe("the void-mode gate", () => {
   const programs: ad.Ts7Program[] = [];
   afterAll(() => {

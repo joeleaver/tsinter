@@ -8298,8 +8298,8 @@ then callback adopting it (what they adopt; not the value they give, below). For
 (a primitive, and whatever else can cross into an `unknown`), so do `console.log` of it as an argument of its
 own, a template, `String()`, `Number()`, `Boolean()`, `??` and the arithmetic operators. A function literal evaluated
 twice gives two functions (`const g: () => void = () => () => 1; g() === g()` is false), where a program that
-uses no void call's value still shares one that captures nothing (GH #224, to be fixed). A `void` variable that only ever holds other
-values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
+uses no void call's value still shares one that captures nothing (GH #224, to be fixed). A `void` variable that
+only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
 *Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.
 An object with no dynamic form here (a `Map`, a generator), or whose dynamic form the program refuses (a copy
@@ -8340,8 +8340,8 @@ difference.
   returned function (`f.tag = 1`) reads as undefined, as through any `unknown`.
 - A void result kept in a field, an element, a container or a union with other arms (#806): `[g()]`, `{ r:
   g() }`, `const x: void | number = g()`, `b && g()`, and `r` of `const r: void | Promise<void> = g()`. An
-  assignment to such a place is itself the value (`w = o.r = g()` gives `w` Node's). Until those hold the value, a program that reaches a function with a parameter of type
-  `void` (which had no build before), and one that casts a void value to `undefined` where that cast value
+  assignment to such a place is itself the value (`w = o.r = g()` gives `w` Node's). Until such places hold the value, a
+  program that reaches a function with a parameter of type `void` (which had no build before), and one that casts a void value to `undefined` where that cast value
   loses a promise or a thenable, stops by name there instead.
 - A void function called through a function type that returns `unknown`, or through an `any`, in a program
   that uses no void call's value (#686): `const h: () => unknown = g; h()`.
