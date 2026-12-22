@@ -1,0 +1,243 @@
+/* GH #900: the methods of a Uint8Array or Buffer held in a dynamic value,
+ * called by name and by a literal key, from JavaScript and TypeScript. They
+ * stopped (SC1090), or refused to build.
+ *
+ * Every row equals Node (spawned at test time) on the wasm and wasm-native
+ * lanes, but the stops: a value with no Buffer mark may still be a Buffer
+ * (SEMANTICS.md S037), so a call the two classes answer differently stops
+ * by name. */
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+import { compile } from "../src/index.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
+
+const scratch = mkdtempSync(join(tmpdir(), "tsinter-gh900-"));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+interface Row {
+  id: string;
+  src: string;
+  ext: "js" | "ts";
+}
+
+const ROWS: Row[] = [
+  {
+    id: "GH900-01 every method both classes share, on each, from JavaScript",
+    ext: "js",
+    src: `function t(n, f) { try { const r = f(); console.log(n, r); } catch (e) { console.log(n, "!", String(e)); } }
+function all(l, v, w) {
+  t(l + " forEach", () => { const o = []; v().forEach(function (x, i, a) { o.push(x, i, a.length, 1); }); return o.join(); });
+  t(l + " thisArg", () => { const o = []; v().forEach(function (x) { o.push(this.k + x); }, { k: 10 }); return o.join(); });
+  t(l + " same", () => { const a = v(); let s = true; a.forEach((x, i, b) => { if (b !== a) s = false; }); return s; });
+  t(l + " live", () => { const a = v(), o = []; a.forEach((x, i, b) => { b[2] = 77; o.push(x); }); return o.join(); });
+  t(l + " throw", () => v().forEach(() => { throw new Error("boom"); }));
+  t(l + " map", () => { const r = v().map((x) => x * 100.7); return [r.join()].join("/"); });
+  t(l + " mapconv", () => v().map((x, i) => (i === 0 ? NaN : i === 1 ? "7" : -1)).join());
+  t(l + " filter", () => { const r = v().filter((x) => x > 1); return [r.join(), r.length].join("/"); });
+  t(l + " tests", () => [v().some((x) => x > 2), v().every((x) => x > 2), v().find((x) => x < 3), v().findIndex((x) => x < 3), v().findLast((x) => x < 3), v().findLastIndex((x) => x > 9), v().find(() => false)].join());
+  t(l + " reduce", () => [v().reduce((a, x, i) => \`\${a},\${x}\${i}\`), v().reduceRight((a, x) => \`\${a}\${x}\`, "s")].join());
+  t(l + " nofn", () => v().forEach());
+  t(l + " nofn3", () => v().reduce(5));
+  t(l + " emptyred", () => w().reduce((a) => a));
+  t(l + " emptyred2", () => w().reduce((a) => a, 4));
+  t(l + " at", () => [v().at(), v().at(-1), v().at(1.9), v().at(-9), v().at("1"), v().at(NaN), v().at(Infinity)].join("|"));
+  t(l + " idx", () => [v().indexOf(1), v().indexOf(1, 2), v().indexOf(1, -2), v().indexOf(9), v().lastIndexOf(1), v().lastIndexOf(2, -2), v().lastIndexOf(3, 0), v().includes(2), v().includes(2, 5), v().indexOf(3, 0.9), v().indexOf(2, -Infinity)].join());
+  t(l + " join", () => [v().join(), v().join("-"), v().join(undefined), v().join(null), v().join(1), w().join()].join("|"));
+  t(l + " subarray", () => { const a = v(), s = a.subarray(1); s[0] = 99; return [a.join(), a.subarray(-2, -1).join(), a.subarray(2, 1).length, a.subarray(NaN, "2").join()].join("/"); });
+  t(l + " set", () => { const a = v(); const r = a.set([300, "5"], 1); return [a.join(), r].join("/"); });
+  t(l + " set2", () => { const a = v(); a.set(a.subarray(0, 2), 1); return a.join(); });
+  t(l + " set3", () => v().set([1, 2, 3, 4]));
+  t(l + " set4", () => v().set([1], -1));
+  t(l + " set5", () => v().set(null));
+  t(l + " set6", () => v().set(5));
+  t(l + " fill", () => { const a = v(); return [a.fill(258) === a, a.join(), v().fill(1, 1).join(), v().fill(1, 1, 2).join(), v().fill().join()].join("/"); });
+  t(l + " copyWithin", () => { const a = v(); return [a.copyWithin(0, 1) === a, a.join(), v().copyWithin(1).join(), v().copyWithin(-1, 0, 2).join(), v().copyWithin(0, 2, 1).join()].join("/"); });
+  t(l + " reverse", () => { const a = v(); return [a.reverse() === a, a.join()].join("/"); });
+  t(l + " sort", () => { const a = v(); return [a.sort() === a, a.join(), v().sort((x, y) => y - x).join(), v().sort(() => NaN).join(), v().sort(undefined).join()].join("/"); });
+  t(l + " sortbad", () => v().sort(1));
+  t(l + " sortbad2", () => v().toSorted(null));
+  t(l + " sortthrow", () => v().sort(() => { throw new TypeError("cmp"); }));
+  t(l + " with", () => { const a = v(), r = a.with(-1, 511); return [r.join(), a.join()].join("/"); });
+  t(l + " withbad", () => v().with(3, 1));
+  t(l + " toRev", () => { const r = v().toReversed(); return [r.join()].join("/"); });
+  t(l + " toSort", () => { const a = v(), r = a.toSorted(); return [r.join(), a.join()].join("/"); });
+  t(l + " own", () => [v().hasOwnProperty("0"), v().hasOwnProperty(5), v().hasOwnProperty("length"), v().propertyIsEnumerable(1), v().isPrototypeOf({})].join());
+}
+all("U", () => new Uint8Array([3, 1, 2]), () => new Uint8Array(0));
+all("B", () => Buffer.from([3, 1, 2]), () => Buffer.alloc(0));`,
+  },
+  {
+    id: "GH900-02 the same from TypeScript",
+    ext: "ts",
+    src: `function t(n: string, f: () => any) { try { const r = f(); console.log(n, String(r)); } catch (e) { console.log(n, "!", String(e)); } }
+function all(l: string, v: () => any, w: () => any) {
+  t(l + " forEach", () => { const o: any[] = []; v().forEach(function (x: any, i: any, a: any) { o.push(x, i, a.length, 1); }); return o.join(); });
+  t(l + " same", () => { const a = v(); let s = true; a.forEach((x: any, i: any, b: any) => { if (b !== a) s = false; }); return s; });
+  t(l + " live", () => { const a = v(), o: any[] = []; a.forEach((x: any, i: any, b: any) => { b[2] = 77; o.push(x); }); return o.join(); });
+  t(l + " throw", () => v().forEach(() => { throw new Error("boom"); }));
+  t(l + " map", () => { const r = v().map((x: any) => Number(x) * 100.7); return [r.join()].join("/"); });
+  t(l + " mapconv", () => v().map((x: any, i: any) => (i === 0 ? NaN : i === 1 ? "7" : -1)).join());
+  t(l + " filter", () => { const r = v().filter((x: any) => x > 1); return [r.join(), r.length].join("/"); });
+  t(l + " tests", () => [v().some((x: any) => x > 2), v().every((x: any) => x > 2), v().find((x: any) => x < 3), v().findIndex((x: any) => x < 3), v().findLast((x: any) => x < 3), v().findLastIndex((x: any) => x > 9), v().find(() => false)].join());
+  t(l + " reduce", () => [v().reduce((a: any, x: any, i: any) => \`\${a},\${x}\${i}\`), v().reduceRight((a: any, x: any) => \`\${a}\${x}\`, "s")].join());
+  t(l + " nofn", () => v().forEach());
+  t(l + " nofn3", () => v().reduce(5));
+  t(l + " emptyred", () => w().reduce((a: any) => a));
+  t(l + " emptyred2", () => w().reduce((a: any) => a, 4));
+  t(l + " at", () => [v().at(), v().at(-1), v().at(1.9), v().at(-9), v().at("1"), v().at(NaN), v().at(Infinity)].join("|"));
+  t(l + " idx", () => [v().indexOf(1), v().indexOf(1, 2), v().indexOf(1, -2), v().indexOf(9), v().lastIndexOf(1), v().lastIndexOf(2, -2), v().lastIndexOf(3, 0), v().includes(2), v().includes(2, 5), v().indexOf(3, 0.9), v().indexOf(2, -Infinity)].join());
+  t(l + " join", () => [v().join(), v().join("-"), v().join(undefined), v().join(null), v().join(1), w().join()].join("|"));
+  t(l + " subarray", () => { const a = v(), s = a.subarray(1); s[0] = 99; return [a.join(), a.subarray(-2, -1).join(), a.subarray(2, 1).length, a.subarray(NaN, "2").join()].join("/"); });
+  t(l + " set", () => { const a = v(); const r = a.set([300, "5"], 1); return [a.join(), r].join("/"); });
+  t(l + " set2", () => { const a = v(); a.set(a.subarray(0, 2), 1); return a.join(); });
+  t(l + " set3", () => v().set([1, 2, 3, 4]));
+  t(l + " set4", () => v().set([1], -1));
+  t(l + " set5", () => v().set(null));
+  t(l + " set6", () => v().set(5));
+  t(l + " fill", () => { const a = v(); return [a.fill(258) === a, a.join(), v().fill(1, 1).join(), v().fill(1, 1, 2).join(), v().fill().join()].join("/"); });
+  t(l + " copyWithin", () => { const a = v(); return [a.copyWithin(0, 1) === a, a.join(), v().copyWithin(1).join(), v().copyWithin(-1, 0, 2).join(), v().copyWithin(0, 2, 1).join()].join("/"); });
+  t(l + " reverse", () => { const a = v(); return [a.reverse() === a, a.join()].join("/"); });
+  t(l + " sort", () => { const a = v(); return [a.sort() === a, a.join(), v().sort((x: any, y: any) => Number(y) - Number(x)).join(), v().sort(() => NaN).join(), v().sort(undefined).join()].join("/"); });
+  t(l + " sortbad", () => v().sort(1));
+  t(l + " sortbad2", () => v().toSorted(null));
+  t(l + " sortthrow", () => v().sort(() => { throw new TypeError("cmp"); }));
+  t(l + " with", () => { const a = v(), r = a.with(-1, 511); return [r.join(), a.join()].join("/"); });
+  t(l + " withbad", () => v().with(3, 1));
+  t(l + " toRev", () => { const r = v().toReversed(); return [r.join()].join("/"); });
+  t(l + " toSort", () => { const a = v(), r = a.toSorted(); return [r.join(), a.join()].join("/"); });
+  t(l + " own", () => [v().hasOwnProperty("0"), v().hasOwnProperty(5), v().hasOwnProperty("length"), v().propertyIsEnumerable(1), v().isPrototypeOf({})].join());
+}
+all("U", () => new Uint8Array([3, 1, 2]), () => new Uint8Array(0));
+all("B", () => Buffer.from([3, 1, 2]), () => Buffer.alloc(0));`,
+  },
+  {
+    id: "GH900-03 the class of each result",
+    ext: "js",
+    src: `function kinds(v) {
+  const n = (r) => r.constructor.name;
+  console.log(n(v.map((x) => x)), n(v.filter(() => true)), n(v.subarray(1)), n(v.fill(1)), n(v.sort()), n(v.reverse()), n(v.copyWithin(0, 1)), n(v.with(0, 1)), n(v.toReversed()), n(v.toSorted()));
+}
+kinds(new Uint8Array([3, 1, 2]));
+kinds(Buffer.from([3, 1, 2]));`,
+  },
+  {
+    id: "GH900-04 what Buffer redefines, and the pairs a comparator is handed",
+    ext: "js",
+    src: `function t(n, f) { try { const r = f(); console.log(n, r); } catch (e) { console.log(n, "!", String(e), e.code); } }
+function b(v) {
+  t("slice", () => { const s = v.slice(1, 3); s[0] = 98; return [v[1], s.constructor.name, s.length, v.slice(-2).length, v.slice().length].join("/"); });
+  t("search", () => [v.indexOf("c"), v.indexOf("bc"), v.indexOf("zz"), v.indexOf(""), v.lastIndexOf("a"), v.lastIndexOf("a", 2), v.lastIndexOf(97, undefined), v.lastIndexOf(97, -2), v.includes("cd"), v.includes("cd", 3), v.indexOf(97 + 256), v.indexOf(97.9), v.indexOf(97, NaN), v.indexOf(v.subarray(2, 4)), v.includes(97, 1), v.lastIndexOf(98, null === 1 ? 0 : 1)].join());
+  t("tos", () => [v["toString"](), v.toString("hex"), v.toString()].join("/"));
+  t("fill", () => [v.fill("xyz").toString(), v.fill("ab", 1, 3).toString(), v.fill(v.subarray(0, 1), 2).toString(), v.fill(65, undefined, 1).toString(), v.fill(66, 2).toString()].join("/"));
+  t("fillbad", () => v.fill(1, -1));
+  t("fillbad2", () => v.fill(1, 0, 99));
+  t("fillempty", () => v.fill("").toString("hex"));
+}
+b(Buffer.from("abcda"));
+function log(v) { const o = []; v.sort((x, y) => { o.push(x + ":" + y); return x - y; }); console.log(o.join(" "), v.join()); }
+log(new Uint8Array([5, 3, 9, 1, 5, 7, 2, 0, 8]));
+function st(v) { console.log(v.sort((x, y) => Math.floor(x / 16) - Math.floor(y / 16)).join()); }
+st(new Uint8Array(Array.from({ length: 40 }, (_, i) => (i * 73) % 256)));`,
+  },
+  {
+    id: "GH900-05 literal keys, conversions in order, and callbacks that write or throw",
+    ext: "ts",
+    src: `function t(n: string, f: () => any): void { try { console.log(n, String(f())); } catch (e) { console.log(n, "!", String(e)); } }
+let log: any[] = [];
+const mk = (k: any, r: any): any => { const o: any = {}; o.valueOf = () => { log.push(k); return r; }; return o; };
+const say = (): any => { const s = log.join(); log = []; return s; };
+function lit(a: any): void {
+  t("lit", () => \`\${a["map"]((x: any) => 9).join()}|\${a["indexOf"](1)}|\${a["reduce"]((p: any, x: any) => x)}|\${a["fill"](9).join()}\`);
+  t("set", () => { a.set([mk("v", 1), mk("x", 2)], mk("o", 1)); return say(); });
+  t("cw", () => { a.copyWithin(mk("t", 0), mk("s", 1), mk("e", 2)); return say(); });
+  t("with", () => { a.with(mk("i", 0), mk("w", 5)); return say(); });
+  t("sub", () => { a.subarray(mk("b", 0), mk("c", 1)); return say(); });
+  t("sort", () => { a.sort((x: any, y: any) => mk(x, Number(y) - Number(x))); return \`\${say()}/\${a.join()}\`; });
+  t("mapv", () => { const r = a.map((x: any, i: any) => mk(i, 300)); return \`\${say()}/\${r.join()}\`; });
+  t("throw", () => a.at({ valueOf: () => { throw new Error("vo"); } }));
+  t("throw2", () => { const o: any = {}; o.valueOf = () => { throw new Error("vm"); }; return a.map((x: any) => o); });
+  t("filt", () => { const r = a.filter((x: any, i: any, b: any) => { b.fill(1); return true; }); return r.join(); });
+  t("frac", () => \`\${a.at(-0.5)},\${a.subarray(0.9, 1.9).length},\${a.subarray(-Infinity, Infinity).length}\`);
+}
+lit(new Uint8Array([3, 1, 2]));
+lit(Buffer.from([3, 1, 2]));`,
+  },
+  {
+    id: "GH900-06 a Buffer that lost its mark, on the calls both classes answer alike",
+    ext: "js",
+    src: `const { randomBytes } = require("crypto");
+function t(n, f) { try { console.log(n, f()); } catch (e) { console.log(n, "!", String(e)); } }
+function go(v) {
+  t("each", () => { let s = 0; v.forEach((x) => { s = s + x; }); return s; });
+  t("map", () => v.map((x) => x + 1).join());
+  t("idx", () => [v.indexOf(97), v.lastIndexOf(97), v.includes(99, 1), v.indexOf(97, -1)].join());
+  t("fill", () => v.fill(66, 1, 2).join());
+  t("sort", () => v.sort().join());
+  t("sub", () => v.subarray(1).join());
+}
+const lost = randomBytes(4);
+lost.set([97, 98, 99, 97]);
+go(lost);`,
+  },
+];
+
+interface Out {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}
+
+function spawned(cmd: string, args: string[]): Out {
+  const r = spawnSync(cmd, args, { encoding: "utf8", input: "" });
+  return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? -1 };
+}
+
+async function build(row: Row, backend: "wasm" | "wasm-native"): Promise<{ entry: string; run: (stops?: boolean) => Promise<Out> }> {
+  const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
+  mkdirSync(dir, { recursive: true });
+  const entry = join(dir, `main.${row.ext}`);
+  writeFileSync(entry, row.src + "\n");
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+  if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
+  return {
+    entry,
+    run: async (stops = false) => {
+      if (backend === "wasm-native") return spawned(res.binaryPath!, []);
+      const r = await (stops ? runWasmToTrap : runWasm)(res.binaryPath!);
+      return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode };
+    },
+  };
+}
+
+/** A call on an unmarked byte array the two classes answer differently, and
+ * a name with no body yet. */
+const STOPS: [id: string, call: string, says: string][] = [
+  ["GH900-20 slice", "v.slice(1)", "it may be a Buffer or a Uint8Array"],
+  ["GH900-21 a string search", 'v.indexOf("b")', "it may be a Buffer or a Uint8Array"],
+  ["GH900-22 a value past 255", "v.includes(300)", "it may be a Buffer or a Uint8Array"],
+  ["GH900-23 a string fill", 'v.fill("b")', "it may be a Buffer or a Uint8Array"],
+  ["GH900-24 a negative fill offset", "v.fill(1, -1)", "it may be a Buffer or a Uint8Array"],
+  ["GH900-25 toLocaleString", "v.toLocaleString()", "it may be a Buffer or a Uint8Array"],
+  ["GH900-26 keys", "v.keys()", "calling 'keys' on a typed array"],
+];
+
+describe.for(["wasm", "wasm-native"] as const)("GH #900: methods of an untyped byte array (%s lane)", (backend) => {
+  test.for(ROWS.map((r) => [r.id, r] as const))("%s: as Node", async ([, row]) => {
+    const { entry, run } = await build(row, backend);
+    const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry]);
+    expect(node.exitCode, node.stderr).toBe(0);
+    expect(await run()).toEqual(node);
+  }, 600_000);
+
+  test.for(STOPS)("%s: stops by name", async ([id, call, says]) => {
+    const src = `function f(v) { return ${call}; }\nconsole.log("before");\ntry { f(new Uint8Array([3, 1, 2])); } catch { console.log("caught"); }`;
+    const { run } = await build({ id, src, ext: "js" }, backend);
+    const got = await run(true);
+    expect(got.stdout).toBe("before\n");
+    expect(got.stderr).toContain(says);
+    if (backend === "wasm-native") expect(got.exitCode).toBe(1);
+  }, 600_000);
+});

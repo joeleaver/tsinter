@@ -8,7 +8,6 @@
  * the rest skip a hole (HasProperty false), map leaving the hole in its
  * output, reduce seeding from the first PRESENT element. */
 import { DK, DYN_KIND } from "./dynb/layout.js";
-import { arrGetLive, emitArrPresent } from "./dyn-array.js";
 import type { ArrInvokeFrame } from "./dyn-arr-invoke.js";
 import { I32 } from "./module.js";
 
@@ -23,7 +22,7 @@ import { I32 } from "./module.js";
  * whole of its activation.
  */
 export function emitCallbackWalk(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, A, N, I, OUT, E, R, CB, J, B, A2, forLoop, elemHas, liveLen } = f;
+  const { b, c, method, dynT, N, I, OUT, E, R, CB, J, B, A2, forLoop, elemHas, elemLive, liveLen, collect } = f;
   // find/findIndex visit every index below the captured length, a hole or
   // an index the array has shrunk past as `undefined` (Get, G); the rest
   // skip both (HasProperty false, H).
@@ -38,11 +37,13 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
   b.arrOwn(c, (x) => x.localGet(1), (x) => x.i32Const(0), "arg");
   c.localSet(CB);
   const collects = method === "map" || method === "filter" || method === "flatMap";
-  if (collects) {
+  if (collects && !(method === "map" && collect !== undefined)) {
     b.pushNewArr(c);
     c.localSet(OUT);
   }
-  if (method === "map") {
+  if (method === "map" && collect !== undefined) {
+    collect.mapBegin();
+  } else if (method === "map") {
     // map binds `len` for its RESULT too (ArraySpeciesCreate(O, len)
     // before the first step), so the output starts as `len` holes and
     // the loop WRITES rather than appends: a hole of the source stays a
@@ -73,6 +74,10 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
    * answer, once the shrink guard and the throw check are
    * behind it. */
   const consume = (): void => {
+    if (method === "map" && collect !== undefined) {
+      collect.mapStore();
+      return;
+    }
     if (method === "map") {
       // Into the slot this step OWNS — the output was
       // pre-sized above, so a skipped step leaves a gap
@@ -174,9 +179,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
     () => c.localGet(N),
     () => {
       if (visitsAll) {
-        c.localGet(A);
-        c.localGet(I);
-        c.call(arrGetLive(b));
+        elemLive(I);
         c.localSet(E);
         step();
         return;
@@ -197,7 +200,9 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
       c.end();
     },
   );
-  if (collects) b.boxArr(c, (x) => x.localGet(OUT));
+  if (collect !== undefined && method === "map") collect.mapEnd();
+  else if (collect !== undefined && method === "filter") collect.filterEnd();
+  else if (collects) b.boxArr(c, (x) => x.localGet(OUT));
   else if (method === "some") b.boxBool(c, (x) => x.i32Const(0));
   else if (method === "every") b.boxBool(c, (x) => x.i32Const(1));
   else if (method === "findIndex") b.boxNum(c, (x) => x.f64Const(-1));
@@ -206,7 +211,7 @@ export function emitCallbackWalk(f: ArrInvokeFrame): void {
 
 /** invoke's ARR arm for `reduce`, `reduceRight`. */
 export function emitReduce(f: ArrInvokeFrame): void {
-  const { b, c, method, dynT, A, N, I, ARGC, R, CB, A2, argAt, elemGet, elemHas, liveLen } = f;
+  const { b, c, method, dynT, N, I, ARGC, R, CB, A2, argAt, elemGet, elemHas, elemPresent, liveLen } = f;
   const k = b.arrKit();
   const right = method === "reduceRight";
   c.localGet(1);
@@ -285,7 +290,7 @@ export function emitReduce(f: ArrInvokeFrame): void {
   liveLen();
   c.i32LtU();
   c.ifResult(I32);
-  emitArrPresent(b, c, (x) => x.localGet(A), (x) => x.localGet(I));
+  elemPresent(I);
   c.else_();
   c.i32Const(0);
   c.end();
