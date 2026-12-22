@@ -294,8 +294,9 @@ import { genIterableOpenCall } from "../lower-iterables.js";
         // `[...x]` of an ISLAND value into a typed literal (unit H,
         // S115 (d)): the engine drains x into a fresh island array, which
         // leaves as a fresh, element-checked copy — when the elements are
-        // not typed composites (those would be shared).
-        if (src.type.kind === "jsval" && L.dynamic && !L.copiesOnCrossing(type.elem)) {
+        // not typed composites (those would be shared) and can leave at all
+        // (class instances cannot: refused by name below).
+        if (src.type.kind === "jsval" && L.dynamic && !L.copiesOnCrossing(type.elem) && L.boundaryExitSafe(type)) {
           const sloc = locOf(el);
           const acc = L.declareHiddenLocal("%arrcopy", JSVAL);
           const accRef = (): IrExpr => ({ kind: "varRef", localId: acc.id, type: JSVAL, loc: sloc });

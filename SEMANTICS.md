@@ -10466,8 +10466,7 @@ body gets what that call would get anywhere (a dynamic call the copy, an
 ambient call its own result by reference). A builtin's own array result is
 no view and ends at the fence, as does a result of a call whose callee only
 the dynamic dispatch reads (a receiver that is not a plain object or a
-function; a member named `constructor`, `__proto__` or by an index; a
-`toUpperCase`, `toLowerCase`, `split` or non-promise `then` member).
+function; a member named `constructor`, `__proto__` or by an index).
 Before, a fresh result reached the exit as that copy and ended the program
 at this note's fence. The result's view is of the function's own result
 type, so a result of another type still ends there: a `number[]` result
