@@ -239,11 +239,13 @@ export const exprClassesPart = {
         const recvRef = this.classes.ref(info);
         const r = this.acquireScratch(recvRef);
         this.walkExpr(recv);
-        this.emitUndefRecvFence(recv, e.method, code);
+        const late = this.setterChecksLate(recv, e.method, e.args[1]);
+        if (!late) this.emitUndefRecvFence(recv, e.method, code);
         code.localSet(r);
         code.refNull(pair.clos); // the uniform ABI's dead closure argument
         code.localGet(r);
-        for (const a of e.args.slice(1)) this.walkExpr(a);
+        if (late) this.walkSetterValue(recv, e.method, e.args[1]!, code);
+        else for (const a of e.args.slice(1)) this.walkExpr(a);
         code.localGet(r);
         code.structGet(info.struct, CLASS_VT);
         code.refCast(vtt);

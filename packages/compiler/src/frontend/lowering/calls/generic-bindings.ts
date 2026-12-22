@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrType } from "../../../ir/nodes.js";
 import type { GenericFnInfo } from "./generic-instances.js";
+import { instanceTypeOf } from "../../types/generic-forms.js";
 
 /** The type parameters of `info` declared with a `keyof` CONSTRAINT
    * (`K extends keyof T`) — the parameters whose bound literal is semantic
@@ -21,6 +22,14 @@ import type { GenericFnInfo } from "./generic-instances.js";
     });
     info.keyofTps = out;
     return out;
+  }
+
+/** The checker type a callee's type parameter is bound to by a call whose
+   * type argument is `t`: a generic body forwarding its own parameter (or a
+   * `T | undefined` whose T is unknown) resolves it here, under its own
+   * bindings, which are gone once the callee's body lowers. */
+  function boundTsType(L: Lowerer, t: ts.Type): ts.Type {
+    return instanceTypeOf(t, L.typeCtx);
   }
 
 /** Type-parameter symbol → concrete IR type for one instantiation.
@@ -43,7 +52,7 @@ import type { GenericFnInfo } from "./generic-instances.js";
       const mapped = L.mapTypeOf(taT);
       if (mapped && mapped.kind !== "void") {
         bindings.set(tp, mapped);
-        tsBindings?.set(tp, taT);
+        tsBindings?.set(tp, boundTsType(L, taT));
       }
     });
     unifySignatureBindings(L, info, rsig, bindings, tsBindings);
@@ -106,7 +115,7 @@ import type { GenericFnInfo } from "./generic-instances.js";
           // the enclosing instantiation's ts bindings first — the literal
           // carries through the chain.
           if (tsBindings && !tsBindings.has(sym)) {
-            tsBindings.set(sym, L.typeParamTsResolver(inst) ?? inst);
+            tsBindings.set(sym, boundTsType(L, inst));
           }
           if (!bindings.has(sym)) {
             const mapped = L.mapTypeOf(inst);

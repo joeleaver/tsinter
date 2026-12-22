@@ -373,9 +373,12 @@ export function classUnionReceiver(L: Lowerer, access: ts.PropertyAccessExpressi
 
 /** `node`, a member access's receiver the checker types as `receiver`, at
  * that class: a class union's arms widened or narrowed, a descendant's
- * instance widened; as lowered otherwise. */
+ * instance widened; as lowered otherwise. A member of a record that is a
+ * dynamic value as a whole (it has an `any` field) reads as a dynamic value
+ * whatever its declared class: it leaves into that class first (GH #736). */
 export function lowerClassReceiver(L: Lowerer, node: ts.Expression, receiver: IrType & { kind: "object" }): IrExpr {
   const value = L.lowerExpr(node);
+  if (L.sharedDynamic && (value.type.kind === "jsval" || value.type.kind === "dyn")) return L.coerceInto(node, value, receiver);
   const at = classUnionAt(L, node, value, receiver.className);
   if (at !== null) return at;
   // One class of a union already (a generic bounded by it, instantiated):
