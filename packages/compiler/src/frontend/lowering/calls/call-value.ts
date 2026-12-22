@@ -74,7 +74,7 @@ export function lowerCallThroughValue(L: Lowerer, expr: ts.CallExpression, loc: 
     const calleeName = calleeNameOf(L, expr.expression);
     const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
     // GH #133: an element callee binds `this` to its receiver.
-    const recvThis = elementCallBindsThis(expr, callee);
+    const recvThis = elementCallBindsThis(expr, callee, L.chainHandled);
     return { kind: "dynCall", callee, calleeName, args, ...(recvThis ? { recvThis: true as const } : {}), type: DYN, loc };
   }
   if (callee.type.kind !== "func") {

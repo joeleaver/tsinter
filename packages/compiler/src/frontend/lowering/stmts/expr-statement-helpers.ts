@@ -5,7 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { orderNoteDelete } from "../record-order/writes.js";
 import { orderedShape } from "../record-order/shape.js";
-import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, SrcLoc, VOID, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrJsOp, IrStmt, IrType, JSVAL, STRING, SrcLoc, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
 import { lowerObjModelDelete } from "../objmodel/operators.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { bigArith, bigLitOf } from "../lower-bigint.js";
@@ -20,8 +20,8 @@ import { ensureConcatString } from "../exprs/to-string.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/undef-values.js";
 
-/** Statement-position `delete`: process.env keys → process.envUnset
-   * (unsetenv), pure `Record<string, T>` keys → recordKeyDelete (the
+/** Statement-position `delete` (a process.env key is claimed earlier, by
+   * builtins/process-env-write.ts): pure `Record<string, T>` keys → recordKeyDelete (the
    * overflow Map delete), declared OPTIONAL fields → the undefined-arm
    * write (absence IS the undefined arm; divergence 60). Everything else
    * fences with the honest reason — a required field is a struct slot no
@@ -53,13 +53,6 @@ import { mayHoldSlotUndef, undefPlusGuard, undefinedAsText } from "../exprs/unde
       }
       return key;
     };
-    if (L.isProcessEnv(target.expression)) {
-      return {
-        kind: "exprStmt",
-        expr: { kind: "libCall", fn: "process.envUnset", args: [lowerKey()], type: VOID, loc },
-        loc,
-      };
-    }
     const obj0 = L.lowerExpr(target.expression);
     if (obj0.type.kind === "record") {
       const shape = L.shapes.get(obj0.type.shapeId);

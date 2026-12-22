@@ -58,28 +58,6 @@ export interface ElementWriteSite {
 
   function lowerElementWriteRaw(L: Lowerer, expr: ElementWriteSite): IrStmt {
     const target = expr.left;
-    // `process.env[key] = v` — the computed twin of the dotted env write:
-    // setenv(3), string keys and string values only.
-    if (L.isProcessEnv(target.expression) && !target.questionDotToken) {
-      const loc = locOf(expr.at);
-      const key = L.lowerExpr(target.argumentExpression);
-      if (key.type.kind !== "string") {
-        L.unsupported("SC1090", target.argumentExpression, "indexing process.env with non-string keys");
-      }
-      const value = L.lowerExpr(expr.right);
-      if (value.type.kind !== "string") {
-        L.unsupported(
-          "SC1090",
-          expr.right,
-          `assigning '${L.fmt(value.type)}' values to process.env (env values are strings — convert first: \`\${v}\`)`,
-        );
-      }
-      return {
-        kind: "exprStmt",
-        expr: { kind: "libCall", fn: "process.envSet", args: [key, value], type: VOID, loc },
-        loc,
-      };
-    }
     // Symbol-keyed property WRITES (`this[kLimit] = v`): the read path's
     // twin — a statically-resolvable unique-symbol key declared on the
     // receiver's class writes the hidden field slot; everything else keeps
