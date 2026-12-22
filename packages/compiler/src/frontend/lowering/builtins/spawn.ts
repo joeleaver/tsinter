@@ -144,7 +144,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
           // The runtime maps the value by its length and first letter, as
           // the type allows: any other value stops by name first (Node
           // throws ERR_INVALID_ARG_VALUE for it).
-          stdioStr = g.guard(node, ["pipe", "ignore", "inherit"], "a spawnSync stdio", true) ?? L.lowerExprExpecting(node, STRING);
+          stdioStr = g.guardUnion(node, ["pipe", "ignore", "inherit"], "a spawnSync stdio") ?? L.lowerExprExpecting(node, STRING);
           return;
         }
         L.noLowering(
@@ -172,7 +172,7 @@ import { literalArgOf } from "../exprs/literal-arg.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
-            g.guardUtf8(m.value, t.value, "a spawnSync encoding");
+            g.utf8(m.value, "a spawnSync encoding", false);
             break;
           }
           case "timeout":

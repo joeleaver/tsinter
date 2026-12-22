@@ -11,6 +11,7 @@ import {
   SrcLoc,
 } from "../../../ir/nodes.js";
 import { FS_PATH_TEXT, FS_FD_MEMBERS, lowerArgLoose, checkedStrParam } from "./args.js";
+import { CallGuards, utf8Proven } from "./option-guards.js";
 
 // The Buffer forms of fs: readFileSync(path)/readFile(path) with NO
 // encoding read raw bytes (Node returns a Buffer there), and
@@ -44,7 +45,8 @@ export function lowerFspReadFileBytes(L: Lowerer, expr: ts.CallExpression, loc: 
 // readFileSync(0, "utf8")). Routed by the ARGUMENT's static type,
 // like fileURLToPath; the encoding keeps the utf8-literal fence.
 export function lowerFsReadFdSync(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr {
-  const fd = L.lowerExprExpecting(expr.arguments[0]!, F64);
+  const g = new CallGuards(L, expr.arguments.length === 2 && !utf8Proven(L, expr.arguments[1]!, false));
+  const fd = g.hold(L.lowerExprExpecting(expr.arguments[0]!, F64));
   if (expr.arguments.length === 1) {
     return { kind: "libCall", fn: "fs.readFdSyncBytes", args: [fd], type: BYTES_U8, loc };
   }
@@ -59,8 +61,11 @@ export function lowerFsReadFdSync(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       'only utf8 reads are supported: readFileSync(fd, "utf8")',
     );
   }
-  const enc = L.lowerExprExpecting(expr.arguments[1]!, STRING);
-  return { kind: "libCall", fn: "fs.readFdSync", args: [fd, enc], type: STRING, loc };
+  // The encoding is a UTF-8 name here (the runtime decodes UTF-8 only):
+  // where the text does not prove it, the held value is checked.
+  const enc = g.utf8(expr.arguments[1]!, "a readFileSync encoding", false) ??
+    L.lowerExprExpecting(expr.arguments[1]!, STRING);
+  return g.wrap({ kind: "libCall", fn: "fs.readFdSync", args: [fd, enc], type: STRING, loc });
 }
 
 // readFileSync(path[, enc]) over an untyped (checker-any) path or a

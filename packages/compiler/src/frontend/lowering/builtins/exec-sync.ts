@@ -232,7 +232,7 @@ import { OptionGuards, isUtf8Spelling, literalMembersProven } from "./child-opti
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
-            g.guardUtf8(m.value, t.value, `${fam} encoding`);
+            g.utf8(m.value, `${fam} encoding`, false);
             hasEncoding = true;
             break;
           }

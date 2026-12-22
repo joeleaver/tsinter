@@ -13,18 +13,15 @@
  * member never sends one there. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { argGuard, foldedArgGuard, literalArgOf, type ArgGuard } from "../exprs/literal-arg.js";
+import { argGuard, literalArgOf } from "../exprs/literal-arg.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import { droppableStatic } from "../exprs/operands.js";
 import { STRING, arrayOf, type IrExpr, type IrStmt } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
+import { CallGuards, utf8Spellings } from "./option-guards.js";
 
-/** The names Node reads as utf8 for a child_process encoding, once
- * lowercased (Buffer's normalizeEncoding). */
-const UTF8_NAMES: readonly string[] = ["utf8", "utf-8"];
-
-/** Does Node read the encoding name `s` as utf8? */
-export const isUtf8Spelling = (s: string): boolean => UTF8_NAMES.includes(s.toLowerCase());
+/** Does Node read the child_process encoding name `s` as utf8? */
+export const isUtf8Spelling = (s: string): boolean => utf8Spellings(false).includes(s);
 
 /** Does the program text prove every member of the options literal `obj`
  * named in `keys` whose type names one literal (each element of an array
@@ -52,30 +49,11 @@ function freshRecord(node: ts.Expression): boolean {
   return ts.isObjectLiteralExpression(node);
 }
 
-/** The guards of one literal-path call. Inactive (the text proves every
- * guarded member) it changes nothing: hold and env answer the operand,
- * guard answers null, wrap answers the call. Active, hold evaluates each
- * operand into a hidden local where it sits (the command, the arguments,
- * then each member in property order) unless nothing can change it before
- * the call (readableLater), guard evaluates an unproven member the same way
- * and queues its check, and wrap runs the evaluations, then the checks,
- * then the call, as Node validates the options inside it. */
-export class OptionGuards {
-  private readonly stmts: IrStmt[] = [];
-  private readonly checks: IrStmt[] = [];
+/** The guards of one literal-path call: CallGuards, and what only the
+ * child_process options need. Inactive (the text proves every guarded
+ * member), these change nothing either. */
+export class OptionGuards extends CallGuards {
   private readonly lates: IrStmt[] = [];
-
-  constructor(private readonly L: Lowerer, readonly active: boolean) {}
-
-  private bind(e: IrExpr, into: IrStmt[]): IrExpr {
-    const t = this.L.declareHiddenLocal("%cpopt", e.type);
-    into.push({ kind: "varDecl", localId: t.id, init: e, loc: e.loc });
-    return { kind: "varRef", localId: t.id, type: e.type, loc: e.loc };
-  }
-
-  hold(e: IrExpr): IrExpr {
-    return !this.active || readableLater(this.L, e) ? e : this.bind(e, this.stmts);
-  }
 
   /** An operand the call does not take (`maxBuffer`, `windowsHide`): its
    * evaluation, where it sits. */
@@ -86,7 +64,10 @@ export class OptionGuards {
   /** `e`, made of held operands, evaluated once after the checks, for a
    * call that reads it more than once. */
   late(e: IrExpr): IrExpr {
-    return this.active ? this.bind(e, this.lates) : e;
+    if (!this.active) return e;
+    const t = this.L.declareHiddenLocal("%cpopt", e.type);
+    this.lates.push({ kind: "varDecl", localId: t.id, init: e, loc: e.loc });
+    return { kind: "varRef", localId: t.id, type: e.type, loc: e.loc };
   }
 
   /** The `env` member's [k, v, ...] pairs. Node evaluates the record at its
@@ -122,29 +103,14 @@ export class OptionGuards {
     return { ...pairs, args: [{ kind: "varRef", localId: t.id, type: record.type, loc }] };
   }
 
-  /** The member `node`, which the site lowers as `accepted[0]` (and the
-   * rest of `accepted` the same): guarded unless proven. A guarded member
-   * whose value the call also takes (spawnSync's union-typed stdio) reads
-   * the answer, its one evaluation. */
-  guard(node: ts.Expression, accepted: Parameters<typeof argGuard>[2], what: string, set = false): IrExpr | null {
-    return this.queue(this.active ? argGuard(this.L, node, accepted, what, set) : null);
+  /** The member `node`, typed as a union of exactly the strings `accepted`,
+   * whose value the call takes: guarded unless proven, and the stop names
+   * them all. */
+  guardUnion(node: ts.Expression, accepted: readonly [string, ...string[]], what: string): IrExpr | null {
+    return this.active ? this.take(argGuard(this.L, node, accepted, what, true)) : null;
   }
 
-  /** The encoding member `node`, typed `typed` (a utf8 spelling): guarded
-   * unless proven, and any spelling Node reads as utf8 passes. */
-  guardUtf8(node: ts.Expression, typed: string, what: string): void {
-    this.queue(this.active ? foldedArgGuard(this.L, node, typed, UTF8_NAMES, what) : null);
-  }
-
-  private queue(g: ArgGuard | null): IrExpr | null {
-    if (g === null) return null;
-    this.stmts.push(...g.bind);
-    this.checks.push(...g.check);
-    return g.value;
-  }
-
-  wrap(call: IrExpr): IrExpr {
-    const stmts = [...this.stmts, ...this.checks, ...this.lates];
-    return stmts.length === 0 ? call : { kind: "seqExpr", stmts, result: call, type: call.type, loc: call.loc };
+  override wrap(call: IrExpr): IrExpr {
+    return super.wrap(this.lates.length === 0 ? call : { kind: "seqExpr", stmts: this.lates, result: call, type: call.type, loc: call.loc });
   }
 }

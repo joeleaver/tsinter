@@ -166,7 +166,7 @@ import { OptionGuards, isUtf8Spelling, literalMembersProven } from "./child-opti
                 'outputs are captured as utf8 — pass { encoding: "utf8" } (Node\'s own default here)',
               );
             }
-            g.guardUtf8(m.value, t.value, "a promisified execFile encoding");
+            g.utf8(m.value, "a promisified execFile encoding", false);
             break;
           }
           case "cwd":
