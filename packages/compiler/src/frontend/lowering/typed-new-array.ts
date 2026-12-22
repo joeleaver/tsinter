@@ -40,7 +40,7 @@ export function lowerTypedNewArray(L: Lowerer, expr: ts.NewExpression, loc: SrcL
   if (args.length === 1) {
     const argT = L.mapTypeOf(L.typeOf(args[0]!));
     if (argT?.kind === "f64") return lengthForm(L, expr, L.lowerExpr(args[0]!), loc);
-    if (argT && mayHoldNumber(L, argT)) return decidedAtRunTime(L, expr, args[0]!, L.lowerExpr(args[0]!), loc);
+    if (argT && mayHoldNumber(L, argT)) return decidedAtRunTime(L, expr, args[0]!, loc);
   }
   const t = typedTarget(L, expr);
   if (t === null) L.badType(expr, L.typeOf(expr));
@@ -48,7 +48,7 @@ export function lowerTypedNewArray(L: Lowerer, expr: ts.NewExpression, loc: SrcL
     // A `() => void` call's value: its type says undefined, and it may be
     // a number (S083).
     const v = L.lowerExpr(args[0]!);
-    if (v.type.kind === "voidResult") return decidedAtRunTime(L, expr, args[0]!, v, loc);
+    if (v.type.kind === "voidResult") return decidedAtRunTime(L, expr, args[0]!, loc, v);
     return { kind: "arrayLit", elems: [L.coerceInto(args[0]!, v, t.elem)], type: t, loc };
   }
   const elems = args.map((a) => L.lowerExprExpecting(a, t.elem));
@@ -73,12 +73,13 @@ function lengthForm(L: Lowerer, expr: ts.NewExpression, n: IrExpr, loc: SrcLoc):
   return holes ?? L.noLowering("new Array(count)", expr, COUNT_HINT);
 }
 
-/** `new Array(x)` with an `x`, lowered to `v`, that may or may not be a
- * number: x is evaluated once, then its run-time kind picks the length or the one
- * element. */
-function decidedAtRunTime(L: Lowerer, expr: ts.NewExpression, arg: ts.Expression, v: IrExpr, loc: SrcLoc): IrExpr {
+/** `new Array(x)` with an `x` that may or may not be a number: x (`lowered`,
+ * where the caller has it) is evaluated once, then its run-time kind picks
+ * the length or the one element. */
+function decidedAtRunTime(L: Lowerer, expr: ts.NewExpression, arg: ts.Expression, loc: SrcLoc, lowered?: IrExpr): IrExpr {
   const t = typedTarget(L, expr);
   if (t === null) L.badType(expr, L.typeOf(expr));
+  let v = lowered ?? L.lowerExpr(arg);
   if (v.type.kind === "f64") return lengthForm(L, expr, v, loc);
   if (v.type.kind === "jsval" || v.type.kind === "caught") v = L.coerceToExpected(v, DYN);
   const x = L.declareHiddenLocal("%newArrArg", v.type);
