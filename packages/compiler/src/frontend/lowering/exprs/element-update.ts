@@ -141,9 +141,12 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
     // 2. The read.
     const old = local("%upd.old", L.lowerExpr(target));
     // 3 and 4: the new value and the write.
-    const write = (valueNode: ts.Expression, value: IrExpr): IrStmt => {
+    const write = (valueNode: ts.Expression, value: IrExpr, sure: boolean): IrStmt => {
       bind(valueNode, value);
-      return lowerElementWriteAt(L, { left: target, right: valueNode, at: node });
+      const stmt = lowerElementWriteAt(L, { left: target, right: valueNode, at: node });
+      // A byte array's store can't see what the hidden local holds (GH #934).
+      if (sure && stmt.kind === "bytesSet") stmt.sure = true;
+      return stmt;
     };
     if (ts.isBinaryExpression(node)) {
       const op = node.operatorToken.kind;
@@ -157,7 +160,7 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
         const rhs = L.lowerExprExpecting(node.right, narrowed ?? old.type);
         const r = L.declareHiddenLocal("%upd.rhs", rhs.type);
         const rRef: IrExpr = { kind: "varRef", localId: r.id, type: rhs.type, loc };
-        const branch: IrStmt[] = [{ kind: "varDecl", localId: r.id, init: rhs, loc }, write(node.right, rRef)];
+        const branch: IrStmt[] = [{ kind: "varDecl", localId: r.id, init: rhs, loc }, write(node.right, rRef, rhs.kind === "numLit")];
         if (!wantValue) {
           stmts.push({ kind: "if", cond: test, then: branch, else_: null, loc });
           return { stmts, value: null };
@@ -183,7 +186,7 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
       const twin = BINARY_TWIN[op]!;
       const rhs = L.lowerExpr(node.right);
       const next = local("%upd.new", lowerBinaryValues(L, node, twin, loc, old, rhs));
-      stmts.push(write(node, next));
+      stmts.push(write(node, next, !readsElement(rhs)));
       return { stmts, value: next };
     }
     // ++ / --
@@ -208,11 +211,18 @@ function lowerElementUpdate(L: Lowerer, node: ElementUpdateNode, wantValue: bool
     } else {
       L.unsupported("SC1043", node);
     }
-    stmts.push(write(node, next));
+    stmts.push(write(node, next, true));
     return { stmts, value: prefix ? next : oldNum };
   } finally {
     for (const n of bound) boundTargetParts.delete(n);
   }
+}
+
+/** Is an element of a number[], which may be empty, an operand of `e`? */
+function readsElement(e: IrExpr): boolean {
+  if (e.kind === "bin") return readsElement(e.left) || readsElement(e.right);
+  if (e.kind === "unary") return readsElement(e.operand);
+  return e.kind === "arrayGet";
 }
 
 /** Receiver and key representations a hidden local can hold as the part's
