@@ -5,6 +5,7 @@
 import { fnHas } from "../../dynb/conv-fn-members.js";
 import { BUILTIN_PROTO_NAMES, TYPED_IN_NAMES } from "../../dynb/names.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, BUILTIN_OBJ_PROTO } from "../../dynb/layout.js";
+import { BUFFER_ONLY_METHODS, bufferCall } from "../../dyn-bytes-invoke.js";
 import { emitDynArrLit } from "../../dyn-arr-lit.js";
 import { DIRECT_MAX } from "../../ic-call.js";
 import { icCacheableKey } from "../../ic-read.js";
@@ -514,6 +515,18 @@ export const exprDynOpsPart = {
           if (recvT >= 0) c.localGet(recvT);
           else c.globalGet(this.dyn.undefinedGlobal());
         };
+        // A method only a Buffer has reads as undefined on one (GH #900).
+        const read = e.callee;
+        const bufferMethod = recvT >= 0 && this.bytesValuesLive && read.kind === "dynKeyGet" && read.key.kind === "strLit" && BUFFER_ONLY_METHODS.has(read.key.value)
+          ? read.key.value : null;
+        const callFn = (): void => {
+          if (bufferMethod === null) {
+            code.call(this.dyn.callFn());
+            return;
+          }
+          code.localGet(recvT);
+          code.call(bufferCall(this.dyn, this.dyn.deps.bytesMethods!, bufferMethod));
+        };
         if (spreadWhat.size === 0 && e.args.length <= DIRECT_MAX) {
           // U8e: the callee's direct entry (ic-call.ts emitDirect), after
           // every argument is evaluated, as callFn is called after them;
@@ -543,7 +556,7 @@ export const exprDynOpsPart = {
           code.localGet(d);
           code.localGet(a);
           this.pushStrLitInto(code, e.calleeName);
-          code.call(this.dyn.callFn());
+          callFn();
           if (bracket) code.call(this.dyn.thisPop());
           code.end(); // $done
           for (let i = locals.length - 1; i >= 0; i--) this.releaseScratch(dynRef, locals[i]!);
@@ -598,7 +611,7 @@ export const exprDynOpsPart = {
         code.localGet(d);
         code.localGet(a);
         this.pushStrLitInto(code, e.calleeName);
-        code.call(this.dyn.callFn());
+        callFn();
         if (bracket) code.call(this.dyn.thisPop());
         if (recvT >= 0) this.releaseScratch(dynRef, recvT);
         this.releaseScratch(arrRef, a);

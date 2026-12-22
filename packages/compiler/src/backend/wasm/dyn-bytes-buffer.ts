@@ -1,12 +1,15 @@
 /* The methods Buffer redefines, on a dynamic byte array
  * (dyn-bytes-invoke.ts dispatches): indexOf, lastIndexOf, includes and fill
- * of a marked Buffer, and toString / toLocaleString. A form with no body
- * here (an encoding, an offset that is no number) stops by name. */
+ * of a marked Buffer. A form with no body here (an encoding, an offset that
+ * is no number) stops by name. The argument checks here serve Buffer's own
+ * methods too (dyn-bytes-buffer-io.ts, dyn-bytes-buffer-str.ts). */
+import { argTypeText } from "./dyn-arg-type.js";
 import type { BytesFrame } from "./dyn-bytes-invoke.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_REF } from "./dynb/layout.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { emitFlatCast } from "./stringsb/flat.js";
 
-function stop(f: BytesFrame, what: string): void {
+/** Stops by name: `what` this call was given has no body yet. */
+export function stop(f: BytesFrame, what: string): void {
   const { b, c, dynT, method } = f;
   b.deps.fence(c, (x) => b.deps.lit(x, `'Buffer.prototype.${method}' with ${what}, on a Buffer held in a dynamic value, is not supported yet`));
   c.refNull(dynT);
@@ -14,14 +17,14 @@ function stop(f: BytesFrame, what: string): void {
 }
 
 /** Pushes argument `i`, a string, as its text. */
-function argStr(f: BytesFrame, i: number): void {
+export function argStr(f: BytesFrame, i: number): void {
   f.argAt(i);
   f.c.structGet(f.dynT, DYN_REF);
   emitFlatCast(f.c, f.b.deps.strType());
 }
 
 /** Pushes i32: argument `i` is of one of `kinds`. */
-function argIsAny(f: BytesFrame, i: number, kinds: readonly number[]): void {
+export function argIsAny(f: BytesFrame, i: number, kinds: readonly number[]): void {
   kinds.forEach((k, at) => {
     f.argIs(i, k);
     if (at > 0) f.c.i32Or();
@@ -37,29 +40,47 @@ function stopIfEncoding(f: BytesFrame, i: number): void {
   f.c.end();
 }
 
-/** The kinds errors.js's "Received ..." is known for (specificType). An
- * object's is its constructor's name, which can run a getter. */
-const DESCRIBED = [
-  DK.UNDEF, DK.NULL, DK.BOOL, DK.NUM, DK.STR, DK.BYTES, DK.ARR, DK.FUNC, DK.SYMBOL, DK.BIGINT, DK.PROMISE,
-];
-
-/** Throws Node's ERR_INVALID_ARG_TYPE for argument `i` and returns; stops
- * for a value it can't describe. */
-function throwArgType(f: BytesFrame, i: number, must: string): void {
+/** Throws Node's ERR_INVALID_ARG_TYPE for argument `i` and returns. */
+export function throwArgType(f: BytesFrame, i: number, must: string): void {
   const { b, c, dynT, MSG, concat } = f;
-  argIsAny(f, i, DESCRIBED);
-  c.i32Eqz();
-  c.ifVoid();
-  stop(f, "an object of this kind as an argument");
-  c.end();
   b.deps.lit(c, `The ${must}. Received `);
   f.argAt(i);
-  c.call(b.specificType());
+  c.call(argTypeText(b));
   c.call(concat);
   c.localSet(MSG);
   f.d.bytes.deps.throwError(c, "%TypeError", "TypeError", (x) => x.localGet(MSG), "ERR_INVALID_ARG_TYPE");
   c.refNull(dynT);
   c.return_();
+}
+
+/** lib/buffer.js validateOffset: `into` = argument `i`, which must be a
+ * number, an integer, and in 0..`pushMax`; throws and returns otherwise. */
+export function checkedOffset(f: BytesFrame, i: number, name: string, into: number, pushMax: () => void): void {
+  const { b, c, d, dynT } = f;
+  numberArg(f, i, name, into);
+  b.deps.lit(c, name);
+  c.localGet(into);
+  pushMax();
+  c.call(d.bytes.validateOffHelper());
+  c.i32Eqz();
+  c.ifVoid();
+  c.refNull(dynT);
+  c.return_();
+  c.end();
+}
+
+/** internal/validators.js validateNumber: `into` = argument `i`, which must
+ * be a number; throws and returns otherwise. */
+export function numberArg(f: BytesFrame, i: number, name: string, into: number): void {
+  const { c, dynT } = f;
+  f.argIs(i, DK.NUM);
+  c.i32Eqz();
+  c.ifVoid();
+  throwArgType(f, i, `"${name}" argument must be of type number`);
+  c.end();
+  f.argAt(i);
+  c.structGet(dynT, DYN_NUM);
+  c.localSet(into);
 }
 
 /** lib/buffer.js bidirectionalIndexOf: the byteOffset converts first, a
@@ -149,23 +170,6 @@ export function emitBufferFill(f: BytesFrame): void {
   c.end();
   c.end();
 
-  const checked = (i: number, name: string, into: number, pushMax: () => void): void => {
-    f.argIs(i, DK.NUM);
-    c.i32Eqz();
-    c.ifVoid();
-    throwArgType(f, i, `"${name}" argument must be of type number`);
-    c.end();
-    f.numArg(i, into);
-    b.deps.lit(c, name);
-    c.localGet(into);
-    pushMax();
-    c.call(d.bytes.validateOffHelper());
-    c.i32Eqz();
-    c.ifVoid();
-    c.refNull(dynT);
-    c.return_();
-    c.end();
-  };
   const pushLen = (): void => {
     c.localGet(N);
     c.f64ConvertI32U();
@@ -177,11 +181,11 @@ export function emitBufferFill(f: BytesFrame): void {
   f.argIs(1, DK.UNDEF);
   c.i32Eqz();
   c.ifVoid();
-  checked(1, "offset", F0, () => c.f64Const(Number.MAX_SAFE_INTEGER));
+  checkedOffset(f, 1, "offset", F0, () => c.f64Const(Number.MAX_SAFE_INTEGER));
   f.argIs(2, DK.UNDEF);
   c.i32Eqz();
   c.ifVoid();
-  checked(2, "end", F1, pushLen);
+  checkedOffset(f, 2, "end", F1, pushLen);
   c.end();
   c.localGet(F0);
   c.localGet(F1);
@@ -246,23 +250,4 @@ export function emitBufferFill(f: BytesFrame): void {
   c.end();
   bailIfPending();
   c.localGet(0);
-}
-
-/** toString() and toLocaleString(): a Buffer's is its UTF-8 text, a
- * Uint8Array's its elements joined with commas, so an unmarked receiver
- * stops. An encoding or a range stops by name. */
-export function emitBufferToString(f: BytesFrame): void {
-  const { b, c, d, V } = f;
-  for (const i of [0, 1, 2]) {
-    f.argIs(i, DK.UNDEF);
-    c.i32Eqz();
-    c.ifVoid();
-    stop(f, "arguments");
-    c.end();
-  }
-  f.stopIfUnmarked();
-  b.boxStr(c, (x) => {
-    x.localGet(V);
-    x.call(d.bytes.toStrHelper("utf8"));
-  });
 }
