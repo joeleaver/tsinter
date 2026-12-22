@@ -87,6 +87,24 @@ export function syntacticFnName(n: ts.Node, foldKey?: (e: ts.Expression) => stri
   return "name" in home ? home.name : keyName(home.key);
 }
 
+/** The run-time key and the value of a computed-key member `{ [k]: v }`,
+ * lowered. An anonymous function or arrow written there takes the key as
+ * its name (ECMA-262's NamedEvaluation), and only the run knows it: the
+ * value's box reads the name from the key, which goes into a hidden local
+ * where it is not one already. */
+export function namedByKey(L: Lowerer, member: ts.PropertyAssignment, key: IrExpr, value: IrExpr): { key: IrExpr; value: IrExpr } {
+  const fn = stripTsWrappers(member.initializer);
+  if (value.kind !== "dynFrom" || value.value.type.kind !== "func" || value.fnName !== undefined ||
+    !(ts.isArrowFunction(fn) || (ts.isFunctionExpression(fn) && !fn.name))) return { key, value };
+  if (key.kind === "strLit" || key.kind === "varRef") return { key, value: { ...value, fnNameKey: key } };
+  const t = L.declareHiddenLocal("%fnkey", key.type);
+  const read: IrExpr = { kind: "varRef", localId: t.id, type: key.type, loc: key.loc };
+  return {
+    key: { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: key, loc: key.loc }], result: read, type: key.type, loc: key.loc },
+    value: { ...value, fnNameKey: read },
+  };
+}
+
 /** An object-literal key's string where the source spells it: an
  * identifier, a string literal, or a plain decimal number (its canonical
  * ToString); null for a computed key or another numeric spelling. */

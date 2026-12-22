@@ -21,6 +21,9 @@ import {
   typeKey,
   VOID,
 } from "../../../ir/nodes.js";
+import { locOf } from "../../program.js";
+import { evaluatedArg, type ArgGuard } from "../exprs/literal-arg.js";
+import { elseStop, keyIs, provenKey } from "../exprs/literal-key.js";
 import { lowerClientHeadersOption } from "./http-client.js";
 
 /** Statements that build a header record `out` (a pre-declared local of
@@ -214,4 +217,33 @@ export function staticHeaderKeyOf(L: Lowerer, prop: ts.PropertyAssignment): stri
     if (t.isStringLiteralType()) return t.value;
   }
   return null;
+}
+
+/** The guard of a header whose computed key's type names `name`, which
+ * the key may not hold (SEMANTICS.md S162 item 8), or null where the
+ * text proves it: the key goes on the wire as `name`, spelled as is. The
+ * key is evaluated before its value (atHeaderKey); the check belongs
+ * after the whole literal, where Node first reads the names. */
+export function headerKeyGuard(L: Lowerer, prop: ts.PropertyAssignment, name: string): ArgGuard | null {
+  if (!ts.isComputedPropertyName(prop.name) || provenKey(L, prop.name.expression, name)) return null;
+  const loc = locOf(prop.name);
+  const { bind, value } = evaluatedArg(L, prop.name.expression);
+  return { bind, value, check: [{ kind: "exprStmt", expr: elseStop(L, keyIs(value, name, loc), `a header name whose value is not '${name}'`, loc), loc }] };
+}
+
+/** The header's lowered value, with its guarded key evaluated first. */
+export const atHeaderKey = (guard: ArgGuard | null, value: IrExpr): IrExpr =>
+  guard === null || guard.bind.length === 0 ? value : { kind: "seqExpr", stmts: guard.bind, result: value, type: value.type, loc: value.loc };
+
+/** The headers array `arr`, then the checks of its guarded keys. */
+export function checkedHeaders(L: Lowerer, arr: IrExpr, checks: readonly IrStmt[], loc: SrcLoc): IrExpr {
+  if (checks.length === 0) return arr;
+  const t = L.declareHiddenLocal("%hdrs", arr.type);
+  return {
+    kind: "seqExpr",
+    stmts: [{ kind: "varDecl", localId: t.id, init: arr, loc }, ...checks],
+    result: { kind: "varRef", localId: t.id, type: arr.type, loc },
+    type: arr.type,
+    loc,
+  };
 }

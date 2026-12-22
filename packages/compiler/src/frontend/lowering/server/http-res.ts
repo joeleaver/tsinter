@@ -19,7 +19,7 @@ import {
   typeKey,
   VOID,
 } from "../../../ir/nodes.js";
-import { staticHeaderKeyOf } from "./h2-headers.js";
+import { atHeaderKey, checkedHeaders, headerKeyGuard, staticHeaderKeyOf } from "./h2-headers.js";
 import {
   NARROW_DATA_HINT,
   requireStatementPosition,
@@ -237,6 +237,7 @@ export function lowerHttpResMethodCall(L: Lowerer, call: ts.CallExpression,
     }
     const names: IrExpr[] = [];
     const values: IrExpr[] = [];
+    const checks: IrStmt[] = [];
     for (const prop of headersNode.properties) {
       const key = ts.isPropertyAssignment(prop) ? staticHeaderKeyOf(L, prop) : null;
       if (!ts.isPropertyAssignment(prop) || key === null) {
@@ -246,6 +247,7 @@ export function lowerHttpResMethodCall(L: Lowerer, call: ts.CallExpression,
           "each header must be a `name: value` entry whose key is a literal (or a string-literal-typed const: [PORTLESS_HEADER])",
         );
       }
+      const guard = headerKeyGuard(L, prop, key);
       let value = L.lowerExpr(prop.initializer);
       if (value.type.kind === "f64") {
         // Node formats number values via String(n) — the same ToString.
@@ -259,11 +261,12 @@ export function lowerHttpResMethodCall(L: Lowerer, call: ts.CallExpression,
         );
       }
       names.push({ kind: "strLit", value: key, type: STRING, loc });
-      values.push(value);
+      values.push(atHeaderKey(guard, value));
+      if (guard !== null) checks.push(...guard.check);
     }
     const namesArr: IrExpr = { kind: "arrayLit", elems: names, type: arrayOf(STRING), loc };
     const valuesArr: IrExpr = { kind: "arrayLit", elems: values, type: arrayOf(STRING), loc };
-    return headResult("http.resWriteHeadN", [receiver, status, namesArr, valuesArr]);
+    return headResult("http.resWriteHeadN", [receiver, status, namesArr, checkedHeaders(L, valuesArr, checks, loc)]);
   }
   if (name === "write" || name === "end") {
     requireStatementPosition(L, call, `res.${name}(...)`);

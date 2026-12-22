@@ -27,6 +27,7 @@ import { holeFencedArray, plainFieldPresent } from "./holes.js";
 import { answerClassHasKey } from "./in-class-arm.js";
 import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } from "./in-proto.js";
 import { foldedStringKeyOf } from "./object-literal-keys.js";
+import { heldFirst } from "./operand-hold.js";
 import { droppableStatic, bindOnce, pureReemittable } from "./operands.js";
 import { lowerPrivateIn } from "./private-in.js";
 import { probeLowerDyn } from "./probes.js";
@@ -59,7 +60,12 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     }
     fenceNodeClassKeyWalk(L, L.mapTypeOf(L.typeOf(expr.right)), expr.right, "the 'in' operator");
     // SEMANTICS.md S161: a prototype literal's method names.
-    const proto = lowerProtoIn(L, expr, loc);
+    const proto = lowerProtoIn(L, expr, loc, (recv, k) => {
+      const shape = recv.type.kind === "record" ? L.shapes.get(recv.type.shapeId) : undefined;
+      return shape !== undefined && !shape.tuple
+        ? otherKeyIn(L, recv, shape, keyText(L, k, expr.left, loc), (read) => fieldPresent(L, read, loc), loc)
+        : elseStop(L, { kind: "boolLit", value: false, type: BOOL, loc }, "'in' with a key on this receiver", loc);
+    });
     if (proto !== undefined) return proto;
     // Compile-time-known STRING keys fold — literals, and the same
     // const/enum-literal and template folding computed property keys get
@@ -99,8 +105,8 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     const shape = recvT?.kind === "record" ? L.shapes.get(recvT.shapeId) : undefined;
     if ((shape === undefined && probeLowerDyn(L, expr.right)?.type.kind === "dyn") || (shape?.indexValue && L.mapTypeOf(L.typeOf(expr.left))?.kind === "string")) return inWithKey(L, expr, null, loc);
     const key = lowerKeyValue(L, expr.left);
-    return bindOnce(L, key, loc, (k) => {
-      const recv = shape !== undefined ? L.lowerExpr(expr.right) : null;
+    const recv = shape !== undefined ? L.lowerExpr(expr.right) : null;
+    return heldFirst(L, key, recv === null ? undefined : [recv], "%rkk", loc, (k) => {
       if (shape !== undefined && !shape.tuple && recv?.type.kind === "record" && recv.type.shapeId === shape.id && !pureReemittable(recv)) {
         // A receiver read once, after the key (`k in { a: 1 }`): the
         // helper answers for every key, the one the type names too.

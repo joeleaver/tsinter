@@ -4,7 +4,10 @@ import type { Lowerer } from "../lowerer.js";
 import { own } from "../own.js";
 import { locOf } from "../../program.js";
 import { CRYPTO_CIPHERS, CRYPTO_CURVES, CRYPTO_HASHES } from "../crypto-tables.js";
-import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
+import { constantValueOf } from "../exprs/literal-key.js";
+import { droppableStatic } from "../exprs/operands.js";
+import { evaluatedAround, foldedArgGuard } from "../exprs/literal-arg.js";
+import { BOOL, BYTES_U8, F64, IrExpr, IrStmt, STRING, SrcLoc, arrayOf } from "../../../ir/nodes.js";
 
 /** The composed crypto pattern: `randomBytes(n).toString(enc)` lowers
    * as ONE string-producing libCall — the Buffer between the two calls
@@ -33,7 +36,10 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, arrayOf } from "../../../i
     if (
       call.arguments.length !== 1 ||
       !encT?.isStringLiteralType() ||
-      (encT.value !== "hex" && encT.value !== "base64")
+      (encT.value !== "hex" && encT.value !== "base64") ||
+      // An encoding the text does not prove (S162 item 8) takes that
+      // ordinary lowering too: it guards the name it really holds.
+      constantValueOf(L, encNode!) !== encT.value
     ) {
       return null;
     }
@@ -52,6 +58,11 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, arrayOf } from "../../../i
    * one string- or Buffer-typed update, hex digests. Null when the callee
    * isn't this chain at all (other Hash-typed code lands on the ordinary
    * Hash.<member> fences). */
+  /** The names the runtime hashes right, lower-case (Node folds case): it
+   * takes a four-letter name for SHA-1 and any other for SHA-256, so the
+   * longer spellings of SHA-1 are not here. */
+  const HASH_ALGORITHMS = ["sha256", "sha1", "sha-256", "sha2-256", "rsa-sha256"];
+
   function lowerHashDigestChain(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
     const updateCall = access.expression;
@@ -98,30 +109,54 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, arrayOf } from "../../../i
         'hex and base64 are the lowered digests: .digest("hex") (the bare Buffer digest has no lowering)',
       );
     }
-    // alg and enc are proven literals (fenced above), so lowering them
-    // out of source position observes nothing; the data lowers between
-    // them in its own source order.
-    const alg = L.lowerExprExpecting(chCall.arguments[0]!, STRING);
+    const algNode = chCall.arguments[0]!;
+    const encNode = call.arguments[0]!;
+    if (constantValueOf(L, algNode) !== algT.value || constantValueOf(L, encNode) !== encT.value) {
+      return guardedHashDigest(L, algNode, algT.value, updateCall.arguments[0]!, encNode, encT.value, loc);
+    }
+    // alg and enc are proven literals, so lowering them out of source
+    // position observes nothing; the data lowers between them in its own
+    // source order.
+    const alg = L.lowerExprExpecting(algNode, STRING);
     // The data picks the runtime entry by its static type, the
     // fileURLToPath convention: strings hash their UTF-8 bytes (Node's
     // default input encoding), Buffers/typed arrays hash their bytes.
-    const dataNode = updateCall.arguments[0]!;
+    const { fn, data } = lowerHashData(L, updateCall.arguments[0]!);
+    const enc = L.lowerExprExpecting(encNode, STRING);
+    return { kind: "libCall", fn, args: [alg, data, enc], type: STRING, loc };
+  }
+
+/** Hash.update's argument, and the runtime entry its static type picks. */
+  function lowerHashData(L: Lowerer, dataNode: ts.Expression): { fn: "crypto.hashDigestBytes" | "crypto.hashDigestStr"; data: IrExpr } {
     const dataIr = L.mapTypeOf(L.typeOf(dataNode));
-    if (dataIr?.kind === "bytes") {
-      const data = L.lowerExpr(dataNode);
-      const enc = L.lowerExprExpecting(call.arguments[0]!, STRING);
-      return { kind: "libCall", fn: "crypto.hashDigestBytes", args: [alg, data, enc], type: STRING, loc };
-    }
-    if (dataIr?.kind === "string") {
-      const data = L.lowerExprExpecting(dataNode, STRING);
-      const enc = L.lowerExprExpecting(call.arguments[0]!, STRING);
-      return { kind: "libCall", fn: "crypto.hashDigestStr", args: [alg, data, enc], type: STRING, loc };
-    }
+    if (dataIr?.kind === "bytes") return { fn: "crypto.hashDigestBytes", data: L.lowerExpr(dataNode) };
+    if (dataIr?.kind === "string") return { fn: "crypto.hashDigestStr", data: L.lowerExprExpecting(dataNode, STRING) };
     L.noLowering(
       `Hash.update of '${dataIr ? L.fmt(dataIr) : L.checker.typeToString(L.typeOf(dataNode))}' values`,
       dataNode,
       "string and Buffer/Uint8Array inputs are the lowered update forms",
     );
+  }
+
+/** The hash chain whose algorithm or encoding the text does not prove
+   * (SEMANTICS.md S162 item 8): the runtime tells the two of each apart by
+   * length, so any other name would silently hash or encode as one of
+   * them. Each step runs where Node runs it: createHash refuses its name
+   * before the data evaluates, update takes the bytes before the encoding
+   * does (a copy, where evaluating the encoding could write to them), and
+   * digest looks at the encoding last. */
+  function guardedHashDigest(L: Lowerer, algNode: ts.Expression, algName: string, dataNode: ts.Expression,
+    encNode: ts.Expression, encName: string, loc: SrcLoc): IrExpr {
+    const algGuard = foldedArgGuard(L, algNode, algName, HASH_ALGORITHMS, "the algorithm of createHash");
+    const alg = algGuard?.value ?? L.lowerExprExpecting(algNode, STRING);
+    const { fn, data } = lowerHashData(L, dataNode);
+    const encGuard = foldedArgGuard(L, encNode, encName, ["hex", "base64"], "the encoding of Hash.digest");
+    const enc = encGuard?.value ?? L.lowerExprExpecting(encNode, STRING);
+    const encRuns = encGuard !== null && encGuard.bind.some((s) => s.kind !== "varDecl" || s.init === null || !droppableStatic(s.init));
+    const taken: IrExpr = data.type.kind === "bytes" && encRuns ? { kind: "bytesNew", source: data, type: data.type, loc } : data;
+    const { stmts, before } = evaluatedAround(L, [taken], encGuard?.bind ?? [], [], loc);
+    const all: IrStmt[] = [...(algGuard?.bind ?? []), ...(algGuard?.check ?? []), ...stmts, ...(encGuard?.check ?? [])];
+    return { kind: "seqExpr", stmts: all, result: { kind: "libCall", fn, args: [alg, before[0]!, enc], type: STRING, loc }, type: STRING, loc };
   }
 
 /** The node:crypto introspection statics — build-time constants of the

@@ -1613,6 +1613,11 @@ U1a, TypeScript programs on the wasm lanes: a cast `f as unknown` is a box
 site too, so a function re-boxed there answers that binding's spelling —
 "f" — where Node answers its definition's name.)*
 
+An anonymous function that is the value of a COMPUTED key in an object
+literal, `{ [k]: () => 1 }`, is named by the key the program holds, as
+Node names it (GH #722; before, by the key's literal type, or not at all
+for a `string`, number or template key).
+
 **`f.length` is the DECLARED parameter count**, where JS stops counting
 at the first parameter with a DEFAULT. The two markers that look alike
 here behave oppositely, and the split is the whole rule: TypeScript's
@@ -15436,6 +15441,27 @@ really differs from the literal and the tier cannot give Node's answer:
    through a const read the encoding off the record, never evaluating it
    again. Proven encodings (a const, a const of a const, a member of a
    fixed literal, a cast-free literal) compile to the literal's bytes.
+   The rest are of the same kind too. "the algorithm of createHash" runs
+   with the algorithm held when that is a name the tier hashes, in any
+   case (`sha1`, `sha256`, `sha-256`, `sha2-256`, `rsa-sha256`; every
+   other name OpenSSL knows stops), and stops before the hashed data
+   evaluates, where Node looks the name up. "the encoding of
+   Hash.digest" runs `hex` or `base64` as held, in any case, and stops for
+   every other value after the data is hashed: another encoding (Node
+   answers the digest decoded in it) or a name Node does not know (Node
+   answers a Buffer). `randomBytes(n).toString(e)` stops as
+   `Buffer.toString`. "the type of dgram.createSocket" and "the family of
+   dns.lookup" (a call the wasm backend refuses today) run on the
+   literal's value only. A header's computed name (`{ [k]: v }` at
+   `writeHead`, `respond` and a client request's `headers`) stops as "a
+   header name whose value is not '<name>'", with the text the key stops
+   end with, unless it holds the name exactly: `writeHead` after the
+   headers literal evaluates, a client request after its options and its
+   callback do.
+   `k in x` where the type names a method of x's prototype literal (S161)
+   answers a data key it holds instead, and stops for any other string as
+   item 1's `in` does. The key of every such `in` is read before the
+   receiver evaluates.
 
 Before this entry each of these printed an answer computed for the
 literal's field. A key that holds its literal never stops. A keyed write
@@ -15499,7 +15525,15 @@ site that runs; a receiver, an operand, a stream option or the encoding
 itself that a later operand reassigns, directly or in a function it
 calls, on Buffer methods, `new` streams and stream subclasses (`held,
 …`); and proven encodings keeping the literal's bytes while
-a `let` does not).
+a `let` does not), and
+`packages/compiler/test/wasm-s162-crypto-misc.test.ts` (part 7:
+createHash's algorithm and its aliases, digest's and randomBytes'
+encodings, dgram's socket type bare and in options, a header's computed
+name in a response and in a request, `in` over a prototype literal, the
+name a function takes from a computed key (S020), each running where the
+value is the literal's and stopping at its line where it is not; an
+operand a later one reassigns in both directions (`held, …`), the key of
+an ordinary `in` too; and proven arguments carrying no stop).
 
 ## S163 — A generator's return value with no place in its result record stops by name where a written resume reads it *(wasm and wasm-native)*
 

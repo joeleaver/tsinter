@@ -390,8 +390,9 @@ export const lwPresencePart = {
           // and so does a binding every write of which is that one function
           // (`let late; late = () => 1`) or a parameter only ever passed it;
           // a box already named by its site keeps that name.
-          const r2 = rec as { fnName?: string };
-          if (r2.fnName === undefined) {
+          // (or by the run-time key it was written under, namedByKey)
+          const r2 = rec as { fnName?: string; fnNameKey?: unknown };
+          if (r2.fnName === undefined && r2.fnNameKey === undefined) {
             const nm = defNames.get(`${loc.file}:${loc.start}`);
             if (nm !== undefined) r2.fnName = nm;
           }
