@@ -39,10 +39,11 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { DYN, canBoxFuncIntoDyn, isUnitType, type IrExpr, type IrGlobal, type IrLocal, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { dynFallbackType, dynUndefinedExpr } from "../binding-types.js";
-import { bindingNeverReassigned, stripValueWrappers } from "../calls/nullish-bindings.js";
+import { stripValueWrappers } from "../calls/nullish-bindings.js";
 import { builtinStreamInfoOf } from "../classes/builtin-bases.js";
 import { capturedValues } from "../exprs/assign-capture.js";
 import { constantValueOf, symbolOf, written } from "../exprs/literal-key.js";
+import { keepsValue } from "../exprs/operand-hold.js";
 import { asDynOperand } from "../exprs/unary.js";
 import type { FnCtx } from "../fn-ctx.js";
 import { canonicalBuiltinModule } from "../../shared.js";
@@ -88,9 +89,20 @@ const PRIMITIVE = ts.TypeFlags.NumberLike | ts.TypeFlags.StringLike | ts.TypeFla
 const allOf = (t: ts.Type, flags: number): boolean =>
   (t.isUnionType() ? t.getTypes() : [t]).every((m) => (m.flags & flags) !== 0);
 
+/** Does `decl` declare an exported variable of a namespace? That is a
+ * property of an object, which `N.x = v` writes; TypeScript objects for a
+ * `const`, but a suppressed error leaves a write that runs. */
+function namespaceExport(decl: ts.Node): boolean {
+  let root = decl;
+  while (ts.isBindingElement(root)) root = root.parent.parent;
+  return ts.isVariableDeclaration(root) && ts.isVariableStatement(root.parent.parent) && ts.isModuleBlock(root.parent.parent.parent) &&
+    (ts.getCombinedModifierFlags(root) & ts.ModifierFlags.Export) !== 0;
+}
+
 /** Does evaluating `node` again, anywhere its bindings are visible, give
- * the value it gave, with no effect: a constant, a binding nothing writes,
- * or an operator over those? */
+ * the value it gave, with no effect: a constant, a binding that keepsValue,
+ * or an operator over those? Anything else gets a slot: where the text does
+ * not show that a value stays, the one read at the literal counts. */
 export function settled(L: Lowerer, node: ts.Expression): boolean {
   const e = stripValueWrappers(node);
   if (constantValueOf(L, e) !== null) return true;
@@ -102,13 +114,7 @@ export function settled(L: Lowerer, node: ts.Expression): boolean {
     // `undefined`, NaN, Infinity: no declaration of the program's.
     if (!sym || decls.length === 0) return e.text === "undefined";
     if (decls.every((d) => d.getSourceFile().isDeclarationFile)) return e.text === "undefined" || e.text === "NaN" || e.text === "Infinity";
-    const decl = decls.length === 1 ? decls[0]! : null;
-    if (decl === null) return false;
-    if ((ts.isVariableDeclaration(decl) || ts.isBindingElement(decl)) && (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) !== 0) return true;
-    // A parameter's `arguments` alias (a sloppy function writes one through
-    // the other) counts as a write no scan sees: develop's reading too.
-    return (ts.isVariableDeclaration(decl) || ts.isParameter(decl) || ts.isBindingElement(decl) || ts.isFunctionDeclaration(decl)) &&
-      bindingNeverReassigned(L, sym, decl);
+    return keepsValue(L, sym) && !decls.some(namespaceExport);
   }
   // An operator converts an object by calling into it: primitives only.
   const plain = (x: ts.Expression): boolean => allOf(L.checker.getTypeAtLocation(x), PRIMITIVE) && settled(L, x);
@@ -224,10 +230,11 @@ function escapes(L: Lowerer, syms: ReadonlySet<ts.Symbol>, args: ReadonlySet<ts.
  * program's own file must, or a package's declarations, for a stream class
  * to have a name to construct: the shipped declarations export the classes
  * from this module alone. Text is only a first look (a literal may spell
- * the name with escapes): a comment or another word is no literal. */
+ * the name with any escape, `"str\eam"` too): a comment or another word is
+ * no literal. */
 function namesStreamModule(L: Lowerer): boolean {
   return L.program.getSourceFiles().some((sf) => {
-    if (L.isStdlibFile(sf) || !/stream|\\[ux]/.test(sf.text)) return false;
+    if (L.isStdlibFile(sf) || !/stream|\\/.test(sf.text)) return false;
     let found = false;
     ts.walkPreorder(sf, (n) => {
       if (!ts.isStringLiteralLike(n) || canonicalBuiltinModule(n.text) !== "stream") return;
@@ -306,7 +313,7 @@ function findOptions(L: Lowerer, out: OptionFacts): void {
         if (name !== "defaultEncoding") continue;
       }
       if (list === null || (!once && !ts.isBlock(list)) || asked(() => settled(L, node), true)) continue;
-      if (SCALARS.has(name) && !scalarCrosses(L, node)) continue;
+      if (SCALARS.has(name) && !asked(() => scalarCrosses(L, node), false)) continue;
       const index = out.byNode.size;
       const global: IrGlobal | null = once ? { id: `%g.sopt.${index}`, name: `%sopt.${name}`, type: DYN, mutable: true } : null;
       const kept: KeptOption = { node, name, decl, global, key: { name: `%sopt.${name}` } as unknown as ts.Symbol };

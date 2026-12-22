@@ -15550,19 +15550,27 @@ really differs from the literal and the tier cannot give Node's answer:
    after every argument, or every option of the constructor, was
    evaluated, `defaultEncoding`'s before `encoding`'s. Options followed
    through a `const` were evaluated by its literal, once: an option whose
-   expression could answer otherwise later (a call, a property, a variable
-   the program reassigns) is kept there in a hidden slot beside the
-   binding (`stream/option-capture.ts`), which every construction reads,
+   expression the program text does not show to answer the same later is
+   kept there in a hidden slot beside the binding
+   (`stream/option-capture.ts`), which every construction reads,
    converted as Node reads it (GH #840): encodings, numbers, booleans and
-   callback values. The object itself is not read, and is built as
-   without the stream. Still evaluated again at each construction, never
-   stopped for it: an option of an object other code may hold (an alias,
-   an argument, an export) where the program writes that name on some
-   object, or a name its text does not give, and a literal in a loop's
-   head, in a `switch` clause or, for a nested function's construction, in
-   a generator or later in the same loop of an async function. A write
-   through such an alias is not seen, but for an unproven `encoding`,
-   which is read off the binding or stops by name.
+   callback values. That is a call, a property, a variable the program
+   reassigns, any `var` (its own initializer writes it, perhaps after the
+   literal ran) and any variable a namespace exports (`N.x = v` writes it
+   under every name the namespace has, from any file), but for a `const`
+   of a literal, which is that constant: a write to one, behind a
+   suppressed type error, is not seen. The object itself is not read, and is built as without the stream. Still evaluated again
+   at each construction, never stopped for it: an option whose value has a
+   type parameter's type (`highWaterMark: f()` where `f` returns a
+   `T extends number`), an option of an object other code may hold (an
+   alias, an argument, an export) where the program writes that name on
+   some object, or a name its text does not give, and a literal in a
+   loop's head, in a `switch` clause or, for a nested function's
+   construction, in a generator or later in the same loop of an async
+   function. A write through such an alias is not seen. Two options are
+   read off the binding there instead: an `encoding` the text does not
+   prove, which stops by name where the binding cannot be read, and a
+   `defaultEncoding` whose value may have changed.
    A call Node always rejects (an unknown encoding at push or
    `socket.write`, toWeb's `type`) leaves out an operand this tier has no
    lowering for and throws Node's error; toWeb's stream, and the chunk
@@ -15642,8 +15650,9 @@ push, unshift, write, end, setDefaultEncoding, `defaultEncoding` and
 `socket.write`, and toWeb's `type`: each stop with its evaluation order,
 the values that run, constructor options evaluated once in source order
 and kept where a `const`'s literal evaluated them, at every type and from
-functions, classes and closures, unreached code no lowering takes beside
-them, rejected calls beside an operand with no lowering or of type void,
+functions, classes and closures, whatever changes one afterwards (a
+namespace's name, a `var`'s initializer), unreached code no lowering takes
+beside them, rejected calls beside an operand with no lowering or of type void,
 operands a later one reassigns, proven encodings without a check),
 `packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
 other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for

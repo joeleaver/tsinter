@@ -12,6 +12,9 @@
  *   options the options of a stream constructor are evaluated once each,
  *           in source order, a `const`'s where its literal is (GH #833,
  *           #840);
+ *   changed a held literal keeps the value its options read when it ran,
+ *           however the program changes one afterwards: through a namespace,
+ *           by a `var`'s own initializer, and where no slot serves;
  *   stop    any other value stops by name after Node's prefix, having
  *           evaluated the receiver and every argument once in order;
  *   held    GH #839: a receiver, an operand or the encoding itself that a
@@ -30,7 +33,7 @@ import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 type Lane = "wasm" | "wasm-native";
-interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[]; fence?: Row["fence"] }
+interface Case { id: string; src: string; entry?: string; lanes?: readonly Lane[]; files?: Record<string, string>; fence?: Row["fence"] }
 interface Stop extends Case { what: string; lit: string; line: number; stdout: string }
 
 const NATIVE: readonly Lane[] = ["wasm-native"];
@@ -160,6 +163,47 @@ const a = make(1); const b = make(2); all.push(a(), b(), a()); console.log(all.m
   { id: "binding-escaped", src: `${PRE}let hw = 5; const o = { highWaterMark: hw, read() {} }; const grow = (q: { highWaterMark: number }): void => { hw *= 2; q.highWaterMark = hw; }; console.log(new Readable(o).readableHighWaterMark); grow(o); console.log(new Readable(o).readableHighWaterMark);` },
 ];
 
+/** Prints a Readable's highWaterMark and its decoded chunk 'hi' (line 7). */
+const SEE = `${PRE}const see = (r: Readable): void => { console.log(r.readableHighWaterMark); r.on('data', (d: any) => { console.log('data', String(d)); }); r.push('hi'); };
+`;
+const ENC = `export let v: BufferEncoding = 'utf8'; const o = { encoding: v, read() {} };`;
+const NUM = `export let v = 3; const o = { highWaterMark: v, read() {} };`;
+const MAKE = `export const make = (): Readable => new Readable(o);`;
+const LIB = `import { Readable } from 'node:stream'; export namespace`;
+/** Constructions that run after the loop that evaluated their literals. */
+const LATE = `const all: (() => Readable)[] = []; const late = (): void => { for (const f of all.splice(0)) see(f()); };`;
+const CHANGED: Case[] = [
+  // a namespace's `export let`, written through the namespace
+  { id: "ns", src: `${SEE}namespace C { ${ENC} ${MAKE} }\nC.v = 'hex'; see(C.make());` },
+  { id: "ns-function", src: `${SEE}namespace C { ${ENC} export function make(): Readable { return new Readable(o); } }\nC.v = 'hex'; see(C.make());` },
+  { id: "ns-subclass", src: `${SEE}namespace C { ${ENC} class S extends Readable { constructor() { super(o); } } export const make = (): Readable => new S(); }\nC.v = 'hex'; see(C.make());` },
+  { id: "ns-module", src: `${SEE}import { C } from './lib.ts'; import { D } from './mid.ts'; import * as M from './lib.ts'; C.v = 'hex'; see(C.make()); D.E.v = 9; see(D.E.make()); M.F.v++; see(M.F.make());`,
+    files: { "lib.ts": `${LIB} C { ${ENC} ${MAKE} }\nexport namespace D { export namespace E { ${NUM} ${MAKE} } }\nexport namespace F { ${NUM} ${MAKE} }`, "mid.ts": `export { D } from './lib.ts';` } },
+  { id: "ns-number", src: `${SEE}namespace C { ${NUM} ${MAKE} }\nsee(C.make()); C.v = 9; see(C.make()); C.v++; see(C.make());
+namespace E { export let v = 3; const o = { highWaterMark: v > 2 ? v * 2 : 1, read() {} }; ${MAKE} }\nE.v = 1; see(E.make());` },
+  { id: "ns-names", src: `${SEE}namespace A { export namespace B { ${ENC} ${MAKE} } }\nimport Q = A.B; Q.v = 'hex'; see(A.B.make());
+namespace C { ${NUM} ${MAKE} }\nnamespace C { export const poke = (): void => { C.v = 9; }; }\nC.poke(); see(C.make());` },
+  { id: "ns-merged", src: `${SEE}function F(): number { return 1; } namespace F { ${ENC} ${MAKE} }\nF.v = 'hex'; console.log(F()); see(F.make());
+class K { x = 2; } namespace K { ${ENC} ${MAKE} }\nK.v = 'hex'; console.log(new K().x); see(K.make());\nenum E { A = 4 } namespace E { ${ENC} ${MAKE} }\nE.v = 'hex'; console.log(E.A); see(E.make());` },
+  { id: "ns-options", src: `${SEE}namespace C { export let close = false; export let cb = (): void => { console.log('one'); }; const o = { emitClose: close, read: cb, highWaterMark: 2 }; ${MAKE} }
+C.close = true; C.cb = () => { console.log('two'); }; const r = C.make(); r.on('close', () => console.log('close')); r.read(); r.destroy();` },
+  { id: "ns-default-encoding", src: `${SEE}namespace C { export let v: BufferEncoding = 'utf8'; const o = { defaultEncoding: v, read() {} }; ${MAKE} }\nC.v = 'hex'; see(C.make());` },
+  { id: "ns-loop", src: `${SEE}namespace C { export let v = 3; export const all: Readable[] = []; for (let i = 0; i < 2; i++) { const o = { highWaterMark: v, read() {} }; C.v = 9; all.push(new Readable(o)); } }\nC.all.forEach(see);` },
+  // TypeScript objects to the write; suppressed, it runs
+  { id: "ns-const", src: `${SEE}const f = (): 'utf8' => 'utf8'; const g = (): number => 3; namespace C { export const e = f(); export const n = g(); const o = { encoding: e, highWaterMark: n, read() {} }; ${MAKE} }
+// @ts-ignore\nC.e = 'hex';\n// @ts-ignore\nC.n = 9;\nsee(C.make());` },
+  // a `var`'s own initializer writes it: in the next iteration, or below the literal
+  { id: "var-loop", src: `${SEE}${LATE} for (let i = 1; i < 3; i++) { var a = i; const o = { highWaterMark: a, read() {} }; all.push(() => new Readable(o)); } late();
+for (var b of [3, 4]) { const o = { highWaterMark: b, read() {} }; all.push(() => new Readable(o)); } late(); for (const q of [{ c: 5 }, { c: 6 }]) { var { c } = q; const o = { highWaterMark: c, read() {} }; all.push(() => new Readable(o)); } late();` },
+  { id: "var-below", src: `${SEE}function go(): void { const o = { highWaterMark: v as number, read() {} }; var v: number | undefined = 5; see(new Readable(o)); } go();` },
+  // no slot serves: the option is read off the object
+  { id: "default-encoding-slotless", src: `${SEE}function sw(k: number): void { let e: BufferEncoding = 'utf8'; switch (k) { case 1: const o = { defaultEncoding: e, read() {} }; e = 'hex'; see(new Readable(o)); } } sw(1);
+function head(): void { let e: BufferEncoding = 'utf8'; for (const o = { defaultEncoding: e, read() {} }; ; ) { e = 'hex'; see(new Readable(o)); break; } } head();
+function* gen(): Generator<number> { let e: BufferEncoding = 'utf8'; const o = { defaultEncoding: e, read() {} }; e = 'hex'; const f = (): void => { see(new Readable(o)); }; yield 1; f(); } for (const _ of gen());` },
+  // an escape in the module's name
+  { id: "escaped-import", src: `import { Readable } from "str\\eam"; let n = 3; const o = { highWaterMark: n * 2, read() {} }; n = 9; console.log(new Readable(o).readableHighWaterMark);` },
+];
+
 const enc = (site: string): string => `the encoding of ${site}`;
 const STOPS: Stop[] = [
   { id: "write", what: enc("writable.write"), lit: "utf8", line: 9, stdout: "enc utf8\nw a\nmid\nr\ns\nenc hex\ncb\n",
@@ -269,12 +313,13 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     describe(`S162 stream encodings (${backend}, overlay ${overlay ? "on" : "off"})`, () => {
       const row = (kind: string, r: Case | Stop): void => {
         if (r.lanes && !r.lanes.includes(backend)) return;
-        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...("fence" in r && { fence: r.fence }), ...(overlay && { narrowingOverlay: true }) };
+        const base: Row = { id: `str-${kind}-${r.id}`, src: r.src, ...(r.entry && { entry: r.entry }), ...(r.files && { files: r.files }), ...("fence" in r && { fence: r.fence }), ...(overlay && { narrowingOverlay: true }) };
         const full: Row = "what" in r ? { ...base, fence: { text: stop(r), stdout: r.stdout } } : base;
         test(`${kind}: ${r.id}`, () => check(full, backend), 120_000);
       };
       for (const r of RIGHT) row("right", r);
       for (const r of OPTIONS) row("options", r);
+      for (const r of CHANGED) row("changed", r);
       for (const r of STOPS) row("stop", r);
       for (const r of HELD_RIGHT) row("held-runs", r);
       for (const r of HELD_STOPS) row("held-stops", r);

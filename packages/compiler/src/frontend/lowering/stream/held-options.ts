@@ -63,16 +63,19 @@ export function heldSwitch(L: Lowerer, value: ts.Expression): IrExpr {
 
 /** The encoding option `name` whose expression is `value`, for its guard
  * (literal-arg.ts); `holders` are the bindings followed, the construction's
- * own argument first. A place no slot serves reads an `encoding` off the
- * binding, as an object other code may write asks for, and stops by name
- * where it cannot. */
+ * own argument first. A place no slot serves reads an option that may have
+ * changed off the binding, as Node does; an `encoding` too where other code
+ * may write the object, and it stops by name where the binding cannot be
+ * read. (A `defaultEncoding` is evaluated again there: nothing read a held
+ * one before S162, so no program is refused for it.) */
 export function heldEncoding(L: Lowerer, holders: readonly ts.Expression[], name: string, value: ts.Expression): IrExpr {
   const kept = keptOption(L, value);
   if (kept !== null) return kept;
-  if (name !== "encoding" || (settled(L, value) && !mayBeWritten(L, value))) return L.lowerExpr(value);
+  if (settled(L, value) && (name !== "encoding" || !mayBeWritten(L, value))) return L.lowerExpr(value);
   for (const holder of holders) {
     const member = memberOf(L, holder, name, locOf(value));
     if (member !== null) return member;
   }
+  if (name !== "encoding") return L.lowerExpr(value);
   L.noLowering(`an options binding whose '${name}' the program text does not prove`, value, "write the option in the options literal at the construction");
 }
