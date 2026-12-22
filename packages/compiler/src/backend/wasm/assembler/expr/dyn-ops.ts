@@ -3,9 +3,10 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { fnHas } from "../../dynb/conv-fn-members.js";
-import { BUILTIN_PROTO_NAMES, TYPED_IN_NAMES } from "../../dynb/names.js";
+import { BUILTIN_PROTO_NAMES } from "../../dynb/names.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, BUILTIN_OBJ_PROTO } from "../../dynb/layout.js";
 import { BUFFER_ONLY_METHODS, bufferCall } from "../../dyn-bytes-invoke.js";
+import { emitLiteralByteArrayIn, pushIsByteArray } from "../../dynb/bytes-has.js";
 import { emitDynArrLit } from "../../dyn-arr-lit.js";
 import { DIRECT_MAX } from "../../ic-call.js";
 import { icCacheableKey } from "../../ic-read.js";
@@ -69,25 +70,14 @@ export const exprDynOpsPart = {
         code.localSet(d);
         // GH #238 (review): a literal-key `in` on an error prototype object
         this.dyn.errProtoGuard(code, (c) => c.localGet(d), "'in' on");
-        // Unit I: a dynamic typed array answers `in` with the key known at
-        // compile time: a canonical index by a length compare, a
-        // TypedArray.prototype name true (Node's HasProperty), any other
-        // spelling false. Object.hasOwn takes hasOwn's named fence.
-        const typedK = this.typedDynLive ? this.acquireScratch(I32) : -1;
-        if (typedK >= 0) {
-          code.localGet(d);
-          code.structGet(this.dyn.dynT(), DYN_KIND);
-          code.localSet(typedK);
-          this.dyn.isTyped(code, d, typedK);
+        // A typed array, Uint8Array or Buffer answers its elements and
+        // inherited names, the key known at compile time (bytes-has.ts).
+        // Object.hasOwn takes hasOwn's own-key arm.
+        const bytesIn = this.dyn.bytesDynLive;
+        if (bytesIn) {
+          pushIsByteArray(this.dyn, code, d);
           this.openIfResult(I32);
-          const tIdx = /^(0|[1-9][0-9]*)$/.test(e.key) ? Number(e.key) : null;
-          if (tIdx !== null && tIdx <= Number.MAX_SAFE_INTEGER) {
-            this.dyn.typedLength(code, d);
-            code.f64Const(tIdx);
-            code.f64Gt();
-          } else {
-            code.i32Const(TYPED_IN_NAMES.has(e.key) ? 1 : 0);
-          }
+          emitLiteralByteArrayIn(this.dyn, code, d, e.key);
           code.else_();
         }
         // INC-29 U1 (review): `in` on a net handle is fenced (SEMANTICS.md
@@ -273,10 +263,7 @@ export const exprDynOpsPart = {
         }
         this.close();
         if (psIn) this.close();
-        if (typedK >= 0) {
-          this.close();
-          this.releaseScratch(I32, typedK);
-        }
+        if (bytesIn) this.close();
         if (this.dyn.viewExtrasOn() && e.key !== "length" && arrIdx === null) {
           // an array-extending interface's named member (dynb/view-extras.ts)
           const xt = this.acquireScratch(this.dyn.dynRef());
@@ -517,15 +504,16 @@ export const exprDynOpsPart = {
         };
         // A method only a Buffer has reads as undefined on one (GH #900).
         const read = e.callee;
-        const bufferMethod = recvT >= 0 && this.bytesValuesLive && read.kind === "dynKeyGet" && read.key.kind === "strLit" && BUFFER_ONLY_METHODS.has(read.key.value)
+        const bufferMethod = recvT >= 0 && read.kind === "dynKeyGet" && read.key.kind === "strLit" && BUFFER_ONLY_METHODS.has(read.key.value)
           ? read.key.value : null;
+        const bytesMethods = bufferMethod === null ? undefined : this.dyn.deps.bytesMethods;
         const callFn = (): void => {
-          if (bufferMethod === null) {
+          if (bufferMethod === null || bytesMethods === undefined) {
             code.call(this.dyn.callFn());
             return;
           }
           code.localGet(recvT);
-          code.call(bufferCall(this.dyn, this.dyn.deps.bytesMethods!, bufferMethod));
+          code.call(bufferCall(this.dyn, bytesMethods, bufferMethod));
         };
         if (spreadWhat.size === 0 && e.args.length <= DIRECT_MAX) {
           // U8e: the callee's direct entry (ic-call.ts emitDirect), after

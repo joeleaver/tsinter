@@ -51,8 +51,12 @@ export function lowerCallThroughValue(L: Lowerer, expr: ts.CallExpression, loc: 
   // (func-typed locals/params/captures, self-recursion, IIFEs, results of
   // calls). tsc guarantees the callee is callable; anything that lowers to
   // a non-func IR type was already rejected while lowering the callee.
+  return callThroughValue(L, expr, L.lowerExpr(expr.expression), loc);
+}
+
+/** The call `expr` through `callee`, the value of its callee expression. */
+export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: SrcLoc): IrExpr {
   // HYBRID (function-with-properties) values call through their %call slot.
-  let callee = L.lowerExpr(expr.expression);
   if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
   // A CHECKED-DYNAMIC callee — `fn(a, b)` where fn is an implicit-any
   // JS binding (the mustCall body's `fn(...args)`), a dyn capture, or a

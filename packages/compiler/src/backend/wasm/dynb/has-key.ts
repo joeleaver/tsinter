@@ -9,6 +9,7 @@ import { DK, DYN_KIND, DYN_REF, FN_CLOS, FN_PROTO } from "./layout.js";
 import { fnSet } from "./fn-set.js";
 import { fnHas } from "./conv-fn-members.js";
 import { KEY_ABSENT, KEY_UNKNOWN, builtinKey } from "./builtin-ctor-keys.js";
+import { bytesHas, pushIsByteArray } from "./bytes-has.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -47,7 +48,22 @@ export const dynHasKeyPart = {
       c.localSet(K);
       this.bigFence(c, K, "'in' or Object.hasOwn on");
       this.symFence(c, K, "'in' or Object.hasOwn on");
-      this.typedArm(c, 0, K, () => this.typedFence(c, "'in' or Object.hasOwn on", (x) => x.i32Const(0))); // Unit I
+      // Unit I: a typed array's own properties are its elements (GH #904).
+      this.typedArm(c, 0, K, () => {
+        c.localGet(1);
+        c.call(this.canonIdx());
+        c.localTee(IDX);
+        c.i32Const(0);
+        c.i32GeS();
+        c.ifResult(I32);
+        c.localGet(IDX);
+        c.f64ConvertI32U();
+        this.typedLength(c, 0);
+        c.f64Lt();
+        c.else_();
+        c.i32Const(0);
+        c.end();
+      });
       this.errProtoGuard(c, (x) => x.localGet(0), "'in', Object.hasOwn or hasOwnProperty on"); // GH #238 (review)
       if (this.viewExtrasOn()) {
         // an array-extending interface's named member (view-extras.ts)
@@ -401,13 +417,14 @@ export const dynHasKeyPart = {
    *    prototype link where Object.create links exist, accessor members
    *    included, an island RegExp's own lastIndex too; an INHERITED
    *    Object.prototype name still answers false (SEMANTICS.md S015);
-   *  - ARR, a tag call's strings array, FUNC (name, length, its own
-   *    property table) and a Uint8Array's canonical indices answer exactly
-   *    as Object.hasOwn does (hasOwn below, reused);
+   *  - ARR, a tag call's strings array and FUNC (name, length, its own
+   *    property table) answer exactly as Object.hasOwn does (hasOwn below,
+   *    reused);
+   *  - a typed array, Uint8Array or Buffer answers its elements and the
+   *    names it inherits, from a replaced prototype too (bytes-has.ts);
    *  - what the tree cannot answer is refused BY NAME, never answered
-   *    false: a non-index key on a Uint8Array/Buffer or a typed array
-   *    (its prototype's names), a net/http handle (S087 (f)), and an
-   *    island (engine) value.
+   *    false: a net/http handle (S087 (f)), an island (engine) value and a
+   *    non-index key on a DataView.
    * Borrows both; may throw (the pending check follows the call). */
   hasKey(): number {
     return this.cached("hasKey", [this.dynRef(), this.deps.strRef()], [I32], (idx) => {
@@ -420,7 +437,21 @@ export const dynHasKeyPart = {
       this.bigFence(c, K, "'in' on");
       this.symFence(c, K, "'in' on");
       this.errProtoGuard(c, (x) => x.localGet(0), "'in' on");
-      this.typedArm(c, 0, K, () => this.typedFence(c, "'in' on", (x) => x.i32Const(0)));
+      // GH #904: elements and inherited names (bytes-has.ts).
+      this.typedArm(c, 0, K, () => {
+        c.localGet(0);
+        c.localGet(1);
+        c.call(bytesHas(this));
+      });
+      if (this.bytesDynLive) {
+        pushIsByteArray(this, c, 0);
+        c.ifVoid();
+        c.localGet(0);
+        c.localGet(1);
+        c.call(bytesHas(this));
+        c.return_();
+        c.end();
+      }
       if (this.viewExtrasOn()) {
         // an array-extending interface's named member (view-extras.ts)
         c.localGet(0);
@@ -523,9 +554,8 @@ export const dynHasKeyPart = {
           c.i32Or();
         }
       });
-      // A Uint8Array/Buffer: canonical indices are hasOwn's answer below;
-      // every other key asks the prototype (Buffer's or Uint8Array's
-      // methods, `length` the inherited accessor), which is not modelled.
+      // A DataView: a canonical index is asked of hasOwn, every other key
+      // stops (GH #395). Every other BYTES value was answered above.
       this.arm(c, K, [DK.BYTES], () => {
         c.localGet(1);
         c.call(this.canonIdx());
