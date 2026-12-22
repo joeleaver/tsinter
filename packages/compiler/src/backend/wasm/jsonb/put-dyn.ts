@@ -291,14 +291,14 @@ export const jbPutDynPart = {
             c.localGet(0);
             this.deps.lit(c, "toJSON");
             c.i32Const(0); // opt=false
-            c.call(dyn.keyGet());
+            c.call(dyn.keyGetUnreplaced());
             c.localSet(TJ);
             c.end();
           } else {
             c.localGet(0);
             this.deps.lit(c, "toJSON");
             c.i32Const(0); // opt=false
-            c.call(dyn.keyGet());
+            c.call(dyn.keyGetUnreplaced());
             c.localSet(TJ);
           }
           c.localGet(TJ);

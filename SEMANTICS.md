@@ -4556,7 +4556,9 @@ and a Buffer answer the same way, a Buffer's own method names true where
 it carries the Buffer mark, and under a run-time key an unmarked value
 stops by name on them, since it may be a Buffer, GH #901; where
 `Object.setPrototypeOf` replaced the prototype, every name that is no
-canonical numeric string is asked of the new one instead, S015), and
+canonical numeric string is asked of the new one instead, S015, and so are
+member reads and calls, `constructor`, `__proto__` and `instanceof`, GH #914:
+a member it has from a built-in prototype or a class stops by name), and
 `constructor` — an interned function box with Node's `name`, `length`
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)

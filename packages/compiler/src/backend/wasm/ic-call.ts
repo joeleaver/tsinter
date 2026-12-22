@@ -68,6 +68,7 @@
 import type { DynBuilder } from "./dyn.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, FN_CLOS, OBJ_ENTRIES, OBJ_LEN } from "./dynb/layout.js";
 import { Code } from "./code.js";
+import { emitBytesCallee } from "./dynb/bytes-proto.js";
 import type { IcLocals, ReadIc } from "./ic-read.js";
 import { I32, type FieldType, type ValType } from "./module.js";
 import { WALK_FOUND } from "./proto-ic.js";
@@ -249,7 +250,11 @@ export class CallIc {
       c.localGet(K);
       c.i32Const(DK.OBJ);
       c.i32Ne();
-      toInvoke();
+      c.ifVoid();
+      emitBytesCallee(d, c, M);
+      c.refNull(dynT);
+      c.return_();
+      c.end();
       c.localGet(0);
       c.structGet(dynT, DYN_REF);
       c.refTest(objT);

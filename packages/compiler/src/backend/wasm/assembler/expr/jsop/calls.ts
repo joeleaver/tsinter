@@ -3,6 +3,7 @@
  * template strings and the global reads.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import { invokeUnlooked } from "../../../dynb/bytes-proto.js";
 import { DK, DYN_KIND } from "../../../dynb/layout.js";
 import { callCacheableName } from "../../../ic-call.js";
 import { F64 } from "../../../module.js";
@@ -357,7 +358,7 @@ export const jsOpCallsPart = {
                 code.localGet(spreadMember);
                 code.call(this.callIc().invokeFound(m.value.value));
                 this.releaseScratch(this.dyn.dynRef(), spreadMember);
-              } else code.call(this.dyn.invoke(m.value.value));
+              } else code.call(invokeUnlooked(this.dyn, m.value.value));
               this.emitPendingCheck();
               this.releaseScratch(this.dyn.dynRef(), src);
               this.releaseScratch(this.dyn.dynRef(), fn);

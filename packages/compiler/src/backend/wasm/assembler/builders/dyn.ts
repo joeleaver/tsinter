@@ -246,7 +246,7 @@ export const buildersDynPart = {
       bytesDyn: this.bytesDyn,
       ...(this.objModelLive ? { objModel: true as const } : {}),
       ...(this.bytesB.levelField() !== null ? { bytesLevel: this.bytesB.levelField()! } : {}),
-      ...(this.bytesB.protoField() !== null ? { bytesProto: this.bytesB.protoField()! } : {}),
+      ...(this.bytesB.protoField() !== null ? { bytesProto: this.bytesB.protoField()!, objectCtor: () => this.builtinValueHelper("Object", []), instanceCtor: () => this.instanceCtorHelper() } : {}),
       ...(this.regexIslandLive
         ? { regex: { reType: () => this.regex.regexType, test: () => this.dynRegexTestHelper() } }
         : {}),

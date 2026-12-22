@@ -5,6 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../../ir/nodes.js";
 import { CI_PRE } from "../../../classes.js";
+import { bytesInstance, bytesProtoLive } from "../../../dynb/bytes-proto.js";
 import { DK, DYN_KIND, DYN_REF, OBJ_PROTO } from "../../../dynb/layout.js";
 import { icCacheableKey } from "../../../ic-read.js";
 import { emitFlatCast } from "../../../stringsb/flat.js";
@@ -335,6 +336,7 @@ export const libCallDynPart = {
             code.localTee(d);
             this.dyn.errProtoGuard(code, (c) => c.localGet(d), "'instanceof' with, on its left,");
           }
+          if (e.inherited === true && bytesProtoLive(this.dyn)) code.call(bytesInstance(this.dyn));
           code.call(this.dyn.toError());
           code.localTee(er);
           code.refIsNull();
