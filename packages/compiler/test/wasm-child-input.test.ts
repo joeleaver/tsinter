@@ -46,6 +46,14 @@ c.fill();`, "c.i"),
   fed("J22 ?? of no input on both sides", `const none = (tag: string): undefined => { up(); console.log(tag); return undefined; };`, `none("a") ?? (none("b"), none("c"))`),
   fed("J23 effects beside an input that is there", `${B}
 const none = (tag: string): undefined => { up(); console.log(tag); return undefined; };`, `(none("a"), n > 100 ? none("b") : (say("c", 0), b)) ?? none("d")`),
+  fed("J24 a variable that could hold bytes, and holds text", `let b: Buffer | string | undefined = undefined;
+const put = (): void => { b = "text"; };
+put();`, "b"),
+  { ...row("J25 a variable that holds bytes stops by name", `let b: Buffer | string | undefined = undefined;
+const put = (): void => { b = Buffer.from("bytes"); };
+put();
+console.log("before");
+console.log(execSync("cat", { input: b, encoding: "utf8" }));`), fence: { text: /execSync with an input that is not a string/, stdout: "before\n" } },
   row("J20 with a spread and later options", `${B}
 const extra: { timeout?: number } = { timeout: 600000 };
 console.log(execSync("cat; echo .", { ...extra, input: b, encoding: "utf8" }));

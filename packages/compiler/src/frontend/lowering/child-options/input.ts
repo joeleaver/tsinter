@@ -9,7 +9,7 @@
  * with the type it was declared with. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, STRING, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, STRING, VOID, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
@@ -59,6 +59,19 @@ export function neverInput(L: Lowerer, node: ts.Expression): boolean {
     return declared === "undefinedT" || declared === "void" || declared === "nullT";
   }
   return true;
+}
+
+/** Stops by name for an input that is not a string. (The operands' statements
+ * stand inside an expression, where a stop itself cannot: a call can.) */
+function notText(L: Lowerer, family: string, loc: SrcLoc): IrStmt {
+  const key = `cp.input.stop:${family}`;
+  let name = L.widthHelpers.get(key);
+  if (name === undefined) {
+    name = `%cp.input.stop.${L.widthHelpers.size}`;
+    L.widthHelpers.set(key, name);
+    L.liftedFns.push({ name, params: [], returnType: VOID, locals: [], body: [optionFence(`${family} with an input that is not a string`, loc)], loc });
+  }
+  return { kind: "exprStmt", expr: { kind: "call", callee: name, args: [], type: VOID, loc }, loc };
 }
 
 /** Evaluates the `input` operand `node` on `out`: its text ("" for none),
@@ -117,7 +130,7 @@ export function lowerInput(L: Lowerer, node: ts.Expression, family: string, out:
     to.push({ kind: "varDecl", localId: held, init: value, loc });
     const what = `${family} with a computed input`;
     const none = (): IrStmt[] => [];
-    const other = (): IrStmt[] => [optionFence(`${family} with an input that is not a string`, loc)];
+    const other = (): IrStmt[] => [notText(L, family, loc)];
     const read = ref(held, value.type, loc);
     to.push(...onArms(L, read, value.type, {
       string: (s) => (s === read && mayHoldSlotUndef(value) ? [ifs(isUndefExpr(read, true, loc), set(s, true, loc), null, loc)] : set(s, true, loc)),
