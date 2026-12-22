@@ -4,9 +4,14 @@
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
 import { Code } from "../code.js";
 import { F64, I32 } from "../module.js";
+import { emitFlatCast } from "../stringsb/flat.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
+import { emitArgDefault, emitIsMissing } from "./optional-args.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+
+/** The encodings in which a string that is not empty can hold no bytes. */
+const DECODES_TO_NOTHING: ReadonlySet<string> = new Set(["hex", "base64", "base64url"]);
 
 export const bytesBufferFillPart = {
   /* ── round B2, slice 2: the validateOffHelper substrate and its first
@@ -158,198 +163,209 @@ export const bytesBufferFillPart = {
     });
   },
 
-  /** %w.bytes.fillCore:<strict|lenient> — (b, pattern, i32 nargs, f64
-   * offset, f64 end) → b (chains, in-place — no struct.new, same as
-   * swapHelper); the shared body of scr_bytes_fill_core. "lenient" is
-   * fillStr's zero_ok (an EMPTY string pattern zero-fills); "strict" is
-   * fill/fillNum's (an empty Buffer pattern is the constant TypeError,
-   * measured: "The argument 'value' is invalid. Received <Buffer >",
-   * ERR_INVALID_ARG_VALUE) — fillNum's own 1-byte pattern is never empty,
-   * so it always takes "strict" without ever exercising that branch.
-   * `nargs` counts the PRESENT offset/end args (0-2), mirroring
-   * compareBuf's own omitted-arg convention. Push order for both callers
-   * below: (b, pattern, nargs, offset, end) — matches this function's own
-   * param order 0-4 exactly. */
-  fillCoreHelper(zeroOk: boolean): number {
-    return this.cached(`fillCore:${zeroOk ? "lenient" : "strict"}`, () => {
+  /** %w.bytes.fillCore — (b, pattern, f64 offset, f64 end, str empty) → b
+   * (chains, in-place — no struct.new, same as swapHelper), or null with an
+   * exception pending: lib/buffer.js `_fill` past the value's own checks,
+   * and node_buffer.cc's Fill. An undefined offset or end is missing
+   * (optional-args.ts); with no offset the end is not read, whatever it
+   * holds.
+   *
+   * The order is Node's: the offsets are validated first, an empty range
+   * returns `b` untouched, and only then does a pattern with no bytes
+   * matter. `empty` is what such a pattern does: null zero-fills (an empty
+   * string), a text is the "Received ..." of Node's ERR_INVALID_ARG_VALUE.
+   *
+   * The pattern may be a view over the bytes being filled: it is copied to
+   * the front of the range once (`array.copy` is a memmove) and the rest
+   * repeats what the range already holds, so a write never feeds back into
+   * the pattern. */
+  fillCoreHelper(): number {
+    return this.cached("fillCore", () => {
+      const strRef = this.deps.strRef();
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), this.bytesRef(), I32, F64, F64], [this.bytesRef()]),
-        `%w.bytes.fillCore:${zeroOk ? "lenient" : "strict"}`,
+        this.mb.funcType([this.bytesRef(), this.bytesRef(), F64, F64, strRef], [this.bytesRef()]),
+        "%w.bytes.fillCore",
       );
       const c = new Code();
-      const B = 0, PATTERN = 1, NARGS = 2, OFFSET = 3, END = 4;
-      const PATN = 5, LENI = 6, BUFL = 7, PATBUF = 8, O = 9, E = 10, I = 11;
-      c.localGet(PATTERN);
-      c.structGet(this.bytesType(), BLEN);
-      c.localSet(PATN);
-      if (!zeroOk) {
-        c.localGet(PATN);
+      const B = 0, PATTERN = 1, OFFSET = 2, END = 3, EMPTY = 4;
+      const PATN = 5, LENI = 6, BUFL = 7, BASE = 8, FILL = 9, DONE = 10, N = 11;
+      const pushLen = (): void => {
+        c.localGet(LENI);
+        c.f64ConvertI32S();
+      };
+      const bailUnlessValid = (): void => {
+        c.call(this.validateOffHelper());
         c.i32Eqz();
         c.ifVoid();
-        {
-          this.deps.throwError(
-            c,
-            "%TypeError",
-            "TypeError",
-            (x) => this.deps.lit(x, "The argument 'value' is invalid. Received <Buffer >"),
-            "ERR_INVALID_ARG_VALUE",
-          );
-          c.refNull(this.bytesType());
-          c.return_();
-        }
+        c.refNull(this.bytesType());
+        c.return_();
         c.end();
-      }
+      };
       c.localGet(B);
       c.structGet(this.bytesType(), BLEN);
       c.localSet(LENI);
-      c.localGet(NARGS);
-      c.i32Const(1);
-      c.i32LtS();
+      emitIsMissing(c, OFFSET);
       c.ifVoid();
-      {
-        c.f64Const(0);
-        c.localSet(OFFSET);
-      }
+      c.f64Const(0);
+      c.localSet(OFFSET);
+      pushLen();
+      c.localSet(END);
       c.else_();
-      {
-        this.deps.lit(c, "offset");
-        c.localGet(OFFSET);
-        c.f64Const(9007199254740991);
-        c.call(this.validateOffHelper());
-        c.i32Eqz();
-        c.ifVoid();
-        {
-          c.refNull(this.bytesType());
-          c.return_();
-        }
-        c.end();
-      }
-      c.end();
-      c.localGet(NARGS);
-      c.i32Const(2);
-      c.i32LtS();
-      c.ifVoid();
-      {
-        c.localGet(LENI);
-        c.f64ConvertI32S();
-        c.localSet(END);
-      }
-      c.else_();
-      {
-        this.deps.lit(c, "end");
-        c.localGet(END);
-        c.localGet(LENI);
-        c.f64ConvertI32S();
-        c.call(this.validateOffHelper());
-        c.i32Eqz();
-        c.ifVoid();
-        {
-          c.refNull(this.bytesType());
-          c.return_();
-        }
-        c.end();
-      }
+      this.deps.lit(c, "offset");
+      c.localGet(OFFSET);
+      c.f64Const(9007199254740991);
+      bailUnlessValid();
+      emitArgDefault(c, END, pushLen);
+      this.deps.lit(c, "end");
+      c.localGet(END);
+      pushLen();
+      bailUnlessValid();
       c.end();
       c.localGet(OFFSET);
       c.localGet(END);
       c.f64Lt();
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(B);
+      c.return_();
+      c.end();
+      // 0 <= offset < end <= length from here on.
+      c.localGet(B);
+      c.structGet(this.bytesType(), STORAGE);
+      c.localSet(BUFL);
+      c.localGet(B);
+      c.structGet(this.bytesType(), OFF);
+      c.localGet(OFFSET);
+      c.i32TruncF64S();
+      c.i32Add();
+      c.localSet(BASE);
+      c.localGet(END);
+      c.localGet(OFFSET);
+      c.f64Sub();
+      c.i32TruncF64S();
+      c.localSet(FILL);
+      c.localGet(PATTERN);
+      c.structGet(this.bytesType(), BLEN);
+      c.localTee(PATN);
+      c.i32Eqz();
       c.ifVoid();
       {
-        c.localGet(OFFSET);
-        c.localGet(LENI);
-        c.f64ConvertI32S();
-        c.f64Gt();
-        c.ifResult(I32);
-        c.localGet(LENI);
-        c.else_();
-        c.localGet(OFFSET);
-        c.i32TruncF64S();
+        c.localGet(EMPTY);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        this.deps.throwError(
+          c,
+          "%TypeError",
+          "TypeError",
+          (x) => {
+            this.deps.lit(x, "The argument 'value' is invalid. Received ");
+            x.localGet(EMPTY);
+            x.call(this.deps.concat());
+          },
+          "ERR_INVALID_ARG_VALUE",
+        );
+        c.refNull(this.bytesType());
+        c.return_();
         c.end();
-        c.localSet(O);
-        c.localGet(END);
-        c.i32TruncF64S();
-        c.localSet(E);
-        c.localGet(B);
-        c.structGet(this.bytesType(), STORAGE);
-        c.localSet(BUFL);
+        // One zero byte, repeated below.
+        c.localGet(BUFL);
+        c.localGet(BASE);
+        c.i32Const(0);
+        c.arraySet(this.bufType());
+        c.i32Const(1);
+        c.localSet(DONE);
+      }
+      c.else_();
+      {
+        // DONE = min(pattern length, range length)
+        c.localGet(PATN);
+        c.localGet(FILL);
+        c.localGet(PATN);
+        c.localGet(FILL);
+        c.i32LtS();
+        c.select();
+        c.localSet(DONE);
+        c.localGet(BUFL);
+        c.localGet(BASE);
         c.localGet(PATTERN);
         c.structGet(this.bytesType(), STORAGE);
-        c.localSet(PATBUF);
-        c.localGet(O);
-        c.localSet(I);
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(E);
-        c.i32GeS();
-        c.brIf(1);
-        c.localGet(BUFL);
-        c.localGet(B);
+        c.localGet(PATTERN);
         c.structGet(this.bytesType(), OFF);
-        c.localGet(I);
-        c.i32Add();
-        c.localGet(PATN);
-        c.i32Eqz();
-        c.ifResult(I32);
-        c.i32Const(0);
-        c.else_();
-        {
-          c.localGet(PATBUF);
-          c.localGet(PATTERN);
-          c.structGet(this.bytesType(), OFF);
-          c.localGet(I);
-          c.localGet(O);
-          c.i32Sub();
-          c.localGet(PATN);
-          c.i32RemS();
-          c.i32Add();
-          c.arrayGetU(this.bufType());
-        }
-        c.end();
-        c.arraySet(this.bufType());
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.br(0);
-        c.end();
-        c.end();
+        c.localGet(DONE);
+        c.arrayCopy(this.bufType(), this.bufType());
       }
       c.end();
+      // Double what is there: DONE is a whole number of patterns.
+      c.block();
+      c.loop();
+      c.localGet(DONE);
+      c.localGet(FILL);
+      c.i32GeS();
+      c.brIf(1);
+      c.localGet(DONE);
+      c.localGet(FILL);
+      c.localGet(DONE);
+      c.i32Sub();
+      c.localGet(DONE);
+      c.localGet(FILL);
+      c.localGet(DONE);
+      c.i32Sub();
+      c.i32LtS();
+      c.select();
+      c.localSet(N);
+      c.localGet(BUFL);
+      c.localGet(BASE);
+      c.localGet(DONE);
+      c.i32Add();
+      c.localGet(BUFL);
+      c.localGet(BASE);
+      c.localGet(N);
+      c.arrayCopy(this.bufType(), this.bufType());
+      c.localGet(DONE);
+      c.localGet(N);
+      c.i32Add();
+      c.localSet(DONE);
+      c.br(0);
+      c.end();
+      c.end();
       c.localGet(B);
-      this.mb.setBody(
-        idx,
-        [I32, I32, this.bufRefNN(), this.bufRefNN(), I32, I32, I32],
-        c.bytes(),
-      );
+      this.mb.setBody(idx, [I32, I32, this.bufRefNN(), I32, I32, I32, I32], c.bytes());
       return idx;
     });
   },
 
-  /** %w.bytes.fill — (b, pattern, i32 nargs, f64 offset, f64 end) → b; a
-   * thin public alias for fillCoreHelper("strict") — `fill`'s pattern
-   * arg IS already a bytesRef, no construction step needed (unlike
-   * fillNum/fillStr), so this exists only to give the plain-Buffer-
-   * pattern case its own named entry point matching the other two. */
+  /** %w.bytes.fill — (b, pattern, f64 offset, f64 end) → b, for a
+   * statically typed Buffer pattern. */
   fillHelper(): number {
-    return this.fillCoreHelper(false);
+    return this.cached("fill", () => {
+      const idx = this.mb.declareFunc(
+        this.mb.funcType([this.bytesRef(), this.bytesRef(), F64, F64], [this.bytesRef()]),
+        "%w.bytes.fill",
+      );
+      const c = new Code();
+      for (let i = 0; i < 4; i++) c.localGet(i);
+      this.deps.lit(c, "<Buffer >");
+      c.call(this.fillCoreHelper());
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
   },
 
-  /** %w.bytes.fillNum — (b, f64 value, i32 nargs, f64 offset, f64 end) →
-   * b; builds a fresh 1-byte pattern (value masked & 0xFF, same
+  /** %w.bytes.fillNum — (b, f64 value, f64 offset, f64 end) → b;
+   * builds a fresh 1-byte pattern (value masked & 0xFF, same
    * coercion as an element write and indexOfNumHelper's needle) and
-   * defers to fillCoreHelper("strict") — the pattern is never empty, so
-   * "strict" vs "lenient" is moot here. Push order into fillCoreHelper:
-   * (b, pattern, nargs, offset, end), matching ITS param order. */
+   * defers to fillCoreHelper — the pattern is never empty, so its `empty`
+   * is moot here. */
   fillNumHelper(): number {
     return this.cached("fillNum", () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), F64, I32, F64, F64], [this.bytesRef()]),
+        this.mb.funcType([this.bytesRef(), F64, F64, F64], [this.bytesRef()]),
         "%w.bytes.fillNum",
       );
       const c = new Code();
-      const B = 0, V = 1, NARGS = 2, OFFSET = 3, END = 4;
-      const BYTE = 5, ARR = 6, PATTERN = 7;
+      const B = 0, V = 1, OFFSET = 2, END = 3;
+      const BYTE = 4, ARR = 5, PATTERN = 6;
       c.localGet(V);
       c.call(this.deps.toInt32());
       c.i32Const(0xff);
@@ -369,41 +385,69 @@ export const bytesBufferFillPart = {
       c.localSet(PATTERN);
       c.localGet(B);
       c.localGet(PATTERN);
-      c.localGet(NARGS);
       c.localGet(OFFSET);
       c.localGet(END);
-      c.call(this.fillCoreHelper(false));
+      c.refNull(this.deps.strType());
+      c.call(this.fillCoreHelper());
       this.mb.setBody(idx, [I32, this.bufRefNN(), this.bytesRef()], c.bytes());
       return idx;
     });
   },
 
-  /** %w.bytes.fillStr:<enc> — (b, str s, i32 nargs, f64 offset, f64 end) →
-   * b; builds the pattern via fromStrHelper(enc) (the SAME encode path
-   * `Buffer.from(str, enc)` uses) and defers to fillCoreHelper("lenient")
-   * — an empty string pattern zero-fills, measured (`Buffer.alloc(4).
-   * fill("")` succeeds and zero-fills, unlike `fill(Buffer.alloc(0))`,
-   * which throws). Push order into fillCoreHelper: (b, pattern, nargs,
-   * offset, end). */
+  /** %w.bytes.fillStr:<enc> — (b, str s, f64 offset, f64 end) → b;
+   * builds the pattern via fromStrHelper(enc) (the SAME encode path
+   * `Buffer.from(str, enc)` uses) and defers to fillCoreHelper: an empty
+   * string zero-fills, but a string that DECODES to no bytes ("zz" as hex)
+   * is Node's ERR_INVALID_ARG_VALUE. An offset that may be undefined goes
+   * through strAtOptionalOffsetHelper. */
   fillStrHelper(enc: string): number {
     return this.cached(`fillStr:${enc}`, () => {
       const idx = this.mb.declareFunc(
-        this.mb.funcType([this.bytesRef(), this.strRefN(), I32, F64, F64], [this.bytesRef()]),
+        this.mb.funcType([this.bytesRef(), this.strRefN(), F64, F64], [this.bytesRef()]),
         `%w.bytes.fillStr:${enc}`,
       );
       const c = new Code();
-      const B = 0, S = 1, NARGS = 2, OFFSET = 3, END = 4;
-      const PATTERN = 5;
+      const B = 0, S = 1, OFFSET = 2, END = 3;
+      const PATTERN = 4, EMPTY = 5;
       c.localGet(S);
       c.call(this.fromStrHelper(enc));
       c.localSet(PATTERN);
+      if (DECODES_TO_NOTHING.has(enc)) {
+        c.localGet(PATTERN);
+        c.structGet(this.bytesType(), BLEN);
+        c.i32Eqz();
+        c.localGet(S);
+        c.arrayLen();
+        c.i32Const(0);
+        c.i32Ne();
+        c.i32And();
+        c.ifVoid();
+        // internal/errors.js cuts the inspected value to 128 characters.
+        c.localGet(S);
+        c.call(this.deps.inspectStr());
+        emitFlatCast(c, this.deps.strType());
+        c.localTee(EMPTY);
+        c.arrayLen();
+        c.i32Const(128);
+        c.i32GtU();
+        c.ifVoid();
+        c.localGet(EMPTY);
+        c.f64Const(0);
+        c.f64Const(128);
+        c.call(this.deps.strSlice());
+        this.deps.lit(c, "...");
+        c.call(this.deps.concat());
+        c.localSet(EMPTY);
+        c.end();
+        c.end();
+      }
       c.localGet(B);
       c.localGet(PATTERN);
-      c.localGet(NARGS);
       c.localGet(OFFSET);
       c.localGet(END);
-      c.call(this.fillCoreHelper(true));
-      this.mb.setBody(idx, [this.bytesRef()], c.bytes());
+      c.localGet(EMPTY);
+      c.call(this.fillCoreHelper());
+      this.mb.setBody(idx, [this.bytesRef(), this.deps.strRef()], c.bytes());
       return idx;
     });
   },

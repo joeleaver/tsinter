@@ -63,7 +63,6 @@ export const buildersDynPart = {
                   ] as const,
                 }
               : { keyGet: () => this.netHandleKeyGetFn(), invoke: (m: string) => this.netHandleInvokeFn(m) },
-            bytesMethods: { bufType: () => this.bytesB.bufType() },
           }
         : this.fetchModule
           ? {
@@ -78,6 +77,9 @@ export const buildersDynPart = {
               },
             }
           : {}),
+      ...(this.bytesValuesLive
+        ? { bytesMethods: { bytes: this.bytesB, toNumber: () => this.dynToNumberFn(), sliceUnmarked: this.netModule } }
+        : {}),
       strRef: () => this.strRef,
       strType: () => this.strType,
       strEq: () => this.strEqHelper(),

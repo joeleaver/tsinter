@@ -12,8 +12,8 @@
  * wrong and something asked. The guess is then only a matter of compile
  * time, and a new source is covered by boxing its bytes at all.
  *
- * A box derived from one that exists (a slice of a dynamic Buffer, a
- * structured clone) is made in helpers that modules without a byte array
+ * A box derived from one that exists (what a dynamic byte array's own
+ * `slice` or `map` returns, dyn-bytes-invoke.ts, or a structured clone) is made in helpers that modules without a byte array
  * also carry; it says so (`derived`) and does not count, since the box it
  * comes from did. */
 export class BytesDyn {

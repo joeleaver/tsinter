@@ -163,6 +163,40 @@ const p = new PassThrough();
 p.on("data", (c) => { Object.setPrototypeOf(c, null); console.log("byteLength" in c, 0 in c); });
 p.end("xy");`,
   },
+  {
+    // (GH #900's methods: `fill` returns the receiver, the others a new array)
+    id: "GH904-12 what a byte array's own methods return, beside Object.setPrototypeOf",
+    file: "main.js",
+    src: `const see = (tag, r, k) => console.log(tag, r.length, "map" in r, k in r, "mine" in r, 0 in r, 9 in r);
+function run(u, k, buffer) {
+  const made = [["map", u.map((x) => x + 1)], ["subarray", u.subarray(1)], ["toReversed", u.toReversed()]];
+  // (an unmarked array's slice stops, SEMANTICS.md S037)
+  if (buffer) made.push(["slice", u.slice(0, 2)]);
+  const same = u.fill(7);
+  for (const [tag, r] of made) see(tag, r, k);
+  Object.setPrototypeOf(u, { mine: 1 });
+  console.log(same === u, "map" in same, k in same, "mine" in same, 0 in same);
+  for (const [tag, r] of made) see(tag, r, k);
+  const m = made[0][1];
+  Object.setPrototypeOf(m, null);
+  console.log("map" in m, k in m, 0 in m, k in made[1][1]);
+}
+run(new Uint8Array([1, 2, 3]), "byteLength", false);
+run(Buffer.from([1, 2, 3]), "byteLength", true);`,
+  },
+  {
+    id: "GH904-13 what a stream chunk's own methods return",
+    file: "main.js",
+    src: `const { PassThrough } = require("node:stream");
+console.log(new Uint8Array(2).length);
+const p = new PassThrough();
+p.on("data", (c) => {
+  const s = c.subarray(1), m = c.map((x) => x + 1);
+  Object.setPrototypeOf(c, null);
+  for (const r of [c, s, m]) console.log("byteLength" in r, "map" in r, 0 in r, 1 in r);
+});
+p.end("xy");`,
+  },
 ];
 
 interface Out {
@@ -211,6 +245,18 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts")).map((f) => join(dir, f));
 }
 
+/** How many `structNew`s in `src` make a byte-array payload: ones given its
+ * type directly, or through a local (or a copy of one) that holds it. */
+function payloadMakers(src: string): number {
+  const names = new Set(["typedT", "bytesPayloadT", "typedType", "bytesPayloadType"]);
+  const of = (): string => String.raw`\s*(?:\w+[?!]?\.)*(?:${[...names].join("|")})\b`;
+  for (let before = 0; before !== names.size; ) {
+    before = names.size;
+    for (const m of src.matchAll(new RegExp(String.raw`\b(\w+)(?:\s*:\s*\w+)?\s*=${of()}`, "g"))) names.add(m[1]!);
+  }
+  return [...src.matchAll(new RegExp(String.raw`\bstructNew(?:Default)?\(${of()}`, "g"))].length;
+}
+
 describe("GH #904: a module knows whether a dynamic value can be a byte array (dynb/bytes-dyn.ts)", () => {
   const root = fileURLToPath(new URL("../src/backend/wasm", import.meta.url));
   const hits = (re: RegExp): string[] =>
@@ -219,12 +265,22 @@ describe("GH #904: a module knows whether a dynamic value can be a byte array (d
   test("only the two reporting methods make a byte-array payload", () => {
     // pushNewBytesPayload and boxTyped. A new maker reports there too, or
     // `in` answers false for what it boxes.
-    expect(hits(/structNew\((?:\w+\.)*(?:typedT|bytesPayloadT)\b/g)).toEqual(["dynb/typed-url.ts", "dynb/typed-url.ts"]);
+    const makers = sources(root).flatMap((f) => Array<string>(payloadMakers(readFileSync(f, "utf8"))).fill(relative(root, f)));
+    expect(makers).toEqual(["dynb/typed-url.ts", "dynb/typed-url.ts"]);
     expect(hits(/bytesDyn\.made = true/g)).toEqual(["dynb/typed-url.ts", "dynb/typed-url.ts"]);
   });
 
-  test("only a slice and a structured clone of a dynamic byte array do not count", () => {
-    expect(hits(/^\s*"derived",$/gm)).toEqual(["assembler/structured-clone/clone.ts", "dynb/invoke-rawb/bytes.ts", "dynb/invoke-rawb/bytes.ts"]);
+  test.for([
+    ["c.structNew(d.bytesPayloadT());", 1],
+    ["const t = d.bytesPayloadT();\nc.structNew(t);", 1],
+    ["const t: number = this.dyn.typedT(), n = 1;\nconst u = t;\nc.structNew(\n  u,\n);", 1],
+    ["const t = d.bytesPayloadT();\nc.refCast(t);\nc.structNew(d.dynT());", 0],
+  ] as const)("the maker scan of %j finds %i", ([src, n]) => {
+    expect(payloadMakers(src)).toBe(n);
+  });
+
+  test("only a dynamic byte array's own method results and structured clones do not count", () => {
+    expect(hits(/(?:^\s*|, )"derived"[,)]/gm)).toEqual(["assembler/structured-clone/clone.ts", "dyn-bytes-invoke.ts"]);
   });
 
   const IN = `function f(o, k) { console.log("a" in o, k in o); }\nf({ a: 1 }, "b");`;

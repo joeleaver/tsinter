@@ -18,6 +18,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
+// eslint-disable-next-line import/no-relative-packages
+import { REFUSED_PORT } from "../../../tests/fixtures/fetch/servers.mjs";
 import { compile } from "../src/index.js";
 
 const run = promisify(execFile);
@@ -324,10 +326,6 @@ console.log(how);
     const server = createServer((q, r) => r.end(`ok ${q.url}`));
     await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
     const port = (server.address() as { port: number }).port;
-    const closed = createServer();
-    await new Promise<void>((r) => closed.listen(0, "127.0.0.1", r));
-    const dead = (closed.address() as { port: number }).port;
-    await new Promise<void>((r) => closed.close(() => r()));
     process.env["WN_FD_AUDIT"] = "1";
     try {
       const src = `async function main(): Promise<void> {
@@ -339,7 +337,7 @@ console.log(how);
   let refused = 0;
   for (let i = 0; i < 10; i++) {
     try {
-      await fetch("http://127.0.0.1:${dead}/");
+      await fetch("http://127.0.0.1:${REFUSED_PORT}/");
     } catch {
       refused++;
     }

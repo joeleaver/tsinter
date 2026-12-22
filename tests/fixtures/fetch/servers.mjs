@@ -21,6 +21,14 @@ import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 import { deflateSync, gzipSync } from "node:zlib";
 
+/* The loopback port every connect is refused on. A port taken from
+ * listen(0) and released is not one: the next listen(0) of a parallel test
+ * may get it. Port 4 is unassigned, is not on fetch's blocked list, lies
+ * outside the range the kernel picks ports from (for a listen(0) and for a
+ * connection's own port, so a connect cannot reach itself either), and is
+ * privileged, so no unprivileged process can listen there. */
+export const REFUSED_PORT = 4;
+
 export async function startFetchServers() {
   const server = createServer((req, res) => {
     const url = req.url ?? "/";
@@ -128,13 +136,7 @@ export async function startFetchServers() {
   if (addr === null || typeof addr !== "object") throw new Error("no server address");
   const baseUrl = `http://127.0.0.1:${addr.port}`;
 
-  // A port that was just bound and released: connecting to it refuses.
-  const probe = createServer(() => {});
-  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const paddr = probe.address();
-  if (paddr === null || typeof paddr !== "object") throw new Error("no probe address");
-  const refusedUrl = `http://127.0.0.1:${paddr.port}`;
-  await new Promise((resolve) => probe.close(() => resolve()));
+  const refusedUrl = `http://127.0.0.1:${REFUSED_PORT}`;
 
   // The forward proxy, both wire forms: absolute-URI requests (curl's
   // http_proxy shape for http:// targets) relay through http.request, and

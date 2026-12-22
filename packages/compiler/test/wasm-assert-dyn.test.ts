@@ -269,6 +269,9 @@ function makeHarness(): Harness {
     strType: () => realStrType,
     toInt32: () => toInt32Fn,
     strSlice: () => strSliceFn,
+    inspectStr: () => {
+      throw new Error("no hex or base64 fill here");
+    },
     f64Vec: () => f64VecInfo,
     f64VecNewLen: () => vecs.newLen(f64VecInfo),
     f64VecPush1: () => vecs.pushOne(f64VecInfo),
