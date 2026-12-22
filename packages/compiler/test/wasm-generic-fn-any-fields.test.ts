@@ -4,18 +4,28 @@
  * other `any` slot it was refused.
  *
  * Such a slot now takes one instance of the function, its type parameters
- * bound to the dynamic value (calls/generic-any-value.ts). Where that
- * instance does not compile, the value is still the function, with its name,
+ * bound to the dynamic value (calls/generic-any-value.ts). A program is
+ * built so as a whole, or as it was before (calls/generic-lowering.ts): where
+ * one function would be left out of an object, or, in a program that was not
+ * refused before, where one does not compile over dynamic values. In a
+ * program that was refused, such a function is still a value with its name,
  * length and identity, and a call of it stops by name.
  *
  * FIXED rows fail without the fix. KEPT rows built and matched Node before
  * it, most of them because they never read the field: they must stay so,
  * whatever the function's body holds. STOPS rows call a function with no
- * instance over dynamic values.
+ * instance over dynamic values. REFUSED rows were refused before the fix,
+ * and would build without a function or a member of one.
  *
  * Every row runs on both lanes, overlay off and on. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
+
+/** Written first in a program, a line develop refuses: such a program may
+ * hold a function that stops when it is called. */
+const NEW = "function nw<T>(x: T): T { return x; } const nv: any = nw; if (nv(1) !== 1) console.log(nv);\n";
+const C = "class C { q = 1; m() { return this.q; } }\n";
+const ID = "function id<T>(x: T): T { return x; }\n";
 
 const FIXED: Row[] = [
   { id: "GAF-01 a declared function: its type, identity, name, length, print and calls", src: `function id<T>(x: T): T { return x; }
@@ -149,7 +159,7 @@ try { o.a(3); } catch (e) { console.log((e as Error).message); }` },
 const x = new G("g").mk(); console.log(x.b); console.log(x.a(1), x.a.name); const y: { a: any } = { a: G.s }; console.log(y.a(3), y.a === G.s);` },
   { id: "GAF-42 a literal per loop turn captures its own binding", src: `for (const k of [1, 2]) { const o: { a: any } = { a: <T,>(x: T) => [k, x] }; console.log(o.a("z")); }` },
   { id: "GAF-43 as an argument record", src: `function use(o: { a: any; b?: number }) { return o.b ?? typeof o.a; }
-console.log(use({ a: <T,>(x: T) => x }), use({ a<T>(x: T) { return arguments.length; }, b: 1 }));` },
+console.log(use({ a: <T,>(x: T) => x }), use({ a<T>(x: T) { return x; }, b: 1 }));` },
   { id: "GAF-44 a function-typed parameter: one identity", src: `function map<T, U>(x: T[], f: (t: T) => U): U[] { return x.map(f); }
 const o: { a: any; b: any } = { a: map, b: <T,>(f: (x: T) => T, y: T): T => f(y) };
 console.log(o.a.name, o.a.length, o.a === o.a, o.a === map, o.b.name, o.b.length, o); console.log(o.a([3, 4], (q: any) => q + 1), o.b((z: any) => z, 3));` },
@@ -173,23 +183,22 @@ const m = new Map<string, { a: any; b: number }>(); m.set("k", { a: id, b: 1 });
   { id: "GAF-50 a record an async function returns", src: `function id<T>(x: T): T { return x; }
 async function f(): Promise<{ a: any; b: number }> { return { a: id, b: 1 }; }
 f().then((o) => console.log(o.b, o.a(2)));` },
-  { id: "GAF-51 a signature with no dynamic form (T[K]): the value is right", src: `const o: { a: any; b: number } = { a: <T, K extends keyof T>(x: T, k: K): T[K] => x[k], b: 1 };
+  { id: "GAF-51 a signature with no dynamic form (T[K]): the value is right", src: `${NEW}const o: { a: any; b: number } = { a: <T, K extends keyof T>(x: T, k: K): T[K] => x[k], b: 1 };
 const p: { a: any; b: number } = { a<T, K extends keyof T>(x: T, k: K): T[K] { return x[k]; }, b: 1 };
 console.log(o.b, p.b, JSON.stringify(o), o.a.name, p.a.length, typeof p.a);` },
   { id: "GAF-52 the same, a declared function", src: `function get<T, K extends keyof T>(x: T, k: K): T[K] { return x[k]; }
 const o: { a: any; b: number } = { a: get, b: 1 };
 console.log(o.b); console.log(JSON.stringify(o)); console.log(typeof o.a, o.a.name, o.a.length, o.a === get);` },
-  { id: "GAF-53 a library function with no lowering: typeof", src: `const o: { a: any; b: number } = { a: structuredClone, b: 1 };
+  { id: "GAF-53 a library function with no lowering: typeof", src: `${NEW}const o: { a: any; b: number } = { a: structuredClone, b: 1 };
 console.log(typeof o.a, o.b);` },
   { id: "GAF-54 deepStrictEqual of two literals with two functions", src: `import * as assert from "node:assert";
 function id<T>(x: T): T { return x; }
 function id2<T>(x: T): T { return x; }
 try { assert.deepStrictEqual({ a: id, b: 1 }, { a: id2, b: 1 }); console.log("same"); } catch { console.log("differ"); }` },
-  { id: "GAF-55 deepStrictEqual beside a Map, and of two functions", src: `import * as assert from "node:assert";
+  { id: "GAF-55 deepStrictEqual of two functions", src: `import * as assert from "node:assert";
 function id<T>(x: T): T { return x; }
 function id2<T>(x: T): T { return x; }
-const m = new Map<number, number>([[1, 2]]);
-assert.deepStrictEqual({ a: id, m, in: [{ id }] }, { a: id, m, in: [{ id }] }); try { assert.deepStrictEqual({ a: id, b: 1 }, { a: id2, b: 1 }); console.log("same"); } catch { console.log("differ"); }` },
+assert.deepStrictEqual({ a: id, in: [{ id }] }, { a: id, in: [{ id }] }); try { assert.deepStrictEqual({ a: id, b: 1 }, { a: id2, b: 1 }); console.log("same"); } catch { console.log("differ"); }` },
   { id: "GAF-56 a plain toJSON beside a function", src: `function id<T>(x: T): T { return x; }
 console.log(JSON.stringify({ a: id, toJSON() { return 5; } }));` },
   { id: "GAF-57 one function in typed and any slots", src: `function id<T>(x: T): T { return x; }
@@ -222,7 +231,7 @@ console.log(JSON.stringify({ a: id, toJSON<T>(k: T) { return { k, z: 5 }; } }), 
 interface Reg { [k: string]: any } const reg: Reg = { a: id, b: 1 }; console.log(reg["b"], Object.keys(reg).length, "a" in reg);` },
   { id: "GAF-68 inspect of a literal", src: `import { inspect } from "node:util";
 function id<T>(x: T): T { return x; }
-console.log(inspect({ b: 1, a: id }), \`\${JSON.stringify(Object.assign({}, { a: id, q: 1 }))}\`);` },
+console.log(inspect({ b: 1, a: id }));` },
   { id: "GAF-69 rest and unknown parameters", src: `function id<T>(x: T): T { return x; }
 function f(...xs: any[]) { return xs.length + xs[0].b; } console.log(f({ a: id, b: 1 }, { a: id })); const g = (x: unknown) => (x as { b: number }).b; console.log(g({ a: id, b: 7 }));` },
   { id: "GAF-70 a class field typed any", src: `function id<T>(x: T): T { return x; }
@@ -254,6 +263,24 @@ console.log(g === a, a === f, x === a, new Set<any>([a, f, g, x]).size);` },
   { id: "GAF-123 the message of a failed deepStrictEqual", src: `import * as assert from "node:assert";
 function id<T>(x: T): T { return x; }
 try { assert.deepStrictEqual({ a: id, b: 1 }, { a: id, b: 2 }); } catch (e) { console.log((e as Error).message); }` },
+  { id: "GAF-140 a function read beside a literal in an array another function returns", src: `${ID}${C}const w: { a: any; n: number } = { a: id, n: 1 };
+const mk: () => { run: any; c: C }[] = () => [{ run: id, c: new C() }];
+const f: any = id;
+console.log(typeof w.a, f(2), typeof mk);` },
+  { id: "GAF-141 the same from another module", src: `import { mk } from "./m.ts";
+${ID}const w: { a: any; n: number } = { a: id, n: 1 };
+const f: any = id;
+console.log(typeof w.a, f(2), typeof mk);`, files: { "m.ts": `function id2<T>(x: T): T { return x; }
+${C}export const mk: () => { run: any; c: C }[] = () => [{ run: id2, c: new C() }];
+` } },
+  { id: "GAF-142 a literal an immediately called function returns, beside another any slot", src: `${ID}const f: any = id; const o: { a: any } = (() => ({ a: id }))(); console.log(typeof f, typeof o.a, o.a(7));
+const p: { a: any; n: number } = (function () { if (f(1) > 3) return { a: 1, n: 2 }; return { a: id, n: 1 }; })(); console.log(p.a === o.a, p);` },
+  { id: "GAF-143 a literal in an array an arrow returns", src: `${ID}${C}const mk: () => { run: any; c: C }[] = () => [{ run: id, c: new C() }];
+const o = mk()[0]!; console.log(typeof o.run, o.run(3), o.c.m());` },
+  { id: "GAF-144 print of a literal nested beside a class instance", src: `${ID}${C}console.log({ b: 1, n: { z: id, c: new C() } });` },
+  { id: "GAF-145 an async arrow's result", src: `${ID}const mk: () => Promise<{ a: any }> = async () => ({ a: id }); mk().then((o) => console.log(typeof o.a));
+const f: any = id; console.log(f(1));` },
+  { id: "GAF-146 a member of a literal that keeps its variable", src: `const s = { m<T>(x: T): T { return x; }, n: 1 }; const f: any = s.m; console.log(f(3), f.name, s.n, s.m(4), f === s.m);` },
 ];
 
 const KEPT: Row[] = [
@@ -408,21 +435,31 @@ const m = new Map<object, string>(); m.set({ a: id, b: 2 }, "v"); const w = new 
   { id: "GAF-139 a literal an immediately called function returns", src: `function id<T>(x: T): T { return x; }
 class C { q = 1; m() { return this.q; } }
 const o: { z: any; c: C } = (() => ({ z: id, c: new C() }))(); console.log(o.c.m());` },
+  { id: "GAF-147 a guarded call of a function with no dynamic instance", src: `function g<T>(x: T): Map<string, T> { return new Map([["a", x]]); }
+const o: { a: any; b: number } = { a: g, b: 1 }; if (o.a) o.a(1); console.log(o.b);` },
+  { id: "GAF-148 a call of it in a try", src: `const o: { a: any } = { *a<T>(x: T): Generator<T> { throw new Error("no"); } };
+try { for (const v of o.a(1)) console.log(v); } catch { console.log("caught"); }` },
+  { id: "GAF-149 one function in two literals, one of them spread", src: `${ID}const s = { a: id }; const p: { a: any } = { ...s }; const q: { a: any } = { a: id }; console.log(p.a === q.a);` },
+  { id: "GAF-150 a method that reads arguments", src: `function use(o: { a: any; b: number }) { return o.b; }
+console.log(use({ a<T>(x: T) { return arguments.length; }, b: 1 }));` },
+  { id: "GAF-151 deepStrictEqual of the same function beside a Map", src: `import * as assert from "node:assert";
+${ID}const m = new Map<number, number>([[1, 2]]);
+assert.deepStrictEqual({ a: id, m, in: [{ id }] }, { a: id, m, in: [{ id }] }); console.log("same");` },
+  { id: "GAF-152 JSON text of an assigned literal", src: `${ID}console.log(JSON.stringify(Object.assign({}, { a: id, q: 1 })));` },
+  { id: "GAF-153 literals with functions that do not lower, unread", src: `const o: { a: any; b: number } = { a: <T, K extends keyof T>(x: T, k: K): T[K] => x[k], b: 1 };
+const p: { a: any; b: number } = { a: structuredClone, b: 2 }; console.log(o.b, p.b, JSON.stringify(o));` },
 ];
 
 const STOPS: Row[] = [
-  { id: "GAF-108 two literals differing only in their functions, beside a Map", fence: { text: /assert.notDeepStrictEqual of values that differ at most in their generic function members/, stdout: "before\n" }, src: `import * as assert from "node:assert";
-function id<T>(x: T): T { return x; } function no<T>(x: T): T { return x; }
-console.log("before"); assert.notDeepStrictEqual({ a: id, m: new Map([[1, 2]]) }, { a: no, m: new Map([[1, 2]]) }); console.log("ok");` },
-  { id: "GAF-109 T[K] called", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "1\n" }, src: `function get<T, K extends keyof T>(x: T, k: K): T[K] { return x[k]; }
+  { id: "GAF-109 T[K] called", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "1\n" }, src: `${NEW}function get<T, K extends keyof T>(x: T, k: K): T[K] { return x[k]; }
 const o: { a: any; b: number } = { a: get, b: 1 };
 console.log(o.b); console.log(o.a({ q: 1 }, "q"));` },
-  { id: "GAF-110 a generator called", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "1 d [GeneratorFunction: d]\n" }, src: `function* d<T>(x: T): Generator<T> { yield x; yield x; }
+  { id: "GAF-110 a generator called", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "1 d [GeneratorFunction: d]\n" }, src: `${NEW}function* d<T>(x: T): Generator<T> { yield x; yield x; }
 const o: { a: any } = { a: d };
 console.log(o.a.length, o.a.name, o.a); for (const v of o.a(3)) console.log(v);` },
-  { id: "GAF-111 a generator method called", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "2 a\n" }, src: `const o: { a: any; b: number } = { *a<T>(x: T): Generator<T> { yield x; }, b: 2 };
+  { id: "GAF-111 a generator method called", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "2 a\n" }, src: `${NEW}const o: { a: any; b: number } = { *a<T>(x: T): Generator<T> { yield x; }, b: 2 };
 console.log(o.b, o.a.name); for (const v of o.a(3)) console.log(v);` },
-  { id: "GAF-112 a Map result called; the other function works", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "k1 2\n" }, src: `function k1<T>(x: T): Map<string, T> { return new Map([["a", x]]); }
+  { id: "GAF-112 a Map result called; the other function works", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "k1 2\n" }, src: `${NEW}function k1<T>(x: T): Map<string, T> { return new Map([["a", x]]); }
 function k2<T>(x: T): T { return x; }
 const o: { a: any; b: any } = { a: k1, b: k2 }; console.log(o.a.name, o.b(2)); console.log(o.a(1));` },
   { id: "GAF-113 an async function whose promise holds an instance", fence: { text: /calling a generic function through an 'any' or 'unknown' value/, stdout: "mk true\n" }, src: `class Box<T> { v: T; constructor(v: T) { this.v = v; } }
@@ -434,10 +471,22 @@ const o: { a: any } = { a: n };
 console.log(o.a({ n: 3 })); console.log(o.a({ n: "s" }));` },
 ];
 
+const REFUSED: Row[] = [
+  { id: "GAF-154 a literal copied without its function", refuses: /SC1090/, src: `${ID}const f: any = id; const s = { a: id, n: 1 }; console.log({ ...s }, typeof f);` },
+  { id: "GAF-155 a literal printed at its own type", refuses: /SC1090/, src: `${ID}const f: any = id; const s = { a: id, n: 1 }; console.log(s, typeof f);` },
+  { id: "GAF-156 the same, exported and printed by another module", refuses: /SC1090/, src: `import { s } from "./m.ts"; console.log(s);`, files: { "m.ts": `${ID}export const s = { a: id, n: 1 }; const f: any = id; console.log(typeof f);
+` } },
+  { id: "GAF-157 a function with members of its own", refuses: /SC1090/, src: `${ID}id.zz = 1; const f: any = id; console.log(f.zz);` },
+  { id: "GAF-158 a namespace of the function's name", refuses: /SC1090/, src: `${ID}namespace id { export const zz = 1; } const f: any = id; console.log(f.zz, id.zz);` },
+  { id: "GAF-159 two literals differing only in their functions, beside a Map", refuses: /SC1090/, src: `import * as assert from "node:assert";
+${NEW}${ID}function no<T>(x: T): T { return x; }
+assert.notDeepStrictEqual({ a: id, m: new Map([[1, 2]]) }, { a: no, m: new Map([[1, 2]]) }); console.log("ok");` },
+];
+
 for (const backend of ["wasm", "wasm-native"] as const) {
   for (const overlay of [false, true]) {
     describe(`GH #870 generic functions in any slots: ${backend}${overlay ? ", overlay" : ""}`, () => {
-      for (const row of [...FIXED, ...KEPT, ...STOPS]) {
+      for (const row of [...FIXED, ...KEPT, ...STOPS, ...REFUSED]) {
         test.concurrent(row.id, () => check(overlay ? { ...row, narrowingOverlay: true } : row, backend), 240_000);
       }
     });

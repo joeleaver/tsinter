@@ -2,9 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
-import type { GenericStops } from "./calls/generic-any-value.js";
-import type { GenericGiveUp } from "./calls/generic-rounds.js";
-import type { GenericsLeftOut } from "./exprs/object-literal-generic.js";
+import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -113,8 +111,10 @@ export interface LowerResult {
    * as their class and a conflict kept as records, by name: the program was
    * lowered again without them (types/sole-class.ts TestedInterfaces). */
   recordsKept?: readonly string[];
-  /** The module holds something LowerOptions.genericGiveUp would give up. */
-  genericAnyValues?: true;
+  /** GH #870: what the program lowers to without the generic functions this
+   * module's `any` slots hold, for a module that is refused after the
+   * lowering. */
+  withoutGenericValues?: LowerResult;
 }
 
 export interface LowerOptions {
@@ -147,10 +147,9 @@ export interface LowerOptions {
    * stale narrowed reads widened (frontend/overlay), and the reads it puts
    * back are checked (narrowing-setup.ts). */
   narrowingOverlay?: boolean;
-  /** GH #870: what the lowering gives up of the generic functions `any`
-   * slots take (driver/generic-any-retry.ts: the module with it was refused
-   * after the lowering). */
-  genericGiveUp?: GenericGiveUp;
+  /** GH #870: false for a module without the generic functions its `any`
+   * slots would take. */
+  genericValues?: boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -189,15 +188,9 @@ export interface LowererMode {
    * unproven names do not make them dynamic, after a pass where dynamic
    * mode refused one of their uses. */
   emitterStatic?: ReadonlySet<string>;
-  /** GH #870 (calls/generic-any-value.ts): the generic functions whose value
-   * in an `any` slot stops when called, after a pass that could not lower
-   * their body over dynamic values. */
-  genericStops?: GenericStops;
-  /** GH #870 (exprs/object-literal-generic.ts): the literals built without
-   * their generic members, after a pass that refused them. */
-  genericsLeftOut?: GenericsLeftOut;
-  /** The generic functions both an `any` slot and a typed one hold. */
-  genericTwins?: ReadonlySet<ts.Node>;
+  /** GH #870 (calls/generic-lowering.ts): what this lowering does with the
+   * generic functions of `any` slots; left out, develop's nothing. */
+  generics?: GenericLowering;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

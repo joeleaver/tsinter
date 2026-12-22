@@ -13,6 +13,7 @@ import { locOf } from "../../program.js";
 import { stubModuleOf, stubTouch } from "../stub-builtins.js";
 import { propNameText } from "./object-literal-keys.js";
 import { funcTypeOfShapes } from "../calls/params.js";
+import { genericValuesOn } from "../calls/generic-lowering.js";
 
 /** Spreading a source whose shape carries accessor slots: Node's copy
  * invokes each getter exactly once in insertion order — even for keys a
@@ -208,7 +209,14 @@ export function literalUnionArmOf(
         return { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc };
       }
       const generic = L.genericFnsBySymbol.get(resolved);
-      if (generic !== undefined) return L.lowerGenericFnValue(propName, generic);
+      if (generic !== undefined) {
+        if (genericValuesOn(L, prop)) return L.lowerGenericFnValue(propName, generic);
+        L.unsupported(
+          "SC1090",
+          prop,
+          `generic functions as values (call '${propName.text}' directly)`,
+        );
+      }
     }
     L.rejectUnresolvedSymbol(
       symbol ? (symbol.flags & ts.SymbolFlags.Alias ? L.checker.getAliasedSymbol(symbol) : symbol) : null,

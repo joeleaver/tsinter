@@ -4,10 +4,10 @@
  * function is `===` itself wherever it is stored.
  *
  * Its body may not lower over dynamic values where every typed instance
- * does, and a program that only holds the function must build. So lowerToIr
- * lowers again with the functions behind such a refusal STOPPED
- * (nextGenericStops): the value is still a function with its own name and
- * length, and a call of it stops by name. */
+ * does. Where the program did not compile without these values either, it is
+ * lowered again with the functions behind such a refusal STOPPED
+ * (generic-lowering.ts): the value is still a function with its own name
+ * and length, and a call of it stops by name. */
 import * as ts from "../../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import { DYN, FN_PROTO_STUB, JSVAL, type IrExpr, type IrFunction, type IrParam, type IrType } from "../../../ir/nodes.js";
@@ -20,6 +20,7 @@ import type { Lowerer } from "../lowerer.js";
 import type { GenericFnInfo, GenericInstance } from "./generic-instances.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { adapterBody, takesClassBox } from "../class-func-box.js";
+import { genericValuesOn } from "./generic-lowering.js";
 import { noteGenericTwinValue } from "./generic-twins.js";
 
 /** Why a call of each stopped function stops, by its declaration. */
@@ -78,10 +79,14 @@ export function genericFnLiteralOf(node: ts.Node): FnLiteral | null {
   return (ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isMethodDeclaration(n)) && n.typeParameters !== undefined ? n : null;
 }
 
-/** Is `node` a generic function literal whose value an `any` slot takes? */
+/** Is `node` a generic function literal whose value an `any` slot takes, in
+ * a lowering that gives it one? */
 export function isGenericAnyLiteral(L: Lowerer, node: ts.Node): node is FnLiteral {
   const fn = genericFnLiteralOf(node);
-  if (fn === null || fn !== node) return false;
+  return fn !== null && fn === node && literalEntersAnySlot(L, fn) && genericValuesOn(L, fn);
+}
+
+function literalEntersAnySlot(L: Lowerer, fn: FnLiteral): boolean {
   if (L.genericAnySlots.has(fn)) return true;
   if (!ts.isMethodDeclaration(fn)) return entersAnySlot(L, fn);
   if (!ts.isObjectLiteralExpression(fn.parent)) return false;
@@ -128,6 +133,7 @@ export function stoppedParams(L: Lowerer, decl: ts.SignatureDeclaration): ParamS
 
 /** The function a stopped value is: a call stops by name with `why`. */
 export function stoppedFunction(L: Lowerer, name: string, decl: ts.Node, shapes: readonly ParamShape[], why: string): IrFunction {
+  L.generics.stopped = true;
   const loc = locOf(decl);
   const params: IrParam[] = shapes.map((s, i) => ({ localId: `%pf${i}`, name: `%pf${i}`, type: s.type }));
   return {
@@ -153,11 +159,14 @@ export function stoppedLiteral(L: Lowerer, fn: FnLiteral, why: string): IrExpr {
  * signature itself, showed it cannot lower. */
 export function genericAnyInstance(L: Lowerer, ref: ts.Expression, info: GenericFnInfo, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): GenericInstance {
   noteValue(L, info.decl, ref);
+  // Members the program gives the function (`f.x = 1`, a namespace of its
+  // name) are globals of their own (lower-expando.ts), not the value's.
+  if (L.checker.getPropertiesOfType(L.typeOf(ref)).length > 0) L.generics.lost = true;
   return anyInstance(L, info, make);
 }
 
 function anyInstance(L: Lowerer, info: GenericFnInfo, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): GenericInstance {
-  const why = L.genericStops.get(info.decl);
+  const why = L.generics.stops.get(info.decl);
   if (why !== undefined) return stoppedInstance(L, info, why);
   const before = L.diags.length;
   try {
@@ -178,7 +187,7 @@ function anyInstance(L: Lowerer, info: GenericFnInfo, make: (bindings: Map<ts.Sy
  * `any` slot takes the function, or `inst` is the slot's own. */
 export function sameFunctionValue(L: Lowerer, info: GenericFnInfo, inst: GenericInstance, value: IrExpr, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): IrExpr | null {
   L.genericTypedValues.add(info.decl);
-  if (!L.genericTwins.has(info.decl) || value.type.kind !== "func" || inst.params.some((p) => p.mode === "dynRest")) return null;
+  if (!L.generics.twins.has(info.decl) || value.type.kind !== "func" || inst.params.some((p) => p.mode === "dynRest")) return null;
   const any = anyInstance(L, info, make);
   if (any === inst) {
     noteGenericTwinValue(L, any.name, value);
@@ -324,13 +333,6 @@ function stopText(program: ts.Program, at: ts.Node, d: ScrDiagnostic): string {
   return `${STOP_LEAD}: ${d.message} [${d.code} at ${d.loc.file}:${line}]`;
 }
 
-/** Does this pass's program hold a generic function over dynamic values
- * that is not stopped, or a literal with one that its static type leaves
- * out? */
-export function holdsGenericAnyValues(L: Lowerer, stops: GenericStops): boolean {
-  return L.genericLiterals.size > 0 || [...L.genericAnyValues.keys()].some((d) => !stops.has(d));
-}
-
 /** The functions with a refusal of a lowering in their own text or at a read
  * of them, beside `stops`; or null when there is no other. */
 export function locatedStops(L: Lowerer, result: LowerResult, stops: GenericStops): GenericStops | null {
@@ -342,21 +344,4 @@ export function locatedStops(L: Lowerer, result: LowerResult, stops: GenericStop
     if (own !== undefined) next.set(decl, stopText(L.program, decl, own));
   }
   return next.size > stops.size ? next : null;
-}
-
-/** Every function an `any` slot took, or those read in `within`, stopped
- * beside `stops`; or null when all are. */
-export function addStops(L: Lowerer, result: LowerResult, stops: GenericStops, within?: ReadonlySet<ts.Node>): GenericStops | null {
-  const inside = (read: ts.Node): boolean => {
-    for (let n: ts.Node | undefined = read; n !== undefined; n = n.parent) if (within!.has(n)) return true;
-    return false;
-  };
-  const left = [...L.genericAnyValues].filter(([d, reads]) => !stops.has(d) && (within === undefined || [...reads].some(inside)));
-  if (left.length === 0) return null;
-  const next = new Map(stops);
-  const first = result.diagnostics[0];
-  for (const [decl] of left) {
-    next.set(decl, first !== undefined ? stopText(L.program, decl, first) : `${STOP_LEAD}: code it uses does not compile over them [SC1090]`);
-  }
-  return next;
 }

@@ -9,8 +9,8 @@ import * as ts from "../../ts7/adapter.js";
 import { DYN, shapeFieldCopy, type IrExpr, type IrType } from "../../../ir/nodes.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
-import type { LowerResult } from "../lower-api.js";
 import { anySlot, genericMember, stripParens } from "../calls/generic-any-value.js";
+import { genericValuesOn } from "../calls/generic-lowering.js";
 import type { Lowerer } from "../lowerer.js";
 import { asDynOperand } from "./unary.js";
 import { islandLiteralClaims } from "./expr-island-literal.js";
@@ -39,31 +39,29 @@ function valueParts(e: ts.Expression): readonly ts.Expression[] {
 }
 
 /** Does the value `e` writes in place hold a literal with a generic
- * member, at any depth? A literal read at its static type, or one built
- * without its generic members (genericsLeftOut), does not. */
-export function writesGenericMember(L: Lowerer, e0: ts.Expression): boolean {
-  const e = stripParens(e0);
-  if (L.typedSlotLiterals.has(e) || L.genericsLeftOut === "all" || L.genericsLeftOut.has(e)) return false;
-  if (!ts.isObjectLiteralExpression(e)) return valueParts(e).some((x) => writesGenericMember(L, x));
-  const writes = e.properties.some((p) => genericMember(L, p) !== null || (ts.isPropertyAssignment(p) && writesGenericMember(L, p.initializer)));
-  if (writes) L.genericLiterals.add(e);
-  return writes;
+ * member, at any depth, in a lowering that keeps them? A literal read at
+ * its static type does not. */
+export function writesGenericMember(L: Lowerer, e: ts.Expression): boolean {
+  return holdsGenericMember(L, e) && genericValuesOn(L, e);
 }
 
-/** The literals the next lowering builds without their generic members, as
- * their static types read: the one way every literal was built before
- * GH #870, so a program that compiled then still does. */
-export type GenericsLeftOut = ReadonlySet<ts.Node> | "all";
+function holdsGenericMember(L: Lowerer, e0: ts.Expression): boolean {
+  const e = stripParens(e0);
+  if (L.typedSlotLiterals.has(e)) return false;
+  if (!ts.isObjectLiteralExpression(e)) return valueParts(e).some((x) => holdsGenericMember(L, x));
+  return e.properties.some((p) => genericMember(L, p) !== null || (ts.isPropertyAssignment(p) && holdsGenericMember(L, p.initializer)));
+}
 
-/** The innermost literals with generic members that a refusal of a lowering
- * lies in. */
-export function refusedLiterals(L: Lowerer, result: LowerResult): ReadonlySet<ts.Node> {
-  const found = new Set<ts.Node>();
-  for (const d of result.diagnostics) {
-    const around = [...L.genericLiterals].filter((n) => n.getSourceFile().fileName === d.loc.file && d.loc.start >= n.pos && d.loc.start < n.end);
-    const inner = around.reduce<ts.Node | null>((a, n) => a === null || n.end - n.pos < a.end - a.pos ? n : a, null);
-    if (inner !== null) found.add(inner);
-  }
+/** A result of `fn`, its concise body or a `return`'s operand, that writes a
+ * generic member; null where there is none. */
+export function returnedGenericMember(L: Lowerer, fn: ts.ArrowFunction | ts.FunctionExpression): ts.Expression | null {
+  if (!ts.isBlock(fn.body)) return writesGenericMember(L, fn.body) ? fn.body : null;
+  let found: ts.Expression | null = null;
+  ts.walkPreorder(fn.body, (n) => {
+    if (ts.isFunctionLike(n)) return "skip";
+    if (ts.isReturnStatement(n) && n.expression !== undefined && writesGenericMember(L, n.expression)) found = n.expression;
+    return found !== null ? "stop" : undefined;
+  });
   return found;
 }
 
@@ -79,9 +77,10 @@ export function markDynamicSlot(L: Lowerer, e: ts.Expression): void {
  * as itself. (The arms' joined static type leaves the generic members
  * out.) */
 export function dynamicArms(L: Lowerer, expr: ts.ConditionalExpression | ts.BinaryExpression): boolean {
-  if (!L.sharedDynamic || !writesGenericMember(L, expr)) return false;
+  if (!L.sharedDynamic || !holdsGenericMember(L, expr)) return false;
   const context = L.checker.getContextualType(expr);
   if (context === undefined ? !anySlot(L, expr) : L.mapTypeOf(context)?.kind !== "jsval" && !anySlot(L, expr)) return false;
+  if (!genericValuesOn(L, expr)) return false;
   markDynamicSlot(L, expr);
   return true;
 }
@@ -115,79 +114,6 @@ function typeLosesGenericMember(L: Lowerer, t: ts.Type, seen: Set<ts.Type>): boo
   });
 }
 
-/** Do two values written in place hold the same generic functions, by name,
- * at the same members (and hold any)? */
-export function sameGenericMembers(L: Lowerer, a: ts.Expression, b: ts.Expression): boolean {
-  if (!writesGenericMember(L, a) && !writesGenericMember(L, b)) return false;
-  const same = (a0: ts.Expression, b0: ts.Expression): boolean => {
-    const x = stripParens(a0);
-    const y = stripParens(b0);
-    if (!writesGenericMember(L, x) && !writesGenericMember(L, y)) return true;
-    if (ts.isArrayLiteralExpression(x) && ts.isArrayLiteralExpression(y)) {
-      return x.elements.length === y.elements.length && x.elements.every((e, i) => same(e, y.elements[i]!));
-    }
-    if (!ts.isObjectLiteralExpression(x) || !ts.isObjectLiteralExpression(y)) return sameReads(x, y);
-    const mx = genericParts(L, x);
-    const my = genericParts(L, y);
-    return mx !== null && my !== null && mx.size === my.size && [...mx].every(([name, v]) => {
-      const w = my.get(name);
-      return w !== undefined && (v.nested !== undefined && w.nested !== undefined ? same(v.nested, w.nested) : v.fn === w.fn);
-    });
-  };
-  return same(a, b);
-}
-
-/** Are `x` and `y` one text that makes no function and calls nothing, so
- * that two evaluations in a row give the same functions? */
-function sameReads(x: ts.Expression, y: ts.Expression): boolean {
-  const pure = (n: ts.Node): boolean => {
-    if (ts.isFunctionLike(n) || ts.isCallExpression(n) || ts.isNewExpression(n) || ts.isAwaitExpression(n) || ts.isYieldExpression(n)) return false;
-    let ok = true;
-    n.forEachChild((c) => { ok &&= pure(c); });
-    return ok;
-  };
-  return x.getText() === y.getText() && pure(x);
-}
-
-/** One generic part of a literal: a function's symbol, or a literal. */
-interface GenericPart {
-  readonly fn?: ts.Symbol;
-  readonly nested?: ts.Expression;
-}
-
-/** The members of `x` that are generic functions (each as the declaration
- * its identifier names) or write one in place, by name; null where one is
- * not a named function. */
-function genericParts(L: Lowerer, x: ts.ObjectLiteralExpression): Map<string, GenericPart> | null {
-  const parts = new Map<string, GenericPart>();
-  for (const p of x.properties) {
-    const name = staticName(L, p);
-    const nested = ts.isPropertyAssignment(p) && writesGenericMember(L, p.initializer);
-    if (genericMember(L, p) === null && !nested) continue;
-    if (name === null || parts.has(name)) return null;
-    if (nested) {
-      parts.set(name, { nested: p.initializer });
-      continue;
-    }
-    const ref = ts.isPropertyAssignment(p) ? stripParens(p.initializer) : null;
-    const sym = ts.isShorthandPropertyAssignment(p) ? L.checker.getShorthandAssignmentValueSymbol(p)
-      : ref !== null && ts.isIdentifier(ref) ? L.checker.getSymbolAtLocation(ref) : undefined;
-    if (sym === undefined) return null;
-    parts.set(name, { fn: aliasedFunction(L, sym) });
-  }
-  return parts;
-}
-
-/** The function `sym` names, through imports and `const` aliases of it. */
-function aliasedFunction(L: Lowerer, sym: ts.Symbol): ts.Symbol {
-  const target = sym.flags & ts.SymbolFlags.Alias ? L.checker.getAliasedSymbol(sym) : sym;
-  const decl = L.checker.declarationsOf(target)[0];
-  if (decl === undefined || !ts.isVariableDeclaration(decl) || decl.initializer === undefined || (decl.parent.flags & ts.NodeFlags.Const) === 0) return target;
-  const init = stripParens(decl.initializer);
-  const next = ts.isIdentifier(init) ? L.checker.getSymbolAtLocation(init) : undefined;
-  return next === undefined ? target : aliasedFunction(L, next);
-}
-
 /** A literal with generic function members, for a serializer: the dynamic
  * object where its type allows (it holds only what crosses). */
 export function genericLiteralAsDynamic(L: Lowerer, node: ts.Expression, value: IrExpr): IrExpr {
@@ -201,7 +127,7 @@ export function genericLiteralAsDynamic(L: Lowerer, node: ts.Expression, value: 
 export function markJsonLiteral(L: Lowerer, e: ts.Expression): void {
   if (!writesGenericMember(L, e) || writesGenericToJson(L, e)) return;
   const own = L.mapTypeOf(L.typeOf(stripParens(e)));
-  if (own !== null && L.jsonSafe(own)) markTypedSlot(L, e);
+  if (own !== null && L.jsonSafe(own)) markUnseenSlot(L, e);
 }
 
 function writesGenericToJson(L: Lowerer, e: ts.Expression): boolean {
@@ -211,14 +137,21 @@ function writesGenericToJson(L: Lowerer, e: ts.Expression): boolean {
     (ts.isPropertyAssignment(p) && writesGenericToJson(L, p.initializer)));
 }
 
+/** The literals `e` writes in place are read at their static types, by code
+ * that cannot tell that a generic function is left out. */
+export function markUnseenSlot(L: Lowerer, e: ts.Expression): void {
+  markTypedSlot(L, e, true);
+}
+
 /** The literals `e` writes in place are read at their static types. */
-export function markTypedSlot(L: Lowerer, e: ts.Expression): void {
+export function markTypedSlot(L: Lowerer, e: ts.Expression, unseen = false): void {
   const x = stripParens(e);
+  if (unseen) L.unseenSlotLiterals.add(x);
   if (ts.isArrayLiteralExpression(x) || ts.isObjectLiteralExpression(x)) L.typedSlotLiterals.add(x);
   if (ts.isObjectLiteralExpression(x)) {
-    for (const p of x.properties) if (ts.isPropertyAssignment(p)) markTypedSlot(L, p.initializer);
+    for (const p of x.properties) if (ts.isPropertyAssignment(p)) markTypedSlot(L, p.initializer, unseen);
   } else {
-    for (const part of valueParts(x)) markTypedSlot(L, part);
+    for (const part of valueParts(x)) markTypedSlot(L, part, unseen);
   }
 }
 
@@ -259,5 +192,9 @@ export function withGenericMembers(L: Lowerer, expr: ts.ObjectLiteralExpression,
     const name = staticName(L, p);
     if (name !== null && !order.includes(name)) order.push(name);
   }
-  return { kind: "record", shapeId: L.shapes.intern(fields, false, undefined, esOwnKeyOrder(order)) };
+  const shapeId = L.shapes.intern(fields, false, undefined, esOwnKeyOrder(order));
+  const held = L.genericShapes.get(shapeId) ?? new Set();
+  for (const name of dynamic.keys()) held.add(name);
+  L.genericShapes.set(shapeId, held);
+  return { kind: "record", shapeId };
 }

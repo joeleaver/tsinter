@@ -38,8 +38,7 @@ import { fieldArmParamType } from "./island-views/field-arm.js";
 import { collectDynArmSyms, dynArmResultType } from "./dyn-arm.js";
 import { registerBuiltinEmitterClass, registerBuiltinStreamClasses } from "./classes/builtin-bases.js";
 import { mixinIntersectionInstanceType } from "./lower-mixins.js";
-import type { GenericStops } from "./calls/generic-any-value.js";
-import type { GenericsLeftOut } from "./exprs/object-literal-generic.js";
+import { GenericLowering } from "./calls/generic-lowering.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -98,14 +97,12 @@ export class Lowerer extends LowererTypeState {
   /** The families this pass found dynamic mode cannot lower: the next
    * pass keeps them static (lower-entry.ts). */
   readonly emitterStaticRetry = new Set<string>();
-  /** LowererMode.genericStops, and the generic functions this pass gave an
+  /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration, with the reads (calls/generic-any-value.ts). */
-  readonly genericStops: GenericStops;
+  readonly generics: GenericLowering;
   readonly genericAnyValues = new Map<ts.Node, Set<ts.Node>>();
-  /** The functions this pass gave a typed slot, and those an earlier pass
-   * gave both kinds (sameFunctionValue). */
+  /** The functions this pass gave a typed slot (sameFunctionValue). */
   readonly genericTypedValues = new Set<ts.Node>();
-  readonly genericTwins: ReadonlySet<ts.Node>;
   readonly genericTwinValues: GenericTwinValues = { values: new Map(), readers: [] };
   /** The expressions and methods whose value a record's dynamic slot takes
    * where the checker's contextual type does not say so. */
@@ -113,10 +110,14 @@ export class Lowerer extends LowererTypeState {
   /** The literals a library call reads at their static types though its
    * parameter is `any` (an emitted payload, against its event's tuple). */
   readonly typedSlotLiterals = new Set<ts.Node>();
-  /** LowererMode.genericsLeftOut, and the literals this pass gave a dynamic
-   * field for a generic member (exprs/object-literal-generic.ts). */
-  readonly genericsLeftOut: GenericsLeftOut;
-  readonly genericLiterals = new Set<ts.Node>();
+  /** Those of them whose reader cannot tell a generic function is left out. */
+  readonly unseenSlotLiterals = new Set<ts.Node>();
+  /** Whether each literal that left a generic member out never leaves its
+   * variable (exprs/confined-literal.ts). */
+  readonly confinedLiterals = new Map<ts.Node, boolean>();
+  /** The record shapes made for a literal's generic members, with the names
+   * of the fields that hold them (exprs/object-literal-generic.ts). */
+  readonly genericShapes = new Map<string, Set<string>>();
   /** LowererMode.externalFns: functions called from outside the program. */
   readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
@@ -228,9 +229,7 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
-    this.genericTwins = mode.genericTwins ?? new Set();
-    this.genericStops = mode.genericStops ?? new Map();
-    this.genericsLeftOut = mode.genericsLeftOut ?? new Set();
+    this.generics = mode.generics ?? new GenericLowering(false, false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

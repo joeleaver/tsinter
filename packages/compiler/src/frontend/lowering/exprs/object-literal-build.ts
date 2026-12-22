@@ -10,6 +10,8 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
 import { genericMember, genericMemberValue, type FnMember } from "../calls/generic-any-value.js";
+import { genericValuesOn } from "../calls/generic-lowering.js";
+import { isUnseenLoss } from "./confined-literal.js";
 import { writesGenericMember } from "./object-literal-generic.js";
 import { asDynOperand } from "./unary.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
@@ -103,8 +105,8 @@ export function lowerPlainMember(
   // have a dynamic field for it (object-literal-generic.ts), as an index
   // signature of `unknown` has: the function is that field's value.
   const dynamicField = fieldType ?? shape.indexValue;
-  const genericFn = dynamicField?.kind === "dyn" || dynamicField?.kind === "jsval" &&
-    (fieldType !== undefined || writesGenericMember(L, expr)) ? genericMember(L, prop) : null;
+  const generic = dynamicField?.kind === "dyn" || dynamicField?.kind === "jsval" ? genericMember(L, prop) : null;
+  const genericFn = generic !== null && genericValuesOn(L, prop) ? generic : null;
   if (!fieldType && genericFn === null && !ts.isSpreadAssignment(prop)) {
     const memberSym = prop.name && L.checker.getSymbolAtLocation(prop.name);
     const memberT = memberSym ? L.checker.getTypeOfSymbol(memberSym) : undefined;
@@ -125,6 +127,7 @@ export function lowerPlainMember(
         );
       }
       L.keysLeftOut.add(shape.id);
+      if (!isUnseenLoss(L, expr)) L.generics.lost = true;
       return;
     }
   }

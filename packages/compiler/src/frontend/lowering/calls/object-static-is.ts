@@ -3,7 +3,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, IrExpr, IrStmt, IrType, SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { markTypedSlot } from "../exprs/object-literal-generic.js";
+import { markUnseenSlot } from "../exprs/object-literal-generic.js";
 import { afterArgs, droppableStatic, evaluateArgsFirst } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
@@ -34,7 +34,7 @@ export function lowerObjectIs(L: Lowerer, call: ts.CallExpression): IrExpr {
   const loc = locOf(call);
   const leftNode = call.arguments[0]!;
   const rightNode = call.arguments[1]!;
-  for (const a of call.arguments) markTypedSlot(L, a); // (only its identity is asked)
+  for (const a of call.arguments) markUnseenSlot(L, a); // (only its identity is asked)
   const left = L.lowerExpr(leftNode);
   const right = L.lowerExpr(rightNode);
   const lk = left.type.kind;

@@ -25,6 +25,8 @@ export const lwWidthHelpersPart = {
     const key = `rec:${fromId}:${toId}`;
     const existing = this.widthHelpers.get(key);
     if (existing) return existing;
+    // A copy without a generic function its literal holds (GH #870).
+    if ([...(this.genericShapes.get(fromId) ?? [])].some((held) => !plan.has(held))) this.generics.lost = true;
     const name = `%rec.width.${this.widthHelpers.size}`;
     // Interned BEFORE the body builds: a recursive nested-width field
     // (self-referential shapes) resolves to this helper itself.

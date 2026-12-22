@@ -15,7 +15,6 @@ import type { CompileOptions, CompileResult } from "./options.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
-import { withGenericAnyRetry, type GenericAnyRound } from "./generic-any-retry.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
 /** The whole pipeline: load → preflight → lower → validate → emit (the
@@ -32,12 +31,7 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // N4 (native): an unset backend is wasm-native, the native build; a
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
-  const { library } = opts;
-  if (library !== undefined) return withGenericAnyRetry((round) => compileWasmLibrary(entryPath, opts, library, round));
-  return withGenericAnyRetry((round) => compileExecutable(entryPath, opts, round));
-}
-
-async function compileExecutable(entryPath: string, opts: CompileOptions, round: GenericAnyRound): Promise<CompileResult> {
+  if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
   const fe = frontendOrGate(entryPath, opts.npmStatic);
   if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
   let lowered: LowerResult;
@@ -56,7 +50,6 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, round:
     try {
       lowered = fe.lower({
         dynamic: opts.dynamic ?? false,
-        genericGiveUp: round.giveUp,
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
       });
@@ -70,16 +63,22 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, round:
       ]);
     }
     if (lowered.module === null) return fail(lowered.diagnostics);
-    round.lowered(lowered);
-
-    const validation = validateModule(lowered.module);
-    if (validation.length > 0) {
-      return fail(validation.map((v) => iceDiag(v.message, v.loc)));
-    }
     sourceTexts = fe.sourceTexts();
   } finally {
     fe.dispose();
   }
+  const built = await buildExecutable(entryPath, opts, lowered, sourceTexts);
+  // GH #870: a module refused with the generic functions its `any` slots
+  // take is the program without them.
+  const without = lowered.withoutGenericValues;
+  return built.ok || without === undefined ? built : buildExecutable(entryPath, opts, without, sourceTexts);
+}
+
+/** The rest of the pipeline, over what the program lowered to. */
+async function buildExecutable(entryPath: string, opts: CompileOptions, lowered: LowerResult, sourceTexts: Map<string, string>): Promise<CompileResult> {
+  if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
+  const validation = validateModule(lowered.module);
+  if (validation.length > 0) return { ok: false, diagnostics: validation.map((v) => iceDiag(v.message, v.loc)), sourceTexts };
 
   await mkdir(opts.outDir, { recursive: true });
   const stem = basename(entryPath).replace(/\.(ts|js|mjs|cjs)$/, "");

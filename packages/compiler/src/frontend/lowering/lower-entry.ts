@@ -15,10 +15,10 @@ import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-
 import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
+import { lowerAgain } from "../lib-host.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
-import { holdsGenericAnyValues, nextGenericTwins } from "./calls/generic-any-value.js";
-import { GenericRounds } from "./calls/generic-rounds.js";
+import { GenericLowering } from "./calls/generic-lowering.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -71,6 +71,27 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
+  // GH #870: first without the generic functions `any` slots take, as a
+  // program that has none lowers, then with them where that may help. The
+  // second is used only as a whole (calls/generic-lowering.ts).
+  const without = new GenericLowering(false, false);
+  const base = lowerKept(program, entry, moduleOrder, options, cycles, without);
+  if (options.genericValues === false || !without.mayGain(base)) return base;
+  const values = new GenericLowering(true, base.module === null);
+  return lowerAgain(() => {
+    const result = lowerKept(program, entry, moduleOrder, options, cycles, values);
+    return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
+  }) ?? base;
+}
+
+function lowerKept(
+  program: ts.Program,
+  entry: ts.SourceFile,
+  moduleOrder: ts.SourceFile[],
+  options: LowerOptions,
+  cycles: { diags: ScrDiagnostic[] | null },
+  generics: GenericLowering,
+): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
   // (types/sole-class.ts). A lowering that meets another type's value
@@ -79,7 +100,7 @@ export function lowerToIr(
   const kept = new Map<string, string>();
   for (;;) {
     const tested = new TestedInterfaces(new Set(kept.keys()));
-    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested);
+    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested, generics);
     if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
     for (const [key, name] of tested.conflicts) kept.set(key, name);
   }
@@ -92,6 +113,7 @@ function lowerNarrowed(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
+  generics: GenericLowering,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -128,7 +150,7 @@ function lowerNarrowed(
   for (;;) {
     let back: PutBack = new Map();
     try {
-      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, generics);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
       if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
@@ -152,6 +174,7 @@ function lowerSetUp(
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
+  generics: GenericLowering,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -165,14 +188,9 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
-  // GH #870 (calls/generic-rounds.ts): what this round does with the generic
-  // functions `any` slots take.
-  const generics = new GenericRounds(options.genericGiveUp ?? "none");
-  let genericTwins: ReadonlySet<ts.Node> = new Set();
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
-    genericStops: generics.round.stops,
-    genericsLeftOut: generics.round.leftOut,
+    generics,
     testedInterfaces,
   });
   let reachRoots = [...(options.libRoots ?? [])];
@@ -224,9 +242,7 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
-        genericStops: generics.round.stops,
-        genericsLeftOut: generics.round.leftOut,
-        genericTwins,
+        generics,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -317,13 +333,9 @@ function lowerSetUp(
     }
   };
   let outcome = runArmRounds(pass);
-  for (;;) {
-    const next = generics.next(outcome.emit, outcome.result);
-    const twins = next === null ? nextGenericTwins(outcome.emit, genericTwins) : null;
-    if (next === null && twins === null) break;
-    genericTwins = twins ?? genericTwins;
-    // Each round starts as the first did: what only a stopped body or a
-    // literal's other form reached, or asked for, is no part of it.
+  while (generics.again(outcome.emit, outcome.result)) {
+    // Each round starts as the first did: what only a stopped body reached,
+    // or asked for, is no part of it.
     armFailures.clear();
     orderLive = new Set();
     emitterStatic = new Set();
@@ -331,8 +343,7 @@ function lowerSetUp(
     reachable = discovery().discover(reachRoots);
     outcome = runArmRounds(pass);
   }
-  const { emit, dynArmSites, noSpec, exactSites } = outcome;
-  const result: LowerResult = holdsGenericAnyValues(emit, generics.round.stops) ? { ...outcome.result, genericAnyValues: true } : outcome.result;
+  const { emit, result, dynArmSites, noSpec, exactSites } = outcome;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
@@ -352,9 +363,7 @@ function lowerSetUp(
     exactSites,
     armFailures,
     emitterStatic,
-    genericStops: generics.round.stops,
-    genericsLeftOut: generics.round.leftOut,
-    genericTwins,
+    generics,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });
