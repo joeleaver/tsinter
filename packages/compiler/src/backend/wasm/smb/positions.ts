@@ -107,17 +107,14 @@ export const smbPositionsPart = {
 
   /** The census name for a suspension hoisting could not move: the
    * loader's dependency wait and a user `await` sit in the same positions
-   * but are different constructs, and a CONDITIONAL position is a
-   * different rock again (the header's refusal list says why). Forked on
+   * but are different constructs. Forked on
    * genType (linearizationRefusal) below `module.await` — that one stays
    * unforked: it is frontend-fenced to async module initializers and
    * never reachable from a generator body, so it never needs a
    * generator-flavored name. */
-  positionRefusal(node: unknown, conditional = false): string {
+  positionRefusal(node: unknown): string {
     if (hasModuleAwait(node)) return "fn:async:module-await-position";
-    return conditional
-      ? this.linearizationRefusal("fn:async:await-conditional", "fn:generator:yield-conditional")
-      : this.linearizationRefusal("fn:async:await-position", "fn:generator:yield-position");
+    return this.linearizationRefusal("fn:async:await-position", "fn:generator:yield-position");
   },
 
   /** The census name for a linearization refusal, forked on genType: a
@@ -126,7 +123,7 @@ export const smbPositionsPart = {
    * hoisting/position-checking machinery is fully shared between the
    * two. A reader seeing `fn:async:await-in-finally` on a program that
    * contains no `await` anywhere is misled — the design doc's own
-   * "Conditional/loop-header yield positions decline under mirrored
+   * "Loop-header yield positions decline under mirrored
    * names" requirement, which A2c slice 5's gate-widening is what
    * finally makes OBSERVABLE (a generator could never reach any of
    * these sites before the gate widened, so the wrong name never

@@ -36,8 +36,7 @@ export const TYPED_ELEMS: readonly (readonly ["u32" | "i32" | "f32" | "f64", num
 
 /** The names `in` finds on a typed array besides its indices: every
  * %TypedArray%.prototype and Uint32Array.prototype own name (Node v24's
- * lists, read off the prototypes). Object.prototype's names stay false,
- * S015's stance for every dynamic object. */
+ * lists, read off the prototypes). bytes-has.ts adds Object.prototype's. */
 export const TYPED_IN_NAMES: ReadonlySet<string> = new Set([
   "constructor", "buffer", "byteLength", "byteOffset", "length", "entries", "keys", "values", "at",
   "copyWithin", "every", "fill", "filter", "find", "findIndex", "findLast", "findLastIndex", "forEach",
@@ -152,6 +151,17 @@ export const FN_METHODS = new Set(["apply", "call", "bind"]);
  * their own arms or the is-not-a-function tail below. (String's and
  * Boolean's toString is that conversion too: invoke-rawb/inherited.ts.) */
 export const OBJPROTO_METHODS = new Set(["hasOwnProperty", "propertyIsEnumerable", "isPrototypeOf", "valueOf", "toLocaleString", "toString"]);
+
+/** Whether an object inheriting straight from Object.prototype — a DataView,
+ * a Symbol's or BigInt's wrapper — has a method `name`, given its own
+ * prototype's (`own`). For any other name a call is Node's "is not a
+ * function"; for these, one with no implementation stops by name. */
+export function isProtoMethod(name: string, own?: RegExp): boolean {
+  return OBJPROTO_METHODS.has(name) || name === "constructor" || /^__(define|lookup)[GS]etter__$/.test(name) || own?.test(name) === true;
+}
+
+/** DataView.prototype's methods. */
+export const DATAVIEW_METHODS = /^[gs]et(U?[Ii]nt(8|16|32)|Float(16|32|64)|Big(Int|Uint)64)$/;
 
 /** Number.prototype names with an arm (increment 21 stage B, gate 2;
  * INC-25 P4 gains "toPrecision" and toString's non-10 radix, D4 ii/iii

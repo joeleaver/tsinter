@@ -7,8 +7,9 @@ import { type IrExpr, type IrStmt, type SrcLoc, BOOL, F64, keyedReadRecv } from 
 import { callCacheableName } from "../ic-call.js";
 import { anyNode, hasSuspension, hasModuleAwait } from "./predicates.js";
 import { boxSites, declCount } from "./box-sites.js";
-import { classifySuspension } from "./suspensions.js";
-import { type HoistSlot, HOIST_SLOTS, STMT_HOIST_SLOTS, CONDITIONAL_KINDS, isStable } from "./hoist-slots.js";
+import { classifySuspension, isHopCall } from "./suspensions.js";
+import { type HoistSlot, HOIST_SLOTS, STMT_HOIST_SLOTS, isStable } from "./hoist-slots.js";
+import { isConditional } from "./conditional.js";
 import { VOID_DONE, HOIST_PREFIX } from "./frame-names.js";
 import { type SplitCallee, widenExpr } from "./wir.js";
 import type { FunctionLowering } from "./function-lowering.js";
@@ -149,12 +150,13 @@ export const smbHoistPart = {
       }
       case "exprStmt": {
         const expr = this.hoistRoot(s.expr, out);
-        out.push({ ...s, expr });
+        // A conditional operator ran as statements and left nothing to do.
+        if (expr !== (VOID_DONE as unknown as IrExpr)) out.push({ ...s, expr });
         break;
       }
       case "return": {
         const value = s.value === null ? null : this.hoistRoot(s.value, out);
-        out.push({ ...s, value });
+        out.push({ ...s, value: value === (VOID_DONE as unknown as IrExpr) ? null : value });
         break;
       }
       case "throw": {
@@ -308,10 +310,15 @@ export const smbHoistPart = {
       // seqExpr is straight-line by construction (the validator's subset),
       // so its statements can be SPLICED into the host list at the point
       // the expression itself would have evaluated — nothing reorders.
-      for (const st of e.stmts) out.push(...this.hoistStmt(st));
+      // `await <non-promise>` ends in a bare hop, which is a root only as
+      // this whole expression: its operand's statements move, the hop stays.
+      const hop = e.stmts.findIndex((st) => st.kind === "exprStmt" && isHopCall(st.expr));
+      const before = hop < 0 ? e.stmts : e.stmts.slice(0, hop);
+      for (const st of before) out.push(...this.hoistStmt(st));
+      if (hop >= 0 || isHopCall(e.result)) return { ...e, stmts: e.stmts.slice(before.length) };
       return this.hoistRoot(e.result, out);
     }
-    if (CONDITIONAL_KINDS.has(e.kind)) this.decline(this.positionRefusal(e, true));
+    if (isConditional(e)) return this.hoistConditional(e, out);
     const slots = HOIST_SLOTS[e.kind];
     if (slots === undefined) this.decline(this.positionRefusal(e));
     return this.hoistParts(e, slots, out);
@@ -319,7 +326,8 @@ export const smbHoistPart = {
 
   /** A value slot that canNOT host a suspension: hoist, then bind. */
   hoistValue(this: FunctionLowering, e: IrExpr, out: IrStmt[]): IrExpr {
-    const v = this.toTemp(this.hoistRoot(e, out), out);
+    const root = this.hoistRoot(e, out);
+    const v = root.kind === "varRef" && isStable(root) ? root : this.toTemp(root, out);
     if (v === (VOID_DONE as unknown as IrExpr)) this.decline("fn:async:hoist-void");
     return v;
   },
@@ -412,6 +420,8 @@ export const smbHoistPart = {
    * reference that stands in for it. Ordinary locals: they ride the
    * frame's total save/restore like every other one. */
   toTemp(this: FunctionLowering, e: IrExpr, out: IrStmt[]): IrExpr {
+    // It already ran as statements (hoistConditional).
+    if (e === (VOID_DONE as unknown as IrExpr)) return e;
     // A void temp has no frame slot AND no reference to hand back, so a
     // void operand runs as a statement of its own, in its evaluation
     // position, and the VOID_DONE marker stands in for it until

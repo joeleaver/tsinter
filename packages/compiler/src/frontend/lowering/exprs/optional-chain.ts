@@ -2,11 +2,12 @@
 import * as ts from "../../ts7/adapter.js";
 import { lowerReceiver } from "../isarray-narrowing.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
-import { valueCallArgs } from "../calls/call-value.js";
+import { callThroughValue, valueCallArgs } from "../calls/call-value.js";
+import { dynUndefinedExpr } from "../binding-types.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
    * the member access) and `f?.()` (the token on the call). The receiver
@@ -146,6 +147,23 @@ export function chainPending(L: Lowerer, recv: ts.Expression): boolean {
   }
 }
 
+/** `body`, a void step, run only where `read` holds a value: the void
+ * optChain over whether it does. The body reads the hidden local itself. */
+function voidUnlessUndef(L: Lowerer, read: IrExpr, body: IrExpr, loc: SrcLoc): IrExpr {
+  const unionId = L.unions.intern([BOOL, UNDEFINED_T]);
+  const type: IrType = { kind: "union", unionId };
+  const wrap = (value: IrExpr): IrExpr => ({ kind: "unionWrap", unionId, tag: L.armTag(unionId, value.type), value, type, loc });
+  const receiver: IrExpr = {
+    kind: "ternary",
+    cond: isUndefExpr(read, false, loc),
+    then: wrap({ kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }),
+    else_: wrap({ kind: "boolLit", value: true, type: BOOL, loc }),
+    type,
+    loc,
+  };
+  return { kind: "optChain", id: `chain.${L.chainCounter++}`, receiver, body, type: VOID, loc };
+}
+
 /** `f?.(args)` past its test: the call of the guarded callee, read as
  * `callee`, a function or a dynamic value. No member dispatch exists to
  * re-enter. */
@@ -159,12 +177,17 @@ function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: S
   return { kind: "callValue", callee, args, type: callee.type.ret, loc };
 }
 
-/** The optional call `expr` as a step of the chain tail being lowered
- * around it (`f?.().v`): null when it is no such step. */
+/** The optional call `expr` past its test, as the chain being lowered around
+ * it re-dispatches it (its own `f?.()`, or a step of its tail `f?.().v`):
+ * the call of the callee value the chain bound. No member dispatch may take
+ * it: `o().m?.()` evaluated `o()` for the test already. Null when it is no
+ * such step. */
 export function chainedCallStep(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
   if (!expr.questionDotToken || !L.chainHandled.has(expr)) return null;
   const callee = L.chainRecvByNode.get(expr.expression);
-  return callee?.kind === "chainRecv" && (callee.type.kind === "func" || callee.type.kind === "jsval") ? guardedCall(L, expr, callee, loc) : null;
+  if (callee?.kind === "chainRecv") return callee.type.kind === "func" || callee.type.kind === "jsval" ? guardedCall(L, expr, callee, loc) : null;
+  // The hidden local of a plain slot: a function, or one with properties.
+  return callee?.type.kind === "func" || callee?.type.kind === "record" ? callThroughValue(L, expr, callee, loc) : null;
 }
 
 export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.PropertyAccessExpression | ts.ElementAccessExpression,): IrExpr {
@@ -364,30 +387,30 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       // Unit U (SEMANTICS.md S119): a plain-typed receiver can still hold
       // undefined on the WasmGC lanes (`xs[i]?.name`) — the chain then
       // short-circuits to the result slot's own undefined. The receiver
-      // evaluates once, into a hidden local the member lowering reads.
+      // evaluates once, into a hidden local the member lowering reads, ahead
+      // of the test.
       if (mayHoldSlotUndef(receiver) && !L.chainRecvByNode.has(recvNode)) {
         const t = L.declareHiddenLocal("%chain", receiver.type);
         const read: IrExpr = { kind: "varRef", localId: t.id, type: receiver.type, loc: receiver.loc };
         L.chainRecvByNode.set(recvNode, read);
         try {
           const body = L.lowerExpr(expr);
-          if (body.type.kind !== "void" && body.type.kind !== "dyn" && body.type.kind !== "jsval" && !isUnitType(body.type)) {
-            return {
-              kind: "seqExpr",
-              stmts: [{ kind: "varDecl", localId: t.id, init: receiver, loc }],
-              result: { kind: "ternary", cond: isUndefExpr(read, false, loc), then: { kind: "slotUndef", type: body.type, loc }, else_: body, type: body.type, loc },
-              type: body.type,
-              loc,
-            };
-          }
+          // GH #902: a void or dynamic result has no plain-slot undefined:
+          // a void step is skipped, a dynamic one answers its own.
+          const type = body.type;
+          const guard = (value: IrExpr): IrExpr => ({ kind: "ternary", cond: isUndefExpr(read, false, loc), then: value, else_: body, type, loc });
+          const dynamic = type.kind === "void" || type.kind === "dyn" || type.kind === "jsval";
+          const result: IrExpr =
+            isUnitType(type) ? body
+            : !dynamic ? guard({ kind: "slotUndef", type, loc })
+            : type.kind === "void" ? voidUnlessUndef(L, read, body, loc)
+            : type.kind === "dyn" ? guard(dynUndefinedExpr(loc))
+            : guard({ kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc });
+          return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: receiver, loc }], result, type, loc };
         } finally {
           L.chainRecvByNode.delete(recvNode);
           L.chainHandled.delete(dotNode);
           if (!hadNarrow) L.chainNarrowedType.delete(recvNode);
-        }
-        L.chainHandled.add(dotNode);
-        if (!hadNarrow) {
-          L.chainNarrowedType.set(recvNode, L.checker.getNonNullableType(L.checker.getTypeAtLocation(recvNode)));
         }
       }
       try {

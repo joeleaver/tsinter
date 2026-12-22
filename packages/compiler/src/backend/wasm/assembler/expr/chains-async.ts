@@ -5,7 +5,6 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
 import { FD_STDERR, FD_STDOUT } from "../../abi.js";
-import { UNDEF_UNION_TAG } from "../../undef.js";
 import { I32, type ValType } from "../../module.js";
 import { boxTag } from "../../unions.js";
 import type { WExpr } from "../../smb/wir.js";
@@ -78,23 +77,7 @@ export const exprChainsAsyncPart = {
         this.walkExpr(e.left);
         code.localSet(u);
         const t = this.acquireScratch(I32);
-        code.localGet(u);
-        code.structGet(this.unions.base(), 0);
-        code.localSet(t);
-        unitTags.forEach((tag, i) => {
-          code.localGet(t);
-          code.i32Const(tag);
-          code.i32Eq();
-          if (i > 0) code.i32Or();
-        });
-        if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
-          // Unit U (SEMANTICS.md S119): the union's undefined is its
-          // reserved tag (no undefined arm) — nullish too.
-          code.localGet(t);
-          code.i32Const(UNDEF_UNION_TAG);
-          code.i32Eq();
-          code.i32Or();
-        }
+        this.emitUnionNullish(unitTags, u, t);
         this.openIfResult(rt);
         this.walkExpr(e.right);
         code.else_();
@@ -170,6 +153,33 @@ export const exprChainsAsyncPart = {
       }
 
       /* ── the resumable lowering's expression seam ─────────────────── */
+
+      /** The nullish test alone, of an operator a suspension split. */
+      case "%isNullish": {
+        const vt = e.value.type;
+        if (vt.kind === "union") {
+          const { arms } = this.unionDef(vt.unionId);
+          const u = this.acquireScratch(this.unions.baseRef());
+          const t = this.acquireScratch(I32);
+          this.walkExpr(e.value);
+          code.localSet(u);
+          this.emitUnionNullish(arms.flatMap((a, i) => (isUnitType(a) ? [boxTag(arms, i)] : [])), u, t);
+          this.releaseScratch(I32, t);
+          this.releaseScratch(this.unions.baseRef(), u);
+          return;
+        }
+        if (vt.kind !== "dyn" && vt.kind !== "jsval") {
+          this.refuse(`nullish:${vt.kind}`, e.loc);
+          code.unreachable();
+          return;
+        }
+        const d = this.acquireScratch(this.dyn.dynRef());
+        this.walkExpr(e.value);
+        code.localSet(d);
+        this.emitDynNullish(d);
+        this.releaseScratch(this.dyn.dynRef(), d);
+        return;
+      }
 
       /** The pending promise a spawn wrapper hands back. */
       case "%async.mint":
@@ -356,23 +366,7 @@ export const exprChainsAsyncPart = {
         this.walkExpr(e.receiver);
         code.localSet(u);
         const t = this.acquireScratch(I32);
-        code.localGet(u);
-        code.structGet(this.unions.base(), 0);
-        code.localSet(t);
-        unitTags.forEach((tag, i) => {
-          code.localGet(t);
-          code.i32Const(tag);
-          code.i32Eq();
-          if (i > 0) code.i32Or();
-        });
-        if (this.undefSlots && !unitTags.includes(UNDEF_UNION_TAG)) {
-          // Unit U (SEMANTICS.md S119): the reserved-tag undefined
-          // short-circuits too.
-          code.localGet(t);
-          code.i32Const(UNDEF_UNION_TAG);
-          code.i32Eq();
-          code.i32Or();
-        }
+        this.emitUnionNullish(unitTags, u, t);
         const bind = this.acquireScratch(armVal);
         const emitBind = (): void => {
           code.localGet(u);

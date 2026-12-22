@@ -4,6 +4,7 @@
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
+import { dataViewPayloadT } from "../dyn-typed-ctor.js";
 import { F64, I32 } from "../module.js";
 import {
   DK,
@@ -205,6 +206,15 @@ export const dynTypeCheckPart = {
         c.call(this.deps.concat());
       });
       this.arm(c, K, [DK.BYTES], () => {
+        if (this.deps.bytesMethods !== undefined) {
+          c.localGet(0);
+          c.structGet(dynT, DYN_REF);
+          c.refTest(dataViewPayloadT(this));
+          c.ifVoid();
+          this.deps.lit(c, "an instance of DataView");
+          c.return_();
+          c.end();
+        }
         this.bytesPayload(c, (x) => x.localGet(0));
         c.structGet(this.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
         c.ifResult(this.deps.strRef());
