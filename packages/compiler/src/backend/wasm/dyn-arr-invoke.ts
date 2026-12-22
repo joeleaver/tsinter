@@ -8,6 +8,7 @@
  * of dyn.ts unchanged (GH #214 H0a). */
 import type { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";
+import { emitArrGetLive, emitArrPresent } from "./dyn-array.js";
 import { emitFill, emitPopShift, emitPush, emitReverse, emitSplice, emitUnshift } from "./dyn-arr-mutators.js";
 import { emitAt, emitConcat, emitFlat, emitSlice, emitToReversed, emitWith } from "./dyn-arr-copies.js";
 import { emitIndexSearch, emitJoin } from "./dyn-arr-search.js";
@@ -64,8 +65,27 @@ export interface ArrInvokeFrame extends ArrInvokeBase {
   readonly elemGet: (cursor: number) => void;
   readonly elemHas: (cursor: number) => void;
   readonly elemMove: (cursor: number) => void;
+  /** `Get(O, k)` against the live array: `undefined` past its length. */
+  readonly elemLive: (cursor: number) => void;
+  /** i32: is there an element at a cursor below the live length. */
+  readonly elemPresent: (cursor: number) => void;
   /** The live length, C's `recv->v.arr.len` read fresh. */
   readonly liveLen: () => void;
+  /** What map and filter build when the receiver is no plain array
+   * (dyn-bytes-invoke.ts); absent, a dynamic array. */
+  readonly collect?: ArrCollect;
+}
+
+/** The result of map and filter over a receiver that is no plain array. */
+export interface ArrCollect {
+  /** map: makes the result, before the first call. */
+  readonly mapBegin: () => void;
+  /** map: stores the callback's answer (R) at I, converted. */
+  readonly mapStore: () => void;
+  /** map: the result as a value. */
+  readonly mapEnd: () => void;
+  /** filter: the kept elements (OUT, a dynamic vector) as a value. */
+  readonly filterEnd: () => void;
 }
 
 /** Emits the ARR arm's body for `base.method`; every arm leaves the
@@ -79,7 +99,9 @@ export function emitArrInvoke(base: ArrInvokeBase): void {
   const liveLen = (): void => {
     b.arrLen(c, (x) => x.localGet(A));
   };
-  const f: ArrInvokeFrame = { ...base, elemGet, elemHas, elemMove, liveLen };
+  const elemLive = (cursor: number): void => emitArrGetLive(b, c, (x) => x.localGet(A), (x) => x.localGet(cursor));
+  const elemPresent = (cursor: number): void => emitArrPresent(b, c, (x) => x.localGet(A), (x) => x.localGet(cursor));
+  const f: ArrInvokeFrame = { ...base, elemGet, elemHas, elemMove, elemLive, elemPresent, liveLen };
   switch (base.method) {
     case "push":
       emitPush(f);

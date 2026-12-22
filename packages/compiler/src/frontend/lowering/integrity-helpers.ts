@@ -15,12 +15,19 @@
  * (or answers through S119 (i)'s flags, plainFieldPresent), an optional one
  * on a shape keeping its GH #132 order answers exactly (orderedPresence),
  * and an optional one on any other shape that holds undefined stops by name
- * (S091: absent and undefined are one state there). */
+ * (S091: absent and undefined are one state there).
+ *
+ * A dual member (dual-shape.ts) is an accessor property while either slot is
+ * set, and only then: the presence helper reads the slots, and asks about
+ * the data field (GH #886: no getter runs) only when both are unset. Below
+ * sealed, one accessor already decides the answer, so no data field is
+ * asked about (nor stopped on). */
 import {
   BOOL, F64, JSVAL, STRING, arrayOf, isUnitType, typeKey,
   type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc,
 } from "../../ir/nodes.js";
 import type { ClassInfo } from "./classes/class-info.js";
+import { dualMembersOf } from "./dual-shape.js";
 import { plainFieldPresent } from "./exprs/holes.js";
 import type { Lowerer } from "./lowerer.js";
 import { orderedPresence } from "./record-order/key-walk.js";
@@ -97,14 +104,25 @@ export function receiverName(L: Lowerer, o: IrExpr, loc: SrcLoc): IrExpr {
 }
 
 /** Whether field `f` of record `o` is an own property: statements to run
- * first (the S091 stop) and the test (null: always own). */
-function fieldPresence(L: Lowerer, o: IrExpr, shape: IrRecordShape, f: Field, what: string, loc: SrcLoc): { pre: IrStmt[]; present: IrExpr | null } {
+ * first (the S091 stop) and the test (null: always own). `has`, beside a
+ * stop on undefined: "it holds a value", so it is own. */
+function fieldPresence(L: Lowerer, o: IrExpr, shape: IrRecordShape, f: Field, what: string, loc: SrcLoc): { pre: IrStmt[]; present: IrExpr | null; has?: IrExpr } {
   const read: IrExpr = { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc };
   if (f.optional !== true) return { pre: [], present: plainFieldPresent(read, loc) };
   if (!testable(f.type)) return { pre: [fence(`${what} ${S091_STOP}`, loc)], present: null };
   const has = not({ kind: "isUndef", operand: read, type: BOOL, loc }, loc);
   if (orderedShape(L, shape.id) !== null) return { pre: [], present: orderedPresence(L, o, shape.id, f.name, has, loc) };
-  return { pre: [ifThen(not(has, loc), [fence(`${what} ${S091_STOP}`, loc)], loc)], present: null };
+  return { pre: [ifThen(not(has, loc), [fence(`${what} ${S091_STOP}`, loc)], loc)], present: null, has };
+}
+
+/** "A getter or a setter supplies dual member `name` of `o`". Reads the
+ * two closure slots, so runs neither. */
+function accessorSupplies(o: IrExpr, shape: IrRecordShape, name: string, loc: SrcLoc): IrExpr {
+  const isSet = (slot: string): IrExpr => {
+    const f = shape.fields.find((x) => x.name === slot)!;
+    return not({ kind: "isUndef", operand: { kind: "recordGet", obj: o, shapeId: shape.id, field: slot, type: f.type, loc }, type: BOOL, loc }, loc);
+  };
+  return { kind: "logical", op: "||", left: isSet(`%get:${name}`), right: isSet(`%set:${name}`), type: BOOL, loc };
 }
 
 /** Interns a lifted helper under `key`. */
@@ -145,12 +163,26 @@ export function presenceHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string
   return lift(L, `ti.p:${shapeId}`, [{ id: "o.0", type: recT }], [], F64, loc, () => {
     const o = ref("o.0", recT, loc);
     const body: IrStmt[] = [];
+    const duals = dualMembersOf(shape);
+    const supplied = [...duals].map((name) => accessorSupplies(o, shape, name, loc));
+    // Below sealed the answers ask only "any property?": an accessor is one,
+    // whatever the data fields would say.
+    const unsealed: IrExpr = { kind: "bin", op: "<", left: levelOf(o, loc), right: num(2, loc), type: BOOL, loc };
+    for (const accessor of supplied) body.push(ifThen({ kind: "logical", op: "&&", left: unsealed, right: accessor, type: BOOL, loc }, [ret(num(1, loc), loc)], loc));
+    // A dual shape's stops come last: a value in any data field answers first.
+    const stops: IrStmt[] = [];
     for (const f of shape.fields) {
       if (!isPropField(f.name, f.internal)) continue;
       const p = fieldPresence(L, o, shape, f, "Object.isFrozen/isSealed", loc);
-      body.push(...p.pre);
-      if (p.present === null) return [...body, ret(num(2, loc), loc)];
-      body.push(ifThen(p.present, [ret(num(2, loc), loc)], loc));
+      /** Asks about a dual member's data field only with no accessor set. */
+      const asData = (stmts: IrStmt[]): IrStmt[] => (duals.has(f.name) ? [ifThen(not(accessorSupplies(o, shape, f.name, loc), loc), stmts, loc)] : stmts);
+      if (p.pre.length > 0 && duals.size > 0) {
+        if (p.has !== undefined) body.push(...asData([ifThen(p.has, [ret(num(2, loc), loc)], loc)]));
+        stops.push(...asData(p.pre));
+        continue;
+      }
+      body.push(...asData([...p.pre, p.present === null ? ret(num(2, loc), loc) : ifThen(p.present, [ret(num(2, loc), loc)], loc)]));
+      if (p.present === null && !duals.has(f.name)) return body;
     }
     if (shape.indexValue !== undefined) {
       const keys: IrExpr = { kind: "recordOvfKeys", obj: o, shapeId, all: true, type: arrayOf(STRING), loc };
@@ -158,6 +190,7 @@ export function presenceHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string
       if (shape.tuple !== true && L.sharedDynamic && L.extrasLive.has(typeKey(recT))) body.push(attrPresenceStop(o, n, loc));
       body.push(ifThen({ kind: "bin", op: ">", left: n, right: num(0, loc), type: BOOL, loc }, [ret(num(2, loc), loc)], loc));
     }
+    body.push(...stops);
     body.push(ret(num(shape.fields.some((f) => isAccessorSlot(f.name)) ? 1 : 0, loc), loc));
     return body;
   });

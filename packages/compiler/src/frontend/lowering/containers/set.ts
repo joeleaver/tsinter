@@ -55,6 +55,8 @@ import { receiverResult } from "./map.js";
         "the lowered add() produces no value — call each add(v) as its own statement",
       );
     }
+    // The Set in hand decides the slot, as for a Map (map.ts, GH #735).
+    const setT = receiver.type;
     if (name === "forEach" && call.arguments.length !== 1) {
       L.noLowering(
         `.forEach with ${call.arguments.length} arguments`,
@@ -63,21 +65,21 @@ import { receiverResult } from "./map.js";
       );
     }
     if (SET_COMBINE_METHODS.has(name)) {
-      return lowerSetCombineCall(L, call, name, receiver, receiverIr);
+      return lowerSetCombineCall(L, call, name, receiver, setT);
     }
     if (name === "add") {
-      const v = L.lowerExprExpecting(call.arguments[0]!, receiverIr.elem);
+      const v = L.lowerExprExpecting(call.arguments[0]!, setT.elem);
       return receiverResult(L, call, receiver, loc, (r) => ({ kind: "setIntrinsic", method: "add", receiver: r, args: [v], type: VOID, loc }));
     }
     if (name === "has" || name === "delete") {
-      const v = L.lowerExprExpecting(call.arguments[0]!, receiverIr.elem);
+      const v = L.lowerExprExpecting(call.arguments[0]!, setT.elem);
       return { kind: "setIntrinsic", method: name, receiver, args: [v], type: BOOL, loc };
     }
     if (name === "clear") {
       return { kind: "setIntrinsic", method: "clear", receiver, args: [], type: VOID, loc };
     }
     // forEach
-    return L.lowerSetForEachCall(call, receiver, receiverIr);
+    return L.lowerSetForEachCall(call, receiver, setT);
   }
 
 /** `s.forEach(fn)` — Map's desugar shape over the set primitives. JS

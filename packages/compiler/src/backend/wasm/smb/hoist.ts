@@ -3,14 +3,27 @@
  * suspension to a statement's root.
  *
  * Installed on FunctionLowering.prototype by installPart (function-lowering.ts). */
-import { type IrExpr, type IrStmt, type SrcLoc, BOOL, F64 } from "../../../ir/nodes.js";
+import { type IrExpr, type IrStmt, type SrcLoc, BOOL, F64, keyedReadRecv } from "../../../ir/nodes.js";
+import { callCacheableName } from "../ic-call.js";
 import { anyNode, hasSuspension, hasModuleAwait } from "./predicates.js";
 import { boxSites, declCount } from "./box-sites.js";
-import { classifySuspension } from "./suspensions.js";
-import { type HoistSlot, HOIST_SLOTS, STMT_HOIST_SLOTS, CONDITIONAL_KINDS, isStable } from "./hoist-slots.js";
+import { classifySuspension, isHopCall } from "./suspensions.js";
+import { type HoistSlot, HOIST_SLOTS, STMT_HOIST_SLOTS, isStable } from "./hoist-slots.js";
+import { isConditional } from "./conditional.js";
 import { VOID_DONE, HOIST_PREFIX } from "./frame-names.js";
+import { type SplitCallee, widenExpr } from "./wir.js";
 import type { FunctionLowering } from "./function-lowering.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+
+/** The method name a `jsOp` call looks up on its first operand, if it is a
+ * method call by name: callMethod's, or that of callSpread's five-operand
+ * method form (a marshaled literal, the validator's shape). */
+function dynMethodName(call: Extract<IrExpr, { kind: "jsOp" }>): string | undefined {
+  if (call.op === "callMethod") return call.name;
+  if (call.op !== "callSpread" || call.args.length !== 5) return undefined;
+  const m = call.args[3]!;
+  return m.kind === "jsMarshal" && m.value.kind === "strLit" ? m.value.value : undefined;
+}
 
 export const smbHoistPart = {
   /** Decide which boxes the wrapper pre-creates, and refuse the shapes
@@ -137,12 +150,13 @@ export const smbHoistPart = {
       }
       case "exprStmt": {
         const expr = this.hoistRoot(s.expr, out);
-        out.push({ ...s, expr });
+        // A conditional operator ran as statements and left nothing to do.
+        if (expr !== (VOID_DONE as unknown as IrExpr)) out.push({ ...s, expr });
         break;
       }
       case "return": {
         const value = s.value === null ? null : this.hoistRoot(s.value, out);
-        out.push({ ...s, value });
+        out.push({ ...s, value: value === (VOID_DONE as unknown as IrExpr) ? null : value });
         break;
       }
       case "throw": {
@@ -296,10 +310,15 @@ export const smbHoistPart = {
       // seqExpr is straight-line by construction (the validator's subset),
       // so its statements can be SPLICED into the host list at the point
       // the expression itself would have evaluated — nothing reorders.
-      for (const st of e.stmts) out.push(...this.hoistStmt(st));
+      // `await <non-promise>` ends in a bare hop, which is a root only as
+      // this whole expression: its operand's statements move, the hop stays.
+      const hop = e.stmts.findIndex((st) => st.kind === "exprStmt" && isHopCall(st.expr));
+      const before = hop < 0 ? e.stmts : e.stmts.slice(0, hop);
+      for (const st of before) out.push(...this.hoistStmt(st));
+      if (hop >= 0 || isHopCall(e.result)) return { ...e, stmts: e.stmts.slice(before.length) };
       return this.hoistRoot(e.result, out);
     }
-    if (CONDITIONAL_KINDS.has(e.kind)) this.decline(this.positionRefusal(e, true));
+    if (isConditional(e)) return this.hoistConditional(e, out);
     const slots = HOIST_SLOTS[e.kind];
     if (slots === undefined) this.decline(this.positionRefusal(e));
     return this.hoistParts(e, slots, out);
@@ -307,7 +326,8 @@ export const smbHoistPart = {
 
   /** A value slot that canNOT host a suspension: hoist, then bind. */
   hoistValue(this: FunctionLowering, e: IrExpr, out: IrStmt[]): IrExpr {
-    const v = this.toTemp(this.hoistRoot(e, out), out);
+    const root = this.hoistRoot(e, out);
+    const v = root.kind === "varRef" && isStable(root) ? root : this.toTemp(root, out);
     if (v === (VOID_DONE as unknown as IrExpr)) this.decline("fn:async:hoist-void");
     return v;
   },
@@ -346,7 +366,11 @@ export const smbHoistPart = {
       const op = ops[i]!;
       const cur = op.get();
       const rewritten = hasSuspension(cur) ? this.hoistRoot(cur, out) : cur;
-      if (i < last) {
+      if (i === 0 && last > 0 && node.kind === "jsOp") {
+        const { callee, split } = this.splitDynCallee(node, rewritten, out);
+        op.set(callee);
+        Object.assign(copy, split);
+      } else if (i < last) {
         // Something after this one suspends, so its value has to be taken
         // before the suspension — unless taking it twice is the same thing.
         op.set(isStable(rewritten) ? rewritten : this.toTemp(rewritten, out));
@@ -368,10 +392,36 @@ export const smbHoistPart = {
     return copy as unknown as T;
   },
 
+  /** The first operand of a `jsOp` one of whose later operands suspends,
+   * taken before the suspension. A method call has one more thing to take
+   * there, which is no operand of its node: the member. JS reads it after
+   * the receiver and before the arguments, and the emitter does that inside
+   * the call, which now runs after the resumption (GH #887). So the member
+   * (and, for an element call, the receiver its read holds) gets a temp
+   * too. The names `callCacheableName` leaves out are looked up after the
+   * arguments in a call that does not suspend as well (SEMANTICS.md), so
+   * those calls stay whole. */
+  splitDynCallee(this: FunctionLowering, call: Extract<IrExpr, { kind: "jsOp" }>, first: IrExpr, out: IrStmt[]): { callee: IrExpr; split: SplitCallee } {
+    if (call.op === "callFn" && call.recvThis === true) {
+      // keyedReadRecv's shapes, of which a jsOp's callee is one of the two
+      // that hold their receiver first in `args`.
+      if ((first.kind !== "jsOp" && first.kind !== "call") || keyedReadRecv(first) === null) this.decline(this.positionRefusal(call));
+      const boundRecv = this.toTemp(first.args[0]!, out);
+      return { callee: this.toTemp({ ...first, args: [boundRecv, ...first.args.slice(1)] }, out), split: { boundRecv } };
+    }
+    const callee = isStable(first) ? first : this.toTemp(first, out);
+    const name = dynMethodName(call);
+    if (name === undefined || !callCacheableName(name)) return { callee, split: {} };
+    const lookup = widenExpr({ kind: "%dyn.method", recv: callee, name, type: call.type, loc: call.loc });
+    return { callee, split: { member: this.toTemp(lookup, out) } };
+  },
+
   /** Bind `e` to a fresh `%hoist.<n>` local, in place, and answer the
    * reference that stands in for it. Ordinary locals: they ride the
    * frame's total save/restore like every other one. */
   toTemp(this: FunctionLowering, e: IrExpr, out: IrStmt[]): IrExpr {
+    // It already ran as statements (hoistConditional).
+    if (e === (VOID_DONE as unknown as IrExpr)) return e;
     // A void temp has no frame slot AND no reference to hand back, so a
     // void operand runs as a statement of its own, in its evaluation
     // position, and the VOID_DONE marker stands in for it until
@@ -399,6 +449,7 @@ declare module "./function-lowering.js" {
     hoistRoot: (typeof smbHoistPart)["hoistRoot"];
     hoistValue: (typeof smbHoistPart)["hoistValue"];
     hoistParts: (typeof smbHoistPart)["hoistParts"];
+    splitDynCallee: (typeof smbHoistPart)["splitDynCallee"];
     toTemp: (typeof smbHoistPart)["toTemp"];
   }
 }

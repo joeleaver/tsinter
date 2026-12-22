@@ -32,6 +32,7 @@ import { urlwHttpClientPart } from "../src/backend/wasm/urlw/http-client.js";
 import { FunctionLowering } from "../src/backend/wasm/smb/function-lowering.js";
 import { smbEntryPart } from "../src/backend/wasm/smb/entry.js";
 import { smbHoistPart } from "../src/backend/wasm/smb/hoist.js";
+import { smbConditionalPart } from "../src/backend/wasm/smb/conditional.js";
 import { smbPositionsPart } from "../src/backend/wasm/smb/positions.js";
 import { smbFramePart } from "../src/backend/wasm/smb/frame.js";
 import { smbCompletionPart } from "../src/backend/wasm/smb/completion.js";
@@ -165,6 +166,7 @@ describe("the FunctionLowering's parts", () => {
   const smbParts: [string, object][] = [
     ["smbEntryPart", smbEntryPart],
     ["smbHoistPart", smbHoistPart],
+    ["smbConditionalPart", smbConditionalPart],
     ["smbPositionsPart", smbPositionsPart],
     ["smbFramePart", smbFramePart],
     ["smbCompletionPart", smbCompletionPart],

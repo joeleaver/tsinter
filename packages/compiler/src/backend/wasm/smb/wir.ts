@@ -90,6 +90,15 @@ export type AsyncExpr =
    * not part of this op) since the frame is built FIRST and $gen needs
    * that frame reference to exist before $gen itself can. */
   | { kind: "%gen.new"; frame: WExpr; resume: WExpr; type: IrType; loc: SrcLoc }
+  /** The member read of `recv.<name>(...)` on a dynamic receiver, taken
+   * out of its call (hoist.ts splitDynCallee): the emitter's own method
+   * lookup, whose answer is null where the call is `invoke`'s to answer.
+   * It stands only in the temp a SplitCallee's `member` names. */
+  | { kind: "%dyn.method"; recv: WExpr; name: string; type: IrType; loc: SrcLoc }
+  /** Is `value` (a union with a null or undefined arm, or a dynamic value)
+   * null or undefined? The test `nullish` and `optChain` make, taken out of
+   * them when a suspension splits the operator (conditional.ts). */
+  | { kind: "%isNullish"; value: WExpr; type: IrType; loc: SrcLoc }
   /** EMITTER-ONLY, never built by this pass: a value the emitter already
    * holds in wasm local `index`, re-entered as an expression of `type` so
    * an IR operand evaluated once can be walked a second time under an
@@ -231,6 +240,23 @@ export type AsyncStmt =
    * writes both `out` and `state` atomically the way a real `return v;`
    * does. */
   | { kind: "%gen.markDone"; gen: WExpr; loc: SrcLoc };
+
+/** What the hoister puts beside a dynamic call's (`jsOp`) operands when a
+ * suspension in its arguments parts the callee from the call: JS reads the
+ * member before the arguments, and the emitter's call would read it after
+ * the resumption. Both are references to temps. */
+export interface SplitCallee {
+  /** callMethod and callSpread's method form: the answer of `%dyn.method`. */
+  member?: IrExpr;
+  /** callFn with `recvThis`: the keyed read's receiver, the call's `this`
+   * (args[0] is then the member already read, no longer the read). */
+  boundRecv?: IrExpr;
+}
+
+/** The split callee a lowered `jsOp` carries (empty: the call is whole). */
+export function splitCallee(e: WExpr): SplitCallee {
+  return e as SplitCallee;
+}
 
 /** A statement of the lowered IR. SHALLOW by design — see the header:
  * nested bodies keep their `IrStmt[]` static type while carrying

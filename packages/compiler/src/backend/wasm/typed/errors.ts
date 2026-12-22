@@ -30,6 +30,15 @@ export const bytesErrorsPart = {
       const idx = this.mb.declareFunc(this.mb.funcType([F64], [this.strRefN()]), "%w.bytes.numReceived");
       const c = new Code();
       const V = 0, PLAIN = 1, N = 2, START = 3, HEAD = 4, ACC = 5, P = 6;
+      // util.inspect names a negative zero.
+      c.localGet(V);
+      c.i64ReinterpretF64();
+      c.i64Const(-(1n << 63n));
+      c.i64Eq();
+      c.ifVoid();
+      this.deps.lit(c, "-0");
+      c.return_();
+      c.end();
       c.localGet(V);
       c.call(this.deps.f64ToStr());
       c.localSet(PLAIN);

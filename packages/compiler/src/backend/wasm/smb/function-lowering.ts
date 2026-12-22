@@ -18,6 +18,7 @@ import type { Refuse } from "../statemachine.js";
 import { installPart } from "../../../partial-class/install-part.js";
 import { smbEntryPart } from "./entry.js";
 import { smbHoistPart } from "./hoist.js";
+import { smbConditionalPart } from "./conditional.js";
 import { smbPositionsPart } from "./positions.js";
 import { smbFramePart } from "./frame.js";
 import { smbCompletionPart } from "./completion.js";
@@ -172,6 +173,7 @@ export class FunctionLowering {
 /* FunctionLowering's methods that live in part files (smb/, partial-class/install-part.ts). */
 installPart(FunctionLowering, smbEntryPart);
 installPart(FunctionLowering, smbHoistPart);
+installPart(FunctionLowering, smbConditionalPart);
 installPart(FunctionLowering, smbPositionsPart);
 installPart(FunctionLowering, smbFramePart);
 installPart(FunctionLowering, smbCompletionPart);
