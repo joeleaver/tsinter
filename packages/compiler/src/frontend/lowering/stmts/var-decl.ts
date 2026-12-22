@@ -21,6 +21,7 @@ import { builtinMemberRequireDecl } from "../builtins/imports.js";
 import { createRequireBindingDecl, createRequireNamespaceDecl } from "../builtins/create-require.js";
 import { isVarDeclared, hoistVarBinding } from "./hoisting.js";
 import { jsvalFlavoredType } from "./jsval-patterns.js";
+import { needsUndefinedEachRun } from "./loop-let.js";
 import { provenanceElidedConstDecl } from "./var-statement.js";
 
 /** The union a JavaScript `let` binding of class type `t` must hold: the
@@ -315,7 +316,9 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
       // uninitialized bindings must hold their world's undefined, never
       // NULL: unions the interned arm, dyn the dyn undefined, jsval the
       // engine's — all readable immediately, exactly Node.
-      const init = type.kind === "dyn" ? dynUndefinedExpr(locOf(decl)) : L.unassignedSlotInit(type, locOf(decl));
+      let init = type.kind === "dyn" ? dynUndefinedExpr(locOf(decl)) : L.unassignedSlotInit(type, locOf(decl));
+      // A slot left empty still holds the last pass's value (GH #937).
+      if (init === null && needsUndefinedEachRun(decl, type)) init = { kind: "slotUndef", type, loc: locOf(decl) };
       return { kind: "varDecl", localId: local.id, init, loc: locOf(decl) };
     }
 
