@@ -64,13 +64,6 @@ export function emitFuncArm(this: DynBuilder, f: KeyGetFrame): void {
       c.call(this.om.fnPrototype());
       c.return_();
       c.end();
-    } else if (this.formlessFns) {
-      c.localGet(1);
-      this.deps.lit(c, "prototype");
-      c.call(this.deps.strEq());
-      c.ifVoid();
-      this.stubFence(c, "prototype");
-      c.end();
     }
     this.fnPayload(c, (x) => x.localGet(0));
     c.structGet(this.fnT(), FN_CLOS);

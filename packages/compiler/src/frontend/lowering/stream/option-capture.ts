@@ -358,8 +358,7 @@ export function keepOptions(L: Lowerer, decl: ts.VariableDeclaration, lower: () 
       before.push({ kind: "varDecl", localId: slot.id, init: dynUndefinedExpr(loc), loc });
     }
     const { id } = slot;
-    const keep = (_: Lowerer, lower: () => IrExpr): IrExpr => {
-      const v = lower();
+    const keep = (_: Lowerer, v: IrExpr): IrExpr => {
       const at = v.loc;
       const into = (value: IrExpr): IrStmt => ({ kind: "assign", localId: id, value, loc: at });
       if (v.type.kind === "void") return { kind: "seqExpr", stmts: [into(dynUndefinedExpr(at))], result: v, type: v.type, loc: at };
