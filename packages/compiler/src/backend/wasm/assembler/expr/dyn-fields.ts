@@ -444,9 +444,33 @@ export const exprDynFieldsPart = {
         const k = from.params.length;
         const base = this.fnAdapterBase(destPair.clos, destPair.fn);
         const adapterFn = this.listenerAdapterFn(destPair.clos, destPair.fn, destParams, destResults, k);
-        code.refFunc(adapterFn);
+        if (e.value.kind === "closure") {
+          code.refFunc(adapterFn);
+          this.walkExpr(e.value);
+          code.structNew(base);
+          return;
+        }
+        // A slot holding undefined (SEMANTICS.md S119) stays undefined: a
+        // wrapper over it would read as a function that is there.
+        const src = this.mapType(from, e.loc);
+        const dst = this.mapType(to, e.loc);
+        if (src === null || dst === null) {
+          code.unreachable();
+          return;
+        }
+        const f = this.acquireScratch(src);
         this.walkExpr(e.value);
+        code.localSet(f);
+        code.localGet(f);
+        this.emitIsUndefOnStack(from);
+        this.openIfResult(dst);
+        this.emitSlotUndef(to, e.loc);
+        code.else_();
+        code.refFunc(adapterFn);
+        code.localGet(f);
         code.structNew(base);
+        this.close();
+        this.releaseScratch(src, f);
         return;
       }
 
