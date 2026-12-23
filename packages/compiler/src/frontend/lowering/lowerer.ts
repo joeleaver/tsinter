@@ -41,6 +41,7 @@ import { mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
+import type { IrExpr } from "../../ir/nodes.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
 import type { LowererMode } from "./lower-api.js";
 import type { FnCtx } from "./fn-ctx.js";
@@ -101,6 +102,8 @@ export class Lowerer extends LowererTypeState {
    * `any` slot, by declaration, with the reads (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
   readonly genericAnyValues = new Map<ts.Node, Set<ts.Node>>();
+  /** The void results this pass read as values (thenables/void-reads.ts). */
+  readonly voidReads: IrExpr[] = [];
   /** The functions this pass gave a typed slot (sameFunctionValue). */
   readonly genericTypedValues = new Set<ts.Node>();
   readonly genericTwinValues: GenericTwinValues = { values: new Map(), readers: [] };

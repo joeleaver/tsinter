@@ -15533,9 +15533,23 @@ differs from Node:
   `JSON.stringify` and `Object.is` of a literal, a literal whose variable is
   only ever read as `s.member`, a field of a class whose instances are only
   asked for their members, and a `#private` one.
+- **(h) A program that needs these values stays refused where it may read a
+  value a `() => void` function returned.** Such a result is undefined here
+  (`const g: () => void = () => o; const v: any = g()`, GH #686), so a program
+  that does not compile without these values (g) would become a silent wrong
+  answer. It is refused as in (g) where a void result that an expression
+  reads, or that dynamic code could read (the function, a promise of its
+  result, or an instance with such a method or field, in an `any` or
+  `unknown` slot), can come from a function that returns something its type
+  drops. "Can" is meant widely: a result that was awaited, or kept in a
+  variable, counts as any function's. A callback that returns nothing, or
+  whose result nobody reads (`const add: (x: number) => void = (x) =>
+  a.push(x)`), does not count. A program that compiles without these values
+  is not asked, and still reads undefined.
 
 **Tested by:** the STOPS rows (a, c), the FIXED rows, and the KEPT and REFUSED
-rows (a, f, g) of `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`.
+rows (a, f, g) of `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`,
+and `packages/compiler/test/wasm-generic-fn-void-results.test.ts` (h).
 
 ## S167 — A loop body's `let` without a value keeps the last pass's value: a silent wrong answer, a known gap *(wasm and wasm-native)*
 

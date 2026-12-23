@@ -15,6 +15,7 @@ import { lowerExprInner } from "./expr-inner.js";
 import { privateReceiverGuard } from "./private-dyn.js";
 import { asDynOperand } from "./unary.js";
 import { undefinedAsText } from "./undef-values.js";
+import { noteVoidRead } from "../thenables/void-reads.js";
 
 /** GH #194: target-part nodes pre-evaluated into hidden locals while an
  * assignment statement lowers (bindAssignTargetParts, stmts/expr-statement-helpers.ts). */
@@ -82,6 +83,7 @@ export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
         if (fenced !== null) return fenced;
         throw e;
       }
+      noteVoidRead(L, expr, out);
       // The receiver of a private member access, holding a dynamic value:
       // the instance the access needs, its brand checked (private-dyn.ts).
       out = privateReceiverGuard(L, expr, out);

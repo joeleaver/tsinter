@@ -29,6 +29,10 @@ export class GenericLowering {
   readonly takenWhole = new Set<ClassInfo>();
   /** Is some function a stand-in that stops when it is called? */
   stopped = false;
+  /** Where develop refuses the program: does it read a void result that is
+   * a value in Node (thenables/void-reads.ts)? tsinter would answer
+   * undefined, so it stays refused. */
+  losesVoid = false;
   /** The functions whose value stops when called, and those both an `any`
    * slot and a typed one hold, after a pass that showed they are. */
   stops: GenericStops = new Map();
@@ -64,7 +68,7 @@ export class GenericLowering {
    * them (`base`), nothing stops that did not stop there. */
   isWhole(result: LowerResult, base: LowerResult): boolean {
     if (result.module === null || this.losesAny()) return false;
-    if (this.mayStop) return true;
+    if (this.mayStop) return !this.losesVoid;
     // `stopped` too, for the stand-in no fence is recorded for: that of an
     // instance whose parameters take no dynamic value (lowerBuiltInstance).
     const known = new Set(base.runtimeFences.map(fenceKey));
