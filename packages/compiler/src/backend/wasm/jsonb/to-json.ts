@@ -9,6 +9,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../dynb/layout.js";
+import { bytesLink, bytesMember, bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -311,8 +312,7 @@ export const jbToJsonPart = {
    * result in TR, then run `threw` if it threw, else `done`. Both return. */
   emitToJsonCall(c: Code, L: ToJsonLocals, threw: () => void, done: () => void): void {
     const dyn = this.deps.dyn();
-    const dynT = dyn.dynT();
-    const { TJ, AV, TR } = L;
+    const { TJ } = L;
     if (dyn.accessorsLive) {
       this.emitToJsonGetter(c, L, threw);
       c.localGet(TJ);
@@ -342,8 +342,52 @@ export const jbToJsonPart = {
       c.localSet(TJ);
     }
     if (dyn.accessorsLive) c.end();
+    this.emitToJsonInvoke(c, L, threw, done);
+  },
+
+  /** Where local 0 is a byte array whose prototype was replaced: the same
+   * step, `toJSON` read through the new prototype (bytes-proto.ts), a
+   * getter run as any user code runs inside a walk. */
+  emitBytesToJsonCall(c: Code, L: ToJsonLocals, threw: () => void, done: () => void): void {
+    const dyn = this.deps.dyn();
+    if (!bytesProtoLive(dyn)) return;
+    pushHasBytesLink(dyn, c, 0);
+    c.ifVoid();
+    if (dyn.accessorsLive) {
+      // the key waits in a local: a nested stringify writes the global
+      c.globalGet(this.jbToJsonKey());
+      c.localSet(L.KEY);
+      this.emitWalkPark(c, L);
+    }
+    c.localGet(0);
+    c.localGet(0);
+    c.call(bytesLink(dyn));
+    this.deps.lit(c, "toJSON");
+    c.i32Const(0);
+    c.call(bytesMember(dyn));
+    c.localSet(L.TJ);
+    if (dyn.accessorsLive) {
+      this.emitWalkResume(c, L);
+      c.localGet(L.KEY);
+      emitFlatCast(c, this.deps.strType());
+      c.globalSet(this.jbToJsonKey());
+    }
+    c.localGet(L.TJ);
+    c.refIsNull();
+    c.ifVoid();
+    threw();
+    c.end();
+    this.emitToJsonInvoke(c, L, threw, done);
+    c.end();
+  },
+
+  /** Calls the member in TJ where it is a function: emitToJsonCall's `threw`
+   * and `done`. */
+  emitToJsonInvoke(c: Code, L: ToJsonLocals, threw: () => void, done: () => void): void {
+    const dyn = this.deps.dyn();
+    const { TJ, AV, TR } = L;
     c.localGet(TJ);
-    c.structGet(dynT, DYN_KIND);
+    c.structGet(dyn.dynT(), DYN_KIND);
     c.i32Const(DK.FUNC);
     c.i32Eq();
     c.ifVoid();
@@ -384,7 +428,8 @@ export const jbToJsonPart = {
    * `toJSON` (key: jbToJsonKey), else v. Null with an exception pending.
    * Leaves jbSkipToJson for the putDyn that writes the answer: 1, or 0
    * where v is not an object with members (a Buffer or URL, whose built-in
-   * toJSON putDyn writes, is still to be asked). */
+   * toJSON putDyn writes, is still to be asked; a byte array whose prototype
+   * was replaced has been, and lists its indices). */
   toJson(): number {
     const dyn = this.deps.dyn();
     return this.cached("toJson", [dyn.dynRef()], [dyn.dynRef()], (idx) => {
@@ -406,21 +451,25 @@ export const jbToJsonPart = {
         c.end();
       }
       c.ifVoid();
-      this.emitToJsonCall(c, locals, () => {
+      const threw = (): void => {
         c.refNull(dynT);
         c.return_();
-      }, () => {
+      };
+      const done = (): void => {
         c.i32Const(1);
         c.globalSet(this.jbSkipToJson());
         c.localGet(locals.TR);
         c.return_();
-      });
+      };
+      this.emitToJsonCall(c, locals, threw, done);
       c.i32Const(1);
       c.globalSet(this.jbSkipToJson());
       c.localGet(0);
       c.return_();
       c.end();
-      c.i32Const(0);
+      this.emitBytesToJsonCall(c, locals, threw, done);
+      if (bytesProtoLive(dyn)) pushHasBytesLink(dyn, c, 0);
+      else c.i32Const(0);
       c.globalSet(this.jbSkipToJson());
       c.localGet(0);
       this.mb.setBody(
@@ -467,6 +516,8 @@ declare module "../json.js" {
     emitLiveValue: (typeof jbToJsonPart)["emitLiveValue"];
     emitToJsonGetter: (typeof jbToJsonPart)["emitToJsonGetter"];
     emitToJsonCall: (typeof jbToJsonPart)["emitToJsonCall"];
+    emitBytesToJsonCall: (typeof jbToJsonPart)["emitBytesToJsonCall"];
+    emitToJsonInvoke: (typeof jbToJsonPart)["emitToJsonInvoke"];
     toJson: (typeof jbToJsonPart)["toJson"];
     emitToJsonMember: (typeof jbToJsonPart)["emitToJsonMember"];
   }

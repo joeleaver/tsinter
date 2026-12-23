@@ -66,6 +66,17 @@ export const jbPutDynPart = {
       const SAVEDLEN = hideErr ? 24 : 23; // the outer walk's buffer length (SAVEDBUF is its buffer)
       const KEY = SAVEDLEN + 1; // accessors only: ToJsonLocals.KEY
       const toJsonLocals = { TJ, KEY, AV, TR, SAVEDBUF, SAVEDLEN, SAVEDSEEN, SAVEDSEENLEN, SAVEDDEPTH, SAVEDCIRC };
+      const toJsonThrew = (): void => {
+        c.i32Const(0);
+        c.return_();
+      };
+      const toJsonDone = (): void => {
+        c.i32Const(1);
+        c.globalSet(this.jbSkipToJson());
+        c.localGet(TR);
+        c.call(idx);
+        c.return_();
+      };
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -268,18 +279,7 @@ export const jbPutDynPart = {
         c.globalGet(this.jbSkipToJson());
         c.i32Eqz();
         c.ifVoid();
-        {
-          this.emitToJsonCall(c, toJsonLocals, () => {
-            c.i32Const(0);
-            c.return_();
-          }, () => {
-            c.i32Const(1);
-            c.globalSet(this.jbSkipToJson());
-            c.localGet(TR);
-            c.call(idx);
-            c.return_();
-          });
-        }
+        this.emitToJsonCall(c, toJsonLocals, toJsonThrew, toJsonDone);
         c.end();
         // Reached with skip=1 (this `v` IS already a post-toJSON value —
         // the recursive call just above) or skip=0 with no callable
@@ -437,6 +437,13 @@ export const jbPutDynPart = {
       // `{"type":"Buffer","data":[1,2,3]}`;
       // `JSON.stringify(new Uint8Array([1,2,3]))` → `{"0":1,"1":2,"2":3}`).
       this.emitKindArm(c, K, [DK.BYTES], () => {
+        if (bytesProtoLive(dyn)) {
+          c.globalGet(this.jbSkipToJson());
+          c.i32Eqz();
+          c.ifVoid();
+          this.emitBytesToJsonCall(c, toJsonLocals, toJsonThrew, toJsonDone);
+          c.end();
+        }
         dyn.bytesPayloadBytes(c, (x) => x.localGet(0));
         c.localSet(AB);
         dyn.bytesLenI32(c, (x) => x.localGet(AB));
