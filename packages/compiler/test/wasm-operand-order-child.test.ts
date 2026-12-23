@@ -62,26 +62,42 @@ console.log(execFileSync("pwd", [], { maxBuffer: stop(9999), windowsHide: stop(t
 console.log(spawnSync("pwd", [], { windowsHide: stop(true), encoding: stop("utf8" as const), timeout: 600000 + up() }).status);
 console.log(spawnSync("sleep", ["1"], { killSignal: stop("SIGTERM" as const), encoding: "utf8", timeout: 600000 + up() }).status);
 show(spawn("pwd", [], { windowsHide: stop(true), cwd: root(up() > 1), stdio: ["ignore", "pipe", "pipe"] }));`),
-  unread("V02 options promisified execFile does not take", [`stop(9999)`, `stop(true)`, `stop("utf8" as const)`], `void run("pwd", [], { maxBuffer: stop(9999), windowsHide: stop(true), encoding: stop("utf8" as const), cwd: root(up() > 0) }).then((r) => { console.log(r.stdout, n); });`),
+  unread("V02 options promisified execFile does not take", [`stop(9999)`, `stop(true)`, `stop("utf8" as const)`], `const main = async (): Promise<void> => {
+  const { stdout } = await run("pwd", [], { maxBuffer: stop(9999), windowsHide: stop(true), encoding: stop("utf8" as const), cwd: root(up() > 0) });
+  console.log(stdout, n);
+};
+void main();`),
   row("V03 an env a later one overrides", `${STOPS}type E = Record<string, string>;
 const a: E = { A: "a", PATH: process.env.PATH! };
 const b: E = { A: "b", PATH: process.env.PATH! };
 const first = n === 0;
-const go = async (): Promise<void> => {
-  console.log(execSync("echo $A", { env: stop(a), ...(first ? { env: b } : {}), cwd: root(up() > 0), encoding: "utf8" }));
-  console.log(execSync("echo $A", { ...(first ? { env: stop(a) } : {}), ...(first ? { env: b } : {}), cwd: root(up() > 0), encoding: "utf8" }));
-  console.log(execFileSync("sh", ["-c", "echo $A"], { ...(first ? { env: stop(a) } : {}), ...(first ? { env: b } : {}), encoding: "utf8" }));
-  console.log((await run("sh", ["-c", "echo $A"], { env: stop(a), ...(first ? { env: b } : {}), cwd: root(up() > 0) })).stdout);
-};
-void go();`),
+console.log(execSync("echo $A", { env: stop(a), ...(first ? { env: b } : {}), cwd: root(up() > 0), encoding: "utf8" }));
+console.log(execSync("echo $A", { ...(first ? { env: stop(a) } : {}), ...(first ? { env: b } : {}), cwd: root(up() > 0), encoding: "utf8" }));
+console.log(execFileSync("sh", ["-c", "echo $A"], { ...(first ? { env: stop(a) } : {}), ...(first ? { env: b } : {}), encoding: "utf8" }));`),
   unread("V04 an env or a condition before an env that is always there", [`stop(a)`, `stop(true)`], `type E = Record<string, string>;
 const a: E = { A: "a", PATH: process.env.PATH! };
 const b: E = { A: "b", PATH: process.env.PATH! };
 console.log(execSync("echo $A", { ...(stop(true) ? { env: stop(a) } : {}), env: b, cwd: root(up() > 0), encoding: "utf8" }));
-void run("sh", ["-c", "echo $A"], { ...(stop(true) ? { env: stop(a) } : {}), env: b, cwd: root(up() > 0) }).then((r) => { console.log(r.stdout); });`),
-  unread("V05 a detached that a later one overrides", [`stop(true)`], `spawn("echo", ["a"], { ...(stop(true) ? { detached: true } : {}), detached: false, cwd: root(up() > 0), stdio: "inherit" }).on("close", () => {
+const main = async (): Promise<void> => {
+  const { stdout } = await run("sh", ["-c", "echo $A"], { ...(stop(true) ? { env: stop(a) } : {}), env: b, cwd: root(up() > 0) });
+  console.log(stdout);
+};
+void main();`),
+  unread("V05 a detached that a later one overrides", [`stop(true)`], `spawn("echo", ["a"], { ...(stop(true) ? { detached: true } : {}), detached: false, cwd: root(up() > 0), stdio: "inherit" }).on("exit", () => {
   spawn("echo", ["b"], { ...(stop(true) ? { detached: true } : {}), ...(up() > 0 ? { detached: false } : {}), stdio: "inherit" });
 });`),
+  // (Where the later one is not chosen, Node's child gets the earlier one's
+  // variables and ours the parent's, S168: these commands use none.)
+  unread("V06 promisified execFile: an env before a conditional one", [`stop(a)`, `stop(n < 9)`], `type E = Record<string, string>;
+const a: E = { A: "a", PATH: process.env.PATH! };
+const b: E = { A: "b", PATH: process.env.PATH! };
+const main = async (): Promise<void> => {
+  const { stdout: one } = await run("echo", ["one"], { env: stop(a), ...(up() > 9 ? { env: b } : {}) });
+  const { stdout: two } = await run("echo", ["two"], { ...(stop(n < 9) ? { env: b } : {}), ...(up() > 9 ? { env: b } : {}) });
+  const { stdout: three } = await run("sh", ["-c", "echo $A"], { env: stop(a), ...(up() > 0 ? { env: b } : {}), cwd: root(up() > 9) });
+  console.log(one, two, three, n);
+};
+void main();`),
 ];
 
 /** An `env` object, what puts it back, and a cwd that changes it. */
@@ -121,7 +137,10 @@ const two: E = { A: "two", PATH: process.env.PATH! };
 let cur = one;
 const reset = (): void => { cur = one; one.A = "one"; };
 const cwd = (): string => { one.A = "one, changed"; cur = two; return "/"; };
-${everywhere("env: cur, cwd: cwd(),")}`),
+${everywhere("env: cur, cwd: cwd(),", false)}
+// (spawn copies an own env before its cwd, S168: here only the variable changes.)
+const next = (): string => { cur = two; return "/"; };
+void go().then(() => { reset(); show(spawn("sh", ["-c", S], { env: cur, cwd: next(), stdio: ["ignore", "pipe", "pipe"] })); });`),
   row("P04 process.env chosen by a ternary, by ??, by a call and in a sequence", `type E = Record<string, string | undefined>;
 const other: E = { A: "other", PATH: process.env.PATH };
 const none: E | undefined = n > 5 ? other : undefined;
@@ -142,15 +161,10 @@ const cwd = (): string => { a.B = "1"; b.B = "2"; d.B = "3"; return "/"; };
 const yes = n === 0;
 const no = n > 0;
 const S = "echo $A-$B";
-const main = async (): Promise<void> => {
-  console.log(execSync(S, { env: d, ...(yes ? { env: a } : {}), ...(no ? { env: b } : {}), cwd: cwd(), encoding: "utf8" }), n);
-  console.log(execSync(S, { ...(yes ? { env: a } : {}), ...(no ? {} : { env: b }), cwd: cwd(), encoding: "utf8" }), n);
-  console.log(execSync(S, { ...(yes ? { env: a } : {}), env: d, ...(no ? { env: b } : {}), cwd: cwd(), encoding: "utf8" }), n);
-  const { stdout: one } = await run("sh", ["-c", S], { env: d, ...(no ? { env: a } : {}), cwd: cwd() });
-  const { stdout: two } = await run("sh", ["-c", S], { ...(yes ? { env: a } : {}), ...(no ? { env: b } : {}), cwd: cwd() });
-  console.log(one, two, n);
-};
-void main();`),
+console.log(execSync(S, { env: d, ...(yes ? { env: a } : {}), ...(no ? { env: b } : {}), cwd: cwd(), encoding: "utf8" }), n);
+console.log(execSync(S, { ...(yes ? { env: a } : {}), ...(no ? {} : { env: b }), cwd: cwd(), encoding: "utf8" }), n);
+console.log(execSync(S, { ...(yes ? { env: a } : {}), env: d, ...(no ? { env: b } : {}), cwd: cwd(), encoding: "utf8" }), n);
+console.log(execFileSync("sh", ["-c", S], { ...(yes ? { env: a } : {}), ...(no ? { env: b } : {}), cwd: cwd(), encoding: "utf8" }), n);`),
   row("P06 a stdio slot made by a call that changes the env", `const env: Record<string, string> = { A: "1", PATH: process.env.PATH! };
 const fd = (): number => { env.A = "2"; return 1; };
 spawn("sh", ["-c", "echo $A"], { env, stdio: ["ignore", fd(), "inherit"] });`),
@@ -174,6 +188,40 @@ const later = <T>(v: T): T => { (o as any).NEW = undefined; console.log("later")
 console.log(execSync("cat >/dev/null; echo hi", { encoding: "utf8", env: o as Record<string, string | undefined>, ${getter === "" ? "timeout: later(600000)" : 'cwd: later("/")'} }));`),
 ]);
 
+/** An own object whose string field, or entry, holds undefined: Node leaves
+ * that one out. `later` writes it, ahead of `env`. */
+const HOLDS = `type N = { STAGE: string; NEW: string; PATH: string };
+const o: N = { STAGE: "w", NEW: "n", PATH: process.env.PATH! };
+const reset = (): void => { o.STAGE = "w"; o.NEW = "n"; };
+const later = <T>(v: T): T => { (o as any).NEW = undefined; return v; };
+const S = "echo [\${STAGE-none}][\${NEW-none}]";\n`;
+const UNDEFINED: Row[] = ["Record<string, string | undefined>", "Record<string, string>", "{ STAGE: string }", "N"].flatMap((type, i) => [
+  row(`T${i}1 undefined in a string field, env as ${type}`, `${HOLDS}const main = async (): Promise<void> => {
+  console.log(execSync(S, { timeout: later(600000), env: o as ${type}, encoding: "utf8" })); reset();
+  console.log(execSync(S, { cwd: later("/"), env: o as ${type}, encoding: "utf8" })); reset();
+  console.log(execFileSync("sh", ["-c", S], { timeout: later(600000), env: o as ${type}, encoding: "utf8" })); reset();
+  console.log(execSync(S, { timeout: later(600000), ...(n === 0 ? { env: o as ${type} } : {}), encoding: "utf8" })); reset();
+  const { stdout } = await run("sh", ["-c", S], { timeout: later(600000), env: o as ${type} }); console.log(stdout); reset();
+  show(spawn("sh", ["-c", S], { cwd: later("/"), env: o as ${type}, stdio: ["ignore", "pipe", "pipe"] }));
+};
+void main();`),
+  row(`T${i}2 the same in a program with a getter`, `${GETTER}${HOLDS}console.log(execSync(S, { cwd: later("/"), env: o as ${type}, encoding: "utf8" })); reset();
+console.log(execFileSync("sh", ["-c", S], { timeout: later(600000), env: o as ${type}, encoding: "utf8" }));`),
+]);
+UNDEFINED.push(
+  row("T41 undefined in an entry of a Record", `const env: Record<string, string> = { A: "1", B: "2", PATH: process.env.PATH! };
+const later = <T>(v: T): T => { (env as any).B = undefined; return v; };
+console.log(execSync("echo $A[\${B-none}]", { timeout: later(600000), env, encoding: "utf8" }));
+console.log(execSync("echo $A[\${B-none}]", { env: { ...env, C: "3" }, encoding: "utf8" }));
+console.log(execSync("echo $A[\${B-none}]", { env: { ...process.env, ...env }, encoding: "utf8" }));`),
+  row("T42 null in an entry is the text null, undefined beside it is left out", `const env: Record<string, string | null | undefined> = { A: null, B: undefined, C: "c", PATH: process.env.PATH! };
+// @ts-ignore no such env
+console.log(execSync("echo [\${A-none}][\${B-none}][\${C-none}]", { env, encoding: "utf8" }));
+const f: { A: string | null; PATH: string } = { A: n > 5 ? "x" : null, PATH: process.env.PATH! };
+// @ts-ignore no such env
+console.log(execFileSync("sh", ["-c", "echo [\${A-none}]"], { env: f, encoding: "utf8" }));`),
+);
+
 const FILES: Row[] = [
   // The wasm test host has no files to make, so this one runs where the
   // child processes do.
@@ -194,4 +242,5 @@ defineRows("an operand a child process does not take is not evaluated", UNREAD);
 defineRows("a child process's env is read in the call", ENV);
 defineRows("which env a child process gets", PICKS);
 defineRows("a later option writes into the env", LATER_WRITES);
+defineRows("undefined in the program's own env object", UNDEFINED);
 defineRows("a new directory's path is read before its mode", FILES);

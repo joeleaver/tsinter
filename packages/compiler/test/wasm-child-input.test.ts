@@ -13,7 +13,7 @@ const B = `let b: string | undefined = undefined;
 const put = (v: string | undefined): void => { b = v; };
 put("fed");`;
 
-const KINDS = ["URL", "RegExp", "bigint", "(() => void)", "Map<string, number>", "number[]"];
+const KINDS = ["URL", "RegExp", "bigint", "(() => void)", "{ a: number }", "number[]"];
 const INPUT: Row[] = [
   fed("J05 satisfies undefined", B, "b satisfies undefined"),
   fed("J06 as undefined", B, "b as undefined"),

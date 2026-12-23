@@ -123,7 +123,8 @@ import { optionMember } from "./args.js";
         // } } : {})` (either orientation). The condition evaluates ONCE
         // and picks between the has-env record (whose pairs build lazily
         // in that arm — tsc's narrowing of the condition holds there) and
-        // what the members before it chose, exactly the spread's semantics.
+        // the inherit-parent default (an earlier `env` member is not asked:
+        // child-options/in-order.ts).
         if (ts.isSpreadAssignment(p)) {
           const cs = conditionalSpreadOf(p.expression);
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&

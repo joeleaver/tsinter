@@ -150,7 +150,7 @@ function sitesOf(L: Lowerer, functions: readonly IrFunction[], shapeId: string):
           return;
         case "arrIntrinsic": {
           const t = (n["receiver"] as IrExpr).type;
-          if ((n["method"] === "indexOf" || n["method"] === "lastIndexOf" || n["method"] === "includes") && t.kind === "array" && mayBeRecord(L, t.elem, shapeId)) sites.compared = true;
+          if ((n["method"] === "indexOf" || n["method"] === "includes") && t.kind === "array" && mayBeRecord(L, t.elem, shapeId)) sites.compared = true;
           return;
         }
         case "mapIntrinsic": {

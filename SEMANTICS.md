@@ -15614,7 +15614,7 @@ plain assignment throw Node's TypeErrors and change nothing. A copy the
 program makes (`{ ...process.env }`) is another object. The compiler does
 this in programs that have both the object and something that writes,
 freezes or compares it. A comparison is `===`, `!==`, `Object.is`, an
-array's `indexOf`, `lastIndexOf` or `includes`, or a Map key or Set element,
+array's `indexOf` or `includes`, or a Map key or Set element,
 where a side or the element is of `process.env`'s type or of a union with
 it (an optional field, `| null`, `| string`). In a program without any of
 these the code is what it was. One that only compares two values typed
@@ -15668,6 +15668,28 @@ execSync("echo $A", { env, timeout: ((env.A = "2"), 5000), encoding: "utf8" }); 
 
 An object that is `process.env`, by whatever expression, is never copied.
 
+An entry that holds `undefined` when the object is copied is left out, as in
+Node, also where the entry's type says `string`; `null` gives the text
+`null`.
+
+**An `env` before a conditional one.** Where the later is not chosen, Node's
+child gets the earlier one's variables. The promisified `execFile` looks at
+the last `env` only and gives the child the parent's environment; it does
+not evaluate the earlier one, or the condition of its spread. `execSync` and
+`execFileSync` do as Node does.
+
+```ts
+await run("sh", ["-c", "echo $A"], { env: { A: "1" }, ...(false ? { env: {} } : {}) }); // Node: 1, tsinter: the parent's A
+```
+
+**`structuredClone(value, options)`** copies the value before the options
+run, so what they write to it is not in the copy, where Node has it:
+
+```ts
+const o = { v: 1 };
+structuredClone(o, ((o.v = 2), undefined)).v; // Node: 2, tsinter: 1
+```
+
 **Operands that are not evaluated.** Node evaluates every operand of a call.
 tsinter leaves out one that has no use here, since evaluating it could only
 stop a program that works without it. Its effects are lost:
@@ -15683,7 +15705,8 @@ execSync("true", { maxBuffer: (console.log("asked"), 9999) }); // Node prints "a
   `setDefaultEncoding`, or to a socket's `write`, where its type says it;
 - a child's `env` or `detached` that a later member of the same options
   overrides, with the condition of its spread. Of several conditional `env`
-  spreads the last is asked first, an earlier one only if that chose none;
+  spreads of `execSync` and `execFileSync` the last is asked first, an
+  earlier one only if that chose none;
 - an `input` whose type is `undefined`, unless it is a plain variable: a
   field, an element, a call or a choice that TypeScript narrowed to
   `undefined`, and that holds text by then, gives no input (GH #720). A

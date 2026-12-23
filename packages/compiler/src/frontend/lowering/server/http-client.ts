@@ -568,7 +568,7 @@ export function lowerClientHeadersOption(L: Lowerer, node: ts.Expression, late?:
       "pass an object literal or a Record<string, string>",
     );
   }
-  const helper = L.envToPairsHelper(v.type.shapeId, loc);
+  const helper = L.headersToPairsHelper(v.type.shapeId, loc);
   if (helper === null) {
     L.noLowering(
       `request headers of '${L.fmt(v.type)}' values`,

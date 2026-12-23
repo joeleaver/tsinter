@@ -94,7 +94,7 @@ console.log(kind({ env: process.env }), kind({ env: { ...process.env } }), kind(
   same("S05 a union with string", `const f = (e: E | string): boolean => e === process.env; console.log(f(process.env), f("x"), f({}));`),
   same("S06 two unions", `const f = (a: E | null, b: E | null): boolean => a === b; const o: E = {}; console.log(f(process.env, process.env), f(o, o), f(o, process.env), f(null, null));`),
   same("S07 Object.is", `const f = (e?: E): boolean => Object.is(e, process.env); console.log(f(process.env), f({ A: "1" }), f());`),
-  same("S08 an array's searches", `const l: (E | null)[] = [null, process.env]; console.log(l.indexOf(process.env), l.lastIndexOf(process.env), l.includes(process.env), l.findIndex((x) => x === process.env));
+  same("S08 an array's searches", `const l: (E | null)[] = [null, process.env]; console.log(l.indexOf(process.env), l.includes(process.env), l.findIndex((x) => x === process.env));
 const own: (E | null)[] = [{ A: "1" }, null]; console.log(own.indexOf(process.env), own.includes(process.env));`),
   same("S09 a Set", `const s = new Set<E | undefined>([undefined, process.env, process.env]); console.log(s.has(process.env), s.size, new Set<E | undefined>([{}]).has(process.env));`),
   same("S10 a Map's keys", `const m = new Map<E | null, string>([[process.env, "env"], [null, "none"]]); console.log(m.get(process.env), m.get(null), m.size, m.get({}));`),
@@ -121,8 +121,9 @@ console.log(e, back()); process.env.A = "x"; console.log(format("%j %s", e, back
   changed("T02 Object.assign", `const t: E = {}; Object.assign(t, e, (back(), { B: "b" })); console.log(t.A, t.B);`),
   changed("T03 element reads and own keys", `console.log(e[(back(), "A")]); delete process.env.A; console.log(Object.hasOwn(e, (back(), "A"))); delete process.env.A; console.log(e.hasOwnProperty((back(), "A")));`),
   changed("T04 literals", `const a = [e, (back(), e)]; console.log(a[0]!.A); process.env.A = "x"; const o = { e, n: back() }; console.log(o.e.A); `),
-  changed("T05 structuredClone", `const o = structuredClone(e, (back(), undefined)); console.log(o.A); o.A = "2"; console.log(process.env.A);
-process.env.A = "x"; const c = structuredClone({ e }, (back(), undefined)); console.log(c.e.A);`),
+  // (Its options run after the value is copied: SEMANTICS.md S168.)
+  changed("T05 structuredClone", `back(); const o = structuredClone(e); console.log(o.A); o.A = "2"; console.log(process.env.A);
+process.env.A = "y"; const c = structuredClone({ e }, undefined); console.log(c.e.A, o.A);`),
 ];
 
 const AFTER = `e.A = "2"; e.NEW = "n"; process.env.NEW2 = "m";

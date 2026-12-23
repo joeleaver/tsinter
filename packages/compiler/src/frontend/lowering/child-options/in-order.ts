@@ -34,12 +34,13 @@ export interface OperandOrder {
 }
 
 /** The order of `call`'s operands: each goes through value or env at its
- * place in the source. `getters`: a program with a getter has always held
- * this call's operands (exec-sync.ts), overridden `env` members and the
- * conditions of overridden spreads included; that stays. */
-export function operandOrder(L: Lowerer, call: ts.CallExpression, loc: SrcLoc, getters = false): OperandOrder {
+ * place in the source. `execSync`: this is execSync or execFileSync, which
+ * alone fall back on an earlier `env` member (ChildEnv). A program with a
+ * getter has always held their operands (exec-sync.ts), overridden `env`
+ * members and the conditions of overridden spreads included; that stays. */
+export function operandOrder(L: Lowerer, call: ts.CallExpression, loc: SrcLoc, execSync = false): OperandOrder {
   const pre: IrStmt[] = [];
-  const everyEnv = getters && programSpellsGetter();
+  const everyEnv = execSync && programSpellsGetter();
   const inOrder = programSpellsGetter() || call.arguments.some(mayWriteBindings);
   const hold = (e: IrExpr): IrExpr => holdIn(L, e, pre, loc);
   return {
@@ -47,7 +48,7 @@ export function operandOrder(L: Lowerer, call: ts.CallExpression, loc: SrcLoc, g
     inOrder,
     hold,
     value: (e) => (inOrder ? hold(e) : e),
-    env: new ChildEnv(L, pre, inOrder, everyEnv, loc),
+    env: new ChildEnv(L, pre, inOrder, everyEnv, !execSync, loc),
   };
 }
 
@@ -71,7 +72,11 @@ interface Member {
 
 /** The `env` members of one call. The last whose condition holds gives the
  * environment, and only that one's object is evaluated: from the last
- * member back, each asked where the later ones chose nothing.
+ * member back, each asked where the later ones chose nothing. Calls other
+ * than execSync and execFileSync have only ever known the last member
+ * (`lastOnly`): where its condition fails, the child gets the parent's
+ * environment, and the earlier members are not evaluated (SEMANTICS.md
+ * S168).
  *
  * When the object's contents are copied. In a program with a getter,
  * execSync has always copied an `env` member at its place and a spread one
@@ -81,13 +86,14 @@ interface Member {
  * be process.env, no copy is made and the call reads the environment
  * (noteEnvRead). */
 export class ChildEnv {
-  /** From the last unconditional member on: it overrides those before. */
+  /** From the last unconditional member on: it overrides those before.
+   * With `lastOnly`, the last. */
   private members: Member[] = [];
   private readonly inserts: { at: number; stmts: IrStmt[] }[] = [];
   private from = 0;
 
   constructor(private readonly L: Lowerer, private readonly pre: IrStmt[], private readonly inOrder: boolean,
-    private readonly everyEnv: boolean, private readonly loc: SrcLoc) {}
+    private readonly everyEnv: boolean, private readonly lastOnly: boolean, private readonly loc: SrcLoc) {}
 
   /** The runtime call takes the operand just held before `env`. */
   readFrom(): void {
@@ -106,6 +112,7 @@ export class ChildEnv {
   /** `...(cond ? { env: node } : {})`, or with the arms swapped. */
   spread(cond: IrExpr, whenTrue: boolean, node: ts.Expression): void {
     const held = this.everyEnv ? holdIn(this.L, cond, this.pre, this.loc) : cond;
+    if (this.lastOnly) this.members = [];
     this.members.push(this.memberOf({ cond: held, is: whenTrue }, node));
   }
 
