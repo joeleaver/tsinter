@@ -4,8 +4,8 @@
  * other `any` slot it was refused, and is.
  *
  * Such a field now takes one instance of the function, its type parameters
- * bound to the dynamic value (calls/generic-any-value.ts), in a program that
- * holds every such function, or it is built as before
+ * bound to the dynamic value (calls/generic-any-value.ts), in a program of
+ * TypeScript files that holds every such function, or it is built as before
  * (calls/generic-lowering.ts, SEMANTICS.md S165).
  *
  * FIXED rows fail without the fix. KEPT rows built and matched Node before
@@ -13,7 +13,7 @@
  * whatever the function's body holds. A KEPT row that compares something
  * with `typeof h.f === "function"` prints false where one is there and the
  * other missing. STOPS rows pass a value of another type than declared,
- * or are JavaScript that stops where it did before.
+ * or have a JavaScript file and stop where they did before.
  * REFUSED rows were refused before the fix and stay so, with the same code
  * and words (GH #1009).
  *
@@ -454,6 +454,51 @@ const f = id;
 /** @type {any} */
 const v = g();
 console.log(f(1), v);` },
+  { id: "GAF-212 JavaScript: an argument, a function with a Map parameter, beside a void result", entry: "main.js", fence: { text: UNPINNED_STOP, stdout: "" }, src: `/** @template T @param {T} x @param {Map<string, number>} m @returns {T} */
+function id(x, m) { return x; }
+const ob = { x: 1 };
+/** @type {() => void} */
+const g = () => ob;
+/** @param {any} h @returns {string} */
+function take(h) { return typeof h; }
+console.log(take(id));
+/** @type {any} */
+const v = g();
+console.log(v);` },
+  { id: "GAF-213 JavaScript: the same with a Promise parameter", entry: "main.js", fence: { text: UNPINNED_STOP, stdout: "" }, src: `/** @template T @param {T} x @param {Promise<number>} m @returns {T} */
+function id(x, m) { return x; }
+const ob = { x: 1 };
+/** @type {() => void} */
+const g = () => ob;
+/** @param {any} h @returns {string} */
+function take(h) { return typeof h; }
+console.log(take(id));
+/** @type {any} */
+const v = g();
+console.log(v);` },
+  { id: "GAF-214 JavaScript: the same with a Map result", entry: "main.js", fence: { text: UNPINNED_STOP, stdout: "" }, src: `/** @template T @param {T} x @returns {Map<string, number>} */
+function id(x) { return new Map(); }
+const ob = { x: 1 };
+/** @type {() => void} */
+const g = () => ob;
+/** @param {any} h @returns {string} */
+function take(h) { return typeof h; }
+console.log(take(id));
+/** @type {any} */
+const v = g();
+console.log(v);` },
+  { id: "GAF-215 TypeScript that imports such a JavaScript module", fence: { text: UNPINNED_STOP, stdout: "" }, src: `import "./m.js"; ${ID}const o: { a: any } = { a: id }; console.log(typeof o.a);`, files: { "m.js": `/** @template T @param {T} x @param {Map<string, number>} m @returns {T} */
+function id(x, m) { return x; }
+const ob = { x: 1 };
+/** @type {() => void} */
+const g = () => ob;
+/** @param {any} h @returns {string} */
+function take(h) { return typeof h; }
+console.log(take(id));
+/** @type {any} */
+const v = g();
+console.log(v);
+` } },
 ];
 
 /** What develop says of a generic function in an `any` slot. */

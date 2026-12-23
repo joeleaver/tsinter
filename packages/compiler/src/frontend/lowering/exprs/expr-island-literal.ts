@@ -194,7 +194,7 @@ export function islandLiteralClaims(
   if (L.dynamic && mapped?.kind === "dyn" && L.mapTypeOf(L.typeOf(expr))?.kind === "jsval") return true;
   // (In a literal an `any` slot takes, the checker gives a member no
   // contextual type: anySlot knows the slot.)
-  if (mapped?.kind !== "jsval" && !(L.sharedDynamic && genericElements(L, expr) && anySlot(L, expr))) return false;
+  if (mapped?.kind !== "jsval" && !(genericElements(L, expr) && anySlot(L, expr))) return false;
   // The one-world lanes without the engine: a literal whose own type
   // is a static composite the island cannot hold (a class instance,
   // a Map/Set, a RegExp, an accessor inside) builds statically, as

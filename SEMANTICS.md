@@ -15504,30 +15504,36 @@ Node:
   `Map`). They count as (e)'s missing functions.
 - **(e) Every generic function is there, or the program is what it is
   without this entry.** A program is first lowered without generic
-  functions in dynamic slots: an object literal of a record type leaves such
-  a member out (`typeof o.a` is "undefined", a call is the TypeError `o.a is
-  not a function`), and any other dynamic slot (a binding, an argument, an
-  array element, a result, `o.a === id`) refuses one (SC1090). A program
-  refused so, or for anything else, stays refused (GH #1009); in JavaScript the
-  refusal is a stop at run time, and the program keeps it. One that
-  compiles, and where a slot could take a generic function, is lowered again
-  with them. That module is used only if it compiles, stops where the first
-  one stops and nowhere else, no generic function was left out of an object,
-  and each has an instance over dynamic values. A library function (`{ a: structuredClone }`) has none, nor has one with a
-  result of `Generator<T>`, `T[K]`, `Map<string, T>` or `Box<T>[]`, an
-  optional parameter of a function type, or a `this` parameter. Otherwise the
-  first result stands. So one function that cannot be kept takes the others
-  of its program with it: a literal copied, printed or passed at a type that
-  names its generic member leaves that member out (GH #923), a function with
-  members of its own (`id.x = 1`) does not carry them into `util.inspect`, and `Object.assign` read as a typed record leaves the
-  sources' generic members out. An instance of a class with a field that
-  holds a generic function (`a = <T,>(x: T): T => x`) has no slot for it: it
-  counts as left out once such an instance, or one of a class above or below
-  it, is printed, copied into a record, or enters an `any` or `unknown` slot.
-  A generic member left out where nothing can tell does not count:
-  `JSON.stringify` and `Object.is` of a literal, a literal whose variable is
-  only ever read as `s.member`, a field of a class whose instances are only
-  asked for their members, and a `#private` one.
+  functions in dynamic slots: an object literal of a record type leaves
+  such a member out (`typeof o.a` is "undefined", a call is the TypeError
+  `o.a is not a function`), and any other dynamic slot (a binding, an
+  argument, an array element, a result, `o.a === id`) refuses one (SC1090).
+  A program refused so, or for anything else, stays refused (GH #1009). **A
+  program with a JavaScript file in it always keeps this first result**,
+  whether the file is its own, a package's, or reached only by `import()`:
+  there a refusal is a stop at run time, and the function stays missing or
+  refused as said here (GH #870). A program of TypeScript files only that
+  compiles, and where a slot could take a generic function, is lowered
+  again with them. That module is used only if it compiles, records the
+  stops the first one records and no other (not every stop is recorded, GH
+  #295), no generic function was left out of an object, and each has an
+  instance over dynamic values. A library function (`{ a: structuredClone
+  }`) has none, nor has one with a result of `Generator<T>`, `T[K]`,
+  `Map<string, T>` or `Box<T>[]`, an optional parameter of a function type,
+  or a `this` parameter. Otherwise the first result stands. So one function
+  that cannot be kept takes the others of its program with it: a literal
+  copied, printed or passed at a type that names its generic member leaves
+  that member out (GH #923), a function with members of its own (`id.x =
+  1`) does not carry them into `util.inspect`, and `Object.assign` read as
+  a typed record leaves the sources' generic members out. An instance of a
+  class with a field that holds a generic function (`a = <T,>(x: T): T =>
+  x`) has no slot for it: it counts as left out once such an instance, or
+  one of a class above or below it, is printed, copied into a record, or
+  enters an `any` or `unknown` slot. A generic member left out where
+  nothing can tell does not count: `JSON.stringify` and `Object.is` of a
+  literal, a literal whose variable is only ever read as `s.member`, a
+  field of a class whose instances are only asked for their members, and a
+  `#private` one.
 
 **Tested by:** `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`:
 the FIXED rows, the STOPS rows (a), and the KEPT and REFUSED rows (d, e).

@@ -6,10 +6,9 @@
  * It may have no such instance where every typed one lowers. The program is
  * then what it is without these values (generic-lowering.ts). */
 import * as ts from "../../ts7/adapter.js";
-import { DYN, JSVAL, type IrExpr, type IrFunction, type IrParam, type IrType } from "../../../ir/nodes.js";
+import { JSVAL, type IrExpr, type IrFunction, type IrParam, type IrType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
-import { PoisonError } from "../lower-errors.js";
 import type { Lowerer } from "../lowerer.js";
 import type { GenericFnInfo, GenericInstance } from "./generic-instances.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
@@ -18,11 +17,6 @@ import { genericValuesOn } from "./generic-lowering.js";
 import { noteGenericTwinValue } from "./generic-twins.js";
 
 type FnLiteral = ts.ArrowFunction | ts.FunctionExpression | ts.MethodDeclaration;
-
-/** What a type parameter is to an `any` caller. */
-export function dynamicTypeArg(L: Lowerer): IrType {
-  return L.sharedDynamic ? JSVAL : DYN;
-}
 
 export function stripParens(e: ts.Expression): ts.Expression {
   let x = e;
@@ -47,22 +41,6 @@ export function anySlot(L: Lowerer, e: ts.Expression): boolean {
   return (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && ts.isObjectLiteralExpression(p.parent) && anySlot(L, p.parent);
 }
 
-/** Does the value of `ref` flow into an `any` or `unknown` slot, or into an
- * equality test against such a value (which asks for its identity)? (Only a
- * JavaScript statement gets as far as such a test: elsewhere it refuses the
- * program.) */
-export function entersAnySlot(L: Lowerer, ref: ts.Expression): boolean {
-  if (anySlot(L, ref)) return true;
-  let child: ts.Node = ref;
-  while (ts.isParenthesizedExpression(child.parent)) child = child.parent;
-  const p = child.parent;
-  if (!ts.isBinaryExpression(p)) return false;
-  const K = ts.SyntaxKind;
-  const op = p.operatorToken.kind;
-  if (op !== K.EqualsEqualsEqualsToken && op !== K.ExclamationEqualsEqualsToken && op !== K.EqualsEqualsToken && op !== K.ExclamationEqualsToken) return false;
-  return anyOrUnknown(L.typeOf(p.left === child ? p.right : p.left));
-}
-
 /** The generic function literal a member or an expression writes in place:
  * a method, or an arrow or function expression with type parameters. */
 export function genericFnLiteralOf(node: ts.Node): FnLiteral | null {
@@ -81,7 +59,7 @@ export function isGenericAnyLiteral(L: Lowerer, node: ts.Node): node is FnLitera
 
 function literalEntersAnySlot(L: Lowerer, fn: FnLiteral): boolean {
   if (L.genericAnySlots.has(fn)) return true;
-  if (!ts.isMethodDeclaration(fn)) return entersAnySlot(L, fn);
+  if (!ts.isMethodDeclaration(fn)) return anySlot(L, fn);
   if (!ts.isObjectLiteralExpression(fn.parent)) return false;
   if (anySlot(L, fn.parent)) return true;
   const holder = L.checker.getContextualType(fn.parent);
@@ -98,7 +76,7 @@ export function withDynamicTypeParams<T>(L: Lowerer, fn: FnLiteral, lower: () =>
   const bindings = new Map(saved ?? []);
   for (const tp of fn.typeParameters ?? []) {
     const sym = L.checker.getSymbolAtLocation(tp.name);
-    if (sym !== undefined) bindings.set(sym, dynamicTypeArg(L));
+    if (sym !== undefined) bindings.set(sym, JSVAL);
   }
   L.typeParamBindings = bindings;
   try {
@@ -124,16 +102,8 @@ export function genericAnyInstance(L: Lowerer, ref: ts.Expression, info: Generic
 }
 
 function anyInstance(L: Lowerer, info: GenericFnInfo, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): GenericInstance {
-  try {
-    const inst = make(new Map(info.typeParams.map((tp) => [tp, dynamicTypeArg(L)])));
-    return L.sharedDynamic && takesClassBox(L, funcTypeOfShapes(inst.params, inst.returnType)) ? adapterInstance(L, info, inst) : inst;
-  } catch (e) {
-    // A signature with no lowering over dynamic values. The refusal may end
-    // here as a stop of one JavaScript statement (stmts/dispatch.ts), in a
-    // module that builds.
-    if (e instanceof PoisonError && L.diagSink === null) L.generics.lost = true;
-    throw e;
-  }
+  const inst = make(new Map(info.typeParams.map((tp) => [tp, JSVAL])));
+  return takesClassBox(L, funcTypeOfShapes(inst.params, inst.returnType)) ? adapterInstance(L, info, inst) : inst;
 }
 
 /** The value of `inst`, a typed instance of a function that an `any` slot

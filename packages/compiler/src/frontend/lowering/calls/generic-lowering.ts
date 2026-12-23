@@ -1,11 +1,11 @@
 /* What one lowering does with the generic functions of a program's `any` and
  * `unknown` slots (GH #870), and what it found of them.
  *
- * A program is lowered without them first. Only one that compiles so, and has
- * such a slot, is lowered again, with them (lower-entry.ts lowerToIr), and
- * that module is used only as a whole (isWhole): were one literal to keep its
- * function and another to lose it, a program that compares the two would
- * change (SEMANTICS.md S165). */
+ * A program is lowered without them first. Only one of TypeScript alone that
+ * compiles so, and has such a slot, is lowered again, with them
+ * (lower-entry.ts lowerToIr), and that module is used only as a whole
+ * (isWhole): were one literal to keep its function and another to lose it, a
+ * program that compares the two would change (SEMANTICS.md S165). */
 import * as ts from "../../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import { validateModule } from "../../../ir/validate/module.js";
@@ -19,8 +19,7 @@ export class GenericLowering {
    * with them. */
   readonly sites = new Set<ts.Node>();
   /** Does an object lack a generic function, or a function a member of its
-   * own, that something may miss? Or has a function no instance over dynamic
-   * values? */
+   * own, that something may miss? */
   lost = false;
   /** The classes whose instances something takes with every own property
    * they have: prints, copies, or hands to dynamic code, which may list
@@ -51,9 +50,9 @@ export class GenericLowering {
   }
 
   /** Is `result`, this lowering's, a program with every generic function its
-   * slots take? None is left out, and it stops where the one without them
-   * (`base`) does, no more and no less: in JavaScript a refusal is a stop at
-   * run time, and a program refused without the functions stays so (GH #1009). */
+   * slots take? None is left out, and the stops it records are those of the
+   * one without them (`base`): a new one would end a program that ran on, and
+   * one that is gone would let a program run on into what it hid (GH #1009). */
   isWhole(result: LowerResult, base: LowerResult): boolean {
     if (result.module === null || this.losesAny()) return false;
     const before = new Set(base.runtimeFences.map(fenceKey));

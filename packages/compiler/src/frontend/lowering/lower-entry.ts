@@ -27,13 +27,19 @@ import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
 
+/** Does the program hold a JavaScript file: one it compiles (its own, or
+ * an npm package's), or one only an `import()` names? */
+function programHasJsFile(program: ts.Program, moduleOrder: ts.SourceFile[]): boolean {
+  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
+  return moduleOrder.some(isJs) || program.getSourceFiles().some(isJs);
+}
+
 /** Does a --dynamic program carry a JavaScript source: a .js/.cjs/.mjs
  * file of the program, or any file of an npm package it loaded (package
  * code is embedded and runs as JavaScript; `@types` and the TypeScript
  * libraries are declarations of nothing embedded)? */
 function programHasJsSource(program: ts.Program, moduleOrder: ts.SourceFile[]): boolean {
-  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
-  if (moduleOrder.some(isJs) || program.getSourceFiles().some(isJs)) return true;
+  if (programHasJsFile(program, moduleOrder)) return true;
   return program.getSourceFiles().some((sf) => {
     const f = sf.fileName.replace(/\\/g, "/");
     return /\/node_modules\//.test(f) && !/\/node_modules\/(@types|typescript|@typescript)\//.test(f) && !/\/lib\.[^/]*\.d\.ts$/.test(f);
@@ -79,9 +85,13 @@ export function lowerToIr(
   // built with them, it could reach a silent wrong answer (GH #1009). This is
   // the one place that says so.
   if (base.module === null) return base;
+  if (options.genericValues === false || without.sites.size === 0) return base;
+  // A program with JavaScript in it stays as it is too: there a refusal is a
+  // stop at run time, in a module that builds, so `base` does not say that
+  // the program was refused.
+  if ((options.dynamic ?? false) ? programHasJsSource(program, moduleOrder) : programHasJsFile(program, moduleOrder)) return base;
   // Then with them, where a slot could take one. That lowering is used only
   // as a whole (calls/generic-lowering.ts).
-  if (options.genericValues === false || without.sites.size === 0) return base;
   const values = new GenericLowering(true);
   return lowerAgain(() => {
     const result = lowerKept(program, entry, moduleOrder, options, cycles, values);

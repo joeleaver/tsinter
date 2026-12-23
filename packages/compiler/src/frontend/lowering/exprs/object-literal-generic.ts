@@ -77,7 +77,7 @@ export function markDynamicSlot(L: Lowerer, e: ts.Expression): void {
  * as itself. (The arms' joined static type leaves the generic members
  * out.) */
 export function dynamicArms(L: Lowerer, expr: ts.ConditionalExpression | ts.BinaryExpression): boolean {
-  if (!L.sharedDynamic || !holdsGenericMember(L, expr)) return false;
+  if (!holdsGenericMember(L, expr)) return false;
   const context = L.checker.getContextualType(expr);
   if (context === undefined ? !anySlot(L, expr) : L.mapTypeOf(context)?.kind !== "jsval" && !anySlot(L, expr)) return false;
   if (!genericValuesOn(L, expr)) return false;

@@ -14,14 +14,14 @@ import { type SrcLoc,
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { isJsSourceFile, locOf } from "../../program.js";
+import { locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
 import { newFnCtx } from "../fn-ctx.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { bindDefaultTypeParams, unifySignatureBindings } from "./generic-bindings.js";
-import { entersAnySlot, genericAnyInstance, lowerAdapterInstance, sameFunctionValue } from "./generic-any-value.js";
+import { anySlot, genericAnyInstance, lowerAdapterInstance, sameFunctionValue } from "./generic-any-value.js";
 import { genericValuesOn } from "./generic-lowering.js";
 import { type GenericFnInfo, type GenericInstance, internGenericInstance } from "./generic-instances.js";
 import { implicitDefaultInstance } from "./implicit-instances.js";
@@ -359,7 +359,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
     if (!target || L.genericAnySlots.has(ctxNode)) {
       // An `any` or `unknown` slot pins nothing: it takes the instance over
       // dynamic values (generic-any-value.ts).
-      if (entersAnySlot(L, ctxNode) && genericValuesOn(L, ref)) return instanceValue(L, ref, genericAnyInstance(L, ref, info, (bindings) => genericValueInstance(L, ref, info, bindings)));
+      if (anySlot(L, ctxNode) && genericValuesOn(L, ref)) return instanceValue(L, ref, genericAnyInstance(L, ref, info, (bindings) => genericValueInstance(L, ref, info, bindings)));
       fenceUnpinned();
     }
     const bindings = new Map<ts.Symbol, IrType>();
@@ -414,7 +414,7 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
         if (!mapped || mapped.kind === "void") L.badType(declParam.name, pt);
         if (declParam.dotDotDotToken) {
           // An `any[]` rest is the island rest, as in instanceParamShapes.
-          if (mapped.kind === "jsval" && (L.engine || (L.dynamic && !isJsSourceFile(declParam.getSourceFile()))) && genericValuesOn(L, ref)) {
+          if (mapped.kind === "jsval" && genericValuesOn(L, ref)) {
             params.push({ type: mapped, mode: "islandRest" });
             return;
           }
