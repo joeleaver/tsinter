@@ -4,8 +4,8 @@
  *
  * Installed on DynBuilder.prototype by installPart (dyn.ts). */
 import { Code } from "../code.js";
-import { ERRV_PROBE } from "../../../ir/nodes.js";
-import { F64, I32 } from "../module.js";
+import { ERR_MSG_UNSURE, ERR_OWN_NAME, ERRV_PROBE } from "../../../ir/nodes.js";
+import { F64, I32, type ValType } from "../module.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_LEN, OBJ_ENTRIES } from "./layout.js";
 import { CONV_FNS, PRIM_PROTO } from "./conv-fn-members.js";
 import type { DynBuilder } from "../dyn.js";
@@ -42,111 +42,159 @@ export const dynErrorUserPart = {
    * written, and a `message` written over "" stops by name (err-own.ts).
    * The runtime's own walks (inspection, JSON) hide them their own way. */
   errUserView(): number {
-    return this.cached("errUserView", [this.objRef()], [this.objRef()], (idx) => {
-      const objT = this.objT();
-      const entryT = this.entryT();
-      const entries = this.entriesArrayType();
-      const c = new Code();
-      const CP = 1;
-      const N = 2;
-      const I = 3;
-      const E = 4;
-      const ERR = 5;
+    return this.cached("errUserView", [this.objRef()], [this.objRef()], (idx) => this.emitErrUserView(idx, false));
+  },
+
+  /** %w.dyn.errListMember(obj, key) → errListView(obj) cut down to the
+   * entry it lists for `key`: at most that one entry, so a walk that reads
+   * each member again costs a listing in all, not one per member
+   * (GH #945). Any object but a mirrored error's encoding is itself. */
+  errListMember(): number {
+    return this.cached("errListMember", [this.objRef(), this.deps.strRef()], [this.objRef()], (idx) => this.emitErrUserView(idx, true));
+  },
+
+  /** The body of errUserView, or (`one`) of errListMember. */
+  emitErrUserView(idx: number, one: boolean): void {
+    const objT = this.objT();
+    const entryT = this.entryT();
+    const entries = this.entriesArrayType();
+    const c = new Code();
+    const P = one ? 2 : 1; // the first local after the parameters
+    const CP = P;
+    const N = P + 1;
+    const I = P + 2;
+    const E = P + 3;
+    const ERR = P + 4;
+    const ALT = P + 6; // `one`: the marker key that lists as `key`
+    if (one) {
       c.localGet(0);
-      c.call(this.errLinkOf());
-      c.localTee(ERR);
-      c.refIsNull();
+      this.deps.lit(c, ERRV_PROBE);
+      c.call(this.errViewKind());
+      c.f64Const(9);
+      c.f64Ne();
       c.ifVoid();
       c.localGet(0);
       c.return_();
       c.end();
-      this.errNameFence(c, ERR);
-      this.pushNewObj(c, false);
-      c.localSet(CP);
-      c.localGet(0);
-      c.structGet(objT, OBJ_LEN);
-      c.localSet(N);
-      const view = this.deps.errView;
-      if (view !== undefined) {
-        // GH #191: an error whose class mirrors it lists its own keys in
-        // the encoding's order (Node's: errFieldSync places a property
-        // first assigned after the crossing), values live, then the
-        // program's expandos; errT's `name` and `message` only where the
-        // class makes them own (kind 1), a place unknown (kind 4) stops.
-        const KD = 6;
-        c.localGet(0);
-        this.deps.lit(c, ERRV_PROBE);
-        c.call(this.errViewKind());
-        c.f64Const(9);
-        c.f64Eq();
-        c.ifVoid();
-        c.block();
-        c.loop();
-        c.localGet(I);
-        c.localGet(N);
-        c.i32GeU();
-        c.brIf(1);
-        c.localGet(0);
-        c.structGet(objT, OBJ_ENTRIES);
-        c.localGet(I);
-        c.arrayGet(entries);
-        c.localSet(E);
-        c.localGet(I);
-        c.i32Const(1);
-        c.i32Add();
-        c.localSet(I);
-        c.localGet(E);
-        c.structGet(entryT, ENTRY_KEY);
-        this.deps.lit(c, "%error");
+      c.localGet(1);
+      c.localSet(ALT);
+      for (const [key, marker] of [["name", ERR_OWN_NAME], ["message", ERR_MSG_UNSURE]] as const) {
+        c.localGet(1);
+        this.deps.lit(c, key);
         c.call(this.deps.strEq());
-        c.brIf(0);
-        // an own `name` a write from outside the class made, a `message`
-        // written over "" (err-own.ts)
-        this.errOwn.markerArm(c, E, ERR, CP, 0);
-        view(c, "kind", (x) => {
-          x.localGet(ERR);
-          x.localGet(E);
-          x.structGet(entryT, ENTRY_KEY);
-        });
-        c.localTee(KD);
-        c.f64Const(4);
-        c.f64Eq();
         c.ifVoid();
-        this.deps.fence(c, (x) =>
-          this.deps.lit(x, "JSON, a key listing or Object.assign of an instance of an Error subclass held in a dynamic value (unknown, any, a catch binding) whose own 'name' or 'message' is set where its place or presence is unknown (SEMANTICS.md S138)"));
-        c.end();
-        // errT's own members, unless the class owns them
-        c.localGet(KD);
-        c.f64Const(1);
-        c.f64Ne();
-        c.ifVoid();
-        this.errHiddenEntry(c, E, ERR);
-        c.brIf(1);
-        c.end();
-        c.localGet(CP);
-        c.localGet(E);
-        c.structGet(entryT, ENTRY_KEY);
-        c.localGet(KD);
-        c.f64Const(1);
-        c.f64Eq();
-        c.ifResult(this.dynRef());
-        view(c, "get", (x) => {
-          x.localGet(ERR);
-          x.localGet(E);
-          x.structGet(entryT, ENTRY_KEY);
-        });
-        c.else_();
-        c.localGet(E);
-        c.structGet(entryT, ENTRY_VALUE);
-        c.end();
-        c.call(this.objPut());
-        c.br(0);
-        c.end();
-        c.end();
-        c.localGet(CP);
-        c.return_();
+        this.deps.lit(c, marker);
+        c.localSet(ALT);
         c.end();
       }
+    }
+    c.localGet(0);
+    c.call(this.errLinkOf());
+    c.localTee(ERR);
+    c.refIsNull();
+    c.ifVoid();
+    c.localGet(0);
+    c.return_();
+    c.end();
+    this.errNameFence(c, ERR);
+    this.pushNewObj(c, false);
+    c.localSet(CP);
+    c.localGet(0);
+    c.structGet(objT, OBJ_LEN);
+    c.localSet(N);
+    const view = this.deps.errView;
+    if (view !== undefined) {
+      // GH #191: an error whose class mirrors it lists its own keys in
+      // the encoding's order (Node's: errFieldSync places a property
+      // first assigned after the crossing), values live, then the
+      // program's expandos; errT's `name` and `message` only where the
+      // class makes them own (kind 1), a place unknown (kind 4) stops.
+      const KD = P + 5;
+      c.localGet(0);
+      this.deps.lit(c, ERRV_PROBE);
+      c.call(this.errViewKind());
+      c.f64Const(9);
+      c.f64Eq();
+      c.ifVoid();
+      c.block();
+      c.loop();
+      c.localGet(I);
+      c.localGet(N);
+      c.i32GeU();
+      c.brIf(1);
+      c.localGet(0);
+      c.structGet(objT, OBJ_ENTRIES);
+      c.localGet(I);
+      c.arrayGet(entries);
+      c.localSet(E);
+      c.localGet(I);
+      c.i32Const(1);
+      c.i32Add();
+      c.localSet(I);
+      c.localGet(E);
+      c.structGet(entryT, ENTRY_KEY);
+      this.deps.lit(c, "%error");
+      c.call(this.deps.strEq());
+      c.brIf(0);
+      if (one) {
+        for (const key of [1, ALT]) {
+          c.localGet(E);
+          c.structGet(entryT, ENTRY_KEY);
+          c.localGet(key);
+          c.call(this.deps.strEq());
+        }
+        c.i32Or();
+        c.i32Eqz();
+        c.brIf(0);
+      }
+      // an own `name` a write from outside the class made, a `message`
+      // written over "" (err-own.ts)
+      this.errOwn.markerArm(c, E, ERR, CP, 0);
+      view(c, "kind", (x) => {
+        x.localGet(ERR);
+        x.localGet(E);
+        x.structGet(entryT, ENTRY_KEY);
+      });
+      c.localTee(KD);
+      c.f64Const(4);
+      c.f64Eq();
+      c.ifVoid();
+      this.deps.fence(c, (x) =>
+        this.deps.lit(x, "JSON, a key listing or Object.assign of an instance of an Error subclass held in a dynamic value (unknown, any, a catch binding) whose own 'name' or 'message' is set where its place or presence is unknown (SEMANTICS.md S138)"));
+      c.end();
+      // errT's own members, unless the class owns them
+      c.localGet(KD);
+      c.f64Const(1);
+      c.f64Ne();
+      c.ifVoid();
+      this.errHiddenEntry(c, E, ERR);
+      c.brIf(1);
+      c.end();
+      c.localGet(CP);
+      c.localGet(E);
+      c.structGet(entryT, ENTRY_KEY);
+      c.localGet(KD);
+      c.f64Const(1);
+      c.f64Eq();
+      c.ifResult(this.dynRef());
+      view(c, "get", (x) => {
+        x.localGet(ERR);
+        x.localGet(E);
+        x.structGet(entryT, ENTRY_KEY);
+      });
+      c.else_();
+      c.localGet(E);
+      c.structGet(entryT, ENTRY_VALUE);
+      c.end();
+      c.call(this.objPut());
+      c.br(0);
+      c.end();
+      c.end();
+      c.localGet(CP);
+      c.return_();
+      c.end();
+    }
+    if (!one) {
       c.i32Const(0);
       c.localSet(I);
       c.block();
@@ -178,9 +226,11 @@ export const dynErrorUserPart = {
       c.br(0);
       c.end();
       c.end();
-      c.localGet(CP);
-      this.mb.setBody(idx, [this.objRef(), I32, I32, this.entryRef(), { kind: "ref", nullable: true, typeIndex: this.deps.errT() }, F64], c.bytes());
-    });
+    }
+    c.localGet(CP);
+    const locals: ValType[] = [this.objRef(), I32, I32, this.entryRef(), { kind: "ref", nullable: true, typeIndex: this.deps.errT() }, F64];
+    if (one) locals.push(this.deps.strRef());
+    this.mb.setBody(idx, locals, c.bytes());
   },
 
   /** Pushes i32: is entry local `E` of the encoding of the error in local
@@ -391,6 +441,8 @@ export const dynErrorUserPart = {
 declare module "../dyn.js" {
   interface DynBuilder {
     errUserView: (typeof dynErrorUserPart)["errUserView"];
+    errListMember: (typeof dynErrorUserPart)["errListMember"];
+    emitErrUserView: (typeof dynErrorUserPart)["emitErrUserView"];
     errHiddenEntry: (typeof dynErrorUserPart)["errHiddenEntry"];
     errNameFence: (typeof dynErrorUserPart)["errNameFence"];
     errNameListFence: (typeof dynErrorUserPart)["errNameListFence"];
