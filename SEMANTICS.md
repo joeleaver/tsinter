@@ -4575,8 +4575,8 @@ calls and TypedArray.prototype functions read as values, member writes,
 spread, Object.assign from one, key walks, iteration
 and inspect (`in` and `Object.hasOwn` answered since GH #904: elements,
 and for `in` the inherited names); refused by name UNCAUGHT (the sites cannot throw
-catchably): `String(u)`, template conversion, arithmetic and deep
-equality. Calling or constructing through a `constructor` read this
+catchably): deep equality. (`String(u)`, a template and arithmetic
+answered since PR #959: the elements joined by commas.) Calling or constructing through a `constructor` read this
 way refuses by name ("calling the Uint32Array constructor read from a
 dynamic value is not supported yet"; Node: "Constructor Uint32Array
 requires 'new'", or a new array; answered since census item 10's PR 2
@@ -8354,7 +8354,8 @@ it could tell from the object, S125; a frozen object's integrity, S156), is only
 printing it, converting it to a string, and reading into it or awaiting it through
 `unknown` (which asks for its `then`; #795) stop. As a method's optional number it stops only where the
 program may have given that value a `valueOf`, a `toString` or a `Symbol.toPrimitive` of its own, which
-could not run (`thenables/conversion-facts.ts`): an instance whose class, a base or a subclass it is of has
+could not run (`thenables/conversion-facts.ts`). A record's own `valueOf` or `toString`, a method or an arrow function
+that its type shows and that returns a number, a string or a boolean, does run. The others: an instance whose class, a base or a subclass it is of has
 one; a record that a literal or an instance with one could be, seen through a narrower type; a function or a
 class where the program assigns one to a function or gives a class a static one; a dictionary with a key of
 that name; an array or a tuple holding one of these. Any other is Node's number
@@ -8397,6 +8398,12 @@ fit and a sort's comparator differ by program. Where the program builds with the
 then: a wrong answer where the value shows, but never a stop, as whether it shows is not known at the read
 (`"a,b".split(",", f())` answers the same for 5 as for undefined, and the program may drop the answer). Where it does
 not, there was no answer to keep: anything but undefined stops, at the read.
+
+So it is for a conversion this build cannot make of the value itself, in a program that builds with these rules off: a
+method's optional number or separator is then the method's default, and the text of a void call's result (`${f()}`,
+`String(f())`, `"a" + f()`) is "undefined", as before, except where `console.*` prints that text as it is, which stops.
+*Still new stops there:* a conversion that changes the array's length, and what is done with the value once a variable
+of type `unknown` or `any` holds it (`const v: unknown = f(); `${v}``, `v?.toString`, a member of a class value).
 
 A program that is refused all the same is one that was refused before any void value was kept, and shows that refusal.
 

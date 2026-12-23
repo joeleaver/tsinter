@@ -720,11 +720,10 @@ test("I-TYPED-03 an unaudited reader of a dynamic typed array traps (never a sil
   expect(stdout).toBe("before\n");
 });
 
-test("I-TYPED-04 converting a dynamic typed array to a string refuses by name, uncaught", async () => {
-  // Node: before, 7,8, after. The conversion sites are not catchable.
-  const { stdout, stderr } = await runRowTrap("I-TYPED-04", "// @dynamic\nconst hw: any = new Uint32Array([7, 8]);\nconsole.log(\"before\");\nconsole.log(`${hw}`);\nconsole.log(\"after\");", "ts");
-  expect(stdout).toBe("before\n");
-  expect(stderr).toContain("converting a typed array held in a dynamic value to a string is not supported yet");
+test("I-TYPED-04 a dynamic typed array converts to a string as its join does", async () => {
+  const { stdout, stderr } = await runRow("I-TYPED-04", "// @dynamic\nconst hw: any = new Uint32Array([7, 8]);\nconst none: any = new Int32Array(0);\nconst f: any = new Float64Array([-0, NaN, 1e21, -1.5]);\nconsole.log(\"before\");\nconsole.log(`${hw}`);\nconsole.log(`[${none}] ${f}`, String([hw, 1]), Number(new Int32Array([-3]) as any), hw + 1, (new Int32Array([4]) as any) * 2);\nconsole.log(\"after\");", "ts");
+  expect(stderr).toBe("");
+  expect(stdout).toBe("before\n7,8\n[] 0,NaN,1e+21,-1.5 7,8,1 -3 7,81 8\nafter\n");
 });
 
 // GH #86 (SEMANTICS.md S122): a fence ends the program, so each fenced case of the original row is its own program

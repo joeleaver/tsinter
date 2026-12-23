@@ -108,10 +108,10 @@ console.log(new P().toString(), "abc".startsWith("a", u() as undefined), "abc".s
   // An any field that a literal's own type calls void: develop has no build.
   read("CT04", `${K}const f: () => void = () => 5; console.log("before"); const q: { r: any } = { r: f() }; console.log(q.r === undefined, new K().n);`, "before\nfalse 1", { refuse: "a '() => void' function's result in an 'any' field of an object literal" }),
   // An object's own conversion, which its type shows, runs.
-  read("CT06", `const s: () => void = () => ({ valueOf: () => "1" }); const b: () => void = () => ({ valueOf: () => true }); const t: () => void = () => ({ toString() { return "1"; } }); const both: () => void = () => ({ toString() { return "0"; }, valueOf() { return 1; } });
+  read("CT06", `const s = (() => ({ valueOf: () => "1" })) as unknown as () => void; const b = (() => ({ valueOf: () => true })) as unknown as () => void; const t = (() => ({ toString() { return "1"; } })) as unknown as () => void; const both = (() => ({ toString() { return "0"; }, valueOf() { return 1; } })) as unknown as () => void;
 console.log("abc".startsWith("b", s() as undefined), "abc".startsWith("b", b() as undefined), "abc".startsWith("b", t() as undefined), "abc".startsWith("b", both() as undefined), [1, 2, 3].at(both() as undefined));`, "true true true true 2"), // was false
+  read("CT07", `const f = (() => ({ valueOf(): number { throw new RangeError("boom"); } })) as unknown as () => void; try { console.log("abc".startsWith("b", f() as undefined)); } catch (e) { console.log((e as Error).message); }`, "boom"), // was false
   read("CT08", `${K}function* gen() { yield 1; } const f: () => void = () => gen(); const v: any = f(); const w = v?.b; const i = v?.[0]; console.log(v?.b, v?.length, new K().n);`, "undefined undefined 1"), // stopped
-  read("CT07", `const f: () => void = () => ({ valueOf(): number { throw new RangeError("boom"); } }); try { console.log("abc".startsWith("b", f() as undefined)); } catch (e) { console.log((e as Error).message); }`, "boom"), // was false
   // A class's prototype takes no member here.
   read("CN21", `class B { n = 1; }\nB.prototype.toString = (): string => "1"; const f: () => void = () => new B(); console.log("abc".startsWith("b", f() as undefined));`, "true", { refuse: "assignment to non-variables" }),
 

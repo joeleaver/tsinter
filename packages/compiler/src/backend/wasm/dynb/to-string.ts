@@ -143,10 +143,8 @@ export const dynToStringPart = {
       this.symFence(c, K, "converting to a string");
       this.errProtoGuard(c, (x) => x.localGet(0), "converting to a string"); // GH #238 (review)
       this.typedArm(c, 0, K, () => {
-        // Unit I: Array.prototype.join over the elements is not built; the
-        // conversion sites are not catchable, so this refuses uncaught.
-        this.deps.typed!.refuse(c, "converting a typed array held in a dynamic value to a string is not supported yet");
-        c.unreachable();
+        c.localGet(0);
+        c.call(this.typedText());
       });
       this.arm(c, K, [DK.STR], () => {
         c.localGet(0);

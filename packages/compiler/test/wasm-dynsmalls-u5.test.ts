@@ -537,13 +537,13 @@ test("R90n LIFTED (unit I): a Float32Array and a Uint32Array boxed into any read
   expect(exitCode).toBe(0);
 });
 
-test("R91n LIFTED (unit I): a boxed Uint32Array's and Float32Array's readers answer; String() of one refuses by name, uncaught", async () => {
+test("R91n LIFTED (unit I): a boxed Uint32Array's and Float32Array's readers and String() answer; JSON.stringify of one refuses by name, uncaught", async () => {
   const src = "// @dynamic\nconst hw: any = new Uint32Array([7, 4294967295, 0]);\nconst hf: any = new Float32Array([1.5, -0.25, 0.1]);\nconsole.log(`${hw.length} ${hw[0]} ${hw[1]} ${hw[5]} ${typeof hw} ${hw.constructor.name}`);\nconsole.log(`${hf.length} ${hf[0]} ${hf[1]} ${hf[2]} ${typeof hf} ${hf.constructor.name}`);\nconsole.log(`${String(hw)} | ${String(hf)}`);\nconsole.log(`${JSON.stringify(hw)} | ${JSON.stringify(hf)}`);\nconsole.log(`${hw === hw} ${hf === hw}`);\n";
-  // Node continues: 7,4294967295,0 | 1.5,-0.25,0.10000000149011612, the two
-  // index-keyed JSON objects, then "true false" (SEMANTICS.md S043, unit I).
+  // Node continues: the two index-keyed JSON objects, then "true false"
+  // (SEMANTICS.md S043, unit I).
   const { stdout, stderr } = await runRowTrap("R91n", src, "ts");
-  expect(stdout).toBe("3 7 4294967295 undefined object Uint32Array\n3 1.5 -0.25 0.10000000149011612 object Float32Array\n");
-  expect(stderr).toContain("converting a typed array held in a dynamic value to a string is not supported yet");
+  expect(stdout).toBe("3 7 4294967295 undefined object Uint32Array\n3 1.5 -0.25 0.10000000149011612 object Float32Array\n7,4294967295,0 | 1.5,-0.25,0.10000000149011612\n");
+  expect(stderr).toContain("JSON.stringify of a typed array held in a dynamic value is not supported yet");
 });
 
 test("R94 LIFTED (unit I): an Int32Array boxed into any reads its length, elements and constructor", async () => {

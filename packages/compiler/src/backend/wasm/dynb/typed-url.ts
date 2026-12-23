@@ -93,7 +93,7 @@ export const dynTypedUrlPart = {
    * and the checked exits back into a typed slot (dyn-typed.ts); the
    * readers that would walk or convert it (keys, JSON, spread,
    * Object.assign, non-index or non-primitive writes,
-   * method calls, String(), inspect, deep equality, iteration) refuse by
+   * method calls, inspect, deep equality, iteration) refuse by
    * name. Elem codes: 1 u32, 2 i32, 3 f32, 4 f64 (census item 11). */
   typedT(): number {
     this.typedType ??= this.mb.openStructType("dyn:typed", [
@@ -161,6 +161,69 @@ export const dynTypedUrlPart = {
     c.refCast(this.typedT());
     c.structGet(this.typedT(), 0);
     c.call(this.deps.bytesLen());
+  },
+
+  /** %w.dyn.typedText(d) -> str: a dynamic typed array's text, its
+   * elements' joined by commas (no element of one has code to run). */
+  typedText(): number {
+    return this.cached("typedText", [this.dynRef()], [this.deps.strRef()], (idx) => {
+      const typedT = this.typedT();
+      const c = new Code();
+      const B = 1, E = 2, I = 3, N = 4, OUT = 5;
+      const typed = (field: number, to: number): void => {
+        c.localGet(0);
+        c.structGet(this.dynT(), DYN_REF);
+        c.refCast(typedT);
+        c.structGet(typedT, field);
+        c.localSet(to);
+      };
+      typed(0, B);
+      typed(1, E);
+      c.localGet(B);
+      c.call(this.deps.bytesLen());
+      c.localSet(N);
+      this.deps.lit(c, "");
+      c.localSet(OUT);
+      c.block();
+      c.loop();
+      c.localGet(I);
+      c.localGet(N);
+      c.f64Lt();
+      c.i32Eqz();
+      c.brIf(1);
+      c.localGet(I);
+      c.f64Const(0);
+      c.f64Ne();
+      c.ifVoid();
+      c.localGet(OUT);
+      this.deps.lit(c, ",");
+      c.call(this.deps.concat());
+      c.localSet(OUT);
+      c.end();
+      for (const [elem, code] of TYPED_ELEMS) {
+        c.localGet(E);
+        c.i32Const(code);
+        c.i32Eq();
+        c.ifVoid();
+        c.localGet(OUT);
+        c.localGet(B);
+        c.localGet(I);
+        c.call(this.deps.typed!.get(elem));
+        c.call(this.deps.f64ToStr());
+        c.call(this.deps.concat());
+        c.localSet(OUT);
+        c.end();
+      }
+      c.localGet(I);
+      c.f64Const(1);
+      c.f64Add();
+      c.localSet(I);
+      c.br(0);
+      c.end();
+      c.end();
+      c.localGet(OUT);
+      this.mb.setBody(idx, [this.deps.bytesRefU8(), I32, F64, F64, this.deps.strRef()], c.bytes());
+    });
   },
 
   /** The named runtime fence on `what` over a dynamic typed array
@@ -438,6 +501,7 @@ declare module "../dyn.js" {
     isTyped: (typeof dynTypedUrlPart)["isTyped"];
     typedArm: (typeof dynTypedUrlPart)["typedArm"];
     typedLength: (typeof dynTypedUrlPart)["typedLength"];
+    typedText: (typeof dynTypedUrlPart)["typedText"];
     typedFence: (typeof dynTypedUrlPart)["typedFence"];
     typedKey: (typeof dynTypedUrlPart)["typedKey"];
     bytesCtorFn: (typeof dynTypedUrlPart)["bytesCtorFn"];
