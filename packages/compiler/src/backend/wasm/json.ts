@@ -107,8 +107,8 @@ export interface JsonDeps {
   concat: () => number;
   f64ToStr: () => number;
   lit: (c: Code, s: string) => void;
-  /** (str, str) -> i32 — only hideErrorMembers reads it. */
-  strEq?: () => number;
+  /** (str, str) -> i32, string equality: keys and an error's hidden members. */
+  strEq: () => number;
   /** Fill the exception cell with a catchable error of the named builtin
    * class whose message `pushMessage` builds at runtime. The CALLER
    * unwinds; json.parse is may-throw-seeded so its callers' pending
@@ -331,6 +331,8 @@ export class JsonBuilder {
   jbDepthG: number | null = null;
   jbToJsonKeyG: number | null = null;
   jbSkipToJsonG: number | null = null;
+  jbUserRunsG: number | null = null;
+  jbLiveAtG: number | null = null;
 }
 
 /* JsonBuilder's methods that live in part files (jsonb/, partial-class/install-part.ts). */
