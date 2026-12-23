@@ -86,11 +86,8 @@ export const libcallStreamFlowPart = {
           this.walkExpr(e.args[1]!);
           code.call(this.stream.destroyErrCore());
         } else if (e.fn === "stream.destroyAborted") {
-          // STAGE D P4: rider #72's synthetic for-await-abort destroy —
-          // destroyAbortedCore's own signature is ONE param (root), like
-          // destroyCore's; it builds the AbortError and arms the silent
-          // flag internally (see streamb/destroy.ts).
-          code.call(this.stream.destroyAbortedCore());
+          // A for-await loop left early: the iterator's own cleanup.
+          code.call(this.stream.iterCloseCore());
         } else {
           // destroyCore's own signature is ONE param (root) — it fills
           // the null error itself internally (see streamb/destroy.ts). Feeding it

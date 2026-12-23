@@ -5216,6 +5216,19 @@ Board #87 carries the full observer rule and the full measured record;
 not registered as an S-entry here since disposition is not this
 rider's call.
 
+**Amendment (#928): the listener is modelled now.** The flag of the P4
+amendment and its "settles via" column are history. `RS_ITER`
+(`streamb/state.ts`) holds what Node's iterator learns from its `eos()`
+watcher: whether its 'error' listener is on the stream (from the loop's
+first read on, so an error is handled while the body runs and in the same
+turn as `destroy(err)`: board #87) and how the loop ends. The loop ends on
+an event, never on `stream.errored`, so 'close' comes before the loop's
+error. 'error' and 'close' of one `destroy(err)` share one tick, as in
+Node. A destroyed stream's buffered chunks are dropped (board #88; finding
+R1 above). A loop that ends by itself also destroys the stream: a Duplex
+whose writable half is still open gets an AbortError. Pinned by
+`wasm-gh928-destroy-in-for-await.test.ts`.
+
 ## S049 — Concurrent for-await over one Readable TRAPS; Node chains via its shared cached iterator *(wasm tier traps; the C lane's throw went with that lane at N4)*
 
 Node caches ONE async iterator per stream, so two concurrent `for

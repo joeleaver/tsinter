@@ -3,7 +3,6 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
-import { I32 } from "../module.js";
 import {
   RS_HWM,
   RS_LENGTH,
@@ -18,7 +17,6 @@ import {
   RS_DESTROYED,
   RS_ERROR,
   RS_AUTO_DESTROY,
-  RS_WAITER,
   RS_CONSUMER_KIND,
   RS_CLOSE_EMITTED,
   WS_ENDING,
@@ -27,7 +25,8 @@ import {
   WS_ALLOW_HALF_OPEN,
   WS_DUPLEX_SHAPED,
   FIN_HEAD,
-  RS_ERROR_ABORT_SILENT,
+  RS_ITER,
+  IT_LISTENS,
 } from "./state.js";
 import { OP_AUTO_END } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -267,12 +266,14 @@ export const sbReadableOpsPart = {
       c.call(this.destroyErrCore());
       c.end();
       c.end();
-      // PASS 2: covers autoDestroy:false too (destroyErrCore's own call,
-      // just above, already does this on the common/default path — a
-      // second, idempotent check here since checkWaiterCore no-ops once
-      // RS_WAITER is already null).
+      // eos()'s `onend`: a stream that will not emit 'close' by itself, and
+      // a duplex-shaped one (the iterator asks only about its readable
+      // half), ends a for-await loop here. Any other waits for 'close'.
+      this.emitNoCloseToAwait(c, ST);
+      c.ifVoid();
       c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
+      c.call(this.iterDoneCore());
+      c.end();
       this.mb.setBody(idx, [this.stateRef(), this.deps.dynArrRef()], c.bytes());
       return idx;
     });
@@ -293,7 +294,7 @@ export const sbReadableOpsPart = {
 
   buildOpError(idx: number): void {
       const c = new Code();
-      const ROOT = 0, ST = 1, SILENT = 2;
+      const ROOT = 0, ST = 1;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
@@ -301,20 +302,6 @@ export const sbReadableOpsPart = {
       // — nothing in this file's own scope reads it back; Node's real
       // `errorEmitted` only gates the far-side 'data'/'error' re-entrancy
       // checks this file doesn't model, per readCore's own header note).
-      //
-      // STAGE D P4: read+clear RS_ERROR_ABORT_SILENT FIRST (single-use,
-      // RS_CHECKING_WAITER's own reentrancy-guard idiom — claimed before
-      // anything below can observe it) — destroyAbortedCore's own marker
-      // that THIS error is the synthesized for-await-abort AbortError,
-      // which must join the "handled" set below (RS_ERROR_ABORT_SILENT's
-      // own header has the full measured story: Node's real break-
-      // destroy never crashes the process from lack of listeners).
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_ERROR_ABORT_SILENT);
-      c.localSet(SILENT);
-      c.localGet(ST);
-      c.i32Const(0);
-      c.structSet(this.stateT(), RS_ERROR_ABORT_SILENT);
       c.localGet(ROOT);
       c.call(this.deps.hasErrorListeners());
       c.ifVoid();
@@ -323,32 +310,17 @@ export const sbReadableOpsPart = {
       c.structGet(this.stateT(), RS_ERROR);
       c.call(this.deps.errDispatch());
       c.else_();
-      // PASS 2: an internal watcher (a parked for-await waiter, or an
-      // active stream/consumers subscriber) counts as "handled", exactly
-      // as Node's OWN internal implementations do (both register a real
-      // 'error' listener under the hood) — this tier reproduces the
-      // EFFECT (no uncaught-throw crash) without minting a synthetic
-      // events.ts entry for it: the error stays pending in RS_ERROR only,
-      // picked up by checkWaiterCore/the consumer's own settle at
-      // destroyErrCore/opClose (already wired) instead of here. Measured
-      // necessary directly: 2630's r1 (destroy(err) with no user 'error'
-      // listener, only a pending text() consumer) must reject the
-      // promise, not crash the program.
-      // STAGE D: a finished()/eos() watcher joins the SAME "handled" set
-      // — Node's own eos()/pipeline() internally register a real 'error'
-      // listener as a side effect of being called (rD-wasm's own note on
-      // this exact gate). The error stays pending in RS_ERROR; FIN_HEAD's
-      // own watchers fire later from opClose, same as RS_WAITER/
-      // RS_CONSUMER_KIND above — measured necessary directly (2564's r2:
-      // destroy(new Error) with only a pending sp.finished promise, no
-      // user 'error' listener, must reject the promise, not crash).
-      // STAGE D P4: SILENT joins the SAME "handled" set — the for-await
-      // abort's own synthesized error, treated as always-handled exactly
-      // like Node's internal (unmodeled) eos() listener always is.
+      // Node's own watchers add a real 'error' listener, so each of them
+      // makes the error handled: a for-await loop (RS_ITER's own header;
+      // it need not be waiting for a chunk just now, issue #928), a
+      // stream/consumers call (2630's r1) and a finished() watcher
+      // (2564's r2). This tier has no such listeners in events.ts and
+      // reproduces only their effect: the program does not crash. The
+      // error stays in RS_ERROR for the watcher to pick up.
       c.localGet(ST);
-      c.structGet(this.stateT(), RS_WAITER);
-      c.refIsNull();
-      c.i32Eqz();
+      c.structGet(this.stateT(), RS_ITER);
+      c.i32Const(IT_LISTENS);
+      c.i32And();
       c.localGet(ST);
       c.structGet(this.stateT(), RS_CONSUMER_KIND);
       c.i32Or();
@@ -356,8 +328,6 @@ export const sbReadableOpsPart = {
       c.structGet(this.stateT(), FIN_HEAD);
       c.refIsNull();
       c.i32Eqz();
-      c.i32Or();
-      c.localGet(SILENT);
       c.i32Or();
       c.ifVoid();
       c.else_();
@@ -367,14 +337,32 @@ export const sbReadableOpsPart = {
       });
       c.end();
       c.end();
-      // NOW settle a parked for-await waiter (destroyErrCore's own
-      // comment explains why not from there) — the "is this handled"
-      // check just above has already read RS_WAITER's PRE-settle value,
-      // so settling here (after) cannot retroactively change that
-      // decision.
       c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
-      this.mb.setBody(idx, [this.stateRef(), I32], c.bytes());
+      c.call(this.iterDoneCore());
+      this.mb.setBody(idx, [this.stateRef()], c.bytes());
+  },
+
+  /** `(root) -> void` — OP_ERROR_CLOSE's tick body, Node's
+   * `emitErrorCloseNT`. An exception out of the 'error' event (nobody
+   * handles it, or a listener throws) leaves 'close' unemitted. */
+  opErrorClose(): number {
+    return this.cachedRecursive(
+      "opErrorClose",
+      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.opErrorClose"),
+      (idx) => {
+        const c = new Code();
+        const ROOT = 0;
+        c.localGet(ROOT);
+        c.call(this.opError());
+        c.globalGet(this.deps.excKind());
+        c.ifVoid();
+        c.return_();
+        c.end();
+        c.localGet(ROOT);
+        c.call(this.opClose());
+        this.mb.setBody(idx, [], c.bytes());
+      },
+    );
   },
 
   opClose(): number {
@@ -418,14 +406,10 @@ export const sbReadableOpsPart = {
       // (FIN_HEAD's own header). Harmless no-op when nothing is parked.
       c.localGet(ROOT);
       c.call(this.fireFinListCore());
-      // A parked for-await waiter can ALSO still be here (a bare
-      // destroy() with no error never schedules OP_ERROR at all, so
-      // opClose is the only tick that ever gets a chance to settle it —
-      // this is also a harmless no-op redundant safety net for the
-      // error case, since opError's own call already cleared RS_WAITER
-      // by the time this runs).
+      // eos()'s `onclose`: whatever has not ended the for-await loop yet
+      // (a plain Readable's end, a destroy() without an error) does now.
       c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
+      c.call(this.iterDoneCore());
       this.mb.setBody(idx, [this.deps.dynArrRef(), this.stateRef()], c.bytes());
   },
 } satisfies ThisType<StreamBuilder> & PartMethods;
@@ -438,6 +422,7 @@ declare module "../stream.js" {
     opEnd: (typeof sbReadableOpsPart)["opEnd"];
     opError: (typeof sbReadableOpsPart)["opError"];
     buildOpError: (typeof sbReadableOpsPart)["buildOpError"];
+    opErrorClose: (typeof sbReadableOpsPart)["opErrorClose"];
     opClose: (typeof sbReadableOpsPart)["opClose"];
     buildOpClose: (typeof sbReadableOpsPart)["buildOpClose"];
   }

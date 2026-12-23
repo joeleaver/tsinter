@@ -1,8 +1,9 @@
 /* StreamBuilder part: destroy, with and without an error, its default
- * path and the aborted form.
+ * path.
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
+import { I32 } from "../module.js";
 import {
   RS_DESTROYED,
   RS_ERROR,
@@ -10,9 +11,10 @@ import {
   WS_WRITING,
   RS_DESTROY_CLOS,
   RS_DESTROY_THUNK,
-  RS_ERROR_ABORT_SILENT,
+  RS_ITER,
+  IT_CLOSED,
 } from "./state.js";
-import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
+import { OP_ERROR, OP_CLOSE, OP_ERROR_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -107,9 +109,8 @@ export const sbDestroyPart = {
 
   /** `(root, err: errRef|null) -> void` — the NO-USER-`_destroy`-OVERRIDE
    * body (pass 1's original `destroyErrCore`, factored out): schedules
-   * 'error' THEN 'close' as two SEPARATE ticks in that order
-   * (scr_stream_do_destroy — FIFO dispatch makes 'error' always land
-   * before 'close', 1694/1698's pin). Does NOT re-check/re-set
+   * 'error' then 'close' in one tick (OP_ERROR_CLOSE), or the one of the
+   * two that applies. Does NOT re-check/re-set
    * `destroyed` — `destroyErrCore` (the gate, above) already did, before
    * ever deciding whether to dispatch to an override, Node's own order.
    * Called directly when no override exists, or from the override's own
@@ -127,6 +128,12 @@ export const sbDestroyPart = {
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
+        c.localGet(ST);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_ITER);
+        c.i32Const(IT_CLOSED);
+        c.i32Or();
+        c.structSet(this.stateT(), RS_ITER);
         c.localGet(ERR);
         c.refIsNull();
         c.i32Eqz();
@@ -135,15 +142,22 @@ export const sbDestroyPart = {
         c.localGet(ERR);
         c.structSet(this.stateT(), RS_ERROR);
         c.localGet(ROOT);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_EMIT_CLOSE);
+        c.ifResult(I32);
+        c.i32Const(OP_ERROR_CLOSE);
+        c.else_();
         c.i32Const(OP_ERROR);
-        c.call(this.scheduleTick());
         c.end();
+        c.call(this.scheduleTick());
+        c.else_();
         c.localGet(ST);
         c.structGet(this.stateT(), RS_EMIT_CLOSE);
         c.ifVoid();
         c.localGet(ROOT);
         c.i32Const(OP_CLOSE);
         c.call(this.scheduleTick());
+        c.end();
         c.end();
         // GATE FIX C4 (BLOCKING, measured: c-destroy-cbfate2.cjs / the
         // reviewer's own pinned oracle answer — "_write one / err /
@@ -175,19 +189,9 @@ export const sbDestroyPart = {
         c.i32Const(OP_FIRE_DISCARDED);
         c.call(this.scheduleTick());
         c.end();
-        // PASS 2 CORRECTION (found via execution — a real trap, not a
-        // review catch): do NOT settle a parked for-await waiter HERE.
-        // opError()'s own "is this handled" check reads RS_WAITER!=null
-        // to decide whether an error with no real 'error' listener may
-        // skip the uncaught-crash path (this file's own opError
-        // comment) — if THIS function already rejected and cleared
-        // RS_WAITER before OP_ERROR's tick ever runs, opError sees a
-        // NULL waiter and wrongly concludes nothing was watching,
-        // crashing the program (nexttick.ts's drain loop traps on the
-        // resulting uncaught exception). The settle now happens from
-        // opError/opClose themselves, AFTER they have already used
-        // RS_WAITER's presence to decide they're handled — see those
-        // functions' own comments.
+        // A for-await loop is NOT told here: it learns of the error from
+        // the 'error' event and of the end from 'close' (iterDoneCore),
+        // as Node's iterator does.
         this.mb.setBody(idx, [this.stateRef()], c.bytes());
       },
     );
@@ -208,51 +212,6 @@ export const sbDestroyPart = {
       return idx;
     });
   },
-
-  /** `(root) -> void` — the synthetic for-await-abort destroy
-   * (lowerForAwaitReadable's own finally block, libCall
-   * stream.destroyAborted): mirrors Node's real async-iterator break-
-   * destroy, which stores a SYNTHESIZED AbortError as the stream's OWN
-   * error (measured directly — RS_ERROR_ABORT_SILENT's own header has
-   * the full matrix: `stream.errored` reads the AbortError immediately
-   * after break, and an attached 'error' listener fires with it, but
-   * nothing crashes the process when NOTHING is watching). Builds that
-   * AbortError, arms RS_ERROR_ABORT_SILENT so opError's own unhandled-
-   * crash fallback stays silent for THIS specific error, then reuses
-   * destroyErrCore ENTIRELY — its own RS_DESTROYED idempotent gate, its
-   * `_destroy` override dispatch, its OP_CLOSE scheduling, and its
-   * OP_ERROR scheduling (which now, thanks to the flag, settles quietly
-   * instead of crashing when unhandled) all apply exactly as they do
-   * for a user's own destroy(err) call — this function's ENTIRE
-   * contribution is "which error, and arm the one flag opError needs
-   * to treat it as pre-handled". */
-  destroyAbortedCore(): number {
-    return this.cached("destroyAbortedCore", () => {
-      const root = this.deps.rootRef();
-      const idx = this.mb.declareFunc(this.mb.funcType([root], []), "%w.rs.destroyAborted");
-      const c = new Code();
-      const ROOT = 0, ST = 1, ERR = 2;
-      c.localGet(ROOT);
-      c.call(this.stateEnsure());
-      c.localSet(ST);
-      c.localGet(ST);
-      c.i32Const(1);
-      c.structSet(this.stateT(), RS_ERROR_ABORT_SILENT);
-      this.deps.buildErrorLit(
-        c,
-        "%Error",
-        "AbortError",
-        (cc) => this.deps.lit(cc, "The operation was aborted"),
-        "ABORT_ERR",
-      );
-      c.localSet(ERR);
-      c.localGet(ROOT);
-      c.localGet(ERR);
-      c.call(this.destroyErrCore());
-      this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
-      return idx;
-    });
-  },
 } satisfies ThisType<StreamBuilder> & PartMethods;
 
 declare module "../stream.js" {
@@ -261,6 +220,5 @@ declare module "../stream.js" {
     buildDestroyErrCore: (typeof sbDestroyPart)["buildDestroyErrCore"];
     destroyErrDefaultCore: (typeof sbDestroyPart)["destroyErrDefaultCore"];
     destroyCore: (typeof sbDestroyPart)["destroyCore"];
-    destroyAbortedCore: (typeof sbDestroyPart)["destroyAbortedCore"];
   }
 }

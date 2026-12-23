@@ -246,19 +246,11 @@ import { locOf } from "../../program.js";
       };
       // `stream.destroyAborted(recv)` — a for-await-only sibling of the
       // `stream.destroy` libCall a user-written bare `.destroy()` lowers
-      // to (stream/methods.ts). NOT plain `stream.destroy`: Node's real
-      // async-iterator destroy stores a SYNTHESIZED AbortError as the
-      // stream's own error (measured directly — `stream.errored` reads
-      // an AbortError immediately after break, and an attached 'error'
-      // listener FIRES with it), which is what makes a FRESH for-await's
-      // own re-park (nextChunkDynCore -> checkWaiterCore) hit the
-      // EXISTING RS_ERROR-is-set branch and rethrow it — no new field
-      // needed for THAT half. A plain external `.destroy()` (no error)
-      // is a genuinely different Node shape (measured: `stream.errored`
-      // stays null there) and must keep using `stream.destroy` unchanged
-      // — see SEMANTICS.md's S048 amendment for the full cell matrix.
-      // destroyErrCore's own RS_DESTROYED gate still makes this
-      // idempotent (a no-op if the body already destroyed the stream).
+      // to (stream/methods.ts). NOT plain `stream.destroy`: Node's
+      // iterator destroys the stream with an AbortError of its own
+      // (streamb/consumers.ts's iterCloseCore; SEMANTICS.md's S048
+      // amendment has the measured cells). A no-op if the body already
+      // destroyed the stream.
       const destroyStmt: IrStmt = {
         kind: "exprStmt",
         expr: {

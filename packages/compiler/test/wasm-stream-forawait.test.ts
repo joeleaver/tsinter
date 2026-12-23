@@ -477,10 +477,10 @@ test("cell a2: destroy() while a for-await loop is ALREADY PARKED also rejects E
 });
 
 test("an attached 'error' listener DOES fire with the synthesized AbortError after break — Node does not suppress emission, only the unhandled-crash fallback", async () => {
-  // The other half of RS_ERROR_ABORT_SILENT's own justification: Node's
+  // The other half of IT_LISTENS (streamb/state.ts): Node's
   // real behavior is "emit normally to a REAL listener; only skip the
   // no-listener crash", not "never emit at all". Confirms the built
-  // destroyAbortedCore->destroyErrCore->opError path still dispatches to
+  // iterCloseCore->destroyErrCore->opError path still dispatches to
   // hasErrorListeners() correctly (unchanged, existing machinery) even
   // though the crash-fallback for THIS error is suppressed when no
   // listener exists (the companion pin, shape A, covers that half).

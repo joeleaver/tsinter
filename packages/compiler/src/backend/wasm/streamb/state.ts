@@ -461,27 +461,24 @@ export const FIN_HEAD = 59; // ref $w.rs.finEntry, nullable
  * synchronous error always routes to `destroyErrCore` on the SAME
  * stream), so this pass does not pin that combination separately. */
 export const WS_SYNC_ERRORED = 60; // i32 bool, transient
-/** STAGE D P4 (rider #72): set by `destroyAbortedCore` right before the
- * synthesized AbortError it builds reaches `opError` — Node's real
- * async-iterator break-destroy stores that AbortError as the stream's
- * OWN error (measured: `stream.errored` reads it immediately, and an
- * attached 'error' listener DOES fire) but NEVER crashes the process
- * merely because nothing was watching at that instant (measured: a bare
- * `break` with no listener/consumer/waiter attached completes silently
- * — no uncaught-error crash at any point until something LATER actually
- * observes the error). Node's own mechanism is an internal `eos()`
- * listener the async generator registers as a side effect of its own
- * setup, permanently counting as "handled" — this tier does not model
- * that listener, so this flag reproduces its ONE externally-observable
- * consequence (opError's unhandled-crash fallback never fires for THIS
- * error) directly. RESET DISCIPLINE: single-use, exactly like
- * RS_CHECKING_WAITER's reentrancy guard — `opError` reads it into a
- * local and clears it to false in the SAME pass, before making its
- * handled/unhandled decision, so a stream destroyed a SECOND time (via
- * this same path or a plain error) never accidentally inherits a stale
- * suppression (destroy is idempotent past the first call regardless,
- * per destroyErrCore's own RS_DESTROYED gate, so in practice this only
- * ever fires once per stream — the explicit clear is defensive, not
- * load-bearing, and documented as such). */
-export const RS_ERROR_ABORT_SILENT = 61; // i32 bool, transient
+/** What Node's async iterator keeps in its own closure, as IT_* bits. Node's
+ * `createAsyncIterator` calls `eos(stream, { writable: false }, cb)` when a
+ * for-await loop starts. That adds 'error', 'end' and 'close' listeners, and
+ * `cb` stores the outcome that ends the loop. The loop itself never looks at
+ * `stream.errored`: an error reaches it only once the event has fired. */
+export const RS_ITER = 61; // i32, IT_* bits
+/** The iterator's 'error' listener is on the stream: an 'error' event is
+ * handled. Node leaves it on after the loop, except where `autoDestroy` is
+ * off and the stream ended or failed by itself (iterCloseCore). */
+export const IT_LISTENS = 1;
+/** A loop is running: it has asked for a chunk and has not ended yet. */
+export const IT_LOOP = 2;
+/** `cb` has been called for this loop: once the buffer is empty, it ends. */
+export const IT_DONE = 4;
+/** With IT_DONE: `cb` got no error, so the loop ends normally. */
+export const IT_CLEAN = 8;
+/** Node's `state.closed`: `_destroy` has called back. True from before the
+ * 'error' and 'close' events are emitted. Not about loops; it is here
+ * because only a starting loop reads it. */
+export const IT_CLOSED = 16;
 export const WS_FIELD_COUNT = 62;

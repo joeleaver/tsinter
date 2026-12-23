@@ -1,5 +1,5 @@
-/* StreamBuilder part: for-await's waiter (checkWaiterCore,
- * nextChunkDynCore) and stream/consumers' registration and settle
+/* StreamBuilder part: for-await's iterator (nextChunkDynCore,
+ * checkWaiterCore, iterDoneCore, iterCloseCore) and stream/consumers' registration and settle
  * (scRegisterCore, settleConsumerCore).
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
@@ -7,6 +7,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import {
   RS_LENGTH,
+  RS_ENDED,
   RS_END_EMITTED,
   RS_DESTROYED,
   RS_ERROR,
@@ -16,29 +17,183 @@ import {
   RS_CONSUMER_ACC,
   RS_CHECKING_WAITER,
   RS_CLOSE_EMITTED,
+  RS_AUTO_DESTROY,
+  RS_EMIT_CLOSE,
+  WS_DUPLEX_SHAPED,
+  WS_ENDING,
+  WS_ENDED,
+  RS_ITER,
+  IT_LISTENS,
+  IT_LOOP,
+  IT_DONE,
+  IT_CLEAN,
+  IT_CLOSED,
 } from "./state.js";
-import { SC_KIND_TEXT, SC_KIND_BUFFER } from "./layout.js";
+import { SC_KIND_TEXT, SC_KIND_BUFFER, OP_ITER } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
 export const sbConsumersPart = {
-  /** `(root) -> void` — if a `nextChunkDyn` continuation is parked
-   * (RS_WAITER), decide whether it can settle NOW: already-buffered
-   * content (an ordinary whole-buffer `read()`, absent n — 1746's
-   * "buffered content delivers concatenated" pin, the SAME absent-read
-   * path a bare `for await` in Node itself takes) settles fulfilled with
-   * the boxed chunk; an observed RS_ERROR settles rejected with it
-   * (`errPreOf` restores the dynamic class a `catch (e) { e instanceof
-   * Error }` needs). "Nothing left to give" SPLITS in two (STAGE D P4,
-   * rider #72's mechanism 2): cleanly ended-and-drained settles fulfilled
-   * with the dyn `undefined` EOF sentinel (Node-exact, unchanged); a
-   * no-error destroy that did NOT reach that clean end — the
-   * hang-avoidance fallback RS_WAITER's own header names, now including
-   * rider #72's own destroy-on-early-exit path — instead settles
-   * REJECTED with an AbortError (name/code/message measured directly
-   * against Node, buildCheckWaiterCore's own comment has the full
-   * matrix). Otherwise leaves it parked; a no-op when nothing is parked
-   * at all. */
+  /* ── for-await: Node's createAsyncIterator (lib/internal/streams/
+   *    readable.js), with the state of its eos() watcher in RS_ITER ───── */
+
+  /** `[] -> [i32]` — eos()'s `readableFinished`: 'end' was emitted, or it
+   * is certain to be (EOF seen, nothing buffered). */
+  emitReadableFinished(c: Code, st: number): void {
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_END_EMITTED);
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_ENDED);
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_LENGTH);
+    c.f64Const(0);
+    c.f64Eq();
+    c.i32And();
+    c.i32Or();
+  },
+
+  /** `[] -> [i32]` — the negation of eos()'s `willEmitClose`: the iterator
+   * does not wait for a 'close' after the end. The iterator passes
+   * `writable: false`, so for a duplex-shaped stream that is always so. */
+  emitNoCloseToAwait(c: Code, st: number): void {
+    c.localGet(st);
+    c.structGet(this.stateT(), WS_DUPLEX_SHAPED);
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_AUTO_DESTROY);
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_EMIT_CLOSE);
+    c.i32And();
+    c.i32Eqz();
+    c.i32Or();
+  },
+
+  /** `(root) -> void` — the callback the iterator gives eos(): store how
+   * the running loop ends (once; a no-op without a loop), then wake it.
+   * Called from the ticks of the events eos() listens to, and as OP_ITER's
+   * own tick. */
+  iterDoneCore(): number {
+    return this.cachedRecursive(
+      "iterDoneCore",
+      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.iterDone"),
+      (idx) => {
+        const c = new Code();
+        const ROOT = 0, ST = 1;
+        c.localGet(ROOT);
+        c.call(this.stateEnsure());
+        c.localSet(ST);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_ITER);
+        c.i32Const(IT_LOOP | IT_DONE);
+        c.i32And();
+        c.i32Const(IT_LOOP);
+        c.i32Ne();
+        c.ifVoid();
+        c.return_();
+        c.end();
+        c.localGet(ST);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_ITER);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_ERROR);
+        c.refIsNull();
+        this.emitReadableFinished(c, ST);
+        c.i32And();
+        c.ifResult(I32);
+        c.i32Const(IT_DONE | IT_CLEAN);
+        c.else_();
+        c.i32Const(IT_DONE);
+        c.end();
+        c.i32Or();
+        c.structSet(this.stateT(), RS_ITER);
+        c.localGet(ROOT);
+        c.call(this.checkWaiterCore());
+        this.mb.setBody(idx, [this.stateRef()], c.bytes());
+      },
+    );
+  },
+
+  /** `(root) -> void` — the `finally` of Node's iterator, at every end of a
+   * loop: its own (checkWaiterCore) and `break`, `return` or `throw` in the
+   * body (libCall stream.destroyAborted). It destroys the stream, with an
+   * AbortError if either half is still open. IT_LISTENS stays, so nobody
+   * has to handle that error. The exception: with `autoDestroy` off, a
+   * stream that ended or failed by itself is left alone and the listeners
+   * go. */
+  iterCloseCore(): number {
+    return this.cachedRecursive(
+      "iterCloseCore",
+      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.iterClose"),
+      (idx) => {
+        const c = new Code();
+        const ROOT = 0, ST = 1, WAS = 2;
+        const keepBits = (mask: number): void => {
+          c.localGet(ST);
+          c.localGet(WAS);
+          c.i32Const(mask);
+          c.i32And();
+          c.structSet(this.stateT(), RS_ITER);
+        };
+        c.localGet(ROOT);
+        c.call(this.stateEnsure());
+        c.localSet(ST);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_ITER);
+        c.localSet(WAS);
+        c.localGet(WAS);
+        c.i32Const(IT_DONE);
+        c.i32And();
+        c.i32Eqz();
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_AUTO_DESTROY);
+        c.i32Or();
+        c.i32Eqz();
+        c.ifVoid();
+        keepBits(IT_CLOSED);
+        c.return_();
+        c.end();
+        keepBits(IT_CLOSED | IT_LISTENS);
+        // isFinished(stream): the readable half has emitted 'end', and
+        // there is no writable half or end() was called on it. (A stream
+        // already destroyed: destroyErrCore does nothing.)
+        c.localGet(ROOT);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_END_EMITTED);
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_DUPLEX_SHAPED);
+        c.i32Eqz();
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ENDING);
+        c.i32Or();
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ENDED);
+        c.i32Or();
+        c.i32And();
+        c.ifResult(this.deps.errRef());
+        c.refNull(this.errType());
+        c.else_();
+        this.deps.buildErrorLit(
+          c,
+          "%Error",
+          "AbortError",
+          (cc) => this.deps.lit(cc, "The operation was aborted"),
+          "ABORT_ERR",
+        );
+        c.end();
+        c.call(this.destroyErrCore());
+        this.mb.setBody(idx, [this.stateRef(), I32], c.bytes());
+      },
+    );
+  },
+
+  /** `(root) -> void` — one pass of the iterator's `while (true)`: if a
+   * `nextChunkDyn` continuation is parked (RS_WAITER), settle it if that is
+   * possible now. In Node's order: a buffered chunk (an ordinary absent-n
+   * `read()`: 1746's "buffered content delivers concatenated" pin), but
+   * never from a destroyed stream; then the end of the loop once eos() has
+   * reported it (IT_DONE): the dyn `undefined` EOF sentinel, or a rejection
+   * with the stream's error, or ERR_STREAM_PREMATURE_CLOSE where there is
+   * none (`errPreOf` restores the dynamic class `e instanceof Error`
+   * needs). Otherwise it stays parked. */
   checkWaiterCore(): number {
     // cachedRecursive, NOT plain cached: checkWaiterCore -> readCore ->
     // callRead -> destroyErrCore -> checkWaiterCore is a genuine cycle
@@ -56,7 +211,7 @@ export const sbConsumersPart = {
 
   buildCheckWaiterCore(idx: number): void {
     const c = new Code();
-    const ROOT = 0, ST = 1, W = 2, CHUNK = 3, ERR = 4;
+    const ROOT = 0, ST = 1, W = 2, CHUNK = 3, ERR = 4, ITER = 5;
     const clearAndReturn = (): void => {
       c.localGet(ST);
       c.i32Const(0);
@@ -86,10 +241,16 @@ export const sbConsumersPart = {
     c.localGet(ST);
     c.i32Const(1);
     c.structSet(this.stateT(), RS_CHECKING_WAITER);
+    c.localGet(ST);
+    c.structGet(this.stateT(), RS_DESTROYED);
+    c.ifResult(this.deps.bytesRef());
+    c.refNull(this.deps.bytesStructType());
+    c.else_();
     c.localGet(ROOT);
     c.f64Const(NaN);
     c.i32Const(1);
     c.call(this.readCore());
+    c.end();
     c.localSet(CHUNK);
     c.localGet(CHUNK);
     c.refIsNull();
@@ -112,88 +273,15 @@ export const sbConsumersPart = {
     clearAndReturn();
     c.end();
     c.localGet(ST);
-    c.structGet(this.stateT(), RS_ERROR);
-    c.refIsNull();
+    c.structGet(this.stateT(), RS_ITER);
+    c.localSet(ITER);
+    c.localGet(ITER);
+    c.i32Const(IT_DONE);
+    c.i32And();
     c.i32Eqz();
     c.ifVoid();
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_WAITER);
-    c.refAsNonNull();
-    c.localSet(W);
-    c.localGet(ST);
-    c.refNull(this.promType());
-    c.structSet(this.stateT(), RS_WAITER);
-    c.localGet(W);
-    c.i32Const(this.deps.excTag.obj);
-    c.f64Const(0);
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_ERROR);
-    this.deps.errPreOf(c, (cc) => {
-      cc.localGet(ST);
-      cc.structGet(this.stateT(), RS_ERROR);
-    });
-    c.i32Const(2);
-    c.call(this.deps.promSettle());
     clearAndReturn();
     c.end();
-    // Two DIFFERENT "nothing left to give" shapes, SPLIT (STAGE D P4,
-    // rider #72's mechanism 2 — CORRECTED design, after a lead-caught
-    // STOP-class review round: the first draft rejected EVERY destroyed-
-    // no-error stream with an AbortError uniformly, which is wrong for
-    // this branch specifically — measured directly against Node, an
-    // EXTERNALLY destroyed stream (no for-await abort involved at all —
-    // a plain `.destroy()` call, checked both while a loop is parked
-    // AND before any loop starts) throws ERR_STREAM_PREMATURE_CLOSE, not
-    // AbortError; only re-iterating a stream a PRIOR for-await loop's own
-    // break destroyed throws AbortError. That AbortError shape does NOT
-    // reach this branch at all any more: destroyAbortedCore (the
-    // synthetic finally's own libCall, stream.destroyAborted) stores the
-    // AbortError directly into RS_ERROR before ever parking a NEW waiter,
-    // so a fresh for-await's own nextChunkDynCore->checkWaiterCore call
-    // hits the EXISTING RS_ERROR-is-set branch above unchanged — no
-    // provenance tracking needed for that half after all, exactly as
-    // hypothesized and then confirmed: Node's real async-iterator break-
-    // destroy substitutes a synthesized AbortError as the stream's OWN
-    // error (measured: `stream.errored` reads it immediately after
-    // break, and a real attached 'error' listener fires with it).
-    // Cleanly ended-and-drained still settles FULFILLED with the EOF
-    // sentinel (Node really does complete silently there, unchanged).
-    // Destroyed with NO error and WITHOUT having reached that clean end
-    // — an external `.destroy()` with nothing else watching, parked or
-    // not — now REJECTS with Node's own ERR_STREAM_PREMATURE_CLOSE
-    // shape (name "Error", code "ERR_STREAM_PREMATURE_CLOSE", message
-    // "Premature close" — settleConsumerCore's own literal, reused
-    // verbatim: the stream/consumers path already builds this exact
-    // shape for the identical stream state, confirmed by reading the
-    // source, not assumed). destroy(err) is untouched by this split —
-    // that's the RS_ERROR-is-set branch above, already correct (Node
-    // just rethrows the given error verbatim; 1746's own "mid-iter" pin
-    // already covers it).
-    //
-    // RS_END_EMITTED, NOT RS_ENDED (found via execution — a real
-    // ordering bug, not a review catch): RS_ENDED flips synchronously
-    // the moment push(null) runs, long before 'end' actually fires or
-    // autoDestroy runs — this VERY readCore call above may itself have
-    // just SCHEDULED the OP_END tick (endReadableCore's own doing,
-    // unrelated to this pass) without having run it yet. Settling here
-    // on RS_ENDED would resolve the for-await loop's `undefined` sentinel
-    // BEFORE readableEnded/destroyed actually flip, so a synchronous
-    // `for await` loop, then `console.log(r.readableEnded, r.destroyed)`
-    // right after with no intervening await (1746's own "after:" pin)
-    // would observe stale false/false. RS_END_EMITTED only becomes true
-    // INSIDE opEnd(), which (this pass's own wiring) already calls this
-    // same function again right after — so waiting for that call is what
-    // makes the settle observably correct, at the cost of one extra tick
-    // versus Node's own timing (unverified against Node's own tick-count
-    // for this corner; only the OBSERVABLE per-claim ordering is pinned).
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_END_EMITTED);
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_LENGTH);
-    c.f64Const(0);
-    c.f64Eq();
-    c.i32And();
-    c.ifVoid();
     c.localGet(ST);
     c.structGet(this.stateT(), RS_WAITER);
     c.refAsNonNull();
@@ -201,6 +289,17 @@ export const sbConsumersPart = {
     c.localGet(ST);
     c.refNull(this.promType());
     c.structSet(this.stateT(), RS_WAITER);
+    // Read before iterCloseCore, which may destroy the stream with an
+    // error that is not this loop's.
+    c.localGet(ST);
+    c.structGet(this.stateT(), RS_ERROR);
+    c.localSet(ERR);
+    c.localGet(ROOT);
+    c.call(this.iterCloseCore());
+    c.localGet(ITER);
+    c.i32Const(IT_CLEAN);
+    c.i32And();
+    c.ifVoid();
     c.localGet(W);
     c.i32Const(this.deps.excTag.ref);
     c.f64Const(0);
@@ -209,20 +308,9 @@ export const sbConsumersPart = {
     c.i32Const(1);
     c.call(this.deps.promSettle());
     c.else_();
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_DESTROYED);
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_ERROR);
+    c.localGet(ERR);
     c.refIsNull();
-    c.i32And();
     c.ifVoid();
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_WAITER);
-    c.refAsNonNull();
-    c.localSet(W);
-    c.localGet(ST);
-    c.refNull(this.promType());
-    c.structSet(this.stateT(), RS_WAITER);
     this.deps.buildErrorLit(
       c,
       "%Error",
@@ -231,6 +319,7 @@ export const sbConsumersPart = {
       "ERR_STREAM_PREMATURE_CLOSE",
     );
     c.localSet(ERR);
+    c.end();
     c.localGet(W);
     c.i32Const(this.deps.excTag.obj);
     c.f64Const(0);
@@ -239,27 +328,25 @@ export const sbConsumersPart = {
     c.i32Const(2);
     c.call(this.deps.promSettle());
     c.end();
-    c.end();
     clearAndReturn();
     this.mb.setBody(
       idx,
-      [this.stateRef(), this.deps.promRef(), this.deps.bytesRef(), this.deps.errRef()],
+      [this.stateRef(), this.deps.promRef(), this.deps.bytesRef(), this.deps.errRef(), I32],
       c.bytes(),
     );
   },
 
   /** `(root) -> promise<dyn>` — `readable.nextChunkDyn`, the for-await
-   * surface (lowerForAwaitReadable's own header — the typed
-   * `nextChunk` is frontend dead code, per pass 1's finding restated in
-   * the increment's task brief). Always mints a FRESH promise and parks
-   * it in RS_WAITER, then immediately asks `checkWaiterCore` to settle
-   * it if it already can (data already buffered, already errored,
-   * already ended-and-empty) — a fresh mint rather than a fast-path
-   * short-circuit keeps this ONE code path for both the "already
-   * available" and "must wait" cases, matching Node's own promise
-   * subscribe (promises.ts's header: "EVERY AWAIT SPENDS A TURN" — an
-   * immediately-settled promise still costs the awaiting frame exactly
-   * one microtask turn, never an inline fast path). */
+   * surface (lowerForAwaitReadable's own header; the typed `nextChunk` is
+   * frontend dead code). Always mints a fresh promise, parks it in
+   * RS_WAITER and lets `checkWaiterCore` settle it if it can; an
+   * immediately settled promise still costs the awaiting frame its one
+   * microtask turn (promises.ts's header: "EVERY AWAIT SPENDS A TURN").
+   *
+   * A loop's first call also does what eos() does when the iterator starts:
+   * it adds the listeners, and where no event is left to wait for, it
+   * schedules the callback (OP_ITER) instead of calling it, so a 'close'
+   * still in the queue is emitted before the loop ends. */
   nextChunkDynCore(): number {
     return this.cached("nextChunkDynCore", () => {
       const root = this.deps.rootRef();
@@ -289,6 +376,32 @@ export const sbConsumersPart = {
       c.localGet(ST);
       c.localGet(P);
       c.structSet(this.stateT(), RS_WAITER);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_ITER);
+      c.i32Const(IT_LOOP);
+      c.i32And();
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(ST);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_ITER);
+      c.i32Const(IT_LOOP | IT_LISTENS);
+      c.i32Or();
+      c.structSet(this.stateT(), RS_ITER);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_ITER);
+      c.i32Const(IT_CLOSED);
+      c.i32And();
+      this.emitNoCloseToAwait(c, ST);
+      this.emitReadableFinished(c, ST);
+      c.i32And();
+      c.i32Or();
+      c.ifVoid();
+      c.localGet(ROOT);
+      c.i32Const(OP_ITER);
+      c.call(this.scheduleTick());
+      c.end();
+      c.end();
       c.localGet(ROOT);
       c.call(this.checkWaiterCore());
       c.localGet(P);
@@ -503,6 +616,10 @@ export const sbConsumersPart = {
 
 declare module "../stream.js" {
   interface StreamBuilder {
+    emitReadableFinished: (typeof sbConsumersPart)["emitReadableFinished"];
+    emitNoCloseToAwait: (typeof sbConsumersPart)["emitNoCloseToAwait"];
+    iterDoneCore: (typeof sbConsumersPart)["iterDoneCore"];
+    iterCloseCore: (typeof sbConsumersPart)["iterCloseCore"];
     checkWaiterCore: (typeof sbConsumersPart)["checkWaiterCore"];
     buildCheckWaiterCore: (typeof sbConsumersPart)["buildCheckWaiterCore"];
     nextChunkDynCore: (typeof sbConsumersPart)["nextChunkDynCore"];

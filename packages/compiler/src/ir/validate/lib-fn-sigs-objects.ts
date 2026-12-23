@@ -299,7 +299,7 @@ export const LIB_FN_SIGS_OBJECTS = {
   // STAGE D P4 (rider #72): the synthetic for-await-abort destroy the
   // finally block in lowerForAwaitReadable emits — a for-await-only
   // sibling of stream.destroy with the SAME (receiver)->receiver
-  // shape, distinguished at the wasm backend only (destroyAbortedCore
+  // shape, distinguished at the wasm backend only (iterCloseCore
   // stores a synthesized AbortError and suppresses opError's unhandled-
   // crash fallback for it; C/LLVM alias it to plain stream.destroy,
   // out of scope for this rider — see SEMANTICS.md S048's amendment).

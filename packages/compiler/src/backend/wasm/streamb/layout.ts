@@ -241,6 +241,14 @@ export const OP_AUTO_END = 10;
  * `opClose` uses (`fireFinListCore`), which is a correct no-op if nothing
  * new landed in FIN_HEAD between scheduling and dispatch. */
 export const OP_FIN = 11;
+/** `destroy(err)` on a stream that emits 'close': 'error' and then 'close'
+ * in ONE tick, Node's `emitErrorCloseNT`. As two ticks, the microtasks in
+ * between (a for-await loop's `catch`, a promise an 'error' listener
+ * resolves) ran before 'close'. */
+export const OP_ERROR_CLOSE = 12;
+/** A for-await loop that starts on a stream with nothing left to wait for:
+ * the `process.nextTick(onclose | onclosed)` at the end of Node's `eos()`. */
+export const OP_ITER = 13;
 
 // $bytes's field indices (typed/bytes-fields.ts's own private layout, mirrored
 // here rather than exported cross-file — see StreamDeps.bytesStructType).
