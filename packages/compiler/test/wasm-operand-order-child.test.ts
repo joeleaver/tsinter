@@ -54,7 +54,10 @@ console.log(execFileSync("cat", [], { input: (b), encoding: "utf8" }));`),
 
 /** Calls that reach code tsinter does not support, as Node never minds. */
 const STOPS = `const stop = <T>(v: T): T => { eval("1"); return v; };\n`;
-/** The text of its options that are not evaluated, and the program. */
+/** The text of its options that are not evaluated, and the program. The
+ * order check says nothing of a promisified execFile's (a named stop is
+ * part of that call) nor of one on a condition: there only the run tells,
+ * which `stop` would end. */
 const unread = (id: string, skips: string[], src: string): Row => ({ ...row(id, STOPS + src), skips });
 const UNREAD: Row[] = [
   unread("V01 options the call does not take", [`stop(9999)`, `stop(true)`, `stop("utf8" as const)`, `stop("SIGTERM" as const)`], `console.log(execSync("echo a", { maxBuffer: stop(9999), windowsHide: stop(true), encoding: stop("utf8" as const), cwd: root(up() > 1) }));
@@ -62,7 +65,7 @@ console.log(execFileSync("pwd", [], { maxBuffer: stop(9999), windowsHide: stop(t
 console.log(spawnSync("pwd", [], { windowsHide: stop(true), encoding: stop("utf8" as const), timeout: 600000 + up() }).status);
 console.log(spawnSync("sleep", ["1"], { killSignal: stop("SIGTERM" as const), encoding: "utf8", timeout: 600000 + up() }).status);
 show(spawn("pwd", [], { windowsHide: stop(true), cwd: root(up() > 1), stdio: ["ignore", "pipe", "pipe"] }));`),
-  unread("V02 options promisified execFile does not take", [`stop(9999)`, `stop(true)`, `stop("utf8" as const)`], `const main = async (): Promise<void> => {
+  row("V02 options promisified execFile does not take", `${STOPS}const main = async (): Promise<void> => {
   const { stdout } = await run("pwd", [], { maxBuffer: stop(9999), windowsHide: stop(true), encoding: stop("utf8" as const), cwd: root(up() > 0) });
   console.log(stdout, n);
 };
@@ -74,7 +77,7 @@ const first = n === 0;
 console.log(execSync("echo $A", { env: stop(a), ...(first ? { env: b } : {}), cwd: root(up() > 0), encoding: "utf8" }));
 console.log(execSync("echo $A", { ...(first ? { env: stop(a) } : {}), ...(first ? { env: b } : {}), cwd: root(up() > 0), encoding: "utf8" }));
 console.log(execFileSync("sh", ["-c", "echo $A"], { ...(first ? { env: stop(a) } : {}), ...(first ? { env: b } : {}), encoding: "utf8" }));`),
-  unread("V04 an env or a condition before an env that is always there", [`stop(a)`, `stop(true)`], `type E = Record<string, string>;
+  unread("V04 an env or a condition before an env that is always there", [`stop(true)`], `type E = Record<string, string>;
 const a: E = { A: "a", PATH: process.env.PATH! };
 const b: E = { A: "b", PATH: process.env.PATH! };
 console.log(execSync("echo $A", { ...(stop(true) ? { env: stop(a) } : {}), env: b, cwd: root(up() > 0), encoding: "utf8" }));
@@ -88,7 +91,7 @@ void main();`),
 });`),
   // (Where the later one is not chosen, Node's child gets the earlier one's
   // variables and ours the parent's, S168: these commands use none.)
-  unread("V06 promisified execFile: an env before a conditional one", [`stop(a)`, `stop(n < 9)`], `type E = Record<string, string>;
+  row("V06 promisified execFile: an env before a conditional one", `${STOPS}type E = Record<string, string>;
 const a: E = { A: "a", PATH: process.env.PATH! };
 const b: E = { A: "b", PATH: process.env.PATH! };
 const main = async (): Promise<void> => {
