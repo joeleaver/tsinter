@@ -90,11 +90,12 @@ const ROWS: Row[] = [
     id: "GH901-40 a byte stream's Buffer over a Uint8Array shares its memory, and a Buffer is itself",
     ext: "js",
     src: `import { Writable } from "node:stream";
+function same(a, b) { return a === b; }
 const plain = new Uint8Array([72, 105, 33]), own = Buffer.from("own");
 const seen = [];
 const w = new Writable({ write(v, _e, cb) { seen.push(v); v[0] = 74; cb(); } });
 w.write(plain); w.write(own); w.end();
-w.on("finish", () => { console.log(seen[0] === plain, seen[1] === own, plain[0], own[0], String(seen[0]), String(seen[1])); });`,
+w.on("finish", () => { console.log(same(seen[0], plain), same(seen[1], own), plain[0], own[0], String(seen[0]), String(seen[1])); });`,
   },
   {
     id: "GH901-41 map and filter keep the class, untyped",
@@ -102,6 +103,30 @@ w.on("finish", () => { console.log(seen[0] === plain, seen[1] === own, plain[0],
     src: `function see(v) { console.log(v.constructor.name, String(v)); }
 function run(v) { see(v.map((x) => x + 1)); see(v.filter((x) => x > 72)); see(v.toSorted()); see(v.with(0, 74)); }
 run(Buffer.from("Hi!")); run(new Uint8Array([72, 105, 33]));`,
+  },
+  {
+    id: "GH901-42 a listener that is no function is named by its class",
+    ext: "js",
+    src: `import { EventEmitter } from "node:events";
+const e = new EventEmitter();
+function on(v) { try { e.on("x", v); } catch (err) { console.log(err.name, err.code, err.message); } }
+on(Buffer.from("Hi!")); on(new Uint8Array([72, 105, 33]));`,
+  },
+  {
+    id: "GH901-43 a Uint8Array as the listener, in a module that makes no Buffer",
+    ext: "js",
+    src: `import { EventEmitter } from "node:events";
+const e = new EventEmitter();
+function on(v) { try { e.on("x", v); } catch (err) { console.log(err.name, err.code, err.message); } }
+on(new Uint8Array([72, 105, 33]));`,
+  },
+  {
+    id: "GH901-44 the constructor of a chunk, in a program that names no byte array",
+    ext: "js",
+    src: `import { PassThrough } from "node:stream";
+const p = new PassThrough();
+p.on("data", (v) => { const s = v.slice(1); console.log(v.constructor.name, s.constructor.name, s.constructor === v.constructor); });
+p.end("Hi!");`,
   },
 ];
 

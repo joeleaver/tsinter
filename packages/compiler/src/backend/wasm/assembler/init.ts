@@ -455,12 +455,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   asm.tplLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "jsOp" && rec["op"] === "tplStrings") || rec["kind"] === "tplStringsDyn");
   {
     const unionHasUrl = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "url"));
-    const unionHasBytes = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "bytes"));
-    const crossing = (pred: (t: IrType) => boolean) => (rec: Record<string, unknown>): boolean => {
-      if (rec["kind"] !== "jsMarshal" && rec["kind"] !== "dynFrom") return false;
-      const t = (rec["value"] as { type?: IrType } | undefined)?.type;
-      return t !== undefined && pred(t);
-    };
     // A crossing whose type carries a non-u8 typed array anywhere (a
     // record field, a union arm, a boxed function's parameter or
     // result), either way (dyn-typed.ts).
@@ -487,6 +481,8 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
     // typed code can and something reads it (SEMANTICS.md S156,
     // assembler/integrity/typed-containers.ts).
     if (asm.bytesLevelLive(mod)) asm.bytesB.withIntegrityLevel();
+    // A read of `constructor`, where a dynamic value can be a byte array:
+    // a stream's or a socket's chunk crosses in no IR node.
     asm.bytesCtorLive =
       asm.irNodeReachable(mod, (rec) => isTypedCtorValue(rec, false) || isTypedNewFromDyn(rec)) ||
       asm.irNodeReachable(
@@ -501,7 +497,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
             (rec["key"] as { kind?: string; value?: unknown } | undefined)?.kind === "strLit" &&
             (rec["key"] as { value?: unknown }).value === "constructor"),
       ) &&
-      asm.irNodeReachable(mod, crossing((t) => t.kind === "bytes" || (t.kind === "union" && unionHasBytes(t.unionId))));
+      asm.bytesDyn.live;
     asm.urlDynLive = asm.irNodeReachable(mod, (rec) => {
       if (rec["kind"] !== "jsMarshal" && rec["kind"] !== "dynFrom") return false;
       const t = (rec["value"] as { type?: IrType } | undefined)?.type;

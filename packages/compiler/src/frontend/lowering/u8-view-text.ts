@@ -2,14 +2,12 @@
  *
  * A Buffer and a Uint8Array are one IR type, bytes<u8>, whose ToStrings
  * differ: a Buffer's is a UTF-8 decode, a Uint8Array's a comma join of
- * its element values. A dynamic value knows which one it holds only by
- * the BYTES payload's Buffer flag (or, on the one-world lanes, the mark
- * the value carries), and a static u8 view crosses into a dynamic value
- * with that flag only where its own expression provably makes a Buffer
- * (GH #138's provablyBuffer). Every front-end route that hands a
- * statically typed value to a dynamic ToString asks this module first,
- * so a view whose kind is not known stops by name instead of printing a
- * Uint8Array's text where Node prints a Buffer's.
+ * its element values. A dynamic value converts by the class the byte
+ * array itself carries (backend/wasm/bytes-mark.ts, S037). This gate is
+ * from before that: a view whose kind its own expression does not prove
+ * (GH #138's provablyBuffer) stops by name, so that no Uint8Array's text
+ * is printed where Node prints a Buffer's. Every front-end route that
+ * hands a statically typed value to a dynamic ToString asks it first.
  *
  * Two strengths, by what the route did before GH #600 / #616:
  *   - "strict": the routes whose conversion (dyn.toStringCoerce) used to
@@ -21,9 +19,7 @@
  *     always converted a dynamic value. Only an expression that itself
  *     builds the dynamic value out of static views (an array literal, a
  *     conditional, a logical or comma operator) is checked: a plain read
- *     of a dynamic value converts as its payload says (a stream chunk
- *     carries its own flag), and a Buffer that crossed unflagged earlier
- *     is S037's. */
+ *     of a dynamic value converts as its payload says. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import type { IrType } from "../../ir/nodes.js";
