@@ -21,9 +21,8 @@
  *
  * PR 2 (the constructors as values; corpus 3015 and 3016 pin what matches
  * Node): `new Kind(x)` over a source Node walks or reads with user code
- * (an array-like object, an Array holding an object), a Buffer's
- * constructor called or constructed, and a static method or `prototype`
- * read off a constructor value all stop by name (S043's item-10 PR 2
+ * (an array-like object, an Array holding an object) and a static method
+ * or `prototype` read off a constructor value all stop by name (S043's item-10 PR 2
  * clause); a DataView failing a typed-array check is named as one; an
  * ArrayBuffer never crosses (a build refusal).
  *
@@ -165,24 +164,6 @@ console.log(make(Float32Array, [{ valueOf() { return 2; } }])[0]);`,
     fence: "tsinter: unsupported: new Float32Array(array) over an Array element that is not a number, string, boolean, null or undefined (Node converts it with its valueOf, or throws for a symbol) is not supported yet [SC1090]",
   },
   {
-    id: "TC-10 new through a Buffer's constructor (Node's deprecated new Buffer(n))",
-    src: `const b: any = Buffer.from("hi");
-const C = b.constructor;
-console.log(C.name);
-console.log(new C(2).length);`,
-    stdout: "Buffer\n",
-    fence: "tsinter: unsupported: constructing a Buffer through a constructor read from a dynamic value (Node's deprecated new Buffer(...)) is not supported yet [SC1090]",
-  },
-  {
-    id: "TC-11 calling a Buffer's constructor (Node's deprecated Buffer(n) factory)",
-    src: `const b: any = Buffer.from("hi");
-const C = b.constructor;
-console.log(C.name);
-console.log(C(2).length);`,
-    stdout: "Buffer\n",
-    fence: "tsinter: unsupported: calling the Buffer constructor read from a dynamic value (Node's deprecated Buffer(...) factory) is not supported yet [SC1090]",
-  },
-  {
     id: "TC-12 a DataView at a boxed function's Uint32Array | null parameter is named as one",
     src: `const G = globalThis as any;
 G.take = (x: Uint32Array | null): number => (x === null ? -1 : x.length);
@@ -243,9 +224,10 @@ console.log(G.take(it));`,
         src: `${into.buf}
 console.log(it.constructor.name, it instanceof Uint8Array);
 const C = it.constructor;
-console.log(new C(2).length);`,
-        stdout: "Buffer true\n",
-        fence: "tsinter: unsupported: constructing a Buffer through a constructor read from a dynamic value (Node's deprecated new Buffer(...)) is not supported yet [SC1090]",
+console.log(new C(2).length);
+console.log(C.from([1]).length);`,
+        stdout: "Buffer true\n2\n",
+        fence: "tsinter: unsupported: calling 'from' on a typed-array constructor read from a dynamic value is not supported yet [SC1090]",
       },
     ];
   }),

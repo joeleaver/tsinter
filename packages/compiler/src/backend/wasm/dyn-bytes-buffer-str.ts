@@ -2,14 +2,16 @@
  * dynamic value (dyn-bytes-invoke.ts dispatches): toString, toLocaleString
  * and write. The typed bodies (typed/) are one function per encoding; here
  * its name is known only at run time, so the body chooses among them. An
- * argument whose conversion could run user code, and a text that is no
- * string, stop by name. */
+ * argument of toString whose conversion could run user code stops by name. */
 import { Code } from "./code.js";
 import { argIsAny, argStr, checkedOffset, stop } from "./dyn-bytes-buffer.js";
 import type { BytesFrame } from "./dyn-bytes-invoke.js";
+import type { DynBuilder } from "./dyn.js";
+import type { BytesMethodDeps } from "./dynb/deps.js";
 import { DK, DYN_KIND } from "./dynb/layout.js";
 import { I32 } from "./module.js";
 import { pushMissingArg } from "./typed/optional-args.js";
+import type { BytesBuilder } from "./typedarrays.js";
 
 /** lib/buffer.js getEncodingOps: each encoding's typed token and the names
  * it goes by, in any case. An encoding's code is its index plus one. */
@@ -24,13 +26,12 @@ const ENCODINGS: readonly (readonly [string, readonly string[]])[] = [
 ];
 
 /** `%w.dyn.encodingCode(name) → i32`: 0 for a name Node does not know. */
-function encodingCode(f: BytesFrame): number {
-  const { b, d } = f;
+export function encodingCode(b: DynBuilder, bytes: BytesBuilder): number {
   return b.cached("encodingCode", [b.deps.strRef()], [I32], (idx) => {
     const c = new Code();
     ENCODINGS.forEach(([, names], at) => {
       names.forEach((name, i) => {
-        d.bytes.emitCiEqLit(c, 0, name, 1);
+        bytes.emitCiEqLit(c, 0, name, 1);
         if (i > 0) c.i32Or();
       });
       c.ifVoid();
@@ -44,17 +45,18 @@ function encodingCode(f: BytesFrame): number {
 }
 
 /** J = the code of the encoding named in `S`; throws Node's
- * ERR_UNKNOWN_ENCODING and returns for any other name. */
-function encodingOfName(f: BytesFrame, S: number): void {
+ * ERR_UNKNOWN_ENCODING, which shows what `pushShown` leaves (the name),
+ * and returns for any other name. */
+function encodingOfName(f: BytesFrame, S: number, pushShown = (x: Code): void => x.localGet(S)): void {
   const { b, c, d, dynT, J } = f;
   c.localGet(S);
-  c.call(encodingCode(f));
+  c.call(encodingCode(b, d.bytes));
   c.localTee(J);
   c.i32Eqz();
   c.ifVoid();
   d.bytes.deps.throwError(c, "%TypeError", "TypeError", (x) => {
     b.deps.lit(x, "Unknown encoding: ");
-    x.localGet(S);
+    pushShown(x);
     x.call(b.deps.concat());
   }, "ERR_UNKNOWN_ENCODING");
   c.refNull(dynT);
@@ -62,9 +64,9 @@ function encodingOfName(f: BytesFrame, S: number): void {
   c.end();
 }
 
-/** Runs `body` for the encoding whose code is in J; each leaves nothing. */
-function byEncoding(f: BytesFrame, body: (enc: string) => void): void {
-  const { c, J } = f;
+/** Runs `body` for the encoding whose code is in local `J`; each leaves
+ * nothing. */
+export function byEncoding(c: Code, J: number, body: (enc: string) => void): void {
   ENCODINGS.forEach(([enc], at) => {
     c.localGet(J);
     c.i32Const(at + 1);
@@ -143,7 +145,7 @@ export function emitBufferToString(f: BytesFrame): void {
   c.end();
   c.localSet(S);
   encodingOfName(f, S);
-  byEncoding(f, (enc) => {
+  byEncoding(c, f.J, (enc) => {
     b.boxStr(c, (x) => {
       x.localGet(W);
       x.call(d.bytes.toStrHelper(enc));
@@ -151,6 +153,33 @@ export function emitBufferToString(f: BytesFrame): void {
     c.return_();
   });
   c.unreachable();
+}
+
+/** `%w.dyn.encodingShown(encoding) → str`: how Node's error shows an
+ * encoding it does not know, util.format's %s: an object without a toString
+ * of its own is inspected, anything else is its text. */
+function encodingShown(b: DynBuilder, d: BytesMethodDeps): number {
+  return b.cached("encodingShown", [b.dynRef()], [b.deps.strRef()], (idx) => {
+    const c = new Code();
+    const K = 1;
+    c.localGet(0);
+    c.structGet(b.dynT(), DYN_KIND);
+    c.localSet(K);
+    c.localGet(K);
+    c.call(b.kindIsPrim());
+    c.localGet(0);
+    c.call(b.fmtSUser());
+    c.i32Or();
+    c.ifResult(b.deps.strRef());
+    c.localGet(0);
+    c.call(b.toStrUser());
+    c.else_();
+    c.localGet(0);
+    c.f64Const(0);
+    c.call(d.inspectS());
+    c.end();
+    b.mb.setBody(idx, [I32], c.bytes());
+  });
 }
 
 /** write(string[, offset[, length]][, encoding]): the offsets, then the
@@ -200,26 +229,34 @@ export function emitBufferWrite(f: BytesFrame): void {
   c.localGet(E);
   c.call(b.truthy());
   c.ifVoid();
-  PLAIN.forEach((kind, i) => {
-    c.localGet(E);
-    c.structGet(dynT, DYN_KIND);
-    c.i32Const(kind);
-    c.i32Eq();
-    if (i > 0) c.i32Or();
+  // An object converts as `encoding + ""` does, its own methods run.
+  c.localGet(E);
+  c.call(b.toPrimitive("number"));
+  c.localTee(f.R);
+  c.refIsNull();
+  c.ifVoid();
+  c.refNull(dynT);
+  c.return_();
+  c.end();
+  c.localGet(f.R);
+  c.call(b.toStrUser());
+  c.localSet(S);
+  f.bailIfPending();
+  c.end();
+  encodingOfName(f, S, (x) => {
+    x.localGet(E);
+    x.call(encodingShown(b, d));
   });
+  f.argIs(0, DK.STR);
   c.i32Eqz();
   c.ifVoid();
-  stop(f, "an encoding that is no string");
+  d.bytes.deps.throwError(c, "%TypeError", "TypeError", (x) => b.deps.lit(x, "argument must be a string"), "ERR_INVALID_ARG_TYPE");
+  c.refNull(dynT);
+  c.return_();
   c.end();
-  c.localGet(E);
-  c.call(b.toStr());
-  c.localSet(S);
-  c.end();
-  encodingOfName(f, S);
-  stopUnless(f, 0, [DK.STR], "a text that is no string");
   argStr(f, 0);
   c.localSet(R2S);
-  byEncoding(f, (enc) => {
+  byEncoding(c, f.J, (enc) => {
     c.localGet(V);
     c.localGet(R2S);
     c.localGet(F0);

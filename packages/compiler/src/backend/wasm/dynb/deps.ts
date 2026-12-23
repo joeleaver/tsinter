@@ -65,6 +65,9 @@ export interface BytesMethodDeps {
   /** %w.dyn.toNumber: ToNumber, user conversions included; a throw is left
    * pending. */
   toNumber: () => number;
+  /** %w.insp.dynS: `(d, f64 depth) → str`, util.format's %s of a value it
+   * inspects. */
+  inspectS: () => number;
 }
 
 export interface DynDeps {

@@ -17,7 +17,7 @@ import type { PartAccessors } from "../../../../partial-class/install-part.js";
 export const buildersDynPart = {
   get dyn(): DynBuilder {
     const bytesMethods = (): BytesMethodDeps | undefined => this.bytesDyn.live
-      ? { bytes: this.bytesB, toNumber: () => this.dynToNumberFn() }
+      ? { bytes: this.bytesB, toNumber: () => this.dynToNumberFn(), inspectS: () => this.insp.dynS() }
       : undefined;
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,

@@ -2,7 +2,7 @@
  * class the value itself carries (GH #901, codeb/bytes-marks.ts):
  *   - a Buffer is a BYTES payload with the Buffer flag set (S037), so
  *     `constructor`, util.inspect, String() and JSON.stringify answer
- *     Buffer's, and `new` through its constructor refuses by name (S043);
+ *     Buffer's, and its constructor makes Buffers (dyn-buffer-ctor.ts);
  *   - a DataView is a `dyn:bytesDataView` payload (dyn-typed-ctor.ts), so
  *     `new Float32Array(it)` is empty, `instanceof Uint8Array` is false
  *     and a failed typed-array check names it;
