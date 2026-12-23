@@ -51,7 +51,7 @@ const d = new T(); d.destroy(); later(() => { loop("a", d); }, 5);`),
   // is true here and false in Node, so these rows don't print it.)
   row(52, "push after the end, chunks are still read", `const s = new Readable({ autoDestroy: false, read() {} }); er("s", s); s.push("1"); s.push("2"); s.push(null); s.push("x"); plain("a", s);`),
   row(53, "a failing write, _destroy never calls back", `${OPEN("Duplex", "")} er("s", s); plain("a", s); later(() => { s.write("bad"); }, 3); later(() => { log("t"); }, 20);`),
-  row(54, "an error nobody heard, the loop starts after it", `${OPEN("Duplex", "")} s.push("1"); s.write("bad"); plain("a", s); later(() => { log("not reached"); }, 20);`, true),
+  row(54, "an error nobody heard, the loop starts after it", `const s = new Readable({ autoDestroy: false, read() {} }); s.push("1"); s.push(null); s.push("x"); plain("a", s); later(() => { log("not reached"); }, 20);`, true),
   row(55, "the loop that heard the error has ended before _destroy calls back", `${OPEN("Duplex", "later(() => { cb(e); }, 10);")} plain("a", s); later(() => { s.write("bad"); }, 3); later(() => { log("t"); }, 40);`),
   row(56, "a write after the end", `${OPEN("PassThrough", "")} er("s", s); s.write("1"); s.end(); s.write("late"); plain("a", s); later(() => { log("t"); }, 20);`),
   row(57, "_final fails at once: the loop started after it still handles the error", `${OPEN("Duplex", "")} s.push("1"); s.end(); plain("a", s); later(() => { log("t"); }, 20);`),
@@ -59,7 +59,7 @@ const d = new T(); d.destroy(); later(() => { loop("a", d); }, 5);`),
   row(65, "the loop throws the stream's error, not the one of _destroy", `${OPEN("Duplex", 'cb(new Error("hook"));')} plain("a", s); later(() => { s.write("bad"); }, 3); later(() => { log("t"); }, 20);`),
   row(66, "'error' comes when the stream fails, not after _destroy", `${OPEN("Duplex", "later(() => { cb(e); }, 10);")} er("s", s); s.write("bad"); plain("a", s); later(() => { log("t"); }, 5); later(() => { log("u"); }, 40);`),
   // 'end' is emitted also after destroy() if the last read had scheduled it.
-  row(59, "destroyed in the body after the last chunk, _destroy never calls back", `const s = new Readable({ read() {}, destroy(e, cb) { log("_destroy"); } }); s.push("1"); s.push(null); loopB("a", s, () => { s.destroy(); }); later(() => { log("t"); }, 20);`),
+  row(59, "destroyed in the body after the last chunk, _destroy never calls back", `const s = new Readable({ read() {}, destroy(e, cb) { log("_destroy"); } }); s.push("1"); s.push(null); async function m() { for await (const c of s) { log("m", c.toString()); s.destroy(); } log("over"); } m(); later(() => { log("t"); }, 20);`),
   // listenerCount with a computed name.
   row(60, "listenerCount of a computed 'error' in a loop", `const n = ["er", "ror"].join(""); const p = new PassThrough(); p.on("error", () => log("E")); p.write("1"); loopB("a", p, () => { p.removeAllListeners(n); log(p.listenerCount(n)); p.end(); });`),
   row(61, "listenerCount of a computed 'error' before a loop", `const n = ["er", "ror"].join(""); const p = new PassThrough(); p.on("error", () => log("E")); p.removeAllListeners(n); log(p.listenerCount(n)); p.end("1"); loop("a", p);`),
