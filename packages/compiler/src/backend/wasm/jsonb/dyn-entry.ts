@@ -25,19 +25,16 @@ export const jbDynEntryPart = {
    * lean on for the parser side). `jbToJsonKey` is the property name /
    * array index (as a string) / `""` at the root — SerializeJSONProperty's
    * own `key` argument to a found `toJSON`. `jbSkipToJson` is 1 where
-   * the value's toJSON step is over: a toJSON CALL's own RESULT, and an
-   * object member that `%w.json.toJson` has answered for (it sets the flag
-   * itself: a URL or Buffer member keeps 0, since putDyn writes its
-   * built-in toJSON's answer). The spec runs
+   * the value's toJSON has already run: a toJSON CALL's own RESULT, and
+   * an object member (to-json.ts emitToJsonMember). The spec runs
    * SerializeJSONProperty's toJSON step ONCE per property (oracle-measured: `{toJSON:()=>({toJSON:()=>99})}`
    * stringifies as `{}`, NOT `99` — the result's OWN "toJSON" member is
-   * just a dropped function property, never re-invoked, and a URL or Buffer
-   * a toJSON returned lists its own keys, GH #945); the root and
+   * just a dropped function property, never re-invoked); the root and
    * array elements set it 0, since putDyn runs their toJSON.
    * PUBLIC: the emitter's own hybrid-record overflow-map walker (a
    * STATIC-record JSON writer whose `dyn`-typed index-signature values
-   * fall through to `putDyn`) goes through emitToJsonMember, which sets
-   * both, the same way putDyn's own members do. */
+   * fall through to `putDyn`) sets the skip flag directly, the same way it
+   * already calls other json.ts globals/helpers by index. */
   jbToJsonKey(): number {
     this.jbToJsonKeyG ??= this.mb.addGlobal(this.deps.strRef(), true, (w) => {
       w.u8(0xd0);
