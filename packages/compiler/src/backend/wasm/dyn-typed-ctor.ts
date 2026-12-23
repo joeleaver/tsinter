@@ -29,14 +29,14 @@
  *     (`isInstance`, reached from om.instanceOf), since the box has no
  *     modeled `prototype` to walk to.
  *
- * Buffer's box (a Buffer's `constructor`) keeps its named refusals: Node's
- * `Buffer(n)` and `new Buffer(n)` are the deprecated factories, which this
- * tier does not model.
+ * Buffer's box (a Buffer's `constructor`) builds a Buffer, with `new` or
+ * without (dyn-buffer-ctor.ts).
  *
  * The box is marked by its signature code, TYPED_CTOR_SIG; dyn.ts and
  * om/construct.ts keep only the dispatch hooks. */
 import type { IrBytesElem } from "../../ir/nodes.js";
 import { Code } from "./code.js";
+import { bufferCtor, bufferCtorLive } from "./dyn-buffer-ctor.js";
 import type { DynBuilder } from "./dyn.js";
 import { TYPED_ELEMS } from "./dynb/names.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF, FN_NAME, FN_SIG } from "./dynb/layout.js";
@@ -89,6 +89,7 @@ export function dataViewPayloadT(b: DynBuilder): number {
     [
       { storage: kit.deps.bytesRefU8(), mutable: false },
       { storage: I32, mutable: false },
+      ...(b.bytesProvenLive() ? [{ storage: I32, mutable: false }] : []),
     ],
     b.bytesPayloadT(),
   );
@@ -99,6 +100,7 @@ export function boxDataView(b: DynBuilder, c: Code, pushBytes: (c: Code) => void
   b.boxBytes(c, (x) => {
     pushBytes(x);
     x.i32Const(0);
+    if (b.bytesProvenLive()) x.i32Const(0);
     x.structNew(dataViewPayloadT(b));
   });
 }
@@ -348,16 +350,20 @@ export class TypedCtor {
         c.return_();
         c.end();
         if (elem === "u8") {
-          b.boxBytes(c, (x) => b.pushNewBytesPayload(x, (y) => y.localGet(B), (y) => y.i32Const(0)));
+          b.deps.boxU8(c, (x) => x.localGet(B));
         } else {
           b.boxTyped(c, (x) => x.localGet(B), elem);
         }
         c.return_();
         c.end();
       }
-      this.k.deps.fence(c, (x) =>
-        this.lit(x, "constructing a Buffer through a constructor read from a dynamic value (Node's deprecated new Buffer(...)) is not supported yet"));
-      c.refNull(b.dynT());
+      // Buffer's: a module without its marks holds none in a dynamic value.
+      if (bufferCtorLive(b)) {
+        c.localGet(ARGS);
+        c.call(bufferCtor(b, () => this.newFromDyn("u8")));
+      } else {
+        c.unreachable();
+      }
       this.k.mb.setBody(idx, [b.dynRef(), this.k.deps.strRef(), this.bytesRef()], c.bytes());
     });
   }
@@ -449,9 +455,9 @@ export class TypedCtor {
 
   /** `%w.dyn.typedCtorThunk`: the thunk a constructor box carries (its
    * name rides the closure slot), reached by a call without `new`: Node's
-   * catchable "Constructor Float32Array requires 'new'" TypeError. Buffer's
-   * box stops by name (Node's `Buffer(n)` is the deprecated factory). Null
-   * with the error pending, the thunk contract. */
+   * catchable "Constructor Float32Array requires 'new'" TypeError, or a
+   * Buffer from Buffer's box. Null with the error pending, the thunk
+   * contract. */
   thunk(): number {
     const b = this.b;
     const kit = this.k;
@@ -462,11 +468,14 @@ export class TypedCtor {
       c.localGet(0);
       emitFlatCast(c, kit.deps.strType());
       c.localSet(NAME);
-      this.nameIs(c, NAME, "Buffer");
-      c.ifVoid();
-      kit.deps.fence(c, (x) =>
-        this.lit(x, "calling the Buffer constructor read from a dynamic value (Node's deprecated Buffer(...) factory) is not supported yet"));
-      c.end();
+      if (bufferCtorLive(b)) {
+        this.nameIs(c, NAME, "Buffer");
+        c.ifVoid();
+        c.localGet(1);
+        c.call(bufferCtor(b, () => this.newFromDyn("u8")));
+        c.return_();
+        c.end();
+      }
       kit.deps.throwTypeError(c, (x) => {
         this.lit(x, "Constructor ");
         x.localGet(NAME);

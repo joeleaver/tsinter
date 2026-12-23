@@ -440,6 +440,8 @@ export const sbConsumersPart = {
       c.i32Const(SC_KIND_BUFFER);
       c.i32Eq();
       c.ifVoid();
+      // One chunk of a `Readable.from` may be a plain Uint8Array.
+      this.deps.toBufferInPlace(c, ACC);
       c.localGet(P);
       c.i32Const(this.deps.excTag.ref);
       c.f64Const(0);

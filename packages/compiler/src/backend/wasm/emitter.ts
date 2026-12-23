@@ -262,7 +262,7 @@ import { buildersHostPart } from "./assembler/builders/host.js";
 import { buildersNetPart } from "./assembler/builders/net.js";
 import { exprDispatchPart } from "./assembler/expr/dispatch.js";
 import { AssemblerHelperState } from "./assembler/fields/helpers.js";
-import { initAssembler } from "./assembler/init.js";
+import { initAssembler, type EmissionGuess } from "./assembler/init.js";
 
 export { WasmUnsupportedError } from "./unsupported.js";
 
@@ -278,16 +278,20 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
     throw new WasmUnsupportedError(kind, loc);
   };
   fenceSourceTexts = sourceTexts ?? null;
-  // Whether a dynamic value can be a byte array is known only once the
-  // module is built (dynb/bytes-dyn.ts): where the first guess was wrong and
-  // mattered, it is built again. A `true` that came from a build stands: the
-  // code it adds takes no box maker away.
-  let bytesDyn: boolean | null = null;
+  // Whether a dynamic value can be a byte array, and whether byte arrays
+  // carry their class, is known only once the module is built
+  // (dynb/bytes-dyn.ts, codeb/bytes-marks.ts): where a first guess was wrong
+  // and mattered, it is built again. A `true` that came from a build stands:
+  // the code it adds takes no maker away.
+  const guess: EmissionGuess = { bytesDyn: null, marks: null };
   try {
     for (;;) {
-      const asm = assemble(mod, refuse, bytesDyn);
-      if (!asm.bytesDyn.misjudged || bytesDyn === true) return asm.finish();
-      bytesDyn = asm.bytesDyn.made;
+      const asm = assemble(mod, refuse, guess);
+      const { bytesDyn, bytesB: { marks } } = asm;
+      const again = { bytesDyn: bytesDyn.misjudged && guess.bytesDyn !== true, marks: marks.misjudged && guess.marks !== true };
+      if (!again.bytesDyn && !again.marks) return asm.finish();
+      if (again.bytesDyn) guess.bytesDyn = bytesDyn.made;
+      if (again.marks) guess.marks = marks.needed;
       resetEmission();
     }
   } finally {
@@ -296,8 +300,8 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   }
 }
 
-function assemble(mod: IrModule, refuse: Refuse, bytesDyn: boolean | null): Assembler {
-  const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(resolveGivenPromises(mod), refuse)), refuse, bytesDyn);
+function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
+  const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(resolveGivenPromises(mod), refuse)), refuse, guess);
   asm.run();
   return asm;
 }
@@ -322,7 +326,7 @@ export function surveyWasmModule(mod: IrModule): string[] {
     seen.add(kind);
   };
   try {
-    assemble(mod, refuse, null);
+    assemble(mod, refuse, { bytesDyn: null, marks: null });
   } finally {
     resetEmission();
   }
@@ -346,10 +350,10 @@ export class Assembler extends AssemblerHelperState {
   constructor(
     readonly mod: WModule,
     readonly refuse: Refuse,
-    bytesDyn: boolean | null,
+    guess: EmissionGuess,
   ) {
     super();
-    initAssembler(this, mod, bytesDyn);
+    initAssembler(this, mod, guess);
   }
 
   readonly i32Lookup = (id: string): Range | null => this.fn.i32Locals.get(id) ?? this.i32Plan.globals.get(id) ?? null;

@@ -16,8 +16,8 @@
  *   - `Float32Array.name`, `.length` and `.BYTES_PER_ELEMENT` fold, a
  *     non-u8 typed array's `constructor` is the box, and `v instanceof
  *     Float32Array` over a dynamic `v` asks the box;
- *   - a DataView (and a provable Buffer) carries its mark on the value
- *     (bytes-view-mark.ts), so a failed boundary check names it and a
+ *   - a DataView (and a Buffer) carries its class on the value
+ *     (backend/wasm/codeb/bytes-marks.ts), so a failed boundary check names it and a
  *     construction reads it as Node does, however it reaches dynamic
  *     code.
  *

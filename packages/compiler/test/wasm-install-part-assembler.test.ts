@@ -437,7 +437,7 @@ describe("an Assembler instance", () => {
     const refuse = (kind: string): never => {
       throw new Error(`unexpected refusal: ${kind}`);
     };
-    return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse);
+    return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(mod, refuse)), refuse, { bytesDyn: null, marks: null });
   };
 
   test("has no own property named like a method installPart put on Assembler.prototype", () => {

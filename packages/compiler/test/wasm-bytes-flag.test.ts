@@ -1,12 +1,7 @@
 /* The isBuffer=true flag path, forced directly at the builder level — NOT
- * through TS compilation. SEMANTICS.md S037: the frontend has no surface
- * that can ever set the BYTES payload's isBuffer flag to true today (the
- * generic `unknown`-crossing site pins it `false` unconditionally, because
- * Buffer and Uint8Array collapse to the identical IR type upstream of
- * `dynFrom`), so every Buffer-flavored consumer arm — `dyn.ts`'s kindName
- * and toStr, `jsonb/put-dyn.ts`'s putDyn, `inspb/dyn-walk.ts`'s dyn walker — is UNREACHABLE
- * from any compiled program. The A1 lesson applies exactly: an arm no test
- * can reach is where the next silent bug lives. This file builds a
+ * through TS compilation (wasm-gh901-buffer-mark.test.ts has the programs):
+ * each consumer arm on its own — `dyn.ts`'s kindName and toStr,
+ * `jsonb/put-dyn.ts`'s putDyn, `inspb/dyn-walk.ts`'s dyn walker. This file builds a
  * `$dynBytes` payload with isBuffer HARD-CODED true, bypassing the
  * frontend's gate entirely (the same "force-emitted directly against
  * ModuleBuilder" method wasm-bytes-validate.test.ts uses, combined with

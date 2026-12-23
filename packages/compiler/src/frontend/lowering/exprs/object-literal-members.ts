@@ -11,6 +11,7 @@ import {
 } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { stubModuleOf, stubTouch } from "../stub-builtins.js";
+import { captureValue } from "./assign-capture.js";
 import { propNameText } from "./object-literal-keys.js";
 import { funcTypeOfShapes } from "../calls/params.js";
 
@@ -172,6 +173,10 @@ export function literalUnionArmOf(
    * The property name's own symbol is the PROPERTY, so resolution goes
    * through getShorthandAssignmentValueSymbol. */
   export function lowerShorthandValue(L: Lowerer, prop: ts.ShorthandPropertyAssignment): IrExpr {
+    return captureValue(L, prop.name as ts.Identifier, () => shorthandValue(L, prop)) ?? shorthandValue(L, prop);
+  }
+
+  function shorthandValue(L: Lowerer, prop: ts.ShorthandPropertyAssignment): IrExpr {
     // 7 types the shorthand's name as PropertyName; it is always an
     // Identifier (the grammar allows nothing else in shorthand position).
     const propName = prop.name as ts.Identifier;

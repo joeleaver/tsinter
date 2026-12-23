@@ -116,8 +116,9 @@ export type IrWasmLibClass =
 
 export interface IrWasmLib {
   /** The exported TS functions: wasm export `name` wraps IR function
-   * `fnName` (an entry-module `export function`). */
-  exports: { name: string; fnName: string; params: IrWasmLibClass[]; result: IrWasmLibClass | null; constant?: number | string | boolean }[];
+   * `fnName` (an entry-module `export function`). `buffers`: the list<u8>
+   * parameters that are a Buffer in the program, by index; absent, none. */
+  exports: { name: string; fnName: string; params: IrWasmLibClass[]; buffers?: number[]; result: IrWasmLibClass | null; constant?: number | string | boolean }[];
   /** Every host import the program may call, in a stable order; the backend
    * imports exactly the ones reachable code calls. */
   imports: { module: string; name: string; params: IrWasmLibClass[]; result: IrWasmLibClass | null; role: "random" | null }[];

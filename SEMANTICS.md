@@ -3171,231 +3171,85 @@ literal-fold case end-to-end through the differential harness
 (pinned in `tests/harness/wasm-differential.test.ts`'s tier floor by
 `tests/harness/claims/1660-buffer-read-write-num.ts.claims`).
 
-## S037 — A `Buffer` crossing `unknown` through the generic path renders as `Uint8Array` on the far side, on every lane, including at construction *(wasm tier)*
+## S037 — A byte array knows its class when read as a dynamic value; typed code still answers by its static type *(wasm and wasm-native)*
 
-Node distinguishes `Buffer` from a plain `Uint8Array` by the constructor
-that built it — `Buffer.isBuffer`, `instanceof Buffer`,
-`.constructor.name`, `String(x)`/`x.toString()` (Buffer decodes UTF-8;
-Uint8Array joins elements with commas), `util.inspect` (`<Buffer 01 02>`
-vs `Uint8Array(2) [ 1, 2 ]`), and `JSON.stringify` (`{"type":"Buffer",
-"data":[...]}` vs `{"0":1,...}`) all differ, all measured directly
-against Node 24.18. This tier's dyn tree models the distinction as a
-single flag bit on the BYTES payload (`$dynBytes.isBuffer`, increment 18
-stage C) and all FOUR consumer arms that need it — `kindName` (the
-"Received an instance of X" error text), `toStr` (`String()`),
-`jsonb/put-dyn.ts`'s `putDyn` (`JSON.stringify`), and `inspb/dyn-walk.ts`'s `dyn` walker
-(`util.inspect`/`console.log`, via the dedicated `bufferForm` hex
-renderer) — branch on it correctly. The flag itself, however, cannot be
-RECOVERED at the one generic construction site.
+Node tells a `Buffer` from a plain `Uint8Array` by the constructor that
+made it: `constructor`, `String(x)` (a Buffer decodes UTF-8, a Uint8Array
+joins its elements with commas), `util.inspect` (`<Buffer 01 02>`,
+`Uint8Array(2) [ 1, 2 ]`), `JSON.stringify`, `slice` (a view, a copy),
+`indexOf`, `includes` and `fill` with a text, and the methods only a
+Buffer has all differ. The IR has one type for both, bytes<u8>, so
+neither a static type nor the crossing of a value into a dynamic one can
+say which a value is.
 
-**The root cause: `Buffer` and `Uint8Array` are ONE IR type before
-`dynFrom` ever runs, and the constructor is interned by that type, not by
-call site.** `bytes<u8>` is the IR's single runtime representation for
-both (`types.ts`'s `isStdlibInterface("Uint8Array")` and the
-`Buffer`-provenance check both resolve to `bytesOf("u8")`; nothing in the
-IR type carries which source interface produced it). The wasm emitter's
-`dynFrom` producer for a given IR type is a CACHED, type-keyed helper
-(`emitDynFromBody`'s `case "bytes":`, interned once per element kind) —
-every `bytes<u8>` value in the whole module, from every call site, shares
-the SAME one function. Even if the IR *did* somehow know at ONE call site
-that its source was a `Buffer`, the interning discipline would still
-average that fact away across every other `bytes<u8>` crossing in the
-program, because there is exactly one dynFrom-for-bytes-u8 function to
-share. The fix has to move the distinction into the type (or a sibling
-marker) the interning keys on — a call-site patch cannot survive it.
+**Since GH #901 the value says it.** The runtime marks a Buffer where it
+makes one: `Buffer.from`, `alloc`, `concat` and the other makers, a file's
+bytes, `randomBytes`, a socket's or a stream's chunk, a library host's
+result and an exported function's parameter declared `Buffer`. The mark is
+a subtype of `$bytes` over the same storage. `subarray`, `slice`, `map` and
+`filter` keep the receiver's class; `with`, `toReversed`, `toSorted`,
+`structuredClone`, `new Uint8Array(x)`, `Uint8Array.from` and `TextEncoder`
+make a plain Uint8Array; a Uint8Array written to a byte stream arrives as a
+new Buffer over the same memory, all as in Node. Every boxing of a byte
+array into a dynamic value reads the mark, whatever the value came through:
+a field, an element, a union, a typed parameter, an `await`. A Buffer
+method called on a Uint8Array throws Node's `TypeError: v.equals is not a
+function`. A module that makes no Buffer, or never puts a byte array in a
+dynamic value, carries no marks (`codeb/bytes-marks.ts`).
 
-**Construction is EQUALLY indistinguishable — this is not only a
-crossing-site gap.** `new Uint8Array(n)` and `Buffer.alloc(n)` both lower
-to the identical `bytesNew` IR node (`nodes.ts`) with `elem: "u8"`, and
-the wasm emitter's `case "bytesNew":` (emitter.ts) calls the SAME
-`bytesB.newLen("u8")` helper for both — no branch, no flag, nothing
-observes which source spelling the program used. This means the fix point
-for S037 is genuinely upstream of `dynFrom` — even a `dynFrom` node
-willing to carry a provenance argument has nothing to read it FROM, since
-construction itself already discarded the distinction. Recovering the
-flag needs a marker planted at `bytesNew` (or earlier, at the declaration
-site) and threaded through every place a `bytes<u8>` value can flow
-before it reaches a crossing — tracked as board item #25, filed with this
-root-cause trace attached.
+**What still differs from Node:**
 
-At the generic crossing site — a bare `const u: unknown = someBytes` with
-no hardcoded call-site knowledge of the source — the wasm emitter
-therefore pins the flag to `false` (plain `Uint8Array`) unconditionally,
-so a genuine `Buffer` that crosses through this path answers
-`Uint8Array`-flavored on every one of the four consumer surfaces once
-observed back through `unknown`: `String(buf)` joins elements with commas
-instead of UTF-8-decoding them; `util.inspect(buf)` prints the array-
-grid form (`Uint8Array(N) [ ... ]`, with the depth cutoff and grouping
-that implies) instead of the hex `<Buffer aa bb>` form (which is neither
-depth-limited nor grid-grouped); `JSON.stringify(buf)` answers the
-numeric-keyed object form instead of `{"type":"Buffer","data":[...]}`;
-and `kindName`'s error text says "Uint8Array" where Node would say
-"Buffer".
+- **(a) A dotted `v.toString()` on a dynamic Uint8Array decodes UTF-8**,
+  and `v.toString("hex")` encodes, where Node joins the elements and
+  ignores the argument. `String(v)`, a template literal and
+  `v["toString"]()` answer as Node.
+- **(b) Typed code answers by the static type.** A Uint8Array cast to
+  `Buffer` prints, slices, searches and fills as a Buffer. A Buffer held as
+  a `Uint8Array` is copied by `slice`, where Node's is a view;
+  `assert.deepStrictEqual` of it and a Uint8Array with the same bytes
+  passes, where Node's throws.
+- **(c) A Buffer's `structuredClone` prints as a Buffer in typed code.**
+  TypeScript types `structuredClone<T>(value: T): T`, so `console.log` of
+  the clone prints `<Buffer 68 69>` where Node prints `Uint8Array(2)
+  [ 104, 105 ]`. The value itself is a plain Uint8Array, and read as a
+  dynamic value it answers as Node's. Board #206.
+- **(d) A Uint8Array that `Readable.from` iterates arrives as a Buffer**
+  over the same memory, in object mode too; Node hands over the Uint8Array
+  itself.
+- **(e) A chunk's `constructor` can read as undefined.** In a program that
+  passes no byte array of its own into a dynamic value, `chunk.constructor`
+  on a stream's or a socket's chunk is `undefined`, where Node's is
+  `Buffer`. Issue #981.
+- **(f) `in` with a name only a Buffer has follows the source text, not the
+  value's class.** `"equals" in v` is true where the compiler proves the
+  Buffer (a call of `Buffer.from`, `alloc` or `concat`, a `slice` or
+  `subarray` of one) and for a stream's or a socket's chunk. For any other
+  Buffer, such as a file's bytes or `randomBytes`, it is false, where Node
+  says true; with a key known only at run time it stops by name, as it does
+  on a Uint8Array. The reason is (g): `"equals" in v ? v.equals : other`
+  would leave a fallback that works for a member that is missing. The names
+  include `parent` and `offset`. The runtime keeps this answer in a field of
+  its own beside the class (`BYTES_PAYLOAD_PROVEN`). Issues #893 and #985.
+- **(g) A method only a Buffer has, read as a value, is undefined.** `const f =
+  v.equals` gives undefined and `typeof v.equals` is `"undefined"` for every
+  Buffer held in a dynamic value; the call `v.equals(w)` works. Issues #893
+  and #985.
+- **(h) `JSON.stringify` does not call a `toJSON` that a replaced prototype
+  holds as a class instance's member, an Error subclass's or a URL's.** The
+  text is the one of a byte array with its own prototype: `{"type":"Buffer",
+  ...}` where the compiler proves a Buffer as in (f), the elements
+  otherwise. A `toJSON` on a plain object is called as in Node.
 
-**This was not a new divergence the wasm lane introduced.** The LLVM lane's
-own generic crossing site (deleted at N4) had the identical shape: `dyn.ts`'s `case
-"bytes":` (backend/llvm/dyn.ts) calls `scr_dyn_new_bytes_copy`
-unconditionally — never `scr_dyn_new_buffer_copy` — for every `bytes<u8>`
-value regardless of its source. Only hardcoded, special-purpose call sites
-that already know a value's flavor structurally (for example the stream-
-chunk delivery path, `scr_dyn_invoke.c`'s `recv->buffer ? ... :
-...`) get this right; the *generic* `unknown`-crossing surface has never
-been able to answer it, on any lane, because the information does not
-exist upstream of the crossing — construction itself already lost it,
-identically on every backend (the previous paragraph's `bytesNew`/
-`Buffer.alloc` finding is a frontend/IR fact, not a wasm-specific one).
-The wasm lane's flag-aware consumer arms are new (this increment); the
-upstream blindness they inherit is not.
-
-**Why pin `false` instead of refusing.** A loud refusal at every `bytes<
-u8>` → `unknown` crossing would take back all of R2's dyn-crossing work
-for the overwhelmingly common case (plain `Uint8Array`, and any `Buffer`
-crossing that a program never observes through a Buffer-specific surface
-on the far side) to guard a narrower case this tier cannot yet detect
-either way. Pinning `false` was the LLVM lane's own existing choice, not a
-new one invented for wasm — see above.
-
-**No corpus program can exercise Buffer-flavor through the generic
-crossing and pass, on ANY lane — this is structurally clean, not
-cherry-picked.** Because the blindness is shared by every lane (wasm, and
-LLVM and C until N4: the previous two sections), a corpus program that crossed a real
-`Buffer` through the generic `unknown` path and then observed a
-Buffer-flavored surface would print the WRONG, Uint8Array-flavored text
-on every lane identically — which means it would never have been added as
-a passing corpus program in the first place, on any backend, at any point
-in this project's history. The corpus's silence on this exact case is not
-an oversight this entry is patching after the fact; it is what a
-byte-exact-against-Node differential harness necessarily produces when
-every lane shares one blind spot. `916-unknown-bytes.ts` DOES cross a
-`Buffer` through this exact generic path (`const buf = Buffer.from("hi");
-const ub: unknown = buf;`) but only reads `.length`/`[i]` off the
-extracted value — never `String()`, `util.inspect`, `JSON.stringify`, or
-a constructor-name check on that specific value — which is exactly the
-shape "a corpus program that never looks" has to take. A future corpus
-program that DID observe a Buffer-flavored surface after a generic
-`unknown` crossing would fail the differential visibly (wrong text, not a
-crash) on every lane, which is how this gap would be caught if it ever
-became reachable.
-
-**916's own comment already claimed this entry existed — it didn't, until
-now.** The corpus file's header (lines 35-38) reads: "String() of an
-unknown holding a BUFFER joins the elements like a Uint8Array — Node
-decodes UTF-8 there; the checked-dynamic tree cannot tell the two apart.
-SEMANTICS.md documents it." That claim was FALSE when written — no such
-entry existed anywhere in this register, checked directly before this
-entry was added. This is the honest history: S037 is what retroactively
-makes that comment true, not a citation the comment was correctly
-anticipating. The comment now points at a real numbered entry (updated to
-say "S037" explicitly) instead of a promise nothing had kept yet.
-
-**The fix is frontend work, not backend.** Recovering the flag means
-carrying Buffer-vs-Uint8Array provenance from `bytesNew` (or the
-declaration site) through the IR to the `dynFrom` node that boxes it — a
-distinct IR-level marker, since `bytesOf("u8")` itself cannot carry one
-without widening every other `bytes<u8>` consumer's match arms. Tracked
-as board item #25. Until that lands, this entry is the registered
-explanation for the gap; the wasm emitter's per-arm flag handling is
-already correct GIVEN an accurate flag — the gap is entirely upstream of
-it, and once board #25 lands, wiring the recovered flag through at the
-one `dynFrom` construction site is the whole remaining change on this
-side of the boundary.
-
-**Tested by:** nothing pins the gap itself (a test asserting "a Buffer
-crossing `unknown` wrongly prints as Uint8Array" would be a test that the
-tier is broken, not that it works) — this entry is the registration.
-The flag-TRUE branches of all four consumer arms ARE tested, though —
-directly at the builder level (constructing a `$dynBytes` payload with
-`isBuffer=true` by hand, bypassing the frontend's unreachable-today path)
-against Node's measured Buffer-flavored forms, so the day board #25 wires
-a real provenance flag through, these arms are proven correct in advance
-rather than merely "written and hoped." `wasm-bytes-flag.test.ts` has the
-builder-level flag-true assertions (kindName, toStr, jsonb/dyn-entry.ts's
-stringifyDyn, and inspb/dyn-walk.ts's dyn walker, each checked both ways);
-`wasm-emitter.test.ts` has the flag-false-but-divergent assertion (for a
-real Buffer that DID cross generically) that pins THIS tier's answer with
-an explicit citation to this entry, never Node's.
-
-**Amendment (INC-27 U5): the reverse face — the clone of a Buffer-typed
-value renders as a Buffer.** In Node `structuredClone` of a `Buffer`
-answers a plain `Uint8Array` (a Buffer's clone keeps its bytes but not its
-Buffer-ness: `util.inspect` prints `Uint8Array(2) [ 104, 105 ]`). The
-front end types `structuredClone<T>(value: T): T`, so when TypeScript
-types the argument as `Buffer` the result is checked back to the argument's
-own `bytes<u8>` type, and every typed surface renders it by that static
-type — `util.inspect` and `console.log` print `<Buffer 68 69>` (measured
-on every lane), where Node's clone prints `Uint8Array(2) [ 104, 105 ]`;
-`String()`, a template literal, `JSON.stringify` and a string-typed
-argument reach existing named fences instead (SC2020 / SC1090, measured on
-every lane).
-Measured on every lane: wasm, C and LLVM printed `<Buffer 68 69>` alike
-(before N4).
-The dynamic-value clone is right: a Buffer held in `unknown` (a stream
-chunk passed through an untyped callback) clones to a value that prints
-`Uint8Array(2) [ 104, 105 ]`, as Node's does, because the clone drops the
-flag this entry describes. The root cause is this entry's own — the IR has
-one type for both, so the static type the front end gives the result
-cannot say "Uint8Array". Board #206 owns the fix;
-`wasm-dynsmalls-u5.test.ts` pins this tier's answer (row R42c) beside the
-Node-exact dynamic-value row (R42b). The entry count is unchanged.
-
-**Amendment (INC-29 U1): `slice()` through a dynamic value follows the flag exactly.** On the wasm lane a checked-dynamic `slice()` of bytes is `Buffer.prototype.slice`, a VIEW, when the payload carries the Buffer flag (a `'data'` chunk), and `TypedArray.prototype.slice`, a COPY, when it does not. Without the flag it copies only in a module that uses node:net; in any other module it stops by name, as does every other method call that a Uint8Array and a Buffer answer differently (GH #900), since the value may be either. The one exception is a dotted `v.toString()`, which does not stop: it decodes the bytes as UTF-8, a Buffer's answer, for a Uint8Array too (Node joins its elements); `v["toString"]()` stops. A method only a Buffer has (`equals`, `readUInt8`, `swap16`) does not stop either: without the flag the call throws a Uint8Array's `TypeError: v.equals is not a function`, for a real Buffer too (one from `fs.readFileSync`), where Node runs the method. In a node:net module a `Buffer` that crossed the generic path without the flag (this entry) slices as the Uint8Array it reads as everywhere else on the far side: a copy, where Node's Buffer slice is a view — a write through the slice is not seen in the source, nor the reverse. A provable Buffer carries the flag, passed directly (`pass(Buffer.from("abcd"))`, since GH #138, below) or nested (`pass({ b: Buffer.from("abcd") }).b.slice(1, 3)[0] = 65` writes the source's byte, 65, as in Node, since the item-10 amendment below), and slices as a view. Board #25 (the provenance marker) retires this with the rest of the entry. **Tested by:** N1-REG-03 (`tests/harness/wasm-differential.test.ts`), with Node's answer in a comment beside it, and the corpus program 2640 (a slice that is only read, the same on both).
-
-
-**Amendment (GH #138, wasm and wasm-native): a crossing whose expression
-proves a Buffer carries the flag.** Where a value enters a dynamic
-position directly and the crossing's own expression PROVES it is a Buffer
-— a call of the global `Buffer.from`, `alloc`, `allocUnsafe`,
-`allocUnsafeSlow`, `concat` or `copyBytesFrom`, a `subarray` / `slice` of
-such a value, or a `const` initialized with one (`const b: any =
-Buffer.from("a")`, `f(Buffer.alloc(2))` into an `any` or `unknown`
-parameter, `const s = Buffer.from("q"); let x: unknown = s`) — the crossing
-sets the BYTES payload's Buffer flag, so `b.constructor` (named `Buffer`,
-length 3, `===` across reads), `util.inspect`/`console.log` (`<Buffer
-61>`), `String()` and `JSON.stringify` answer as Node's. A static `Buffer`
-TYPE is not proof (a Uint8Array reaches a `b: Buffer` parameter through
-`any` or a cast, and stays a Uint8Array, as in Node). The rest of this
-entry still holds, now naming `constructor.name` among the surfaces: a
-real Buffer whose crossing expression proves nothing (a `Buffer`-typed
-parameter, a `let`, a function's result, a field read), and one NESTED in
-a composite that crosses (an array literal's element, an object literal's
-or record's field — `const o: any = { b }`, `[b]` into `any[]`), carries
-no flag and answers `Uint8Array` on every one of them — unless the value
-was MADE by a proving expression, which since the item-10 amendment below
-marks the value itself. A JavaScript source's array literal is the
-exception among composites: each element crosses through the same proof
-(`bytes-view-mark.ts`'s flagProvableBuffer, for the dynamic array and
-the island array alike), so `[b]` with a `const b = Buffer.from("x")`
-holds a flagged Buffer on every lane, the checked-dynamic `--dynamic`
-build of a JavaScript source included, which carries no marks (S089 (b)).
 A JavaScript source's static `b.constructor` refuses by name (SC2020 at run
 time), and `instanceof Buffer` / `Buffer.isBuffer` over `any` refuse at
-compile time, unchanged. **Tested by:** `packages/compiler/test/wasm-gh138-buffer-ctor.test.ts`
-(both lanes, against Node), and N1-REG-03
-(`tests/harness/wasm-differential.test.ts`: a provable Buffer slices as a
-view, passed directly or nested).
+compile time.
 
-**Amendment (census item 10, PR 2, wasm and wasm-native one-world
-lanes): the Buffer mark rides the value.** A flag decided at the
-crossing reaches only a direct crossing: inside a record, an Array or a
-union the crossing walker converts by IR type, and bytes<u8> is one type
-for a Buffer, a Uint8Array and a DataView. So the proving expressions of
-the GH #138 amendment (`Buffer.from`, `alloc`, `allocUnsafe`,
-`allocUnsafeSlow`, `concat`, `copyBytesFrom`, and a `subarray` / `slice`
-of a provable Buffer) now mark the value where they make it (a `$bytes`
-subtype over the same storage, carrying the kind), and every boxing of a
-bytes<u8> value into a dynamic value reads that mark. A provable Buffer
-therefore answers as a Buffer however it reaches dynamic code: nested in
-a record or Array, as a union arm, through a `Buffer`- or
-`Uint8Array`-typed parameter, through a `let` — its `constructor` (and
-`new` through it refuses by name, S043), `util.inspect`, `String()`,
-`JSON.stringify` and a dynamic `slice()` (a view) all as in Node. A
-Buffer no proving expression made (a `fs` read's result, for one) is
-still unmarked and keeps this entry's Uint8Array answer, and a Uint8Array
-cast to `Buffer` stays a Uint8Array, as in Node. **Tested by:** TC-18,
-TC-20 and TC-22 in `packages/compiler/test/wasm-typed-crossing.test.ts`
-(record, Array, union; both lanes); GH138-TS-04 and GH138-TS-07 in
-`wasm-gh138-buffer-ctor.test.ts`; N1-REG-03; the S037 row of
-`wasm-emitter.test.ts`; the BYTES row of `wasm-dyn-specifictype.test.ts`.
+**Tested by:** `packages/compiler/test/wasm-gh901-buffer-mark.test.ts` (every
+source, both lanes, against Node), `wasm-gh900-untyped-byte-methods.test.ts`,
+`wasm-gh900-untyped-buffer-methods.test.ts`, `wasm-gh138-buffer-ctor.test.ts`,
+`wasm-typed-crossing.test.ts` (TC-18, TC-20, TC-22), `wasm-bytes-flag.test.ts`
+(each reader, both ways) and `wasm-dynsmalls-u5.test.ts` (rows R42b, R42c).
+
 ## S038 — A `Buffer | string`-shaped union's `.toString()` treats the bytes arm as Buffer UNCONDITIONALLY, even when the runtime value is a plain `Uint8Array` *(wasm tier)*
 
 Node's `.toString()`/`String(x)` on a bytes value depends on the ACTUAL
@@ -4445,8 +4299,7 @@ canonical index reads (out of range `undefined`), `BYTES_PER_ELEMENT`,
 `"k" in u` (an index by range, a TypedArray.prototype or
 Object.prototype name true, any other name false, GH #904; a Uint8Array
 and a Buffer answer the same way, a Buffer's own method names true where
-it carries the Buffer mark, and under a run-time key an unmarked value
-stops by name on them, since it may be a Buffer, GH #901; where
+it is one, GH #901; where
 `Object.setPrototypeOf` replaced the prototype, every name that is no
 canonical numeric string is asked of the new one instead, S015, and so are
 member reads and calls, `constructor`, `__proto__` and `instanceof`, GH #914:
@@ -4457,9 +4310,7 @@ of a class, stops by name; `u.toString()` still answers the bytes, and
 and `BYTES_PER_ELEMENT`, equal to itself across reads; every other
 static member read off the box (`from`, `of`, `prototype`, `isBuffer`, …)
 refuses by name. A Uint8Array's or Buffer's `constructor` read off a
-dynamic value now answers the same way; a Buffer's reads as Uint8Array's
-(`name` "Uint8Array", the same box), S037's rendering of a Buffer that
-crossed into a dynamic value.
+dynamic value answers the same way, each its own (GH #901).
 Refused by name, catchable, where Node answers: JSON.stringify, method
 calls and TypedArray.prototype functions read as values, member writes,
 spread, Object.assign from one, key walks, iteration
@@ -4531,8 +4382,10 @@ answers: `new Kind(x)` over any other source (an ArrayBuffer, a Set or
 other iterable, an array-like object; "new Int32Array(x) over a dynamic
 value of kind 'object' … is not supported yet", where Node walks its
 iterator or reads its `length`), over an Array holding an object or a
-symbol (Node runs its `valueOf`, or throws), and calling or constructing
-through a Buffer's box (Node's deprecated `Buffer(n)` factories).
+symbol (Node runs its `valueOf`, or throws). A Buffer's box makes a Buffer
+as Node's deprecated `Buffer(x)` and `new Buffer(x)` do, from the same
+sources, a string or a size, with Node's errors (GH #901); the deprecation
+warning Node writes to stderr, DEP0005, is not written.
 A static member of a box (`Kind.from`, `Kind.of`, `Kind.prototype`)
 read or called stops by name too ("calling 'from' on a typed-array
 constructor read from a dynamic value is not supported yet"; `prototype`
@@ -4552,9 +4405,9 @@ the value by `new DataView(...)`, since it and a Uint8Array are one bytes
 kind (S014's item-10 PR 2 clause) — enters a dynamic value as one,
 however nested: `new Float32Array(dv)` is empty, as in Node,
 `dv instanceof Uint8Array` is false, and a failed typed-array check
-names it. A provable Buffer's mark rides the value the same way (S037's
-item-10 clause), so `new` through its constructor refuses by name even
-when it reached dynamic code inside a record, Array or union.
+names it. A Buffer's mark rides the value the same way (S037), so its constructor
+makes Buffers even when it reached dynamic code inside a record, Array or
+union.
 **Tested by:** corpus 3015 and 3016 (both one-world lanes, claimed);
 TC-08..TC-22 in `packages/compiler/test/wasm-typed-crossing.test.ts`.
 
@@ -8460,7 +8313,7 @@ On the wasm lane `net.Server` and `net.Socket` are built in the module, transcri
 - **(f) The checked-dynamic handle's unmodelled surface is a named Error.** A Socket or Server reached through a dynamic value supports the members this unit models (`on`, `once`, `addListener`, `write`, `end`, `setNoDelay`, `destroy`, `destroySoon`, `pause`, `resume`; `destroyed`, `writable`, `readable`, `bytesWritten`, `remoteAddress`; the server's `on`, `once` and `close`); any other property read, method or event name, `destroy(err)`, `in` and `Object.hasOwn` on one, `Object.assign` onto or from one, its keys, values and entries, inspecting one, `JSON.stringify` of one and `structuredClone` of one throw a catchable Error naming the construct ("… on a net handle is not supported yet"), where Node answers. The fence covers unmodelled ARGUMENTS to modelled members as well: `write` and `end` with an encoding Buffer knows other than `utf8` (or any non-string, non-primitive encoding) are the same named fence, which since GH #86 ends the program (S122). An encoding Node itself rejects — a string Buffer does not know, a truthy number or boolean — throws Node's own catchable `ERR_UNKNOWN_ENCODING` TypeError ("Unknown encoding: <name>"), and a falsy one (`""`, `0`, `false`) is the default utf8, as in Node (GH #86 review). Every other operation on one (`typeof`, `String()`, a template, truthiness, `===`, `includes` / `indexOf`, `instanceof Error`, `Array.isArray`, a sort or join) answers as Node does.
 - **(g) `close(cb)` on a checked-dynamic server that is not listening is a named Error,** where Node hands `cb` an `ERR_SERVER_NOT_RUNNING` error on the `'close'` tick. The statically typed `close(cb)` (whose callback takes no argument) is Node-exact.
 - **(h) A connect error or listen error the host cannot name is EIO.** An error the host's Node raises without a negative `errno` reaches the module as `EIO` (-5); Node would surface its own error unchanged. Not observed with real sockets on this host.
-- **(i) A checked-dynamic byte array's `slice` without a Buffer flag runs only in modules that use node:net.** There it copies (S037's INC-29 U1 amendment); the same call in a module without node:net stops by name, since the value may be a Buffer, whose `slice` is a view. With the flag `slice` is Node's in every module, and so is `at`, flag or not (GH #900).
+- **(i) Retired by GH #901.** A checked-dynamic byte array's `slice` is Node's in every module: a view of a Buffer, a copy of a Uint8Array (S037).
 - **(j) Only the shutdown completes in the pending pass; the claim is Linux's.** libuv completes three things through its pending queue that lib/net.js can reach: a shutdown with an empty write queue (modelled: 'finish' lands in the pending pass after the poll, as in Node), a connect the kernel refuses at once (uv__tcp_connect keeps the ECONNREFUSED as a delayed error and feeds the handle), and a write uv_write2 finishes synchronously after a partial try-write (uv__write_req_finish feeds the handle). The last two are not modelled: this tier delivers them as a poll-phase CONNECT or WRITE_DONE event, so on a host whose kernel refuses a loopback connect immediately, or after such a write, an immediate or a poll-phase event of the same iteration lands on the other side of the callback from where Node puts it. On Linux a non-blocking connect answers EINPROGRESS (measured on this host, loopback included), so the first path is never taken; the second needs a partial try-write followed by an immediate full write of the rest, a race the harness does not pin.
 
 **Scope:** the wasm lane, under a host built on Node's `net` (the differential harness).
@@ -8492,7 +8345,7 @@ On the wasm lane node:http is built in the module (`packages/compiler/src/backen
 On the wasm lane `URL`, `URLSearchParams`, `fileURLToPath`, `pathToFileURL` and the http client's URL argument are built in the module (`packages/compiler/src/backend/wasm/url-whatwg.ts`, `url-idna.ts`, `url-tables.ts`), transcribed from Node v24.18.1's vendored ada 3.4.4 (`deps/ada`: the parser, host parsing with IPv4 / IPv6 / opaque hosts, the percent-encode sets, path parsing, serialization, and its IDNA — UTS #46 mapping, NFC, punycode, the bidi and ContextJ checks — with ada's tables as data), `lib/internal/url.js` (the getters, URLSearchParams and its urlencoded parser and serializer, the live `searchParams` view, `fileURLToPath`), `src/node_url.cc` (`pathToFileURL`'s path encoding) and `lib/_http_client.js` (`urlToHttpOptions` and the protocol check). No host operation is added. Results, error classes, codes and messages are Node's, measured over the web-platform-tests URL and IDNA inputs. These differ:
 
 - **(a) An error carries name, message and code only.** `ERR_INVALID_URL` has no `input` (or `base`) property and `ERR_INVALID_FILE_URL_PATH` no `input`; inspecting one shows S021's encoding. The same shape as S087 (a) and S088 (a).
-- **(b) A byte view whose kind is not known is fenced by name when converted to a string.** Until GH #600 / #616, a checked-dynamic URL input, URL base and URLSearchParams name or value (and `fs.realpathSync`'s path, an Error message and a RegExp source on the dynamic arm) converted only a primitive or a plain object and stopped every other kind at the named fence "converting this dynamic value to a URLSearchParams string is not supported yet". They now convert with ECMA-262 ToString as Node does, through the one ToPrimitive every dynamic conversion shares (`backend/wasm/dynb/to-primitive.ts`, S015's GH #134 amendment): an array is its join, a function its source text, a symbol Node's `TypeError: Cannot convert a Symbol value to a string`. A Buffer and a Uint8Array are one IR type (bytes<u8>) whose ToStrings differ: a Buffer's is a UTF-8 decode, a Uint8Array's a comma join of its element values; a dynamic value tells them apart only by the Buffer flag (S037). So every front-end route that hands a statically typed value to a dynamic ToString asks one gate first (`frontend/lowering/u8-view-text.ts`). A view whose kind is known converts as in Node: one whose own expression provably makes a Buffer (`Buffer.from`/`alloc`/`concat`/..., a `subarray` or `slice` of one, a `const` holding one; GH #138's provablyBuffer), which crosses with the flag; one that provably makes a plain Uint8Array (`new Uint8Array(...)`, `Uint8Array.from`/`of`, a `const` holding one); and an array literal all of whose elements are known — `new URL([b])` with a `const b = Buffer.from(...)`, `p.append("a", [b, new Uint8Array([7])])`, `String([b])` in a JavaScript source. On the routes above, any other argument that is or holds a u8 view by its checker or IR type (a `Buffer` parameter or `let`, a dynamic value typed as a Buffer, an array, tuple or union holding one, a JSDoc-cast tuple literal) stops with SC2020 "<route> with a '<type>' argument that is not provably a Buffer" (`URLSearchParams.append`, `new URL input`, `URL.canParse input`, `new URL base`, ...; in a JavaScript file at run time when reached), where Node prints one text or the other. `String()`, a template literal, string `+` and a computed key always converted a dynamic value; there the gate checks only an expression that builds the dynamic value itself (an array literal, a conditional, a logical or comma operator — `String([letB])` stops as "String() with a 'Buffer<ArrayBufferLike>[]' argument ..."), and a plain read of a dynamic value converts as its payload says. A Buffer that crossed into the checked-dynamic tree unflagged before reaching the conversion (`const bs = [letB]; String(bs)`, a Buffer typed `any`) is a `Uint8Array` there and converts as one (S037).
+- **(b) A byte view whose kind is not known is fenced by name when converted to a string.** Until GH #600 / #616, a checked-dynamic URL input, URL base and URLSearchParams name or value (and `fs.realpathSync`'s path, an Error message and a RegExp source on the dynamic arm) converted only a primitive or a plain object and stopped every other kind at the named fence "converting this dynamic value to a URLSearchParams string is not supported yet". They now convert with ECMA-262 ToString as Node does, through the one ToPrimitive every dynamic conversion shares (`backend/wasm/dynb/to-primitive.ts`, S015's GH #134 amendment): an array is its join, a function its source text, a symbol Node's `TypeError: Cannot convert a Symbol value to a string`. A Buffer and a Uint8Array are one IR type (bytes<u8>) whose ToStrings differ: a Buffer's is a UTF-8 decode, a Uint8Array's a comma join of its element values; a dynamic value tells them apart by the value's own mark (S037). So every front-end route that hands a statically typed value to a dynamic ToString asks one gate first (`frontend/lowering/u8-view-text.ts`). A view whose kind is known converts as in Node: one whose own expression provably makes a Buffer (`Buffer.from`/`alloc`/`concat`/..., a `subarray` or `slice` of one, a `const` holding one; GH #138's provablyBuffer), which crosses with the flag; one that provably makes a plain Uint8Array (`new Uint8Array(...)`, `Uint8Array.from`/`of`, a `const` holding one); and an array literal all of whose elements are known — `new URL([b])` with a `const b = Buffer.from(...)`, `p.append("a", [b, new Uint8Array([7])])`, `String([b])` in a JavaScript source. On the routes above, any other argument that is or holds a u8 view by its checker or IR type (a `Buffer` parameter or `let`, a dynamic value typed as a Buffer, an array, tuple or union holding one, a JSDoc-cast tuple literal) stops with SC2020 "<route> with a '<type>' argument that is not provably a Buffer" (`URLSearchParams.append`, `new URL input`, `URL.canParse input`, `new URL base`, ...; in a JavaScript file at run time when reached), where Node prints one text or the other. `String()`, a template literal, string `+` and a computed key always converted a dynamic value; there the gate checks only an expression that builds the dynamic value itself (an array literal, a conditional, a logical or comma operator — `String([letB])` stops as "String() with a 'Buffer<ArrayBufferLike>[]' argument ..."), and a plain read of a dynamic value converts as its payload says. A Buffer or Uint8Array already in a dynamic value (a Buffer typed `any`, an untyped parameter) converts as its class does, since the value carries it (S037, GH #901); the gate above asks only about static expressions, and could be lifted.
 - **(c) A statically typed record argument converts through its `toString` member alone (every lane).** The front end boxes only the record's `toString` member for the conversion, so a record whose `toString` returns an object and whose `valueOf` returns a primitive throws `TypeError: Cannot convert object to primitive value` where Node uses `valueOf`. The llvm and c lanes do the same (the IR carries no `valueOf`). Board #217.
 - **(d) A checked-dynamic URL input that is not a string throws (every lane).** `new URL(input, base?)`, `URL.parse` and `URL.canParse` take the one-argument constructor's input route: a checked-dynamic input is checked as a string, so a number or an object throws the checked conversion's `TypeError` ("expected string, got number") where Node converts it with `${input}` — `URL.canParse(5)` throws here, Node answers `false`. A base is converted as Node converts it (a checked-dynamic base with (b)'s converter).
 
@@ -15420,6 +15273,47 @@ really differs from the literal and the tier cannot give Node's answer:
    through a const read the encoding off the record, never evaluating it
    again. Proven encodings (a const, a const of a const, a member of a
    fixed literal, a cast-free literal) compile to the literal's bytes.
+   A stream constructor's options (`stream/construct.ts`) are evaluated as
+   Node evaluates them: each once, in the order they are written (GH #833,
+   #840). Options followed through a `const` were evaluated by its literal,
+   once: an option whose expression the program text does not show to
+   answer the same later is kept there in a hidden slot beside the binding
+   (`stream/option-capture.ts`), which every construction reads: numbers,
+   switches and callback values. That is a call, a property, a variable the
+   program reassigns, any `var` (its own initializer writes it, perhaps
+   after the literal ran) and any variable a namespace exports (`N.x = v`
+   writes it under every name the namespace has, from any file), but for a
+   `const` of a literal, which is that constant: a write to one, behind a
+   suppressed type error, is not seen. The object itself is not read, and
+   is built as without the stream. Still evaluated again at each
+   construction, never stopped for it: an option whose value is typed `any`
+   or `unknown` (an assertion or a narrowing over one included), or has a
+   type parameter's type (`highWaterMark: f()` where `f` returns a
+   `T extends number`), or is a highWaterMark that may be something other
+   than a number, null or undefined; an option of an object other code may
+   hold (an alias, an argument, an export) where the program writes that
+   name on some object, or a name its text does not give; and a literal in
+   a loop's head, in a `switch` clause or, for a nested function's
+   construction, in a generator or later in the same loop of an async
+   function. A write through such an alias is not seen.
+   Not evaluated, where Node does: an option the construction has no use for
+   (a highWaterMark that another one overwrites, the other side's in a
+   Readable or a Writable, a Readable's `allowHalfOpen`), unless it stands
+   ahead of an `encoding` the text does not prove; and every option of a
+   construction that throws for an unknown encoding.
+   Two kinds of program that ran before stop by name because their options
+   now run as in Node, and the value one computes at that moment is not of
+   its type. By order: in `new Readable({ emitClose: (ready = true),
+   highWaterMark: pick() })`, `pick` sees `ready` set, and may then read a
+   string as its `number`; `pick` ran first before. By count: after `const o
+   = { highWaterMark: next() }; new Readable(o)`, a counter in `next` is 1,
+   as in Node, and code that runs only for 1 may do the same; it was 2
+   before.
+   A stream's encodings are not among these: one whose value differs from
+   its type is taken by its type, silently. That is the encoding of `push`,
+   `unshift`, `write`, `end`, `setDefaultEncoding` and `socket.write`, and
+   the option `defaultEncoding`, whose expression is not evaluated either.
+   Only the option `encoding` is checked, and stops by name.
    The rest are of the same kind too. "the algorithm of createHash" runs
    with the algorithm held when that is a name the tier hashes, in any
    case (`sha1`, `sha256`, `sha-256`, `sha2-256`, `rsa-sha256`; every
@@ -15490,6 +15384,11 @@ running and the eleventh stopping on `process`, a child process and a
 dgram socket, the same under a lowered and a raised default limit, a
 name or receiver the listener's evaluation reassigns (`held-…`), and
 proven names compiling to the literal's bytes),
+`packages/compiler/test/wasm-s162-stream-options.test.ts` (stream
+constructor options evaluated once in source order and kept where a
+`const`'s literal evaluated them, at every type and from functions, classes
+and closures, whatever changes one afterwards; the options not evaluated;
+the two kinds that stop; unreached code no lowering takes beside them),
 `packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
 other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for
 `"wx"` and `let`s holding their literal matching Node, each operand
@@ -15721,3 +15620,71 @@ a getter, but not an undefined `input` (GH #860).
 `wasm-env-surrogates.test.ts` for the names; the rows with `skips` in
 `wasm-operand-order-child.test.ts`, `wasm-child-input.test.ts` and
 `wasm-operand-order.test.ts` for what is not evaluated.
+
+## S169 — A getter runs wherever Node runs it, also where only its effects matter, so a getter that reaches unsupported code stops the program *(wasm and wasm-native)*
+
+Some calls need no more than the type of an argument: `Array.isArray(g.v)`
+over a `string` is `false` whatever `v` holds. tsinter once skipped such a
+read. Where `v` may be a getter it now runs, once and in Node's place, so
+what it prints, writes or throws is there (GH #778). A getter whose body
+reaches something this tier stops at then stops the program by name, where
+Node goes on:
+
+```ts
+const m = JSON.parse('{"x":null}') as { x: unknown };
+const g: { v: string } = { get v(): string { const s = m.x as string; void s; return "a"; } };
+console.log(Array.isArray(g.v)); // Node: false
+// tsinter: unsupported: expected string at $, got null [SC1100]
+```
+
+The stop is the one the getter's code has anywhere else; no `catch` sees
+it. The type must declare the member as a field, as `g`'s does here: without
+the annotation, `Array.isArray(g.v)` is refused at build. The kinds known to
+have worked before, all accepted (GH #987), with such a getter of the type
+each call needs:
+
+- **An option of a synchronous child_process call** whose value the type
+  already gives (`encoding`, `stdio`, `killSignal`, `shell`, `maxBuffer`,
+  `windowsHide`): `execSync("echo hi", { encoding: g.v })`.
+- **A call that needs only the argument's type:** `Array.isArray(g.v)`,
+  `Object.is(g.v, 1)`, `(1.5).toFixed(g.v)` and `[2, 1].sort(g.v)` with `v`
+  undefined, and `console.log("%j", g.v)` with `v` a symbol.
+- **`x ?? g.v`** where the default changes the result's type, only when
+  Node comes to the default. It builds only where the result is a string,
+  number, boolean, null or undefined and nothing in it is narrowed; the rest
+  is refused at build. So is a **`switch` over a union** with a case `g.v`.
+
+**Tested by:** GRF-04 to GRF-10 in `packages/compiler/test/getter-refusals.test.ts`.
+
+## S170 — A function that captures nothing is the same object each time it is evaluated: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+Node makes a new function each time a function expression, arrow or nested
+declaration is evaluated. tsinter makes one for each place in the source
+whose function captures no local variable, and hands out that one:
+
+```ts
+const mk = () => () => 4;
+console.log(mk() === mk()); // Node: false    tsinter: true
+```
+
+So `===` says equal, a `Set` holds one entry where Node holds two, two
+`Map` keys are one, and `indexOf` finds an earlier element, with no
+diagnostic. The same holds for a getter that returns such a function
+(`get v() { return () => 4; }`: `o.v === o.v`), for one that reads only
+module variables, and in `any`. This is a **known gap** (GH #224).
+
+- **As Node:** a function that captures a local variable, a parameter or a
+  method's `this`, and two functions written at two places.
+- **Also wrong in a `switch` over a union,** by its discriminant or by plain
+  fields: with such a getter, `const a = o.v; switch (o.v) { case a: … }`
+  takes the case where Node does not.
+- **Refused at build:** a `switch` over a union with a case `o.v` that a
+  getter may answer, and `x ?? o.v` where `o.v` is such a getter, the
+  default changes the result's type and the result may be an object or a
+  function.
+
+**To be safe,** do not compare functions made by one expression, or let
+each capture a variable of the function that makes it.
+
+**Tested by:** GRF-11, GRF-14 to GRF-17 and GRF-25 in
+`packages/compiler/test/getter-refusals.test.ts`.
