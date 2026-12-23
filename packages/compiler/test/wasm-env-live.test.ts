@@ -47,6 +47,12 @@ void main();`),
 e.TZ = "Asia/Tokyo"; console.log(local()); Object.assign(process.env, { TZ: "America/New_York" }); console.log(local(), e.TZ); e.TZ = "UTC"; console.log(local(), process.env.TZ);`),
 ];
 
+/** The start of a program in which no function value changes the
+ * environment: a callee that calls a callback may run any of them, so with
+ * `back` beside it the conversion is refused (P63). */
+const PLAIN = `type E = Record<string, string | undefined>;\nprocess.env.A = "1"; const e: E = process.env; process.env.A = "x";\n`;
+const KEYS = `Object.keys(r).filter((k) => k === "7" || k.startsWith("Z"))`;
+
 /** The parameter types a process.env record is converted for (it is only
  * read there), and the one it is passed to as it is. Where the callee
  * itself can change the environment, the conversion is refused (S125). */
@@ -55,16 +61,18 @@ const TYPES: [string, string][] = [
   ["{ A?: string; [k: string]: string | undefined }", "a name"], ["{ Z?: string; A?: string; [k: string]: string | undefined }", "two names"],
   ["Readonly<Record<string, string>>", "Readonly"], ["E", "itself"],
 ];
+const COPIED = /the slot would hold a COPY where JavaScript shares the object/;
 const PARAMS: Row[] = TYPES.flatMap(([t, name], i) => [
   changed(`P${i}1 a parameter (${name}): a later argument changes the environment`, `function f(r: ${t}, n: number): void { console.log(r.A, n); }
 f(e as ${t}, back()); process.env.A = "x"; f(process.env as ${t}, back()); f(e as ${t}, (delete process.env.A, 0)); f(e as ${t}, back());`),
-  changed(`P${i}2 a parameter (${name}): its keys, after writes and deletes`, `process.env.ZB = "b"; process.env.ZC = "c";
-function f(r: ${t}, n: number): void { console.log(Object.keys(r).filter((k) => k === "7" || k.startsWith("Z")).join(), r["ZB"], r["ZC"], n); }
+  at(`P${i}2 a parameter (${name}): its keys, after writes and deletes`, `${PLAIN}process.env.ZB = "b"; process.env.ZC = "c";
+function f(r: ${t}, n: number): void { console.log(${KEYS}.join(), r["ZB"], r["ZC"], n); }
 f(e as ${t}, (delete process.env.ZB, process.env["7"] = "s", process.env.ZB = "again", 0)); f(e as ${t}, (delete process.env["7"], 1));`),
 ]);
 PARAMS.push(
   changed("P61 a callee that changes the environment", `const f = (r: E, g: () => number): void => { g(); console.log(r.A); }; f(e, back); process.env.A = "x"; f(process.env, back);`),
-  { ...changed("P62 the same, for another type", `const f = (r: Record<string, string>, g: () => number): void => { g(); console.log(r.A); }; f(e as Record<string, string>, back);`), refused: /the slot would hold a COPY where JavaScript shares the object/ },
+  { ...changed("P62 the same, for another type", `const f = (r: Record<string, string>, g: () => number): void => { g(); console.log(r.A); }; f(e as Record<string, string>, back);`), refused: COPIED },
+  { ...changed("P63 a callee whose callback could be one that changes the environment", `function f(r: Record<string, string>, n: number): void { console.log(${KEYS}.join(), n); } f(e as Record<string, string>, back());`), refused: COPIED },
 );
 
 const EM = `import { EventEmitter } from "node:events";\n`;
