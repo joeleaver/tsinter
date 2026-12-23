@@ -10,6 +10,7 @@ import {
   DYN,
   F64,
   IrExpr,
+  type IrType,
   STRING,
   VOID,
   canDynCheckTo,
@@ -20,6 +21,7 @@ import { dynUndefinedExpr } from "../binding-types.js";
 import { requiresDynamicDiag } from "../../../diagnostics/registry/dynamic.js";
 import { boolCanon, boolToNumber, toNumberCanon, undefinedAsText } from "../exprs/undef-values.js";
 import { undefFnParamGuard } from "../exprs/undef-guards.js";
+import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { ensureStringCall } from "../exprs/to-string.js";
 import { dynArrayTarget, isStdlibArrayCallee, lowerDynArrayNew } from "../dyn-array-make.js";
@@ -115,11 +117,13 @@ export function lowerGlobalFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     if (expr.arguments.length > 2) {
       L.noLowering(`structuredClone with ${expr.arguments.length} arguments`, expr);
     }
-    const toDynArg = (a: ts.Expression | undefined): IrExpr => {
-      if (!a) return dynUndefinedExpr(loc);
+    const cloneable = (a: ts.Expression): IrExpr => {
       const v = L.lowerExpr(a);
       fenceNodeClassKeyWalk(L, v.type, a, "structuredClone");
       refuseAddedKeysCopy(L, v.type, a);
+      return v;
+    };
+    const toDyn = (v: IrExpr, a: ts.Expression): IrExpr => {
       const conv = L.coerceToExpected(v, DYN);
       if (conv.type.kind !== "dyn") {
         L.noLowering(
@@ -171,7 +175,8 @@ export function lowerGlobalFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
         }
       }
     }
-    const optsArg = toDynArg(expr.arguments[1]);
+    const optsNode = expr.arguments[1];
+    const optsArg = optsNode === undefined ? dynUndefinedExpr(loc) : toDyn(cloneable(optsNode), optsNode);
     // A DOMException value clones through its own runtime arm — the
     // typed result keeps the class (instanceof, .code, throwability).
     const valueT = L.mapTypeOf(L.typeOf(valueNode));
@@ -185,8 +190,10 @@ export function lowerGlobalFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
         loc,
       };
     }
-    const value = toDynArg(valueNode);
-    const cloned: IrExpr = { kind: "libCall", fn: "dyn.structuredClone", args: [value, optsArg], type: DYN, loc };
+    // The value is copied in the call: the options may still change it.
+    const copied = (t: IrType): boolean => t.kind === "record" || t.kind === "array" || t.kind === "union";
+    const args = evaluateArgsFirst(L, [cloneable(valueNode), optsArg], loc, false, copied);
+    const cloned = afterArgs(args.stmts, { kind: "libCall", fn: "dyn.structuredClone", args: [toDyn(args.values[0]!, valueNode), args.values[1]!], type: DYN, loc }, loc);
     // The declared result is the value's own type (the generic's T):
     // validate the dyn copy back into it when the type can be checked;
     // dyn-typed and unmappable results stay dyn values (JS files).

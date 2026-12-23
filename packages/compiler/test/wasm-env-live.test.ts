@@ -1,0 +1,124 @@
+/* process.env is one object (#30): a write through any name reaches the
+ * environment, a direct write shows in every name, and a record or payload
+ * the compiler converts for a parameter or a listener shows the same.
+ *
+ * Most rows change a variable and change it back: a
+ * record that stayed behind, or was read too early, answers "x" where Node
+ * answers "1". */
+import { defineRows, type Row } from "./u3u4-rows.js";
+
+const ENV = `type E = Record<string, string | undefined>;
+process.env.A = "1";
+const e: E = process.env;
+const back = (): number => { process.env.A = "1"; return 0; };
+const zs = (o: object): string => Object.keys(o).filter((k) => /^(Z.*|\\d+)$/.test(k)).join();
+const attempt = (f: () => void): void => { try { f(); console.log("done"); } catch (x) { console.log(String(x)); } };\n`;
+/** `e` was taken, then A changed: a program that changes it back reads "1". */
+const CHANGED = `${ENV}process.env.A = "x";\n`;
+const at = (id: string, src: string): Row => ({ id, entry: "main.ts", src: `${src}\nexport {};` });
+const env = (id: string, src: string): Row => at(id, ENV + src);
+const changed = (id: string, src: string, imports = ""): Row => at(id, imports + CHANGED + src);
+
+const ONE: Row[] = [
+  env("L01 a direct write shows in the variable", `process.env.A = "2"; process.env.N = "n"; console.log(e.A, e.N); delete process.env.A; console.log(e.A, "A" + Object.keys(e).includes("A"));`),
+  env("L02 a write through the variable reaches the environment", `e.A = "2"; e["N"] = "n"; console.log(process.env.A, process.env.N); delete e.A; console.log(process.env.A);`),
+  env("L03 changed, and changed back through the other name", `e.A = "x"; process.env.A = "1"; console.log(e.A, process.env.A); process.env.A = "x"; e.A = "1"; console.log(e.A, process.env.A);`),
+  env("L04 identity", `console.log(process.env === process.env, e === process.env, e !== process.env);
+const a: E[] = [process.env]; console.log(a.indexOf(process.env), a.includes(e));
+const s = new Set<E>([process.env]); s.add(process.env); console.log(s.size, s.has(e));
+const m = new Map<E, number>(); m.set(process.env, 1); m.set(e, 2); console.log(m.size, m.get(process.env));`),
+  env("L05 a copy is another object", `const c: E = { ...process.env }; c.A = "2"; console.log(c === process.env, process.env.A, c.A); process.env.A = "3"; console.log(c.A);`),
+  env("L06 values that become strings, and missing keys", `const u: string | undefined = undefined; e.A = u; console.log(process.env.A, typeof e.A); console.log(e.NONE, typeof e.NONE, process.env.NONE); e.Q ??= "q"; e.Q ??= "r"; console.log(process.env.Q);`),
+  env("L07 key order", `e.Z1 = "1"; process.env.Z2 = "2"; e.Z3 = "3"; delete e.Z1; process.env.Z1 = "1"; e.Z2 = "n"; console.log(zs(e), zs(process.env), zs({ ...e }));`),
+  env("L08 for-in while writing", `e.Z1 = "1"; e.Z2 = "2"; e.Z3 = "3"; let s = ""; for (const k in e) { if (k[0] !== "Z") continue; s += k; if (k === "Z1") { delete process.env.Z2; process.env.Z4 = "4"; } } console.log(s, zs(e));`),
+  env("L09 Object.assign onto it, and from it", `Object.assign(e, { A: "q" }, { N: "n" }); console.log(process.env.A, process.env.N); Object.assign(process.env, { A: "r" }); console.log(e.A); const t: E = {}; Object.assign(t, e); e.A = "s"; console.log(t.A);`),
+  env("L10 a write's operands and value", `let n = 0; const o = (): E => { n++; return e; }; o()[(n++, "A")] = String(n++); console.log(n, process.env.A); const r = (e.A = "9"); delete e.A; console.log(r, process.env.A);`),
+  env("L11 a class, a closure, a generator", `class C { constructor(readonly env: E = process.env) {} set(v: string): this { this.env.A = v; return this; } }
+const c = new C(); process.env.A = "2"; console.log(c.env.A); c.set("3"); console.log(process.env.A, new C({ A: "own" }).set("p").env.A, process.env.A);
+function* g(o: E): Generator<string | undefined> { yield o.A; o.A = "4"; yield process.env.A; } console.log([...g(e)].join());`),
+  env("L12 Promise.all and await", `const main = async (): Promise<void> => {
+  const [a, b] = await Promise.all([Promise.resolve(e), Promise.resolve(e)]); a!.A = "2"; console.log(b!.A, process.env.A, a === b);
+  const p = Promise.resolve(e); process.env.A = "3"; const q = await p; console.log(q.A); q.A = "4"; await null; console.log(process.env.A, e.A);
+};
+void main();`),
+  env("L13 any and unknown", `const a: any = e; a.A = "2"; console.log(process.env.A); process.env.A = "3"; console.log(a.A); const f = (u: unknown): string | undefined => (u as E).A; console.log(f(e)); delete a.A; console.log(process.env.A);`),
+  env("L14 another record of the same type stays apart", `const put = (o: E, v: string): void => { o.A = v; }; const own: E = { A: "own" }; put(own, "2"); console.log(own.A, process.env.A); put(process.env, "3"); console.log(own.A, e.A);`),
+];
+
+/** The parameter types a process.env record is converted for (it is only
+ * read there), and the one it is passed to as it is. Where the callee
+ * itself can change the environment, the conversion is refused (S125). */
+const TYPES: [string, string][] = [
+  ["Record<string, string>", "string"], ["{ [k: string]: string | number | undefined }", "wide"],
+  ["{ A?: string; [k: string]: string | undefined }", "a name"], ["{ Z?: string; A?: string; [k: string]: string | undefined }", "two names"],
+  ["Readonly<Record<string, string>>", "Readonly"], ["E", "itself"],
+];
+const PARAMS: Row[] = TYPES.flatMap(([t, name], i) => [
+  changed(`P${i}1 a parameter (${name}): a later argument changes the environment`, `function f(r: ${t}, n: number): void { console.log(r.A, n); }
+f(e as ${t}, back()); process.env.A = "x"; f(process.env as ${t}, back()); f(e as ${t}, (delete process.env.A, 0)); f(e as ${t}, back());`),
+  changed(`P${i}2 a parameter (${name}): its keys, after writes and deletes`, `process.env.ZB = "b"; process.env.ZC = "c";
+function f(r: ${t}, n: number): void { console.log(zs(r), r["ZB"], r["ZC"], n); }
+f(e as ${t}, (delete process.env.ZB, process.env["7"] = "s", process.env.ZB = "again", 0)); f(e as ${t}, (delete process.env["7"], 1));`),
+]);
+PARAMS.push(
+  changed("P61 a callee that changes the environment", `const f = (r: E, g: () => number): void => { g(); console.log(r.A); }; f(e, back); process.env.A = "x"; f(process.env, back);`),
+  { ...changed("P62 the same, for another type", `const f = (r: Record<string, string>, g: () => number): void => { g(); console.log(r.A); }; f(e as Record<string, string>, back);`), refused: /the slot would hold a COPY where JavaScript shares the object/ },
+);
+
+const EM = `import { EventEmitter } from "node:events";\n`;
+const emits = (id: string, src: string): Row => changed(id, `const em = new EventEmitter();\n${src}`, EM);
+const PAYLOADS: Row[] = [
+  emits("E01 a payload, with a later argument", `em.on("a", (o: E, n: number) => { console.log(o.A, n, o === e); }); em.emit("a", e, back()); process.env.A = "x"; em.emit("a", process.env, back());`),
+  emits("E02 a listener that writes, deletes and changes it back", `em.on("a", (o: E) => { back(); console.log(o.A); o.A = "9"; console.log(process.env.A, e.A); delete o.A; console.log(process.env.A, e.A); }); em.emit("a", e);`),
+  emits("E03 nested payloads", `em.on("a", (o: { env: E }) => { back(); console.log(o.env.A, o.env === e); o.env.A = "9"; console.log(process.env.A, e.A); }); em.emit("a", { env: e });
+em.on("b", (o: { x: { env: E }[] }) => { back(); console.log(o.x[0]!.env.A, o.x[0]!.env === e); }); em.emit("b", { x: [{ env: e }] });`),
+  emits("E04 a computed event name", `const n = ["a", "b"][0]!; em.on(n, (o: E) => { back(); console.log(o.A, o === e); o.A = "9"; console.log(process.env.A, e.A); }); em.emit(n, e);`),
+  emits("E05 a nested payload with a computed event name", `const n = ["a", "b"][0]!; em.on(n, (o: { env: E }) => { back(); console.log(o.env.A, o.env === e); o.env.A = "9"; console.log(process.env.A, e.A); }); em.emit(n, { env: e });`),
+  emits("E06 once", `em.once("a", (o: E) => { back(); console.log(o.A, o === e); }); em.emit("a", e); console.log(em.emit("a", e));`),
+  emits("E07 several listeners, one prepended", `em.on("a", (o: E) => { back(); o.W = "w"; }); em.prependListener("a", (o: E) => { console.log(o.A); }); em.once("a", (o: E) => { console.log(o.A, o.W, o === e); }); em.emit("a", e); em.emit("a", process.env);`),
+  emits("E08 a listener that emits it again, and one that keeps it", `const kept: E[] = []; em.on("a", (o: E) => { em.emit("b", o); }); em.on("b", (o: E) => { kept.push(o); }); em.emit("a", e); back(); console.log(kept[0]!.A, kept[0] === e); kept[0]!.Q = "q"; console.log(process.env.Q);`),
+];
+
+const LATE: Row[] = [
+  changed("T01 util.format and console.log", `for (const k of Object.keys(e)) if (k !== "A") delete e[k];
+console.log(e, back()); process.env.A = "x"; console.log(format("%j %s", e, back()));`, `import { format } from "node:util";\n`),
+  changed("T02 Object.assign", `const t: E = {}; Object.assign(t, e, (back(), { B: "b" })); console.log(t.A, t.B);`),
+  changed("T03 element reads and own keys", `console.log(e[(back(), "A")]); delete process.env.A; console.log(Object.hasOwn(e, (back(), "A"))); delete process.env.A; console.log(e.hasOwnProperty((back(), "A")));`),
+  changed("T04 literals", `const a = [e, (back(), e)]; console.log(a[0]!.A); process.env.A = "x"; const o = { e, n: back() }; console.log(o.e.A); `),
+  changed("T05 structuredClone", `const o = structuredClone(e, (back(), undefined)); console.log(o.A); o.A = "2"; console.log(process.env.A);
+process.env.A = "x"; const c = structuredClone({ e }, (back(), undefined)); console.log(c.e.A);`),
+];
+
+const AFTER = `e.A = "2"; e.NEW = "n"; process.env.NEW2 = "m";
+console.log(e.A, process.env.A, e.NEW, e.NEW2, Object.isFrozen(e), Object.isSealed(e), Object.isExtensible(e)); delete e.NEW; console.log(process.env.NEW);`;
+const FULL = `{ value: "v", writable: true, enumerable: true, configurable: true }`;
+const INTEGRITY: Row[] = [
+  ...["freeze", "seal", "preventExtensions"].map((m, i) => env(`I0${i + 1} Object.${m} throws and changes nothing`, `attempt(() => { Object.${m}(e); }); attempt(() => { Object.${m}(process.env); });\n${AFTER}
+const c: E = { ...e }; Object.${m}(c); console.log(Object.isExtensible(c), Object.isExtensible(e));`)),
+  env("I04 a program that swallows the error goes on", `try { Object.freeze(process.env); } catch {}\n${AFTER}`),
+  at("I05 a listener that freezes its payload", `${EM}${ENV}const em = new EventEmitter(); em.on("a", (o: E) => { attempt(() => { Object.freeze(o); }); o.A = "2"; console.log(o.A, process.env.A); }); em.emit("a", e);`),
+  env("I06 Object.defineProperty with every attribute", `Object.defineProperty(e, "A", ${FULL}); console.log(process.env.A, e.A); Object.defineProperty(process.env, "N", ${FULL}); console.log(e.N);\n${AFTER}`),
+  env("I07 Object.defineProperty without one of them", `attempt(() => { Object.defineProperty(e, "A", { value: "v" }); }); attempt(() => { Object.defineProperty(process.env, "A", { value: "v", writable: false, enumerable: true, configurable: true }); });\n${AFTER}`),
+  env("I08 Object.defineProperty on a copy", `const c: E = { ...e }; Object.defineProperty(c, "A", { value: "d", writable: false }); attempt(() => { c.A = "3"; }); console.log(c.A, e.A);`),
+];
+
+const CHILD = `import { execSync, spawn } from "node:child_process";\n`;
+const echo = (o: string): string => `console.log(execSync("echo $A", ${o}).toString().trim());`;
+const child = (id: string, src: string): Row => ({ ...at(id, CHILD + ENV + src), spawns: true });
+const spawned = (o: string): string => `spawn("sh", ["-c", "echo A=$A"], { ${o}, stdio: "inherit" });`;
+const CHILDREN: Row[] = [
+  child("H01 the variable, changed through both names", echo(`{ timeout: (e.A = "x", process.env.A = "1", 5000), env: e }`)),
+  child("H02 process.env, changed through both names", echo(`{ timeout: (process.env.A = "x", e.A = "1", 5000), env: process.env }`)),
+  child("H03 env first, then changed", `${echo(`{ env: e, timeout: (e.A = "x", process.env.A = "1", 5000) }`)}\n${echo(`{ env: process.env, timeout: (process.env.A = "x", e.A = "2", 5000) }`)}`),
+  child("H04 no env option", `e.A = "inherited"; ${echo("{}")}`),
+  child("H05 spawn reads env in the call", spawned(`env: e, cwd: (process.env.A = "x", e.A = "2", "/")`)),
+  child("H06 spawn with a copy", spawned(`env: { ...process.env }, cwd: (process.env.A = "x", "/")`)),
+  { ...at("H07 a payload given to a child", `${EM}${CHILD}${ENV}const em = new EventEmitter(); em.on("a", (o: E) => { o.A = "ch"; ${echo("{ env: o }")} }); em.emit("a", e);`), spawns: true },
+];
+
+defineRows("process.env is one object", ONE);
+defineRows("process.env for a parameter of another type", PARAMS);
+defineRows("process.env as an event's payload", PAYLOADS);
+defineRows("a later argument changes the environment", LATE);
+defineRows("what process.env refuses", INTEGRITY);
+defineRows("a child process and the one process.env", CHILDREN);

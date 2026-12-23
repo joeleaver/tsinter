@@ -210,30 +210,27 @@ class EnvLive {
   }
 
   /** `%env.sync(k)`: the records again hold what the environment holds
-   * under `k`. (Its own spelling of the key: a lone surrogate half is
-   * U+FFFD there. A name the environment does not take, "" or one with
-   * "=", is absent before and after.) */
+   * under `k`. (A name the environment does not take, "" or one with "=",
+   * is absent before and after.) */
   private defineSync(iv: IrType): void {
     const { L, loc, own } = this;
     if (iv.kind !== "union") throw new Error("env-live: an environment value is a union");
     const k = this.ref("k", STRING);
-    const key = this.ref("key", STRING);
     const v = this.ref("v", iv);
     const record = this.ref(own.record, own.type);
     const converted = [...this.live.values()].filter((l) => l !== own);
     this.define("%env.sync", [["k", STRING]], VOID, [
       ifThen(not(this.ref(own.made, BOOL), loc), [{ kind: "return", value: null, loc }], loc),
-      { kind: "varDecl", localId: "key", init: { kind: "strIntrinsic", method: "toWellFormed", receiver: k, args: [], type: STRING, loc }, loc },
-      { kind: "varDecl", localId: "v", init: { kind: "libCall", fn: "process.envGet", args: [key], type: iv, loc }, loc },
+      { kind: "varDecl", localId: "v", init: { kind: "libCall", fn: "process.envGet", args: [k], type: iv, loc }, loc },
       {
         kind: "if",
         cond: { kind: "unionIsTag", unionId: iv.unionId, tag: L.armTag(iv.unionId, UNDEFINED_T), negated: false, value: v, type: BOOL, loc },
-        then: [{ kind: "recordKeyDelete", obj: record, shapeId: own.type.shapeId, key, loc }],
-        else_: [{ kind: "recordKeySet", obj: record, shapeId: own.type.shapeId, key, value: v, loc }],
+        then: [{ kind: "recordKeyDelete", obj: record, shapeId: own.type.shapeId, key: k, loc }],
+        else_: [{ kind: "recordKeySet", obj: record, shapeId: own.type.shapeId, key: k, value: v, loc }],
         loc,
       },
       ...converted.map((l) => ifThen(this.ref(l.made, BOOL), [this.run1(this.call(this.refresher(l), [this.ref(l.record, l.type), this.converted(l)], VOID))], loc)),
-    ], [["key", STRING], ["v", iv]]);
+    ], [["v", iv]]);
   }
 
   /** Each helper that copies the live record into another record type

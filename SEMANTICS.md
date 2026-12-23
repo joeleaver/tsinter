@@ -15711,3 +15711,45 @@ The same `x!` was right for `number`, `string`, object, array and
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
 the kept `string` beside the `= undefined` form).
+
+## S168 — process.env is one live object; the text of one error, a NUL in a value and a lone surrogate in a name differ *(wasm and wasm-native)*
+
+As in Node, `process.env` is one object: a write or a delete through any
+name for it (a variable, a parameter, a field, an event's payload, `any`)
+changes the environment, a direct write shows in all of them,
+`process.env === process.env` holds, a child process given it reads the
+environment in the call, and `Object.freeze`, `Object.seal`,
+`Object.preventExtensions` and an `Object.defineProperty` that is not a
+plain assignment throw Node's TypeErrors and change nothing. A copy the
+program makes (`{ ...process.env }`) is another object. The compiler does
+this in programs that have both the object and something that writes,
+freezes or compares it; in others, one evaluation and the next cannot be
+told apart, and the code is what it was.
+
+These still differ:
+
+```ts
+const e = process.env;
+try { Object.defineProperty(e, "A", { value: "v" }); } catch (x) { console.log(String(x)); }
+// Node:     TypeError: 'process.env' only accepts a configurable, …
+// tsinter:  TypeError [ERR_INVALID_OBJECT_DEFINE_PROPERTY]: 'process.env' only accepts …
+e.B = "a\0b"; console.log(e.B!.length); // Node: 1    tsinter: 3
+```
+
+- **The define error as text** (`String(x)`, a template, the uncaught
+  report): Node's C++ throws it without the bracket; here an error whose
+  `code` the runtime set always has it. `name`, `message` and `code` are
+  Node's.
+- **A NUL in a value:** Node ends the value there, tsinter keeps the whole
+  string.
+- **A lone surrogate in a name** is kept, where Node lists U+FFFD in
+  `Object.keys(process.env)`. Lookups by the name as written agree.
+- **By name, not silently:** a value that is not a string or `undefined`,
+  written through `any`, and `Object.defineProperty` on it as `any`,
+  `unknown` or `object` stop the program at run time (SC1100, SC1090).
+- **On Windows** names are case-insensitive in Node; tsinter has no such
+  rule (it was not tried there).
+
+**Tested by:** `packages/compiler/test/wasm-env-live.test.ts` and
+`wasm-child-env-value.test.ts` (both lanes, each program against Node);
+`wasm-env-surrogates.test.ts` for the names.

@@ -1,9 +1,9 @@
 /* A child given process.env reads the environment in the call, however the
- * value got to its options: the record itself says what it stands for
- * (child-options/env-mark.ts). A copy the program made does not.
+ * value got to its options: process.env is one object (#30,
+ * builtins/env-live.ts). A copy the program made is another.
  *
- * The options change the environment after `env` is evaluated, so a record
- * that lost the mark gives the child an older value and fails its row. */
+ * The options change the environment after `env` is evaluated, so a value
+ * read too early, or a record that stayed behind, fails its row. */
 import { everywhere, row } from "./child-order-rows.js";
 import { defineRows, type Row } from "./u3u4-rows.js";
 
