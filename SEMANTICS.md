@@ -1304,17 +1304,18 @@ nothing it can see has changed. Out of reach are:
   does not settle (`const h = named; f(h)`); and a function of which this build
   does not know which one it is. In any other program the element is the value
   itself;
-- an `x`, or a list inside what a `join` converts, that is an object, a
-  function or a typed list, in a program that has such a copy anywhere: it may
-  be one, and lack a `length` or an element;
+- in a program that has such a copy anywhere: an `x` that is a function, a
+  typed list, or an object that is itself held in typed storage, and a typed
+  list inside what a `join` converts. It may be a copy, and lack a `length` or
+  an element. A plain object (`{ 0: "a", length: 1 }`) is none, and works;
 - any call once the program has given `Object.prototype` a member;
 - lists nested more than 1,000 deep in what is converted;
 - a `join` over more than 2^24 (16,777,216) elements, and a `slice` whose
   result would be longer than that (Node runs both, up to its own limits);
 - a `slice` that meets an element holding `undefined`, in a program that can
   make a hole in a typed array (`[1, , 3]`, a `map` over a typed list, or
-  `t[i] = v`, which may be past the end): it may be such a hole, and the list would stop at its first print
-  or `forEach` (S119 (b));
+  `t[i] = v`, which may be past the end): it may be such a hole, and the list
+  would stop at its first print or `forEach` (S119 (b));
 - a `slice` whose list would have a hole, in a program that may call `map` on
   the list with a callback whose result has a type (`(v) => "" + v`): that
   `map` answers a typed array, which has no holes (S119). Where the program
@@ -1340,12 +1341,49 @@ on the way (`let l = []`, `[].concat(l)`) take any value. The spelling
 list goes to those places, as before, and a value that does not fit stops the
 program.
 
+**Programs whose answer changes.** A program that catches the failure of such
+a call may show something else now that the call runs. Two kinds are known.
+
+*The arguments run first.* Before, a call on `[]` failed before its `this` and
+its arguments were evaluated. Now they are evaluated, and may reach a stop
+this build has always had there:
+```js
+const own = Object.defineProperty({ a: 1 }, "b", { value: 2, enumerable: true });
+function g() { return ["a", own]; }
+let r; try { r = [].join.call(g()); } catch { r = "a,[object Object]"; }
+console.log(r);
+```
+Node prints `a,[object Object]`. Here `g()` stops the program by name, as it
+does wherever it is called: `own` has a member the type of `g`'s list does not
+name (S128). `[].slice.call(g())` does the same.
+
+*A copy had already lost a member (GH #744).* The call is given a value that is
+wrong before it is made. The failure used to hide that behind the program's
+fallback; now the call runs, and answers what the wrong value gives:
+```js
+const j = JSON.parse('{"length":2,"0":"a","1":"b"}');
+/** @param {{ length: number }} q */
+function id(q) { return q; }
+const v = id(j);                                   // the copy has a length and no elements
+let r; try { r = [].join.call({ ...v }); } catch { r = "a,b"; }
+let s; try { s = [].join.call([v[0], v[1]]); } catch { s = "a,b"; }
+console.log(r, s);
+```
+Node prints `a,b a,b`, this prints `, ,`. A loop over `{ ...v }` or
+`[v[0], v[1]]` in place of the call prints the same `,`. The first shape is a
+plain object the program makes from the copy (a spread, `Object.assign`,
+`JSON.parse(JSON.stringify(v))`, a loop over its keys, `Object.setPrototypeOf({},
+v)`, a literal that reads its members). The second is a primitive value read
+from the copy (an element, `0 in v`, the number of its keys, its text) and put
+in a list or a string. A copy given to the call as it is still fails as before.
+
 The operators `< > <= >= + - * / % **`, the bitwise ones and unary `-` and
 `~` over a borrowed slice's values convert as Node's do. In the list, a hole
 of `x` is a hole.
 
 **Tested by:** `packages/compiler/test/wasm-gh961-borrowed-methods.test.ts`
-(the K and N rows the kept TypeError, P01 the stop, B18 the limit),
+(the K and N rows the kept TypeError, the P rows the stop, B18 the limit, the G
+rows the copies of GH #744),
 `packages/compiler/test/borrowed-setup.test.ts` (which calls) and corpus 3278.
 
 ## S016 — Keyed writes on `unknown`: what the dyn tree cannot store *(inherited)*

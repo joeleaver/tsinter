@@ -10,7 +10,7 @@
  * alone; one of `Array.prototype` anything the program can have no copy of.
  * TYPED rows are the slices whose values go where the program expects
  * something narrower: they keep it too. SAME rows are spellings this leaves
- * alone. */
+ * alone. LOST_BEFORE rows are wrong for a reason of their own (GH #744). */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -208,6 +208,18 @@ const p = { q: 1 }, l = all(p, () => 2, [3], named, new Uint8Array([4]), "x");
 l[0].q = 5;
 console.log(l[0] === p, p.q, l[1](), l[2], l[3].name, l[4], [].join.call(l.slice(5)));`],
 
+  ["B44 a plain object as this, in a program that makes a typed copy", `/** @param {{ n: number }} o */
+function typed(o) { return o.n; }
+const s = { length: 0 };
+function push(l, v) { l[l.length] = v; l.length += 1; return l; }
+push(push(s, 1), "two");
+console.log(typed(JSON.parse('{"n":3}')), [].join.call(s, "-"), [].slice.call(s), [].slice.call({ 0: "a", 2: "c", length: 3 }), Array.prototype.join.call({ 0: "a", length: 1 }), Array.prototype.slice.call({ 0: 1, 1: 2, length: 2 }, 1));`],
+
+  ["B45 a byte array out of a field as this, in a program that makes a typed copy", `/** @param {{ n: number }} o */
+function typed(o) { return o.n; }
+const o = { toString() { return [].join.call(this.b, ":"); }, b: new Uint8Array([1, 2]) };
+console.log(typed(JSON.parse('{"n":3}')), "" + o, String(o));`],
+
   ["B22 a helper's parameter spelled like the function that joins", `function run(f) { return f(); }
 console.log(run(() => 1));
 var join = [].join;
@@ -232,6 +244,10 @@ const TEXT = `${RAN}class S { toString() { ran(); return "-"; } }\n`;
 const VALUE = `${RAN}class V { valueOf() { ran(); return 1; } }\n`;
 const PUT = `${RAN}const put = (o, v) => { o.toString = v; return o; };\n`;
 const DEFINED = `${RAN}const text = () => { ran(); return "x"; };\nconst o = Object.defineProperty({ a: 1 }, "toString", { value: text });\n`;
+
+/** `v` is `j` copied into a type that names its length alone: it has lost its
+ * elements. */
+const COPIED = `const j = JSON.parse('{"length":2,"0":"a","1":"b"}');\n/** @param {{ length: number }} q */\nfunction id(q) { return q; }\nconst v = id(j);\n`;
 
 /** [name, the call, what it needs declared] */
 const KEPT: readonly (readonly [string, string, string?])[] = [
@@ -266,7 +282,9 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K37 an object as length", `[].slice.call({ 0: 1, length: { a: 1 } })`],
   ["K38 a slice of a list that lost a toString", `[].slice.call(l)`, DEFINED + `const l = ["a", o];\n`],
   ["K39 a slice of arguments, once a value lost a member", `(function () { return [].slice.call(arguments); })(o)`, DEFINED + `const l = ["a", o];\n`],
-  ["K40 an object as this, where an object could have lost a member", `[].join.call({ 0: "a", length: 1 })`, DEFINED + `const l = ["a", o];\n`],
+  ["K40 a typed copy of an object as this", `[].join.call(v)`, COPIED],
+  ["K49 a typed list as this, once a value lost a member", `[].join.call(n)`, DEFINED + `const l = ["a", o], n = [1, 2];\n`],
+  ["K50 a function as this, once a value lost a member", `[].join.call(g)`, DEFINED + `const l = ["a", o];\nfunction g(a) {}\n`],
   ["K42 a list in a list, once a value lost a member", `[].join.call(["a", n])`, DEFINED + `const l = ["a", o], n = [1];\n`],
   ["K25 a getter as length", `[].slice.call(o)`, RAN + "const o = Object.defineProperty({ 0: 1 }, 'length', { get() { ran(); return 1; } });\n"],
   ["K26 a getter as an element, and one inherited", `[].join.call(o)`, RAN + "const o = Object.create(Object.defineProperty({}, '1', { get() { ran(); return 1; } }));\no[0] = 'a'; o.length = 2;\n"],
@@ -310,6 +328,16 @@ const SAME: readonly (readonly [string, string, string])[] = [
   ["S03 a program that asks for the method first", `function list(x) { const slice = [].slice; if (slice) return slice.call(x); const r = []; for (let i = 0; i < x.length; i++) r.push(x[i]); return r; }\nconsole.log(list("ab"));`, "[ 'a', 'b' ]\n"],
   ["S02 other spellings", `${SAY}say(() => []["slice"].call([1, 2]));`,
     "caught TypeError Cannot read properties of undefined (reading 'call')\n"],
+];
+
+/** The elements `COPIED` lost are gone from what the program makes of `v`
+ * too, and the call then runs on that. Node answers "a,b" in both. The line
+ * without the call shows the same without it: GH #744, not the call. When
+ * that is fixed, these become ROWS. */
+const LOOP = `${COPIED}function loop(x) { let t = ""; for (let i = 0; i < x.length; i++) t += (i > 0 ? "," : "") + (x[i] === undefined ? "" : x[i]); return t; }\n`;
+const LOST_BEFORE: readonly (readonly [string, string, string])[] = [
+  ["G01 a plain object made from a typed copy as this (GH #744)", `${LOOP}console.log([].join.call({ ...v }));\nconsole.log("without", loop({ ...v }));`, ",\nwithout ,\n"],
+  ["G02 values read out of a typed copy (GH #744)", `${LOOP}console.log([].join.call([v[0], v[1]]));\nconsole.log("without", loop([v[0], v[1]]));`, ",\nwithout ,\n"],
 ];
 
 interface Out {
@@ -384,7 +412,14 @@ describe.for(["wasm", "wasm-native"] as const)("GH #961: a borrowed join or slic
     expect(out.stderr).toContain("calling Array.prototype.slice on a value it cannot read or convert here");
   }, 600_000);
 
-  test.for([...TYPED, ...SAME])("%s", async ([name, src, stdout]) => {
+  test("P06 a function out of a typed list, whose name is not known, stops by name", async () => {
+    const src = `const fs = [(n) => n + 1, (n) => n * 2];\nconsole.log("before");\ntry { console.log(Array.prototype.slice.call(fs).length); } catch { console.log("caught"); }`;
+    const { out } = await run("P06", src, backend, true);
+    expect(out.stdout).toBe("before\n");
+    expect(out.stderr).toContain("calling Array.prototype.slice on a value it cannot read or convert here");
+  }, 600_000);
+
+  test.for([...TYPED, ...SAME, ...LOST_BEFORE])("%s", async ([name, src, stdout]) => {
     const { out } = await run(name, src, backend);
     expect(out).toEqual({ stdout, stderr: "", exitCode: 0 });
   }, 600_000);

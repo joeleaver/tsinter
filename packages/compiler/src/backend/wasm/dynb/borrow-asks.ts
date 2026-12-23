@@ -158,10 +158,11 @@ export const isPrimitive = (b: DynBuilder, a: A, d: number): X =>
 
 /** May `d` be what is left of a value that lost something in a typed copy?
  * `loses` is the constant that says the module can make one
- * (assembler/dyn/module-facts.ts). A list that is no view was in no typed
- * storage: it holds what was put in it. */
+ * (assembler/dyn/module-facts.ts). An object or list that is no view was in
+ * no typed storage: it holds what was put in it, also where that was read out
+ * of such a copy (`{ ...v }`: S015, GH #744). */
 export const mayHaveLost = (b: DynBuilder, a: A, d: number, loses: number): X =>
-  a.andThen(a.g(loses), a.either(a.either(isKind(b, a, d, DK.OBJ), isKind(b, a, d, DK.FUNC)), isViewOf(b, a, d, DK.ARR)));
+  a.andThen(a.g(loses), a.either(isKind(b, a, d, DK.FUNC), a.either(isViewOf(b, a, d, DK.OBJ), isViewOf(b, a, d, DK.ARR))));
 
 /** `%w.dyn.borrowUnconverted(d, depth) → i32`: is `d`'s conversion to a
  * string or a number out of reach? Only primitive values and lists of them
