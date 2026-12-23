@@ -6,9 +6,11 @@
  * ROWS equal Node (spawned at test time) on the wasm and wasm-native lanes.
  * KEPT rows are the calls that still throw that TypeError (SEMANTICS.md
  * S015), each beside the fallback a program may have for it: a stop there
- * would end the program instead. TYPED rows are the slices whose values go
- * where the program expects something narrower: they keep it too. SAME rows
- * are spellings this leaves alone. */
+ * would end the program instead. A slice of `[]` hands out primitive values
+ * alone; one of `Array.prototype` anything the program can have no copy of.
+ * TYPED rows are the slices whose values go where the program expects
+ * something narrower: they keep it too. SAME rows are spellings this leaves
+ * alone. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,11 +47,16 @@ function show(a) {
   console.log(a, a.map(() => 7), a.filter(() => true), a.reduce((p, v) => p + v, ""), a.every((v) => v), a.some((v) => v === undefined), 1 in a, Object.keys(a));
   for (const k in a) console.log(k);
 }
-show(f([1, , 3])); show(f({ 0: 1, 2: 3, length: 3 })); show([].slice.call([1, , 3])); show(f([1, undefined, 3]));
+show(f([1, , 3])); show(f({ 0: 1, 2: 3, length: 3 })); show([].slice.call([1, , 3]));
 [].slice.call([1, , 3]).forEach((v, i) => { console.log(i, v); });
 const l = [].slice.call([1, , 3]);
 l.push("q"); l.unshift(0); l.splice(0, 1, "n");
 console.log(l, l.slice(1), l.concat([1]), l.reverse());`],
+
+  ["B42 undefined is no gap, in a program that makes none in a typed array", `function f(x) { return [].slice.call(x); }
+const l = f([1, undefined, 3]);
+l.forEach((v, i) => { console.log(i, v); });
+console.log(l, 1 in l, Object.keys(l), l.indexOf(undefined), l.map(() => 7));`],
 
   ["B38 join over a typed list with a gap", `const t = [1, , 3];
 console.log([].join.call(t, "-"), [].join.call([1, , 3]));`],
@@ -134,7 +141,7 @@ function caught(x) { try { return [].slice.call(x); } catch (e) { return []; } }
 function looped(x) { try { return [].slice.call(x); } catch (e) { var r = []; for (var i = 0; i < x.length; i++) r.push(x[i]); return r; } }
 function chosen(x) { return x ? [].slice.call(x) : []; }
 function shared(x) { return x ? Array.prototype.slice.call(x) : none; }
-for (const x of ["ab", ["x", 1], { length: 2, 0: "p", 1: { q: 1 } }]) for (const f of [direct, twice, caught, looped, chosen, shared]) say(() => f(x));
+for (const x of ["ab", ["x", 1], { length: 2, 0: "p", 1: null }]) for (const f of [direct, twice, caught, looped, chosen, shared]) say(() => f(x));
 console.log(chosen(null), shared(null));`],
 
   ["B20 what is computed from the result", `const a = [].slice.call("bca");
@@ -143,7 +150,7 @@ console.log(b, b + "x", typeof b, a.length + 1, a.indexOf("c"), [].slice.call("a
 a.forEach(function (v, i) { console.log(i, v, typeof v); });
 console.log(a.map((v) => v + "!"), a.map((v) => ({ v })), a.map((v) => [v, 1]), a.filter((v) => v !== "a"), a.reduce((t, v) => t + v, ""));
 for (const c of [].slice.call("xy")) console.log(c);
-const [p, ...q] = [].slice.call(["m", 2, { n: 1 }]);
+const [p, ...q] = [].slice.call(["m", 2, true]);
 console.log(p, q, [0, ...[].slice.call("z")], a.concat([1]), a.reverse());`],
 
   ["B21 a binding that held an empty list, or nothing", `let a = [], b = null;
@@ -154,7 +161,7 @@ console.log(f(["q", , 1]), b.length, [].concat(a), a.reduce((l, v) => { l.push(v
 
   ["B23 the element of a function's list", `const f = (x) => [].slice.call(x)[1];
 const g = (x) => { const [, v] = [].slice.call(x); return v; };
-console.log(f("ab"), typeof f("ab"), f([1, { a: 1 }]), g("xy"), f("a"));`],
+console.log(f("ab"), typeof f("ab"), f([1, null]), g("xy"), f("a"));`],
 
   ["B24 the operators convert", `const a = [].slice.call(["3", 4, true, "b", undefined]);
 console.log(a[0] * a[1], a[0] - 1, a[1] / 2, a[0] % 2, a[1] ** 2, a[0] + a[1], a[1] + a[2], -a[0], -a[3], +a[0], ~a[0], a[0] | 0, a[1] << 1, a[0] & 1, a[0] >>> 0, a[1] ^ "1");
@@ -163,7 +170,7 @@ console.log([].slice.call("bca").sort((p, q) => (p < q ? -1 : p > q ? 1 : 0)), [
 
   ["B27 one of several lists", `function f(x) { return x ? [].slice.call(x) : [7]; }
 function g(x) { if (!x) return [7]; return [].slice.call(x); }
-for (const x of ["ab", null, [1, { a: 1 }]]) console.log(f(x), g(x), f(x)[0]);`],
+for (const x of ["ab", null, [1, true]]) console.log(f(x), g(x), f(x)[0]);`],
 
   ["B25 through callbacks, promises and classes", `function each(l, f) { for (let i = 0; i < l.length; i++) f(l[i], i); }
 each([].slice.call("ba"), function (v, i) { console.log(v > "a", i + 1, v + i); });
@@ -176,7 +183,7 @@ console.log([].slice.call("abc").map((k) => t[k]));
 for (const v of [].slice.call(["7", 8.5])) console.log(parseInt(v, 10));
 (async (x) => [].slice.call(x))("pq").then((l) => { console.log(l, l[0] < l[1]); });`],
 
-  ["B26 minified", `function f(){return[].slice.call(arguments,1)}function g(n){return n?[].slice.call(n)[0]:void 0}var s=[].slice,h=function(){return s.call(arguments)};console.log(f(1,"a",{b:2}),g("ab"),g(),h(1,"x"),[].slice.call("ab").reverse())`],
+  ["B26 minified", `function f(){return[].slice.call(arguments,1)}function g(n){return n?[].slice.call(n)[0]:void 0}var s=[].slice,h=function(){return s.call(arguments)};console.log(f(1,"a",null),g("ab"),g(),h(1,"x"),[].slice.call("ab").reverse())`],
 
   ["B39 a hole the program makes before a typed map: the program's own loop answers", `const say = (f) => { console.log(f()); };
 function list(x) { try { return [].slice.call(x); } catch (e) { var r = []; for (var i = 0; i < x.length; i++) r.push(x[i]); return r; } }
@@ -191,9 +198,11 @@ try { r = [].slice.call(l); } catch { r = ["own"]; }
 console.log(r.length > 0);
 if (own.a === 2) console.log(r[1] === own);`],
 
-  ["B41 arguments and callbacks, while nothing was lost", `function all() { return [].slice.call(arguments); }
-const p = { q: 1 }, l = all(p, () => 2, [3], "x");
-console.log(l[0] === p, l[1](), l[2], [].join.call(l.slice(3)));`],
+  ["B41 objects, functions and lists through Array.prototype, in a program that copies none", `function all() { return Array.prototype.slice.call(arguments); }
+function named() { return 2; }
+const p = { q: 1 }, l = all(p, () => 2, [3], named, new Uint8Array([4]), "x");
+l[0].q = 5;
+console.log(l[0] === p, p.q, l[1](), l[2], l[3].name, l[4], [].join.call(l.slice(5)));`],
 
   ["B22 a helper's parameter spelled like the function that joins", `function run(f) { return f(); }
 console.log(run(() => 1));
@@ -253,9 +262,8 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K37 an object as length", `[].slice.call({ 0: 1, length: { a: 1 } })`],
   ["K38 a slice of a list that lost a toString", `[].slice.call(l)`, DEFINED + `const l = ["a", o];\n`],
   ["K39 a slice of arguments, once a value lost a member", `(function () { return [].slice.call(arguments); })(o)`, DEFINED + `const l = ["a", o];\n`],
-  ["K40 a this that lost an element", `[].join.call(l[0])`, `const l = [Object.defineProperty({ 0: "a", length: 2 }, "1", { value: "b" })];\n`],
-  ["K41 a function that lost a member", `[].slice.call(l)`, `/** @type {((n: number) => number)[]} */\nconst l = [Object.assign((n) => n, { k: 5 })];\n`],
-  ["K42 a list in a list, once a value lost a member", `[].join.call(["a", [1]])`, DEFINED + `const l = ["a", o];\n`],
+  ["K40 an object as this, where an object could have lost a member", `[].join.call({ 0: "a", length: 1 })`, DEFINED + `const l = ["a", o];\n`],
+  ["K42 a list in a list, once a value lost a member", `[].join.call(["a", n])`, DEFINED + `const l = ["a", o], n = [1];\n`],
   ["K25 a getter as length", `[].slice.call(o)`, RAN + "const o = Object.defineProperty({ 0: 1 }, 'length', { get() { ran(); return 1; } });\n"],
   ["K26 a getter as an element, and one inherited", `[].join.call(o)`, RAN + "const o = Object.create(Object.defineProperty({}, '1', { get() { ran(); return 1; } }));\no[0] = 'a'; o.length = 2;\n"],
   ["K27 a getter of the class", `[].slice.call(new G())`, RAN + "class G { get length() { ran(); return 1; } }\n"],
@@ -263,6 +271,12 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K29 lists nested past the limit", `[].join.call(deep)`, "let deep = [];\nfor (let i = 0; i < 100000; i++) deep = [deep];\n"],
   ["K30 members on Object.prototype", `[].slice.call({ length: 1 })`, "Object.prototype[0] = 'p';\n"],
   ["K31 a hole in a list mapped to text", `[].slice.call({ 0: 1, 2: 3, length: 3 }).map((v) => "" + v)`],
+  ["K43 a slice with an object", `[].slice.call([1, { a: 1 }])`],
+  ["K44 a slice with a list", `[].slice.call([1, [2]])`],
+  ["K45 a slice with a function", `(function () { return [].slice.call(arguments); })(1, (n) => n)`],
+  ["K46 a slice with a byte array", `[].slice.call([1, new Uint8Array(1)])`],
+  ["K47 undefined, where a typed list is written with a gap", `[].slice.call([1, undefined])`, "const t = [1, , 3];\n"],
+  ["K48 undefined, where a write can leave a gap in a typed list", `(function () { return [].slice.call(arguments); })(1, undefined)`, "const t = [1];\nt[3] = 2;\n"],
   ["K11 a slice longer than 2^24", `[].slice.call({ length: 2 ** 24 + 2 }, 1)`],
 ];
 
@@ -279,7 +293,7 @@ const TYPED: readonly (readonly [string, string, string])[] = [
   ["N06 a sum", `function sum() { let t = 0; for (const v of [].slice.call(arguments)) t += v; return t; }\ntry { console.log(sum("a", 2)); } ${OR}`, FELL],
   ["N07 an update", `try { const a = [].slice.call(["x"]); a[0]++; console.log(a); } ${OR}`, FELL],
   ["N08 a loose comparison", `try { console.log([].slice.call(["3"])[0] == 3); } ${OR}`, FELL],
-  ["N09 a class of the library", `try { const a = [].slice.call([{ k: 1 }, [2]]); console.log("k" in a[0], a[1] instanceof Array); } ${OR}`, FELL],
+  ["N09 a class of the library", `try { const a = [].slice.call([1, "a"]); console.log(a[1] instanceof Array); } ${OR}`, FELL],
   ["N10 a switch over several kinds", `try { for (const v of [].slice.call([1, "a"])) switch (v) { case 1: console.log("one"); break; case "a": console.log("a"); break; default: console.log("else", v); } } ${OR}`, FELL],
   ["N12 a refused statement that never runs", `if (process.argv.length > 9) { const l = [].slice.call(process.argv).map((v) => parseInt(v, 10)); l[0] = 1; console.log(l); }\nconsole.log("ran");`, "ran\n"],
   ["N11 awaited", `const f = async (x) => [].slice.call(x);\n(async () => { let a = [1]; try { a = await f("ab"); } ${OR} console.log(a); })();`, `${FELL}[ 1 ]\n`],
@@ -354,10 +368,16 @@ describe.for(["wasm", "wasm-native"] as const)("GH #961: a borrowed join or slic
     expect(out.stderr).toContain("Function.prototype.call on a compiled function value");
   }, 600_000);
 
-  test("G01 a gap made in a typed array after the slice", async () => {
-    const src = `function f() { return [].slice.call(arguments); }\nconst l = f(1, undefined, 3);\nconst t = [1]; t[3] = 2;\nl.forEach((v) => { console.log(v); });\nconsole.log(l, l.slice(1), t.length);`;
-    const { entry, out } = await run("G01", src, backend);
-    expect(out).toEqual(spawned(process.execPath, [entry]));
+  // [name, what is declared, an argument]
+  test.for([
+    ["P03 an object, where the program copies one into a typed list", DEFINED + `const l = ["a", o];\n`, "o"],
+    ["P04 a function whose name is not known here", "function named(n) { return n; }\nconst h = named;\n", "h"],
+    ["P05 undefined, where a typed list is written with a gap", "const t = [1, , 3];\n", "undefined"],
+  ] as const)("%s: Array.prototype's slice stops by name", async ([name, before, arg]) => {
+    const src = `${before}function all() { return Array.prototype.slice.call(arguments); }\nconsole.log("before");\nconsole.log(all(1, "a").length);\ntry { console.log(all(${arg}).length); } catch { console.log("caught"); }`;
+    const { out } = await run(name, src, backend, true);
+    expect(out.stdout).toBe("before\n2\n");
+    expect(out.stderr).toContain("calling Array.prototype.slice on a value it cannot read or convert here");
   }, 600_000);
 
   test.for([...TYPED, ...SAME])("%s", async ([name, src, stdout]) => {

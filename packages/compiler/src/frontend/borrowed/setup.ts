@@ -48,10 +48,10 @@ export interface BorrowedSetup {
   readonly lists: ListsByFile;
   /** The set-up again, for a lowering that refused statements their values
    * are in; null where it stays as it is. Disposes this one. Where they
-   * refused the build, no call is exempt, and if none of the values is in
-   * one, every call is given up, joins included: a program must not fail to
-   * build for what a borrowed call added to it (its argument enters untyped
-   * code, say, where the program compares by identity: S125). */
+   * refused the build and none of the values is in one, every call is given
+   * up, joins included: a program must not fail to build for what a borrowed
+   * call added to it (its argument enters untyped code, say, where the
+   * program compares by identity: S125). */
   without(refusals: readonly Refusal[], refusedBuild?: boolean): BorrowedSetup | null;
   dispose(): void;
 }
@@ -109,20 +109,6 @@ function findSlices(program: ts.Program, files: readonly ts.SourceFile[]): Slice
     if (isJsSourceFile(f) && /\b(?:slice|join)\b/.test(f.text) && /\b(?:call|apply)\b/.test(f.text)) visit(f);
   }
   return found;
-}
-
-/** What a source that may listen for the program's end mentions: a listener
- * runs after an error nothing caught, and not after a stop. */
-const LISTENS = /\b(?:on|once|addListener|prependListener|prependOnceListener|setUncaughtExceptionCaptureCallback)\b/;
-
-/** Does nothing see the error of a call that fails? One that runs with the
- * entry module itself, outside any function and `try`, ends the program. */
-function endsProgram(call: ts.Node, entry: ts.SourceFile | undefined): boolean {
-  if (call.getSourceFile() !== entry) return false;
-  for (let n: ts.Node = call.parent; !ts.isSourceFile(n); n = n.parent) {
-    if (ts.isFunctionLike(n) || ts.isTryStatement(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return false;
-  }
-  return true;
 }
 
 /** The empty list literals that make a place narrow: `[]` is a list of
@@ -185,13 +171,13 @@ function isRefusedWith(at: ts.Node, refusal: Refusal): boolean {
   return false;
 }
 
-export function setUpBorrowed(program: ts.Program, files: readonly ts.SourceFile[], entry?: ts.SourceFile): BorrowedSetup {
+export function setUpBorrowed(program: ts.Program, files: readonly ts.SourceFile[]): BorrowedSetup {
   const { byList, proto, joins } = findSlices(program, files);
   if (byList.size === 0 && proto.length === 0) {
     const without = (_: readonly Refusal[], refusedBuild = false): BorrowedSetup | null => (joins && refusedBuild ? unborrowed(program) : null);
     return { program, calls: NO_BORROWED, lists: new Map(), without, dispose: () => undefined };
   }
-  return new Settling(program, files, entry, byList, proto).settle();
+  return new Settling(program, files, byList, proto).settle();
 }
 
 /** The set-up's search: each round types lists, follows their values, and
@@ -201,18 +187,13 @@ class Settling {
   private readonly further = new Set<ts.Node>();
   private readonly listOf: ReadonlyMap<ts.CallExpression, ts.Node>;
 
-  /** May the program listen for its own end? */
-  private readonly listens: boolean;
-
   constructor(
     private readonly program: ts.Program,
     private readonly files: readonly ts.SourceFile[],
-    private readonly entry: ts.SourceFile | undefined,
     /** The lists still claimed. */
     private readonly byList: Map<ts.Node, ts.CallExpression[]>,
     private proto: readonly ts.CallExpression[],
   ) {
-    this.listens = files.some((f) => LISTENS.test(f.text));
     this.listOf = new Map([...byList].flatMap(([list, calls]) => calls.map((c) => [c, list] as const)));
   }
 
@@ -264,11 +245,6 @@ class Settling {
     return [...from].flatMap((c) => this.listOf.get(c) ?? []).filter((l) => this.byList.has(l));
   }
 
-  /** The claimed lists of `from` whose TypeError something could catch. */
-  private caught(from: ReadonlySet<ts.CallExpression>): ts.Node[] {
-    return this.listsOf(from).filter((l) => this.byList.get(l)?.every((c) => !this.listens && endsProgram(c, this.entry)) === false);
-  }
-
   private giveUp(lists: ReadonlySet<ts.Node>): boolean {
     for (const l of lists) this.byList.delete(l);
     // (The others were typed for these, perhaps.)
@@ -279,7 +255,6 @@ class Settling {
   /** Types further lists, or gives calls up, for `flow`'s misfits; false
    * when there is nothing left to change. */
   private changes(flow: FlowResult, checker: ts.TypeChecker, mayType: boolean): boolean {
-    // (Whether or not the error could be caught: the answer would be wrong.)
     const given = new Set<ts.Node>(this.listsOf(flow.gaps));
     const kept = this.proto.filter((c) => !flow.gaps.has(c));
     const dropped = kept.length < this.proto.length;
@@ -292,21 +267,21 @@ class Settling {
         .filter((l) => !this.further.has(l) && !this.byList.has(l) && isJsSourceFile(l.getSourceFile()));
       for (const l of fresh) this.further.add(l);
       if (fresh.length > 0) typing = true;
-      else for (const l of this.caught(m.from)) given.add(l);
+      else for (const l of this.listsOf(m.from)) given.add(l);
     }
     // (A list typed now may make the other places fit.)
     return typing || this.giveUp(given) || dropped;
   }
 
   /** The set-up without the calls whose values are in a statement that
-   * could not be lowered, or null when there are none. The statement stops
-   * the program by name, where the call's TypeError could be caught. */
+   * could not be lowered, or null when there are none. The statement would
+   * stop the program by name, and the call's TypeError can be caught. */
   private without(flow: FlowResult, typed: TypedLists, refusals: readonly Refusal[], refusedBuild: boolean): BorrowedSetup | null {
     const given = new Set<ts.Node>();
     for (const refusal of refusals) {
       for (const [at, from] of flow.touched) {
         if (!isRefusedWith(at, refusal)) continue;
-        for (const l of refusedBuild ? this.listsOf(from) : this.caught(from)) given.add(l);
+        for (const l of this.listsOf(from)) given.add(l);
       }
     }
     const fewer = this.giveUp(given);

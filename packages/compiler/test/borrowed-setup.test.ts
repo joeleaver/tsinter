@@ -30,7 +30,7 @@ function nodes(n: ad.Node): ad.Node[] {
   return out;
 }
 
-/** `files` (name → text; the last is the entry) set up. */
+/** `files` (name → text) set up. */
 function load(files: Record<string, string>): { p: ad.Ts7Program; sfs: ad.SourceFile[]; setup: BorrowedSetup } {
   const dir = mkdtempSync(join(tmpdir(), "borrowed-"));
   const paths = Object.entries(files).map(([name, text]) => {
@@ -42,7 +42,7 @@ function load(files: Record<string, string>): { p: ad.Ts7Program; sfs: ad.Source
   const p = ad.createProgram([...paths, ambientDtsPath(), fallbackDtsPath()], options7());
   open.push(p);
   const sfs = paths.map((f) => p.getSourceFile(f)!);
-  const setup = setUpBorrowed(p, sfs, sfs.at(-1));
+  const setup = setUpBorrowed(p, sfs);
   open.push(setup);
   return { p, sfs, setup };
 }
@@ -142,7 +142,7 @@ describe("claims", () => {
       const calls = (then: string): string[] => claimed(inside(`const l = ${call}; ${make} return ${then};`));
       expect([calls("l.map((v) => v + '')"), calls("l.map((v) => v)"), calls("l.filter((v) => v + '')")]).toEqual([[], [call], [call]]);
       expect(calls("Array.prototype.map.call(l, (v) => v + '')")).toEqual([]);
-      // Nothing could catch the error here, and the answer would be wrong.
+      // The same outside every function and `try`.
       expect(claimed(`let y = 1;\nconst x = [1];\nconst l = ${call};\n${make}\nconsole.log(l.map((v) => v + ''));\n`)).toEqual([]);
     }
   });
@@ -186,12 +186,9 @@ describe("claims", () => {
     expect(load({ "a.mjs": `const slice = [].slice;\nexport { slice as s };\n${f}` }).setup.calls.calls.size).toBe(0);
   });
 
-  test("where nothing can catch the error, the call runs", () => {
-    expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(Math.floor(l[0]));\n`)).toEqual(["[].slice.call(process.argv, 2)"]);
-    expect(claimed(`let n = 0;\ntry { const l = ${CALL.replace("(x)", "('1')")}; n = Math.floor(l[0]); } catch {}\n`)).toEqual([]);
-    for (const listens of ["process.on('uncaughtException', () => {});", "process.once('exit', () => {});", "const { on } = process; on.call(process, 'exit', () => {});"]) {
-      expect(claimed(`${listens}\nconsole.log(Math.floor([].slice.call('1')[0]));\n`), listens).toEqual([]);
-    }
+  test("outside every function and try as inside", () => {
+    expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(l[0]);\n`)).toEqual(["[].slice.call(process.argv, 2)"]);
+    expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(Math.floor(l[0]));\n`)).toEqual([]);
   });
 
   test("not a value in a statement the lowering refused", () => {
@@ -222,16 +219,6 @@ describe("claims", () => {
     const fewer = setup.without([{ loc: { file: sfs[0]!.fileName, start, end: start + 1 } }])!;
     open.push(fewer);
     expect([setup.calls.calls.size, fewer.calls.calls.size]).toEqual([1, 0]);
-  });
-
-  test("nothing is exempt where the build was refused", () => {
-    const src = `if (process.argv.length > 9) console.log([].slice.call(process.argv)[0]);\n`;
-    const { sfs, setup } = load({ "main.js": src });
-    const at = { loc: { file: sfs[0]!.fileName, start: src.indexOf("console"), end: src.indexOf(";") } };
-    expect([setup.calls.calls.size, setup.without([at])]).toEqual([1, null]);
-    const fewer = setup.without([at], true)!;
-    open.push(fewer);
-    expect(fewer.calls.calls.size).toBe(0);
   });
 
   test("a build refused elsewhere has no borrowed call at all", () => {

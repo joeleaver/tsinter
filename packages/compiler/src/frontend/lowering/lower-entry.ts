@@ -78,7 +78,7 @@ export function lowerToIr(
   const kept = new Map<string, string>();
   // GH #961: the slices borrowed from `[]`, whose lists the checker is
   // asked to type (frontend/borrowed). Not with the embedded engine.
-  let borrowed = setUpBorrowed(program, options.dynamic === true ? [] : moduleOrder.length > 0 ? moduleOrder : [entry], entry);
+  let borrowed = setUpBorrowed(program, options.dynamic === true ? [] : moduleOrder.length > 0 ? moduleOrder : [entry]);
   try {
     for (;;) {
       const tested = new TestedInterfaces(new Set(kept.keys()));

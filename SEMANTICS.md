@@ -1333,15 +1333,12 @@ type, `n += v` and `l[0]++`, the index of a typed list, or a library parameter
 that wants a string or a number (`Math.max(...l)`). Such a place is stored
 natively, and a value of another kind there would be a stop no program can
 catch (S125). The same holds where such a value is part of a statement this
-build refuses and stops at by name (`l[0] == 1`). This is decided for the whole program when it
-is compiled, so it does not depend on `x`; and it is not done for a call of
-the entry module outside every function and `try`, whose TypeError nothing
-could have caught, unless the build itself would be refused for it or the
-program may listen for its own end (its sources mention `on`, `once` or the
-like). Empty lists on the way (`let l = []`, `[].concat(l)`) take
-any value. The spelling `Array.prototype.slice.call(x)` never keeps the
-TypeError for this reason: its list goes to those places, as before, and a
-value that does not fit stops the program.
+build refuses and stops at by name (`l[0] == 1`). This is decided for the
+whole program when it is compiled, so it does not depend on `x`. Empty lists
+on the way (`let l = []`, `[].concat(l)`) take any value. The spelling
+`Array.prototype.slice.call(x)` never keeps the TypeError for this reason: its
+list goes to those places, as before, and a value that does not fit stops the
+program.
 
 The operators `< > <= >= + - * / % **`, the bitwise ones and unary `-` and
 `~` over a borrowed slice's values convert as Node's do. In the list, a hole
