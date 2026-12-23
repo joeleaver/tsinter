@@ -15693,16 +15693,20 @@ both lanes (`for await` over an array stops the build, so it was not seen).
   (TypeScript or JavaScript), a declaration with a value, and `var` (which
   Node keeps too).
 - **A variable a closure captures** starts empty on each pass, as in Node,
-  unless the closure is an arrow written as the argument of an array's
-  `forEach`, `map`, `some`, `every`, `filter`, `find`, `findIndex` or
-  `reduce`: those keep the value. Reading an empty captured
-  `string | number`, `string | null`, `number | null` or `bigint | null`
-  traps instead (#970).
+  unless every closure that captures it is an arrow written as the argument
+  of an array's `forEach`, `map`, `some`, `every`, `filter`, `find`,
+  `findIndex` or `reduce`: then it keeps the value (seen in plain
+  functions; not tried beside `try`/`catch`, or in async functions or
+  generators). Reading an empty captured `string | number`,
+  `string | null`, `number | null` or `bigint | null` traps instead (#970;
+  a captured `boolean | null` was not tried).
 
 **To be safe,** give the declared type `undefined`:
 `let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
 too). One exception: for `bigint | undefined`, printing or concatenating
-`x!` on a pass that left it empty traps; read `x` without the `!`.
+`x!` on a pass that left it empty traps (#974); read `x` without the `!`.
+The same `x!` was right for `number`, `string`, object, array and
+`string | number`; other types were not tried.
 
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
