@@ -340,9 +340,17 @@ export function dynSameValue(L: Lowerer, left: IrExpr, right: IrExpr): IrExpr {
 }
 
 /** The check, a void call, that `held` is undefined: anything else stops
- * the program with `message`, and with `always` undefined too. */
+ * the program with `message`, and with `always` undefined too.
+ *
+ * What makes of the undefined that follows, or of what is computed from it,
+ * a difference anyone sees is not known here. So a program that builds with
+ * void mode off, where the same place reads undefined, does not stop
+ * (`readsAsBefore`; void-retry.ts lowers it again for that): `held` is only
+ * evaluated. */
 export function keptCheck(L: Lowerer, name: string, held: IrExpr, message: string, always = false): IrExpr {
   const { loc } = held;
+  L.voidReads.stops = true;
+  if (L.readsAsBefore) return { kind: "call", callee: defineHelper(L, "void.narrow.none:", loc, { params: [keptType(L)], ret: VOID }, () => [{ kind: "return", value: null, loc }]), args: [held], type: VOID, loc };
   const callee = defineHelper(L, `void.${name}:`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => [
     ...(always ? [fence(message, loc)] : whenArm(L, k!, recordType(L), () => [fence(message, loc)])),
     { kind: "return", value: null, loc },
@@ -395,7 +403,8 @@ export const isDropHelper = (callee: string): boolean => callee.startsWith("%voi
  * no longer says `void`, so lost-void.ts cannot see that a promise may
  * adopt from it.
  * Those are rules about which programs exist, not guesses about what `held`
- * is: what stops is decided where it runs. */
+ * is: what stops is decided where it runs. (A program of either kind that
+ * did build before void mode reads what it did then: `readsAsBefore`.) */
 export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast"): IrExpr {
   const { loc } = held;
   const callee = defineHelper(L, lost === "other" ? "void.dropOther:" : `void.drop:${lost}`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => {
@@ -416,6 +425,8 @@ export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast
 export function finishDrops(L: Lowerer): void {
   const d = drops.get(L);
   if (d === undefined || !(d.bindsVoid || d.castsVoid)) return;
+  L.voidReads.stops = true;
+  if (L.readsAsBefore) return;
   for (const { stmts, any, adoptable } of d.bodies.splice(0)) stmts.unshift(...(d.bindsVoid ? any() : adoptable()));
 }
 

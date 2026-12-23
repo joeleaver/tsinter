@@ -4,14 +4,27 @@
  * and an operation that was never taught to read one refuses the program:
  * `xs.slice(f())`. Such a program may have had a build, and the right
  * answer, before void mode existed. So it is lowered again, from the start,
- * with only the reads its refusals point at checked where they are read:
- * undefined goes on as the plain void value every operation knew before,
- * anything else stops the program by name. Every other value stays kept.
+ * with only the reads its refusals point at not taking the value; every other
+ * value stays kept. Such a read is
  *
- *   a pass   collects all its refusals; the next one checks every read they
+ *   undefined     where the program builds with void mode off: what the read
+ *                 was before void mode (`readsAsBefore`). It may be a wrong
+ *                 answer, the one the program had. A stop would be worse:
+ *                 whether the value makes a difference anyone sees is not
+ *                 known at the read (`"a,b".split(",", f())` answers the same
+ *                 for 5 as for undefined, and nothing may look at the answer),
+ *                 so it would stop programs that were right
+ *   checked       where it does not: the program had no answer. Undefined
+ *                 goes on, anything else stops the program by name
+ *
+ *   a pass   collects all its refusals; the next one takes every read they
  *            point at, so the passes follow how deep the refusals lie, not
  *            how many there are
- *   the end  is reached because each pass checks at least one read more
+ *   the end  is reached because each pass takes at least one read more
+ *
+ * A program no pass refuses may have such reads too, in a place that holds
+ * only undefined (void-kept.ts keptCheck, keptDrop): it is lowered once more
+ * where it builds with void mode off.
  *
  * A refusal may instead come from a dynamic form made only to keep a value
  * (void-kept.ts): the program is then lowered without those forms. Such a
@@ -20,15 +33,14 @@
  * lowered with the copy, and every copy compares as its original (round S,
  * copy-origins.ts shareIdentity).
  *
- * Where neither builds the program, it is lowered as it was before void
- * mode, with a stop by name where a used void call gave a value (round L,
- * void-gave.ts). So no program is refused that void mode off builds: that
- * holds by construction, whatever the retries make of the refusals.
+ * Where neither builds the program, it is what it is with void mode off
+ * (round L): the program it was before void mode, in which every void result
+ * reads as undefined. So no program is refused that void mode off builds.
  *
  * A lowering whose module the validator finds a fault in is refused too, at
  * the fault: the operation got a void value where it takes another type.
  *
- * A program round L does not build either was refused before void mode, and
+ * A program round L does not build was refused before void mode, and
  * says what it said then (`refusedAsBefore`), never what a retry ran into. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -47,7 +59,7 @@ import { typeBeforeVoidMode } from "./void-vars.js";
 
 /** The part of a lowering's configuration a retry changes. */
 export interface VoidRetryMode {
-  /** The reads (`readKey`) that are checked to be undefined. */
+  /** The reads (`readKey`) that do not take the value. */
   checkedReads: ReadonlySet<string>;
   keptOpaque: boolean;
   /** Round S: with keptOpaque, a copy is made of an object only an opaque
@@ -55,8 +67,8 @@ export interface VoidRetryMode {
   sharesIdentity: boolean;
   /** Void mode is off, whatever the program does. */
   voidOff: boolean;
-  /** With voidOff: round L's checks (void-gave.ts). */
-  voidMarks: boolean;
+  /** The program builds with void mode off (void-kept.ts keptCheck). */
+  readsAsBefore: boolean;
 }
 
 /** One lowering's void results. */
@@ -69,6 +81,8 @@ export interface VoidReads {
   /** Whether lost-void.ts refused the program: a promise may adopt what the
    * program dropped. */
   lost: boolean;
+  /** Whether a check or a place that keeps no value may stop the program. */
+  stops: boolean;
 }
 
 const readKey = (loc: SrcLoc): string => `${loc.file}:${loc.start}:${loc.end}`;
@@ -198,46 +212,46 @@ function refusedAsBefore(first: ArmOutcome, last: ArmOutcome, before: ArmOutcome
   return { ...last, result: { ...last.result, module: null, diagnostics: shared.length > 0 ? shared : named } };
 }
 
-/** Round L refused a program that builds with void mode off (`plain`), which
- * its checks can not make it do: an error of the compiler's own. (`plain` is
- * no answer: it reads undefined where a void call gave something.) */
-function brokenRound(roundL: ArmOutcome, plain: ArmOutcome): ArmOutcome {
-  const loc = roundL.result.diagnostics[0]?.loc ?? plain.result.module!.functions[0]!.loc;
-  const said = iceDiag("a program that builds without void mode was refused with its checks (thenables/void-retry.ts, round L)", loc);
-  return { ...roundL, result: { ...roundL.result, module: null, diagnostics: [said, ...roundL.result.diagnostics] } };
-}
-
 type Lowered = { outcome: ArmOutcome; voidRetry: VoidRetry | undefined };
 
 /** The program lowered by `lower`, again as often as void mode's refusals
  * ask for. `voidRetry` says what the module that was built does not keep. */
 export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lowered {
   let checkedReads: ReadonlySet<string> = new Set();
+  let before: ArmOutcome | undefined;
+  /** The program with void mode off, lowered once and only when asked for. */
+  const plain = (): ArmOutcome => (before ??= pass(new Set(), { voidOff: true }));
   const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome => {
-    const outcome = lower({ checkedReads: reads, keptOpaque: false, sharesIdentity: false, voidOff: false, voidMarks: false, ...more });
+    const readsAsBefore = more.voidOff !== true && reads.size > 0 && plain().result.module !== null;
+    const outcome = lower({ checkedReads: reads, keptOpaque: false, sharesIdentity: false, voidOff: false, readsAsBefore, ...more });
     // (Outside void mode the driver alone validates, once.)
     return more.voidOff === true || voidModeOn(outcome.emit) ? validated(outcome) : outcome;
   };
-  const roundL = (): ArmOutcome => pass(new Set(), { voidOff: true, voidMarks: true });
   const builtByL = (outcome: ArmOutcome): Lowered => ({ outcome, voidRetry: { round: "L", checkedReads: 0, opaque: false, formsTaken: 0 } });
+  const said = ({ emit }: ArmOutcome, opaque: boolean, round?: "S"): VoidRetry | undefined => {
+    const taken = formsTaken(emit);
+    if (checkedReads.size === 0 && !opaque && taken === 0 && !emit.readsAsBefore) return undefined;
+    return { ...(round === undefined ? {} : { round }), checkedReads: checkedReads.size, opaque, formsTaken: taken, ...(emit.readsAsBefore ? { asBefore: true as const } : {}) };
+  };
   const built = (outcome: ArmOutcome, opaque = false, round?: "S"): Lowered => {
     const { emit, result } = outcome;
     // A JavaScript statement void mode refuses is a run-time stop, which
     // without void mode it may not have been.
     if (voidModeOn(emit) && result.runtimeFences.length > 0 && (emit.voidReads.refused.length > 0 || madeForms(emit))) {
-      const other = roundL();
+      const other = plain();
       if (other.result.module !== null && other.result.runtimeFences.length < result.runtimeFences.length) return builtByL(other);
     }
-    const taken = formsTaken(emit);
-    return { outcome, voidRetry: checkedReads.size === 0 && !opaque && taken === 0 ? undefined : { ...(round === undefined ? {} : { round }), checkedReads: checkedReads.size, opaque, formsTaken: taken } };
+    // A place that holds only undefined stops the program where nothing was
+    // refused, too: it may not where the program had a build.
+    if (voidModeOn(emit) && emit.voidReads.stops && !emit.readsAsBefore && plain().result.module !== null) {
+      const again = pass(checkedReads, { readsAsBefore: true, keptOpaque: opaque, sharesIdentity: round === "S" });
+      return again.result.module === null ? builtByL(plain()) : { outcome: again, voidRetry: said(again, opaque, round) };
+    }
+    return { outcome, voidRetry: said(outcome, opaque, round) };
   };
   const first = pass(checkedReads);
-  const refused = (last: ArmOutcome): Lowered => {
-    const checked = roundL();
-    if (checked.result.module !== null) return builtByL(checked);
-    const plain = pass(new Set(), { voidOff: true });
-    return { outcome: plain.result.module !== null ? brokenRound(checked, plain) : refusedAsBefore(first, last, plain), voidRetry: undefined };
-  };
+  const refused = (last: ArmOutcome): Lowered =>
+    plain().result.module !== null ? builtByL(plain()) : { outcome: refusedAsBefore(first, last, plain()), voidRetry: undefined };
   let outcome = first;
   for (;;) {
     const { emit, result } = outcome;

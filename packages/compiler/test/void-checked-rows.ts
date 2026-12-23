@@ -6,23 +6,24 @@
  *
  * CHECKED_ROWS again, with the methods' optional numbers not taught to read a
  * void call's value (wasm-void-retry.test.ts): void mode refuses the program,
- * and it is lowered again with that read checked (thenables/void-retry.ts).
+ * and it is lowered again, that read undefined (thenables/void-retry.ts).
  * `untaught` is what the program does then.
  *
  *   CK  the call returns undefined: Node's answer, as before void mode
  *   CP  the same in a loop, a closure and other places of a program
  *   CA  the same beside a result kept for a promise, which is still adopted
- *   CV  the call returns something else: when checked a stop by name
+ *   CV  the call returns something else: refused, it reads undefined, as
+ *       before void mode ("before"): the program had a build
  *   CU  a value nothing refused reads, beside a read that is refused: kept
- *   CE  the call runs once, in its place, and a stop comes at the read
+ *   CE  the call runs once, in its place
  *   CN  an object as a number: NaN, unless it has a conversion of its own
  *   CO  the arguments are all evaluated, and then converted in order */
 import type { MatrixRow, Outcome } from "./void-result-rows.js";
 
 const M = "match" as const;
-type CheckedRow = MatrixRow & { untaught: Outcome };
+type CheckedRow = MatrixRow & { untaught: "match" | "before" };
 const read = (id: string, body: string, node: string, payload: Outcome = M): MatrixRow => ({ id, prelude: "", body, node: `${node}\na\n`, payload, nothing: M });
-const row = (id: string, body: string, node: string, untaught: Outcome = M): CheckedRow => ({ ...read(id, body, node), untaught });
+const row = (id: string, body: string, node: string, untaught: CheckedRow["untaught"] = M): CheckedRow => ({ ...read(id, body, node), untaught });
 
 /** `un` and `vo` return nothing, where another function gives a value (or
  * void mode stays off). */
@@ -44,7 +45,6 @@ const THROWS = `const big = (() => 1n) as unknown as () => undefined; const sym 
 const attempt = (f: () => number[]): void => { try { console.log(f().join()); } catch (e) { console.log((e as Error).message); } };\n`;
 const NO_BIG = "Cannot convert a BigInt value to a number";
 const NO_SYM = "Cannot convert a Symbol value to a number";
-const stops = (out?: string): Outcome => ({ stop: "a '() => void' function's result read as 'undefined' where the function returned another value", ...(out === undefined ? {} : { out }) });
 
 /** Methods whose argument is read by a path of its own, and values of every
  * kind. */
@@ -145,10 +145,10 @@ export const CHECKED_ROWS: readonly CheckedRow[] = [
   row("CA03", `${PROMISE}const u: void | Promise<void> = g(); await u; const o = { r: g() }; await o.r; console.log("a,b".split(",", un()).length);`, "p\np\n2"),
 
   // Another value.
-  row("CV02", `${GIVES}console.log("a,b,c,d,e,f".split(",", u()).length);`, "5", stops()),
-  row("CV03", `${GIVES}console.log("abcdefgh".startsWith("f", u()));`, "true", stops()),
-  row("CV04", `${GIVES}console.log("abcdefgh".substr(1, u()));`, "bcdef", stops()),
-  row("CV05", `${GIVES}console.log([1, 2].fill(3, u()).join());`, "1,2", stops()),
+  row("CV02", `${GIVES}console.log("a,b,c,d,e,f".split(",", u()).length);`, "5", "before"),
+  row("CV03", `${GIVES}console.log("abcdefgh".startsWith("f", u()));`, "true", "before"),
+  row("CV04", `${GIVES}console.log("abcdefgh".substr(1, u()));`, "bcdef", "before"),
+  row("CV05", `${GIVES}console.log([1, 2].fill(3, u()).join());`, "1,2", "before"),
 
   // A returned value that no refused operation reads never stops the program.
   row("CU01", `${BOTH}const wrap = (f: () => void) => f(); wrap(() => log.push(1)); console.log("a,b".split(",", un()).length, log.length);`, "2 1"),
@@ -158,7 +158,7 @@ export const CHECKED_ROWS: readonly CheckedRow[] = [
 
   // Effects before and after.
   row("CE01", `${BOTH}console.log(say("x"), "a,b".split(say(","), cu()).length, say("y"));`, "x\n,\ncall\ny\nx 2 y"),
-  row("CE02", `${BOTH}console.log("before"); console.log(say("x"), "a,b,c,d,e,f".split(say(","), c5()).length, say("y")); console.log("after");`, "before\nx\n,\ncall\ny\nx 5 y\nafter", stops("before\nx\n,\ncall\n")),
-  row("CE03", `${BOTH}const take = (f: () => undefined): number => "a,b".split(",", f()).length; for (const f of [cu, cu, c5]) console.log(take(f)); console.log("after");`, "call\n2\ncall\n2\ncall\n2\nafter", stops("call\n2\ncall\n2\ncall\n")),
-  row("CE04", `${BOTH}console.log("abcdefgh".substr(1, cu()), [1, 2].fill(3, cu()).join()); console.log("abcdefgh".substr(1, c5())); console.log("after");`, "call\ncall\nbcdefgh 3,3\ncall\nbcdef\nafter", stops("call\ncall\nbcdefgh 3,3\ncall\n")),
+  row("CE02", `${BOTH}console.log("before"); console.log(say("x"), "a,b,c,d,e,f".split(say(","), c5()).length, say("y")); console.log("after");`, "before\nx\n,\ncall\ny\nx 5 y\nafter", "before"),
+  row("CE03", `${BOTH}const take = (f: () => undefined): number => "a,b".split(",", f()).length; for (const f of [cu, cu, c5]) console.log(take(f)); console.log("after");`, "call\n2\ncall\n2\ncall\n2\nafter", "before"),
+  row("CE04", `${BOTH}console.log("abcdefgh".substr(1, cu()), [1, 2].fill(3, cu()).join()); console.log("abcdefgh".substr(1, c5())); console.log("after");`, "call\ncall\nbcdefgh 3,3\ncall\nbcdef\nafter", "before"),
 ];

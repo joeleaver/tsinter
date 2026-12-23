@@ -42,6 +42,9 @@ export interface Row {
    * statically (a package with shipped declarations types the program by
    * them, SEMANTICS.md S133). */
   npmStatic?: readonly string[] | "auto";
+  /** What Node runs instead of `files`, for a program that reads a value as
+   * undefined where Node has it: the same program given undefined. */
+  nodeFiles?: Record<string, string>;
   /** Environment changes for the run (Node's and the compiled program's
    * alike): a string sets the variable, undefined removes it. */
   env?: Record<string, string | undefined>;
@@ -167,7 +170,7 @@ export async function checkRow(scratch: string, row: Row, backend: "wasm" | "was
   const args: string[] = [];
   const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic !== undefined ? { npmStatic: row.npmStatic } : {}) });
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
-  const node = nodeRun(entry, args, envOf(row));
+  const node = nodeRun(row.nodeFiles === undefined ? entry : write(scratch, { ...row, id: `${row.id}-node`, files: row.nodeFiles }, backend), args, envOf(row));
   const got: Out = backend === "wasm"
     ? await runWasm(res.binaryPath!, row.env ? { env: Object.entries(row.env).filter((e): e is [string, string] => e[1] !== undefined) } : undefined).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }))
     : await nativeRun(res.binaryPath!, args, envOf(row));

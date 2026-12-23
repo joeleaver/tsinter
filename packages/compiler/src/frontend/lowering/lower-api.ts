@@ -122,13 +122,16 @@ export interface LowerResult {
 export interface VoidRetry {
   /** The round that built the module, where its rules are not void mode's
    * own: "S", void mode, where a returned object may be known only as a copy,
-   * and comparing it with another object stops by name (`opaque` is true);
-   * "L", void mode off, with a stop by name at each used void call that gave
-   * a value the program may read. */
+   * which compares as its original (`opaque` is true); "L", void mode off,
+   * where every void result reads as undefined, whatever was returned. */
   round?: "S" | "L";
-  /** How many reads of a void result are checked to be undefined, and stop
-   * by name on anything else. 0 in round L, which checks calls instead. */
+  /** How many reads of a void result do not take the value. Each reads
+   * undefined whatever was returned (`asBefore`), or stops the program by
+   * name on anything else. 0 in round L, where no read takes it. */
   checkedReads: number;
+  /** The program builds with void mode off, and its checked reads and the
+   * places that hold only undefined read undefined, as there. */
+  asBefore?: true;
   /** Every returned object is kept without its dynamic form: a read inside
    * it stops by name. */
   opaque: boolean;
@@ -231,13 +234,13 @@ export interface LowererMode {
   /** SEMANTICS.md S083: the reads of a void result that are checked to be
    * undefined, those an earlier lowering was refused for. */
   checkedReads?: ReadonlySet<string>;
-  /** SEMANTICS.md S083: void mode stays off (thenables/void-retry.ts).
-   * Never for a module without `voidMarks`: a void result read as undefined
-   * there may be a wrong answer. */
+  /** SEMANTICS.md S083: void mode stays off: every void result reads as
+   * undefined, as before void mode (thenables/void-retry.ts, round L). */
   voidOff?: boolean;
-  /** SEMANTICS.md S083, with voidOff: the program stops by name where a void
-   * call gave a value it reads as undefined (thenables/void-gave.ts). */
-  voidMarks?: boolean;
+  /** SEMANTICS.md S083: the program builds with void mode off. A read that
+   * cannot take the value a void call gave reads undefined, as there, and
+   * does not stop the program (thenables/void-kept.ts keptCheck). */
+  readsAsBefore?: boolean;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

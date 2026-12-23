@@ -1,6 +1,7 @@
 /* Accessor and data members of an object literal's field-by-field desugar, and
  * the state they share (exprs/object-literal.ts's lowerObjectLiteralCore
  * dispatches here). */
+import { refuseVoidUnderAny } from "../thenables/void-narrow.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrType, typeEquals, IrRecordShape } from "../../../ir/nodes.js";
@@ -205,6 +206,7 @@ export function lowerPlainMember(
     for (const f of computedMember(L, cx, prop, name, slotted)) fields.push({ ...f, overflow: true });
     return;
   }
+  refuseVoidUnderAny(L, valueNode, value, fieldType);
   value = L.coerceInto(valueNode, value, fieldType); // union-typed fields wrap arm values
   if (!typeEquals(value.type, fieldType)) L.badType(valueNode, L.typeOf(valueNode));
   // An explicit property overrides a spread-copied field: JS

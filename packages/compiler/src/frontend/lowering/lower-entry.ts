@@ -166,7 +166,7 @@ function lowerSetUp(
   const narrowingFacts = narrowing.facts;
   let voidRetryMode: VoidRetryMode | undefined;
   // (With void mode off the bodies the program reaches are found with it off:
-  // round L lowers what a lowering without void mode does.)
+  // round L is what a lowering without void mode is.)
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
     testedInterfaces,
@@ -354,6 +354,7 @@ function lowerSetUp(
     sharesIdentity: emit.sharesIdentity,
     checkedReads: emit.checkedReads,
     voidOff: emit.voidOff,
+    readsAsBefore: emit.readsAsBefore,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });

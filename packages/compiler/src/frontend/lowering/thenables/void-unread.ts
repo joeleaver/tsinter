@@ -119,7 +119,7 @@ class Readers {
   private facts = new Map<string, Set<string>>();
   private grew = false;
   /** What this round found asked of each wanted call. */
-  readonly found = new Map<IrExpr, Demand>();
+  readonly found = new Map<Call, Demand>();
   private readonly byName: ReadonlyMap<string, IrFunction>;
   private readonly globals: ReadonlySet<string>;
   /** The functions some closure is made of: what a function value may be. */
@@ -131,11 +131,7 @@ class Readers {
   constructor(
     L: Lowerer,
     private readonly functions: readonly IrFunction[],
-    private readonly wanted: (call: IrExpr) => boolean,
-    /** The wanted calls are void: what is asked of one before a constant
-     * that stands for its value (`(g(), undefined)`) is what is asked of
-     * the constant. */
-    private readonly plainVoid = false,
+    private readonly wanted: (callee: string) => boolean,
   ) {
     this.byName = new Map(functions.map((f) => [f.name, f]));
     this.globals = new Set(L.globalsList.map((g) => g.id));
@@ -239,17 +235,9 @@ class Readers {
     this.list(fn, fn.body);
   }
 
-  /** Notes what is asked of the wanted call `e`. */
-  private want(e: IrExpr, demand: Demand): void {
-    if (this.wanted(e)) this.found.set(e, new Set([...(this.found.get(e) ?? []), ...demand]));
-  }
-
-  /** The statements `stmts`, those before a sequence's value with what is
-   * asked of that value. */
-  private list(fn: IrFunction, stmts: readonly IrStmt[], value: Demand = ALL): void {
+  private list(fn: IrFunction, stmts: readonly IrStmt[]): void {
     stmts.forEach((s, i) => {
-      if (this.plainVoid && s.kind === "exprStmt" && s.gives !== true && s.expr.type.kind === "void" && this.holdsWanted(s.expr)) this.expr(fn, s.expr, value);
-      else if (s.kind === "varDecl" || s.kind === "assign") {
+      if (s.kind === "varDecl" || s.kind === "assign") {
         const value = s.kind === "varDecl" ? s.init : s.value;
         const dead = this.plain.get(fn)!.has(s.localId) && overwritten(stmts, i + 1, s.localId);
         if (value === null) return;
@@ -257,13 +245,6 @@ class Readers {
         this.expr(fn, value, dead ? NOTHING : this.asked(this.key(fn, s.localId)));
       } else this.stmt(fn, s);
     });
-  }
-
-  /** Whether the value of the void `e` is a wanted call's. */
-  private holdsWanted(e: IrExpr): boolean {
-    if (this.wanted(e)) return true;
-    if (e.kind === "ternary") return this.holdsWanted(e.then) || this.holdsWanted(e.else_);
-    return e.kind === "optChain" ? this.holdsWanted(e.body) : e.kind === "seqExpr" && this.holdsWanted(e.result);
   }
 
   private stmt(fn: IrFunction, s: IrStmt): void {
@@ -318,7 +299,7 @@ class Readers {
       case "varRef":
         return this.ask(this.key(fn, e.localId), demand);
       case "seqExpr":
-        this.list(fn, e.stmts, demand);
+        this.list(fn, e.stmts);
         return this.expr(fn, e.result, demand);
       case "ternary":
         this.expr(fn, e.cond, ALL);
@@ -333,11 +314,7 @@ class Readers {
       case "arityWiden":
         // (A void call marked as the source of its value gives it to the
         // mark's reader.)
-        return this.expr(fn, e.value, e.kind === "unionWrap" && e.given === true && !this.plainVoid ? ALL : demand);
-      case "optChain":
-        if (!this.plainVoid || e.body.type.kind !== "void") return this.children(fn, e);
-        this.expr(fn, e.receiver, ALL);
-        return this.expr(fn, e.body, demand);
+        return this.expr(fn, e.value, e.kind === "unionWrap" && e.given === true ? ALL : demand);
       case "unionIsTag":
         return this.expr(fn, e.value, LOOK);
       case "isUndef":
@@ -382,17 +359,15 @@ class Readers {
         return;
       }
       case "call":
-        this.want(e, demand);
+        if (this.wanted(e.callee)) this.found.set(e, demand);
         this.ask(this.result(e.callee), demand);
         return this.args(fn, e.args, [this.byName.get(e.callee)], 0);
       case "new":
         return this.args(fn, e.args, [this.byName.get(`%${e.className}.constructor`)], 1);
       case "virtualCall":
-        this.want(e, demand);
         // (An override in any class: the method's name is all they share.)
         return this.args(fn, e.args, this.functions.filter((f) => f.name.endsWith(`.${e.method}`)), 0);
       case "callValue":
-        this.want(e, demand);
         this.expr(fn, e.callee, demand.size === 0 ? LOOK : unread(demand) ? AWAIT : CALL);
         if (this.foreign(fn, e.callee)) return e.args.forEach((arg) => this.expr(fn, arg, ALL));
         // (A function that takes fewer parameters never sees the rest.)
@@ -465,18 +440,7 @@ export function unreadCalls(L: Lowerer, functions: readonly IrFunction[], wanted
     if (n["kind"] === "call" && wanted(n["callee"] as string)) any = true;
   });
   if (!any) return [];
-  const readers = new Readers(L, functions, (e) => e.kind === "call" && wanted(e.callee));
+  const readers = new Readers(L, functions, wanted);
   readers.settle();
-  return [...readers.found].filter(([, demand]) => unread(demand)).map(([call, demand]) => ({ call: call as Call, adopts: demand.size > 0 }));
-}
-
-/** Those of the void calls `calls` in `functions`, the whole lowered
- * program, whose value something may read. */
-export function demandedCalls(L: Lowerer, functions: readonly IrFunction[], calls: ReadonlyMap<IrExpr, unknown>): IrExpr[] {
-  const readers = new Readers(L, functions, (e) => calls.has(e), true);
-  readers.settle();
-  return [...calls.keys()].filter((call) => {
-    const demand = readers.found.get(call);
-    return demand === undefined || !unread(demand);
-  });
+  return [...readers.found].filter(([, demand]) => unread(demand)).map(([call, demand]) => ({ call, adopts: demand.size > 0 }));
 }

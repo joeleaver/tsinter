@@ -4,7 +4,7 @@
  * void call's value: it answers null, and the method refuses the argument. */
 import { expect, test, vi } from "vitest";
 import type * as Shared from "../src/frontend/lowering/stdlib-members/shared.js";
-import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 import { CHECKED_ROWS } from "./void-checked-rows.js";
 import { programOf } from "./void-result-rows.js";
 
@@ -23,14 +23,19 @@ vi.mock("../src/frontend/lowering/stdlib-members/shared.js", async (original) =>
 const lanes = scratchDir("void-retry");
 const LANES = ["wasm", "wasm-native"] as const;
 
-test.each(CHECKED_ROWS.map((r) => [r.id, r] as const))("%s: checked where it is read, on both lanes", async (id, r) => {
-  const outcome = r.untaught;
-  const row: Row = { id: `VT-${id}`, files: { "main.ts": programOf(r.prelude ?? "", r.body) } };
+test.each(CHECKED_ROWS.map((r) => [r.id, r] as const))("%s: as Node, or as before void mode, on both lanes", async (id, r) => {
+  const src = programOf(r.prelude ?? "", r.body);
+  const row: Row = { id: `VT-${id}`, files: { "main.ts": src } };
+  // Before void mode the read was undefined: what Node says of the program
+  // whose functions return it. (Only `five` and `c5` return anything.)
+  if (r.untaught === "before") {
+    const none = src.replace("(): number => 5;", "(): any => undefined;").replace("return 5; }", "return undefined as any; }");
+    expect(none).not.toBe(src);
+    row.nodeFiles = { "main.ts": none };
+  }
   for (const lane of LANES) {
     untaught.reads = 0;
-    if (outcome === "match") await checkRow(lanes, row, lane);
-    else if ("stop" in outcome) await checkFenced(lanes, row, lane, outcome.out ?? "", outcome.stop);
-    else throw new Error(`${id}: a row that stays refused`);
+    await checkRow(lanes, row, lane);
     expect(untaught.reads, `${id}: a void value the operation did not read`).toBeGreaterThan(0);
   }
 });

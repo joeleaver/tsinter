@@ -47,7 +47,6 @@ import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
 import { hasVoidPart, isUnitOnly, someNeverReturns, voidCallUsed } from "./void-mode.js";
 import { noteVoidCoercion } from "./lost-void.js";
-import { markUsed } from "./void-marks.js";
 
 type UnionT = IrType & { kind: "union" };
 
@@ -127,25 +126,16 @@ function neversGive(L: Lowerer): boolean {
   return known;
 }
 
-/** Whether the value of `node` is cast. */
-function underCast(node: ts.Expression): boolean {
-  let p: ts.Node = node.parent;
-  while (ts.isParenthesizedExpression(p)) p = p.parent;
-  return ts.isAsExpression(p) || ts.isTypeAssertion(p);
-}
-
 /** The call `e`, lowered from `node`: in void mode, a used call typed
  * `void` or `undefined` (void-mode.ts isUnitOnly) whose IR result is void
  * is a source of voidResult, what the function gave (void-results.ts reads
  * it from the register right after the call). So is one typed `never`, in a
- * program where such a function can return (`neversGive`). In round L
- * (void-gave.ts) void mode is off, and the call is only marked. */
+ * program where such a function can return (`neversGive`). */
 export function voidSource(L: Lowerer, node: ts.CallExpression, e: IrExpr): IrExpr {
-  if (!(voidModeOn(L) || L.voidMarks) || e.type.kind !== "void") return e;
+  if (!voidModeOn(L) || e.type.kind !== "void") return e;
   const type = L.checker.getTypeAtLocation(node);
   const never = (type.flags & ts.TypeFlags.Never) !== 0;
   if (!(never ? neversGive(L) : isUnitOnly(type)) || !voidCallUsed(L.checker, node)) return e;
-  if (L.voidMarks) return markUsed(e, underCast(node));
   return never ? markNever(sourceOf(L, e)) : sourceOf(L, e);
 }
 
@@ -248,7 +238,18 @@ function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
   throw new PoisonError();
 }
 
-export const NOT_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned another value, which Node reads there, is not supported yet [SC1090 at a read of the result]";
+/** Refuses the void call's value `e`, of `node`, for a literal's field that is
+ * `any` or `unknown` where the literal goes (`const q: { r: any } = { r: g() }`)
+ * and holds only undefined in the literal's own type, `to`, which it is built
+ * as: whoever reads the field through the other type reads the value. */
+export function refuseVoidUnderAny(L: Lowerer, node: ts.Node, e: IrExpr, to: IrType): void {
+  if (e.type.kind !== "voidResult" || !(to.kind === "void" || isUnitType(to))) return;
+  const slot = L.checker.getContextualType(node as ts.Expression);
+  if (slot === undefined || (slot.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0) return;
+  refuse(L, e.loc, "a '() => void' function's result in an 'any' field of an object literal");
+}
+
+const NOT_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned another value, which Node reads there, is not supported yet [SC1090 at a read of the result]";
 
 /** The undefined a voidResult `e` holds, read as `to`: a run-time check
  * that stops the program by name (SC1090) where it holds anything else,
@@ -268,7 +269,8 @@ function voidNarrow(L: Lowerer, e: IrExpr, to: IrType): IrExpr {
 }
 
 /** voidResult `e` as the undefined of type `to` it was before void mode,
- * stopping by name on anything else. */
+ * stopping by name on anything else, unless the program had a build then
+ * (void-kept.ts keptCheck). */
 export const checkedVoid = (L: Lowerer, e: IrExpr, to: IrType): IrExpr => voidNarrow(L, e, to);
 
 /** voidResult `e` as a Promise<void>: a promise passes, a thenable is

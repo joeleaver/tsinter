@@ -1,9 +1,10 @@
 /* The last rounds of a program void mode refuses (SEMANTICS.md S083,
  * thenables/void-retry.ts), on both lanes, each against Node's own run:
  *
- *   round S  a returned object may be known only as a copy: comparing it with
- *            another object stops by name, every other answer is Node's
- *   round L  void mode off, with a stop where a used call gave something
+ *   round S  a returned object may be known only as a copy, which compares as
+ *            its original
+ *   round L  void mode off: the program it was before void mode, which reads
+ *            undefined whatever a call gave
  *
  * `lowerVoidMode` is wrapped, never replaced: `steer.how` makes the rounds
  * before L refuse (nearly every such program builds earlier), makes one read
@@ -16,7 +17,7 @@ import { unsupportedDiag } from "../src/diagnostics/registry/unsupported.js";
 import type * as Retry from "../src/frontend/lowering/thenables/void-retry.js";
 import type { VoidRetry } from "../src/frontend/lowering/lower-api.js";
 import { analyze, compile } from "../src/index.js";
-import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const steer = vi.hoisted(() => ({
   how: "real" as "real" | "refuse" | "check" | "again",
@@ -44,7 +45,7 @@ vi.mock("../src/frontend/lowering/thenables/void-retry.js", async (original) => 
     };
     const lowered = retry.lowerVoidMode(how === "refuse" || how === "check" ? refused : lower);
     steer.retry = lowered.voidRetry;
-    const last = lower({ checkedReads: new Set(), keptOpaque: false, sharesIdentity: false, voidOff: true, voidMarks: false });
+    const last = lower({ checkedReads: new Set(), keptOpaque: false, sharesIdentity: false, voidOff: true, readsAsBefore: false });
     steer.plain = last.result.module !== null;
     if (how === "again") {
       // What the last lowering reached is no part of the one returned.
@@ -122,8 +123,6 @@ const h: () => void = () => 5; const v: unknown = h();
 const xs: unknown[] = [1, "a"]; console.log(xs.includes(v));
 console.log(q.z);`;
 
-const COPY = "comparing an object a '() => void' function returned with another object, where it may be a copy of that object, is not supported yet (SEMANTICS.md S083)";
-const GAVE = "a '() => void' function's result read as 'undefined' where the function returned another value";
 
 describe.each(LANES)("round S (%s)", (lane) => {
   // (Each was refused by S125 before round S.)
@@ -134,63 +133,43 @@ describe.each(LANES)("round S (%s)", (lane) => {
   });
 
   const VIS = "const vis: (p: { x: number }) => void = (p) => p; const q = { x: 2, z: 4 };\nconst r: unknown = vis(q); console.log(\"b\");\n";
-  // Each stops where the stop is asked for a value that is no object.
   test.each([
     ["a value that is no object", 'console.log(r === undefined, r === null, r === 1, r === "x", r === true, r !== undefined, typeof r, q.z);'],
-    ["itself", "const t = r; console.log(r === t, Object.is(r, t), [r].includes(t), q.z);"],
+    ["itself", "const t = r; console.log(r === t, [r].includes(t), q.z);"],
     ["a Set of values that are no objects", 'const s = new Set<unknown>([1, "a", undefined]); console.log(s.has(r), s.has(1)); s.add(r); s.add(r); console.log(s.size, s.has(r), s.has("a"), q.z);'],
   ])("the copy against %s", async (what, src) => {
     await checkRow(scratch, program(`S-${what.replace(/\W+/g, "-")}`, VIS + src), lane);
     expect(steer.retry).toMatchObject({ round: "S", checkedReads: 0, opaque: true });
   });
-  // In Node each compares one object with itself. Without the stop each
-  // says it is another one (a Set and a Map: without the common hash).
+  // In Node each compares one object with itself. (`Object.is` over dynamic
+  // values and a switch over objects are refused, as before void mode.)
   test.each([
     ["===", "console.log(r === (q as unknown));"],
-    ["Object.is", "console.log(Object.is(r, q));"],
     ["a second copy", "const t: unknown = vis(q); console.log(r === t);"],
     ["includes", "const xs: unknown[] = [q]; console.log(xs.includes(r));"],
     ["indexOf", "const xs: unknown[] = [q]; console.log(xs.indexOf(r));"],
-    ["switch", 'const k: unknown = q; switch (r) { case k: console.log("same"); break; default: console.log("other"); }'],
     ["a Set", "const s = new Set<unknown>([q]); console.log(s.has(r));"],
     ["a Map", "const m = new Map<unknown, number>(); m.set(r, 1); console.log(m.get(q));"],
-  ])("the copy against the object, by %s, stops", async (what, src) => {
-    await checkFenced(scratch, program(`S-stop-${what.replace(/\W+/g, "-")}`, `${VIS}${src}\nconsole.log(q.z);`), lane, "b\n", COPY);
+  ])("the copy against the object, by %s, is the object", async (what, src) => {
+    await checkRow(scratch, program(`S-same-${what.replace(/\W+/g, "-")}`, `${VIS}${src}\nconsole.log(q.z);`), lane);
+    expect(steer.retry).toMatchObject({ round: "S" });
   });
 });
 
-/** h gives 5, none nothing; what a call gave is looked at by `=== 1`. */
+/** h gives 5, none nothing. */
 const PRE = "const h: () => void = () => 5; const none: () => void = () => {};\n";
-type LRow = readonly [id: string, body: string, stop?: string];
-/** (With a third member: stdout up to the stop.) */
-const L_ROWS: readonly LRow[] = [
-  ["given and read", 'const v: unknown = h(); console.log(v === 1);', ""],
+/** Right before void mode, by luck or because nothing shows the value: none
+ * may stop or change. */
+const L_ROWS: readonly (readonly [id: string, body: string])[] = [
+  ["given and compared with another value", "const v: unknown = h(); console.log(v === 1);"],
   ["nothing given", "const v: unknown = none(); console.log(v === 1, v === undefined);"],
-  ["undefined given", "const u: () => void = () => undefined; const v: unknown = u(); console.log(v === undefined);"],
-  ["null given", "const n: () => void = () => null; const v: unknown = n(); console.log(v === null);", ""],
   ["given and never read", 'const v: unknown = h(); const l = (x: unknown): void => {}; l(h()); console.log("k");'],
   ["given to a variable that is awaited", 'const v = h(); await v; console.log("k");'],
+  ["given and no promise", "const v: unknown = h(); console.log(v instanceof Promise);"],
+  ["given and read in dead code", 'const v: unknown = h(); if ([1].length > 1) console.log(v === 5); console.log("k");'],
+  ["a falsy value as a condition", 'const z: () => void = () => 0; const v: unknown = z(); console.log(v ? "t" : "f");'],
   ["a promise adopted", 'const g: () => void = async () => { await null; console.log("in"); }; const v = g(); await v; console.log("after");'],
-  // A register left from another call: each stops where one is not cleared.
-  ["an operand's call", "const take: (n: number) => void = () => {}; const v: unknown = take((h(), 1)); console.log(v === 1);"],
-  ["a call before a return of nothing", "const f: (k: number) => void = (k) => { if (k === 0) return 5; h(); return; }; const v: unknown = f(1); console.log(v === 1);"],
-  ["a call before the end", "const f: (k: number) => void = (k) => { if (k === 0) return 5; h(); }; const v: unknown = f(1); console.log(v === 1);"],
-  ["a call in a finally", "const f: () => void = () => { try { return; } finally { h(); } }; const v: unknown = f(); console.log(v === 1);"],
-  ["a promise's resolve", 'await new Promise<void>((resolve) => { h(); const v: unknown = resolve(); console.log(v === 1); }); console.log("k");'],
-  ["an optional call that does not run", "const o: { f?: () => void } = {}; h(); const v: unknown = o.f?.(); console.log(v === 1);"],
-  // A value lost on the way: each goes on where a write is missing.
-  ["a return through a finally", "const f: () => void = () => { try { return 5; } finally { none(); } }; const v: unknown = f(); console.log(v === 1);", ""],
-  ["an optional call", "const o: { f?: () => void } = { f: h }; const v: unknown = o.f?.(); console.log(v === 1);", ""],
-  ["a branch that gives", "const c = Math.random() < 2; const v: unknown = c ? h() : none(); console.log(v === 1);", ""],
-  ["a branch that gives nothing", "const c = Math.random() > 2; const v: unknown = c ? h() : none(); console.log(v === 1);"],
-  ["a void function's own result", "const f = (): void => h(); const v: unknown = f(); console.log(v === 1);", ""],
-  ["recursion that gives", "const f: (k: number) => void = (k) => { if (k === 0) return 5; return f(k - 1); }; const v: unknown = f(2); console.log(v === 1);", ""],
-  ["recursion that gives nothing", "const f: (k: number) => void = (k) => { if (k > 0) f(k - 1); }; const v: unknown = f(2); console.log(v === 1);"],
   ["an exception", 'const f: (b: boolean) => void = (b) => { if (b) throw new Error("x"); return 5; }; let v: unknown = 0; try { v = f(true); } catch { console.log("caught"); } console.log(v === 1);'],
-  ["after an exception", 'const f: (b: boolean) => void = (b) => { if (b) throw new Error("x"); return 5; }; let v: unknown = 0; try { v = f(true); } catch { console.log("caught"); } v = f(false); console.log(v === 1);', "caught\n"],
-  ["a callback", 'const seen = new Set<unknown>(); const run = (f: () => void): void => { seen.add(f()); }; run(none); console.log(seen.has(undefined), seen.size); run(h); console.log(seen.size);', "true 1\n"],
-  ["an async function's body", 'const f = async (): Promise<void> => { const u: unknown = none(); console.log(u === 1); await null; const v: unknown = h(); console.log(v === 1); }; await f();', "false\n"],
-  ["a generator's body", 'function* it(): Generator<number> { const u: unknown = none(); console.log(u === 1); yield 1; const v: unknown = h(); console.log(v === 1); yield 2; } for (const n of it()) console.log(n);', "false\n1\n"],
 ];
 
 describe.each(LANES)("round L, the rounds before it refused (%s)", (lane) => {
@@ -202,20 +181,21 @@ describe.each(LANES)("round L, the rounds before it refused (%s)", (lane) => {
     expect(steer.plain, "it builds with void mode off").toBe(true);
     expect(steer.retry).toEqual({ round: "L", checkedReads: 0, opaque: false, formsTaken: 0 });
   };
-  test.each(L_ROWS)("%s", async (id, body, stop) => {
-    const row = program(`L-${id.replace(/\W+/g, "-")}`, PRE + body);
-    if (stop === undefined) await checkRow(scratch, row, lane);
-    else await checkFenced(scratch, row, lane, stop, GAVE);
+  test.each(L_ROWS)("%s", async (id, body) => {
+    await checkRow(scratch, program(`L-${id.replace(/\W+/g, "-")}`, PRE + body), lane);
+    byL();
+  });
+  // The wrong answer the program had before void mode, and no other: Node's,
+  // for functions that return undefined.
+  test("a value that shows reads undefined, as before void mode", async () => {
+    const of = (value: string): Record<string, string> => program("", `const g: () => void = () => ${value}; const v: unknown = g(); console.log(v === undefined, v === 5, typeof v);`).files;
+    await checkRow(scratch, { id: "L-shows", files: of("5"), nodeFiles: of("undefined") }, lane);
     byL();
   });
 
   // What builds with void mode off builds, whatever the other rounds do.
-  test.each(BUILT_BEFORE)("the guarantee: %s", async (id, src) => {
+  test.each([...BUILT_BEFORE, ["B1-assign", ASSIGN] as const])("the guarantee: %s", async (id, src) => {
     await checkRow(scratch, program(`L-${id}`, src), lane);
-    byL();
-  });
-  test("the guarantee: B1-assign, whose 5 is read", async () => {
-    await checkFenced(scratch, program("L-B1-assign", ASSIGN), lane, "set\n", GAVE);
     byL();
   });
   test("what void mode off refuses too says what it said", async () => {
@@ -230,9 +210,7 @@ describe.each(LANES)("round L, the rounds before it refused (%s)", (lane) => {
   };
   test("the function and the read in modules of their own", async () => {
     const main = (body: string): string => `import { h, none } from "./give.ts";\nimport { one } from "./look.ts";\n${body}\n`;
-    await checkRow(scratch, { id: "L-modules", files: { ...MODULES, "main.ts": main("h(); console.log(one(none));") } }, lane);
-    byL();
-    await checkFenced(scratch, { id: "L-modules-stop", files: { ...MODULES, "main.ts": main("console.log(one(none)); console.log(one(h));") } }, lane, "false\n", GAVE);
+    await checkRow(scratch, { id: "L-modules", files: { ...MODULES, "main.ts": main("h(); console.log(one(none), one(h));") } }, lane);
     byL();
   });
 });
@@ -242,7 +220,7 @@ test("round L in library mode", async () => {
   const dir = join(scratch, "L-library");
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.ts");
-  writeFileSync(entry, `${PRE}export function one(give: number): number { const v: unknown = give === 1 ? h() : none(); return v === 1 ? 1 : 2; }\n`);
+  writeFileSync(entry, `${PRE}export function one(give: number): number { const v: unknown = give === 1 ? h() : 7; return v === 1 ? 1 : 2; }\n`);
   const res = await compile(entry, { backend: "wasm", outPath: join(dir, "m.wasm"), outDir: dir, library: {} });
   if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n"));
   expect(steer.retry?.round).toBe("L");
@@ -252,7 +230,7 @@ test("round L in library mode", async () => {
   const { instance } = await WebAssembly.instantiate(readFileSync(res.binaryPath), host);
   const one = instance.exports["one"] as (give: number) => number;
   expect(one(0)).toBe(2);
-  expect(() => one(1)).toThrow(WebAssembly.RuntimeError);
+  expect(one(1)).toBe(2);
 });
 
 describe("LowerResult.voidRetry", () => {
@@ -275,6 +253,14 @@ describe("LowerResult.voidRetry", () => {
     expect(steer.steered).toBe(1);
     expect(retry).toMatchObject({ checkedReads: 1, opaque: false });
     expect(retry!.round).toBeUndefined();
+  });
+  test("a read that is as before void mode", async () => {
+    steer.how = "check";
+    expect(await built("before", `${PRE}const v: unknown = h(); console.log(v === 1);`)).toMatchObject({ checkedReads: 1, asBefore: true });
+  });
+  // Nothing refuses these: a place that holds only undefined.
+  test("a sort's comparator that nobody sees", async () => {
+    expect(await built("sort", `${PRE}try { [2, 1].sort(h() as undefined); } catch {} console.log("k");`)).toMatchObject({ checkedReads: 0, asBefore: true });
   });
 });
 

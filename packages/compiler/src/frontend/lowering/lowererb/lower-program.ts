@@ -18,8 +18,6 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { buildReturnedNumbers } from "../thenables/number-of-object.js";
 import { voidResultsPass } from "../thenables/void-results.js";
-import { noteGave } from "../thenables/void-gave.js";
-import { gaveChecksPass } from "../thenables/void-gave-checks.js";
 import { settleNevers } from "../thenables/void-never.js";
 import { finishDrops, noteVoidParameters, voidModeOn } from "../thenables/void-kept.js";
 import { verifyVoidResults } from "../thenables/void-verify.js";
@@ -174,9 +172,7 @@ export const lwLowerProgramPart = {
     // adopts it. (Before the view pass, which then sees its crossings.)
     findCopySources(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const dynamicResolve = droppedArgumentsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
-    // (Round L of a program void mode refused: thenables/void-gave.ts.)
-    noteGave(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
-    let dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    const dynamicGiven = voidResultsPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     if (voidModeOn(this)) finishDrops(this);
     lateGivenPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     const settleChecks = settlePointPass(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
@@ -240,12 +236,6 @@ export const lwLowerProgramPart = {
     linkCopies(this, functions);
     const sharedIdentity = copiesOpaque(this);
     if (sharedIdentity) shareIdentity(functions);
-    // S083: round L's checks, once nothing judges the program any more.
-    {
-      const liftedBefore = this.liftedFns.length;
-      dynamicGiven = gaveChecksPass(this, functions, dynamicGiven);
-      functions.push(...this.liftedFns.slice(liftedBefore));
-    }
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     normalizeUnitSeqs(functions);
