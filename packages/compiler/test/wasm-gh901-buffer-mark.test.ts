@@ -5,7 +5,8 @@
  * a source that forgets prints "72,105,33" where Node prints "Hi!".
  *
  * One source per program: a second would mark for the first. Every row equals
- * Node (spawned at test time) on the wasm and wasm-native lanes. */
+ * Node (spawned at test time) on the wasm and wasm-native lanes, files and
+ * sockets on wasm-native. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -66,7 +67,7 @@ const HANDED: [id: string, body: string][] = [
   ["27 a Transform's chunk", `import { Transform } from "node:stream";\nconst t = new Transform({ transform(v: Buffer, _e, cb) { go(v); cb(); } });\nt.end(new Uint8Array([72, 105, 33]));`],
   ["28 for await over a PassThrough", `import { PassThrough } from "node:stream";\nconst p = new PassThrough();\np.end(new Uint8Array([72, 105, 33]));\nasync function run(): Promise<void> { for await (const v of p) go(v as Buffer); }\nrun();`],
   ["29 consumers.buffer", `import { PassThrough } from "node:stream";\nimport { buffer } from "node:stream/consumers";\nconst p = new PassThrough();\nbuffer(p).then((v) => go(v));\np.end(new Uint8Array([72, 105, 33]));`],
-  ["30 a socket's data", `import { createServer, connect } from "node:net";\nconst s = createServer((c) => { c.on("data", (v: Buffer) => { go(v); c.end(); s.close(); }); });\ns.listen(0, "127.0.0.1", () => { const a = s.address(); connect(a.port, "127.0.0.1").end("Hi!"); });`],
+  ["30 a socket's data", `import { createServer, connect } from "node:net";\nconst s = createServer((c) => { c.on("data", (v: Buffer) => { go(v); c.end(); s.close(); }); });\ns.listen(0, "127.0.0.1", () => { connect(s.address().port, "127.0.0.1").end("Hi!"); });`],
 ];
 
 const untyped = (body: string): string => body.replace(/^import .*\n/gm, "").replaceAll("v: Buffer", "v").replace("v as Buffer", "v").replace("(): Promise<void>", "()");
@@ -116,7 +117,9 @@ function spawned(cmd: string, args: string[]): Out {
 }
 
 describe.for(["wasm", "wasm-native"] as const)("GH #901: a byte array knows its class (%s lane)", (backend) => {
-  test.for(ROWS.map((r) => [r.id, r] as const))("%s: as Node", async ([, row]) => {
+  // (the test host of the wasm lane has no files and no sockets)
+  const rows = ROWS.filter((r) => backend === "wasm-native" || !/DATA|node:net/.test(r.src));
+  test.for(rows.map((r) => [r.id, r] as const))("%s: as Node", async ([, row]) => {
     const dir = join(scratch, `${row.id.split(" ")[0]}-${backend}`);
     mkdirSync(dir, { recursive: true });
     const entry = join(dir, `main.${row.ext === "js" && row.src.startsWith("import") ? "mjs" : row.ext}`);

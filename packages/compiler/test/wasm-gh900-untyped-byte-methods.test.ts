@@ -485,7 +485,7 @@ t("20", () => Buffer.alloc(0).fill(Buffer.alloc(0)).toString("hex") + Buffer.all
     id: "GH900-20 what a Buffer answers and a Uint8Array does not, on each",
     ext: "js",
     src: `function box(x) { return x; }
-const t = (n, f) => { try { const r = f(); console.log(n, r instanceof Uint8Array ? [Buffer.isBuffer(r), r.join()] : String(r)); } catch (e) { console.log(n, String(e)); } };
+const t = (n, f) => { try { const r = f(); console.log(n, r instanceof Uint8Array ? [r.constructor.name, r.join()] : String(r)); } catch (e) { console.log(n, String(e)); } };
 for (const [k, v] of [["u8", box(new Uint8Array([97, 98, 99, 44]))], ["buffer", box(Buffer.from("abc,"))]]) {
   t(k + " slice", () => v.slice(1)); t(k + " text search", () => v.indexOf("b")); t(k + " past 255", () => v.includes(353));
   t(k + " negative offset", () => v.fill(1, -1)); t(k + " text fill", () => v.fill("b")); t(k + " locale", () => v.toLocaleString());
