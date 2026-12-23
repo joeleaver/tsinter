@@ -1289,8 +1289,8 @@ stops. Kept for:
   result would be longer than that (Node runs both, up to its own limits);
 - an element, separator, position or `length` that has no conversion here, or
   a list holding one at any depth: a typed array other than Uint8Array, a
-  DataView, a byte array whose prototype was replaced, `Error.prototype` and
-  its like, and a function whose source text this build does not hold;
+  DataView, a byte array whose prototype was replaced, `Object.prototype`,
+  `Error.prototype` and its like, and a function whose source text this build does not hold;
 - a `slice` that meets an element holding `undefined` once the program has made
   a hole in a typed array (`const t = [1, , 3]; [].slice.call(t)`): it may be
   that hole, and the list would stop at its first print or `forEach` (S119 (b));

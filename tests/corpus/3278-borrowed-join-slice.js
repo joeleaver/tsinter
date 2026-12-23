@@ -5,7 +5,8 @@
 var slice = Array.prototype.slice;
 var join = [].join;
 
-function partial(fn) {
+function partial() {
+  var fn = arguments[0];
   var bound = slice.call(arguments, 1);
   return function () {
     return fn.apply(null, bound.concat([].slice.call(arguments)));

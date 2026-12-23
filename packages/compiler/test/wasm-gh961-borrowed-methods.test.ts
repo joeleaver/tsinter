@@ -238,6 +238,8 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K09 an error as this", `[].slice.call(new Error("boom"))`],
   ["K10 a join longer than 2^24", `[].join.call({ length: 2 ** 24 + 1, 5: "a" }, "")`],
   ["K12 an Int32Array deep in a list", `[].join.call(["a", [1, [new Int32Array(1)]]])`],
+  ["K14 Object.prototype as an element", `[].join.call(["a", Object.prototype])`],
+  ["K15 Object.prototype as a position", `[].slice.call([1, 2], Object.prototype)`],
   ["K13 a slice of a typed list with a gap", `[].slice.call(t)`, "const t = [1, , 3];\n"],
   ["K11 a slice longer than 2^24", `[].slice.call({ length: 2 ** 24 + 2 }, 1)`],
 ];

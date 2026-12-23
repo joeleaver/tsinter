@@ -54,6 +54,9 @@ const isDataView = (b: DynBuilder, a: A, d: number): X =>
 const isErrorProto = (b: DynBuilder, a: A, d: number): X =>
   b.errProtoLive ? a.ne(a.call(b.isErrProto(), a.l(d)), a.i(0)) : a.i(0);
 
+const isObjectProto = (b: DynBuilder, a: A, d: number): X =>
+  b.objModelLive ? a.refEq(a.get(b.dynT(), DYN_REF, a.l(d)), a.get(b.dynT(), DYN_REF, a.call(b.om.objectProto()))) : a.i(0);
+
 const isViewOf = (b: DynBuilder, a: A, d: number, kind: number): X =>
   b.viewsLive ? a.andThen(isKind(b, a, d, kind), a.raw((c) => b.isView(c, a.l(d)))) : a.i(0);
 
@@ -66,9 +69,7 @@ function readable(b: DynBuilder): number {
     for (const kind of EMPTY_KINDS) answer(isKind(b, a, 0, kind), EMPTY);
     answer(isDataView(b, a, 0), EMPTY);
     answer(isErrorProto(b, a, 0), EMPTY);
-    if (b.objModelLive) {
-      answer(a.refEq(a.get(b.dynT(), DYN_REF, a.l(0)), a.get(b.dynT(), DYN_REF, a.call(b.om.objectProto()))), EMPTY);
-    }
+    answer(isObjectProto(b, a, 0), EMPTY);
     answer(isKind(b, a, 0, DK.HANDLE), REFUSED);
     a.if(isKind(b, a, 0, DK.JSVAL), () => {
       if (b.typedLive) a.ret(a.test(b.typedT(), a.get(b.dynT(), DYN_REF, a.l(0))));
@@ -112,6 +113,8 @@ function textless(b: DynBuilder): number {
     if (b.bytesDynLive && bytesProtoLive(b)) {
       a.if(a.raw((c) => pushIsByteArray(b, c, 0)), () => a.ret(a.notNull(a.call(bytesLink(b), a.l(0)))));
     }
+    // (Its conversion finds no toString here, and throws where Node answers.)
+    a.if(isObjectProto(b, a, 0), () => a.ret(a.i(1)));
     a.if(isKind(b, a, 0, DK.FUNC), () => {
       a.if(a.notNull(a.call(b.fnOwnGet(), a.l(0), text(b, a, "toString"))), () => a.ret(a.i(0)));
       const sig = fnField(b, a, 0, FN_SIG);
