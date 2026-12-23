@@ -79,7 +79,7 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
     const type = bytesOf(elem);
     const loc = locOf(expr);
     const args = expr.arguments ?? [];
-    if (args.length === 0) return { kind: "bytesNew", source: null, type, loc };
+    if (args.length === 0) return { kind: "bytesNew", source: null, bytesKind: "Uint8Array", type, loc };
     // `new T(ab, byteOffset?, length?)` over an ArrayBuffer VALUE (WasmGC
     // lanes; docs/design/arraybuffer.md step 2): a view sharing ab's
     // storage, V8's RangeErrors for the indices.
@@ -90,7 +90,7 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
       if (ts.isArrayLiteralExpression(argNode) && !argNode.elements.some(ts.isSpreadElement)) {
         const elems = argNode.elements.map((el) => L.lowerExprExpecting(el, F64));
         const seed: IrExpr = { kind: "arrayLit", elems, type: arrayOf(F64), loc };
-        return { kind: "bytesNew", source: seed, type, loc };
+        return { kind: "bytesNew", source: seed, bytesKind: "Uint8Array", type, loc };
       }
       // The SYNTACTIC `new T(new ArrayBuffer(n))` and `new T(new
       // SharedArrayBuffer(n))` forms — fresh-buffer construction (the
@@ -133,7 +133,7 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
           );
         }
         const count: IrExpr = { kind: "numLit", value: byteLen / elemSize, type: F64, loc };
-        return lengthChecked(L, lenArg!, byteLen, bufCtor, { kind: "bytesNew", source: count, type, loc });
+        return lengthChecked(L, lenArg!, byteLen, bufCtor, { kind: "bytesNew", source: count, bytesKind: "Uint8Array", type, loc });
       }
       const src = L.lowerExpr(argNode);
       if (
@@ -141,7 +141,7 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
         typeEquals(src.type, type) ||
         (src.type.kind === "array" && src.type.elem.kind === "f64")
       ) {
-        return { kind: "bytesNew", source: src, type, loc };
+        return { kind: "bytesNew", source: src, bytesKind: "Uint8Array", type, loc };
       }
       if (src.type.kind === "bytes") {
         // Item 10: a 32-bit source converts on the one-world lanes.
@@ -267,7 +267,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
     if (!L.sharedDynamic) refuse(rest[1]!, "byte length");
     args = [ix.off, ix.len, ix.hasLen];
   }
-  const result: IrExpr = { kind: "bytesIntrinsic", method: "dataViewNew", receiver: recv, args, type: BYTES_U8, loc };
+  const result: IrExpr = { kind: "bytesIntrinsic", method: "dataViewNew", receiver: recv, args, bytesKind: "DataView", type: BYTES_U8, loc };
   return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: BYTES_U8, loc };
 }
 
@@ -333,7 +333,7 @@ function dataViewNewOf(L: Lowerer, receiver: IrExpr, rest: readonly ts.Expressio
         );
       }
       const count: IrExpr = { kind: "numLit", value: byteLen, type: F64, loc };
-      const receiver = lengthChecked(L, lenArg!, byteLen, "ArrayBuffer", { kind: "bytesNew", source: count, type: BYTES_U8, loc });
+      const receiver = lengthChecked(L, lenArg!, byteLen, "ArrayBuffer", { kind: "bytesNew", source: count, bytesKind: "internal", type: BYTES_U8, loc });
       return dataViewNewOf(L, receiver, args.slice(1), loc);
     }
     const hint =

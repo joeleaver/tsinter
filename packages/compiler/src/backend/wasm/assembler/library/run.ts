@@ -186,7 +186,7 @@ export const libRunPart = {
         c.localGet(resLocal);
         if (ex.result === "string") {
           this.emitFlat(c);
-          c.call(this.bytesB.fromStrHelper("utf8"));
+          c.call(this.bytesB.fromStrHelper("utf8", "internal"));
         }
         c.localSet(bl);
         c.localGet(bl);

@@ -136,7 +136,7 @@ export const netDgramPart = {
       case "dgram.sendBytes":
         arg(0);
         arg(1);
-        if (e.fn === "dgram.sendStr") code.call(this.bytesB.fromStrHelper("utf8"));
+        if (e.fn === "dgram.sendStr") code.call(this.bytesB.fromStrHelper("utf8", "internal"));
         arg(2);
         arg(3);
         return statement(d.sendTypedFn());

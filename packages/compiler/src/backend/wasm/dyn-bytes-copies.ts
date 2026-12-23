@@ -88,7 +88,7 @@ export function emitBytesRange(f: BytesFrame): void {
     c.localGet(V);
     c.localGet(F0);
     c.localGet(F1);
-    c.call(d.bytes.sliceHelper("u8"));
+    c.call(d.bytes.sliceHelper("u8", "receiver"));
     c.localSet(W);
     c.end();
   }

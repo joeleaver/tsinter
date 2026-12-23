@@ -136,7 +136,7 @@ export function lowerBufferInstanceMethod(L: Lowerer, call: ts.CallExpression,
     return guardedOperands(L, enc.guard, [receiver, needle, ...off], [], ([r, n, ...o]) => {
       // A string needle is encoded with the encoding, inside the call.
       const encoded: IrExpr = vT?.kind === "string"
-        ? { kind: "libCall", fn: "buffer.fromStr", args: [n!, { kind: "strLit", value: encName, type: STRING, loc }], type: BYTES_U8, loc }
+        ? { kind: "libCall", fn: "buffer.fromStr", args: [n!, { kind: "strLit", value: encName, type: STRING, loc }], bytesKind: "internal", type: BYTES_U8, loc }
         : n!;
       return { kind: "bytesIntrinsic", method: name, receiver: r!, args: [encoded, alignLit, ...o], type: resultT, loc };
     }, loc);

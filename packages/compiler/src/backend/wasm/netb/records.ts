@@ -130,7 +130,7 @@ export const netbRecordsPart = {
       c.refAsNonNull();
       c.i32Const(0);
       c.localGet(L);
-      c.structNew(this.deps.bytesType());
+      this.deps.allocBytes(c, "Buffer");
     });
   },
 

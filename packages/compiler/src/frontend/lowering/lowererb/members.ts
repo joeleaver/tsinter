@@ -172,9 +172,9 @@ export const lwMembersPart = {
           const tmp = this.declareHiddenLocal("%u8src", DYN);
           const ref = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: DYN, loc });
           const numArr: IrType = { kind: "array", elem: F64 };
-          const fromNum: IrExpr = { kind: "bytesNew", source: { kind: "dynCheck", value: ref(), type: F64, loc }, type: bytesT, loc };
-          const fromArr: IrExpr = { kind: "bytesNew", source: { kind: "dynCheck", value: ref(), type: numArr, loc }, type: bytesT, loc };
-          const fromBytes: IrExpr = { kind: "bytesNew", source: { kind: "dynCheck", value: ref(), type: bytesT, loc }, type: bytesT, loc };
+          const fromNum: IrExpr = { kind: "bytesNew", source: { kind: "dynCheck", value: ref(), type: F64, loc }, bytesKind: "Uint8Array", type: bytesT, loc };
+          const fromArr: IrExpr = { kind: "bytesNew", source: { kind: "dynCheck", value: ref(), type: numArr, loc }, bytesKind: "Uint8Array", type: bytesT, loc };
+          const fromBytes: IrExpr = { kind: "bytesNew", source: { kind: "dynCheck", value: ref(), type: bytesT, loc }, bytesKind: "Uint8Array", type: bytesT, loc };
           return {
             kind: "seqExpr",
             stmts: [{ kind: "varDecl", localId: tmp.id, init: asDyn, loc }],
@@ -192,7 +192,7 @@ export const lwMembersPart = {
                 else_: {
                   kind: "ternary",
                   cond: { kind: "dynTest", test: "nullish", value: ref(), type: BOOL, loc },
-                  then: { kind: "bytesNew", source: null, type: bytesT, loc },
+                  then: { kind: "bytesNew", source: null, bytesKind: "Uint8Array", type: bytesT, loc },
                   else_: fromBytes,
                   type: bytesT,
                   loc,

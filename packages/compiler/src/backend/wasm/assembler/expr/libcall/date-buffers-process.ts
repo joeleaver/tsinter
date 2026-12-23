@@ -121,7 +121,7 @@ export const libCallDateBuffersProcessPart = {
             code.call(this.bytesB.abBufferFromHelper());
           } else {
             if (e.type.kind !== "bytes") throw new Error("emitter bug: ab.view result is not a typed array");
-            code.call(this.bytesB.abViewHelper(e.type.elem));
+            code.call(this.bytesB.abViewHelper(e.type.elem, "Uint8Array"));
           }
           this.emitPendingCheck();
           return;
