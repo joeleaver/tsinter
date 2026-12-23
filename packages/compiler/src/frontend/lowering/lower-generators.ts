@@ -8,14 +8,15 @@
  * g.next()` binds and reads flow. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
+import { ANSWER, RETURNS, closingResume, delegateMayClose, setNote } from "./delegate-close.js";
 import { dropReadOf } from "./gen-dropped-returns.js";
 import { closeShows } from "./stmts/for-of-observes.js";
 import { closingLoop } from "./stmts/for-of-close.js";
-import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead, returnArgGlobal } from "./lower-iterables.js";
+import { genIterableOpenCall, lowerYieldStarArray, lowerYieldStarDyn, protocolForOfHead } from "./lower-iterables.js";
 
 type GenType = IrType & { kind: "generator" };
 
@@ -106,6 +107,7 @@ export function lowerGenMethodCall(
   const recT = resultRecordOf(L, genT);
   const argNode = call.arguments[0];
   let arg: IrExpr | null = null;
+  let ownValue = false;
   if (name === "next") {
     if (argNode === undefined) {
       if (genT.nextT.kind !== "undefinedT" && genT.nextT.kind !== "dyn") {
@@ -142,17 +144,7 @@ export function lowerGenMethodCall(
       );
     } else {
       arg = L.lowerExprExpecting(argNode, genT.retT);
-      // A value that may not be undefined becomes the parked return value
-      // (returnArgGlobal says why a dynamic `yield*` must know).
-      if (genT.retT.kind === "dyn" && (L.typeOf(argNode).flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) === 0) {
-        arg = {
-          kind: "seqExpr",
-          stmts: [{ kind: "assign", localId: returnArgGlobal(L).id, value: { kind: "numLit", value: 1, type: F64, loc }, loc }],
-          result: arg,
-          type: arg.type,
-          loc,
-        };
-      }
+      ownValue = (L.typeOf(argNode).flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) === 0;
     }
   } else {
     if (argNode === undefined) {
@@ -174,22 +166,36 @@ export function lowerGenMethodCall(
     if (thrown.lift !== undefined) return writtenResume(L, genT, { kind: "genResume", mode: name, gen, arg: thrown.arg, lift: thrown.lift, type: recT, loc }, true);
     arg = thrown.arg;
   }
-  return writtenResume(L, genT, { kind: "genResume", mode: name, gen, arg, type: recT, loc }, false);
+  return writtenResume(L, genT, { kind: "genResume", mode: name, gen, arg, type: recT, loc }, false, ownValue);
 }
 
 /** A resume the program wrote: one on a VOID return channel answers with
  * a value its body parked (gen-dropped-returns.ts), reading `gen` twice —
- * so `gen` is first held in a local of its own. */
-function writtenResume(L: Lowerer, genT: GenType, node: IrExpr & { kind: "genResume" }, lifted: boolean): IrExpr {
+ * so `gen` is first held in a local of its own. A `.return()` tells the
+ * `yield*` it may close what it is (delegate-close.ts), `ownValue` whether
+ * it passes a value that may not be undefined; that is set once the
+ * operands, which can run closes of their own, are evaluated. */
+function writtenResume(L: Lowerer, genT: GenType, node: IrExpr & { kind: "genResume" }, lifted: boolean, ownValue = false): IrExpr {
   const recT = node.type as IrType & { kind: "record" };
   const valueT = L.shapes.get(recT.shapeId)!.fields.find((f) => f.name === "value")!.type;
   const dropRead = dropReadOf(genT, valueT, node.mode, node.loc);
   let out: IrExpr & { kind: "genResume" } = node;
-  let hold: IrStmt[] = [];
-  if (dropRead !== null) {
-    const g = L.declareHiddenLocal("%genrd", genT);
-    hold = [{ kind: "varDecl", localId: g.id, init: node.gen, loc: node.loc }];
-    out = { ...node, gen: { kind: "varRef", localId: g.id, type: genT, loc: node.loc }, dropRead };
+  const hold: IrStmt[] = [];
+  const held = (name: string, init: IrExpr): IrExpr => {
+    const t = L.declareHiddenLocal(name, init.type);
+    hold.push({ kind: "varDecl", localId: t.id, init, loc: node.loc });
+    return { kind: "varRef", localId: t.id, type: init.type, loc: node.loc };
+  };
+  const tells = node.mode === "return" && delegateMayClose(L);
+  if (dropRead !== null || tells) {
+    out = { ...node, gen: held("%genrd", node.gen), ...(dropRead !== null ? { dropRead } : {}) };
+  }
+  if (tells) {
+    if (out.arg !== null && !isUnitType(out.arg.type)) out = { ...out, arg: held("%genarg", out.arg) };
+    hold.push(setNote(L, "%genret", ownValue ? RETURNS.ownValue : RETURNS.written, node.loc));
+    const answer = held("%genans", out);
+    hold.push(setNote(L, "%iterclose", ANSWER.none, node.loc));
+    return { kind: "seqExpr", stmts: hold, result: answer, type: answer.type, loc: node.loc };
   }
   const resume: IrExpr = lifted ? noteThrownLift<IrExpr & { kind: "genResume" }>(L, out) : out;
   return hold.length === 0 ? resume : { kind: "seqExpr", stmts: hold, result: resume, type: resume.type, loc: node.loc };
@@ -329,8 +335,8 @@ export function lowerForOfGenerator(
     });
     // The .return() result record is dropped.
     const close = (): IrStmt => ({
-      kind: "exprStmt",
-      expr: { kind: "genResume", mode: "return", gen: gRef(), arg: null, type: recT, loc },
+      kind: "block",
+      body: closingResume(L, { kind: "exprStmt", expr: { kind: "genResume", mode: "return", gen: gRef(), arg: null, type: recT, loc }, loc }, loc),
       loc,
     });
     const lowerBody = (): IrStmt[] => L.lowerScopedBlock(stmt.statement);

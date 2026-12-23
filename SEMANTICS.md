@@ -3614,15 +3614,39 @@ refused a labeled jump out of a loop over a class or record iterable.
 Since GH #950 it matches Node on all of these, in ordinary functions,
 async functions and generators (a `.return(v)` or `.throw(e)` that arrives
 at a `yield` in the body included), for a `function*` value, a class or
-record iterable, and an iterator class whose `return()` a subclass declares
-or a field holds. `stmts/for-of-close.ts` describes the lowering;
+record iterable, and an iterator class. What an instance of an iterator
+class has under `return`, its own or a subclass's, is read once per close:
+a method, the function in a field (an optional, nullable or `any` one too),
+or what a getter answers. Undefined and null are no `return()`; any other
+value that is no function throws V8's TypeError (`number 5 is not a
+function`), and an answer that is no object throws `Iterator result 5 is
+not an object`. On a `throw` out of the body both stay quiet, for the
+thrown value wins. The close passes nothing, so a parameter holds
+undefined, one whose type has no undefined too (S119), and a rest parameter
+an empty array. `classes/iterator-close.ts` makes the call,
+`stmts/for-of-close.ts` describes the lowering, and
 `stmts/for-of-observes.ts` leaves the close out where nothing can see it.
 
-What still stops, by name: at run time (SC1090), an early exit over an
-iterator instance whose own `return()`, one its declared class does not
-have, takes a parameter that cannot be `undefined`; at build time, the
-iterator shapes a `for-of` has never taken (`tests/diagnostics/iterable-classes.ts`).
-A `yield*` does not forward the close to its delegate: that is S039.
+Closing a generator suspended in a `yield*` over a class instance held in a
+dynamic value calls that iterator's `return()`, whose result becomes the
+generator's (`delegate-close.ts`). A close drops it.
+
+What still stops, by name:
+
+- At build time (SC1090), a labeled `break` or `continue` in the body that
+  crosses a `finally` there, and the iterator shapes a `for-of` has never
+  taken (`tests/diagnostics/iterable-classes.ts`).
+- At run time (SC1090), a `.return()` the program itself calls on a
+  generator suspended in a `yield*` over a dynamic value, when the
+  iterator's `return()` answers with a value or `done: false`, or the call
+  passes a value of its own.
+- At run time (SC1071), resuming a generator after a loop closed it, where
+  that iterator's `return()` still shows: it had answered `done: false`, and
+  Node goes on with the delegation, or a value, and the generator reaches
+  the end of a `finally` that yields.
+
+A `yield*` over anything else does not forward the close to its delegate:
+that is S039.
 
 **Tested by:** `packages/compiler/test/for-of-close.test.ts` (every exit,
 iterator kind, function kind and place, on both lanes, against Node's

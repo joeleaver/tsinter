@@ -22,6 +22,8 @@
  *     driven by genResume;
  *   - any other iterator object is lifted into the dynamic world once and
  *     driven there by its own `next` and `return`.
+ * What the iterator's `return()` answers a `yield*` that a loop's close
+ * unwinds goes to the generator (delegate-close.ts).
  * A form neither covers stops by name when a walk opens it. */
 import type { Lowerer } from "./lowerer.js";
 import * as ts from "../ts7/adapter.js";
@@ -29,7 +31,8 @@ import { chainOf, fence, undef } from "./class-views.js";
 import { liftOut, methodCall } from "./class-view-calls.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { extractYieldValue, resultRecordOf } from "./lower-generators.js";
-import { iteratorCloseGlobal } from "./lower-iterator-objects.js";
+import { isNullish, needCallable, needObjectAnswer } from "./classes/iterator-close.js";
+import { ANSWER, RETURNS, closingResume, delegateMayClose, noteAnswer, noteIs, readNote, setDelegated, setNote } from "./delegate-close.js";
 import { BOOL, DYN, F64, ITER_CURSOR, JSVAL, STRING, type IrExpr, type IrLocal, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -156,7 +159,7 @@ function buildOpener(L: Lowerer, info: ClassInfo, name: string, loc: SrcLoc): vo
       ifDone([ret(undef(loc))]),
       setDone(true),
       onOp(ITER_CURSOR.close, [...driver.close, ret(undef(loc))]),
-      onOp(ITER_CURSOR.delegateReturn, [...driver.delegateReturn(label), ret(undef(loc))]),
+      ...(delegateMayClose(L) ? [onOp(ITER_CURSOR.delegateReturn, [...driver.delegateReturn(label), ret(undef(loc))])] : []),
       ...driver.delegateThrow(label),
       ret(undef(loc)),
     ],
@@ -187,8 +190,9 @@ interface Driver {
   /** The value of the result `advance` read. */
   value: IrExpr;
   close: IrStmt[];
-  /** A `yield*`'s consumer returned; the parameter `v` says whether the
-   * delegating generator has a return value of its own. */
+  /** A `yield*`'s consumer returned; the parameter `v` says whether it
+   * passed the delegating generator a return value (delegate-close.ts,
+   * whose %delegate this leaves for a loop's close). */
   delegateReturn: (label: string) => IrStmt[];
   delegateThrow: (label: string) => IrStmt[];
 }
@@ -229,33 +233,47 @@ function generatorDriver(L: Lowerer, open: IrExpr, loc: SrcLoc): Driver | null {
   const resume = (mode: "next" | "return", arg: IrExpr | null): IrExpr => ({ kind: "genResume", mode, gen: it, arg, type: recT, loc });
   const sent: IrExpr | null = genT.nextT.kind === "dyn" ? { kind: "dynFromJsval", value: { kind: "varRef", localId: "sent.0", type: JSVAL, loc }, type: DYN, loc } : null;
   // An adapted iterator object's return() answers inside its adapter, which
-  // records what it saw (lower-iterator-objects.ts): 1 a plain finished
-  // result, 2 one with a value or not done.
-  const closed = iteratorCloseGlobal(L);
-  const closedIs = (op: ">" | "===", n: number): IrExpr => ({
-    kind: "bin",
-    op,
-    left: { kind: "varRef", localId: closed.id, type: F64, loc },
-    right: { kind: "numLit", value: n, type: F64, loc },
-    type: BOOL,
-    loc,
-  });
+  // notes what it saw.
+  const noted = (op: ">" | "===", n: number): IrExpr => noteIs(readNote(L, "%iterclose", loc), op, n, loc);
+  const w: IrExpr = { kind: "varRef", localId: "w.0", type: F64, loc };
+  const shownValue = liftOut(L, value, loc);
   return {
     itT: genT,
     open,
     opened: [],
-    locals: [{ id: "r.0", name: "r", type: recT, mutable: true }],
+    locals: [{ id: "r.0", name: "r", type: recT, mutable: true }, { id: "w.0", name: "w", type: F64, mutable: false }],
     advance: (finished) => [{ kind: "varDecl", localId: "r.0", init: resume("next", sent), loc }, when(doneField, finished, loc)],
     value: liftOut(L, element, loc),
-    close: [{ kind: "exprStmt", expr: resume("return", null), loc }],
-    delegateReturn: (label) => [
-      { kind: "assign", localId: closed.id, value: { kind: "numLit", value: 0, type: F64, loc }, loc },
-      { kind: "varDecl", localId: "r.0", init: resume("return", null), loc },
-      when(not(doneField, loc), [returnResultFence(label, loc)], loc),
-      ...(genT.retT.kind === "void" ? [] : [when(not(typeofIs(liftOut(L, value, loc), "undefined", loc), loc), [returnResultFence(label, loc)], loc)]),
-      when(closedIs("===", 2), [returnResultFence(label, loc)], loc),
-      when(closedIs(">", 0), [when(truthy({ kind: "varRef", localId: "v.0", type: JSVAL, loc }, loc), [returnResultFence(label, loc)], loc)], loc),
-    ],
+    close: closingResume(L, { kind: "exprStmt", expr: resume("return", null), loc }, loc),
+    delegateReturn: (label) => {
+      const goesOn = [setNote(L, "%delegate", ANSWER.goesOn, loc)];
+      const valued = when(not(typeofIs(shownValue, "undefined", loc), loc), [setDelegated(L, shownValue, loc), setNote(L, "%delegate", ANSWER.value, loc)], loc);
+      return [
+        { kind: "varDecl", localId: "w.0", init: readNote(L, "%genret", loc), loc },
+        setNote(L, "%iterclose", ANSWER.none, loc),
+        { kind: "varDecl", localId: "r.0", init: resume("return", null), loc },
+        {
+          kind: "if",
+          cond: noteIs(w, ">", RETURNS.close, loc),
+          then: [
+            when(not(doneField, loc), [returnResultFence(label, loc)], loc),
+            ...(genT.retT.kind === "void" ? [] : [when(not(typeofIs(shownValue, "undefined", loc), loc), [returnResultFence(label, loc)], loc)]),
+            when(noted(">", ANSWER.plain), [returnResultFence(label, loc)], loc),
+            when(noted("===", ANSWER.plain), [when(truthy({ kind: "varRef", localId: "v.0", type: JSVAL, loc }, loc), [returnResultFence(label, loc)], loc)], loc),
+          ],
+          else_: [
+            // (The generator's own closes left %delegate as they found it
+            // or not: this is the last word on this one.)
+            setNote(L, "%delegate", ANSWER.none, loc),
+            ...(genT.retT.kind === "void" ? [] : [valued]),
+            when(noted("===", ANSWER.value), [setNote(L, "%delegate", ANSWER.value, loc)], loc),
+            when({ kind: "logical", op: "||", left: not(doneField, loc), right: noted("===", ANSWER.goesOn), type: BOOL, loc }, goesOn, loc),
+          ],
+          loc,
+        },
+        setNote(L, "%iterclose", ANSWER.none, loc),
+      ];
+    },
     delegateThrow: (label) => [
       fence(`a '.throw()' into a generator suspended in a 'yield*' over a '${label}' instance held in a dynamic value is not supported yet`, loc),
     ],
@@ -285,11 +303,18 @@ function objectDriver(L: Lowerer, open: IrExpr, label: string, loc: SrcLoc): Dri
   // a result that is none need a value the types lied about.
   const needObject = (v: IrExpr, what: string): IrStmt =>
     when(not(isObject(v), loc), [fence(`the iterator of a '${label}' instance held in a dynamic value has ${what}, which is not supported yet`, loc)], loc);
-  const hasReturn = not(typeofIs(get(it, "return"), "undefined", loc), loc);
-  const runReturn: IrStmt[] = [
-    { kind: "varDecl", localId: "r.0", init: call("return", []), loc },
-    needObject(r, "a return() result that is no object"),
+  // The member is read once, and called on the iterator.
+  const m: IrExpr = { kind: "varRef", localId: "m.0", type: JSVAL, loc };
+  const runReturn = (answered: IrStmt[]): IrStmt[] => [
+    { kind: "varDecl", localId: "m.0", init: get(it, "return"), loc },
+    when(not(isNullish(m, loc), loc), [
+      needCallable(L, m, loc),
+      { kind: "varDecl", localId: "r.0", init: { kind: "jsOp", op: "callMethod", name: "call", args: [m, it], type: JSVAL, loc }, loc },
+      needObjectAnswer(L, r, loc),
+      ...answered,
+    ], loc),
   ];
+  const w: IrExpr = { kind: "varRef", localId: "w.0", type: F64, loc };
   return {
     itT: JSVAL,
     open: liftOut(L, open, loc),
@@ -297,7 +322,11 @@ function objectDriver(L: Lowerer, open: IrExpr, label: string, loc: SrcLoc): Dri
       needObject(it, "no iterator object"),
       when(not(typeofIs(get(it, "next"), "function", loc), loc), [fence(`the iterator of a '${label}' instance held in a dynamic value has no next() method, which is not supported yet`, loc)], loc),
     ],
-    locals: [{ id: "r.0", name: "r", type: JSVAL, mutable: true }],
+    locals: [
+      { id: "r.0", name: "r", type: JSVAL, mutable: true },
+      { id: "m.0", name: "m", type: JSVAL, mutable: true },
+      { id: "w.0", name: "w", type: F64, mutable: false },
+    ],
     advance: (finished) => [
       {
         kind: "if",
@@ -310,20 +339,27 @@ function objectDriver(L: Lowerer, open: IrExpr, label: string, loc: SrcLoc): Dri
       when(truthy(get(r, "done"), loc), finished, loc),
     ],
     value: get(r, "value"),
-    close: [when(hasReturn, runReturn, loc)],
+    close: runReturn([]),
     delegateReturn: () => [
-      when(hasReturn, [
-        ...runReturn,
-        when(not(truthy(get(r, "done"), loc), loc), [returnResultFence(label, loc)], loc),
-        when(not(typeofIs(get(r, "value"), "undefined", loc), loc), [returnResultFence(label, loc)], loc),
-        when(truthy({ kind: "varRef", localId: "v.0", type: JSVAL, loc }, loc), [returnResultFence(label, loc)], loc),
-      ], loc),
+      { kind: "varDecl", localId: "w.0", init: readNote(L, "%genret", loc), loc },
+      setNote(L, "%delegate", ANSWER.none, loc),
+      ...runReturn([{
+        kind: "if",
+        cond: noteIs(w, ">", RETURNS.close, loc),
+        then: [
+          when(not(truthy(get(r, "done"), loc), loc), [returnResultFence(label, loc)], loc),
+          when(not(typeofIs(get(r, "value"), "undefined", loc), loc), [returnResultFence(label, loc)], loc),
+          when(truthy({ kind: "varRef", localId: "v.0", type: JSVAL, loc }, loc), [returnResultFence(label, loc)], loc),
+        ],
+        else_: noteAnswer(L, "%delegate", r, loc),
+        loc,
+      }]),
     ],
     delegateThrow: () => [
       when(not(typeofIs(get(it, "throw"), "undefined", loc), loc), [
         fence(`a '.throw()' into a generator suspended in a 'yield*' over a '${label}' instance held in a dynamic value is not supported yet`, loc),
       ], loc),
-      when(hasReturn, runReturn, loc),
+      ...runReturn([]),
     ],
   };
 }

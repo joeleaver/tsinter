@@ -63,12 +63,6 @@ const FENCED: { id: string; main: string; before: string; fence: string }[] = [
     fence: "iterating a 'K' instance held in a dynamic value through this form of '[Symbol.iterator]' is not supported yet",
   },
   {
-    id: "CID-R3 a return() answering no object",
-    main: walkOf(iterator("return(): any { return 5; }")),
-    before: "held\n1\n",
-    fence: "the iterator of a 'K' instance held in a dynamic value has a return() result that is no object, which is not supported yet",
-  },
-  {
     id: "CID-R4 a next() answering no object",
     main: walkOf("class K { [Symbol.iterator]() { return { next(): any { return 5; } }; } }"),
     before: "held\n",

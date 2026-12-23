@@ -4,6 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { CAUGHT, IrStmt } from "../../../ir/nodes.js";
+import { keepingDelegated } from "../delegate-close.js";
 import { dynArmKey } from "../dyn-arm.js";
 import { locOf } from "../../program.js";
 
@@ -113,6 +114,10 @@ import { locOf } from "../../program.js";
    * Each block is its own lexical scope (the binding lives in a scope
    * WRAPPING the catch block, like the spec's catch environment). */
   export function lowerTry(L: Lowerer, stmt: ts.TryStatement): IrStmt {
+    return keepingDelegated(L, stmt, () => tryStatement(L, stmt));
+  }
+
+  function tryStatement(L: Lowerer, stmt: ts.TryStatement): IrStmt & { kind: "tryCatch" } {
     const hasFinally = stmt.finallyBlock !== undefined;
     // try/catch bodies are jump-fenced only when a finally guards them.
     const lowerGuarded = (block: ts.Block): IrStmt[] =>

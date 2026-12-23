@@ -2,7 +2,7 @@
  * matchAll, class iterators and strings. */
 import { typedWalkEnd, typedWalkStart } from "../regex/match-iterator.js";
 import * as ts from "../../ts7/adapter.js";
-import { closeIterator, dropAnswer, mayHaveReturn } from "../classes/iterator-close.js";
+import { closeIterator, mayHaveReturn } from "../classes/iterator-close.js";
 import { closingLoop } from "./for-of-close.js";
 import type { Lowerer } from "../lowerer.js";
 import { protocolForOfHead } from "../lower-iterables.js";
@@ -396,9 +396,10 @@ import { withMatchExtras } from "../regex/match-extras.js";
    *
    * A result record with NO done field never terminates — exactly JS
    * (undefined is falsy forever; Node loops forever too). classIteratorOf
-   * refused iterator classes declaring return()/throw(), so there is
-   * nothing to close, unless a subclass declares a return() or a field
-   * holds one: then closingLoop calls it, never when next() threw.
+   * refused iterator classes declaring a return() or throw() method; a
+   * return() that a subclass, a field or a getter gives an instance is
+   * called by closingLoop (classes/iterator-close.ts), never when next()
+   * threw.
    * `done: true` results bind nothing (the loop breaks before the value
    * read), matching JS's ignore-the-final-value rule. */
   export function lowerForOfClassIterator(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr,
@@ -452,11 +453,7 @@ import { withMatchExtras } from "../regex/match-extras.js";
         ...(loopLabels && { labels: loopLabels }),
         loc,
       });
-      const close = (): IrStmt => ({
-        kind: "block",
-        body: closeIterator(L, itInfo, itRef, (call) => [dropAnswer(L, call, loc)], loc),
-        loc,
-      });
+      const close = (): IrStmt => closeIterator(L, itInfo, itRef(), loc);
       return {
         kind: "block",
         body: [

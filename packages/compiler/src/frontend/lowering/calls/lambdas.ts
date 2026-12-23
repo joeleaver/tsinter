@@ -2,7 +2,7 @@
  * `arguments` captures, and lowering. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType } from "../../../ir/nodes.js";
+import { DYN, IrExpr, IrFunction, IrParam, IrStmt, IrType, UNDEFINED_T, VOID, hidesRest, isUnitType, typeEquals } from "../../../ir/nodes.js";
 import { unitEffects } from "../unit-values.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { PoisonError } from "../lower-errors.js";
@@ -115,6 +115,11 @@ import { ownResult } from "../island-views/forwarded.js";
       ) {
         ret = isAsyncLike ? { kind: "promise", inner: ctxRet } : ctxRet;
       }
+      // An iterator's `return` written into a record-returning slot, too:
+      // `() => ({ value: 0, done: true })` for `() => IteratorResult<number>`.
+      if (!isAsyncLike && !node.type && ctxRet?.kind === "record" && ret.kind === "record" && !typeEquals(ret, ctxRet) && isReturnMember(node) && answersLiterals(node)) {
+        ret = ctxRet;
+      }
       // A VOID slot discards the callback's result (TS's void-returning
       // assignability rule; JS ignores the value), so an UNANNOTATED
       // sync lambda adopts void regardless of what its body infers —
@@ -167,6 +172,33 @@ import { ownResult } from "../island-views/forwarded.js";
     // are INCLUDED (the trailing param IS the rest array — funcTypeOfShapes).
     return { shapes, funcType: funcTypeOfShapes(shapes, ret, usesArguments) };
   }
+
+/** Is `node` what a class member called `return` holds, from its
+ * initializer, an assignment to it or its getter? */
+function isReturnMember(node: ts.Node): boolean {
+  let at = node.parent;
+  while (ts.isParenthesizedExpression(at)) at = at.parent;
+  if (ts.isPropertyDeclaration(at)) return ts.isIdentifier(at.name) && at.name.text === "return";
+  if (ts.isBinaryExpression(at)) return at.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(at.left) && at.left.name.text === "return";
+  if (!ts.isReturnStatement(at)) return false;
+  while (!ts.isFunctionLike(at)) at = at.parent;
+  return ts.isGetAccessorDeclaration(at) && ts.isIdentifier(at.name) && at.name.text === "return";
+}
+
+/** Does every way out of `node` with a value answer an object literal? */
+function answersLiterals(node: ts.ArrowFunction | ts.FunctionExpression): boolean {
+  const literal = (e: ts.Expression | undefined): boolean => {
+    while (e !== undefined && ts.isParenthesizedExpression(e)) e = e.expression;
+    return e !== undefined && ts.isObjectLiteralExpression(e);
+  };
+  if (!ts.isBlock(node.body)) return literal(node.body);
+  let all = true;
+  ts.walkPreorder(node.body, (n) => {
+    if (ts.isReturnStatement(n) && !literal(n.expression)) all = false;
+    return !all || ts.isFunctionLike(n) ? "skip" : undefined;
+  });
+  return all;
+}
 
 /** Does this function's OWN body read `arguments`? Nested plain functions
    * and methods have their own `arguments` (the walk skips them); arrows

@@ -2,9 +2,10 @@
  * every way out but exhaustion, as Node does: `return`, `throw` and a
  * labeled jump past the loop as well as `break`. Each exit is crossed with
  * each kind of iterator, in sync functions, async functions and generators,
- * alone, nested, and inside a try. */
+ * alone, nested, and inside a try. Then the forms a class can give
+ * `return` in, and what a dynamic `yield*` does with its answer. */
 import { describe, test } from "vitest";
-import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("for-of-close");
 
@@ -211,11 +212,210 @@ f(1); f(9);
   },
 ];
 
+/** The parameters a return() may take, with what its body reads of them. */
+const PARAMS: [string, string][] = [
+  ["", '"-"'],
+  ["v: number", "typeof v, v, { value: v }, v + 1"],
+  ["v: string", "typeof v, v, { value: v }, v === undefined"],
+  ["v: boolean", "typeof v, v, { value: v }, v === undefined"],
+  ["v: { a: number }", "typeof v, v, v === undefined"],
+  ["v: undefined", "typeof v, v, { value: v }"],
+  ["v: unknown", "typeof v, v"],
+  ["v: number | undefined", "typeof v, v"],
+  ["v: number | string", "typeof v, v"],
+  ["v: any, w: number[]", "v, w, w === undefined"],
+  ["...v: number[]", "v, v.length"],
+];
+
+const BASE = `export {};
+type R = { value: number; done: boolean };
+class Base { n = 0; next(): R { this.n++; return { value: this.n, done: this.n > 3 }; } }
+`;
+/** Every way out of a loop over a record typed as the class, and over one
+ * typed `Iterator<number>`. */
+const WAYS = `class Bare { [Symbol.iterator](): Base { return make(); } }
+class Declared { [Symbol.iterator](): Iterator<number> { return make(); } }
+function bare(how: string): string { outer: for (const q of [1, 2]) for (const x of new Bare()) { if (x < 2) continue; if (how === "b") break; if (how === "r") return "r" + x; if (how === "t") throw new Error("body"); if (how === "c") continue outer; } return "end"; }
+function declared(how: string): string { outer: for (const q of [1, 2]) for (const x of new Declared()) { if (x < 2) continue; if (how === "b") break; if (how === "r") return "r" + x; if (how === "t") throw new Error("body"); if (how === "c") continue outer; } return "end"; }
+for (k = 0; k < all.length; k++) for (const loop of [bare, declared]) for (const how of ["b", "r", "t", "c", "n"]) { try { console.log(k, how, loop(how)); } catch (e) { console.log(k, how, String(e)); } }
+`;
+
+/** One subclass of Base per member text, each looped over every way out. */
+const iterators = (id: string, members: string[]): Row => ({
+  id,
+  files: {
+    "main.ts": `${BASE}${members.map((m, i) => `class A${i} extends Base { ${m} }\n`).join("")}
+const all: (() => Base)[] = [${members.map((_, i) => `() => new A${i}()`).join(", ")}];
+let k = 0; const make = (): Base => all[k]!();
+${WAYS}`,
+  },
+});
+
+/** A function type of a `(v: undefined)` matches no other's (develop too). */
+const HELD = PARAMS.filter(([p]) => p !== "v: undefined");
+const answer = (reads: string): string => `{ console.log("return", ${reads}); return { value: 0, done: true }; }`;
+const RETURNS: Row[] = [
+  iterators("return-methods", PARAMS.map(([p, r]) => `return(${p}): R ${answer(r)}`)),
+  iterators("return-fields", HELD.map(([p, r]) => `return = (${p}): R => ${answer(r)};`)),
+  iterators("return-optional-fields", [
+    ...HELD.map(([p, r]) => `return?: (${p}) => R = (${p}): R => ${answer(r)};`),
+    "return?: () => R;",
+    "return: (() => R) | null = null;",
+    "return: number | (() => R) = (): R => ({ value: 0, done: true });",
+    "return: number | (() => R) = 6;",
+  ]),
+  iterators("return-any-fields", [
+    ...HELD.map(([p, r]) => `return: any = (${p}): R => ${answer(r)};`),
+    "return: any = null;",
+    "return: any;",
+    "return: any = 5;",
+    'return: any = "abc";',
+    "return: any = {};",
+  ]),
+  iterators("return-getters", [
+    ...HELD.map(([p, r]) => `get return(): (${p}) => R { console.log("get"); return (${p}): R => ${answer(r)}; }`),
+    'get return(): (() => R) | undefined { console.log("get"); return undefined; }',
+    'get return(): any { console.log("get"); return 5; }',
+    'get return(): any { throw new Error("getter"); }',
+  ]),
+  iterators("return-answers", ["5", '"abc"', "null", "undefined", "true", "-0", "NaN", "{}", "[1]"].map((v) => `return(): any { return ${v}; }`)),
+  {
+    // The iterator's own class has the getter; its subclass another one.
+    id: "return-getter-of-the-class",
+    files: {
+      "main.ts": `${BASE}
+class Own extends Base { get return(): () => R { console.log("own"); return (): R => { console.log("closed"); return { value: 0, done: true }; }; } }
+class Below extends Own { get return(): () => R { console.log("below"); return (): R => { console.log("closed below"); return { value: 0, done: true }; }; } }
+let below = false;
+class C { [Symbol.iterator](): Own { return below ? new Below() : new Own(); } }
+function f(): number { for (const x of new C()) if (x === 2) return x; return 0; }
+console.log(f()); below = true; console.log(f()); for (const x of new C()) break;
+`,
+    },
+  },
+  {
+    // Functions whose own result type is narrower than the member's, and one
+    // that runs another such function while it closes.
+    id: "return-narrower-functions",
+    files: {
+      "main.ts": `export {};
+class Base { n = 0; next(): IteratorResult<number> { this.n++; return { value: this.n, done: this.n > 3 }; } }
+const done = () => { console.log("done"); return { value: 0, done: true }; };
+class A0 extends Base { return?: () => IteratorResult<number>; constructor() { super(); this.return = () => { console.log("assigned", this.n); return { value: 0, done: true }; }; } }
+class A1 extends Base { return: (() => IteratorResult<number>) | null = () => ({ value: (console.log("literal"), 0), done: true }); }
+class A2 extends Base { get return(): () => IteratorResult<number> { return () => { console.log("getter", this.n); return { value: 0, done: true }; }; } }
+class A3 extends Base { get return(): () => IteratorResult<number> { return done; } }
+class A4 extends Base { get return(): () => IteratorResult<number> { return () => done(); } }
+class A5 extends Base { get return(): () => IteratorResult<number> { return () => { throw new Error("closing"); }; } }
+const all: (() => Base)[] = [() => new A0(), () => new A1(), () => new A2(), () => new A3(), () => new A4(), () => new A5()];
+let k = 0; const make = (): Base => all[k]!();
+${WAYS}`,
+    },
+  },
+  {
+    // An override of [Symbol.iterator] below the declared class is what runs.
+    id: "iterator-method-overridden",
+    files: {
+      "main.ts": `${HEAD}
+class Quiet { [Symbol.iterator](): Iterator<number> { let n = 0; return { next(): IteratorResult<number> { return { value: ++n, done: false }; } }; } }
+class Loud extends Quiet { [Symbol.iterator](): Iterator<number> { let n = 2; return { next(): IteratorResult<number> { return { value: ++n, done: false }; }, return(): IteratorResult<number> { console.log("loud"); return { value: 0, done: true }; } }; } }
+const pick = (loud: boolean): Quiet => loud ? new Loud() : new Quiet();
+function f(q: Quiet): number { for (const x of q) return x; return 0; }
+function g(q: Quiet): void { for (const x of q) throw new Error("x" + x); }
+console.log(f(pick(false)), f(pick(true))); try { g(pick(true)); } catch (e) { console.log(msg(e)); }
+`,
+    },
+  },
+  {
+    // An async function that returns a thenable or a promise takes turns to
+    // resolve with it; carried out of the loop, the return still does.
+    id: "returned-promise-turns",
+    files: {
+      "main.ts": `${HEAD}
+class Later { then(done: (v: string) => void): void { console.log("then"); done("v"); } }
+const ticks = async (tag: string): Promise<void> => { for (let i = 0; i < 6; i++) { await null; console.log(tag, i); } };
+async function value(): Promise<string> { return "v"; }
+async function promised(): Promise<string> { for (const x of fin("closed")) if (x === 2) return value(); return ""; }
+async function thenable(): Promise<string> { for (const x of fin("closed")) if (x === 2) return new Later(); return ""; }
+async function bare(): Promise<string> { return new Later(); }
+void ticks("a"); await Promise.all([promised().then((v) => { console.log("promised", v); }), thenable().then((v) => { console.log("thenable", v); }), bare().then((v) => { console.log("bare", v); })]);
+`,
+    },
+  },
+];
+
+const ENDLESS = (answers: string): string => `class C { [Symbol.iterator](): Iterator<number> { let n = 0; return {
+  next(): IteratorResult<number> { return { value: ++n, done: false }; },
+  return(): IteratorResult<number> { console.log("return"); return ${answers}; } }; } }
+const c: any = new C();
+`;
+const CLOSERS = `for (const how of ["b", "r", "t", "c"]) { try { console.log(how, run(how)); } catch (e) { console.log(how, String(e)); } }
+function run(how: string): any { outer: for (const q of [1, 2]) for (const x of d()) { if (how === "b") break; if (how === "r") return x; if (how === "t") throw new Error("body"); if (how === "c") continue outer; } return "end"; }
+`;
+/** A loop over a generator that stands in a `yield*` over a dynamic value. */
+const DELEGATES: Row[] = [
+  ...Object.entries({
+    void: "Generator<any, void, unknown>",
+    any: "Generator<any, any, unknown>",
+    typed: "Generator<number>",
+  }).map(([id, type]): Row => ({
+    id: `delegate-${id}`,
+    files: { "main.ts": `export {};\n${ENDLESS("{ value: 7, done: true }")}function* d(): ${type} { yield* c; }\n${CLOSERS}` },
+  })),
+  { id: "delegate-goes-on", files: { "main.ts": `export {};\n${ENDLESS("{ value: 7, done: false }")}function* d(): Generator<any, void, unknown> { yield* c; }\n${CLOSERS}` } },
+  {
+    // A return() from a subclass, a field, a getter; one that is no
+    // function, and an answer that is no object.
+    id: "delegate-members",
+    files: {
+      "main.ts": `${BASE}
+class Method extends Base { return(v: number): R { console.log("method", v); return { value: 7, done: true }; } }
+class Field extends Base { return = (): R => { console.log("field"); return { value: 7, done: true }; }; }
+class Getter extends Base { get return(): any { console.log("get"); return (): any => { console.log("getter"); return { value: 7, done: true }; }; } }
+class Nothing extends Base { return: any = null; }
+class Bad extends Base { return: any = 5; }
+class Primitive extends Base { return(): any { return 5; } }
+let make = (): Base => new Method();
+class C { [Symbol.iterator](): Base { return make(); } }
+const c: any = new C(); function* d(): Generator<any, void, unknown> { yield* c; }
+function all(): void { ${CLOSERS.split("\n")[0]!} }
+${CLOSERS.split("\n")[1]!}
+for (const m of [(): Base => new Method(), (): Base => new Field(), (): Base => new Getter(), (): Base => new Nothing(), (): Base => new Bad(), (): Base => new Primitive()]) { make = m; all(); }
+`,
+    },
+  },
+];
+
+const STEPPED = "function* d(): Generator<any, any, unknown> { yield* c; }\nconst g = d(); console.log(g.next().value);\n";
+/** What stops by name: it was so before a for-of closed anything. */
+const FENCED: { row: Row; before: string; fence: string }[] = [
+  {
+    row: { id: "a return() the program calls, answered with a value", files: { "main.ts": `export {};\n${ENDLESS("{ value: 7, done: true }")}${STEPPED}console.log(g.return(5));\n` } },
+    before: "1\nreturn\n",
+    fence: "'yield*' over a 'C' instance held in a dynamic value whose iterator answers '.return()' with a value",
+  },
+  {
+    row: { id: "going on after a close the delegate refused", files: { "main.ts": `export {};\n${ENDLESS("{ value: 7, done: false }")}${STEPPED}for (const x of g) break;\nconsole.log("closed");\nconsole.log(g.next());\n` } },
+    before: "1\nreturn\nclosed\n",
+    fence: "resuming a generator that a loop closed, whose 'yield*' iterator answered '.return()' with a result that is not done",
+  },
+  {
+    row: { id: "resuming to a value the delegate answered a close with", files: { "main.ts": `export {};\n${ENDLESS("{ value: 7, done: true }")}function* d(): Generator<any, any, unknown> { try { yield* c; } finally { yield "finally"; } }\nconst g = d(); for (const x of g) break;\nconsole.log("closed");\nconsole.log(g.next());\n` } },
+    before: "return\nclosed\n",
+    fence: "resuming a generator that a loop closed, to the value its 'yield*' iterator answered '.return()' with",
+  },
+];
+
 describe("a for-of closes its iterator on every way out (GH #950)", () => {
-  for (const r of [...GRIDS, ...PROGRAMS]) {
+  for (const r of [...GRIDS, ...PROGRAMS, ...RETURNS, ...DELEGATES]) {
     test(r.id, async () => {
       await checkRow(scratch, r, "wasm");
       await checkRow(scratch, r, "wasm-native");
+    });
+  }
+  for (const f of FENCED) {
+    test(`${f.row.id} stops by name`, async () => {
+      await checkFenced(scratch, f.row, "wasm-native", f.before, f.fence);
     });
   }
 });

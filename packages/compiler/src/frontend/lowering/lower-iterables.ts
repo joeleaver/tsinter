@@ -31,14 +31,14 @@
 import * as ts from "../ts7/adapter.js";
 import type { FnCtx } from "./fn-ctx.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, DYN, F64, ITERATOR_SLOT, ITER_CURSOR, IrExpr, type IrGlobal, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, DYN, F64, ITERATOR_SLOT, ITER_CURSOR, IrExpr, IrStmt, IrType, STRING, SrcLoc, VOID, iteratorSlotOf, typeEquals, typeKey } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
 import { iteratorObjectReturn } from "./lower-iterator-objects.js";
 import { destructurePatternMessage, undefDestrCheck } from "./stmts/destructure-nullish.js";
 import { forOfVarTarget } from "./stmts/hoisting.js";
 import { dynWalk, iterClose } from "./stmts/dynamic-walk.js";
-import { dynamicWalkMayClose } from "./class-view-iter.js";
+import { delegateMayClose, closeDelegate, returnsOwnValue } from "./delegate-close.js";
 import { dynUndefinedExpr } from "./binding-types.js";
 import { asDynOperand } from "./exprs/unary.js";
 import { lowerDestructuringAssign } from "./stmts/destructuring-assign.js";
@@ -409,8 +409,9 @@ function delegateNamesValue(expr: ts.YieldExpression): boolean {
  * entries. None of their iterators has a return() or throw(), so each step
  * is the array's. An instance of an iterable class delegates to its own
  * iterator (GH #655): what the consumer sends reaches its next(), and the
- * consumer's .return() and .throw() close it, stopping by name where the
- * iterator's answer would change what the consumer sees. A value that is
+ * consumer's .return() and .throw() close it. What the iterator answers
+ * then is the generator's own answer in Node: delegate-close.ts says where
+ * that is so here, and where it stops by name. A value that is
  * not iterable throws V8's TypeError where its text is known
  * (delegateNamesValue) and stops by name otherwise, as any other object
  * does (dyn.delegateSrc). */
@@ -446,7 +447,7 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
     }));
     const packRef = (): IrExpr => ({ kind: "varRef", localId: pack.id, type: DYN, loc });
     const undef = dynUndefinedExpr(loc);
-    const mayClose = dynamicWalkMayClose(L);
+    const mayClose = delegateMayClose(L);
     const resumed = (yielded: IrExpr): IrStmt[] => {
       const sent = L.declareHiddenLocal("%ydsent", yielded.type);
       const sentRef: IrExpr = { kind: "varRef", localId: sent.id, type: yielded.type, loc };
@@ -460,20 +461,6 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
       mayClose ? [iterClose(packRef(), ITER_CURSOR.delegateThrow, undef, loc)] : [],
       mayClose ? resumed : undefined,
     );
-    // A delegating generator with a return value of its own would answer
-    // .return(x) with what the iterator's return() answers, not with x. A
-    // dyn return channel (`Generator<any>`, GH #677) holds the undefined
-    // every internal close parks, so only once the program has passed a
-    // value to `.return(v)` of such a generator (returnArgGlobal).
-    const rt = L.ctx.returnType;
-    const returnsValue: IrExpr = {
-      kind: "dynFrom",
-      value: rt.kind === "dyn"
-        ? { kind: "bin", op: ">", left: { kind: "varRef", localId: returnArgGlobal(L).id, type: F64, loc }, right: { kind: "numLit", value: 0, type: F64, loc }, type: BOOL, loc }
-        : { kind: "boolLit", value: rt.kind !== "void" && rt.kind !== "undefinedT", type: BOOL, loc },
-      type: DYN,
-      loc,
-    };
     return {
       kind: "block",
       body: [
@@ -491,7 +478,7 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
               tryBody: [loop],
               catchBody: null,
               catchLocalId: null,
-              finallyBody: [done, iterClose(packRef(), ITER_CURSOR.delegateReturn, returnsValue, loc)],
+              finallyBody: [done, ...closeDelegate(L, expr, iterClose(packRef(), ITER_CURSOR.delegateReturn, returnsOwnValue(L, L.ctx.returnType, loc), loc), loc)],
               loc,
             }]
             : undefined,
@@ -502,20 +489,4 @@ export function lowerYieldStarDyn(L: Lowerer, expr: ts.YieldExpression, delegate
   } finally {
     L.scopes.pop();
   }
-}
-
-/** The module global a program-written `.return(v)` on a generator with a
- * dyn return channel sets to 1 before it resumes: from then on the value a
- * generator returns may be one the consumer passed, and a dynamic
- * `yield*` closed that way answers with its iterator's return() result
- * instead (Node), which lowerYieldStarDyn's close then refuses. Never
- * reset: one such call makes every later close check. */
-export function returnArgGlobal(L: Lowerer): IrGlobal {
-  const id = "%g.%genreturnarg";
-  let g = L.globalsList.find((x) => x.id === id);
-  if (g === undefined) {
-    g = { id, name: "%genreturnarg", type: F64, mutable: true };
-    L.globalsList.push(g);
-  }
-  return g;
 }

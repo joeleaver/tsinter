@@ -44,9 +44,10 @@
  *   - return() runs when the consumer closes early (the adapter's own
  *     `.return()`, suspended at the yield, runs the finally), only when the
  *     iterator has one, and never on exhaustion or when next() throws.
- * A next() or return() whose result is not an object (Node's TypeError
- * "Iterator result x is not an object") cannot type-check against
- * Iterator<T>; one this lowering cannot see as an object refuses.
+ * A next() whose result is not an object (Node's TypeError "Iterator
+ * result x is not an object") cannot type-check against Iterator<T>; one
+ * this lowering cannot see as an object refuses. So does a literal's
+ * return(); a class's throws that TypeError (classes/iterator-close.ts).
  * The generator for-of closes on every way out but exhaustion
  * (stmts/for-of-close.ts); a yield* does not forward a close of the outer
  * generator (SEMANTICS.md S039).
@@ -64,13 +65,14 @@
  * unobservable and they are skipped. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { BOOL, F64, IrExpr, IrGlobal, IrLocal, IrStmt, IrType, SrcLoc, VOID, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, IrExpr, IrLocal, IrStmt, IrType, SrcLoc, VOID, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 import { unitEffects } from "./unit-values.js";
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { iteratorChannelsOf, stdlibTypeName } from "../types/iterator-slot.js";
 import { accessorCall, findMethodOn } from "./classes/hierarchy.js";
-import { closeIterator, dropAnswer, mayHaveReturn, throwIfUndefined, undefinedTest } from "./classes/iterator-close.js";
+import { closeIterator, mayHaveReturn } from "./classes/iterator-close.js";
+import { delegateMayClose, noteAnswer } from "./delegate-close.js";
 import { extractYieldValue } from "./lower-generators.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -234,7 +236,7 @@ function literalIterator(L: Lowerer, lit: ts.ObjectLiteralExpression, genT: GenT
     resT,
     genT,
     next: (refs) => callOf(refs[0]!),
-    close: ret ? (refs) => closeCall(L, callOf(refs[1]!), "c.0", loc) : null,
+    close: ret ? (refs) => closeCall(L, callOf(refs[1]!), loc) : null,
     blame: lit,
     loc,
   });
@@ -243,8 +245,8 @@ function literalIterator(L: Lowerer, lit: ts.ObjectLiteralExpression, genT: GenT
 }
 
 /** The adapter over an instance of an iterator class: next() each step
- * and, when the instance has one, return() on an early close — both ordinary
- * (possibly virtual) method calls. throw() is never called by for-of. */
+ * and, when the instance has one, return() on an early close
+ * (classes/iterator-close.ts). throw() is never called by for-of. */
 function classIterator(L: Lowerer, e: ts.Expression, objT: IrType & { kind: "object" }, genT: GenType): IrExpr {
   const loc = locOf(e);
   const info = L.classes.get(objT.className)!;
@@ -256,32 +258,14 @@ function classIterator(L: Lowerer, e: ts.Expression, objT: IrType & { kind: "obj
   if (next!.sig.gen || next!.sig.async) refuse("its next() is a generator or async method, so its result is not an IteratorResult");
   if (next!.sig.ret.kind !== "record") refuse(`its next() answers '${L.fmt(next!.sig.ret)}', not an IteratorResult record`);
   const resT = next!.sig.ret as RecordType;
-  const ret = findMethodOn(L, info, "return");
-  let close: AdapterSpec["close"] = null;
-  if (ret) {
-    if (ret.sig.abstract === true || ret.sig.params.length !== 0) {
-      refuse("its return() takes a parameter (IteratorClose passes none)");
-    }
-    if (ret.sig.gen || ret.sig.async) refuse("its return() is a generator or async method");
-    const rt = ret.sig.ret;
-    // Iterator<T>'s return() answers an IteratorResult, so a class that
-    // type-checks as the iterator answers an object (Node's IteratorClose
-    // TypeError on a non-object result cannot arise).
-    if (rt.kind !== "record" && rt.kind !== "object") {
-      refuse(`its return() answers '${L.fmt(rt)}' (IteratorClose requires an object result)`);
-    }
-    close = (refs) => closeCall(L, accessorCall(L, objT.className, "return", refs[0]!, [], rt, loc), "c.0", loc);
-  } else if (mayHaveReturn(L, info)) {
-    close = (refs) => {
-      const locals: IrLocal[] = [];
-      const stmts = closeIterator(L, info, () => refs[0]!, (call) => {
-        const made = closeCall(L, call, `c.${locals.length}`, loc);
-        locals.push(...made.locals);
-        return made.stmts;
-      }, loc);
-      return { stmts, locals };
-    };
-  }
+  const close = mayHaveReturn(L, info)
+    ? (refs: IrExpr[]): Close => ({
+        stmts: [delegateMayClose(L)
+          ? closeIterator(L, info, refs[0]!, loc, "noted", (answer) => noteAnswer(L, "%iterclose", answer, loc))
+          : closeIterator(L, info, refs[0]!, loc)],
+        locals: [],
+      })
+    : null;
   const adapter = protocolAdapter(L, {
     key: `cls:${objT.className}:${typeKey(genT)}`,
     params: [{ name: "it", type: objT }],
@@ -295,54 +279,21 @@ function classIterator(L: Lowerer, e: ts.Expression, objT: IrType & { kind: "obj
   return { kind: "call", callee: adapter, args: [L.lowerExpr(e)], type: genT, loc };
 }
 
-/** The module global where an adapter notes how the return() it made on an
- * early close answered: 1 a finished result carrying no value, 2 any other.
- * The adapter's own result cannot say, and a `yield*` over a class instance
- * held in a dynamic value has to know (class-view-iter.ts sets it to 0
- * before it closes). */
-export function iteratorCloseGlobal(L: Lowerer): IrGlobal {
-  const id = "%g.%iterclose";
-  let g = L.globalsList.find((x) => x.id === id);
-  if (g === undefined) {
-    g = { id, name: "%iterclose", type: F64, mutable: true };
-    L.globalsList.push(g);
-  }
-  return g;
-}
-
 /** The early close of an adapter's iterator, and the locals it needs. */
 interface Close {
   stmts: IrStmt[];
   locals: IrLocal[];
 }
 
-/** A return() call on an early close, with its answer noted in
- * iteratorCloseGlobal where a dynamic value may drive the adapter: it is
- * kept in the local `id` there. */
-function closeCall(L: Lowerer, call: IrExpr, id: string, loc: SrcLoc): Close {
-  if (!L.sharedDynamic) return { stmts: [dropAnswer(L, call, loc)], locals: [] };
-  const note = (n: number): IrStmt => ({ kind: "assign", localId: iteratorCloseGlobal(L).id, value: { kind: "numLit", value: n, type: F64, loc }, loc });
-  const t = call.type;
-  const fields = t.kind === "record" ? L.shapes.get(t.shapeId)!.fields : [];
-  const done = fields.find((f) => f.name === "done");
-  const value = fields.find((f) => f.name === "value");
-  const res: IrExpr = { kind: "varRef", localId: id, type: t, loc };
-  const get = (f: { name: string; type: IrType }): IrExpr =>
-    ({ kind: "recordGet", obj: res, shapeId: (t as RecordType).shapeId, field: f.name, type: f.type, loc });
-  // Only a boolean `done` beside no value (or one that can show it is
-  // undefined) reads as finished with nothing.
-  const empty = value === undefined ? null : undefinedTest(L, get(value), loc);
-  const plain: IrExpr | null = done?.type.kind !== "bool" || (value !== undefined && empty === null) ? null
-    : empty === null ? get(done)
-    : { kind: "logical", op: "&&", left: get(done), right: empty, type: BOOL, loc };
-  const missing = throwIfUndefined(L, res, loc);
+/** The return() call of an object literal on an early close, its answer
+ * noted where a `yield*` over a dynamic value may drive the adapter
+ * (delegate-close.ts). */
+function closeCall(L: Lowerer, call: IrExpr, loc: SrcLoc): Close {
+  if (!delegateMayClose(L)) return { stmts: [{ kind: "exprStmt", expr: call, loc }], locals: [] };
+  const res: IrExpr = { kind: "varRef", localId: "c.0", type: call.type, loc };
   return {
-    stmts: [
-      { kind: "varDecl", localId: id, init: call, loc },
-      ...(missing === null ? [] : [missing]),
-      plain === null ? note(2) : { kind: "if", cond: plain, then: [note(1)], else_: [note(2)], loc },
-    ],
-    locals: [{ id, name: "closed", type: t, mutable: false }],
+    stmts: [{ kind: "varDecl", localId: "c.0", init: call, loc }, ...noteAnswer(L, "%iterclose", res, loc)],
+    locals: [{ id: "c.0", name: "closed", type: call.type, mutable: false }],
   };
 }
 

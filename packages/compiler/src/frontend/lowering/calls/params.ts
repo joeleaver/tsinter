@@ -239,6 +239,13 @@ export function funcTypeOfShapes(
       // omittable.
       L.unsupported("SC1090", param, `optional parameters of type '${L.fmt(type)}'`);
     }
+    // `return(v: undefined)`: the close of an iterator passes nothing
+    // (classes/iterator-close.ts), and a type that is only undefined has no
+    // slot, so the parameter holds the dynamic world's.
+    if (L.sharedDynamic && (type.kind === "void" || isUnitType(type)) && ts.isMethodDeclaration(param.parent) && (ts.isClassDeclaration(param.parent.parent) || ts.isClassExpression(param.parent.parent)) &&
+      ts.isIdentifier(param.parent.name) && param.parent.name.text === "return") {
+      return { type: JSVAL, mode: param.questionToken ? "omittable" : "required" };
+    }
     return { type, mode: param.questionToken ? "omittable" : "required" };
   }
 

@@ -4,6 +4,7 @@
  * Installed on Lowerer.prototype by installPart (lowerer.ts). */
 import {
   type IrExpr,
+  type IrLocal,
   type IrParam,
   type IrStmt,
   type IrType,
@@ -21,6 +22,7 @@ import {
   typeKey,
   hidesRest,
 } from "../../../ir/nodes.js";
+import { resultLost } from "../classes/close-adapters.js";
 import { adapterFactory } from "../fn-adapter-factory.js";
 import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
@@ -248,6 +250,7 @@ export const lwFnAdaptersPart = {
       loc,
     });
     let body: IrStmt[];
+    let own: IrLocal[] = [];
     if (strandParams) {
       body = [
         strandThrow(
@@ -296,12 +299,15 @@ export const lwFnAdaptersPart = {
           ),
         ];
       } else if (strandRet) {
-        body = [
-          { kind: "exprStmt", expr: call, loc },
+        const lost = resultLost(
+          this, name, { kind: "varRef", localId: "f.0", type: fromT, loc }, toT, call,
           strandThrow(
             `a '${this.fmt(fromT)}' function invoked through a '${this.fmt(toT)}' slot (the result cannot convert to '${this.fmt(toT.ret)}' — the assignment type-checks, but the call has no exact lowering)`,
           ),
-        ];
+          loc,
+        );
+        body = lost.body;
+        own = lost.locals;
       } else {
         const result = this.coerceToExpected(call, toT.ret);
         if (!typeEquals(result.type, toT.ret)) throw new Error("lowerer bug: probed fn-adapter return stopped coercing");
@@ -317,6 +323,7 @@ export const lwFnAdaptersPart = {
       locals: [
         { id: "f.0", name: "f", type: fromT, mutable: false, boxed: true },
         ...toT.params.map((t, i) => ({ id: `a.${i}`, name: `a${i}`, type: t, mutable: false })),
+        ...own,
       ],
       body,
       loc,
