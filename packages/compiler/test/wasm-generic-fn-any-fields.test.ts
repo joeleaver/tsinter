@@ -428,6 +428,32 @@ function id(x) { return x; }
 /** @type {{a: any}} */
 const o = { a: id };
 console.log(typeof o.a, o.a(3)); console.log(o.a === id);` },
+  { id: "GAF-209 JavaScript: a call of the field stops as before", entry: "main.js", fence: { text: UNPINNED_STOP, stdout: "function\n" }, src: `/** @template T @param {T} x @returns {T} */
+function id(x) { return x; }
+/** @type {{a: any}} */
+const o = { a: id };
+console.log(typeof o.a); console.log(o.a(3));` },
+  { id: "GAF-210 JavaScript: one beside a void result", entry: "main.js", fence: { text: UNPINNED_STOP, stdout: "" }, src: `/** @template T @param {T} x @returns {T} */
+function id(x) { return x; }
+const ob = { x: 1 };
+/** @type {() => void} */
+const g = () => ob;
+/** @type {{a: any}} */
+const o = { a: id };
+console.log(o.a(1));
+/** @type {any} */
+const v = g();
+console.log(v);` },
+  { id: "GAF-211 JavaScript: a variable that holds the function, beside a void result", entry: "main.js", fence: { text: UNPINNED_STOP, stdout: "" }, src: `/** @template T @param {T} x @returns {T} */
+function id(x) { return x; }
+const ob = { x: 1 };
+/** @type {() => void} */
+const g = () => ob;
+/** @type {any} */
+const f = id;
+/** @type {any} */
+const v = g();
+console.log(f(1), v);` },
 ];
 
 /** What develop says of a generic function in an `any` slot. */

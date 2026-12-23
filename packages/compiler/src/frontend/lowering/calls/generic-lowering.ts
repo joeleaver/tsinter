@@ -51,12 +51,14 @@ export class GenericLowering {
   }
 
   /** Is `result`, this lowering's, a program with every generic function its
-   * slots take? None is left out, and nothing stops that did not stop
-   * without them (`base`). */
+   * slots take? None is left out, and it stops where the one without them
+   * (`base`) does, no more and no less: in JavaScript a refusal is a stop at
+   * run time, and a program refused without the functions stays so (GH #1009). */
   isWhole(result: LowerResult, base: LowerResult): boolean {
     if (result.module === null || this.losesAny()) return false;
-    const known = new Set(base.runtimeFences.map(fenceKey));
-    return result.runtimeFences.every((d) => known.has(fenceKey(d)));
+    const before = new Set(base.runtimeFences.map(fenceKey));
+    const now = new Set(result.runtimeFences.map(fenceKey));
+    return before.size === now.size && [...now].every((k) => before.has(k));
   }
 }
 

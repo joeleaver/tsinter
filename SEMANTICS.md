@@ -15508,18 +15508,18 @@ Node:
   a member out (`typeof o.a` is "undefined", a call is the TypeError `o.a is
   not a function`), and any other dynamic slot (a binding, an argument, an
   array element, a result, `o.a === id`) refuses one (SC1090). A program
-  refused so, or for anything else, stays refused (GH #1009). One that
+  refused so, or for anything else, stays refused (GH #1009); in JavaScript the
+  refusal is a stop at run time, and the program keeps it. One that
   compiles, and where a slot could take a generic function, is lowered again
-  with them. That module is used only if it compiles, no generic function was
-  left out of an object, and each has an instance over dynamic values. A
-  library function (`{ a: structuredClone }`) has none, nor has one with a
+  with them. That module is used only if it compiles, stops where the first
+  one stops and nowhere else, no generic function was left out of an object,
+  and each has an instance over dynamic values. A library function (`{ a: structuredClone }`) has none, nor has one with a
   result of `Generator<T>`, `T[K]`, `Map<string, T>` or `Box<T>[]`, an
   optional parameter of a function type, or a `this` parameter. Otherwise the
   first result stands. So one function that cannot be kept takes the others
   of its program with it: a literal copied, printed or passed at a type that
   names its generic member leaves that member out (GH #923), a function with
-  members of its own (`id.x = 1`) does not carry them into an `any` slot or
-  `util.inspect`, and `Object.assign` read as a typed record leaves the
+  members of its own (`id.x = 1`) does not carry them into `util.inspect`, and `Object.assign` read as a typed record leaves the
   sources' generic members out. An instance of a class with a field that
   holds a generic function (`a = <T,>(x: T): T => x`) has no slot for it: it
   counts as left out once such an instance, or one of a class above or below
