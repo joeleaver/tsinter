@@ -184,6 +184,17 @@ const l = list([1, 2, 3]);
 delete l[1];
 say(() => l.map((v) => v + ""));`],
 
+  ["B40 a comparison the build refuses beside the slice", `const own = Object.defineProperty({ a: 1 }, "toString", { value: () => "x" });
+const l = ["a", own];
+let r;
+try { r = [].slice.call(l); } catch { r = ["own"]; }
+console.log(r.length > 0);
+if (own.a === 2) console.log(r[1] === own);`],
+
+  ["B41 arguments and callbacks, while nothing was lost", `function all() { return [].slice.call(arguments); }
+const p = { q: 1 }, l = all(p, () => 2, [3], "x");
+console.log(l[0] === p, l[1](), l[2], [].join.call(l.slice(3)));`],
+
   ["B22 a helper's parameter spelled like the function that joins", `function run(f) { return f(); }
 console.log(run(() => 1));
 var join = [].join;
@@ -242,6 +253,9 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K37 an object as length", `[].slice.call({ 0: 1, length: { a: 1 } })`],
   ["K38 a slice of a list that lost a toString", `[].slice.call(l)`, DEFINED + `const l = ["a", o];\n`],
   ["K39 a slice of arguments, once a value lost a member", `(function () { return [].slice.call(arguments); })(o)`, DEFINED + `const l = ["a", o];\n`],
+  ["K40 a this that lost an element", `[].join.call(l[0])`, `const l = [Object.defineProperty({ 0: "a", length: 2 }, "1", { value: "b" })];\n`],
+  ["K41 a function that lost a member", `[].slice.call(l)`, `/** @type {((n: number) => number)[]} */\nconst l = [Object.assign((n) => n, { k: 5 })];\n`],
+  ["K42 a list in a list, once a value lost a member", `[].join.call(["a", [1]])`, DEFINED + `const l = ["a", o];\n`],
   ["K25 a getter as length", `[].slice.call(o)`, RAN + "const o = Object.defineProperty({ 0: 1 }, 'length', { get() { ran(); return 1; } });\n"],
   ["K26 a getter as an element, and one inherited", `[].join.call(o)`, RAN + "const o = Object.create(Object.defineProperty({}, '1', { get() { ran(); return 1; } }));\no[0] = 'a'; o.length = 2;\n"],
   ["K27 a getter of the class", `[].slice.call(new G())`, RAN + "class G { get length() { ran(); return 1; } }\n"],

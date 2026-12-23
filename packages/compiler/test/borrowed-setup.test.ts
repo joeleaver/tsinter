@@ -195,7 +195,7 @@ describe("claims", () => {
   });
 
   test("not a value in a statement the lowering refused", () => {
-    const src = inside(`const l = ${CALL};\nif (l[0] == y) return l;\nconst g = [() => l, y == x];\nreturn g;`);
+    const src = inside(`const l = ${CALL};\nif (l[0] instanceof y) return l;\nconst g = [() => l, y == x];\nreturn g;`);
     const { sfs, setup } = load({ "main.js": src });
     // (A refusal can name a part of its statement.)
     const refused = (text: string): BorrowedSetup | null => {
@@ -206,6 +206,13 @@ describe("claims", () => {
     const fewer = refused("y) return")!;
     open.push(fewer);
     expect([fewer.calls.calls.size, fewer.lists.size]).toEqual([0, 0]);
+  });
+
+  test("not a value compared by == with anything but null", () => {
+    for (const test of ["l[0] == y", "7 != l[0]", "l[0] == l[1]"]) expect(claimed(inside(`const l = ${CALL};\nif (${test}) return l;`)), test).toEqual([]);
+    for (const test of ["l[0] == null", "undefined != l[0]", "l.length == y.length", "typeof l[0] == 'string'"]) {
+      expect(claimed(inside(`const l = ${CALL};\nif (${test}) return l;`)), test).toHaveLength(1);
+    }
   });
 
   test("a refused statement that only names the value", () => {
@@ -225,6 +232,18 @@ describe("claims", () => {
     const fewer = setup.without([at], true)!;
     open.push(fewer);
     expect(fewer.calls.calls.size).toBe(0);
+  });
+
+  test("a build refused elsewhere has no borrowed call at all", () => {
+    for (const src of [inside(`return ${CALL};`), `function f(x) { return [].join.call(x); }\n`]) {
+      const { setup } = load({ "main.js": src });
+      expect([setup.calls.joins, setup.without([])]).toEqual([true, null]);
+      const none = setup.without([], true)!;
+      open.push(none);
+      expect([none.calls.joins, none.calls.calls.size, none.lists.size, none.without([], true)]).toEqual([false, 0, 0, null]);
+    }
+    const { setup } = load({ "main.js": "console.log([1].join());\n" });
+    expect(setup.without([], true)).toBe(null);
   });
 
   test("a typed file that takes the list", () => {

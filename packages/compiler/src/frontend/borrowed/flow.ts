@@ -57,6 +57,7 @@ const BITWISE: ReadonlySet<ts.SyntaxKind> = new Set([
   ts.SyntaxKind.AmpersandToken, ts.SyntaxKind.BarToken, ts.SyntaxKind.CaretToken, ts.SyntaxKind.LessThanLessThanToken,
   ts.SyntaxKind.GreaterThanGreaterThanToken, ts.SyntaxKind.GreaterThanGreaterThanGreaterThanToken,
 ]);
+const LOOSE: ReadonlySet<ts.SyntaxKind> = new Set([ts.SyntaxKind.EqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsToken]);
 const JOINED: ReadonlySet<ts.SyntaxKind> = new Set([ts.SyntaxKind.BarBarToken, ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.QuestionQuestionToken]);
 
 export function flowOf(program: ts.Program, files: readonly ts.SourceFile[], slices: ReadonlySet<ts.CallExpression>): FlowResult {
@@ -483,6 +484,7 @@ class Flow {
     if (!isAssignmentOperator(op)) {
       if (left.size === 0 && right.size === 0) return;
       this.operators.add(n);
+      if (LOOSE.has(op) && (this.isLoose(n.left, n.right) || this.isLoose(n.right, n.left))) this.misfits.push({ from: this.either(left, right), narrow: [] });
       if (BITWISE.has(op)) this.bitwise.push({ from: this.either(left, right), narrow: [] });
       return;
     }
@@ -497,6 +499,14 @@ class Flow {
     const place = this.checker.getTypeAtLocation(n.left);
     if ((place.flags & ts.TypeFlags.StringLike) !== 0 && op === ts.SyntaxKind.PlusEqualsToken) return;
     this.misfits.push({ from: both, narrow: [] });
+  }
+
+  /** Is `==` between `a`, a value of any kind, and `b` one the lowering
+   * refuses (exprs/binary-static.ts)? Only null and undefined compare. Known
+   * here, it needs no second lowering (setup.ts, `without`). */
+  private isLoose(a: ts.Expression, b: ts.Expression): boolean {
+    return (this.checker.getTypeAtLocation(a).flags & ts.TypeFlags.Any) !== 0 &&
+      (this.checker.getTypeAtLocation(b).flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) === 0;
   }
 
   private unary(n: ts.PrefixUnaryExpression | ts.PostfixUnaryExpression): void {
