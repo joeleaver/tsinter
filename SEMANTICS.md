@@ -5236,10 +5236,14 @@ v24.18.1 on both lanes, for Readable, PassThrough, Transform and Duplex:
   Readable it waits for 'close', and a `_destroy` that never calls back
   leaves it waiting.
 - A stream with `autoDestroy: false` that fails by itself (`push()` after
-  the end, an error from `_read`, `_write` or `_final`) ends its loops at
-  the moment Node emits 'error', after the chunks still buffered. The
-  stream itself is destroyed here, which Node's is not; the loops do not
-  show it.
+  the end, an error from `_read`, `_write` or `_final`) emits 'error' at
+  once in Node and stays open. This tier destroys it and emits 'error' when
+  `_destroy` has called back, with or without a loop. Its loops still get
+  the chunks that are buffered and then throw the stream's own error, not
+  one that `_destroy` made of it. A loop that waits when the stream fails
+  throws after the 'error' listeners have run; one that asks for its next
+  chunk after the failure throws at once, so perhaps before them. The error
+  is handled if a loop or a listener was there at the moment Node emits it.
 - Several loops over one stream each hear of its end or error, in the
   order they started, and one loop's end changes nothing for the others
   (S049 has the one case left out).

@@ -28,23 +28,24 @@ const row = (n: number, what: string, program: string, crashes = false): Row => 
 
 const ROWS: Row[] = [
   // `_destroy` has not called back: only a stream that will emit 'close' to
-  // the loop is waited for.
+  // the loop is waited for. (`stream.errored` stays null until then, not so
+  // in Node: rows with an error don't print it.)
   row(37, "a destroyed Duplex, slow _destroy", `${SLOW} ev("d", d); d.destroy(); loop("a", d);`),
-  row(38, "a Duplex destroyed with an error, slow _destroy", `${SLOW} ev("d", d); er("d", d); d.destroy(new Error("boom")); loop("a", d);`),
+  row(38, "a Duplex destroyed with an error, slow _destroy", `${SLOW} ev("d", d); er("d", d); d.destroy(new Error("boom")); plain("a", d);`),
   row(39, "a destroyed Duplex, _destroy never calls back", `${NEVER} d.destroy(); loop("a", d); later(() => { log("t"); }, 40);`),
-  row(40, "a Duplex destroyed with an error, _destroy never calls back", `${NEVER} d.destroy(new Error("boom")); loop("a", d); later(() => { log("t"); }, 40);`),
+  row(40, "a Duplex destroyed with an error, _destroy never calls back", `${NEVER} d.destroy(new Error("boom")); plain("a", d); later(() => { log("t"); }, 40);`),
   row(41, "a destroyed PassThrough", `const d = new PassThrough({ destroy(e, cb) { later(() => { log("destroyed"); cb(e); }, 30); } }); d.destroy(); loop("a", d);`),
   row(42, "a destroyed Readable with emitClose: false", `const d = new Readable({ emitClose: false, read() {}, destroy(e, cb) { later(() => { log("destroyed"); cb(e); }, 30); } }); d.destroy(); loop("a", d);`),
   row(43, "a destroyed Readable with autoDestroy: false", `const d = new Readable({ autoDestroy: false, read() {}, destroy(e, cb) { later(() => { log("destroyed"); cb(e); }, 30); } }); d.destroy(); loop("a", d);`),
-  row(44, "a second loop after break, slow _destroy", `${SLOW} ev("d", d); d.push("x"); async function m() { for await (const c of d) { log("m", c.toString()); break; } await loop("b", d); log("end"); } m();`),
-  row(45, "a second loop after break, _destroy never calls back", `${NEVER} d.push("x"); async function m() { for await (const c of d) { log("m", c.toString()); break; } await loop("b", d); log("end"); } m();`),
-  row(46, "_destroy calls back in setImmediate", `const d = new Duplex({ read() {}, write(c, e, cb) { cb(); }, destroy(e, cb) { setImmediate(() => { log("destroyed"); cb(e); }); } }); er("d", d); d.destroy(new Error("x")); loop("a", d);`),
-  row(47, "two loops one after another", `${SLOW} er("d", d); d.destroy(new Error("x")); async function m() { await loop("a", d); await loop("b", d); log("end"); } m();`),
+  row(44, "a second loop after break, slow _destroy", `${SLOW} ev("d", d); d.push("x"); async function m() { for await (const c of d) { log("m", c.toString()); break; } await plain("b", d); log("end"); } m();`),
+  row(45, "a second loop after break, _destroy never calls back", `${NEVER} d.push("x"); async function m() { for await (const c of d) { log("m", c.toString()); break; } await plain("b", d); log("end"); } m();`),
+  row(46, "_destroy calls back in setImmediate", `const d = new Duplex({ read() {}, write(c, e, cb) { cb(); }, destroy(e, cb) { setImmediate(() => { log("destroyed"); cb(e); }); } }); er("d", d); d.destroy(new Error("x")); plain("a", d);`),
+  row(47, "two loops one after another", `${SLOW} er("d", d); d.destroy(new Error("x")); async function m() { await plain("a", d); await plain("b", d); log("end"); } m();`),
   row(48, "a destroyed Transform, the loop starts later", `class T extends Transform { _transform(c: any, e: string, cb: any): void { cb(null, c); } _destroy(e: Error | null, cb: (e?: Error | null) => void): void { later(() => { log("destroyed"); cb(e); }, 30); } }
 const d = new T(); d.destroy(); later(() => { loop("a", d); }, 5);`),
   row(49, "the program exits after the loop", `${NEVER} d.destroy(); async function m() { try { for await (const c of d) log(c.toString()); } catch { } finally { log("cleanup"); } process.exit(0); } m(); later(() => { log("late"); }, 60);`),
   row(50, "a loop tried again after its body threw", `${NEVER} d.push("x"); async function m() { for (let i = 0; i < 3; i++) { try { for await (const c of d) { log(i, c.toString()); throw new Error("r"); } } catch { log(i, "retry"); } } } m();`),
-  row(51, "autoDestroy: false, a second loop after break", `const d = new Readable({ autoDestroy: false, read() {}, destroy(e, cb) { log("nocb"); } }); d.push("x"); async function m() { for await (const c of d) { log("m", c.toString()); break; } await loop("b", d); log("end"); } m();`),
+  row(51, "autoDestroy: false, a second loop after break", `const d = new Readable({ autoDestroy: false, read() {}, destroy(e, cb) { log("nocb"); } }); d.push("x"); async function m() { for await (const c of d) { log("m", c.toString()); break; } await plain("b", d); log("end"); } m();`),
   // `autoDestroy: false`: Node's stream emits its own error at once and stays
   // open. Here it is destroyed and 'error' comes when `_destroy` has called
   // back, but its loops still read what is buffered, throw the stream's own
