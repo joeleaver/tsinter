@@ -15745,8 +15745,9 @@ e.B = "a\0b"; console.log(e.B!.length); // Node: 1    tsinter: 3
 - **A lone surrogate in a name** is kept, where Node lists U+FFFD in
   `Object.keys(process.env)`. Lookups by the name as written agree.
 - **By name, not silently:** a value that is not a string or `undefined`,
-  written through `any`, and `Object.defineProperty` on it as `any`,
-  `unknown` or `object` stop the program at run time (SC1100, SC1090).
+  written through `any`, a `delete` through `any`, and
+  `Object.defineProperty` on it as `any`, `unknown` or `object` stop the
+  program at run time (SC1100, SC1090).
 - **On Windows** names are case-insensitive in Node; tsinter has no such
   rule (it was not tried there).
 

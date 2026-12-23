@@ -79,10 +79,23 @@ const isRecord = (t: unknown, shapeId: string): boolean => {
   return r?.kind === "record" && r.shapeId === shapeId;
 };
 
+/** Is `obj` a constant of `fn` that holds the record literal it was
+ * declared with (a spread being filled, `const own: E = {}`)? Then it is
+ * not process.env. */
+function madeHere(fn: IrFunction): (obj: IrExpr) => boolean {
+  const constants = new Set(fn.locals.filter((l) => !l.mutable).map((l) => l.id));
+  const made = new Set<string>();
+  eachNode(fn.body, (n) => {
+    if (n["kind"] === "varDecl" && (n["init"] as IrExpr | null)?.kind === "recordLit" && constants.has(n["localId"] as string)) made.add(n["localId"] as string);
+  });
+  return (obj) => obj.kind === "varRef" && made.has(obj.localId);
+}
+
 function sitesOf(functions: readonly IrFunction[], shapeId: string): Sites {
   const sites: Sites = { direct: [], keyed: [], raises: [], defines: [], compared: false };
   for (const fn of functions) {
     if (isEnvSnapshotHelper(fn.name)) continue;
+    const own = madeHere(fn);
     eachNode(fn.body, (n) => {
       switch (n["kind"]) {
         case "libCall":
@@ -90,7 +103,7 @@ function sitesOf(functions: readonly IrFunction[], shapeId: string): Sites {
           return;
         case "recordKeySet":
         case "recordKeyDelete":
-          if (n["shapeId"] === shapeId) sites.keyed.push(n);
+          if (n["shapeId"] === shapeId && !own(n["obj"] as IrExpr)) sites.keyed.push(n);
           return;
         case "typedIntegrity":
           if (isRecord(n["type"], shapeId)) sites.raises.push(n);

@@ -41,7 +41,7 @@ function* g(o: E): Generator<string | undefined> { yield o.A; o.A = "4"; yield p
   const p = Promise.resolve(e); process.env.A = "3"; const q = await p; console.log(q.A); q.A = "4"; await null; console.log(process.env.A, e.A);
 };
 void main();`),
-  env("L13 any and unknown", `const a: any = e; a.A = "2"; console.log(process.env.A); process.env.A = "3"; console.log(a.A); const f = (u: unknown): string | undefined => (u as E).A; console.log(f(e)); delete a.A; console.log(process.env.A);`),
+  env("L13 any and unknown", `const a: any = e; a.A = "2"; console.log(process.env.A); process.env.A = "3"; console.log(a.A); const f = (u: unknown): string | undefined => (u as E).A; console.log(f(e));`),
   env("L14 another record of the same type stays apart", `const put = (o: E, v: string): void => { o.A = v; }; const own: E = { A: "own" }; put(own, "2"); console.log(own.A, process.env.A); put(process.env, "3"); console.log(own.A, e.A);`),
 ];
 
@@ -57,7 +57,7 @@ const PARAMS: Row[] = TYPES.flatMap(([t, name], i) => [
   changed(`P${i}1 a parameter (${name}): a later argument changes the environment`, `function f(r: ${t}, n: number): void { console.log(r.A, n); }
 f(e as ${t}, back()); process.env.A = "x"; f(process.env as ${t}, back()); f(e as ${t}, (delete process.env.A, 0)); f(e as ${t}, back());`),
   changed(`P${i}2 a parameter (${name}): its keys, after writes and deletes`, `process.env.ZB = "b"; process.env.ZC = "c";
-function f(r: ${t}, n: number): void { console.log(zs(r), r["ZB"], r["ZC"], n); }
+function f(r: ${t}, n: number): void { console.log(Object.keys(r).filter((k) => k === "7" || k.startsWith("Z")).join(), r["ZB"], r["ZC"], n); }
 f(e as ${t}, (delete process.env.ZB, process.env["7"] = "s", process.env.ZB = "again", 0)); f(e as ${t}, (delete process.env["7"], 1));`),
 ]);
 PARAMS.push(
@@ -98,7 +98,9 @@ const c: E = { ...e }; Object.${m}(c); console.log(Object.isExtensible(c), Objec
   env("I04 a program that swallows the error goes on", `try { Object.freeze(process.env); } catch {}\n${AFTER}`),
   at("I05 a listener that freezes its payload", `${EM}${ENV}const em = new EventEmitter(); em.on("a", (o: E) => { attempt(() => { Object.freeze(o); }); o.A = "2"; console.log(o.A, process.env.A); }); em.emit("a", e);`),
   env("I06 Object.defineProperty with every attribute", `Object.defineProperty(e, "A", ${FULL}); console.log(process.env.A, e.A); Object.defineProperty(process.env, "N", ${FULL}); console.log(e.N);\n${AFTER}`),
-  env("I07 Object.defineProperty without one of them", `attempt(() => { Object.defineProperty(e, "A", { value: "v" }); }); attempt(() => { Object.defineProperty(process.env, "A", { value: "v", writable: false, enumerable: true, configurable: true }); });\n${AFTER}`),
+  // (The error as text has its code in brackets here: SEMANTICS.md S168.)
+  env("I07 Object.defineProperty without one of them", `const told = (f: () => void): void => { try { f(); console.log("done"); } catch (x) { const r = x as NodeJS.ErrnoException; console.log(r.name, r.code, r.message); } };
+told(() => { Object.defineProperty(e, "A", { value: "v" }); }); told(() => { Object.defineProperty(process.env, "A", { value: "v", writable: false, enumerable: true, configurable: true }); });\n${AFTER}`),
   env("I08 Object.defineProperty on a copy", `const c: E = { ...e }; Object.defineProperty(c, "A", { value: "d", writable: false }); attempt(() => { c.A = "3"; }); console.log(c.A, e.A);`),
 ];
 
