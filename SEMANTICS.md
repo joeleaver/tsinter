@@ -15483,6 +15483,19 @@ Node:
   - the function's text (`` `${o.m}` ``) and `Object.freeze(o.m)`;
   - a body that itself stops on some values: `String(x)` of a function,
     `JSON.stringify(x)` with a `Date` inside.
+
+  **Such a program can also end in a wrong answer with no diagnostic**,
+  where the code it now reaches has one of tsinter's silent gaps. The same
+  program with a function that is not generic gives the same wrong answer,
+  and did before GH #870. The known ones, with `h` holding a generic
+  function and `g` a `() => void` function that returns a value:
+  - right before because the function was missing: `h.a ? h.a(g()) : ob`,
+    where `g` returns `ob`, and `const w = h.a ?? other; w(g())` (GH #686);
+    `if (p.a) p.a.tag = 1` and then a read of `q.a?.tag`, where one arrow
+    expression made both functions (GH #224, (c));
+  - stopped or threw before because it was missing: `"valueOf" in h` with `h`
+    a `{ valueOf: id }` (S015), and `h.a` read into a binding of a function
+    type and called, each before a read of `g()` (GH #686).
 - **(b) Two typed slots at different type arguments**, in a program with
   no `any` slot holding the function, are two instances and compare
   unequal (GH #924).
@@ -15503,34 +15516,34 @@ Node:
   literal's own type (`T`), and beside a value with no dynamic form (a
   `Map`). They count as (e)'s missing functions.
 - **(e) Every generic function is there, or the program is what it is
-  without this entry.** A program is first lowered without generic
-  functions in dynamic slots: an object literal of a record type leaves
-  such a member out (`typeof o.a` is "undefined", a call is the TypeError
-  `o.a is not a function`), and any other dynamic slot (a binding, an
-  argument, an array element, a result, `o.a === id`) refuses one (SC1090).
-  A program refused so, or for anything else, stays refused (GH #1009). **A
-  program that compiles a JavaScript file, its own or a package's, always
-  keeps this first result**: there a refusal is a stop at run time, and the
-  function stays missing or refused as said here (GH #870). A program of TypeScript files only that
-  compiles, and where a slot could take a generic function, is lowered
-  again with them. That module is used only if it compiles, records the
-  stops the first one records and no other (not every stop is recorded, GH
-  #295), no generic function was left out of an object, and each has an
-  instance over dynamic values. A library function (`{ a: structuredClone
-  }`) has none, nor has one with a result of `Generator<T>`, `T[K]`,
-  `Map<string, T>` or `Box<T>[]`, an optional parameter of a function type,
-  or a `this` parameter. Otherwise the first result stands. So one function
-  that cannot be kept takes the others of its program with it: a literal
-  copied, printed or passed at a type that names its generic member leaves
-  that member out (GH #923), a function with members of its own (`id.x =
-  1`) does not carry them into `util.inspect`, and `Object.assign` read as
-  a typed record leaves the sources' generic members out. An instance of a
-  class with a field that holds a generic function (`a = <T,>(x: T): T =>
-  x`) has no slot for it: it counts as left out once such an instance, or
-  one of a class above or below it, is printed, copied into a record, or
-  enters an `any` or `unknown` slot. A generic member left out where
-  nothing can tell does not count: `JSON.stringify` and `Object.is` of a
-  literal, a literal whose variable is only ever read as `s.member`, a
+  without this entry.** A program is first lowered without generic functions
+  in dynamic slots: an object literal of a record type leaves such a member
+  out (`typeof o.a` is "undefined", a call is the TypeError `o.a is not a
+  function`), and any other dynamic slot (a binding, an argument, an array
+  element, a result, `o.a === id`) refuses one (SC1090). A program refused
+  so, or for anything else, stays refused (GH #1009). **A program that
+  compiles a JavaScript file, its own or a package's, always keeps this
+  first result**: there a refusal is a stop at run time, and the function
+  stays missing or refused as said here (GH #870). A program of TypeScript
+  files only that compiles, and where a slot could take a generic function,
+  is lowered again with them. That module is used only if it compiles,
+  records the stops the first one records and no other (not every stop is
+  recorded, GH #295), no generic function was left out of an object, and
+  each has an instance over dynamic values. A library function (`{ a:
+  structuredClone }`) has none, nor has one with a result of `Generator<T>`,
+  `T[K]`, `Map<string, T>` or `Box<T>[]`, an optional parameter of a
+  function type, or a `this` parameter. Otherwise the first result stands.
+  So one function that cannot be kept takes the others of its program with
+  it: a literal copied, printed or passed at a type that names its generic
+  member leaves that member out (GH #923), a function with members of its
+  own (`id.x = 1`) does not carry them into `util.inspect`, and
+  `Object.assign` read as a typed record leaves the sources' generic members
+  out. An instance of a class with a field that holds a generic function (`a
+  = <T,>(x: T): T => x`) has no slot for it: it counts as left out once such
+  an instance, or one of a class above or below it, is printed, copied into
+  a record, or enters an `any` or `unknown` slot. A generic member left out
+  where nothing can tell does not count: `JSON.stringify` and `Object.is` of
+  a literal, a literal whose variable is only ever read as `s.member`, a
   field of a class whose instances are only asked for their members, and a
   `#private` one.
 
