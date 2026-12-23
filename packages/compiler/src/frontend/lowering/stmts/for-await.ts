@@ -97,7 +97,7 @@ import { locOf } from "../../program.js";
    * never undefined).
    *
    * The loop sits in a synthetic try/finally whose finally is the one of
-   * Node's iterator (the runtime's `iterCloseCore`): it runs at every end
+   * Node's iterator (the runtime's `loopCloseCore`): it runs at every end
    * of the loop, normal, by an error, or by break/return/throw in the
    * body, and destroys the stream. A `continue` stays inside the loop. */
   export function lowerForAwaitReadable(L: Lowerer, stmt: ts.ForOfStatement, recvT: IrType & { kind: "object" }): IrStmt {
@@ -140,6 +140,16 @@ import { locOf } from "../../program.js";
         init: L.lowerExpr(stmt.expression),
         loc,
       };
+      const recvRef: IrExpr = { kind: "varRef", localId: recvLocal.id, type: recvT, loc };
+      // The loop's own iterator: several loops may read one stream.
+      const loopLocal = L.declareHiddenLocal("%faLoop", F64);
+      const loopRef: IrExpr = { kind: "varRef", localId: loopLocal.id, type: F64, loc };
+      const loopDecl: IrStmt = {
+        kind: "varDecl",
+        localId: loopLocal.id,
+        init: { kind: "libCall", fn: "readable.loopStart", args: [recvRef], type: F64, loc },
+        loc,
+      };
       const p = L.declareHiddenLocal("%streamNext", promiseT);
       const chunk = L.declareLocal(decl.name, decl.name.text, chunkT, isLet);
       // STAGE D P4: the body now lowers INSIDE a "tryFinally" ctl entry
@@ -170,7 +180,7 @@ import { locOf } from "../../program.js";
           init: {
             kind: "libCall",
             fn: dynLane ? "readable.nextChunkDyn" : "readable.nextChunk",
-            args: [{ kind: "varRef", localId: recvLocal.id, type: recvT, loc }],
+            args: dynLane ? [recvRef, loopRef] : [recvRef],
             type: promiseT,
             loc,
           },
@@ -197,11 +207,11 @@ import { locOf } from "../../program.js";
         body: [...head, ...body],
         loc,
       };
-      // `stream.destroyAborted(recv)` — a for-await-only sibling of the
+      // `stream.destroyAborted(recv, loop)` — a for-await-only sibling of the
       // `stream.destroy` libCall a user-written bare `.destroy()` lowers
       // to (stream/methods.ts). NOT plain `stream.destroy`: Node's
       // iterator destroys a stream that has not ended with an AbortError
-      // of its own (streamb/consumers.ts's iterCloseCore; SEMANTICS.md's
+      // of its own (streamb/for-await.ts's loopCloseCore; SEMANTICS.md's
       // S048 amendment has the measured cells). A no-op on a stream that
       // is destroyed already.
       const destroyStmt: IrStmt = {
@@ -209,7 +219,7 @@ import { locOf } from "../../program.js";
         expr: {
           kind: "libCall",
           fn: "stream.destroyAborted",
-          args: [{ kind: "varRef", localId: recvLocal.id, type: recvT, loc }],
+          args: [recvRef, loopRef],
           type: recvT,
           loc,
         },
@@ -239,7 +249,7 @@ import { locOf } from "../../program.js";
       };
       return {
         kind: "block",
-        body: [recvDecl, guarded],
+        body: [recvDecl, loopDecl, guarded],
         loc,
       };
     } finally {

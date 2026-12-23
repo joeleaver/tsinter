@@ -87,7 +87,8 @@ export const libcallStreamFlowPart = {
           code.call(this.stream.destroyErrCore());
         } else if (e.fn === "stream.destroyAborted") {
           // The end of a for-await loop: the iterator's own cleanup.
-          code.call(this.stream.iterCloseCore());
+          this.walkExpr(e.args[1]!);
+          code.call(this.stream.loopCloseCore());
         } else {
           // destroyCore's own signature is ONE param (root) — it fills
           // the null error itself internally (see streamb/destroy.ts). Feeding it
@@ -362,7 +363,13 @@ export const libcallStreamFlowPart = {
         // receiver's static type is ALWAYS a genuine object type there
         // (its own signature guarantees it), never dyn/jsval.
         this.walkExpr(e.args[0]!);
+        this.walkExpr(e.args[1]!);
         code.call(this.stream.nextChunkDynCore());
+        return true;
+      }
+      case "readable.loopStart": {
+        this.walkExpr(e.args[0]!);
+        code.call(this.stream.loopStartCore());
         return true;
       }
       case "sc.text":

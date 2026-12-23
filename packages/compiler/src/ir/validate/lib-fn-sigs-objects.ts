@@ -281,7 +281,10 @@ export const LIB_FN_SIGS_OBJECTS = {
   "readable.pushStrEnc": { argTypes: [null, STRING, STRING], result: BOOL },
   "readable.pushEncoding": { argTypes: [null, STRING], result: VOID },
   "readable.nextChunk": { argTypes: [null], result: VOID },
-  "readable.nextChunkDyn": { argTypes: [null], result: VOID },
+  // A for-await loop over a stream: loopStart answers the loop's handle,
+  // which its reads and its clean-up (stream.destroyAborted) take.
+  "readable.loopStart": { argTypes: [null], result: F64 },
+  "readable.nextChunkDyn": { argTypes: [null, F64], result: VOID },
   "readable.fromArr": { argTypes: [null, BOOL], result: VOID },
   "readable.resume": { argTypes: [null], result: VOID },
   "readable.isPaused": { argTypes: [null], result: BOOL },
@@ -297,9 +300,9 @@ export const LIB_FN_SIGS_OBJECTS = {
   "writable.uncork": { argTypes: [null], result: VOID },
   "stream.destroy": { argTypes: [null], result: VOID },
   // The finally block lowerForAwaitReadable puts around its loop: the
-  // cleanup of Node's iterator (the wasm backend's iterCloseCore), with
-  // stream.destroy's (receiver)->receiver shape.
-  "stream.destroyAborted": { argTypes: [null], result: VOID },
+  // cleanup of Node's iterator (the wasm backend's loopCloseCore), with
+  // stream.destroy's receiver result.
+  "stream.destroyAborted": { argTypes: [null, F64], result: VOID },
   "stream.destroyErr": { argTypes: [null, null], result: VOID },
   "stream.prop": { argTypes: [null, STRING], result: VOID },
   "stream.errored": { argTypes: [null], result: VOID },

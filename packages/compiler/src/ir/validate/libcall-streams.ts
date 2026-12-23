@@ -111,6 +111,10 @@ export function checkLibCallStreams(cx: CheckCx, e: IrExpr, sig: { argTypes: (Ir
             err(`libCall ${e.fn} receiver must be a stream-hierarchy object`, e.loc);
             break;
           }
+          if (e.fn === "readable.loopStart") {
+            if (e.type.kind !== "f64") err(`libCall ${e.fn} must return a number, got ${e.type.kind}`, e.loc);
+            break;
+          }
           if (e.fn === "readable.nextChunk" || e.fn === "readable.nextChunkDyn") {
             if (e.type.kind !== "promise") {
               err(`libCall ${e.fn} must return a promise, got ${e.type.kind}`, e.loc);

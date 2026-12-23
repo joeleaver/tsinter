@@ -10,8 +10,7 @@ import {
   WS_WRITING,
   RS_DESTROY_CLOS,
   RS_DESTROY_THUNK,
-  RS_ITER,
-  IT_CLOSED,
+  RS_CLOSED,
 } from "./state.js";
 import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -131,11 +130,8 @@ export const sbDestroyPart = {
         c.call(this.stateEnsure());
         c.localSet(ST);
         c.localGet(ST);
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_ITER);
-        c.i32Const(IT_CLOSED);
-        c.i32Or();
-        c.structSet(this.stateT(), RS_ITER);
+        c.i32Const(1);
+        c.structSet(this.stateT(), RS_CLOSED);
         c.localGet(ERR);
         c.refIsNull();
         c.i32Eqz();
@@ -185,7 +181,7 @@ export const sbDestroyPart = {
         c.call(this.scheduleTick());
         c.end();
         // A for-await loop is NOT told here: it learns of the error from
-        // the 'error' event and of the end from 'close' (iterDoneCore),
+        // the 'error' event and of the end from 'close' (loopsDoneCore),
         // as Node's iterator does.
         this.mb.setBody(idx, [this.stateRef()], c.bytes());
       },

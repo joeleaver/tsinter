@@ -178,7 +178,7 @@ export const sbTypesPart = {
       { storage: I32, mutable: true }, // RS_ENCODING
       { storage: this.deps.bytesRef(), mutable: true }, // RS_DEC_PENDING
       { storage: I32, mutable: true }, // RS_PUSH_ENC
-      { storage: this.deps.promRef(), mutable: true }, // RS_WAITER
+      { storage: this.loopRef(), mutable: true }, // RS_LOOPS
       { storage: I32, mutable: true }, // RS_CONSUMER_KIND
       { storage: this.deps.promRef(), mutable: true }, // RS_CONSUMER_PROMISE
       { storage: this.deps.bytesRef(), mutable: true }, // RS_CONSUMER_ACC
@@ -215,7 +215,8 @@ export const sbTypesPart = {
       { storage: I32, mutable: true }, // RS_SIDES
       { storage: this.finEntryRef(), mutable: true }, // FIN_HEAD
       { storage: I32, mutable: true }, // WS_SYNC_ERRORED
-      { storage: I32, mutable: true }, // RS_ITER
+      { storage: I32, mutable: true }, // RS_CLOSED
+      { storage: I32, mutable: true }, // RS_LOOP_LISTENERS
     ]);
     return this.stateTField;
   },

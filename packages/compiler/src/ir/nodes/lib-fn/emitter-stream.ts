@@ -206,6 +206,9 @@ export type IrLibFnEmitterStream =
    * entry stream (one whole chunk per element; strings per the flag). */
   | "readable.nextChunk"
   | "readable.nextChunkDyn"
+  /** A for-await loop starts on a readable: the handle (a number) its
+   * nextChunkDyn and stream.destroyAborted calls take. */
+  | "readable.loopStart"
   | "readable.fromArr"
   | "readable.isPaused"
   | "readable.pipe"

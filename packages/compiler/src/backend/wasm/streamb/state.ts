@@ -97,19 +97,12 @@ export const RS_DEC_PENDING = 22; // bytesRef, nullable
  * active on the same stream (unverified by any of this stage's six
  * claims in combination — named, not asserted equivalent). */
 export const RS_PUSH_ENC = 23; // i32 encTag, ENC_NAMES' index
-/** The one parked `nextChunkDyn` continuation (for-await), or null.
- * Single slot: a for-await loop only ever has ONE outstanding call at a
- * time by construction (lowerForAwaitReadable awaits each call before
- * the next). TWO CONCURRENT for-await loops over the SAME stream TRAP
- * LOUDLY at the second park (S049, the gate's fix round — the earlier
- * silent-overwrite form abandoned the first promise unsettled and the
- * program exited 0 with truncated output, the exact silent-wrong-output
- * class rule 1 forbids). Node neither traps nor throws here: it shares
- * ONE cached async iterator and the two loops chain/interleave —
- * machinery this tier doesn't build, so the loud trap is the honest
- * refusal shape. Unreachable by any of the stream claims (verified:
- * none run concurrent iteration). */
-export const RS_WAITER = 24; // promRef, nullable
+/** The for-await loops over this stream, in the order they started: the
+ * first record of a list (LP_* in layout.ts), or null. A loop's record is
+ * what the closure of one of Node's `createAsyncIterator` calls holds, so
+ * nothing about one loop is kept anywhere else. It is on the list from the
+ * loop's first read to its clean-up. */
+export const RS_LOOPS = 24; // ref $w.rs.loop, nullable
 /** 0 = no active stream/consumers subscriber; 1 = text, 2 = buffer, 3 =
  * json (the SC_KIND_* constants below). ONE subscriber at a time — none
  * of the six claims layer two on the same instance. */
@@ -408,8 +401,8 @@ export const WS_DUPLEX_SHAPED = 57; // i32 bool
 export const RS_SIDES = 58; // i32: FIN_SIDE_R/W/RW
 /** The watcher LIST head — every `stream.finished`/`finishedDyn`/
  * `sp.finished` registration on this instance appends one
- * `$w.rs.finEntry` node here (a real list, not a single slot like
- * RS_WAITER: a pipeline's own middle stage gets TWO independent
+ * `$w.rs.finEntry` node here (a list, not a single slot:
+ * a pipeline's own middle stage gets TWO independent
  * registrations — one writable-only from being piped into, one
  * readable-only from piping out, Node's real pairwise `pipe()` +
  * `eos()` composition — so P1 builds the list even though its own two
@@ -461,24 +454,12 @@ export const FIN_HEAD = 59; // ref $w.rs.finEntry, nullable
  * synchronous error always routes to `destroyErrCore` on the SAME
  * stream), so this pass does not pin that combination separately. */
 export const WS_SYNC_ERRORED = 60; // i32 bool, transient
-/** What Node's async iterator keeps in its own closure, as IT_* bits. Node's
- * `createAsyncIterator` calls `eos(stream, { writable: false }, cb)` when a
- * for-await loop starts. That adds 'error', 'end' and 'close' listeners, and
- * `cb` stores the outcome that ends the loop. The loop itself never looks at
- * `stream.errored`: an error reaches it only once the event has fired. */
-export const RS_ITER = 61; // i32, IT_* bits
-/** The iterator's 'error' listener is on the stream: an 'error' event is
- * handled. Node leaves it on after the loop, except where `autoDestroy` is
- * off and the stream ended or failed by itself (iterCloseCore). */
-export const IT_LISTENS = 1;
-/** A loop is running: it has asked for a chunk and has not ended yet. */
-export const IT_LOOP = 2;
-/** `cb` has been called for this loop: once the buffer is empty, it ends. */
-export const IT_DONE = 4;
-/** With IT_DONE: `cb` got no error, so the loop ends normally. */
-export const IT_CLEAN = 8;
 /** Node's `state.closed`: `_destroy` has called back. True from before the
- * 'error' and 'close' events are emitted. Not about loops; it is here
- * because only a starting loop reads it. */
-export const IT_CLOSED = 16;
-export const WS_FIELD_COUNT = 62;
+ * 'error' and 'close' events are emitted. A starting loop reads it. */
+export const RS_CLOSED = 61; // i32 bool
+/** How many 'error' listeners for-await loops have on the stream now. Node
+ * leaves a loop's listener on after the loop has destroyed the stream, when
+ * the loop's record is gone, so the number is kept here. While it is not 0,
+ * an 'error' event is handled. */
+export const RS_LOOP_LISTENERS = 62; // i32
+export const WS_FIELD_COUNT = 63;

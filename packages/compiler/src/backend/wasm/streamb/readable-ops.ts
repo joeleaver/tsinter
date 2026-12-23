@@ -25,10 +25,9 @@ import {
   WS_ALLOW_HALF_OPEN,
   WS_DUPLEX_SHAPED,
   FIN_HEAD,
-  RS_ITER,
-  IT_LISTENS,
+  RS_LOOP_LISTENERS,
 } from "./state.js";
-import { OP_AUTO_END } from "./layout.js";
+import { OP_AUTO_END, LOOP_ON_CLOSE, LOOP_ON_END, LOOP_ON_ERROR } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -176,7 +175,7 @@ export const sbReadableOpsPart = {
       const root = this.deps.rootRef();
       const idx = this.mb.declareFunc(this.mb.funcType([root], []), "%w.rs.opEnd");
       const c = new Code();
-      const ROOT = 0, ST = 1, ARGS = 2;
+      const ROOT = 0, ST = 1, ARGS = 2, UPTO = 3;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
@@ -204,6 +203,11 @@ export const sbReadableOpsPart = {
       c.localGet(ST);
       c.i32Const(1);
       c.structSet(this.stateT(), RS_END_EMITTED);
+      // A loop an event's listener starts does not hear of that event
+      // (`emit` calls the listeners there were before it).
+      c.localGet(ROOT);
+      c.call(this.loopLastCore());
+      c.localSet(UPTO);
       this.emitNoArgFrom(c, ROOT, "end", ARGS);
       // eos()'s `onend`: a stream that will not emit 'close' by itself, a
       // duplex-shaped one (the iterator asks only about its readable half)
@@ -215,8 +219,9 @@ export const sbReadableOpsPart = {
       c.i32Or();
       c.ifVoid();
       c.localGet(ROOT);
-      c.i32Const(1);
-      c.call(this.iterDoneCore());
+      c.i32Const(LOOP_ON_END);
+      c.localGet(UPTO);
+      c.call(this.loopsDoneCore());
       c.end();
       // GATE FIX (C2S-1, remedy iteration 3 — build the wiring, refuse/
       // trap came back out): branch selection mirroring Node's real
@@ -279,7 +284,7 @@ export const sbReadableOpsPart = {
       c.call(this.destroyErrCore());
       c.end();
       c.end();
-      this.mb.setBody(idx, [this.stateRef(), this.deps.dynArrRef()], c.bytes());
+      this.mb.setBody(idx, [this.stateRef(), this.deps.dynArrRef(), this.loopRef()], c.bytes());
       return idx;
     });
   },
@@ -299,10 +304,13 @@ export const sbReadableOpsPart = {
 
   buildOpError(idx: number): void {
       const c = new Code();
-      const ROOT = 0, ST = 1;
+      const ROOT = 0, ST = 1, UPTO = 2;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
+      c.localGet(ROOT);
+      c.call(this.loopLastCore());
+      c.localSet(UPTO);
       // RS_ERROR_EMITTED dropped (the gate round's dead-field instruction
       // — nothing in this file's own scope reads it back; Node's real
       // `errorEmitted` only gates the far-side 'data'/'error' re-entrancy
@@ -316,16 +324,14 @@ export const sbReadableOpsPart = {
       c.call(this.deps.errDispatch());
       c.else_();
       // Node's own watchers add a real 'error' listener, so each of them
-      // makes the error handled: a for-await loop (RS_ITER's own header;
-      // it need not be waiting for a chunk just now, issue #928), a
+      // makes the error handled: a for-await loop (RS_LOOP_LISTENERS; it
+      // need not be waiting for a chunk just now, issue #928), a
       // stream/consumers call (2630's r1) and a finished() watcher
       // (2564's r2). This tier has no such listeners in events.ts and
       // reproduces only their effect: the program does not crash. The
       // error stays in RS_ERROR for the watcher to pick up.
       c.localGet(ST);
-      c.structGet(this.stateT(), RS_ITER);
-      c.i32Const(IT_LISTENS);
-      c.i32And();
+      c.structGet(this.stateT(), RS_LOOP_LISTENERS);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_CONSUMER_KIND);
       c.i32Or();
@@ -343,9 +349,10 @@ export const sbReadableOpsPart = {
       c.end();
       c.end();
       c.localGet(ROOT);
-      c.i32Const(0);
-      c.call(this.iterDoneCore());
-      this.mb.setBody(idx, [this.stateRef()], c.bytes());
+      c.i32Const(LOOP_ON_ERROR);
+      c.localGet(UPTO);
+      c.call(this.loopsDoneCore());
+      this.mb.setBody(idx, [this.stateRef(), this.loopRef()], c.bytes());
   },
 
   opClose(): number {
@@ -362,10 +369,13 @@ export const sbReadableOpsPart = {
 
   buildOpClose(idx: number): void {
       const c = new Code();
-      const ROOT = 0, ARGS = 1, ST = 2;
+      const ROOT = 0, ARGS = 1, ST = 2, UPTO = 3;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
+      c.localGet(ROOT);
+      c.call(this.loopLastCore());
+      c.localSet(UPTO);
       this.emitNoArgFrom(c, ROOT, "close", ARGS);
       // FIX ROUND (gate finding 6): mark close-emitted, then settle any
       // armed consumer via settleConsumerCore — factored out of this
@@ -392,9 +402,10 @@ export const sbReadableOpsPart = {
       // eos()'s `onclose`: whatever has not ended the for-await loop yet
       // (a plain Readable's end, a destroy() without an error) does now.
       c.localGet(ROOT);
-      c.i32Const(0);
-      c.call(this.iterDoneCore());
-      this.mb.setBody(idx, [this.deps.dynArrRef(), this.stateRef()], c.bytes());
+      c.i32Const(LOOP_ON_CLOSE);
+      c.localGet(UPTO);
+      c.call(this.loopsDoneCore());
+      this.mb.setBody(idx, [this.deps.dynArrRef(), this.stateRef(), this.loopRef()], c.bytes());
   },
 } satisfies ThisType<StreamBuilder> & PartMethods;
 

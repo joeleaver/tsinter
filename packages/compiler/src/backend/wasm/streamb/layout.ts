@@ -242,8 +242,33 @@ export const OP_AUTO_END = 10;
  * new landed in FIN_HEAD between scheduling and dispatch. */
 export const OP_FIN = 11;
 /** A for-await loop that starts on a stream with nothing left to wait for:
- * the `process.nextTick(onclose | onclosed)` at the end of Node's `eos()`. */
-export const OP_ITER = 12;
+ * the `process.nextTick(onclose | onclosed)` at the end of Node's `eos()`.
+ * It belongs to the first loop on the stream's list with LOOP_TICK set. */
+export const OP_LOOP = 12;
+
+/** `$w.rs.loop`, one for-await loop over a stream (RS_LOOPS in state.ts). */
+export const LP_NEXT = 0; // ref $w.rs.loop, nullable: the loop started next
+/** The handle the compiled loop holds: unique among the loops on the list,
+ * and rising along it. */
+export const LP_ID = 1; // i32
+export const LP_BITS = 2; // i32, LOOP_*
+/** The promise of a read that has not been answered, or null. */
+export const LP_WAITER = 3; // promRef, nullable
+/** With LOOP_DONE: the error the loop ends with; null if it ends normally. */
+export const LP_ERROR = 4; // errRef, nullable
+/** The loop's own 'error' listener is on the stream (counted in
+ * RS_LOOP_LISTENERS). */
+export const LOOP_LISTENS = 1;
+/** eos() has called back: the loop ends once it finds no chunk. */
+export const LOOP_DONE = 2;
+/** The loop's OP_LOOP tick has not run yet. */
+export const LOOP_TICK = 4;
+/** The loop is over; its record stays only until its OP_LOOP tick. */
+export const LOOP_OVER = 8;
+/** loopsDoneCore's `event`. */
+export const LOOP_ON_CLOSE = 0;
+export const LOOP_ON_END = 1;
+export const LOOP_ON_ERROR = 2;
 
 // $bytes's field indices (typed/bytes-fields.ts's own private layout, mirrored
 // here rather than exported cross-file — see StreamDeps.bytesStructType).

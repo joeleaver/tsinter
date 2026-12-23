@@ -453,7 +453,7 @@ export const sbPushPart = {
       c.end();
       // GATE FIX (1747's mandatory dig — found by source reading, not
       // instrumentation): `pushCore`'s own tail settles a parked
-      // for-await waiter (as do the ticks that end a loop, iterDoneCore)
+      // for-await waiter (as do the ticks that end a loop, loopsDoneCore)
       // but `pushNullCore` — a DIFFERENT function, EOF's own push —
       // never did. A waiter parked BEFORE any real data ever arrives,
       // then answered by push(null) with nothing else to drive a
