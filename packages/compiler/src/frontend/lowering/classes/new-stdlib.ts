@@ -12,7 +12,7 @@ import {
   STRING,
   SrcLoc,
 } from "../../../ir/nodes.js";
-import { afterArgs, evaluateArgsFirst, onlyRunsGetters, pureReemittable } from "../exprs/operands.js";
+import { afterArgs, evaluateArgsFirst, holdsNarrowing, onlyRunsGetters, pureReemittable } from "../exprs/operands.js";
 import { refuseThenableValue } from "../thenables/settle.js";
 import type { NewOfIdentifier } from "./new-callee.js";
 
@@ -144,7 +144,7 @@ export function lowerStdlibCtorFence(
         // argument and before the throw; other effects keep the fence.
         const enc = L.lowerExpr(expr.arguments[1]!);
         if (enc.kind === "strLit" || pureReemittable(enc)) return fail(first);
-        if (onlyRunsGetters(enc)) {
+        if (onlyRunsGetters(enc) && !holdsNarrowing([first, enc])) {
           const { stmts, values } = evaluateArgsFirst(L, [first, enc], loc, true);
           return afterArgs(stmts, fail(values[0]!), loc);
         }

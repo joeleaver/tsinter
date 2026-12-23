@@ -15711,3 +15711,69 @@ The same `x!` was right for `number`, `string`, object, array and
 **Tested by:** DA-04 in
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
 the kept `string` beside the `= undefined` form).
+
+## S169 — A getter runs wherever Node runs it, also where only its effects matter, so a getter that reaches unsupported code stops the program *(wasm and wasm-native)*
+
+Some calls need no more than the type of an argument: `Array.isArray(g.v)`
+over a `string` is `false` whatever `v` holds. tsinter once skipped such a
+read. Where `v` may be a getter it now runs, once and in Node's place, so
+what it prints, writes or throws is there (GH #778). A getter whose body
+reaches something this tier stops at then stops the program by name, where
+Node goes on:
+
+```ts
+const m = JSON.parse('{"x":null}') as { x: unknown };
+const g = { get v(): string { const s = m.x as string; void s; return "a"; } };
+console.log(Array.isArray(g.v)); // Node: false
+// tsinter: unsupported: expected string at $, got null [SC1100]
+```
+
+The stop is the one the getter's code has anywhere else; no `catch` sees
+it. The kinds known to have worked before, all accepted (GH #987), with the
+getter above and the result type each call needs:
+
+- **An option of a synchronous child_process call** whose value the type
+  already gives (`encoding`, `stdio`, `killSignal`, `shell`, `maxBuffer`,
+  `windowsHide`): `execSync("echo hi", { encoding: g.v })`.
+- **A call that needs only the argument's type:** `Array.isArray(g.v)`,
+  `Object.is(g.v, 1)`, `(1.5).toFixed(g.v)` and `[2, 1].sort(g.v)` with `v`
+  undefined, and `console.log("%j", g.v)` with `v` a symbol.
+- **`x ?? g.v`** where the default changes the result's type, only when
+  Node comes to the default. It builds where the result is a string, number,
+  boolean, null or undefined, and nothing in it is narrowed; the rest is
+  refused at build. So is a **`switch` over a union** with a case `g.v`.
+
+**Tested by:** GRF-04 to GRF-10 in `packages/compiler/test/getter-refusals.test.ts`.
+
+## S170 — A function that captures nothing is the same object each time it is evaluated: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+Node makes a new function each time a function expression, arrow or nested
+declaration is evaluated. tsinter makes one for each place in the source
+whose function captures no local variable, and hands out that one:
+
+```ts
+const mk = () => () => 4;
+console.log(mk() === mk()); // Node: false    tsinter: true
+```
+
+So `===` says equal, a `Set` holds one entry where Node holds two, two
+`Map` keys are one, and `indexOf` finds an earlier element, with no
+diagnostic. The same holds for a getter that returns such a function
+(`get v() { return () => 4; }`: `o.v === o.v`), for one that reads only
+module variables, and in `any`. This is a **known gap** (GH #224).
+
+- **As Node:** a function that captures a local variable, a parameter or a
+  method's `this`, and two functions written at two places.
+- **Also wrong in a `switch` over a union,** by its discriminant or by plain
+  fields: with such a getter, `const a = o.v; switch (o.v) { case a: … }`
+  takes the case where Node does not.
+- **Refused at build:** a `switch` over a union with a case `o.v` that a
+  getter may answer, and `x ?? o.v` where `o.v` is such a getter, the
+  default changes the result's type and the result may be an object or a
+  function.
+
+**To be safe,** do not compare functions made by one expression, or let
+each capture a variable of the function that makes it.
+
+**Tested by:** GRF-11, GRF-14 to GRF-17 and GRF-25 in
+`packages/compiler/test/getter-refusals.test.ts`.

@@ -13,7 +13,7 @@ import {
   typeEquals,
   typeKey,
 } from "../../../ir/nodes.js";
-import { droppableStatic, bindOnce, onlyRunsGetters } from "./operands.js";
+import { droppableStatic, bindOnce, holdsNarrowing, onlyRunsGetters } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 
@@ -107,9 +107,11 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
     // non-unit arm of the left has a home in the result, so an interned
     // helper tests the unit tags and re-wraps the payload per arm. The
     // helper call evaluates the default EAGERLY where JS is lazy, so only
-    // effect-free defaults (the literal null/0/"" spellings) qualify. One
-    // that may run a getter is evaluated in its own branch instead
-    // (nullishRetagInPlace); anything else effectful keeps the fence.
+    // effect-free defaults (the literal null/0/"" spellings) qualify. A
+    // field read that may run a getter is evaluated in its own branch
+    // instead (nullishRetagInPlace), where the result is compared by its
+    // value and nothing is narrowed; anything else effectful keeps the
+    // fence.
     if (type.kind === "union") {
       const leftT = left.type;
       const armPairs = rest.map((a) => ({ arm: a, src: L.armTag(leftT.unionId, a), dst: L.armTag(type.unionId, a) }));
@@ -119,7 +121,10 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
           const helper = nullishRetagHelper(L, leftT, type, loc);
           return { kind: "call", callee: helper, args: [left, right], type, loc };
         }
-        if (onlyRunsGetters(right)) return nullishRetagInPlace(L, left, leftT.unionId, armPairs, right, type, loc);
+        const read = right.kind === "unionWrap" ? right.value : right;
+        if (onlyRunsGetters(read) && comparedByValue(L, type) && !holdsNarrowing([left, right])) {
+          return nullishRetagInPlace(L, left, leftT.unionId, armPairs, right, type, loc);
+        }
       }
     }
     // One world: a whole expression the checker types dynamic (a JS
@@ -141,6 +146,14 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
         ? `'??' on '${L.fmt(left.type)}' (the non-nullish result is a sub-union; check a discriminant field first)`
         : `'??' where the default changes the result type (left is '${L.fmt(left.type)}' but the whole expression is '${L.fmt(type)}' — give both sides one type)`,
     );
+  }
+
+/** Is every value of type `t` a string, number, boolean, null or
+   * undefined, which `===` compares by value? Which object or function a
+   * getter answers is not always told as in Node (SEMANTICS.md S170). */
+  function comparedByValue(L: Lowerer, t: IrType): boolean {
+    if (t.kind === "union") return L.unions.get(t.unionId)?.arms.every((a) => comparedByValue(L, a)) ?? false;
+    return t.kind === "string" || t.kind === "f64" || t.kind === "bool" || isUnitType(t);
   }
 
 /** The retagged `??` with its default in its own branch, evaluated only

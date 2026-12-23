@@ -1,9 +1,10 @@
-/* GH #987: a lowering that refuses an operand with effects takes one whose
- * only effect is a getter (onlyRunsGetters, lowering/exprs/operands.ts): the
- * read runs once, at the place Node gives it, and only when Node runs it.
- * Every program has a plain-data twin of the same type beside the getter. */
-import { describe, test } from "vitest";
-import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+/* GH #987: three lowerings that refuse an operand with effects take one
+ * whose only effect is a getter (onlyRunsGetters, lowering/exprs/operands.ts):
+ * the read runs once, at the place Node gives it, and only when Node runs it.
+ * GRF-01 to GRF-03 have a plain-data twin of the same type beside the
+ * getter. What could be silently wrong is still refused (REFUSED). */
+import { describe, expect, test } from "vitest";
+import { checkBuilds, checkFenced, checkRefuses, checkRow, type Row, runCrash, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("getter-refusals");
 
@@ -15,124 +16,9 @@ const show = (what: unknown): void => { console.log(what, log.splice(0).join());
 const caught = (f: () => unknown): void => { try { show(f()); } catch (e) { show("threw " + (e as Error).message); } };
 `;
 
-/** Three case values of one type: plain, logging, and throwing at `b`. */
-const CASES = `${LOG}type G = { a: string; b: string | number; c: number };
-const plain: G = { a: "a", b: "b", c: 3 };
-const g: G = { get a() { log.push("a"); return "a"; }, get b() { log.push("b"); return "b"; }, get c() { log.push("c"); return 3; } };
-const bad: G = { get a() { log.push("a"); return "a"; }, get b(): string | number { log.push("b"); throw new Error("no b"); }, get c() { log.push("c"); return 3; } };
-const values: (string | number)[] = ["a", "b", 3, "z", 0];
-`;
-
 const RUNS: Row[] = [
   row(
-    "GRF-01 switch over a union: tests run in order, each only if none before it matched",
-    `${CASES}function pick(x: string | number, o: G): string {
-  switch (x) {
-    case o.a: return "is a";
-    case o.b: return "is b";
-    case o.c: return "is c";
-    default: return "none";
-  }
-}
-for (const o of [plain, g, bad]) for (const x of values) caught(() => pick(x, o));
-for (const o of [plain, g]) {
-  for (const x of values) {
-    let n = 0;
-    switch (x) {
-      case "z": n = 1; break;
-      case o.b: n = 2; break;
-    }
-    show(n);
-  }
-}
-`,
-  ),
-  row(
-    "GRF-02 switch over a union: default first, in the middle and last, alone and in a group with tests",
-    `${CASES}function first(x: string | number, o: G): string {
-  switch (x) { default: return "none"; case o.a: return "is a"; case o.b: return "is b"; }
-}
-function middle(x: string | number, o: G): string {
-  switch (x) { case o.a: return "is a"; default: return "none"; case o.c: return "is c"; }
-}
-function before(x: string | number, o: G): string {
-  switch (x) { case o.a: return "is a"; case o.b: default: return "none"; case o.c: return "is c"; }
-}
-function only(x: string | number, o: G): string {
-  switch (x) { case o.a: case o.b: default: return "none"; }
-}
-for (const f of [first, middle, before, only]) for (const o of [plain, g, bad]) for (const x of values) caught(() => f(x, o));
-`,
-  ),
-  row(
-    "GRF-03 switch over a union: shared bodies, empty clauses, a nested switch, narrowing in the bodies, a loop left by return",
-    `${CASES}function group(x: string | number, y: string | number, o: G): string {
-  switch (x) {
-    case "q": case o.b: case o.c: return "b or c";
-    case o.a: {
-      switch (y) { case o.c: return "never"; case o.a: return "a twice"; default: return "never"; }
-    }
-  }
-  return "none";
-}
-for (const o of [plain, g, bad]) for (const x of values) caught(() => group(x, x, o));
-function narrow(x: string | number | null, o: G): string {
-  switch (x) {
-    case null: return "null";
-    case o.a: return "a " + x.length;
-    case o.c: return "c " + x.toFixed(1);
-    default: return "none " + typeof x;
-  }
-}
-for (const o of [plain, g]) for (const x of [null, ...values]) caught(() => narrow(x, o));
-function find(o: G): number {
-  for (let i = 0; i < values.length; i++) { const x = values[i]!; switch (x) { case o.c: return i; } }
-  return -1;
-}
-show(find(plain)); show(find(g));
-const v0 = values[0]!;
-switch (v0) { case g.b: }
-show("empty body");
-`,
-  ),
-  row(
-    "GRF-04 switch over a union: the discriminant is read once and first, also where a test's getter writes it",
-    `${LOG}type G = { v: string | number };
-const plain: G = { v: "b" };
-let x: string | number = "a";
-const box: { x: string | number } = { x: "a" };
-const g: G = { get v() { log.push("v"); x = 1; box.x = 1; return "b"; } };
-const d: G = { get v() { log.push("d"); return "b"; } };
-for (const o of [plain, g]) {
-  x = "a" as string | number; box.x = "a" as string | number;
-  switch (x) { case o.v: show("b"); break; case 1: show("one"); break; case "a": show("a"); break; default: show("none"); }
-  x = "a" as string | number; box.x = "a" as string | number;
-  switch (box.x) { case o.v: show("b"); break; case 1: show("one"); break; case "a": show("a"); break; default: show("none"); }
-  x = "b" as string | number; box.x = "b" as string | number;
-  switch (d.v) { case 1: show("one"); break; case o.v: show("same"); break; default: show("none"); }
-  show(x); show(box.x);
-}
-`,
-  ),
-  row(
-    "GRF-05 switch over a union: null, undefined boolean and literal-union tests",
-    `${LOG}type E = "ea" | "eb";
-type G = { n: null; u: undefined; b: boolean; e: E };
-const plain: G = { n: null, u: undefined, b: true, e: "eb" };
-const g: G = { get n() { log.push("n"); return null; }, get u() { log.push("u"); return undefined; }, get b() { log.push("b"); return true; }, get e(): E { log.push("e"); return "eb"; } };
-const xs: (string | boolean | null | undefined)[] = ["s", true, false, null, undefined];
-for (const o of [plain, g]) {
-  for (const x of xs) {
-    switch (x) { case o.b: show("true"); break; case o.n: show("null"); break; case o.u: show("undefined"); break; default: show("none"); }
-  }
-  for (const x of ["ea", "eb", 1] as (E | number)[]) {
-    switch (x) { case 1: show("one"); break; case o.e: show("eb"); break; default: show("none"); }
-  }
-}
-`,
-  ),
-  row(
-    "GRF-06 ?? whose default changes the type: the right only where the left is null or undefined, the left once",
+    "GRF-01 ?? whose default changes the type: the right only where the left is null or undefined, the left once",
     `${LOG}type G = { n: number; b: boolean; s: string | number };
 const plain: G = { n: 5, b: false, s: "s" };
 const g: G = { get n() { log.push("n"); return 5; }, get b() { log.push("b"); return false; }, get s() { log.push("s"); return "s"; } };
@@ -158,7 +44,7 @@ for (const o of [pw, gw]) for (const start of ["w", null]) { w = start; console.
 `,
   ),
   row(
-    "GRF-07 a conditional spread in an 'any' literal: the condition runs once, after the values before it",
+    "GRF-02 a conditional spread in an 'any' literal: the condition runs once, after the values before it",
     `${LOG}type G = { c: boolean; u: string | undefined; n: number };
 const plain: G = { c: true, u: "u", n: 1 };
 const g: G = { get c() { log.push("c"); return true; }, get u(): string | undefined { log.push("u"); return undefined; }, get n() { log.push("n"); return 1; } };
@@ -173,7 +59,7 @@ for (const o of [plain, g, bad]) {
   ),
   // Node warns of new Buffer (DEP0005), and no lane prints that.
   { ...row(
-    "GRF-08 new Buffer of no string: the encoding's getter runs after the first argument, before the throw",
+    "GRF-03 new Buffer of no string: the encoding's getter runs after the first argument, before the throw",
     `${LOG}type G = { enc: string; n: number };
 const plain: G = { enc: "utf8", n: 42 };
 const g: G = { get enc() { log.push("enc"); return "utf8"; }, get n() { log.push("n"); return 42; } };
@@ -188,11 +74,129 @@ for (const o of [plain, g, bad]) {
   ), env: { NODE_NO_WARNINGS: "1" } },
 ];
 
+/** SEMANTICS.md S169: the getter runs as in Node, and its body stops. The
+ * prefix is what Node prints before the read. */
+const M = `const m = JSON.parse('{"x":null}') as { x: unknown };\n`;
+const stops = (type: string, value: string): string => `${M}type T = { v: ${type} };
+const plain: T = { v: ${value} };
+const g: T = { get v(): ${type} { const s = m.x as string; void s; return ${value}; } };
+void plain;
+console.log("before");
+`;
+const STOP = "expected string at $, got null";
+const STOPS: { row: Row; prefix: string; child?: true }[] = [
+  { row: row("GRF-04 Array.isArray of a getter that stops", `${stops("string", '"a"')}console.log(Array.isArray(g.v));`), prefix: "before\n" },
+  { row: row("GRF-05 Object.is of a getter that stops", `${stops("string", '"a"')}console.log(Object.is(g.v, 1));`), prefix: "before\n" },
+  { row: row("GRF-06 toFixed of a getter that stops", `${stops("undefined", "undefined")}console.log((1.5).toFixed(g.v));`), prefix: "before\n" },
+  { row: row("GRF-07 sort by a getter that stops", `${stops("undefined", "undefined")}console.log([2, 1].sort(g.v));`), prefix: "before\n" },
+  { row: row("GRF-08 %j of a getter that stops", `const Y = Symbol("q");\n${stops("symbol", "Y")}console.log("%j", g.v);`), prefix: "before\n" },
+  { row: row("GRF-09 a ?? comes to a getter that stops", `${stops("number", "3")}function f(x?: string): string | number { return x ?? g.v; }
+console.log(f("k")); console.log(f());`), prefix: "before\nk\n" },
+  { row: row("GRF-10 a child's encoding from a getter that stops", `import { execSync } from "node:child_process";\n${stops('"utf8"', '"utf8"')}console.log(execSync("echo hi", { encoding: g.v }));`), prefix: "before\n", child: true },
+];
+
+/** SEMANTICS.md S170 (GH #224), a silent wrong answer: a function that
+ * captures nothing is one object, however often it is evaluated. The error
+ * at the end is runCrash's: it compares programs that an error ends. */
+const SAME_FUNCTION = row("GRF-11 a function that captures nothing equals the one evaluated before it (S170)", `const mk = () => () => 4;
+const o: { v: (() => number) | undefined } = { get v() { return () => 4; } };
+const of = (n: number) => () => n;
+console.log(mk() === mk(), o.v === o.v, of(4) === of(4));
+const a = o.v;
+switch (o.v) { case a: console.log("took a"); break; default: console.log("default"); }
+throw new Error("end");
+`);
+
+/** What stays refused, as before: each of these, built, would silently
+ * answer other than Node (its answer is in the name), and is one form with
+ * one reason, so that no other refusal hides a missing guard.
+ *   - A narrowed operand (GH #301): the getter answers the other member of
+ *     the same layout the second time, or writes the variable tested.
+ *   - An object or a function, where which one it is can be asked (S170). */
+const SWITCH = "effectful case tests in a union-typed switch";
+const NULLISH = "'??' where the default changes the result type";
+const SPREAD = "conditional spreads with effectful conditions in an 'any'-typed object literal";
+const NEW_BUFFER = "'new Buffer' is typed by @types/node but has no tsinter lowering yet";
+const TURNS = `type R = { k: "a"; w: string } | { k: "b"; z: string };
+const A: R = { k: "a", w: "W" };
+const B: R = { k: "b", z: "Z" };
+let n = 0;
+let u: R = A as R;
+const o: { r: R; s: number; c: boolean } = { get r(): R { return n++ === 0 ? A : B; }, get s() { return 1; }, get c() { u = B; return true; } };
+const none = ((): number | undefined => undefined)();
+`;
+const FN = `const top = () => 4;
+type H = (() => number) & { tag: string };
+const o: { f: () => number; h: H; n: number; m: (() => number) | undefined } = { get f() { return () => 4; }, get h(): H { return Object.assign(top, { tag: "a" }); }, get n() { return 1; }, get m(): (() => number) | undefined { return () => 4; } };
+const none = ((): string | undefined => undefined)();
+`;
+const REFUSED: { row: Row; by: string }[] = [
+  { row: row("GRF-12 a ?? whose default is narrowed (Node: undefined)", `${TURNS}if (o.r.k === "a") console.log(none ?? o.r.w);`), by: NULLISH },
+  { row: row("GRF-13 a ?? whose left is narrowed (Node: 1)", `${TURNS}type Q = { k: "a"; w: string | undefined } | { k: "b"; z: string | undefined };
+let i = 0;
+const q: { r: Q } = { get r(): Q { return i++ === 0 ? { k: "a", w: "W" } : { k: "b", z: "Z" }; } };
+if (q.r.k === "a") console.log(q.r.w ?? o.s);`), by: NULLISH },
+  { row: row("GRF-14 a ?? whose default is a function (Node: false)", `${FN}const a = none ?? o.f;
+const b = none ?? o.f;
+console.log(a === b);`), by: NULLISH },
+  { row: row("GRF-15 a ?? whose default is a function with properties (Node: true)", `${FN}const a = none ?? o.h;
+const b = none ?? o.h;
+console.log(a === b);`), by: NULLISH },
+  { row: row("GRF-16 a ?? whose left is a function (Node: false)", `${FN}const a = o.m ?? o.n;
+const b = o.m ?? o.n;
+console.log(a === b);`), by: NULLISH },
+  { row: row("GRF-17 a ?? whose default compares functions (Node: false)", `${FN}console.log(none ?? (o.f === o.f));`), by: NULLISH },
+  { row: row("GRF-18 a spread whose condition is narrowed (Node: no b)", `type R = { k: "a"; w: boolean } | { k: "b"; z: boolean };
+let n = 0;
+const o: { r: R } = { get r(): R { return n++ === 0 ? { k: "a", w: false } : { k: "b", z: true }; } };
+if (o.r.k === "a") { const l: any = { a: 1, ...(o.r.w ? { b: 2 } : {}) }; console.log(JSON.stringify(l)); }`), by: SPREAD },
+  { row: row("GRF-19 a spread before a narrowed value (Node: no d)", `${TURNS}if (u.k === "a") { const l: any = { a: 1, ...(o.c ? { b: 2 } : {}), d: u.w }; console.log(JSON.stringify(l)); }`), by: SPREAD },
+  { row: row("GRF-20 a spread of a narrowed value (Node: no b)", `${TURNS}if (u.k === "a") { const l: any = { a: 1, ...(o.c ? { b: u.w } : {}) }; console.log(JSON.stringify(l)); }`), by: SPREAD },
+  { row: row("GRF-21 a spread after a narrowed value (Node: no a)", `${TURNS}if (o.r.k === "a") { const l: any = { a: o.r.w, ...(o.c ? { b: 1 } : {}) }; console.log(JSON.stringify(l)); }`), by: SPREAD },
+  { row: row("GRF-22 a spread whose condition compares functions (Node: no b)", `${FN}const l: any = { a: 1, ...(o.f === o.f ? { b: 2 } : {}) }; console.log(JSON.stringify(l));`), by: SPREAD },
+  { row: row("GRF-23 new Buffer of a narrowed value (Node: Received undefined)", `type R = { k: "a"; w: number } | { k: "b"; z: number };
+let n = 0;
+const o: { r: R; e: string } = { get r(): R { return n++ === 0 ? { k: "a", w: 1 } : { k: "b", z: 2 }; }, get e() { return "utf8"; } };
+if (o.r.k === "a") {
+  // @ts-ignore: a number is no string
+  try { new Buffer(o.r.w, o.e); } catch (x) { console.log((x as Error).message); }
+}`), by: NEW_BUFFER },
+  { row: row("GRF-24 new Buffer with a narrowed encoding (Node: cannot read 'e')", `type R = { k: "a"; w: { e: string } } | { k: "b"; z: { e: string } };
+let n = 0;
+const o: { r: R } = { get r(): R { return n++ === 0 ? { k: "a", w: { e: "utf8" } } : { k: "b", z: { get e() { console.log("ran"); return "utf8"; } } }; } };
+if (o.r.k === "a") {
+  // @ts-ignore: a number is no string
+  try { new Buffer(5, o.r.w.e); } catch (x) { console.log((x as Error).message); }
+}`), by: NEW_BUFFER },
+  { row: row("GRF-25 a case that a getter answers (Node: new)", `const o: { v: (() => number) | undefined } = { get v() { return () => 4; } };
+const x = o.v;
+switch (x) { case o.v: console.log("same"); break; default: console.log("new"); }`), by: SWITCH },
+];
+
 describe("GH #987: a getter's read where an operand with effects is refused", () => {
   for (const r of RUNS) {
     test(r.id, { timeout: 240_000 }, async () => {
       await checkRow(scratch, r, "wasm");
       await checkRow(scratch, r, "wasm-native");
+    });
+  }
+  for (const { row: r, prefix, child } of STOPS) {
+    test(r.id, { timeout: 240_000 }, async () => {
+      if (child) await checkBuilds(scratch, r, "wasm"); // (that lane's host runs no children)
+      else await checkFenced(scratch, r, "wasm", prefix, STOP);
+      await checkFenced(scratch, r, "wasm-native", prefix, STOP);
+    });
+  }
+  test(SAME_FUNCTION.id, { timeout: 240_000 }, async () => {
+    for (const lane of ["wasm", "wasm-native"] as const) {
+      const { node, got } = await runCrash(scratch, SAME_FUNCTION, lane);
+      expect(node.stdout, "Node").toBe("false false false\ndefault\n");
+      expect(got.stdout, lane).toBe("true true false\ntook a\n");
+    }
+  });
+  for (const { row: r, by } of REFUSED) {
+    test(r.id, { timeout: 240_000 }, async () => {
+      for (const lane of ["wasm", "wasm-native"] as const) await checkRefuses(scratch, r, by, undefined, lane);
     });
   }
 });
