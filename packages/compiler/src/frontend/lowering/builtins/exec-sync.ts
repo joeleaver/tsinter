@@ -8,6 +8,7 @@ import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
+import { envAtCall } from "./env-at-call.js";
 import { execSyncOptionsAtRuntime } from "./exec-file.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
@@ -98,7 +99,9 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
     let hasEncoding = false;
     // A conditional env spread (`...(c ? { env: ... } : {})`): the call
     // itself splits into a ternary of the two env-nesses at the tail.
-    let condEnvSpread: { cond: IrExpr; pairs: IrExpr; whenTrue: boolean } | null = null;
+    let condEnvSpread: { cond: IrExpr; pairs: IrExpr; whenTrue: boolean; at: number } | null = null;
+    // Where in `pre` the env member's object is evaluated (env-at-call.ts).
+    let envAt: number | null = null;
 
     // The WasmGC lanes: an options VALUE other than the interned
     // exec-options record below (a typed ExecSyncOptions, a spread with
@@ -226,6 +229,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
               cond: value(L.lowerCondition(cs.cond)),
               pairs: L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer),
               whenTrue: cs.whenTrue,
+              at: pre.length,
             };
             continue;
           }
@@ -300,8 +304,11 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
             break;
           }
           case "env": {
+            // (a repeated member: the first is evaluated, then unused)
+            if (envAt !== null && inOrder) pre.splice(envAt, 0, { kind: "exprStmt", expr: envPairs, loc });
             hasEnv = bool(true);
-            envPairs = value(L.recordToEnvPairs(m.value));
+            envPairs = L.recordToEnvPairs(m.value);
+            envAt = pre.length;
             // A later inline env member overrides an earlier conditional
             // spread (JS object-literal order); an earlier member stays
             // the spread's false-arm fallback.
@@ -443,6 +450,12 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
       type: STRING,
       loc,
     });
+    // (the spread's first: it is the later of the two, and adds to `pre`)
+    if (condEnvSpread !== null) {
+      const { cond, pairs, at, whenTrue } = condEnvSpread;
+      condEnvSpread.pairs = envAtCall(L, pairs, pre, at, loc, { cond, is: whenTrue });
+    }
+    if (envAt !== null) envPairs = envAtCall(L, envPairs, pre, envAt, loc);
     if (condEnvSpread !== null) {
       // The conditional env spread: ONE cond evaluation picks between two
       // copies of the call — every other argument expression is shared
