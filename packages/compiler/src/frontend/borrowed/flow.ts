@@ -17,9 +17,10 @@
 import * as ts from "../ts7/adapter.js";
 import { isAssignmentOperator, isCalleePosition, isDeclarationName, isLogicalAssignment, propertyNameText } from "../narrowing/syntax.js";
 import { fits, holdsAny } from "./fits.js";
+import { holed, mappedTyped } from "./holes.js";
 
 /** The slices a value may come from: the calls themselves. */
-type From = ReadonlySet<ts.CallExpression>;
+export type From = ReadonlySet<ts.CallExpression>;
 const NONE: From = new Set();
 
 export interface Misfit {
@@ -34,8 +35,10 @@ export interface FlowResult {
   /** The bitwise operators among `operators`. */
   readonly bitwise: readonly Misfit[];
   /** The slices whose list may be the receiver of a `map` with a typed
-   * result: a typed list has no holes to keep (S119). */
+   * result: a typed list has no holes to keep (holes.ts). */
   readonly mapped: From;
+  /** Those of them whose list may get a hole after the slice. */
+  readonly gaps: From;
   /** Every expression such a value was seen in. */
   readonly touched: ReadonlyMap<ts.Node, ReadonlySet<ts.CallExpression>>;
 }
@@ -61,7 +64,7 @@ export function flowOf(program: ts.Program, files: readonly ts.SourceFile[], sli
 }
 
 class Flow {
-  private readonly checker: ts.TypeChecker;
+  readonly checker: ts.TypeChecker;
   /** Variables, parameters and functions (their results). */
   private readonly symbols = new Map<ts.Symbol, Set<ts.CallExpression>>();
   private readonly results = new Map<ts.Node, Set<ts.CallExpression>>();
@@ -72,7 +75,9 @@ class Flow {
   private readonly operators = new Set<ts.Node>();
   private misfits: Misfit[] = [];
   private bitwise: Misfit[] = [];
-  private readonly mapped = new Set<ts.CallExpression>();
+  /** What each `map` with a typed result is called on. */
+  private mapped: From[] = [];
+  private readonly holed = new Set<ts.CallExpression>();
   private readonly touched = new Map<ts.Node, From>();
   /** The names read as values, not only called. */
   private readonly asValues = new Set<string>();
@@ -106,9 +111,12 @@ class Flow {
       this.grew = false;
       this.misfits = [];
       this.bitwise = [];
+      this.mapped = [];
       for (const f of this.files) this.visit(f);
     } while (this.grew);
-    return { operators: this.operators, misfits: this.misfits, bitwise: this.bitwise, mapped: this.mapped, touched: this.touched };
+    return { operators: this.operators, misfits: this.misfits, bitwise: this.bitwise, touched: this.touched,
+      mapped: this.either(...this.mapped),
+      gaps: this.either(...this.mapped.filter((from) => [...from].some((s) => this.holed.has(s)))) };
   }
 
   // ── the sets ──────────────────────────────────────────────────────────
@@ -215,7 +223,7 @@ class Flow {
 
   /** The slices `e`'s value may come from; none where its type says it is
    * a plain value of its own. */
-  private of(e: ts.Expression | undefined): From {
+  of(e: ts.Expression | undefined): From {
     if (e === undefined) return NONE;
     const known = this.answered.get(e);
     if (known !== undefined && known.version === this.version) return known.from;
@@ -227,7 +235,7 @@ class Flow {
     return held;
   }
 
-  private either(...parts: From[]): From {
+  either(...parts: From[]): From {
     const some = parts.filter((p) => p.size > 0);
     return some.length <= 1 ? some[0] ?? NONE : new Set(some.flatMap((p) => [...p]));
   }
@@ -392,7 +400,6 @@ class Flow {
     if (given.size === 0) return;
     const receiver = this.receiver(call);
     this.places(call, args, receiver);
-    this.maps(call, receiver);
     if (!library) return this.add(this.passed, given);
     // The callbacks get it, and the collection it is called on may keep it.
     args.forEach((a, i) => {
@@ -404,17 +411,6 @@ class Flow {
     // (An emitter's listeners were handed over elsewhere.)
     const callee = Flow.strip(call.expression);
     if (ts.isPropertyAccessExpression(callee) && callee.name.text === "emit") this.add(this.passed, into);
-  }
-
-  private maps(call: ts.CallExpression | ts.NewExpression, receiver: ts.Expression | undefined): void {
-    const callee = Flow.strip(call.expression);
-    if (receiver === undefined || !ts.isPropertyAccessExpression(callee) || callee.name.text !== "map") return;
-    const from = this.of(receiver);
-    if (from.size === 0) return;
-    const t = this.checker.getTypeAtLocation(call);
-    const element = this.checker.isArrayType(t) ? this.checker.getTypeArguments(t as ts.TypeReference)[0] : undefined;
-    if (element !== undefined && (element.flags & ts.TypeFlags.Any) !== 0) return;
-    for (const s of from) this.mapped.add(s);
   }
 
   private appliesList(call: ts.CallExpression | ts.NewExpression): boolean {
@@ -450,6 +446,11 @@ class Flow {
     ts.forEachChild(n, (c) => { this.visit(c); });
     // (For `touched`: a value can be used where nothing below asks for it.)
     if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isCallExpression(n)) this.of(n);
+    this.add(this.holed, holed(this, n));
+    if (ts.isCallExpression(n)) {
+      const from = mappedTyped(this, n);
+      if (from.size > 0) this.mapped.push(from);
+    }
     if (ts.isCallExpression(n) || ts.isNewExpression(n)) this.call(n);
     else if (ts.isBinaryExpression(n)) this.binary(n);
     else if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) this.unary(n);

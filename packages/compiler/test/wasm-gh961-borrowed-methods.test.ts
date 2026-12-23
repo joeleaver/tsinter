@@ -178,6 +178,12 @@ for (const v of [].slice.call(["7", 8.5])) console.log(parseInt(v, 10));
 
   ["B26 minified", `function f(){return[].slice.call(arguments,1)}function g(n){return n?[].slice.call(n)[0]:void 0}var s=[].slice,h=function(){return s.call(arguments)};console.log(f(1,"a",{b:2}),g("ab"),g(),h(1,"x"),[].slice.call("ab").reverse())`],
 
+  ["B39 a hole the program makes before a typed map: the program's own loop answers", `const say = (f) => { console.log(f()); };
+function list(x) { try { return [].slice.call(x); } catch (e) { var r = []; for (var i = 0; i < x.length; i++) r.push(x[i]); return r; } }
+const l = list([1, 2, 3]);
+delete l[1];
+say(() => l.map((v) => v + ""));`],
+
   ["B22 a helper's parameter spelled like the function that joins", `function run(f) { return f(); }
 console.log(run(() => 1));
 var join = [].join;

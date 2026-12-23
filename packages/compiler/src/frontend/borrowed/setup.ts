@@ -13,20 +13,22 @@
  *
  * `[].join.call(x)` is a string, and every call spelled with
  * `Array.prototype` had its type and its lowering's outcome already: those
- * are always claimed. */
+ * are claimed. The one exception is a slice whose list may lose a hole the
+ * program makes in it (holes.ts), however it is spelled. */
 import * as ts from "../ts7/adapter.js";
 import { isJsSourceFile } from "../program.js";
 import { programHoldsBigint } from "../lowering/big-widen.js";
 import { ShapeMismatch } from "../overlay/translate.js";
 import { type ListsByFile, typeLists, type TypedLists } from "../overlay/lists.js";
+import { bodyReadsArguments } from "../lowering/calls/lambdas.js";
 import { type BorrowCx, spelledBorrow } from "./claims.js";
 import { type FlowResult, flowOf } from "./flow.js";
 
 export interface BorrowedCalls {
-  /** The claimed slices of `[]`. */
+  /** The claimed slices. */
   readonly calls: ReadonlySet<ts.Node>;
   /** The slices that keep their TypeError where the list would have a hole,
-   * those of `Array.prototype` included. */
+   * those of `Array.prototype` included (holes.ts). */
   readonly whole: ReadonlySet<ts.Node>;
   /** The operators a borrowed slice's values reach. */
   readonly operators: ReadonlySet<ts.Node>;
@@ -56,6 +58,23 @@ interface Slices {
   readonly proto: ts.CallExpression[];
 }
 
+/** Is `n` in a function the lowering refuses whole: one that reads
+ * `arguments` beside parameters of its own (calls/signatures.ts, lambdas.ts)?
+ * It stops by name when called, so its slices never run; claimed, they
+ * would have the program lowered a second time only to be given up. */
+function inRefusedFunction(n: ts.Node, known: Map<ts.Node, boolean>): boolean {
+  for (let f: ts.Node = n.parent; !ts.isSourceFile(f); f = f.parent) {
+    if (!ts.isFunctionDeclaration(f) && !ts.isFunctionExpression(f)) continue;
+    let refused = known.get(f);
+    if (refused === undefined) {
+      refused = f.parameters.length > 0 && !f.parameters.some((p) => p.dotDotDotToken !== undefined) && bodyReadsArguments(f);
+      known.set(f, refused);
+    }
+    if (refused) return true;
+  }
+  return false;
+}
+
 function findSlices(program: ts.Program, files: readonly ts.SourceFile[]): Slices {
   const checker = program.getTypeChecker();
   const cx: BorrowCx = {
@@ -67,13 +86,14 @@ function findSlices(program: ts.Program, files: readonly ts.SourceFile[]): Slice
     },
   };
   const found: Slices = { byList: new Map(), proto: [] };
+  const refused = new Map<ts.Node, boolean>();
   const visit = (n: ts.Node): void => {
     ts.forEachChild(n, visit);
     if (!ts.isCallExpression(n)) return;
     const what = spelledBorrow(cx, n);
     if (what === null || what.method !== "slice") return;
     if (what.list === null) found.proto.push(n);
-    else found.byList.set(what.list, [...(found.byList.get(what.list) ?? []), n]);
+    else if (!inRefusedFunction(n, refused)) found.byList.set(what.list, [...(found.byList.get(what.list) ?? []), n]);
   };
   for (const f of files) {
     if (isJsSourceFile(f) && /\bslice\b/.test(f.text) && /\b(?:call|apply)\b/.test(f.text)) visit(f);
@@ -174,7 +194,7 @@ class Settling {
     private readonly entry: ts.SourceFile | undefined,
     /** The lists still claimed. */
     private readonly byList: Map<ts.Node, ts.CallExpression[]>,
-    private readonly proto: readonly ts.CallExpression[],
+    private proto: readonly ts.CallExpression[],
   ) {
     this.listens = files.some((f) => LISTENS.test(f.text));
     this.listOf = new Map([...byList].flatMap(([list, calls]) => calls.map((c) => [c, list] as const)));
@@ -186,12 +206,13 @@ class Settling {
       let settled = false;
       try {
         const claimed = [...this.byList.values()].flat();
-        const flow = flowOf(typed.program, this.files, new Set([...claimed, ...this.proto]));
+        const calls = new Set([...claimed, ...this.proto]);
+        const flow = flowOf(typed.program, this.files, calls);
         settled = !this.changes(flow, typed.program.getTypeChecker(), round < ROUNDS);
         if (settled) {
           return {
             program: typed.program,
-            calls: { calls: new Set(claimed), whole: flow.mapped, operators: flow.operators },
+            calls: { calls, whole: flow.mapped, operators: flow.operators },
             lists: typed.byFile,
             without: (refusals, refusedBuild = false) => this.without(flow, typed, refusals, refusedBuild),
             dispose: typed.dispose,
@@ -242,7 +263,11 @@ class Settling {
   /** Types further lists, or gives calls up, for `flow`'s misfits; false
    * when there is nothing left to change. */
   private changes(flow: FlowResult, checker: ts.TypeChecker, mayType: boolean): boolean {
-    const given = new Set<ts.Node>();
+    // (Whether or not the error could be caught: the answer would be wrong.)
+    const given = new Set<ts.Node>(this.listsOf(flow.gaps));
+    const kept = this.proto.filter((c) => !flow.gaps.has(c));
+    const dropped = kept.length < this.proto.length;
+    this.proto = kept;
     let typing = false;
     // With bigints the bitwise operators check their operands to be numbers.
     const misfits = programHoldsBigint(this.program, this.files) ? [...flow.misfits, ...flow.bitwise] : flow.misfits;
@@ -254,7 +279,7 @@ class Settling {
       else for (const l of this.caught(m.from)) given.add(l);
     }
     // (A list typed now may make the other places fit.)
-    return typing || this.giveUp(given);
+    return typing || this.giveUp(given) || dropped;
   }
 
   /** The set-up without the calls whose values are in a statement that

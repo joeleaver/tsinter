@@ -127,6 +127,38 @@ describe("claims", () => {
     expect(whole(`return ${CALL}.map((v) => v).filter((v) => v + '');`)).toEqual([]);
   });
 
+  // Such a `map` answers undefined where the list has a hole.
+  const HOLES: readonly (readonly [string, string])[] = [
+    ["a deletion", "delete l[1];"],
+    ["a write past the end", "l[9] = 1;"],
+    ["a write at a position nobody knows", "l[y] = 1;"],
+    ["a longer length", "l.length = 9;"],
+    ["a destructuring", "[l[5]] = [1];"],
+    ["a loop's head", "for (l[5] of [1]) y;"],
+    ["a library function", "Reflect.deleteProperty(l, 0);"],
+  ];
+  test.each(HOLES)("not a list that gets a hole before a typed map: %s", (_name, make) => {
+    for (const call of [CALL, "Array.prototype.slice.call(x)"]) {
+      const calls = (then: string): string[] => claimed(inside(`const l = ${call}; ${make} return ${then};`));
+      expect([calls("l.map((v) => v + '')"), calls("l.map((v) => v)"), calls("l.filter((v) => v + '')")]).toEqual([[], [call], [call]]);
+      // Nothing could catch the error here, and the answer would be wrong.
+      expect(claimed(`let y = 1;\nconst x = [1];\nconst l = ${call};\n${make}\nconsole.log(l.map((v) => v + ''));\n`)).toEqual([]);
+    }
+  });
+
+  test("a list joined to others before a typed map", () => {
+    const calls = (list: string): string[] => claimed(inside(`return ${list}.map((v) => v + '');`));
+    for (const plain of [`${CALL}.concat([1, 2], "a", 5)`, `[].concat(${CALL})`, `${CALL}.concat(${CALL})`]) expect(calls(plain), plain).not.toEqual([]);
+    for (const other of [`${CALL}.concat([1, , 2])`, `${CALL}.concat(y)`, `y.concat(${CALL})`, `[1, ,].concat(${CALL})`, `[${CALL}[0], , 1]`]) expect(calls(other), other).toEqual([]);
+  });
+
+  test("not in a function that reads arguments beside its parameters", () => {
+    const calls = (params: string): string[] => claimed(`function f(${params}) { return [].slice.call(arguments, 1); }\ntry { f(1); } catch {}\n`);
+    expect([calls(""), calls("a"), calls("a, ...b")]).toEqual([["[].slice.call(arguments, 1)"], [], ["[].slice.call(arguments, 1)"]]);
+    expect(claimed(`function f(a) { return () => [].slice.call(arguments, 1); }\n`)).toEqual([]);
+    expect(claimed(`function f(a) { const g = function () { return [].slice.call(arguments); }; return g(a); }\nf(1);\n`)).toEqual(["[].slice.call(arguments)"]);
+  });
+
   test("each list for itself, a binding's calls together", () => {
     const src = `const s = [].slice;\nfunction a(x) { return s.call(x); }\nfunction b(x) { let l = [1]; l = s.call(x, 1); return l; }\nfunction c(x) { return ${CALL}; }\na(1); b(1); c(1);\n`;
     expect(claimed(src)).toEqual([CALL]);

@@ -1308,7 +1308,10 @@ nothing it can see has changed. Out of reach are:
   (b)). An `undefined` the list held before then is known to be one;
 - a `slice` whose list would have a hole, in a program that may call `map` on
   the list with a callback whose result has a type (`(v) => "" + v`): that
-  `map` answers a typed array, which has no holes (S119);
+  `map` answers a typed array, which has no holes (S119). Where the program
+  may make a hole in such a list later (`delete l[1]`, `l[9] = v`, a written
+  `length`, `concat` with a list that may have one), every call of that
+  `slice` fails, whatever its list;
 - a `this` that is an Error object, a runtime handle (a socket, a stream), or
   a function whose `length` this build does not know.
 

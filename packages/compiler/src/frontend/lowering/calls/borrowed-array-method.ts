@@ -5,8 +5,8 @@
  * The method never becomes a value. The whole call is recognised by its
  * spelling (frontend/borrowed/claims.ts) and lowers to a dynInvoke of
  * `%borrow.<method>` whose receiver is the `this` argument
- * (backend/wasm/dynb/borrow.ts). A slice of `[]` is one only where the set-up
- * claimed it (frontend/borrowed/setup.ts): there the checker types its list.
+ * (backend/wasm/dynb/borrow.ts). A slice is one only where the set-up claimed
+ * it (frontend/borrowed/setup.ts): there the checker types the list of `[]`.
  * Every spelling not recognised here keeps its own lowering: a read of
  * `[].slice` is still undefined (SEMANTICS.md S015). */
 import * as ts from "../../ts7/adapter.js";
@@ -25,7 +25,7 @@ import { dynCallArg } from "./dyn-receiver.js";
 function spelled(L: Lowerer, call: ts.CallExpression): Spelled | null {
   if (!omActive(L) || !isJsSourceFile(call.getSourceFile())) return null;
   const what = spelledBorrow(L, call);
-  if (what === null || (what.method === "slice" && what.list !== null && !L.borrowed.calls.has(call))) return null;
+  if (what === null || (what.method === "slice" && !L.borrowed.calls.has(call))) return null;
   // A read the module's dead-zone analysis guards keeps its guard.
   return what.binding !== null && L.moduleTdz?.guardedRef(L, what.binding) ? null : what;
 }
