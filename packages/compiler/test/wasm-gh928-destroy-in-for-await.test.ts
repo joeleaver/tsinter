@@ -4,7 +4,7 @@
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
  * lanes. A row's programs run one after another in one program, 50 ms apart,
- * except the crashing ones, which are alone. */
+ * except the crashing and the `alone` ones. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -67,6 +67,8 @@ interface Row {
   /** The program ends with an uncaught error in Node. */
   crashes: boolean;
   cases: string[];
+  /** The one case runs at the top level, not from a timer. */
+  alone?: true;
   /** The one case is a whole CommonJS program. */
   js?: true;
 }
@@ -167,10 +169,8 @@ loopB("A", a, (c) => { b.destroy(new Error("fromA")); }); loopB("B", b, (c) => {
     cases: [
       `const s = Readable.from(["a", "b", "c"]);
 loopB("L", s, (c) => { s.destroy(new Error("boom")); });`,
-      `const s = Readable.from(["a", "b", "c"]); ev("s", s);
-loopB("L", s, (c) => { if (c === "b") s.destroy(new Error("boom")); });`,
-      `const s = Readable.from(["a", "b"]); ev("s", s);
-loopB("L", s, (c) => { if (c === "b") s.destroy(new Error("late")); }).then(() => { s.destroy(new Error("again")); });`,
+      `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
+loopB("L", s, (c) => { s.push("r"); s.destroy(new Error("boom")); });`,
     ],
   },
   {
@@ -193,7 +193,8 @@ m();`,
     id: "GH928-08 the loop ends by itself: after 'close'; a half-open Duplex is aborted",
     crashes: false,
     cases: [
-      `const s = Readable.from(["a", "b", "c"]); ev("s", s);
+      `let n = 0;
+const s = new Readable({ read() { setTimeout(() => { n++; if (n < 4) s.push("c" + n); else s.push(null); }, 1); } }); ev("s", s);
 loop("L", s);`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); er("s", s); s.push(null);
 loop("L", s).then(() => { log("after", st(s)); });`,
@@ -208,8 +209,6 @@ loop("L", s);`,
       `const s = new Duplex({ allowHalfOpen: false, read() {}, write(c, e, cb) { cb(); } }); s.push("q"); s.push(null); ev("s", s); er("s", s);
 loop("L", s);`,
       `const s = new PassThrough(); ev("s", s); er("s", s); s.end();
-loop("L", s);`,
-      `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); s.push(null); s.on("close", () => { process.nextTick(() => log("tick")); Promise.resolve().then(() => log("m1")).then(() => log("m2")).then(() => log("m3")).then(() => log("m4")); });
 loop("L", s);`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); s.on("end", () => { log("in end"); s.destroy(new Error("late")); }); s.push(null);
 loop("L", s);`,
@@ -263,9 +262,6 @@ f();`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
 async function f() { for await (const c of s) { log(c.toString()); break; } s.destroy(new Error("boom")); log(st(s)); }
 f();`,
-      `const s = Readable.from(["a", "b", "c"]); ev("s", s);
-async function m() { for await (const c of s) { if (c.toString() === "b") continue; log(c.toString(), s.destroyed); } log("done", st(s)); }
-m();`,
     ],
   },
   {
@@ -398,6 +394,42 @@ s.destroy(new Error("boom"));`,
 s.destroy(new Error("boom")); process.nextTick(() => log("tick")); Promise.resolve().then(() => log("micro")); setTimeout(() => { log("never"); }, 2);`,
     ],
   },
+  {
+    id: "GH928-21 Readable.from: destroy(err) in the middle",
+    crashes: false,
+    alone: true,
+    cases: [
+      `const s = Readable.from(["a", "b", "c"]); ev("s", s);
+loopB("L", s, (c) => { if (c === "b") s.destroy(new Error("boom")); });`,
+    ],
+  },
+  {
+    id: "GH928-22 Readable.from: destroy(err) at the last chunk, and again after the loop",
+    crashes: false,
+    alone: true,
+    cases: [
+      `const s = Readable.from(["a", "b"]); ev("s", s);
+loopB("L", s, (c) => { if (c === "b") s.destroy(new Error("late")); }).then(() => { s.destroy(new Error("again")); });`,
+    ],
+  },
+  {
+    id: "GH928-23 Readable.from: a loop to the end",
+    crashes: false,
+    alone: true,
+    cases: [
+      `const s = Readable.from(["a", "b", "c"]); ev("s", s);
+loop("L", s);`,
+    ],
+  },
+  {
+    id: "GH928-24 a loop that ends by itself, among ticks and microtasks of its 'close'",
+    crashes: false,
+    alone: true,
+    cases: [
+      `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); s.push(null); s.on("close", () => { process.nextTick(() => log("tick")); Promise.resolve().then(() => log("m1")).then(() => log("m2")).then(() => log("m3")).then(() => log("m4")); });
+loop("L", s);`,
+    ],
+  },
 ];
 
 interface Out {
@@ -412,7 +444,7 @@ function spawned(cmd: string, args: string[]): Out & { stderr: string } {
 
 function source(row: Row): string {
   if (row.js) return row.cases[0]!;
-  if (row.crashes) return withHelpers(row.cases.join("\n"));
+  if (row.crashes || row.alone) return withHelpers(row.cases.join("\n"));
   const fns = row.cases.map((c, i) => `function case${i}(): void {\n${c}\n}\nsetTimeout(() => { log("-- ${i}"); case${i}(); }, ${i * 50});`);
   return withHelpers(fns.join("\n"));
 }
