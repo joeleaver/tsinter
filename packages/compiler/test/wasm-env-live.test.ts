@@ -43,6 +43,8 @@ function* g(o: E): Generator<string | undefined> { yield o.A; o.A = "4"; yield p
 void main();`),
   env("L13 any and unknown", `const a: any = e; a.A = "2"; console.log(process.env.A); process.env.A = "3"; console.log(a.A); const f = (u: unknown): string | undefined => (u as E).A; console.log(f(e));`),
   env("L14 another record of the same type stays apart", `const put = (o: E, v: string): void => { o.A = v; }; const own: E = { A: "own" }; put(own, "2"); console.log(own.A, process.env.A); put(process.env, "3"); console.log(own.A, e.A);`),
+  env("L15 the time zone, set through a variable and Object.assign", `const local = (): number => Date.parse("1970-01-01T00:00"); e.TZ = "UTC"; console.log(local());
+e.TZ = "Asia/Tokyo"; console.log(local()); Object.assign(process.env, { TZ: "America/New_York" }); console.log(local(), e.TZ); e.TZ = "UTC"; console.log(local(), process.env.TZ);`),
 ];
 
 /** The parameter types a process.env record is converted for (it is only
