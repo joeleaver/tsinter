@@ -15528,15 +15528,12 @@ const e = process.env;
 try { Object.defineProperty(e, "A", { value: "v" }); } catch (x) { console.log(String(x)); }
 // Node:     TypeError: 'process.env' only accepts a configurable, …
 // tsinter:  TypeError [ERR_INVALID_OBJECT_DEFINE_PROPERTY]: 'process.env' only accepts …
-e.B = "a\0b"; console.log(e.B!.length); // Node: 1    tsinter: 3
 ```
 
 - **The define error as text** (`String(x)`, a template, the uncaught
   report): Node's C++ throws it without the bracket; here an error whose
   `code` the runtime set always has it. `name`, `message` and `code` are
   Node's.
-- **A NUL in a value:** Node ends the value there, tsinter keeps the whole
-  string.
 - **A lone surrogate in a name** is kept, where Node lists U+FFFD in
   `Object.keys(process.env)`. Lookups by the name as written agree.
 - **By name, not silently:** a value that is not a string or `undefined`,

@@ -241,6 +241,51 @@ export const processArgvEnvPart = {
     });
   },
 
+  /** `%w.proc.envCut(s)`: `s` up to its first NUL, itself if it has none. A
+   * C string ends there, and so do a name and a value where Node writes a
+   * variable or looks one up (GH #1002). */
+  envCut(): number {
+    return this.cached("envCut", [this.strRef()], [this.strRef()], (idx) => {
+      const c = new Code();
+      const S = 0;
+      const I = 1;
+      const R = 2;
+      c.block();
+      c.loop();
+      c.localGet(I);
+      c.localGet(S);
+      c.arrayLen();
+      c.i32GeS();
+      c.brIf(1);
+      c.localGet(S);
+      c.localGet(I);
+      c.arrayGetU(this.strType());
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(I);
+      c.arrayNewDefault(this.strType());
+      c.localSet(R);
+      c.localGet(R);
+      c.i32Const(0);
+      c.localGet(S);
+      c.i32Const(0);
+      c.localGet(I);
+      c.arrayCopy(this.strType(), this.strType());
+      c.localGet(R);
+      c.return_();
+      c.end();
+      c.localGet(I);
+      c.i32Const(1);
+      c.i32Add();
+      c.localSet(I);
+      c.br(0);
+      c.end();
+      c.end();
+      c.localGet(S);
+      this.mb.setBody(idx, [I32, this.strRef()], c.bytes());
+    });
+  },
+
   /** `%w.proc.envGet(key) -> nullable string` — a linear scan; the union
    * wrap (found ? string arm : the interned undefined singleton) is the
    * DISPATCH ARM's job (emitter.ts), matching `error.code`'s own
@@ -252,6 +297,9 @@ export const processArgvEnvPart = {
       const KEY = 0;
       const N = 1;
       const I = 2;
+      c.localGet(KEY);
+      c.call(this.envCut());
+      c.localSet(KEY);
       c.call(this.ensureEnv());
       c.globalGet(this.envKeysGlobalIdx());
       c.structGet(this.deps.stringVecInfo().struct, LEN);
@@ -294,6 +342,8 @@ export const processArgvEnvPart = {
    * holding a `=`; Node ignores its refusal, so such a write does nothing
    * here (a stored one would also reach a child as another variable).
    *
+   * Name and value end at their first NUL (envCut).
+   *
    * The value goes through UTF-8, as Node stores it (GH #867): a lone
    * surrogate becomes U+FFFD, and a well-formed string is not copied. The
    * NAME is kept as written: `process.env` as a value is an ordinary record
@@ -306,6 +356,9 @@ export const processArgvEnvPart = {
       const VALUE = 1;
       const N = 2;
       const I = 3;
+      c.localGet(KEY);
+      c.call(this.envCut());
+      c.localSet(KEY);
       c.localGet(KEY);
       c.arrayLen();
       c.localSet(N);
@@ -334,6 +387,7 @@ export const processArgvEnvPart = {
       c.brIf(0);
       c.end();
       c.localGet(VALUE);
+      c.call(this.envCut());
       c.call(this.deps.toWellFormed());
       c.localSet(VALUE);
       c.call(this.ensureEnv());
@@ -385,6 +439,9 @@ export const processArgvEnvPart = {
       const KEY = 0;
       const N = 1;
       const I = 2;
+      c.localGet(KEY);
+      c.call(this.envCut());
+      c.localSet(KEY);
       c.call(this.ensureEnv());
       c.globalGet(this.envKeysGlobalIdx());
       c.structGet(this.deps.stringVecInfo().struct, LEN);
@@ -486,6 +543,7 @@ declare module "../process.js" {
     argvGlobalForRead: (typeof processArgvEnvPart)["argvGlobalForRead"];
     ensureEnv: (typeof processArgvEnvPart)["ensureEnv"];
     envGetLookup: (typeof processArgvEnvPart)["envGetLookup"];
+    envCut: (typeof processArgvEnvPart)["envCut"];
     envSet: (typeof processArgvEnvPart)["envSet"];
     envUnset: (typeof processArgvEnvPart)["envUnset"];
     envPairs: (typeof processArgvEnvPart)["envPairs"];

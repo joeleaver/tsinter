@@ -155,6 +155,28 @@ const CHILDREN: Row[] = [
   { ...at("H07 a payload given to a child", `${EM}${CHILD}${ENV}const em = new EventEmitter(); em.on("a", (o: E) => { o.A = "ch"; ${echo("{ env: o }")} }); em.emit("a", e);`), spawns: true },
 ];
 
+/** Node ends a variable's name and value at the first NUL, in a write and in
+ * a lookup (GH #1002). `j` shows what is there. */
+const NUL = String.raw`const j = (v: unknown): string => JSON.stringify(v) ?? "undefined"; const k = "O\0D", v = "a\0b";
+const os = (o: object): string => j(Object.entries(o).filter(([n]) => n === "O" || n.startsWith("O\0")));` + "\n";
+const hi = (o: string): string => `console.log(execSync("echo hi $O", ${o}).toString().trim());`;
+const NULS: Row[] = [
+  at("N01 no value of process.env", String.raw`${NUL}process.env.O = v; console.log(j(process.env.O), process.env.O?.length); process.env.O = "\0"; console.log(j(process.env.O));
+process.env[k] = "c"; console.log(process.env.O, process.env[k], process.env["O\0other"], k in process.env, "O" in process.env, process.env["\0O"], "\0" in process.env);
+process.env["O\0=x"] = "eq"; process.env["\0x"] = "none"; console.log(process.env.O); delete process.env["O\0z"]; console.log(process.env.O, k in process.env);
+console.log(j((process.env.O = v)), j((process.env.O += "\0c")), j(process.env.O));`),
+  env("N02 written directly, read through the variable", `${NUL}process.env.O = v; console.log(os(e), j(e.O)); process.env[k] = "c"; console.log(os(e), e.O, e[k], os({ ...e }), os(process.env)); delete process.env[k]; console.log(os(e), e[k]);`),
+  env("N03 written through the variable", `${NUL}e.O = v; console.log(os(e), j(process.env.O)); e[k] = v; console.log(os(e), j(e[k]), j(e.O), j(process.env[k])); delete e[k]; console.log(os(e), process.env.O);`),
+  env("N04 hasOwn", `${NUL}e[k] = "c"; console.log(Object.hasOwn(e, k), Object.hasOwn(e, "O"), e.hasOwnProperty(k)); delete e.O; console.log(Object.hasOwn(e, k));`),
+  env("N05 an object of the program's own keeps both", `${NUL}const o: E = { ...e }; o[k] = v; o.O = v; console.log(os(o), j(o[k]), Object.hasOwn(o, k), j(o.O), j(e.O)); delete o[k]; console.log(os(o));`),
+  env("N06 Object.assign and Object.defineProperty", `${NUL}Object.assign(e, { [k]: v }); console.log(os(e), j(process.env.O)); Object.defineProperty(e, k, { value: "d\\0e", writable: true, enumerable: true, configurable: true }); console.log(os(e), process.env.O);`),
+  env("N07 a parameter of another type", `${NUL}const f = (r: { readonly [n: string]: string | undefined }, n: string): string => os(r) + j(r[n]); e[k] = v; console.log(f(e, k), f(process.env, "O"), f({ [k]: v }, k));`),
+  child("N08 a child, written before", `${NUL}e.O = v; ${hi("{ env: process.env }")} ${hi("{ env: e }")} ${hi("{ env: { ...process.env } }")} ${hi("{}")}
+e[k] = "c"; ${hi("{ env: process.env }")} ${hi("{ env: { ...e } }")}`),
+  child("N09 a child, written by a later option", `${NUL}${hi("{ env: process.env, timeout: (process.env.O = v, 5000) }")} ${hi(`{ env: e, timeout: (e[k] = "c", 5000) }`)} ${hi(`{ env: process.env, cwd: (process.env.O = "d\\0", "/") }`)}`),
+  child("N10 a child's own env still refuses one", `${NUL}const own: E = { ...process.env, O: v }; try { ${hi("{ env: own }")} } catch (x) { console.log((x as NodeJS.ErrnoException).code); }`),
+];
+
 defineRows("process.env is one object", ONE);
 defineRows("process.env compared", SAME);
 defineRows("process.env for a parameter of another type", PARAMS);
@@ -162,3 +184,4 @@ defineRows("process.env as an event's payload", PAYLOADS);
 defineRows("a later argument changes the environment", LATE);
 defineRows("what process.env refuses", INTEGRITY);
 defineRows("a child process and the one process.env", CHILDREN);
+defineRows("a NUL ends a name and a value", NULS);

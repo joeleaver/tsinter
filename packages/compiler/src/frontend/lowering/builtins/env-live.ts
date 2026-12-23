@@ -21,6 +21,10 @@
  *  - freeze, seal, preventExtensions and a define that is not a plain
  *    assignment throw Node's TypeErrors and leave the record as it is.
  *
+ * Node ends a name and a value at a NUL. The environment's own calls do so
+ * for every program; here the records are kept under the name so cut, and
+ * the program's lookups in them ask for it.
+ *
  * A dynamic value made of the record (an event's argument) carries a mark,
  * and crosses back as the record: assembler/dyn/env-record.ts.
  *
@@ -216,6 +220,7 @@ class EnvLive {
     this.snapshot.locals = [];
     this.snapshot.body = this.answer(own, this.call(fill, [], own.type));
     this.shareConversions();
+    this.cutLookups();
 
     const o = this.ref("o", own.type);
     const k = this.ref("k", STRING);
@@ -303,6 +308,7 @@ class EnvLive {
     const converted = [...this.live.values()].filter((l) => l !== own);
     this.define("%env.sync", [["k", STRING]], VOID, [
       ifThen(not(this.ref(own.made, BOOL), loc), [{ kind: "return", value: null, loc }], loc),
+      this.cutKey(),
       { kind: "varDecl", localId: "v", init: { kind: "libCall", fn: "process.envGet", args: [k], type: iv, loc }, loc },
       {
         kind: "if",
@@ -313,6 +319,56 @@ class EnvLive {
       },
       ...converted.map((l) => ifThen(this.ref(l.made, BOOL), [this.run1(this.call(this.refresher(l), [this.ref(l.record, l.type), this.converted(l)], VOID))], loc)),
     ], [["v", iv]]);
+  }
+
+  /** `k` becomes the name Node writes and looks up for it: `k` up to its
+   * first NUL. The records hold that name (the environment's own calls cut
+   * it themselves: processb/argv-env.ts, envCut). */
+  private cutKey(): IrStmt {
+    const { loc } = this;
+    const k = this.ref("k", STRING);
+    if (!this.functions.some((f) => f.name === "%env.name")) {
+      const at = this.ref("at", F64);
+      this.define("%env.name", [["k", STRING]], STRING, [
+        { kind: "varDecl", localId: "at", init: { kind: "strIntrinsic", method: "indexOf", receiver: k, args: [str("\0", loc)], type: F64, loc }, loc },
+        ifThen(bin("<", at, num(0, loc), loc), [{ kind: "return", value: k, loc }], loc),
+        { kind: "return", value: { kind: "strIntrinsic", method: "slice", receiver: k, args: [num(0, loc), at], type: STRING, loc }, loc },
+      ], [["at", F64]]);
+    }
+    return { kind: "assign", localId: "k", value: this.call("%env.name", [k], STRING), loc };
+  }
+
+  /** The program's lookups by a computed name in a record that may be live:
+   * a read, and hasOwn's helper. */
+  private cutLookups(): void {
+    const { loc } = this;
+    for (const fn of [...this.functions]) {
+      if (fn.name.startsWith("%env.") || isCopyHelper(fn.name)) continue;
+      const [r, k] = fn.params;
+      const of = fn.name.startsWith("%obj.hasOwn.") && r!.type.kind === "record" ? this.live.get(r!.type.shapeId) : undefined;
+      if (of !== undefined) {
+        fn.locals = fn.locals.map((l) => (l.id === k!.localId ? { ...l, mutable: true } : l));
+        const key = this.ref(k!.localId, STRING);
+        this.cutKey();
+        fn.body = [ifThen(this.same(this.ref(r!.localId, r!.type), of), [{ kind: "assign", localId: k!.localId, value: this.call("%env.name", [key], STRING), loc }], loc), ...fn.body];
+      }
+      eachNode(fn.body, (n) => {
+        const live = n["kind"] === "recordKeyGet" && n["overflowOnly"] !== true ? this.live.get(n["shapeId"] as string) : undefined;
+        const key = n["key"] as IrExpr;
+        if (live === undefined || (key.kind === "strLit" && !key.value.includes("\0"))) return;
+        const { shapeId } = live.type;
+        const type = n["type"] as IrType;
+        const name = `%env.at.${shapeId}`;
+        if (!this.functions.some((f) => f.name === name)) {
+          const o = this.ref("o", live.type);
+          this.define(name, [["o", live.type], ["k", STRING]], type, [
+            ifThen(this.same(o, live), [this.cutKey()], loc),
+            { kind: "return", value: { kind: "recordKeyGet", obj: o, shapeId, key: this.ref("k", STRING), type, loc }, loc },
+          ]);
+        }
+        become(n, { ...this.call(name, [n["obj"] as IrExpr, key], type), loc: n["loc"] as SrcLoc });
+      });
+    }
   }
 
   /** Each helper that copies the live record into another record type
