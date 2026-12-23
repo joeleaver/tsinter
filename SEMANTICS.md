@@ -15466,14 +15466,16 @@ Node goes on:
 
 ```ts
 const m = JSON.parse('{"x":null}') as { x: unknown };
-const g = { get v(): string { const s = m.x as string; void s; return "a"; } };
+const g: { v: string } = { get v(): string { const s = m.x as string; void s; return "a"; } };
 console.log(Array.isArray(g.v)); // Node: false
 // tsinter: unsupported: expected string at $, got null [SC1100]
 ```
 
 The stop is the one the getter's code has anywhere else; no `catch` sees
-it. The kinds known to have worked before, all accepted (GH #987), with the
-getter above and the result type each call needs:
+it. The type must declare the member as a field, as `g`'s does here: without
+the annotation, `Array.isArray(g.v)` is refused at build. The kinds known to
+have worked before, all accepted (GH #987), with such a getter of the type
+each call needs:
 
 - **An option of a synchronous child_process call** whose value the type
   already gives (`encoding`, `stdio`, `killSignal`, `shell`, `maxBuffer`,
