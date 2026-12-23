@@ -15647,6 +15647,27 @@ e.B = "a\0b"; console.log(e.B!.length); // Node: 1    tsinter: 3
 - **On Windows** names are case-insensitive in Node; tsinter has no such
   rule (it was not tried there).
 
+**The program's own object as a child's `env`.** Node reads the contents of
+that object in the call as well. tsinter copies them earlier (GH #987), so
+what a later option writes to the object can be missing in the child:
+
+```ts
+const env: Record<string, string> = { A: "1" };
+execSync("echo $A", { env, timeout: ((env.A = "2"), 5000), encoding: "utf8" }); // Node: 2, tsinter: 1
+```
+
+- `execSync`, `execFileSync` and the promisified `execFile` copy them after
+  `input` and `cwd`, so only a later `timeout` is missed; `spawn` after the
+  descriptors in `stdio`, so a later `cwd` is missed.
+- In a program with a getter, `execSync` and `execFileSync` copy those of an
+  `env` member where it stands, and those of one in a conditional spread in
+  the call.
+- An object converted to another type on the way (`env: make() as Other`) is
+  evaluated together with its copy: after `input` and `cwd`, where those
+  follow it.
+
+An object that is `process.env`, by whatever expression, is never copied.
+
 **Operands that are not evaluated.** Node evaluates every operand of a call.
 tsinter leaves out one that has no use here, since evaluating it could only
 stop a program that works without it. Its effects are lost:
