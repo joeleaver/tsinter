@@ -201,6 +201,12 @@ export interface DynDeps {
    * name once the program has made one (dyn-array.ts typedGapGuard). Only
    * typed writers raise it. */
   holesMade?: () => number;
+  /** In a function (value, name, …): cuts the name in local 1 where the
+   * value in local 0 is a view of process.env's record, or a snapshot
+   * boxViewSnap made of one (GH #1002). */
+  envViewName: (c: Code) => void;
+  /** Boxes `pushSnap`, the entry table of the record view in local 0. */
+  boxViewSnap: (c: Code, pushSnap: (c: Code) => void) => void;
   /** The exception cell's kind global — 0 when nothing is pending. The
    * invoke helpers test it after a sub-helper that may have thrown, which
    * is C's `if (scr_exc_pending()) return NULL`. */

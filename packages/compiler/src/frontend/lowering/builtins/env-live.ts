@@ -339,13 +339,15 @@ class EnvLive {
   }
 
   /** The program's lookups by a computed name in a record that may be live:
-   * a read, and hasOwn's helper. */
+   * a read, and the two kinds of helper that take the record and a name
+   * (has-own.ts, other-key.ts). */
   private cutLookups(): void {
     const { loc } = this;
+    const readers = new Map<string, string>();
     for (const fn of [...this.functions]) {
       if (fn.name.startsWith("%env.") || isCopyHelper(fn.name)) continue;
       const [r, k] = fn.params;
-      const of = fn.name.startsWith("%obj.hasOwn.") && r!.type.kind === "record" ? this.live.get(r!.type.shapeId) : undefined;
+      const of = /^%(obj\.hasOwn|rec\.other)\./.test(fn.name) && r!.type.kind === "record" ? this.live.get(r!.type.shapeId) : undefined;
       if (of !== undefined) {
         fn.locals = fn.locals.map((l) => (l.id === k!.localId ? { ...l, mutable: true } : l));
         const key = this.ref(k!.localId, STRING);
@@ -353,13 +355,16 @@ class EnvLive {
         fn.body = [ifThen(this.same(this.ref(r!.localId, r!.type), of), [{ kind: "assign", localId: k!.localId, value: this.call("%env.name", [key], STRING), loc }], loc), ...fn.body];
       }
       eachNode(fn.body, (n) => {
-        const live = n["kind"] === "recordKeyGet" && n["overflowOnly"] !== true ? this.live.get(n["shapeId"] as string) : undefined;
+        const live = n["kind"] === "recordKeyGet" ? this.live.get(n["shapeId"] as string) : undefined;
         const key = n["key"] as IrExpr;
-        if (live === undefined || (key.kind === "strLit" && !key.value.includes("\0"))) return;
+        // A helper has cut its own key already, or walks the record's.
+        if (live === undefined || (key.kind === "strLit" ? !key.value.includes("\0") : n["overflowOnly"] === true)) return;
         const { shapeId } = live.type;
         const type = n["type"] as IrType;
-        const name = `%env.at.${shapeId}`;
-        if (!this.functions.some((f) => f.name === name)) {
+        const id = `${shapeId} ${JSON.stringify(type)}`;
+        const name = readers.get(id) ?? `%env.at.${readers.size}`;
+        if (!readers.has(id)) {
+          readers.set(id, name);
           const o = this.ref("o", live.type);
           this.define(name, [["o", live.type], ["k", STRING]], type, [
             ifThen(this.same(o, live), [this.cutKey()], loc),

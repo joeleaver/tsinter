@@ -169,12 +169,18 @@ console.log(j((process.env.O = v)), j((process.env.O += "\0c")), j(process.env.O
   env("N03 written through the variable", `${NUL}e.O = v; console.log(os(e), j(process.env.O)); e[k] = v; console.log(os(e), j(e[k]), j(e.O), j(process.env[k])); delete e[k]; console.log(os(e), process.env.O);`),
   env("N04 hasOwn", `${NUL}e[k] = "c"; console.log(Object.hasOwn(e, k), Object.hasOwn(e, "O"), e.hasOwnProperty(k)); delete e.O; console.log(Object.hasOwn(e, k));`),
   env("N05 an object of the program's own keeps both", `${NUL}const o: E = { ...e }; o[k] = v; o.O = v; console.log(os(o), j(o[k]), Object.hasOwn(o, k), j(o.O), j(e.O)); delete o[k]; console.log(os(o));`),
-  env("N06 Object.assign and Object.defineProperty", `${NUL}Object.assign(e, { [k]: v }); console.log(os(e), j(process.env.O)); Object.defineProperty(e, k, { value: "d\\0e", writable: true, enumerable: true, configurable: true }); console.log(os(e), process.env.O);`),
-  env("N07 a parameter of another type", `${NUL}const f = (r: { readonly [n: string]: string | undefined }, n: string): string => os(r) + j(r[n]); e[k] = v; console.log(f(e, k), f(process.env, "O"), f({ [k]: v }, k));`),
-  child("N08 a child, written before", `${NUL}e.O = v; ${hi("{ env: process.env }")} ${hi("{ env: e }")} ${hi("{ env: { ...process.env } }")} ${hi("{}")}
+  env("N06 Object.assign", `${NUL}Object.assign(e, { [k]: v }); console.log(os(e), j(process.env.O));`),
+  env("N07 Object.defineProperty", `${NUL}Object.defineProperty(e, k, { value: "d\\0e", writable: true, enumerable: true, configurable: true }); console.log(j(e.O), j(e[k]), j(process.env.O), Object.keys(e).includes("O"), Object.keys(e).includes(k));`),
+  env("N08 a parameter of another type", `${NUL}const f = (r: { readonly [n: string]: string | undefined }, n: string): string => os(r) + j(r[n]); e[k] = v; console.log(f(e, k), f(process.env, "O"), f({ [k]: v }, k));`),
+  child("N09 a child, written before", `${NUL}e.O = v; ${hi("{ env: process.env }")} ${hi("{ env: e }")} ${hi("{ env: { ...process.env } }")} ${hi("{}")}
 e[k] = "c"; ${hi("{ env: process.env }")} ${hi("{ env: { ...e } }")}`),
-  child("N09 a child, written by a later option", `${NUL}${hi("{ env: process.env, timeout: (process.env.O = v, 5000) }")} ${hi(`{ env: e, timeout: (e[k] = "c", 5000) }`)} ${hi(`{ env: process.env, cwd: (process.env.O = "d\\0", "/") }`)}`),
-  child("N10 a child's own env still refuses one", `${NUL}const own: E = { ...process.env, O: v }; try { ${hi("{ env: own }")} } catch (x) { console.log((x as NodeJS.ErrnoException).code); }`),
+  child("N10 a child, written by a later option", `${NUL}const w = (): number => { e[k] = "c"; return 5000; };
+${hi("{ env: process.env, timeout: (process.env.O = v, 5000) }")} ${hi(`{ env: e, timeout: w() }`)} ${hi(`{ env: process.env, cwd: (process.env.O = "d\\0", "/") }`)}`),
+  env("N11 names read in other ways", `${NUL}e[k] = v; let n = k + "", lit: "O\\0D" | "O" = "O\\0D"; const { ["O\\0D"]: a1 } = e; const { [k]: a2 } = e; console.log(a1, a2, e[n], e["O\\0D"], e[lit], e?.[k]);
+const u: any = e; console.log(u[n], u["O\\0D"], n in u, Object.hasOwn(u, n), u.hasOwnProperty(n), u.propertyIsEnumerable(n), Object.getOwnPropertyDescriptor(u, n)?.value); u[n] = "q\\0r"; console.log(j(u.O), j(u[n]), j(e.O), j(process.env.O)); delete e[n]; console.log(j(u[n]), n in u);
+const own: any = { [k]: v }; own.O = "o"; console.log(j(own[n]), n in own, j(own.O));
+const fn = (r: E, s: string): string => s + j(r[s]); console.log(j(fn(e, k)), j(fn({ [k]: v }, k)));`),
+  child("N12 a child's own env still refuses one", `${NUL}const own: E = { ...process.env, O: v }; try { ${hi("{ env: own }")} } catch (x) { console.log((x as NodeJS.ErrnoException).code); }`),
 ];
 
 defineRows("process.env is one object", ONE);
