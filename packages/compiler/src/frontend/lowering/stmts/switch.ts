@@ -5,7 +5,9 @@ import { type Lowerer } from "../lowerer.js";
 import { boundIdentifiersOf } from "../fn-ctx.js";
 import { BOOL, DYN, F64, IrExpr, IrLocal, IrStmt, IrType, STRING, SrcLoc, VOID } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
-import { mayRunGetter, pureReemittable } from "../exprs/operands.js";
+import { readableLater } from "../exprs/operand-hold.js";
+import { holdGetterRead, mayRunGetter, onlyRunsGetters, programSpellsGetter, pureReemittable } from "../exprs/operands.js";
+import { probeLower } from "../exprs/probes.js";
 import { sameUnionEquality } from "../exprs/union-equality.js";
 
 /** JS-exact switch (see docs/ir.md): one shared lexical scope for all case
@@ -359,12 +361,7 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
       L.unsupported("SC1100", stmt.expression, "switch statements on 'unknown' values");
     }
     if (dk === "union") {
-      if (!mayRunGetter(disc)) return lowerUnionSwitch(L, stmt, disc);
-      // The tests re-read the discriminant, and a getter runs once.
-      const loc = locOf(stmt);
-      const held = L.declareHiddenLocal("%switch", disc.type);
-      const chain = lowerUnionSwitch(L, stmt, { kind: "varRef", localId: held.id, type: disc.type, loc: disc.loc });
-      return { kind: "block", body: [{ kind: "varDecl", localId: held.id, init: disc, loc }, chain], loc };
+      return lowerUnionSwitch(L, stmt, disc);
     }
     if (dk !== "f64" && dk !== "string" && dk !== "bool") {
       L.unsupported("SC1090", stmt.expression, "switch on non-primitive values");
@@ -413,7 +410,8 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
    * primitives only. The desugar is JS-exact for the shape it accepts and
    * fences everything it cannot reproduce:
    * - the discriminant rides every test, so it must be a plain
-   *   side-effect-free read (bind it to a const first otherwise);
+   *   side-effect-free read (bind it to a const first otherwise), or one a
+   *   getter answers, which is held in a local;
    * - tests evaluate lazily in source order (the chain's short-circuit IS
    *   the switch's test order — grouped empty cases `case a: case b:` OR
    *   their tests, still in order);
@@ -428,6 +426,24 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
    *   is last).
    * Case bodies share ONE lexical scope, exactly like the real switch. */
   export function lowerUnionSwitch(L: Lowerer, stmt: ts.SwitchStatement, disc: IrExpr): IrStmt {
+    const getterTests = programSpellsGetter() && stmt.caseBlock.clauses.some((c) => {
+      if (!ts.isCaseClause(c)) return false;
+      const test = probeLower(L, c.expression);
+      return test === null || mayRunGetter(test);
+    });
+    // Node reads the discriminant once, before any test, and the tests here
+    // re-read it: one a getter answers, or a test's getter could write, is
+    // held.
+    if (!mayRunGetter(disc) && !(getterTests && pureReemittable(disc) && !readableLater(L, disc))) return unionSwitchChain(L, stmt, disc, getterTests);
+    const loc = locOf(stmt);
+    const held = L.declareHiddenLocal("%switch", disc.type);
+    const chain = unionSwitchChain(L, stmt, { kind: "varRef", localId: held.id, type: disc.type, loc: disc.loc }, getterTests);
+    return { kind: "block", body: [{ kind: "varDecl", localId: held.id, init: disc, loc }, chain], loc };
+  }
+
+/** lowerUnionSwitch's chain, over a discriminant that may be read again.
+   * `getterTests`: a case test may run a getter. */
+  function unionSwitchChain(L: Lowerer, stmt: ts.SwitchStatement, disc: IrExpr, getterTests: boolean): IrStmt {
     const loc = locOf(stmt);
     if (disc.type.kind !== "union") throw new Error("lowerer bug: non-union disc");
     const unionType = disc.type;
@@ -500,11 +516,12 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
           // Case tests must be side-effect-free (literals or plain reads):
           // the chain evaluates exactly the tests JS would EXCEPT those of
           // a default-sharing group (dropped — the shared body is the
-          // final else, so matching them changes nothing when pure).
+          // final else, so matching them changes nothing when pure). A
+          // read a getter answers is the exception: it runs in its place.
           if (
             test.kind !== "strLit" && test.kind !== "numLit" &&
             test.kind !== "boolLit" && test.kind !== "unitLit" &&
-            !pureReemittable(test)
+            !pureReemittable(test) && !(mayRunGetter(test) && onlyRunsGetters(test))
           ) {
             L.unsupported(
               "SC1090",
@@ -517,15 +534,14 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
           // lacks it (`case null:` on a `number | undefined` — legal TS,
           // never matches; coercing the literal into the union would hit
           // the stranded-arm trap and throw where JS just skips the case).
-          const unitTest =
-            test.kind === "unitLit"
-              ? L.lowerUnitComparison(disc, test, false, locOf(clause.expression))
-              : null;
+          // A test a getter answers is read once, where the chain comes to
+          // it: only when no earlier case matched.
+          const tloc = locOf(clause.expression);
+          const equals = (read: IrExpr): IrExpr =>
+            (read.kind === "unitLit" ? L.lowerUnitComparison(disc, read, false, tloc) : null) ??
+              sameUnionEquality(L, unionType, disc, L.coerceInto(clause.expression, read, unionType), read.type.kind === "union" ? null : read.type, false, tloc);
           testSlots[i] = { tests: pendingTests, at: pendingTests.length };
-          pendingTests.push(
-            unitTest ??
-              sameUnionEquality(L, unionType, disc, L.coerceInto(clause.expression, test, unionType), test.type.kind === "union" ? null : test.type, false, locOf(clause.expression)),
-          );
+          pendingTests.push(holdGetterRead(L, test, tloc, equals));
         }
         const isDefault = ts.isDefaultClause(clause);
         if (clause.statements.length === 0 && !isDefault && i < clauses.length - 1) {
@@ -561,16 +577,30 @@ import { sameUnionEquality } from "../exprs/union-equality.js";
       // reaches it only after every case test fails, which the chain
       // reproduces because default bodies that don't exit were fenced
       // above (unless last in source, where falling out is falling out).
-      const defaultBody = groups.find((g) => g.isDefault)?.body ?? null;
+      const defaultGroup = groups.find((g) => g.isDefault);
+      const defaultBody = defaultGroup?.body ?? null;
       const caseGroups = groups.filter((g) => !g.isDefault);
+      const anyOf = (tests: readonly IrExpr[]): IrExpr | undefined => tests.length === 0 ? undefined
+        : tests.reduce((left, right) => ({ kind: "logical", op: "||", left, right, type: BOOL, loc }));
       let chain: IrStmt[] = defaultBody ?? [];
+      let condOf = (g: { tests: IrExpr[] }): IrExpr | undefined => anyOf(g.tests);
+      // A default clause's own tests (`case g.v: default:`) may run a getter
+      // too, among the others in source order: every test runs first and
+      // picks a body, the chain then takes it.
+      if (getterTests && defaultGroup !== undefined && defaultGroup.tests.length > 0) {
+        const at = (g: { tests: IrExpr[] }): IrExpr => ({ kind: "numLit", value: groups.findIndex((x) => x === g), type: F64, loc });
+        const pick = L.declareHiddenLocal("%case", F64);
+        const init = groups.reduceRight((else_, g): IrExpr => {
+          const cond = anyOf(g.tests);
+          return cond === undefined ? else_ : { kind: "ternary", cond, then: at(g), else_, type: F64, loc };
+        }, at(defaultGroup));
+        pre.push({ kind: "varDecl", localId: pick.id, init, loc });
+        condOf = (g) => ({ kind: "bin", op: "===", left: { kind: "varRef", localId: pick.id, type: F64, loc }, right: at(g), type: BOOL, loc });
+      }
       for (let i = caseGroups.length - 1; i >= 0; i--) {
         const g = caseGroups[i]!;
-        let cond = g.tests[0];
+        const cond = condOf(g);
         if (!cond) continue; // a default-adjacent group with no tests (defensive)
-        for (const t of g.tests.slice(1)) {
-          cond = { kind: "logical", op: "||", left: cond, right: t, type: BOOL, loc };
-        }
         chain = [{ kind: "if", cond, then: g.body, else_: chain.length > 0 ? chain : null, loc }];
       }
       return { kind: "block", body: [...pre, ...chain], loc };

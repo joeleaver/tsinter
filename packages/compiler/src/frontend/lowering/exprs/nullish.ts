@@ -13,7 +13,7 @@ import {
   typeEquals,
   typeKey,
 } from "../../../ir/nodes.js";
-import { droppableStatic, bindOnce } from "./operands.js";
+import { droppableStatic, bindOnce, onlyRunsGetters } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
 
@@ -107,8 +107,9 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
     // non-unit arm of the left has a home in the result, so an interned
     // helper tests the unit tags and re-wraps the payload per arm. The
     // helper call evaluates the default EAGERLY where JS is lazy, so only
-    // effect-free defaults (the literal null/0/"" spellings) qualify —
-    // anything effectful keeps the fence.
+    // effect-free defaults (the literal null/0/"" spellings) qualify. One
+    // that may run a getter is evaluated in its own branch instead
+    // (nullishRetagInPlace); anything else effectful keeps the fence.
     if (type.kind === "union") {
       const leftT = left.type;
       const armPairs = rest.map((a) => ({ arm: a, src: L.armTag(leftT.unionId, a), dst: L.armTag(type.unionId, a) }));
@@ -118,6 +119,7 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
           const helper = nullishRetagHelper(L, leftT, type, loc);
           return { kind: "call", callee: helper, args: [left, right], type, loc };
         }
+        if (onlyRunsGetters(right)) return nullishRetagInPlace(L, left, leftT.unionId, armPairs, right, type, loc);
       }
     }
     // One world: a whole expression the checker types dynamic (a JS
@@ -139,6 +141,21 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
         ? `'??' on '${L.fmt(left.type)}' (the non-nullish result is a sub-union; check a discriminant field first)`
         : `'??' where the default changes the result type (left is '${L.fmt(left.type)}' but the whole expression is '${L.fmt(type)}' — give both sides one type)`,
     );
+  }
+
+/** The retagged `??` with its default in its own branch, evaluated only
+   * where the left (read once) is nullish: each arm's tag test, its payload
+   * wrapped into the result, and the default last. */
+  function nullishRetagInPlace(L: Lowerer, left: IrExpr, unionId: string, arms: readonly { arm: IrType; src: number; dst: number }[],
+    right: IrExpr, type: IrType & { kind: "union" }, loc: SrcLoc): IrExpr {
+    return bindOnce(L, left, loc, (l) => arms.reduceRight((else_, { arm, src, dst }): IrExpr => ({
+      kind: "ternary",
+      cond: { kind: "unionIsTag", unionId, tag: src, negated: false, value: l, type: BOOL, loc },
+      then: { kind: "unionWrap", unionId: type.unionId, tag: dst, value: { kind: "unionNarrow", unionId, tag: src, value: l, type: arm, loc }, type, loc },
+      else_,
+      type,
+      loc,
+    }), right));
   }
 
 /** Interned `%nullish.retag.<n>(l, r)` — the retagged `??` (see

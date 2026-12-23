@@ -27,6 +27,8 @@ import { noteSpreadRead } from "../record-order/live.js";
 import { arraySpreadText } from "./array-literal.js";
 import { pureCondExpr } from "./conditional.js";
 import { stdlibAnyArgument } from "./dispatch.js";
+import { holdOperands } from "./operand-hold.js";
+import { afterArgs } from "./operands.js";
 import { literalComputedKey } from "./object-literal-keys.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
 
@@ -258,15 +260,16 @@ export function lowerIslandObjectLiteralForm(
   // (`{ a, ...(c ? { k: v } : {}) }` — the optional-key idiom): the
   // whole literal becomes `c ? objLit(with) : objLit(without)`. The
   // shared properties' nodes ride BOTH arms (exactly one arm
-  // evaluates, so each property still evaluates once); the reorder
-  // of `c` before earlier properties is unobservable because the
-  // condition must be a side-effect-free read. The spread arm's keys
+  // evaluates, so each property still evaluates once). A side-effect
+  // free `c` is read ahead of the earlier properties; any other is held
+  // in a local, after them (`beforeSpread`). The spread arm's keys
   // are truly ABSENT when the empty arm is taken — engine-exact
   // (`"k" in o` is false), which the static record path can't say.
   const argsWithout: IrExpr[] = [];
   const argsWith: IrExpr[] = [];
   const getters: { name: string; fn: IrExpr; loc: SrcLoc }[] = [];
   let spread: { cond: IrExpr; whenTrue: boolean } | null = null;
+  const beforeSpread: IrStmt[] = [];
   // A MEMBER a JS file cannot lower or marshal: defer like a
   // statement fence, shaped by what the member IS. A FUNCTION-shaped
   // member (a generic function as a value, a signature with
@@ -422,13 +425,14 @@ export function lowerIslandObjectLiteralForm(
             "a conditional spread mixed with plain spreads in an 'any'-typed object literal",
           );
         }
-        const cond = L.lowerCondition(cs.cond);
+        let cond = L.lowerCondition(cs.cond);
         if (!pureCondExpr(cond)) {
-          L.unsupported(
-            "SC1090",
-            prop,
-            "conditional spreads with effectful conditions in an 'any'-typed object literal (bind the condition to a const first)",
-          );
+          // It runs once, at its place: after the values written before it
+          // (held too), and before the engine literal is chosen.
+          const held = holdOperands(L, [...argsWithout.filter((_, i) => i % 2 === 1), cond], "%spread", loc);
+          beforeSpread.push(...held.stmts);
+          cond = held.values.pop()!;
+          held.values.forEach((value, i) => { argsWithout[2 * i + 1] = argsWith[2 * i + 1] = value; });
         }
         spread = { cond, whenTrue: cs.whenTrue };
         for (const p of cs.props) {
@@ -577,12 +581,12 @@ export function lowerIslandObjectLiteralForm(
   }
   const withLit: IrExpr = { kind: "jsOp", op: "objLit", args: argsWith, type: JSVAL, loc };
   const withoutLit: IrExpr = { kind: "jsOp", op: "objLit", args: argsWithout, type: JSVAL, loc };
-  return {
+  return afterArgs(beforeSpread, {
     kind: "ternary",
     cond: spread.cond,
     then: spread.whenTrue ? withLit : withoutLit,
     else_: spread.whenTrue ? withoutLit : withLit,
     type: JSVAL,
     loc,
-  };
+  }, loc);
 }

@@ -12,7 +12,7 @@ import {
   STRING,
   SrcLoc,
 } from "../../../ir/nodes.js";
-import { pureReemittable } from "../exprs/operands.js";
+import { afterArgs, evaluateArgsFirst, onlyRunsGetters, pureReemittable } from "../exprs/operands.js";
 import { refuseThenableValue } from "../thenables/settle.js";
 import type { NewOfIdentifier } from "./new-callee.js";
 
@@ -120,8 +120,8 @@ export function lowerStdlibCtorFence(
   if (L.isStdlibSymbol(symbol ?? undefined)) {
     // The deprecated `new Buffer(string, encoding?)` ctor's string arm
     // with a NON-STRING first argument and a string second: Node
-    // throws ERR_INVALID_ARG_TYPE synchronously (and DEP0005 never
-    // fires on this throwing path, so the compiled silence matches).
+    // throws ERR_INVALID_ARG_TYPE synchronously (after its DEP0005
+    // warning, which no lane prints).
     // Every other new Buffer form keeps the fence below — the
     // constructing forms would owe the deprecation warning.
     if (
@@ -131,17 +131,22 @@ export function lowerStdlibCtorFence(
       L.mapTypeOf(L.typeOf(expr.arguments[0]!))?.kind !== "string" &&
       L.mapTypeOf(L.typeOf(expr.arguments[1]!))?.kind === "string"
     ) {
-      const first = L.lowerExpr(expr.arguments[0]!);
+      const firstNode = expr.arguments[0]!;
+      const first = L.lowerExpr(firstNode);
       if (first.kind === "unitLit" || first.type.kind === "dyn" || L.dynConvertible(first.type)) {
-        const got: IrExpr =
-          first.type.kind === "dyn" ? first : withEsFnName(L, { kind: "dynFrom", value: first, type: DYN, loc }, expr.arguments[0]!);
-        // The encoding argument still evaluates in Node before the
-        // throw only via the ctor body's later reads — it does NOT
-        // observe it before throwing, so dropping it is exact for
-        // effect-free operands; effectful ones keep the fence.
-        const enc = L.lowerExpr(expr.arguments[1]!);
-        if (enc.kind === "strLit" || pureReemittable(enc)) {
+        const fail = (value: IrExpr): IrExpr => {
+          const got: IrExpr =
+            value.type.kind === "dyn" ? value : withEsFnName(L, { kind: "dynFrom", value, type: DYN, loc }, firstNode);
           return { kind: "libCall", fn: "buffer.newStringFail", args: [got], type: bytesOf("u8"), loc };
+        };
+        // The constructor throws without looking at the encoding, so an
+        // effect-free one is dropped; a getter's runs, after the first
+        // argument and before the throw; other effects keep the fence.
+        const enc = L.lowerExpr(expr.arguments[1]!);
+        if (enc.kind === "strLit" || pureReemittable(enc)) return fail(first);
+        if (onlyRunsGetters(enc)) {
+          const { stmts, values } = evaluateArgsFirst(L, [first, enc], loc, true);
+          return afterArgs(stmts, fail(values[0]!), loc);
         }
       }
     }

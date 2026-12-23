@@ -216,11 +216,31 @@ export function mayRunGetter(e: IrExpr): boolean {
   return false;
 }
 
+/** Is running a getter the only effect evaluating `e` may have: is `e` one
+ * droppableStatic would take, were each field it reads plain data? A
+ * lowering that drops, repeats or moves its operand, and refuses one with
+ * effects, evaluates such an `e` once in its place instead. */
+export function onlyRunsGetters(e: IrExpr): boolean {
+  if (getterFields === null || droppableStatic(e)) return false;
+  const outer = getterFields;
+  getterFields = null;
+  try {
+    return droppableStatic(e);
+  } finally {
+    getterFields = outer;
+  }
+}
+
 /** `f(e)`, where `f` drops or repeats a field read it is given: a read that
  * may run a getter is evaluated once into a hidden local first, and `f`
- * takes the local. Any other `e` goes to `f` as it is. */
+ * takes the local (or the unit itself, which no local holds). Any other `e`
+ * goes to `f` as it is. */
 export function holdGetterRead<T extends IrExpr | null>(L: Lowerer, e: IrExpr, loc: SrcLoc, f: (read: IrExpr) => T): IrExpr | T {
   if (!mayRunGetter(e)) return f(e);
+  if (isUnitType(e.type)) {
+    const answer = f({ kind: "unitLit", unit: e.type.kind === "nullT" ? "null" : "undefined", type: e.type, loc });
+    return answer === null ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: answer, type: answer.type, loc };
+  }
   const t = L.declareHiddenLocal("%getter", e.type);
   const result = f({ kind: "varRef", localId: t.id, type: e.type, loc });
   return result === null ? result : { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: t.id, init: e, loc }], result, type: result.type, loc };
