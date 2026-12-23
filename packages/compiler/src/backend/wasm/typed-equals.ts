@@ -16,12 +16,13 @@
  * the frontend (lowering/surfaces/fence-hints.ts's ASSERT_LOOSE_HINT), so no loose comparison
  * is ever built here. */
 import { Code } from "./code.js";
+import type { BytesStructType } from "./codeb/bytes-struct.js";
 import { I32, type ModuleBuilder, type ValType } from "./module.js";
 
 /** What the builder needs from BytesBuilder: the shared $bytes layout. */
 export interface TypedEqualsKit {
   mb: ModuleBuilder;
-  bytesType: number;
+  bytesType: BytesStructType;
   bytesRef: ValType;
   /** The byte-storage array type. */
   bufType: number;

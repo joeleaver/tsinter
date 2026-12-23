@@ -176,7 +176,7 @@ export const zlDeflatePart = {
       k.c.arrayCopy(this.B, this.B);
       $.gput(this.IN, $.nul(this.B));
       $.gput(this.OUT, $.nul(this.B));
-      k.ret($.new_(this.BT, $.raw((c) => {
+      k.ret($.newBytes(this.deps.allocBytes, "Buffer", $.raw((c) => {
         c.localGet(R);
         c.refAsNonNull();
       }), k.i(0), k.l(POS)));

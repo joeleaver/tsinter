@@ -416,7 +416,7 @@ export const sbConsumersPart = {
       c.refIsNull();
       c.ifResult(this.deps.bytesRef());
       c.f64Const(0);
-      c.call(this.deps.bytesNewLen());
+      c.call(this.deps.bytesNewLen("Buffer"));
       c.else_();
       c.localGet(ST);
       c.structGet(this.stateT(), RS_CONSUMER_ACC);

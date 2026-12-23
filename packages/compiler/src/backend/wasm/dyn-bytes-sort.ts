@@ -2,6 +2,7 @@
  * dispatches): V8's typed-array merge sort (TypedArrayMergeSort in
  * src/builtins/typed-array-sort.tq), so a comparator sees the pairs Node hands it, in
  * the same order. Without a comparator the order is numeric. */
+import type { IrBytesKind } from "../../ir/nodes.js";
 import { Code } from "./code.js";
 import type { DynBuilder } from "./dyn.js";
 import type { BytesFrame } from "./dyn-bytes-invoke.js";
@@ -176,7 +177,7 @@ export function emitBytesSort(f: BytesFrame): void {
   c.end();
   if (method === "toSorted") {
     // The copy is what gets sorted and returned.
-    copyOf(V);
+    copyOf(V, "Uint8Array");
     c.localSet(V);
   }
   c.localGet(N);
@@ -184,13 +185,13 @@ export function emitBytesSort(f: BytesFrame): void {
   c.i32GtU();
   c.ifVoid();
   // Two work copies (their storage starts at 0); the second one ends sorted.
-  copyOf(V);
+  copyOf(V, "internal");
   c.localSet(W);
   c.localGet(W);
   c.structGet(bytesT, 0);
   c.i32Const(0);
   c.localGet(N);
-  copyOf(V);
+  copyOf(V, "internal");
   c.localTee(W);
   c.structGet(bytesT, 0);
   c.localGet(B);
@@ -218,10 +219,10 @@ export function emitBytesSort(f: BytesFrame): void {
   if (method === "toSorted") f.box((x) => x.localGet(V), (x) => x.i32Const(0));
   else c.localGet(0);
 
-  function copyOf(bytes: number): void {
+  function copyOf(bytes: number, kind: IrBytesKind): void {
     c.localGet(bytes);
     c.f64Const(0);
     c.f64Const(Infinity);
-    c.call(d.bytes.sliceHelper("u8"));
+    c.call(d.bytes.sliceHelper("u8", kind));
   }
 }

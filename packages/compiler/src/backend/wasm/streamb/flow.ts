@@ -139,13 +139,14 @@ export const sbFlowPart = {
     c.structGet(this.stateT(), RS_CONSUMER_ACC);
     c.refIsNull();
     c.ifResult(this.deps.bytesRef());
+    // GH #901: the only chunk is buffer()'s result, with the kind it was pushed with (Node: always a Buffer).
     c.localGet(bytesLocal);
     c.else_();
     c.localGet(stLocal);
     c.structGet(this.stateT(), RS_CONSUMER_ACC);
     c.refAsNonNull();
     c.localGet(bytesLocal);
-    c.call(this.concatTwoBytes());
+    c.call(this.concatTwoBytes("Buffer"));
     c.end();
     c.structSet(this.stateT(), RS_CONSUMER_ACC);
     c.end();

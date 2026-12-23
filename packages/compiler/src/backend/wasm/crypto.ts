@@ -22,6 +22,9 @@
  *
  * SEMANTICS.md S093 registers where this tier and Node part. */
 import { A, Fn, type X } from "./asm.js";
+import type { IrBytesKind } from "../../ir/nodes.js";
+import type { Code } from "./code.js";
+import type { BytesKind, BytesStructType } from "./codeb/bytes-struct.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { X509Builder } from "./tls-x509.js";
 import { PEM_NONCANON } from "./tls-x509b/codes.js";
@@ -30,7 +33,11 @@ export interface CryptoDeps {
   strRef: () => ValType;
   strType: () => number;
   bufType: () => number;
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   x509: () => X509Builder;
   /** `(bytes<u8>) -> string`: buf.toString(enc). */
   toStr: (enc: "hex" | "base64") => number;
@@ -97,7 +104,7 @@ export class CryptoBuilder {
   private get B(): number {
     return this.deps.bufType();
   }
-  private get BT(): number {
+  private get BT(): BytesStructType {
     return this.deps.bytesType();
   }
   private get sRef(): ValType {
@@ -127,8 +134,8 @@ export class CryptoBuilder {
   }
 
   /** A fresh bytes<u8> over a whole storage array. */
-  private wrap($: A, buf: X, len: X): X {
-    return $.new_(this.BT, $.raw((c) => {
+  private wrap($: A, kind: IrBytesKind, buf: X, len: X): X {
+    return $.newBytes(this.deps.allocBytes, kind, $.raw((c) => {
       buf();
       c.refAsNonNull();
     }), $.i(0), len);
@@ -162,7 +169,7 @@ export class CryptoBuilder {
         });
         $.put(P, $.add($.l(P), $.l(K)));
       });
-      $.do(this.wrap($, $.l(R), $.l(N)));
+      $.do(this.wrap($, "Buffer", $.l(R), $.l(N)));
     });
   }
 
@@ -326,7 +333,7 @@ export class CryptoBuilder {
         $.put(V, $.aget(this.I32A, $.l(0), $.shrU($.l(I), $.i(2))));
         $.aset(this.B, $.l(R), $.l(I), $.shrU($.l(V), $.shl($.sub($.i(3), $.and($.l(I), $.i(3))), $.i(3))));
       });
-      $.do(this.wrap($, $.l(R), $.l(N)));
+      $.do(this.wrap($, "internal", $.l(R), $.l(N)));
     });
   }
 
@@ -363,7 +370,7 @@ export class CryptoBuilder {
       $.put(R, $.anew(this.B, $.get(this.BT, 2, $.l(D))));
       $.do($.l(R), $.i(0), $.get(this.BT, 0, $.l(D)), $.get(this.BT, 1, $.l(D)), $.get(this.BT, 2, $.l(D)));
       f.c.arrayCopy(this.B, this.B);
-      $.put(C, this.wrap($, $.l(R), $.get(this.BT, 2, $.l(D))));
+      $.put(C, this.wrap($, "internal", $.l(R), $.get(this.BT, 2, $.l(D))));
       $.put(DERS, $.call(x.pemReadFn(true), $.l(R), $.get(this.BT, 2, $.l(D))));
       $.put(E, $.g(x.errGlobal()));
       $.gput(this.errGlobal(), $.l(E));

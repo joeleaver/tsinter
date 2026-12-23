@@ -6,6 +6,7 @@ import {
   arrayOf,
   BOOL,
   BYTES_U8,
+  BYTES_KINDS,
   bytesOf,
   F64,
   isSupportedMapKey,
@@ -28,6 +29,7 @@ export function checkCollectionExprs(cx: CheckCx, e: IrExpr): void {
           err(`bytesNew of non-bytes type ${e.type.kind}`, e.loc);
           break;
         }
+        if (!BYTES_KINDS.includes(e.bytesKind)) err("bytesNew without the kind of value it makes", e.loc);
         if (e.source) {
           checkExpr(e.source);
           const sk = e.source.type;
@@ -53,6 +55,11 @@ export function checkCollectionExprs(cx: CheckCx, e: IrExpr): void {
           break;
         }
         const recv = e.receiver.type;
+        const made = e.method === "dataViewNew" || e.method === "slice";
+        const known = BYTES_KINDS.some((k) => k === e.bytesKind) || (e.method === "slice" && e.bytesKind === "receiver");
+        if (made ? !known : e.bytesKind !== undefined) {
+          err(`bytesIntrinsic ${e.method} ${made ? "without" : "with"} a kind of result`, e.loc);
+        }
         // The dvGet* getters read through a DataView — always a bytes<u8>
         // view; dataViewNew and byteOffset take ANY elem kind (views form
         // over any typed array's storage, owners answer byteOffset 0).

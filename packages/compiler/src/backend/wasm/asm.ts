@@ -4,6 +4,7 @@
  * bytes stay exactly what the equivalent straight-line Code calls emit.
  * Nothing here knows any runtime type; it only spells instructions. */
 import { Code } from "./code.js";
+import type { BytesKind, OtherStructType } from "./codeb/bytes-struct.js";
 import { emitFlat, emitFlatCast } from "./stringsb/flat.js";
 import { F64, I32, I64, type ValType } from "./module.js";
 
@@ -105,10 +106,20 @@ export class A {
       this.c.arrayNewDefault(T);
     };
   }
-  new_(T: number, ...fields: X[]): X {
+  new_(T: OtherStructType, ...fields: X[]): X {
     return () => {
       for (const x of fields) x();
       this.c.structNew(T);
+    };
+  }
+  /** A bytes value, by its one allocator (the builder's `allocBytes`
+   * dependency; typedarrays.ts alloc). */
+  newBytes(alloc: (c: Code, kind: BytesKind) => void, kind: BytesKind, storage: X, off: X, len: X): X {
+    return () => {
+      storage();
+      off();
+      len();
+      alloc(this.c, kind);
     };
   }
   cast(T: number, o: X): X {

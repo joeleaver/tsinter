@@ -44,7 +44,7 @@ import { checkedBufferSize } from "./node-validators.js";
         if (srcIr?.kind === "bytes") {
           const receiver = L.lowerExpr(srcNode);
           const idxArgs = args.slice(1).map((a) => L.lowerExprExpecting(a, F64));
-          return { kind: "bytesIntrinsic", method: "dataViewNew", receiver, args: idxArgs, type: BYTES_U8, loc };
+          return { kind: "bytesIntrinsic", method: "dataViewNew", receiver, args: idxArgs, bytesKind: "Buffer", type: BYTES_U8, loc };
         }
       }
       if (args.length >= 1 && args.length <= 2 && !ts.isSpreadElement(args[0]!)) {
@@ -55,7 +55,7 @@ import { checkedBufferSize } from "./node-validators.js";
           if (args.length === 1) {
             const elems = argNode.elements.map((el) => L.lowerExprExpecting(el, F64));
             const seed: IrExpr = { kind: "arrayLit", elems, type: arrayOf(F64), loc };
-            return { kind: "bytesNew", source: seed, type: BYTES_U8, loc };
+            return { kind: "bytesNew", source: seed, bytesKind: "Buffer", type: BYTES_U8, loc };
           }
         } else {
           const srcIr = L.mapTypeOf(L.typeOf(argNode));
@@ -65,7 +65,7 @@ import { checkedBufferSize } from "./node-validators.js";
             const encLit: IrExpr = { kind: "strLit", value: enc.canonical, type: STRING, loc };
             // Node looks at the string's type first, then the encoding.
             return guardedOperands(L, enc.guard, [L.lowerExprExpecting(argNode, STRING)], [], ([s], _, checked) => {
-              const fromStr = (v: IrExpr): IrExpr => checked({ kind: "libCall", fn: "buffer.fromStr", args: [v, encLit], type: BYTES_U8, loc });
+              const fromStr = (v: IrExpr): IrExpr => checked({ kind: "libCall", fn: "buffer.fromStr", args: [v, encLit], bytesKind: "Buffer", type: BYTES_U8, loc });
               if (!mayHoldSlotUndef(s!)) return fromStr(s!);
               // Unit U (SEMANTICS.md S119): a string slot holding undefined
               // is Node's type error, not a read of a null.
@@ -88,10 +88,10 @@ import { checkedBufferSize } from "./node-validators.js";
             }, loc, true);
           }
           if (args.length === 1 && srcIr?.kind === "bytes" && srcIr.elem === "u8") {
-            return { kind: "bytesNew", source: L.lowerExpr(argNode), type: BYTES_U8, loc };
+            return { kind: "bytesNew", source: L.lowerExpr(argNode), bytesKind: "Buffer", type: BYTES_U8, loc };
           }
           if (args.length === 1 && srcIr?.kind === "array" && srcIr.elem.kind === "f64") {
-            return { kind: "bytesNew", source: L.lowerExpr(argNode), type: BYTES_U8, loc };
+            return { kind: "bytesNew", source: L.lowerExpr(argNode), bytesKind: "Buffer", type: BYTES_U8, loc };
           }
         }
       }
@@ -315,7 +315,7 @@ function bufferAllocHelper(
           loc,
         };
   const sz: IrExpr = { kind: "varRef", localId: "sz.0", type: F64, loc };
-  const fresh: IrExpr = { kind: "bytesNew", source: checkedBufferSize(L, sz, loc, size), type: BYTES_U8, loc };
+  const fresh: IrExpr = { kind: "bytesNew", source: checkedBufferSize(L, sz, loc, size), bytesKind: "Buffer", type: BYTES_U8, loc };
   const fillRef: IrExpr | null = fill === null ? null : { kind: "varRef", localId: "f.0", type: fill.type, loc };
   let result: IrExpr = fresh;
   if (fill !== null && fillRef !== null) {

@@ -24,6 +24,7 @@
  *
  * SEMANTICS.md S090 registers where this tier and Node part. */
 import { A, Fn, type X } from "./asm.js";
+import type { BytesStructType } from "./codeb/bytes-struct.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { X509Deps } from "./tls-x509b/deps.js";
 import { B64, ASCII2BIN } from "./tls-x509b/tables.js";
@@ -81,7 +82,7 @@ export class X509Builder {
   get BA(): number {
     return this.mb.arrayType(this.ref(this.deps.bytesType()), true);
   }
-  get BT(): number {
+  get BT(): BytesStructType {
     return this.deps.bytesType();
   }
 
