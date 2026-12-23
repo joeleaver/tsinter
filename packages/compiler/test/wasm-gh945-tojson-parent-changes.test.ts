@@ -246,6 +246,37 @@ function S2(v: any): any { return JSON.stringify(v, null, 2); }
 { const r: Record<string, { k: K }> = {}; const k = new K(1); r.a = { k }; r.b = { k: new K(2) }; r.c = { k: new K(3) }; k.hook = (): void => { delete r.b; }; f("rec cls del", () => S(r)); }
 { const r: Record<string, P> = {}; const p = new P(1); r.a = p; r.b = new P(2); r.c = new P(3); p.m = T((): any => { delete r.b; return 0; }); f("plain cls del", () => S(r)); }`,
   },
+  {
+    id: "GH945-14 a key added while the fields run is listed after them",
+    src: `const T = (fn: any): any => ({ toJSON: fn });
+interface P { i: Record<string, unknown>; [k: string]: unknown }
+const i: Record<string, unknown> = {};
+const p: P = { i };
+p.k = 1;
+i.x = T((): any => { p.late = 2; p.k = "live"; return 1; });
+console.log(JSON.stringify(p));
+console.log(JSON.stringify(p));`,
+  },
+  {
+    id: "GH945-15 a plain object with descending integer keys, no getters or prototypes",
+    src: `const o: any = {}; o.t = 5; o["9"] = 9; o["7"] = 7; o["3"] = { toJSON: (): any => 33 }; o["5"] = 5; o["1"] = 1; o.z = 0;
+const s: any = JSON.stringify(o);
+console.log(s);
+const p: any = {}; p["4"] = 4; p["2"] = 2; p["1"] = { toJSON: (): any => { p["4"] = "four"; return 1; } }; p.q = 1;
+const s2: any = JSON.stringify(p);
+console.log(s2);`,
+  },
+  {
+    id: "GH945-16 an error's name written through any, then changed by a toJSON",
+    src: `const T = (fn: any): any => ({ toJSON: fn });
+class E extends Error { t: any = 0; z = 1; }
+const e = new E("m");
+const v: any = e;
+v.k = 1; v.name = "First"; v.after = 2;
+e.t = T((): any => { v.name = "Second"; v.after = 3; return 1; });
+const s: any = JSON.stringify(v);
+console.log(s);`,
+  },
 ];
 
 interface Out {
