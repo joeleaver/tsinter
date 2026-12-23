@@ -15,6 +15,7 @@ import {
   RS_END_EMITTED,
   RS_END_SCHEDULED,
   RS_NEED_READABLE,
+  RS_OBJECT_MODE,
   RS_EMITTED_READABLE,
   RS_DESTROYED,
   RS_READING_MORE,
@@ -66,6 +67,12 @@ export const sbPushPart = {
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
+      // Every chunk of a byte stream is a Buffer; `Readable.from` hands its
+      // elements on as they are.
+      this.deps.toBufferInPlace(c, BYTES, (cc) => {
+        cc.localGet(ST);
+        cc.structGet(this.stateT(), RS_OBJECT_MODE);
+      });
       // ZERO-LENGTH, BEFORE the ended/destroyed checks — B3/R1's fix,
       // Node's OWN position (lift2.cjs's readableAddChunkPushByteMode:
       // the `chunk.length<=0` branch comes BEFORE the `kEnded` check),

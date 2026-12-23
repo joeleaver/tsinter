@@ -83,6 +83,9 @@ export interface StreamDeps {
    * read/no-data-available answer needs a real zero-length bytes value
    * in a couple of paths, not a null). */
   bytesNewLen: (kind: IrBytesKind) => number;
+  /** Local `v` = the Buffer a byte stream makes of the chunk in it
+   * (typed/construct.ts toBufferInPlace). */
+  toBufferInPlace: (c: Code, v: number, unless?: (c: Code) => void) => void;
   /** What the kind of the bytes a shared helper makes adds to its name
    * (codeb/bytes-marks.ts). */
   bytesKindSuffix: (kind: IrBytesKind) => string;

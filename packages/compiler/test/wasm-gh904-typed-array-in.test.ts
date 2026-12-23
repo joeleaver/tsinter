@@ -168,10 +168,8 @@ p.end("xy");`,
     id: "GH904-12 what a byte array's own methods return, beside Object.setPrototypeOf",
     file: "main.js",
     src: `const see = (tag, r, k) => console.log(tag, r.length, "map" in r, k in r, "mine" in r, 0 in r, 9 in r);
-function run(u, k, buffer) {
-  const made = [["map", u.map((x) => x + 1)], ["subarray", u.subarray(1)], ["toReversed", u.toReversed()]];
-  // (an unmarked array's slice stops, SEMANTICS.md S037)
-  if (buffer) made.push(["slice", u.slice(0, 2)]);
+function run(u, k) {
+  const made = [["map", u.map((x) => x + 1)], ["subarray", u.subarray(1)], ["toReversed", u.toReversed()], ["slice", u.slice(0, 2)]];
   const same = u.fill(7);
   for (const [tag, r] of made) see(tag, r, k);
   Object.setPrototypeOf(u, { mine: 1 });
@@ -181,8 +179,8 @@ function run(u, k, buffer) {
   Object.setPrototypeOf(m, null);
   console.log("map" in m, k in m, 0 in m, k in made[1][1]);
 }
-run(new Uint8Array([1, 2, 3]), "byteLength", false);
-run(Buffer.from([1, 2, 3]), "byteLength", true);`,
+run(new Uint8Array([1, 2, 3]), "byteLength");
+run(Buffer.from([1, 2, 3]), "byteLength");`,
   },
   {
     id: "GH904-13 what a stream chunk's own methods return",
@@ -263,11 +261,13 @@ describe("GH #904: a module knows whether a dynamic value can be a byte array (d
     sources(root).flatMap((f) => [...readFileSync(f, "utf8").matchAll(re)].map(() => relative(root, f))).sort();
 
   test("only the two reporting methods make a byte-array payload", () => {
-    // pushNewBytesPayload and boxTyped. A new maker reports there too, or
-    // `in` answers false for what it boxes.
+    // pushNewBytesPayload, which only boxU8 (bytes-mark.ts) calls, and
+    // boxTyped. A new maker reports there too, or `in` answers false for
+    // what it boxes.
     const makers = sources(root).flatMap((f) => Array<string>(payloadMakers(readFileSync(f, "utf8"))).fill(relative(root, f)));
     expect(makers).toEqual(["dynb/typed-url.ts", "dynb/typed-url.ts"]);
-    expect(hits(/bytesDyn\.made = true/g)).toEqual(["dynb/typed-url.ts", "dynb/typed-url.ts"]);
+    expect(hits(/bytesDyn\.made = true/g)).toEqual(["bytes-mark.ts", "dynb/typed-url.ts"]);
+    expect([...new Set(hits(/\.pushNewBytesPayload\(/g))]).toEqual(["bytes-mark.ts"]);
   });
 
   test.for([

@@ -201,15 +201,22 @@ try { Buffer.alloc(6).readUIntLE(0, -0); } catch (e) { console.log(String(e)); }
 f(Buffer.from([1, 2, 3, 4]));
 `,
   },
+  {
+    id: "GH900-43 a Uint8Array has none of a Buffer's own methods",
+    ext: "js",
+    src: `function box(x) { return x; }
+const v = box(new Uint8Array([3, 1, 2]));
+for (const f of [() => v["toString"]("hex"), () => v["equals"](v), () => v.equals(v), () => v.write("a"), () => v.readUInt8(0), () => v.toJSON()]) {
+  try { console.log(String(f())); } catch (e) { console.log(String(e)); }
+}
+`,
+  },
 ];
 
-/** What still stops: forms with no body yet, and calls on an unmarked byte
- * array the two classes answer differently (SEMANTICS.md S037). */
+/** What still stops: forms with no body yet. */
 const STOPS: [id: string, call: string, says: string][] = [
   ["GH900-41 a text that is no string", 'box(Buffer.from("a")).write(5)', "'Buffer.prototype.write' with a text that is no string"],
   ["GH900-42 an encoding that is an object", 'box(Buffer.from("a"))["toString"]({})', "'Buffer.prototype.toString' with an encoding that is no string"],
-  ["GH900-43 toString of an unmarked value", 'v["toString"]("hex")', "it may be a Buffer or a Uint8Array"],
-  ["GH900-44 a literal key on an unmarked value", 'v["equals"](v)', "it may be a Buffer or a Uint8Array"],
 ];
 
 interface Out {

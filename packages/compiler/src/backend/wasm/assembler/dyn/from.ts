@@ -9,7 +9,6 @@ import { PROM_CONV } from "../../promisesb/fields.js";
 import { I32 } from "../../module.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { boxTag } from "../../unions.js";
-import type { WExpr } from "../../smb/wir.js";
 import { PS_TAG_STDOUT, EQ_HEAP } from "../consts/layout.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";

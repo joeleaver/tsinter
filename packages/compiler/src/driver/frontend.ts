@@ -279,7 +279,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
   const finalLoad = load;
   return {
     preflight,
-    entryExports: () => entryFunctionExports(finalLoad.entry),
+    entryExports: () => entryFunctionExports(finalLoad.entry, finalLoad.program.getTypeChecker()),
     entryConstantExports: () => entryConstantExports(finalLoad.entry, finalLoad.program.getTypeChecker()),
     // The texts diagnostics are rendered against, and a backend-built
     // fence reads its source line from (emitWasmModule): runtime evaluation

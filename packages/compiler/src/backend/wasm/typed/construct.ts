@@ -6,6 +6,7 @@
 import { BUF, LEN } from "../vec/layout.js";
 import { Code } from "../code.js";
 import type { IrBytesKind } from "../../../ir/nodes.js";
+import { BYTES_MARK } from "../codeb/bytes-marks.js";
 import { kindFrom, type SharedBytesKind } from "../codeb/bytes-struct.js";
 import { buildSetFromArray } from "../typedarrays-set-array.js";
 import { F64, I32, type ValType } from "../module.js";
@@ -110,6 +111,50 @@ export const bytesConstructPart = {
       c.localGet(CNT);
       this.alloc(c, { receiver: V });
       this.mb.setBody(idx, [I32], c.bytes());
+      return idx;
+    });
+  },
+
+  /** Local `v` = the Buffer Node makes of the chunk in it: a Buffer is
+   * itself, any other view becomes a new Buffer over the same memory, and
+   * null stays null. `unless` pushes an i32: 1 leaves `v` alone. Emits
+   * nothing where byte arrays do not carry their class. */
+  toBufferInPlace(c: Code, v: number, unless?: (c: Code) => void): void {
+    this.marks.note("Buffer");
+    if (!this.marks.live) return;
+    if (unless !== undefined) {
+      unless(c);
+      c.i32Eqz();
+      c.ifVoid();
+    }
+    c.localGet(v);
+    c.call(this.asBuffer());
+    c.localSet(v);
+    if (unless !== undefined) c.end();
+  },
+
+  /** %w.bytes.asBuffer — (bytes) → bytes, for toBufferInPlace. */
+  asBuffer(): number {
+    return this.cached("asBuffer", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef()], [this.bytesRef()]), "%w.bytes.asBuffer");
+      const c = new Code();
+      const V = 0;
+      c.localGet(V);
+      c.refIsNull();
+      this.pushMark(c, V);
+      c.i32Const(BYTES_MARK.Buffer);
+      c.i32Eq();
+      c.i32Or();
+      c.ifVoid();
+      c.localGet(V);
+      c.return_();
+      c.end();
+      for (const field of [STORAGE, OFF, BLEN]) {
+        c.localGet(V);
+        c.structGet(this.bytesType(), field);
+      }
+      this.alloc(c, "Buffer");
+      this.mb.setBody(idx, [], c.bytes());
       return idx;
     });
   },
@@ -465,6 +510,8 @@ declare module "../typedarrays.js" {
     newLen: (typeof bytesConstructPart)["newLen"];
     pushNewLike: (typeof bytesConstructPart)["pushNewLike"];
     newLike: (typeof bytesConstructPart)["newLike"];
+    toBufferInPlace: (typeof bytesConstructPart)["toBufferInPlace"];
+    asBuffer: (typeof bytesConstructPart)["asBuffer"];
     fromArrLit: (typeof bytesConstructPart)["fromArrLit"];
     sliceHelper: (typeof bytesConstructPart)["sliceHelper"];
     subarrayHelper: (typeof bytesConstructPart)["subarrayHelper"];

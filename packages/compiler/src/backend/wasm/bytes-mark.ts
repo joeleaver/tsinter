@@ -40,7 +40,7 @@ export class BytesMarks {
       pushBytes(c);
       c.call(this.boxU8Fn());
     } else {
-      this.dyn.boxBytes(c, (x) => this.dyn.pushNewBytesPayload(x, pushBytes, (y) => y.i32Const(0), "derived"));
+      this.dyn.boxBytes(c, (x) => this.dyn.pushNewBytesPayload(x, pushBytes, (y) => y.i32Const(0)));
     }
   }
 
@@ -60,7 +60,7 @@ export class BytesMarks {
     c.else_();
     // The payload's flag is 1 for a Buffer, which is what the mark is.
     this.dyn.boxBytes(c, (x) =>
-      this.dyn.pushNewBytesPayload(x, (y) => y.localGet(V), (y) => this.bytesB.pushMark(y, V), "derived"));
+      this.dyn.pushNewBytesPayload(x, (y) => y.localGet(V), (y) => this.bytesB.pushMark(y, V)));
     c.end();
     this.mb.setBody(idx, [], c.bytes());
     return idx;

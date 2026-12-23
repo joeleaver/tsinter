@@ -380,10 +380,9 @@ export const dynTypedUrlPart = {
   /** A fresh BYTES payload wrapping the ALIASED `$bytes` ref the caller
    * pushes — PUSH ORDER: (bytesRef, isBuffer already pushed by caller as
    * i32). No copy anywhere in this file; the copy-vs-alias decision was
-   * already made by the caller choosing what to push. `derived`: the bytes
-   * come from a byte array already held in a dynamic value (bytes-dyn.ts). */
-  pushNewBytesPayload(c: Code, pushBytes: (c: Code) => void, pushIsBuffer: (c: Code) => void, derived?: "derived"): void {
-    if (derived === undefined) this.deps.bytesDyn.made = true;
+   * already made by the caller choosing what to push. Only bytes-mark.ts
+   * boxU8 calls it, which reports the box (bytes-dyn.ts). */
+  pushNewBytesPayload(c: Code, pushBytes: (c: Code) => void, pushIsBuffer: (c: Code) => void): void {
     pushBytes(c);
     pushIsBuffer(c);
     c.structNew(this.bytesPayloadT());

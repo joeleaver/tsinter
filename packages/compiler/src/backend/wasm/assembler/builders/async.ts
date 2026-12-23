@@ -265,6 +265,7 @@ export const buildersAsyncPart = {
       bytesSlice: (kind) => this.bytesB.sliceHelper("u8", kind),
       bytesFromStrUtf8: (kind) => this.bytesB.fromStrHelper("utf8", kind),
       bytesNewLen: (kind) => this.bytesB.newLen("u8", kind),
+      toBufferInPlace: (c, v, unless) => this.bytesB.toBufferInPlace(c, v, unless),
       bytesKindSuffix: (kind) => this.bytesB.marks.suffix(kind),
       bytesBufType: () => this.bytesB.bufType(),
       bytesStructType: () => this.bytesB.bytesType(),
