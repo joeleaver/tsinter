@@ -34,6 +34,10 @@ export interface ConversionFacts {
   /** Can the program make an object without a prototype, which converts to
    * nothing (Node's TypeError)? */
   nullProto: boolean;
+  /** Does a literal have one that calling the member its type shows does not
+   * settle: a `[Symbol.toPrimitive]`, which no type shows and which comes
+   * first, or a function that may ask for its receiver? */
+  hidden: boolean;
 }
 
 const NAME = /^(?:valueOf|toString)$/;
@@ -104,7 +108,7 @@ function isWritten(n: ts.Node): boolean {
 const isStringNode = (n: ts.Node): n is ts.StringLiteralLike => ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n);
 
 class Scan {
-  readonly facts: ConversionFacts = { all: false, functions: false, records: false, carriers: [], classes: new Set(), statics: new Set(), nullProto: false };
+  readonly facts: ConversionFacts = { all: false, functions: false, records: false, carriers: [], classes: new Set(), statics: new Set(), nullProto: false, hidden: false };
   /** Does an own property hold one, which a spread copies (a class's method
    * is its prototype's)? */
   private own = false;
@@ -159,6 +163,7 @@ class Scan {
   private symbol(n: ts.Identifier): void {
     const p = n.parent;
     if (ts.isPropertySignature(p)) return;
+    this.facts.hidden = true;
     if (!ts.isPropertyAccessExpression(p) || p.name !== n) {
       this.facts.all = true;
       return;
@@ -221,6 +226,9 @@ class Scan {
     this.own = true;
     const names = new Set<string>();
     for (const m of o.properties) {
+      // (A literal's method takes no `this`: object-literal-members.ts.)
+      const plain = ts.isSpreadAssignment(m) || ts.isMethodDeclaration(m) || (ts.isPropertyAssignment(m) && ts.isArrowFunction(bare(m.initializer)));
+      if (!plain && SPELLED.test(m.name.getText())) this.facts.hidden = true;
       const key = ts.isSpreadAssignment(m) ? undefined : m.name;
       const name = key === undefined ? undefined : ts.isComputedPropertyName(key) ? bare(key.expression) : key;
       if (name !== undefined && (isStringNode(name) || ts.isNumericLiteral(name) || (ts.isIdentifier(name) && name === key))) names.add(name.text);

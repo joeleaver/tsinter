@@ -19,7 +19,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { MAP_MEMBERS, SET_MEMBERS } from "../src/frontend/lowering/stmts/throw-value.js";
+import { GENERATOR_MEMBERS, MAP_MEMBERS, SET_MEMBERS } from "../src/frontend/lowering/stmts/throw-value.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
@@ -576,9 +576,11 @@ for (const backend of ["wasm", "wasm-native"] as const) {
   });
 }
 
-test("GH #683: an opaque Map / Set view knows every member name Node's prototype chain has", () => {
+test("GH #683: an opaque Map / Set / generator view knows every member name Node's prototype chain has", () => {
   const names = (o: object): string[] => Object.getOwnPropertyNames(o);
-  for (const [proto, members] of [[Map.prototype, MAP_MEMBERS], [Set.prototype, SET_MEMBERS]] as const) {
-    for (const n of [...names(proto), ...names(Object.prototype)]) expect(members, n).toContain(n);
+  const chain = (o: object | null): string[] => (o === null ? [] : [...names(o), ...chain(Object.getPrototypeOf(o))]);
+  const sync = (function* () {})(), async = (async function* () {})();
+  for (const [proto, members] of [[Map.prototype, MAP_MEMBERS], [Set.prototype, SET_MEMBERS], [sync, GENERATOR_MEMBERS], [async, GENERATOR_MEMBERS]] as const) {
+    for (const n of chain(proto)) expect(members, n).toContain(n);
   }
 });

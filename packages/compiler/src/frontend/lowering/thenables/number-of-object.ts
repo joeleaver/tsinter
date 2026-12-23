@@ -13,7 +13,7 @@ import {
   BOOL, F64, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, type IrType, isUnitType, STRING, type SrcLoc, typeKey,
 } from "../../../ir/nodes.js";
 import { conversionFacts, functionMayConvert } from "./conversion-facts.js";
-import { classConverts, classValueMayConvert, convertingSubclasses, recordMayConvert } from "./own-conversions.js";
+import { classConverts, classValueMayConvert, convertingSubclasses, recordConversion, recordMayConvert } from "./own-conversions.js";
 import { whenArm } from "./settle.js";
 import { setUnconverted } from "./void-argument.js";
 
@@ -166,6 +166,8 @@ class Numbers {
 
   private record(x: IrExpr, shape: IrRecordShape): IrStmt[] | undefined {
     const { loc } = x;
+    const own = recordConversion(this.L, shape);
+    if (own !== undefined && own.optional !== true && own.added !== true) return this.converted({ kind: "recordGet", obj: x, shapeId: shape.id, field: own.name, type: own.type, loc });
     if (conversionFacts(this.L).nullProto || recordMayConvert(this.L, shape)) return undefined;
     if (shape.indexValue === undefined) return [ret(NAN(loc))];
     // A dictionary's keys are the run's: one named like a conversion is it.
@@ -173,6 +175,18 @@ class Numbers {
     const keys: IrExpr = { kind: "recordOvfKeys", obj: x, shapeId: shape.id, all: true, type, loc };
     const has = (name: string): IrExpr => ({ kind: "arrIntrinsic", method: "includes", receiver: keys, args: [{ kind: "strLit", value: name, type: STRING, loc }], type: BOOL, loc });
     return [when({ kind: "logical", op: "||", left: has("valueOf"), right: has("toString"), type: BOOL, loc }, this.stop(x.type, loc)), ret(NAN(loc))];
+  }
+
+  /** What the object's own conversion `member` returns, as a number, where
+   * its type says that this is a primitive (an object is passed over). */
+  private converted(member: IrExpr): IrStmt[] | undefined {
+    const { loc, type } = member;
+    if (type.kind !== "func" || type.params.length > 0) return undefined;
+    const call: IrExpr = { kind: "callValue", callee: member, args: [], type: type.ret, loc };
+    if (type.ret.kind === "string") return [ret(asNumber(call))];
+    if (type.ret.kind === "f64") return [ret({ kind: "bin", op: "+", left: call, right: num(0, loc), type: F64, loc })];
+    if (type.ret.kind === "bool") return [when(call, [ret(num(1, loc))]), ret(num(0, loc))];
+    return undefined;
   }
 
   /** An instance, by the class it is of when it runs. */

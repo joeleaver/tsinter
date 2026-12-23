@@ -54,6 +54,22 @@ export function recordMayConvert(L: Lowerer, shape: IrRecordShape): boolean {
   return facts.carriers.some(fits) || [...L.classes.values()].some((c) => classConverts(L, c) && fits(memberNames(c)));
 }
 
+/** The member of a record of `shape` that converts it to a number, where the
+ * type shows it and nothing the type does not show may come before it: its
+ * `valueOf`, or its `toString` where no such record has a `valueOf`. */
+export function recordConversion(L: Lowerer, shape: IrRecordShape): IrRecordShape["fields"][number] | undefined {
+  const facts = conversionFacts(L);
+  if (facts.all || facts.records || facts.hidden || facts.nullProto || shape.indexValue !== undefined || shape.tuple === true) return undefined;
+  if (shape.fields.some((f) => isInternalField(shape, f.name) || accessorSlotProp(f.name) !== null)) return undefined;
+  const names = shape.fields.map((f) => f.name);
+  const fits = (has: ReadonlySet<string>): boolean => names.every((n) => has.has(n));
+  if ([...L.classes.values()].some((c) => classConverts(L, c) && fits(memberNames(c)))) return undefined;
+  const own = shape.fields.find((f) => f.name === "valueOf");
+  if (own !== undefined) return own;
+  if (facts.carriers.some((c) => c.has("valueOf") && fits(c))) return undefined;
+  return shape.fields.find((f) => f.name === "toString");
+}
+
 function memberNames(info: ClassInfo): Set<string> {
   const names = new Set(info.fields.keys());
   for (let c: ClassInfo | null = info; c !== null; c = c.base) {

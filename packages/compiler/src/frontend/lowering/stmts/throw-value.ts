@@ -128,6 +128,9 @@ export const MAP_MEMBERS: readonly string[] = [...OBJECT_MEMBERS, "get", "set", 
   "getOrInsert", "getOrInsertComputed"];
 export const SET_MEMBERS: readonly string[] = [...OBJECT_MEMBERS, "has", "add", "delete", "difference", "clear", "entries", "forEach", "intersection",
   "isSubsetOf", "isSupersetOf", "isDisjointFrom", "size", "symmetricDifference", "union", "values", "keys"];
+/** A generator's, a sync one's, which has the Iterator helpers too. */
+export const GENERATOR_MEMBERS: readonly string[] = [...OBJECT_MEMBERS, "next", "return", "throw",
+  "drop", "every", "filter", "find", "flatMap", "forEach", "map", "reduce", "some", "take", "toArray"];
 
 /** The opaque view of `x`, a thrown value with no dynamic form: a record
  * view (so `typeof`, truthiness, `===` and a class test answer by the
@@ -153,15 +156,17 @@ export function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc, from: "thrown" | 
   // prototype's members finds nothing, as a class view answers the
   // Object.prototype names (class-views.ts), and which names its prototype
   // has (`k in e`). A member's value it cannot give: reading one stops by
-  // name. Every accessor of any other opaque value stops by name.
-  const members = t.kind === "map" ? MAP_MEMBERS : t.kind === "set" ? SET_MEMBERS : null;
+  // name. So does a generator's, except that `k in e` for one of those names
+  // stops: its type may be an async generator's, which has fewer. Every
+  // accessor of any other opaque value stops by name.
+  const members = t.kind === "map" ? MAP_MEMBERS : t.kind === "set" ? SET_MEMBERS : t.kind === "generator" ? GENERATOR_MEMBERS : null;
   const k: IrExpr = { kind: "varRef", localId: "p0.0", type: STRING, loc };
   const isMember = (names: readonly string[]): IrExpr => names.map((n): IrExpr => ({ kind: "strEq", negated: false, left: k, right: { kind: "strLit", value: n, type: STRING, loc }, type: BOOL, loc }))
     .reduce((a, b) => ({ kind: "logical", op: "||", left: a, right: b, type: BOOL, loc }));
   const bodyOf = (suffix: string): IrStmt[] => {
     if (members === null || suffix === "set") return [fence, ret(suffix === "set" ? null : undef)];
     if (suffix === "keys") return [ret({ kind: "jsOp", op: "arrLit", args: [], type: JSVAL, loc })];
-    if (suffix === "has") return [{ kind: "if", cond: isMember(members), then: [ret(bool(true))], else_: null, loc }, ret(bool(false))];
+    if (suffix === "has") return [{ kind: "if", cond: isMember(members), then: t.kind === "generator" ? [fence, ret(undef)] : [ret(bool(true))], else_: null, loc }, ret(bool(false))];
     return [{ kind: "if", cond: isMember(members), then: [fence, ret(undef)], else_: null, loc }, ret(undef)];
   };
   const fnOf = (suffix: string, params: IrType[], ret: IrType): IrExpr => {
