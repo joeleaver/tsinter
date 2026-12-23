@@ -12,6 +12,7 @@ import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-r
 
 const scratch = scratchDir("for-of-close-refused");
 
+const ASYNC_GEN = "const g = async function* () { yield 1; }; console.log(typeof g);";
 const DONE = "return { value: 0, done: true };";
 /** A program whose iterator class S has the members `members`. */
 const program = (members: string, rest: string): string => `export {};
@@ -32,40 +33,40 @@ const REFUSED: Record<string, { members: string; before: string; names: string }
   "arguments": {
     members: `return(a?: number): IteratorResult<number> { console.log("closing"); console.log(arguments.length, a); ${DONE} }`,
     before: "closing\n",
-    names: "arguments",
+    names: "'arguments.length'",
   },
   "an instance printed": {
     members: `return(): IteratorResult<number> { console.log("closing"); console.log("it", this); ${DONE} }`,
     before: "closing\n",
-    names: "",
+    names: "console.log of 'S' values",
   },
   "a mixed ??": {
     members: `return(v: number): IteratorResult<number> { console.log("closing"); console.log(v ?? "none"); ${DONE} }`,
     before: "closing\n",
-    names: "",
+    names: "'string' values where 'number' is expected",
   },
   "a continue out of a finally": {
     members: `return(): IteratorResult<number> { console.log("closing"); for (const k of [1, 2]) { try { console.log(k); } finally { if (k > 0) continue; } } ${DONE} }`,
-    before: "closing\n",
-    names: "",
+    before: "closing\n1\n",
+    names: "'continue' out of a 'finally' block",
   },
   "a getter's body": {
     members: `get return(): () => IteratorResult<number> { console.log("closing"); const m = new Map([[1, 2]].values() as any); return () => ({ value: m.size, done: true }); }`,
     before: "closing\n",
-    names: "",
+    names: "'new Map(entries)'",
   },
   "a method the return() calls": {
-    members: `flush(): number { console.log("flushing"); return eval("2"); } return(): IteratorResult<number> { console.log("closing"); console.log(this.flush()); ${DONE} }`,
+    members: `flush(): number { console.log("flushing"); const g = async function* () { yield 1; }; return typeof g === "function" ? 2 : 0; } return(): IteratorResult<number> { console.log("closing"); console.log(this.flush()); ${DONE} }`,
     before: "closing\nflushing\n",
-    names: "eval",
+    names: "async generators",
   },
 };
 
 const NODE_LIKE: Row[] = [
   ...Object.entries(REFUSED).map(([id, r]) => row(`${id}, to the loop's end`, program(r.members, TO_THE_END))),
   // The construct stands after the way out this close takes.
-  row("a return() that leaves before the construct", program(`return(): IteratorResult<number> { if (this.open) { this.open = false; console.log("left"); ${DONE} } console.log(eval("1")); ${DONE} }`, EARLY)),
-  row("a good return() beside a refused one", program(`return(): IteratorResult<number> { console.log(eval("1")); ${DONE} }`, `class G extends It { return(): IteratorResult<number> { console.log("good"); ${DONE} } }
+  row("a return() that leaves before the construct", program(`return(): IteratorResult<number> { if (this.open) { this.open = false; console.log("left"); ${DONE} } ${ASYNC_GEN} ${DONE} }`, EARLY)),
+  row("a good return() beside a refused one", program(`return(): IteratorResult<number> { ${ASYNC_GEN} ${DONE} }`, `class G extends It { return(): IteratorResult<number> { console.log("good"); ${DONE} } }
 class D { [Symbol.iterator](): G { return new G(); } }
 for (const x of new C()) console.log(x);
 for (const x of new D()) { console.log(x); break; }`)),
@@ -105,9 +106,9 @@ describe("a return() with a construct this compiler refuses (GH #950)", () => {
     const dir = join(scratch, "called-too");
     mkdirSync(dir, { recursive: true });
     const entry = join(dir, "main.ts");
-    writeFileSync(entry, program(`return(): IteratorResult<number> { console.log(eval("1")); ${DONE} }`, `new S().return();\n${TO_THE_END}`));
+    writeFileSync(entry, program(`return(): IteratorResult<number> { ${ASYNC_GEN} ${DONE} }`, `new S().return();\n${TO_THE_END}`));
     const res = await compile(entry, { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" });
     expect(res.ok).toBe(false);
-    expect(res.ok ? "" : res.diagnostics.map((d) => d.message).join()).toContain("eval");
+    expect(res.ok ? "" : res.diagnostics.map((d) => d.message).join()).toContain("async generators");
   });
 });

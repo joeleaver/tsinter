@@ -3640,10 +3640,10 @@ reaches it, and what stands before it in the `return()` has run:
 ```ts
 class Rows { // the iterator of `table`
   next(): IteratorResult<number> { ... }
-  return(): IteratorResult<number> { this.open = false; eval("1"); ... }
+  return(): IteratorResult<number> { this.open = false; f(async function* () { ... }); ... }
 }
 for (const row of table) console.log(row);          // as in Node
-for (const row of table) { console.log(row); break; } // stops at the eval
+for (const row of table) { console.log(row); break; } // stops at the async generator
 ```
 
 The message names the construct, its place, and that an iterator's
