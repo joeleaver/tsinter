@@ -20,8 +20,8 @@ import {
   OBJ_PROTO,
   OBJ_PROTO_MAP,
   OBJ_PROTO_WEAKMAP,
-  BYTES_PAYLOAD_IS_BUFFER,
 } from "./layout.js";
+import { sameBytesProto } from "./bytes-proto.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -48,7 +48,6 @@ export const dynDeepEqualPart = {
       const dynT = this.dynT();
       const fnT = this.fnT();
       const objT = this.objT();
-      const bytesPayloadT = this.bytesPayloadT();
       const entryT = this.entryT();
       const entriesArrT = this.entriesArrayType();
       const arrRefT = this.arrRef();
@@ -272,16 +271,14 @@ export const dynDeepEqualPart = {
         c.end();
       }
 
-      // BYTES -> the prototype gate (isBuffer), then content
+      // BYTES -> the prototype gate (sameBytesProto), then content
       c.localGet(KA);
       c.i32Const(DK.BYTES);
       c.i32Eq();
       c.ifVoid();
-      this.bytesPayload(c, (x) => x.localGet(A));
-      c.structGet(bytesPayloadT, BYTES_PAYLOAD_IS_BUFFER);
-      this.bytesPayload(c, (x) => x.localGet(B));
-      c.structGet(bytesPayloadT, BYTES_PAYLOAD_IS_BUFFER);
-      c.i32Eq();
+      c.localGet(A);
+      c.localGet(B);
+      c.call(sameBytesProto(this));
       c.ifVoid();
       this.bytesPayloadBytes(c, (x) => x.localGet(A));
       this.bytesPayloadBytes(c, (x) => x.localGet(B));

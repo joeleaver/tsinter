@@ -13,7 +13,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { OBJECT_PROTO_KEYS, pushBytesRef, pushInNames, pushIsByteArray, pushIsCanonicalNumeric } from "./bytes-has.js";
-import { DK, DYN_KIND, DYN_REF, FN_NAME } from "./layout.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_REF, FN_NAME } from "./layout.js";
 import { REGEX_ACCESSORS, REGEX_PROTO_FNS, TYPED_ELEMS, URL_FENCED } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 
@@ -84,6 +84,42 @@ export function pushHasBytesLink(d: DynBuilder, c: Code, at: number): void {
   c.call(bytesLink(d));
   c.refIsNull();
   c.i32Eqz();
+}
+
+/** `%w.dyn.sameBytesProto(a, b) → i32`: do two byte arrays inherit from one
+ * prototype? A replaced one is compared itself, else the classes are. */
+export function sameBytesProto(d: DynBuilder): number {
+  return d.cached("sameBytesProto", [d.dynRef(), d.dynRef()], [I32], (idx) => {
+    const c = new Code();
+    const isBuffer = (at: number): void => {
+      d.bytesPayload(c, (x) => x.localGet(at));
+      c.structGet(d.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
+    };
+    if (bytesProtoLive(d)) {
+      pushHasBytesLink(d, c, 0);
+      pushHasBytesLink(d, c, 1);
+      c.i32Or();
+      c.ifVoid();
+      pushHasBytesLink(d, c, 0);
+      pushHasBytesLink(d, c, 1);
+      c.i32And();
+      c.ifResult(I32);
+      for (const at of [0, 1]) {
+        c.localGet(at);
+        c.call(bytesLink(d));
+      }
+      c.call(d.strictEq());
+      c.else_();
+      c.i32Const(0);
+      c.end();
+      c.return_();
+      c.end();
+    }
+    isBuffer(0);
+    isBuffer(1);
+    c.i32Eq();
+    d.mb.setBody(idx, [], c.bytes());
+  });
 }
 
 /** `%w.dyn.bytesChain(v) → dyn`: `v`, or its link: the value to follow a

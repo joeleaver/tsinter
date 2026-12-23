@@ -6,6 +6,7 @@ import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
+import { bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
 import { I32 } from "../module.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -442,6 +443,12 @@ export const jbPutDynPart = {
         c.localSet(N);
         dyn.bytesPayload(c, (x) => x.localGet(0));
         c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
+        // One whose prototype was replaced has lost Buffer's toJSON.
+        if (bytesProtoLive(dyn)) {
+          pushHasBytesLink(dyn, c, 0);
+          c.i32Eqz();
+          c.i32And();
+        }
         // one a toJSON returned lists its indices (GH #945)
         c.globalGet(this.jbSkipToJson());
         c.i32Eqz();
