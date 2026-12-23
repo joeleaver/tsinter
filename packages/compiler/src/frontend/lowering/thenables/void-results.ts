@@ -34,12 +34,13 @@ import { eachNode, type Node } from "./settle-points.js";
 import { asKept, isDropHelper, keptDrop, keptGiven, keptNothing, keptType, keptValue, noteValueRead, readsValues, voidModeOn } from "./void-kept.js";
 import { delegateExpr, promiseOfGiven, undefinedLit, whenArm, wrapArm } from "./settle.js";
 import { droppedGiven, refuseLostVoid } from "./lost-void.js";
+import { done, isNullMarker, isReturns, nullMarker, resultOf, taskOf } from "./void-marks.js";
 
 type UnionT = IrType & { kind: "union" };
 
 /** The register, and where a call under an optional chain or a ternary
  * leaves what it read for the adopter around it. */
-const GIVEN = "%g.%given";
+export const GIVEN = "%g.%given";
 const HELD = "%g.%given.held";
 
 /** The names of the values this pass binds, each read once: a call's
@@ -51,7 +52,7 @@ const isVoid = (e: IrExpr): boolean => e.type.kind === "void";
 const bareReturn = (loc: SrcLoc): IrStmt => ({ kind: "return", value: null, loc });
 
 /** The expressions whose value is `e`'s, a call at each end. */
-function tails(e: IrExpr, at: (call: IrExpr) => void): void {
+export function tails(e: IrExpr, at: (call: IrExpr) => void): void {
   switch (e.kind) {
     case "call":
     case "callValue":
@@ -71,7 +72,7 @@ function tails(e: IrExpr, at: (call: IrExpr) => void): void {
  * register's, where an async one has its promise. */
 const returnsVoid = (fn: IrFunction): boolean => fn.returnType.kind === "void" && fn.async !== true && fn.generator === undefined;
 
-const isDynamic = (t: IrType): boolean => t.kind === "dyn" || t.kind === "jsval";
+export const isDynamic = (t: IrType): boolean => t.kind === "dyn" || t.kind === "jsval";
 
 /** The void call whose result `n` adopts, or null. */
 function adopted(n: Node, fn: IrFunction): IrExpr | null {
@@ -107,14 +108,14 @@ const dropped = (n: Node): IrExpr | null => {
 };
 
 /** Whether a value of type `t` a void function returned is one the register
- * has to hold: what a promise adopts, or in void mode anything at all. */
-const isGiven = (L: Lowerer, t: IrType): boolean => (voidModeOn(L) ? t.kind !== "undefinedT" : mayBeThenable(L, t));
+ * has to hold: what a promise adopts, or with `any` anything at all. */
+const isGiven = (L: Lowerer, t: IrType, any: boolean): boolean => (any ? t.kind !== "undefinedT" : mayBeThenable(L, t));
 
 /** The void calls the program adopts and drops, and which void functions
  * the calls at their ends can reach (`reach`): with whether one of those
- * returns something the register holds (`gives`), and something a promise
- * adopts (`adoptable`). */
-function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
+ * returns something the register holds (`gives`: with `any`, as in void mode,
+ * anything but undefined), and something a promise adopts (`adoptable`). */
+export function voidReach(L: Lowerer, functions: readonly IrFunction[], any = voidModeOn(L)) {
   const byName = new Map(functions.map((f) => [f.name, f]));
   const closures = new Set<string>();
   const adopters: IrExpr[] = [];
@@ -157,11 +158,12 @@ function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
     for (let fn = pending.pop(); fn !== undefined; fn = pending.pop()) {
       eachNode(fn.body, (n) => {
         const s = n as unknown as IrStmt;
-        const e = s.kind === "return" ? s.value : s.kind === "exprStmt" && s.gives ? s.expr : null;
+        gives ||= any && isNullMarker(s);
+        const e = s.kind === "return" ? s.value : s.kind === "exprStmt" && (s.gives || (any && isReturns(s))) ? s.expr : null;
         if (e === null) return;
         if (isVoid(e)) follow(e);
         else {
-          gives ||= isGiven(L, e.type);
+          gives ||= isGiven(L, e.type, any);
           adoptable ||= mayBeThenable(L, e.type);
         }
       });
@@ -174,10 +176,11 @@ function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
 
 /** The statements a void function's dropped unit result `value` becomes
  * (`() => null` seen as `() => void`): its effects. In void mode a null is
- * what the function gives. */
+ * what the function gives, and round L notes it. */
 export function droppedUnit(L: Lowerer, value: IrExpr, loc: SrcLoc): IrStmt[] {
   if (value.type.kind === "nullT" && voidModeOn(L)) return [{ kind: "exprStmt", expr: value, gives: true, loc }];
-  return unitEffects(value, loc);
+  const effects = unitEffects(value, loc);
+  return value.type.kind === "nullT" && L.voidMarks ? [...effects, nullMarker(loc)] : effects;
 }
 
 /** A dynamic value entering a type that holds a `() => void`: that function
@@ -377,7 +380,10 @@ class Rewriter {
     if (value === undefined) return null;
     if (value === null) return [this.set(GIVEN, this.nothing(loc)), s];
     const out: IrStmt[] = [];
-    const r = isVoid(value) ? this.take(value, out) : this.returned(value);
+    // (Round L's register: the void call wrote it, or the value does.)
+    const noted = !isVoid(value) && taskOf(s) === "returns";
+    if (taskOf(s) !== undefined) done(this.L, s);
+    const r = isVoid(value) ? this.take(value, out) : this.returned(noted ? resultOf(this.L, value) : value);
     return [...out, this.set(GIVEN, r), bareReturn(loc)];
   }
 

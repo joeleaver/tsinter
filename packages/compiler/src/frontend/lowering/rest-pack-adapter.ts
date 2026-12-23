@@ -21,6 +21,7 @@ import { type IrExpr, type IrStmt, type IrType, type SrcLoc, typeEquals, typeKey
 import { adapterFactory } from "./fn-adapter-factory.js";
 import { absentArg, slotTakesAbsent } from "./fn-value-arity.js";
 import type { Lowerer } from "./lowerer.js";
+import { markReturns } from "./thenables/void-marks.js";
 
 type FuncT = IrType & { kind: "func" };
 
@@ -117,8 +118,9 @@ export function restPackAdapter(
     // (In void mode, what the function returned is what the adapter gives,
     // as fn-adapters.ts marks it: thenables/void-results.ts keeps it.)
     const gives = L.typeCtx.voidMode === true;
+    const run: IrStmt = { kind: "exprStmt", expr: call, ...(gives ? { gives } : {}), loc };
     body = [
-      { kind: "exprStmt", expr: call, ...(gives ? { gives } : {}), loc },
+      L.voidMarks ? markReturns(run) : run,
       { kind: "return", value: null, loc },
     ];
   } else {

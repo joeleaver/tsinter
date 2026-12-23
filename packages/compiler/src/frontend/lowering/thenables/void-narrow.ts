@@ -47,6 +47,7 @@ import { promiseOfGiven, undefinedLit, whenArm } from "./settle.js";
 import { markNever, mayBeNever, neverInto, takesNever } from "./void-never.js";
 import { hasVoidPart, isUnitOnly, someNeverReturns, voidCallUsed } from "./void-mode.js";
 import { noteVoidCoercion } from "./lost-void.js";
+import { markUsed } from "./void-marks.js";
 
 type UnionT = IrType & { kind: "union" };
 
@@ -126,16 +127,25 @@ function neversGive(L: Lowerer): boolean {
   return known;
 }
 
+/** Whether the value of `node` is cast. */
+function underCast(node: ts.Expression): boolean {
+  let p: ts.Node = node.parent;
+  while (ts.isParenthesizedExpression(p)) p = p.parent;
+  return ts.isAsExpression(p) || ts.isTypeAssertion(p);
+}
+
 /** The call `e`, lowered from `node`: in void mode, a used call typed
  * `void` or `undefined` (void-mode.ts isUnitOnly) whose IR result is void
  * is a source of voidResult, what the function gave (void-results.ts reads
  * it from the register right after the call). So is one typed `never`, in a
- * program where such a function can return (`neversGive`). */
+ * program where such a function can return (`neversGive`). In round L
+ * (void-gave.ts) void mode is off, and the call is only marked. */
 export function voidSource(L: Lowerer, node: ts.CallExpression, e: IrExpr): IrExpr {
-  if (!voidModeOn(L) || e.type.kind !== "void") return e;
+  if (!(voidModeOn(L) || L.voidMarks) || e.type.kind !== "void") return e;
   const type = L.checker.getTypeAtLocation(node);
   const never = (type.flags & ts.TypeFlags.Never) !== 0;
   if (!(never ? neversGive(L) : isUnitOnly(type)) || !voidCallUsed(L.checker, node)) return e;
+  if (L.voidMarks) return markUsed(e, underCast(node));
   return never ? markNever(sourceOf(L, e)) : sourceOf(L, e);
 }
 
@@ -238,7 +248,7 @@ function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
   throw new PoisonError();
 }
 
-const NOT_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned another value, which Node reads there, is not supported yet [SC1090 at a read of the result]";
+export const NOT_UNDEFINED = "a '() => void' function's result read as 'undefined' where the function returned another value, which Node reads there, is not supported yet [SC1090 at a read of the result]";
 
 /** The undefined a voidResult `e` holds, read as `to`: a run-time check
  * that stops the program by name (SC1090) where it holds anything else,

@@ -110,15 +110,30 @@ export interface LowerResult {
    * as their class and a conflict kept as records, by name: the program was
    * lowered again without them (types/sole-class.ts TestedInterfaces). */
   recordsKept?: readonly string[];
-  /** SEMANTICS.md S083: the retry that built the module after void mode
-   * refused the program (thenables/void-retry.ts), left out where none was
-   * needed. Such a module may stop by name at run time where the program
-   * lowered without a retry does not, and neither `diagnostics` nor
-   * `runtimeFences` says so: whoever compares two lowerings of a program
-   * has to look here. `checkedReads`: how many reads of a void result are
-   * checked to be undefined; `opaque`: some returned values are kept
-   * without their dynamic form. */
-  voidRetry?: { checkedReads: number; opaque: boolean };
+  /** SEMANTICS.md S083: what the module does not keep of the values its
+   * void calls gave (thenables/void-retry.ts), left out where it keeps them
+   * as void mode does without a retry. Such a module may stop by name at run
+   * time where Node goes on, and neither `diagnostics` nor `runtimeFences`
+   * says so: whoever compares two lowerings of a program has to look here. */
+  voidRetry?: VoidRetry;
+}
+
+/** LowerResult.voidRetry. */
+export interface VoidRetry {
+  /** The round that built the module, where it is not one of void mode's own:
+   * "L", void mode off, with a stop by name at each used void call that gave
+   * a value the program may read. */
+  round?: "L";
+  /** How many reads of a void result are checked to be undefined, and stop
+   * by name on anything else. 0 in round L, which checks calls instead. */
+  checkedReads: number;
+  /** Every returned object is kept without its dynamic form: a read inside
+   * it stops by name. */
+  opaque: boolean;
+  /** How many forms of a returned value were taken from it alone, with no
+   * retry, because the program could have told the form from the value
+   * (void-kept.ts keepWithoutForm): a read inside one stops by name. */
+  formsTaken: number;
 }
 
 export interface LowerOptions {
@@ -210,10 +225,13 @@ export interface LowererMode {
   /** SEMANTICS.md S083: the reads of a void result that are checked to be
    * undefined, those an earlier lowering was refused for. */
   checkedReads?: ReadonlySet<string>;
-  /** SEMANTICS.md S083: void mode stays off, for what the program was
-   * refused for without it (thenables/void-retry.ts). Never for a module:
-   * a void result read as undefined there may be a wrong answer. */
+  /** SEMANTICS.md S083: void mode stays off (thenables/void-retry.ts).
+   * Never for a module without `voidMarks`: a void result read as undefined
+   * there may be a wrong answer. */
   voidOff?: boolean;
+  /** SEMANTICS.md S083, with voidOff: the program stops by name where a void
+   * call gave a value it reads as undefined (thenables/void-gave.ts). */
+  voidMarks?: boolean;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

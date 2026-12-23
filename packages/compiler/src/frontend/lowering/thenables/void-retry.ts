@@ -16,14 +16,19 @@
  * A refusal may instead come from a dynamic form made only to keep a value
  * (void-kept.ts): the program is then lowered without those forms.
  *
+ * Where neither builds the program, it is lowered as it was before void
+ * mode, with a stop by name where a used void call gave a value (round L,
+ * void-gave.ts). So no program is refused that void mode off builds: that
+ * holds by construction, whatever the retries make of the refusals.
+ *
  * A lowering whose module the validator finds a fault in is refused too, at
  * the fault: the operation got a void value where it takes another type.
  *
- * A program that stays refused says what it said before void mode
- * (`refusedAsBefore`), never what a retry ran into. */
+ * A program round L does not build either was refused before void mode, and
+ * says what it said then (`refusedAsBefore`), never what a retry ran into. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import type { LowerResult } from "../lower-api.js";
+import type { VoidRetry } from "../lower-api.js";
 import type { ArmOutcome } from "../arm-rounds.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
 import type { IrExpr, SrcLoc } from "../../../ir/nodes.js";
@@ -31,7 +36,7 @@ import { validateModule } from "../../../ir/validate/module.js";
 import { iceDiag } from "../../../diagnostics/registry/process.js";
 import { libHost } from "../../lib-host.js";
 import { locOf } from "../../program.js";
-import { madeForms, voidModeOn } from "./void-kept.js";
+import { formsTaken, madeForms, voidModeOn } from "./void-kept.js";
 import { checkedVoid } from "./void-narrow.js";
 import { typeBeforeVoidMode } from "./void-vars.js";
 
@@ -42,6 +47,8 @@ export interface VoidRetryMode {
   keptOpaque: boolean;
   /** Void mode is off, whatever the program does. */
   voidOff: boolean;
+  /** With voidOff: round L's checks (void-gave.ts). */
+  voidMarks: boolean;
 }
 
 /** One lowering's void results. */
@@ -52,7 +59,7 @@ export interface VoidReads {
    * lowering gave up among them. */
   readonly refused: ScrDiagnostic[];
   /** Whether lost-void.ts refused the program: a promise may adopt what the
-   * program dropped. That is no fault of void mode, and stays refused. */
+   * program dropped. */
   lost: boolean;
 }
 
@@ -177,28 +184,52 @@ function validated(outcome: ArmOutcome): ArmOutcome {
  * error is no refusal by name), void mode's own refusal, `first`, unless that
  * is an internal error as well. */
 function refusedAsBefore(first: ArmOutcome, last: ArmOutcome, before: ArmOutcome): ArmOutcome {
-  const named = before.result.module !== null ? [] : before.result.diagnostics.filter((d) => !isInternal(d));
-  if (named.length === 0) return before.result.module === null && first.result.diagnostics.every(isInternal) ? before : first;
+  const named = before.result.diagnostics.filter((d) => !isInternal(d));
+  if (named.length === 0) return first.result.diagnostics.every(isInternal) ? before : first;
   const shared = named.filter((d) => last.result.diagnostics.some((l) => sameDiagnostic(d, l)));
   return { ...last, result: { ...last.result, module: null, diagnostics: shared.length > 0 ? shared : named } };
 }
 
+/** Round L refused a program that builds with void mode off (`plain`), which
+ * its checks can not make it do: an error of the compiler's own. (`plain` is
+ * no answer: it reads undefined where a void call gave something.) */
+function brokenRound(roundL: ArmOutcome, plain: ArmOutcome): ArmOutcome {
+  const loc = roundL.result.diagnostics[0]?.loc ?? plain.result.module!.functions[0]!.loc;
+  const said = iceDiag("a program that builds without void mode was refused with its checks (thenables/void-retry.ts, round L)", loc);
+  return { ...roundL, result: { ...roundL.result, module: null, diagnostics: [said, ...roundL.result.diagnostics] } };
+}
+
+type Lowered = { outcome: ArmOutcome; voidRetry: VoidRetry | undefined };
+
 /** The program lowered by `lower`, again as often as void mode's refusals
- * ask for. `voidRetry` says which retry built it. */
-export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): { outcome: ArmOutcome; voidRetry: LowerResult["voidRetry"] } {
+ * ask for. `voidRetry` says what the module that was built does not keep. */
+export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lowered {
   let checkedReads: ReadonlySet<string> = new Set();
   const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome => {
-    const outcome = lower({ checkedReads: reads, keptOpaque: false, voidOff: false, ...more });
+    const outcome = lower({ checkedReads: reads, keptOpaque: false, voidOff: false, voidMarks: false, ...more });
     // (Outside void mode the driver alone validates, once.)
     return more.voidOff === true || voidModeOn(outcome.emit) ? validated(outcome) : outcome;
   };
-  const built = (outcome: ArmOutcome, opaque = false): ReturnType<typeof lowerVoidMode> => ({
-    outcome,
-    voidRetry: checkedReads.size === 0 && !opaque ? undefined : { checkedReads: checkedReads.size, opaque },
-  });
+  const roundL = (): ArmOutcome => pass(new Set(), { voidOff: true, voidMarks: true });
+  const builtByL = (outcome: ArmOutcome): Lowered => ({ outcome, voidRetry: { round: "L", checkedReads: 0, opaque: false, formsTaken: 0 } });
+  const built = (outcome: ArmOutcome, opaque = false): Lowered => {
+    const { emit, result } = outcome;
+    // A JavaScript statement void mode refuses is a run-time stop, which
+    // without void mode it may not have been.
+    if (voidModeOn(emit) && result.runtimeFences.length > 0 && (emit.voidReads.refused.length > 0 || madeForms(emit))) {
+      const other = roundL();
+      if (other.result.module !== null && other.result.runtimeFences.length < result.runtimeFences.length) return builtByL(other);
+    }
+    const taken = formsTaken(emit);
+    return { outcome, voidRetry: checkedReads.size === 0 && !opaque && taken === 0 ? undefined : { checkedReads: checkedReads.size, opaque, formsTaken: taken } };
+  };
   const first = pass(checkedReads);
-  const refused = (last: ArmOutcome): ReturnType<typeof lowerVoidMode> =>
-    ({ outcome: refusedAsBefore(first, last, pass(new Set(), { voidOff: true })), voidRetry: undefined });
+  const refused = (last: ArmOutcome): Lowered => {
+    const checked = roundL();
+    if (checked.result.module !== null) return builtByL(checked);
+    const plain = pass(new Set(), { voidOff: true });
+    return { outcome: plain.result.module !== null ? brokenRound(checked, plain) : refusedAsBefore(first, last, plain), voidRetry: undefined };
+  };
   let outcome = first;
   for (;;) {
     const { emit, result } = outcome;
@@ -214,7 +245,10 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): { out
       [outcome, checkedReads] = [again, reads];
       continue;
     }
-    // (Refused before void mode too, for good.)
+    // What lost-void.ts refuses in void mode no retry changes. Whether the
+    // program had a build is asked of void mode off, as for any other: there
+    // lost-void.ts looks again, at that lowering's own places, and a program
+    // it refuses says what it said before.
     if (emit.voidReads.lost) return refused(outcome);
     let last = outcome;
     let behind = pointedAt(emit, voidRefusals(outcome));

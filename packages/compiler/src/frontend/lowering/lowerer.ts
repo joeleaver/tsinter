@@ -95,6 +95,9 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.checkedReads, and what this lowering read
    * (thenables/void-retry.ts). */
   readonly checkedReads: ReadonlySet<string>;
+  readonly voidOff: boolean;
+  /** LowererMode.voidMarks (thenables/void-gave.ts). */
+  readonly voidMarks: boolean;
   readonly voidReads: VoidReads = { nodes: new Map(), refused: [], lost: false };
   /** M0 (arm-failures.ts): the failed share attempts by site. */
   readonly armFailures: ArmFailures;
@@ -214,6 +217,8 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.keptOpaque = mode.keptOpaque ?? false;
     this.checkedReads = mode.checkedReads ?? new Set();
+    this.voidOff = mode.voidOff ?? false;
+    this.voidMarks = mode.voidMarks ?? false;
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
     this.externalFns = new Set(mode.externalFns ?? []);

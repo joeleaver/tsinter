@@ -164,13 +164,17 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
+  let voidRetryMode: VoidRetryMode | undefined;
+  // (With void mode off the bodies the program reaches are found with it off:
+  // round L lowers what a lowering without void mode does.)
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
     testedInterfaces,
+    voidOff: voidRetryMode?.voidOff ?? false,
   });
   let reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
-  const armFailures: ArmFailures = new Map();
+  let armFailures: ArmFailures = new Map();
   // The shapes found to need each record's own key order (GH #633), kept
   // across the arm rounds: a choice of layout, right for every round.
   let orderLive: ReadonlySet<string> = new Set();
@@ -179,7 +183,6 @@ function lowerSetUp(
   // where the family rule could not know it would (it only grows, so the
   // passes it adds end).
   let emitterStatic: ReadonlySet<string> = new Set();
-  let voidRetryMode: VoidRetryMode | undefined;
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -309,18 +312,20 @@ function lowerSetUp(
     }
   };
   // Void mode's retries (thenables/void-retry.ts), each from the start: what
-  // a refused lowering reached, or asked for, is no part of the next one.
+  // a refused lowering reached, or asked for, is no part of the next one, and
+  // one that is not the last may be the one returned. So each has its own
+  // state, which its Lowerer keeps for the coverage pass below.
   let first = true;
   const { outcome, voidRetry } = lowerVoidMode((mode) => {
+    voidRetryMode = mode;
     if (!first) {
-      armFailures.clear();
+      armFailures = new Map();
       orderLive = new Set();
       emitterStatic = new Set();
       reachRoots = [...(options.libRoots ?? [])];
       reachable = discovery().discover(reachRoots);
     }
     first = false;
-    voidRetryMode = mode;
     return runArmRounds(pass);
   });
   const { emit, dynArmSites, noSpec, exactSites } = outcome;
@@ -330,7 +335,7 @@ function lowerSetUp(
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
   if (options.coverage !== true) return { result, unchecked };
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
-    reachable,
+    reachable: emit.reachable,
     remainder: true,
     alreadyFlushed: emit.flushedSymbols,
     classUnionChecks: emit.classUnionChecks,
@@ -342,8 +347,12 @@ function lowerSetUp(
     dynArmSites,
     noSpec,
     exactSites,
-    armFailures,
-    emitterStatic,
+    armFailures: emit.armFailures,
+    emitterStatic: emit.emitterStatic,
+    // (Void mode as it was in the lowering returned.)
+    keptOpaque: emit.keptOpaque,
+    checkedReads: emit.checkedReads,
+    voidOff: emit.voidOff,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });

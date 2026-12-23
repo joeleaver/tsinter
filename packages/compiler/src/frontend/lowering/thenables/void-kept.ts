@@ -134,6 +134,10 @@ const KEPT_FUNCTION = Symbol("a kept function's dynamic form");
 
 const formHelpers = new WeakMap<Lowerer, Map<string, () => void>>();
 
+const withoutForm = new WeakMap<Lowerer, number>();
+/** How many forms `keepWithoutForm` took from the program. */
+export const formsTaken = (L: Lowerer): number => withoutForm.get(L) ?? 0;
+
 /** The dynamic form of `v`, whose type it is that has one: made in a helper
  * of its own, so that whatever a later pass makes of its nodes, a refusal
  * in that function is this form's. The form that takes its place there is
@@ -180,11 +184,13 @@ function opaqueFunction(L: Lowerer, f: IrExpr): IrExpr {
  * asked for the copy, so it is not the program that is refused.) */
 export function keepWithoutForm(L: Lowerer, where: string, node: unknown): boolean {
   const helper = formHelpers.get(L)?.get(where);
+  const ofFunction = typeof node === "object" && node !== null && KEPT_FUNCTION in node;
+  if (helper === undefined && !ofFunction) return false;
+  withoutForm.set(L, formsTaken(L) + 1);
   if (helper !== undefined) {
     helper();
     return true;
   }
-  if (typeof node !== "object" || node === null || !(KEPT_FUNCTION in node)) return false;
   const form = node as Record<string, unknown>;
   const other = opaqueFunction(L, form["value"] as IrExpr);
   for (const k of Reflect.ownKeys(form)) delete form[k as string];
