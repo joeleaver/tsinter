@@ -1291,6 +1291,9 @@ stops. Kept for:
   a list holding one at any depth: a typed array other than Uint8Array, a
   DataView, a byte array whose prototype was replaced, `Error.prototype` and
   its like, and a function whose source text this build does not hold;
+- a `slice` that meets an element holding `undefined` once the program has made
+  a hole in a typed array (`const t = [1, , 3]; [].slice.call(t)`): it may be
+  that hole, and the list would stop at its first print or `forEach` (S119 (b));
 - a `this` that is an Error object, a runtime handle (a socket, a stream), or
   a function whose `length` this build does not know.
 
@@ -1314,9 +1317,7 @@ value that does not fit stops the program.
 The operators `< > <= >= + - * / % **`, the bitwise ones and unary `-` and
 `~` over a borrowed slice's values convert as Node's do. A stop is still
 possible inside the user code such a call runs (a `toString` that itself does
-something this build stops on). In the list, a hole of `x` is a hole for
-printing and `in`, and is visited as `undefined` by `forEach`, `map` and the
-other callbacks, as in every list of any values here.
+something this build stops on). In the list, a hole of `x` is a hole.
 
 **Tested by:** `packages/compiler/test/wasm-gh961-borrowed-methods.test.ts`
 (the K and N rows the kept TypeError, B18 the limit),

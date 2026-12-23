@@ -7,7 +7,7 @@
 import { describe, expect, test } from "vitest";
 import { litHolesOf, litHolesProblem } from "../src/ir/lit-holes.js";
 import { validateModule } from "../src/ir/validate/module.js";
-import { DYN, F64, JSVAL, VOID, type IrExpr, type IrModule } from "../src/ir/nodes.js";
+import { arrayOf, DYN, F64, JSVAL, VOID, type IrExpr, type IrModule } from "../src/ir/nodes.js";
 
 const loc = { file: "t.ts", start: 0, end: 0 };
 const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
@@ -103,6 +103,14 @@ describe("the validator's holes checks", () => {
       expect.stringContaining("dynArrLit: array literal holes must be ascending positions below 4, got [1, 0]"),
       expect.stringContaining("jsOp arrLit: array literal holes must be ascending positions below 4, got [1, 1]"),
       expect.stringContaining("jsOp arrLit: array literal holes must be ascending positions below 2, got [2]"),
+    ]);
+  });
+  test("the elisions' positions of a typed literal", () => {
+    const typed = (holesAt: number[], holes?: true): IrExpr => ({ kind: "arrayLit", elems: [num(1), num(2)], ...(holes ? { holes } : {}), holesAt, type: arrayOf(F64), loc });
+    expect(messages(moduleOf([typed([1], true), typed([0, 1], true)], true))).toEqual([]);
+    expect(messages(moduleOf([typed([1]), typed([2], true)], true))).toEqual([
+      expect.stringContaining("arrayLit: holesAt without holes"),
+      expect.stringContaining("arrayLit: array literal holes must be ascending positions below 2, got [2]"),
     ]);
   });
   test("holes on a jsOp that is not arrLit", () => {

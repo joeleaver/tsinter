@@ -80,14 +80,16 @@ function reachedBefore(
   };
   const own = code.length;
   const named = new Set<string>();
-  // A function that is only stored runs when something called later finds it.
+  // A function that is only stored runs when something called later finds it;
+  // with nothing stored, `firstStored` stays past every call.
   let firstStored = Infinity;
   let lastCall = -1;
   // `code` grows by the body of each function declaration it names.
   for (let i = 0; i < code.length; i++) {
     ts.walkPreorder(code[i]!, (n) => {
       if (i < own && n.pos >= decl.pos) return "skip";
-      if (calls(cx, n)) lastCall = i < own ? Math.max(lastCall, i) : Infinity;
+      // (A call in a declaration's body can run after every statement here.)
+      if (calls(cx, n)) lastCall = Math.max(lastCall, Math.min(i, own));
       // (An exported name is the module's, whose cycles module-tdz.ts guards.)
       if (!ts.isIdentifier(n) || ts.isExportSpecifier(n.parent) || !names(n)) return undefined;
       if (isStored(n)) firstStored = Math.min(firstStored, i < own ? i : 0);

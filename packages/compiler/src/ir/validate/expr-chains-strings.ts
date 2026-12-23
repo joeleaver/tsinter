@@ -1,5 +1,6 @@
 /* checkExpr segment: optional chains, defaults, strings, regexes and arrays. */
 import { type IrExpr, DYN, F64, isRefCounted, isUnitType, JSVAL, STRING, typeEquals } from "../nodes.js";
+import { litHolesProblem } from "../lit-holes.js";
 import type { CheckCx } from "./context.js";
 import { callSiteReturnType } from "./helpers.js";
 import { STR_INTRINSIC_SIGS, REGEX_INTRINSIC_SIGS } from "./sigs.js";
@@ -294,6 +295,10 @@ export function checkChainStringExprs(cx: CheckCx, e: IrExpr): void {
           if (!Number.isInteger(i) || i < 0 || i >= e.elems.length) {
             err(`arrayLit spread index ${i} out of range`, e.loc);
           }
+        }
+        if (e.holesAt !== undefined) {
+          const problem = e.holes !== true ? "holesAt without holes" : litHolesProblem(e.holesAt, e.elems.length - e.holesAt.length, undefSlots);
+          if (problem !== null) err(`arrayLit: ${problem}`, e.loc);
         }
         e.elems.forEach((el, i) => {
           checkExpr(el);

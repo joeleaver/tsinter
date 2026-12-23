@@ -361,6 +361,12 @@ const ab = "ab";
 console.log(Object.assign(m, n, u, JSON.parse('{"0": "z"}'), JSON.parse("[1]"), ab, JSON.parse('{"3": 4}')) === m, m, m.length);
 const e = JSON.parse("[7]");
 console.log(Object.assign(e, n, u), Object.assign(e, ...JSON.parse('[{"1": 8}, null, {"length": 3}]')));`,
+  // GH #961: a list literal written straight into a slot of mixed values
+  "an elision in a literal that enters an any slot": `function f(x) { return x; }
+for (const x of [[1, , 3], [undefined, , 3], [, ], Object.create({ 0: "p", length: 1 })]) {
+  console.log(f(x), 0 in x, 1 in x);
+  if (Array.isArray(x)) x.forEach((v, i) => { console.log(i, v); });
+}`,
 };
 
 describe("H1 and H2 Node rows (GH #214)", () => {

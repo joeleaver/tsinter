@@ -2,6 +2,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, F64, IrExpr, IrType, JSVAL, STRING, arrayOf, typeEquals } from "../../../ir/nodes.js";
+import { litHolesOf } from "../../../ir/lit-holes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { neverTaintedJsType, jsMixedObjectUnion } from "../binding-types.js";
 import { lowerDynArrLit } from "../dyn-array-make.js";
@@ -390,8 +391,8 @@ import { genIterableOpenCall } from "../lower-iterables.js";
       if (!typeEquals(lowered.type, type.elem)) L.badType(el, L.typeOf(el));
       return lowered;
     });
-    const holes = expr.elements.some((el) => ts.isOmittedExpression(el));
-    return { kind: "arrayLit", elems, ...(spreads.length > 0 ? { spreads } : {}), ...(holes ? { holes: true as const } : {}), type, loc };
+    const holesAt = litHolesOf(expr.elements, ts.isOmittedExpression);
+    return { kind: "arrayLit", elems, ...(spreads.length > 0 ? { spreads } : {}), ...(holesAt ? { holes: true as const, holesAt } : {}), type, loc };
   }
 
 /** V8's TypeError for an array literal's spread of `e` that is not

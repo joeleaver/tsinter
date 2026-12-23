@@ -296,10 +296,18 @@ function emitBorrowedSlice(f: Frame): void {
   a.if(a.dgt(a.dsub(a.l(to), a.l(from)), a.d(MAX_COUNT)), () => f.refuse());
   const out = a.local(b.arrRef());
   const slot = a.local(b.dynRef());
+  const { holesMade } = b.arrKit().deps;
   a.put(out, a.raw((c) => b.pushNewArr(c)));
   f.each(from, a.l(to), () => {
     a.put(slot, a.call(element(b, "slice"), a.l(0), a.l(from)));
     f.bailIfPending();
+    if (holesMade !== undefined) {
+      // Perhaps a hole of a typed array, which reads as undefined: the list
+      // would stop at its first print or forEach (dyn-array.ts, "the typed
+      // gap"), where the TypeError can be caught.
+      const unsure = a.andThen(a.g(holesMade()), a.andThen(a.notNull(a.l(slot)), isKind(b, a, slot, DK.UNDEF)));
+      a.if(unsure, () => f.refuse());
+    }
     a.run(b.arrPush(), a.l(out), a.l(slot));
   });
   a.do(a.raw((c) => b.boxArr(c, a.l(out))));

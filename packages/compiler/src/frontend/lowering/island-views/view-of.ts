@@ -82,7 +82,11 @@ export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): 
   // and anything else as its view.
   const fresh = freshLiteralForm(L, e);
   if (fresh === "array") {
-    return { kind: "jsOp", op: "arrLit", args: freshLiteralParts(e).map((x) => L.jsvalLiftExpr(freshPart(L, x), loc)), type: JSVAL, loc };
+    // (An elision stays a hole: the typed literal's undefined stands for it.)
+    const holes = e.kind === "arrayLit" ? e.holesAt : undefined;
+    const present = freshLiteralParts(e).filter((_, i) => holes === undefined || !holes.includes(i));
+    const args = present.map((x) => L.jsvalLiftExpr(freshPart(L, x), loc));
+    return { kind: "jsOp", op: "arrLit", args, ...(holes === undefined ? {} : { holes }), type: JSVAL, loc };
   }
   if (fresh === "object" && e.kind === "recordLit") {
     const members: { name: string; value: IrExpr }[] = [];

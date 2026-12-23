@@ -28,7 +28,8 @@ function Stack() {
   this.length = 0;
 }
 Stack.prototype.add = function (v) {
-  this[this.length++] = v;
+  this[this.length] = v;
+  this.length += 1;
   return this;
 };
 Stack.prototype.toString = function () {

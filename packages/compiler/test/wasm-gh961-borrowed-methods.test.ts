@@ -25,7 +25,7 @@ const SAY = `const say = (f) => { try { console.log(f()); } catch (e) { console.
 
 /** An object with a list's length and elements, whose text is a join. */
 const STACK = `function S() { this.length = 0; }
-S.prototype.add = function (v) { this[this.length++] = v; return this; };
+S.prototype.add = function (v) { this[this.length] = v; this.length += 1; return this; };
 S.prototype.toString = function () { return "S(" + [].join.call(this, "-") + ")"; };
 `;
 
@@ -36,10 +36,32 @@ console.log(f([1, undefined, null, "x", [2, [3]]], "-"), f({ 0: "a", 1: "b", len
 console.log(f("abc", "-"), f(5), f(true), f(Symbol("s")), f(function (a, b) {})); console.log(f({}));`],
 
   ["B02 slice over a list, a plain object, a byte array, a string, a number, a function", `function f(x) { return [[].slice.call(x, 1), Array.prototype.slice.call(x)]; }
-for (const x of [[1, 2, 3], { 0: 1, 2: 3, length: 3 }, new Uint8Array([4, 5]), Buffer.from([7, 8]), new Float64Array([0.5, 1.5]), "abc", "", 5, false, function (a, b) {}, {}, Object.create({ 0: "p", 1: "q", length: 2 })]) console.log(f(x));`],
+for (const x of [[1, , 3], { 0: 1, 2: 3, length: 3 }, new Uint8Array([4, 5]), Buffer.from([7, 8]), new Float64Array([0.5, 1.5]), "abc", "", 5, false, function (a, b) {}, {}, Object.create({ 0: "p", 1: "q", length: 2 })]) console.log(f(x));`],
 
   ["B28 slice keeps a list's holes", `function f(x) { return [].slice.call(x); }
 console.log(f([1, , 3]));`],
+
+  ["B37 a gap stays a gap: callbacks, in, keys, printing", `function f(x) { return [].slice.call(x); }
+function show(a) {
+  a.forEach((v, i) => { console.log(i, v); });
+  console.log(a, a.map(() => 7), a.filter(() => true), a.reduce((p, v) => p + v, ""), a.every((v) => v), a.some((v) => v === undefined), 1 in a, Object.keys(a));
+  for (const k in a) console.log(k);
+}
+show(f([1, , 3])); show(f({ 0: 1, 2: 3, length: 3 })); show([].slice.call([1, , 3])); show(f([1, undefined, 3]));
+[].slice.call([1, , 3]).forEach((v, i) => { console.log(i, v); });
+const l = [].slice.call([1, , 3]);
+l.push("q"); l.unshift(0); l.splice(0, 1, "n");
+console.log(l, l.slice(1), l.concat([1]), l.reverse());`],
+
+  ["B38 join over a typed list with a gap", `const t = [1, , 3];
+console.log([].join.call(t, "-"), [].join.call([1, , 3]));`],
+
+  ["B13 a byte array whose prototype was replaced", `${SAY}const set = (u, p) => Object.setPrototypeOf(u, p);
+for (const p of [{ q: 1 }, null, { length: 1 }]) {
+  const u = set(new Uint8Array([1, 2]), p);
+  say(() => [].join.call(u));
+  say(() => [].slice.call(u));
+}`],
 
   ["B03 slice's positions", `function f(x) { return [[].slice.call(x, -2), [].slice.call(x, 1, 2), [].slice.call(x, "1", "2"), [].slice.call(x, "x"), [].slice.call(x, null, null), [].slice.call(x, true), [].slice.call(x, [1]), [].slice.call(x, {}), [].slice.call(x, undefined, undefined), [].slice.call(x, -Infinity, Infinity), [].slice.call(x, 3, 1), [].slice.call(x, 0, 2, 9), [].slice.call(x, 1.9, -0.5)]; }
 for (const x of [[1, 2, 3], "abc", new Uint8Array([4, 5, 6]), { length: 3, 1: 7 }]) console.log(JSON.stringify(f(x)));`],
@@ -196,22 +218,27 @@ console.log(f("abc"), f([1, [2, 3], null]));`],
 ];
 
 /** What `[].join.call(x)` does with `x`, and what a program that catches it
- * answers: "own". */
-const kept = (call: string): string =>
-  `${SAY}const run = (f) => { try { f(); return "ran"; } catch { return "own"; } };\nsay(() => ${call});\nconsole.log(run(() => ${call}));`;
+ * answers: "own". `before` is what the call needs declared. */
+const kept = (call: string, before = ""): string =>
+  `${SAY}${before}const run = (f) => { try { f(); return "ran"; } catch { return "own"; } };\nsay(() => ${call});\nconsole.log(run(() => ${call}));`;
 const TODAY = "caught TypeError Cannot read properties of undefined (reading 'call')\nown\n";
 
-/** [name, the call] */
-const KEPT: readonly (readonly [string, string])[] = [
+const SET = "const set = (u, p) => Object.setPrototypeOf(u, p);\n";
+
+/** [name, the call, what it needs declared] */
+const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K01 an Int32Array element", `[].join.call(["a", new Int32Array([1, 2])])`],
   ["K02 a Float64Array element", `[].join.call({ 0: new Float64Array(1), length: 1 })`],
   ["K03 a DataView element", `[].join.call([new DataView(new ArrayBuffer(1))])`],
+  ["K04 Error.prototype as an element", `[].join.call([1, proto(Error)])`, "const proto = (C) => C.prototype;\n"],
+  ["K05 a byte array element whose prototype was replaced", `[].join.call([set(new Uint8Array([1]), { toString() { return "P"; } })])`, SET],
   ["K06 an Int32Array separator", `[].join.call([1, 2], new Int32Array([1]))`],
   ["K07 an Int32Array position", `[].slice.call([1, 2], new Int32Array([1]))`],
   ["K08 an Int32Array length", `[].slice.call({ 0: 1, length: new Int32Array([1]) })`],
   ["K09 an error as this", `[].slice.call(new Error("boom"))`],
   ["K10 a join longer than 2^24", `[].join.call({ length: 2 ** 24 + 1, 5: "a" }, "")`],
   ["K12 an Int32Array deep in a list", `[].join.call(["a", [1, [new Int32Array(1)]]])`],
+  ["K13 a slice of a typed list with a gap", `[].slice.call(t)`, "const t = [1, , 3];\n"],
   ["K11 a slice longer than 2^24", `[].slice.call({ length: 2 ** 24 + 2 }, 1)`],
 ];
 
@@ -278,8 +305,8 @@ describe.for(["wasm", "wasm-native"] as const)("GH #961: a borrowed join or slic
     expect(out).toEqual({ stdout: "a 16777216\n", stderr: "", exitCode: 0 });
   }, 600_000);
 
-  test.for(KEPT)("%s keeps the TypeError", async ([name, call]) => {
-    const { out } = await run(name, kept(call), backend);
+  test.for(KEPT)("%s keeps the TypeError", async ([name, call, before]) => {
+    const { out } = await run(name, kept(call, before), backend);
     expect(out).toEqual({ stdout: TODAY, stderr: "", exitCode: 0 });
   }, 600_000);
 

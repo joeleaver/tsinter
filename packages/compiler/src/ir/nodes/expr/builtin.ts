@@ -88,6 +88,10 @@ export type IrExprBuiltin =
        * (`[1, , 3]`) — a HOLE, stored as the element's undefined; building
        * it raises the module's holes flag (SEMANTICS.md S119 (b)). */
       holes?: true;
+      /** The elisions' positions in `elems`, ascending, of a literal written
+       * in the source (with `holes`): a literal that enters an `any` slot is
+       * built there with real holes (island-views/view-of.ts). */
+      holesAt?: readonly number[];
       type: IrType;
       loc: SrcLoc;
     }
