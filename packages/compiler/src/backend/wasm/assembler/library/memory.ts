@@ -4,6 +4,7 @@
  * that dispatches the tsinter:memory surface.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
+import type { IrBytesKind } from "../../../../ir/nodes.js";
 import { Code } from "../../code.js";
 import { F64, I32, I64 } from "../../module.js";
 import type { WExpr } from "../../smb/wir.js";
@@ -86,12 +87,15 @@ export const libMemoryPart = {
    * a copy of `len` elements at ptr (host-written inbound data). The byte
    * length `len × esize` is computed in i64: both are host-supplied u32s,
    * and an i32 product wraps (a list<f64> of 2^29 elements is 2^32 bytes,
-   * i32 0), which would pass the memory check with the wrong length. */
-  libMemToBytes(): number {
-    if (this.libMemToBytesFunc !== null) return this.libMemToBytesFunc;
+   * i32 0), which would pass the memory check with the wrong length. `kind`: what the
+   * program gets for the copy. */
+  libMemToBytes(kind: IrBytesKind): number {
+    const suffix = this.bytesB.marks.suffix(kind);
+    const hit = this.libMemToBytesFns.get(suffix);
+    if (hit !== undefined) return hit;
     const buf = this.bytesB.bufType();
-    const idx = this.mb.declareFunc(this.mb.funcType([I32, I32, I32], [this.bytesB.bytesRef()]), "%lib.memToBytes");
-    this.libMemToBytesFunc = idx;
+    const idx = this.mb.declareFunc(this.mb.funcType([I32, I32, I32], [this.bytesB.bytesRef()]), `%lib.memToBytes${suffix}`);
+    this.libMemToBytesFns.set(suffix, idx);
     const c = new Code();
     const P = 0, LEN = 1, ES = 2, N = 3, I = 4, B = 5, N64 = 6;
     c.localGet(LEN);
@@ -155,8 +159,7 @@ export const libMemoryPart = {
     c.refAsNonNull();
     c.i32Const(0);
     c.localGet(LEN);
-    // GH #901: also for a parameter declared Buffer, whose class (list<u8>) no longer says so.
-    this.bytesB.alloc(c, "Uint8Array");
+    this.bytesB.alloc(c, kind);
     this.mb.setBody(idx, [I32, I32, { kind: "ref", nullable: true, typeIndex: buf }, I64], c.bytes());
     return idx;
   },
@@ -389,7 +392,7 @@ export const libMemoryPart = {
         code.localGet(n);
         code.i32TruncF64U();
         code.i32Const(es);
-        code.call(this.libMemToBytes());
+        code.call(this.libMemToBytes(name === "utf8" ? "internal" : "Uint8Array"));
         if (name === "utf8") code.call(this.bytesB.toStrHelper("utf8"));
         this.releaseScratch(F64, n);
         this.releaseScratch(F64, p);

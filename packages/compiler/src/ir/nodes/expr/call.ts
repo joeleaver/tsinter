@@ -15,8 +15,9 @@ export type IrExprCall =
   /** Library mode (WasmGC): a call of a host import, `module`.`name`, one
    * of IrModule.wasmLib.imports. The arguments are TS values in the IR
    * types of the import's classes (wasmLibClassType); the backend applies
-   * the boundary conversions (checked where SEMANTICS.md S143 says). */
-  | { kind: "hostCall"; module: string; name: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
+   * the boundary conversions (checked where SEMANTICS.md S143 says).
+   * `bytesKind`: the import's list<u8> result is declared a Buffer. */
+  | { kind: "hostCall"; module: string; name: string; args: IrExpr[]; bytesKind?: "Buffer"; type: IrType; loc: SrcLoc }
   /** Closure creation: a function value over `fnName` (a module function),
    * capturing the listed boxed locals of the CREATING function (localIds,
    * in the callee's captures[] order). The result is owned (+1); the closure

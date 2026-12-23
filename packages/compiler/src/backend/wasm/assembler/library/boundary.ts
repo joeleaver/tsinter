@@ -126,8 +126,9 @@ export const libBoundaryPart = {
     }
   },
 
-  /** wasm value(s) (on the stack) of a boundary class → its TS value. */
-  libInbound(c: Code, cls: IrWasmLibClass, loc: SrcLoc | undefined): void {
+  /** wasm value(s) (on the stack) of a boundary class → its TS value.
+   * `buffer`: a list<u8> the program declares a Buffer. */
+  libInbound(c: Code, cls: IrWasmLibClass, buffer: boolean, loc: SrcLoc | undefined): void {
     switch (cls) {
       case "f64":
         return;
@@ -150,7 +151,7 @@ export const libBoundaryPart = {
         return;
       case "string":
         c.i32Const(1);
-        c.call(this.libMemToBytes());
+        c.call(this.libMemToBytes("internal"));
         c.call(this.bytesB.toStrHelper("utf8"));
         return;
       case "list<u8>":
@@ -159,7 +160,7 @@ export const libBoundaryPart = {
       case "list<f32>":
       case "list<f64>":
         c.i32Const(wasmLibListElemSize(cls)!);
-        c.call(this.libMemToBytes());
+        c.call(this.libMemToBytes(buffer ? "Buffer" : "Uint8Array"));
         return;
       default:
         this.refuse(`library:class:${cls}`, loc);
@@ -196,7 +197,7 @@ export const libBoundaryPart = {
       code.globalSet(this.cursorGlobal);
       this.releaseScratch(I32, saved);
     }
-    if (imp.result !== null) this.libInbound(code, imp.result, e.loc);
+    if (imp.result !== null) this.libInbound(code, imp.result, e.bytesKind === "Buffer", e.loc);
   },
 } satisfies ThisType<Assembler> & PartMethods;
 

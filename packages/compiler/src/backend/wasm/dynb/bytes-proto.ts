@@ -1,6 +1,7 @@
 /* A typed array, Uint8Array or Buffer held in a dynamic value whose
  * prototype `Object.setPrototypeOf` replaced (GH #914): what its members,
- * its prototype and `instanceof` answer. `in` is bytes-has.ts's.
+ * its prototype and `instanceof` answer. `in` is bytes-has.ts's, deep
+ * equality bytes-proto-equal.ts's.
  *
  * The array's `$bytes`, which every dynamic reference to it shares, holds
  * its LINK (typedarrays.ts withProto): an empty dynamic object whose own
@@ -107,7 +108,7 @@ export function bytesChain(d: DynBuilder): number {
 /** `%w.dyn.bytesLinkInstance(link) → dyn`: the first error or view of a
  * static value (a class instance, a typed record) on the chain of `link`,
  * or null. */
-function bytesLinkInstance(d: DynBuilder): number {
+export function bytesLinkInstance(d: DynBuilder): number {
   return d.cached("bytesLinkInstance", [d.dynRef()], [d.dynRef()], (idx) => {
     const c = new Code();
     c.block();
@@ -221,7 +222,7 @@ function bytesLinkBuiltin(d: DynBuilder): number {
  * everything else is the chain's, a getter run with `u` as `this`.
  * With `call`, the read is the callee of `u.key(...)`: a null with nothing
  * pending leaves the call to invoke. */
-function bytesMember(d: DynBuilder): number {
+export function bytesMember(d: DynBuilder): number {
   return d.cached("bytesMember", [d.dynRef(), d.dynRef(), d.deps.strRef(), I32], [d.dynRef()], (idx) => {
     const c = new Code();
     const [U, L, KEY, CALL, M, P, I] = [0, 1, 2, 3, 4, 5, 6];

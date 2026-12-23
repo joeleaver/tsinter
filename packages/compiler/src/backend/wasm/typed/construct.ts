@@ -6,7 +6,8 @@
 import { BUF, LEN } from "../vec/layout.js";
 import { Code } from "../code.js";
 import type { IrBytesKind } from "../../../ir/nodes.js";
-import { BYTES_KIND_SUFFIX, type SharedBytesKind } from "../codeb/bytes-struct.js";
+import { BYTES_MARK } from "../codeb/bytes-marks.js";
+import { kindFrom, type SharedBytesKind } from "../codeb/bytes-struct.js";
 import { buildSetFromArray } from "../typedarrays-set-array.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
@@ -23,10 +24,11 @@ export const bytesConstructPart = {
    * NOT the truncated "-1" the former C runtime's message rendered; see the
    * stage-A report for the C-runtime-vs-Node correction). `kind`: what the
    * program gets for the new value. */
-  newLen(elem: BytesElem, kind: SharedBytesKind): number {
+  newLen(elem: BytesElem, kind: IrBytesKind): number {
     const esz = this.esize(elem);
-    return this.cached(`newLen:${elem}${BYTES_KIND_SUFFIX[kind]}`, () => {
-      const idx = this.mb.declareFunc(this.mb.funcType([F64], [this.bytesRef()]), `%w.bytes.new:${elem}`);
+    const suffix = this.marks.suffix(kind);
+    return this.cached(`newLen:${elem}${suffix}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([F64], [this.bytesRef()]), `%w.bytes.new:${elem}${suffix}`);
       const c = new Code();
       const N = 0, T = 1, CNT = 2, BUFV = 3;
       c.localGet(N);
@@ -82,12 +84,108 @@ export const bytesConstructPart = {
     });
   },
 
+  /** The Buffer just made, on the stack, noted as one the source proves
+   * (`bytes.proven`). Emits nothing where byte arrays carry no class. */
+  toProven(c: Code): void {
+    if (this.marks.live) c.call(this.provenFn());
+  },
+
+  /** %w.bytes.proven — (bytes) → bytes, for toProven. */
+  provenFn(): number {
+    return this.cached("proven", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef()], [this.bytesRef()]), "%w.bytes.proven");
+      const c = new Code();
+      for (const field of [STORAGE, OFF, BLEN]) {
+        c.localGet(0);
+        c.structGet(this.bytesType(), field);
+      }
+      this.alloc(c, "Buffer", "proven");
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  },
+
+  /** Pushes a zero-filled u8 array of the class of the bytes value in local
+   * `v`, its length the f64 `pushLen` leaves (a length some array has). */
+  pushNewLike(c: Code, v: number, pushLen: () => void): void {
+    if (!this.marks.live) {
+      pushLen();
+      c.call(this.newLen("u8", "Uint8Array"));
+      return;
+    }
+    c.localGet(v);
+    pushLen();
+    c.call(this.newLike());
+  },
+
+  /** %w.bytes.newLike — (bytes, f64 n) → bytes<u8>, for pushNewLike. */
+  newLike(): number {
+    return this.cached("newLike", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef(), F64], [this.bytesRef()]), "%w.bytes.newLike");
+      const c = new Code();
+      const V = 0, N = 1, CNT = 2;
+      c.localGet(N);
+      c.i32TruncF64S();
+      c.localTee(CNT);
+      c.arrayNewDefault(this.bufType());
+      c.i32Const(0);
+      c.localGet(CNT);
+      this.alloc(c, { receiver: V });
+      this.mb.setBody(idx, [I32], c.bytes());
+      return idx;
+    });
+  },
+
+  /** Local `v` = the Buffer Node makes of the chunk in it: a Buffer is
+   * itself, any other view becomes a new Buffer over the same memory, and
+   * null stays null. `unless` pushes an i32: 1 leaves `v` alone. Emits
+   * nothing where byte arrays do not carry their class. */
+  toBufferInPlace(c: Code, v: number, unless?: (c: Code) => void): void {
+    this.marks.note("Buffer");
+    if (!this.marks.live) return;
+    if (unless !== undefined) {
+      unless(c);
+      c.i32Eqz();
+      c.ifVoid();
+    }
+    c.localGet(v);
+    c.call(this.asBuffer());
+    c.localSet(v);
+    if (unless !== undefined) c.end();
+  },
+
+  /** %w.bytes.asBuffer — (bytes) → bytes, for toBufferInPlace. */
+  asBuffer(): number {
+    return this.cached("asBuffer", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef()], [this.bytesRef()]), "%w.bytes.asBuffer");
+      const c = new Code();
+      const V = 0;
+      c.localGet(V);
+      c.refIsNull();
+      this.pushMark(c, V);
+      c.i32Const(BYTES_MARK.Buffer);
+      c.i32Eq();
+      c.i32Or();
+      c.ifVoid();
+      c.localGet(V);
+      c.return_();
+      c.end();
+      for (const field of [STORAGE, OFF, BLEN]) {
+        c.localGet(V);
+        c.structGet(this.bytesType(), field);
+      }
+      this.alloc(c, "Buffer");
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  },
+
   /** %w.bytes.fromArrLit:<elem> — (vec(f64)) → bytes; a per-element
    * coerced copy (`new Uint8Array([1, 2.7, -1, 256])`). `slots`: an element
    * of a float source may be its slot's undefined, stored as NaN. */
   fromArrLit(elem: BytesElem, slots: boolean, kind: IrBytesKind): number {
     const esz = this.esize(elem);
-    const name = `fromArrLit:${elem}${slots ? ":slots" : ""}${BYTES_KIND_SUFFIX[kind]}`;
+    const name = `fromArrLit:${elem}${slots ? ":slots" : ""}${this.marks.suffix(kind)}`;
     return this.cached(name, () => {
       const vinfo = this.deps.f64Vec();
       const vref: ValType = { kind: "ref", nullable: true, typeIndex: vinfo.struct };
@@ -156,10 +254,12 @@ export const bytesConstructPart = {
    * `kind`: what the program gets for the copy. */
   sliceHelper(elem: BytesElem, kind: SharedBytesKind): number {
     const esz = this.esize(elem);
-    return this.cached(`slice:${elem}${BYTES_KIND_SUFFIX[kind]}`, () => {
+    // Only a u8 array can be a Buffer or a DataView.
+    const suffix = elem === "u8" ? this.marks.suffix(kind) : "";
+    return this.cached(`slice:${elem}${suffix}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.bytesRef(), F64, F64], [this.bytesRef()]),
-        `%w.bytes.slice:${elem}`,
+        `%w.bytes.slice:${elem}${suffix}`,
       );
       const c = new Code();
       const V = 0, A = 1, B = 2, LENI = 3, S = 4, E = 5, CNT = 6, OUTBUF = 7;
@@ -210,7 +310,7 @@ export const bytesConstructPart = {
       c.localGet(OUTBUF);
       c.i32Const(0);
       c.localGet(CNT);
-      this.alloc(c, kind === "receiver" ? { receiver: V } : kind);
+      this.alloc(c, elem === "u8" ? kindFrom(kind, V) : "Uint8Array");
       this.mb.setBody(idx, [I32, I32, I32, I32, this.bufRefNN()], c.bytes());
       return idx;
     });
@@ -260,7 +360,7 @@ export const bytesConstructPart = {
       }
       c.i32Add();
       c.localGet(CNT);
-      this.alloc(c, { receiver: V });
+      this.alloc(c, elem === "u8" ? { receiver: V } : "Uint8Array");
       this.mb.setBody(idx, [I32, I32, I32, I32], c.bytes());
       return idx;
     });
@@ -429,6 +529,12 @@ export const bytesConstructPart = {
 declare module "../typedarrays.js" {
   interface BytesBuilder {
     newLen: (typeof bytesConstructPart)["newLen"];
+    pushNewLike: (typeof bytesConstructPart)["pushNewLike"];
+    newLike: (typeof bytesConstructPart)["newLike"];
+    toBufferInPlace: (typeof bytesConstructPart)["toBufferInPlace"];
+    asBuffer: (typeof bytesConstructPart)["asBuffer"];
+    toProven: (typeof bytesConstructPart)["toProven"];
+    provenFn: (typeof bytesConstructPart)["provenFn"];
     fromArrLit: (typeof bytesConstructPart)["fromArrLit"];
     sliceHelper: (typeof bytesConstructPart)["sliceHelper"];
     subarrayHelper: (typeof bytesConstructPart)["subarrayHelper"];

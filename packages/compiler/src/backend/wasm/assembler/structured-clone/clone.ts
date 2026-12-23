@@ -134,19 +134,16 @@ export const structuredClonePart = {
     c.end();
     kindIn([DK.BYTES]);
     c.ifVoid();
-    dyn.boxBytes(c, (x) =>
-      dyn.pushNewBytesPayload(
-        x,
-        (y) => {
-          dyn.bytesPayloadBytes(y, (z) => z.localGet(0));
-          y.f64Const(0);
-          dyn.bytesPayloadBytes(y, (z) => z.localGet(0));
-          y.call(this.bytesB.length());
-          y.call(this.bytesB.sliceHelper("u8", "clone"));
-        },
-        (y) => y.i32Const(0),
-        "derived",
-      ),
+    this.bytesMarks.boxU8(
+      c,
+      (x) => {
+        dyn.bytesPayloadBytes(x, (y) => y.localGet(0));
+        x.f64Const(0);
+        dyn.bytesPayloadBytes(x, (y) => y.localGet(0));
+        x.call(this.bytesB.length());
+        x.call(this.bytesB.sliceHelper("u8", "clone"));
+      },
+      { derived: true },
     );
     ret();
     c.end();

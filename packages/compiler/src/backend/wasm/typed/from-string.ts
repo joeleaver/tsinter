@@ -4,7 +4,6 @@
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
 import { Code } from "../code.js";
 import type { IrBytesKind } from "../../../ir/nodes.js";
-import { BYTES_KIND_SUFFIX } from "../codeb/bytes-struct.js";
 import { I32 } from "../module.js";
 import type { BytesBuilder } from "../typedarrays.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -15,8 +14,9 @@ export const bytesFromStringPart = {
    * encoding here is Node-lenient or total). `kind`: what the program gets
    * for the encoded bytes. */
   fromStrHelper(enc: string, kind: IrBytesKind): number {
-    return this.cached(`fromStr:${enc}${BYTES_KIND_SUFFIX[kind]}`, () => {
-      const idx = this.mb.declareFunc(this.mb.funcType([this.strRefN()], [this.bytesRef()]), `%w.bytes.fromStr:${enc}`);
+    const suffix = this.marks.suffix(kind);
+    return this.cached(`fromStr:${enc}${suffix}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.strRefN()], [this.bytesRef()]), `%w.bytes.fromStr:${enc}${suffix}`);
       const c = new Code();
       if (enc === "latin1" || enc === "ascii") {
         // Node writes charCodeAt(i) & 0xFF for BOTH spellings (measured

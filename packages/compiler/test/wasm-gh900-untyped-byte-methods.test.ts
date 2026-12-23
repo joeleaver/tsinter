@@ -4,9 +4,7 @@
  * an undefined optional number is one that was not given, there too.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
- * lanes, but the stops: a value with no Buffer mark may still be a Buffer
- * (SEMANTICS.md S037), so a call the two classes answer differently stops
- * by name. */
+ * lanes, but the stops, names with no body yet. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -483,6 +481,18 @@ t("17", () => { const h = s("r", B()).fill(s("v", 7), s("o", undefined), s("e", 
 t("19", () => Buffer.alloc(3, "é", "latin1").toString("hex") + Buffer.alloc(0, "zz", "hex").toString("hex"));
 t("20", () => Buffer.alloc(0).fill(Buffer.alloc(0)).toString("hex") + Buffer.alloc(0).fill(Buffer.alloc(0), undefined).toString("hex") + Buffer.alloc(0).fill("zz", "hex").toString("hex"));`,
   },
+  {
+    id: "GH900-20 what a Buffer answers and a Uint8Array does not, on each",
+    ext: "js",
+    src: `function box(x) { return x; }
+function named(x) { return x.constructor.name + " " + x.join(); }
+const t = (n, f) => { try { const r = f(); console.log(n, r instanceof Uint8Array ? named(r) : String(r)); } catch (e) { console.log(n, String(e)); } };
+for (const [k, v] of [["u8", box(new Uint8Array([97, 98, 99, 44]))], ["buffer", box(Buffer.from("abc,"))]]) {
+  t(k + " slice", () => v.slice(1)); t(k + " text search", () => v.indexOf("b")); t(k + " past 255", () => v.includes(353));
+  t(k + " negative offset", () => v.fill(1, -1)); t(k + " text fill", () => v.fill("b")); t(k + " locale", () => v.toLocaleString());
+}
+`,
+  },
 ];
 
 interface Out {
@@ -513,15 +523,8 @@ async function build(row: Row, backend: "wasm" | "wasm-native"): Promise<{ entry
   };
 }
 
-/** A call on an unmarked byte array the two classes answer differently, and
- * a name with no body yet. */
+/** Names with no body yet. */
 const STOPS: [id: string, call: string, says: string][] = [
-  ["GH900-20 slice", "v.slice(1)", "it may be a Buffer or a Uint8Array"],
-  ["GH900-21 a string search", 'v.indexOf("b")', "it may be a Buffer or a Uint8Array"],
-  ["GH900-22 a value past 255", "v.includes(300)", "it may be a Buffer or a Uint8Array"],
-  ["GH900-23 a string fill", 'v.fill("b")', "it may be a Buffer or a Uint8Array"],
-  ["GH900-24 a negative fill offset", "v.fill(1, -1)", "it may be a Buffer or a Uint8Array"],
-  ["GH900-25 toLocaleString", "v.toLocaleString()", "it may be a Buffer or a Uint8Array"],
   ["GH900-26 keys", "v.keys()", "calling 'keys' on a typed array"],
   ["GH900-27 a method a DataView does have", "box(new DataView(new ArrayBuffer(4))).hasOwnProperty(0)", "this operation on a typed array"],
 ];

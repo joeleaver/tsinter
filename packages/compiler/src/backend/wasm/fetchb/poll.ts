@@ -251,16 +251,10 @@ export const fetchPollPart = {
         $,
         $.l(1),
         $.raw((c) =>
-          dyn.boxBytes(c, (x) =>
-            dyn.pushNewBytesPayload(
-              x,
-              (y) => {
-                y.localGet(B);
-                y.call(this.bytesCopyFn());
-              },
-              (y) => y.i32Const(0),
-            ),
-          ),
+          dyn.deps.boxU8(c, (x) => {
+            x.localGet(B);
+            x.call(this.bytesCopyFn());
+          }),
         ),
       );
     });

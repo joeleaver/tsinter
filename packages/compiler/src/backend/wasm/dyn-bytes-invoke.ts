@@ -60,9 +60,11 @@ export interface BytesFrame extends InvokeFrame {
   readonly pushMarked: (c: Code) => void;
   /** f64 local: a fourth number. */
   readonly Y: number;
-  /** Boxes the `$bytes` `push` leaves, as a Buffer where `pushIsBuffer`
-   * leaves 1. */
-  readonly box: (push: (c: Code) => void, pushIsBuffer: (c: Code) => void) => void;
+  /** Boxes the `$bytes` `push` leaves, by its mark (bytes-mark.ts). */
+  readonly box: (push: (c: Code) => void) => void;
+  /** The same for a method that keeps the receiver's class: what the source
+   * proves of the receiver, it proves of the result. */
+  readonly boxLike: (push: (c: Code) => void) => void;
   /** `into` = ToNumber of argument `i`; returns null when it threw. */
   readonly numArg: (i: number, into: number) => void;
   /** `into` = ToIntegerOrInfinity of argument `i`, or `dflt` when it is
@@ -73,25 +75,6 @@ export interface BytesFrame extends InvokeFrame {
   /** Pushes i32: argument `i` is a DataView, whose kind is BYTES too. A
    * DataView is no array of bytes to any method that takes one but `fill`. */
   readonly argIsDataView: (i: number) => void;
-  /** Stops where a Uint8Array and a Buffer would answer differently and the
-   * receiver carries no Buffer mark. */
-  readonly stopIfUnmarked: () => void;
-}
-
-/** SEMANTICS.md S037: a Buffer made by a Node API can reach dynamic code
- * without its mark, and then nothing tells it from a Uint8Array. A method
- * the two classes answer differently stops here instead of guessing. The
- * one place that knows: delete the calls when every Buffer is marked. */
-function emitUnmarkedStop(f: InvokeFrame, b: DynBuilder, pushMarked: (c: Code) => void): void {
-  const { c, dynT, method } = f;
-  pushMarked(c);
-  c.i32Eqz();
-  c.ifVoid();
-  b.deps.fence(c, (x) =>
-    b.deps.lit(x, `'${method}' with these arguments on a byte array held in a dynamic value: it may be a Buffer or a Uint8Array, which answer differently, and tsinter can't tell which; this is not supported yet`));
-  c.refNull(dynT);
-  c.return_();
-  c.end();
 }
 
 function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code): BytesFrame {
@@ -144,8 +127,11 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
     ...f, b, d, V, W, X, Y, pushMarked, numArg, argIs, argIsDataView, intArg,
     // `derived`: the receiver is a dynamic byte array already, whose own box
     // counted (dynb/bytes-dyn.ts).
-    box: (push, pushIsBuffer) => b.boxBytes(c, (x) => b.pushNewBytesPayload(x, push, pushIsBuffer, "derived")),
-    stopIfUnmarked: () => emitUnmarkedStop(f, b, pushMarked),
+    box: (push) => b.deps.boxU8(c, push, { derived: true }),
+    boxLike: (push) => b.deps.boxU8(c, push, {
+      derived: true,
+      proven: (x) => b.pushBytesProven(x, 0),
+    }),
   };
 }
 
@@ -168,14 +154,15 @@ function asArrFrame(f: BytesFrame): ArrInvokeFrame {
     push();
     c.call(d.bytes.setElem("u8"));
   };
+  // map and filter keep the receiver's class.
   const newBytes = (pushLen: () => void): void => {
-    pushLen();
-    c.f64ConvertI32U();
-    // GH #901: map and filter keep the receiver's class, so marking this needs V passed along with the length.
-    c.call(d.bytes.newLen("u8", "receiver"));
+    d.bytes.pushNewLike(c, V, () => {
+      pushLen();
+      c.f64ConvertI32U();
+    });
     c.localSet(W);
   };
-  const boxResult = (): void => f.box((x) => x.localGet(W), f.pushMarked);
+  const boxResult = (): void => f.boxLike((x) => x.localGet(W));
   return {
     ...f,
     elemGet: elem,
@@ -214,64 +201,27 @@ function asArrFrame(f: BytesFrame): ArrInvokeFrame {
   };
 }
 
-/** Whether the bytes of argument 0, a number, mean the same to a
- * Uint8Array's search and a Buffer's: a Buffer takes the value mod 256, and
- * reads a string second argument as an encoding and an undefined or NaN one
- * of lastIndexOf as absent. Pushes i32. */
-function pushSearchAgrees(f: BytesFrame): void {
-  const { c, method, ARGC, F0, dynT, argAt, argIs } = f;
-  argIs(0, DK.NUM);
-  c.ifVoid();
-  argAt(0);
-  c.structGet(dynT, DYN_NUM);
-  c.localSet(F0);
-  c.else_();
-  c.f64Const(-1);
-  c.localSet(F0);
-  c.end();
-  c.localGet(F0);
-  c.localGet(F0);
-  c.f64Trunc();
-  c.f64Eq();
-  c.localGet(F0);
-  c.f64Const(0);
-  c.f64Ge();
-  c.i32And();
-  c.localGet(F0);
-  c.f64Const(255);
-  c.f64Le();
-  c.i32And();
-  c.localGet(ARGC);
-  c.i32Const(2);
-  c.i32LtU();
-  argIs(1, DK.NUM);
-  if (method === "lastIndexOf") {
-    argAt(1);
-    c.structGet(dynT, DYN_NUM);
-    argAt(1);
-    c.structGet(dynT, DYN_NUM);
-    c.f64Eq();
-    c.i32And();
-  } else {
-    argIs(1, DK.UNDEF);
-    c.i32Or();
-  }
-  c.i32Or();
-  c.i32And();
-}
-
 function emitSearch(f: BytesFrame): void {
   const { b, c } = f;
   f.pushMarked(c);
   c.ifResult(b.dynRef());
   emitBufferSearch(f);
   c.else_();
-  pushSearchAgrees(f);
-  c.i32Eqz();
-  c.ifVoid();
-  f.stopIfUnmarked();
-  c.end();
   emitIndexSearch(asArrFrame(f));
+  c.end();
+}
+
+/** toString and toLocaleString: a Buffer's text, or a Uint8Array's elements
+ * joined with commas, whatever the arguments. */
+function emitToString(f: BytesFrame): void {
+  const { b, c, ARGC } = f;
+  f.pushMarked(c);
+  c.ifResult(b.dynRef());
+  emitBufferToString(f);
+  c.else_();
+  c.i32Const(0);
+  c.localSet(ARGC);
+  emitJoin(asArrFrame(f));
   c.end();
 }
 
@@ -293,6 +243,19 @@ function emitOwnName(f: BytesFrame): void {
   });
 }
 
+/** A name a Uint8Array does not have is Node's is-not-a-function on one. */
+function emitBufferOnly(f: BytesFrame): void {
+  const { c } = f;
+  f.pushMarked(c);
+  c.i32Eqz();
+  c.ifVoid();
+  f.throwNotFn();
+  c.return_();
+  c.end();
+  if (f.method === "write") emitBufferWrite(f);
+  else emitBufferIo(f);
+}
+
 function emitMethod(f: BytesFrame): void {
   switch (f.method) {
     case "forEach": case "map": case "filter": case "some": case "every": case "find": case "findIndex":
@@ -306,7 +269,7 @@ function emitMethod(f: BytesFrame): void {
     case "join":
       return emitJoin(asArrFrame(f));
     case "toString": case "toLocaleString":
-      return emitBufferToString(f);
+      return emitToString(f);
     case "at":
       return emitBytesAt(f);
     case "slice": case "subarray":
@@ -333,10 +296,8 @@ function emitMethod(f: BytesFrame): void {
       return emitBytesToReversed(f);
     case "hasOwnProperty": case "propertyIsEnumerable": case "isPrototypeOf":
       return emitOwnName(f);
-    case "write":
-      return emitBufferWrite(f);
     default:
-      if (BUFFER_IO_METHODS.has(f.method)) return emitBufferIo(f);
+      if (BUFFER_ONLY_METHODS.has(f.method)) return emitBufferOnly(f);
       throw new Error(`wasm emitter bug: no byte array arm for dyn invoke '${f.method}'`);
   }
 }

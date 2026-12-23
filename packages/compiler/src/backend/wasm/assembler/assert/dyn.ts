@@ -4,11 +4,18 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
+import { bytesProtoLive } from "../../dynb/bytes-proto.js";
 import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const assertDynPart = {
+  /** After deepEqDyn: a getter named `constructor` on a byte array's
+   * replaced prototype may have thrown (bytes-proto-equal.ts). */
+  emitDeepEqPending(): void {
+    if (bytesProtoLive(this.dyn) && this.accessorsLive) this.emitPendingCheck();
+  },
+
   /** node:assert over dyn operands, a segment of emitAssertLibCall: dyn
    * equality and a dyn thrown value checked against an expected error.
    * Returns false, emitting nothing, for any other libCall. */
@@ -61,6 +68,7 @@ export const assertDynPart = {
         code.call(this.dyn.sameValueDyn());
         this.close();
         code.localSet(sameLocal);
+        this.emitDeepEqPending();
 
         code.localGet(sameLocal);
         code.localGet(negatedLocal);
@@ -217,6 +225,7 @@ export const assertDynPart = {
         code.call(this.dyn.deepEqDyn());
         code.i32Eqz();
         this.openIf();
+        this.emitDeepEqPending();
         code.i32Const(0);
         code.localSet(matchedLocal);
         this.brTo(breakPos, false);
@@ -280,6 +289,7 @@ export const assertDynPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
+    emitDeepEqPending: (typeof assertDynPart)["emitDeepEqPending"];
     emitAssertDynCall: (typeof assertDynPart)["emitAssertDynCall"];
   }
 }
