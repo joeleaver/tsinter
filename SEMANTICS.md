@@ -1306,7 +1306,7 @@ catch (S125). The same holds where such a value is part of a statement this
 build refuses and stops at by name (`l[0] == 1`). This is decided for the whole program when it
 is compiled, so it does not depend on `x`; and it is not done for a call of
 the entry module outside every function and `try`, whose TypeError nothing
-could have caught. Empty lists on the way (`let l = []`, `[].concat(l)`) take
+could have caught, unless the build itself would be refused for it. Empty lists on the way (`let l = []`, `[].concat(l)`) take
 any value. The spelling `Array.prototype.slice.call(x)` never keeps the
 TypeError for this reason: its list goes to those places, as before, and a
 value that does not fit stops the program.
@@ -1319,7 +1319,7 @@ printing and `in`, and is visited as `undefined` by `forEach`, `map` and the
 other callbacks, as in every list of any values here.
 
 **Tested by:** `packages/compiler/test/wasm-gh961-borrowed-methods.test.ts`
-(K01..K12 and N rows the kept TypeError, B18 the limit),
+(the K and N rows the kept TypeError, B18 the limit),
 `packages/compiler/test/borrowed-setup.test.ts` (which calls) and corpus 3278.
 
 ## S016 — Keyed writes on `unknown`: what the dyn tree cannot store *(inherited)*
