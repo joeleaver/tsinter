@@ -10,6 +10,7 @@ import { PoisonError } from "./lower-errors.js";
 import { locOf } from "../program.js";
 import { typeEquals, VOID, WASMLIB_MEMORY_FNS, wasmLibClassType, wasmLibListClass, type IrExpr, type IrType, type IrWasmLibClass } from "../../ir/nodes.js";
 import { wasmLibSignatureDiag, wasmLibUnboundDiag } from "../../diagnostics/registry/wasm-library.js";
+import { isNamedBuffer } from "../lib-exports.js";
 import { libHost, MEMORY_MODULE, type HostImport } from "../lib-host.js";
 
 /** The host module and function a callee resolves to, or null. */
@@ -158,5 +159,6 @@ export function lowerHostCall(L: Lowerer, expr: ts.CallExpression): IrExpr | nul
   }
   const args = expr.arguments.map((a, i) => L.lowerExprExpecting(a, wasmLibClassType(imp.params[i]!)));
   const type = imp.result === null ? VOID : wasmLibClassType(imp.result);
-  return { kind: "hostCall", module: target.module, name: target.name, args, type, loc };
+  const buffer = imp.result === "list<u8>" && isNamedBuffer(L.typeOf(expr));
+  return { kind: "hostCall", module: target.module, name: target.name, args, ...(buffer ? { bytesKind: "Buffer" as const } : {}), type, loc };
 }

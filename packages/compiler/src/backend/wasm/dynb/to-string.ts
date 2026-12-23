@@ -449,10 +449,7 @@ export const dynToStringPart = {
       // override, a UTF-8 decode (stage B's `toStrHelper("utf8")`,
       // already Node-exact WHATWG replacement behavior) — measured:
       // `String(Buffer.from([1,2,3]))` is three control characters, NOT
-      // "1,2,3". The isBuffer flag is currently always false at the one
-      // generic crossing site (SEMANTICS.md S037), so only the comma-join
-      // half is reachable TODAY — the branch is built anyway so the day
-      // the flag can be true, nothing here needs revisiting.
+      // "1,2,3". The flag is the value's own mark (bytes-mark.ts boxU8).
       this.arm(c, K, [DK.BYTES], () => {
         this.bytesPayload(c, (x) => x.localGet(0));
         c.localTee(BP);

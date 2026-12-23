@@ -6,6 +6,8 @@ import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
+import { bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
+import { bytesToJsonHidden } from "../dynb/bytes-proto-json.js";
 import { I32 } from "../module.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -37,12 +39,12 @@ export const jbPutDynPart = {
       const ENTS = 5; // objWalk's result box
       const E = 6; // one element, or one [key, value] pair
       const P = 7; // the pair's payload vector
-      const MK = 8; // one member's kind
+      const RUNS = 8; // OBJ: jbUserRuns when the entries were listed
       const FIRST = 9;
       const PRESENT = 10;
       const OP = 11; // the OBJ payload — the seen stack's identity
       const AB = 12; // BYTES: the aliased $bytes ref (S014's amendment)
-      const BUF = 13; // BYTES: the isBuffer flag read out of the payload
+      const BUF = 13; // BYTES: a Buffer whose toJSON has not run
       const TJ = 14; // OBJ: the own "toJSON" member, if any
       const AV = 15; // OBJ: the toJSON call's args vector (one element: the key, SB8)
       const TR = 16; // OBJ: the toJSON call's result, re-serialized via `idx`
@@ -60,9 +62,22 @@ export const jbPutDynPart = {
       const SAVEDSEENLEN = 19;
       const SAVEDDEPTH = 20;
       const SAVEDCIRC = 21;
-      const ISERR = 22; // hideErr: the OBJ is the %error encoding
-      const SAVEDLEN = hideErr ? 23 : 22; // the outer walk's buffer length (SAVEDBUF is its buffer)
-      const toJsonLocals = { TJ, AV, TR, SAVEDBUF, SAVEDLEN, SAVEDSEEN, SAVEDSEENLEN, SAVEDDEPTH, SAVEDCIRC };
+      const AT = 22; // OBJ: where the next live read looks first (liveMember)
+      const ISERR = 23; // hideErr: the OBJ is the %error encoding
+      const SAVEDLEN = hideErr ? 24 : 23; // the outer walk's buffer length (SAVEDBUF is its buffer)
+      const KEY = SAVEDLEN + 1; // accessors only: ToJsonLocals.KEY
+      const toJsonLocals = { TJ, KEY, AV, TR, SAVEDBUF, SAVEDLEN, SAVEDSEEN, SAVEDSEENLEN, SAVEDDEPTH, SAVEDCIRC };
+      const toJsonThrew = (): void => {
+        c.i32Const(0);
+        c.return_();
+      };
+      const toJsonDone = (): void => {
+        c.i32Const(1);
+        c.globalSet(this.jbSkipToJson());
+        c.localGet(TR);
+        c.call(idx);
+        c.return_();
+      };
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -247,8 +262,12 @@ export const jbPutDynPart = {
         // `{toJSON:()=>({x:{toJSON:()=>7}})}` → `{"x":7}`).
         if (dyn.urlLive) {
           // Unit I: a URL serializes through its toJSON — its href string.
+          // One a toJSON returned lists its own keys instead (GH #945).
           dyn.objPayload(c, (x) => x.localGet(0));
           c.refTest(dyn.objUrlT());
+          c.globalGet(this.jbSkipToJson());
+          c.i32Eqz();
+          c.i32And();
           c.ifVoid();
           dyn.boxStr(c, (x) => {
             dyn.objPayload(x, (y) => y.localGet(0));
@@ -258,66 +277,16 @@ export const jbPutDynPart = {
           c.return_();
           c.end();
         }
-        this.emitToJsonGetterFence(c, TJ);
         c.globalGet(this.jbSkipToJson());
         c.i32Eqz();
         c.ifVoid();
-        {
-          this.emitToJsonCall(c, toJsonLocals, () => {
-            c.i32Const(0);
-            c.return_();
-          }, () => {
-            c.i32Const(1);
-            c.globalSet(this.jbSkipToJson());
-            c.localGet(TR);
-            c.call(idx);
-            c.return_();
-          });
-        }
+        this.emitToJsonCall(c, toJsonLocals, toJsonThrew, toJsonDone);
         c.end();
         // Reached with skip=1 (this `v` IS already a post-toJSON value —
         // the recursive call just above) or skip=0 with no callable
         // toJSON found (the ordinary case) — either way, `v` (param 0)
         // is EXACTLY what SerializeJSONObject's own stack push and depth
         // increment (jbEnter) must key on now.
-        if (dyn.accessorsLive) {
-          // Unit A2: the members walk runs island GETTERS (objWalk's
-          // entries mode answers what each returns), which is arbitrary
-          // user code — so it runs FIRST, inside the same save/restore
-          // bracket a toJSON call gets (a getter may stringify too), and
-          // a getter that throws ends the walk with its error pending.
-          this.emitJbSwapOut(c, SAVEDBUF, SAVEDLEN);
-          c.globalGet(this.seen());
-          c.localSet(SAVEDSEEN);
-          c.refNull(this.seenArr());
-          c.globalSet(this.seen());
-          c.globalGet(this.seenLen());
-          c.localSet(SAVEDSEENLEN);
-          c.globalGet(this.jbDepth());
-          c.localSet(SAVEDDEPTH);
-          c.globalGet(this.circHit());
-          c.localSet(SAVEDCIRC);
-          c.localGet(0);
-          // GH #191: a mirrored error lists its own keys (errListBox)
-          if (dyn.errViewLive) c.call(dyn.errListBox());
-          c.i32Const(2); // Object.entries mode
-          c.call(dyn.objWalk());
-          c.localSet(ENTS);
-          this.emitJbSwapIn(c, SAVEDBUF, SAVEDLEN);
-          c.localGet(SAVEDSEEN);
-          c.globalSet(this.seen());
-          c.localGet(SAVEDSEENLEN);
-          c.globalSet(this.seenLen());
-          c.localGet(SAVEDDEPTH);
-          c.globalSet(this.jbDepth());
-          c.localGet(SAVEDCIRC);
-          c.globalSet(this.circHit());
-          c.globalGet(this.deps.excKind());
-          c.ifVoid();
-          c.i32Const(0);
-          c.return_();
-          c.end();
-        }
         dyn.objPayload(c, (x) => x.localGet(0));
         c.localSet(OP);
         // SEMANTICS.md S138: an Error subclass's own name (Node prints it).
@@ -339,15 +308,29 @@ export const jbPutDynPart = {
           c.call(dyn.isError());
           c.localSet(ISERR);
         }
-        if (!dyn.accessorsLive) {
-          // Own-key ORDER, through the one helper that defines it.
-          c.localGet(0);
-          // GH #191: a mirrored error lists its own keys (errListBox)
-          if (dyn.errViewLive) c.call(dyn.errListBox());
-          c.i32Const(2); // Object.entries mode
-          c.call(dyn.objWalk());
-          c.localSet(ENTS);
+        // Own-key ORDER, through the one helper that defines it. The keys are
+        // fixed here (EnumerableOwnProperties); each value is Node's
+        // Get(value, key) when its turn comes: the listed one while no user
+        // code has run since, else a live read (GH #945). A getter runs at
+        // its own turn, so the listing keeps its cell (mode 3).
+        c.globalGet(this.jbUserRuns());
+        c.localSet(RUNS);
+        c.i32Const(0);
+        c.localSet(AT);
+        if (dyn.viewsLive) {
+          // a view's payload is a snapshot already: list that one
+          dyn.isView(c, (x) => x.localGet(0));
+          c.ifResult(dyn.dynRef());
+          dyn.boxObj(c, (x) => x.localGet(OP));
+          c.else_();
         }
+        c.localGet(0);
+        // GH #191: a mirrored error lists its own keys (errListBox)
+        if (dyn.errViewLive) c.call(dyn.errListBox());
+        if (dyn.viewsLive) c.end();
+        c.i32Const(dyn.accessorsLive ? 3 : 2); // Object.entries mode
+        c.call(dyn.objWalk());
+        c.localSet(ENTS);
         dyn.arrPayload(c, (x) => x.localGet(ENTS));
         c.localSet(V);
         dyn.arrLen(c, (x) => x.localGet(V));
@@ -366,18 +349,6 @@ export const jbPutDynPart = {
         c.localSet(E);
         dyn.arrPayload(c, (x) => x.localGet(E));
         c.localSet(P);
-        // An absent MEMBER drops with its key, so the kind decides before
-        // anything is written — no probe buffer needed (see the header).
-        dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(1), "pair");
-        c.structGet(dynT, DYN_KIND);
-        c.localSet(MK);
-        c.localGet(MK);
-        c.i32Const(DK.UNDEF);
-        c.i32Eq();
-        c.localGet(MK);
-        c.i32Const(DK.FUNC);
-        c.i32Eq();
-        c.i32Or();
         if (hideErr) {
           // name / message / stack / the marker of an Error: not enumerable
           // (an assigned stack stays non-enumerable in V8, as Node shows).
@@ -388,16 +359,16 @@ export const jbPutDynPart = {
             c.structGet(dynT, DYN_REF);
             emitFlatCast(c, strT);
             this.deps.lit(c, key);
-            c.call(this.deps.strEq!());
+            c.call(this.deps.strEq());
             if (i > 0) c.i32Or();
           }
           c.else_();
           c.i32Const(0);
           c.end();
-          c.i32Or();
+          c.i32Eqz();
+          c.ifVoid();
         }
-        c.i32Eqz();
-        c.ifVoid();
+        this.emitLiveValue(c, P, RUNS, AT);
         if (hideErr) {
           // GH #193: an own `name` a program wrote serializes in its
           // place; a `message` written over "" stops by name (err-own.ts).
@@ -406,6 +377,8 @@ export const jbPutDynPart = {
           dyn.errOwn.jsonEntry(c, P, OP);
           c.end();
         }
+        // An absent MEMBER drops with its key, so the kind decides before
+        // anything is written — no probe buffer needed (see the header).
         // GH #943: a toJSON can turn the member absent; it runs first.
         this.emitToJsonMember(c, TR, () => {
           dyn.arrOwn(c, (x) => x.localGet(P), (x) => x.i32Const(0), "pair");
@@ -434,8 +407,6 @@ export const jbPutDynPart = {
         c.structGet(dynT, DYN_REF);
         emitFlatCast(c, strT);
         c.call(this.jbEdgeProp());
-        c.i32Const(1); // its toJSON has run
-        c.globalSet(this.jbSkipToJson());
         c.localGet(TR);
         c.call(idx);
         c.drop(); // present: the kind test above already established it
@@ -445,7 +416,7 @@ export const jbPutDynPart = {
         c.return_();
         c.end();
         c.end(); // emitToJsonMember's block
-        c.end();
+        if (hideErr) c.end();
         c.localGet(I);
         c.i32Const(1);
         c.i32Add();
@@ -467,12 +438,37 @@ export const jbPutDynPart = {
       // `{"type":"Buffer","data":[1,2,3]}`;
       // `JSON.stringify(new Uint8Array([1,2,3]))` → `{"0":1,"1":2,"2":3}`).
       this.emitKindArm(c, K, [DK.BYTES], () => {
+        if (bytesProtoLive(dyn)) {
+          c.globalGet(this.jbSkipToJson());
+          c.i32Eqz();
+          c.ifVoid();
+          this.emitBytesToJsonCall(c, toJsonLocals, toJsonThrew, toJsonDone);
+          c.end();
+        }
         dyn.bytesPayloadBytes(c, (x) => x.localGet(0));
         c.localSet(AB);
         dyn.bytesLenI32(c, (x) => x.localGet(AB));
         c.localSet(N);
         dyn.bytesPayload(c, (x) => x.localGet(0));
         c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
+        // One whose prototype was replaced has lost Buffer's toJSON. Where
+        // the new one can't be called (bytes-proto-json.ts) the text is a
+        // proven Buffer's or the indices, as before GH #901: a program that
+        // has it right stays right.
+        if (bytesProtoLive(dyn)) {
+          pushHasBytesLink(dyn, c, 0);
+          c.i32Eqz();
+          c.i32And();
+          dyn.pushBytesProven(c, 0);
+          c.localGet(0);
+          c.call(bytesToJsonHidden(dyn));
+          c.i32And();
+          c.i32Or();
+        }
+        // one a toJSON returned lists its indices (GH #945)
+        c.globalGet(this.jbSkipToJson());
+        c.i32Eqz();
+        c.i32And();
         c.localSet(BUF);
         c.localGet(BUF);
         c.ifVoid();
@@ -593,8 +589,10 @@ export const jbPutDynPart = {
           I32,
           I32,
           I32,
+          I32, // AT
           ...(hideErr ? [I32] : []),
           I32, // SAVEDLEN
+          ...(dyn.accessorsLive ? [this.deps.strRef()] : []), // KEY
         ],
         c.bytes(),
       );

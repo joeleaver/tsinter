@@ -216,6 +216,35 @@ export function mayRunGetter(e: IrExpr): boolean {
   return false;
 }
 
+/** Is running a getter the only effect evaluating `e` may have: would
+ * `effectFree` take it, were each field it reads plain data? A lowering
+ * that refuses an operand with effects evaluates such an `e` once in its
+ * place instead, if no operand beside it is narrowed (holdsNarrowing). */
+export function onlyRunsGetters(e: IrExpr, effectFree: (e: IrExpr) => boolean = pureReemittable): boolean {
+  if (getterFields === null || effectFree(e)) return false;
+  const outer = getterFields;
+  getterFields = null;
+  try {
+    return effectFree(e);
+  } finally {
+    getterFields = outer;
+  }
+}
+
+/** Does the lowered `n` read a value as one member of its union, or as a
+ * subclass, on the checker's word? A getter may answer another member the
+ * second time, or write the variable that was tested, and a narrowing to a
+ * member of the same layout then reads the wrong slot with no diagnostic
+ * (GH #301). A lowering that would newly run a getter among its operands
+ * (onlyRunsGetters) refuses them all where one is narrowed. */
+export function holdsNarrowing(n: unknown): boolean {
+  if (n === null || typeof n !== "object") return false;
+  if (Array.isArray(n)) return n.some(holdsNarrowing);
+  const r = n as Record<string, unknown>;
+  if (r["kind"] === "unionNarrow" || r["kind"] === "downcast") return true;
+  return Object.keys(r).some((k) => k !== "type" && k !== "loc" && holdsNarrowing(r[k]));
+}
+
 /** `f(e)`, where `f` drops or repeats a field read it is given: a read that
  * may run a getter is evaluated once into a hidden local first, and `f`
  * takes the local. Any other `e` goes to `f` as it is. */

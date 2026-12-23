@@ -5,7 +5,6 @@
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
 import type { IrBytesKind } from "../../../ir/nodes.js";
-import { BYTES_KIND_SUFFIX } from "../codeb/bytes-struct.js";
 import { I32 } from "../module.js";
 import { RS_LENGTH, RS_HEAD, RS_TAIL, RS_ENCODING, RS_DEC_PENDING } from "./state.js";
 import { CHUNK_NEXT, BYTES_STORAGE, BYTES_OFF, BYTES_LEN } from "./layout.js";
@@ -97,10 +96,11 @@ export const sbEncodingPart = {
    * arrayCopy pattern, twice, over a freshly sized buffer), and what a
    * stream/consumers `buffer()` collects. `kind` tells the two apart. */
   concatTwoBytes(kind: IrBytesKind): number {
-    return this.cached(`concatTwoBytes${BYTES_KIND_SUFFIX[kind]}`, () => {
+    const suffix = this.deps.bytesKindSuffix(kind);
+    return this.cached(`concatTwoBytes${suffix}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.deps.bytesRef(), this.deps.bytesRef()], [this.deps.bytesRef()]),
-        "%w.rs.concatTwoBytes",
+        `%w.rs.concatTwoBytes${suffix}`,
       );
       const c = new Code();
       const A = 0, B = 1, NA = 2, NB = 3, TOTAL = 4, OUT = 5;

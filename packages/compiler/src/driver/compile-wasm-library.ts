@@ -146,7 +146,8 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
             }
           }
         }
-        exports.push({ name, fnName: name, params, result, ...(constant !== undefined && result !== null ? { constant } : {}) });
+        const buffers = info.buffers.filter((i) => params[i] === "list<u8>");
+        exports.push({ name, fnName: name, params, ...(buffers.length > 0 ? { buffers } : {}), result, ...(constant !== undefined && result !== null ? { constant } : {}) });
       }
       diags.push(...wasmLibIrRefusals(mod, profile));
       if (diags.length > 0) return fail(diags);

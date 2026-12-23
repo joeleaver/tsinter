@@ -139,7 +139,7 @@ export const sbFlowPart = {
     c.structGet(this.stateT(), RS_CONSUMER_ACC);
     c.refIsNull();
     c.ifResult(this.deps.bytesRef());
-    // GH #901: the only chunk is buffer()'s result, with the kind it was pushed with (Node: always a Buffer).
+    // The only chunk is buffer()'s result; push made a Buffer of it.
     c.localGet(bytesLocal);
     c.else_();
     c.localGet(stLocal);
@@ -159,7 +159,7 @@ export const sbFlowPart = {
       cc.call(this.deps.toStrUtf8());
     });
     c.else_();
-    this.deps.boxBytes(c, (cc) => this.deps.pushBytesPayload(cc, (ccc) => ccc.localGet(bytesLocal)));
+    this.deps.boxBytes(c, (cc) => cc.localGet(bytesLocal));
     c.end();
     c.arrayNewFixed(this.deps.dynArrBufType(), 1);
     c.structNew(this.deps.dynArrStructType());
@@ -237,7 +237,7 @@ export const sbFlowPart = {
       cc.call(this.deps.toStrUtf8());
     });
     c.else_();
-    this.deps.boxBytes(c, (cc) => this.deps.pushBytesPayload(cc, (ccc) => ccc.localGet(chunkLocal)));
+    this.deps.boxBytes(c, (cc) => cc.localGet(chunkLocal));
     c.end();
   },
 

@@ -110,15 +110,9 @@ function fixedValue(L: Lowerer, e: IrExpr): boolean {
 }
 
 /** Does the variable `e` reads keep the value it holds here? `this`, a
- * hidden local the lowering writes once, a `const`, and a `let`, parameter,
- * destructured name or function declaration nothing in its file writes
- * (bindingNeverReassigned: closures and functions a later operand calls
- * included, whatever scope they write from; no other file can write one).
- * Not:
- *   - a `var`: its own initializer may run later (across an `await`);
- *   - an exported `let` of a namespace: `N.x = v` writes it, from any file;
- *   - a read that may come before the initializer ran: Node throws at the
- *     operand's place, before the later operands' effects. */
+ * hidden local the lowering writes once, and a binding that keepsValue;
+ * not a read that may come before the initializer ran: Node throws at the
+ * operand's place, before the later operands' effects. */
 function fixedBindingRead(L: Lowerer, e: IrExpr & { kind: "varRef" }): boolean {
   const local = L.ctx.locals.find((l) => l.id === e.localId);
   if (local?.tdz) return false;
@@ -127,6 +121,24 @@ function fixedBindingRead(L: Lowerer, e: IrExpr & { kind: "varRef" }): boolean {
   if (sym === THIS_BINDING) return true;
   const tdz = L.moduleTdz?.bindingOfSymbol(L.checker, sym);
   if (tdz !== undefined && L.moduleTdz!.needsCheck(tdz, e.loc.file, e.loc.start)) return false;
+  return keepsValue(L, sym);
+}
+
+/** Does the binding `sym`, once initialized, hold one value for ever, so
+ * that a later read gives what an earlier one gave? A `const`, and a `let`,
+ * parameter, destructured name or function declaration nothing in its file
+ * writes by its name (bindingNeverReassigned: closures and functions that
+ * run in between included, whatever scope they write from; no other file
+ * can write one by its name, an import being read-only).
+ * Not:
+ *   - a `var`: its own initializer is a write, which may run later (across
+ *     an `await`, in the next iteration, below the read);
+ *   - a `let` of a namespace: where it is exported, `N.x = v` writes it,
+ *     through any name the namespace has and from any file;
+ *   - a name declared twice, a catch clause's, or any other kind.
+ * Only looks, as bindingNeverReassigned does: a scan of code that may
+ * never run asks this too (stream/option-capture.ts). */
+export function keepsValue(L: Lowerer, sym: ts.Symbol): boolean {
   const decls = L.checker.declarationsOf(sym);
   const decl = decls.length === 1 ? decls[0]! : null;
   if (decl === null) return false;

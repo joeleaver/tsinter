@@ -20,11 +20,14 @@ export interface EntryExportInfo {
   async: boolean;
   /** `function*` — SC4004. */
   generator: boolean;
+  /** The parameters declared `Buffer`, by index: their boundary class,
+   * list<u8>, is a Uint8Array's too. */
+  buffers: number[];
 }
 
 /** Every `export function f(...)` of the entry file, by exported name.
  * Overload signatures collapse onto one entry (same name, one body). */
-export function entryFunctionExports(entry: ts.SourceFile): Map<string, EntryExportInfo> {
+export function entryFunctionExports(entry: ts.SourceFile, checker: ts.TypeChecker): Map<string, EntryExportInfo> {
   const out = new Map<string, EntryExportInfo>();
   for (const stmt of entry.statements) {
     if (!ts.isFunctionDeclaration(stmt) || stmt.name === undefined) continue;
@@ -39,9 +42,16 @@ export function entryFunctionExports(entry: ts.SourceFile): Map<string, EntryExp
       generic: (stmt.typeParameters?.length ?? 0) > 0,
       async: mods?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true,
       generator: stmt.asteriskToken !== undefined,
+      buffers: stmt.parameters.flatMap((p, i) => (isNamedBuffer(checker.getTypeAtLocation(p)) ? [i] : [])),
     });
   }
   return out;
+}
+
+/** Is `t` named `Buffer`? For a type the mapper made bytes<u8>: a program's
+ * own type of that name maps to something else (types/map-type-node.ts). */
+export function isNamedBuffer(t: ts.Type): boolean {
+  return t.getSymbol()?.name === "Buffer";
 }
 
 /** Library mode on the WasmGC lane (docs/design/wasm-library-mode.md, the

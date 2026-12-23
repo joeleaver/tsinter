@@ -12,7 +12,7 @@
  *     addOwnAllocatorType), for a site that reached them through a plain
  *     `number`. A global's initializer is raw bytes neither sees:
  *     test/wasm-bytes-alloc-boundary.test.ts pins what those make. */
-import type { IrBytesResultKind } from "../../../ir/nodes.js";
+import type { IrBytesKind, IrBytesResultKind } from "../../../ir/nodes.js";
 
 declare const bytesStruct: unique symbol;
 
@@ -30,18 +30,14 @@ export type OtherStructType = number & { readonly [bytesStruct]?: never };
 export type SharedBytesKind = IrBytesResultKind | "clone";
 
 /** The kind of one allocation. `{ receiver }` is the class of the bytes
- * value in that local; a bare "receiver" is that of a value the
- * allocating function is not given. */
-export type BytesKind = SharedBytesKind | { readonly receiver: number };
+ * value in that local, `{ clone }` that of its structuredClone. */
+export type BytesKind = IrBytesKind | BytesKindOf;
+export type BytesKindOf = { readonly receiver: number } | { readonly clone: number };
 
-/** What a kind adds to the name of a shared helper. No kind changes what
- * is emitted yet, so all of them share one function; a kind that comes to
- * emit its own allocation needs its own name here. */
-export const BYTES_KIND_SUFFIX: Readonly<Record<SharedBytesKind, string>> = {
-  Buffer: "",
-  Uint8Array: "",
-  DataView: "",
-  internal: "",
-  receiver: "",
-  clone: "",
-};
+/** The kind of one allocation in a shared helper of kind `kind`, whose
+ * receiver is in the local `v`. */
+export function kindFrom(kind: SharedBytesKind, v: number): IrBytesKind | BytesKindOf {
+  if (kind === "receiver") return { receiver: v };
+  if (kind === "clone") return { clone: v };
+  return kind;
+}

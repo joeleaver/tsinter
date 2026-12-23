@@ -6,6 +6,7 @@ import type { VecInfo } from "../arrays.js";
 import { Code } from "../code.js";
 import type { BytesStructType } from "../codeb/bytes-struct.js";
 import type { TypedCtorDeps } from "../dyn-typed-ctor.js";
+import type { BoxU8Options } from "../bytes-mark.js";
 import type { BytesDyn } from "./bytes-dyn.js";
 import type { ArraySort } from "../sort.js";
 import type { ValType } from "../module.js";
@@ -65,9 +66,9 @@ export interface BytesMethodDeps {
   /** %w.dyn.toNumber: ToNumber, user conversions included; a throw is left
    * pending. */
   toNumber: () => number;
-  /** A module that uses node:net: `slice` of an unmarked value runs, as
-   * SEMANTICS.md S037 registers. */
-  readonly sliceUnmarked: boolean;
+  /** %w.insp.dynS: `(d, f64 depth) → str`, util.format's %s of a value it
+   * inspects. */
+  inspectS: () => number;
 }
 
 export interface DynDeps {
@@ -91,6 +92,11 @@ export interface DynDeps {
   /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
    * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
   readonly bytesMethods?: BytesMethodDeps | undefined;
+  /** Do byte arrays carry their class in this module (codeb/bytes-marks.ts)?
+   * Absent: no. */
+  bytesMarksLive?: () => boolean;
+  /** BytesMarks.boxU8 (bytes-mark.ts). */
+  boxU8: (c: Code, pushBytes: (c: Code) => void, how?: BoxU8Options) => void;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */

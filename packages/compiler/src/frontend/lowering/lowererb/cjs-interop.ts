@@ -255,8 +255,10 @@ export const lwCjsInteropPart = {
    * Node binds d to module.exports, the same value require answers).
    * Member accesses on it resolve through the export table (property
    * symbols → resolveValueSymbol); the bare value keeps the
-   * namespace-object fence, like ESM namespace imports of builtins. */
-  cjsLocalModuleBindingOf(expr: ts.Expression): boolean {
+   * namespace-object fence, like ESM namespace imports of builtins.
+   * `reports` false: the answer alone, without the interop fence (a scan
+   * of code that may never run, peekValueSymbol). */
+  cjsLocalModuleBindingOf(expr: ts.Expression, reports = true): boolean {
     if (!ts.isIdentifier(expr)) return false;
     const sym = this.checker.getSymbolAtLocation(expr);
     const decls = sym ? this.checker.declarationsOf(sym) : [];
@@ -264,7 +266,7 @@ export const lwCjsInteropPart = {
     if (!decl) return false;
     if (ts.isImportClause(decl)) {
       if (decl.name === undefined || this.cjsDefaultImportDepOf(decl) === null) return false;
-      if (sym) this.fenceCjsInteropDefault(expr, sym);
+      if (sym && reports) this.fenceCjsInteropDefault(expr, sym);
     } else if (ts.isImportSpecifier(decl) || ts.isExportSpecifier(decl)) {
       if (this.cjsDefaultDepOfSpecifier(decl) === null) return false;
     } else {
