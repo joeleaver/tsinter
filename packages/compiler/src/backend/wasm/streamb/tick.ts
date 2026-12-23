@@ -24,7 +24,6 @@ import {
   OP_FIRE_DISCARDED,
   OP_AUTO_END,
   OP_FIN,
-  OP_ERROR_CLOSE,
   OP_ITER,
 } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -317,24 +316,17 @@ export const sbTickPart = {
         c.call(this.opFin());
         c.else_();
         c.localGet(OP);
-        c.i32Const(OP_ERROR_CLOSE);
-        c.i32Eq();
-        c.ifVoid();
-        c.localGet(ROOT);
-        c.call(this.opErrorClose());
-        c.else_();
-        c.localGet(OP);
         c.i32Const(OP_ITER);
         c.i32Eq();
         c.ifVoid();
         c.localGet(ROOT);
+        c.i32Const(0);
         c.call(this.iterDoneCore());
         c.else_();
         // OP_PRIME_READ, exhaustive: the op codes are this file's own
         // closed enum, never a runtime-supplied value.
         c.localGet(ROOT);
         c.call(this.opPrimeRead());
-        c.end();
         c.end();
         c.end();
         c.end();

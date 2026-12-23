@@ -96,14 +96,10 @@ import { locOf } from "../../program.js";
    * an encoding applies, dyn undefined as the sentinel — chunks are
    * never undefined).
    *
-   * STAGE D P4 (rider #72, S048's deferred build): early exit (break/
-   * return/throw sourced from the LOOP BODY, not from our own EOF
-   * check) now destroys the stream, matching Node's iterator return()
-   * path. Measure-first, build lands after the Phase 1/2 sync point;
-   * see stageD-p4/plan.txt for the try/finally + normalCompletion-flag
-   * design (mirrors the standard for-of IteratorClose desugaring, using
-   * the IR "for" node's continue-runs-update-first semantics so a user
-   * `continue` does NOT trip the destroy). */
+   * The loop sits in a synthetic try/finally whose finally is the one of
+   * Node's iterator (the runtime's `iterCloseCore`): it runs at every end
+   * of the loop, normal, by an error, or by break/return/throw in the
+   * body, and destroys the stream. A `continue` stays inside the loop. */
   export function lowerForAwaitReadable(L: Lowerer, stmt: ts.ForOfStatement, recvT: IrType & { kind: "object" }): IrStmt {
     if (!L.ctx.isAsync) {
       L.unsupported("SC1090", stmt, "top-level 'for await' (await outside async functions)");
@@ -167,44 +163,6 @@ import { locOf } from "../../program.js";
             type: BOOL,
             loc,
           };
-      // STAGE D P4 (rider #72): `normalCompletion` mirrors the standard
-      // for-of/for-await IteratorClose desugar (Babel's own
-      // `_iteratorNormalCompletion`, adapted to this file's head/body
-      // split): true everywhere EXCEPT the window while BODY (the user's
-      // own statements) is actually executing. Node's real async
-      // generator destroys the stream in its own `finally` on any ABRUPT
-      // completion of the loop body specifically (break/return/throw
-      // sourced from body) — never when the iterator's own next()/await
-      // itself rejects (that's treated as if next() threw; no destroy —
-      // measured directly, matching the EOF check and the head statements
-      // staying OUTSIDE this flag's protected window).
-      const normalCompletion = L.declareHiddenMutableLocal("%faNormal", BOOL);
-      const normalDecl: IrStmt = {
-        kind: "varDecl",
-        localId: normalCompletion.id,
-        init: { kind: "boolLit", value: true, type: BOOL, loc },
-        loc,
-      };
-      const markAbnormal: IrStmt = {
-        kind: "assign",
-        localId: normalCompletion.id,
-        value: { kind: "boolLit", value: false, type: BOOL, loc },
-        loc,
-      };
-      // The IR "for" node's own update clause: runs after BODY falls off
-      // its own end (lowerFor's normal-completion goto) AND on `continue`
-      // (lowerFor's own `continueState: updS` — "continue in a for runs
-      // the UPDATE first", statemachine.ts) — NOT on `break`, which jumps
-      // straight to the loop's exit, skipping this. That asymmetry is
-      // exactly what's needed: `continue` must NOT trip the destroy
-      // (measured directly against Node — it never does), while `break`
-      // must leave `normalCompletion` false so the finally below destroys.
-      const markNormal: IrStmt = {
-        kind: "assign",
-        localId: normalCompletion.id,
-        value: { kind: "boolLit", value: true, type: BOOL, loc },
-        loc,
-      };
       const head: IrStmt[] = [
         {
           kind: "varDecl",
@@ -229,28 +187,23 @@ import { locOf } from "../../program.js";
           },
           loc,
         },
-        // Natural EOF exit: this `break` lives in HEAD, before
-        // `markAbnormal` ever flips the flag, so `normalCompletion`
-        // retains whatever the PRIOR pass's own update left it (true) —
-        // no destroy on a clean, Node-matching end.
         { kind: "if", cond: eofCond, then: [{ kind: "break", loc }], else_: null, loc },
-        markAbnormal,
       ];
       const forLoop: IrStmt = {
         kind: "for",
         init: null,
         cond: null,
-        update: markNormal,
+        update: null,
         body: [...head, ...body],
         loc,
       };
       // `stream.destroyAborted(recv)` — a for-await-only sibling of the
       // `stream.destroy` libCall a user-written bare `.destroy()` lowers
       // to (stream/methods.ts). NOT plain `stream.destroy`: Node's
-      // iterator destroys the stream with an AbortError of its own
-      // (streamb/consumers.ts's iterCloseCore; SEMANTICS.md's S048
-      // amendment has the measured cells). A no-op if the body already
-      // destroyed the stream.
+      // iterator destroys a stream that has not ended with an AbortError
+      // of its own (streamb/consumers.ts's iterCloseCore; SEMANTICS.md's
+      // S048 amendment has the measured cells). A no-op on a stream that
+      // is destroyed already.
       const destroyStmt: IrStmt = {
         kind: "exprStmt",
         expr: {
@@ -281,26 +234,12 @@ import { locOf } from "../../program.js";
         tryBody: [forLoop],
         catchBody: null,
         catchLocalId: null,
-        finallyBody: [
-          {
-            kind: "if",
-            cond: {
-              kind: "unary",
-              op: "!",
-              operand: { kind: "varRef", localId: normalCompletion.id, type: BOOL, loc },
-              type: BOOL,
-              loc,
-            },
-            then: [destroyStmt],
-            else_: null,
-            loc,
-          },
-        ],
+        finallyBody: [destroyStmt],
         loc,
       };
       return {
         kind: "block",
-        body: [recvDecl, normalDecl, guarded],
+        body: [recvDecl, guarded],
         loc,
       };
     } finally {

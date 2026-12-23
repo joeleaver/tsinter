@@ -205,6 +205,19 @@ export const sbReadableOpsPart = {
       c.i32Const(1);
       c.structSet(this.stateT(), RS_END_EMITTED);
       this.emitNoArgFrom(c, ROOT, "end", ARGS);
+      // eos()'s `onend`: a stream that will not emit 'close' by itself, a
+      // duplex-shaped one (the iterator asks only about its readable half)
+      // and one an 'end' listener has just destroyed end a for-await loop
+      // here, without an error. Any other waits for 'close'.
+      this.emitNoCloseToAwait(c, ST);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_DESTROYED);
+      c.i32Or();
+      c.ifVoid();
+      c.localGet(ROOT);
+      c.i32Const(1);
+      c.call(this.iterDoneCore());
+      c.end();
       // GATE FIX (C2S-1, remedy iteration 3 — build the wiring, refuse/
       // trap came back out): branch selection mirroring Node's real
       // `endReadableNT` — `if (stream.writable && allowHalfOpen ===
@@ -265,14 +278,6 @@ export const sbReadableOpsPart = {
       c.refNull(this.errType());
       c.call(this.destroyErrCore());
       c.end();
-      c.end();
-      // eos()'s `onend`: a stream that will not emit 'close' by itself, and
-      // a duplex-shaped one (the iterator asks only about its readable
-      // half), ends a for-await loop here. Any other waits for 'close'.
-      this.emitNoCloseToAwait(c, ST);
-      c.ifVoid();
-      c.localGet(ROOT);
-      c.call(this.iterDoneCore());
       c.end();
       this.mb.setBody(idx, [this.stateRef(), this.deps.dynArrRef()], c.bytes());
       return idx;
@@ -338,31 +343,9 @@ export const sbReadableOpsPart = {
       c.end();
       c.end();
       c.localGet(ROOT);
+      c.i32Const(0);
       c.call(this.iterDoneCore());
       this.mb.setBody(idx, [this.stateRef()], c.bytes());
-  },
-
-  /** `(root) -> void` — OP_ERROR_CLOSE's tick body, Node's
-   * `emitErrorCloseNT`. An exception out of the 'error' event (nobody
-   * handles it, or a listener throws) leaves 'close' unemitted. */
-  opErrorClose(): number {
-    return this.cachedRecursive(
-      "opErrorClose",
-      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.opErrorClose"),
-      (idx) => {
-        const c = new Code();
-        const ROOT = 0;
-        c.localGet(ROOT);
-        c.call(this.opError());
-        c.globalGet(this.deps.excKind());
-        c.ifVoid();
-        c.return_();
-        c.end();
-        c.localGet(ROOT);
-        c.call(this.opClose());
-        this.mb.setBody(idx, [], c.bytes());
-      },
-    );
   },
 
   opClose(): number {
@@ -409,6 +392,7 @@ export const sbReadableOpsPart = {
       // eos()'s `onclose`: whatever has not ended the for-await loop yet
       // (a plain Readable's end, a destroy() without an error) does now.
       c.localGet(ROOT);
+      c.i32Const(0);
       c.call(this.iterDoneCore());
       this.mb.setBody(idx, [this.deps.dynArrRef(), this.stateRef()], c.bytes());
   },
@@ -422,7 +406,6 @@ declare module "../stream.js" {
     opEnd: (typeof sbReadableOpsPart)["opEnd"];
     opError: (typeof sbReadableOpsPart)["opError"];
     buildOpError: (typeof sbReadableOpsPart)["buildOpError"];
-    opErrorClose: (typeof sbReadableOpsPart)["opErrorClose"];
     opClose: (typeof sbReadableOpsPart)["opClose"];
     buildOpClose: (typeof sbReadableOpsPart)["buildOpClose"];
   }

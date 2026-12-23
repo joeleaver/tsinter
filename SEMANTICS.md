@@ -5216,18 +5216,26 @@ Board #87 carries the full observer rule and the full measured record;
 not registered as an S-entry here since disposition is not this
 rider's call.
 
-**Amendment (#928): the listener is modelled now.** The flag of the P4
-amendment and its "settles via" column are history. `RS_ITER`
-(`streamb/state.ts`) holds what Node's iterator learns from its `eos()`
-watcher: whether its 'error' listener is on the stream (from the loop's
-first read on, so an error is handled while the body runs and in the same
-turn as `destroy(err)`: board #87) and how the loop ends. The loop ends on
-an event, never on `stream.errored`, so 'close' comes before the loop's
-error. 'error' and 'close' of one `destroy(err)` share one tick, as in
-Node. A destroyed stream's buffered chunks are dropped (board #88; finding
-R1 above). A loop that ends by itself also destroys the stream: a Duplex
-whose writable half is still open gets an AbortError. Pinned by
-`wasm-gh928-destroy-in-for-await.test.ts`.
+**Amendment (#928): the iterator's watcher is modelled now.** The P4
+amendment's `normalCompletion` and `RS_ERROR_ABORT_SILENT` flags and its
+"settles via" column are history. `RS_ITER` (`streamb/state.ts`) holds
+what Node's iterator learns from its `eos()` watcher: whether its 'error'
+listener is on the stream, and how the loop ends. Measured against Node
+v24.18.1 on both lanes, for Readable, PassThrough, Transform and Duplex:
+
+- An error is handled from the loop's first read on, also while the body
+  runs, and also when `destroy(err)` came earlier in the same turn (the
+  crash described just above, board #87).
+- The loop ends after 'error' and 'close', no longer before them.
+- Chunks still buffered when the stream is destroyed are dropped (board
+  #88, finding R1 above).
+- A loop that ends by itself also runs the iterator's cleanup: a Duplex
+  whose writable half is still open is destroyed with an AbortError.
+- An error nobody handles still ends the program: before a loop that
+  starts in a later turn, on another stream, and after a loop over a
+  stream with `autoDestroy: false`.
+
+Pinned by `wasm-gh928-destroy-in-for-await.test.ts`.
 
 ## S049 — Concurrent for-await over one Readable TRAPS; Node chains via its shared cached iterator *(wasm tier traps; the C lane's throw went with that lane at N4)*
 

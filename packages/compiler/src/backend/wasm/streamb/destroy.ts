@@ -3,7 +3,6 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
-import { I32 } from "../module.js";
 import {
   RS_DESTROYED,
   RS_ERROR,
@@ -14,7 +13,7 @@ import {
   RS_ITER,
   IT_CLOSED,
 } from "./state.js";
-import { OP_ERROR, OP_CLOSE, OP_ERROR_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
+import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -109,8 +108,11 @@ export const sbDestroyPart = {
 
   /** `(root, err: errRef|null) -> void` — the NO-USER-`_destroy`-OVERRIDE
    * body (pass 1's original `destroyErrCore`, factored out): schedules
-   * 'error' then 'close' in one tick (OP_ERROR_CLOSE), or the one of the
-   * two that applies. Does NOT re-check/re-set
+   * 'error' THEN 'close' as two SEPARATE ticks in that order
+   * (scr_stream_do_destroy — FIFO dispatch makes 'error' always land
+   * before 'close', 1694/1698's pin; the tick queue drains before any
+   * microtask, so nothing runs in between that Node's single
+   * `emitErrorCloseNT` tick would not let in). Does NOT re-check/re-set
    * `destroyed` — `destroyErrCore` (the gate, above) already did, before
    * ever deciding whether to dispatch to an override, Node's own order.
    * Called directly when no override exists, or from the override's own
@@ -142,22 +144,15 @@ export const sbDestroyPart = {
         c.localGet(ERR);
         c.structSet(this.stateT(), RS_ERROR);
         c.localGet(ROOT);
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_EMIT_CLOSE);
-        c.ifResult(I32);
-        c.i32Const(OP_ERROR_CLOSE);
-        c.else_();
         c.i32Const(OP_ERROR);
-        c.end();
         c.call(this.scheduleTick());
-        c.else_();
+        c.end();
         c.localGet(ST);
         c.structGet(this.stateT(), RS_EMIT_CLOSE);
         c.ifVoid();
         c.localGet(ROOT);
         c.i32Const(OP_CLOSE);
         c.call(this.scheduleTick());
-        c.end();
         c.end();
         // GATE FIX C4 (BLOCKING, measured: c-destroy-cbfate2.cjs / the
         // reviewer's own pinned oracle answer — "_write one / err /

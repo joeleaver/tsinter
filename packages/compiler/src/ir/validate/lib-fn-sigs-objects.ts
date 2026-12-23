@@ -296,13 +296,9 @@ export const LIB_FN_SIGS_OBJECTS = {
   "writable.cork": { argTypes: [null], result: VOID },
   "writable.uncork": { argTypes: [null], result: VOID },
   "stream.destroy": { argTypes: [null], result: VOID },
-  // STAGE D P4 (rider #72): the synthetic for-await-abort destroy the
-  // finally block in lowerForAwaitReadable emits — a for-await-only
-  // sibling of stream.destroy with the SAME (receiver)->receiver
-  // shape, distinguished at the wasm backend only (iterCloseCore
-  // stores a synthesized AbortError and suppresses opError's unhandled-
-  // crash fallback for it; C/LLVM alias it to plain stream.destroy,
-  // out of scope for this rider — see SEMANTICS.md S048's amendment).
+  // The finally block lowerForAwaitReadable puts around its loop: the
+  // cleanup of Node's iterator (the wasm backend's iterCloseCore), with
+  // stream.destroy's (receiver)->receiver shape.
   "stream.destroyAborted": { argTypes: [null], result: VOID },
   "stream.destroyErr": { argTypes: [null, null], result: VOID },
   "stream.prop": { argTypes: [null, STRING], result: VOID },

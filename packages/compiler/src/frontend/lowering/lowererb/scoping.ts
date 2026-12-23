@@ -52,8 +52,7 @@ export const lwScopingPart = {
 
   /** `declareHiddenLocal`'s mutable twin — a hidden ABI-only slot no
    * source symbol names, but one the lowering itself needs to REASSIGN
-   * (e.g. lowerForAwaitReadable's own `%faNormal` completion flag, STAGE
-   * D P4). `declareHiddenLocal` hardcodes `mutable: false` because every
+   * (e.g. console-swap.ts's `%console.ret`). `declareHiddenLocal` hardcodes `mutable: false` because every
    * prior hidden slot is write-once (a `varDecl` init, never an `assign`
    * after); this twin exists rather than widening that one so every
    * OTHER hidden-slot call site keeps its immutability guarantee. */

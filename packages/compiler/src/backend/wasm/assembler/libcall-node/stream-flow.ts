@@ -86,7 +86,7 @@ export const libcallStreamFlowPart = {
           this.walkExpr(e.args[1]!);
           code.call(this.stream.destroyErrCore());
         } else if (e.fn === "stream.destroyAborted") {
-          // A for-await loop left early: the iterator's own cleanup.
+          // The end of a for-await loop: the iterator's own cleanup.
           code.call(this.stream.iterCloseCore());
         } else {
           // destroyCore's own signature is ONE param (root) — it fills

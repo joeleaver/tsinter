@@ -67,17 +67,17 @@ export const sbConsumersPart = {
     c.i32Or();
   },
 
-  /** `(root) -> void` — the callback the iterator gives eos(): store how
-   * the running loop ends (once; a no-op without a loop), then wake it.
-   * Called from the ticks of the events eos() listens to, and as OP_ITER's
-   * own tick. */
+  /** `(root, ended: i32) -> void` — the callback the iterator gives eos():
+   * store how the running loop ends (once; a no-op without a loop), then
+   * wake it. Called from the ticks of the events eos() listens to, and as
+   * OP_ITER's own tick. `ended`: called for 'end', so without an error. */
   iterDoneCore(): number {
     return this.cachedRecursive(
       "iterDoneCore",
-      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.iterDone"),
+      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef(), I32], []), "%w.rs.iterDone"),
       (idx) => {
         const c = new Code();
-        const ROOT = 0, ST = 1;
+        const ROOT = 0, ENDED = 1, ST = 2;
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
@@ -98,6 +98,8 @@ export const sbConsumersPart = {
         c.refIsNull();
         this.emitReadableFinished(c, ST);
         c.i32And();
+        c.localGet(ENDED);
+        c.i32Or();
         c.ifResult(I32);
         c.i32Const(IT_DONE | IT_CLEAN);
         c.else_();
@@ -112,77 +114,82 @@ export const sbConsumersPart = {
     );
   },
 
-  /** `(root) -> void` — the `finally` of Node's iterator, at every end of a
-   * loop: its own (checkWaiterCore) and `break`, `return` or `throw` in the
-   * body (libCall stream.destroyAborted). It destroys the stream, with an
-   * AbortError if either half is still open. IT_LISTENS stays, so nobody
-   * has to handle that error. The exception: with `autoDestroy` off, a
-   * stream that ended or failed by itself is left alone and the listeners
-   * go. */
+  /** `(root) -> void` — the `finally` of Node's iterator (libCall
+   * stream.destroyAborted), at every end of a loop: normal, by the
+   * stream's error, and `break`, `return` or `throw` in the body. It
+   * destroys the stream, with an AbortError if either half is still open.
+   * IT_LISTENS stays, so nobody has to handle that error. The exception:
+   * with `autoDestroy` off, a stream that ended or failed by itself is
+   * left alone and the listeners go. */
   iterCloseCore(): number {
-    return this.cachedRecursive(
-      "iterCloseCore",
-      () => this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.iterClose"),
-      (idx) => {
-        const c = new Code();
-        const ROOT = 0, ST = 1, WAS = 2;
-        const keepBits = (mask: number): void => {
-          c.localGet(ST);
-          c.localGet(WAS);
-          c.i32Const(mask);
-          c.i32And();
-          c.structSet(this.stateT(), RS_ITER);
-        };
-        c.localGet(ROOT);
-        c.call(this.stateEnsure());
-        c.localSet(ST);
+    return this.cached("iterCloseCore", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.iterClose");
+      const c = new Code();
+      const ROOT = 0, ST = 1, WAS = 2;
+      const keepBits = (mask: number): void => {
         c.localGet(ST);
-        c.structGet(this.stateT(), RS_ITER);
-        c.localSet(WAS);
         c.localGet(WAS);
-        c.i32Const(IT_DONE);
+        c.i32Const(mask);
         c.i32And();
-        c.i32Eqz();
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_AUTO_DESTROY);
-        c.i32Or();
-        c.i32Eqz();
-        c.ifVoid();
-        keepBits(IT_CLOSED);
-        c.return_();
-        c.end();
-        keepBits(IT_CLOSED | IT_LISTENS);
-        // isFinished(stream): the readable half has emitted 'end', and
-        // there is no writable half or end() was called on it. (A stream
-        // already destroyed: destroyErrCore does nothing.)
-        c.localGet(ROOT);
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_END_EMITTED);
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_DUPLEX_SHAPED);
-        c.i32Eqz();
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_ENDING);
-        c.i32Or();
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_ENDED);
-        c.i32Or();
-        c.i32And();
-        c.ifResult(this.deps.errRef());
-        c.refNull(this.errType());
-        c.else_();
-        this.deps.buildErrorLit(
-          c,
-          "%Error",
-          "AbortError",
-          (cc) => this.deps.lit(cc, "The operation was aborted"),
-          "ABORT_ERR",
-        );
-        c.end();
-        c.call(this.destroyErrCore());
-        this.mb.setBody(idx, [this.stateRef(), I32], c.bytes());
-      },
-    );
+        c.structSet(this.stateT(), RS_ITER);
+      };
+      c.localGet(ROOT);
+      c.call(this.stateEnsure());
+      c.localSet(ST);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_ITER);
+      c.localSet(WAS);
+      // A chunk is awaited although this loop is over: another loop over
+      // the same stream is running, and it still needs the bits.
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_WAITER);
+      c.refIsNull();
+      c.ifVoid();
+      keepBits(IT_CLOSED | IT_LISTENS);
+      c.end();
+      c.localGet(WAS);
+      c.i32Const(IT_DONE);
+      c.i32And();
+      c.i32Eqz();
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_AUTO_DESTROY);
+      c.i32Or();
+      c.i32Eqz();
+      c.ifVoid();
+      keepBits(IT_CLOSED);
+      c.return_();
+      c.end();
+      // isFinished(stream): the readable half has emitted 'end', and
+      // there is no writable half or end() was called on it. (A stream
+      // already destroyed: destroyErrCore does nothing.)
+      c.localGet(ROOT);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_END_EMITTED);
+      c.localGet(ST);
+      c.structGet(this.stateT(), WS_DUPLEX_SHAPED);
+      c.i32Eqz();
+      c.localGet(ST);
+      c.structGet(this.stateT(), WS_ENDING);
+      c.i32Or();
+      c.localGet(ST);
+      c.structGet(this.stateT(), WS_ENDED);
+      c.i32Or();
+      c.i32And();
+      c.ifResult(this.deps.errRef());
+      c.refNull(this.errType());
+      c.else_();
+      this.deps.buildErrorLit(
+        c,
+        "%Error",
+        "AbortError",
+        (cc) => this.deps.lit(cc, "The operation was aborted"),
+        "ABORT_ERR",
+      );
+      c.end();
+      c.call(this.destroyErrCore());
+      this.mb.setBody(idx, [this.stateRef(), I32], c.bytes());
+      return idx;
+    });
   },
 
   /** `(root) -> void` — one pass of the iterator's `while (true)`: if a
@@ -289,13 +296,6 @@ export const sbConsumersPart = {
     c.localGet(ST);
     c.refNull(this.promType());
     c.structSet(this.stateT(), RS_WAITER);
-    // Read before iterCloseCore, which may destroy the stream with an
-    // error that is not this loop's.
-    c.localGet(ST);
-    c.structGet(this.stateT(), RS_ERROR);
-    c.localSet(ERR);
-    c.localGet(ROOT);
-    c.call(this.iterCloseCore());
     c.localGet(ITER);
     c.i32Const(IT_CLEAN);
     c.i32And();
@@ -308,7 +308,9 @@ export const sbConsumersPart = {
     c.i32Const(1);
     c.call(this.deps.promSettle());
     c.else_();
-    c.localGet(ERR);
+    c.localGet(ST);
+    c.structGet(this.stateT(), RS_ERROR);
+    c.localTee(ERR);
     c.refIsNull();
     c.ifVoid();
     this.deps.buildErrorLit(

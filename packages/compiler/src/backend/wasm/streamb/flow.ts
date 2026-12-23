@@ -216,8 +216,8 @@ export const sbFlowPart = {
    * rationale (measured against Node directly: it does NOT throw). ONE
    * shared decision function (`checkWaiterCore`) serves both
    * `nextChunkDyn`'s own creation path and every state transition that
-   * could newly answer an already-parked waiter (pushCore's tail, opEnd,
-   * destroyErrCore) — settling is idempotent (it no-ops once RS_WAITER
+   * could newly answer an already-parked waiter (the tails of pushCore and
+   * pushNullCore, and iterDoneCore) — settling is idempotent (it no-ops once RS_WAITER
    * is null), so calling it defensively from all four costs nothing on
    * the paths where nothing changed. */
 
