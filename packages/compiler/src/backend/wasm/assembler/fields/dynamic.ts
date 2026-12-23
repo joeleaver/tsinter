@@ -84,6 +84,7 @@ export class AssemblerDynamicState extends AssemblerHostState {
   qsField: QsBuilder | null = null;
   dynToNumberIdx: number | null = null;
   dynNumberCallIdx: number | null = null;
+  dynArgNumberFns: { entry: number; rest: number } | null = null;
   urlResolve1Idx: number | null = null;
   uriField: UriBuilder | null = null;
   dateField: DateBuilder | null = null;
@@ -263,6 +264,9 @@ export class AssemblerDynamicState extends AssemblerHostState {
   /** The static types whose views can reach a dynamic key, by view sig
    * (recorded at each jsView): a view hashes through its token's slot. */
   readonly viewSigTypes = new Map<number, IrType>();
+  /** The opaque views that say what number they convert to, by view sig
+   * (recorded at each jsView, read by finalizeDynArgNumber). */
+  readonly viewSigNumbers = new Map<number, { how: "nan" | "text"; type: IrType }>();
   viewTokHashIdx: number | null = null;
   warnHintPrintedGlobal: number | null = null;
   defaultWarningReportFunc: number | null = null;

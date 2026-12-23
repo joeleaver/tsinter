@@ -8343,14 +8343,21 @@ uses no void call's value still shares one that captures nothing (GH #224, to be
 its variable, it is the same function, with its own `length`, `name` and added properties. `new Array(f())` takes
 a number as the length and any other value as the one element. A method's optional
 number or separator (`split`'s limit, `startsWith`, `substr`, `fill`, `join`, `ArrayBuffer.slice`, `toSpliced`'s
-count) is the value too; an object there stops by name where an argument that is no literal follows it. A `void` variable that
+count) is the value too, converted as Node does it: after every argument is evaluated, each in the method's order
+(`thenables/void-argument.ts`). An object there with no conversion of its own is Node's number: NaN for a function,
+a class, a `Map`, a plain object, and an array's text as a number. A `void` variable that
 only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and keeps a `null`.
 
 *Stop by name at run time (SC1090), never a wrong answer.* A value nobody reads never refuses the program.
 An object with no dynamic form here (a `Map`, a generator), or whose dynamic form the program refuses (a copy
 it could tell from the object, S125; a frozen object's integrity, S156), is only looked at:
 printing it, converting it to a string, and reading into it or awaiting it through
-`unknown` (which asks for its `then`; #795) stop. A function with no dynamic form (one that takes a `Map`) has
+`unknown` (which asks for its `then`; #795) stop. As a method's optional number it stops where the program defines
+a `valueOf`, a `toString` or a `Symbol.toPrimitive` that it might have, and where it is a tuple, a typed array,
+a `URLSearchParams`, a dictionary, or an array of anything but numbers, strings, booleans and bigints
+(`thenables/own-conversions.ts`). A function stops there in a program that defines such a conversion too. A
+conversion that changes the length of the array whose method (`fill`, `copyWithin`, `toSpliced`) asked for it
+stops. A function with no dynamic form (one that takes a `Map`) has
 its identity, truthiness and `typeof`; calling it, and reading its name, its length, its `prototype` or its
 text, stop.
 Printing a promise or a class instance stops too, as for any `unknown` value. A value read where TypeScript

@@ -4,7 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrType } from "../../../ir/nodes.js";
 import { droppableStatic } from "../exprs/operands.js";
-import { voidArgument } from "../thenables/void-argument.js";
+import { type LibArgument, voidArgument } from "../thenables/void-argument.js";
 
 /** `value` behind its parentheses and type assertions. */
 function peelErasableWrappers(value: ts.Expression): ts.Expression {
@@ -70,19 +70,18 @@ function defaultAfterUndefined(value: IrExpr, defaultValue: IrExpr): IrExpr {
 }
 
 /** An optional argument of type `expected`, or `defaultValue` where it is
- * undefined. A void call's value is what the function returned, unless a
+ * undefined. A void call's value is what the function returned, which the
+ * method converts once every argument is evaluated (withArguments), unless a
  * `void` operator drops it. */
 export function lowerOptionalDefaultArg(
   L: Lowerer,
   node: ts.Expression,
   expected: IrType,
   defaultValue: IrExpr,
-): IrExpr {
+): LibArgument {
   const undefinedArg = lowerStaticallyUndefinedArg(L, node);
   if (undefinedArg?.type.kind === "voidResult" && !ts.isVoidExpression(peelErasableWrappers(node))) {
     return voidArgument(L, undefinedArg, node, expected, defaultValue);
   }
-  return undefinedArg
-    ? defaultAfterUndefined(undefinedArg, defaultValue)
-    : L.lowerExprExpecting(node, expected);
+  return { value: undefinedArg ? defaultAfterUndefined(undefinedArg, defaultValue) : L.lowerExprExpecting(node, expected) };
 }

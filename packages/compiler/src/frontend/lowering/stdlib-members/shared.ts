@@ -19,7 +19,7 @@ import { BOOL, F64, type IrExpr, type IrLocal, type IrStmt, type IrType, type Sr
 import { droppableStatic } from "../exprs/operands.js";
 import { optionalArmOf, undefinedAsAbsent, undefinedAsText } from "../exprs/undef-values.js";
 import { undefRecvGuard } from "../exprs/undef-guards.js";
-import { voidArgument } from "../thenables/void-argument.js";
+import { type LibArgument, voidArgument } from "../thenables/void-argument.js";
 
 /* ── IR spelling helpers ─────────────────────────────────────────────── */
 
@@ -97,19 +97,20 @@ export function internHelper(
 
 /** An optional numeric argument: a number (whose slot's undefined is the
  * absent value), the `undefined` literal, `number | undefined`, or a
- * `() => void` call's value (what the function returned, S083) — each
+ * `() => void` call's value (what the function returned, S083, which the
+ * method converts once every argument is evaluated: withArguments) — each
  * answering `absent` where the argument is undefined. Null for anything
  * else (the caller keeps its fence). */
-export function optionalNumber(L: Lowerer, node: ts.Expression, absent: IrExpr): IrExpr | null {
+export function optionalNumber(L: Lowerer, node: ts.Expression, absent: IrExpr): LibArgument | null {
   if (ts.isSpreadElement(node)) return null;
   const v = L.lowerExpr(node);
-  if (v.type.kind === "f64") return undefinedAsAbsent(L, v, absent);
+  if (v.type.kind === "f64") return { value: undefinedAsAbsent(L, v, absent) };
   if (v.type.kind === "undefinedT" || v.type.kind === "void") {
-    if (droppableStatic(v)) return absent;
-    return { kind: "seqExpr", stmts: [exprStmt(v, v.loc)], result: absent, type: F64, loc: v.loc };
+    if (droppableStatic(v)) return { value: absent };
+    return { value: { kind: "seqExpr", stmts: [exprStmt(v, v.loc)], result: absent, type: F64, loc: v.loc } };
   }
   if (v.type.kind === "voidResult") return voidArgument(L, v, node, F64, absent);
-  if (optionalArmOf(L, v.type)?.kind === "f64") return undefinedAsAbsent(L, v, absent);
+  if (optionalArmOf(L, v.type)?.kind === "f64") return { value: undefinedAsAbsent(L, v, absent) };
   return null;
 }
 

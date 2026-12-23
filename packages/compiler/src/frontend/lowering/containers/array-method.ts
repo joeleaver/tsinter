@@ -23,8 +23,9 @@ import { mayHoldSlotUndef, optionalArmOf, undefElse, undefinedAsAbsent } from ".
 import { asDynOperand } from "../exprs/unary.js";
 import { bindOnce, droppableStatic } from "../exprs/operands.js";
 import { ensureString } from "../exprs/to-string.js";
+import { type LibArgument, withArguments } from "../thenables/void-argument.js";
 import { readVoid } from "../thenables/void-narrow.js";
-import { undefCallSpreadGuard, lowerMemberRecv } from "../exprs/undef-guards.js";
+import { undefCallSpreadGuard, lowerMemberRecv, undefRecvGuard } from "../exprs/undef-guards.js";
 import { holeFencedCall } from "../exprs/holes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { DYN_DISPATCH_METHODS } from "../calls/dyn-receiver.js";
@@ -212,9 +213,9 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
         type: F64,
         loc,
       };
-      const deleteCount =
+      const deleteCount: LibArgument =
         call.arguments.length === 0
-          ? { kind: "numLit" as const, value: 0, type: F64, loc }
+          ? { value: { kind: "numLit" as const, value: 0, type: F64, loc } }
           : call.arguments[1]
             ? lowerOptionalDefaultArg(
                 L,
@@ -222,7 +223,7 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
                 F64,
                 deleteCountDefault,
               )
-            : { kind: "numLit" as const, value: Infinity, type: F64, loc };
+            : { value: { kind: "numLit" as const, value: Infinity, type: F64, loc } };
       const items: IrExpr = {
         kind: "arrayLit",
         elems: call.arguments.slice(2).map((arg) =>
@@ -230,14 +231,16 @@ import { deferTupleRecvCopy, tupleArrayElem, tupleCopyMethod } from "./tuple-rec
         type: receiverIr,
         loc,
       };
-      return {
-        kind: "arrIntrinsic",
-        method: "toSpliced",
-        receiver,
-        args: [start, deleteCount, items],
-        type: receiverIr,
+      const spliced = (on: IrExpr, args: IrExpr[]): IrExpr => ({ kind: "arrIntrinsic", method: "toSpliced", receiver: on, args, type: receiverIr, loc });
+      if (deleteCount.convert === undefined) return spliced(receiver, [start, deleteCount.value, items]);
+      // (The test a marked receiver leaves to its use comes at its place.)
+      return withArguments(
+        L,
+        [{ value: undefRecvGuard(L, receiver, name, loc) }, { value: start }, deleteCount, { value: items }],
         loc,
-      };
+        ([on, ...args]) => spliced(on!, args),
+        (a) => ({ kind: "arrIntrinsic", method: "length", receiver: a, args: [], type: F64, loc }),
+      );
     }
 
     // The lib declares wider call forms than the lowered surface —

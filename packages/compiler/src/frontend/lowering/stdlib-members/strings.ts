@@ -21,6 +21,7 @@ import {
 } from "../../../ir/nodes.js";
 import { bindOnce, droppableStatic } from "../exprs/operands.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
+import { withArguments } from "../thenables/void-argument.js";
 import {
   num,
   ref,
@@ -78,9 +79,9 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
     if (!search) return null;
     const pos = optionalNumber(L, args[1]!, num(name === "startsWith" ? 0 : Infinity, loc));
     if (!pos) return null;
-    return bindOnce(L, recv, loc, (r) =>
-      bindOnce(L, search, loc, (s) =>
-        bindOnce(L, pos, loc, (p) => {
+    return withArguments(L, [{ value: recv }, { value: search }, pos], loc, ([recv, search, pos]) => bindOnce(L, recv!, loc, (r) =>
+      bindOnce(L, search!, loc, (s) =>
+        bindOnce(L, pos!, loc, (p) => {
           const part: IrExpr = {
             kind: "strIntrinsic",
             method: "substring",
@@ -92,7 +93,7 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
           return { kind: "strIntrinsic", method: name, receiver: part, args: [s], type: BOOL, loc };
         }),
       ),
-    );
+    ));
   }
 
   if (name === "split") {
@@ -108,9 +109,9 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
     const lim = optionalNumber(L, args[1]!, num(4294967295, loc));
     if (!lim) return null;
     const resT = arrayOf(STRING);
-    return bindOnce(L, recv, loc, (r) =>
-      bindOnce(L, sep, loc, (s) =>
-        bindOnce(L, bin(">>>", lim, num(0, loc), loc), loc, (l) => {
+    return withArguments(L, [{ value: recv }, { value: sep }, lim], loc, ([recv, sep, lim]) => bindOnce(L, recv!, loc, (r) =>
+      bindOnce(L, sep!, loc, (s) =>
+        bindOnce(L, bin(">>>", lim!, num(0, loc), loc), loc, (l) => {
           const limited: IrExpr = {
             kind: "arrIntrinsic",
             method: "slice",
@@ -124,7 +125,7 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
           return { kind: "ternary", cond: { kind: "isUndef", operand: s, type: BOOL, loc }, then: whole, else_: limited, type: resT, loc };
         }),
       ),
-    );
+    ));
   }
 
   if (name === "lastIndexOf") {
@@ -165,13 +166,13 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
     // (negatives from the end, clamped), then the length clamps to what
     // is left (NaN and negatives are 0, an absent length is the rest) —
     // substring(0, length) over the slice is that clamp.
-    const start = n >= 1 ? optionalNumber(L, args[0]!, num(0, loc)) : num(0, loc);
+    const start = n >= 1 ? optionalNumber(L, args[0]!, num(0, loc)) : { value: num(0, loc) };
     if (!start) return null;
-    const len = n >= 2 ? optionalNumber(L, args[1]!, num(Infinity, loc)) : num(Infinity, loc);
+    const len = n >= 2 ? optionalNumber(L, args[1]!, num(Infinity, loc)) : { value: num(Infinity, loc) };
     if (!len) return null;
-    return bindOnce(L, recv, loc, (r) =>
-      bindOnce(L, start, loc, (a) =>
-        bindOnce(L, len, loc, (b) => ({
+    return withArguments(L, [{ value: recv }, start, len], loc, ([recv, start, len]) => bindOnce(L, recv!, loc, (r) =>
+      bindOnce(L, start!, loc, (a) =>
+        bindOnce(L, len!, loc, (b) => ({
           kind: "strIntrinsic",
           method: "substring",
           receiver: { kind: "strIntrinsic", method: "slice", receiver: r, args: [a], type: STRING, loc },
@@ -180,7 +181,7 @@ export function lowerStringMemberExtra(L: Lowerer, call: ts.CallExpression, acce
           loc,
         })),
       ),
-    );
+    ));
   }
 
   if (name === "concat") {
@@ -266,7 +267,7 @@ export function codePointAtOn(L: Lowerer, call: ts.CallExpression, recv: IrExpr,
       ];
     },
   );
-  return { kind: "call", callee: helper, args: [recv, pos], type: resultT, loc };
+  return withArguments(L, [{ value: recv }, pos], loc, (args) => ({ kind: "call", callee: helper, args, type: resultT, loc }));
 }
 
 /** `String.fromCodePoint(...codePoints)` on THE String global: each code

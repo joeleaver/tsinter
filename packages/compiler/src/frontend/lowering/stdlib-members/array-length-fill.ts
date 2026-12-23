@@ -14,6 +14,7 @@ import {
   type IrType,
   type SrcLoc,
 } from "../../../ir/nodes.js";
+import { withArguments } from "../thenables/void-argument.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import {
   num,
@@ -160,9 +161,9 @@ export function lowerArrayFill(L: Lowerer, call: ts.CallExpression, access: ts.P
   if (!typeEquals(recv.type, arrT)) return null;
   const value = L.lowerExprExpecting(args[0]!, arrT.elem);
   if (!typeEquals(value.type, arrT.elem)) return null;
-  const start = args.length >= 2 ? optionalNumber(L, args[1]!, num(0, loc)) : num(0, loc);
+  const start = args.length >= 2 ? optionalNumber(L, args[1]!, num(0, loc)) : { value: num(0, loc) };
   if (!start) return null;
-  const end = args.length >= 3 ? optionalNumber(L, args[2]!, num(Infinity, loc)) : num(Infinity, loc);
+  const end = args.length >= 3 ? optionalNumber(L, args[2]!, num(Infinity, loc)) : { value: num(Infinity, loc) };
   if (!end) return null;
   const helper = internHelper(
     L,
@@ -202,7 +203,7 @@ export function lowerArrayFill(L: Lowerer, call: ts.CallExpression, access: ts.P
       ];
     },
   );
-  return { kind: "call", callee: helper, args: [recv, value, start, end], type: arrT, loc };
+  return withArguments(L, [{ value: recv }, { value }, start, end], loc, (args) => ({ kind: "call", callee: helper, args, type: arrT, loc }), (a) => arrLen(a, loc));
 }
 
 /** GH #121: Array.prototype.copyWithin(target, start, end) — the three
@@ -225,9 +226,9 @@ export function lowerArrayCopyWithin(L: Lowerer, call: ts.CallExpression, access
   if (!typeEquals(recv.type, arrT)) return null;
   const target = optionalNumber(L, args[0]!, num(0, loc));
   if (!target) return null;
-  const start = args.length >= 2 ? optionalNumber(L, args[1]!, num(0, loc)) : num(0, loc);
+  const start = args.length >= 2 ? optionalNumber(L, args[1]!, num(0, loc)) : { value: num(0, loc) };
   if (!start) return null;
-  const end = args.length >= 3 ? optionalNumber(L, args[2]!, num(Infinity, loc)) : num(Infinity, loc);
+  const end = args.length >= 3 ? optionalNumber(L, args[2]!, num(Infinity, loc)) : { value: num(Infinity, loc) };
   if (!end) return null;
   const helper = internHelper(
     L,
@@ -284,5 +285,5 @@ export function lowerArrayCopyWithin(L: Lowerer, call: ts.CallExpression, access
       ];
     },
   );
-  return { kind: "call", callee: helper, args: [recv, target, start, end], type: arrT, loc };
+  return withArguments(L, [{ value: recv }, target, start, end], loc, (args) => ({ kind: "call", callee: helper, args, type: arrT, loc }), (a) => arrLen(a, loc));
 }

@@ -85,6 +85,12 @@ export type IrLibFnMathNumStr =
    * valueOf/toString result) is its nearest double, where ToNumber throws.
    * A symbol is ToNumber's TypeError. Borrows. */
   | "dyn.numberCall"
+  /** dyn.argNumber(d, own): dyn.toNumber over a `() => void` function's
+   * result, an argument of a library method (SEMANTICS.md S083). A value
+   * with no dynamic form converts as its view says (jsView `number`), and a
+   * function is NaN unless `own`, true where the program defines a
+   * conversion a function may have. MAY THROW. Borrows. */
+  | "dyn.argNumber"
   /** The static global parsers/tests. num.parseInt is
    * ECMA-262 19.2.5 exactly — JS whitespace, sign, ToInt32 radix (the
    * frontend completes an omitted radix to 0 = the spec's "undefined":

@@ -1,44 +1,90 @@
 /* A `() => void` call's value as an optional argument of a library method
  * (SEMANTICS.md S083): what the function returned, converted as the method
- * converts it, and the method's default where it returned undefined. */
+ * converts it, and the method's default where it returned undefined.
+ *
+ * Node evaluates the receiver and every argument, in order, and the method
+ * then converts them, each in its turn: `[1].fill(9, f(), g())` calls `g`
+ * before the `valueOf` of what `f` returned. So an argument is read as a
+ * LibArgument, and the method is built by `withArguments`, which holds
+ * every operand before it converts any. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, type IrExpr, type IrStmt, type IrType } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, type IrExpr, type IrStmt, type IrType, isUnitType, type SrcLoc } from "../../../ir/nodes.js";
 import { ensureString } from "../exprs/to-string.js";
+import { readableLater } from "../exprs/operand-hold.js";
 import * as ts from "../../ts7/adapter.js";
 import { defineHelper } from "./helper-fn.js";
+import { definesConversion } from "./own-conversions.js";
 import { readVoid } from "./void-narrow.js";
 
-const NOT_CONVERTED = "a '() => void' function's result as a library method's argument, where the function returned an object and other arguments follow, is not supported yet [SC1090 at a read of the result]";
-
-/** Whether nothing that runs code follows the argument `node` in its call. */
-function nothingFollows(node: ts.Expression): boolean {
-  const call = node.parent;
-  if (!ts.isCallExpression(call) && !ts.isNewExpression(call)) return false;
-  const args = call.arguments ?? [];
-  const at = args.findIndex((a) => a === node);
-  return at >= 0 && args.slice(at + 1).every((a) => ts.isLiteralExpression(a));
+/** An operand of a library method: `value` is what its place evaluates,
+ * and `convert`, where the method still has to convert that, gives the
+ * method's operand from the value held. */
+export interface LibArgument {
+  value: IrExpr;
+  convert?: (held: IrExpr) => IrExpr;
 }
 
-/** The voidResult `e`, lowered from the argument `node`, as one of type `to`,
- * or `absent` (a literal) where it is undefined. An object that other
- * arguments follow stops the program by name: its own `valueOf` would run
- * here, before them. */
-export function voidArgument(L: Lowerer, e: IrExpr, node: ts.Expression, to: IrType, absent: IrExpr): IrExpr {
+const LENGTH_CHANGED = "a '() => void' function's result as an array method's argument, whose conversion to a number changed the array's length, is not supported yet [SC1090 at a read of the result]";
+
+/** The voidResult `e`, lowered from the argument `node`, as an argument of
+ * type `to`, or `absent` (a literal) where it is undefined. */
+export function voidArgument(L: Lowerer, e: IrExpr, node: ts.Expression, to: IrType, absent: IrExpr): LibArgument {
   if (to.kind !== "f64" && to.kind !== "string") throw new Error(`void-argument: an argument of type '${to.kind}'`);
   const { loc } = e;
   const text = to.kind === "string";
-  const converted = (value: IrExpr): IrStmt => ({
-    kind: "return",
-    value: text ? ensureString(L, value, node) : { kind: "libCall", fn: "dyn.toNumber", args: [value], type: F64, loc },
-    loc,
-  });
-  const last = nothingFollows(node);
-  const callee = defineHelper(L, `void.argument:${to.kind}:${last ? "last" : "followed"}`, loc, { params: [DYN, to], ret: to }, (_, value, dflt) => [
+  const callee = defineHelper(L, `void.argument:${to.kind}`, loc, { params: [DYN, to], ret: to }, (_, value, dflt) => [
     { kind: "if", cond: { kind: "dynTest", test: "undefined", value: value!, type: BOOL, loc }, then: [{ kind: "return", value: dflt!, loc }], else_: null, loc },
-    ...(last ? [] : (["string", "number", "boolean", "null"] as const).map((test): IrStmt => (
-      { kind: "if", cond: { kind: "dynTest", test, value: value!, type: BOOL, loc }, then: [converted(value!)], else_: null, loc }))),
-    ...(last ? [] : [{ kind: "runtimeFence", code: "SC1090", message: NOT_CONVERTED, loc } satisfies IrStmt]),
-    converted(value!),
+    {
+      kind: "return",
+      value: text
+        ? ensureString(L, value!, node)
+        : { kind: "libCall", fn: "dyn.argNumber", args: [value!, { kind: "boolLit", value: definesConversion(L), type: BOOL, loc }], type: F64, loc },
+      loc,
+    },
   ]);
-  return { kind: "call", callee, args: [readVoid(L, e), absent], type: to, loc };
+  return { value: readVoid(L, e), convert: (held) => ({ kind: "call", callee, args: [held, absent], type: to, loc }) };
+}
+
+/** The method `build` makes over `operands` (its receiver first), all of
+ * them evaluated in order and then converted in order. Where none is
+ * converted, `build` gets them as they were lowered.
+ *
+ * `length` reads the length of an array receiver, which the method takes
+ * before it converts anything: a program whose conversion changes it stops
+ * by name, as the method built here reads it when it runs. */
+export function withArguments(
+  L: Lowerer,
+  operands: readonly LibArgument[],
+  loc: SrcLoc,
+  build: (values: IrExpr[]) => IrExpr,
+  length?: (receiver: IrExpr) => IrExpr,
+): IrExpr {
+  if (operands.every((o) => o.convert === undefined)) return build(operands.map((o) => o.value));
+  const stmts: IrStmt[] = [];
+  const bind = (e: IrExpr): IrExpr => {
+    const t = L.declareHiddenLocal("%libarg", e.type);
+    stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
+    return { kind: "varRef", localId: t.id, type: e.type, loc };
+  };
+  const hold = (e: IrExpr): IrExpr => {
+    if (readableLater(L, e)) return e;
+    if (!isUnitType(e.type)) return bind(e);
+    stmts.push({ kind: "exprStmt", expr: e, loc });
+    return { kind: "unitLit", unit: e.type.kind === "nullT" ? "null" : "undefined", type: e.type, loc };
+  };
+  const held = operands.map((o) => hold(o.value));
+  // (Only a conversion of the program's own runs any of its code.)
+  const before = length !== undefined && definesConversion(L) ? bind(length(held[0]!)) : null;
+  const values = operands.map((o, i) => (o.convert === undefined ? held[i]! : bind(o.convert(held[i]!))));
+  if (before !== null) {
+    stmts.push({
+      kind: "if",
+      cond: { kind: "bin", op: "!==", left: length!(held[0]!), right: before, type: BOOL, loc },
+      then: [{ kind: "runtimeFence", code: "SC1090", message: LENGTH_CHANGED, loc }],
+      else_: null,
+      loc,
+    });
+  }
+  const result = build(values);
+  return { kind: "seqExpr", stmts, result, type: result.type, loc };
 }

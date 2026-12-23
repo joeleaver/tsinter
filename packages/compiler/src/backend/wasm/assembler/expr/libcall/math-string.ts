@@ -42,6 +42,13 @@ export const libCallMathStringPart = {
           this.emitPendingCheck();
           return;
         }
+        if (e.fn === "dyn.argNumber") {
+          this.walkExpr(e.args[0]!);
+          this.walkExpr(e.args[1]!);
+          code.call(this.dynArgNumberFn());
+          this.emitPendingCheck();
+          return;
+        }
         if (e.fn === "math.abs") {
           this.walkExpr(e.args[0]!);
           code.f64Abs();

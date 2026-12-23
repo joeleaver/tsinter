@@ -14,7 +14,9 @@
  *   CA  the same beside a result kept for a promise, which is still adopted
  *   CV  the call returns something else: when checked a stop by name
  *   CU  a value nothing refused reads, beside a read that is refused: kept
- *   CE  the call runs once, in its place, and a stop comes at the read */
+ *   CE  the call runs once, in its place, and a stop comes at the read
+ *   CN  an object as a number: NaN, unless it has a conversion of its own
+ *   CO  the arguments are all evaluated, and then converted in order */
 import type { MatrixRow, Outcome } from "./void-result-rows.js";
 
 const M = "match" as const;
@@ -31,6 +33,17 @@ const GIVES = "const five = (): number => 5; const h: () => void = five; const u
 const BOTH = `${GIVES}const log: number[] = []; const un = (): undefined => undefined; const say = (s: string): string => { console.log(s); return s; };
 const cu = (): undefined => { console.log("call"); return undefined; }; const c5 = ((): number => { console.log("call"); return 5; }) as unknown as () => undefined;\n`;
 const PROMISE = 'let n = 0; const pr = async (): Promise<number> => { await null; console.log("p"); return 1; }; const g: () => void = () => pr(); function un(): undefined { n++; return undefined; }\n';
+/** `two`, a number no literal spells, and a class. */
+const TWO = "const two = [1, 2].length;\n";
+const K = `class K { n = 1; }\n${TWO}`;
+/** `o` returns a plain object. */
+const O = `${TWO}const o = (() => ({ a: 1 })) as unknown as () => undefined;\n`;
+const OWN = 'class P { toString(): string { return "p"; } }\n';
+/** `big` and `sym` return what ToNumber refuses. */
+const THROWS = `const big = (() => 1n) as unknown as () => undefined; const sym = (() => Symbol("q")) as unknown as () => undefined; const say = (n: number): number => { console.log("say"); return n; };
+const attempt = (f: () => number[]): void => { try { console.log(f().join()); } catch (e) { console.log((e as Error).message); } };\n`;
+const NO_BIG = "Cannot convert a BigInt value to a number";
+const NO_SYM = "Cannot convert a Symbol value to a number";
 const stops = (out?: string): Outcome => ({ stop: "a '() => void' function's result read as 'undefined' where the function returned another value", ...(out === undefined ? {} : { out }) });
 
 /** Methods whose argument is read by a path of its own, and values of every
@@ -43,7 +56,51 @@ export const READ_ROWS: readonly MatrixRow[] = [
   read("CV07", `${GIVES}const un = (): undefined => undefined; const nul = (() => null) as unknown as () => undefined; const s = (() => "-") as unknown as () => undefined; console.log(new Uint8Array(2).join(u()), new Uint8Array(2).join(nul()), new Uint8Array(2).join(s()), new Uint8Array(2).join(un()), new Uint8Array(2).join(void u()));`, "050 0null0 0-0 0,0 0,0"),
   read("CV08", `${GIVES}const un = (): undefined => undefined; const t = (() => "2") as unknown as () => undefined; const b = (() => true) as unknown as () => undefined; console.log([1, 2, 3, 4, 5, 6, 7].toSpliced(0, u()).join(), [1, 2, 3].toSpliced(0, t()).join(), [1, 2, 3].toSpliced(0, b()).join(), [1, 2, 3].toSpliced(1, un()).join());`, "6,7 3 2,3 1,2,3"),
   read("CV09", `${GIVES}const o = (() => ({ a: 1 })) as unknown as () => undefined; console.log(new Uint8Array(2).join(o()), "abc".startsWith("a", o()), [1, 2, 3].fill(9, o(), 2).join());`, "0[object Object]0 true 9,9,3"),
-  read("CV10", `${GIVES}const o = (() => ({ valueOf() { console.log("v"); return 1; } })) as unknown as () => undefined; const say = (x: number): number => { console.log("say"); return x; }; console.log("before"); console.log([1, 2, 3, 4].fill(9, o(), say(3)).join());`, "before\nsay\nv\n1,9,9,4", { stop: "a '() => void' function's result as a library method's argument, where the function returned an object and other arguments follow", out: "before\n" }),
+  // CV10 (before: stopped by name, as an argument that is no literal follows).
+  read("CV10", `${GIVES}const o = (() => ({ valueOf() { console.log("v"); return 1; } })) as unknown as () => undefined; const say = (x: number): number => { console.log("say"); return x; }; console.log("before"); console.log([1, 2, 3, 4].fill(9, o(), say(3)).join());`, "before\nsay\nv\n1,9,9,4"),
+
+  // An object as a number. Before: a value kept with no dynamic form (a
+  // class, a Map, an array the program writes) and a function each stopped
+  // by name in last place, and any object where an argument that is no
+  // literal followed it ("returned an object and other arguments follow").
+  read("CN01", `const pick = (): (() => number) => () => 1; const f: () => void = pick; console.log("abcabc".startsWith("a", f() as undefined));`, "true"), // stopped: a function's text (S019)
+  read("CN02", `const f: () => void = () => new Map([[1, 2]]); console.log("abcabc".startsWith("a", f() as undefined));`, "true"), // stopped: no dynamic form
+  read("CN03", `${K}const f = (() => K) as unknown as () => undefined; console.log(new ArrayBuffer(8).slice(f()).byteLength); console.log(new K().n);`, "8\n1"), // stopped: no dynamic form
+  read("CN04", `${K}const f = (() => new K()) as unknown as () => undefined; console.log([1, 2, 3].fill(9, f(), two).join()); console.log(new K().n);`, "9,9,3\n1"), // stopped: an argument follows
+  read("CN05", `${K}const f = (() => [1, 2]) as unknown as () => undefined; console.log([1, 2, 3, 4].toSpliced(1, f()).join()); console.log(new K().n);`, "1,2,3,4\n1"), // stopped: no dynamic form
+  read("CN06", `${K}const f = (() => () => 1) as unknown as () => undefined; console.log([1, 2, 3, 4].toSpliced(1, f()).join()); console.log(new K().n);`, "1,2,3,4\n1"), // stopped: a function's text (S019)
+  read("CN07", `${K}const f = (() => new Map([[1, 2]])) as unknown as () => undefined; console.log(new Uint8Array(new ArrayBuffer(8), f()).length); console.log(new K().n);`, "8\n1"), // stopped: no dynamic form
+  read("CN08", `${O}// @ts-expect-error a target is a number to TypeScript
+const moved = [1, 2, 3].copyWithin(o(), two).join();
+// @ts-expect-error a start is a number to TypeScript
+const part = "abc".substr(o(), two);
+console.log([1, 2, 3].fill(9, o(), two).join(), moved, part);`, "9,9,3 3,2,3 ab"), // stopped: an argument follows
+  read("CN09", `${O}const e = (() => new Error("1")) as unknown as () => undefined; const x = (() => /1/) as unknown as () => undefined; console.log([1, 2, 3].fill(9, e(), two).join(), [1, 2, 3].fill(9, x(), two).join());`, "9,9,3 9,9,3"), // stopped: an argument follows
+  // An array's number is its text's: 0, 1, NaN; stopped: an argument follows.
+  read("CN10", `${O}const none: number[] = []; const e = (() => none) as unknown as () => undefined; const one = (() => [1]) as unknown as () => undefined; const s = (() => ["1"]) as unknown as () => undefined; const twos = (() => [1, 2]) as unknown as () => undefined;
+console.log([1, 2, 3].fill(9, e(), two).join(), [1, 2, 3].fill(9, one(), two).join(), ["x", "y", "z"].fill("w", s(), two).join(), [1, 2, 3].fill(9, twos(), two).join());`, "9,9,3 1,9,3 x,w,z 9,9,3"),
+  read("CN11", `${O}console.log([1, 2, 3, 4].fill(9, o(), -1).join());`, "9,9,9,4"), // stopped: `-1` was no literal
+  // Beside a class with a `toString` a Map is still NaN (stopped: no
+  // dynamic form), and a function, which could have been given one, stops.
+  read("CN12", `${OWN}const f: () => void = () => new Map([[1, 2]]); console.log(String(new P()), "abc".startsWith("a", f() as undefined));`, "p true"),
+  read("CN13", `${OWN}const f: () => void = () => () => 1; console.log(String(new P())); console.log("abc".startsWith("a", f() as undefined));`, "p\ntrue", { stop: "converting a compiled function to a string", out: "p\n" }), // the same stop
+
+  // The order. Before: each value was converted where its argument stands.
+  read("CO01", `${O}const say = (n: number): number => { console.log("say", n); return n; };
+// @ts-expect-error a count with items after it is a number to TypeScript
+console.log([1, 2, 3].toSpliced(0, o(), say(7)).join());
+console.log(new Uint8Array(new ArrayBuffer(8), o(), say(4)).length);`, "say 7\n7,1,2,3\nsay 4\n4"), // stopped before "say 7"
+  read("CO02", `const own = (name: string, n: number) => (() => { console.log(name); return { valueOf() { console.log("value of", name); return n; } }; }) as unknown as () => undefined; const x = own("x", 1); const y = own("y", 3); console.log([1, 2, 3, 4].fill(9, x(), y()).join());`, "x\ny\nvalue of x\nvalue of y\n1,9,9,4"), // stopped after "x"
+  // Node's TypeError, after the later argument (stopped before it, saying
+  // that the function "returned an object").
+  read("CO03", `${THROWS}attempt(() => [1, 2, 3].fill(9, big(), say(2))); attempt(() => [1, 2, 3].fill(9, sym(), say(2)));`, `say\n${NO_BIG}\nsay\n${NO_SYM}`),
+  read("CO04", `${THROWS}attempt(() => [1, 2, 3].fill(9, big(), sym())); attempt(() => [1, 2, 3].fill(9, sym(), big()));`, `${NO_BIG}\n${NO_SYM}`), // stopped at the first
+  // The separator is the one read before the limit ran (before: "a,b|c",
+  // the later separator's pieces).
+  read("CO05", `let sep = ","; const f = (() => { sep = "-"; return 5; }) as unknown as () => undefined; console.log("a,b-c".split(sep, f()).join("|"), sep);`, "a|b-c -"),
+  // The method took the length before the conversion shortened the array
+  // (before: 1,9,9, the shorter length's answer).
+  read("CO06", `const xs = [1, 2, 3, 4]; const f = (() => ({ valueOf() { xs.pop(); return 1; } })) as unknown as () => undefined; console.log("before"); console.log(xs.fill(9, f()).join());`, "before\n1,9,9,9", { stop: "a '() => void' function's result as an array method's argument, whose conversion to a number changed the array's length", out: "before\n" }),
 ];
 
 export const CHECKED_ROWS: readonly CheckedRow[] = [

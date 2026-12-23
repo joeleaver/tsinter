@@ -98,6 +98,8 @@ export const moduleRunPart = {
     this.finalizeDynProm();
     // Object keys: the view-token hash dispatch, once every view sig is known.
     this.finalizeKeyViewHash();
+    // A void result's number, once every view that says its own is known.
+    this.finalizeDynArgNumber();
     // Unit B review: where the %error encoding can exist, JSON.stringify
     // skips an Error's non-enumerable name/message (jsonb/dyn-entry.ts
     // hideErrorMembers). Sampled after the dyn promise view, whose body

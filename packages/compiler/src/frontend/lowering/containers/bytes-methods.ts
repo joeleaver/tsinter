@@ -23,6 +23,7 @@ import { bufEncoding } from "./buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
 import { lowerWasmBytesSortCall, lowerBytesToSortedCall } from "./bytes-sort.js";
 import { lowerOptionalDefaultArg } from "./default-args.js";
+import { type LibArgument, withArguments } from "../thenables/void-argument.js";
 
 /** Method calls on typed-array/Buffer receivers: slice and subarray (BOTH
    * copy — subarray's sharing is the documented divergence), set(src,
@@ -47,13 +48,13 @@ import { lowerOptionalDefaultArg } from "./default-args.js";
       const receiver = lowerMemberRecv(L, access);
       // An undefined argument (compile-time or at run time: a `number |
       // undefined` value) is an omitted one.
-      const idx = (i: number, dflt: number): IrExpr => {
+      const idx = (i: number, dflt: number): LibArgument => {
         const absent: IrExpr = { kind: "numLit", value: dflt, type: F64, loc };
         const node = call.arguments[i];
-        if (node === undefined) return absent;
+        if (node === undefined) return { value: absent };
         return optionalNumber(L, node, absent) ?? lowerOptionalDefaultArg(L, node, F64, absent);
       };
-      return { kind: "libCall", fn: "ab.slice", args: [receiver, idx(0, 0), idx(1, Infinity)], type: ARRAYBUFFER_T, loc };
+      return withArguments(L, [{ value: receiver }, idx(0, 0), idx(1, Infinity)], loc, (args) => ({ kind: "libCall", fn: "ab.slice", args, type: ARRAYBUFFER_T, loc }));
     }
     if (receiverIr?.kind !== "bytes") return null;
     if (!L.isStdlibMember(access)) return null;
@@ -111,15 +112,9 @@ import { lowerOptionalDefaultArg } from "./default-args.js";
             STRING,
             separatorDefault,
           )
-        : separatorDefault;
-      return {
-        kind: "bytesIntrinsic",
-        method: "join",
-        receiver: lowerMemberRecv(L, access),
-        args: [separator],
-        type: STRING,
-        loc,
-      };
+        : { value: separatorDefault };
+      return withArguments(L, [{ value: lowerMemberRecv(L, access) }, separator], loc, ([receiver, sep]) => (
+        { kind: "bytesIntrinsic", method: "join", receiver: receiver!, args: [sep!], type: STRING, loc }));
     }
     if (name === "slice" || name === "subarray") {
       if (nArgs > 2) {

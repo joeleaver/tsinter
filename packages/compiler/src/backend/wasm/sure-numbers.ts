@@ -41,7 +41,7 @@ export function isSureNumber(e: IrExpr, sureBinding: (localId: string) => boolea
       switch (e.fn) {
         // Those convert their operands, and a box holds no slot's NaN.
         case "math.fround": case "math.f16round": case "math.clz32": case "math.imul":
-        case "dyn.toNumber": case "dyn.numberCall":
+        case "dyn.toNumber": case "dyn.numberCall": case "dyn.argNumber":
           return true;
         default:
           return e.fn.startsWith("math.") && e.args.every(sure);

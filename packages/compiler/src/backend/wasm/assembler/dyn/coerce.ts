@@ -5,11 +5,12 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { toNumberThrowingKinds } from "../../to-number-throws.js";
-import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
+import { DK, DYN_KIND, DYN_REF, VIEW_SIG, VIEW_TOKEN } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
+import type { IrType } from "../../../../ir/nodes.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -113,16 +114,82 @@ export const dynCoercePart = {
     return idx;
   },
 
+  /** `%w.dyn.argNumber(d, own) -> f64` — the libCall dyn.argNumber:
+   * declared on first use, its body built once every function is walked
+   * (finalizeDynArgNumber). What it does with a value no view answers for,
+   * %w.dyn.argNumberOf, is built here. */
+  dynArgNumberFn(): number {
+    if (this.dynArgNumberFns !== null) return this.dynArgNumberFns.entry;
+    const sig = this.mb.funcType([this.dyn.dynRef(), I32], [F64]);
+    const entry = this.mb.declareFunc(sig, "%w.dyn.argNumber");
+    const rest = this.mb.declareFunc(sig, "%w.dyn.argNumberOf");
+    this.dynArgNumberFns = { entry, rest };
+    this.emitDynNumberBody(rest, false, true);
+    return entry;
+  },
+
+  /** %w.dyn.argNumber's body: a view that says what number it converts to
+   * (jsView `number`) is that, by its sig; any other value is ToNumber,
+   * with a function's NaN (emitDynNumberBody). */
+  finalizeDynArgNumber(): void {
+    if (this.dynArgNumberFns === null) return;
+    const { entry, rest } = this.dynArgNumberFns;
+    const c = new Code();
+    const d = (x: Code): void => x.localGet(0);
+    if (this.viewSigNumbers.size > 0) {
+      this.dyn.isView(c, d);
+      c.ifVoid();
+      for (const [sig, { how, type }] of this.viewSigNumbers) {
+        this.dyn.viewField(c, d, VIEW_SIG);
+        c.i32Const(sig);
+        c.i32Eq();
+        c.ifVoid();
+        if (how === "nan") c.f64Const(CANONICAL_NAN);
+        else {
+          this.dyn.viewField(c, d, VIEW_TOKEN);
+          this.emitObjectText(c, type);
+          c.call(this.strToNumHelper());
+        }
+        c.return_();
+        c.end();
+      }
+      c.end();
+    }
+    c.localGet(0);
+    c.localGet(1);
+    c.call(rest);
+    this.mb.setBody(entry, [], c.bytes());
+  },
+
+  /** The view token on the stack, a static value of type `t`, as its text:
+   * an array's scalar elements joined, an Error's `name: message`. */
+  emitObjectText(c: Code, t: IrType): void {
+    if (t.kind === "array") {
+      const info = this.vecInfoFor(t, undefined);
+      if (info === null) throw new Error("emitter bug: an opaque view's text of an unrepresentable array");
+      c.refCast(info.struct);
+      this.pushStrLitInto(c, ",");
+      c.call(this.vecs.join(info, this.strRef, t.elem.kind === "bigint" ? () => this.big.toStr10() : null));
+      return;
+    }
+    if (t.kind !== "object") throw new Error(`emitter bug: an opaque view's text of a '${t.kind}'`);
+    c.refCast(this.exc().errT);
+    c.call(this.dynValuesLive ? this.errToStrLiveHelper("typed") : this.errToStrHelper());
+  },
+
   /** The body of %w.dyn.toNumber (`bigToNum` false) or %w.dyn.numberCall
    * (true, in a module that holds bigints): ToPrimitive with the number
    * hint, NaN with the exception pending when it threw; then a BigInt
    * answer is its double (numberCall) and each kind ToNumber refuses
-   * throws; anything else is jsToNumber. */
-  emitDynNumberBody(idx: number, bigToNum: boolean): void {
+   * throws; anything else is jsToNumber. With `fnArg` (%w.dyn.argNumber),
+   * a function whose inherited toString answers is NaN, its text being no
+   * number, unless the second parameter says it may have a conversion of
+   * its own; it then stops in jsToNumber, as its text does (S019). */
+  emitDynNumberBody(idx: number, bigToNum: boolean, fnArg = false): void {
     const dyn = this.dyn;
     const dynT = dyn.dynT();
     const c = new Code();
-    const P = 1;
+    const P = fnArg ? 2 : 1;
     c.localGet(0);
     c.call(dyn.toPrimitive("number"));
     c.localTee(P);
@@ -131,6 +198,19 @@ export const dynCoercePart = {
     c.f64Const(CANONICAL_NAN);
     c.return_();
     c.end();
+    if (fnArg) {
+      c.localGet(P);
+      c.structGet(dynT, DYN_KIND);
+      c.i32Const(DK.FUNC);
+      c.i32Eq();
+      c.localGet(1);
+      c.i32Eqz();
+      c.i32And();
+      c.ifVoid();
+      c.f64Const(CANONICAL_NAN);
+      c.return_();
+      c.end();
+    }
     if (bigToNum) {
       c.localGet(P);
       c.structGet(dynT, DYN_KIND);
@@ -199,6 +279,9 @@ declare module "../../emitter.js" {
     dynArgStrHelper: (typeof dynCoercePart)["dynArgStrHelper"];
     dynToNumberFn: (typeof dynCoercePart)["dynToNumberFn"];
     dynNumberCallFn: (typeof dynCoercePart)["dynNumberCallFn"];
+    dynArgNumberFn: (typeof dynCoercePart)["dynArgNumberFn"];
+    finalizeDynArgNumber: (typeof dynCoercePart)["finalizeDynArgNumber"];
+    emitObjectText: (typeof dynCoercePart)["emitObjectText"];
     emitDynNumberBody: (typeof dynCoercePart)["emitDynNumberBody"];
     emitDynToPrimInPlace: (typeof dynCoercePart)["emitDynToPrimInPlace"];
     emitDynNumericSymCheck: (typeof dynCoercePart)["emitDynNumericSymCheck"];

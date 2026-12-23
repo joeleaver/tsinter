@@ -198,6 +198,7 @@ export const LIB_FN_SIGS_BASICS = {
   "math.hypot": { argTypes: [], result: F64 },
   "dyn.toNumber": { argTypes: [DYN], result: F64 },
   "dyn.numberCall": { argTypes: [DYN], result: F64 },
+  "dyn.argNumber": { argTypes: [DYN, BOOL], result: F64 },
   "num.parseInt": { argTypes: [STRING, F64], result: F64 },
   "num.parseFloat": { argTypes: [STRING], result: F64 },
   "num.fromString": { argTypes: [STRING], result: F64 },

@@ -18,6 +18,7 @@ import {
   typeEquals,
 } from "../../../ir/nodes.js";
 import { optionalNumber } from "../stdlib-members/shared.js";
+import type { LibArgument } from "../thenables/void-argument.js";
 import { argGuard } from "../exprs/literal-arg.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
@@ -218,12 +219,15 @@ function viewIndexArgs(
   loc: SrcLoc,
 ): { off: IrExpr; hasLen: "absent" | "present" | IrExpr; len: IrExpr } {
   const zero: IrExpr = { kind: "numLit", value: 0, type: F64, loc };
-  const off = bind(offNode === undefined ? zero : (optionalNumber(L, offNode, zero) ?? refuse(offNode, "byte offset")), "%abv.o");
-  if (lenNode === undefined || isGlobalUndefined(L, lenNode)) return { off, hasLen: "absent", len: zero };
+  const offset: LibArgument = offNode === undefined ? { value: zero } : (optionalNumber(L, offNode, zero) ?? refuse(offNode, "byte offset"));
+  const held = bind(offset.value, "%abv.o");
+  // (Called once the length is evaluated: Node converts the offset then.)
+  const off = (): IrExpr => (offset.convert === undefined ? held : bind(offset.convert(held), "%abv.o"));
+  if (lenNode === undefined || isGlobalUndefined(L, lenNode)) return { off: off(), hasLen: "absent", len: zero };
   const v = L.lowerExpr(lenNode);
   if (v.type.kind === "f64") {
     const len = bind(v, "%abv.n");
-    return { off, hasLen: mayHoldSlotUndef(len) ? isUndefExpr(len, true, loc) : "present", len };
+    return { off: off(), hasLen: mayHoldSlotUndef(len) ? isUndefExpr(len, true, loc) : "present", len };
   }
   if (v.type.kind === "union") {
     const unionId = v.type.unionId;
@@ -232,7 +236,7 @@ function viewIndexArgs(
     if (arms.length !== 2 || undefTag < 0 || !arms.some((a) => a.kind === "f64")) refuse(lenNode, "length");
     const ref = bind(v, "%abv.n");
     return {
-      off,
+      off: off(),
       hasLen: { kind: "unionIsTag", unionId, tag: undefTag, negated: true, value: ref, type: BOOL, loc },
       len: { kind: "nullish", left: ref, right: zero, type: F64, loc },
     };

@@ -20,6 +20,7 @@ import type { Lowerer } from "../lowerer.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { BOOL, DYN, JSVAL, STRING, VOID, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, isUnitType, typeKey } from "../../../ir/nodes.js";
 import { unitEffects } from "../unit-values.js";
+import { numberOfObject } from "../thenables/own-conversions.js";
 import { readVoid } from "../thenables/void-narrow.js";
 import { liftersLive } from "../../../ir/thrown-lift.js";
 import { unseenThrows } from "../../../ir/thrown-unseen.js";
@@ -134,13 +135,16 @@ export const SET_MEMBERS: readonly string[] = [...OBJECT_MEMBERS, "has", "add", 
  * value's identity, S115) whose every accessor stops by name — listing
  * its keys, reading, writing or testing a member, printing it, converting
  * it to JSON. A `() => void` function's kept result (`from` "returned",
- * thenables/void-kept.ts) with no dynamic form is seen the same way. */
+ * thenables/void-kept.ts) with no dynamic form is seen the same way, and
+ * its view says what number a library method converts it to, where that
+ * needs none of the program's code (thenables/own-conversions.ts). */
 export function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc, from: "thrown" | "returned" = "thrown"): IrExpr {
   const t = x.type;
   const label = L.fmt(t);
   const message = from === "thrown"
     ? `reading a caught value that has no dynamic form (a thrown '${label}') is not supported yet (SEMANTICS.md S022)`
     : `reading a '() => void' function's result that has no dynamic form (a returned '${label}') is not supported yet (SEMANTICS.md S083)`;
+  const number = from === "returned" ? numberOfObject(L, t) : undefined;
   const undef: IrExpr = { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc };
   const fence: IrStmt = { kind: "runtimeFence", code: "SC1090", message, loc } as IrStmt;
   const ret = (value: IrExpr | null): IrStmt => ({ kind: "return", value, loc });
@@ -186,6 +190,7 @@ export function opaqueView(L: Lowerer, x: IrExpr, loc: SrcLoc, from: "thrown" | 
     typeKey: `${from}-opaque:${typeKey(t)}`,
     record: true,
     opaque: true,
+    ...(number === undefined ? {} : { number }),
     label,
     fns: [fnOf("keys", [], JSVAL), fnOf("get", [STRING], JSVAL), fnOf("set", [STRING, JSVAL], VOID), fnOf("has", [STRING], JSVAL)],
     type: JSVAL,
