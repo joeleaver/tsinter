@@ -63,7 +63,7 @@ setTimeout(() => { loopB("b", s, () => { throw new Error("body"); }); }, 2); set
     crashes: false,
     cases: [
       `const s = new Readable({ read() {} }); const nm = ["err", "or"].join(""); const n = (): void => { log(s.listenerCount("error"), s.listenerCount(nm)); };
-n(); s.push("1"); slow("a", s, 6); n(); s.on("error", () => {}); n(); setTimeout(() => { slow("b", s, 6); n(); s.push("2"); }, 1); setTimeout(() => { s.removeAllListeners(nm); n(); s.push(null); }, 3); setTimeout(n, 25);`,
+n(); s.push("1"); slow("a", s, 6); n(); s.on("error", () => {}); n(); setTimeout(() => { slow("b", s, 6); n(); s.push("2"); }, 1); setTimeout(() => { s.removeAllListeners("error"); n(); s.push(null); }, 3); setTimeout(n, 25);`,
       `const s = new Readable({ autoDestroy: false, read() {} }); s.push(null); loop("a", s).then(() => { log(s.listenerCount("error")); }); log(s.listenerCount("error"));`,
     ],
   },
@@ -73,6 +73,16 @@ n(); s.push("1"); slow("a", s, 6); n(); s.on("error", () => {}); n(); setTimeout
     cases: [
       `const s = new Readable({ read() {} }); s.push("1"); slow("a", s, 9);
 setTimeout(() => { slow("b", s, 9); s.push("2"); }, 1); setTimeout(() => { s.removeAllListeners("error"); }, 3); setTimeout(() => { s.destroy(new Error("boom")); }, 4); setTimeout(() => { log("never"); }, 20);`,
+    ],
+  },
+  {
+    id: "GH928-35 a loop started in a listener of 'end', 'error' or 'close' does not hear of that event",
+    crashes: false,
+    cases: [
+      `const s = new Readable({ read() {} }); s.on("end", () => { log("end"); loop("b", s); }); s.on("close", () => log("close")); s.push("1"); s.push(null); loop("a", s);`,
+      `const s = new Readable({ read() {} }); s.on("error", () => { log("err"); loop("b", s); }); s.on("close", () => log("close")); s.push("1"); loop("a", s); setTimeout(() => { s.destroy(new Error("boom")); }, 2);`,
+      `const s = new Readable({ read() {} }); s.on("close", () => { log("close"); loop("b", s); }); s.push("1"); s.push(null); loop("a", s);`,
+      `const s = new Readable({ autoDestroy: false, read() {} }); s.on("end", () => { loop("b", s); s.destroy(new Error("late")); }); s.push("1"); s.push(null); loop("a", s);`,
     ],
   },
 ];

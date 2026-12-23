@@ -333,33 +333,73 @@ test("a THIRD attempt after the second already threw gets the identical AbortErr
   expect(stderr).toBe("");
 });
 
-/** Two loops at once over a stream; `after` runs once both have started. */
-const twoLoops = (setUp: string, after: string): string[] => [
-  "import { Readable } from 'node:stream';",
-  "async function main(): Promise<void> {",
-  "  const r = new Readable({ read() {} });",
-  setUp,
-  "  async function loopA(): Promise<void> { for await (const chunk of r) console.log('A:', chunk.toString()); }",
-  "  async function loopB(): Promise<void> { for await (const chunk of r) console.log('B:', chunk.toString()); }",
-  "  const both = Promise.all([loopA(), loopB()]);",
-  after,
-  "  await both;",
-  "  console.log('both done');",
-  "}",
-  "main();",
-];
+test("S049 regression guard: two SEQUENTIAL loops (first drains fully, second reuses the ended stream) still do not trap", async () => {
+  const path = await build("sequential-ok.ts", [
+    "import { Readable } from 'node:stream';",
+    "async function main(): Promise<void> {",
+    "  const r = new Readable({ read() {} });",
+    "  r.push('a');",
+    "  r.push('b');",
+    "  r.push(null);",
+    "  for await (const chunk of r) { console.log('first-loop chunk:', chunk.toString()); }",
+    "  console.log('first loop done;', r.readableEnded, r.destroyed);",
+    "  for await (const chunk of r) { console.log('never:', chunk); }",
+    "  console.log('second loop done');",
+    "}",
+    "main();",
+  ]);
+  const { stdout, stderr } = await runWasm(path);
+  expect(stdout).toBe(
+    ["first-loop chunk: ab", "first loop done; true true", "second loop done", ""].join("\n"),
+  );
+  expect(stderr).toBe("");
+});
 
 test("two CONCURRENT loops on a stream that has ended both complete, as in Node", async () => {
-  const path = await build("concurrent-ended.ts", twoLoops("  r.push('a'); r.push('b'); r.push('c'); r.push(null);", ""));
+  const path = await build("concurrent-ended.ts", [
+    "import { Readable } from 'node:stream';",
+    "async function main(): Promise<void> {",
+    "  const r = new Readable({ read() {} });",
+    "  r.push('a'); r.push('b'); r.push('c'); r.push(null);",
+    "  async function loopA(): Promise<void> { for await (const chunk of r) console.log('A:', chunk.toString()); }",
+    "  async function loopB(): Promise<void> { for await (const chunk of r) console.log('B:', chunk.toString()); }",
+    "  await Promise.all([loopA(), loopB()]);",
+    "  console.log('both done');",
+    "}",
+    "main();",
+  ]);
   const { stdout, stderr } = await runWasm(path);
   expect(stdout).toBe(["A: abc", "both done", ""].join("\n"));
   expect(stderr).toBe("");
 });
 
-test("S049: two CONCURRENT loops that both wait for a chunk trap loudly", async () => {
-  const path = await build("concurrent-still-traps.ts", twoLoops("  console.log('start');", "  r.push('a'); r.push(null);"));
+test("S049: two CONCURRENT loops that both wait for a chunk still trap loudly", async () => {
+  const path = await build("concurrent-still-traps.ts", [
+    "import { Readable } from 'node:stream';",
+    "async function main(): Promise<void> {",
+    "  const r = new Readable({ read() {} });",
+    "  setTimeout(() => { r.push('a'); r.push('b'); r.push(null); }, 1);",
+    "  async function loopA(): Promise<void> { for await (const chunk of r) console.log('A:', chunk.toString()); }",
+    "  async function loopB(): Promise<void> { for await (const chunk of r) console.log('B:', chunk.toString()); }",
+    "  console.log('start');",
+    "  await Promise.all([loopA(), loopB()]);",
+    "  console.log('both done');",
+    "}",
+    "main();",
+  ]);
   const { stdout } = await runWasmToTrap(path);
   expect(stdout).toBe(["start", ""].join("\n"));
+});
+
+test("S049: two CONCURRENT loops on a PassThrough between end() and 'finish' still trap loudly", async () => {
+  const path = await build("concurrent-finish-traps.ts", [
+    "import { PassThrough } from 'node:stream';",
+    "const p = new PassThrough(); p.write('1'); p.end();",
+    "async function loop(n: string): Promise<void> { for await (const chunk of p) console.log(n, chunk.toString()); console.log(n, 'done'); }",
+    "loop('a'); loop('b');",
+  ]);
+  const { stdout } = await runWasmToTrap(path);
+  expect(stdout).toBe(["a 1", ""].join("\n"));
 });
 
 test("destroy-idempotence: the body's own explicit destroy() before throwing leaves the synthetic finally's destroy a no-op (matching Node: 'close' fires exactly once)", async () => {
