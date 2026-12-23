@@ -572,6 +572,7 @@ test("dyn.ts/json.ts/inspect.ts: every function with a BYTES arm emits a VALID m
   json = new JsonBuilder(mb, {
     strRef: () => strRef,
     strType: () => strType,
+    strEq: () => strEqFn,
     concat: () => concatFn,
     f64ToStr: () => f64ToStrFn,
     lit,

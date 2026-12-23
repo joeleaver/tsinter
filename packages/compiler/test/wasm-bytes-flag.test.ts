@@ -281,6 +281,7 @@ async function buildHarness(
   json = new JsonBuilder(mb, {
     strRef: () => strRef,
     strType: () => strType,
+    strEq: () => strEqFn,
     concat: () => concatFn,
     f64ToStr,
     lit,
