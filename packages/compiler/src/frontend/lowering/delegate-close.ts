@@ -7,7 +7,8 @@
  * other is yielded and the delegation goes on. An early way out of a loop
  * makes the same call and drops what the generator answers, so there only
  * the going on can matter, or a value that a `finally` that yields keeps
- * for a later `.next()`: both stop by name at that `.next()`. A `.return()` the program wrote shows the value.
+ * for a later `.next()`: both stop by name at that `.next()`. A `.return()`
+ * the program wrote shows the value.
  *
  * Which of the two it is, and what the delegate answered, travel in module
  * globals, for the call passes through the generator's own unwinding and
@@ -19,12 +20,22 @@
  *   %iterclose  what an adapted iterator object's return() answered
  *               (lower-iterator-objects.ts), an ANSWER;
  *   %delegate   the cursor's ANSWER to a closing generator;
- *   %delegated  the value beside VALUE, in either.
+ *   %delegated  the value beside VALUE, in either;
+ *   %target     where a closing generator that is itself a delegate says
+ *               that its own delegate answered a value.
  *
  * Every resume sets %genret itself and nothing runs between that and the
  * `yield*` reading it, so no close has to restore it. %iterclose is 0 again
- * after each close: a cursor sees only its own iterator's note. A program
- * without a `yield*` carries none of this. */
+ * after each close: a cursor sees only its own iterator's note.
+ *
+ * A value a generator is closed to is dropped with its answer, so where one
+ * generator delegates to another (`yield*` in a `yield*`) the outer would
+ * see none. The cursor that closes the inner one hands it an empty list in
+ * %target; the inner's own `yield*` takes the list first thing, and
+ * marks it when its delegate answers a value. The list belongs to that one
+ * close, so whatever else runs before the inner generator ends (closes in
+ * its `finally` blocks, a throw) neither adds to it nor empties it.
+ * A program without a `yield*` carries none of this. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, JSVAL, VOID, type IrExpr, type IrGlobal, type IrStmt, type IrType, type SrcLoc, isUnitType } from "../../ir/nodes.js";
@@ -85,13 +96,19 @@ export const readNote = (L: Lowerer, note: Note, loc: SrcLoc): IrExpr =>
 export const noteIs = (note: IrExpr, op: "===" | ">", value: number, loc: SrcLoc): IrExpr =>
   ({ kind: "bin", op, left: note, right: num(value, loc), type: BOOL, loc });
 
+const target = (L: Lowerer): string => moduleGlobal(L, "%target", JSVAL).id;
+
+/** Sets %target to the list `list`, or to undefined: no cursor asks. */
+export const setTarget = (L: Lowerer, list: IrExpr | null, loc: SrcLoc): IrStmt =>
+  ({ kind: "assign", localId: target(L), value: list ?? { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, loc });
+
 /** The value beside a VALUE note: `v`, a dynamic value. */
 export const setDelegated = (L: Lowerer, v: IrExpr, loc: SrcLoc): IrStmt =>
   ({ kind: "assign", localId: moduleGlobal(L, "%delegated", DYN).id, value: asDynOperand(v), loc });
 
 /** A resume that closes a generator, its answer dropped. */
 export function closingResume(L: Lowerer, resume: IrStmt, loc: SrcLoc): IrStmt[] {
-  return delegateMayClose(L) ? [setNote(L, "%genret", RETURNS.close, loc), resume, setNote(L, "%iterclose", ANSWER.none, loc)] : [resume];
+  return delegateMayClose(L) ? [setNote(L, "%genret", RETURNS.close, loc), setTarget(L, null, loc), resume, setNote(L, "%iterclose", ANSWER.none, loc)] : [resume];
 }
 
 /* ── what an iterator object's return() answered ──────────────────────── */
@@ -179,9 +196,20 @@ export function closeDelegate(L: Lowerer, expr: ts.YieldExpression, close: IrStm
     expr: { kind: "yieldExpr", value: undefinedIn(L, gen.yieldT, loc), type: gen.nextT.kind === "undefinedT" ? VOID : gen.nextT, loc },
     loc,
   };
+  const asked = L.declareHiddenLocal("%target", JSVAL);
+  const list: IrExpr = { kind: "varRef", localId: asked.id, type: JSVAL, loc };
+  const mark: IrExpr = { kind: "jsMarshal", value: { kind: "boolLit", value: true, type: BOOL, loc }, type: JSVAL, loc };
+  const told: IrStmt = when(
+    { kind: "dynTest", test: "truthy", value: asDynOperand(list), type: BOOL, loc },
+    [{ kind: "exprStmt", expr: { kind: "jsOp", op: "callMethod", name: "push", args: [list, mark], type: JSVAL, loc }, loc }],
+    loc,
+  );
   return [
+    { kind: "varDecl", localId: asked.id, init: { kind: "varRef", localId: target(L), type: JSVAL, loc }, loc },
+    setTarget(L, null, loc),
     setNote(L, "%delegate", ANSWER.none, loc),
     close,
+    when(answered(ANSWER.value), [told], loc),
     when(answered(ANSWER.goesOn), [{ kind: "tryCatch", tryBody: [yielded], catchBody: null, catchLocalId: null, finallyBody: [resumed], loc }], loc),
     ...(left === undefined ? [] : [when(answered(ANSWER.value), [{ kind: "assign", localId: left, value: { kind: "boolLit", value: true, type: BOOL, loc }, loc }], loc)]),
   ];

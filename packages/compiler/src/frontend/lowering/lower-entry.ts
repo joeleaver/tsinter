@@ -23,6 +23,7 @@ import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
+import { Closes, lowerWithCloses, notePlaces, reachOf } from "./close-refusals.js";
 import { Lowerer } from "./lowerer.js";
 
 /** Does a --dynamic program carry a JavaScript source: a .js/.cjs/.mjs
@@ -69,6 +70,17 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
+  return lowerWithCloses((closes) => lowerTested(program, entry, moduleOrder, options, cycles, closes));
+}
+
+function lowerTested(
+  program: ts.Program,
+  entry: ts.SourceFile,
+  moduleOrder: ts.SourceFile[],
+  options: LowerOptions,
+  cycles: { diags: ScrDiagnostic[] | null },
+  closes: Closes,
+): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
   // (types/sole-class.ts). A lowering that meets another type's value
@@ -77,7 +89,7 @@ export function lowerToIr(
   const kept = new Map<string, string>();
   for (;;) {
     const tested = new TestedInterfaces(new Set(kept.keys()));
-    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested);
+    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested, closes);
     if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
     for (const [key, name] of tested.conflicts) kept.set(key, name);
   }
@@ -90,6 +102,7 @@ function lowerNarrowed(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
+  closes: Closes,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -126,8 +139,9 @@ function lowerNarrowed(
   for (;;) {
     let back: PutBack = new Map();
     try {
-      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, closes);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
+      if (r.module === null) notePlaces(narrowing.program, r.diagnostics);
       if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
     } finally {
@@ -150,6 +164,7 @@ function lowerSetUp(
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
+  closes: Closes,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -163,12 +178,26 @@ function lowerSetUp(
   const sharedDynamic = !(dynamic && programHasJsSource(program, moduleOrder));
   const startupCrash = options.startupCrash ?? null;
   const narrowingFacts = narrowing.facts;
-  const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
+  const discovery = (closes: Closes): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
     testedInterfaces,
+    closes,
   });
+  // The bodies `roots` reach, and those of them only a loop's close reaches
+  // where that matters (close-refusals.ts).
+  let closeOnly: ReadonlySet<string> = new Set();
+  const discover = (roots: readonly string[]): Set<string> => {
+    const all = discovery(closes);
+    const names = all.discover(roots);
+    if (closes.defer) {
+      const plain = discovery(new Closes(new Set()));
+      const others = reachOf(plain, plain.discover(roots));
+      closeOnly = new Set([...reachOf(all, names)].filter((n) => !others.has(n)));
+    }
+    return names;
+  };
   const reachRoots = [...(options.libRoots ?? [])];
-  let reachable = discovery().discover(reachRoots);
+  let reachable = discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   // The shapes found to need each record's own key order (GH #633), kept
   // across the arm rounds: a choice of layout, right for every round.
@@ -219,6 +248,8 @@ function lowerSetUp(
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
+        closes,
+        closeOnly,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
@@ -238,7 +269,7 @@ function lowerSetUp(
       // discovery seeded with them, and the pass lowers again.
       if (l.missedEdges.size > 0) {
         reachRoots.push(...l.missedEdges);
-        reachable = discovery().discover(reachRoots);
+        reachable = discover(reachRoots);
         continue;
       }
       // The emitter's test (usesClassUnions) over every function, which
@@ -327,6 +358,7 @@ function lowerSetUp(
     emitterStatic,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
+    closes,
   });
   const rem = remainder.run();
   const uncounted = FenceLedger.uncountedRejections(

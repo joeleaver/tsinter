@@ -9,6 +9,10 @@
  * no object throws a TypeError. The class itself may have no `return` while
  * a subclass declares one: the instance's class decides.
  *
+ * A program refused for what a return() contains is lowered again with a
+ * stop in its place (close-refusals.ts), so each close first asks for its
+ * class.
+ *
  * The close is one function per set of members (`%iclose.<n>(it)`), so the
  * loops over one class share it. */
 import type { Lowerer } from "../lowerer.js";
@@ -24,13 +28,15 @@ import { isUndefExpr } from "../exprs/undef-values.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { concatAll, throwTypeError } from "../lower-dyn-walks.js";
 import { closingCall } from "./close-adapters.js";
+import { type GenericReturn, genericReturnCall, genericReturnOf, redeclaring } from "./close-generic.js";
 import { accessorCall, findMethodOn } from "./hierarchy.js";
 
 /** What the instances of `info` have under `return`. */
 interface Closer {
   info: ClassInfo;
-  /** A method, or a value read (a field, or a getter's answer). */
-  member: { params: ParamShape[]; ret: IrType } | { read: (it: IrExpr, loc: SrcLoc) => IrExpr };
+  /** A method, a generic one, or a value read (a field, or a getter's
+   * answer). */
+  member: { params: ParamShape[]; ret: IrType } | GenericReturn | { read: (it: IrExpr, loc: SrcLoc) => IrExpr };
 }
 
 function closerOf(L: Lowerer, info: ClassInfo): Closer | null {
@@ -40,6 +46,8 @@ function closerOf(L: Lowerer, info: ClassInfo): Closer | null {
     // (A generator method called and dropped runs nothing.)
     return method.sig.gen !== undefined ? null : { info, member: method.sig };
   }
+  const generic = genericReturnOf(L, info);
+  if (generic !== null) return { info, member: generic };
   const field = info.fields.get("return");
   if (field !== undefined) {
     if (isUnitType(field) || field.kind === "void") return null;
@@ -51,9 +59,10 @@ function closerOf(L: Lowerer, info: ClassInfo): Closer | null {
 }
 
 /** The classes at and below `info` whose instances have a return(), each
- * the first on its chain. */
+ * the first on its chain, a generic one after those that redeclare it. */
 function closersOf(L: Lowerer, info: ClassInfo): Closer[] {
   const own = closerOf(L, info);
+  if (own !== null && "generic" in own.member) return [...redeclaring(info).flatMap((s) => closerOf(L, s) ?? []), own];
   return own !== null ? [own] : info.subclasses.flatMap((s) => closersOf(L, s));
 }
 
@@ -184,7 +193,7 @@ class CloseBody {
   }
 
   private method(info: ClassInfo, params: ParamShape[], ret: IrType, it: IrExpr): IrStmt[] {
-    const args = params.map((p) => unpassed(this.L, p.type, p.mode !== "required" && p.mode !== "omittable", this.loc));
+    const args = params.map((p) => unpassedFor(this.L, p, this.loc));
     return this.called(accessorCall(this.L, info.def.name, "return", it, args, ret, this.loc), args.length > 0);
   }
 
@@ -218,7 +227,14 @@ class CloseBody {
   }
 
   close(c: Closer, it: IrExpr): IrStmt[] {
+    const { L, loc } = this;
+    const key = closeKey(c.info);
+    if (L.closes.stops(key)) return [L.closes.stop(key, L.fmt({ kind: "object", className: c.info.def.name }), loc)];
     if ("params" in c.member) return this.method(c.info, c.member.params, c.member.ret, it);
+    if ("generic" in c.member) {
+      const call = genericReturnCall(L, c.member, it, (p) => unpassedFor(L, p, loc), loc);
+      return this.called(call, call.args.length > 1);
+    }
     const read = c.member.read(it, this.loc);
     // (A getter whose answer is undefined or null by type only runs.)
     if (isUnitType(read.type) || read.type.kind === "void") return [{ kind: "exprStmt", expr: read, loc: this.loc }];
@@ -226,6 +242,13 @@ class CloseBody {
     return [decl, ...this.member(ref, it)];
   }
 }
+
+/** The name of a close through the lowerings of one program, which may
+ * number the instances of a generic class differently. */
+const closeKey = (info: ClassInfo): string =>
+  info.genericInstance === undefined ? info.def.name : `${info.genericInstance.family.def.name}${info.genericInstance.typeArgsText}`;
+
+const unpassedFor = (L: Lowerer, p: ParamShape, loc: SrcLoc): IrExpr => unpassed(L, p.type, p.mode !== "required" && p.mode !== "omittable", loc);
 
 /** What a parameter of type `t` holds when nothing is passed for it. */
 function unpassed(L: Lowerer, t: IrType, rest: boolean, loc: SrcLoc): IrExpr {
@@ -252,7 +275,8 @@ export function closeIterator(L: Lowerer, info: ClassInfo, it: IrExpr, loc: SrcL
     const className = c.info.def.name;
     return [when(
       { kind: "instanceOf", value: self, className, type: BOOL, loc },
-      made.close(c, { kind: "downcast", value: self, type: { kind: "object", className }, loc }),
+      // (A generic return() below is asked for before the one above it.)
+      [...made.close(c, { kind: "downcast", value: self, type: { kind: "object", className }, loc }), ...("generic" in c.member ? [{ kind: "return" as const, value: null, loc }] : [])],
       loc,
     )];
   });

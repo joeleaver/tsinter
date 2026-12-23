@@ -31,6 +31,7 @@ import { PoisonError } from "../lower-errors.js";
 import { completeAddedKeys } from "../rest-keys.js";
 import { lowerProtoMethods, stampProtoMethods } from "../proto-literal/methods.js";
 import type { Lowerer } from "../lowerer.js";
+import { instanceKey, lowerBody } from "../close-refusals.js";
 import { finishThrownLifts } from "../stmts/throw-value.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -64,7 +65,7 @@ export const lwLowerProgramPart = {
         // A body nothing reaches never lowers: its constructs can't fail
         // the build and it leaves no trace in the emitted C.
         if (sig && !this.wantBody(sig.name)) continue;
-        const fn = this.lowerFunction(decl);
+        const fn = sig ? lowerBody(this, sig.name, () => this.lowerFunction(decl)) : this.lowerFunction(decl);
         if (fn) functions.push(fn);
         else if (this.countsSkips()) this.stats.functionsSkipped++;
       }
@@ -125,7 +126,8 @@ export const lwLowerProgramPart = {
           // default): the diagnostic is recorded — the instance skips
           // like a signature-blocked function (lowerFunction's rule).
           try {
-            functions.push(this.lowerGenericInstance(info, inst));
+            const key = [...info.instances].find(([, i]) => i === inst)?.[0] ?? "";
+            functions.push(lowerBody(this, instanceKey(info.qualifiedName, key), () => this.lowerGenericInstance(info, inst)));
           } catch (e) {
             if (!(e instanceof PoisonError)) throw e;
           }

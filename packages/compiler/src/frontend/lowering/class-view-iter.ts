@@ -32,7 +32,7 @@ import { liftOut, methodCall } from "./class-view-calls.js";
 import type { ClassInfo } from "./classes/class-info.js";
 import { extractYieldValue, resultRecordOf } from "./lower-generators.js";
 import { isNullish, needCallable, needObjectAnswer } from "./classes/iterator-close.js";
-import { ANSWER, RETURNS, closingResume, delegateMayClose, noteAnswer, noteIs, readNote, setDelegated, setNote } from "./delegate-close.js";
+import { ANSWER, RETURNS, closingResume, delegateMayClose, noteAnswer, noteIs, readNote, setDelegated, setNote, setTarget } from "./delegate-close.js";
 import { BOOL, DYN, F64, ITER_CURSOR, JSVAL, STRING, type IrExpr, type IrLocal, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
 
 type GenType = IrType & { kind: "generator" };
@@ -237,11 +237,13 @@ function generatorDriver(L: Lowerer, open: IrExpr, loc: SrcLoc): Driver | null {
   const noted = (op: ">" | "===", n: number): IrExpr => noteIs(readNote(L, "%iterclose", loc), op, n, loc);
   const w: IrExpr = { kind: "varRef", localId: "w.0", type: F64, loc };
   const shownValue = liftOut(L, value, loc);
+  // What the generator's own `yield*` was answered (delegate-close.ts).
+  const told: IrExpr = { kind: "varRef", localId: "l.0", type: JSVAL, loc };
   return {
     itT: genT,
     open,
     opened: [],
-    locals: [{ id: "r.0", name: "r", type: recT, mutable: true }, { id: "w.0", name: "w", type: F64, mutable: false }],
+    locals: [{ id: "r.0", name: "r", type: recT, mutable: true }, { id: "w.0", name: "w", type: F64, mutable: false }, { id: "l.0", name: "l", type: JSVAL, mutable: false }],
     advance: (finished) => [{ kind: "varDecl", localId: "r.0", init: resume("next", sent), loc }, when(doneField, finished, loc)],
     value: liftOut(L, element, loc),
     close: closingResume(L, { kind: "exprStmt", expr: resume("return", null), loc }, loc),
@@ -251,6 +253,8 @@ function generatorDriver(L: Lowerer, open: IrExpr, loc: SrcLoc): Driver | null {
       return [
         { kind: "varDecl", localId: "w.0", init: readNote(L, "%genret", loc), loc },
         setNote(L, "%iterclose", ANSWER.none, loc),
+        { kind: "varDecl", localId: "l.0", init: { kind: "jsOp", op: "arrLit", args: [], type: JSVAL, loc }, loc },
+        setTarget(L, told, loc),
         { kind: "varDecl", localId: "r.0", init: resume("return", null), loc },
         {
           kind: "if",
@@ -265,6 +269,7 @@ function generatorDriver(L: Lowerer, open: IrExpr, loc: SrcLoc): Driver | null {
             // (The generator's own closes left %delegate as they found it
             // or not: this is the last word on this one.)
             setNote(L, "%delegate", ANSWER.none, loc),
+            when(truthy({ kind: "jsOp", op: "getProp", name: "length", args: [told], type: JSVAL, loc }, loc), [setNote(L, "%delegate", ANSWER.value, loc)], loc),
             ...(genT.retT.kind === "void" ? [] : [valued]),
             when(noted("===", ANSWER.value), [setNote(L, "%delegate", ANSWER.value, loc)], loc),
             when({ kind: "logical", op: "||", left: not(doneField, loc), right: noted("===", ANSWER.goesOn), type: BOOL, loc }, goesOn, loc),

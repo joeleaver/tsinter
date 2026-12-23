@@ -18,6 +18,7 @@ import { collectEs5, type Es5Info } from "./objmodel/es5-analysis.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
+import { Closes } from "./close-refusals.js";
 import type {
   IrLocal,
   IrType,
@@ -143,6 +144,11 @@ export class Lowerer extends LowererTypeState {
   readonly subclassChecks: boolean;
   /** LowererMode.testedInterfaces (types/sole-class.ts). */
   readonly testedInterfaces: TestedInterfaces;
+  /** LowererMode.closes and closeOnly (close-refusals.ts), and whether the
+   * body being lowered is one of the latter. */
+  readonly closes: Closes;
+  readonly closeOnly: ReadonlySet<string>;
+  closeBody = false;
   /** This lowering answered a class question of a record, a data interface
    * or a mixed union, where develop refused (lower-class-unions.ts,
    * exprs/private-in.ts, exprs/in-class-arm.ts, exprs/narrowing.ts; an
@@ -194,6 +200,8 @@ export class Lowerer extends LowererTypeState {
     this.classUnionChecks = mode.classUnionChecks ?? false;
     this.subclassChecks = mode.subclassChecks ?? false;
     this.testedInterfaces = mode.testedInterfaces ?? new TestedInterfaces();
+    this.closes = mode.closes ?? new Closes();
+    this.closeOnly = mode.closeOnly ?? new Set();
     this.extrasLive = mode.extrasLive ?? new Set();
     this.matchRows = mode.matchRows ?? false;
     this.keyedLive = mode.keyedLive ?? new Set();

@@ -3616,7 +3616,8 @@ async functions and generators (a `.return(v)` or `.throw(e)` that arrives
 at a `yield` in the body included), for a `function*` value, a class or
 record iterable, and an iterator class. What an instance of an iterator
 class has under `return`, its own or a subclass's, is read once per close:
-a method, the function in a field (an optional, nullable or `any` one too),
+a method (a generic one takes each type parameter as `any`), the function
+in a field (an optional, nullable or `any` one too),
 or what a getter answers. Undefined and null are no `return()`; any other
 value that is no function throws V8's TypeError (`number 5 is not a
 function`), and an answer that is no object throws `Iterator result 5 is
@@ -3631,8 +3632,32 @@ Closing a generator suspended in a `yield*` over a class instance held in a
 dynamic value calls that iterator's `return()`, whose result becomes the
 generator's (`delegate-close.ts`). A close drops it.
 
+A `return()` that only such a close calls may contain a construct this
+compiler refuses. A loop that runs to its end never calls it, so it does
+not fail the build. The refused statement stops the program when a close
+reaches it, and what stands before it in the `return()` has run:
+
+```ts
+class Rows { // the iterator of `table`
+  next(): IteratorResult<number> { ... }
+  return(): IteratorResult<number> { this.open = false; eval("1"); ... }
+}
+for (const row of table) console.log(row);          // as in Node
+for (const row of table) { console.log(row); break; } // stops at the eval
+```
+
+The message names the construct, its place, and that an iterator's
+`return()` runs it for a loop left early. Where the refusal is not a
+statement's own (a parameter's type, a check of the whole program), the
+stop stands in place of the call. A program whose early exit skipped that
+`return()` unnoticed before GH #950 now stops there. A `return()` the
+program also calls itself is refused at build time as any other method.
+`close-refusals.ts` describes how the two are told apart.
+
 What still stops, by name:
 
+- At run time, a refused construct in a `return()`, as above, with the
+  construct's own code.
 - At build time (SC1090), a labeled `break` or `continue` in the body that
   crosses a `finally` there, and the iterator shapes a `for-of` has never
   taken (`tests/diagnostics/iterable-classes.ts`).
@@ -3643,14 +3668,16 @@ What still stops, by name:
 - At run time (SC1071), resuming a generator after a loop closed it, where
   that iterator's `return()` still shows: it had answered `done: false`, and
   Node goes on with the delegation, or a value, and the generator reaches
-  the end of a `finally` that yields.
+  the end of a `finally` that yields; the value also where it came through
+  a second `yield*` over a dynamic value.
 
 A `yield*` over anything else does not forward the close to its delegate:
 that is S039.
 
 **Tested by:** `packages/compiler/test/for-of-close.test.ts` (every exit,
 iterator kind, function kind and place, on both lanes, against Node's
-own run), and `wasm-statemachine.test.ts`'s "register close-out:
+own run), `for-of-close-refused.test.ts` (a refused construct in a
+`return()`: the loop that runs to its end, and the one left early), and `wasm-statemachine.test.ts`'s "register close-out:
 S039/S040 forward-instruction pins" describe block.
 
 ## S041 — Structurally-identical record shapes share ONE own-key render order — first construction site wins, module-wide *(pre-existing, every lane; first registered here because generators are the first feature whose INTENT a collision can silently defeat)*

@@ -13,6 +13,7 @@ import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
+import type { Closes } from "./close-refusals.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -201,6 +202,12 @@ export interface LowererMode {
   /** The data interfaces stored as their class for a class question, and
    * the conflicts seen (types/sole-class.ts); left out, a fresh one. */
   testedInterfaces?: TestedInterfaces;
+  /** GH #950 (close-refusals.ts): what a loop's close of a class iterator
+   * does; left out, each calls its return(). */
+  closes?: Closes;
+  /** The bodies only those closes reach, whose refused statements are
+   * stops; none unless `closes` defers. */
+  closeOnly?: ReadonlySet<string>;
   /** The core types (typeKeys) a previous pass gave named members
    * (array-extras/live.ts): their printers and key lists read the table. */
   extrasLive?: ReadonlySet<string>;

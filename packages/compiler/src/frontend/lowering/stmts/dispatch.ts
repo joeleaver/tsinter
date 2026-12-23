@@ -6,6 +6,7 @@ import { type Lowerer } from "../lowerer.js";
 import { PoisonError } from "../lower-errors.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { stmtUsesIsland } from "../lower-api.js";
+import { IN_CLOSE, defersInClose } from "../close-refusals.js";
 import { iteratorMethodReturn } from "../lower-iterables.js";
 import { dropsGeneratorReturnValue, lowerDroppingReturn } from "../gen-dropped-returns.js";
 import { DYN, IrExpr, IrStmt, JSVAL } from "../../../ir/nodes.js";
@@ -128,7 +129,10 @@ import { lowerForIn } from "./for-in.js";
           // by name.
           const stubOnly = !deferFences && L.diagSink === null && onlyStubTouches(L, L.diags.slice(diagsBefore));
           if (stubOnly) for (const sym of declaredSymbolsOf(L, stmt)) L.stubBlocked.add(sym);
-          if ((deferFences || stubOnly) && L.diagSink === null) {
+          // SEMANTICS.md S040: in a body that only the close of a loop
+          // reaches, TypeScript's own refusals defer the same way.
+          const inClose = !deferFences && !stubOnly && defersInClose(L, stmt, L.diags.slice(diagsBefore));
+          if ((deferFences || stubOnly || inClose) && L.diagSink === null) {
             const captured = L.diags.splice(diagsBefore);
             if (captured.some((d) => d.code === "SC9001")) {
               L.diags.push(...captured); // ICEs stay compile errors
@@ -152,8 +156,8 @@ import { lowerForIn } from "./for-in.js";
                 kind: "runtimeFence",
                 code: first?.code ?? "SC1090",
                 message: first
-                  ? `${first.message} [${first.code} at ${at(first)}]`
-                  : `this statement uses a construct with no static lowering [SC1090 at ${at()}]`,
+                  ? `${first.message}${inClose ? IN_CLOSE : ""} [${first.code} at ${at(first)}]`
+                  : `this statement uses a construct with no static lowering${inClose ? IN_CLOSE : ""} [SC1090 at ${at()}]`,
                 loc: locOf(stmt),
               });
             }

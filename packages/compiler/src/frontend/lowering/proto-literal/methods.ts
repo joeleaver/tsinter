@@ -10,6 +10,7 @@ import { appendImplicitUndefinedReturn } from "../calls/signatures.js";
 import { blockBodyOf } from "../calls/fn-decls.js";
 import type { FnSig } from "../calls/params.js";
 import { locOf } from "../../program.js";
+import { lowerBody } from "../close-refusals.js";
 import { protoMethodFnName, type ProtoLiteral, type ProtoLiteralIndex } from "../../types/proto-literal.js";
 
 export const protoIndex = (L: Lowerer): ProtoLiteralIndex | undefined => L.typeCtx.protoLiterals;
@@ -85,7 +86,7 @@ export function lowerProtoMethods(L: Lowerer, want: (name: string) => boolean): 
   for (const lit of protoIndex(L)?.all ?? []) {
     for (const name of lit.methods.keys()) {
       if (!want(protoMethodFnName(lit, name))) continue;
-      const fn = lowerProtoMethod(L, lit, name);
+      const fn = lowerBody(L, protoMethodFnName(lit, name), () => lowerProtoMethod(L, lit, name));
       if (fn !== null) out.push(fn);
     }
   }

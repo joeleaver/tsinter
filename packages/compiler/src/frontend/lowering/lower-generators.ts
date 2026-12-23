@@ -12,7 +12,7 @@ import { BOOL, DYN, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitTyp
 import { locOf } from "../program.js";
 import { genResultRecord } from "../types/generators.js";
 import { noteThrownLift, thrownArgument } from "./stmts/throw-value.js";
-import { ANSWER, RETURNS, closingResume, delegateMayClose, setNote } from "./delegate-close.js";
+import { ANSWER, RETURNS, closingResume, delegateMayClose, setNote, setTarget } from "./delegate-close.js";
 import { dropReadOf } from "./gen-dropped-returns.js";
 import { closeShows } from "./stmts/for-of-observes.js";
 import { closingLoop } from "./stmts/for-of-close.js";
@@ -192,7 +192,7 @@ function writtenResume(L: Lowerer, genT: GenType, node: IrExpr & { kind: "genRes
   }
   if (tells) {
     if (out.arg !== null && !isUnitType(out.arg.type)) out = { ...out, arg: held("%genarg", out.arg) };
-    hold.push(setNote(L, "%genret", ownValue ? RETURNS.ownValue : RETURNS.written, node.loc));
+    hold.push(setNote(L, "%genret", ownValue ? RETURNS.ownValue : RETURNS.written, node.loc), setTarget(L, null, node.loc));
     const answer = held("%genans", out);
     hold.push(setNote(L, "%iterclose", ANSWER.none, node.loc));
     return { kind: "seqExpr", stmts: hold, result: answer, type: answer.type, loc: node.loc };

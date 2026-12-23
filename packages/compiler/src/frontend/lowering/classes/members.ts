@@ -11,6 +11,7 @@ import { locOf } from "../../program.js";
 import { markIteratorMethodCtx } from "../lower-iterables.js";
 import type { ClassInfo } from "./class-info.js";
 import { withInstanceBindings } from "./generics.js";
+import { lowerBody } from "../close-refusals.js";
 
 /** Constructor and methods become module functions `%C.name` whose first
    * param is `this`. Field initializers run in declaration order at the top
@@ -70,7 +71,7 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
     // crashing the whole lowering.
     if (!info.generic && (always || L.wantBody(`%${className}.constructor`))) {
       try {
-        out.push(L.lowerClassCtor(info));
+        out.push(always ? L.lowerClassCtor(info) : lowerBody(L, `%${className}.constructor`, () => L.lowerClassCtor(info)));
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
       }
@@ -78,7 +79,8 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
     for (const { mName, member } of L.classMethodMembers(info)) {
       if (!always && !L.wantBody(`%${className}.${mName}`)) continue;
       try {
-        const fn = L.lowerClassMethodMember(info, member);
+        // (Of an instantiation, whose members all lower, none is a close's.)
+        const fn = always ? L.lowerClassMethodMember(info, member) : lowerBody(L, `%${className}.${mName}`, () => L.lowerClassMethodMember(info, member));
         if (fn) out.push(fn);
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
@@ -86,7 +88,7 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
     }
     for (const name of info.staticMethods?.keys() ?? []) {
       if (!L.wantBody(`%${className}.static:${name}`)) continue;
-      const fn = lowerStaticMethod(L, info, name);
+      const fn = lowerBody(L, `%${className}.static:${name}`, () => lowerStaticMethod(L, info, name));
       if (fn) out.push(fn);
     }
     for (const prop of info.throwingSetters) {
