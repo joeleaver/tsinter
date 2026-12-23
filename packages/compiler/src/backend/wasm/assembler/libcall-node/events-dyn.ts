@@ -290,10 +290,10 @@ export const libcallEventsDynPart = {
   /** The emitter in local `recv`, if it is a stream: `each` runs with the
    * stream on the stack. Its for-await loops have 'error' listeners that are
    * in no listener list (streamb/state.ts's RS_LOOP_LISTENERS). Emits
-   * nothing in a program without streams. */
+   * nothing in a program without such a loop. */
   emitIfStream(recv: number, each: () => void): void {
     const code = this.fn.code;
-    const stream = this.classes.info("%Readable", undefined, true);
+    const stream = this.hasStreamLoop ? this.classes.info("%Readable", undefined, true) : null;
     if (stream === null) return;
     code.localGet(recv);
     code.refTest(stream.struct);
@@ -312,7 +312,7 @@ export const libcallEventsDynPart = {
 
   /** `[name] -> [name]` — the same, for a name known only at run time. */
   emitDropLoopErrorListenersIfNamed(recv: number): void {
-    if (this.classes.info("%Readable", undefined, true) === null) return;
+    if (!this.hasStreamLoop) return;
     const code = this.fn.code;
     const name = this.acquireScratch(this.strRef);
     code.localTee(name);
@@ -346,7 +346,7 @@ export const libcallEventsDynPart = {
    * 'error' listeners; for a stream they are added here. */
   emitCountOf(recvVal: ValType | null): void {
     const code = this.fn.code;
-    if (recvVal === null || this.classes.info("%Readable", undefined, true) === null) {
+    if (recvVal === null || !this.hasStreamLoop) {
       code.call(this.events.countOf());
       return;
     }

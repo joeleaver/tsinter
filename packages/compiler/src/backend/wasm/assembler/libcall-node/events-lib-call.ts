@@ -192,7 +192,7 @@ export const libcallEventsPart = {
         if (nameArgC.kind === "strLit" && nameArgC.value === "error") {
           this.walkExpr(e.args[0]!);
           const recvValC = this.mapType(e.args[0]!.type, e.loc);
-          if (recvValC !== null && this.classes.info("%Readable", undefined, true) !== null) {
+          if (recvValC !== null && this.hasStreamLoop) {
             const recvC = this.acquireScratch(recvValC);
             code.localTee(recvC);
             code.call(this.events.errCountOf());

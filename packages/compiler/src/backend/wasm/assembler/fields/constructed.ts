@@ -176,6 +176,10 @@ export class AssemblerConstructed {
    * gate site reads this, never the mutable `procField`/
    * `hasExitListenerSurface()` state. */
   readonly needsExitDrain!: boolean;
+  /** Does the program run a for-await loop over a stream
+   * (readable.loopStart reached)? Static, like needsExitDrain: only then do
+   * removeAllListeners and listenerCount look for loops' listeners. */
+  readonly hasStreamLoop!: boolean;
   /** Does the program write process.exitCode (process.setExitCode /
    * clearExitCode reached)? Static, like needsExitDrain: the quiescence
    * drain and `_status` consult the held code only then, so a program
