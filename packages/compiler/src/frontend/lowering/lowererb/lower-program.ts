@@ -206,10 +206,7 @@ export const lwLowerProgramPart = {
       settleOtherKeys(this, functions);
       const liftedBefore = this.liftedFns.length;
       completeAddedKeys(this, functions);
-      const refusals = (): number => this.diags.length + this.runtimeFences.all().length;
-      const before = refusals();
       widthCopyPass(this, functions);
-      this.copyRefused = refusals() > before;
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
