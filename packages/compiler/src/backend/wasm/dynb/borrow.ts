@@ -19,7 +19,7 @@ import { emitArrGetLive, emitArrMove } from "../dyn-array.js";
 import type { DynBuilder } from "../dyn.js";
 import { EQ_REF } from "../ropesb/layout.js";
 import type { BorrowedMethod } from "../../../ir/borrowed-call.js";
-import { guarded, isKind, isViewOf, mayHaveLost, objectProtoWritten, READABLE, readable, REFUSED, text, unconverted } from "./borrow-asks.js";
+import { guarded, isKind, isViewOf, mayHaveLost, objectProtoWritten, READABLE, readable, REFUSED, text, unconverted, unknownFunction } from "./borrow-asks.js";
 import { DK, DYN_NUM } from "./layout.js";
 import { trustKnownUndefined } from "./typed-gap.js";
 
@@ -110,6 +110,7 @@ class Frame {
     private readonly toNumber: number,
     /** The global of assembler/dyn/copy-loss.ts. */
     private readonly lost: number,
+    private readonly copies: number,
   ) {
     this.value = this.a.local(b.dynRef());
   }
@@ -138,6 +139,13 @@ class Frame {
   /** Fail where `v` may miss something a typed copy dropped. */
   intact(v: number): void {
     this.a.if(mayHaveLost(this.b, this.a, v, this.lost), () => this.refuse());
+  }
+
+  /** Fail where `v`, an element handed out, may ever show less than Node's. */
+  handedOut(v: number): void {
+    const { a, b } = this;
+    a.if(isKind(b, a, v, DK.FUNC), () => a.if(unknownFunction(b, a, v), () => this.refuse()));
+    a.if(mayHaveLost(b, a, v, this.copies), () => this.refuse());
   }
 
   element(i: number): X {
@@ -249,7 +257,7 @@ function emitBorrowedSlice(f: Frame, whole: boolean): void {
     a.put(slot, f.element(from));
     f.bailIfPending();
     if (whole) a.if(a.not(a.notNull(a.l(slot))), () => f.refuse());
-    a.if(a.notNull(a.l(slot)), () => f.intact(slot));
+    a.if(a.notNull(a.l(slot)), () => f.handedOut(slot));
     if (holesMade !== undefined) {
       a.if(a.andThen(a.notNull(a.l(slot)), isKind(b, a, slot, DK.UNDEF)), () => {
         // Perhaps a hole of a typed array, which reads as undefined: the
@@ -324,9 +332,9 @@ function emitBorrowedJoin(f: Frame): void {
  * refuses a list with a hole. `toNumber` is
  * the emitter's ToNumber (`dyn → f64`, pending on a throw), `lost` the
  * global that says a typed copy dropped something (copy-loss.ts). */
-export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, whole: boolean, toNumber: number, lost: number): number {
+export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, whole: boolean, toNumber: number, lost: number, copies: number): number {
   return b.cached(`borrow:${method}${whole ? ":whole" : ""}`, [b.dynRef(), b.arrRef(), b.deps.strRef()], [b.dynRef()], (idx) => {
-    const f = new Frame(b, method, toNumber, lost);
+    const f = new Frame(b, method, toNumber, lost, copies);
     f.open();
     if (method === "slice") emitBorrowedSlice(f, whole);
     else emitBorrowedJoin(f);

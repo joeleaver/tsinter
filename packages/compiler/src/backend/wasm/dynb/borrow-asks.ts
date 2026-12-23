@@ -39,6 +39,11 @@ const fnField = (b: DynBuilder, a: A, d: number, field: number): X =>
     c.structGet(b.fnT(), field);
   });
 
+/** Is `d`, a function, one whose box was made where nothing said which it is:
+ * from a typed list or field, say? Its name is unknown. */
+export const unknownFunction = (b: DynBuilder, a: A, d: number): X =>
+  a.either(a.not(a.bit(b.fnT(), FN_PROTO, a.raw((c) => b.fnPayload(c, a.l(d))), 3)), a.bit(b.fnT(), FN_PROTO, a.raw((c) => b.fnPayload(c, a.l(d))), FN_PROTO_STUB));
+
 const isDataView = (b: DynBuilder, a: A, d: number): X =>
   a.andThen(isKind(b, a, d, DK.BYTES), a.test(dataViewPayloadT(b), a.get(b.dynT(), DYN_REF, a.l(d))));
 

@@ -37,12 +37,23 @@ export function copyLossGlobal(asm: Assembler): number {
   return asm.copyLossField;
 }
 
+/** The constant i32 global that says the module makes such copies at all:
+ * 1 where one was emitted by the time the module is written. */
+export function copiesTypedGlobal(asm: Assembler): number {
+  asm.copiesTypedField ??= asm.mb.addGlobal(I32, false, (w) => {
+    w.u8(0x41); // i32.const
+    w.sleb(asm.copiesTyped ? 1 : 0);
+  });
+  return asm.copiesTypedField;
+}
+
 /** In the check of a record, a tuple or a list, `d` in local 0: raises the
  * global where the copy will not have all that `d` has. `t`'s form then
  * differs (fits.ts), or `d` has a prototype, hidden members or attributes of
  * its own, which no typed form has. Each part of `d` has a check of its own. */
 export function emitCopyLoss(asm: Assembler, c: Code, t: IrType, loc: SrcLoc | undefined): void {
   if (!readsCopyLoss(asm)) return;
+  asm.copiesTyped = true;
   const { dyn } = asm;
   const lost = copyLossGlobal(asm);
   const fits = asm.dynFitsHelper(t, loc, true);
@@ -61,6 +72,12 @@ export function emitCopyLoss(asm: Assembler, c: Code, t: IrType, loc: SrcLoc | u
   }
   c.globalSet(lost);
   c.end();
+}
+
+/** In the check of a function: its closure alone is taken, without what its
+ * box says of it (its name). */
+export function noteFunctionCopy(asm: Assembler): void {
+  if (readsCopyLoss(asm)) asm.copiesTyped = true;
 }
 
 /** In the check of a function, the dynamic one in local 0, that is about to

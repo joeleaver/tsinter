@@ -282,6 +282,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
   holesMadeField: number | null = null;
   /** The two of dyn/copy-loss.ts. */
   copyLossField: number | null = null;
+  copiesTypedField: number | null = null;
+  copiesTyped = false;
   readsCopyLossField: boolean | null = null;
   readonly undefFlags = new Map<string, number>();
   fieldAbsentFunc: number | null = null;
