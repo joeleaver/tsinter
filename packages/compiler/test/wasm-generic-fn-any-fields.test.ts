@@ -17,8 +17,9 @@
  * REFUSED rows were refused before the fix and stay so, with the same code
  * and words (GH #1009).
  *
- * The rows run without @types/node. With it, a program that asserts
- * deepStrictEqual of such a literal is built as before (S165 (d)).
+ * The rows run without @types/node, but for those that say nodeTypes. With
+ * it, a program that asserts deepStrictEqual of such a literal is built as
+ * before (S165 (d)).
  *
  * Every row runs on both lanes, overlay off and on. */
 import { describe, test } from "vitest";
@@ -408,6 +409,15 @@ ${FIELD}class L extends K { c = 2; } console.log(inspect(new L()).includes("a:")
   { id: "GAF-184 what Object.assign answers, at a type that names the function", src: `${ID}const h: { f: any } = { f: id }; const w = Object.assign({ b: 1 }, { a: id }); console.log(Object.keys(w).includes("a") === (typeof h.f === "function"));` },
   { id: "GAF-185 util.inspect of a generic function with members of its own", src: `import { inspect } from "node:util"; ${ID}function g<T>(x: T): T { return x; } g.b = 1; const h: { f: any } = { f: id }; console.log(inspect(g).includes("b: 1") === (typeof h.f === "function"));` },
   { id: "GAF-186 no generic function, a void result read", src: `let n = 0; const f: any = 1; const g: () => void = () => { n++; }; const v: any = g(); console.log(v, n, typeof f);` },
+  // Both instances of f stop at one place, its parameter (S129): the stops
+  // of the two lowerings are the same, and only f's missing instance tells.
+  { id: "GAF-216 a parameter of a type only @types/node has, in a function a typed slot holds too", nodeTypes: true, src: `import type { SQLInputValue } from "node:sqlite";
+${ID}function f<T>(x: T, h: SQLInputValue): T { return x; } function other(): void { const g: (x: number, h: string) => number = f; console.log(g(1, "s")); }
+function show(o: { a: any; k: number }): void { console.log("shown", o.k); }
+console.log("a"); show({ a: f, k: 3 }); console.log("b"); if (process.argv.length > 90) other();` },
+  { id: "GAF-217 the same in a variable", nodeTypes: true, src: `import type { SQLInputValue } from "node:sqlite";
+${ID}function f<T>(x: T, h: SQLInputValue): T { return x; } function other(): void { const g: (x: number, h: string) => number = f; console.log(g(1, "s")); }
+const o: { a: any; k: number } = { a: f, k: 3 }; console.log(o.k); if (process.argv.length > 90) other();` },
 ];
 
 /** The refusal of a JavaScript statement is a stop where it runs. */

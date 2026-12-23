@@ -9,6 +9,7 @@ import * as ts from "../../ts7/adapter.js";
 import { JSVAL, type IrExpr, type IrFunction, type IrParam, type IrType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
+import { PoisonError } from "../lower-errors.js";
 import type { Lowerer } from "../lowerer.js";
 import type { GenericFnInfo, GenericInstance } from "./generic-instances.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
@@ -102,8 +103,16 @@ export function genericAnyInstance(L: Lowerer, ref: ts.Expression, info: Generic
 }
 
 function anyInstance(L: Lowerer, info: GenericFnInfo, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): GenericInstance {
-  const inst = make(new Map(info.typeParams.map((tp) => [tp, JSVAL])));
-  return takesClassBox(L, funcTypeOfShapes(inst.params, inst.returnType)) ? adapterInstance(L, info, inst) : inst;
+  try {
+    const inst = make(new Map(info.typeParams.map((tp) => [tp, JSVAL])));
+    return takesClassBox(L, funcTypeOfShapes(inst.params, inst.returnType)) ? adapterInstance(L, info, inst) : inst;
+  } catch (e) {
+    // A signature with no lowering over dynamic values. The refusal may end
+    // here as a stop of one statement, in a module that builds: a type that
+    // @types/node declares and nothing lowers (S129, stmts/dispatch.ts).
+    if (e instanceof PoisonError && L.diagSink === null) L.generics.lost = true;
+    throw e;
+  }
 }
 
 /** The value of `inst`, a typed instance of a function that an `any` slot

@@ -19,7 +19,8 @@ export class GenericLowering {
    * with them. */
   readonly sites = new Set<ts.Node>();
   /** Does an object lack a generic function, or a function a member of its
-   * own, that something may miss? */
+   * own, that something may miss? Or has a function no instance over dynamic
+   * values? */
   lost = false;
   /** The classes whose instances something takes with every own property
    * they have: prints, copies, or hands to dynamic code, which may list

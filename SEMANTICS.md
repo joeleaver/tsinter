@@ -15509,10 +15509,9 @@ Node:
   `o.a is not a function`), and any other dynamic slot (a binding, an
   argument, an array element, a result, `o.a === id`) refuses one (SC1090).
   A program refused so, or for anything else, stays refused (GH #1009). **A
-  program with a JavaScript file in it always keeps this first result**,
-  whether the file is its own, a package's, or reached only by `import()`:
-  there a refusal is a stop at run time, and the function stays missing or
-  refused as said here (GH #870). A program of TypeScript files only that
+  program that compiles a JavaScript file, its own or a package's, always
+  keeps this first result**: there a refusal is a stop at run time, and the
+  function stays missing or refused as said here (GH #870). A program of TypeScript files only that
   compiles, and where a slot could take a generic function, is lowered
   again with them. That module is used only if it compiles, records the
   stops the first one records and no other (not every stop is recorded, GH
