@@ -15482,9 +15482,9 @@ getter above and the result type each call needs:
   `Object.is(g.v, 1)`, `(1.5).toFixed(g.v)` and `[2, 1].sort(g.v)` with `v`
   undefined, and `console.log("%j", g.v)` with `v` a symbol.
 - **`x ?? g.v`** where the default changes the result's type, only when
-  Node comes to the default. It builds where the result is a string, number,
-  boolean, null or undefined, and nothing in it is narrowed; the rest is
-  refused at build. So is a **`switch` over a union** with a case `g.v`.
+  Node comes to the default. It builds only where the result is a string,
+  number, boolean, null or undefined and nothing in it is narrowed; the rest
+  is refused at build. So is a **`switch` over a union** with a case `g.v`.
 
 **Tested by:** GRF-04 to GRF-10 in `packages/compiler/test/getter-refusals.test.ts`.
 

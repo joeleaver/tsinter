@@ -52,7 +52,7 @@ const bad: G = { get c(): boolean { log.push("c"); throw new Error("no c"); }, g
 for (const o of [plain, g, bad]) {
   caught(() => { const r: any = { a: o.n, ...(o.c ? { b: o.n } : {}), z: o.n }; return JSON.stringify(r); });
   caught(() => { const r: any = { a: 1, ...(o.u !== undefined ? { b: 2 } : {}) }; return JSON.stringify(r); });
-  caught(() => { const r: any = { ...(typeof o.u === "string" ? { b: 2 } : {}), a: 1 }; return JSON.stringify(r); });
+  caught(() => { const r: any = { ...(!o.c && o.u ? { b: 2 } : {}), a: 1 }; return JSON.stringify(r); });
   caught(() => { const r: any = { a: 1, ...(o.u ? {} : { b: 2 }) }; return JSON.stringify(r); });
 }
 `,
