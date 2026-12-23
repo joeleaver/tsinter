@@ -180,6 +180,10 @@ export interface LowererMode {
    * unproven names do not make them dynamic, after a pass where dynamic
    * mode refused one of their uses. */
   emitterStatic?: ReadonlySet<string>;
+  /** GH #987 (builtins/env-at-call.ts): a child's env member is copied at
+   * its place, after a pass that held its object for the call and had a
+   * copy refused by S125. */
+  envCopiedAtPlace?: boolean;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

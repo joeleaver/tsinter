@@ -95,6 +95,12 @@ export class Lowerer extends LowererTypeState {
   /** The families this pass found dynamic mode cannot lower: the next
    * pass keeps them static (lower-entry.ts). */
   readonly emitterStaticRetry = new Set<string>();
+  /** LowererMode.envCopiedAtPlace (builtins/env-at-call.ts). */
+  readonly envCopiedAtPlace: boolean;
+  /** This pass holds a child's env object in a local; and S125 refused a
+   * copy in it: lower-entry.ts lowers again with envCopiedAtPlace. */
+  envObjectHeld = false;
+  copyRefused = false;
   /** LowererMode.externalFns: functions called from outside the program. */
   readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {
@@ -206,6 +212,7 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
+    this.envCopiedAtPlace = mode.envCopiedAtPlace ?? false;
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

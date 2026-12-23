@@ -2,7 +2,8 @@
  * the program writes it and read its contents when the child starts
  * (builtins/env-at-call.ts), so what a later option writes to the object
  * reaches the child, and what replaces it does not. A literal or a spread
- * is an object of its own, with the contents it had there. A program with
+ * is an object of its own, with the contents it had there. A conditional
+ * spread of the option evaluates its object at the call. A program with
  * no getter reads every option at the call; one with an object's or a
  * class's getter holds them in order. Each row runs real children on both
  * lanes, against Node. */
@@ -50,6 +51,7 @@ function prep(dir: string): string {
   return dir;
 }
 function give(): Env { console.log("give"); return fixed; }
+function getEnv(): Env { return process.env; }
 `;
 
 /** Each option text run through execSync, a change after it. */
@@ -103,19 +105,15 @@ reset(); console.log(execSync(CMD, { encoding: "utf8", env: instance.env, cwd: l
     ),
   },
   {
-    id: "EAC-05 the conditional spread of the option, over and under a plain one",
+    id: "EAC-05 a plain member before or after a conditional spread that does not override it",
     beside: HELD,
-    body: each(
-      "...(yes ? { env: process.env } : {})", "...(no ? {} : { env: process.env })", "...(yes ? { env: { ...process.env } } : {})",
-      "env: fixed, ...(no ? { env: give() } : {})", "...(yes ? { env: rec } : {}), env: fixed",
-    ),
+    body: each("env: fixed, ...(no ? { env: give() } : {})", "env: rec, ...(no ? { env: list[0]! } : {})", "env: rec, ...(no ? { env: rec } : {})", "...(yes ? { env: rec } : {}), env: fixed"),
   },
   {
-    id: "EAC-06 the conditional spread's object is taken at its place",
-    beside: HELD,
+    id: "EAC-06 a conditional spread evaluates its object at the call, both ways round",
     body: each(
-      "...(yes ? { env: rec } : {})", "...(no ? {} : { env: box.env })", "...(yes ? { env: give() } : {})", "...(maybe ? { env: maybe } : {})",
-      "...(yes ? { env: no ? rec : process.env } : {})", "env: rec, ...(yes ? { env: list[0]! } : {})", "env: rec, ...(no ? { env: list[0]! } : {})",
+      "...(yes ? { env: getEnv() } : {})", "...(no ? {} : { env: getEnv() })", "...(yes ? { env: process.env } : {})", "...(no ? {} : { env: process.env })",
+      "...(yes ? { env: give() } : {})", "...(no ? { env: give() } : {})", "env: fixed, ...(yes ? { env: getEnv() } : {})",
     ),
   },
   {
@@ -141,6 +139,50 @@ async function main(): Promise<void> {
   reset(); console.log(execSync(CMD, { encoding: "utf8", ...(yes ? { env: fixed } : {}), cwd: await dir() }));
 }
 void main();`,
+  },
+  {
+    id: "EAC-10 a member that a conditional spread overrides is still evaluated, once, at its place",
+    beside: HELD,
+    body: `const ON = true;
+const say = <T>(what: string, v: T): T => { console.log(what); return v; };
+const bad = (): Env => { throw new Error("bad"); };
+const holder = { get env(): Env { console.log("got"); return rec; } };
+let slot: Env = {};
+class Runner {
+  mk(): Env { console.log("mk"); return fixed; }
+  run(): string { return execSync(CMD, { encoding: "utf8", env: this.mk(), ...(true ? { env: rec } : {}) }); }
+}
+const run = (f: () => string): void => { reset(); slot = {}; try { console.log(f(), slot.STAGE); } catch (e) { console.log((e as Error).message); } };
+run(() => execSync(CMD, { encoding: "utf8", env: give(), ...(true ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: give(), cwd: "/", ...(false ? {} : { env: rec }) }));
+run(() => execSync(CMD, { encoding: "utf8", env: give(), ...(ON ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: give(), ...(false ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: give(), ...(say("cond", yes) ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: bad(), ...(true ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: (slot = fixed), ...(true ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: holder.env, ...(true ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: nothing ?? give(), ...(true ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: say("first", yes) ? give() : rec, ...(true ? { env: rec } : {}) }));
+run(() => execSync(CMD, { encoding: "utf8", env: late, ...(true ? { env: rec } : {}) }));
+run(() => execFileSync("/bin/sh", ["-c", CMD], { encoding: "utf8", env: give(), ...(true ? { env: rec } : {}) }));
+run(() => new Runner().run());
+const late: Env = { STAGE: "late" };`,
+  },
+  {
+    id: "EAC-11 a copy S125 takes only while nothing else holds the object",
+    beside: HELD,
+    body: `const wide = { STAGE: "w", NEW: "n", x: 1 };
+function src(): { STAGE: string; NEW: string } { return wide; }
+const later = (): string => { console.log("later"); return "/"; };
+process.env.STAGE = "dev";
+console.log(execSync(CMD, { encoding: "utf8", env: no ? process.env : (src() as Env), cwd: later() }));`,
+  },
+  {
+    id: "EAC-12 a later option writes a null, which the child's environment does not take",
+    beside: HELD,
+    body: `const o: { STAGE: string; OTHER: string | null } = { STAGE: "w", OTHER: "o" };
+const later = (): string => { o.OTHER = null; return "/"; };
+console.log(execSync("echo $STAGE", { encoding: "utf8", env: o as Env, cwd: later() }));`,
   },
 ];
 

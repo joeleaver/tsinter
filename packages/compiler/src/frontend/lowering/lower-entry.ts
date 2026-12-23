@@ -178,6 +178,9 @@ function lowerSetUp(
   // where the family rule could not know it would (it only grows, so the
   // passes it adds end).
   let emitterStatic: ReadonlySet<string> = new Set();
+  // GH #987 (builtins/env-at-call.ts): copy a child's env member at its
+  // place, from the first pass on that S125 refused with its object held.
+  let envCopiedAtPlace = false;
   const pass: ArmPassFn = (dynArmSites, noSpec, exactSites) => {
     // GH #171 (SEMANTICS.md S122): a program is lowered as main lowered it
     // first. Only if that lowering met a class-union construct (a program
@@ -216,12 +219,20 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
+        envCopiedAtPlace,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
       });
       for (const d of dynamicCycleDiags) l.pushDiag(d);
       const r = l.run();
+      // S125 counts the local as one more holder of the object, so the copy
+      // it refused may be one it takes without: such a program keeps the
+      // contents the object had at the member's place.
+      if (!envCopiedAtPlace && l.envObjectHeld && l.copyRefused) {
+        envCopiedAtPlace = true;
+        continue;
+      }
       // A family dynamic only through unproven event names whose dynamic
       // mode refused a use the family rule could not judge before lowering
       // (events/dyn-family.ts): lower again with it static. Whether the
@@ -325,6 +336,7 @@ function lowerSetUp(
     exactSites,
     armFailures,
     emitterStatic,
+    envCopiedAtPlace,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });
