@@ -18,6 +18,7 @@ import { sbReadPart } from "../src/backend/wasm/streamb/read.js";
 import { sbFlowPart } from "../src/backend/wasm/streamb/flow.js";
 import { sbLoopListPart } from "../src/backend/wasm/streamb/loop-list.js";
 import { sbForAwaitPart } from "../src/backend/wasm/streamb/for-await.js";
+import { sbLoopFailPart } from "../src/backend/wasm/streamb/loop-fail.js";
 import { sbConsumersPart } from "../src/backend/wasm/streamb/consumers.js";
 import { sbFromArrayPart } from "../src/backend/wasm/streamb/from-array.js";
 import { sbPipePart } from "../src/backend/wasm/streamb/pipe.js";
@@ -165,6 +166,7 @@ describe("the StreamBuilder's parts", () => {
     ["sbFlowPart", sbFlowPart],
     ["sbLoopListPart", sbLoopListPart],
     ["sbForAwaitPart", sbForAwaitPart],
+    ["sbLoopFailPart", sbLoopFailPart],
     ["sbConsumersPart", sbConsumersPart],
     ["sbFromArrayPart", sbFromArrayPart],
     ["sbPipePart", sbPipePart],

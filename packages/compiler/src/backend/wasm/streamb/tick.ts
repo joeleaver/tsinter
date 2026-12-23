@@ -25,6 +25,7 @@ import {
   OP_AUTO_END,
   OP_FIN,
   OP_LOOP,
+  OP_FAILED,
 } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -111,6 +112,8 @@ export const sbTickPart = {
       c.i32Const(0); // ws_sync_errored — FIX ROUND (P2-1): reset false at construction; write()'s own entry resets it again per-call (its own header)
       c.i32Const(0); // rs_closed
       c.i32Const(0); // rs_loop_listeners
+      c.refNull(this.errType()); // rs_errored
+      c.i32Const(0); // rs_failed
       c.structNew(this.stateT());
       c.localSet(N);
       c.localGet(R);
@@ -325,10 +328,20 @@ export const sbTickPart = {
           c.call(this.loopTickCore());
         } else c.unreachable(); // only a loop schedules one
         c.else_();
+        if (this.deps.hasLoop()) {
+          c.localGet(OP);
+          c.i32Const(OP_FAILED);
+          c.i32Eq();
+          c.ifVoid();
+          c.localGet(ROOT);
+          c.call(this.failedCore());
+          c.else_();
+        }
         // OP_PRIME_READ, exhaustive: the op codes are this file's own
         // closed enum, never a runtime-supplied value.
         c.localGet(ROOT);
         c.call(this.opPrimeRead());
+        if (this.deps.hasLoop()) c.end();
         c.end();
         c.end();
         c.end();

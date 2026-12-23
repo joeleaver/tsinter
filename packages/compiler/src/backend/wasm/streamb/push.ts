@@ -116,7 +116,7 @@ export const sbPushPart = {
         (cc) => this.deps.lit(cc, "stream.unshift() after end event"),
         "ERR_STREAM_UNSHIFT_AFTER_END_EVENT",
       );
-      c.call(this.destroyErrCore());
+      this.emitErrorOrDestroy(c, "now");
       c.i32Const(0);
       c.return_();
       c.end();
@@ -138,7 +138,7 @@ export const sbPushPart = {
         (cc) => this.deps.lit(cc, "stream.push() after EOF"),
         "ERR_STREAM_PUSH_AFTER_EOF",
       );
-      c.call(this.destroyErrCore());
+      this.emitErrorOrDestroy(c, "now");
       c.i32Const(0);
       c.return_();
       c.end();

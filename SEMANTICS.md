@@ -5227,22 +5227,36 @@ v24.18.1 on both lanes, for Readable, PassThrough, Transform and Duplex:
 - An error is handled from the loop's first read on, also while the body
   runs, and also when `destroy(err)` came earlier in the same turn (the
   crash described just above, board #87).
-- The loop ends after 'error' and 'close', no longer before them.
+- A loop on a Readable that will emit 'close' ends after 'error' and
+  'close', no longer before them.
+- A loop that starts on a stream already destroyed ends without waiting
+  for `_destroy` to call back if the stream is a Duplex, Transform or
+  PassThrough or has `autoDestroy` or `emitClose` off, as before #928:
+  with the error given to `destroy(err)`, or normally. On any other
+  Readable it waits for 'close', and a `_destroy` that never calls back
+  leaves it waiting.
+- A stream with `autoDestroy: false` that fails by itself (`push()` after
+  the end, an error from `_read`, `_write` or `_final`) ends its loops at
+  the moment Node emits 'error', after the chunks still buffered. The
+  stream itself is destroyed here, which Node's is not; the loops do not
+  show it.
 - Several loops over one stream each hear of its end or error, in the
   order they started, and one loop's end changes nothing for the others
   (S049 has the one case left out).
-- `listenerCount('error')` counts the loops' listeners, and
-  `removeAllListeners` takes them.
-- Chunks still buffered when the stream is destroyed are dropped (board
-  #88, finding R1 above).
+- `listenerCount('error')` counts the loops' listeners, but not where the
+  event's name is computed at run time (Node counts them there too).
+  `removeAllListeners` takes them in both cases.
+- Chunks still buffered when the program destroys the stream are dropped
+  (board #88, finding R1 above).
 - A loop that ends by itself also runs the iterator's cleanup: a Duplex
   whose writable half is still open is destroyed with an AbortError.
 - An error nobody handles still ends the program: before a loop that
   starts in a later turn, on another stream, and after a loop over a
   stream with `autoDestroy: false`.
 
-Pinned by `wasm-gh928-destroy-in-for-await.test.ts` and
-`wasm-gh928-two-loops.test.ts`.
+Pinned by `wasm-gh928-destroy-in-for-await.test.ts`,
+`wasm-gh928-two-loops.test.ts` and
+`wasm-gh928-destroyed-at-start.test.ts`.
 
 ## S049 — Two for-await loops that wait for a chunk of one Readable at the same time TRAP; Node wakes both *(wasm and wasm-native)*
 
@@ -5270,8 +5284,8 @@ so the order of the two depends on it. Either would be wrong output with
 exit 0, which rule 1 forbids. Lifting the trap takes a 'readable' event
 that is scheduled as Node's is.
 
-Loops that wait only for the end of an ended or destroyed stream both
-complete; until #928 they trapped too.
+Loops that wait only for the end of an ended or destroyed stream all
+complete.
 
 **Tested by:** the CONCURRENT rows in `wasm-stream-forawait.test.ts`
 (both complete on an ended stream; the trap in both cases), and

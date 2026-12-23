@@ -14,6 +14,7 @@ import {
   RS_EMITTED_READABLE,
   RS_DESTROYED,
   RS_ERROR,
+  RS_ERRORED,
   RS_ENCODING,
   RS_OBJECT_MODE,
   WS_HWM,
@@ -247,7 +248,8 @@ export const sbPropsPart = {
       const ROOT = 0;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
-      c.structGet(this.stateT(), RS_ERROR);
+      // Node sets `errored` before `_destroy` runs; RS_ERROR comes after it.
+      c.structGet(this.stateT(), this.deps.hasLoop() ? RS_ERRORED : RS_ERROR);
       this.mb.setBody(idx, [], c.bytes());
       return idx;
     });

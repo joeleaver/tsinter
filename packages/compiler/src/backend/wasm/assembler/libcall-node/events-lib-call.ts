@@ -205,7 +205,7 @@ export const libcallEventsPart = {
         }
         this.walkExpr(e.args[0]!);
         this.walkExpr(e.args[1]!);
-        this.emitCountOf(this.mapType(e.args[0]!.type, e.loc));
+        code.call(this.events.countOf());
         return true;
       }
       /* ── DYN-ADAPTER PHASE: listeners()/rawListeners() ─────────────────

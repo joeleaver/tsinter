@@ -12,7 +12,7 @@ import {
   RS_DESTROY_THUNK,
   RS_CLOSED,
 } from "./state.js";
-import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
+import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED, FAIL_OPEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -52,11 +52,13 @@ export const sbDestroyPart = {
     c.localGet(ST);
     c.structGet(this.stateT(), RS_DESTROYED);
     c.ifVoid();
+    this.emitFailBits(c, ST, FAIL_OPEN, 0); // Node destroys it only now
     c.return_();
     c.end();
     c.localGet(ST);
     c.i32Const(1);
     c.structSet(this.stateT(), RS_DESTROYED);
+    this.emitSetErrored(c, ST, ERR);
     c.localGet(ST);
     c.structGet(this.stateT(), RS_DESTROY_CLOS);
     c.refIsNull();
@@ -132,6 +134,7 @@ export const sbDestroyPart = {
         c.localGet(ST);
         c.i32Const(1);
         c.structSet(this.stateT(), RS_CLOSED);
+        this.emitSetErrored(c, ST, ERR);
         c.localGet(ERR);
         c.refIsNull();
         c.i32Eqz();

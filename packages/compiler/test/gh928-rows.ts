@@ -65,6 +65,13 @@ function later(run: () => void, ms: number): void {
 }`,
   ],
   [
+    "plain",
+    `async function plain(n: string, s: Readable): Promise<void> {
+  try { for await (const c of s) { log(n, "chunk", c.toString()); } log(n, "done"); }
+  catch (e) { log(n, "caught", (e as Error).name, (e as Error).message); }
+}`,
+  ],
+  [
     "loopB",
     `async function loopB(n: string, s: Readable, body: (c: string) => void): Promise<void> {
   try { for await (const c of s) { log(n, "chunk", c.toString()); body(c.toString()); } log(n, "done", st(s)); }

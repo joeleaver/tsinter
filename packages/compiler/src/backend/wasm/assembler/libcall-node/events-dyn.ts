@@ -6,7 +6,7 @@
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, FN_CLOS } from "../../dynb/layout.js";
 import { EQ_HEAP, EQ_REF } from "../consts/layout.js";
-import { F64, type ValType } from "../../module.js";
+import { F64 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -190,7 +190,7 @@ export const libcallEventsDynPart = {
       case "emitter.countGen": {
         this.walkExpr(e.args[0]!);
         this.walkExpr(e.args[1]!);
-        this.emitCountOf(this.mapType(e.args[0]!.type, e.loc));
+        code.call(this.events.countOf());
         return true;
       }
       case "emitter.countFnGen": {
@@ -340,43 +340,6 @@ export const libcallEventsDynPart = {
     code.localGet(count);
     this.releaseScratch(F64, count);
   },
-
-  /** `[emitter, name] -> [count]` — listenerCount for a name known only at
-   * run time. `recvVal`: the emitter's wasm type. countOf does not know the
-   * 'error' listeners; for a stream they are added here. */
-  emitCountOf(recvVal: ValType | null): void {
-    const code = this.fn.code;
-    if (recvVal === null || !this.hasStreamLoop) {
-      code.call(this.events.countOf());
-      return;
-    }
-    const name = this.acquireScratch(this.strRef);
-    const recv = this.acquireScratch(recvVal);
-    const count = this.acquireScratch(F64);
-    code.localSet(name);
-    code.localTee(recv);
-    code.localGet(name);
-    code.call(this.events.countOf());
-    code.localSet(count);
-    code.localGet(name);
-    this.pushStrLitInto(code, "error");
-    code.call(this.strEqHelper());
-    this.openIf();
-    this.emitIfStream(recv, () => {
-      code.call(this.stream.loopErrorListeners());
-      code.localGet(recv);
-      code.call(this.events.errCountOf());
-      code.f64Add();
-      code.localGet(count);
-      code.f64Add();
-      code.localSet(count);
-    });
-    this.close();
-    code.localGet(count);
-    this.releaseScratch(F64, count);
-    this.releaseScratch(recvVal, recv);
-    this.releaseScratch(this.strRef, name);
-  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
@@ -386,6 +349,5 @@ declare module "../../emitter.js" {
     emitDropLoopErrorListeners: (typeof libcallEventsDynPart)["emitDropLoopErrorListeners"];
     emitDropLoopErrorListenersIfNamed: (typeof libcallEventsDynPart)["emitDropLoopErrorListenersIfNamed"];
     emitAddLoopErrorListeners: (typeof libcallEventsDynPart)["emitAddLoopErrorListeners"];
-    emitCountOf: (typeof libcallEventsDynPart)["emitCountOf"];
   }
 }

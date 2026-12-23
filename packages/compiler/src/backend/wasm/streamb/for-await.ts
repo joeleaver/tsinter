@@ -32,6 +32,8 @@ import {
   RS_EMIT_CLOSE,
   RS_CLOSED,
   RS_LOOP_LISTENERS,
+  RS_ERRORED,
+  RS_FAILED,
   WS_DUPLEX_SHAPED,
   WS_ENDING,
   WS_ENDED,
@@ -49,6 +51,11 @@ import {
   LOOP_OVER,
   LOOP_ON_END,
   LOOP_ON_ERROR,
+  LOOP_ON_CLOSE,
+  LOOP_ON_CLOSED,
+  LOOP_WAS_CLOSED,
+  FAIL_ANY,
+  FAIL_OPEN,
 } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -84,6 +91,16 @@ export const sbForAwaitPart = {
     c.i32Or();
   },
 
+  /** `[] -> [i32]` — not 0 where RS_DESTROYED and RS_CLOSED are true only in
+   * this tier (RS_FAILED): Node's stream has an error and is still open, so
+   * what it has buffered can still be read. */
+  emitOpenInNode(c: Code, st: number): void {
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_FAILED);
+    c.i32Const(FAIL_OPEN);
+    c.i32And(); // FAIL_OPEN is 1
+  },
+
   /* ── what the stream's own functions call; nothing without a loop ──── */
 
   /** Before an event's listeners run: the last loop there is, into local
@@ -115,14 +132,16 @@ export const sbForAwaitPart = {
 
   /** `(root) -> id: f64` — `readable.loopStart`, what `createAsyncIterator`
    * does before its `while (true)`: a record with the 'error' listener on.
-   * Where no event is left to wait for, it schedules eos()'s callback
-   * instead of calling it, so a 'close' still in the queue is emitted
-   * before the loop ends. */
+   * On a stream that is closed, or that will not emit 'close' to this loop
+   * and has nothing more to read, eos() schedules its callback instead of
+   * waiting for an event (LOOP_TICK); so a 'close' still in the queue is
+   * emitted before the loop ends, and a `_destroy` that has not called back
+   * is not waited for. */
   loopStartCore(): number {
     return this.cached("loopStartCore", () => {
       const idx = this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], [F64]), "%w.rs.loopStart");
       const c = new Code();
-      const ROOT = 0, ST = 1, LAST = 2, LP = 3, TICK = 4;
+      const ROOT = 0, ST = 1, LAST = 2, LP = 3, TICK = 4, CLOSED = 5;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
@@ -131,8 +150,24 @@ export const sbForAwaitPart = {
       c.localSet(LAST);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_CLOSED);
+      this.emitOpenInNode(c, ST);
+      c.i32Eqz();
+      c.i32And();
+      c.localTee(CLOSED);
       this.emitNoCloseToAwait(c, ST);
+      // isReadable(stream) === false: destroyed, or 'end' was emitted.
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_DESTROYED);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_END_EMITTED);
+      c.i32Or();
+      // isReadableFinished(stream, false): never with an error.
       this.emitReadableFinished(c, ST);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_ERRORED);
+      c.refIsNull();
+      c.i32And();
+      c.i32Or();
       c.i32And();
       c.i32Or();
       c.localSet(TICK);
@@ -149,7 +184,12 @@ export const sbForAwaitPart = {
       c.end(); // LP_ID
       c.localGet(TICK);
       c.ifResult(I32);
+      c.localGet(CLOSED);
+      c.ifResult(I32);
+      c.i32Const(LOOP_LISTENS | LOOP_TICK | LOOP_WAS_CLOSED);
+      c.else_();
       c.i32Const(LOOP_LISTENS | LOOP_TICK);
+      c.end();
       c.else_();
       c.i32Const(LOOP_LISTENS);
       c.end(); // LP_BITS
@@ -183,7 +223,7 @@ export const sbForAwaitPart = {
       c.localGet(LP);
       c.structGet(this.loopT(), LP_ID);
       c.f64ConvertI32S();
-      this.mb.setBody(idx, [this.stateRef(), this.loopRef(), this.loopRef(), I32], c.bytes());
+      this.mb.setBody(idx, [this.stateRef(), this.loopRef(), this.loopRef(), I32, I32], c.bytes());
       return idx;
     });
   },
@@ -322,6 +362,9 @@ export const sbForAwaitPart = {
       c.brIf(0);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_DESTROYED);
+      this.emitOpenInNode(c, ST);
+      c.i32Eqz();
+      c.i32And();
       c.ifResult(this.deps.bytesRef());
       c.refNull(this.deps.bytesStructType());
       c.else_();
@@ -381,26 +424,56 @@ export const sbForAwaitPart = {
     );
   },
 
-  /** `(state, loop, ended: i32) -> void` — the callback the iterator gives
-   * eos(): store how this loop ends. `ended`: called for 'end', so without
-   * an error. Otherwise it is eos()'s `onclose`: the stream's error, or no
-   * error after the end, or a premature close. */
+  /** `(state, loop, event: i32) -> void` — the callback the iterator gives
+   * eos(): store how this loop ends, by what ended it (LOOP_ON_*).
+   *
+   * - 'end': without an error.
+   * - 'error': with the error that was emitted.
+   * - 'close' (`onclose`): with the stream's first error; without an error
+   *   after the end; otherwise with a premature close.
+   * - `onclosed`: with the stream's first error or without one. */
   loopOutcomeCore(): number {
     return this.cached("loopOutcomeCore", () => {
       const idx = this.mb.declareFunc(this.mb.funcType([this.stateRef(), this.loopRef(), I32], []), "%w.rs.loopOutcome");
       const c = new Code();
-      const ST = 0, LP = 1, ENDED = 2, ERR = 3;
+      const ST = 0, LP = 1, EVENT = 2, ERR = 3;
+      const isEvent = (event: number): void => {
+        c.localGet(EVENT);
+        c.i32Const(event);
+        c.i32Eq();
+      };
       this.emitLoopBits(c, LP, 0, LOOP_DONE);
-      c.localGet(ENDED);
+      isEvent(LOOP_ON_END);
       c.ifVoid();
       c.return_();
       c.end();
+      isEvent(LOOP_ON_ERROR);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_FAILED);
+      c.i32Const(FAIL_ANY);
+      c.i32And();
+      c.i32Eqz();
+      c.i32And();
+      c.ifVoid();
       c.localGet(ST);
       c.structGet(this.stateT(), RS_ERROR);
-      c.localTee(ERR);
+      c.localSet(ERR);
+      c.end();
+      // Also the 'error' of a stream that failed by itself: RS_ERROR is what
+      // this tier's `_destroy` made of it.
+      c.localGet(ERR);
       c.refIsNull();
       c.ifVoid();
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_ERRORED);
+      c.localSet(ERR);
+      c.end();
+      c.localGet(ERR);
+      c.refIsNull();
+      c.ifVoid();
+      isEvent(LOOP_ON_CLOSED);
       this.emitReadableFinished(c, ST);
+      c.i32Or();
       c.ifVoid();
       c.return_();
       c.end();
@@ -456,8 +529,6 @@ export const sbForAwaitPart = {
           c.localGet(ST);
           c.localGet(LP);
           c.localGet(EVENT);
-          c.i32Const(LOOP_ON_END);
-          c.i32Eq();
           c.call(this.loopOutcomeCore());
           c.end();
           c.localGet(LP);
@@ -501,7 +572,12 @@ export const sbForAwaitPart = {
           c.ifVoid();
           c.localGet(ST);
           c.localGet(LP);
-          c.i32Const(0);
+          this.emitLoopHas(c, LP, LOOP_WAS_CLOSED);
+          c.ifResult(I32);
+          c.i32Const(LOOP_ON_CLOSE);
+          c.else_();
+          c.i32Const(LOOP_ON_CLOSED);
+          c.end();
           c.call(this.loopOutcomeCore());
           c.localGet(ROOT);
           c.call(this.checkWaiterCore());
@@ -598,6 +674,7 @@ declare module "../stream.js" {
   interface StreamBuilder {
     emitReadableFinished: (typeof sbForAwaitPart)["emitReadableFinished"];
     emitNoCloseToAwait: (typeof sbForAwaitPart)["emitNoCloseToAwait"];
+    emitOpenInNode: (typeof sbForAwaitPart)["emitOpenInNode"];
     emitLoopLast: (typeof sbForAwaitPart)["emitLoopLast"];
     emitLoopsDone: (typeof sbForAwaitPart)["emitLoopsDone"];
     emitCheckWaiters: (typeof sbForAwaitPart)["emitCheckWaiters"];

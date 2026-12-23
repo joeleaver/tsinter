@@ -25,7 +25,7 @@ import {
   WS_ALLOW_HALF_OPEN,
   WS_DUPLEX_SHAPED,
   FIN_HEAD,
-  RS_LOOP_LISTENERS,
+  RS_ERRORED,
 } from "./state.js";
 import { OP_AUTO_END, LOOP_ON_CLOSE, LOOP_ON_END, LOOP_ON_ERROR } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -198,6 +198,7 @@ export const sbReadableOpsPart = {
       c.f64Gt();
       c.i32Or();
       c.ifVoid();
+      this.emitEndOfDestroyed(c, ROOT, ST);
       c.return_();
       c.end();
       c.localGet(ST);
@@ -284,6 +285,39 @@ export const sbReadableOpsPart = {
     });
   },
 
+  /** opEnd on a stream where it emits nothing. Node emits 'end' also on a
+   * stream that was destroyed without an error after the last read had
+   * scheduled it, until 'close'; that ends the for-await loops, even if
+   * `_destroy` never calls back. */
+  emitEndOfDestroyed(c: Code, root: number, st: number): void {
+    if (!this.deps.hasLoop()) return;
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_DESTROYED);
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_ERRORED);
+    c.refIsNull();
+    c.i32And();
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_END_EMITTED);
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_CLOSE_EMITTED);
+    c.i32Or();
+    c.i32Eqz();
+    c.i32And();
+    c.localGet(st);
+    c.structGet(this.stateT(), RS_LENGTH);
+    c.f64Const(0);
+    c.f64Eq();
+    c.i32And();
+    c.ifVoid();
+    c.localGet(root);
+    c.i32Const(LOOP_ON_END);
+    c.localGet(root);
+    c.call(this.loopLastCore());
+    c.call(this.loopsDoneCore());
+    c.end();
+  },
+
   opError(): number {
     // cachedRecursive: opError -> checkWaiterCore -> readCore -> callRead
     // -> destroyErrCore -> scheduleTick -> dispatchOne -> opError closes
@@ -304,6 +338,11 @@ export const sbReadableOpsPart = {
       c.call(this.stateEnsure());
       c.localSet(ST);
       this.emitLoopLast(c, ROOT, UPTO);
+      if (this.deps.hasLoop()) {
+        this.emitErrorWasHeard(c, ST);
+        c.i32Eqz();
+        c.ifVoid();
+      }
       // RS_ERROR_EMITTED dropped (the gate round's dead-field instruction
       // — nothing in this file's own scope reads it back; Node's real
       // `errorEmitted` only gates the far-side 'data'/'error' re-entrancy
@@ -323,8 +362,7 @@ export const sbReadableOpsPart = {
       // (2564's r2). This tier has no such listeners in events.ts and
       // reproduces only their effect: the program does not crash. The
       // error stays in RS_ERROR for the watcher to pick up.
-      c.localGet(ST);
-      c.structGet(this.stateT(), RS_LOOP_LISTENERS);
+      this.emitLoopHandlesError(c, ST);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_CONSUMER_KIND);
       c.i32Or();
@@ -341,6 +379,7 @@ export const sbReadableOpsPart = {
       });
       c.end();
       c.end();
+      if (this.deps.hasLoop()) c.end();
       this.emitLoopsDone(c, ROOT, LOOP_ON_ERROR, UPTO);
       this.mb.setBody(idx, [this.stateRef(), this.loopRef()], c.bytes());
   },
@@ -400,6 +439,7 @@ declare module "../stream.js" {
     opReadable: (typeof sbReadableOpsPart)["opReadable"];
     opResume: (typeof sbReadableOpsPart)["opResume"];
     opEnd: (typeof sbReadableOpsPart)["opEnd"];
+    emitEndOfDestroyed: (typeof sbReadableOpsPart)["emitEndOfDestroyed"];
     opError: (typeof sbReadableOpsPart)["opError"];
     buildOpError: (typeof sbReadableOpsPart)["buildOpError"];
     opClose: (typeof sbReadableOpsPart)["opClose"];

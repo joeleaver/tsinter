@@ -246,6 +246,19 @@ export const OP_FIN = 11;
  * It belongs to the first loop on the stream's list with LOOP_TICK set. */
 export const OP_LOOP = 12;
 
+/** A stream with `autoDestroy: false` failed in a place where Node emits
+ * 'error' a tick later: failedCore, before this tier's OP_ERROR. */
+export const OP_FAILED = 13;
+
+/** RS_FAILED's bits. In Node the stream is still open: */
+export const FAIL_OPEN = 1;
+/** It failed by itself (stays set when the program destroys it later). */
+export const FAIL_ANY = 2;
+/** Someone listened when 'error' was emitted: it is not emitted again. */
+export const FAIL_HEARD = 4;
+/** `_final` is running: an error from it is emitted a tick later. */
+export const FAIL_IN_FINAL = 8;
+
 /** `$w.rs.loop`, one for-await loop over a stream (RS_LOOPS in state.ts). */
 export const LP_NEXT = 0; // ref $w.rs.loop, nullable: the loop started next
 /** The handle the compiled loop holds: unique among the loops on the list,
@@ -265,10 +278,16 @@ export const LOOP_DONE = 2;
 export const LOOP_TICK = 4;
 /** The loop is over; its record stays only until its OP_LOOP tick. */
 export const LOOP_OVER = 8;
-/** loopsDoneCore's `event`. */
+/** The stream was closed when the loop started: the loop's tick is eos()'s
+ * `onclose`. Without this bit it is `onclosed`, for which an end that came
+ * too early is no error. */
+export const LOOP_WAS_CLOSED = 16;
+/** What ended a loop, for loopsDoneCore and loopOutcomeCore. */
 export const LOOP_ON_CLOSE = 0;
 export const LOOP_ON_END = 1;
 export const LOOP_ON_ERROR = 2;
+/** eos()'s `onclosed` tick. */
+export const LOOP_ON_CLOSED = 3;
 
 // $bytes's field indices (typed/bytes-fields.ts's own private layout, mirrored
 // here rather than exported cross-file — see StreamDeps.bytesStructType).

@@ -308,6 +308,7 @@ export const sbWriteCompletionPart = {
         c.localGet(ST);
         c.i32Const(1);
         c.structSet(this.stateT(), WS_SYNC_ERRORED);
+        this.emitSetErrored(c, ST, ERR);
         c.end();
         // FIX ROUND CONTINUATION (P2-1, probe08): the push half of a
         // transform's completion is NEVER deferred — Node's own

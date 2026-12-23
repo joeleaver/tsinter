@@ -462,4 +462,15 @@ export const RS_CLOSED = 61; // i32 bool
  * the loop's record is gone, so the number is kept here. While it is not 0,
  * an 'error' event is handled. */
 export const RS_LOOP_LISTENERS = 62; // i32
-export const WS_FIELD_COUNT = 63;
+/** Node's `state.errored`: the first error the stream was given, set when
+ * `destroy(err)` is called or a write fails, before `_destroy` runs.
+ * RS_ERROR is what `_destroy` called back with, so it comes later and may be
+ * another error or none. Only for-await loops and `stream.errored` read this
+ * one, and it is only kept in a program with such a loop. */
+export const RS_ERRORED = 63; // errRef, nullable
+/** FAIL_* bits: the stream failed by itself with `autoDestroy: false`. Node
+ * emits 'error' then and leaves the stream open; this tier destroys it, and
+ * 'error' and the for-await loops ask here for what Node's stream would be.
+ * Only kept in a program with such a loop. */
+export const RS_FAILED = 64; // i32
+export const WS_FIELD_COUNT = 65;

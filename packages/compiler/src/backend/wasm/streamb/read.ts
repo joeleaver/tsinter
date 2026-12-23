@@ -205,7 +205,7 @@ export const sbReadPart = {
       c.ifVoid();
       c.localGet(ROOT);
       c.localGet(ERR);
-      c.call(this.destroyErrCore());
+      this.emitErrorOrDestroy(c, "now");
       c.end();
       c.localGet(ST);
       c.i32Const(0);
