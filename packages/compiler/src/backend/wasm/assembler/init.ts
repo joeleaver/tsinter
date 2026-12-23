@@ -100,7 +100,7 @@ import type { Assembler } from "../emitter.js";
 
 /** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
-  "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys",
+  "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys", "sharedIdentity",
   "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
   "libWriteFunc", "writeFunc", "hevSignals", "hevWatch", "fhLive", "hevStdin", "hevModule",
   "nowFunc", "seedFunc", "wallClockFunc", "hostStrFunc", "hostNumFunc", "exitFunc", "killFunc",
@@ -164,7 +164,8 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
     throw new Error("internal: a module using class unions was lowered without classUnionChecks");
   }
   resetZeroTailTypes();
-  asm.idKeys = moduleHasIdentityKeys(mod);
+  asm.sharedIdentity = (mod as { sharedIdentity?: true }).sharedIdentity === true;
+  asm.idKeys = asm.sharedIdentity || moduleHasIdentityKeys(mod);
   asm.integrityLive = asm.undefSlots ? typedIntegrityLive(mod) : NO_INTEGRITY_LIVE;
   asm.extrasLive = asm.undefSlots ? extrasLiveOf(mod) : NO_EXTRAS_LIVE;
   asm.copyOriginLive = copyOriginLiveOf(mod);
@@ -525,10 +526,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
   });
   asm.builtinObjLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynObjLit" && rec["builtin"] !== undefined);
   asm.viewsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView");
-  asm.irNodeReachable(mod, (rec) => {
-    if (rec["kind"] === "jsView" && rec["identity"] === "unknown") asm.unknownViewKeys.add(rec["typeKey"] as string);
-    return false;
-  });
   asm.viewIntegLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["integ"] !== undefined);
   asm.viewInhLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["inherited"] !== undefined);
   asm.iterCursorsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "strLit" && rec["value"] === ITER_PROBE);

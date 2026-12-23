@@ -225,9 +225,9 @@ export interface LowererMode {
    * those forms, which the program never asked for. */
   keptOpaque?: boolean;
   /** SEMANTICS.md S083, with keptOpaque: a width copy is made of an object
-   * that only an opaque result may show, and comparing that result with
-   * another object stops by name (width-uses.ts seesIdentity). */
-  copiesUnknown?: boolean;
+   * that only an opaque result may show, and every copy compares as its
+   * original (width-uses.ts seesIdentity). */
+  sharesIdentity?: boolean;
   /** SEMANTICS.md S083: the reads of a void result that are checked to be
    * undefined, those an earlier lowering was refused for. */
   checkedReads?: ReadonlySet<string>;

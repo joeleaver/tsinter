@@ -12,7 +12,6 @@ import {
   DYN_REF,
   VIEW_TOKEN,
   VIEW_LABEL,
-  VIEW_SIG,
   OBJ_PROTO_MAP,
   OBJ_PROTO_WEAKMAP,
   OBJ_PROTO_WEAKSET,
@@ -69,17 +68,22 @@ export const dynFrontsPart = {
       this.isView(c, (x) => x.localGet(1));
       c.i32Or();
       c.ifVoid();
-      this.isView(c, (x) => x.localGet(0));
-      this.isView(c, (x) => x.localGet(1));
-      c.i32And();
-      c.ifResult(I32);
-      token(0);
-      token(1);
-      c.refEq();
-      c.else_();
-      c.i32Const(0);
-      c.end();
-      if (this.deps.unknownViews !== undefined) this.unknownIdentity(c);
+      if (this.deps.sameObject !== undefined) {
+        c.localGet(0);
+        c.localGet(1);
+        c.call(this.deps.sameObject());
+      } else {
+        this.isView(c, (x) => x.localGet(0));
+        this.isView(c, (x) => x.localGet(1));
+        c.i32And();
+        c.ifResult(I32);
+        token(0);
+        token(1);
+        c.refEq();
+        c.else_();
+        c.i32Const(0);
+        c.end();
+      }
       c.return_();
       c.end();
       c.localGet(0);
@@ -87,54 +91,6 @@ export const dynFrontsPart = {
       c.call(this.strictEqRaw());
       this.mb.setBody(idx, [], c.bytes());
     });
-  },
-
-  /** Params 0 and 1, one of them a view, with whether they show one value on
-   * the stack: where they do not, and one is a view that may show a copy
-   * (jsView `identity`), whether the other is its object is not known, and
-   * the program stops by name. A value that is no object, or a function,
-   * which no such view shows, is another one for certain. */
-  unknownIdentity(c: Code): void {
-    const unknown = (i: number): void => {
-      this.isView(c, (x) => x.localGet(i));
-      c.ifResult(I32);
-      c.i32Const(0);
-      for (const sig of this.deps.unknownViews!()) {
-        this.viewField(c, (x) => x.localGet(i), VIEW_SIG);
-        c.i32Const(sig);
-        c.i32Eq();
-        c.i32Or();
-      }
-      c.else_();
-      c.i32Const(0);
-      c.end();
-    };
-    const object = (i: number): void => {
-      c.i32Const(1);
-      for (const kind of [DK.NULL, DK.UNDEF, DK.BOOL, DK.NUM, DK.STR, DK.BIGINT, DK.SYMBOL, DK.FUNC]) {
-        c.localGet(i);
-        c.structGet(this.dynT(), DYN_KIND);
-        c.i32Const(kind);
-        c.i32Ne();
-        c.i32And();
-      }
-    };
-    c.ifResult(I32);
-    c.i32Const(1);
-    c.else_();
-    unknown(0);
-    object(1);
-    c.i32And();
-    unknown(1);
-    object(0);
-    c.i32And();
-    c.i32Or();
-    c.ifVoid();
-    this.deps.fence(c, (x) => this.deps.lit(x, "comparing an object a '() => void' function returned with another object, where it may be a copy of that object, is not supported yet (SEMANTICS.md S083)"));
-    c.unreachable();
-    c.end();
-    c.i32Const(0);
-    c.end();
   },
 
   /** Object.assign onto a view: member by member through keySet (the
@@ -612,7 +568,6 @@ declare module "../dyn.js" {
     keyGetUnreplaced: (typeof dynFrontsPart)["keyGetUnreplaced"];
     keySet: (typeof dynFrontsPart)["keySet"];
     strictEq: (typeof dynFrontsPart)["strictEq"];
-    unknownIdentity: (typeof dynFrontsPart)["unknownIdentity"];
     assign: (typeof dynFrontsPart)["assign"];
     defineProps: (typeof dynFrontsPart)["defineProps"];
     invoke: (typeof dynFrontsPart)["invoke"];

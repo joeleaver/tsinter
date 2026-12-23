@@ -11,7 +11,7 @@ import { islandViewPass } from "../island-views/pass.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
-import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
+import { findCopySources, linkCopies, shareIdentity } from "../thenables/copy-origins.js";
 import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
@@ -25,7 +25,7 @@ import { finishDrops, noteVoidParameters, voidModeOn } from "../thenables/void-k
 import { verifyVoidResults } from "../thenables/void-verify.js";
 import { eraseVoidResults } from "../thenables/void-erase.js";
 import { widthCopyPass } from "../width-copies.js";
-import { markUnknownIdentity } from "../width-uses.js";
+import { copiesOpaque } from "../width-uses.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
@@ -227,7 +227,6 @@ export const lwLowerProgramPart = {
       const liftedBefore = this.liftedFns.length;
       completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
-      markUnknownIdentity(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
@@ -239,6 +238,8 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    const sharedIdentity = copiesOpaque(this);
+    if (sharedIdentity) shareIdentity(functions);
     // S083: round L's checks, once nothing judges the program any more.
     {
       const liftedBefore = this.liftedFns.length;
@@ -372,6 +373,7 @@ export const lwLowerProgramPart = {
             ...(this.npmEmbedded ? { embedded: this.npmEmbedded } : {}),
             entry: ENTRY_NAME,
             undefSlots: true,
+            ...(sharedIdentity ? { sharedIdentity: true as const } : {}),
             ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),

@@ -314,10 +314,10 @@ export interface DynDeps {
    * emitter's static prescan), so every reader is byte-identical
    * everywhere else. */
   views?: true;
-  /** SEMANTICS.md S083: present ONLY where some view's identity is not
-   * known (jsView `identity`): the signatures of those views. strictEq and
-   * the hash of a dynamic key ask it. */
-  unknownViews?: () => readonly number[];
+  /** SEMANTICS.md S083: present ONLY where a copy compares as its original
+   * (assembler/keys/shared-identity.ts): whether two values, one of them a
+   * view, are one object. */
+  sameObject?: () => number;
   /** SEMANTICS.md S156: present ONLY where some view carries an
    * integrity accessor (jsView `integ`, frontend integrity-views.ts), so
    * om.isIntegrity and om.delete grow their view arms nowhere else

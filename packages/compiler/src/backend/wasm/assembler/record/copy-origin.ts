@@ -62,6 +62,7 @@ export const copyOriginPart = {
   /** `copyOrigin`: reads the slots (0 and a null reference where nothing
    * sets them), or sets them. */
   emitCopyOrigin(e: Extract<WExpr, { kind: "copyOrigin" }>): void {
+    if (e.op === "same") return this.emitSameIdentity(e);
     const c = this.fn.code;
     const t = e.value.type;
     let slot: { struct: number; field: number } | null = null;

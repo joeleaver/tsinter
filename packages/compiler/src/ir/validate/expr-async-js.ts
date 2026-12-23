@@ -407,7 +407,6 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
           err(`jsView of a ${e.value.type.kind} (arrays, tuples, records and class instances only)`, e.loc);
         }
         if (e.opaque === true && !e.record) err("an opaque jsView is a record view", e.loc);
-        if (e.identity !== undefined && e.opaque !== true) err("only an opaque jsView has an unknown identity", e.loc);
         if (e.number !== undefined) {
           const fn = cx.functions.get(e.number);
           if (e.opaque !== true) err("only an opaque jsView names a function for its number", e.loc);

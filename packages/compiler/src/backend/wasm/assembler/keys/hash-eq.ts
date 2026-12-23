@@ -71,7 +71,8 @@ export const keysHashEqPart = {
    * (never 0, which means "unassigned": the wrap skips it, so an object's
    * hash never changes once read).
    * Repeats are only hash collisions — equality never reads the slot — so a
-   * wrap costs probe length, never correctness. */
+   * wrap costs probe length, never correctness. (Where copies share their
+   * original's number equality does read it: shared-identity.ts.) */
   emitIdhRead(c: Code, slot: { struct: number; field: number }, L: number, H: number): void {
     c.localGet(L);
     c.structGet(slot.struct, slot.field);
@@ -87,6 +88,10 @@ export const keysHashEqPart = {
     c.ifVoid();
     c.i32Const(1);
     c.localSet(H);
+    if (this.sharedIdentity) {
+      c.i32Const(1);
+      c.globalSet(this.idhRepeats());
+    }
     c.end();
     c.localGet(H);
     c.globalSet(this.idhCounter());
@@ -243,7 +248,7 @@ export const keysHashEqPart = {
       c.return_();
       c.end();
     }
-    c.i32Const(0x2545f491);
+    c.i32Const(this.sharedIdentity ? 0 : 0x2545f491);
     this.mb.setBody(this.viewTokHashIdx, [], c.bytes());
   },
 } satisfies ThisType<Assembler> & PartMethods;

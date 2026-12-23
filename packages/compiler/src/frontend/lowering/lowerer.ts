@@ -92,8 +92,8 @@ export class Lowerer extends LowererTypeState {
   readonly exactSites: ReadonlySet<string>;
   /** LowererMode.keptOpaque (thenables/void-kept.ts). */
   readonly keptOpaque: boolean;
-  /** LowererMode.copiesUnknown (width-uses.ts seesIdentity). */
-  readonly copiesUnknown: boolean;
+  /** LowererMode.sharesIdentity (width-uses.ts seesIdentity). */
+  readonly sharesIdentity: boolean;
   /** LowererMode.checkedReads, and what this lowering read
    * (thenables/void-retry.ts). */
   readonly checkedReads: ReadonlySet<string>;
@@ -218,7 +218,7 @@ export class Lowerer extends LowererTypeState {
     this.noSpec = mode.noSpec ?? new Set();
     this.exactSites = mode.exactSites ?? new Set();
     this.keptOpaque = mode.keptOpaque ?? false;
-    this.copiesUnknown = mode.copiesUnknown ?? false;
+    this.sharesIdentity = mode.sharesIdentity ?? false;
     this.checkedReads = mode.checkedReads ?? new Set();
     this.voidOff = mode.voidOff ?? false;
     this.voidMarks = mode.voidMarks ?? false;

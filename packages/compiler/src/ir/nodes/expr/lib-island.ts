@@ -169,11 +169,7 @@ export type IrExprLibIsland =
       /** The function `(value) => f64` that converts an opaque view's
        * `value` for dyn.argNumber (frontend thenables/number-of-object.ts).
        * Absent: the conversion stops by name. */
-      number?: string;
-      /** SEMANTICS.md S083, on an opaque view: `value` may be a copy of the
-       * object it stands for, so whether another object is the same one is
-       * not known, and comparing the two stops the program by name. */
-      identity?: "unknown"; type: IrType; loc: SrcLoc }
+      number?: string; type: IrType; loc: SrcLoc }
   /** The reverse of jsView: an island value that IS a view of a `type`
    * static value (same typeKey) answers that static value itself (+1); any
    * other value throws the catchable named TypeError carrying `what`. */

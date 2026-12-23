@@ -161,11 +161,12 @@ export const dynWalkerKitPart = {
     const val = this.mapType(t, loc);
     if (val === null) return null;
     const idx = this.mb.declareFunc(this.mb.funcType([val], [this.dyn.dynRef()]), `%w.dyn.from:${key}`);
-    this.dynFromFns.set(key, idx);
+    const made = this.sharedIdentity ? this.sharedConversion(`%w.dyn.from:${key}`, [val], this.dyn.dynRef(), t, "dynamic", idx) : idx;
+    this.dynFromFns.set(key, made);
     const w = this.newWalker(1);
     if (!this.emitDynFromBody(w, t, loc)) return this.walkerDead(idx);
     this.mb.setBody(idx, w.locals, w.c.bytes());
-    return idx;
+    return made;
   },
 
   /** %w.dyn.match:<typeKey> — C's sc_dm_N predicate: does this dyn value
@@ -290,11 +291,12 @@ export const dynWalkerKitPart = {
       this.mb.funcType([this.dyn.dynRef(), this.dyn.pathRef()], [val]),
       `%w.dyn.check:${key}`,
     );
-    this.dynCheckFns.set(key, idx);
+    const made = this.sharedIdentity ? this.sharedConversion(`%w.dyn.check:${key}`, [this.dyn.dynRef(), this.dyn.pathRef()], val, t, "static", idx) : idx;
+    this.dynCheckFns.set(key, made);
     const w = this.newWalker(2);
     if (!this.emitDynCheckBody(w, t, loc, val)) return this.walkerDead(idx);
     this.mb.setBody(idx, w.locals, w.c.bytes());
-    return idx;
+    return made;
   },
 
   /** `check_fail(path, "<want>", got)` then the dummy return — the walker

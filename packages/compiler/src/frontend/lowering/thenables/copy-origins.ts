@@ -129,6 +129,20 @@ export function linkCopies(L: Lowerer, functions: readonly IrFunction[]): void {
   }
 }
 
+/** Makes every copy of a width helper compare as its original. (A literal
+ * written at the place is a new object in JavaScript too.) */
+export function shareIdentity(functions: readonly IrFunction[]): void {
+  for (const fn of functions) {
+    if (!isCopyHelper(fn.name)) continue;
+    const returns: { value: IrExpr }[] = [];
+    eachNode(fn.body, (r) => { if (r["kind"] === "return" && r["value"] !== null) returns.push(r as never); });
+    for (const r of returns) {
+      const origin: IrExpr = { kind: "varRef", localId: fn.params[0]!.localId, type: fn.params[0]!.type, loc: fn.loc };
+      r.value = linked(fn.locals, r.value, (value) => [{ kind: "exprStmt", expr: { kind: "copyOrigin", op: "same", value, n: 0, origin, type: VOID, loc: value.loc }, loc: value.loc }]);
+    }
+  }
+}
+
 const setOrigin = (value: IrExpr, n: number, origin: IrExpr | null): IrStmt =>
   ({ kind: "exprStmt", expr: { kind: "copyOrigin", op: "set", value, n, origin, type: VOID, loc: value.loc }, loc: value.loc });
 

@@ -44,7 +44,7 @@ vi.mock("../src/frontend/lowering/thenables/void-retry.js", async (original) => 
     };
     const lowered = retry.lowerVoidMode(how === "refuse" || how === "check" ? refused : lower);
     steer.retry = lowered.voidRetry;
-    const last = lower({ checkedReads: new Set(), keptOpaque: false, copiesUnknown: false, voidOff: true, voidMarks: false });
+    const last = lower({ checkedReads: new Set(), keptOpaque: false, sharesIdentity: false, voidOff: true, voidMarks: false });
     steer.plain = last.result.module !== null;
     if (how === "again") {
       // What the last lowering reached is no part of the one returned.

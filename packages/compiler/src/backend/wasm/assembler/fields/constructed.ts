@@ -29,6 +29,9 @@ export class AssemblerConstructed {
    * identity-keyed container, so records, vectors, user class instances,
    * dynamic objects and maps carry the identity-hash slot. */
   readonly idKeys!: boolean;
+  /** IrModule.sharedIdentity: a copy compares as its original
+   * (keys/shared-identity.ts). */
+  readonly sharedIdentity!: boolean;
   /** SEMANTICS.md S156: the representations carrying an integrity level. */
   readonly integrityLive!: IntegrityLive;
   /** Array-extending interfaces: the representations carrying an extras

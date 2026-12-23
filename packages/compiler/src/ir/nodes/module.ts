@@ -87,6 +87,12 @@ export interface IrModule {
    * an empty array and a missing record key with the slot's undefined
    * instead of trapping). Set for the WasmGC lanes only. */
   undefSlots?: true;
+  /** SEMANTICS.md S083: a copy of an object compares as the object it was
+   * made from (`copyOrigin` op "same", and every conversion into a dynamic
+   * value or out of one). Set on a program that compares what a `() => void`
+   * function returned where that may be a copy (frontend/lowering/
+   * thenables/copy-origins.ts). */
+  sharedIdentity?: true;
   /** GH #171 (SEMANTICS.md S122): lowered with every narrowing the emitter
    * checks (class-unions.ts checksNarrowing) kept, never dropped by a fold
    * (LowererMode.classUnionChecks). Set on a program that

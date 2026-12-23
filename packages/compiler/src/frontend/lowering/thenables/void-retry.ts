@@ -17,8 +17,8 @@
  * (void-kept.ts): the program is then lowered without those forms. Such a
  * value still has an identity, which a copy of the object does not share, and
  * S125 refuses the copy where the program compares dynamic values: then it is
- * lowered with the copy, and comparing the value with another object stops
- * the program by name (round S).
+ * lowered with the copy, and every copy compares as its original (round S,
+ * copy-origins.ts shareIdentity).
  *
  * Where neither builds the program, it is lowered as it was before void
  * mode, with a stop by name where a used void call gave a value (round L,
@@ -50,9 +50,9 @@ export interface VoidRetryMode {
   /** The reads (`readKey`) that are checked to be undefined. */
   checkedReads: ReadonlySet<string>;
   keptOpaque: boolean;
-  /** Round S: with keptOpaque, an object a copy was made of is kept with its
-   * identity not known (width-uses.ts seesIdentity). */
-  copiesUnknown: boolean;
+  /** Round S: with keptOpaque, a copy is made of an object only an opaque
+   * view shows, and compares as its original (width-uses.ts seesIdentity). */
+  sharesIdentity: boolean;
   /** Void mode is off, whatever the program does. */
   voidOff: boolean;
   /** With voidOff: round L's checks (void-gave.ts). */
@@ -214,7 +214,7 @@ type Lowered = { outcome: ArmOutcome; voidRetry: VoidRetry | undefined };
 export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lowered {
   let checkedReads: ReadonlySet<string> = new Set();
   const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome => {
-    const outcome = lower({ checkedReads: reads, keptOpaque: false, copiesUnknown: false, voidOff: false, voidMarks: false, ...more });
+    const outcome = lower({ checkedReads: reads, keptOpaque: false, sharesIdentity: false, voidOff: false, voidMarks: false, ...more });
     // (Outside void mode the driver alone validates, once.)
     return more.voidOff === true || voidModeOn(outcome.emit) ? validated(outcome) : outcome;
   };
@@ -265,7 +265,7 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lower
       if (madeForms(emit)) last = pass(checkedReads, { keptOpaque: true });
       if (last.result.module !== null) return built(last, true);
       if (comparesOpaque(last.emit)) {
-        last = pass(checkedReads, { keptOpaque: true, copiesUnknown: true });
+        last = pass(checkedReads, { keptOpaque: true, sharesIdentity: true });
         if (last.result.module !== null) return built(last, true, "S");
       }
       behind = pointedAt(last.emit, last.result.diagnostics);

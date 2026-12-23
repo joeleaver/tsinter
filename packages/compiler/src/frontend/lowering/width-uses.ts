@@ -3,11 +3,10 @@
  * reference-holding types of a value, and what each parent node makes of
  * its child — the binding uses, exposed parts, dynamic and ownership uses
  * the judgements read. */
-import type { IrExpr, IrFunction, IrType } from "../../ir/nodes.js";
+import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
 import type { Lowerer } from "./lowerer.js";
-import { eachNode } from "./thenables/settle-points.js";
 import { voidModeOn } from "./thenables/void-kept.js";
 import { PROTO_METHOD_FN } from "../types/proto-literal.js";
 
@@ -176,41 +175,25 @@ export const comparesOpaque = (L: Lowerer): boolean => opaqueCompared.has(L);
 /** Where the program compares dynamic values by identity, an opaque view
  * may be one of them: a width copy of its value is another object. */
 export function noteOpaqueIdentity(cx: WidthCx): void {
-  if (cx.L.copiesUnknown) return;
+  if (cx.L.sharesIdentity) return;
   if (!(cx.dynIdentity || cx.dynSearch) || cx.keptOpaque.size === 0) return;
   opaqueCompared.add(cx.L);
   for (const k of cx.keptOpaque) cx.identity.add(k);
 }
 
-/** The types of which a copy was made that an opaque view may show, in round
- * S (thenables/void-retry.ts). */
-const copied = new WeakMap<Lowerer, Set<string>>();
+const copied = new WeakSet<Lowerer>();
+/** Whether the program made a copy of an object that an opaque view may show,
+ * in round S (thenables/void-retry.ts). After S125 judged the copies. */
+export const copiesOpaque = (L: Lowerer): boolean => copied.has(L);
 
-/** Whether the program may tell an object of type `t` from another by
- * identity. In round S a type only an opaque view shows is not one: the
- * copy is made, and the view says that it may show one
- * (`markUnknownIdentity`). */
+/** Whether the program may tell an object of type `t` from a copy of it by
+ * identity. In round S a type only an opaque view shows is not one: there a
+ * copy compares as its original (thenables/copy-origins.ts shareIdentity). */
 export function seesIdentity(cx: WidthCx, t: IrType): boolean {
   const k = tkey(t);
   if (cx.identity.has(k)) return true;
-  if (cx.L.copiesUnknown && (cx.dynIdentity || cx.dynSearch) && cx.keptOpaque.has(k)) {
-    let types = copied.get(cx.L);
-    if (types === undefined) copied.set(cx.L, (types = new Set()));
-    types.add(k);
-  }
+  if (cx.L.sharesIdentity && (cx.dynIdentity || cx.dynSearch) && cx.keptOpaque.has(k)) copied.add(cx.L);
   return false;
-}
-
-/** Marks the opaque views in `functions` that may show a copy. After S125
- * judged the copies (`seesIdentity`). */
-export function markUnknownIdentity(L: Lowerer, functions: readonly IrFunction[]): void {
-  const types = copied.get(L);
-  if (types === undefined) return;
-  for (const fn of functions) {
-    eachNode(fn.body, (n) => {
-      if (isKeptOpaque(n) && types.has(tkey((n["value"] as IrExpr).type))) n["identity"] = "unknown";
-    });
-  }
 }
 
 /** The helpers that keep a returned value (void-kept.ts asKept), and take

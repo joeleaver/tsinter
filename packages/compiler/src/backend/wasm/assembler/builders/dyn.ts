@@ -215,7 +215,7 @@ export const buildersDynPart = {
           }
         : {}),
       ...(this.viewsLive ? { views: true as const } : {}),
-      ...(this.unknownViewKeys.size > 0 ? { unknownViews: () => [...this.unknownViewKeys].map((k) => this.viewSigId(k)) } : {}),
+      ...(this.sharedIdentity ? { sameObject: () => this.sameObjectFn() } : {}),
       ...(this.viewIntegLive ? { viewInteg: true as const } : {}),
       ...(this.viewInhLive ? { viewInh: true as const } : {}),
       ...(this.iterCursorsLive ? { iterCursors: true as const } : {}),

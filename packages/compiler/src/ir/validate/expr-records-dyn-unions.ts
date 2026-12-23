@@ -169,6 +169,12 @@ export function checkRecordDynUnionExprs(cx: CheckCx, e: IrExpr): void {
       }
       case "copyOrigin": {
         checkExpr(e.value);
+        if (e.op === "same") {
+          if (!e.origin) err("copyOrigin same without an original", e.loc);
+          else checkExpr(e.origin);
+          if (e.type.kind !== "void") err(`copyOrigin same of type ${e.type.kind}`, e.loc);
+          break;
+        }
         const isObject = (t: IrType): boolean => t.kind === "record" || t.kind === "object";
         if (!isObject(e.value.type)) err(`copyOrigin on a ${e.value.type.kind} value: only a record or a class instance is a copy (SEMANTICS.md S083)`, e.loc);
         if (!Number.isInteger(e.n) || e.n < 1) err(`copyOrigin source ${e.n}: sources count from 1`, e.loc);

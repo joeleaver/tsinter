@@ -351,7 +351,7 @@ function lowerSetUp(
     emitterStatic: emit.emitterStatic,
     // (Void mode as it was in the lowering returned.)
     keptOpaque: emit.keptOpaque,
-    copiesUnknown: emit.copiesUnknown,
+    sharesIdentity: emit.sharesIdentity,
     checkedReads: emit.checkedReads,
     voidOff: emit.voidOff,
     subclassChecks: emit.subclassChecks,
