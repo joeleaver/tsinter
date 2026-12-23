@@ -15547,6 +15547,10 @@ differs from Node:
   callback that returns nothing, or whose result every caller drops (`const
   add: (x: number) => void = (x) => a.push(x)`), does not count. A program
   that compiles without these values is not asked, and still reads undefined.
+- **(i) Other wrong answers of programs that compile without these values
+  can now be reached.** A program refused before this entry may compile and
+  meet a gap it has without the generic function too: those of S171, and the
+  function names of S020 (GH #731).
 
 **Tested by:** the STOPS rows (a, c), the FIXED rows, and the KEPT and REFUSED
 rows (a, f, g) of `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`,
@@ -15670,3 +15674,44 @@ each capture a variable of the function that makes it.
 
 **Tested by:** GRF-11, GRF-14 to GRF-17 and GRF-25 in
 `packages/compiler/test/getter-refusals.test.ts`.
+
+## S171 — What a class, a function or a constructor holds can be missing where it is printed, copied or made: silent wrong answers, known gaps *(wasm and wasm-native)*
+
+Four gaps, each with no diagnostic:
+
+```ts
+import { inspect } from "node:util";
+class C { static b = 1; }
+console.log(inspect(C));                 // Node: [class C] { b: 1 }    tsinter: [class C]
+const w: { b: number } = C;
+console.log(w);                          // Node: [class C] { b: 1 }    tsinter: { b: 1 }
+
+function g(x: number): number { return x; }
+g.n = 1;
+const v: any = g;
+console.log(v, Object.keys(v));          // Node: [Function: g] { n: 1 } [ 'n' ]    tsinter: [Function: g] []
+
+class K { f: any = () => {}; }
+console.log(new K());                    // Node: K { f: [Function: f] }    tsinter: K { f: [Function (anonymous)] }
+
+const o = { x: 1 };
+class M { constructor() { return o as any; } }
+const m: any = new M();
+console.log(m.x);                        // Node: 1    tsinter: undefined
+```
+
+- **A class's own static fields** are missing where the class is inspected,
+  and a class copied into a record type prints as a plain record (GH #968).
+- **A function's own members** are missing once the function is held in an
+  `any` or printed through a typed binding (GH #969).
+- **A function in a class field typed `any`** has no name (GH #668). S020 has
+  the other wrong names, a binding's in place of the function's among them
+  (GH #731).
+- **An object a constructor returns** is ignored: `new` gives the instance
+  (GH #1007).
+
+They don't depend on generic functions. But a program that was refused for a
+generic function in an `any` slot can now compile (S165) and reach one.
+
+**Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
+which pins tsinter's answers with Node's beside them.
