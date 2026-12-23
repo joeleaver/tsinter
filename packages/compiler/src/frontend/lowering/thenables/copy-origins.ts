@@ -133,7 +133,7 @@ const setOrigin = (value: IrExpr, n: number, origin: IrExpr | null): IrStmt =>
   ({ kind: "exprStmt", expr: { kind: "copyOrigin", op: "set", value, n, origin, type: VOID, loc: value.loc }, loc: value.loc });
 
 /** `made`, after `link` ran over it. */
-export function linked(locals: IrFunction["locals"], made: IrExpr, link: (copy: IrExpr) => IrStmt[]): IrExpr {
+function linked(locals: IrFunction["locals"], made: IrExpr, link: (copy: IrExpr) => IrStmt[]): IrExpr {
   const { type, loc } = made;
   const local = { id: `%copy.${locals.length}`, name: "%copy", type, mutable: false };
   locals.push(local);

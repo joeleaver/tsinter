@@ -3,8 +3,7 @@
  * some twice, and leaves out an option the type decides (`encoding`) or
  * POSIX ignores (`windowsHide`). Node evaluates every one once, as the
  * source spells them, and reads what the `env` object holds only then, in
- * the call: a later operand may still change it (process.env's record too:
- * env-mark.ts). */
+ * the call: a later operand may still change it. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";

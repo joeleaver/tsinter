@@ -303,21 +303,14 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
     return name;
   }
 
-const CHILD_ENV = "%cp.env.";
-
-/** Is `name` a reader of a child process's `env`? */
-  export const isChildEnvReader = (name: string): boolean => name.startsWith(CHILD_ENV);
-
 /** The interned helper flattening an env-shaped record into the
    * [k0, v0, k1, v1, ...] string[] cp.execSync consumes — declared string
    * fields first (undefined-armed absents skipped, the Node-drops-undefined
    * rule), then index-signature overflow in JS own-key order. Every value
    * source must be a string or a `string | undefined` union whose value arm
    * is a string. Null when the shape carries a non-string field/value slot
-   * (the caller fences). `child`: the reader of a child process's `env`
-   * (a function of its own, which child-options/env-mark.ts makes ask
-   * whether the record stands for process.env). */
-  export function lowerEnvToPairsHelper(L: Lowerer, shapeId: string, loc: SrcLoc, child: boolean): string | null {
+   * (the caller fences). */
+  export function lowerEnvToPairsHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string | null {
     const shape = L.shapes.get(shapeId);
     if (!shape || shape.tuple) return null;
     // A string | undefined value flows as its string arm; a bare string
@@ -363,10 +356,10 @@ const CHILD_ENV = "%cp.env.";
       if (!slotOk(f.type)) return null;
     }
     if (shape.indexValue && !slotOk(shape.indexValue)) return null;
-    const key = `${child ? "cp.env" : "env.pairs"}:${shapeId}`;
+    const key = `env.pairs:${shapeId}`;
     const existing = L.widthHelpers.get(key);
     if (existing) return existing;
-    const name = `${child ? CHILD_ENV : "%env.pairs."}${L.widthHelpers.size}`;
+    const name = `%env.pairs.${L.widthHelpers.size}`;
     L.widthHelpers.set(key, name);
     const recT: IrType = { kind: "record", shapeId };
     const arrT = arrayOf(STRING);

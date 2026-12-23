@@ -267,7 +267,7 @@ export const dynFromPart = {
           } };
         }
         if (!this.emitOrderedRecordWalk(c, w, info, shape, loc, dynFast, dynOne, dynOvf)) return false;
-        dyn.boxObj(c, (x) => x.localGet(o));
+        this.boxRecordObj(c, t.shapeId, o);
         return true;
       }
       case "array": {

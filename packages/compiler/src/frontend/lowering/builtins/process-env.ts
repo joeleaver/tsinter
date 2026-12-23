@@ -43,8 +43,8 @@ const ENV_SNAPSHOT = "%env.snapshot.";
    * process.env). The target shape must be a pure index-signature record
    * whose value slot is the `string | undefined` union (what ProcessEnv
    * maps to); anything else answers null and the caller keeps its fence.
-   * Where a child process may be given the record, it is marked as
-   * process.env (child-options/env-mark.ts). */
+   * In a program that writes the environment too, the helper answers one
+   * record, filled once and kept in step (env-live.ts). */
   export function envSnapshotHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string | null {
     const shape = L.shapes.get(shapeId);
     if (!shape || shape.tuple || shape.fields.length > 0 || !shape.indexValue) return null;

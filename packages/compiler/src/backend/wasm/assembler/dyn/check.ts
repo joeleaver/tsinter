@@ -137,6 +137,7 @@ export const dynCheckPart = {
           return true;
         }
         kindGuard(DK.OBJ);
+        this.emitEnvRecordExit(c, t.shapeId);
         // SEMANTICS.md S161: a value that has one of a prototype literal's
         // method names would lose it in the typed copy (whose prototype
         // id is unset): stop by name.
@@ -339,7 +340,6 @@ export const dynCheckPart = {
           if (info.order !== null && (shape.indexValue !== undefined || shape.literalKeys === true)) {
             if (!emitCheckedOrder(this, w, shape, { ...info, order: info.order }, o, r, loc)) return false;
           }
-          this.emitEnvOriginOfView(c, shape, r, 0);
           c.localGet(r);
         }
         return true;
