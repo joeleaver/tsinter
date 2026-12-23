@@ -14,8 +14,6 @@ import {
   RS_EMITTED_READABLE,
   RS_DESTROYED,
   RS_ERROR,
-  RS_ERRORED,
-  RS_FAILED,
   RS_ENCODING,
   RS_OBJECT_MODE,
   WS_HWM,
@@ -28,7 +26,7 @@ import {
   WS_FINISHED,
   WS_ALLOW_HALF_OPEN,
 } from "./state.js";
-import { WREQ_NEXT, CHUNK_BYTES, CHUNK_OFF, CHUNK_NEXT, BYTES_LEN, FAIL_LOOPED } from "./layout.js";
+import { WREQ_NEXT, CHUNK_BYTES, CHUNK_OFF, CHUNK_NEXT, BYTES_LEN } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -246,26 +244,11 @@ export const sbPropsPart = {
       const root = this.deps.rootRef();
       const idx = this.mb.declareFunc(this.mb.funcType([root], [this.deps.errRef()]), "%w.rs.errored");
       const c = new Code();
-      const ROOT = 0, ST = 1;
+      const ROOT = 0;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
-      c.localSet(ST);
-      // Node sets `errored` before `_destroy` runs; RS_ERROR comes after it.
-      // Only a stream that has had a for-await loop answers at Node's moment.
-      if (this.deps.hasLoop()) {
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_FAILED);
-        c.i32Const(FAIL_LOOPED);
-        c.i32And();
-        c.ifVoid();
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_ERRORED);
-        c.return_();
-        c.end();
-      }
-      c.localGet(ST);
       c.structGet(this.stateT(), RS_ERROR);
-      this.mb.setBody(idx, [this.stateRef()], c.bytes());
+      this.mb.setBody(idx, [], c.bytes());
       return idx;
     });
   },

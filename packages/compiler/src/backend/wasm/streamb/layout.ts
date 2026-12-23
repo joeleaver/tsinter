@@ -247,20 +247,20 @@ export const OP_FIN = 11;
 export const OP_LOOP = 12;
 
 /** A stream with `autoDestroy: false` failed in a place where Node emits
- * 'error' a tick later: failedCore, before this tier's OP_ERROR. */
+ * 'error' a tick later: failedCore. This tier's own 'error' is OP_ERROR. */
 export const OP_FAILED = 13;
 
 /** RS_FAILED's bits. In Node the stream is still open: */
 export const FAIL_OPEN = 1;
 /** It failed by itself (stays set when the program destroys it later). */
 export const FAIL_ANY = 2;
-/** Someone listened when 'error' was emitted: it is not emitted again. */
+/** Someone listened when Node emits 'error': the error is handled. */
 export const FAIL_HEARD = 4;
 /** `_final` is running: an error from it is emitted a tick later. */
 export const FAIL_IN_FINAL = 8;
-/** Not a failure: a for-await loop has started on this stream. Without it
- * `stream.errored` answers as in a program without a loop. */
-export const FAIL_LOOPED = 16;
+/** A loop has asked for a chunk since the failure (set by every read, cleared
+ * when the stream fails). */
+export const FAIL_ASKED = 16;
 
 /** `$w.rs.loop`, one for-await loop over a stream (RS_LOOPS in state.ts). */
 export const LP_NEXT = 0; // ref $w.rs.loop, nullable: the loop started next

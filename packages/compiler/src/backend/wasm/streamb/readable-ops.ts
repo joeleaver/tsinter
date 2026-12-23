@@ -338,11 +338,6 @@ export const sbReadableOpsPart = {
       c.call(this.stateEnsure());
       c.localSet(ST);
       this.emitLoopLast(c, ROOT, UPTO);
-      if (this.deps.hasLoop()) {
-        this.emitErrorWasHeard(c, ST);
-        c.i32Eqz();
-        c.ifVoid();
-      }
       // RS_ERROR_EMITTED dropped (the gate round's dead-field instruction
       // — nothing in this file's own scope reads it back; Node's real
       // `errorEmitted` only gates the far-side 'data'/'error' re-entrancy
@@ -379,7 +374,6 @@ export const sbReadableOpsPart = {
       });
       c.end();
       c.end();
-      if (this.deps.hasLoop()) c.end();
       this.emitLoopsDone(c, ROOT, LOOP_ON_ERROR, UPTO);
       this.mb.setBody(idx, [this.stateRef(), this.loopRef()], c.bytes());
   },
