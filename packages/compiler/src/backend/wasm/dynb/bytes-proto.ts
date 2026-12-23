@@ -87,7 +87,8 @@ export function pushHasBytesLink(d: DynBuilder, c: Code, at: number): void {
 }
 
 /** `%w.dyn.sameBytesProto(a, b) → i32`: do two byte arrays inherit from one
- * prototype? A replaced one is compared itself, else the classes are. */
+ * prototype? A replaced one is compared itself (each array has a link of its
+ * own that leads to it), else the classes are. */
 export function sameBytesProto(d: DynBuilder): number {
   return d.cached("sameBytesProto", [d.dynRef(), d.dynRef()], [I32], (idx) => {
     const c = new Code();
@@ -107,6 +108,7 @@ export function sameBytesProto(d: DynBuilder): number {
       for (const at of [0, 1]) {
         c.localGet(at);
         c.call(bytesLink(d));
+        c.call(d.om.getProto());
       }
       c.call(d.strictEq());
       c.else_();

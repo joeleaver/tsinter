@@ -114,16 +114,15 @@ run(Buffer.from("Hi!")); run(new Uint8Array([72, 105, 33]));`,
     ext: "js",
     src: `import { EventEmitter } from "node:events";
 const e = new EventEmitter();
-const on = (f) => { try { f(); } catch (err) { console.log(err.name, err.code, err.message); } };
-on(() => e.on("x", Buffer.from("Hi!"))); on(() => e.on("x", new Uint8Array([72, 105, 33])));`,
+try { e.on("x", Buffer.from("Hi!")); } catch (err) { console.log(err.name, err.code, err.message); }
+try { e.on("x", new Uint8Array([72, 105, 33])); } catch (err) { console.log(err.name, err.code, err.message); }`,
   },
   {
     id: "GH901-43 a Uint8Array as the listener, in a module that makes no Buffer",
     ext: "js",
     src: `import { EventEmitter } from "node:events";
 const e = new EventEmitter();
-const on = (f) => { try { f(); } catch (err) { console.log(err.name, err.code, err.message); } };
-on(() => e.on("x", new Uint8Array([72, 105, 33])));`,
+try { e.on("x", new Uint8Array([72, 105, 33])); } catch (err) { console.log(err.name, err.code, err.message); }`,
   },
   {
     id: "GH901-44 a Buffer's constructor makes Buffers, with new and without",
@@ -140,9 +139,10 @@ const w = new C(v); w[0] = 74; console.log(v[0], w[0]);`,
     ext: "js",
     src: `${TRIES}
 const v = box(Buffer.from("Hi!"));
+function withText(f) { const o = {}; o.toString = f; return o; }
 t(1, () => v.write(5)); t(2, () => v.write(null)); t(3, () => v.write({})); t(4, () => v.write(5, "bad")); t(5, () => v.write({}, 9));
-t(6, () => v.write("a", 0, 1, {})); t(7, () => v.write("a", 0, 1, [])); t(8, () => v.write("6a", 0, 1, ["hex"])); t(9, () => v.write("6b", 0, 1, { toString() { return "hex"; } }));
-t(10, () => v.write("a", 0, 1, { toString() { return "nope"; } })); t(11, () => v.write("a", 0, 1, 7)); t(12, () => v.write("a", 0, 1, { x: 1 })); t(13, () => v.write("a", 0, 1, { toString() { throw new Error("mine"); } }));
+t(6, () => v.write("a", 0, 1, {})); t(7, () => v.write("a", 0, 1, [])); t(8, () => v.write("6a", 0, 1, ["hex"])); t(9, () => v.write("6b", 0, 1, withText(() => "hex")));
+t(10, () => v.write("a", 0, 1, withText(() => "nope"))); t(11, () => v.write("a", 0, 1, 7)); t(12, () => v.write("a", 0, 1, { x: 1 })); t(13, () => v.write("a", 0, 1, withText(() => { throw new Error("mine"); })));
 console.log(v.join());`,
   },
   {
