@@ -40,7 +40,7 @@ export const streamWriteThunksPart = {
     // header has the full corrected-design story (`pair` is already the
     // dynCheck-FUNC-arm-minted adapter closure; call it like any other
     // closure, no separate dyn.callFn() dispatch of my own). Chunk/
-    // encoding box via the SAME `dyn.boxBytes`/`dyn.boxStr` the
+    // encoding box via the SAME `bytesMarks.boxU8`/`dyn.boxStr` the
     // "transform" kind already uses below (chunkIsDyn/encIsDyn) — a
     // "thisless" callback value ALWAYS wants both boxed (adapterT's own
     // params are uniformly DYN, kind-independent), so this branch does
@@ -65,7 +65,7 @@ export const streamWriteThunksPart = {
       c.refCast(pair.clos);
       c.localSet(CL);
       c.localGet(CL); // arg0: the closure itself
-      this.dyn.boxBytes(c, (cc) => this.dyn.pushNewBytesPayload(cc, (ccc) => ccc.localGet(CHUNK), (ccc) => ccc.i32Const(1)));
+      this.bytesMarks.boxU8(c, (cc) => cc.localGet(CHUNK), { proven: "yes" });
       this.dyn.boxStr(c, (cc) => cc.localGet(ENC));
       this.dyn.boxFn(
         c,
@@ -110,9 +110,8 @@ export const streamWriteThunksPart = {
     // doWriteCore's own contract hands this bridge real bytes (the SAME
     // CHUNK local every other kind already uses), and the user's dyn-
     // typed override parameter expects a dyn value, so this boxes bytes→
-    // dyn (`dyn.boxBytes`/`pushNewBytesPayload`, stage B's own primitive,
-    // isBuffer=true — every stream chunk this file ever boxes is a real
-    // Buffer) before the call, mirroring emitDataFrom's identical box for
+    // dyn (`bytesMarks.boxU8`: a Buffer, as every stream chunk is marked)
+    // before the call, mirroring emitDataFrom's identical box for
     // the 'data' event's own tuple. `dyn.toString(enc?)`'s BYTES-kind arm
     // (this file, "a stream chunk's common consumption") was ALREADY
     // built anticipating exactly this receiver shape — verified by
@@ -161,7 +160,7 @@ export const streamWriteThunksPart = {
     c.refCast(thisT.typeIndex); // arg1: `this`, downcast to the declaring class
     if (t.params.length >= 2) {
       if (chunkIsDyn) {
-        this.dyn.boxBytes(c, (cc) => this.dyn.pushNewBytesPayload(cc, (ccc) => ccc.localGet(CHUNK), (ccc) => ccc.i32Const(1)));
+        this.bytesMarks.boxU8(c, (cc) => cc.localGet(CHUNK), { proven: "yes" });
       } else {
         c.localGet(CHUNK);
       }

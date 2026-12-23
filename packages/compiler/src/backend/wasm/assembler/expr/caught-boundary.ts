@@ -428,8 +428,8 @@ export const exprCaughtBoundaryPart = {
             // error instance — and, for bytes<u8> specifically, an ALIAS
             // rather than a copy (SEMANTICS.md S014's registered
             // exception; emitDynFromBody's own case has the full story).
-            if (e.isBuffer === true && vt.kind === "bytes" && vt.elem === "u8") {
-              this.emitBufferDynBox(e.value);
+            if (e.provenBuffer === true && vt.kind === "bytes" && vt.elem === "u8") {
+              this.bytesMarks.boxU8(code, () => this.walkExpr(e.value), { proven: "yes" });
               return;
             }
             const h = this.dynFromHelper(vt, e.loc);

@@ -296,10 +296,8 @@ export const libcallEventsMaxListenersPart = {
    * OTHER kind they actually hold (increment 21's jsval≡dyn unification
    * means DK.JSVAL is never the tag a real box carries). ARR/OBJ/BYTES/
    * PROMISE are oracle-measured ("an instance of <Ctor>" — Node's
-   * determineSpecificType); BYTES renders "Uint8Array" per S037 (a
-   * Buffer crossing `unknown` is indistinguishable from a plain
-   * Uint8Array on this tier — the ALREADY-registered divergence, not a
-   * new one), and OBJ renders "Object" UNCONDITIONALLY — a NAMED
+   * determineSpecificType); BYTES renders its class where the module
+   * marks byte arrays (SEMANTICS.md S037), and OBJ renders "Object" UNCONDITIONALLY — a NAMED
    * simplification: this tier's dyn OBJ payload (record shapes) carries
    * no constructor-name tracking, so a user class instance boxed to dyn
    * would render "an instance of Object" where Node names the class —
@@ -322,6 +320,15 @@ export const libcallEventsMaxListenersPart = {
         `The "${argName}" argument must be of type function. Received an instance of ${className}`,
         "ERR_INVALID_ARG_TYPE",
       );
+      this.emitUnwind();
+    };
+    const namedByValue = (): void => {
+      this.emitSetCellError(code, "%TypeError", "TypeError", (m) => {
+        msgPrefix(m);
+        m.localGet(dynLocal);
+        m.call(this.dyn.specificType());
+        m.call(this.concatHelper());
+      }, "ERR_INVALID_ARG_TYPE");
       this.emitUnwind();
     };
     code.localGet(dynLocal);
@@ -430,7 +437,8 @@ export const libcallEventsMaxListenersPart = {
     code.i32Const(DK.BYTES);
     code.i32Eq();
     this.openIf(); // #8 BYTES
-    instanceOf("Uint8Array"); // S037: indistinguishable from Buffer on this tier
+    if (this.bytesB.marks.live) namedByValue(); // a Buffer or a Uint8Array
+    else instanceOf("Uint8Array");
     code.else_();
     code.localGet(dynLocal);
     code.structGet(dynT, DYN_KIND);
@@ -447,13 +455,7 @@ export const libcallEventsMaxListenersPart = {
     if (this.builtinObjLive) {
       // An opaque container stand-in names its class (board #218):
       // specificType's OBJ arm reads the proto code.
-      this.emitSetCellError(code, "%TypeError", "TypeError", (m) => {
-        msgPrefix(m);
-        m.localGet(dynLocal);
-        m.call(this.dyn.specificType());
-        m.call(this.concatHelper());
-      }, "ERR_INVALID_ARG_TYPE");
-      this.emitUnwind();
+      namedByValue();
     } else {
       instanceOf("Object"); // NAMED simplification — see the method doc
     }

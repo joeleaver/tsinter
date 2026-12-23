@@ -151,13 +151,11 @@ export const EQ_HEAP = -0x13;
 
 /** `$dynBytes`'s field indices. `isBuffer` is the flag C carries beside
  * the kind (the header's rule: flags never become kind ids) — mirrors
- * `$dynObj`'s `nullProto` exactly. Increment 18 stage C: the flag's
- * value at the ONE generic crossing site is currently always `false`
- * (SEMANTICS.md S037 — the IR has no surviving Buffer-vs-Uint8Array
- * marker by the time a value reaches `dynFrom`, matching a pre-existing
- * gap on the C/LLVM lanes' own generic crossing site), but every
- * CONSUMER here reads the flag for real, so a future provenance fix is a
- * one-line change at the construction site, not a second pass through
- * every arm. */
+ * `$dynObj`'s `nullProto` exactly. It is read off the value's own mark
+ * where the box is made (bytes-mark.ts boxU8, SEMANTICS.md S037). */
 export const BYTES_PAYLOAD_REF = 0;
 export const BYTES_PAYLOAD_IS_BUFFER = 1;
+/** Does the source prove it a Buffer (frontend/lowering/buffer-proof.ts)?
+ * For `in` (dynb/bytes-has.ts), and JSON where a replaced prototype's toJSON
+ * can't be called (jsonb/put-dyn.ts); every other reader asks the class. */
+export const BYTES_PAYLOAD_PROVEN = 2;

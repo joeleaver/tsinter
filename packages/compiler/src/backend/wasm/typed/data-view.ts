@@ -4,7 +4,6 @@
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
 import { Code } from "../code.js";
 import type { IrBytesKind } from "../../../ir/nodes.js";
-import { BYTES_KIND_SUFFIX } from "../codeb/bytes-struct.js";
 import { F64, I32, I64 } from "../module.js";
 import { STORAGE, OFF, BLEN, emitNotUndefBits } from "./bytes-fields.js";
 import type { BytesBuilder } from "../typedarrays.js";
@@ -481,10 +480,11 @@ export const bytesDataViewPart = {
    *
    * `kind`: a DataView, or the Buffer of `Buffer.from(x.buffer, ...)`. */
   dataViewNewHelper(kind: IrBytesKind): number {
-    return this.cached(`dataViewNew${BYTES_KIND_SUFFIX[kind]}`, () => {
+    const suffix = this.marks.suffix(kind);
+    return this.cached(`dataViewNew${suffix}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.bytesRef(), F64, I32, F64], [this.bytesRef()]),
-        "%w.bytes.dataViewNew",
+        `%w.bytes.dataViewNew${suffix}`,
       );
       const c = new Code();
       const V = 0, OFFARG = 1, HASLEN = 2, LENARG = 3;

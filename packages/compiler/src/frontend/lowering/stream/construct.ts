@@ -1,6 +1,5 @@
 /* Stream construction (`new Readable({ ... })`, the OPTIONS-OBJECT form):
- * following the options argument to its literal (followOptionsArg), the
- * static option walk (parseStreamOptions), the checked-dynamic options
+ * the static option walk (parseStreamOptions), the checked-dynamic options
  * value (dynOptionsValue), and lowerStreamNew. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
@@ -14,6 +13,9 @@ import { readableLater } from "../exprs/operand-hold.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
+import { heldNumber, heldSwitch } from "./held-options.js";
+import { inSourceOrder } from "./option-order.js";
+import { followOptionsArg } from "./option-writes.js";
 import { streamCtorShape, strLit, boolLit, f64Lit } from "./shared.js";
 
 /* ── construction ─────────────────────────────────────────────────────── */
@@ -50,84 +52,12 @@ interface StreamOptions {
    * before construction (Node's state constructors validate it). */
   encGuard: ArgGuard | null;
   pre: IrStmt[];
-}
-
-/** The program's property-mutated symbols (`opts.read = f`, `opts["x"]
- * op= v`, `delete opts.y`): a const-initialized options record whose
- * symbol appears here cannot be followed to its literal — the runtime
- * record and the compile-time walk would split-brain. Built once, lazily
- * (the emitterEvents pre-pass precedent); the scan is diagnostic-free. */
-function propMutatedSymbols(L: Lowerer): Set<ts.Symbol> {
-  const holder = L as unknown as { streamPropMutatedSyms?: Set<ts.Symbol> };
-  if (holder.streamPropMutatedSyms) return holder.streamPropMutatedSyms;
-  const set = new Set<ts.Symbol>();
-  const noteBase = (target: ts.Expression): void => {
-    let base = target;
-    while (ts.isPropertyAccessExpression(base) || ts.isElementAccessExpression(base)) {
-      base = base.expression;
-    }
-    if (!ts.isIdentifier(base)) return;
-    try {
-      const sym = L.resolveValueSymbol(base);
-      if (sym) set.add(sym);
-    } catch {
-      /* not a candidate */
-    }
-  };
-  for (const sf of L.program.getSourceFiles()) {
-    if (sf.isDeclarationFile) continue;
-    const walk = (node: ts.Node): void => {
-      ts.forEachChild(node, walk);
-      if (ts.isBinaryExpression(node)
-        && node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
-        && node.operatorToken.kind <= ts.SyntaxKind.LastAssignment
-        && (ts.isPropertyAccessExpression(node.left) || ts.isElementAccessExpression(node.left))) {
-        noteBase(node.left);
-      } else if (ts.isDeleteExpression(node)) {
-        noteBase(node.expression);
-      }
-    };
-    walk(sf);
-  }
-  holder.streamPropMutatedSyms = set;
-  return set;
-}
-
-/** Follows a non-literal options argument to its compile-time object
- * literal: a chain of const-declared, initialized variables ending at an
- * object literal (`const opts = { read() {} }; new Readable(opts)`).
- * Lowering the SAME literal at every construction site is sound for
- * scoping — the declaration's scope is an ancestor of every use site, so
- * each identifier in a callback body resolves to the identical binding
- * and captures it the ordinary way — and sound for identity because a
- * followed symbol is checked against the program's property mutations
- * (propMutatedSymbols). Returns the argument unchanged when the chain
- * breaks; `undefined`/null arguments answer null (Node's `if (options)`
- * guard — all defaults). */
-function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined): ts.Expression | null | undefined {
-  let node: ts.Expression | undefined = arg;
-  for (let hops = 0; node !== undefined && hops < 16; hops++) {
-    if (ts.isObjectLiteralExpression(node)) return node;
-    if (ts.isParenthesizedExpression(node)) {
-      node = node.expression;
-      continue;
-    }
-    if (node.kind === ts.SyntaxKind.NullKeyword) return null;
-    if (!ts.isIdentifier(node)) return node;
-    if (node.text === "undefined") return null;
-    let sym: ts.Symbol | null;
-    try {
-      sym = L.resolveValueSymbol(node);
-    } catch {
-      return node;
-    }
-    const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
-    if (!sym || !decl || !ts.isVariableDeclaration(decl) || decl.initializer === undefined) return node;
-    if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return node;
-    if (propMutatedSymbols(L).has(sym)) return node;
-    node = decl.initializer;
-  }
-  return node;
+  /** The option values the construction's operands still evaluate, in the
+   * literal's order: all but those `pre` does. */
+  lowered: IrExpr[];
+  /** The options were followed through a `const`: its literal evaluated
+   * them (held-options.ts). */
+  viaBinding: boolean;
 }
 
 /** A checked-dynamic options VALUE (the JS lane's `super(options)`
@@ -180,6 +110,8 @@ function parseStreamOptions(
     cbs: [],
     encGuard: null,
     pre: [],
+    lowered: [],
+    viaBinding: false,
   };
   const followed = followOptionsArg(L, arg);
   const optsLit = followed === null ? undefined : followed;
@@ -192,13 +124,15 @@ function parseStreamOptions(
   }
   const tuples = cbTuples(L);
   const present = new Map<string, IrExpr>();
-  // The option values lowered so far, in source order (an unproven
-  // encoding evaluates after them: hoistAhead).
-  const lowered: IrExpr[] = [];
-  const seen = (e: IrExpr): IrExpr => (lowered.push(e), e);
+  // An unproven encoding evaluates after the values seen before it
+  // (hoistAhead).
+  const seen = (e: IrExpr): IrExpr => (out.lowered.push(e), e);
   // Where the options were followed through a `const`, its initializer
   // already ran: a member is read off the binding, never evaluated again.
   const viaBinding = optsLit !== undefined && arg !== undefined && skipParens(arg) !== optsLit;
+  out.viaBinding = viaBinding;
+  const number = (value: ts.Expression): IrExpr => seen((viaBinding ? heldNumber(L, value) : null) ?? L.lowerExprExpecting(value, F64));
+  const toggle = (value: ts.Expression): IrExpr => seen((viaBinding ? heldSwitch(L, value) : null) ?? L.lowerExprExpecting(value, BOOL));
   for (const prop of optsLit?.properties ?? []) {
     const propName = ts.isSpreadAssignment(prop) ? undefined : prop.name;
     const name =
@@ -265,25 +199,25 @@ function parseStreamOptions(
     const value = prop.initializer;
     switch (name) {
       case "highWaterMark": {
-        const v = seen(L.lowerExprExpecting(value, F64));
+        const v = number(value);
         out.hwmR = v;
         out.hwmW = v;
         break;
       }
       case "readableHighWaterMark":
-        out.hwmR = seen(L.lowerExprExpecting(value, F64));
+        out.hwmR = number(value);
         break;
       case "writableHighWaterMark":
-        out.hwmW = seen(L.lowerExprExpecting(value, F64));
+        out.hwmW = number(value);
         break;
       case "autoDestroy":
-        out.autoDestroy = seen(L.lowerExprExpecting(value, BOOL));
+        out.autoDestroy = toggle(value);
         break;
       case "emitClose":
-        out.emitClose = seen(L.lowerExprExpecting(value, BOOL));
+        out.emitClose = toggle(value);
         break;
       case "allowHalfOpen":
-        out.allowHalfOpen = seen(L.lowerExprExpecting(value, BOOL));
+        out.allowHalfOpen = toggle(value);
         break;
       case "objectMode":
       case "readableObjectMode":
@@ -322,7 +256,7 @@ function parseStreamOptions(
           out.encoding = enc.canonical;
           out.encGuard = enc.guard;
         }
-        if (out.encGuard !== null) hoistAhead(L, out, present, lowered, loc);
+        if (out.encGuard !== null) hoistAhead(L, out, present, loc);
         break;
       }
       case "defaultEncoding":
@@ -416,9 +350,10 @@ function parseStreamOptions(
  * the construction reads (unless nothing the encoding or a later option
  * runs can change it: readableLater), then the encoding (the guard's
  * bind). */
-function hoistAhead(L: Lowerer, out: StreamOptions, present: Map<string, IrExpr>, lowered: IrExpr[], loc: SrcLoc): void {
+function hoistAhead(L: Lowerer, out: StreamOptions, present: Map<string, IrExpr>, loc: SrcLoc): void {
   const refs = new Map<IrExpr, IrExpr>();
-  for (const e of lowered) {
+  // Those left in place give the same value whenever they are read.
+  for (const e of out.lowered.splice(0)) {
     if (readableLater(L, e) || refs.has(e)) continue;
     const t = L.declareHiddenLocal("%sopt", e.type);
     out.pre.push({ kind: "varDecl", localId: t.id, init: e, loc });
@@ -460,7 +395,11 @@ export function streamCtorArgs(L: Lowerer, cls: string, arg: ts.Expression | und
     ? [o.hwmR, o.hwmW, o.autoDestroy, o.emitClose, o.allowHalfOpen,
        boolLit(o.readableSide, loc), boolLit(o.writableSide, loc), f64Lit(o.flags, loc)]
     : [cls === "%Writable" ? o.hwmW : o.hwmR, o.autoDestroy, o.emitClose, f64Lit(o.flags, loc)];
-  return { args: [...head, ...o.cbs], encoding: o.encoding, badEncoding: o.badEncoding, pushEncoding: o.pushEncoding, encGuard: o.encGuard, pre: o.pre };
+  const operands = [...head, ...o.cbs];
+  // A held literal ran before. What is evaluated again here (no slot
+  // serves it) keeps the operands' order: Node has none to follow.
+  const { stmts, args } = o.viaBinding ? { stmts: [], args: operands } : inSourceOrder(L, operands, o.lowered, loc);
+  return { args, encoding: o.encoding, badEncoding: o.badEncoding, pushEncoding: o.pushEncoding, encGuard: o.encGuard, pre: [...o.pre, ...stmts] };
 }
 
 /** `new Readable(opts?)` and friends — called from lowerNew once the
@@ -487,8 +426,9 @@ export function lowerStreamNew(L: Lowerer, expr: ts.NewExpression, info: ClassIn
     // spelling never constructs — the whole expression throws.
     return nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${parsed.badEncoding}`, thisType, loc);
   }
-  // An unproven encoding: the options ahead of it and it evaluated (pre),
-  // then the rest of the construction's operands, then its check.
+  // The options the operands would evaluate out of order, and an unproven
+  // encoding after those ahead of it (pre), then the rest of the
+  // construction's operands, then the encoding's check.
   const guard = parsed.encGuard && { ...parsed.encGuard, bind: [] };
   const constructed = guardedOperands(L, guard, parsed.args, [], (ctorArgs) => {
     let built: IrExpr = { kind: "libCall", fn, args: ctorArgs, type: thisType, loc };

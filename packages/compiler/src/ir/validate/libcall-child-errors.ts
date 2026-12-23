@@ -225,12 +225,6 @@ export function checkLibCallChildErrors(cx: CheckCx, e: IrExpr): boolean {
           if (e.type.kind !== "bytes") err(`libCall typed.newFromDyn must return a typed array, got ${e.type.kind}`, e.loc);
           break;
         }
-        if (e.fn === "bytes.mark") {
-          const a = e.args[1];
-          if (a?.kind !== "strLit" || (a.value !== "Buffer" && a.value !== "DataView")) {
-            err("libCall bytes.mark takes the kind as a string literal: Buffer or DataView", e.loc);
-          }
-        }
         if (e.fn === "typed.ctor") {
           const a = e.args[0];
           if (a?.kind !== "strLit" || bytesElemOfCtorName(a.value) === undefined) {

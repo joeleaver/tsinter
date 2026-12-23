@@ -6,7 +6,6 @@
 import { bytesElemCtorName } from "../../../ir/nodes.js";
 import { Code } from "../code.js";
 import type { IrBytesKind } from "../../../ir/nodes.js";
-import { BYTES_KIND_SUFFIX } from "../codeb/bytes-struct.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE } from "./bytes-fields.js";
 import type { BytesBuilder, BytesElem } from "../typedarrays.js";
@@ -148,8 +147,9 @@ export const bytesArrayBufferPart = {
   abViewHelper(elem: BytesElem, kind: IrBytesKind): number {
     const esz = this.esize(elem);
     const cls = bytesElemCtorName(elem);
-    return this.cached(`abView:${elem}${BYTES_KIND_SUFFIX[kind]}`, () => {
-      const idx = this.mb.declareFunc(this.mb.funcType([this.abRef(), F64, I32, F64], [this.bytesRef()]), `%w.ab.view:${elem}`);
+    const suffix = this.marks.suffix(kind);
+    return this.cached(`abView:${elem}${suffix}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.abRef(), F64, I32, F64], [this.bytesRef()]), `%w.ab.view:${elem}${suffix}`);
       const c = new Code();
       const AB = 0, OFFA = 1, HASLEN = 2, LENA = 3, OFF = 4, LEN = 5, BUFLEN = 6;
       const toIndex = (arg: number, into: number): void => {

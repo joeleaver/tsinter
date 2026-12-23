@@ -10,7 +10,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { stubExprFence, stubMissingExport, stubTouchCheck } from "../stub-builtins.js";
 import { lowerStreamProperty } from "../stream/properties.js";
 import { streamSidesOf } from "../stream/shared.js";
-import { captureAssignValue } from "./assign-capture.js";
+import { captureValue } from "./assign-capture.js";
 import { lowerExprInner } from "./expr-inner.js";
 import { privateReceiverGuard } from "./private-dyn.js";
 import { asDynOperand } from "./unary.js";
@@ -53,7 +53,7 @@ export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
     // the right-hand side (stmts/expr-statement-helpers.ts bindAssignTargetParts).
     const bound = boundTargetParts.get(expr);
     if (bound !== undefined) return { ...bound };
-    const captured = captureAssignValue(L, expr, () => lowerExpr(L, expr));
+    const captured = captureValue(L, expr, () => lowerExpr(L, expr));
     if (captured !== undefined) return captured;
     if (lowerExprDepth >= LOWER_EXPR_MAX_DEPTH) {
       L.unsupported("SC1090", expr, `expressions nested deeper than ${LOWER_EXPR_MAX_DEPTH} levels`);
