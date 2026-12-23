@@ -1,69 +1,39 @@
-/* The options of a stream constructor, evaluated as Node evaluates them:
- * the options literal's values once each, in source order, then the
- * checks the state constructors make, then the construction. The runtime
- * call takes the options in an order of its own, and a Duplex's one
- * highWaterMark twice, so where that differs observably (GH #833, #840),
- * where a check stands between the options and the call (SEMANTICS.md S162
- * item 8), or where the construction throws and never reads them, the
- * values go into hidden locals ahead of it. */
+/* The options of a stream constructor written in place, evaluated as Node
+ * evaluates them: once each, in the literal's order (GH #833, #840). The
+ * runtime call takes them in an order of its own, and a Duplex's one
+ * highWaterMark twice. Where that differs observably, the values go into
+ * hidden locals ahead of the call. */
 import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";
-import type { ArgGuard } from "../exprs/literal-arg.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import { droppableStatic } from "../exprs/operands.js";
 
-export class OptionOrder {
-  /** What the literal evaluates, in source order: an option's lowered
-   * value, or a guarded option's own evaluation. */
-  private readonly steps: (IrExpr | ArgGuard)[] = [];
+/** The operands `args` of a construction, and the statements that evaluate
+ * `options` (the literal's values, in source order, each among `args` by
+ * identity) ahead of them; none where reading `args` left to right is
+ * Node's evaluation. An option that is no operand (a highWaterMark another
+ * one overwrites, a Readable's allowHalfOpen) is not evaluated: the
+ * construction has no use for it (SEMANTICS.md S162 item 8). */
+export function inSourceOrder(L: Lowerer, args: readonly IrExpr[], options: readonly IrExpr[], loc: SrcLoc): { stmts: IrStmt[]; args: IrExpr[] } {
+  const used = options.filter((o) => args.includes(o));
+  if (alreadyInOrder(L, args, used)) return { stmts: [], args: [...args] };
+  const stmts: IrStmt[] = [];
+  const held = new Map<IrExpr, IrExpr>();
+  used.forEach((o, i) => {
+    if (readableLater(L, o, used.slice(i + 1))) return;
+    const t = L.declareHiddenLocal("%sopt", o.type);
+    stmts.push({ kind: "varDecl", localId: t.id, init: o, loc });
+    held.set(o, { kind: "varRef", localId: t.id, type: o.type, loc });
+  });
+  return { stmts, args: args.map((a) => held.get(a) ?? a) };
+}
 
-  /** Records `e`, the next option value of the literal, and answers it. */
-  value(e: IrExpr): IrExpr {
-    this.steps.push(e);
-    return e;
-  }
-
-  /** Records a guarded option at its place in the literal. */
-  guarded(g: ArgGuard | null): ArgGuard | null {
-    if (g !== null) this.steps.push(g);
-    return g;
-  }
-
-  /** The construction's operands `args` (every recorded value sits among
-   * them by identity, unless a later member of the same name replaced it
-   * or the construction throws: `args` empty), and the statements that
-   * evaluate the options ahead of them; none where reading `args` in their
-   * own order is Node's evaluation. */
-  place(L: Lowerer, args: readonly IrExpr[], loc: SrcLoc): { stmts: IrStmt[]; args: IrExpr[] } {
-    if (!this.steps.some((s) => !("kind" in s)) && this.inOrder(L, args)) return { stmts: [], args: [...args] };
-    const evaluated = this.steps.flatMap((s) => ("kind" in s ? [s] : s.bind.flatMap((b) => (b.kind === "varDecl" && b.init !== null ? [b.init] : []))));
-    const stmts: IrStmt[] = [];
-    const held = new Map<IrExpr, IrExpr>();
-    let at = 0;
-    for (const s of this.steps) {
-      if (!("kind" in s)) {
-        stmts.push(...s.bind);
-        at += s.bind.length;
-        continue;
-      }
-      at++;
-      if (readableLater(L, s, evaluated.slice(at))) continue;
-      const t = L.declareHiddenLocal("%sopt", s.type);
-      stmts.push({ kind: "varDecl", localId: t.id, init: s, loc });
-      held.set(s, { kind: "varRef", localId: t.id, type: s.type, loc });
-    }
-    return { stmts, args: args.map((a) => held.get(a) ?? a) };
-  }
-
-  /** Does evaluating `args` left to right evaluate each option with an
-   * effect once, and no option on the wrong side of one that may change
-   * it? */
-  private inOrder(L: Lowerer, args: readonly IrExpr[]): boolean {
-    const vals = this.steps.filter((s): s is IrExpr => "kind" in s && !readableLater(L, s));
-    const effect = vals.map((v) => !droppableStatic(v));
-    return vals.every((v, i) => {
-      if (effect[i] && args.filter((a) => a === v).length !== 1) return false;
-      return vals.slice(i + 1).every((w, j) => !(effect[i] || effect[i + 1 + j]) || !args.includes(v) || !args.includes(w) || args.lastIndexOf(v) < args.indexOf(w));
-    });
-  }
+/** Does evaluating `args` left to right evaluate each of `used` with an
+ * effect once, and none on the wrong side of one that may change it? */
+function alreadyInOrder(L: Lowerer, args: readonly IrExpr[], used: readonly IrExpr[]): boolean {
+  const vals = used.filter((o) => !readableLater(L, o));
+  const effect = vals.map((v) => !droppableStatic(v));
+  return vals.every((v, i) =>
+    (!effect[i] || args.indexOf(v) === args.lastIndexOf(v)) &&
+    vals.slice(i + 1).every((w, j) => !(effect[i] || effect[i + 1 + j]) || args.lastIndexOf(v) < args.indexOf(w)));
 }

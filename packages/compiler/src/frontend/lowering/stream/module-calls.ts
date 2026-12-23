@@ -23,7 +23,6 @@ import {
   funcOf,
 } from "../../../ir/nodes.js";
 import { lowerStreamCallback, errorOrNull } from "./callbacks.js";
-import { rejectedCall } from "./encoding-args.js";
 import { BYTES, streamSidesOf, boolLit, f64Lit } from "./shared.js";
 
 /* ── the static surface (Readable.from) ───────────────────────────────── */
@@ -57,24 +56,20 @@ export function lowerStreamStaticCall(L: Lowerer, call: ts.CallExpression,
   // exists; valid shapes keep the fence — the web bridge has no lowering.
   if (member === "toWeb" && cls === "%Readable" && call.arguments.length === 2 &&
       isJsSourceFile(call.getSourceFile()) && ts.isObjectLiteralExpression(call.arguments[1]!)) {
-    const operands = [call.arguments[0]!];
-    const props = call.arguments[1]!.properties;
-    for (const [i, p] of props.entries()) {
-      if (!ts.isPropertyAssignment(p) || !ts.isIdentifier(p.name)) continue;
-      const t = L.typeOf(p.initializer);
-      if (p.name.text !== "type" || !t.isStringLiteralType() || t.value === "bytes") {
-        operands.push(p.initializer);
-        continue;
+    for (const p of call.arguments[1]!.properties) {
+      if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "type") {
+        const t = L.typeOf(p.initializer);
+        if (t.isStringLiteralType() && t.value !== "bytes") {
+          L.lowerExpr(call.arguments[0]!); // evaluation order (the stream argument)
+          return nodeThrowExpr(
+            1,
+            "ERR_INVALID_ARG_VALUE",
+            `The property 'options.type' must be one of: 'bytes', undefined. Received '${t.value}'`,
+            L.mapTypeOf(L.typeOf(call)) ?? DYN,
+            loc,
+          );
+        }
       }
-      const thrown = nodeThrowExpr(
-        1,
-        "ERR_INVALID_ARG_VALUE",
-        `The property 'options.type' must be one of: 'bytes', undefined. Received '${t.value}'`,
-        L.mapTypeOf(L.typeOf(call)) ?? DYN,
-        loc,
-      );
-      const after = props.slice(i + 1).flatMap((q) => (ts.isPropertyAssignment(q) ? [q.initializer] : []));
-      return rejectedCall(L, "the Readable.toWeb option 'type'", p.initializer, t.value, operands, thrown, loc, after, call.arguments[0]);
     }
   }
   if (member !== "from") {

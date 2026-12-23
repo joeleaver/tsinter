@@ -101,7 +101,7 @@ export function propWrites(L: Lowerer): PropWrites {
  * second time is read where the literal put it (option-capture.ts).
  * Returns the argument unchanged when the chain breaks; `undefined`/null
  * arguments answer null (Node's `if (options)` guard — all defaults).
- * `holders` collects the bindings followed, the argument's own first.
+ * `holders` collects the bindings followed.
  * `scan`: the construction is only looked at, not lowered, so nothing is
  * reported for the bindings (peekValueSymbol). */
 export function followOptionsArg(L: Lowerer, arg: ts.Expression | undefined, holders: ts.Identifier[] = [], scan = false): ts.Expression | null | undefined {

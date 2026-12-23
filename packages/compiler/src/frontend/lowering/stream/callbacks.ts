@@ -24,7 +24,7 @@ import {
   typeEquals,
   typeKey,
 } from "../../../ir/nodes.js";
-import { keptOption } from "./option-capture.js";
+import { heldCallback } from "./held-options.js";
 import { BYTES } from "./shared.js";
 
 /* ── option callbacks (the leading-`this` closures) ─────────────────── */
@@ -183,8 +183,6 @@ export function lowerStreamCallbackValue(
   fullLen: number,
 ): IrExpr {
   const loc = locOf(node);
-  const getRecord = (id: string) => L.shapes.get(id);
-  const getUnion = (id: string) => L.unions.get(id);
   let t: IrType | null;
   try {
     const ct = L.typeOf(node);
@@ -193,20 +191,24 @@ export function lowerStreamCallbackValue(
     t = null;
   }
   const adapterT = funcOf(Array.from({ length: fullLen }, () => DYN), VOID);
-  const kept = keptOption(L, node);
-  if (kept !== null) return { kind: "dynCheck", value: kept, type: adapterT, loc };
-  let cbDyn: IrExpr;
+  return { kind: "dynCheck", value: heldCallback(L, node) ?? callbackAsDyn(L, ctorName, which, node, t), type: adapterT, loc };
+}
+
+/** The callback value `node`, whose type maps to `t`, as a dynamic value. */
+function callbackAsDyn(L: Lowerer, ctorName: string, which: string, node: ts.Expression, t: IrType | null): IrExpr {
+  const loc = locOf(node);
+  const getRecord = (id: string) => L.shapes.get(id);
+  const getUnion = (id: string) => L.unions.get(id);
   if (t?.kind === "dyn" || (L.sharedDynamic && t?.kind === "jsval")) {
     const v = asDynOperand(L.lowerExpr(node));
-    cbDyn = v.type.kind === "dyn" ? v : { kind: "dynFrom", value: v, type: DYN, loc };
-  } else if (t?.kind === "func") {
+    return v.type.kind === "dyn" ? v : { kind: "dynFrom", value: v, type: DYN, loc };
+  }
+  if (t?.kind === "func") {
     const cb0 = L.lowerExpr(node);
     // One world (U1b): a function the checker types but the lowering
     // already holds as a dynamic value (a JS wrapper's boxed closure).
     const cb = L.sharedDynamic ? asDynOperand(cb0) : cb0;
-    if (cb.type.kind === "dyn") {
-      return { kind: "dynCheck", value: cb, type: adapterT, loc };
-    }
+    if (cb.type.kind === "dyn") return cb;
     if (cb.type.kind !== "func" || !canBoxFuncIntoDyn(cb.type, getRecord, getUnion)) {
       L.noLowering(
         `the ${ctorName} option '${which}' with a function value of this signature`,
@@ -214,15 +216,13 @@ export function lowerStreamCallbackValue(
         "a callback value's own parameters and return must cross the checked-dynamic boundary — write the callback inline to keep it fully static",
       );
     }
-    cbDyn = { kind: "dynFrom", value: cb, type: DYN, loc };
-  } else {
-    L.noLowering(
-      `the ${ctorName} option '${which}' with a non-function value`,
-      node,
-      "the callback slot takes an inline function (fully static) or a function value that crosses the checked-dynamic boundary",
-    );
+    return { kind: "dynFrom", value: cb, type: DYN, loc };
   }
-  return { kind: "dynCheck", value: cbDyn, type: adapterT, loc };
+  L.noLowering(
+    `the ${ctorName} option '${which}' with a non-function value`,
+    node,
+    "the callback slot takes an inline function (fully static) or a function value that crosses the checked-dynamic boundary",
+  );
 }
 
 /** One world (U1b): an implicit-any parameter of a callback handed to a

@@ -25,6 +25,7 @@ import {
 } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
 import { dynOptionsValue, streamCtorArgs } from "./construct.js";
+import { guardedOperands } from "../exprs/literal-arg.js";
 import { UNDERSCORE_METHODS, streamCtorShape, strLit, f64Lit } from "./shared.js";
 
 /* ── user subclasses (`extends Readable`, the underscore-override form) ── */
@@ -206,16 +207,21 @@ export function lowerStreamSuperCall(L: Lowerer, info: ClassInfo, base: ClassInf
     }
   }
   const parsed = streamCtorArgs(L, cls, argNodes[0], thisType, loc, fallback);
-  if (parsed.unknownEncoding !== null) {
+  if (parsed.badEncoding !== null) {
     // super(options) with an unknown literal encoding: the state ctor
     // rejects before any initialization, Node's ladder.
-    return [...parsed.pre, {
+    return [{
       kind: "exprStmt",
-      expr: nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${parsed.unknownEncoding}`, VOID, loc),
+      expr: nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${parsed.badEncoding}`, VOID, loc),
       loc,
     }];
   }
-  const init: IrExpr = { kind: "libCall", fn: `${shape.fn}.init` as IrLibFn, args: [thisRef(), ...parsed.args], type: VOID, loc };
+  // An unproven encoding (lowerStreamNew's order): the options ahead of
+  // it and it evaluated (pre), then the rest of the initialization's
+  // operands, then its check, before the state initializes.
+  const guard = parsed.encGuard && { ...parsed.encGuard, bind: [] };
+  const init = guardedOperands(L, guard, parsed.args, [], (initArgs) =>
+    ({ kind: "libCall", fn: `${shape.fn}.init` as IrLibFn, args: [thisRef(), ...initArgs], type: VOID, loc }), loc);
   const out: IrStmt[] = [...parsed.pre, { kind: "exprStmt", expr: init, loc }];
   if (parsed.pushEncoding !== null) {
     out.push({

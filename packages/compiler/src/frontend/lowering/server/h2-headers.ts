@@ -227,8 +227,8 @@ export function staticHeaderKeyOf(L: Lowerer, prop: ts.PropertyAssignment): stri
 export function headerKeyGuard(L: Lowerer, prop: ts.PropertyAssignment, name: string): ArgGuard | null {
   if (!ts.isComputedPropertyName(prop.name) || provenKey(L, prop.name.expression, name)) return null;
   const loc = locOf(prop.name);
-  const key = evaluatedArg(L, prop.name.expression);
-  return { ...key, check: [{ kind: "exprStmt", expr: elseStop(L, keyIs(key.value, name, loc), `a header name whose value is not '${name}'`, loc), loc }] };
+  const { bind, value } = evaluatedArg(L, prop.name.expression);
+  return { bind, value, check: [{ kind: "exprStmt", expr: elseStop(L, keyIs(value, name, loc), `a header name whose value is not '${name}'`, loc), loc }] };
 }
 
 /** The header's lowered value, with its guarded key evaluated first. */

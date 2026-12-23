@@ -196,11 +196,7 @@ export function keyText(L: Lowerer, key: IrExpr, at: ts.Expression, loc: SrcLoc)
 
 /** An unproven key's value, lowered: a number or a string. */
 export function lowerKeyValue(L: Lowerer, node: ts.Expression): IrExpr {
-  return keyValue(L, L.lowerExpr(node), node);
-}
-
-/** The value `key` of `node` as a number or a string. */
-export function keyValue(L: Lowerer, key: IrExpr, node: ts.Expression): IrExpr {
+  const key = L.lowerExpr(node);
   return key.type.kind === "f64" || key.type.kind === "string" ? key : L.ensureString(key, node);
 }
 

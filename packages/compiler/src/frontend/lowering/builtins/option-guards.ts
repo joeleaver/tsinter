@@ -51,7 +51,7 @@ export function argProven(L: Lowerer, node: ts.Expression, accepted: readonly (s
  * reads as UTF-8 there (utf8Spellings; undefined and null where "" is).
  * The stop names the type's spelling: "<what> whose value is not 'utf8'". */
 export function utf8Guard(L: Lowerer, node: ts.Expression, typed: string, what: string, emptyIsUtf8: boolean): ArgGuard | null {
-  return argGuard(L, node, [typed, ...utf8Spellings(emptyIsUtf8).filter((v) => v !== typed)], what, { loose: emptyIsUtf8 });
+  return argGuard(L, node, [typed, ...utf8Spellings(emptyIsUtf8).filter((v) => v !== typed)], what, false, emptyIsUtf8);
 }
 
 /** Every open(2) flag string Node reads as the one `flag` names
@@ -106,7 +106,7 @@ export class CallGuards {
    * rest of `accepted` the same; `loose` as argGuard's): guarded unless
    * proven. */
   guard(node: ts.Expression, accepted: Parameters<typeof argGuard>[2], what: string, loose = false): IrExpr | null {
-    return this.active ? this.take(argGuard(this.L, node, accepted, what, { loose })) : null;
+    return this.active ? this.take(argGuard(this.L, node, accepted, what, false, loose)) : null;
   }
 
   /** An encoding the site lowers as UTF-8 (its type names "utf8" or

@@ -38,14 +38,10 @@ export function knownBufEncoding(name: string): string | undefined {
   return own(BUF_ENCODINGS, name.toLowerCase());
 }
 
-/** The lower-case spellings Node folds to `canonical`, or every one it knows. */
-export const encodingSpellings = (canonical?: string): string[] =>
-  Object.keys(BUF_ENCODINGS).filter((k) => canonical === undefined || BUF_ENCODINGS[k] === canonical);
-
 /** The lower-case spellings Node folds to `canonical`, '' first where the
  * site reads an empty name as utf8. */
 function spellingsOf(canonical: string, emptyIsUtf8: boolean): string[] {
-  const names = encodingSpellings(canonical);
+  const names = Object.keys(BUF_ENCODINGS).filter((k) => BUF_ENCODINGS[k] === canonical);
   return emptyIsUtf8 && canonical === "utf8" ? ["", ...names] : names;
 }
 

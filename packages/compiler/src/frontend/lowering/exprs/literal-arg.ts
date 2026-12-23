@@ -11,8 +11,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
-import { BOOL, DYN, NULL_T, STRING, UNDEFINED_T, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
-import { constantValueOf, constDecl, elseStop, keyIs, keyText, keyValue, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
+import { BOOL, DYN, NULL_T, STRING, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { constantValueOf, constDecl, elseStop, keyIs, keyText, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
 import { readableLater } from "./operand-hold.js";
 import { droppableStatic } from "./operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
@@ -68,9 +68,6 @@ export interface ArgGuard {
   bind: IrStmt[];
   value: IrExpr;
   check: IrStmt[];
-  /** `value` may be undefined: a string slot's (S119: `e!` over an
-   * optional parameter), or a held option's own (holdsUndefined). */
-  mayBeUndefined: boolean;
 }
 
 /** The guard of the argument `node` whose type names `accepted[0]`, or
@@ -84,10 +81,8 @@ export interface ArgGuard {
  * A boolean is compared as itself (`false`, unquoted in the text) and
  * proven by provenBoolean. `loose`, where Node reads the argument
  * so: a boolean by its truth (`0` is `false`), and a string's undefined
- * and null as the default, which the site lowers as the literal. `read`:
- * FoldedGuardRules' (a string or number argument only). */
-export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]] | readonly [boolean], what: string,
-  { set = false, loose = false, read }: { set?: boolean; loose?: boolean; read?: (() => IrExpr) | undefined } = {}): ArgGuard | null {
+ * and null as the default, which the site lowers as the literal. */
+export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [string | number, ...(string | number)[]] | readonly [boolean], what: string, set = false, loose = false): ArgGuard | null {
   const first = accepted[0];
   const loc = locOf(node);
   let raw: IrExpr;
@@ -97,10 +92,9 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
   } else {
     const c = constantValueOf(L, node);
     if (c !== null && (accepted as readonly (string | number)[]).includes(c)) return null;
-    raw = read ? keyValue(L, read(), node) : loose ? orDefault(L.lowerExpr(unasserted(L, node, LOOSE_STRING)), String(first)) : lowerKeyValue(L, node);
+    raw = loose ? orDefault(L.lowerExpr(unasserted(L, node, LOOSE_STRING)), String(first)) : lowerKeyValue(L, node);
   }
   const { bind, value: held } = heldValue(L, raw, loc);
-  const mayBeUndefined = mayHoldUndefined(L, raw);
   let value = held;
   const absent = loose && typeof first === "string" ? absentTests(L, held, loc) : [];
   if (loose && typeof first === "string" && value.type.kind !== "string" && value.type.kind !== "f64") {
@@ -120,31 +114,17 @@ export function argGuard(L: Lowerer, node: ts.Expression, accepted: readonly [st
     ? `${accepted.slice(0, -1).map(spell).join(", ")} or ${spell(accepted[accepted.length - 1]!)}`
     : spell(first);
   const stop = elseStop(L, cond, `${what} whose value is not ${named}`, loc, ARG_S162);
-  return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }], mayBeUndefined };
+  return { bind, value, check: [{ kind: "exprStmt", expr: stop, loc }] };
 }
 
 /** An unproven argument evaluated once (ArgGuard's `bind` and `value`),
  * for a site that decides itself what the held value does. It is read
- * after the later operands ran, whatever they write (heldValue). `read`:
- * FoldedGuardRules'. */
-export function evaluatedArg(L: Lowerer, node: ts.Expression, read?: () => IrExpr): Omit<ArgGuard, "check"> {
+ * after the later operands ran, whatever they write (heldValue).
+ * `mayBeUndefined`: a string slot that may hold undefined (S119: `e!`
+ * over an optional parameter). `read`: FoldedGuardRules'. */
+export function evaluatedArg(L: Lowerer, node: ts.Expression, read?: () => IrExpr): Omit<ArgGuard, "check"> & { mayBeUndefined: boolean } {
   const raw = read ? read() : lowerKeyValue(L, node);
-  return { ...heldValue(L, raw, locOf(node)), mayBeUndefined: mayHoldUndefined(L, raw) };
-}
-
-/** May the argument's value be undefined: a string slot (S119), a dynamic
- * value, or a union with that arm? */
-function mayHoldUndefined(L: Lowerer, e: IrExpr): boolean {
-  if (e.type.kind === "string") return mayHoldSlotUndef(e);
-  return e.type.kind === "dyn" || (e.type.kind === "union" && L.armTag(e.type.unionId, UNDEFINED_T) >= 0);
-}
-
-/** Does `value`, an ArgGuard's that may be undefined, hold it? */
-export function holdsUndefined(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr {
-  if (value.type.kind === "dyn") return { kind: "dynTest", test: "undefined", value, type: BOOL, loc };
-  if (value.type.kind !== "union") return isUndefExpr(value, false, loc);
-  const { unionId } = value.type;
-  return { kind: "unionIsTag", unionId, tag: L.armTag(unionId, UNDEFINED_T), negated: false, value, type: BOOL, loc };
+  return { ...heldValue(L, raw, locOf(node)), mayBeUndefined: raw.type.kind === "string" && mayHoldSlotUndef(raw) };
 }
 
 /** The kinds a loose guard reads itself, without an assertion's check: a
@@ -194,7 +174,7 @@ function absentTests(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr[] {
 
 /** The lowered argument `raw`, in a hidden local unless nothing can change
  * it before the call (readableLater). */
-function heldValue(L: Lowerer, raw: IrExpr, loc: SrcLoc): Pick<ArgGuard, "bind" | "value"> {
+function heldValue(L: Lowerer, raw: IrExpr, loc: SrcLoc): Omit<ArgGuard, "check"> {
   if (readableLater(L, raw)) return { bind: [], value: raw };
   const t = L.declareHiddenLocal("%argv", raw.type);
   return {
@@ -205,8 +185,8 @@ function heldValue(L: Lowerer, raw: IrExpr, loc: SrcLoc): Pick<ArgGuard, "bind" 
 
 /** foldedArgGuard's site rules. `read` lowers the value where the
  * argument node is not the place to evaluate it (an options literal
- * followed through a `const`: the value kept where the literal evaluated
- * it is what the program holds, stream/held-options.ts). `undefinedOk`: the site reads undefined as it
+ * followed through a `const`: its member, read off the binding, is what
+ * the program holds). `undefinedOk`: the site reads undefined as it
  * reads the literal (a Buffer encoding's utf8 default; a Readable's ''
  * no-encoding), so a held undefined passes (`e!` over an optional
  * parameter). `trimAsciiWhitespace`: the site strips ASCII whitespace
@@ -247,11 +227,11 @@ export function foldedArgGuard(L: Lowerer, node: ts.Expression, literal: string,
   );
   const matches: IrExpr = trimmed ? { kind: "logical", op: "&&", left: named, right: trimmed.onlyAscii, type: BOOL, loc } : named;
   const cond: IrExpr = rules.undefinedOk && mayBeUndefined
-    ? { kind: "logical", op: "||", left: holdsUndefined(L, value, loc), right: matches, type: BOOL, loc }
+    ? { kind: "logical", op: "||", left: isUndefExpr(value, false, loc), right: matches, type: BOOL, loc }
     : matches;
   const stop = elseStop(L, cond, `${what} whose value is not '${literal}'`, loc, ARG_S162);
   check.push({ kind: "exprStmt", expr: stop, loc });
-  return { bind, value, check, mayBeUndefined };
+  return { bind, value, check };
 }
 
 const trimAscii = (s: string): string => s.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, "");
@@ -292,11 +272,9 @@ export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: rea
   const stmts: IrStmt[] = [];
   const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : []));
   const hold = (a: IrExpr, later: readonly IrExpr[]): IrExpr => {
-    // No local holds null, undefined or a void call's answer: it runs here,
-    // and its value is the unit's literal.
-    if (isUnitType(a.type) || a.type.kind === "void") {
+    if (isUnitType(a.type)) {
       if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
-      return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type.kind === "void" ? UNDEFINED_T : a.type, loc };
+      return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
     }
     if (readableLater(L, a, later)) return a;
     const t = L.declareHiddenLocal("%eva", a.type);
