@@ -82,6 +82,25 @@ PARAMS.push(
   { ...changed("P63 a callee whose callback could be one that changes the environment", `function f(r: Record<string, string>, n: number): void { console.log(${KEYS}.join(), n); } f(e as Record<string, string>, back());`), refused: COPIED },
 );
 
+/** Comparisons with process.env in programs that do nothing else with it. */
+const O = `interface O { env?: Record<string, string | undefined> }\ntype E = Record<string, string | undefined>;\n`;
+const same = (id: string, src: string): Row => at(id, O + src);
+const SAME: Row[] = [
+  same("S01 nothing but a comparison", `console.log(process.env === process.env);`),
+  same("S02 an optional field", `const kind = (o: O): string => (o.env === process.env ? "inherits" : "own");
+console.log(kind({ env: process.env }), kind({ env: { ...process.env } }), kind({ env: { A: "1" } }), kind({}), kind({ env: undefined }));`),
+  same("S03 !==, and process.env on the left", `const f = (e?: E): boolean[] => [e !== process.env, process.env === e]; console.log(f(process.env), f(), f({ A: "1" }));`),
+  same("S04 a union with null", `const f = (e: E | null): boolean => e === process.env; console.log(f(process.env), f(null), f({}));`),
+  same("S05 a union with string", `const f = (e: E | string): boolean => e === process.env; console.log(f(process.env), f("x"), f({}));`),
+  same("S06 two unions", `const f = (a: E | null, b: E | null): boolean => a === b; const o: E = {}; console.log(f(process.env, process.env), f(o, o), f(o, process.env), f(null, null));`),
+  same("S07 Object.is", `const f = (e?: E): boolean => Object.is(e, process.env); console.log(f(process.env), f({ A: "1" }), f());`),
+  same("S08 an array's searches", `const l: (E | null)[] = [null, process.env]; console.log(l.indexOf(process.env), l.lastIndexOf(process.env), l.includes(process.env), l.findIndex((x) => x === process.env));
+const own: (E | null)[] = [{ A: "1" }, null]; console.log(own.indexOf(process.env), own.includes(process.env));`),
+  same("S09 a Set", `const s = new Set<E | undefined>([undefined, process.env, process.env]); console.log(s.has(process.env), s.size, new Set<E | undefined>([{}]).has(process.env));`),
+  same("S10 a Map's keys", `const m = new Map<E | null, string>([[process.env, "env"], [null, "none"]]); console.log(m.get(process.env), m.get(null), m.size, m.get({}));`),
+  same("S11 a Set of the plain type", `const s = new Set<E>([process.env, process.env]); console.log(s.has(process.env), s.size);`),
+];
+
 const EM = `import { EventEmitter } from "node:events";\n`;
 const emits = (id: string, src: string): Row => changed(id, `const em = new EventEmitter();\n${src}`, EM);
 const PAYLOADS: Row[] = [
@@ -136,6 +155,7 @@ const CHILDREN: Row[] = [
 ];
 
 defineRows("process.env is one object", ONE);
+defineRows("process.env compared", SAME);
 defineRows("process.env for a parameter of another type", PARAMS);
 defineRows("process.env as an event's payload", PAYLOADS);
 defineRows("a later argument changes the environment", LATE);

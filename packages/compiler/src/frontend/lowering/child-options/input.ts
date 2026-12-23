@@ -1,26 +1,28 @@
-/* The `input` of execSync and execFileSync where TypeScript calls it
- * undefined, or a value that may be. Node looks at what the operand gives
- * when the call runs: undefined or null is no input, "" is an empty one.
- *
- * That the type says undefined is not enough to leave the operand out: it
- * may only be narrowed to that, and a call have set the variable, the
- * element or the property since (GH #720). So the operand is read, through
- * the forms that choose between values, down to the places themselves, each
- * with the type it was declared with. */
+/* The `input` of execSync and execFileSync where it may be undefined. Node
+ * looks at what the operand gives when the call runs: undefined or null is
+ * no input, "" is an empty one. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, STRING, VOID, type IrExpr, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
-import { locOf } from "../../program.js";
-import { asDynOperand } from "../exprs/unary.js";
-import { isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
-import { unusedOperand, unusedValue } from "../exprs/unused-operand.js";
+import { BOOL, STRING, UNDEFINED_T, type IrExpr, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { declaredIr } from "../narrowing-checked.js";
-import { and, assign, bool, ifs, onArms, optionFence, ref, str, strEq } from "./shared.js";
+import type { OperandOrder } from "./in-order.js";
+import { armsOf, bool, str } from "./shared.js";
 
-const UNIT = ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Null;
+/** Its text ("" for none), and whether there is one. */
+export interface ChildInput {
+  input: IrExpr;
+  hasInput: IrExpr;
+}
 
-/** Is `node` undefined to TypeScript, narrowed or not? */
-export const typedUndefined = (L: Lowerer, node: ts.Expression): boolean => (L.typeOf(node).flags & ts.TypeFlags.Undefined) !== 0;
+/** Side-effect-free read shapes — identifiers and (optional) property
+ * access chains over them (`options?.input`) — the shapes a lowering may
+ * evaluate more than once (the readOpt re-read discipline). */
+function isPureReadShape(e: ts.Expression): boolean {
+  if (ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword) return true;
+  if (ts.isPropertyAccessExpression(e)) return isPureReadShape(e.expression);
+  if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) return isPureReadShape(e.expression);
+  return false;
+}
 
 /** `node` without parentheses and what only TypeScript sees. */
 function bare(node: ts.Expression): ts.Expression {
@@ -29,121 +31,57 @@ function bare(node: ts.Expression): ts.Expression {
   return node;
 }
 
-/** The operator of a binary expression that answers one of its operands. */
-function choice(node: ts.Expression): { op: "??" | "||" | "&&" | ","; left: ts.Expression; right: ts.Expression } | null {
-  if (!ts.isBinaryExpression(node)) return null;
-  const { left, right } = node;
-  switch (node.operatorToken.kind) {
-    case ts.SyntaxKind.QuestionQuestionToken:
-      return { op: "??", left, right };
-    case ts.SyntaxKind.BarBarToken:
-      return { op: "||", left, right };
-    case ts.SyntaxKind.AmpersandAmpersandToken:
-      return { op: "&&", left, right };
-    case ts.SyntaxKind.CommaToken:
-      return { op: ",", left, right };
-    default:
-      return null;
+/** The input `node`, whose type TypeScript says is undefined. That may only
+ * be narrowed: a variable declared to hold text may have been set by a call
+ * since (GH #720), so a plain variable is read. What it holds counts if it
+ * is text; anything else is no input, as is every other operand of that
+ * type, which is not evaluated (SEMANTICS.md S168). */
+export function narrowedInput(L: Lowerer, node: ts.Expression, order: OperandOrder): ChildInput | null {
+  const variable = bare(node);
+  if (!ts.isIdentifier(variable) || variable.text === "undefined") return null;
+  const declared = declaredIr(L, variable);
+  if (declared === null || armsOf(L, declared).every((a) => a.kind !== "string")) return null;
+  const value = L.lowerExpr(variable);
+  if (value.type.kind !== "union") return null;
+  const tag = L.armTag(value.type.unionId, STRING);
+  if (tag < 0) return null;
+  const { loc } = value;
+  const read = order.value(value);
+  const { unionId } = value.type;
+  const hasInput: IrExpr = { kind: "unionIsTag", unionId, tag, negated: false, value: read, type: BOOL, loc };
+  return { hasInput, input: textWhere(hasInput, read, unionId, tag, loc) };
+}
+
+/** The input `node`, of a union type with text and undefined. Null where
+ * its type is another. What it holds beside text, undefined and null
+ * stops by name. */
+export function optionalInput(L: Lowerer, node: ts.Expression, order: OperandOrder, family: string, loc: SrcLoc): ChildInput | null {
+  const t: IrType | null = L.mapTypeOf(L.typeOf(node));
+  if (t?.kind !== "union") return null;
+  const { unionId } = t;
+  const text = L.armTag(unionId, STRING);
+  if (text < 0 || L.armTag(unionId, UNDEFINED_T) < 0) return null;
+  const pure = isPureReadShape(node);
+  const value = pure || ts.isCallExpression(bare(node)) ? L.lowerExpr(node) : null;
+  if (value === null || (!pure && (value.type.kind !== "union" || value.type.unionId !== unionId))) {
+    L.noLowering(`${family} with a computed optional input`, node, "the undefined test re-reads the expression — bind the input to a const first");
   }
+  const read = pure ? order.value(value) : order.hold(value);
+  // (`&&` over the tags: there is text, or something the narrowing stops at.)
+  const hasInput = armsOf(L, t).flatMap((arm): IrExpr[] => (arm.kind === "undefinedT" || arm.kind === "nullT"
+    ? [{ kind: "unionIsTag", unionId, tag: L.armTag(unionId, arm), negated: true, value: read, type: BOOL, loc }]
+    : [])).reduce((left, right) => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc }));
+  return { hasInput, input: textWhere(hasInput, read, unionId, text, loc) };
 }
 
-/** Is `node` undefined or null whatever ran before it: the literal, a place
- * declared so, or a call (whose type is its own, never narrowed)? A form
- * that chooses answers no: its arms are asked apart. */
-export function neverInput(L: Lowerer, node: ts.Expression): boolean {
-  const e = bare(node);
-  if (ts.isConditionalExpression(e) || choice(e) !== null) return false;
-  if ((L.typeOf(e).flags & UNIT) === 0 || ts.isElementAccessExpression(e)) return false;
-  if (ts.isPropertyAccessExpression(e) || (ts.isIdentifier(e) && e.text !== "undefined")) {
-    const declared = declaredIr(L, e)?.kind;
-    return declared === "undefinedT" || declared === "void" || declared === "nullT";
-  }
-  return true;
-}
+const textWhere = (is: IrExpr, read: IrExpr, unionId: string, tag: number, loc: SrcLoc): IrExpr => ({
+  kind: "ternary",
+  cond: is,
+  then: { kind: "unionNarrow", unionId, tag, value: read, type: STRING, loc },
+  else_: str("", loc),
+  type: STRING,
+  loc,
+});
 
-/** Stops by name for an input that is not a string. (The operands' statements
- * stand inside an expression, where a stop itself cannot: a call can.) */
-function notText(L: Lowerer, family: string, loc: SrcLoc): IrStmt {
-  const key = `cp.input.stop:${family}`;
-  let name = L.widthHelpers.get(key);
-  if (name === undefined) {
-    name = `%cp.input.stop.${L.widthHelpers.size}`;
-    L.widthHelpers.set(key, name);
-    L.liftedFns.push({ name, params: [], returnType: VOID, locals: [], body: [optionFence(`${family} with an input that is not a string`, loc)], loc });
-  }
-  return { kind: "exprStmt", expr: { kind: "call", callee: name, args: [], type: VOID, loc }, loc };
-}
-
-/** Evaluates the `input` operand `node` on `out`: its text ("" for none),
- * and whether there is one. */
-export function lowerInput(L: Lowerer, node: ts.Expression, family: string, out: IrStmt[]): { input: IrExpr; hasInput: IrExpr } {
-  const at = locOf(node);
-  const text = L.declareHiddenMutableLocal("%input", STRING).id;
-  const has = L.declareHiddenMutableLocal("%hasinput", BOOL).id;
-  const set = (value: IrExpr, is: boolean, loc: SrcLoc): IrStmt[] => [assign(text, value, loc), assign(has, bool(is, loc), loc)];
-  out.push({ kind: "varDecl", localId: text, init: str("", at), loc: at }, { kind: "varDecl", localId: has, init: bool(false, at), loc: at });
-  const input = ref(text, STRING, at);
-  const hasInput = ref(has, BOOL, at);
-
-  /** Sets the two to what `operand` gives; before it there is no input. */
-  const give = (operand: ts.Expression, to: IrStmt[]): void => {
-    const e = bare(operand);
-    const loc = locOf(e);
-    if (ts.isConditionalExpression(e)) {
-      const cond = L.lowerCondition(e.condition);
-      const [then, else_]: [IrStmt[], IrStmt[]] = [[], []];
-      give(e.whenTrue, then);
-      give(e.whenFalse, else_);
-      to.push(ifs(cond, then, else_, loc));
-      return;
-    }
-    const c = choice(e);
-    if (c?.op === ",") {
-      to.push(...unusedOperand(L, c.left));
-      give(c.right, to);
-      return;
-    }
-    if (c !== null) {
-      give(c.left, to);
-      const right: IrStmt[] = [];
-      give(c.right, right);
-      if (c.op === "??") to.push(ifs(hasInput, [], right, loc));
-      else {
-        const truthy = and(hasInput, strEq(input, str("", loc), loc, true), loc);
-        if (c.op === "||") to.push(ifs(truthy, [], [...set(str("", loc), false, loc), ...right], loc));
-        else to.push(ifs(truthy, [...set(str("", loc), false, loc), ...right], [], loc));
-      }
-      return;
-    }
-    if (neverInput(L, e)) {
-      to.push(...unusedOperand(L, e));
-      return;
-    }
-    let value = L.lowerExpr(e);
-    const kind = value.type.kind;
-    if (kind === "undefinedT" || kind === "nullT" || kind === "void") {
-      to.push(...unusedValue(value));
-      return;
-    }
-    if (kind === "jsval" || kind === "dyn") value = L.coerceToExpected(asDynOperand(value), L.envValueType());
-    const held = L.declareHiddenLocal("%inputof", value.type).id;
-    to.push({ kind: "varDecl", localId: held, init: value, loc });
-    const what = `${family} with a computed input`;
-    const none = (): IrStmt[] => [];
-    const other = (): IrStmt[] => [notText(L, family, loc)];
-    const read = ref(held, value.type, loc);
-    to.push(...onArms(L, read, value.type, {
-      string: (s) => (s === read && mayHoldSlotUndef(value) ? [ifs(isUndefExpr(read, true, loc), set(s, true, loc), null, loc)] : set(s, true, loc)),
-      undefinedT: none,
-      nullT: none,
-      bytes: other,
-      f64: other,
-      bool: other,
-      record: other,
-      array: other,
-      object: other,
-    }, operand, what, loc));
-  };
-  give(node, out);
-  return { input, hasInput };
-}
+/** No input. */
+export const noInput = (loc: SrcLoc): ChildInput => ({ input: str("", loc), hasInput: bool(false, loc) });

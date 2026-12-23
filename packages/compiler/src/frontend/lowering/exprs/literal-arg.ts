@@ -270,7 +270,7 @@ function asciiTrimmed(L: Lowerer, str: IrExpr, stmts: IrStmt[], loc: SrcLoc): { 
 export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: readonly IrStmt[], after: readonly IrExpr[],
   loc: SrcLoc): { stmts: IrStmt[]; before: IrExpr[]; after: IrExpr[] } {
   const stmts: IrStmt[] = [];
-  const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : s.kind === "exprStmt" ? [s.expr] : []));
+  const bound = bind.flatMap((s) => (s.kind === "varDecl" && s.init !== null ? [s.init] : []));
   const hold = (a: IrExpr, later: readonly IrExpr[]): IrExpr => {
     if (isUnitType(a.type)) {
       if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });

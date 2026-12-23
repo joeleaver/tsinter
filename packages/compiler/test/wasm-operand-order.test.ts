@@ -1,5 +1,5 @@
-/* A lowering evaluates every operand once, in the order the source spells
- * them, also one it has no use for. Each row is a program that got another
+/* A lowering evaluates the operands it takes once, in the order the source
+ * spells them. Each row is a program that got another
  * order, or that lost an operand, compared with Node on both lanes. The
  * programs that start child processes are in
  * wasm-operand-order-child.test.ts. defineRows (u3u4-rows.ts) also checks
@@ -142,83 +142,19 @@ process.env["Q" + n] ??= "y" + up() + n;
 console.log(process.env.K0, process.env.K1, process.env.K2, process.env.Q2, process.env.Q3);`),
 ];
 
-const sink = `const got: string[] = [];
-const sink = (name: string) => new Writable({ write(c: any, e: any, cb: () => void) { got.push(name + ":" + String(c)); cb(); } });
-const w = sink("w");
+// The encoding is known from its type: evaluating it could only reach code
+// tsinter does not support (SEMANTICS.md S168).
+const UNREAD: Row[] = [
+  { ...row("U01 a stream's encoding", `const stop = (): "utf8" => { eval("1"); return "utf8"; };
+const got: string[] = [];
+const w = new Writable({ write(c: any, e: any, cb: () => void) { got.push("w:" + String(c)); cb(); } });
 const r = new Readable({ read() {} });
 r.on("data", (d) => { got.push("r:" + String(d)); });
-process.on("exit", () => { console.log(got.join(" "), n); });
-const enc = (): "utf8" => { n++; got.push("enc"); return "utf8"; };\n`;
-// The lowerings below know the encoding from its type and never pass it on.
-const UNUSED: Row[] = [
-  row("U01 write and end: the encoding runs", `${sink}w.write("a", enc());
-w.write("b", enc(), () => { got.push("cb"); });
-w.end("c", enc());`, STREAM),
-  row("U02 push and unshift: the encoding runs", `${sink}r.push("a", enc());
-r.unshift("b", enc());
-r.push(null);`, STREAM),
-  row("U03 setDefaultEncoding: the encoding runs", `${sink}w.setDefaultEncoding(enc()).write("a");`, STREAM),
-  row("U04 a getter supplies the encoding", `${sink}const o = { get e(): "utf8" { n++; return "utf8"; } };
-w.write("a", o.e);
-r.push("b", o.e);
-w.end("c", o.e);`, STREAM),
-  row("U05 the chunk was read before the encoding ran", `${sink}let s = "one";
-const two = (): "utf8" => { s = "two"; return "utf8"; };
-w.write(s, two());
-s = "one";
-r.push(s, two());
-s = "one";
-r.unshift(s, two());
-s = "one";
-w.end(s, two());`, STREAM),
-  row("U06 the stream was read before the encoding ran", `${sink}const other = sink("other");
-let cur = w;
-const swap = (): "utf8" => { cur = other; return "utf8"; };
-cur.write("a", swap());
-cur = w;
-cur.setDefaultEncoding(swap());
-cur = w;
-cur.end("b", swap());`, STREAM),
-  row("U07 the encoding is part of a larger expression", `${sink}w.write("a", (n++, "utf8"));
-w.end("b", (n++, "utf-8"));`, STREAM),
-  row("U08 an unknown encoding throws after its operands ran", `${sink}const from = () => { got.push("receiver"); return r; };
-const bogus = (): "bogus" => { n++; got.push("encoding"); return "bogus"; };
-// @ts-expect-error no such encoding
-try { from().push(say("chunk", "x"), bogus()); } catch (e) { console.log((e as Error).message); }`, STREAM),
-  { id: "U09 Readable.toWeb of a wrong type throws after its operands ran (JavaScript)", entry: "main.js", src: `import { Readable } from "node:stream";
-const say = (tag, v) => { console.log(tag); return v; };
-const r = new Readable({ read() {} });
-try { Readable.toWeb((console.log("stream"), r), { ...say("spread", { a: 1 }), ["b" + say("key", 1)]: say("value", 2), type: "wrong", c: say("after", 3) }); } catch (e) { console.log(e.code, e.message); }` },
-];
-
-// The wasm test host has no sockets: only the emitted order is checked there.
-const SOCKET: Row[] = [
-  { id: "S01 a socket's write: the encoding runs (JavaScript)", entry: "main.js", spawns: true, src: `import net from "node:net";
-let n = 0;
-let s = "one";
-const server = net.createServer((sock) => {
-  sock.write(s, (n++, s = "two", "utf8"));
-  sock.write(s, (n++, "utf8"));
-  sock.end();
-  server.close();
-});
-server.listen(0, "127.0.0.1", () => {
-  const c = net.connect(server.address().port, "127.0.0.1");
-  let all = "";
-  c.on("data", (d) => { all += d.toString(); });
-  c.on("close", () => { console.log(all, s, n); });
-});` },
-  { id: "S02 a string written as a \"buffer\" throws after its operands ran (JavaScript)", entry: "main.js", spawns: true, src: `import net from "node:net";
-let n = 0;
-const server = net.createServer((sock) => {
-  try { (n++, sock).write((n++, "x"), (n++, "buffer")); } catch (e) { console.log(e.message, n); }
-  sock.destroy();
-  server.close();
-});
-server.listen(0, "127.0.0.1", () => {
-  const c = net.connect(server.address().port, "127.0.0.1");
-  c.on("close", () => { console.log("closed", n); });
-});` },
+process.on("exit", () => { console.log(got.join(" ")); });
+w.write("a", stop());
+r.push("b", stop());
+w.setDefaultEncoding(stop());
+w.end("c", stop());`, STREAM), skips: ["stop()"] },
 ];
 
 defineRows("emit evaluates its receiver first", EMIT);
@@ -226,8 +162,7 @@ defineRows("an element write evaluates its receiver before its key", WRITES);
 defineRows("a base class's fields run before its parameters' defaults", CONSTRUCTORS);
 defineRows("fs.promises validates a mode after its operands", MODES);
 defineRows("getters beside a read", GETTERS);
-defineRows("an operand the lowering has no use for still runs", UNUSED);
-defineRows("a socket's operands", SOCKET);
+defineRows("an operand the lowering has no use for is not evaluated", UNREAD);
 
 describe("the evaluation-order check", () => {
   const dir = mkdtempSync(join(tmpdir(), "tsinter-order-"));

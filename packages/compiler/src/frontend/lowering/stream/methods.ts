@@ -8,22 +8,20 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
-import { aroundUnused, afterUnused, unusedOperand, unusedValue } from "../exprs/unused-operand.js";
 import { probeLower } from "../exprs/probes.js";
-import { BOOL, DYN, F64, IrExpr, IrLibFn, IrStmt, IrType, STRING, VOID, funcOf } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrType, STRING, VOID, funcOf } from "../../../ir/nodes.js";
 import { unionOf } from "./callbacks.js";
 import { BYTES, streamSidesOf, STREAM_API_MEMBERS, strLit, boolLit, f64Lit } from "./shared.js";
 
 /* ── the method surface ───────────────────────────────────────────────── */
 
 /** The one supported encoding argument: utf8 (Node's default), as a
- * compile-time literal or absent. The call does not take it: the answer is
- * what evaluating it still does. */
-function utf8Encoding(L: Lowerer, member: string, arg: ts.Expression | undefined): IrStmt[] {
-  if (arg === undefined) return [];
+ * compile-time literal or absent. */
+function checkUtf8Encoding(L: Lowerer, member: string, arg: ts.Expression | undefined): void {
+  if (arg === undefined) return;
   const t = L.typeOf(arg);
-  if (t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) return unusedOperand(L, arg);
-  return L.noLowering(
+  if (t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) return;
+  L.noLowering(
     `${member} with a ${t.isStringLiteralType() ? `'${t.value}'` : "non-literal"} encoding`,
     arg,
     "utf8 (as a compile-time literal) is the supported encoding",
@@ -112,40 +110,52 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
       if (t.isStringLiteralType()) {
         const canonical = knownBufEncoding(t.value);
         if (canonical === undefined) {
-          const unused = [access.expression, ...args].flatMap((a) => unusedOperand(L, a));
-          return afterUnused(unused, nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${t.value}`, BOOL, loc), loc);
+          return nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${t.value}`, BOOL, loc);
         }
-        const operands = [L.lowerExpr(access.expression), L.lowerExprExpecting(args[0]!, STRING)];
-        return aroundUnused(L, operands, unusedOperand(L, args[1]), [], (held) =>
-          ({ kind: "libCall", fn: "readable.pushStrEnc", args: [...held, strLit(canonical, loc)], type: BOOL, loc }), loc);
+        const receiver = L.lowerExpr(access.expression);
+        const chunk = L.lowerExprExpecting(args[0]!, STRING);
+        return {
+          kind: "libCall",
+          fn: "readable.pushStrEnc",
+          args: [receiver, chunk, strLit(canonical, loc)],
+          type: BOOL,
+          loc,
+        };
       }
     }
+    checkUtf8Encoding(L, member, args[1]);
     const kind = chunkKind(args[0]!);
     if ((kind === "null" || kind === "union" || kind === "dyn") && member === "unshift") {
       L.noLowering(kind === "null" ? "unshift(null)" : "unshift with a nullable or dynamic chunk", call, "EOF signals through push(null)");
     }
     const receiver = L.lowerExpr(access.expression);
-    /** The runtime entry over the receiver and what it takes of the chunk;
-     * the encoding is never one of its operands. */
-    const pushed = (fn: IrLibFn, chunk: IrExpr | null, type: IrType, unused: readonly IrStmt[] = []): IrExpr =>
-      aroundUnused(L, chunk === null ? [receiver] : [receiver, chunk], [...unused, ...utf8Encoding(L, member, args[1])], [],
-        (operands) => ({ kind: "libCall", fn, args: operands, type, loc }), loc);
-    if (kind === "null") return pushed("readable.pushNull", null, BOOL, unusedOperand(L, args[0]));
-    if (kind === "dyn") return pushed("readable.pushDyn", L.lowerExprExpecting(args[0]!, DYN), BOOL);
+    if (kind === "null") {
+      return { kind: "libCall", fn: "readable.pushNull", args: [receiver], type: BOOL, loc };
+    }
+    if (kind === "dyn") {
+      const chunk = L.lowerExprExpecting(args[0]!, DYN);
+      return { kind: "libCall", fn: "readable.pushDyn", args: [receiver, chunk], type: BOOL, loc };
+    }
     if (kind === "union") {
       // The lowered value may have collapsed to one arm (checker
       // narrowing) — re-dispatch on its IR type.
       const chunk = L.lowerExpr(args[0]!);
-      if (chunk.type.kind === "union") return pushed("readable.pushU", chunk, BOOL);
-      if (chunk.type.kind === "bytes") return pushed("readable.push", chunk, BOOL);
-      if (chunk.type.kind === "string") return pushed("readable.pushStr", chunk, BOOL);
-      return pushed("readable.pushNull", null, BOOL, unusedValue(chunk));
+      if (chunk.type.kind === "union") {
+        return { kind: "libCall", fn: "readable.pushU", args: [receiver, chunk], type: BOOL, loc };
+      }
+      if (chunk.type.kind === "bytes") {
+        return { kind: "libCall", fn: "readable.push", args: [receiver, chunk], type: BOOL, loc };
+      }
+      if (chunk.type.kind === "string") {
+        return { kind: "libCall", fn: "readable.pushStr", args: [receiver, chunk], type: BOOL, loc };
+      }
+      return { kind: "libCall", fn: "readable.pushNull", args: [receiver], type: BOOL, loc };
     }
     const chunk = kind === "bytes" ? L.lowerExprExpecting(args[0]!, BYTES) : L.lowerExprExpecting(args[0]!, STRING);
     const fn = member === "push"
       ? (kind === "bytes" ? "readable.push" : "readable.pushStr")
       : (kind === "bytes" ? "readable.unshift" : "readable.unshiftStr");
-    return pushed(fn, chunk, member === "push" ? BOOL : VOID);
+    return { kind: "libCall", fn, args: [receiver, chunk], type: member === "push" ? BOOL : VOID, loc };
   }
 
   if (member === "read") {
@@ -273,20 +283,17 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     // Disambiguate (chunk, cb?) vs (chunk, encoding, cb?) by the second
     // argument's static type.
     let cbArg: ts.Expression | undefined;
-    let encArg: ts.Expression | undefined;
     if (args.length === 2) {
       const t = L.mapTypeOf(L.typeOf(args[1]!));
-      if (t?.kind === "string") encArg = args[1];
+      if (t?.kind === "string") checkUtf8Encoding(L, "write", args[1]);
       else cbArg = args[1];
     } else if (args.length === 3) {
-      encArg = args[1];
+      checkUtf8Encoding(L, "write", args[1]);
       cbArg = args[2];
     }
     const receiver = L.lowerExpr(access.expression);
     const chunk = kind === "bytes" ? L.lowerExprExpecting(args[0]!, BYTES) : L.lowerExprExpecting(args[0]!, STRING);
-    const encoding = utf8Encoding(L, "write", encArg);
-    const written = (after: IrExpr[]): IrExpr => aroundUnused(L, [receiver, chunk], encoding, after, (before, cb) =>
-      ({ kind: "libCall", fn: kind === "bytes" ? "writable.write" : "writable.writeStr", args: [...before, ...cb], type: BOOL, loc }), loc);
+    const fn = kind === "bytes" ? "writable.write" : "writable.writeStr";
     if (cbArg !== undefined) {
       const cb = L.lowerExprExpecting(cbArg, funcOf([], VOID));
       if (cb.type.kind !== "func" || cb.type.params.length > 0) {
@@ -296,9 +303,9 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
           "() => void callbacks are supported (listen for 'error' to observe failures)",
         );
       }
-      return written([cb]);
+      return { kind: "libCall", fn, args: [receiver, chunk, cb], type: BOOL, loc };
     }
-    return written([]);
+    return { kind: "libCall", fn, args: [receiver, chunk], type: BOOL, loc };
   }
 
   if (member === "end") {
@@ -306,7 +313,6 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     if (args.length > 3) L.noLowering(`end with ${args.length} arguments`, call);
     // Forms: (), (cb), (chunk), (chunk, cb), (chunk, encoding, cb).
     let chunkNode: ts.Expression | undefined;
-    let encArg: ts.Expression | undefined;
     let cbArg: ts.Expression | undefined;
     if (args.length === 1) {
       const t = L.mapTypeOf(L.typeOf(args[0]!));
@@ -315,38 +321,35 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     } else if (args.length === 2) {
       chunkNode = args[0];
       const t = L.mapTypeOf(L.typeOf(args[1]!));
-      if (t?.kind === "string") encArg = args[1];
+      if (t?.kind === "string") checkUtf8Encoding(L, "end", args[1]);
       else cbArg = args[1];
     } else if (args.length === 3) {
       chunkNode = args[0];
-      encArg = args[1];
+      checkUtf8Encoding(L, "end", args[1]);
       cbArg = args[2];
     }
     const receiver = L.lowerExpr(access.expression);
     let flags = 0;
-    const operands: IrExpr[] = [receiver];
+    const tail: IrExpr[] = [];
     if (chunkNode !== undefined) {
       const kind = chunkKind(chunkNode);
       if (kind === "null" || kind === "union") L.noLowering("end(null)", call);
       flags |= kind === "bytes" ? 1 : kind === "dyn" ? 8 : 2;
-      operands.push(
+      tail.push(
         kind === "bytes" ? L.lowerExprExpecting(chunkNode, BYTES)
         : kind === "dyn" ? L.lowerExprExpecting(chunkNode, DYN)
         : L.lowerExprExpecting(chunkNode, STRING),
       );
     }
-    const encoding = utf8Encoding(L, "end", encArg);
-    const after: IrExpr[] = [];
     if (cbArg !== undefined) {
       const cb = L.lowerExprExpecting(cbArg, funcOf([], VOID));
       if (cb.type.kind !== "func" || cb.type.params.length > 0) {
         L.noLowering("end callbacks with parameters", cbArg, "() => void callbacks are supported");
       }
       flags |= 4;
-      after.push(cb);
+      tail.push(cb);
     }
-    return aroundUnused(L, operands, encoding, after, ([r, ...chunk], cb) =>
-      ({ kind: "libCall", fn: "writable.end", args: [r!, f64Lit(flags, loc), ...chunk, ...cb], type: r!.type, loc }), loc);
+    return { kind: "libCall", fn: "writable.end", args: [receiver, f64Lit(flags, loc), ...tail], type: receiver.type, loc };
   }
 
   if (member === "cork" || member === "uncork") {
@@ -373,7 +376,7 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     requireSide(writableSide, "setDefaultEncoding");
     const t = args[0] ? L.typeOf(args[0]) : null;
     if (t?.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) {
-      return aroundUnused(L, [L.lowerExpr(access.expression)], unusedOperand(L, args[0]), [], ([r]) => r!, loc);
+      return L.lowerExpr(access.expression);
     }
     L.noLowering(
       "setDefaultEncoding",

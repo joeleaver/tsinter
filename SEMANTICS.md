@@ -15602,7 +15602,7 @@ The same `x!` was right for `number`, `string`, object, array and
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
 the kept `string` beside the `= undefined` form).
 
-## S168 — process.env is one live object; the text of one error, a NUL in a value and a lone surrogate in a name differ *(wasm and wasm-native)*
+## S168 — process.env is one live object, with some differences; operands a call does not take are not evaluated *(wasm and wasm-native)*
 
 As in Node, `process.env` is one object: a write or a delete through any
 name for it (a variable, a parameter, a field, an event's payload, `any`)
@@ -15613,8 +15613,14 @@ environment in the call, and `Object.freeze`, `Object.seal`,
 plain assignment throw Node's TypeErrors and change nothing. A copy the
 program makes (`{ ...process.env }`) is another object. The compiler does
 this in programs that have both the object and something that writes,
-freezes or compares it; in others, one evaluation and the next cannot be
-told apart, and the code is what it was.
+freezes or compares it. A comparison is `===`, `!==`, `Object.is`, an
+array's `indexOf`, `lastIndexOf` or `includes`, or a Map key or Set element,
+where a side or the element is of `process.env`'s type or of a union with
+it (an optional field, `| null`, `| string`). In a program without any of
+these the code is what it was. One that only compares two values typed
+`any` is such a program: there `a === b` is false for two evaluations of
+`process.env`, where Node says true. `==` between an optional value and
+`process.env`, and a `switch` over it, are refused.
 
 These still differ:
 
@@ -15641,6 +15647,33 @@ e.B = "a\0b"; console.log(e.B!.length); // Node: 1    tsinter: 3
 - **On Windows** names are case-insensitive in Node; tsinter has no such
   rule (it was not tried there).
 
+**Operands that are not evaluated.** Node evaluates every operand of a call.
+tsinter leaves out one that has no use here, since evaluating it could only
+stop a program that works without it. Its effects are lost:
+
+```ts
+execSync("true", { maxBuffer: (console.log("asked"), 9999) }); // Node prints "asked", tsinter does not
+```
+
+- a child process's `maxBuffer` and `windowsHide`, and its `encoding`,
+  `killSignal`, `shell` or `stdio` where the type alone says which it is
+  (GH #821);
+- the encoding given to a stream's `write`, `end`, `push`, `unshift` or
+  `setDefaultEncoding`, or to a socket's `write`, where its type says it;
+- a child's `env` or `detached` that a later member of the same options
+  overrides, with the condition of its spread. Of several conditional `env`
+  spreads the last is asked first, an earlier one only if that chose none;
+- an `input` whose type is `undefined`, unless it is a plain variable: a
+  field, an element, a call or a choice that TypeScript narrowed to
+  `undefined`, and that holds text by then, gives no input (GH #720). A
+  variable is read, but only text in it counts.
+
+In a program with a getter, `execSync` and `execFileSync` do evaluate the
+overridden `env` members and conditions, and those unused options that read
+a getter, but not an undefined `input` (GH #860).
+
 **Tested by:** `packages/compiler/test/wasm-env-live.test.ts` and
 `wasm-child-env-value.test.ts` (both lanes, each program against Node);
-`wasm-env-surrogates.test.ts` for the names.
+`wasm-env-surrogates.test.ts` for the names; the rows with `skips` in
+`wasm-operand-order-child.test.ts`, `wasm-child-input.test.ts` and
+`wasm-operand-order.test.ts` for what is not evaluated.

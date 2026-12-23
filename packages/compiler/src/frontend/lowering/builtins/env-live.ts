@@ -16,6 +16,8 @@
  *    that is only read, SEMANTICS.md S125) is one record per type, kept in
  *    step by the same sync: a later argument, or a function the callee
  *    calls, may still change the environment;
+ *  - the `env` option of a child process that turns out to be the record is
+ *    not copied where the option stands: the call reads the environment;
  *  - freeze, seal, preventExtensions and a define that is not a plain
  *    assignment throw Node's TypeErrors and leave the record as it is.
  *
@@ -58,6 +60,18 @@ export function noteEnvDefine(block: IrStmt & { kind: "block" }, d: EnvDefine): 
   return block;
 }
 
+/** Reads of an `env` option's object into pairs of name and value, each with
+ * the use the call makes of the local that holds them. */
+const envReads = new WeakMap<object, IrExpr>();
+const envUses = new WeakSet<object>();
+
+/** Notes that `read` copies what an `env` option holds before the call is
+ * made, and that the call takes it by `use` (child-options/in-order.ts). */
+export function noteEnvRead(read: IrExpr, use: IrExpr): void {
+  envReads.set(read, use);
+  envUses.add(use);
+}
+
 /** The three integrity calls' TypeErrors, by level (V8's texts). */
 const RAISE = ["Cannot prevent extensions", "Cannot seal", "Cannot freeze"] as const;
 const DEFINE = "'process.env' only accepts a configurable, writable, and enumerable data descriptor";
@@ -70,6 +84,9 @@ interface Sites {
   keyed: Node[];
   raises: Node[];
   defines: Node[];
+  /** The reads and the uses that noteEnvRead noted. */
+  envReads: Node[];
+  envUses: Set<Node>;
   /** Something that asks whether two such records are the same one. */
   compared: boolean;
 }
@@ -78,6 +95,12 @@ const isRecord = (t: unknown, shapeId: string): boolean => {
   const r = t as RecordType | undefined;
   return r?.kind === "record" && r.shapeId === shapeId;
 };
+
+/** May a value of type `t` be such a record: one, or a union with it? (Not
+ * a dynamic value: a program that only compares those keeps its code.) */
+const mayBeRecord = (L: Lowerer, t: IrType, shapeId: string): boolean =>
+  isRecord(t, shapeId) ||
+  (t.kind === "union" && L.unions.get(t.unionId)!.arms.some((arm) => mayBeRecord(L, arm, shapeId)));
 
 /** Is `obj` a constant of `fn` that holds the record literal it was
  * declared with (a spread being filled, `const own: E = {}`)? Then it is
@@ -91,13 +114,20 @@ function madeHere(fn: IrFunction): (obj: IrExpr) => boolean {
   return (obj) => obj.kind === "varRef" && made.has(obj.localId);
 }
 
-function sitesOf(functions: readonly IrFunction[], shapeId: string): Sites {
-  const sites: Sites = { direct: [], keyed: [], raises: [], defines: [], compared: false };
+function sitesOf(L: Lowerer, functions: readonly IrFunction[], shapeId: string): Sites {
+  const asksFor = (side: IrExpr): boolean => mayBeRecord(L, side.kind === "unionWrap" ? side.value.type : side.type, shapeId);
+  const sites: Sites = { direct: [], keyed: [], raises: [], defines: [], envReads: [], envUses: new Set(), compared: false };
   for (const fn of functions) {
     if (isEnvSnapshotHelper(fn.name)) continue;
     const own = madeHere(fn);
     eachNode(fn.body, (n) => {
       switch (n["kind"]) {
+        case "call":
+          if (envReads.has(n)) sites.envReads.push(n);
+          return;
+        case "varRef":
+          if (envUses.has(n)) sites.envUses.add(n);
+          return;
         case "libCall":
           if (n["fn"] === "process.envSet" || n["fn"] === "process.envUnset") sites.direct.push(n);
           return;
@@ -114,19 +144,23 @@ function sitesOf(functions: readonly IrFunction[], shapeId: string): Sites {
         case "bin":
           if ((n["op"] === "===" || n["op"] === "!==") && isRecord((n["left"] as IrExpr).type, shapeId)) sites.compared = true;
           return;
+        case "unionEq":
+          // Both sides: a comparison with a string or a unit asks for no object.
+          if ([n["left"], n["right"]].every((side) => asksFor(side as IrExpr))) sites.compared = true;
+          return;
         case "arrIntrinsic": {
           const t = (n["receiver"] as IrExpr).type;
-          if ((n["method"] === "indexOf" || n["method"] === "lastIndexOf" || n["method"] === "includes") && t.kind === "array" && isRecord(t.elem, shapeId)) sites.compared = true;
+          if ((n["method"] === "indexOf" || n["method"] === "lastIndexOf" || n["method"] === "includes") && t.kind === "array" && mayBeRecord(L, t.elem, shapeId)) sites.compared = true;
           return;
         }
         case "mapIntrinsic": {
           const t = (n["receiver"] as IrExpr).type;
-          if (t.kind === "map" && isRecord(t.key, shapeId)) sites.compared = true;
+          if (t.kind === "map" && mayBeRecord(L, t.key, shapeId)) sites.compared = true;
           return;
         }
         case "setIntrinsic": {
           const t = (n["receiver"] as IrExpr).type;
-          if (t.kind === "set" && isRecord(t.elem, shapeId)) sites.compared = true;
+          if (t.kind === "set" && mayBeRecord(L, t.elem, shapeId)) sites.compared = true;
           return;
         }
       }
@@ -146,7 +180,7 @@ export function liveProcessEnv(L: Lowerer, functions: IrFunction[]): void {
   if (snapshot === undefined) return;
   if (more.length > 0) throw new Error("lowerer bug: process.env has more than one record type");
   const t = snapshot.returnType as RecordType;
-  const sites = sitesOf(functions, t.shapeId);
+  const sites = sitesOf(L, functions, t.shapeId);
   if (sites.compared || sites.direct.length + sites.keyed.length + sites.raises.length + sites.defines.length > 0) {
     new EnvLive(L, functions, snapshot, t).run(sites);
   }
@@ -220,6 +254,41 @@ class EnvLive {
       const d = defines.get(n)!;
       n["body"] = [this.whenLive(d.r, own, this.nodeDefine(d), n["body"] as IrStmt[])];
     }
+    for (const n of sites.envReads) {
+      const use = envReads.get(n)!;
+      // (No use left: the call was dropped as code that cannot run.)
+      if (sites.envUses.has(use as unknown as Node)) this.readAtCall(n, use);
+    }
+  }
+
+  /** The `env` option's read `n`, a call of the helper that makes pairs of
+   * a record. Of a live record it answers one text, which no list of pairs
+   * is; the call then reads the environment as it is by then. */
+  private readAtCall(n: Node, use: IrExpr): void {
+    const { loc } = this;
+    const pairs = arrayOf(STRING);
+    const callee = n["callee"] as string;
+    const [record] = n["args"] as IrExpr[];
+    const live = record!.type.kind === "record" ? this.live.get(record!.type.shapeId) : undefined;
+    if (live === undefined) return;
+    const given = `%env.given.${live.type.shapeId}`;
+    if (!this.functions.some((f) => f.name === given)) {
+      const o = this.ref("o", live.type);
+      this.define(given, [["o", live.type]], pairs, [
+        ifThen(this.same(o, live), [{ kind: "return", value: { kind: "arrayLit", elems: [str("", loc)], type: pairs, loc }, loc }], loc),
+        { kind: "return", value: this.call(callee, [o], pairs), loc },
+      ]);
+    }
+    if (!this.functions.some((f) => f.name === "%env.atCall")) {
+      const p = this.ref("p", pairs);
+      const length: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: p, args: [], type: F64, loc };
+      this.define("%env.atCall", [["p", pairs]], pairs, [
+        ifThen(bin("===", length, num(1, loc), loc), [{ kind: "return", value: { kind: "libCall", fn: "process.envPairs", args: [], type: pairs, loc }, loc }], loc),
+        { kind: "return", value: p, loc },
+      ]);
+    }
+    n["callee"] = given;
+    become(use as unknown as Node, this.call("%env.atCall", [{ ...use }], pairs));
   }
 
   /** `%env.sync(k)`: the records again hold what the environment holds

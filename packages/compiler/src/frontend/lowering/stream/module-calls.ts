@@ -8,7 +8,6 @@ import { dynFallbackType } from "../binding-types.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { asDynOperand } from "../exprs/unary.js";
-import { afterUnused, unusedOperand, unusedValue } from "../exprs/unused-operand.js";
 import {
   DYN,
   F64,
@@ -61,17 +60,14 @@ export function lowerStreamStaticCall(L: Lowerer, call: ts.CallExpression,
       if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "type") {
         const t = L.typeOf(p.initializer);
         if (t.isStringLiteralType() && t.value !== "bytes") {
-          const unused = call.arguments[1]!.properties.flatMap((o) => [
-            ...(!ts.isSpreadAssignment(o) && ts.isComputedPropertyName(o.name) ? unusedOperand(L, o.name.expression) : []),
-            ...(ts.isPropertyAssignment(o) ? unusedOperand(L, o.initializer) : ts.isSpreadAssignment(o) ? unusedOperand(L, o.expression) : []),
-          ]);
-          return afterUnused([...unusedValue(L.lowerExpr(call.arguments[0]!)), ...unused], nodeThrowExpr(
+          L.lowerExpr(call.arguments[0]!); // evaluation order (the stream argument)
+          return nodeThrowExpr(
             1,
             "ERR_INVALID_ARG_VALUE",
             `The property 'options.type' must be one of: 'bytes', undefined. Received '${t.value}'`,
             L.mapTypeOf(L.typeOf(call)) ?? DYN,
             loc,
-          ), loc);
+          );
         }
       }
     }

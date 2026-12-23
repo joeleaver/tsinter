@@ -3,16 +3,14 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
-import { afterArgs, mayRunGetter } from "../exprs/operands.js";
+import { afterArgs, mayReachGetter, mayRunGetter, programSpellsGetter } from "../exprs/operands.js";
 import { operandOrder } from "../child-options/in-order.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
-import { lowerInput, neverInput, typedUndefined } from "../child-options/input.js";
+import { narrowedInput, noInput, optionalInput } from "../child-options/input.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
 import { execSyncOptionsAtRuntime } from "./exec-file.js";
-import { declaredIr } from "../narrowing-checked.js";
-import { stripParens } from "../dyn-arm.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
    * → the ONE cp.execSync libCall. execSync wraps the command in
@@ -27,16 +25,6 @@ import { stripParens } from "../dyn-arm.js";
    * SIGTERM default), `windowsHide`/`shell:false` on execFileSync (Node
    * no-ops here). Every other member (a non-default killSignal, shell:true
    * on execFileSync, ...) fences by name. */
-  /** Side-effect-free read shapes — identifiers and (optional) property
-   * access chains over them (`options?.input`) — the shapes a lowering may
-   * evaluate more than once (the readOpt re-read discipline). */
-  function isPureReadShape(e: ts.Expression): boolean {
-    if (ts.isIdentifier(e) || e.kind === ts.SyntaxKind.ThisKeyword) return true;
-    if (ts.isPropertyAccessExpression(e)) return isPureReadShape(e.expression);
-    if (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e)) return isPureReadShape(e.expression);
-    return false;
-  }
-
   export function lowerExecSyncCall(L: Lowerer, expr: ts.CallExpression, shell: boolean, loc: SrcLoc): IrExpr {
     if (expr.arguments.some(ts.isSpreadElement)) {
       L.noLowering(`${shell ? "execSync" : "execFileSync"} with a spread call`, expr);
@@ -74,8 +62,8 @@ import { stripParens } from "../dyn-arm.js";
     const num = (v: number): IrExpr => ({ kind: "numLit", value: v, type: F64, loc });
     const emptyStr: IrExpr = { kind: "strLit", value: "", type: STRING, loc };
     const emptyPairs: IrExpr = { kind: "arrayLit", elems: [], type: arrayOf(STRING), loc };
-    const order = operandOrder(L, expr, loc);
-    const { pre, hold, value, env, unused, typed } = order;
+    const order = operandOrder(L, expr, loc, true);
+    const { pre, hold, value, env } = order;
 
     // Defaults: no shell input, inherit cwd/env, no timeout, capture
     // stdout (mode 1), capture+echo stderr (mode 0 — Node's inheritStderr).
@@ -85,8 +73,6 @@ import { stripParens } from "../dyn-arm.js";
     let input: IrExpr = emptyStr;
     let hasInput: IrExpr = bool(false);
     let cwd: IrExpr = emptyStr;
-    let hasEnv: IrExpr = bool(false);
-    let envPairs: IrExpr = emptyPairs;
     let timeout: IrExpr = num(0);
     let stdoutMode = 1;
     let stderrMode = 0;
@@ -94,9 +80,6 @@ import { stripParens } from "../dyn-arm.js";
     // Whether the literal options carry an `encoding` member (the record
     // path's type requires one and returns before the check below).
     let hasEncoding = false;
-    // The conditional env spreads (`...(c ? { env: ... } : {})`), in source
-    // order: at the tail the call itself splits into a ternary for each.
-    let condEnvSpreads: { cond: IrExpr; pairs: IrExpr; whenTrue: boolean }[] = [];
 
     // The WasmGC lanes: an options VALUE other than the interned
     // exec-options record below (a typed ExecSyncOptions, a spread with
@@ -193,6 +176,14 @@ import { stripParens } from "../dyn-arm.js";
         );
       };
 
+      // Of an operand the call does not take, only a getter's read runs.
+      const unused = (e: IrExpr): void => {
+        if (mayReachGetter(e)) pre.push({ kind: "exprStmt", expr: e, loc });
+      };
+      // The same of a member its type decides, which is not lowered yet.
+      const typed = (e: ts.Expression): void => {
+        if (programSpellsGetter() && (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e))) unused(L.lowerExpr(e));
+      };
       cmdArg = value(cmdArg);
       argvExpr = value(argvExpr);
 
@@ -208,9 +199,7 @@ import { stripParens } from "../dyn-arm.js";
           const cs = conditionalSpreadOf(p.expression);
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
-            const cond = value(L.lowerCondition(cs.cond));
-            const pairs = env((cs.props[0] as ts.PropertyAssignment).initializer, { cond, is: cs.whenTrue });
-            condEnvSpreads.push({ cond, pairs, whenTrue: cs.whenTrue });
+            env.spread(L.lowerCondition(cs.cond), cs.whenTrue, (cs.props[0] as ts.PropertyAssignment).initializer);
             continue;
           }
           L.noLowering(
@@ -244,50 +233,30 @@ import { stripParens } from "../dyn-arm.js";
           }
           case "cwd":
             cwd = value(L.lowerExprExpecting(m.value, STRING));
+            env.readFrom();
             break;
           case "input": {
             // string | undefined, Node's exact member semantics: undefined
             // means the option is ABSENT (no stdin pipe), "" pipes EMPTY
-            // stdin (the child reads immediate EOF). A plain read of a
-            // variable or a member is re-read for the presence test; any
-            // other operand is read once (child-options/input.ts).
-            const undef = typedUndefined(L, m.value);
-            if (undef && neverInput(L, m.value)) {
-              typed(m.value);
+            // stdin (the child reads immediate EOF): child-options/input.ts.
+            if (L.typeOf(m.value).flags & ts.TypeFlags.Undefined) {
+              ({ input, hasInput } = narrowedInput(L, m.value, order) ?? noInput(loc));
+              env.readFrom();
               break;
             }
-            const it = undef ? declaredIr(L, stripParens(m.value)) : L.mapTypeOf(L.typeOf(m.value));
-            const arms = it?.kind === "union" ? (L.unions.get(it.unionId)?.arms ?? []) : [];
-            const uTag = it?.kind === "union" ? L.armTag(it.unionId, UNDEFINED_T) : -1;
-            const sTag = it?.kind === "union" ? L.armTag(it.unionId, STRING) : -1;
-            if (it?.kind === "union" && uTag >= 0 && sTag >= 0 && arms.length === 2 && isPureReadShape(m.value)) {
-              const read = value(L.lowerExpr(m.value));
-              hasInput = { kind: "unionIsTag", unionId: it.unionId, tag: uTag, negated: true, value: read, type: BOOL, loc };
-              input = {
-                kind: "ternary",
-                cond: { kind: "unionIsTag", unionId: it.unionId, tag: uTag, negated: false, value: read, type: BOOL, loc },
-                then: emptyStr,
-                else_: { kind: "unionNarrow", unionId: it.unionId, tag: sTag, value: read, type: STRING, loc },
-                type: STRING,
-                loc,
-              };
-              break;
-            }
-            if (undef || (uTag >= 0 && sTag >= 0)) {
-              ({ input, hasInput } = lowerInput(L, m.value, shell ? "execSync" : "execFileSync", pre));
+            const optional = optionalInput(L, m.value, order, shell ? "execSync" : "execFileSync", loc);
+            if (optional !== null) {
+              ({ input, hasInput } = optional);
+              env.readFrom();
               break;
             }
             input = value(L.lowerExprExpecting(m.value, STRING));
+            env.readFrom();
             hasInput = bool(true);
             break;
           }
           case "env": {
-            hasEnv = bool(true);
-            envPairs = env(m.value);
-            // A later inline env member overrides an earlier conditional
-            // spread (JS object-literal order); an earlier member stays
-            // the spread's false-arm fallback.
-            condEnvSpreads = [];
+            env.member(m.value);
             break;
           }
           case "timeout":
@@ -425,16 +394,12 @@ import { stripParens } from "../dyn-arm.js";
       type: STRING,
       loc,
     });
-    // A conditional env spread: ONE cond evaluation picks between two
-    // copies of the call — every other argument expression is shared
-    // between the arms and only the taken arm evaluates, so each still
-    // runs exactly once; the env pairs build only in their own arm (where
-    // the condition's narrowing holds). A later spread overrides an earlier
-    // one, and falls back to it where its condition fails.
-    const call = condEnvSpreads.reduce<IrExpr>((without, { cond, pairs, whenTrue }) => {
-      const withEnv = execCall(bool(true), pairs);
-      return { kind: "ternary", cond, then: whenTrue ? withEnv : without, else_: whenTrue ? without : withEnv, type: STRING, loc };
-    }, execCall(hasEnv, envPairs));
+    // The env members: a conditional spread's ONE cond evaluation picks
+    // between two copies of the call — every other argument expression is
+    // shared between the arms and only the taken arm evaluates, so each
+    // still runs exactly once; the env pairs build only in their own arm
+    // (where the condition's narrowing holds).
+    const call = env.choose(execCall(bool(false), emptyPairs), (pairs) => execCall(bool(true), pairs));
     return afterArgs(pre, call, loc);
   }
 

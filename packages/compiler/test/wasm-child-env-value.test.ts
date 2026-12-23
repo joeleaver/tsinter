@@ -108,7 +108,7 @@ console.log(typeof e.PATH, execSync("echo $A", { env, encoding: "utf8" }));`),
   row("W32 a Record under a cast, which a later option changes", `const rec: Record<string, string | undefined> = { A: "1", PATH: process.env.PATH };
 const cwd = (): string => { rec.A = "" + (10 + up()); return "/"; };
 const reset = (): void => { rec.A = "1"; };
-${everywhere("env: rec as Record<string, string>, cwd: cwd(),")}`),
+${everywhere("env: rec as Record<string, string>, cwd: cwd(),", false)}`),
 ];
 
 const NAMED: Row[] = [
@@ -182,7 +182,7 @@ console.log(sh(e), process.env.A, process.env.C);`),
 console.log(sh(e));
 process.env.A = "2";
 console.log(sh(e), sh(e));
-show(spawn("sh", ["-c", S], { env: e, stdio: ["ignore", "pipe", "pipe"], windowsHide: say("hide", true) }));`),
+show(spawn("sh", ["-c", S], { env: e, stdio: ["ignore", "pipe", "pipe"], cwd: say("cwd", "/") }));`),
   row("B09 a value that is undefined, written through it", `${RESET}${S}const e = process.env;
 const none: string | undefined = n > 5 ? "x" : undefined;
 e.A = none;

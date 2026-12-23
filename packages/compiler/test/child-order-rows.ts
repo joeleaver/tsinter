@@ -19,12 +19,13 @@ export const row = (id: string, src: string): Row => ({ id, entry: "main.ts", sr
 
 /** Every way to call, with these options, a shell that prints $A-$B; `o`
  * ends in a comma or is empty. spawn takes no conditional spread beside a
- * piped stdio (refused by name), so those options leave it out. */
-export const everywhere = (o: string): string => `const S = "echo $A-$B; pwd";
+ * piped stdio (refused by name), so those options leave it out; so does
+ * `spawns: false`. */
+export const everywhere = (o: string, spawns = !o.includes("...(")): string => `const S = "echo $A-$B; pwd";
 const go = async (): Promise<void> => {
   reset(); console.log("execSync", execSync(S, { ${o} encoding: "utf8" }).trim());
   reset(); console.log("execFileSync", execFileSync("sh", ["-c", S], { ${o} encoding: "utf8" }).trim());
   reset(); const { stdout } = await run("sh", ["-c", S], { ${o} encoding: "utf8" }); console.log("execFile", stdout.trim());
-  ${o.includes("...(") ? "" : 'reset(); show(spawn("sh", ["-c", S], { ' + o + ' stdio: ["ignore", "pipe", "pipe"] }));'}
+  ${!spawns ? "" : 'reset(); show(spawn("sh", ["-c", S], { ' + o + ' stdio: ["ignore", "pipe", "pipe"] }));'}
 };
 void go();`;

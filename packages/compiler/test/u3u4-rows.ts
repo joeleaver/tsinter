@@ -41,6 +41,8 @@ export interface Row {
    * test host cannot: the wasm lane compiles it and checks the order of
    * its operands, and only the wasm-native lane runs it. */
   spawns?: true;
+  /** Operands that are not evaluated, as the source spells them (S168). */
+  skips?: string[];
 }
 
 interface Out {
@@ -79,7 +81,12 @@ export function defineRows(title: string, rows: Row[]): void {
     for (const [name, src] of Object.entries(row.files ?? {})) { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), src + "\n"); }
     const build = () => compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic ? { npmStatic: row.npmStatic } : {}) });
     const { result: res, trace } = await traceEvaluation(build);
-    if (res.ok) expect(evalOrderFaults(typescript.createSourceFile(entry, row.src, typescript.ScriptTarget.Latest, true), trace)).toEqual([]);
+    if (res.ok) {
+      const faults = evalOrderFaults(typescript.createSourceFile(entry, row.src, typescript.ScriptTarget.Latest, true), trace);
+      const skipped = (row.skips ?? []).map((text) => ({ text, faults: faults.filter((f) => f.startsWith(`\`${text}\` (`) && f.endsWith(" never runs")) }));
+      expect(skipped.filter((s) => s.faults.length === 0).map((s) => s.text)).toEqual([]);
+      expect(faults.filter((f) => !skipped.some((s) => s.faults.includes(f)))).toEqual([]);
+    }
     if (row.refused !== undefined) {
       expect(res.ok).toBe(false);
       expect(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")).toMatch(row.refused);
