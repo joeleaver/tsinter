@@ -15,6 +15,7 @@ import {
 import { conversionFacts, functionMayConvert } from "./conversion-facts.js";
 import { classConverts, classValueMayConvert, convertingSubclasses, recordMayConvert } from "./own-conversions.js";
 import { whenArm } from "./settle.js";
+import { setUnconverted } from "./void-argument.js";
 
 type View = IrExpr & { kind: "jsView" };
 
@@ -71,7 +72,7 @@ class Numbers {
     // (An array type that holds itself: its own element has none.)
     this.names.set(key, undefined);
     const x: IrExpr = { kind: "varRef", localId: "x.0", type: t, loc };
-    const body = this.convert(x);
+    const body = this.convert(x) ?? (this.L.readsAsBefore ? this.stop(t, loc) : undefined);
     if (body === undefined) return undefined;
     const name = `%void.number.${this.made.length}`;
     this.names.set(key, name);
@@ -219,8 +220,11 @@ class Numbers {
     return shape.indexValue === undefined && !conversionFacts(L).nullProto && !recordMayConvert(L, shape);
   }
 
-  /** The conversion may be the program's own (or a symbol's TypeError). */
+  /** The conversion may be the program's own (or a symbol's TypeError): a
+   * stop by name, or where the program had a build, the argument's default
+   * (void-argument.ts). */
   private stop(t: IrType, loc: SrcLoc): IrStmt[] {
+    if (this.L.readsAsBefore) return [setUnconverted(true, loc), ret(NAN(loc))];
     const message = `converting a '() => void' function's result to a number, a returned '${this.L.fmt(t)}' where it or an element may have a conversion of its own, is not supported yet (SEMANTICS.md S083)`;
     return [{ kind: "runtimeFence", code: "SC1090", message, loc } as IrStmt, ret(NAN(loc))];
   }

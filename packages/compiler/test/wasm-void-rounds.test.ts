@@ -165,7 +165,7 @@ const L_ROWS: readonly (readonly [id: string, body: string])[] = [
   ["nothing given", "const v: unknown = none(); console.log(v === 1, v === undefined);"],
   ["given and never read", 'const v: unknown = h(); const l = (x: unknown): void => {}; l(h()); console.log("k");'],
   ["given to a variable that is awaited", 'const v = h(); await v; console.log("k");'],
-  ["given and no promise", "const v: unknown = h(); console.log(v instanceof Promise);"],
+  ["given and no instance", "class Q { n = 1; } const v: unknown = h(); console.log(v instanceof Q, new Q().n);"],
   ["given and read in dead code", 'const v: unknown = h(); if ([1].length > 1) console.log(v === 5); console.log("k");'],
   ["a falsy value as a condition", 'const z: () => void = () => 0; const v: unknown = z(); console.log(v ? "t" : "f");'],
   ["a promise adopted", 'const g: () => void = async () => { await null; console.log("in"); }; const v = g(); await v; console.log("after");'],

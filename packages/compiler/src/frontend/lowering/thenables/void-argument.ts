@@ -8,11 +8,11 @@
  * LibArgument, and the method is built by `withArguments`, which holds
  * every operand before it converts any. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, STRING, type IrExpr, type IrStmt, type IrType, isUnitType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, STRING, type IrExpr, type IrStmt, type IrType, isUnitType, type SrcLoc, VOID } from "../../../ir/nodes.js";
 import { ensureString } from "../exprs/to-string.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import * as ts from "../../ts7/adapter.js";
-import { defineHelper } from "./helper-fn.js";
+import { defineHelper, type HelperFn } from "./helper-fn.js";
 import { definesConversion, functionMayConvert } from "./conversion-facts.js";
 import { readVoid } from "./void-narrow.js";
 
@@ -24,6 +24,10 @@ export interface LibArgument {
   convert?: (held: IrExpr) => IrExpr;
 }
 
+/** Set by a function of number-of-object.ts that cannot convert its object. */
+const UNCONVERTED = "%g.%void.unconverted";
+export const setUnconverted = (value: boolean, loc: SrcLoc): IrStmt => ({ kind: "assign", localId: UNCONVERTED, value: { kind: "boolLit", value, type: BOOL, loc }, loc });
+
 const LENGTH_CHANGED = "a '() => void' function's result as an array method's argument, whose conversion to a number changed the array's length, is not supported yet [SC1090 at a read of the result]";
 
 /** The voidResult `e`, lowered from the argument `node`, as an argument of
@@ -32,17 +36,33 @@ export function voidArgument(L: Lowerer, e: IrExpr, node: ts.Expression, to: IrT
   if (to.kind !== "f64" && to.kind !== "string") throw new Error(`void-argument: an argument of type '${to.kind}'`);
   const { loc } = e;
   const text = to.kind === "string";
-  if (text) L.voidReads.stops = true;
-  // (A separator with no text of its own: the method's default, as in voidText.)
-  const asBefore = (value: IrExpr, dflt: IrExpr): IrStmt[] => (!text || !L.readsAsBefore ? [] : [{ kind: "if", cond: textless(value), then: [{ kind: "return", value: dflt, loc }], else_: null, loc }]);
-  const callee = defineHelper(L, `void.argument:${to.kind}`, loc, { params: [DYN, to], ret: to }, (_, value, dflt) => [
+  L.voidReads.stops = true;
+  // Where the program had a build, a value this build cannot convert is the
+  // method's default, as undefined is and as it was: the method may not look
+  // at it, or answer the same.
+  const asBefore = (fn: HelperFn, value: IrExpr, dflt: IrExpr): IrStmt[] => {
+    if (!L.readsAsBefore) return [];
+    const absentIf = (cond: IrExpr): IrStmt => ({ kind: "if", cond, then: [{ kind: "return", value: dflt, loc }], else_: null, loc });
+    if (text) return [absentIf(textless(value))];
+    if (!L.globalsList.some((g) => g.id === UNCONVERTED)) L.globalsList.push({ id: UNCONVERTED, name: UNCONVERTED.slice(3), type: BOOL, mutable: true });
+    const local = fn.local("number", F64);
+    return [
+      ...(functionMayConvert(L) ? [absentIf({ kind: "dynTest", test: "function", value, type: BOOL, loc })] : []),
+      setUnconverted(false, loc),
+      { kind: "varDecl", localId: local.id, init: toNumber(value, false), loc },
+      absentIf({ kind: "varRef", localId: UNCONVERTED, type: BOOL, loc }),
+      { kind: "return", value: fn.ref(local), loc },
+    ];
+  };
+  const toNumber = (value: IrExpr, own: boolean): IrExpr => ({ kind: "libCall", fn: "dyn.argNumber", args: [value, { kind: "boolLit", value: own, type: BOOL, loc }], type: F64, loc });
+  const callee = defineHelper(L, `void.argument:${to.kind}`, loc, { params: [DYN, to], ret: to }, (fn, value, dflt) => [
     { kind: "if", cond: { kind: "dynTest", test: "undefined", value: value!, type: BOOL, loc }, then: [{ kind: "return", value: dflt!, loc }], else_: null, loc },
-    ...asBefore(value!, dflt!),
+    ...asBefore(fn, value!, dflt!),
     {
       kind: "return",
       value: text
         ? ensureString(L, value!, node)
-        : { kind: "libCall", fn: "dyn.argNumber", args: [value!, { kind: "boolLit", value: functionMayConvert(L), type: BOOL, loc }], type: F64, loc },
+        : toNumber(value!, functionMayConvert(L)),
       loc,
     },
   ]);
@@ -117,13 +137,12 @@ export function withArguments(
   const before = length !== undefined && definesConversion(L) ? bind(length(held[0]!)) : null;
   const values = operands.map((o, i) => (o.convert === undefined ? held[i]! : bind(o.convert(held[i]!))));
   if (before !== null) {
-    stmts.push({
-      kind: "if",
-      cond: { kind: "bin", op: "!==", left: length!(held[0]!), right: before, type: BOOL, loc },
-      then: [{ kind: "runtimeFence", code: "SC1090", message: LENGTH_CHANGED, loc }],
-      else_: null,
-      loc,
-    });
+    // (A function of its own: a stop is no part of an expression.)
+    const callee = defineHelper(L, "void.length:", loc, { params: [F64, F64], ret: VOID }, (_, now, then) => [
+      { kind: "if", cond: { kind: "bin", op: "!==", left: now!, right: then!, type: BOOL, loc }, then: [{ kind: "runtimeFence", code: "SC1090", message: LENGTH_CHANGED, loc }], else_: null, loc },
+      { kind: "return", value: null, loc },
+    ]);
+    stmts.push({ kind: "exprStmt", expr: { kind: "call", callee, args: [length!(held[0]!), before], type: VOID, loc }, loc });
   }
   const result = build(values);
   return { kind: "seqExpr", stmts, result, type: result.type, loc };
