@@ -9,7 +9,8 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { DK, DYN_KIND, DYN_REF, ENTRY_KEY, ENTRY_VALUE, OBJ_ENTRIES, OBJ_LEN } from "../dynb/layout.js";
-import { bytesLink, bytesMember, bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
+import { bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
+import { bytesToJson, bytesToJsonHidden } from "../dynb/bytes-proto-json.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -346,7 +347,7 @@ export const jbToJsonPart = {
   },
 
   /** Where local 0 is a byte array whose prototype was replaced: the same
-   * step, `toJSON` read through the new prototype (bytes-proto.ts), a
+   * step, `toJSON` read through the new prototype (bytes-proto-json.ts), a
    * getter run as any user code runs inside a walk. */
   emitBytesToJsonCall(c: Code, L: ToJsonLocals, threw: () => void, done: () => void): void {
     const dyn = this.deps.dyn();
@@ -360,11 +361,7 @@ export const jbToJsonPart = {
       this.emitWalkPark(c, L);
     }
     c.localGet(0);
-    c.localGet(0);
-    c.call(bytesLink(dyn));
-    this.deps.lit(c, "toJSON");
-    c.i32Const(0);
-    c.call(bytesMember(dyn));
+    c.call(bytesToJson(dyn));
     c.localSet(L.TJ);
     if (dyn.accessorsLive) {
       this.emitWalkResume(c, L);
@@ -429,7 +426,8 @@ export const jbToJsonPart = {
    * Leaves jbSkipToJson for the putDyn that writes the answer: 1, or 0
    * where v is not an object with members (a Buffer or URL, whose built-in
    * toJSON putDyn writes, is still to be asked; a byte array whose prototype
-   * was replaced has been, and lists its indices). */
+   * was replaced has been, and lists its indices, unless its toJSON is one
+   * that can't be called, which putDyn answers). */
   toJson(): number {
     const dyn = this.deps.dyn();
     return this.cached("toJson", [dyn.dynRef()], [dyn.dynRef()], (idx) => {
@@ -468,8 +466,15 @@ export const jbToJsonPart = {
       c.return_();
       c.end();
       this.emitBytesToJsonCall(c, locals, threw, done);
-      if (bytesProtoLive(dyn)) pushHasBytesLink(dyn, c, 0);
-      else c.i32Const(0);
+      if (bytesProtoLive(dyn)) {
+        pushHasBytesLink(dyn, c, 0);
+        c.localGet(0);
+        c.call(bytesToJsonHidden(dyn));
+        c.i32Eqz();
+        c.i32And();
+      } else {
+        c.i32Const(0);
+      }
       c.globalSet(this.jbSkipToJson());
       c.localGet(0);
       this.mb.setBody(

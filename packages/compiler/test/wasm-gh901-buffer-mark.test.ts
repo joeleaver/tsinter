@@ -236,6 +236,34 @@ describe.for(["wasm", "wasm-native"] as const)("GH #901: a byte array knows its 
   }, 600_000);
 });
 
+/** Where Node is not matched (SEMANTICS.md S037 (f), (h)): the output is
+ * pinned instead. */
+const PINNED: [id: string, src: string, lines: string[]][] = [
+  ["51 `in` with a Buffer's own name follows the compiler's proof, not the class", `import { randomBytes } from "node:crypto";
+function f(v) { console.log("equals" in v, "parent" in v, "map" in v, v.constructor.name, v.equals(v)); }
+f(Buffer.from("Hi!")); f(randomBytes(3)); f(Buffer.from("Hi!").subarray(1)); f(randomBytes(3).subarray(1));
+function part(v) { f(v.subarray(1)); }
+part(Buffer.from("Hi!")); part(randomBytes(3));`,
+  ["true true true Buffer true", "false false true Buffer true", "true true true Buffer true", "false false true Buffer true", "true true true Buffer true", "false false true Buffer true"]],
+  ["52 a class instance's toJSON is not called on the bytes", `import { randomBytes } from "node:crypto";
+class A { toJSON(k) { return "A " + k; } }
+function f(v) { v[0] = 72; Object.setPrototypeOf(v, new A()); console.log(JSON.stringify({ a: v })); }
+f(new Uint8Array([72, 105])); f(Buffer.from("Hi")); f(randomBytes(1));`,
+  [`{"a":{"0":72,"1":105}}`, `{"a":{"type":"Buffer","data":[72,105]}}`, `{"a":{"0":72}}`]],
+];
+describe.for(["wasm", "wasm-native"] as const)("GH #901: pinned differences from Node (%s lane)", (backend) => {
+  test.for(PINNED)("GH901-%s", async ([id, src, lines]) => {
+    const dir = join(scratch, `${id.split(" ")[0]}-${backend}`);
+    mkdirSync(dir, { recursive: true });
+    const entry = join(dir, "main.mjs");
+    writeFileSync(entry, src + "\n");
+    const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+    if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | "));
+    const got = backend === "wasm-native" ? spawned(res.binaryPath!, []) : await runWasm(res.binaryPath!);
+    expect({ stdout: String(got.stdout), stderr: String(got.stderr), exitCode: got.exitCode }).toEqual({ stdout: lines.join("\n") + "\n", stderr: "", exitCode: 0 });
+  }, 600_000);
+});
+
 /** A library's boundary has one class, list<u8>, for both; the declaration
  * says which the program holds. Node cannot be asked: its host passes the
  * object itself. */

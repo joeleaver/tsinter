@@ -3220,6 +3220,25 @@ dynamic value, carries no marks (`codeb/bytes-marks.ts`).
   passes no byte array of its own into a dynamic value, `chunk.constructor`
   on a stream's or a socket's chunk is `undefined`, where Node's is
   `Buffer`. Issue #981.
+- **(f) `in` with a name only a Buffer has follows the source text, not the
+  value's class.** `"equals" in v` is true where the compiler proves the
+  Buffer (a call of `Buffer.from`, `alloc` or `concat`, a `slice` or
+  `subarray` of one) and for a stream's or a socket's chunk. For any other
+  Buffer, such as a file's bytes or `randomBytes`, it is false, where Node
+  says true; with a key known only at run time it stops by name, as it does
+  on a Uint8Array. The reason is (g): `"equals" in v ? v.equals : other`
+  would leave a fallback that works for a member that is missing. The names
+  include `parent` and `offset`. The runtime keeps this answer in a field of
+  its own beside the class (`BYTES_PAYLOAD_PROVEN`). Issues #893 and #985.
+- **(g) A method only a Buffer has, read as a value, is undefined.** `const f =
+  v.equals` gives undefined and `typeof v.equals` is `"undefined"` for every
+  Buffer held in a dynamic value; the call `v.equals(w)` works. Issues #893
+  and #985.
+- **(h) `JSON.stringify` does not call a `toJSON` that a replaced prototype
+  holds as a class instance's member, an Error subclass's or a URL's.** The
+  text is the one of a byte array with its own prototype: `{"type":"Buffer",
+  ...}` where the compiler proves a Buffer as in (f), the elements
+  otherwise. A `toJSON` on a plain object is called as in Node.
 
 A JavaScript source's static `b.constructor` refuses by name (SC2020 at run
 time), and `instanceof Buffer` / `Buffer.isBuffer` over `any` refuse at

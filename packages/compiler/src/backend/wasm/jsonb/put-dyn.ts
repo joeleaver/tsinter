@@ -4,9 +4,10 @@
  * Installed on JsonBuilder.prototype by installPart (json.ts). */
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
+import { BYTES_PAYLOAD_IS_BUFFER, BYTES_PAYLOAD_PROVEN, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
 import { bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
+import { bytesToJsonHidden } from "../dynb/bytes-proto-json.js";
 import { I32 } from "../module.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -450,11 +451,20 @@ export const jbPutDynPart = {
         c.localSet(N);
         dyn.bytesPayload(c, (x) => x.localGet(0));
         c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
-        // One whose prototype was replaced has lost Buffer's toJSON.
+        // One whose prototype was replaced has lost Buffer's toJSON. Where
+        // the new one can't be called (bytes-proto-json.ts) the text is a
+        // proven Buffer's or the indices, as before GH #901: a program that
+        // has it right stays right.
         if (bytesProtoLive(dyn)) {
           pushHasBytesLink(dyn, c, 0);
           c.i32Eqz();
           c.i32And();
+          dyn.bytesPayload(c, (x) => x.localGet(0));
+          c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_PROVEN);
+          c.localGet(0);
+          c.call(bytesToJsonHidden(dyn));
+          c.i32And();
+          c.i32Or();
         }
         // one a toJSON returned lists its indices (GH #945)
         c.globalGet(this.jbSkipToJson());
