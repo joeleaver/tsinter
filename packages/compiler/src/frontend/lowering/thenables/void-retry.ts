@@ -223,17 +223,7 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lower
   /** The program with void mode off, lowered once and only when asked for.
    * Null where that lowering breaks off without a refusal, as it did before
    * void mode (`const q: { r: any } = { r: g() }`): there is no build. */
-  const plain = (): ArmOutcome | null => {
-    if (before === undefined) {
-      try {
-        before = pass(new Set(), { voidOff: true });
-      } catch (e) {
-        if (!(e instanceof PoisonError)) throw e;
-        before = null;
-      }
-    }
-    return before;
-  };
+  const plain = (): ArmOutcome | null => (before === undefined ? (before = attempt(new Set(), { voidOff: true })) : before);
   /** That lowering, where it is a build. */
   const plainBuild = (): ArmOutcome | null => (plain()?.result.module == null ? null : plain());
   const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome => {
@@ -241,6 +231,15 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lower
     const outcome = lower({ checkedReads: reads, keptOpaque: false, sharesIdentity: false, voidOff: false, readsAsBefore, ...more });
     // (Outside void mode the driver alone validates, once.)
     return more.voidOff === true || voidModeOn(outcome.emit) ? validated(outcome) : outcome;
+  };
+  /** A pass, or null where it breaks off without a refusal. */
+  const attempt = (reads: ReadonlySet<string>, more?: Partial<VoidRetryMode>): ArmOutcome | null => {
+    try {
+      return pass(reads, more);
+    } catch (e) {
+      if (!(e instanceof PoisonError)) throw e;
+      return null;
+    }
   };
   const builtByL = (outcome: ArmOutcome): Lowered => ({ outcome, voidRetry: { round: "L", checkedReads: 0, opaque: false, formsTaken: 0 } });
   const said = ({ emit }: ArmOutcome, opaque: boolean, round?: "S"): VoidRetry | undefined => {
@@ -305,6 +304,9 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lower
     }
     if (behind.size === 0) return refused(last);
     checkedReads = new Set([...checkedReads, ...behind]);
-    outcome = pass(checkedReads);
+    // (A read that is undefined again may break off as the program did.)
+    const next = attempt(checkedReads);
+    if (next === null) return refused(last);
+    outcome = next;
   }
 }

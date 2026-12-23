@@ -106,8 +106,8 @@ console.log(new P().toString(), "abc".startsWith("a", u() as undefined), "abc".s
   // The name of an arrow a concise arrow returns is its own: none.
   read("CT03", `${K}const f: () => void = () => () => 1; console.log(f(), new K().n);`, "[Function (anonymous)] 1"), // was [Function: f]
   // An any field that a literal's own type calls void: develop has no build.
-  read("CT04", `${K}const f: () => void = () => 5; console.log("before"); const q: { r: any } = { r: f() }; console.log(q.r === undefined, new K().n);`, "before\nfalse 1", { stop: "a '() => void' function's result read as 'undefined'", out: "before\n" }),
-  read("CT05", `${K}const f: () => void = () => 5; console.log("before"); const r = f(); const q: { r: any } = { r }; console.log(q.r === undefined, new K().n);`, "before\nfalse 1", { stop: "a '() => void' function's result read as 'undefined'", out: "before\n" }),
+  read("CT04", `${K}const f: () => void = () => 5; console.log("before"); const q: { r: any } = { r: f() }; console.log(q.r === undefined, new K().n);`, "before\nfalse 1", { refuse: "a '() => void' function's result in an 'any' field of an object literal" }),
+  read("CT05", `${K}const f: () => void = () => 5; console.log("before"); const r = f(); const q: { r: any } = { r }; console.log(q.r === undefined, new K().n);`, "before\nfalse 1", { refuse: "a '() => void' function's result in an 'any' field of an object literal" }),
   // A class's prototype takes no member here.
   read("CN21", `class B { n = 1; }\nB.prototype.toString = (): string => "1"; const f: () => void = () => new B(); console.log("abc".startsWith("b", f() as undefined));`, "true", { refuse: "assignment to non-variables" }),
 
