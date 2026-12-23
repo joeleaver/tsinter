@@ -15660,3 +15660,54 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 **Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
+
+## S167 — A loop body's `let` without a value keeps the last pass's value: a silent wrong answer, a known gap *(wasm and wasm-native)*
+
+In Node a `let` without a value in a loop body is `undefined` again on
+every pass. In tsinter, for the types below, a pass that does not assign it
+reads what an earlier pass stored, with no diagnostic:
+
+```ts
+for (let i = 0; i < 2; i++) {
+  let s!: string;
+  if (i === 0) s = "a";
+  console.log(s); // Node: a, undefined    tsinter: a, a
+}
+```
+
+`s ??= "n" + i` prints `n0`, `n0` (Node: `n0`, `n1`). This is a **known gap
+with no fix planned**; the attempts are recorded in issue #937.
+
+Seen in `for`, `for…of`, `for…in`, `while`, `do`, nested and labeled loops,
+blocks and `switch` clauses, in module code, functions, methods, async
+functions across an `await` and generators across a `yield`, the same on
+both lanes (`for await` over an array stops the build, so it was not seen).
+
+- **Kept:** `string`, a string literal union, `bigint`, objects (interface,
+  `Record`, class, `Map`, `Set`, `RegExp`, `Error`, `Promise`), arrays,
+  tuples, functions, unions without `undefined` (`string | number`,
+  `string | null`, `number | null`, `boolean | null`), and a type parameter
+  instantiated with `string`.
+- **As Node:** `number`, `boolean`, a numeric `enum`, `any`, `unknown`, a
+  declared type that includes `undefined`, `let x;` with no type
+  (TypeScript or JavaScript), a declaration with a value, and `var` (which
+  Node keeps too).
+- **A variable a closure captures** starts empty on each pass, as in Node,
+  unless every closure that captures it is an arrow written as the argument
+  of an array's `forEach`, `map`, `some`, `every`, `filter`, `find`,
+  `findIndex` or `reduce`: then it keeps the value (seen in plain
+  functions; not tried beside `try`/`catch`, or in async functions or
+  generators). Reading an empty captured `string | number`,
+  `string | null`, `number | null` or `bigint | null` traps instead (#970;
+  a captured `boolean | null` was not tried).
+
+**To be safe,** give the declared type `undefined`:
+`let x: T | undefined = undefined;` (`let x: T | undefined;` matched Node
+too). One exception: for `bigint | undefined`, printing or concatenating
+`x!` on a pass that left it empty traps (#974); read `x` without the `!`.
+The same `x!` was right for `number`, `string`, object, array and
+`string | number`; other types were not tried.
+
+**Tested by:** DA-04 in
+`packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
+the kept `string` beside the `= undefined` form).

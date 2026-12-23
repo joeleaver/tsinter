@@ -122,14 +122,49 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
   expect(got, row.id).toEqual(node);
 }
 
+/* SEMANTICS.md S167 (GH #937), a known difference pinned as it is: a loop
+ * body's string `let` without a value keeps the previous pass's value. Node
+ * prints undefined for `x` after the first pass; `y`, written
+ * `= undefined`, matches Node. */
+const KEPT: Row = {
+  id: "DA-04 (GH #937, S167) a loop body's string let without a value keeps the last pass's value; = undefined does not",
+  entry: "main.ts",
+  src: `for (let i = 0; i < 3; i++) {
+  let x!: string;
+  let y: string | undefined = undefined;
+  if (i === 0) { x = "a"; y = "a"; }
+  console.log(x, y);
+}`,
+};
+
+async function checkKept(backend: "wasm" | "wasm-native"): Promise<void> {
+  const entry = write(KEPT, backend);
+  const dir = join(entry, "..");
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+  if (!res.ok) throw new Error(`${KEPT.id} refused on ${backend}: ${JSON.stringify(res.diagnostics)}`);
+  expect(nodeRun(entry).stdout).toBe("a a\nundefined undefined\nundefined undefined\n");
+  const got = backend === "wasm"
+    ? await runWasm(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), exitCode: r.exitCode }))
+    : await nativeRun(res.binaryPath!);
+  expect(got).toMatchObject({ stdout: "a a\na undefined\na undefined\n", exitCode: 0 });
+}
+
 describe("GH #255: unassigned number and boolean bindings (wasm lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await check(row, "wasm");
+  });
+
+  test(KEPT.id, async () => {
+    await checkKept("wasm");
   });
 });
 
 describe("GH #255: unassigned number and boolean bindings (wasm-native lane vs Node)", () => {
   test.for(ROWS.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
     await check(row, "wasm-native");
+  }, 600_000);
+
+  test(KEPT.id, async () => {
+    await checkKept("wasm-native");
   }, 600_000);
 });
