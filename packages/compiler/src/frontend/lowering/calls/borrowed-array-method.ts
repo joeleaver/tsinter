@@ -49,6 +49,37 @@ export function lowerBorrowedArrayCall(L: Lowerer, call: ts.CallExpression): IrE
   }, call);
 }
 
+/** Is the literal `lit` what a borrowed call is given, or a part of it? The
+ * methods take any value, so it is built as one for an untyped parameter:
+ * of the values themselves (expr-island-literal.ts). The library's `call`
+ * infers a type from the literal instead, and a value that has more than its
+ * type says (`Object.defineProperty({ a: 1 }, "toString", …)`) would enter a
+ * list of that type as a copy without it. */
+export function inBorrowedArgument(L: Lowerer, lit: ts.Expression): boolean {
+  let at: ts.Node = lit;
+  for (;;) {
+    const p = at.parent;
+    if (ts.isCallExpression(p)) return p.expression !== at && spelled(L, p) !== null;
+    if (ts.isPropertyAssignment(p)) {
+      if (p.initializer !== at) return false;
+      at = p.parent;
+      continue;
+    }
+    const passes = ts.isParenthesizedExpression(p) || ts.isArrayLiteralExpression(p) || ts.isSpreadElement(p) ||
+      (ts.isConditionalExpression(p) && p.condition !== at) ||
+      (ts.isBinaryExpression(p) && passesOn(p, at));
+    if (!passes) return false;
+    at = p;
+  }
+}
+
+/** Can the operand `at` be `e`'s value? */
+function passesOn(e: ts.BinaryExpression, at: ts.Node): boolean {
+  const op = e.operatorToken.kind;
+  if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken) return true;
+  return e.right === at && (op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.CommaToken);
+}
+
 /** `Array.prototype.slice` as the initialiser of a binding every use of
  * which is a borrowed call: nothing reads the binding, so it holds
  * undefined, as one initialised with `[].slice` does. Null for any other

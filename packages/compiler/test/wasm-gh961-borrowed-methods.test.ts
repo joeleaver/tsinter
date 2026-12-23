@@ -207,6 +207,7 @@ const RAN = `const ran = () => { console.log("RAN"); };\n`;
 const TEXT = `${RAN}class S { toString() { ran(); return "-"; } }\n`;
 const VALUE = `${RAN}class V { valueOf() { ran(); return 1; } }\n`;
 const PUT = `${RAN}const put = (o, v) => { o.toString = v; return o; };\n`;
+const DEFINED = `${RAN}const text = () => { ran(); return "x"; };\nconst o = Object.defineProperty({ a: 1 }, "toString", { value: text });\n`;
 
 /** [name, the call, what it needs declared] */
 const KEPT: readonly (readonly [string, string, string?])[] = [
@@ -233,6 +234,9 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K22 a length with a valueOf", `[].slice.call({ 0: 1, length: { valueOf() { ran(); return 1; } } })`, RAN],
   ["K23 an element with a valueOf", `[].join.call(["a", new V()])`, VALUE],
   ["K24 an own toString deep in a list, after elements that convert", `[].join.call([1, [2, [o]]])`, PUT + `const o = put({ a: 1 }, () => { ran(); return "x"; });\n`],
+  ["K32 a toString the element's type does not name", `[].join.call(["a", o])`, DEFINED],
+  ["K33 the same deep in a list", `[].join.call([1, [2, [o]]])`, DEFINED],
+  ["K34 the same in an array-like, and in the arm of a condition", `[].join.call(o.a === 1 ? { 0: [o], length: 1 } : [])`, DEFINED],
   ["K25 a getter as length", `[].slice.call(o)`, RAN + "const o = Object.defineProperty({ 0: 1 }, 'length', { get() { ran(); return 1; } });\n"],
   ["K26 a getter as an element, and one inherited", `[].join.call(o)`, RAN + "const o = Object.create(Object.defineProperty({}, '1', { get() { ran(); return 1; } }));\no[0] = 'a'; o.length = 2;\n"],
   ["K27 a getter of the class", `[].slice.call(new G())`, RAN + "class G { get length() { ran(); return 1; } }\n"],

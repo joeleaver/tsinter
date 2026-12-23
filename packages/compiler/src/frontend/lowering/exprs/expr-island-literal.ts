@@ -21,6 +21,7 @@ import { boxFactsOf, evaluatedOnce, fnDefinitionOf } from "../fn-box-facts.js";
 import { islandHoleStep, islandLitElems } from "../dyn-array-make.js";
 import { armBag, bagPart } from "../dyn-arm-bag.js";
 import { armForOfLiteral } from "../dyn-arm-forof.js";
+import { inBorrowedArgument } from "../calls/borrowed-array-method.js";
 import { v8Source } from "../calls/call-printer.js";
 import { underConstAssertion } from "../../types/const-assertion.js";
 import { noteSpreadRead } from "../record-order/live.js";
@@ -160,7 +161,9 @@ export function islandLiteralClaims(
     : expr.elements.some((el) => ts.isSpreadElement(el) && islandSrc(el.expression)))) {
     return true;
   }
-  const ctxTs = L.checker.getContextualType(expr);
+  // GH #961: what a borrowed join or slice is given has an `any` slot.
+  const borrowed = inBorrowedArgument(L, expr);
+  const ctxTs = borrowed ? L.checker.getAnyType() : L.checker.getContextualType(expr);
   const mapped = (ctxTs ? L.mapTypeOf(ctxTs) : null) ?? L.mapTypeOf(L.typeOf(expr));
   // An `unknown` slot (console.log's `...data`, an `unknown` binding)
   // taking a literal of island members: the island literal, which
@@ -188,7 +191,7 @@ export function islandLiteralClaims(
     // library has a static lowering over the literal's own type,
     // which it took when `any` had no mapping.
     const own = L.mapTypeOf(L.typeOf(expr));
-    if ((own?.kind === "record" || own?.kind === "array") && stdlibAnyArgument(L, expr)) return false;
+    if ((own?.kind === "record" || own?.kind === "array") && !borrowed && stdlibAnyArgument(L, expr)) return false;
     // The source of a destructuring assignment (`[h, ...t] = [1, 2,
     // 3]`): its contextual type is the PATTERN's (a rest element
     // reads `any[]`), not a slot's — the literal builds its own
