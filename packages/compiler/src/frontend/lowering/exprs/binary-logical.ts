@@ -14,6 +14,7 @@ import {
 import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { provablyPresentOperand } from "./comparisons.js";
 import { boolArmOnlyFalse } from "./conditional.js";
+import { dynamicArms } from "./object-literal-generic.js";
 import { bindOnce } from "./operands.js";
 import { andOfUnion } from "./logical-union.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
@@ -31,6 +32,7 @@ export function lowerLogicalAndOr(
   // an operand value, so both operands must share one IR kind (which is
   // also what tsc's type says, modulo literal-union collapsing that
   // mapType already handles). Mixed kinds (`n && s`) stay rejected.
+  const dynamic = dynamicArms(L, expr);
   const left = L.lowerExpr(expr.left);
   // An OBJECT left operand (an array, record, class instance, map, ...
   // — REF_TRUTHY_KINDS). An object is always truthy, but a plain-typed
@@ -102,7 +104,7 @@ export function lowerLogicalAndOr(
     if (op !== ts.SyntaxKind.BarBarToken) return left;
     return { kind: "seqExpr", stmts: unitEffects(left, loc), result: right, type: right.type, loc };
   }
-  if (left.type.kind === "dyn" || right.type.kind === "dyn") {
+  if (!dynamic && (left.type.kind === "dyn" || right.type.kind === "dyn")) {
     // A checked-dynamic operand (`fn.name || '<anonymous>'` —
     // test/common's _mustCallInner): both sides live in the checked-dynamic tree and
     // the deciding test is ToBoolean over the dyn kind
@@ -122,7 +124,7 @@ export function lowerLogicalAndOr(
       type: DYN, loc,
     };
   }
-  if (left.type.kind === "jsval" || right.type.kind === "jsval") {
+  if (dynamic || left.type.kind === "jsval" || right.type.kind === "jsval") {
     return {
       kind: "logical",
       op: op === ts.SyntaxKind.AmpersandAmpersandToken ? "&&" : "||",

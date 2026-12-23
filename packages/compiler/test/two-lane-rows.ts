@@ -2,7 +2,7 @@
  * (spawned at test time), stops at the named fence after printing Node's
  * prefix, or refuses the build. */
 import { execFile, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -11,6 +11,8 @@ import { compile } from "../src/index.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
+const NODE_TYPES = join(import.meta.dirname, "../../../tests/fixtures/node-types/node_modules");
+const NODE_TYPES_TSCONFIG = JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true } });
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-rows-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
@@ -29,6 +31,8 @@ export interface Row {
   tsconfig?: string;
   /** Other files written beside the entry (a tsconfig.json, a module), by name. */
   files?: Record<string, string>;
+  /** The project has @types/node (the vendored tests/fixtures/node-types). */
+  nodeTypes?: true;
   /** Ends at a run-time fence whose message matches, after printing
    * exactly `stdout` (a prefix of Node's). */
   fence?: { text: RegExp; stdout: string };
@@ -55,6 +59,11 @@ function write(row: Row, backend: string): string {
   writeFileSync(entry, row.src + "\n");
   if (row.tsconfig !== undefined) writeFileSync(join(dir, "tsconfig.json"), row.tsconfig + "\n");
   for (const [name, text] of Object.entries(row.files ?? {})) writeFileSync(join(dir, name), text);
+  if (row.nodeTypes) {
+    if (row.tsconfig === undefined) writeFileSync(join(dir, "tsconfig.json"), NODE_TYPES_TSCONFIG);
+    // A row that runs with the overlay off and on writes its project twice.
+    if (!existsSync(join(dir, "node_modules"))) symlinkSync(NODE_TYPES, join(dir, "node_modules"));
+  }
   return entry;
 }
 

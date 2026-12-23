@@ -8,7 +8,9 @@ import { operandOrder } from "../child-options/in-order.js";
 import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
+import { unparen } from "../regex/ir-helpers.js";
 import { optionMember } from "./args.js";
+import { envAtCall } from "./env-at-call.js";
 import { execSyncOptionsAtRuntime } from "./exec-file.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
@@ -206,13 +208,16 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
             const cond = value(L.lowerCondition(cs.cond));
-            const pairs = L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer);
-            const [then, else_] = cs.whenTrue ? [pairs, emptyPairs] : [emptyPairs, pairs];
-            condEnvSpread = {
-              cond,
-              pairs: order.inOrder ? hold({ kind: "ternary", cond, then, else_, type: pairs.type, loc }) : pairs,
-              whenTrue: cs.whenTrue,
-            };
+            const init = (cs.props[0] as ts.PropertyAssignment).initializer;
+            let pairs = L.recordToEnvPairs(init);
+            // An object literal is built at its place: no later option can
+            // reach it, but one can change what its fields read. Any other
+            // object is evaluated at the call, in the arm that takes it.
+            if (order.inOrder && ts.isObjectLiteralExpression(unparen(init))) {
+              const [then, else_] = cs.whenTrue ? [pairs, emptyPairs] : [emptyPairs, pairs];
+              pairs = hold({ kind: "ternary", cond, then, else_, type: pairs.type, loc });
+            }
+            condEnvSpread = { cond, pairs, whenTrue: cs.whenTrue };
             continue;
           }
           L.noLowering(
@@ -287,7 +292,8 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           }
           case "env": {
             hasEnv = bool(true);
-            envPairs = value(L.recordToEnvPairs(m.value));
+            envPairs = L.recordToEnvPairs(m.value);
+            if (order.inOrder) envPairs = envAtCall(L, envPairs, pre, loc);
             // A later inline env member overrides an earlier conditional
             // spread (JS object-literal order); an earlier member stays
             // the spread's false-arm fallback.

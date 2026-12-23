@@ -10,6 +10,7 @@ import { arrayOf, BOOL, DYN, F64, IrExpr, IrType, STRING, VOID } from "../../../
 import { streamForcedTuple, streamSidesOf } from "../stream/shared.js";
 import { lowerDynamicEmitterCall } from "./dynamic.js";
 import { checkLoweredSite, isDynamicEmitter } from "./dyn-family.js";
+import { markTypedSlot } from "../exprs/object-literal-generic.js";
 import { emitOverrideComparable, emitDispatchExpr } from "./emit-overrides.js";
 import { noteListener } from "../thenables/dropped-arguments.js";
 import { dynListenerFlavor, lowerDynListenerCall, lowerListenerArg } from "./listeners.js";
@@ -302,7 +303,11 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
         "every emit site of one event name must supply the same argument tuple (listeners may declare a prefix)",
       );
     }
-    const payload = args.slice(1).map((a, i) => L.lowerExprExpecting(a, tuple[i]));
+    const payload = args.slice(1).map((a, i) => {
+      const slot = tuple[i]!;
+      if (slot.kind !== "jsval" && slot.kind !== "dyn") markTypedSlot(L, a);
+      return L.lowerExprExpecting(a, slot);
+    });
     return guarded(emitDispatchExpr(L, info, name, tuple, receiver, payload, superRecv?.cls, loc));
   }
 
