@@ -110,73 +110,6 @@ export const dynViewOpsPart = {
     });
   },
 
-  /** %w.dyn.viewMemberNow(d, k) → what a fresh snapshot of record view `d`
-   * would answer for `k`, a key it listed earlier: the own member, else
-   * what a plain object inherits (an accessor cell stays a cell), else
-   * undefined. Reads that one member alone, so a walk that reads every
-   * member costs one listing, not one per member (GH #945). Null with an
-   * exception pending. */
-  viewMemberNow(): number {
-    return this.cached("viewMemberNow", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
-      const c = new Code();
-      const R = 2;
-      if (this.viewInhLive) {
-        // A prototype literal's method is not in a snapshot, and reading it
-        // through the accessor stops by name (S161).
-        c.localGet(0);
-        c.localGet(1);
-        c.call(this.viewInhHas());
-        c.ifVoid();
-        c.localGet(0);
-        c.localGet(1);
-        c.call(this.viewOwnHas());
-        c.i32Eqz();
-        c.ifVoid();
-        c.globalGet(this.undefinedGlobal());
-        c.return_();
-        c.end();
-        c.end();
-      }
-      c.localGet(0);
-      c.localGet(1);
-      c.call(this.viewGetK());
-      if (this.protoLinkLive) {
-        // undefined: an own member holding it, or none, where the lookup
-        // goes on to Object.prototype
-        c.localTee(R);
-        c.refIsNull();
-        c.ifVoid();
-        c.refNull(this.dynT());
-        c.return_();
-        c.end();
-        c.localGet(R);
-        c.structGet(this.dynT(), DYN_KIND);
-        c.i32Const(DK.UNDEF);
-        c.i32Eq();
-        c.ifVoid();
-        this.pushNewObj(c, false);
-        c.localGet(1);
-        c.call(this.memberLookup());
-        c.localTee(R);
-        c.refIsNull();
-        c.ifResult(I32);
-        c.i32Const(1);
-        c.else_();
-        c.localGet(0);
-        c.localGet(1);
-        c.call(this.viewOwnHas());
-        c.end();
-        c.ifVoid();
-        c.globalGet(this.undefinedGlobal());
-        c.localSet(R);
-        c.end();
-        c.end();
-        c.localGet(R);
-      }
-      this.mb.setBody(idx, this.protoLinkLive ? [this.dynRef()] : [], c.bytes());
-    });
-  },
-
   /** %w.dyn.viewKeySet(d, k, v): `view[k] = v`. Records: the accessor
    * (the declared-type check, the fixed-shape refusal). Arrays: an index
    * through the accessor, `length` truncating (growing refuses there), any
@@ -645,7 +578,6 @@ export const dynViewOpsPart = {
 declare module "../dyn.js" {
   interface DynBuilder {
     viewKeyGet: (typeof dynViewOpsPart)["viewKeyGet"];
-    viewMemberNow: (typeof dynViewOpsPart)["viewMemberNow"];
     viewKeySet: (typeof dynViewOpsPart)["viewKeySet"];
     viewWriteBack: (typeof dynViewOpsPart)["viewWriteBack"];
     viewSame: (typeof dynViewOpsPart)["viewSame"];

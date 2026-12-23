@@ -52,8 +52,6 @@ interface Op {
   type: string;
   mk: string;
   op: string;
-  /** Instead of RATIO_BOUND, where the work is known not to be linear. */
-  bound?: number;
 }
 
 const STATIC_OPS: Op[] = [
@@ -104,40 +102,9 @@ const DYNAMIC_OPS: Op[] = [
   },
 ];
 
-/* GH #945: once a toJSON has run, each later member is read at its turn. A
- * read of a typed value's view, or of an Error subclass, copied the whole
- * member list each time: cubic, ×43 for ×4 members (3.2 s for 800). The
- * listing itself is quadratic (×16 at most), hence the bound between. */
-const LIVE_READ_BOUND = 26;
-const U = "class U { id: number; constructor(id: number) { this.id = id; } toJSON(): any { return this.id; } }";
-const X = "class X extends Error { extra: any = 1; }";
-const LIVE_READ_OPS: Op[] = [
-  {
-    name: "a record of toJSON classes",
-    type: "any",
-    mk: "{ const r: Record<string, U> = {}; for (let i = 0; i < n; i++) r['k' + i] = new U(i); return r; }",
-  },
-  {
-    name: "a record of toJSON class arrays",
-    type: "any",
-    mk: "{ const r: Record<string, U[]> = {}; for (let i = 0; i < n; i++) r['k' + i] = [new U(i)]; return r; }",
-  },
-  {
-    name: "a record of toJSON classes inside any",
-    type: "any",
-    mk: "{ const r: Record<string, U> = {}; for (let i = 0; i < n; i++) r['k' + i] = new U(i); const w: any = { r, ok: true }; return w; }",
-  },
-  {
-    name: "an Error subclass's toJSON members",
-    type: "any",
-    mk: "{ const e: any = new X('m'); for (let i = 0; i < n; i++) e['k' + i] = new U(i); return e; }",
-  },
-].map((o) => ({ ...o, n: 400, op: "{ const s: any = JSON.stringify(x); return s.length; }", bound: LIVE_READ_BOUND }));
-
-function program(ops: Op[], dynamic: boolean, decls: string[] = []): string {
+function program(ops: Op[], dynamic: boolean): string {
   const lines: string[] = [];
   if (dynamic) lines.push("// @dynamic");
-  lines.push(...decls);
   lines.push("function best<T>(f: (x: T) => number, x: T): number {");
   lines.push("  let t = Infinity;");
   lines.push(`  for (let r = 0; r < ${RUNS}; r++) {`);
@@ -165,9 +132,9 @@ function program(ops: Op[], dynamic: boolean, decls: string[] = []): string {
   return lines.join("\n") + "\n";
 }
 
-async function probe(label: string, ops: Op[], dynamic: boolean, decls: string[] = []): Promise<void> {
+async function probe(label: string, ops: Op[], dynamic: boolean): Promise<void> {
   const entry = join(scratch, `${label}.ts`);
-  await writeFile(entry, program(ops, dynamic, decls));
+  await writeFile(entry, program(ops, dynamic));
   const res = await compile(entry, { outPath: join(scratch, `${label}.wasm`), outDir: scratch, backend: "wasm", dynamic });
   if (!res.ok) throw new Error(`refused: ${res.diagnostics.map((d) => d.message).join(" | ")}`);
   const run = await runWasm(res.binaryPath, { imports: { now: cpuClockMs } });
@@ -191,7 +158,7 @@ async function probe(label: string, ops: Op[], dynamic: boolean, decls: string[]
     }
     if (big < NOISE_FLOOR_MS) continue;
     const ratio = big / Math.max(small, 0.05);
-    if (ratio > (o.bound ?? RATIO_BOUND)) bad.push(`${o.name}: ×${ratio.toFixed(1)} for ×4 input (${small.toFixed(2)} → ${big.toFixed(2)} ms)`);
+    if (ratio > RATIO_BOUND) bad.push(`${o.name}: ×${ratio.toFixed(1)} for ×4 input (${small.toFixed(2)} → ${big.toFixed(2)} ms)`);
   }
   expect(bad).toEqual([]);
   expect(out.filter((l) => l.startsWith("R "))).toEqual(node.filter((l) => l.startsWith("R ")));
@@ -235,8 +202,4 @@ test("#317 JSON.parse / JSON.stringify / Uint8Array join scale linearly on wasm,
 
 test("#317 a toJSON-bearing island array stringifies linearly on wasm, and agrees with Node", async () => {
   await probe("json-dynamic", DYNAMIC_OPS, true);
-}, 300_000);
-
-test("#945 a member read again after a toJSON costs that member alone, not a copy of the whole object", async () => {
-  await probe("json-live-reads", LIVE_READ_OPS, false, [U, X]);
 }, 300_000);
