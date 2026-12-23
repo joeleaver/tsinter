@@ -80,10 +80,28 @@ console.log([1, 2, 3].fill(9, o(), two).join(), moved, part);`, "9,9,3 3,2,3 ab"
   read("CN10", `${O}const none: number[] = []; const e = (() => none) as unknown as () => undefined; const one = (() => [1]) as unknown as () => undefined; const s = (() => ["1"]) as unknown as () => undefined; const twos = (() => [1, 2]) as unknown as () => undefined;
 console.log([1, 2, 3].fill(9, e(), two).join(), [1, 2, 3].fill(9, one(), two).join(), ["x", "y", "z"].fill("w", s(), two).join(), [1, 2, 3].fill(9, twos(), two).join());`, "9,9,3 1,9,3 x,w,z 9,9,3"),
   read("CN11", `${O}console.log([1, 2, 3, 4].fill(9, o(), -1).join());`, "9,9,9,4"), // stopped: `-1` was no literal
-  // Beside a class with a `toString` a Map is still NaN (stopped: no
-  // dynamic form), and a function, which could have been given one, stops.
+  // Beside a class with a `toString`, which none of these is (a function
+  // stopped: any conversion in the program was one it might have).
   read("CN12", `${OWN}const f: () => void = () => new Map([[1, 2]]); console.log(String(new P()), "abc".startsWith("a", f() as undefined));`, "p true"),
-  read("CN13", `${OWN}const f: () => void = () => () => 1; console.log(String(new P())); console.log("abc".startsWith("a", f() as undefined));`, "p\ntrue", { stop: "converting a compiled function to a string", out: "p\n" }), // the same stop
+  read("CN13", `${OWN}const f: () => void = () => () => 1; console.log(String(new P())); console.log("abc".startsWith("a", f() as undefined));`, "p\ntrue"),
+  // Values that hold a Map have no dynamic form: a dictionary, a tuple, an
+  // array of arrays, of objects and of several, each by its own text.
+  read("CN14", `${OWN}const m = new Map([[1, 2]]); const dict: Record<string, Map<number, number>> = {}; dict["k"] = m; const d: () => void = () => dict; const pair: [Map<number, number>, number] = [m, 1]; const t: () => void = () => pair; const one: [Map<number, number> | number] = [1]; const o: () => void = () => one;
+console.log(String(new P()), "abc".startsWith("a", d() as undefined), "abc".startsWith("a", t() as undefined), "abc".startsWith("b", o() as undefined));`, "p true true true"), // stopped: no dynamic form
+  read("CN15", `${OWN}const none: Map<number, number>[][] = []; const inner: (Map<number, number> | number)[][] = [[1]]; const one = [[new Map([[1, 2]])]]; const e: () => void = () => none; const i: () => void = () => inner; const o: () => void = () => one;
+console.log(String(new P()), "abc".startsWith("b", e() as undefined), "abc".startsWith("b", i() as undefined), "abc".startsWith("a", o() as undefined));`, "p false true true"), // stopped: no dynamic form
+  read("CN16", `${OWN}const u: () => void = () => new URLSearchParams(""); const w: () => void = () => new URLSearchParams("a=1"); const b: () => void = () => new Uint32Array([1]); const two: () => void = () => new Uint32Array([1, 2]);
+console.log(String(new P()), "abc".startsWith("a", u() as undefined), "abc".startsWith("a", w() as undefined), "abc".startsWith("b", b() as undefined), "abc".startsWith("a", two() as undefined));`, "p true true true true"), // stopped: no dynamic form
+  // A conversion of its own runs, or stops: never NaN.
+  read("CN17", `class B { m = new Map([[1, 2]]); } class S extends B { toString(): string { return "1"; } } const mk = (own: boolean): B => own ? new S() : new B(); const f: () => void = () => mk(false); const g: () => void = () => mk(true); console.log("abc".startsWith("a", f() as undefined), "abc".startsWith("b", g() as undefined));`, "true true"),
+  read("CN18", `function one(): number { return 1; } one.toString = (): string => "1"; const f: () => void = () => one; console.log("before"); console.log("abc".startsWith("b", f() as undefined));`, "before\ntrue", { stop: "converting a '() => void' function's result to a number, a function or class that may have a conversion of its own", out: "before\n" }),
+  // A literal with a `valueOf`, seen through a narrower type that has none
+  // (a copy the program could tell from it, so with no dynamic form: S125).
+  read("CN19", `const o = { x: 1, valueOf(): number { return 1; } }; const f = (a: { x: number }): number => a.x; const n: { x: number } = o; const g: () => void = () => n; const d: any = JSON.parse("{}"); d.x = 1; console.log(d.x, f(o)); console.log("abc".startsWith("b", g() as undefined));`, "1 1\ntrue", { stop: "reading a '() => void' function's result that has no dynamic form", out: "1 1\n" }),
+  // No element has a conversion, but one of its class's subclasses may.
+  read("CN20", `class B { n = 1; } class S extends B { toString(): string { return "1"; } } const ms: [Map<number, number>, B] = [new Map([[1, 2]]), new S()]; const f: () => void = () => ms; console.log("before"); console.log("abc".startsWith("a", f() as undefined));`, "before\ntrue", { stop: "converting a '() => void' function's result to a number, a returned '", out: "before\n" }),
+  // A class's prototype takes no member here.
+  read("CN21", `class B { n = 1; }\nB.prototype.toString = (): string => "1"; const f: () => void = () => new B(); console.log("abc".startsWith("b", f() as undefined));`, "true", { refuse: "prototype" }),
 
   // The order. Before: each value was converted where its argument stands.
   read("CO01", `${O}const say = (n: number): number => { console.log("say", n); return n; };

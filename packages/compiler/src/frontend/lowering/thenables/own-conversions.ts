@@ -1,81 +1,63 @@
-/* What an object converts to where a library method wants a number
- * (SEMANTICS.md S083): NaN for almost every object without a conversion of
- * its own, decided from its static type. It serves the values a
- * `() => void` function returned that have no dynamic form, whose view
- * (stmts/throw-value.ts opaqueView) carries the answer. */
+/* May an object of a static type have a conversion of its own (SEMANTICS.md
+ * S083)? Asked of the objects a `() => void` function returned that have no
+ * dynamic form, whose number number-of-object.ts makes. */
 import type { Lowerer } from "../lowerer.js";
-import * as ts from "../../ts7/adapter.js";
-import { walkPreorder } from "../../ts7/ast.js";
-import type { IrType } from "../../../ir/nodes.js";
+import type { ClassInfo } from "../classes/class-info.js";
+import { accessorSlotProp, type IrRecordShape, isInternalField } from "../../../ir/nodes.js";
+import { conversionFacts, declKey, definesConversion } from "./conversion-facts.js";
 
-const CONVERSIONS = /\b(?:valueOf|toString|toPrimitive)\b/;
-const known = new WeakMap<Lowerer, boolean>();
+const isConversion = (name: string): boolean => name === "valueOf" || name === "toString";
 
-/** Does the program write a `valueOf`, a `toString` or a
- * `Symbol.toPrimitive` anywhere: a member of a class or an object literal,
- * an assignment to such a property, or the name in a string (a computed
- * key, `Object.defineProperty`)? Where it does not, no object of its own
- * has a conversion that runs its code. A call of one (`x.toString()`) and
- * a type's member define nothing. */
-export function definesConversion(L: Lowerer): boolean {
-  let v = known.get(L);
-  if (v === undefined) known.set(L, (v = [...new Set([...L.moduleOrder, ...L.program.getSourceFiles()])].some(spellsConversion)));
-  return v;
+/** Does the class itself, or one it extends, give its instances one? */
+export function classConverts(L: Lowerer, info: ClassInfo): boolean {
+  const { classes } = conversionFacts(L);
+  for (let c: ClassInfo | null = info; c !== null; c = c.base) if (c.decl !== null && classes.has(declKey(c.decl))) return true;
+  return false;
 }
 
-function spellsConversion(sf: ts.SourceFile): boolean {
-  // (The text test keeps the walk to the files that can answer yes.)
-  if (sf.isDeclarationFile || !CONVERSIONS.test(sf.text)) return false;
-  let found = false;
-  walkPreorder(sf, (n) => {
-    if (found) return;
-    if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) found = CONVERSIONS.test(n.text);
-    else if (ts.isIdentifier(n)) found = CONVERSIONS.test(n.text) && !onlyReads(n);
-  });
-  return found;
+/** The classes below `info` that give their instances one, the topmost of
+ * each branch, among those a program with the class names `used` can make
+ * an instance of. */
+export function convertingSubclasses(L: Lowerer, info: ClassInfo, used: ReadonlySet<string>): ClassInfo[] {
+  const makes = (c: ClassInfo): boolean => used.has(c.def.name) || c.subclasses.some(makes);
+  return info.subclasses.flatMap((s) => (!makes(s) ? [] : classConverts(L, s) ? [s] : convertingSubclasses(L, s, used)));
 }
 
-/** Is the name `n` only read, or a type's member? */
-function onlyReads(n: ts.Identifier): boolean {
-  const at = n.parent;
-  if (ts.isPropertySignature(at) || at.kind === ts.SyntaxKind.MethodSignature) return true;
-  if (!ts.isPropertyAccessExpression(at) || at.name !== n || n.text === "toPrimitive") return false;
-  let read: ts.Node = at;
-  while (ts.isParenthesizedExpression(read.parent) || ts.isAsExpression(read.parent) || ts.isNonNullExpression(read.parent)) read = read.parent;
-  const user = read.parent;
-  // A call, or a member of what it reads (`x.toString.call(y)`); anything
-  // else may write it.
-  return (ts.isCallExpression(user) && user.expression === read) || (ts.isPropertyAccessExpression(user) && user.expression === read);
+/** May a class value typed as `info`'s have one: a static member, its own,
+ * inherited, or of a subclass the value may be? */
+export function classValueMayConvert(L: Lowerer, info: ClassInfo): boolean {
+  const { all, statics } = conversionFacts(L);
+  if (all) return true;
+  const has = (c: ClassInfo): boolean => c.decl !== null && statics.has(declKey(c.decl));
+  for (let c: ClassInfo | null = info; c !== null; c = c.base) if (has(c)) return true;
+  const below = (c: ClassInfo): boolean => c.subclasses.some((s) => has(s) || below(s));
+  return below(info);
 }
 
-/** The built-in objects whose text is no number ("[object Map]", a
- * pattern, an address), and which the program can give no member. */
-const NAN_KINDS: ReadonlySet<IrType["kind"]> = new Set<IrType["kind"]>([
-  "map", "set", "generator", "promise", "regex", "url", "arraybuffer",
-  "stats", "spawnRes", "child", "netServer", "netSocket", "http2Session", "http2Stream", "dgramSocket", "testCtx",
-  "httpReq", "httpRes", "httpClientReq", "childStream", "procStream", "fsWatcher", "fileHandle", "secureCtx",
-]);
-/** The elements an array joins as their own text. */
-const JOINED: ReadonlySet<IrType["kind"]> = new Set<IrType["kind"]>(["f64", "string", "bool", "bigint"]);
-
-/** How ToNumber converts an object of type `t`: always to NaN, or by its
- * text (an array's elements joined, an Error's `name: message`). Undefined
- * where its own conversion may run, or where its text is not made here (a
- * tuple, an array of arrays or objects, a typed array, URLSearchParams). */
-export function numberOfObject(L: Lowerer, t: IrType): "nan" | "text" | undefined {
-  if (NAN_KINDS.has(t.kind)) return "nan";
-  if (t.kind === "array") return JOINED.has(t.elem.kind) ? "text" : undefined;
-  if (definesConversion(L)) return undefined;
-  if (t.kind === "func" || t.kind === "classval") return "nan";
-  if (t.kind === "record") {
-    const shape = L.shapes.get(t.shapeId);
-    return shape === undefined || shape.tuple === true || shape.indexValue !== undefined ? undefined : "nan";
+/** May a record of `shape` have one? Its shape alone proves nothing: it may
+ * be a wider literal's, or a class instance's, seen through a narrower type.
+ * It is none's whose members do not have every field it must have. */
+export function recordMayConvert(L: Lowerer, shape: IrRecordShape): boolean {
+  const facts = conversionFacts(L);
+  if (facts.all || facts.records) return true;
+  const required = new Set<string>();
+  for (const f of shape.fields) {
+    const name = accessorSlotProp(f.name)?.prop ?? f.name;
+    if (isConversion(name)) return true;
+    // (A record of the compiler's own says nothing of the object it is for.)
+    if (isInternalField(shape, f.name)) return definesConversion(L);
+    const t = f.type;
+    const mayMiss = f.optional === true || f.added === true || (t.kind === "union" && (L.unions.get(t.unionId)?.arms.some((a) => a.kind === "undefinedT") ?? true));
+    if (!mayMiss) required.add(name);
   }
-  if (t.kind !== "object") return undefined;
-  for (let info = L.classes.get(t.className) ?? null; info !== null; info = info.base) {
-    if (info.def.name === "%DOMException") return undefined;
-    if (info.builtinError) return "text";
-    if (info.base === null) return "nan";
+  const fits = (names: ReadonlySet<string>): boolean => [...required].every((r) => names.has(r));
+  return facts.carriers.some(fits) || [...L.classes.values()].some((c) => classConverts(L, c) && fits(memberNames(c)));
+}
+
+function memberNames(info: ClassInfo): Set<string> {
+  const names = new Set(info.fields.keys());
+  for (let c: ClassInfo | null = info; c !== null; c = c.base) {
+    for (const m of [...c.methods.keys(), ...(c.genericMethods?.keys() ?? [])]) names.add(/^[gs]et:/.test(m) ? m.slice(4) : m);
   }
-  return undefined;
+  return names;
 }

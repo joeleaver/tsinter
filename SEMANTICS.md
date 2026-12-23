@@ -8352,14 +8352,19 @@ only ever holds other values (`const v: void = JSON.parse(s)`) is unaffected and
 An object with no dynamic form here (a `Map`, a generator), or whose dynamic form the program refuses (a copy
 it could tell from the object, S125; a frozen object's integrity, S156), is only looked at:
 printing it, converting it to a string, and reading into it or awaiting it through
-`unknown` (which asks for its `then`; #795) stop. As a method's optional number it stops where the program defines
-a `valueOf`, a `toString` or a `Symbol.toPrimitive` that it might have, and where it is a tuple, a typed array,
-a `URLSearchParams`, a dictionary, or an array of anything but numbers, strings, booleans and bigints
-(`thenables/own-conversions.ts`). A function stops there in a program that defines such a conversion too. A
-conversion that changes the length of the array whose method (`fill`, `copyWithin`, `toSpliced`) asked for it
-stops. A function with no dynamic form (one that takes a `Map`) has
-its identity, truthiness and `typeof`; calling it, and reading its name, its length, its `prototype` or its
-text, stop.
+`unknown` (which asks for its `then`; #795) stop. As a method's optional number it stops only where the
+program may have given that value a `valueOf`, a `toString` or a `Symbol.toPrimitive` of its own, which
+could not run (`thenables/conversion-facts.ts`): an instance whose class, a base or a subclass it is of has
+one; a record that a literal or an instance with one could be, seen through a narrower type; a function or a
+class where the program assigns one to a function or gives a class a static one; a dictionary with a key of
+that name; an array or a tuple holding one of these. Any other is Node's number
+(`thenables/number-of-object.ts`): NaN, or the number its text spells (an array, a tuple, a typed array, a
+`URLSearchParams`, an Error). It also stops where the type does not say what the text is: a byte view that
+may be a `Buffer` or a `DataView`, a `DOMException`, one element of type `unknown` or `symbol`, a tuple with
+optional elements, an array type that holds itself, and a record in a program that can make an object
+without a prototype. A conversion that changes the length of the array whose method (`fill`, `copyWithin`,
+`toSpliced`) asked for it stops. A function with no dynamic form (one that takes a `Map`) has its identity,
+truthiness and `typeof`; calling it, and reading its name, its length, its `prototype` or its text, stop.
 Printing a promise or a class instance stops too, as for any `unknown` value. A value read where TypeScript
 says `undefined`, or `never` by narrowing (`v!`), in a place that can hold only undefined stops when the
 function returned something else. A value cast to `never` (`k(f() as never)`) goes into a place of any type.

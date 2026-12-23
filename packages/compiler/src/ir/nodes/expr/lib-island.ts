@@ -164,10 +164,10 @@ export type IrExprLibIsland =
        * (frontend stmts/throw-value.ts) — `value` is any reference, and
        * its four record accessors each stop by name. */
       opaque?: true;
-      /** An opaque view's `value` as dyn.argNumber converts it: "nan", or
-       * "text", the number its own text spells (an array of scalars, an
-       * Error). Absent: the conversion stops by name. */
-      number?: "nan" | "text";
+      /** The function `(value) => f64` that converts an opaque view's
+       * `value` for dyn.argNumber (frontend thenables/number-of-object.ts).
+       * Absent: the conversion stops by name. */
+      number?: string;
       /** SEMANTICS.md S083, on an opaque view: `value` may be a copy of the
        * object it stands for, so whether another object is the same one is
        * not known, and comparing the two stops the program by name. */

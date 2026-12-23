@@ -16,6 +16,7 @@ import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
+import { buildReturnedNumbers } from "../thenables/number-of-object.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { noteGave } from "../thenables/void-gave.js";
 import { gaveChecksPass } from "../thenables/void-gave-checks.js";
@@ -327,6 +328,9 @@ export const lwLowerProgramPart = {
         );
       }
     }
+
+    // S083: what a returned object with no dynamic form converts to.
+    if (voidModeOn(this)) functions.push(...buildReturnedNumbers(this, functions));
 
     // Board #178: every shape's optional flags are final now.
     this.markCheckedShapesOptional(functions);

@@ -267,9 +267,9 @@ export class AssemblerDynamicState extends AssemblerHostState {
   /** The static types whose views can reach a dynamic key, by view sig
    * (recorded at each jsView): a view hashes through its token's slot. */
   readonly viewSigTypes = new Map<number, IrType>();
-  /** The opaque views that say what number they convert to, by view sig
-   * (recorded at each jsView, read by finalizeDynArgNumber). */
-  readonly viewSigNumbers = new Map<number, { how: "nan" | "text"; type: IrType }>();
+  /** The function that converts an opaque view to a number, by view sig
+   * (jsView `number`, read by finalizeDynArgNumber). */
+  readonly viewSigNumbers = new Map<number, string>();
   viewTokHashIdx: number | null = null;
   warnHintPrintedGlobal: number | null = null;
   defaultWarningReportFunc: number | null = null;

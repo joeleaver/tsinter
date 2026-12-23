@@ -10,7 +10,6 @@ import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
 import { CANONICAL_NAN } from "../consts/layout.js";
-import type { IrType } from "../../../../ir/nodes.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -128,9 +127,9 @@ export const dynCoercePart = {
     return entry;
   },
 
-  /** %w.dyn.argNumber's body: a view that says what number it converts to
-   * (jsView `number`) is that, by its sig; any other value is ToNumber,
-   * with a function's NaN (emitDynNumberBody). */
+  /** %w.dyn.argNumber's body: a view that names a function for its number
+   * (jsView `number`) is that function's answer, by its sig; any other value
+   * is ToNumber, with a function's NaN (emitDynNumberBody). */
   finalizeDynArgNumber(): void {
     if (this.dynArgNumberFns === null) return;
     const { entry, rest } = this.dynArgNumberFns;
@@ -139,17 +138,19 @@ export const dynCoercePart = {
     if (this.viewSigNumbers.size > 0) {
       this.dyn.isView(c, d);
       c.ifVoid();
-      for (const [sig, { how, type }] of this.viewSigNumbers) {
+      for (const [sig, name] of this.viewSigNumbers) {
+        const fn = this.funcByName.get(name);
+        const target = this.funcIndexByName.get(name);
+        const param = fn === undefined ? undefined : this.mapTypeSoft(fn.params[0]!.type);
+        if (fn === undefined || target === undefined || param?.kind !== "ref") throw new Error(`emitter bug: no function "${name}" for an opaque view's number`);
         this.dyn.viewField(c, d, VIEW_SIG);
         c.i32Const(sig);
         c.i32Eq();
         c.ifVoid();
-        if (how === "nan") c.f64Const(CANONICAL_NAN);
-        else {
-          this.dyn.viewField(c, d, VIEW_TOKEN);
-          this.emitObjectText(c, type);
-          c.call(this.strToNumHelper());
-        }
+        c.refNull(this.fnClosPair(fn).clos);
+        this.dyn.viewField(c, d, VIEW_TOKEN);
+        c.refCastNull(param.typeIndex);
+        c.call(target);
         c.return_();
         c.end();
       }
@@ -161,22 +162,6 @@ export const dynCoercePart = {
     this.mb.setBody(entry, [], c.bytes());
   },
 
-  /** The view token on the stack, a static value of type `t`, as its text:
-   * an array's scalar elements joined, an Error's `name: message`. */
-  emitObjectText(c: Code, t: IrType): void {
-    if (t.kind === "array") {
-      const info = this.vecInfoFor(t, undefined);
-      if (info === null) throw new Error("emitter bug: an opaque view's text of an unrepresentable array");
-      c.refCast(info.struct);
-      this.pushStrLitInto(c, ",");
-      c.call(this.vecs.join(info, this.strRef, t.elem.kind === "bigint" ? () => this.big.toStr10() : null));
-      return;
-    }
-    if (t.kind !== "object") throw new Error(`emitter bug: an opaque view's text of a '${t.kind}'`);
-    c.refCast(this.exc().errT);
-    c.call(this.dynValuesLive ? this.errToStrLiveHelper("typed") : this.errToStrHelper());
-  },
-
   /** The body of %w.dyn.toNumber (`bigToNum` false) or %w.dyn.numberCall
    * (true, in a module that holds bigints): ToPrimitive with the number
    * hint, NaN with the exception pending when it threw; then a BigInt
@@ -184,7 +169,7 @@ export const dynCoercePart = {
    * throws; anything else is jsToNumber. With `fnArg` (%w.dyn.argNumber),
    * a function whose inherited toString answers is NaN, its text being no
    * number, unless the second parameter says it may have a conversion of
-   * its own; it then stops in jsToNumber, as its text does (S019). */
+   * its own that its dynamic form does not know: then it stops by name. */
   emitDynNumberBody(idx: number, bigToNum: boolean, fnArg = false): void {
     const dyn = this.dyn;
     const dynT = dyn.dynT();
@@ -203,10 +188,11 @@ export const dynCoercePart = {
       c.structGet(dynT, DYN_KIND);
       c.i32Const(DK.FUNC);
       c.i32Eq();
-      c.localGet(1);
-      c.i32Eqz();
-      c.i32And();
       c.ifVoid();
+      c.localGet(1);
+      c.ifVoid();
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, "converting a '() => void' function's result to a number, a function or class that may have a conversion of its own, is not supported yet"));
+      c.end();
       c.f64Const(CANONICAL_NAN);
       c.return_();
       c.end();
@@ -281,7 +267,6 @@ declare module "../../emitter.js" {
     dynNumberCallFn: (typeof dynCoercePart)["dynNumberCallFn"];
     dynArgNumberFn: (typeof dynCoercePart)["dynArgNumberFn"];
     finalizeDynArgNumber: (typeof dynCoercePart)["finalizeDynArgNumber"];
-    emitObjectText: (typeof dynCoercePart)["emitObjectText"];
     emitDynNumberBody: (typeof dynCoercePart)["emitDynNumberBody"];
     emitDynToPrimInPlace: (typeof dynCoercePart)["emitDynToPrimInPlace"];
     emitDynNumericSymCheck: (typeof dynCoercePart)["emitDynNumericSymCheck"];

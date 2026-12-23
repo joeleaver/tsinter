@@ -13,7 +13,7 @@ import { ensureString } from "../exprs/to-string.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import * as ts from "../../ts7/adapter.js";
 import { defineHelper } from "./helper-fn.js";
-import { definesConversion } from "./own-conversions.js";
+import { definesConversion, functionMayConvert } from "./conversion-facts.js";
 import { readVoid } from "./void-narrow.js";
 
 /** An operand of a library method: `value` is what its place evaluates,
@@ -38,7 +38,7 @@ export function voidArgument(L: Lowerer, e: IrExpr, node: ts.Expression, to: IrT
       kind: "return",
       value: text
         ? ensureString(L, value!, node)
-        : { kind: "libCall", fn: "dyn.argNumber", args: [value!, { kind: "boolLit", value: definesConversion(L), type: BOOL, loc }], type: F64, loc },
+        : { kind: "libCall", fn: "dyn.argNumber", args: [value!, { kind: "boolLit", value: functionMayConvert(L), type: BOOL, loc }], type: F64, loc },
       loc,
     },
   ]);
