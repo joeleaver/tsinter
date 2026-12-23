@@ -52,6 +52,7 @@ import { validateModule } from "../../../ir/validate/module.js";
 import { iceDiag } from "../../../diagnostics/registry/process.js";
 import { libHost } from "../../lib-host.js";
 import { locOf } from "../../program.js";
+import { PoisonError } from "../lower-errors.js";
 import { comparesOpaque } from "../width-uses.js";
 import { formsTaken, madeForms, voidModeOn } from "./void-kept.js";
 import { checkedVoid } from "./void-narrow.js";
@@ -218,11 +219,25 @@ type Lowered = { outcome: ArmOutcome; voidRetry: VoidRetry | undefined };
  * ask for. `voidRetry` says what the module that was built does not keep. */
 export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lowered {
   let checkedReads: ReadonlySet<string> = new Set();
-  let before: ArmOutcome | undefined;
-  /** The program with void mode off, lowered once and only when asked for. */
-  const plain = (): ArmOutcome => (before ??= pass(new Set(), { voidOff: true }));
+  let before: ArmOutcome | null | undefined;
+  /** The program with void mode off, lowered once and only when asked for.
+   * Null where that lowering breaks off without a refusal, as it did before
+   * void mode (`const q: { r: any } = { r: g() }`): there is no build. */
+  const plain = (): ArmOutcome | null => {
+    if (before === undefined) {
+      try {
+        before = pass(new Set(), { voidOff: true });
+      } catch (e) {
+        if (!(e instanceof PoisonError)) throw e;
+        before = null;
+      }
+    }
+    return before;
+  };
+  /** That lowering, where it is a build. */
+  const plainBuild = (): ArmOutcome | null => (plain()?.result.module == null ? null : plain());
   const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome => {
-    const readsAsBefore = more.voidOff !== true && reads.size > 0 && plain().result.module !== null;
+    const readsAsBefore = more.voidOff !== true && reads.size > 0 && plainBuild() !== null;
     const outcome = lower({ checkedReads: reads, keptOpaque: false, sharesIdentity: false, voidOff: false, readsAsBefore, ...more });
     // (Outside void mode the driver alone validates, once.)
     return more.voidOff === true || voidModeOn(outcome.emit) ? validated(outcome) : outcome;
@@ -238,20 +253,24 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lower
     // A JavaScript statement void mode refuses is a run-time stop, which
     // without void mode it may not have been.
     if (voidModeOn(emit) && result.runtimeFences.length > 0 && (emit.voidReads.refused.length > 0 || madeForms(emit))) {
-      const other = plain();
-      if (other.result.module !== null && other.result.runtimeFences.length < result.runtimeFences.length) return builtByL(other);
+      const other = plainBuild();
+      if (other !== null && other.result.runtimeFences.length < result.runtimeFences.length) return builtByL(other);
     }
     // A place that holds only undefined stops the program where nothing was
     // refused, too: it may not where the program had a build.
-    if (voidModeOn(emit) && emit.voidReads.stops && !emit.readsAsBefore && plain().result.module !== null) {
+    if (voidModeOn(emit) && emit.voidReads.stops && !emit.readsAsBefore) {
+      const plainly = plainBuild();
+      if (plainly === null) return { outcome, voidRetry: said(outcome, opaque, round) };
       const again = pass(checkedReads, { readsAsBefore: true, keptOpaque: opaque, sharesIdentity: round === "S" });
-      return again.result.module === null ? builtByL(plain()) : { outcome: again, voidRetry: said(again, opaque, round) };
+      return again.result.module === null ? builtByL(plainly) : { outcome: again, voidRetry: said(again, opaque, round) };
     }
     return { outcome, voidRetry: said(outcome, opaque, round) };
   };
   const first = pass(checkedReads);
-  const refused = (last: ArmOutcome): Lowered =>
-    plain().result.module !== null ? builtByL(plain()) : { outcome: refusedAsBefore(first, last, plain()), voidRetry: undefined };
+  const refused = (last: ArmOutcome): Lowered => {
+    const build = plainBuild(), none = plain();
+    return build !== null ? builtByL(build) : { outcome: none === null ? first : refusedAsBefore(first, last, none), voidRetry: undefined };
+  };
   let outcome = first;
   for (;;) {
     const { emit, result } = outcome;
