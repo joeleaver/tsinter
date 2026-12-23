@@ -216,7 +216,7 @@ export const netDynValuesPart = {
     const idx = this.mb.declareFunc(this.mb.funcType([this.bytesB.bytesRef()], [this.dyn.dynRef()]), "%w.net.boxBuffer");
     this.netBoxBufferField = idx;
     const c = new Code();
-    this.bytesMarks.boxU8(c, (x) => x.localGet(0));
+    this.bytesMarks.boxU8(c, (x) => x.localGet(0), { proven: "yes" });
     this.mb.setBody(idx, [], c.bytes());
     return idx;
   },

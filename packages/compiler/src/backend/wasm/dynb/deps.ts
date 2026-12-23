@@ -6,6 +6,7 @@ import type { VecInfo } from "../arrays.js";
 import { Code } from "../code.js";
 import type { BytesStructType } from "../codeb/bytes-struct.js";
 import type { TypedCtorDeps } from "../dyn-typed-ctor.js";
+import type { BoxU8Options } from "../bytes-mark.js";
 import type { BytesDyn } from "./bytes-dyn.js";
 import type { ArraySort } from "../sort.js";
 import type { ValType } from "../module.js";
@@ -92,7 +93,7 @@ export interface DynDeps {
    * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
   readonly bytesMethods?: BytesMethodDeps | undefined;
   /** BytesMarks.boxU8 (bytes-mark.ts). */
-  boxU8: (c: Code, pushBytes: (c: Code) => void, derived?: "derived") => void;
+  boxU8: (c: Code, pushBytes: (c: Code) => void, how?: BoxU8Options) => void;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */

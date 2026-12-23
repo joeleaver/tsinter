@@ -37,6 +37,7 @@ import { PoisonError } from "../lower-errors.js";
 import { fnProtoOfValueNode } from "../fn-box-facts.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+import { proveBufferCrossing } from "../buffer-proof.js";
 
 export const lwJsvalPart = {
   /** One world: does every leaf a view of `t` would lift have a dynamic
@@ -566,7 +567,8 @@ export const lwJsvalPart = {
     this.lastHostShallow = false;
     const fresh = this.dynamic && e.type.kind === "func" ? this.checkHostFunctionCopies(node, e.type) : true;
     const shallow = this.lastHostShallow;
-    const out = jsvalIn(this, e, node);
+    // What the expression proves goes along (buffer-proof.ts).
+    const out = proveBufferCrossing(this, node, jsvalIn(this, e, node));
     if (e.type.kind === "func" && out.kind === "jsMarshal") {
       // Unit U4: whether the function value owns `prototype` (a method or
       // an arrow read off a record does not: `new` on one throws).

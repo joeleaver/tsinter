@@ -47,6 +47,7 @@ import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
 import { esFuncNameOf } from "../fn-names.js";
+import { proveBufferCrossing } from "../buffer-proof.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { ownResult } from "../island-views/forwarded.js";
@@ -135,6 +136,8 @@ export const lwExpectingPart = {
       const name = esFuncNameOf(this, node);
       if (name !== null) e = { ...e, fnName: name };
     }
+    // What this crossing's own expression proves (buffer-proof.ts).
+    e = proveBufferCrossing(this, node, e);
     // A union the plain re-tag declined (stranded NON-unit arms): when the
     // node's CHECKER type proves those arms away, they trap instead — the
     // sub-union narrowing bridge (narrowedRetagHelper).

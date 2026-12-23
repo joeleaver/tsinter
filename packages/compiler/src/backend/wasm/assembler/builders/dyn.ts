@@ -245,7 +245,7 @@ export const buildersDynPart = {
         : {}),
       ...(this.tplLive ? { tpl: true as const } : {}),
       bytesDyn: this.bytesDyn,
-      boxU8: (c, pushBytes, derived) => this.bytesMarks.boxU8(c, pushBytes, derived),
+      boxU8: (c, pushBytes, how) => this.bytesMarks.boxU8(c, pushBytes, how),
       ...(this.objModelLive ? { objModel: true as const } : {}),
       ...(this.bytesB.levelField() !== null ? { bytesLevel: this.bytesB.levelField()! } : {}),
       ...(this.bytesB.protoField() !== null ? { bytesProto: this.bytesB.protoField()!, objectCtor: () => this.builtinValueHelper("Object", []), instanceCtor: () => this.instanceCtorHelper() } : {}),

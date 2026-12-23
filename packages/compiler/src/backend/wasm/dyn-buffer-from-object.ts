@@ -129,7 +129,7 @@ export function bufferFromObject(b: DynBuilder, d: BytesMethodDeps, ctor: number
       threwIfNull();
     };
     const box = (): void => {
-      b.deps.boxU8(c, (x) => x.localGet(W), "derived");
+      b.deps.boxU8(c, (x) => x.localGet(W), { derived: true });
       c.return_();
     };
     /** Returns the constructor's answer for the value in M. */

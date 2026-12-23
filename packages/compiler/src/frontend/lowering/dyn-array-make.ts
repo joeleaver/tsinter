@@ -36,6 +36,7 @@ import { BOOL, DYN, F64, JSVAL, STRING, VOID } from "../../ir/nodes.js";
 import type { IrExpr, IrStmt, IrType, SrcLoc } from "../../ir/nodes.js";
 import { litHolesOf } from "../../ir/lit-holes.js";
 import { dynToNumber } from "./dyn-to-number.js";
+import { proveBufferCrossing } from "./buffer-proof.js";
 
 /** The dynamic representation `expr` (a `new Array`/`Array()`/`Array.from`
  * site) builds into, or null when it builds a typed array (or the lane
@@ -235,7 +236,8 @@ export function lowerDynArrLit(L: Lowerer, expr: ts.ArrayLiteralExpression): IrE
     if (ts.isSpreadElement(el)) {
       L.unsupported("SC1090", el, "spread elements in a dynamic (unknown[]) array literal");
     }
-    const v = L.coerceToExpected(L.lowerExpr(el), DYN);
+    // What an element's expression proves goes along (buffer-proof.ts).
+    const v = proveBufferCrossing(L, el, L.coerceToExpected(L.lowerExpr(el), DYN));
     if (v.type.kind !== "dyn") {
       L.unsupported("SC1101", el, `holding '${L.fmt(v.type)}' values in a dynamic (unknown[]) array literal`);
     }

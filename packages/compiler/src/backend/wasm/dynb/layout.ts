@@ -155,3 +155,7 @@ export const EQ_HEAP = -0x13;
  * where the box is made (bytes-mark.ts boxU8, SEMANTICS.md S037). */
 export const BYTES_PAYLOAD_REF = 0;
 export const BYTES_PAYLOAD_IS_BUFFER = 1;
+/** Does the source prove it a Buffer (frontend/lowering/buffer-proof.ts)?
+ * For `in` (dynb/bytes-has.ts), and JSON where a replaced prototype's toJSON
+ * can't be called (jsonb/put-dyn.ts); every other reader asks the class. */
+export const BYTES_PAYLOAD_PROVEN = 2;

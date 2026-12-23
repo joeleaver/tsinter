@@ -16,11 +16,22 @@ import { Code } from "./code.js";
 import { BYTES_MARK } from "./codeb/bytes-marks.js";
 import type { DynBuilder } from "./dyn.js";
 import { boxDataView } from "./dyn-typed-ctor.js";
-import type { ModuleBuilder } from "./module.js";
+import { I32, type ModuleBuilder } from "./module.js";
 import type { BytesBuilder } from "./typedarrays.js";
+
+/** `derived`: the bytes come from a byte array a dynamic value already
+ * holds, whose own box counted (dynb/bytes-dyn.ts, and `read` in
+ * codeb/bytes-marks.ts). `proven`: does the source prove a Buffer here?
+ * "yes", or what the function pushes (an i32); absent, the value's own note
+ * says (codeb/bytes-marks.ts). It never changes the class. */
+export interface BoxU8Options {
+  readonly derived?: true;
+  readonly proven?: "yes" | ((c: Code) => void);
+}
 
 export class BytesMarks {
   private boxFn: number | null = null;
+  private boxAsFn: number | null = null;
 
   constructor(
     private readonly mb: ModuleBuilder,
@@ -28,28 +39,49 @@ export class BytesMarks {
     private readonly dyn: DynBuilder,
   ) {}
 
-  /** Boxes the `$bytes` that `pushBytes` leaves. `derived`: the bytes come
-   * from a byte array a dynamic value already holds, whose own box counted
-   * (dynb/bytes-dyn.ts, and `read` in codeb/bytes-marks.ts). */
-  boxU8(c: Code, pushBytes: (c: Code) => void, derived?: "derived"): void {
+  /** Boxes the `$bytes` that `pushBytes` leaves. */
+  boxU8(c: Code, pushBytes: (c: Code) => void, { derived, proven }: BoxU8Options = {}): void {
     if (derived === undefined) {
       this.dyn.deps.bytesDyn.made = true;
       this.bytesB.marks.read = true;
     }
     if (this.bytesB.marks.live) {
       pushBytes(c);
-      c.call(this.boxU8Fn());
+      if (proven === undefined) {
+        c.call(this.boxU8Fn());
+        return;
+      }
+      if (proven === "yes") c.i32Const(1);
+      else proven(c);
+      c.call(this.boxU8AsFn());
     } else {
-      this.dyn.boxBytes(c, (x) => this.dyn.pushNewBytesPayload(x, pushBytes, (y) => y.i32Const(0)));
+      const no = (x: Code): void => {
+        x.i32Const(0);
+      };
+      this.dyn.boxBytes(c, (x) => this.dyn.pushNewBytesPayload(x, pushBytes, no, no));
     }
   }
 
-  /** `(bytes) -> dyn`, by the mark. */
+  /** `(bytes) -> dyn`, by the mark and the value's own note. */
   private boxU8Fn(): number {
     if (this.boxFn !== null) return this.boxFn;
-    const dynRef = this.dyn.dynRef();
-    const idx = this.mb.declareFunc(this.mb.funcType([this.bytesB.bytesRef()], [dynRef]), "%w.bytes.boxU8");
+    const idx = this.mb.declareFunc(this.mb.funcType([this.bytesB.bytesRef()], [this.dyn.dynRef()]), "%w.bytes.boxU8");
     this.boxFn = idx;
+    this.setBoxBody(idx, (c, v) => this.bytesB.pushProven(c, v));
+    return idx;
+  }
+
+  /** `(bytes, i32 proven) -> dyn`, by the mark. */
+  private boxU8AsFn(): number {
+    if (this.boxAsFn !== null) return this.boxAsFn;
+    const idx = this.mb.declareFunc(this.mb.funcType([this.bytesB.bytesRef(), I32], [this.dyn.dynRef()]), "%w.bytes.boxU8As");
+    this.boxAsFn = idx;
+    this.setBoxBody(idx, (c) => c.localGet(1));
+    return idx;
+  }
+
+  private setBoxBody(idx: number, pushProven: (c: Code, v: number) => void): void {
+    const dynRef = this.dyn.dynRef();
     const c = new Code();
     const V = 0;
     this.bytesB.pushMark(c, V);
@@ -60,9 +92,8 @@ export class BytesMarks {
     c.else_();
     // The payload's flag is 1 for a Buffer, which is what the mark is.
     this.dyn.boxBytes(c, (x) =>
-      this.dyn.pushNewBytesPayload(x, (y) => y.localGet(V), (y) => this.bytesB.pushMark(y, V)));
+      this.dyn.pushNewBytesPayload(x, (y) => y.localGet(V), (y) => this.bytesB.pushMark(y, V), (y) => pushProven(y, V)));
     c.end();
     this.mb.setBody(idx, [], c.bytes());
-    return idx;
   }
 }

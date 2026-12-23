@@ -353,9 +353,9 @@ export const dynTypedUrlPart = {
   },
 
   /* ── the BYTES payload (increment 18 stage C) ──────────────────────────
-   * `$dynBytes` — { bytes: bytes<u8> ref, isBuffer: i32 } — mirrors
+   * `$dynBytes` — { bytes: bytes<u8> ref, isBuffer: i32, proven: i32 } — mirrors
    * `$dynObj`'s shape exactly (a payload struct wrapping the real value
-   * plus a flag). Unlike every OTHER composite payload, this one ALIASES:
+   * plus flags). Unlike every OTHER composite payload, this one ALIASES:
    * `bytes` holds the SAME `$bytes` struct reference the source value
    * already had, never a copy (SEMANTICS.md S014's registered bytes
    * exception — acyclic-by-construction, so the cycle-safety argument
@@ -363,11 +363,12 @@ export const dynTypedUrlPart = {
 
   /** `$dynBytes`'s struct type — const fields (construction-complete like
    * `$dyn` itself; nothing here ever needs a write after `struct.new`,
-   * since the flag is fixed at crossing time and the aliased ref never
+   * since the flags are fixed at crossing time and the aliased ref never
    * changes identity). */
   bytesPayloadT(): number {
     this.bytesPayloadType ??= this.mb.openStructType("dyn:bytes", [
       { storage: this.deps.bytesRefU8(), mutable: false },
+      { storage: I32, mutable: false },
       { storage: I32, mutable: false },
     ]);
     return this.bytesPayloadType;
@@ -378,13 +379,19 @@ export const dynTypedUrlPart = {
   },
 
   /** A fresh BYTES payload wrapping the ALIASED `$bytes` ref the caller
-   * pushes — PUSH ORDER: (bytesRef, isBuffer already pushed by caller as
-   * i32). No copy anywhere in this file; the copy-vs-alias decision was
+   * pushes — PUSH ORDER: (bytesRef, isBuffer, proven: i32s the caller
+   * pushes). No copy anywhere in this file; the copy-vs-alias decision was
    * already made by the caller choosing what to push. Only bytes-mark.ts
    * boxU8 calls it, which reports the box (bytes-dyn.ts). */
-  pushNewBytesPayload(c: Code, pushBytes: (c: Code) => void, pushIsBuffer: (c: Code) => void): void {
+  pushNewBytesPayload(
+    c: Code,
+    pushBytes: (c: Code) => void,
+    pushIsBuffer: (c: Code) => void,
+    pushProven: (c: Code) => void = (x) => x.i32Const(0),
+  ): void {
     pushBytes(c);
     pushIsBuffer(c);
+    pushProven(c);
     c.structNew(this.bytesPayloadT());
   },
 

@@ -81,6 +81,11 @@ export const libCallDateBuffersProcessPart = {
           code.call(this.dyn.bytesCtorFn(a.value, 3));
           return;
         }
+        if (e.fn === "bytes.proven") {
+          this.walkExpr(e.args[0]!);
+          this.bytesB.toProven(code);
+          return;
+        }
         if (e.fn === "typed.newFromDyn") {
           if (e.type.kind !== "bytes") throw new Error("emitter bug: typed.newFromDyn result is not a typed array");
           this.walkExpr(e.args[0]!);

@@ -10,6 +10,7 @@ import { ensureString } from "../exprs/to-string.js";
 import { isUndefExpr, mayHoldSlotUndef, undefinedAsText } from "../exprs/undef-values.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { fenceUnknownU8Text } from "../u8-view-text.js";
+import { proveBufferCrossing } from "../buffer-proof.js";
 import {
   BOOL,
   DYN,
@@ -319,7 +320,7 @@ import {
         // crosses as itself.
         fenceUnknownU8Text(L, node, `URLSearchParams.${name}`, "strict", raw.type);
         if (raw.type.kind === "bytes") {
-          v = { kind: "dynFrom", value: raw, type: DYN, loc: raw.loc };
+          v = proveBufferCrossing(L, node, { kind: "dynFrom", value: raw, type: DYN, loc: raw.loc });
         } else if (raw.type.kind === "dyn") v = raw;
         // An 'any' value (the one dynamic world's jsval, paperclip's CLI
         // flags): the same box, coerced by the same runtime protocol.

@@ -196,8 +196,9 @@ export class BytesBuilder {
    * the stack: the only place one is made (codeb/bytes-struct.ts). `kind`
    * is what the program gets in Node for this value. With the marks
    * (codeb/bytes-marks.ts) a Buffer or a DataView is a `$bytesMarked`, and
-   * so is a value of another one's class, which only the run knows. */
-  alloc(c: Code, kind: BytesKind): void {
+   * so is a value of another one's class, which only the run knows.
+   * `proven` is for %w.bytes.proven alone. */
+  alloc(c: Code, kind: BytesKind, proven?: "proven"): void {
     if (typeof kind === "string") this.marks.note(kind);
     if (!this.marks.live || kind === "Uint8Array" || kind === "internal") {
       c.structNewOwn(this.bytesType());
@@ -217,28 +218,40 @@ export class BytesBuilder {
         c.i32And();
       }
     }
+    c.i32Const(proven === undefined ? 0 : 1);
     c.structNewOwn(this.markedType());
   }
 
   /** `$bytesMarked`: `$bytes` plus the class (an i32 of BYTES_MARK, or 0
-   * for a plain Uint8Array). */
+   * for a plain Uint8Array) and whether the source proves it a Buffer. */
   markedType(): BytesStructType {
     if (this.markedField !== null) return this.markedField;
     const bt = this.bytesType();
-    this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesFields(), { storage: I32, mutable: false }], bt) as BytesStructType;
+    this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesFields(), { storage: I32, mutable: false }, { storage: I32, mutable: false }], bt) as BytesStructType;
     return this.markedField;
   }
 
   /** Pushes the BYTES_MARK of the bytes value in local `v`, 0 for a plain
    * Uint8Array. Only in a module with the marks. */
   pushMark(c: Code, v: number): void {
+    this.pushMarkedField(c, v, 0);
+  }
+
+  /** Pushes i32: does the source prove the bytes value in local `v` a
+   * Buffer? Only in a module with the marks. */
+  pushProven(c: Code, v: number): void {
+    this.pushMarkedField(c, v, 1);
+  }
+
+  /** `$bytesMarked`'s own field `i`, 0 for a `$bytes` that is none. */
+  private pushMarkedField(c: Code, v: number, i: number): void {
     const mt = this.markedType();
     c.localGet(v);
     c.refTest(mt);
     c.ifResult(I32);
     c.localGet(v);
     c.refCast(mt);
-    c.structGet(mt, this.bytesFields().length);
+    c.structGet(mt, this.bytesFields().length + i);
     c.else_();
     c.i32Const(0);
     c.end();

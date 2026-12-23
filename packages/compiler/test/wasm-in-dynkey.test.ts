@@ -82,13 +82,20 @@ test("I04 a function owns name and length", async () => {
   expect(r.stdout).toBe("true true false\n");
 });
 
-test("I05 a Uint8Array answers its indices and inherited names; a Buffer's name asks the class", async () => {
+test("I05 a Uint8Array answers its indices and inherited names; a Buffer's name under a run-time key stops", async () => {
   const src =
     HAS +
     'const u8 = new Uint8Array([1, 2, 3]);\nconsole.log(has("1", u8), has(5, u8), has(0, u8));\nconsole.log(has("length", u8), has("zzz", u8));\n' +
-    'console.log(has("copy", u8), has("copy", Buffer.from("a")));\n';
-  const r = await run("I05", src);
-  expect(r.stdout).toBe("true false true\ntrue false\nfalse true\n");
+    'try { console.log(has("copy", u8)); } catch (e) { console.log("caught", e.message); }\n';
+  const r = await run("I05", src, true);
+  // Node prints "false" for the last: a Uint8Array has no `copy`. A Buffer
+  // read from a file counts as one here (GH #901), so the tier refuses by
+  // name — a fence that ends the program, the program's catch never sees it
+  // (GH #86, SEMANTICS.md S122).
+  expect(r.stdout).toBe("true false true\ntrue false\n");
+  expect(r.stderr).toBe(
+    "tsinter: unsupported: 'in' with the key 'copy', a Buffer method's name, on a Uint8Array held in a dynamic value is not supported yet [SC1090]\n",
+  );
 });
 
 test("I06 the corpus program", async () => {

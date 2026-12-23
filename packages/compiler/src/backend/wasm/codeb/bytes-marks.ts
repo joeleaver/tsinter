@@ -6,6 +6,11 @@
  * dynamic value looks at the kind (bytes-mark.ts). A `$bytes` that is no
  * `$bytesMarked`, or one of kind 0, is a plain Uint8Array.
  *
+ * Beside the class sits `proven`: is this a Buffer the source text proves
+ * (frontend/lowering/buffer-proof.ts)? It is a field of its own, here and in
+ * the box, so nothing that reads the class can see it. See
+ * BYTES_PAYLOAD_PROVEN (dynb/layout.ts) for who asks it.
+ *
  * The marks are emitted only in a module that both makes something to mark
  * and boxes byte arrays, so that every other one pays nothing. No list of
  * sources answers that: a socket's, a stream's or a file's Buffer is made

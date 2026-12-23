@@ -68,6 +68,10 @@ export type IrLibFnDateBytes =
    * typed array; any other source stops by name (SEMANTICS.md S043). */
   | "typed.ctor"
   | "typed.newFromDyn"
+  /** `bytes.proven` [bytes<u8>] -> bytes<u8>: the Buffer just made, noted
+   * as one its expression proves (frontend/lowering/buffer-proof.ts).
+   * Never throws. */
+  | "bytes.proven"
   /** `Date.UTC(...)` — seven f64 arguments (the frontend completes the
    * spec's defaults for omitted trailing parts: month 0, date 1, time
    * parts 0), the spec's MakeDay/MakeTime/TimeClip exactly: 0–99 years

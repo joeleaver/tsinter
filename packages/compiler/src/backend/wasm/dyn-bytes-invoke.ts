@@ -24,7 +24,7 @@ import { emitBytesSort } from "./dyn-bytes-sort.js";
 import { dataViewPayloadT } from "./dyn-typed-ctor.js";
 import type { BytesMethodDeps } from "./dynb/deps.js";
 import { invokeFrame, invokeLocals, type InvokeFrame } from "./dynb/invoke-rawb/frame.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
+import { BYTES_PAYLOAD_IS_BUFFER, BYTES_PAYLOAD_PROVEN, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { F64, I32 } from "./module.js";
 
 /** Methods whose first argument is called per element with the second as
@@ -62,6 +62,9 @@ export interface BytesFrame extends InvokeFrame {
   readonly Y: number;
   /** Boxes the `$bytes` `push` leaves, by its mark (bytes-mark.ts). */
   readonly box: (push: (c: Code) => void) => void;
+  /** The same for a method that keeps the receiver's class: what the source
+   * proves of the receiver, it proves of the result. */
+  readonly boxLike: (push: (c: Code) => void) => void;
   /** `into` = ToNumber of argument `i`; returns null when it threw. */
   readonly numArg: (i: number, into: number) => void;
   /** `into` = ToIntegerOrInfinity of argument `i`, or `dflt` when it is
@@ -124,7 +127,14 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
     ...f, b, d, V, W, X, Y, pushMarked, numArg, argIs, argIsDataView, intArg,
     // `derived`: the receiver is a dynamic byte array already, whose own box
     // counted (dynb/bytes-dyn.ts).
-    box: (push) => b.deps.boxU8(c, push, "derived"),
+    box: (push) => b.deps.boxU8(c, push, { derived: true }),
+    boxLike: (push) => b.deps.boxU8(c, push, {
+      derived: true,
+      proven: (x) => {
+        b.bytesPayload(x, (y) => y.localGet(0));
+        x.structGet(b.bytesPayloadT(), BYTES_PAYLOAD_PROVEN);
+      },
+    }),
   };
 }
 
@@ -155,7 +165,7 @@ function asArrFrame(f: BytesFrame): ArrInvokeFrame {
     });
     c.localSet(W);
   };
-  const boxResult = (): void => f.box((x) => x.localGet(W));
+  const boxResult = (): void => f.boxLike((x) => x.localGet(W));
   return {
     ...f,
     elemGet: elem,

@@ -65,7 +65,7 @@ export const streamWriteThunksPart = {
       c.refCast(pair.clos);
       c.localSet(CL);
       c.localGet(CL); // arg0: the closure itself
-      this.bytesMarks.boxU8(c, (cc) => cc.localGet(CHUNK));
+      this.bytesMarks.boxU8(c, (cc) => cc.localGet(CHUNK), { proven: "yes" });
       this.dyn.boxStr(c, (cc) => cc.localGet(ENC));
       this.dyn.boxFn(
         c,
@@ -160,7 +160,7 @@ export const streamWriteThunksPart = {
     c.refCast(thisT.typeIndex); // arg1: `this`, downcast to the declaring class
     if (t.params.length >= 2) {
       if (chunkIsDyn) {
-        this.bytesMarks.boxU8(c, (cc) => cc.localGet(CHUNK));
+        this.bytesMarks.boxU8(c, (cc) => cc.localGet(CHUNK), { proven: "yes" });
       } else {
         c.localGet(CHUNK);
       }

@@ -13,7 +13,7 @@ import { F64, I32 } from "../module.js";
 import { SYM_KEY_PREFIX } from "../om/layout.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { BUFFER_ONLY_NAMES } from "./buffer-names.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_REF } from "./layout.js";
+import { BYTES_PAYLOAD_PROVEN, DK, DYN_KIND, DYN_REF } from "./layout.js";
 import { TYPED_IN_NAMES } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 
@@ -83,12 +83,16 @@ function pushLength(d: DynBuilder, c: Code, at: number): void {
   }
 }
 
-/** Pushes i32: the byte array in local `at` is marked a Buffer. */
-function pushIsBuffer(d: DynBuilder, c: Code, at: number): void {
+/** Pushes i32: the source proves the byte array in local `at` a Buffer. Its
+ * class is not asked: the members behind a Buffer's own names are missing
+ * or unreadable as values (GH #985), so a true answer for more Buffers
+ * would turn a program with a fallback into an error (SEMANTICS.md S037,
+ * frontend/lowering/buffer-proof.ts). */
+function pushIsProvenBuffer(d: DynBuilder, c: Code, at: number): void {
   pushIsBytesKind(d, c, at);
   c.ifResult(I32);
   d.bytesPayload(c, (x) => x.localGet(at));
-  c.structGet(d.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
+  c.structGet(d.bytesPayloadT(), BYTES_PAYLOAD_PROVEN);
   c.else_();
   c.i32Const(0);
   c.end();
@@ -190,9 +194,10 @@ export function pushIsCanonicalNumeric(d: DynBuilder, c: Code, key: number): voi
 }
 
 /** A LITERAL key over the byte array in local `at`: pushes i32, decided at
- * compile time but for the length, the Buffer mark or a replaced prototype
- * (then the answer of `in` on that prototype). A Buffer's own name asks the
- * mark. */
+ * compile time but for the length, what the source proves or a replaced prototype
+ * (then the answer of `in` on that prototype). A Buffer's own name
+ * answers true only where the source proves a Buffer
+ * (pushIsProvenBuffer). */
 export function emitLiteralByteArrayIn(d: DynBuilder, c: Code, at: number, key: string): void {
   if (/^(0|[1-9][0-9]*)$/.test(key) && Number(key) <= Number.MAX_SAFE_INTEGER) {
     pushLength(d, c, at);
@@ -210,7 +215,7 @@ export function emitLiteralByteArrayIn(d: DynBuilder, c: Code, at: number, key: 
     c.call(bytesProtoHas(d, field));
     c.else_();
   }
-  if (BUFFER_ONLY_NAMES.has(key)) pushIsBuffer(d, c, at);
+  if (BUFFER_ONLY_NAMES.has(key)) pushIsProvenBuffer(d, c, at);
   else c.i32Const(BYTE_ARRAY_IN_NAMES.has(key) ? 1 : 0);
   if (field !== undefined) c.end();
 }
@@ -298,7 +303,8 @@ function nameIn(d: DynBuilder): number {
 }
 
 /** `%w.dyn.bytesHas(d, key) → i32`: a RUN-TIME key over a typed array,
- * Uint8Array or Buffer. A Buffer's own name asks the mark. */
+ * Uint8Array or Buffer. A Buffer's own name stops by name on one the
+ * source does not prove a Buffer (pushIsProvenBuffer). */
 export function bytesHas(d: DynBuilder): number {
   return d.cached("bytesHas", [d.dynRef(), d.deps.strRef()], [I32], (idx) => {
     const c = new Code();
@@ -339,7 +345,20 @@ export function bytesHas(d: DynBuilder): number {
     c.ifVoid();
     pushInNames(d, c, BUFFER_ONLY_NAMES, 1);
     c.ifVoid();
-    pushIsBuffer(d, c, 0);
+    pushIsProvenBuffer(d, c, 0);
+    c.i32Eqz();
+    c.ifVoid();
+    d.deps.fence(c, (x) => {
+      d.deps.lit(x, "'in' with the key '");
+      x.localGet(1);
+      x.call(d.deps.concat());
+      d.deps.lit(x, "', a Buffer method's name, on a Uint8Array held in a dynamic value is not supported yet");
+      x.call(d.deps.concat());
+    });
+    c.i32Const(0);
+    c.return_();
+    c.end();
+    c.i32Const(1);
     c.return_();
     c.end();
     c.end();

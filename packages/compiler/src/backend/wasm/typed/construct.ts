@@ -84,6 +84,27 @@ export const bytesConstructPart = {
     });
   },
 
+  /** The Buffer just made, on the stack, noted as one the source proves
+   * (`bytes.proven`). Emits nothing where byte arrays carry no class. */
+  toProven(c: Code): void {
+    if (this.marks.live) c.call(this.provenFn());
+  },
+
+  /** %w.bytes.proven — (bytes) → bytes, for toProven. */
+  provenFn(): number {
+    return this.cached("proven", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef()], [this.bytesRef()]), "%w.bytes.proven");
+      const c = new Code();
+      for (const field of [STORAGE, OFF, BLEN]) {
+        c.localGet(0);
+        c.structGet(this.bytesType(), field);
+      }
+      this.alloc(c, "Buffer", "proven");
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  },
+
   /** Pushes a zero-filled u8 array of the class of the bytes value in local
    * `v`, its length the f64 `pushLen` leaves (a length some array has). */
   pushNewLike(c: Code, v: number, pushLen: () => void): void {
@@ -512,6 +533,8 @@ declare module "../typedarrays.js" {
     newLike: (typeof bytesConstructPart)["newLike"];
     toBufferInPlace: (typeof bytesConstructPart)["toBufferInPlace"];
     asBuffer: (typeof bytesConstructPart)["asBuffer"];
+    toProven: (typeof bytesConstructPart)["toProven"];
+    provenFn: (typeof bytesConstructPart)["provenFn"];
     fromArrLit: (typeof bytesConstructPart)["fromArrLit"];
     sliceHelper: (typeof bytesConstructPart)["sliceHelper"];
     subarrayHelper: (typeof bytesConstructPart)["subarrayHelper"];

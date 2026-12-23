@@ -69,7 +69,7 @@ export function bufferCtor(b: DynBuilder, u8From: () => number): number {
       c.refNull(dynT);
       c.return_();
       c.end();
-      b.deps.boxU8(c, (x) => x.localGet(W), "derived");
+      b.deps.boxU8(c, (x) => x.localGet(W), { derived: true });
       c.return_();
     };
     ([[A, 0], [ENC, 1]] as const).forEach(([into, i]) => {

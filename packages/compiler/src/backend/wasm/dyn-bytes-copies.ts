@@ -91,7 +91,7 @@ export function emitBytesRange(f: BytesFrame): void {
     c.localSet(W);
     c.end();
   }
-  f.box((x) => x.localGet(W));
+  f.boxLike((x) => x.localGet(W));
 }
 
 /** with: a Uint8Array on a Buffer too, as Node's. */

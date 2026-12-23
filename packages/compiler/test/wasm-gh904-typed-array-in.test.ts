@@ -4,7 +4,7 @@
  * names; Object.hasOwn and hasOwnProperty.call answer the elements.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
- * lanes. The name lists are compared with the
+ * lanes; GH904-05 pins a named stop. The name lists are compared with the
  * running Node's prototypes. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -28,7 +28,8 @@ interface Row {
 }
 
 /** Literal and run-time keys over every kind of byte array. A Buffer's own
- * names run only on a Buffer here; GH904-05 has the Uint8Array. */
+ * names run only where the compiler proves a Buffer: any other byte array
+ * stops on them (GH904-05). */
 const ALL = `const KS = JSON.parse('[0,1,2,5,-1,1.5,"0","1","-0","01","NaN","length","byteLength","slice","constructor","toString","__proto__","BYTES_PER_ELEMENT","foo","","copy fill","cop","copy","toJSON","parent","offset","readUInt8"]');
 const bits = (a) => a.map((x) => (x ? 1 : 0)).join("");
 function lit(u) {
@@ -311,9 +312,11 @@ f(new Uint8Array(1));` }, backend);
     expect(got.stderr).toContain("'in' with a key naming an Object.prototype member the object does not own");
   }, 600_000);
 
-  test("GH904-05 a run-time Buffer name asks the class", async () => {
-    const built = await build({ id: `GH904-05 class`, file: "main.js", src: `function f(u, k) { console.log(k in u); }
-f(new Uint8Array(1), "copy"); f(Buffer.alloc(1), "copy");` }, backend);
-    expect((await built.run()).stdout).toBe("false\ntrue\n");
+  test("GH904-05 a run-time Buffer name on a Uint8Array stops by name", async () => {
+    const built = await build({ id: `GH904-05 stop`, file: "main.js", src: `function f(u, k) { console.log(k in u); }
+f(new Uint8Array(1), "copy");` }, backend);
+    // (an uncaught fence traps the module)
+    const got = backend === "wasm" ? await runWasmToTrap(built.path) : await built.run();
+    expect(got.stderr).toContain("'in' with the key 'copy', a Buffer method's name, on a Uint8Array held in a dynamic value is not supported yet");
   }, 600_000);
 });

@@ -89,6 +89,7 @@ export function dataViewPayloadT(b: DynBuilder): number {
     [
       { storage: kit.deps.bytesRefU8(), mutable: false },
       { storage: I32, mutable: false },
+      { storage: I32, mutable: false },
     ],
     b.bytesPayloadT(),
   );
@@ -98,6 +99,7 @@ export function dataViewPayloadT(b: DynBuilder): number {
 export function boxDataView(b: DynBuilder, c: Code, pushBytes: (c: Code) => void): void {
   b.boxBytes(c, (x) => {
     pushBytes(x);
+    x.i32Const(0);
     x.i32Const(0);
     x.structNew(dataViewPayloadT(b));
   });
