@@ -21,7 +21,7 @@ import {
   OBJ_PROTO_MAP,
   OBJ_PROTO_WEAKMAP,
 } from "./layout.js";
-import { sameBytesProto } from "./bytes-proto.js";
+import { sameBytesProto } from "./bytes-proto-equal.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -271,7 +271,8 @@ export const dynDeepEqualPart = {
         c.end();
       }
 
-      // BYTES -> the prototype gate (sameBytesProto), then content
+      // BYTES -> the prototype gate (sameBytesProto: 0 with an error pending
+      // where a getter of a replaced prototype threw), then content
       c.localGet(KA);
       c.i32Const(DK.BYTES);
       c.i32Eq();

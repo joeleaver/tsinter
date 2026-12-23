@@ -1,6 +1,7 @@
 /* A typed array, Uint8Array or Buffer held in a dynamic value whose
  * prototype `Object.setPrototypeOf` replaced (GH #914): what its members,
- * its prototype and `instanceof` answer. `in` is bytes-has.ts's.
+ * its prototype and `instanceof` answer. `in` is bytes-has.ts's, deep
+ * equality bytes-proto-equal.ts's.
  *
  * The array's `$bytes`, which every dynamic reference to it shares, holds
  * its LINK (typedarrays.ts withProto): an empty dynamic object whose own
@@ -13,7 +14,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { OBJECT_PROTO_KEYS, pushBytesRef, pushInNames, pushIsByteArray, pushIsCanonicalNumeric } from "./bytes-has.js";
-import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_REF, FN_NAME } from "./layout.js";
+import { DK, DYN_KIND, DYN_REF, FN_NAME } from "./layout.js";
 import { REGEX_ACCESSORS, REGEX_PROTO_FNS, TYPED_ELEMS, URL_FENCED } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 
@@ -86,44 +87,6 @@ export function pushHasBytesLink(d: DynBuilder, c: Code, at: number): void {
   c.i32Eqz();
 }
 
-/** `%w.dyn.sameBytesProto(a, b) → i32`: do two byte arrays inherit from one
- * prototype? A replaced one is compared itself (each array has a link of its
- * own that leads to it), else the classes are. */
-export function sameBytesProto(d: DynBuilder): number {
-  return d.cached("sameBytesProto", [d.dynRef(), d.dynRef()], [I32], (idx) => {
-    const c = new Code();
-    const isBuffer = (at: number): void => {
-      d.bytesPayload(c, (x) => x.localGet(at));
-      c.structGet(d.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
-    };
-    if (bytesProtoLive(d)) {
-      pushHasBytesLink(d, c, 0);
-      pushHasBytesLink(d, c, 1);
-      c.i32Or();
-      c.ifVoid();
-      pushHasBytesLink(d, c, 0);
-      pushHasBytesLink(d, c, 1);
-      c.i32And();
-      c.ifResult(I32);
-      for (const at of [0, 1]) {
-        c.localGet(at);
-        c.call(bytesLink(d));
-        c.call(d.om.getProto());
-      }
-      c.call(d.strictEq());
-      c.else_();
-      c.i32Const(0);
-      c.end();
-      c.return_();
-      c.end();
-    }
-    isBuffer(0);
-    isBuffer(1);
-    c.i32Eq();
-    d.mb.setBody(idx, [], c.bytes());
-  });
-}
-
 /** `%w.dyn.bytesChain(v) → dyn`: `v`, or its link: the value to follow a
  * prototype chain from. */
 export function bytesChain(d: DynBuilder): number {
@@ -145,7 +108,7 @@ export function bytesChain(d: DynBuilder): number {
 /** `%w.dyn.bytesLinkInstance(link) → dyn`: the first error or view of a
  * static value (a class instance, a typed record) on the chain of `link`,
  * or null. */
-function bytesLinkInstance(d: DynBuilder): number {
+export function bytesLinkInstance(d: DynBuilder): number {
   return d.cached("bytesLinkInstance", [d.dynRef()], [d.dynRef()], (idx) => {
     const c = new Code();
     c.block();
@@ -259,7 +222,7 @@ function bytesLinkBuiltin(d: DynBuilder): number {
  * everything else is the chain's, a getter run with `u` as `this`.
  * With `call`, the read is the callee of `u.key(...)`: a null with nothing
  * pending leaves the call to invoke. */
-function bytesMember(d: DynBuilder): number {
+export function bytesMember(d: DynBuilder): number {
   return d.cached("bytesMember", [d.dynRef(), d.dynRef(), d.deps.strRef(), I32], [d.dynRef()], (idx) => {
     const c = new Code();
     const [U, L, KEY, CALL, M, P, I] = [0, 1, 2, 3, 4, 5, 6];
