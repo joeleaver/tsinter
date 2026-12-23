@@ -26,7 +26,6 @@ import { thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
 import { asGiven, givenInto, givenIntoDynamic, givenType, mayBeThenable } from "./given-value.js";
 import { eachNode, type Node } from "./settle-points.js";
-import { noteLostReads } from "./void-reads.js";
 import { delegateExpr, promiseOfGiven, undefinedLit, whenArm, wrapArm } from "./settle.js";
 import { droppedGiven, refuseLostVoid } from "./lost-void.js";
 
@@ -41,36 +40,28 @@ const isExpr = (n: Node): n is IrExpr & Node => "type" in n && "kind" in n;
 const isVoid = (e: IrExpr): boolean => e.type.kind === "void";
 const bareReturn = (loc: SrcLoc): IrStmt => ({ kind: "return", value: null, loc });
 
-/** The expressions whose value is `e`'s. */
-export function ends(e: IrExpr, at: (end: IrExpr) => void): void {
-  switch (e.kind) {
-    case "ternary":
-      ends(e.then, at);
-      return ends(e.else_, at);
-    case "optChain":
-      return ends(e.body, at);
-    case "seqExpr":
-      return ends(e.result, at);
-    default:
-      return at(e);
-  }
-}
-
-/** Does `e` call a function of the program? */
-export const isCall = (e: IrExpr): boolean => e.kind === "call" || e.kind === "callValue" || e.kind === "virtualCall";
-
-/** The calls among a value's `ends`. */
+/** The expressions whose value is `e`'s, a call at each end. */
 function tails(e: IrExpr, at: (call: IrExpr) => void): void {
-  ends(e, (end) => {
-    if (isCall(end)) at(end);
-  });
+  switch (e.kind) {
+    case "call":
+    case "callValue":
+    case "virtualCall":
+      return at(e);
+    case "ternary":
+      tails(e.then, at);
+      return tails(e.else_, at);
+    case "optChain":
+      return tails(e.body, at);
+    case "seqExpr":
+      return tails(e.result, at);
+  }
 }
 
 /** A void function that runs to its return when called: its result is the
  * register's, where an async one has its promise. */
 const returnsVoid = (fn: IrFunction): boolean => fn.returnType.kind === "void" && fn.async !== true && fn.generator === undefined;
 
-export const isDynamic = (t: IrType): boolean => t.kind === "dyn" || t.kind === "jsval";
+const isDynamic = (t: IrType): boolean => t.kind === "dyn" || t.kind === "jsval";
 
 /** The void call whose result `n` adopts, or null. */
 function adopted(n: Node, fn: IrFunction): IrExpr | null {
@@ -101,26 +92,9 @@ const dropped = (n: Node): IrExpr | null => {
   return e.kind === "unionWrap" && e.given !== true && isVoid(e.value) ? e.value : null;
 };
 
-/** What `fn` returns, dropped by its type or not. `adapters`: an adapter's
- * call too where it carries no mark (rest-pack-adapter.ts). */
-function returnedBy(fn: IrFunction, adapters: boolean): IrExpr[] {
-  const out: IrExpr[] = [];
-  eachNode(fn.body, (n) => {
-    const s = n as unknown as IrStmt;
-    if (s.kind === "return" && s.value !== null) out.push(s.value);
-    if (s.kind === "exprStmt" && (s.gives || (adapters && fn.adapterOf !== undefined))) out.push(s.expr);
-  });
-  return out;
-}
-
-/** Does `fn`, a void function, itself return a value of any kind? */
-export function dropsValue(fn: IrFunction): boolean {
-  return fn.returnType.kind === "void" && returnedBy(fn, true).some((e) => !isVoid(e));
-}
-
 /** The void calls the program adopts and drops, and which void functions
  * the calls at their ends can reach (`reach`): with whether one of those
- * returns something a promise adopts (`anyValue`: any value at all). */
+ * returns something a promise adopts. */
 function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
   const byName = new Map(functions.map((f) => [f.name, f]));
   const closures = new Set<string>();
@@ -137,7 +111,7 @@ function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
       if (d !== null) drops.push(d);
     });
   }
-  const reach = (starts: readonly IrExpr[], anyValue = false): { reached: Set<IrFunction>; gives: boolean } => {
+  const reach = (starts: readonly IrExpr[]): { reached: Set<IrFunction>; gives: boolean } => {
     const reached = new Set<IrFunction>();
     const methods = new Set<string>();
     const pending: IrFunction[] = [];
@@ -161,15 +135,17 @@ function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
     });
     starts.forEach(follow);
     for (let fn = pending.pop(); fn !== undefined; fn = pending.pop()) {
-      if (anyValue) gives ||= dropsValue(fn);
-      for (const e of returnedBy(fn, anyValue)) {
+      eachNode(fn.body, (n) => {
+        const s = n as unknown as IrStmt;
+        const e = s.kind === "return" ? s.value : s.kind === "exprStmt" && s.gives ? s.expr : null;
+        if (e === null) return;
         if (isVoid(e)) follow(e);
-        else if (!anyValue) gives ||= mayBeThenable(L, e.type);
-      }
+        else gives ||= mayBeThenable(L, e.type);
+      });
     }
     return { reached, gives: gives || (fromDynamic && anyClosure) };
   };
-  return { adopters, drops, reach, fromDynamic };
+  return { adopters, drops, reach };
 }
 
 /** A dynamic value entering a type that holds a `() => void`: that function
@@ -177,19 +153,13 @@ function voidReach(L: Lowerer, functions: readonly IrFunction[]) {
 function entersAsVoid(L: Lowerer, n: Node): boolean {
   const from = (n["value"] as IrExpr | undefined)?.type;
   if (!L.sharedDynamic || from === undefined || !isDynamic(from)) return false;
-  return holdsType(L, n["type"] as IrType | undefined, (t) => t.kind === "func" && t.ret.kind === "void");
-}
-
-/** Is `type`, or one it holds as a value (a field, an arm, an element), one
- * that `test` accepts? `results`: or what a function or a promise in it
- * gives? */
-export function holdsType(L: Lowerer, type: IrType | undefined, test: (t: IrType) => boolean, results = false): boolean {
   const seen = new Set<string>();
   const holds = (t: IrType | undefined): boolean => {
     if (t === undefined || seen.has(typeKey(t))) return false;
     seen.add(typeKey(t));
-    if (test(t)) return true;
     switch (t.kind) {
+      case "func":
+        return t.ret.kind === "void";
       case "record": {
         const shape = L.shapes.get(t.shapeId);
         return shape !== undefined && (shape.fields.some((f) => holds(f.type)) || holds(shape.indexValue));
@@ -201,15 +171,11 @@ export function holdsType(L: Lowerer, type: IrType | undefined, test: (t: IrType
         return holds(t.elem);
       case "map":
         return holds(t.value);
-      case "func":
-        return results && holds(t.ret);
-      case "promise":
-        return results && holds(t.inner);
       default:
         return false;
     }
   };
-  return holds(type);
+  return holds(n["type"] as IrType | undefined);
 }
 
 class Rewriter {
@@ -384,9 +350,7 @@ class Rewriter {
  * `L.liftedFns`. Answers the one the backend calls with what a dynamic
  * function returned (IrModule.dynamicGiven). */
 export function voidResultsPass(L: Lowerer, functions: readonly IrFunction[]): string | null {
-  const { adopters, drops, reach, fromDynamic } = voidReach(L, functions);
-  // (Before the register too: it replaces the marks.)
-  noteLostReads(L, functions, (starts) => reach(starts, true).gives, fromDynamic);
+  const { adopters, drops, reach } = voidReach(L, functions);
   const adopt = reach(adopters);
   // (Before the register, which turns the drops into reads of it.)
   refuseLostVoid(L, reach(drops).gives || (adopt.gives && droppedGiven(L)));

@@ -1,14 +1,11 @@
 /* Known gaps, SEMANTICS.md S171 (GH #668, #968, #969, #1007): what a class,
  * a function or a constructor holds is missing, with no diagnostic. The rows
- * pin tsinter's answer with Node's beside it, so a fix shows here. Each
- * runs alone, and beside a generic function in an `any` slot, which develop
- * refused before GH #870 (S165). The error at the end is runCrash's: it
- * compares programs that an error ends. */
+ * pin tsinter's answer with Node's beside it, so a fix shows here. The error
+ * at the end is runCrash's: it compares programs that an error ends. */
 import { describe, expect, test } from "vitest";
 import { runCrash, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("missing-members");
-const GENERIC = "function id<T>(x: T): T { return x; }\nconst gf: any = id;\n";
 
 const GAPS: { id: string; src: string; node: string; tsinter: string }[] = [
   {
@@ -39,16 +36,13 @@ const GAPS: { id: string; src: string; node: string; tsinter: string }[] = [
 
 describe("S171: members that are missing without a diagnostic", () => {
   for (const { id, src, node: right, tsinter } of GAPS) {
-    for (const [beside, first] of [["alone", ""], ["beside a generic function", GENERIC]] as const) {
-      test(`${id}, ${beside}`, { timeout: 240_000 }, async () => {
-        const main = `${first}${src}\nthrow new Error("end");\n`;
-        const row = { id: `${id.split(" ")[0]}-${first === "" ? "a" : "b"}`, files: { "main.ts": main } };
-        for (const lane of ["wasm", "wasm-native"] as const) {
-          const { node, got } = await runCrash(scratch, row, lane);
-          expect(node.stdout, "Node").toBe(right);
-          expect(got.stdout, lane).toBe(tsinter);
-        }
-      });
-    }
+    test(id, { timeout: 240_000 }, async () => {
+      const row = { id: id.split(" ")[0]!, files: { "main.ts": `${src}\nthrow new Error("end");\n` } };
+      for (const lane of ["wasm", "wasm-native"] as const) {
+        const { node, got } = await runCrash(scratch, row, lane);
+        expect(node.stdout, "Node").toBe(right);
+        expect(got.stdout, lane).toBe(tsinter);
+      }
+    });
   }
 });

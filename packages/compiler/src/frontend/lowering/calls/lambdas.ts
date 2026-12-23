@@ -15,7 +15,7 @@ import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
-import { isGenericAnyLiteral, stoppedLiteral, withDynamicTypeParams } from "./generic-any-value.js";
+import { isGenericAnyLiteral, withDynamicTypeParams } from "./generic-any-value.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
 import { isThenableMethod } from "../thenables/literal.js";
@@ -224,8 +224,7 @@ import { ownResult } from "../island-views/forwarded.js";
   export function lowerLambda(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration | ts.GetAccessorDeclaration | ts.SetAccessorDeclaration, opts?: { selfBinding?: boolean }): IrExpr {
     // GH #870: a generic literal an `any` slot takes (generic-any-value.ts).
     if (node.typeParameters && !isThenableMethod(node) && isGenericAnyLiteral(L, node)) {
-      const why = L.generics.stops.get(node);
-      return why !== undefined ? stoppedLiteral(L, node, why) : withDynamicTypeParams(L, node, () => lowerLambdaValue(L, node, opts));
+      return withDynamicTypeParams(L, node, () => lowerLambdaValue(L, node, opts));
     }
     return lowerLambdaValue(L, node, opts);
   }

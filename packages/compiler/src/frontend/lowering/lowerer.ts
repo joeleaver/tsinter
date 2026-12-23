@@ -98,11 +98,9 @@ export class Lowerer extends LowererTypeState {
    * pass keeps them static (lower-entry.ts). */
   readonly emitterStaticRetry = new Set<string>();
   /** LowererMode.generics, and the generic functions this pass gave an
-   * `any` slot, by declaration, with the reads (calls/generic-any-value.ts). */
+   * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
-  readonly genericAnyValues = new Map<ts.Node, Set<ts.Node>>();
-  /** Does a void function return null (thenables/void-reads.ts)? */
-  returnsNull = false;
+  readonly genericAnyValues = new Set<ts.Node>();
   /** The functions this pass gave a typed slot (sameFunctionValue). */
   readonly genericTypedValues = new Set<ts.Node>();
   readonly genericTwinValues: GenericTwinValues = { values: new Map(), readers: [] };
@@ -231,7 +229,7 @@ export class Lowerer extends LowererTypeState {
     this.exactSites = mode.exactSites ?? new Set();
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
-    this.generics = mode.generics ?? new GenericLowering(false, false);
+    this.generics = mode.generics ?? new GenericLowering(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

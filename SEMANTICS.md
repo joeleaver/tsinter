@@ -15453,38 +15453,26 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
 
-## S165 — A generic function in an `any` or `unknown` slot is one instance over dynamic values; a call of one with no such instance stops by name, or the program holds none *(wasm and wasm-native)*
+## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
 
-A generic function compiles as one instance per set of type arguments. A
-slot typed `any` or `unknown` (a binding, a field of a record literal, an
-array element, an argument, a result) names none, so it takes the instance
-whose type parameters are dynamic values (GH #870). Every such slot that
-takes one declared function holds one value, equal to the function in a
-typed slot. A program is built this way as a whole or not at all (g). What
-differs from Node:
+A generic function compiles as one instance per set of type arguments. An
+`any` or `unknown` slot names none, so it takes the instance whose type
+parameters are dynamic values (GH #870). Every such slot that takes one
+declared function holds one value, equal to the function in a typed slot.
+A program is built this way as a whole or not at all (e). What differs from
+Node:
 
-- **(a) A body with no lowering over dynamic values stops when called**, in
-  a program that does not compile without these values. Examples: a result of `Generator<T>`, `T[K]`, `Map<string, T>` or
-  `Box<T>[]`, an optional parameter of a function type, or a `this`
-  parameter. The value is still a function with its name, `length` and
-  identity. A program that does compile without them is built without them
-  (g): it may ask `if (o.a)` before the call. A call ends the program: `calling a generic function through an
-  'any' or 'unknown' value, where its type parameters are dynamic values:
-  <the refusal>`.
-- **(b) A library function with no lowering** (`{ a: structuredClone }`)
-  answers `typeof` and stops when called or asked its name, in the same
-  programs as (a).
-- **(c) A value of another type than the function declares stops.** Only
+- **(a) A value of another type than the function declares stops.** Only
   the type parameters are dynamic. An ordinary parameter (`k: number`), an
   ordinary result, and a read a constraint types (`x.n` with `T extends {
   n: number }`) keep their types, so a value of another type passed through
   the `any` stops by name (SC1100, such as `expected number at $[1], got
-  string`), and no `catch` sees it; Node hands it on. A function that is not generic stops the same way, with
-  the same words. **A program that matched Node before GH #870 can stop
-  here.** Code it skipped because the function was missing now runs, so
-  whatever stops by name for a function that is not generic stops here too.
-  `if (o.m) o.m(…)`, `o.m && …`, `(o.m ?? other)(…)` and `typeof o.m ===
-  "function"` all skipped it. What such code can stop at:
+  string`), and no `catch` sees it; Node hands it on. A function that is not
+  generic stops the same way, with the same words. **A program that matched
+  Node before GH #870 can stop here.** Code it skipped because the function
+  was missing now runs, so whatever stops by name for a function that is not
+  generic stops here too. `if (o.m) o.m(…)`, `o.m && …`, `(o.m ?? other)(…)`
+  and `typeof o.m === "function"` all skipped it. What such code can stop at:
   - a `Date` made for the call: `if (h.onSave) h.onSave(row, new Date(0))`
     stops because no `Date` can reach a dynamic slot yet (S149, GH #960),
     not because of the generic function;
@@ -15495,66 +15483,54 @@ differs from Node:
   - the function's text (`` `${o.m}` ``) and `Object.freeze(o.m)`;
   - a body that itself stops on some values: `String(x)` of a function,
     `JSON.stringify(x)` with a `Date` inside.
-- **(d) Two typed slots at different type arguments**, in a program with
+- **(b) Two typed slots at different type arguments**, in a program with
   no `any` slot holding the function, are two instances and compare
   unequal (GH #924).
-- **(e) Names and identity that non-generic functions get wrong too.** A
+- **(c) Names and identity that non-generic functions get wrong too.** A
   function read from a typed binding (`const f: (x: number) => number =
   id; const g: any = f`) can answer `name` with '' or the binding's name,
   and print so (GH #929, #14). A typed function over a class instance is a
   new value each time an `any` slot takes it: with `const g = (c: C):
   number => c.q; const a: any = g, b: any = g`, `a === b` is false (GH
   #14). A function expression that captures nothing is one object however
-  often it is evaluated: with `const mk = (): any => <T,>(x: T): T => x`,
-  `mk() === mk()` is true, and a property set on one is on the other (GH
-  #224).
-- **(f) Equality assertions of two literals that hold generic functions
-  beside a value with no dynamic form** (a `Map`) compare, and print, the
-  literals without the functions. They count as (g)'s missing functions.
-- **(g) Every generic function is there, or the program is what it is
+  often it is evaluated: with `const mk = (): { a: any } => ({ a: <T,>(x:
+  T): T => x })`, `mk().a === mk().a` is true, and a property set on one is
+  on the other (GH #224).
+- **(d) Some equality assertions of literals that hold generic functions**
+  compare, and print, the literals without the functions, so
+  `assert.deepStrictEqual({ a: id }, { a: id2 })` passes where Node throws:
+  with `@types/node` installed, whose `expected` parameter has the
+  literal's own type (`T`), and beside a value with no dynamic form (a
+  `Map`). They count as (e)'s missing functions.
+- **(e) Every generic function is there, or the program is what it is
   without this entry.** A program is first lowered without generic
-  functions in dynamic slots: an object literal leaves such a member out
-  (`typeof o.a` is "undefined", a call is the TypeError `o.a is not a
-  function`), and any other dynamic slot refuses one (SC1090). If one of
-  its slots could take a generic function, and every refusal, if any, lies
-  at such a slot, it is lowered again with them. That module is used only if it
-  compiles, no generic function was left out of an object, and, where the
-  first lowering compiled, no function is one of (a) or (b). Otherwise the
-  first result stands, a refusal included. So one function that cannot be kept
-  takes the others of its program with it: a literal copied, printed or passed
-  at a type that names its generic member leaves that member out (GH #923), a
-  function with members of its own (`id.x = 1`) does not carry them into an
-  `any` slot or `util.inspect`, and `Object.assign` read as a typed record
-  leaves the sources' generic members out. An instance of a class with a field
-  that holds a generic function (`a = <T,>(x: T): T => x`) has no slot for it:
-  it counts as left out once such an instance, or one of a class above or
-  below it, is printed, copied into a record, or enters an `any` or `unknown`
-  slot. A generic member left out where nothing can tell does not count:
+  functions in dynamic slots: an object literal of a record type leaves such
+  a member out (`typeof o.a` is "undefined", a call is the TypeError `o.a is
+  not a function`), and any other dynamic slot (a binding, an argument, an
+  array element, a result, `o.a === id`) refuses one (SC1090). A program
+  refused so, or for anything else, stays refused (GH #1009). One that
+  compiles, and where a slot could take a generic function, is lowered again
+  with them. That module is used only if it compiles, no generic function was
+  left out of an object, and each has an instance over dynamic values. A
+  library function (`{ a: structuredClone }`) has none, nor has one with a
+  result of `Generator<T>`, `T[K]`, `Map<string, T>` or `Box<T>[]`, an
+  optional parameter of a function type, or a `this` parameter. Otherwise the
+  first result stands. So one function that cannot be kept takes the others
+  of its program with it: a literal copied, printed or passed at a type that
+  names its generic member leaves that member out (GH #923), a function with
+  members of its own (`id.x = 1`) does not carry them into an `any` slot or
+  `util.inspect`, and `Object.assign` read as a typed record leaves the
+  sources' generic members out. An instance of a class with a field that
+  holds a generic function (`a = <T,>(x: T): T => x`) has no slot for it: it
+  counts as left out once such an instance, or one of a class above or below
+  it, is printed, copied into a record, or enters an `any` or `unknown` slot.
+  A generic member left out where nothing can tell does not count:
   `JSON.stringify` and `Object.is` of a literal, a literal whose variable is
   only ever read as `s.member`, a field of a class whose instances are only
   asked for their members, and a `#private` one.
-- **(h) A program that needs these values stays refused where it may read a
-  value a `() => void` function returned.** Such a result is undefined here
-  (`const g: () => void = () => o; const v: any = g()`, GH #686), so a program
-  that does not compile without these values (g) would become a silent wrong
-  answer. It is refused as in (g) where a void result that is read can come
-  from a function that returns something its type drops, `null` included. Read
-  counts as: used as a value of another type (`any`, a union), or given to code
-  that may do so, when the function, a promise of its result or an instance
-  with such a method goes into an `any` or a type like `() => unknown`, alone
-  or as what another function gives (`async () => g()`). "Can"
-  is meant widely: a result that was awaited counts as any function's. A
-  callback that returns nothing, or whose result every caller drops (`const
-  add: (x: number) => void = (x) => a.push(x)`), does not count. A program
-  that compiles without these values is not asked, and still reads undefined.
-- **(i) Other wrong answers of programs that compile without these values
-  can now be reached.** A program refused before this entry may compile and
-  meet a gap it has without the generic function too: those of S171, and the
-  function names of S020 (GH #731).
 
-**Tested by:** the STOPS rows (a, c), the FIXED rows, and the KEPT and REFUSED
-rows (a, f, g) of `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`,
-and `packages/compiler/test/wasm-generic-fn-void-results.test.ts` (h).
+**Tested by:** `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`:
+the FIXED rows, the STOPS rows (a), and the KEPT and REFUSED rows (d, e).
 
 ## S167 — A loop body's `let` without a value keeps the last pass's value: a silent wrong answer, a known gap *(wasm and wasm-native)*
 
@@ -15709,9 +15685,6 @@ console.log(m.x);                        // Node: 1    tsinter: undefined
   (GH #731).
 - **An object a constructor returns** is ignored: `new` gives the instance
   (GH #1007).
-
-They don't depend on generic functions. But a program that was refused for a
-generic function in an `any` slot can now compile (S165) and reach one.
 
 **Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
 which pins tsinter's answers with Node's beside them.

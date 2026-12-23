@@ -21,7 +21,7 @@ import { dynUndefinedExpr } from "../binding-types.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { bindDefaultTypeParams, unifySignatureBindings } from "./generic-bindings.js";
-import { entersAnySlot, genericAnyInstance, lowerBuiltInstance, sameFunctionValue } from "./generic-any-value.js";
+import { entersAnySlot, genericAnyInstance, lowerAdapterInstance, sameFunctionValue } from "./generic-any-value.js";
 import { genericValuesOn } from "./generic-lowering.js";
 import { type GenericFnInfo, type GenericInstance, internGenericInstance } from "./generic-instances.js";
 import { implicitDefaultInstance } from "./implicit-instances.js";
@@ -35,8 +35,8 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
    * function's statements once: only the FIRST instance contributes. */
   export function lowerGenericInstance(L: Lowerer, info: GenericFnInfo, inst: GenericInstance): IrFunction {
     const decl = info.decl;
-    const built = lowerBuiltInstance(L, info, inst);
-    if (built !== null) return built;
+    const adapter = lowerAdapterInstance(L, info, inst);
+    if (adapter !== null) return adapter;
     const cls = info.member?.cls ?? null;
     const prevBindings = L.typeParamBindings;
     const prevContext = L.instantiationContext;

@@ -3,18 +3,12 @@
  * parameters bound to the dynamic value. Every such slot shares it, so the
  * function is `===` itself wherever it is stored.
  *
- * Its body may not lower over dynamic values where every typed instance
- * does. Where the program did not compile without these values either, it is
- * lowered again with the functions behind such a refusal STOPPED
- * (generic-lowering.ts): the value is still a function with its own name
- * and length, and a call of it stops by name. */
+ * It may have no such instance where every typed one lowers. The program is
+ * then what it is without these values (generic-lowering.ts). */
 import * as ts from "../../ts7/adapter.js";
-import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
-import { DYN, FN_PROTO_STUB, JSVAL, type IrExpr, type IrFunction, type IrParam, type IrType } from "../../../ir/nodes.js";
+import { DYN, JSVAL, type IrExpr, type IrFunction, type IrParam, type IrType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
-import { stubByDefinition } from "../island/marshal-in.js";
-import type { LowerResult } from "../lower-api.js";
 import { PoisonError } from "../lower-errors.js";
 import type { Lowerer } from "../lowerer.js";
 import type { GenericFnInfo, GenericInstance } from "./generic-instances.js";
@@ -22,9 +16,6 @@ import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { adapterBody, takesClassBox } from "../class-func-box.js";
 import { genericValuesOn } from "./generic-lowering.js";
 import { noteGenericTwinValue } from "./generic-twins.js";
-
-/** Why a call of each stopped function stops, by its declaration. */
-export type GenericStops = ReadonlyMap<ts.Node, string>;
 
 type FnLiteral = ts.ArrowFunction | ts.FunctionExpression | ts.MethodDeclaration;
 
@@ -57,7 +48,9 @@ export function anySlot(L: Lowerer, e: ts.Expression): boolean {
 }
 
 /** Does the value of `ref` flow into an `any` or `unknown` slot, or into an
- * equality test against such a value (which asks for its identity)? */
+ * equality test against such a value (which asks for its identity)? (Only a
+ * JavaScript statement gets as far as such a test: elsewhere it refuses the
+ * program.) */
 export function entersAnySlot(L: Lowerer, ref: ts.Expression): boolean {
   if (anySlot(L, ref)) return true;
   let child: ts.Node = ref;
@@ -97,17 +90,10 @@ function literalEntersAnySlot(L: Lowerer, fn: FnLiteral): boolean {
   return name !== undefined && anyOrUnknown(L.checker.getTypeOfSymbol(name));
 }
 
-/** `at` reads the generic function `decl` as an `any` slot's value. */
-function noteValue(L: Lowerer, decl: ts.Node, at: ts.Node): void {
-  const reads = L.genericAnyValues.get(decl);
-  if (reads === undefined) L.genericAnyValues.set(decl, new Set([at]));
-  else reads.add(at);
-}
-
 /** Runs `lower` over a generic function literal with its type parameters
  * bound to the dynamic value (isGenericAnyLiteral's). */
 export function withDynamicTypeParams<T>(L: Lowerer, fn: FnLiteral, lower: () => T): T {
-  noteValue(L, fn, fn);
+  L.genericAnyValues.add(fn);
   const saved = L.typeParamBindings;
   const bindings = new Map(saved ?? []);
   for (const tp of fn.typeParameters ?? []) {
@@ -122,38 +108,6 @@ export function withDynamicTypeParams<T>(L: Lowerer, fn: FnLiteral, lower: () =>
   }
 }
 
-/** The parameters of a stopped function: dynamic values, as many as the
- * declaration has (its rest left out: a call stops whatever it passes). */
-export function stoppedParams(L: Lowerer, decl: ts.SignatureDeclaration): ParamShape[] {
-  const t = dynamicTypeArg(L);
-  return decl.parameters
-    .filter((p) => p.dotDotDotToken === undefined && !(ts.isIdentifier(p.name) && p.name.text === "this"))
-    .map((p): ParamShape => p.initializer !== undefined ? { type: t, mode: "omittable", bodyType: t } : { type: t, mode: p.questionToken !== undefined ? "omittable" : "required" });
-}
-
-/** The function a stopped value is: a call stops by name with `why`. */
-export function stoppedFunction(L: Lowerer, name: string, decl: ts.Node, shapes: readonly ParamShape[], why: string): IrFunction {
-  L.generics.stopped = true;
-  const loc = locOf(decl);
-  const params: IrParam[] = shapes.map((s, i) => ({ localId: `%pf${i}`, name: `%pf${i}`, type: s.type }));
-  return {
-    name,
-    params,
-    returnType: dynamicTypeArg(L),
-    locals: params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: true })),
-    body: [{ kind: "runtimeFence", code: "SC1090", message: why, loc }],
-    loc,
-  };
-}
-
-/** The value of a stopped function literal. */
-export function stoppedLiteral(L: Lowerer, fn: FnLiteral, why: string): IrExpr {
-  const shapes = stoppedParams(L, fn);
-  const name = `%fn${L.lambdaCounter++}_genericstop`;
-  L.liftedFns.push({ ...stoppedFunction(L, name, fn, shapes, why), captures: [] });
-  return { kind: "closure", fnName: name, captures: [], type: { kind: "func", params: shapes.map((s) => s.type), ret: dynamicTypeArg(L) }, loc: locOf(fn) };
-}
-
 /** Members the program gives the function `ref` names (`f.x = 1`, a namespace
  * of its name) are globals of their own (lower-expando.ts), not the value's:
  * what takes or prints the function does without them. */
@@ -161,27 +115,24 @@ export function noteOwnMembers(L: Lowerer, ref: ts.Expression): void {
   if (L.checker.getPropertiesOfType(L.typeOf(ref)).length > 0) L.generics.lost = true;
 }
 
-/** The instance of `info` an `any` slot takes: `make`'s (over the dynamic
- * bindings), or the stopped one where a pass before this one, or the
- * signature itself, showed it cannot lower. */
+/** The instance of `info` an `any` slot takes: `make`'s, over the dynamic
+ * bindings. */
 export function genericAnyInstance(L: Lowerer, ref: ts.Expression, info: GenericFnInfo, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): GenericInstance {
-  noteValue(L, info.decl, ref);
+  L.genericAnyValues.add(info.decl);
   noteOwnMembers(L, ref);
   return anyInstance(L, info, make);
 }
 
 function anyInstance(L: Lowerer, info: GenericFnInfo, make: (bindings: Map<ts.Symbol, IrType>) => GenericInstance): GenericInstance {
-  const why = L.generics.stops.get(info.decl);
-  if (why !== undefined) return stoppedInstance(L, info, why);
-  const before = L.diags.length;
   try {
     const inst = make(new Map(info.typeParams.map((tp) => [tp, dynamicTypeArg(L)])));
     return L.sharedDynamic && takesClassBox(L, funcTypeOfShapes(inst.params, inst.returnType)) ? adapterInstance(L, info, inst) : inst;
   } catch (e) {
-    if (!(e instanceof PoisonError) || L.diagSink !== null || L.diags.length <= before || L.diags.slice(before).some((d) => d.code === "SC9001")) throw e;
-    const captured = L.diags.splice(before);
-    L.runtimeFences.record("rejected", ...captured);
-    return stoppedInstance(L, info, stopText(L.program, info.decl, captured[0]!));
+    // A signature with no lowering over dynamic values. The refusal may end
+    // here as a stop of one JavaScript statement (stmts/dispatch.ts), in a
+    // module that builds.
+    if (e instanceof PoisonError && L.diagSink === null) L.generics.lost = true;
+    throw e;
   }
 }
 
@@ -241,83 +192,40 @@ export function nextGenericTwins(L: Lowerer, known: ReadonlySet<ts.Node>): Reado
   return both.length === 0 ? null : new Set([...known, ...both]);
 }
 
-function stoppedInstance(L: Lowerer, info: GenericFnInfo, why: string): GenericInstance {
-  return builtInstance(L, info, "@stopped", stoppedParams(L, info.decl), { stopped: why });
-}
-
 /** `inst` taking and answering dynamic values, where the box of its own
  * signature would be a new adapter at every read (class-func-box.ts): one
  * function, so every slot holds the same one. */
 function adapterInstance(L: Lowerer, info: GenericFnInfo, inst: GenericInstance): GenericInstance {
-  return builtInstance(L, info, "@dynamic", inst.params.map((p): ParamShape => ({ type: JSVAL, mode: p.mode, ...(p.mode === "omittable" ? { bodyType: JSVAL } : {}) })), { adapts: inst });
-}
-
-/** An instance whose body is built here, not lowered from the declaration. */
-function builtInstance(L: Lowerer, info: GenericFnInfo, key: string, params: ParamShape[], body: Pick<GenericInstance, "stopped" | "adapts">): GenericInstance {
-  let inst = info.instances.get(key);
-  if (inst === undefined) {
-    inst = {
+  const key = "@dynamic";
+  let adapter = info.instances.get(key);
+  if (adapter === undefined) {
+    adapter = {
       name: `${info.qualifiedName}%${info.instances.size}`,
       ordinal: info.instances.size,
-      params,
-      returnType: dynamicTypeArg(L),
+      params: inst.params.map((p): ParamShape => ({ type: JSVAL, mode: p.mode, ...(p.mode === "omittable" ? { bodyType: JSVAL } : {}) })),
+      returnType: JSVAL,
       bindings: new Map(),
       typeArgsText: "<any>",
-      ...body,
+      adapts: inst,
     };
-    info.instances.set(key, inst);
-    L.instantiationQueue.push({ info, inst });
+    info.instances.set(key, adapter);
+    L.instantiationQueue.push({ info, inst: adapter });
   }
-  return inst;
+  return adapter;
 }
 
-/** The function of an instance builtInstance made, or null for any other. */
-export function lowerBuiltInstance(L: Lowerer, info: GenericFnInfo, inst: GenericInstance): IrFunction | null {
-  if (inst.stopped !== undefined) return stoppedFunction(L, inst.name, info.decl, inst.params, inst.stopped);
+/** The function of an instance adapterInstance made, whose body is built
+ * here and not lowered from the declaration; null for any other. */
+export function lowerAdapterInstance(L: Lowerer, info: GenericFnInfo, inst: GenericInstance): IrFunction | null {
   const target = inst.adapts;
   if (target === undefined) return null;
   const loc = locOf(info.decl);
   L.noteEdge(target.name);
   const ft = funcTypeOfShapes(target.params, target.returnType);
   const body = adapterBody(L, ft, (args) => ({ kind: "call", callee: target.name, args, type: ft.ret, loc }), loc);
-  if (body === null) {
-    return stoppedFunction(L, inst.name, info.decl, inst.params, `${STOP_LEAD}: a parameter of '${L.fmt(ft)}' has no conversion from a dynamic value [SC1090]`);
-  }
+  if (body === null) L.unsupported("SC1090", info.decl, `a parameter of '${L.fmt(ft)}' has no conversion from a dynamic value`);
   const params: IrParam[] = inst.params.map((p, i) => ({ localId: `a.${i}`, name: `a${i}`, type: p.type }));
   return { name: inst.name, params, returnType: inst.returnType, locals: params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: true })), body, loc };
-}
-
-/** The value of an object literal's member that no static slot can hold, in
- * a literal built for a dynamic slot: `lower`'s, or, for a reference this
- * build cannot lower (a library function), a function that stops by name
- * when it is called or asked its name. TypeScript sources only reach the
- * stand-in; a program that never uses the member must build. */
-export function genericMemberValue(L: Lowerer, member: FnMember, lower: () => IrExpr): IrExpr {
-  const ref = ts.isShorthandPropertyAssignment(member) ? member.name
-    : ts.isPropertyAssignment(member) ? stripParens(member.initializer) : null;
-  L.genericAnySlots.add(ref ?? member);
-  const before = L.diags.length;
-  try {
-    return lower();
-  } catch (e) {
-    if (ref === null || !ts.isIdentifier(ref) || !(e instanceof PoisonError) || L.diagSink !== null ||
-        L.diags.length <= before || L.diags.slice(before).some((d) => d.code === "SC9001")) throw e;
-    const sym = ts.isShorthandPropertyAssignment(member) ? L.checker.getShorthandAssignmentValueSymbol(member) : L.checker.getSymbolAtLocation(ref);
-    const def = sym !== undefined ? L.checker.declarationsOf(sym)[0] : undefined;
-    if (def === undefined) throw e;
-    const captured = L.diags.splice(before);
-    L.runtimeFences.record("rejected", ...captured);
-    const stubs = stubByDefinition(L);
-    let fnName = stubs.get(def);
-    if (fnName === undefined) {
-      fnName = `%fn${L.lambdaCounter++}_genericstop`;
-      stubs.set(def, fnName);
-      L.liftedFns.push({ ...stoppedFunction(L, fnName, ref, [], stopText(L.program, ref, captured[0]!)), captures: [] });
-    }
-    const loc = locOf(ref);
-    const closure: IrExpr = { kind: "closure", fnName, captures: [], type: { kind: "func", params: [], ret: dynamicTypeArg(L) }, loc };
-    return { kind: "dynFrom", value: closure, fnProto: FN_PROTO_STUB, type: DYN, loc };
-  }
 }
 
 export type FnMember = ts.PropertyAssignment | ts.ShorthandPropertyAssignment | ts.MethodDeclaration;
@@ -328,25 +236,4 @@ export function genericMember(L: Lowerer, member: ts.ObjectLiteralElementLike): 
   if (!ts.isPropertyAssignment(member) && !ts.isShorthandPropertyAssignment(member) && !ts.isMethodDeclaration(member)) return null;
   const sym = L.checker.getSymbolAtLocation(member.name);
   return sym !== undefined && isGenericCallableMemberType(L.checker.getTypeOfSymbol(sym), L.checker) ? member : null;
-}
-
-const STOP_LEAD = "calling a generic function through an 'any' or 'unknown' value, where its type parameters are dynamic values";
-
-function stopText(program: ts.Program, at: ts.Node, d: ScrDiagnostic): string {
-  const sf = program.getSourceFile(d.loc.file) ?? at.getSourceFile();
-  const line = ts.getLineAndCharacterOfPosition(sf, d.loc.start).line + 1;
-  return `${STOP_LEAD}: ${d.message} [${d.code} at ${d.loc.file}:${line}]`;
-}
-
-/** The functions with a refusal of a lowering in their own text or at a read
- * of them, beside `stops`; or null when there is no other. */
-export function locatedStops(L: Lowerer, result: LowerResult, stops: GenericStops): GenericStops | null {
-  const left = [...L.genericAnyValues.keys()].filter((d) => !stops.has(d));
-  const next = new Map(stops);
-  for (const decl of left) {
-    const own = result.diagnostics.find((d) => [decl, ...L.genericAnyValues.get(decl)!].some((n) =>
-      n.getSourceFile().fileName === d.loc.file && d.loc.start >= n.pos && d.loc.start < n.end));
-    if (own !== undefined) next.set(decl, stopText(L.program, decl, own));
-  }
-  return next.size > stops.size ? next : null;
 }

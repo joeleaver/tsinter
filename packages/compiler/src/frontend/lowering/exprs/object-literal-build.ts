@@ -9,7 +9,7 @@ import { PoisonError } from "../lower-errors.js";
 import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
-import { genericMember, genericMemberValue, type FnMember } from "../calls/generic-any-value.js";
+import { genericMember, stripParens, type FnMember } from "../calls/generic-any-value.js";
 import { genericValuesOn } from "../calls/generic-lowering.js";
 import { isUnseenLoss } from "./confined-literal.js";
 import { writesGenericMember } from "./object-literal-generic.js";
@@ -163,7 +163,7 @@ export function lowerPlainMember(
   try {
   if (genericFn !== null) {
     if (ts.isPropertyAssignment(genericFn)) valueNode = genericFn.initializer;
-    value = genericMemberValue(L, genericFn, () => lowerGenericMember(L, genericFn));
+    value = lowerGenericMember(L, genericFn);
   } else if (ts.isPropertyAssignment(prop)) {
     valueNode = prop.initializer;
     // ARRAY-LITERAL initializers route through the expected-type
@@ -246,8 +246,9 @@ export function lowerPlainMember(
   fields.push(...computedMember(L, cx, prop, name, value));
 }
 
-/** A generic function member's value, before genericMemberValue's stand-in. */
+/** A generic function member's value, for a field that is a dynamic slot. */
 function lowerGenericMember(L: Lowerer, prop: FnMember): IrExpr {
+  L.genericAnySlots.add(ts.isPropertyAssignment(prop) ? stripParens(prop.initializer) : ts.isShorthandPropertyAssignment(prop) ? prop.name : prop);
   if (ts.isPropertyAssignment(prop)) return L.lowerExpr(prop.initializer);
   return ts.isShorthandPropertyAssignment(prop) ? L.lowerShorthandValue(prop) : L.lowerLambda(prop);
 }

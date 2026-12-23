@@ -72,12 +72,17 @@ export function lowerToIr(
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
   // GH #870: first without the generic functions `any` slots take, as a
-  // program that has none lowers, then with them where that may help. The
-  // second is used only as a whole (calls/generic-lowering.ts).
-  const without = new GenericLowering(false, false);
+  // program that has none lowers.
+  const without = new GenericLowering(false);
   const base = lowerKept(program, entry, moduleOrder, options, cycles, without);
-  if (options.genericValues === false || !without.mayGain(base)) return base;
-  const values = new GenericLowering(true, base.module === null);
+  // A program refused without them stays refused, with these diagnostics:
+  // built with them, it could reach a silent wrong answer (GH #1009). This is
+  // the one place that says so.
+  if (base.module === null) return base;
+  // Then with them, where a slot could take one. That lowering is used only
+  // as a whole (calls/generic-lowering.ts).
+  if (options.genericValues === false || without.sites.size === 0) return base;
+  const values = new GenericLowering(true);
   return lowerAgain(() => {
     const result = lowerKept(program, entry, moduleOrder, options, cycles, values);
     return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
@@ -334,8 +339,7 @@ function lowerSetUp(
   };
   let outcome = runArmRounds(pass);
   while (generics.again(outcome.emit, outcome.result)) {
-    // Each round starts as the first did: what only a stopped body reached,
-    // or asked for, is no part of it.
+    // Each round starts as the first did.
     armFailures.clear();
     orderLive = new Set();
     emitterStatic = new Set();
