@@ -430,6 +430,30 @@ loop("L", s);`,
 loop("L", s);`,
     ],
   },
+  {
+    id: "GH928-25 removeAllListeners('error') in the body takes the loop's listener: unhandled again",
+    crashes: true,
+    cases: [
+      `const s = new Readable({ read() {} }); s.push("q");
+loopB("L", s, (c) => { s.removeAllListeners("error"); s.destroy(new Error("boom")); }); setTimeout(() => { log("never"); }, 8);`,
+    ],
+  },
+  {
+    id: "GH928-26 removeAllListeners() in the body: unhandled again",
+    crashes: true,
+    cases: [
+      `const s = new Readable({ read() {} }); s.push("q");
+loopB("L", s, (c) => { s.removeAllListeners(); s.destroy(new Error("boom")); }); setTimeout(() => { log("never"); }, 8);`,
+    ],
+  },
+  {
+    id: "GH928-27 removeAllListeners(name) with a computed name: unhandled again",
+    crashes: true,
+    cases: [
+      `const s = new Readable({ read() {} }); s.push("q"); const nm = ["err", "or"].join("");
+loopB("L", s, (c) => { s.removeAllListeners(nm); s.destroy(new Error("boom")); }); setTimeout(() => { log("never"); }, 8);`,
+    ],
+  },
 ];
 
 interface Out {

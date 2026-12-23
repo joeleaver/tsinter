@@ -230,9 +230,11 @@ export const libcallEventsDynPart = {
         this.walkExpr(e.args[0]!);
         code.localTee(recv);
         if (allArg.value) {
+          this.emitDropLoopErrorListener(recv);
           code.call(this.events.removeAllWhole());
         } else {
           this.walkExpr(e.args[1]!);
+          this.emitDropLoopErrorListenerIfNamed(recv);
           code.call(this.events.removeAllNamed());
         }
         this.emitPendingCheck(); // a removeListener meta handler may have thrown
@@ -283,10 +285,44 @@ export const libcallEventsDynPart = {
         return false;
     }
   },
+
+  /** removeAllListeners on the emitter in local `recv`: if it is a stream,
+   * drop the 'error' listener of its for-await loop too, which exists only
+   * as a flag (streamb/state.ts's RS_ITER). Emits nothing in a program
+   * without streams. */
+  emitDropLoopErrorListener(recv: number): void {
+    const code = this.fn.code;
+    const stream = this.classes.info("%Readable", undefined, true);
+    if (stream === null) return;
+    code.localGet(recv);
+    code.refTest(stream.struct);
+    this.openIf();
+    code.localGet(recv);
+    code.refCast(stream.struct);
+    code.call(this.stream.iterDropErrorListener());
+    this.close();
+  },
+
+  /** `[name] -> [name]` — the same, for a name known only at run time. */
+  emitDropLoopErrorListenerIfNamed(recv: number): void {
+    if (this.classes.info("%Readable", undefined, true) === null) return;
+    const code = this.fn.code;
+    const name = this.acquireScratch(this.strRef);
+    code.localTee(name);
+    code.localGet(name);
+    this.pushStrLitInto(code, "error");
+    code.call(this.strEqHelper());
+    this.openIf();
+    this.emitDropLoopErrorListener(recv);
+    this.close();
+    this.releaseScratch(this.strRef, name);
+  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
   interface Assembler {
     emitEmitterDynCall: (typeof libcallEventsDynPart)["emitEmitterDynCall"];
+    emitDropLoopErrorListener: (typeof libcallEventsDynPart)["emitDropLoopErrorListener"];
+    emitDropLoopErrorListenerIfNamed: (typeof libcallEventsDynPart)["emitDropLoopErrorListenerIfNamed"];
   }
 }

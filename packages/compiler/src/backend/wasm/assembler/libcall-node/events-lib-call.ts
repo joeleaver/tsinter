@@ -371,6 +371,7 @@ export const libcallEventsPart = {
         this.walkExpr(e.args[0]!);
         code.localTee(recv);
         if (allArg.value) {
+          this.emitDropLoopErrorListener(recv);
           // The whole-emitter wipe clears BOTH families — Node's
           // `_events = Object.create(null)` takes 'error' with it too.
           // NAMED GAP: errRemoveAll does not fire 'removeListener' for
@@ -384,9 +385,11 @@ export const libcallEventsPart = {
           code.localGet(recv);
           code.call(this.events.errRemoveAll());
         } else if (nameArgRa.kind === "strLit" && nameArgRa.value === "error") {
+          this.emitDropLoopErrorListener(recv);
           code.call(this.events.errRemoveAll());
         } else {
           this.walkExpr(e.args[1]!); // name
+          if (nameArgRa.kind !== "strLit") this.emitDropLoopErrorListenerIfNamed(recv);
           code.call(this.events.removeAllNamed());
           this.emitPendingCheck(); // a removeListener meta handler may have thrown
         }

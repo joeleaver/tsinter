@@ -6,6 +6,7 @@
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import {
+  STREAM_STATE,
   RS_LENGTH,
   RS_ENDED,
   RS_END_EMITTED,
@@ -188,6 +189,32 @@ export const sbConsumersPart = {
       c.end();
       c.call(this.destroyErrCore());
       this.mb.setBody(idx, [this.stateRef(), I32], c.bytes());
+      return idx;
+    });
+  },
+
+  /** `(root) -> void` — removeAllListeners() or removeAllListeners('error')
+   * on a stream also takes the 'error' listener eos() added for a for-await
+   * loop, so an error is unhandled again. */
+  iterDropErrorListener(): number {
+    return this.cached("iterDropErrorListener", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.deps.rootRef()], []), "%w.rs.iterDropErrorListener");
+      const c = new Code();
+      const ROOT = 0, ST = 1;
+      c.localGet(ROOT);
+      c.structGet(this.deps.rootStruct(), STREAM_STATE);
+      c.localTee(ST);
+      c.refIsNull();
+      c.ifVoid();
+      c.return_();
+      c.end();
+      c.localGet(ST);
+      c.localGet(ST);
+      c.structGet(this.stateT(), RS_ITER);
+      c.i32Const(~IT_LISTENS);
+      c.i32And();
+      c.structSet(this.stateT(), RS_ITER);
+      this.mb.setBody(idx, [this.stateRef()], c.bytes());
       return idx;
     });
   },
@@ -622,6 +649,7 @@ declare module "../stream.js" {
     emitNoCloseToAwait: (typeof sbConsumersPart)["emitNoCloseToAwait"];
     iterDoneCore: (typeof sbConsumersPart)["iterDoneCore"];
     iterCloseCore: (typeof sbConsumersPart)["iterCloseCore"];
+    iterDropErrorListener: (typeof sbConsumersPart)["iterDropErrorListener"];
     checkWaiterCore: (typeof sbConsumersPart)["checkWaiterCore"];
     buildCheckWaiterCore: (typeof sbConsumersPart)["buildCheckWaiterCore"];
     nextChunkDynCore: (typeof sbConsumersPart)["nextChunkDynCore"];
