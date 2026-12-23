@@ -45,7 +45,7 @@ export const netDynValuesPart = {
     c.localGet(D);
     c.structGet(dynT, 2);
     emitFlatCast(c, this.strType);
-    c.call(this.bytesB.fromStrHelper("utf8"));
+    c.call(this.bytesB.fromStrHelper("utf8", "internal"));
     c.localGet(D);
     c.structGet(dynT, 2);
     emitFlatCast(c, this.strType);

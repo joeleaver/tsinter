@@ -35,6 +35,7 @@
  *
  * SEMANTICS.md S090 registers where this tier and Node part. */
 import { A, Fn, type X } from "./asm.js";
+import type { BytesStructType } from "./codeb/bytes-struct.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import { NetBuilder } from "./net.js";
 import type { NetList } from "./netb/lists.js";
@@ -113,7 +114,7 @@ export class TlsBuilder {
   get errRef(): ValType {
     return this.ref(this.deps.errType());
   }
-  get BT(): number {
+  get BT(): BytesStructType {
     return this.deps.bytesType();
   }
   get bytesRef(): ValType {

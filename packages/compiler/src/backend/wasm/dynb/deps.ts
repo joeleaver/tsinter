@@ -4,6 +4,7 @@
 import type { BytesBuilder } from "../typedarrays.js";
 import type { VecInfo } from "../arrays.js";
 import { Code } from "../code.js";
+import type { BytesStructType } from "../codeb/bytes-struct.js";
 import type { TypedCtorDeps } from "../dyn-typed-ctor.js";
 import type { BytesDyn } from "./bytes-dyn.js";
 import type { ArraySort } from "../sort.js";
@@ -240,7 +241,7 @@ export interface DynDeps {
    * dynMatch/dynCheck refuse them by name before calling in). */
   bytesRefU8: () => ValType;
   /** The bytes<u8> STRUCT type index (refCast on extraction). */
-  bytesTypeU8: () => number;
+  bytesTypeU8: () => BytesStructType;
   /** %w.bytes.equals — (bytes<u8>, bytes<u8>) → i32, length + content.
    * Increment 23 P2a's `deepEqDyn`'s own BYTES arm (typed/array-methods.ts's
    * existing helper, injected rather than re-derived — the exact same

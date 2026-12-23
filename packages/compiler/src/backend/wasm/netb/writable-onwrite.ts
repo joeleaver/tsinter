@@ -461,7 +461,7 @@ export const netbWritableOnwritePart = {
         c.refAsNonNull();
         c.i32Const(0);
         c.localGet(TOTAL);
-        c.structNew(bt);
+        this.deps.allocBytes(c, "internal");
         // The callback: nop when every buffered write had none.
         this.sbits(c, S, S_WS, wAllNoop);
         c.ifResult(this.eclosRef());

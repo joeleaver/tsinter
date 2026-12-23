@@ -15,6 +15,7 @@
 import type { VecInfo } from "./arrays.js";
 import { BUF, LEN } from "./vec/layout.js";
 import { Code } from "./code.js";
+import type { BytesStructType } from "./codeb/bytes-struct.js";
 import { F64, I32, type ModuleBuilder, type ValType } from "./module.js";
 import type { BytesElem } from "./typedarrays.js";
 
@@ -22,7 +23,7 @@ import type { BytesElem } from "./typedarrays.js";
  * its JS-exact element store. */
 export interface SetArrayKit {
   mb: ModuleBuilder;
-  bytesType: number;
+  bytesType: BytesStructType;
   bytesRef: ValType;
   /** The non-null storage-array ref (a local's type). */
   bufRefNN: ValType;

@@ -142,7 +142,7 @@ export const structuredClonePart = {
           y.f64Const(0);
           dyn.bytesPayloadBytes(y, (z) => z.localGet(0));
           y.call(this.bytesB.length());
-          y.call(this.bytesB.sliceHelper("u8"));
+          y.call(this.bytesB.sliceHelper("u8", "clone"));
         },
         (y) => y.i32Const(0),
         "derived",

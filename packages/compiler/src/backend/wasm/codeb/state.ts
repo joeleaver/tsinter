@@ -65,15 +65,30 @@ export function swapZeroTailTypes(s: Map<number, number>): Map<number, number> {
  * interface's extras table (assembler/extras/extras.ts). */
 export const NULL_TAIL = 1 << 16;
 
+/** The zeroTail flag of a type one function makes every struct of
+ * (codeb/bytes-struct.ts): Code.structNew and structNewDefault refuse it. */
+export const OWN_ALLOCATOR = 1 << 17;
+
 /** Type `t` ends in `count` zero-started i32 slots. */
 export function addZeroTailType(t: number, count = 1): void {
-  zeroTail.set(t, (zeroTail.get(t) ?? 0) & NULL_TAIL | count);
+  zeroTail.set(t, (zeroTail.get(t) ?? 0) & ~(NULL_TAIL - 1) | count);
 }
 
 /** Type `t` ends in one null-started `(ref null eq)` slot, after its zero
  * i32 slots (if any). */
 export function addNullTailType(t: number): void {
   zeroTail.set(t, (zeroTail.get(t) ?? 0) | NULL_TAIL);
+}
+
+/** Every struct of type `t` is made by its own allocator, through
+ * Code.structNewOwn. A subtype declared later is too (module.ts
+ * pushSubStruct). */
+export function addOwnAllocatorType(t: number): void {
+  zeroTail.set(t, (zeroTail.get(t) ?? 0) | OWN_ALLOCATOR);
+}
+
+export function isOwnAllocatorType(t: number): boolean {
+  return ((zeroTail.get(t) ?? 0) & OWN_ALLOCATOR) !== 0;
 }
 
 /** The engine's memory (memory 0 of an engine-carrying module). */

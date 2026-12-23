@@ -145,7 +145,7 @@ export const fsStagingPart = {
   emitReadBytesAt(c: Code, basePtrLocal: number, lenLocal: number, resultLocal: number, iLocal: number): void {
     c.localGet(lenLocal);
     c.f64ConvertI32S();
-    c.call(this.deps.bytesNewLen());
+    c.call(this.deps.bytesNewLen("Buffer"));
     c.localSet(resultLocal);
     c.i32Const(0);
     c.localSet(iLocal);

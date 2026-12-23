@@ -211,7 +211,7 @@ export const x509InfoPart = {
         $.put(B2, $.anew(this.B, $.l(N)));
         $.do($.l(B2), $.i(0), $.l(BUF), $.l(P), $.l(N));
         f.c.arrayCopy(this.B, this.B);
-        $.ret($.call(this.deps.utf8Decode(), $.new_(this.BT, $.raw((c) => {
+        $.ret($.call(this.deps.utf8Decode(), $.newBytes(this.deps.allocBytes, "internal", $.raw((c) => {
           c.localGet(B2);
           c.refAsNonNull();
         }), $.i(0), $.l(N))));

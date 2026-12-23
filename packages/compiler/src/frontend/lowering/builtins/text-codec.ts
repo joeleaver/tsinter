@@ -103,7 +103,7 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
             operand: {
               kind: "bytesIntrinsic",
               method: "equals",
-              receiver: { kind: "libCall", fn: "buffer.fromStr", args: [sRef, utf8], type: BYTES_U8, loc },
+              receiver: { kind: "libCall", fn: "buffer.fromStr", args: [sRef, utf8], bytesKind: "internal", type: BYTES_U8, loc },
               args: [bRef],
               type: BOOL,
               loc,
@@ -241,5 +241,5 @@ import { BOOL, BYTES_U8, F64, IrExpr, STRING, SrcLoc, VOID } from "../../../ir/n
     // GH #104 (SEMANTICS.md S119): an input holding undefined is the default "".
     const s = undefinedAsAbsent(L, L.lowerExprExpecting(call.arguments[0]!, STRING), { kind: "strLit", value: "", type: STRING, loc });
     const enc: IrExpr = { kind: "strLit", value: "utf8", type: STRING, loc };
-    return withReceiver({ kind: "libCall", fn: "buffer.fromStr", args: [s, enc], type: BYTES_U8, loc });
+    return withReceiver({ kind: "libCall", fn: "buffer.fromStr", args: [s, enc], bytesKind: "Uint8Array", type: BYTES_U8, loc });
   }

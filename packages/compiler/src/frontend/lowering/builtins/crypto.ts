@@ -158,7 +158,7 @@ const HASH_ALGORITHMS = ["sha256", "sha1", "sha-256", "sha2-256", "rsa-sha256"];
     const encGuard = foldedArgGuard(L, encNode, encName, ["hex", "base64"], "the encoding of Hash.digest");
     const enc = encGuard?.value ?? L.lowerExprExpecting(encNode, STRING);
     const encRuns = encGuard !== null && encGuard.bind.some((s) => s.kind !== "varDecl" || s.init === null || !droppableStatic(s.init));
-    const taken: IrExpr = data.type.kind === "bytes" && encRuns ? { kind: "bytesNew", source: data, type: data.type, loc } : data;
+    const taken: IrExpr = data.type.kind === "bytes" && encRuns ? { kind: "bytesNew", source: data, bytesKind: "internal", type: data.type, loc } : data;
     const { stmts, before } = evaluatedAround(L, [taken], encGuard?.bind ?? [], [], loc);
     const all: IrStmt[] = [...(algGuard?.bind ?? []), ...(algGuard?.check ?? []), ...stmts, ...(encGuard?.check ?? [])];
     return { kind: "seqExpr", stmts: all, result: { kind: "libCall", fn, args: [alg, before[0]!, enc], type: STRING, loc }, type: STRING, loc };
