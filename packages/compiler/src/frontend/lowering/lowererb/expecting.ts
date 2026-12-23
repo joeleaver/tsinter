@@ -39,7 +39,7 @@ import { exitFromArm, noteDynArmExit } from "../dyn-arm-exits.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { islandFuncValueFence } from "../island/marshal-in.js";
 import { classUnionInto } from "../lower-class-unions.js";
-import { captureAssignValue } from "../exprs/assign-capture.js";
+import { captureValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
 import { intoNullSlot } from "../exprs/non-null.js";
@@ -240,7 +240,7 @@ export const lwExpectingPart = {
   lowerExprExpecting(node: ts.Expression, expected: IrType | undefined): IrExpr {
     // A member assignment's value in value position (exprs/assign-capture.ts
     // lowerMemberAssignValue): this lowering's value lands in a temp.
-    const captured = captureAssignValue(this, node, () => this.lowerExprExpecting(node, expected));
+    const captured = captureValue(this, node, () => this.lowerExprExpecting(node, expected));
     if (captured !== undefined) return captured;
     if (expected?.kind === "array") {
       let x: ts.Expression = node;

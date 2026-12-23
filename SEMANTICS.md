@@ -15273,6 +15273,47 @@ really differs from the literal and the tier cannot give Node's answer:
    through a const read the encoding off the record, never evaluating it
    again. Proven encodings (a const, a const of a const, a member of a
    fixed literal, a cast-free literal) compile to the literal's bytes.
+   A stream constructor's options (`stream/construct.ts`) are evaluated as
+   Node evaluates them: each once, in the order they are written (GH #833,
+   #840). Options followed through a `const` were evaluated by its literal,
+   once: an option whose expression the program text does not show to
+   answer the same later is kept there in a hidden slot beside the binding
+   (`stream/option-capture.ts`), which every construction reads: numbers,
+   switches and callback values. That is a call, a property, a variable the
+   program reassigns, any `var` (its own initializer writes it, perhaps
+   after the literal ran) and any variable a namespace exports (`N.x = v`
+   writes it under every name the namespace has, from any file), but for a
+   `const` of a literal, which is that constant: a write to one, behind a
+   suppressed type error, is not seen. The object itself is not read, and
+   is built as without the stream. Still evaluated again at each
+   construction, never stopped for it: an option whose value is typed `any`
+   or `unknown` (an assertion or a narrowing over one included), or has a
+   type parameter's type (`highWaterMark: f()` where `f` returns a
+   `T extends number`), or is a highWaterMark that may be something other
+   than a number, null or undefined; an option of an object other code may
+   hold (an alias, an argument, an export) where the program writes that
+   name on some object, or a name its text does not give; and a literal in
+   a loop's head, in a `switch` clause or, for a nested function's
+   construction, in a generator or later in the same loop of an async
+   function. A write through such an alias is not seen.
+   Not evaluated, where Node does: an option the construction has no use for
+   (a highWaterMark that another one overwrites, the other side's in a
+   Readable or a Writable, a Readable's `allowHalfOpen`), unless it stands
+   ahead of an `encoding` the text does not prove; and every option of a
+   construction that throws for an unknown encoding.
+   Two kinds of program that ran before stop by name because their options
+   now run as in Node, and the value one computes at that moment is not of
+   its type. By order: in `new Readable({ emitClose: (ready = true),
+   highWaterMark: pick() })`, `pick` sees `ready` set, and may then read a
+   string as its `number`; `pick` ran first before. By count: after `const o
+   = { highWaterMark: next() }; new Readable(o)`, a counter in `next` is 1,
+   as in Node, and code that runs only for 1 may do the same; it was 2
+   before.
+   A stream's encodings are not among these: one whose value differs from
+   its type is taken by its type, silently. That is the encoding of `push`,
+   `unshift`, `write`, `end`, `setDefaultEncoding` and `socket.write`, and
+   the option `defaultEncoding`, whose expression is not evaluated either.
+   Only the option `encoding` is checked, and stops by name.
    The rest are of the same kind too. "the algorithm of createHash" runs
    with the algorithm held when that is a name the tier hashes, in any
    case (`sha1`, `sha256`, `sha-256`, `sha2-256`, `rsa-sha256`; every
@@ -15343,6 +15384,11 @@ running and the eleventh stopping on `process`, a child process and a
 dgram socket, the same under a lowered and a raised default limit, a
 name or receiver the listener's evaluation reassigns (`held-…`), and
 proven names compiling to the literal's bytes),
+`packages/compiler/test/wasm-s162-stream-options.test.ts` (stream
+constructor options evaluated once in source order and kept where a
+`const`'s literal evaluated them, at every type and from functions, classes
+and closures, whatever changes one afterwards; the options not evaluated;
+the two kinds that stop; unreached code no lowering takes beside them),
 `packages/compiler/test/wasm-s162-fs-options.test.ts` (GH #722 part 4:
 other spellings of UTF-8, `""` at a write and `readdirSync`, `"xw"` for
 `"wx"` and `let`s holding their literal matching Node, each operand

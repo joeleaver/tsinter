@@ -5,32 +5,38 @@ import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, isUnitType } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
 
-/** A member/element assignment in VALUE position (lowerMemberAssignValue):
- * the right-hand side node whose lowered value the write stores is kept
- * in a hidden temp as it lowers, so the expression can yield exactly the
- * value written. Every lowering of the node records its temp; the caller
- * accepts the result only when exactly one of them reached the output. */
-export const capturedAssignValues = new Map<ts.Node, { id: string; type: IrType }[]>();
+/** Nodes whose lowered value something besides its own consumer reads, each
+ * with what keeps it: given the value, it answers an expression of the same
+ * type that also stores it. A member/element assignment in VALUE position
+ * (lowerMemberAssignValue) and a stream option in a `const`'s literal
+ * (stream/option-capture.ts) register one while the node's statement
+ * lowers; every lowering of the node goes through it. */
+export const capturedValues = new Map<ts.Node, (L: Lowerer, value: IrExpr) => IrExpr>();
 
 /** The capture hook (lowerExpr / lowerExprExpecting): lower the node
  * through `lower` with the capture lifted (no nested capture), and hand
- * back `t = v; t` with the temp recorded. Undefined when the node is not
+ * back what the capture makes of it. Undefined when the node is not
  * captured. */
-export function captureAssignValue(L: Lowerer, node: ts.Expression, lower: () => IrExpr): IrExpr | undefined {
-  const cap = capturedAssignValues.get(node);
-  if (cap === undefined) return undefined;
-  capturedAssignValues.delete(node);
-  let v: IrExpr;
+export function captureValue(L: Lowerer, node: ts.Expression, lower: () => IrExpr): IrExpr | undefined {
+  const keep = capturedValues.get(node);
+  if (keep === undefined) return undefined;
+  capturedValues.delete(node);
   try {
-    v = lower();
+    return keep(L, lower());
   } finally {
-    capturedAssignValues.set(node, cap);
+    capturedValues.set(node, keep);
   }
+}
+
+/** lowerMemberAssignValue's capture: `t = v; t`, the temp recorded in
+ * `caps`. The caller accepts the result only when exactly one of the
+ * recorded temps reached the output. */
+const intoTemp = (caps: { id: string; type: IrType }[]) => (L: Lowerer, v: IrExpr): IrExpr => {
   // A bare unit value has no standalone slot (GH #107): no temp, and the
   // caller sees no capture for this lowering.
   if (isUnitType(v.type) || v.type.kind === "void") return v;
   const t = L.declareHiddenLocal("%asg.val", v.type);
-  cap.push({ id: t.id, type: v.type });
+  caps.push({ id: t.id, type: v.type });
   return {
     kind: "seqExpr",
     stmts: [{ kind: "varDecl", localId: t.id, init: v, loc: v.loc }],
@@ -38,7 +44,7 @@ export function captureAssignValue(L: Lowerer, node: ts.Expression, lower: () =>
     type: v.type,
     loc: v.loc,
   };
-}
+};
 
 function countVarDecls(node: unknown, ids: ReadonlySet<string>): { n: number; last: string | undefined } {
   let n = 0;
@@ -73,12 +79,12 @@ function countVarDecls(node: unknown, ids: ReadonlySet<string>): { n: number; la
 export function lowerMemberAssignValue(L: Lowerer, expr: ts.BinaryExpression): IrExpr | null {
   const loc = locOf(expr);
   const caps: { id: string; type: IrType }[] = [];
-  capturedAssignValues.set(expr.right, caps);
+  capturedValues.set(expr.right, intoTemp(caps));
   let stmt: IrStmt;
   try {
     stmt = L.lowerExprStatement(expr);
   } finally {
-    capturedAssignValues.delete(expr.right);
+    capturedValues.delete(expr.right);
   }
   requireSeqExprBody(L, expr, stmt);
   const { n, last } = countVarDecls(stmt, new Set(caps.map((c) => c.id)));

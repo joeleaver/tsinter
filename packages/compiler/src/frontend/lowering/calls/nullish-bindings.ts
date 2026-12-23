@@ -10,7 +10,8 @@ import { dynFallbackType } from "../binding-types.js";
    * included), ++/--, and for-of/for-in expression targets all count.
    * Sound file-locally for module-scope bindings because ESM import
    * bindings are read-only — no other file can write one. Cached per
-   * symbol (the scan walks the whole file once). */
+   * symbol (the scan walks the whole file once). The file's other code is
+   * only looked at, so nothing is reported for it (peekValueSymbol). */
   export function bindingNeverReassigned(L: Lowerer, sym: ts.Symbol, decl: ts.Node): boolean {
     const cached = L.neverReassignedCache.get(sym);
     if (cached !== undefined) return cached;
@@ -19,7 +20,7 @@ import { dynFallbackType } from "../binding-types.js";
     // identifiers pay a symbol resolution.
     const symText = sym.name;
     const namesSym = (e: ts.Node): boolean =>
-      ts.isIdentifier(e) && e.text === symText && L.resolveValueSymbol(e) === sym;
+      ts.isIdentifier(e) && e.text === symText && L.peekValueSymbol(e) === sym;
     const scanTarget = (t: ts.Expression): void => {
       let e: ts.Expression = t;
       while (ts.isParenthesizedExpression(e)) e = e.expression;
