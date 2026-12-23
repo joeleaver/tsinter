@@ -29,9 +29,8 @@ export type IrExprDyn =
    * which Node's DataCloneError quotes. `fnProto`: a function value whose
    * kind is known — 1 it owns `prototype`, 2 it does not (arrows, methods,
    * async functions) — or'd with GH #156's kind bits FN_PROTO_ASYNC /
-   * FN_PROTO_GENERATOR (inspect's `[AsyncFunction: f]` header). `isBuffer` (GH #138): a bytes<u8> value the checker
-   * types as a Buffer — the BYTES payload's Buffer flag (SEMANTICS.md S037). */
-  | { kind: "dynFrom"; value: IrExpr; fnName?: string; srcText?: string; fnProto?: number; /** A function value: Node's `length` (parameters before the first default or rest), stamped from its definition; absent, the declared count. */ fnLength?: number; isBuffer?: true; /** A function value named by a key only the run knows (`{ [k]: () => 1 }`): that key, a string, read after the value (so a literal or a local that holds it); in place of `fnName`. */ fnNameKey?: IrExpr; type: IrType; loc: SrcLoc }
+   * FN_PROTO_GENERATOR (inspect's `[AsyncFunction: f]` header). */
+  | { kind: "dynFrom"; value: IrExpr; fnName?: string; srcText?: string; fnProto?: number; /** A function value: Node's `length` (parameters before the first default or rest), stamped from its definition; absent, the declared count. */ fnLength?: number; /** A function value named by a key only the run knows (`{ [k]: () => 1 }`): that key, a string, read after the value (so a literal or a local that holds it); in place of `fnName`. */ fnNameKey?: IrExpr; type: IrType; loc: SrcLoc }
   /** Island value → dyn conversion (`type` is always dyn; the operand
    * is always jsval): the jsval→dyn crossing — an 'any'-typed engine
    * value flowing into an 'unknown'/'object'/JS-residue slot wraps BY

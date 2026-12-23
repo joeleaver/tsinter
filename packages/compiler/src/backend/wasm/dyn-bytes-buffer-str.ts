@@ -86,13 +86,10 @@ function stopUnless(f: BytesFrame, i: number, kinds: readonly number[], what: st
 
 const PLAIN = [DK.UNDEF, DK.NULL, DK.BOOL, DK.NUM, DK.STR] as const;
 
-/** toString(encoding, start, end) and toLocaleString, the same function: a
- * Buffer's is its text, a Uint8Array's its elements joined with commas, so
- * an unmarked receiver stops. An empty range answers before the encoding is
- * looked at. */
+/** A Buffer's toString(encoding, start, end) and toLocaleString, the same
+ * function. An empty range answers before the encoding is looked at. */
 export function emitBufferToString(f: BytesFrame): void {
   const { b, c, d, N, V, W, F0, F1, S } = f;
-  f.stopIfUnmarked();
   stopUnless(f, 0, PLAIN, "an encoding that is no string");
   stopUnless(f, 1, PLAIN, "a start that is no number");
   stopUnless(f, 2, PLAIN, "an end that is no number");
@@ -160,7 +157,6 @@ export function emitBufferToString(f: BytesFrame): void {
  * encoding, then the text is checked. With no offset the rest is ignored. */
 export function emitBufferWrite(f: BytesFrame): void {
   const { b, c, d, dynT, N, V, E, F0, F1, S, R2S } = f;
-  f.stopIfUnmarked();
   const pushLen = (): void => {
     c.localGet(N);
     c.f64ConvertI32U();

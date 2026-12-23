@@ -209,21 +209,14 @@ export const netDynValuesPart = {
     c.structNew(env);
   },
 
-  /** `(bytes) -> dyn` — a socket's chunk crossing into dyn: a Buffer (the
-   * isBuffer flag set; S037's generic crossing cannot know it, this one
-   * does). Aliases, never copies (S014). */
+  /** `(bytes) -> dyn` — a socket's chunk crossing into dyn: a Buffer, by
+   * its mark. Aliases, never copies (S014). */
   netBoxBufferFn(): number {
     if (this.netBoxBufferField !== null) return this.netBoxBufferField;
     const idx = this.mb.declareFunc(this.mb.funcType([this.bytesB.bytesRef()], [this.dyn.dynRef()]), "%w.net.boxBuffer");
     this.netBoxBufferField = idx;
     const c = new Code();
-    this.dyn.boxBytes(c, (x) => {
-      this.dyn.pushNewBytesPayload(
-        x,
-        (y) => y.localGet(0),
-        (y) => y.i32Const(1),
-      );
-    });
+    this.bytesMarks.boxU8(c, (x) => x.localGet(0));
     this.mb.setBody(idx, [], c.bytes());
     return idx;
   },

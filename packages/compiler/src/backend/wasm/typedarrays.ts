@@ -57,6 +57,7 @@
 import { bytesElemSize, type IrBytesElem } from "../../ir/nodes.js";
 import type { VecInfo } from "./arrays.js";
 import { Code } from "./code.js";
+import { BYTES_MARK, BytesMarkState } from "./codeb/bytes-marks.js";
 import type { BytesKind, BytesStructType } from "./codeb/bytes-struct.js";
 import { addNullTailType, addOwnAllocatorType, addZeroTailType } from "./codeb/state.js";
 import { I32, ModuleBuilder, type FieldType, type ValType } from "./module.js";
@@ -148,7 +149,9 @@ export interface BytesDeps {
 export class BytesBuilder {
   structField: BytesStructType | null = null;
   bufField: number | null = null;
-  markable = false;
+  /** Do the module's byte arrays carry their class (`withMarks`)? */
+  marks = new BytesMarkState(false);
+  private markedField: BytesStructType | null = null;
   levelLive = false;
   /** Does $bytes carry a replaced prototype (`withProto`)? */
   protoLive = false;
@@ -172,11 +175,11 @@ export class BytesBuilder {
 
   /** The ONE $bytes struct type, shared by every elem kind — elem kind is
    * static from the IR type and never stored (the design doc's stance).
-   * Open (a keyed root) when the program marks Buffers or DataViews on
-   * the value (`openForMarks`; bytes-mark.ts subtypes it), else final. */
+   * Open (a keyed root) where byte arrays carry their class (`withMarks`;
+   * markedType subtypes it), else final. */
   bytesType(): BytesStructType {
     if (this.structField === null) {
-      this.structField = (this.markable
+      this.structField = (this.marks.live
         ? this.mb.openStructType("bytes", this.bytesFields())
         : this.mb.structType(this.bytesFields())) as BytesStructType;
       addOwnAllocatorType(this.structField);
@@ -191,12 +194,54 @@ export class BytesBuilder {
 
   /** Makes a `$bytes` of the storage, byte offset and element count on
    * the stack: the only place one is made (codeb/bytes-struct.ts). `kind`
-   * is what the program gets in Node for this value; it changes nothing
-   * that is emitted yet. `as`: the marked subtype, whose own field is on
-   * the stack too (bytes-mark.ts). */
-  alloc(c: Code, kind: BytesKind, as: BytesStructType = this.bytesType()): void {
-    void kind;
-    c.structNewOwn(as);
+   * is what the program gets in Node for this value. With the marks
+   * (codeb/bytes-marks.ts) a Buffer or a DataView is a `$bytesMarked`, and
+   * so is a value of another one's class, which only the run knows. */
+  alloc(c: Code, kind: BytesKind): void {
+    if (typeof kind === "string") this.marks.note(kind);
+    if (!this.marks.live || kind === "Uint8Array" || kind === "internal") {
+      c.structNewOwn(this.bytesType());
+      return;
+    }
+    // The tail structNewOwn fills in for `$bytes` itself comes before the
+    // subtype's own field.
+    if (this.levelLive) c.i32Const(0);
+    if (this.protoLive) c.refNull(EQ_HEAP);
+    if (kind === "Buffer" || kind === "DataView") {
+      c.i32Const(BYTES_MARK[kind]);
+    } else {
+      this.pushMark(c, "receiver" in kind ? kind.receiver : kind.clone);
+      if ("clone" in kind) {
+        // A DataView's clone is one; a Buffer's is a Uint8Array.
+        c.i32Const(BYTES_MARK.DataView);
+        c.i32And();
+      }
+    }
+    c.structNewOwn(this.markedType());
+  }
+
+  /** `$bytesMarked`: `$bytes` plus the class (an i32 of BYTES_MARK, or 0
+   * for a plain Uint8Array). */
+  markedType(): BytesStructType {
+    if (this.markedField !== null) return this.markedField;
+    const bt = this.bytesType();
+    this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesFields(), { storage: I32, mutable: false }], bt) as BytesStructType;
+    return this.markedField;
+  }
+
+  /** Pushes the BYTES_MARK of the bytes value in local `v`, 0 for a plain
+   * Uint8Array. Only in a module with the marks. */
+  pushMark(c: Code, v: number): void {
+    const mt = this.markedType();
+    c.localGet(v);
+    c.refTest(mt);
+    c.ifResult(I32);
+    c.localGet(v);
+    c.refCast(mt);
+    c.structGet(mt, this.bytesFields().length);
+    c.else_();
+    c.i32Const(0);
+    c.end();
   }
 
   /** $bytes's fields: storage, offset in bytes, length in elements, and
@@ -212,11 +257,11 @@ export class BytesBuilder {
     ];
   }
 
-  /** Declare $bytes open, for bytes-mark.ts's marked subtype. Must run
-   * before the type is first asked for. */
-  openForMarks(): void {
+  /** Emit the module's byte arrays with their class on them, or not. Must
+   * run before the type is first asked for. */
+  withMarks(live: boolean): void {
     if (this.structField !== null) throw new Error("emitter bug: $bytes declared before the bytes-mark liveness was known");
-    this.markable = true;
+    this.marks = new BytesMarkState(live);
   }
 
   /** Give $bytes its integrity level (GH #382, dyn-typed-integrity.ts;

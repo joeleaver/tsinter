@@ -68,7 +68,6 @@ export function emitBytesAt(f: BytesFrame): void {
  * view on both). */
 export function emitBytesRange(f: BytesFrame): void {
   const { c, d, V, W, F0, F1, method } = f;
-  if (method === "slice" && !d.sliceUnmarked) f.stopIfUnmarked();
   f.intArg(0, 0, F0);
   f.intArg(1, Infinity, F1);
   const view = (): void => {
@@ -92,7 +91,7 @@ export function emitBytesRange(f: BytesFrame): void {
     c.localSet(W);
     c.end();
   }
-  f.box((x) => x.localGet(W), f.pushMarked);
+  f.box((x) => x.localGet(W));
 }
 
 /** with: a Uint8Array on a Buffer too, as Node's. */
@@ -106,18 +105,15 @@ export function emitBytesWith(f: BytesFrame): void {
   c.call(d.bytes.withHelper("u8"));
   c.localSet(W);
   bailIfPending();
-  f.box((x) => x.localGet(W), (x) => x.i32Const(0));
+  f.box((x) => x.localGet(W));
 }
 
 /** toReversed: a Uint8Array on a Buffer too, as Node's. */
 export function emitBytesToReversed(f: BytesFrame): void {
-  f.box(
-    (x) => {
-      x.localGet(f.V);
-      x.call(f.d.bytes.toReversedHelper("u8"));
-    },
-    (x) => x.i32Const(0),
-  );
+  f.box((x) => {
+    x.localGet(f.V);
+    x.call(f.d.bytes.toReversedHelper("u8"));
+  });
 }
 
 export function emitBytesReverse(f: BytesFrame): void {
@@ -176,65 +172,9 @@ export function emitBytesCopyWithin(f: BytesFrame): void {
   c.localGet(0);
 }
 
-/** Uint8Array's fill: relative, clamped indexes. A Buffer's offsets are
- * absolute and checked, so an unmarked receiver runs only a call both
- * classes answer alike: a value that is no string or object, and either no
- * offsets or in-range integer ones. */
+/** Uint8Array's fill: relative, clamped indexes. */
 export function emitBytesFill(f: BytesFrame): void {
-  const { c, d, N, V, B, X, F0, F1, ARGC, argIs } = f;
-  // The value: a number, boolean, null or undefined.
-  argIs(0, DK.NUM);
-  argIs(0, DK.BOOL);
-  c.i32Or();
-  argIs(0, DK.NULL);
-  c.i32Or();
-  argIs(0, DK.UNDEF);
-  c.i32Or();
-  c.localSet(B);
-  const inRange = (i: number): void => {
-    argIs(i, DK.NUM);
-    c.ifVoid();
-    f.numArg(i, F0);
-    c.localGet(F0);
-    c.localGet(F0);
-    c.f64Trunc();
-    c.f64Eq();
-    c.localGet(F0);
-    c.f64Const(0);
-    c.f64Ge();
-    c.i32And();
-    c.localGet(F0);
-    c.localGet(N);
-    c.f64ConvertI32U();
-    c.f64Le();
-    c.i32And();
-    c.localGet(B);
-    c.i32And();
-    c.localSet(B);
-    c.else_();
-    argIs(i, DK.UNDEF);
-    c.localGet(B);
-    c.i32And();
-    c.localSet(B);
-    c.end();
-  };
-  inRange(1);
-  inRange(2);
-  // An undefined start makes a Buffer ignore the end.
-  argIs(1, DK.UNDEF);
-  argIs(2, DK.UNDEF);
-  c.i32Eqz();
-  c.i32And();
-  c.localGet(ARGC);
-  c.i32Const(3);
-  c.i32GeU();
-  c.i32And();
-  c.localGet(B);
-  c.i32Eqz();
-  c.i32Or();
-  c.ifVoid();
-  f.stopIfUnmarked();
-  c.end();
+  const { c, d, V, X, F0, F1 } = f;
   f.numArg(0, X);
   f.intArg(1, 0, F0);
   f.intArg(2, Infinity, F1);

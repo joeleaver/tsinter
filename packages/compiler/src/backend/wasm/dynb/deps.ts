@@ -65,9 +65,6 @@ export interface BytesMethodDeps {
   /** %w.dyn.toNumber: ToNumber, user conversions included; a throw is left
    * pending. */
   toNumber: () => number;
-  /** A module that uses node:net: `slice` of an unmarked value runs, as
-   * SEMANTICS.md S037 registers. */
-  readonly sliceUnmarked: boolean;
 }
 
 export interface DynDeps {
@@ -91,6 +88,8 @@ export interface DynDeps {
   /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
    * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
   readonly bytesMethods?: BytesMethodDeps | undefined;
+  /** BytesMarks.boxU8 (bytes-mark.ts). */
+  boxU8: (c: Code, pushBytes: (c: Code) => void, derived?: "derived") => void;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
   strRef: () => ValType;
   /** The string ARRAY type index (payload casts and `array.len`). */

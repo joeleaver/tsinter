@@ -10,7 +10,6 @@ import { ensureString } from "../exprs/to-string.js";
 import { isUndefExpr, mayHoldSlotUndef, undefinedAsText } from "../exprs/undef-values.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { fenceUnknownU8Text } from "../u8-view-text.js";
-import { flagProvableBuffer } from "../bytes-view-mark.js";
 import {
   BOOL,
   DYN,
@@ -316,11 +315,11 @@ import {
       } else {
         const raw = L.lowerExpr(node);
         // A byte view's text depends on its kind: one whose kind is not
-        // known stops by name (S089 (b), u8-view-text.ts); a provable
-        // Buffer crosses with the Buffer flag, as itself.
+        // known stops by name (S089 (b), u8-view-text.ts); a Buffer
+        // crosses as itself.
         fenceUnknownU8Text(L, node, `URLSearchParams.${name}`, "strict", raw.type);
         if (raw.type.kind === "bytes") {
-          v = flagProvableBuffer(L, node, { kind: "dynFrom", value: raw, type: DYN, loc: raw.loc });
+          v = { kind: "dynFrom", value: raw, type: DYN, loc: raw.loc };
         } else if (raw.type.kind === "dyn") v = raw;
         // An 'any' value (the one dynamic world's jsval, paperclip's CLI
         // flags): the same box, coerced by the same runtime protocol.

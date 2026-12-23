@@ -40,17 +40,10 @@ export interface StreamDeps {
   dynArrStructType: () => number;
   /** dyn.ts's arrOwn: element `i` of an internal dyn vector (dyn-array.ts). */
   dynArrOwn: (c: Code, pushVec: (c: Code) => void, pushIndex: (c: Code) => void, why: OwnReason) => void;
-  /** dyn.ts's boxBytes — boxes a raw bytes ref into a dyn BYTES value for
-   * the 'data' event's one-element tuple. */
-  boxBytes: (c: Code, pushPayload: (c: Code) => void) => void;
-  /** dyn.ts's pushNewBytesPayload — wraps a raw bytes ref into the
-   * `{bytes, isBuffer}` box `boxBytes`'s own payload actually expects
-   * (NOT the raw bytesRef itself — dynCheckHelper's bytes<u8> arm casts
-   * to this exact wrapper shape, and a bare bytesRef there is an illegal
-   * cast at unbox time). Every chunk this file boxes is a real Buffer
-   * (Buffer.isBuffer() is always true for a stream chunk), so `isBuffer`
-   * is fixed true at the call site, not threaded through as a param. */
-  pushBytesPayload: (c: Code, pushBytes: (c: Code) => void) => void;
+  /** Boxes the raw bytes ref `pushBytes` leaves into a dyn BYTES value, for
+   * the 'data' event's one-element tuple: a Buffer where the value is
+   * marked one, as every chunk of a byte stream is (bytes-mark.ts). */
+  boxBytes: (c: Code, pushBytes: (c: Code) => void) => void;
   /** events.ts's general dispatch — 'data'/'readable'/'end'/'close' all
    * ride this SAME path any user-defined event uses (the emitData ABI
    * decision above). */
@@ -90,6 +83,9 @@ export interface StreamDeps {
    * read/no-data-available answer needs a real zero-length bytes value
    * in a couple of paths, not a null). */
   bytesNewLen: (kind: IrBytesKind) => number;
+  /** What the kind of the bytes a shared helper makes adds to its name
+   * (codeb/bytes-marks.ts). */
+  bytesKindSuffix: (kind: IrBytesKind) => string;
   /** The raw `i8` storage array type (typedarrays.ts's `bufType()`) —
    * needed alongside `bytesStructType` for hand-rolled multi-chunk
    * concatenation (`array.copy` over the shared byte-granular storage,
@@ -205,7 +201,7 @@ export interface StreamDeps {
   strType: () => number;
   /** dyn.ts's `bytesPayloadBytes` — from a `$dyn` the caller pushes
    * (already known BYTES-kind), the raw `$bytes` ref (unwraps the
-   * `{bytes, isBuffer}` box `pushBytesPayload` builds, the inverse
+   * `{bytes, isBuffer}` box `boxBytes` builds, the inverse
    * operation). */
   bytesPayloadBytes: (c: Code, pushDyn: (c: Code) => void) => void;
   /** events.ts's/dyn.ts's uniform listener-thunk call-glue type index —

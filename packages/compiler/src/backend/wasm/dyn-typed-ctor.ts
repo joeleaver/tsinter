@@ -348,7 +348,7 @@ export class TypedCtor {
         c.return_();
         c.end();
         if (elem === "u8") {
-          b.boxBytes(c, (x) => b.pushNewBytesPayload(x, (y) => y.localGet(B), (y) => y.i32Const(0)));
+          b.deps.boxU8(c, (x) => x.localGet(B));
         } else {
           b.boxTyped(c, (x) => x.localGet(B), elem);
         }

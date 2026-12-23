@@ -462,7 +462,6 @@ export const LIB_FN_SIGS_OBJECTS = {
   "typed.ctor": { argTypes: [STRING], result: DYN },
   // typed.newFromDyn's result is bytes of any element kind (checked in the libCall case).
   "typed.newFromDyn": { argTypes: [DYN], result: BYTES_U8 },
-  "bytes.mark": { argTypes: [BYTES_U8, STRING], result: BYTES_U8 },
   "date.utc": { argTypes: [F64, F64, F64, F64, F64, F64, F64], result: F64 },
   "text.decode": { argTypes: [BYTES_U8], result: STRING },
   "fs.mkdirRecursiveSync": { argTypes: [STRING], result: VOID },

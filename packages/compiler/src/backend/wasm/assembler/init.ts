@@ -113,7 +113,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesDyn",
-  "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
+  "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
 ] as const;
@@ -125,10 +125,17 @@ export type AssemblerInit = Omit<Assembler, (typeof ASSEMBLER_INIT_FIELDS)[numbe
   -readonly [K in (typeof ASSEMBLER_INIT_FIELDS)[number]]: Assembler[K];
 };
 
+/** What one emission assumes of the finished module, null where it makes its
+ * own guess: whether a dynamic value can be a byte array (dynb/bytes-dyn.ts)
+ * and whether byte arrays carry their class (codeb/bytes-marks.ts). */
+export interface EmissionGuess {
+  bytesDyn: boolean | null;
+  marks: boolean | null;
+}
+
 /** Sets the fields in ASSEMBLER_INIT_FIELDS on a new Assembler (its
- * constructor's body). `bytesDyn`: whether a dynamic value can be a byte
- * array, or null to guess it (dynb/bytes-dyn.ts). */
-export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolean | null): void {
+ * constructor's body). */
+export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionGuess): void {
   // SCRIPTC_WASM_IC_STATS=1 (ic-stats.ts): the counters, armed before
   // anything can mint the box type.
   armIcStats(asm.mb);
@@ -461,11 +468,16 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
     // (Item 10, PR 2: or a 32-bit constructor read as a value, whose
     // `new` makes one; dyn-typed-ctor.ts.)
     asm.typedDynLive = asm.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
-    asm.bytesMarkLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
-    if (asm.bytesMarkLive) asm.bytesB.openForMarks();
+    // GH #901: the guess is whether the program itself makes a Buffer or a
+    // DataView and boxes a value; emitWasmModule corrects it
+    // (codeb/bytes-marks.ts).
+    asm.bytesB.withMarks(guess.marks ?? (
+      asm.irNodeReachable(mod, (rec) => rec["bytesKind"] === "Buffer" || rec["bytesKind"] === "DataView") &&
+      asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynFrom" || rec["kind"] === "jsMarshal")
+    ));
     // GH #904: the guess is whether any value here has a byte-array type;
     // emitWasmModule corrects it (dynb/bytes-dyn.ts).
-    asm.bytesDyn = new BytesDyn(bytesDyn ?? (asm.typedDynLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "bytes")));
+    asm.bytesDyn = new BytesDyn(guess.bytesDyn ?? (asm.typedDynLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "bytes")));
     // A replaced prototype is recorded on `$bytes` (before bytesLevelLive,
     // which asks).
     if (asm.libCallReachable(mod, ["om.setPrototypeOf"]) && asm.bytesDyn.live) asm.bytesB.withProto();

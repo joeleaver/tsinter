@@ -60,7 +60,6 @@ import { lowerBinary } from "../exprs/binary.js";
 import { lowerCaughtTypeofTest } from "../exprs/typeof.js";
 import { caughtRead, caughtLocalOf, caughtToString } from "../exprs/caught.js";
 import { lowerInstanceOf } from "../exprs/instanceof.js";
-import { markBufferCall } from "../bytes-view-mark.js";
 import { tagLowererBug } from "../lower-errors.js";
 import { typedMatchWalk } from "../regex/match-walks.js";
 import { fenceProtoMethodRead } from "../proto-literal/reads.js";
@@ -97,12 +96,6 @@ export const lwExpressionsPart = {
     const e = ts.isPropertyAccessExpression(expr)
       ? dtsPropertyRead(this, expr, this.computedExportExpando(expr) ?? lowerExpr(this, expr))
       : lowerExpr(this, expr);
-    // Item 10: a Buffer carries its mark from where it is made
-    // (bytes-view-mark.ts), so a record, Array or union holding it keeps it.
-    if (ts.isCallExpression(expr)) {
-      const marked = markBufferCall(this, expr, e);
-      if (marked !== e) return marked;
-    }
     // Unit U2a (dyn-arm.ts): an operator over a dynamic-arm operand lowers
     // to the dynamic operation (a jsval) where TypeScript types its result
     // primitive (`"n=" + v.a` is a string, `v.a < 1` a boolean, `-v.a` a

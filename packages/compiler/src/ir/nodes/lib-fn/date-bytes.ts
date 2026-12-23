@@ -68,13 +68,6 @@ export type IrLibFnDateBytes =
    * typed array; any other source stops by name (SEMANTICS.md S043). */
   | "typed.ctor"
   | "typed.newFromDyn"
-  /** Census item 10, PR 2 (WasmGC lanes; backend/wasm/bytes-mark.ts):
-   * `bytes.mark` [bytes<u8>, strLit "Buffer" | "DataView"] -> bytes<u8>
-   * — the value just made, marked as that kind on the value itself
-   * (same storage, offset and length), so every boxing into a dynamic
-   * value reads it, however nested (frontend/lowering/bytes-view-mark.ts).
-   * Never throws. */
-  | "bytes.mark"
   /** `Date.UTC(...)` — seven f64 arguments (the frontend completes the
    * spec's defaults for omitted trailing parts: month 0, date 1, time
    * parts 0), the spec's MakeDay/MakeTime/TimeClip exactly: 0–99 years

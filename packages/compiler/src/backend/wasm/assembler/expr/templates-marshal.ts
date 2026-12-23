@@ -317,10 +317,6 @@ export const exprTemplatesMarshalPart = {
             // island boundary is not a distinct boundary in Node at all
             // (no corpus program can pin the alias-vs-copy choice here,
             // same S014 argument: doing so would already fail on native).
-            if (e.isBuffer === true && vt.elem === "u8") {
-              this.emitBufferDynBox(e.value);
-              return;
-            }
             const h = this.dynFromHelper(vt, e.loc);
             if (h === null) {
               code.unreachable();
