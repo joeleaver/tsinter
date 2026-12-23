@@ -37,8 +37,10 @@ export interface BorrowedSetup {
   readonly calls: BorrowedCalls;
   readonly lists: ListsByFile;
   /** The set-up again, for a lowering that refused statements their values
-   * are in; null where it stays as it is. Disposes this one. */
-  without(refusals: readonly Refusal[]): BorrowedSetup | null;
+   * are in; null where it stays as it is. Disposes this one. Where they
+   * refused the build, no call is exempt: a program that never reaches the
+   * statement builds without it. */
+  without(refusals: readonly Refusal[], refusedBuild?: boolean): BorrowedSetup | null;
   dispose(): void;
 }
 
@@ -115,6 +117,35 @@ interface Refusal {
   readonly loc: { readonly file: string; readonly start: number; readonly end: number };
 }
 
+const covers = (n: ts.Node, { loc }: Refusal): boolean => n.getStart() <= loc.start && n.end >= loc.end;
+
+/** The innermost statement of `sf` that holds what `refusal` names. */
+function refusedStatement(sf: ts.SourceFile, refusal: Refusal): ts.Node | null {
+  let found: ts.Node | null = null;
+  const into = (n: ts.Node): void => {
+    if (!covers(n, refusal)) return;
+    if (ts.isStatement(n) && !ts.isBlock(n)) found = n;
+    ts.forEachChild(n, into);
+  };
+  ts.forEachChild(sf, into);
+  return found;
+}
+
+/** Is `at` in what `refusal` stopped? What it names can be a part of the
+ * statement that says nothing about the value (`Array` in `v instanceof
+ * Array`, a `case`). The body of a function it is not in is lowered by
+ * itself. */
+function isRefusedWith(at: ts.Node, refusal: Refusal, stmt: ts.Node | null): boolean {
+  const { loc } = refusal;
+  if (at.getSourceFile().fileName !== loc.file) return false;
+  if (at.getStart() >= loc.start && at.end <= loc.end) return true;
+  for (let n: ts.Node = at; stmt !== null && !ts.isSourceFile(n); n = n.parent) {
+    if (n === stmt) return true;
+    if (ts.isFunctionLike(n) && !covers(n, refusal)) return false;
+  }
+  return false;
+}
+
 export function setUpBorrowed(program: ts.Program, files: readonly ts.SourceFile[], entry?: ts.SourceFile): BorrowedSetup {
   const { byList, proto } = findSlices(program, files);
   if (byList.size === 0 && proto.length === 0) {
@@ -154,7 +185,7 @@ class Settling {
             program: typed.program,
             calls: { calls: new Set(claimed), operators: flow.operators },
             lists: typed.byFile,
-            without: (refusals) => this.without(flow, typed, refusals),
+            without: (refusals, refusedBuild = false) => this.without(flow, typed, refusals, refusedBuild),
             dispose: typed.dispose,
           };
         }
@@ -184,10 +215,13 @@ class Settling {
     }
   }
 
+  private listsOf(from: ReadonlySet<ts.CallExpression>): ts.Node[] {
+    return [...from].flatMap((c) => this.listOf.get(c) ?? []).filter((l) => this.byList.has(l));
+  }
+
   /** The claimed lists of `from` whose TypeError something could catch. */
   private caught(from: ReadonlySet<ts.CallExpression>): ts.Node[] {
-    return [...from].flatMap((c) => this.listOf.get(c) ?? [])
-      .filter((l) => this.byList.get(l)?.every((c) => endsProgram(c, this.entry, this.files)) === false);
+    return this.listsOf(from).filter((l) => this.byList.get(l)?.every((c) => endsProgram(c, this.entry, this.files)) === false);
   }
 
   private giveUp(lists: ReadonlySet<ts.Node>): boolean {
@@ -218,12 +252,14 @@ class Settling {
   /** The set-up without the calls whose values are in a statement that
    * could not be lowered, or null when there are none. The statement stops
    * the program by name, where the call's TypeError could be caught. */
-  private without(flow: FlowResult, typed: TypedLists, refusals: readonly Refusal[]): BorrowedSetup | null {
+  private without(flow: FlowResult, typed: TypedLists, refusals: readonly Refusal[], refusedBuild: boolean): BorrowedSetup | null {
     const given = new Set<ts.Node>();
-    for (const { loc } of refusals) {
+    for (const refusal of refusals) {
+      const sf = this.files.find((f) => f.fileName === refusal.loc.file);
+      const stmt = sf === undefined ? null : refusedStatement(sf, refusal);
       for (const [at, from] of flow.touched) {
-        if (at.getSourceFile().fileName !== loc.file || at.end > loc.end || at.getStart() < loc.start) continue;
-        for (const l of this.caught(from)) given.add(l);
+        if (!isRefusedWith(at, refusal, stmt)) continue;
+        for (const l of refusedBuild ? this.listsOf(from) : this.caught(from)) given.add(l);
       }
     }
     if (!this.giveUp(given)) return null;

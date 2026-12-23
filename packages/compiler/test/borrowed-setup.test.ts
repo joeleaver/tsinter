@@ -91,6 +91,7 @@ describe("claims", () => {
     ["pushed into a list that starts empty", `const l = []; l.push(${CALL}[0]); return l;`],
     ["joined to an empty list", `return [].concat(${CALL});`],
     ["reduced into an empty list", `return ${CALL}.reduce((a, v) => { a.push(v); return a; }, []);`],
+    ["a choice", `return x ? ${CALL} : [7];`],
     ["compared and added", `return ${CALL}.sort((a, b) => a < b ? -1 : 1).reduce((a, b) => a + b);`],
     ["a method that replaces it with an empty list", `class A { m() { return ${CALL}; } } class B extends A { m() { return []; } } return new B().m();`],
     ["a key, and text to convert", `const o = { a: 1 }; return ${CALL}.map((k) => [o[k], parseInt(k, 10)]);`],
@@ -103,7 +104,6 @@ describe("claims", () => {
     ["a variable that holds numbers", `let l = [1]; l = ${CALL}; return l;`],
     ["a field that holds numbers", `const o = { l: [1] }; o.l = ${CALL}; return o;`],
     ["a parameter with a default", `const g = (l = [1]) => l; return g(${CALL});`],
-    ["a choice", `return x ? ${CALL} : [7];`],
     ["a sum", `let n = 0; for (const v of ${CALL}) n += v; return n;`],
     ["an update", `const l = ${CALL}; l[0]++; return l;`],
     ["a library's number", `return Math.max(...${CALL});`],
@@ -124,6 +124,14 @@ describe("claims", () => {
     expect(claimed(src)).toEqual([CALL]);
   });
 
+  test("a binding that certainly holds the method", () => {
+    const call = "slice.call(x, 1)";
+    const f = `function f(x) { return ${call}; }\n`;
+    expect(claimed(`var slice = [].slice;\n${f}f('ab');\n`)).toEqual([call]);
+    expect(claimed(`${f}try { f('ab'); } catch {}\nvar slice = [].slice;\n`)).toEqual([]);
+    expect(claimed(`var slice = [].slice;\n${f}f('ab');\nslice = null;\n`)).toEqual([]);
+  });
+
   test("where nothing can catch the error, the call runs", () => {
     expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(Math.floor(l[0]));\n`)).toEqual(["[].slice.call(process.argv, 2)"]);
     expect(claimed(`let n = 0;\ntry { const l = ${CALL.replace("(x)", "('1')")}; n = Math.floor(l[0]); } catch {}\n`)).toEqual([]);
@@ -131,16 +139,36 @@ describe("claims", () => {
   });
 
   test("not a value in a statement the lowering refused", () => {
-    const src = inside(`const l = ${CALL};\nif (l[0] == y) return l;\nreturn [y == x];`);
+    const src = inside(`const l = ${CALL};\nif (l[0] == y) return l;\nconst g = [() => l, y == x];\nreturn g;`);
     const { sfs, setup } = load({ "main.js": src });
+    // (A refusal can name a part of its statement.)
     const refused = (text: string): BorrowedSetup | null => {
       const start = src.indexOf(text);
       return setup.without([{ loc: { file: sfs[0]!.fileName, start, end: start + text.length } }]);
     };
     expect([setup.calls.calls.size, refused("y == x")]).toEqual([1, null]);
-    const fewer = refused("l[0] == y")!;
+    const fewer = refused("y) return")!;
     open.push(fewer);
     expect([fewer.calls.calls.size, fewer.lists.size]).toEqual([0, 0]);
+  });
+
+  test("a refused statement that only names the value", () => {
+    const src = inside(`for (const v of ${CALL}) switch (v) { case 1: return 1; case 'a': return 2; }`);
+    const { sfs, setup } = load({ "main.js": src });
+    const start = src.indexOf("1:");
+    const fewer = setup.without([{ loc: { file: sfs[0]!.fileName, start, end: start + 1 } }])!;
+    open.push(fewer);
+    expect([setup.calls.calls.size, fewer.calls.calls.size]).toEqual([1, 0]);
+  });
+
+  test("nothing is exempt where the build was refused", () => {
+    const src = `if (process.argv.length > 9) console.log([].slice.call(process.argv)[0]);\n`;
+    const { sfs, setup } = load({ "main.js": src });
+    const at = { loc: { file: sfs[0]!.fileName, start: src.indexOf("console"), end: src.indexOf(";") } };
+    expect([setup.calls.calls.size, setup.without([at])]).toEqual([1, null]);
+    const fewer = setup.without([at], true)!;
+    open.push(fewer);
+    expect(fewer.calls.calls.size).toBe(0);
   });
 
   test("a typed file that takes the list", () => {

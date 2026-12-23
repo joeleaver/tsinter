@@ -226,7 +226,8 @@ class Flow {
     return x;
   }
 
-  /** The program's own function a value names, or null. */
+  /** The program's own function a value names, or null (also for one a
+   * declaration file declares: its body is not here). */
   private functionOf(value: ts.Expression): ts.SignatureDeclaration | null {
     const e = Flow.strip(value);
     if (ts.isFunctionExpression(e) || ts.isArrowFunction(e)) return e;
@@ -234,7 +235,7 @@ class Flow {
     const sym = this.symbolOf(ts.isIdentifier(e) ? e : e.name);
     const decl = sym === undefined ? undefined : this.checker.valueDeclarationOf(sym);
     if (decl === undefined) return null;
-    if (ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl)) return decl;
+    if (ts.isFunctionDeclaration(decl) || ts.isMethodDeclaration(decl)) return decl.body === undefined ? null : decl;
     const init = ts.isVariableDeclaration(decl) || ts.isPropertyAssignment(decl) || ts.isPropertyDeclaration(decl) ? decl.initializer : undefined;
     if (init === undefined) return null;
     const f = Flow.strip(init);
@@ -373,6 +374,8 @@ class Flow {
 
   private visit(n: ts.Node): void {
     ts.forEachChild(n, (c) => { this.visit(c); });
+    // (For `touched`: a value can be used where nothing below asks for it.)
+    if (ts.isIdentifier(n) || ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n) || ts.isCallExpression(n)) this.of(n);
     if (ts.isCallExpression(n) || ts.isNewExpression(n)) this.call(n);
     else if (ts.isBinaryExpression(n)) this.binary(n);
     else if (ts.isPrefixUnaryExpression(n) || ts.isPostfixUnaryExpression(n)) this.unary(n);
@@ -484,7 +487,9 @@ class Flow {
     if (ts.isMethodDeclaration(fn) && (ts.isClassDeclaration(fn.parent) || ts.isClassExpression(fn.parent))) asked.push(...this.overridden(fn, fn.parent));
     for (const sig of asked) {
       if (sig === undefined) continue;
-      this.enter(from, this.result(sig, fn), src, this.returnedBy(fn));
+      const decl = this.checker.signatureDeclaration(sig);
+      const others = decl === undefined || decl === fn || decl.getSourceFile().isDeclarationFile ? [] : this.returnedBy(decl);
+      this.enter(from, this.result(sig, fn), src, [...this.returnedBy(fn), ...others]);
     }
   }
 

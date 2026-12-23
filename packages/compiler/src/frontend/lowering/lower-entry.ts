@@ -83,7 +83,7 @@ export function lowerToIr(
     for (;;) {
       const tested = new TestedInterfaces(new Set(kept.keys()));
       const r = lowerNarrowed(borrowed, entry, moduleOrder, options, cycles, tested);
-      const fewer = borrowed.without(r.module === null ? [...r.runtimeFences, ...r.diagnostics] : r.runtimeFences);
+      const fewer = borrowed.without([...r.runtimeFences, ...(r.module === null ? r.diagnostics : [])], r.module === null);
       if (fewer !== null) {
         borrowed = fewer;
         continue;
