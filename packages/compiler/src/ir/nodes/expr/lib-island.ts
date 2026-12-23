@@ -164,10 +164,10 @@ export type IrExprLibIsland =
        * (frontend stmts/throw-value.ts) — `value` is any reference, and
        * its four record accessors each stop by name. */
       opaque?: true;
-      /** An opaque view's `value` as dyn.argNumber converts it: "nan", or
-       * "text", the number its own text spells (an array of scalars, an
-       * Error). Absent: the conversion stops by name. */
-      number?: "nan" | "text"; type: IrType; loc: SrcLoc }
+      /** The function `(value) => f64` that converts an opaque view's
+       * `value` for dyn.argNumber (frontend thenables/number-of-object.ts).
+       * Absent: the conversion stops by name. */
+      number?: string; type: IrType; loc: SrcLoc }
   /** The reverse of jsView: an island value that IS a view of a `type`
    * static value (same typeKey) answers that static value itself (+1); any
    * other value throws the catchable named TypeError carrying `what`. */

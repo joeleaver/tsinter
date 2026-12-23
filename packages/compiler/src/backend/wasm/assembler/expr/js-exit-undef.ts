@@ -202,7 +202,7 @@ export const exprJsExitUndefPart = {
         // (FUNC boxes) the frontend built per static type.
         const sig = this.viewSigId(e.typeKey);
         if (!this.viewSigTypes.has(sig)) this.viewSigTypes.set(sig, e.value.type);
-        if (e.number !== undefined) this.viewSigNumbers.set(sig, { how: e.number, type: e.value.type });
+        if (e.number !== undefined) this.viewSigNumbers.set(sig, e.number);
         this.dyn.boxView(
           code,
           e.record,
