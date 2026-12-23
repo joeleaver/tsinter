@@ -32,11 +32,14 @@ export interface BorrowedCalls {
   readonly whole: ReadonlySet<ts.Node>;
   /** The operators a borrowed slice's values reach. */
   readonly operators: ReadonlySet<ts.Node>;
+  /** Is one of the slices read from `Array.prototype`? Its list may hold
+   * objects and functions; one of `[]` holds primitive values alone. */
+  readonly objects: boolean;
   /** Whether `join` is claimed (every call, or none). */
   readonly joins: boolean;
 }
 
-export const NO_BORROWED: BorrowedCalls = { joins: true, calls: new Set(), whole: new Set(), operators: new Set() };
+export const NO_BORROWED: BorrowedCalls = { joins: true, objects: false, calls: new Set(), whole: new Set(), operators: new Set() };
 
 export interface BorrowedSetup {
   /** The program to lower: the original's files, the lists typed. */
@@ -225,7 +228,7 @@ class Settling {
         if (settled) {
           return {
             program: typed.program,
-            calls: { joins: true, calls, whole: flow.mapped, operators: flow.operators },
+            calls: { joins: true, objects: this.proto.length > 0, calls, whole: flow.mapped, operators: flow.operators },
             lists: typed.byFile,
             without: (refusals, refusedBuild = false) => this.without(flow, typed, refusals, refusedBuild),
             dispose: typed.dispose,

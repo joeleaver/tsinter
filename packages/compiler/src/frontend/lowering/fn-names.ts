@@ -4,6 +4,7 @@
  * boxed into a dyn slot (jsFuncNameOf, esFuncNameOf, withEsFnName). */
 import * as ts from "../ts7/adapter.js";
 import type { IrExpr } from "../../ir/nodes.js";
+import { boxFactsOf } from "./fn-box-facts.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** Parentheses and the TypeScript-only wrappers Node never sees (`as`,
@@ -158,6 +159,22 @@ export function objLitKeyName(name: ts.PropertyName): string | null {
  * checked-dynamic Buffer ladders, whose dyn boxes carry the name only
  * for their error texts. */
 export function esFuncNameOf(L: Lowerer, node: ts.Node): string | null {
+  const name = spelledFuncNameOf(L, node);
+  if (L.borrowed.objects && !L.guessedFnNames) L.guessedFnNames = !isCertainName(L, node, name);
+  return name;
+}
+
+/** Is `name` certainly the name of the function `node` is: that of its
+ * definition, which no write replaces? */
+function isCertainName(L: Lowerer, node: ts.Node, name: string | null): boolean {
+  let n = node;
+  if (ts.isPropertyAssignment(n)) n = n.initializer;
+  else if (ts.isShorthandPropertyAssignment(n)) n = n.name;
+  const facts = boxFactsOf(L, stripTsWrappers(n));
+  return facts !== null && (facts.fnName ?? null) === name;
+}
+
+function spelledFuncNameOf(L: Lowerer, node: ts.Node): string | null {
   const n: ts.Node = stripTsWrappers(node);
   if (ts.isIdentifier(n)) {
     const sym = L.resolveValueSymbol(n);

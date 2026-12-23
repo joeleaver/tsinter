@@ -7,7 +7,6 @@ import { type IrType, type SrcLoc, isUnitType, typeKey } from "../../../../ir/no
 import { DK, DYN_KIND, DYN_NUM, DYN_REF, ENTRY_KEY, ENTRY_VALUE, FN_CLOS, FN_SIG, OBJ_ENTRIES, OBJ_LEN } from "../../dynb/layout.js";
 import { emitTypedExit } from "../../dyn-typed.js";
 import { emitCheckedOrder } from "./check-order.js";
-import { emitCopyLoss, emitWrapLoss, noteFunctionCopy } from "./copy-loss.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { I32, type ValType } from "../../module.js";
 import type { WalkerCtx } from "../state.js";
@@ -103,7 +102,7 @@ export const dynCheckPart = {
         if (info.tuple) {
           const fields = this.tupleFieldOrder(shape);
           kindGuard(DK.ARR);
-          emitCopyLoss(this, c, t, loc);
+          this.copiesTyped = true;
           const a = this.wlocal(w, dyn.arrRef());
           dyn.arrPayload(c, (x) => x.localGet(0));
           c.localSet(a);
@@ -139,7 +138,7 @@ export const dynCheckPart = {
           return true;
         }
         kindGuard(DK.OBJ);
-        emitCopyLoss(this, c, t, loc);
+        this.copiesTyped = true;
         // SEMANTICS.md S161: a value that has one of a prototype literal's
         // method names would lose it in the typed copy (whose prototype
         // id is unset): stop by name.
@@ -383,7 +382,7 @@ export const dynCheckPart = {
         const out = this.vecInfoFor(t, loc);
         if (inner === null || out === null) return false;
         kindGuard(DK.ARR);
-        emitCopyLoss(this, c, t, loc);
+        this.copiesTyped = true;
         const a = this.wlocal(w, dyn.arrRef());
         const r = this.wlocal(w, val);
         const i = this.wlocal(w, I32);
@@ -474,7 +473,7 @@ export const dynCheckPart = {
         const adapter = this.dynFnAdapter(t, loc);
         if (pair === null || adapter === null) return false;
         kindGuard(DK.FUNC);
-        noteFunctionCopy(this);
+        this.copiesTyped = true;
         dyn.fnPayload(c, (x) => x.localGet(0));
         c.structGet(dyn.fnT(), FN_SIG);
         c.i32Const(this.dynFnSigId(typeKey(t)));
@@ -486,7 +485,6 @@ export const dynCheckPart = {
         c.return_();
         c.end();
         this.emitPrimitiveCtorUnbox(c, t);
-        emitWrapLoss(this, c);
         c.refFunc(adapter.fn);
         c.localGet(0);
         c.structNew(adapter.env);

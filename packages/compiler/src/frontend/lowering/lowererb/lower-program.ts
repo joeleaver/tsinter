@@ -341,6 +341,7 @@ export const lwLowerProgramPart = {
             ...(this.npmEmbedded ? { embedded: this.npmEmbedded } : {}),
             entry: ENTRY_NAME,
             undefSlots: true,
+            ...(this.guessedFnNames ? { guessesFnNames: true as const } : {}),
             ...(this.classUnionChecks ? { classUnionChecks: true as const } : {}),
             ...(this.sharedDynamic ? { sharedDynamic: true as const } : {}),
             ...(this.es5 !== null && this.es5.tsCtors.size > 0 ? { objModel: true as const } : {}),

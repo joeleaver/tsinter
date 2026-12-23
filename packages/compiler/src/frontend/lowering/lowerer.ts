@@ -98,6 +98,8 @@ export class Lowerer extends LowererTypeState {
   readonly emitterStaticRetry = new Set<string>();
   /** LowererMode.borrowed (GH #961). */
   readonly borrowed: BorrowedCalls;
+  /** IrModule.guessesFnNames (fn-names.ts, esFuncNameOf). */
+  guessedFnNames = false;
   /** LowererMode.externalFns: functions called from outside the program. */
   readonly externalFns: ReadonlySet<string>;
   get bigWiden(): boolean {

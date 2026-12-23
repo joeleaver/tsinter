@@ -219,6 +219,12 @@ export const undefSlotUndefPart = {
     return this.holesMadeField;
   },
 
+  /** The same, for code that sets it: the module can make such holes. */
+  holesRaisedGlobal(): number {
+    this.raisesHoles = true;
+    return this.holesMadeGlobal();
+  },
+
   /** Unit U (SEMANTICS.md S119 (h)): a concatenation's two operands, each
    * as the concatenation reads it (`flat` or as values), behind the `+`
    * NaN fence: where JS's `+` answers the number NaN (the string side
@@ -379,6 +385,7 @@ declare module "../../emitter.js" {
     fieldAbsentHelper: (typeof undefSlotUndefPart)["fieldAbsentHelper"];
     emitNoteExplicitUndef: (typeof undefSlotUndefPart)["emitNoteExplicitUndef"];
     holesMadeGlobal: (typeof undefSlotUndefPart)["holesMadeGlobal"];
+    holesRaisedGlobal: (typeof undefSlotUndefPart)["holesRaisedGlobal"];
     emitConcatOperandsNaNFenced: (typeof undefSlotUndefPart)["emitConcatOperandsNaNFenced"];
     emitStrUndefAsText: (typeof undefSlotUndefPart)["emitStrUndefAsText"];
     emitSlotUndef: (typeof undefSlotUndefPart)["emitSlotUndef"];

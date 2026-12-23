@@ -87,6 +87,11 @@ export interface IrModule {
    * an empty array and a missing record key with the slot's undefined
    * instead of trapping). Set for the WasmGC lanes only. */
   undefSlots?: true;
+  /** A function became a dynamic value where the source does not say which
+   * one it is: its box has the name it is spelled by there, not surely its
+   * own. Noted only beside a `slice` borrowed from `Array.prototype` (GH
+   * #961), which then hands out no object or function. */
+  guessesFnNames?: true;
   /** GH #171 (SEMANTICS.md S122): lowered with every narrowing the emitter
    * checks (class-unions.ts checksNarrowing) kept, never dropped by a fold
    * (LowererMode.classUnionChecks). Set on a program that

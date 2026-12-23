@@ -96,7 +96,7 @@ export const exprCollectionsPart = {
           // Unit U (SEMANTICS.md S119 (b)): an elision is a hole — raise
           // the module's holes flag before building.
           code.i32Const(1);
-          code.globalSet(this.holesMadeGlobal());
+          code.globalSet(this.holesRaisedGlobal());
         }
         const spreads = new Set(e.spreads ?? []);
         // Fast path — plain literals build the exact-size buffer straight

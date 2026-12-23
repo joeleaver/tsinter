@@ -7,7 +7,7 @@ import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
 import { BORROWED_FROM_PROTOTYPE, BORROWED_WHOLE_CALL, type BorrowedMethod, borrowedMethodOf } from "../../../../ir/borrowed-call.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
-import { copiesTypedGlobal, copyLossGlobal } from "../dyn/copy-loss.js";
+import { losesMembersGlobal, raisesHolesGlobal } from "../dyn/module-facts.js";
 import { borrowedArrayCall } from "../../dynb/borrow.js";
 import { bytesInstance, bytesProtoLive, invokeUnlooked } from "../../dynb/bytes-proto.js";
 import { callCacheableName } from "../../ic-call.js";
@@ -41,7 +41,7 @@ function emitBorrowedCall(asm: Assembler, e: Extract<WExpr, { kind: "dynInvoke" 
   code.localGet(a);
   if (e.calleeName === BORROWED_FROM_PROTOTYPE) code.refNull(asm.dyn.deps.strType());
   else asm.pushStrLitInto(code, e.calleeName);
-  code.call(borrowedArrayCall(asm.dyn, method, e.method.startsWith(BORROWED_WHOLE_CALL), asm.dynToNumberFn(), copyLossGlobal(asm), copiesTypedGlobal(asm)));
+  code.call(borrowedArrayCall(asm.dyn, method, e.method.startsWith(BORROWED_WHOLE_CALL), asm.dynToNumberFn(), losesMembersGlobal(asm), raisesHolesGlobal(asm)));
   asm.releaseScratch(arrRef, a);
   asm.releaseScratch(dynRef, d);
   asm.emitPendingCheck();

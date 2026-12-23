@@ -1294,22 +1294,27 @@ nothing it can see has changed. Out of reach are:
   Its conversion may run code of the program (a `toString`, a `valueOf`, a
   `Symbol.toPrimitive`: GH #979). The same goes for the positions of a `slice`;
 - a `length` or an element of `x` that a getter answers;
-- an element of a `slice` that is an object, a list or a function, a list
-  inside what a `join` converts, and an `x` that is an object, a function or a
-  typed array or record, once the program has made a typed copy that lacks
-  something of its original. Such a copy is made where a value of untyped code
-  enters a typed variable, field, list or parameter; it lacks the members its
-  type does not name, those that are not enumerable, and a prototype's (S125).
-  Nothing in a value read back out of typed storage says whether that happened
-  to it, so from then on none is trusted;
+- an element of a `[].slice` that is not a primitive value: an object, a list,
+  a function, a byte array. A copy of the list would hand out what this build
+  knows of it, which can be less than Node's: a value of untyped code that
+  enters a typed variable, field, list or parameter is copied, and the copy
+  lacks the members its type does not name (S125);
+- the same element of an `Array.prototype.slice`, in a program that has such a
+  copy anywhere, or that hands untyped code a function whose name the source
+  does not settle (`const h = named; f(h)`); and a function of which this build
+  does not know which one it is. In any other program the element is the value
+  itself;
+- an `x`, or a list inside what a `join` converts, that is an object, a
+  function or a typed list, in a program that has such a copy anywhere: it may
+  be one, and lack a `length` or an element;
 - any call once the program has given `Object.prototype` a member;
 - lists nested more than 1,000 deep in what is converted;
 - a `join` over more than 2^24 (16,777,216) elements, and a `slice` whose
   result would be longer than that (Node runs both, up to its own limits);
-- a `slice` that meets an element holding `undefined` once the program has made
-  a hole in a typed array (`const t = [1, , 3]; [].slice.call(t)`): it may be
-  that hole, and the list would stop at its first print or `forEach` (S119
-  (b)). An `undefined` the list held before then is known to be one;
+- a `slice` that meets an element holding `undefined`, in a program that can
+  make a hole in a typed array (`[1, , 3]`, or `t[i] = v`, which may be past
+  the end): it may be such a hole, and the list would stop at its first print
+  or `forEach` (S119 (b));
 - a `slice` whose list would have a hole, in a program that may call `map` on
   the list with a callback whose result has a type (`(v) => "" + v`): that
   `map` answers a typed array, which has no holes (S119). Where the program

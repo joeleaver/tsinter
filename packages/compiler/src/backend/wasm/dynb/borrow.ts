@@ -19,9 +19,8 @@ import { emitArrGetLive, emitArrMove } from "../dyn-array.js";
 import type { DynBuilder } from "../dyn.js";
 import { EQ_REF } from "../ropesb/layout.js";
 import type { BorrowedMethod } from "../../../ir/borrowed-call.js";
-import { guarded, isKind, isViewOf, mayHaveLost, objectProtoWritten, READABLE, readable, REFUSED, text, unconverted, unknownFunction } from "./borrow-asks.js";
+import { guarded, isKind, isPrimitive, isViewOf, mayHaveLost, objectProtoWritten, READABLE, readable, REFUSED, text, unconverted, unknownFunction } from "./borrow-asks.js";
 import { DK, DYN_NUM } from "./layout.js";
-import { trustKnownUndefined } from "./typed-gap.js";
 
 /** The longest result a call builds (SEMANTICS.md S015): past it, today's
  * TypeError stands. */
@@ -108,9 +107,9 @@ class Frame {
     readonly b: DynBuilder,
     private readonly method: BorrowedMethod,
     private readonly toNumber: number,
-    /** The global of assembler/dyn/copy-loss.ts. */
-    private readonly lost: number,
-    private readonly copies: number,
+    /** The two globals of assembler/dyn/module-facts.ts. */
+    private readonly loses: number,
+    private readonly holes: number,
   ) {
     this.value = this.a.local(b.dynRef());
   }
@@ -133,19 +132,22 @@ class Frame {
   /** Fail unless `v` converts here. */
   convertible(v: number, otherwise = (): void => this.refuse()): void {
     const { a, b } = this;
-    a.if(a.call(unconverted(b, this.lost), a.l(v), a.i(0)), otherwise);
+    a.if(a.call(unconverted(b, this.loses), a.l(v), a.i(0)), otherwise);
   }
 
-  /** Fail where `v` may miss something a typed copy dropped. */
-  intact(v: number): void {
-    this.a.if(mayHaveLost(this.b, this.a, v, this.lost), () => this.refuse());
-  }
-
-  /** Fail where `v`, an element handed out, may ever show less than Node's. */
+  /** Fail unless `v`, an element, may be handed out: a primitive value; and
+   * from a call of `Array.prototype`'s, which no program could go on after,
+   * any other in a module where none can ever show less than Node's. An
+   * undefined may be a hole of a typed array, or be taken for one later (the
+   * list would stop at its first print or `forEach`, dyn-array.ts "the typed
+   * gap"): only in a module that makes no such hole is it certainly none. */
   handedOut(v: number): void {
     const { a, b } = this;
-    a.if(isKind(b, a, v, DK.FUNC), () => a.if(unknownFunction(b, a, v), () => this.refuse()));
-    a.if(mayHaveLost(b, a, v, this.copies), () => this.refuse());
+    a.if(isKind(b, a, v, DK.UNDEF), () => a.if(a.g(this.holes), () => this.refuse()));
+    a.if(a.not(isPrimitive(b, a, v)), () => {
+      a.if(a.either(a.notNull(a.l(2)), a.g(this.loses)), () => this.refuse());
+      a.if(isKind(b, a, v, DK.FUNC), () => a.if(unknownFunction(b, a, v), () => this.refuse()));
+    });
   }
 
   element(i: number): X {
@@ -176,8 +178,7 @@ class Frame {
       this.bail();
     });
     a.if(objectProtoWritten(b, a), () => this.refuse());
-    // (A list that is no view holds what was put in it.)
-    a.if(a.orElse(a.not(isKind(b, a, 0, DK.ARR)), isViewOf(b, a, 0, DK.ARR)), () => this.intact(0));
+    a.if(mayHaveLost(b, a, 0, this.loses), () => this.refuse());
     const state = a.local(I32);
     a.put(state, a.call(readable(b), a.l(0)));
     a.if(a.eq(a.l(state), a.i(REFUSED)), () => this.refuse());
@@ -251,23 +252,12 @@ function emitBorrowedSlice(f: Frame, whole: boolean): void {
   a.if(a.dgt(a.dsub(a.l(to), a.l(from)), a.d(MAX_COUNT)), () => f.refuse());
   const out = a.local(b.arrRef());
   const slot = a.local(b.dynRef());
-  const { holesMade } = b.arrKit().deps;
   a.put(out, a.raw((c) => b.pushNewArr(c)));
   f.each(from, a.l(to), () => {
     a.put(slot, f.element(from));
     f.bailIfPending();
     if (whole) a.if(a.not(a.notNull(a.l(slot))), () => f.refuse());
     a.if(a.notNull(a.l(slot)), () => f.handedOut(slot));
-    if (holesMade !== undefined) {
-      a.if(a.andThen(a.notNull(a.l(slot)), isKind(b, a, slot, DK.UNDEF)), () => {
-        // Perhaps a hole of a typed array, which reads as undefined: the
-        // list would stop at its first print or forEach (typed-gap.ts, "the
-        // typed gap"), where the TypeError can be caught. Before the
-        // program has made such a hole it is none, and says so.
-        a.if(a.g(holesMade()), () => a.if(a.deq(a.get(b.dynT(), DYN_NUM, a.l(slot)), a.d(0)), () => f.refuse()));
-        a.put(slot, trustKnownUndefined(b, a));
-      });
-    }
     a.run(b.arrPush(), a.l(out), a.l(slot));
   });
   a.do(a.raw((c) => b.boxArr(c, a.l(out))));
@@ -329,12 +319,12 @@ function emitBorrowedJoin(f: Frame): void {
 
 /** `%w.dyn.borrow:<method>(self, args, via) → dyn`: Array.prototype's
  * `method` called on `self`; null with the exception pending. A `whole` slice
- * refuses a list with a hole. `toNumber` is
- * the emitter's ToNumber (`dyn → f64`, pending on a throw), `lost` the
- * global that says a typed copy dropped something (copy-loss.ts). */
-export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, whole: boolean, toNumber: number, lost: number, copies: number): number {
+ * refuses a list with a hole. `toNumber` is the emitter's ToNumber
+ * (`dyn → f64`, pending on a throw), `loses` and `holes` are the constants of
+ * assembler/dyn/module-facts.ts. */
+export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, whole: boolean, toNumber: number, loses: number, holes: number): number {
   return b.cached(`borrow:${method}${whole ? ":whole" : ""}`, [b.dynRef(), b.arrRef(), b.deps.strRef()], [b.dynRef()], (idx) => {
-    const f = new Frame(b, method, toNumber, lost, copies);
+    const f = new Frame(b, method, toNumber, loses, holes);
     f.open();
     if (method === "slice") emitBorrowedSlice(f, whole);
     else emitBorrowedJoin(f);

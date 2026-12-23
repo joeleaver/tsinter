@@ -110,7 +110,7 @@ export const buildersValuesPart = {
       idSlot: this.idKeys,
       levelLive: (key) => this.vecLevelLive(key),
       extrasLive: (key) => this.vecExtrasLive(key),
-      holesFlag: () => this.holesMadeGlobal(),
+      holesFlag: () => this.holesRaisedGlobal(),
       unionUndefGlobal: () => this.unions.undefGlobal(),
       strEq: () => this.strEqHelper(),
       flat: (c) => this.emitFlat(c),

@@ -153,14 +153,15 @@ export function readable(b: DynBuilder): number {
 /** The kinds whose conversion to a string or a number reads nothing. */
 const PRIMITIVE_KINDS = [DK.UNDEF, DK.NULL, DK.BOOL, DK.NUM, DK.STR, DK.SYMBOL, DK.BIGINT];
 
-const isOneOf = (b: DynBuilder, a: A, d: number, kinds: readonly number[]): X =>
-  kinds.map((k) => isKind(b, a, d, k)).reduce((x, y) => a.either(x, y));
+export const isPrimitive = (b: DynBuilder, a: A, d: number): X =>
+  PRIMITIVE_KINDS.map((k) => isKind(b, a, d, k)).reduce((x, y) => a.either(x, y));
 
-/** May `d` be, or hold, what is left of a value that lost something in a
- * typed copy? `lost` is the global that says one was made
- * (assembler/dyn/copy-loss.ts). */
-export const mayHaveLost = (b: DynBuilder, a: A, d: number, lost: number): X =>
-  a.andThen(a.g(lost), isOneOf(b, a, d, [DK.OBJ, DK.ARR, DK.FUNC]));
+/** May `d` be what is left of a value that lost something in a typed copy?
+ * `loses` is the constant that says the module can make one
+ * (assembler/dyn/module-facts.ts). A list that is no view was in no typed
+ * storage: it holds what was put in it. */
+export const mayHaveLost = (b: DynBuilder, a: A, d: number, loses: number): X =>
+  a.andThen(a.g(loses), a.either(a.either(isKind(b, a, d, DK.OBJ), isKind(b, a, d, DK.FUNC)), isViewOf(b, a, d, DK.ARR)));
 
 /** `%w.dyn.borrowUnconverted(d, depth) → i32`: is `d`'s conversion to a
  * string or a number out of reach? Only primitive values and lists of them
@@ -169,12 +170,12 @@ export const mayHaveLost = (b: DynBuilder, a: A, d: number, lost: number): X =>
  * none, which a value that was in typed storage cannot tell. A list met
  * again inside itself holds nothing new (its conversion renders ""); `depth`
  * is how many lists `d` is in. */
-export function unconverted(b: DynBuilder, lost: number): number {
+export function unconverted(b: DynBuilder, loses: number): number {
   return b.cached("borrowUnconverted", [b.dynRef(), I32], [I32], (idx) => {
     const a = new A(new Fn(2));
-    a.if(isOneOf(b, a, 0, PRIMITIVE_KINDS), () => a.ret(a.i(0)));
+    a.if(isPrimitive(b, a, 0), () => a.ret(a.i(0)));
     a.if(a.not(isKind(b, a, 0, DK.ARR)), () => a.ret(a.i(1)));
-    a.if(a.either(a.g(lost), a.ge(a.l(1), a.i(MAX_DEPTH))), () => a.ret(a.i(1)));
+    a.if(a.either(mayHaveLost(b, a, 0, loses), a.ge(a.l(1), a.i(MAX_DEPTH))), () => a.ret(a.i(1)));
     a.if(a.not(a.call(b.joinEnter(), a.l(0))), () => a.ret(a.i(0)));
     const vec = a.local(b.arrRef());
     const i = a.local(I32);
