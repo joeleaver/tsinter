@@ -4,9 +4,7 @@
  * an undefined optional number is one that was not given, there too.
  *
  * Every row equals Node (spawned at test time) on the wasm and wasm-native
- * lanes, but the stops: a value with no Buffer mark may still be a Buffer
- * (SEMANTICS.md S037), so a call the two classes answer differently stops
- * by name. */
+ * lanes, but the stops, names with no body yet. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

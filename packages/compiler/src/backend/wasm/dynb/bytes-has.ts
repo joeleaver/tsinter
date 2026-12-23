@@ -191,9 +191,8 @@ export function pushIsCanonicalNumeric(d: DynBuilder, c: Code, key: number): voi
 
 /** A LITERAL key over the byte array in local `at`: pushes i32, decided at
  * compile time but for the length, the Buffer mark or a replaced prototype
- * (then the answer of `in` on that prototype). A Buffer's own name
- * answers false on an unmarked value: a Uint8Array needs false, and a
- * Buffer read from a file is not told apart from one (GH #901). */
+ * (then the answer of `in` on that prototype). A Buffer's own name asks the
+ * mark. */
 export function emitLiteralByteArrayIn(d: DynBuilder, c: Code, at: number, key: string): void {
   if (/^(0|[1-9][0-9]*)$/.test(key) && Number(key) <= Number.MAX_SAFE_INTEGER) {
     pushLength(d, c, at);
@@ -299,8 +298,7 @@ function nameIn(d: DynBuilder): number {
 }
 
 /** `%w.dyn.bytesHas(d, key) → i32`: a RUN-TIME key over a typed array,
- * Uint8Array or Buffer. A Buffer's own name on an unmarked Uint8Array box
- * stops by name: it may be a Buffer read from a file (GH #901). */
+ * Uint8Array or Buffer. A Buffer's own name asks the mark. */
 export function bytesHas(d: DynBuilder): number {
   return d.cached("bytesHas", [d.dynRef(), d.deps.strRef()], [I32], (idx) => {
     const c = new Code();
@@ -342,19 +340,6 @@ export function bytesHas(d: DynBuilder): number {
     pushInNames(d, c, BUFFER_ONLY_NAMES, 1);
     c.ifVoid();
     pushIsBuffer(d, c, 0);
-    c.i32Eqz();
-    c.ifVoid();
-    d.deps.fence(c, (x) => {
-      d.deps.lit(x, "'in' with the key '");
-      x.localGet(1);
-      x.call(d.deps.concat());
-      d.deps.lit(x, "', a Buffer method's name, on a Uint8Array held in a dynamic value is not supported yet");
-      x.call(d.deps.concat());
-    });
-    c.i32Const(0);
-    c.return_();
-    c.end();
-    c.i32Const(1);
     c.return_();
     c.end();
     c.end();
