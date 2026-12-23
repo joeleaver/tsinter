@@ -45,6 +45,12 @@ void main();`),
   env("L14 another record of the same type stays apart", `const put = (o: E, v: string): void => { o.A = v; }; const own: E = { A: "own" }; put(own, "2"); console.log(own.A, process.env.A); put(process.env, "3"); console.log(own.A, e.A);`),
   env("L15 the time zone, set through a variable and Object.assign", `const local = (): number => Date.parse("1970-01-01T00:00"); e.TZ = "UTC"; console.log(local());
 e.TZ = "Asia/Tokyo"; console.log(local()); Object.assign(process.env, { TZ: "America/New_York" }); console.log(local(), e.TZ); e.TZ = "UTC"; console.log(local(), process.env.TZ);`),
+  env("L16 a default parameter, and entries read while they change", `function f(o: E = process.env): void { o.A = "2"; } f(); console.log(e.A); f({ A: "k" }); console.log(process.env.A);
+for (const [k, v] of Object.entries(e)) if (k === "A") { process.env.A = "3"; console.log(v, e.A); }`),
+  env("L17 a write whose value writes the same name", `e.A = (process.env.A = "2") + "3"; console.log(e.A, process.env.A);`),
+  env("L18 identity by Object.is, any, unknown, a weak map and a weak set", `console.log(Object.is(e, process.env)); const u: unknown = process.env; const w: unknown = e; console.log(u === w);
+const m = new WeakMap<E, number>(); m.set(process.env, 1); const s = new WeakSet<E>(); s.add(process.env); console.log(m.get(e), s.has(e)); const a = new Map<any, number>(); a.set(process.env, 1); console.log(a.get(e), a.size);`),
+  { ...env("L19 the in operator over any key is refused", `console.log("A" in e);`), refused: /'in' over index-signature keys/ },
 ];
 
 /** The start of a program in which no function value changes the
@@ -70,6 +76,7 @@ function f(r: ${t}, n: number): void { console.log(${KEYS}.join(), r["ZB"], r["Z
 f(e as ${t}, (delete process.env.ZB, process.env["7"] = "s", process.env.ZB = "again", 0)); f(e as ${t}, (delete process.env["7"], 1));`),
 ]);
 PARAMS.push(
+  at("P60 a later argument that is itself the write", `${PLAIN}function f(r: Record<string, string>, n: number): void { console.log(r.A, n); } f(e as Record<string, string>, (process.env.A = "1", 0));`),
   changed("P61 a callee that changes the environment", `const f = (r: E, g: () => number): void => { g(); console.log(r.A); }; f(e, back); process.env.A = "x"; f(process.env, back);`),
   { ...changed("P62 the same, for another type", `const f = (r: Record<string, string>, g: () => number): void => { g(); console.log(r.A); }; f(e as Record<string, string>, back);`), refused: COPIED },
   { ...changed("P63 a callee whose callback could be one that changes the environment", `function f(r: Record<string, string>, n: number): void { console.log(${KEYS}.join(), n); } f(e as Record<string, string>, back());`), refused: COPIED },
