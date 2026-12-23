@@ -90,6 +90,8 @@
  * builder/generator/adapter code is added by this edit; it exists solely
  * to mark the pass boundary in this file ahead of the CP1 plan. */
 import { Code } from "./code.js";
+import type { IrBytesKind } from "../../ir/nodes.js";
+import type { BytesStructType } from "./codeb/bytes-struct.js";
 import { ModuleBuilder, type ValType } from "./module.js";
 import { installPart } from "../../partial-class/install-part.js";
 import { fsStagingPart } from "./fsb/staging.js";
@@ -137,9 +139,9 @@ export interface FsDeps {
    * (typedarrays.ts's BytesBuilder via assembler/builders/values.ts's `this.bytesB`), never
    * a second bytes representation. */
   bytesRef: () => ValType;
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
   /** `%w.bytes.new:u8(f64 len) -> bytesRef` — a fresh zero-filled array. */
-  bytesNewLen: () => number;
+  bytesNewLen: (kind: IrBytesKind) => number;
   /** `%w.bytes.set:u8(bytesRef, f64 index, f64 value) -> void`. */
   bytesSetElem: () => number;
   /** `%w.bytes.get:u8(bytesRef, f64 index) -> f64`. */

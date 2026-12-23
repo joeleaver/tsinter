@@ -36,7 +36,7 @@
  * later entry may still reference a group member freely — the backward
  * rule is unchanged outside the span. */
 import { ByteWriter } from "./bytes.js";
-import { currentOurMemoryIndex, setOurMemoryIndex } from "./codeb/state.js";
+import { addOwnAllocatorType, currentOurMemoryIndex, isOwnAllocatorType, setOurMemoryIndex } from "./codeb/state.js";
 import { writeUleb5, type EngineImage } from "./engine.js";
 import { writeCodeSection, writeNameSection, writeTypeSection } from "./module-sections.js";
 import type { AttachedEngine, EngineLink, FieldType, FuncDecl, TypeEntry } from "./module-types.js";
@@ -219,6 +219,7 @@ export class ModuleBuilder {
     const index = this.types.length;
     this.types.push({ kind: "struct", fields, sub: { supers: [superIdx], final } });
     this.typeIndex.set(key, index);
+    if (isOwnAllocatorType(superIdx)) addOwnAllocatorType(index);
     return index;
   }
 

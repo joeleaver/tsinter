@@ -29,12 +29,12 @@ export const exprBytesPart = {
         const elem = e.type.elem;
         if (e.source === null) {
           code.f64Const(0);
-          code.call(this.bytesB.newLen(elem));
+          code.call(this.bytesB.newLen(elem, e.bytesKind));
           return;
         }
         if (e.source.type.kind === "f64") {
           this.walkExpr(e.source);
-          code.call(this.bytesB.newLen(elem));
+          code.call(this.bytesB.newLen(elem, e.bytesKind));
           this.emitPendingCheck();
           return;
         }
@@ -49,13 +49,13 @@ export const exprBytesPart = {
           code.f64Const(0);
           code.localGet(src);
           code.call(this.bytesB.length());
-          code.call(this.bytesB.sliceHelper(elem));
+          code.call(this.bytesB.sliceHelper(elem, e.bytesKind));
           this.releaseScratch(srcRef, src);
           return;
         }
         if (e.source.type.kind === "array") {
           this.walkExpr(e.source);
-          code.call(this.bytesB.fromArrLit(elem, this.fromMayStoreSlotUndef(elem, e.source)));
+          code.call(this.bytesB.fromArrLit(elem, this.fromMayStoreSlotUndef(elem, e.source), e.bytesKind));
           return;
         }
         throw new Error(`emitter bug: bytesNew source of kind ${e.source.type.kind}`);
@@ -101,7 +101,7 @@ export const exprBytesPart = {
             else code.f64Const(0);
             if (e.args[1] !== undefined) this.walkExpr(e.args[1]);
             else code.f64Const(Infinity);
-            code.call(this.bytesB.sliceHelper(elem));
+            code.call(this.bytesB.sliceHelper(elem, e.bytesKind));
             return;
           case "subarray":
             this.walkExpr(e.receiver);
@@ -357,7 +357,7 @@ export const exprBytesPart = {
             else code.i32Const(hasLen ? 1 : 0);
             if (hasLen) this.walkExpr(e.args[1]!);
             else code.f64Const(0);
-            code.call(this.bytesB.dataViewNewHelper());
+            code.call(this.bytesB.dataViewNewHelper(e.bytesKind));
             this.emitPendingCheck();
             return;
           }

@@ -76,7 +76,7 @@ export const netLibCallPart = {
         const S = this.acquireScratch(this.strRef);
         this.walkExpr(chunk);
         code.localTee(S);
-        code.call(this.bytesB.fromStrHelper("utf8"));
+        code.call(this.bytesB.fromStrHelper("utf8", "internal"));
         code.localGet(S);
         code.arrayLen();
         this.releaseScratch(this.strRef, S);

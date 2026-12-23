@@ -6,7 +6,7 @@
  * namespace. */
 import type { IrJsOp } from "../island.js";
 import type { IrLibFn } from "../lib-fn.js";
-import type { IrType, SrcLoc } from "../types.js";
+import type { IrBytesKind, IrType, SrcLoc } from "../types.js";
 import type { IrExpr } from "../expr.js";
 
 export type IrExprLibIsland =
@@ -51,10 +51,12 @@ export type IrExprLibIsland =
    * specifier, which String()s an object with a user-defined toString;
    * a plain console argument (no flag) always inspects. Backends without
    * the object protocol may ignore it. `inherited` (dyn.errInstanceof* only)
-   * is dynTest's.
+   * is dynTest's. `bytesKind` (buffer.fromStr, always and only there) is what
+   * the program gets for the bytes: Buffer.from's Buffer, TextEncoder's
+   * Uint8Array, or an internal value.
    * `tupleOf` (big.lit only): the literal was made from this tuple's length
    * (`BigInt(t.length)`), as on `numLit`. */
-  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; inherited?: true; tupleOf?: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; inherited?: true; bytesKind?: IrBytesKind; tupleOf?: IrExpr; type: IrType; loc: SrcLoc }
   /** `JSON.stringify(v)` — type-DIRECTED serialization: `value`'s static IR
    * type must be JSON-safe (f64/string/bool/record/array/union of those,
    * recursively — validated), and backends emit one serializer per type used

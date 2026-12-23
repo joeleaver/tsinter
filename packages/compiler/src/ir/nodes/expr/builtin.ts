@@ -5,7 +5,7 @@
  * barrel does not re-export this module, so the family's name is not part of
  * the public `ir` namespace. */
 import type { IrStrIntrinsicMethod, IrRegexIntrinsicMethod, IrArrIntrinsicMethod, IrBytesIntrinsicMethod, IrMapIntrinsicMethod, IrSetIntrinsicMethod } from "../intrinsics.js";
-import type { IrType, SrcLoc } from "../types.js";
+import type { IrBytesKind, IrBytesResultKind, IrType, SrcLoc } from "../types.js";
 import type { IrExpr } from "../expr.js";
 
 export type IrExprBuiltin =
@@ -156,21 +156,29 @@ export type IrExprBuiltin =
    *   throws.
    * - array of f64 — a per-element-coerced copy (ToUint8/ToUint32/float).
    *   Never throws.
-   * The source is BORROWED; the result is owned (+1). */
-  | { kind: "bytesNew"; source: IrExpr | null; type: IrType; loc: SrcLoc }
+   * The source is BORROWED; the result is owned (+1). `bytesKind` is what the
+   * program gets for it in Node: `new Uint8Array(n)` and `Buffer.alloc(n)`
+   * are the same construction otherwise. */
+  | { kind: "bytesNew"; source: IrExpr | null; bytesKind: IrBytesKind; type: IrType; loc: SrcLoc }
   /** Typed-array/Buffer method or property on a bytes receiver — see
    * IrBytesIntrinsicMethod for the surface and conventions. Methods in
    * MAY_THROW_BYTES_METHODS raise catchable RangeErrors (may-throw
    * seeds); `get` traps on invalid indices instead (the array runtime's
-   * discipline — never catchable). */
+   * discipline — never catchable). `bytesKind` is what the program gets for
+   * the result, on the two methods whose result is not always of one class:
+   * `dataViewNew` (a DataView, or the Buffer of `Buffer.from(x.buffer)`) and
+   * `slice` (the receiver's class, or toSorted's Uint8Array). */
   | {
       kind: "bytesIntrinsic";
-      method: IrBytesIntrinsicMethod;
+      method: Exclude<IrBytesIntrinsicMethod, "dataViewNew" | "slice">;
       receiver: IrExpr;
       args: IrExpr[];
+      bytesKind?: undefined;
       type: IrType;
       loc: SrcLoc;
     }
+  | { kind: "bytesIntrinsic"; method: "dataViewNew"; receiver: IrExpr; args: IrExpr[]; bytesKind: IrBytesKind; type: IrType; loc: SrcLoc }
+  | { kind: "bytesIntrinsic"; method: "slice"; receiver: IrExpr; args: IrExpr[]; bytesKind: IrBytesResultKind; type: IrType; loc: SrcLoc }
   /** `new Map<K, V>()` — allocate an empty map. `type` is the map type
    * (key/value fences already enforced by the frontend); the result is
    * owned (+1). `seed` carries the entries of the SUPPORTED seeded form —

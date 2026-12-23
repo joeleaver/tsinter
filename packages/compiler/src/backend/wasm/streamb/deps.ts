@@ -2,6 +2,8 @@
  * StreamDeps (the emitter's types, helpers and the surfaces of
  * events.ts, dyn.ts and nexttick.ts it calls). */
 import { Code } from "../code.js";
+import type { IrBytesKind } from "../../../ir/nodes.js";
+import type { BytesKind, BytesStructType } from "../codeb/bytes-struct.js";
 import type { ValType } from "../module.js";
 import type { OwnReason } from "../dyn-array.js";
 
@@ -24,10 +26,10 @@ export interface StreamDeps {
   bytesLength: () => number;
   /** %w.bytes.slice:u8 — (bytes, f64 start, f64 end) -> bytes, a fresh
    * copy over relative/clamped indices. */
-  bytesSlice: () => number;
+  bytesSlice: (kind: IrBytesKind) => number;
   /** %w.bytes.fromStr:utf8 — (str) -> bytes, `push(str)`'s plain-UTF-8
    * decode (pushStrEnc's explicit-encoding form is pass 2). */
-  bytesFromStrUtf8: () => number;
+  bytesFromStrUtf8: (kind: IrBytesKind) => number;
   errRef: () => ValType;
   /** The exception cell's kind global — nonzero after a call means an
    * uncaught throw happened; the caller (nexttick.ts's drain, or this
@@ -87,7 +89,7 @@ export interface StreamDeps {
   /** %w.bytes.new:u8 — (f64 len) -> bytes, a zeroed buffer (the empty-
    * read/no-data-available answer needs a real zero-length bytes value
    * in a couple of paths, not a null). */
-  bytesNewLen: () => number;
+  bytesNewLen: (kind: IrBytesKind) => number;
   /** The raw `i8` storage array type (typedarrays.ts's `bufType()`) —
    * needed alongside `bytesStructType` for hand-rolled multi-chunk
    * concatenation (`array.copy` over the shared byte-granular storage,
@@ -99,7 +101,11 @@ export interface StreamDeps {
    * field 1 off (i32 bytes), field 2 len (i32 elements); typed/bytes-fields.ts's
    * own private layout, stable and read here by hand for the same reason
    * as `bytesBufType`. */
-  bytesStructType: () => number;
+  bytesStructType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
 
   /* ── PASS 2 additions ──────────────────────────────────────────────── */
 
@@ -113,7 +119,7 @@ export interface StreamDeps {
    * encoding, already interned/proven elsewhere for Buffer.from). Used
    * both by pushStrCore's RS_PUSH_ENC dispatch and by the re-encode half
    * of the utf8 decode step. */
-  fromStrByEnc: (encTag: number) => number;
+  fromStrByEnc: (encTag: number, kind: IrBytesKind) => number;
   /** dyn.ts's boxStr — boxes a raw string ref into a dyn STR value (the
    * encoded-mode 'data' payload and sc.text's promise fulfillment). */
   boxStr: (c: Code, pushValue: (c: Code) => void) => void;

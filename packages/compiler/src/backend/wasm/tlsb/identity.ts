@@ -28,7 +28,7 @@ export const tlsIdentityPart = {
       const REASON = f.local(this.strRef);
       const LIST = f.local(this.strRef);
       const CN = f.local(this.strRef);
-      $.if($.isNull($.l(DER)), () => $.put(DER, $.new_(this.BT, $.raw((c) => {
+      $.if($.isNull($.l(DER)), () => $.put(DER, $.newBytes(this.deps.allocBytes, "internal", $.raw((c) => {
         c.i32Const(0);
         c.arrayNewDefault(this.B);
       }), $.i(0), $.i(0))));

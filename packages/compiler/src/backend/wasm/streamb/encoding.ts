@@ -4,6 +4,8 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
+import type { IrBytesKind } from "../../../ir/nodes.js";
+import { BYTES_KIND_SUFFIX } from "../codeb/bytes-struct.js";
 import { I32 } from "../module.js";
 import { RS_LENGTH, RS_HEAD, RS_TAIL, RS_ENCODING, RS_DEC_PENDING } from "./state.js";
 import { CHUNK_NEXT, BYTES_STORAGE, BYTES_OFF, BYTES_LEN } from "./layout.js";
@@ -92,9 +94,10 @@ export const sbEncodingPart = {
 
   /** `(a, b) -> bytes` — a fresh copy of `a` followed by `b` (the
    * pending+chunk combine every decode step needs — takeFromChunks'
-   * arrayCopy pattern, twice, over a freshly sized buffer). */
-  concatTwoBytes(): number {
-    return this.cached("concatTwoBytes", () => {
+   * arrayCopy pattern, twice, over a freshly sized buffer), and what a
+   * stream/consumers `buffer()` collects. `kind` tells the two apart. */
+  concatTwoBytes(kind: IrBytesKind): number {
+    return this.cached(`concatTwoBytes${BYTES_KIND_SUFFIX[kind]}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.deps.bytesRef(), this.deps.bytesRef()], [this.deps.bytesRef()]),
         "%w.rs.concatTwoBytes",
@@ -133,7 +136,7 @@ export const sbEncodingPart = {
       c.localGet(OUT);
       c.i32Const(0);
       c.localGet(TOTAL);
-      c.structNew(this.deps.bytesStructType());
+      this.deps.allocBytes(c, kind);
       this.mb.setBody(idx, [I32, I32, I32, { kind: "ref", nullable: false, typeIndex: this.deps.bytesBufType() }], c.bytes());
       return idx;
     });
@@ -263,8 +266,10 @@ export const sbEncodingPart = {
    * chunk-list machinery — appendChunk/takeFromChunks/emitDataFrom's
    * bytes-box path — needs no second representation; only emitDataFrom's
    * dyn-box CHOICE changes for encoded streams, decoding back to a string
-   * at the very last step, never twice). Returns a real (possibly
-   * zero-length) bytes value, never null — the caller tests `.length`.
+   * at the very last step, never twice). The bytes are a Buffer to the program:
+   * a stream/consumers `buffer()` resolves with a stream's only chunk as it
+   * is (flow.ts emitDataFrom). Returns a real (possibly zero-length) bytes
+   * value, never null — the caller tests `.length`, and drops an empty one.
    * Updates RS_DEC_PENDING as a side effect. */
   decodeUtf8Step(): number {
     return this.cached("decodeUtf8Step", () => {
@@ -284,7 +289,7 @@ export const sbEncodingPart = {
       c.structGet(this.stateT(), RS_DEC_PENDING);
       c.refAsNonNull();
       c.localGet(CHUNK);
-      c.call(this.concatTwoBytes());
+      c.call(this.concatTwoBytes("internal"));
       c.end();
       c.localSet(COMBINED);
       c.localGet(COMBINED);
@@ -305,12 +310,12 @@ export const sbEncodingPart = {
       c.f64Const(0);
       c.localGet(COMPLETE);
       c.f64ConvertI32S();
-      c.call(this.deps.bytesSlice());
+      c.call(this.deps.bytesSlice("internal"));
       c.call(this.deps.toStrUtf8());
-      c.call(this.deps.bytesFromStrUtf8());
+      c.call(this.deps.bytesFromStrUtf8("Buffer"));
       c.else_();
       c.f64Const(0);
-      c.call(this.deps.bytesNewLen());
+      c.call(this.deps.bytesNewLen("internal"));
       c.end();
       c.localSet(RESULT);
       c.localGet(ST);
@@ -323,7 +328,7 @@ export const sbEncodingPart = {
       c.f64ConvertI32S();
       c.localGet(N);
       c.f64ConvertI32S();
-      c.call(this.deps.bytesSlice());
+      c.call(this.deps.bytesSlice("internal"));
       c.else_();
       c.refNull(this.deps.bytesStructType());
       c.end();
@@ -362,7 +367,8 @@ export const sbEncodingPart = {
    * stateless bytes→bytes transform, no RS_DEC_PENDING analog needed.
    * The result is ASCII (trivially valid utf8), so emitDataFrom's
    * existing string-boxing path (`toStrUtf8`) decodes it back to a JS
-   * string correctly with no changes there. */
+   * string correctly with no changes there. A Buffer to the program, as
+   * decodeUtf8Step's result is. */
   hexEncodeStep(): number {
     return this.cached("hexEncodeStep", () => {
       const idx = this.mb.declareFunc(this.mb.funcType([this.deps.bytesRef()], [this.deps.bytesRef()]), "%w.rs.hexEncode");
@@ -426,7 +432,7 @@ export const sbEncodingPart = {
       c.localGet(N);
       c.i32Const(2);
       c.i32Mul();
-      c.structNew(this.deps.bytesStructType());
+      this.deps.allocBytes(c, "Buffer");
       this.mb.setBody(
         idx,
         [I32, { kind: "ref", nullable: false, typeIndex: this.deps.bytesBufType() }, I32, I32, I32, I32],
@@ -470,7 +476,7 @@ export const sbEncodingPart = {
       c.localGet(ST);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_LENGTH);
-      c.call(this.takeFromChunks());
+      c.call(this.takeFromChunks("internal"));
       c.localSet(EXISTING);
       c.localGet(ST);
       c.localGet(EXISTING);
@@ -524,7 +530,7 @@ export const sbEncodingPart = {
       c.localGet(ST);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_LENGTH);
-      c.call(this.takeFromChunks());
+      c.call(this.takeFromChunks("internal"));
       c.localSet(EXISTING);
       c.localGet(EXISTING);
       c.call(this.hexEncodeStep());

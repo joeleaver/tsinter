@@ -31,7 +31,7 @@ export const netTlsPart = {
       code.arrayLen();
       code.ifResult(this.bytesB.bytesRef());
       code.localGet(S);
-      code.call(this.bytesB.fromStrHelper("utf8"));
+      code.call(this.bytesB.fromStrHelper("utf8", "internal"));
       code.else_();
       code.refNull(this.bytesB.bytesType());
       code.end();
@@ -72,7 +72,7 @@ export const netTlsPart = {
       const a = e.args[i]!;
       if (a.type.kind === "string") {
         arg(i);
-        code.call(this.bytesB.fromStrHelper("utf8"));
+        code.call(this.bytesB.fromStrHelper("utf8", "internal"));
         return true;
       }
       if (a.type.kind === "bytes") {
