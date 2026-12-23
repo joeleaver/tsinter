@@ -525,6 +525,10 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
   });
   asm.builtinObjLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynObjLit" && rec["builtin"] !== undefined);
   asm.viewsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView");
+  asm.irNodeReachable(mod, (rec) => {
+    if (rec["kind"] === "jsView" && rec["identity"] === "unknown") asm.unknownViewKeys.add(rec["typeKey"] as string);
+    return false;
+  });
   asm.viewIntegLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["integ"] !== undefined);
   asm.viewInhLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsView" && rec["inherited"] !== undefined);
   asm.iterCursorsLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "strLit" && rec["value"] === ITER_PROBE);

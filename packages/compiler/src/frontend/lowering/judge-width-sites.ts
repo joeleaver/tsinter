@@ -10,7 +10,7 @@ import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, key
 import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
 import type { WidthCx } from "./width-cx.js";
 import { callReach, pairsOf } from "./width-reach.js";
-import { noteOpaqueIdentity, refsOf } from "./width-uses.js";
+import { noteOpaqueIdentity, refsOf, seesIdentity } from "./width-uses.js";
 
 /** S125 (b): every width copy the program could observe refuses by name
  * (SC1090), and so does GH #148's island spread into a declared record
@@ -90,7 +90,7 @@ export function judgeWidthSites(cx: WidthCx): void {
       // does not account for every use.
       const byType = (): string | null =>
         isWritten(cx, p.to, undefined, s) ? WRITE_TO
-        : cx.identity.has(tkey(p.to)) ? IDENTITY
+        : seesIdentity(cx, p.to) ? IDENTITY
         : cx.reach.has(tkey(p.to)) && pd(p) ? KEYS
         : null;
       if (isTop) {
@@ -105,7 +105,7 @@ export function judgeWidthSites(cx: WidthCx): void {
           // Set<object> element, a WeakMap<object, …> key — the crossing
           // is a "keys" use here): a different object where JavaScript's
           // is the same, so the copy refuses.
-          else if (!unique && uses.length > 0 && cx.identity.has(tkey(p.to))) why = IDENTITY;
+          else if (!unique && uses.length > 0 && seesIdentity(cx, p.to)) why = IDENTITY;
         } else if (!unique) {
           why = byType();
         } else if (cx.reach.has(tkey(p.to)) && pd(p)) {

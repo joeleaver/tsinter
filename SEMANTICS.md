@@ -8377,18 +8377,23 @@ A sort's comparator that is a void result cast to `never` or `undefined` stops w
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none.
 
-An operation the compiler has not been taught about a void value (`thenables/void-verify.ts` finds it), or anything else that refuses a program at such a value, does not refuse the
-program by itself: the program is lowered again with the reads its refusals point at *checked*
-(`thenables/void-retry.ts`), and so on until none is left. A checked read takes undefined on as it was before the
-value was kept, and any other value stops by name there, when the operand is evaluated (so before the effects of
-the operands after it). The call still runs once, in its place, and every other read keeps the value: one nobody
-reads, or that a promise adopts, never stops the program. A program that is refused all the same shows what refuses
-it with no void value kept, and only where that is nothing the refusal of the value itself.
+**A program that builds without these rules builds with them.** Where something refuses the program, it is lowered
+again (`thenables/void-retry.ts`), until one of these builds:
+1. with the reads the refusals point at *checked*: such a read takes undefined on, and stops at any other value,
+   when the operand is evaluated (so before the effects of the operands after it). The call still runs once, in its
+   place, and every other read keeps the value: one nobody reads, or that a promise adopts, never stops the program;
+2. with every returned object kept without its dynamic form: a read inside one stops, as above;
+3. the same, where such an object may be a copy (S125): a function handed a width copy of an object and returning it
+   (`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy. Its `typeof`, its
+   truthiness, and comparing it with itself or with a value that is no object, or a function, match Node. Comparing
+   it with another object (`===`, `Object.is`, `switch`, `includes`, a key of a Set or a Map that holds another
+   object) stops, also where the two are not one object in Node: which it is, is not known;
+4. as before a void call's value was kept, so undefined, with a stop at each used call that gave something
+   (`thenables/void-gave.ts`). A call goes on where the function gave nothing, where the compiler proves that nothing
+   reads the value (`thenables/void-unread.ts`, with the limits listed above), and where a promise adopts it. What a
+   field, an element or a union with other members holds is not checked: it reads as undefined, as below.
 
-*Stopped by name, as a copy (S125).* A function handed a width copy of an object and returning it
-(`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy. The program builds,
-and `typeof` and a test against undefined match Node, unless it compares dynamic values by identity (`===`, a
-Set, `includes`), where the copy would be another object: there the read of the result is a checked one.
+A program that is refused all the same is one that was refused before any void value was kept, and shows that refusal.
 
 *Known wrong answers, still to be fixed.* These read as undefined where Node gives the value; none is a chosen
 difference.
@@ -8408,7 +8413,8 @@ difference.
   that uses no void call's value (#686): `const h: () => unknown = g; h()`.
 
 (Rows in `wasm-void-payload-matrix.test.ts`, generated from a table of every kind of value against every way
-of looking at it, and `wasm-void-result-matrix.test.ts`.)
+of looking at it, `wasm-void-result-matrix.test.ts`, and `wasm-void-retry.test.ts` and `wasm-void-rounds.test.ts`
+for the retries.)
 
 A void function that returned a promise
 nobody adopts is unaffected. An object it returned is asked for a `then` when a promise adopts it, as

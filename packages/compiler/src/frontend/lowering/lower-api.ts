@@ -120,10 +120,12 @@ export interface LowerResult {
 
 /** LowerResult.voidRetry. */
 export interface VoidRetry {
-  /** The round that built the module, where it is not one of void mode's own:
+  /** The round that built the module, where its rules are not void mode's
+   * own: "S", void mode, where a returned object may be known only as a copy,
+   * and comparing it with another object stops by name (`opaque` is true);
    * "L", void mode off, with a stop by name at each used void call that gave
    * a value the program may read. */
-  round?: "L";
+  round?: "S" | "L";
   /** How many reads of a void result are checked to be undefined, and stop
    * by name on anything else. 0 in round L, which checks calls instead. */
   checkedReads: number;
@@ -222,6 +224,10 @@ export interface LowererMode {
    * (thenables/void-kept.ts). lowerToIr sets it for a program refused with
    * those forms, which the program never asked for. */
   keptOpaque?: boolean;
+  /** SEMANTICS.md S083, with keptOpaque: a width copy is made of an object
+   * that only an opaque result may show, and comparing that result with
+   * another object stops by name (width-uses.ts seesIdentity). */
+  copiesUnknown?: boolean;
   /** SEMANTICS.md S083: the reads of a void result that are checked to be
    * undefined, those an earlier lowering was refused for. */
   checkedReads?: ReadonlySet<string>;

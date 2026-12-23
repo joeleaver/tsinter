@@ -1,6 +1,6 @@
 # Generates the p1-* to p5-* and console-* rows of tests/library-wasm (lesson 21: rows from a spec,
 # never hand-typed). Run from the repo root: python3 tests/library-wasm/gen-rows.py tests/library-wasm
-# The game-* rows are hand-written sample games and are not touched here
+# The game-* rows (hand-written sample games) and void-retry are not touched here
 # (p4-budget-coin copies game-coin).
 #
 # The rows are specified by phase in rows_p1.py .. rows_p5.py (and the

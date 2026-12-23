@@ -1,0 +1,3 @@
+call compared f64:1 -> f64
+call compared f64:0 -> f64
+call called -> f64

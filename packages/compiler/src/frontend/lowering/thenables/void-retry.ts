@@ -14,7 +14,11 @@
  *   the end  is reached because each pass checks at least one read more
  *
  * A refusal may instead come from a dynamic form made only to keep a value
- * (void-kept.ts): the program is then lowered without those forms.
+ * (void-kept.ts): the program is then lowered without those forms. Such a
+ * value still has an identity, which a copy of the object does not share, and
+ * S125 refuses the copy where the program compares dynamic values: then it is
+ * lowered with the copy, and comparing the value with another object stops
+ * the program by name (round S).
  *
  * Where neither builds the program, it is lowered as it was before void
  * mode, with a stop by name where a used void call gave a value (round L,
@@ -36,6 +40,7 @@ import { validateModule } from "../../../ir/validate/module.js";
 import { iceDiag } from "../../../diagnostics/registry/process.js";
 import { libHost } from "../../lib-host.js";
 import { locOf } from "../../program.js";
+import { comparesOpaque } from "../width-uses.js";
 import { formsTaken, madeForms, voidModeOn } from "./void-kept.js";
 import { checkedVoid } from "./void-narrow.js";
 import { typeBeforeVoidMode } from "./void-vars.js";
@@ -45,6 +50,9 @@ export interface VoidRetryMode {
   /** The reads (`readKey`) that are checked to be undefined. */
   checkedReads: ReadonlySet<string>;
   keptOpaque: boolean;
+  /** Round S: with keptOpaque, an object a copy was made of is kept with its
+   * identity not known (width-uses.ts seesIdentity). */
+  copiesUnknown: boolean;
   /** Void mode is off, whatever the program does. */
   voidOff: boolean;
   /** With voidOff: round L's checks (void-gave.ts). */
@@ -206,13 +214,13 @@ type Lowered = { outcome: ArmOutcome; voidRetry: VoidRetry | undefined };
 export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lowered {
   let checkedReads: ReadonlySet<string> = new Set();
   const pass = (reads: ReadonlySet<string>, more: Partial<VoidRetryMode> = {}): ArmOutcome => {
-    const outcome = lower({ checkedReads: reads, keptOpaque: false, voidOff: false, voidMarks: false, ...more });
+    const outcome = lower({ checkedReads: reads, keptOpaque: false, copiesUnknown: false, voidOff: false, voidMarks: false, ...more });
     // (Outside void mode the driver alone validates, once.)
     return more.voidOff === true || voidModeOn(outcome.emit) ? validated(outcome) : outcome;
   };
   const roundL = (): ArmOutcome => pass(new Set(), { voidOff: true, voidMarks: true });
   const builtByL = (outcome: ArmOutcome): Lowered => ({ outcome, voidRetry: { round: "L", checkedReads: 0, opaque: false, formsTaken: 0 } });
-  const built = (outcome: ArmOutcome, opaque = false): Lowered => {
+  const built = (outcome: ArmOutcome, opaque = false, round?: "S"): Lowered => {
     const { emit, result } = outcome;
     // A JavaScript statement void mode refuses is a run-time stop, which
     // without void mode it may not have been.
@@ -221,7 +229,7 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lower
       if (other.result.module !== null && other.result.runtimeFences.length < result.runtimeFences.length) return builtByL(other);
     }
     const taken = formsTaken(emit);
-    return { outcome, voidRetry: checkedReads.size === 0 && !opaque && taken === 0 ? undefined : { checkedReads: checkedReads.size, opaque, formsTaken: taken } };
+    return { outcome, voidRetry: checkedReads.size === 0 && !opaque && taken === 0 ? undefined : { ...(round === undefined ? {} : { round }), checkedReads: checkedReads.size, opaque, formsTaken: taken } };
   };
   const first = pass(checkedReads);
   const refused = (last: ArmOutcome): Lowered => {
@@ -256,6 +264,10 @@ export function lowerVoidMode(lower: (mode: VoidRetryMode) => ArmOutcome): Lower
       // (Without the forms, what is still refused is not refused for them.)
       if (madeForms(emit)) last = pass(checkedReads, { keptOpaque: true });
       if (last.result.module !== null) return built(last, true);
+      if (comparesOpaque(last.emit)) {
+        last = pass(checkedReads, { keptOpaque: true, copiesUnknown: true });
+        if (last.result.module !== null) return built(last, true, "S");
+      }
       behind = pointedAt(last.emit, last.result.diagnostics);
     }
     if (behind.size === 0) return refused(last);

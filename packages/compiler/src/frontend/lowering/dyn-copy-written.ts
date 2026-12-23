@@ -5,10 +5,10 @@ import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { freshRooted, rootKey, uniqueDyn, unwrap } from "./dyn-copy-fresh.js";
 import { passesDyn } from "./width-collect.js";
 import { destBinding, isWritten } from "./width-copy-fresh.js";
-import { DYN_MUTATING, DYN_READER, PRINT_HELPER, PURE_LIB, RUNTIME_KINDS, tkey } from "./width-copy-tables.js";
+import { DYN_MUTATING, DYN_READER, PRINT_HELPER, PURE_LIB, RUNTIME_KINDS } from "./width-copy-tables.js";
 import type { Binding, DynJudgeCx, DynSite, DynWindow, Site } from "./width-cx.js";
 import { callReach } from "./width-reach.js";
-import { bkey, refsOf } from "./width-uses.js";
+import { bkey, refsOf, seesIdentity } from "./width-uses.js";
 
 /** A record type with no member named `m` and no index signature. */
 function recordLacks(cx: DynJudgeCx, t: IrType, m: string): boolean {
@@ -236,7 +236,7 @@ export function lastUse(cx: DynJudgeCx, s: DynSite): { fn: string; top: number }
 }
 
 export function anyIdentity(cx: DynJudgeCx, types: IrType[]): boolean {
-  return types.some((t) => cx.identity.has(tkey(t)));
+  return types.some((t) => seesIdentity(cx, t));
 }
 
 /** The uses of a dynamic binding a crossing lands in, when they are

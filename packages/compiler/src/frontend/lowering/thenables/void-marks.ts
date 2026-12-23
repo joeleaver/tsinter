@@ -58,6 +58,9 @@ let ids = 0;
 export function assign(L: Lowerer, n: object, task: Task): void {
   let tasks = open.get(L);
   if (tasks === undefined) open.set(L, (tasks = new Set()));
+  // (A node has one task: a call that is checked and also gives its caller's
+  // result is cleared for by the check.)
+  done(L, n);
   const id = ids++;
   tasks.add(id);
   set(n, TASK, { task, id });

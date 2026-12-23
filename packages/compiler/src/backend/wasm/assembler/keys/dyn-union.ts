@@ -69,6 +69,22 @@ export const keysDynUnionPart = {
       c.call(this.keyStrHashFn());
       c.return_();
       c.end();
+      if (this.unknownViewKeys.size > 0) {
+        // Some view may show a copy (jsView `identity`): every object has
+        // one hash, so that strictEq is asked, and stops by name there.
+        for (const [i, kind] of [DK.UNDEF, DK.NULL, DK.SYMBOL, DK.FUNC].entries()) {
+          c.localGet(K);
+          c.i32Const(kind);
+          c.i32Eq();
+          if (i > 0) c.i32Or();
+        }
+        c.ifResult(I32);
+        c.localGet(K);
+        c.else_();
+        c.i32Const(DK.OBJ);
+        c.end();
+        c.return_();
+      }
       c.localGet(K);
       c.i32Const(DK.OBJ);
       c.i32Eq();

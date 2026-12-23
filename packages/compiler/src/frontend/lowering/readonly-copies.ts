@@ -37,9 +37,9 @@ import * as ts from "../ts7/adapter.js";
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { deepFresh, destBinding } from "./width-copy-fresh.js";
-import { isCopyHelper, isScalar, tkey } from "./width-copy-tables.js";
+import { isCopyHelper, isScalar } from "./width-copy-tables.js";
 import type { Binding, Site, UseSite, WidthCx } from "./width-cx.js";
-import { bkey } from "./width-uses.js";
+import { bkey, seesIdentity } from "./width-uses.js";
 
 /** Array methods that read the receiver's spine and hand on no reference
  * to it (their results are scalars or fresh arrays of its scalars). */
@@ -60,7 +60,7 @@ export function readonlyCopyUnobserved(cx: WidthCx, s: Site, pairs: { from: IrTy
   if (p.to.kind !== "array" || p.from.kind !== "record" || !isScalar(p.to.elem)) return false;
   const shape = cx.L.shapes.get(p.from.shapeId);
   if (!shape?.tuple || shape.fields.some((f) => !isScalar(f.type))) return false;
-  if (cx.identity.has(tkey(p.to)) || cx.identity.has(tkey(p.from))) return false;
+  if (seesIdentity(cx, p.to) || seesIdentity(cx, p.from)) return false;
   if (!readonlyOnBothSides(cx.L, s.loc)) return false;
   if (!sourceNeverWritten(cx, s)) return false;
   const db = destBinding(cx, s);

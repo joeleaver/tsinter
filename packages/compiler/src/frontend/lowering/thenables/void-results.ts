@@ -15,7 +15,7 @@
  *
  * The frontend marks the places (exprStmt's `gives`, unionWrap's `given`,
  * seqExpr's `awaitsGiven`, and a void `return f()`); unmarked, they mean
- * the same with the value dropped. This pass, last over the lowered
+ * the same with the value dropped. This pass, over all the lowered
  * functions, follows the calls the adopters make, and leaves the module
  * alone unless a function they can reach returns something a promise
  * adopts. Only the functions they can reach write the register.

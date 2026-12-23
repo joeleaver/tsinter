@@ -186,6 +186,9 @@ export class AssemblerDynamicState extends AssemblerHostState {
   readonly dynFnBoxes = new Map<string, number>();
   readonly dynFnAdapters = new Map<string, { fn: number; env: number }>();
   readonly viewSigIds = new Map<string, number>();
+  /** The type keys of the views whose identity is not known (jsView's
+   * `identity`, SEMANTICS.md S083). */
+  readonly unknownViewKeys = new Set<string>();
   /* ── classes ────────────────────────────────────────────────────────────
    * One wasm struct per emitted class, subtyped along the source
    * hierarchy, with preorder intervals carried as data (classes.ts is the

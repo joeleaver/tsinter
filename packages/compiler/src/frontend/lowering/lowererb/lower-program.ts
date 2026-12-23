@@ -24,6 +24,7 @@ import { finishDrops, noteVoidParameters, voidModeOn } from "../thenables/void-k
 import { verifyVoidResults } from "../thenables/void-verify.js";
 import { eraseVoidResults } from "../thenables/void-erase.js";
 import { widthCopyPass } from "../width-copies.js";
+import { markUnknownIdentity } from "../width-uses.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
@@ -225,6 +226,7 @@ export const lwLowerProgramPart = {
       const liftedBefore = this.liftedFns.length;
       completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
+      markUnknownIdentity(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
       functions.push(...this.liftedFns.slice(liftedBefore));
     }

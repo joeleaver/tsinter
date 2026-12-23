@@ -407,6 +407,7 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
           err(`jsView of a ${e.value.type.kind} (arrays, tuples, records and class instances only)`, e.loc);
         }
         if (e.opaque === true && !e.record) err("an opaque jsView is a record view", e.loc);
+        if (e.identity !== undefined && e.opaque !== true) err("only an opaque jsView has an unknown identity", e.loc);
         if (e.number !== undefined && e.opaque !== true) err("only an opaque jsView says what number it converts to", e.loc);
         if (e.number === "text" && e.value.type.kind !== "array" && e.value.type.kind !== "object") err(`a ${e.value.type.kind} jsView has no text to convert`, e.loc);
         expectType(e, JSVAL, "jsView result");
