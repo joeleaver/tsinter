@@ -15537,15 +15537,16 @@ differs from Node:
   value a `() => void` function returned.** Such a result is undefined here
   (`const g: () => void = () => o; const v: any = g()`, GH #686), so a program
   that does not compile without these values (g) would become a silent wrong
-  answer. It is refused as in (g) where a void result that an expression
-  reads, or that dynamic code could read (the function, a promise of its
-  result, or an instance with such a method or field, in an `any` or
-  `unknown` slot), can come from a function that returns something its type
-  drops. "Can" is meant widely: a result that was awaited, or kept in a
-  variable, counts as any function's. A callback that returns nothing, or
-  whose result nobody reads (`const add: (x: number) => void = (x) =>
-  a.push(x)`), does not count. A program that compiles without these values
-  is not asked, and still reads undefined.
+  answer. It is refused as in (g) where a void result that is read can come
+  from a function that returns something its type drops, `null` included. Read
+  counts as: used as a value of another type (`any`, a union), or given to code
+  that may do so, when the function, a promise of its result or an instance
+  with such a method goes into an `any` or a type like `() => unknown`, alone
+  or as what another function gives (`async () => g()`). "Can"
+  is meant widely: a result that was awaited counts as any function's. A
+  callback that returns nothing, or whose result every caller drops (`const
+  add: (x: number) => void = (x) => a.push(x)`), does not count. A program
+  that compiles without these values is not asked, and still reads undefined.
 
 **Tested by:** the STOPS rows (a, c), the FIXED rows, and the KEPT and REFUSED
 rows (a, f, g) of `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`,

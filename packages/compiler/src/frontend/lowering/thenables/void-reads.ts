@@ -7,59 +7,43 @@
  * stays refused where such a read, or a dynamic one nobody sees, can reach a
  * function that returns something its type drops. The reads:
  *
- *   an expression  of type void, or an array, a Map, … of void, anywhere but
- *                  where its value is dropped or is the enclosing void
- *                  function's own result
- *   a crossing     of a void function, a void promise or an instance with a
- *                  void method into dynamic code, which may call it and read
- *                  the result
+ *   a conversion   of a void result into the undefined of a union or of
+ *                  dynamic code, unless a statement drops that: nothing else
+ *                  lowers with a void operand
+ *   a crossing     of a void function or promise into a type that gives a
+ *                  value (`any`, `() => unknown`, `() => void | number`), or
+ *                  of an instance with a void method into dynamic code
  *
  * Asked of no other program, so none that develop builds can change. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { ClassInfo } from "../classes/class-info.js";
-import { type IrExpr, type IrFunction, type IrType, type SrcLoc, typeEquals, VOID } from "../../../ir/nodes.js";
+import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc, typeEquals, VOID } from "../../../ir/nodes.js";
 import { eachNode, type Node } from "./settle-points.js";
-import { dropsValue, holdsType, isDynamic, tails } from "./void-results.js";
+import { dropsValue, ends, holdsType, isCall, isDynamic } from "./void-results.js";
 
-/** Records `out`, what `expr` lowered to, where it is a void result read as
- * a value. */
-export function noteVoidRead(L: Lowerer, expr: ts.Expression, out: IrExpr): void {
-  if (!L.generics.values || !L.generics.mayStop) return;
-  if ((out.type.kind === "void" || holdsVoid(L, L.typeOf(expr), 0)) && isRead(L, expr)) L.voidReads.push(out);
+/** Notes a void function that returns null: a literal it has nothing to
+ * evaluate for, so its body keeps no trace of it. */
+export function noteReturnedNull(L: Lowerer, expr: ts.Expression, out: IrExpr): void {
+  if (out.type.kind !== "nullT" || L.ctx.returnType.kind !== "void") return;
+  const p = expr.parent;
+  if (ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === expr)) L.returnsNull = true;
 }
 
-/** Is `t` void, a union with it, or a container of it? A promise is none:
- * what it was fulfilled with is read from the `await`. */
-function holdsVoid(L: Lowerer, t: ts.Type, depth: number): boolean {
-  if ((t.flags & ts.TypeFlags.Void) !== 0) return true;
-  if (depth > 3) return false;
-  if (t.isUnionType()) return t.getTypes().some((p) => holdsVoid(L, p, depth + 1));
-  if ((t.flags & ts.TypeFlags.Object) === 0 || t.getSymbol()?.name === "Promise") return false;
-  if (((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Reference) === 0) return false;
-  return L.checker.getTypeArguments(t as ts.TypeReference).some((a) => holdsVoid(L, a, depth + 1));
+/** The void result `e` makes undefined of, as a union's arm or for dynamic
+ * code (oneWorldDynFrom's form, lowererb/boundary.ts); null when none. */
+function madeUndefined(e: IrExpr): IrExpr | null {
+  if (e.kind === "unionWrap") return e.value.type.kind === "void" ? e.value : null;
+  const last = e.kind === "seqExpr" && e.result.kind === "jsOp" && e.result.op === "undefLit" ? e.stmts.at(-1) : undefined;
+  return last?.kind === "exprStmt" && last.expr.type.kind === "void" ? last.expr : null;
 }
 
-/** Does something read the value of `expr`? */
-function isRead(L: Lowerer, expr: ts.Expression): boolean {
-  for (let n: ts.Node = expr; ; n = n.parent) {
-    const p = n.parent;
-    if (ts.isExpressionStatement(p) || ts.isVoidExpression(p)) return false;
-    if (ts.isForStatement(p)) return p.condition === n;
-    // The enclosing function's own result: read where that is called.
-    if (ts.isReturnStatement(p) || (ts.isArrowFunction(p) && p.body === n)) return L.ctx.returnType.kind !== "void" || Boolean(L.ctx.inferReturn);
-    if (ts.isBinaryExpression(p)) {
-      const op = p.operatorToken.kind;
-      if (op === ts.SyntaxKind.CommaToken && p.left === n) return false;
-      const passes = op === ts.SyntaxKind.CommaToken || op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.QuestionQuestionToken;
-      if (!passes || p.left === n) return true;
-    } else if (ts.isConditionalExpression(p)) {
-      if (p.condition === n) return true;
-    } else if (
-      !ts.isParenthesizedExpression(p) && !ts.isAsExpression(p) && !ts.isTypeAssertion(p) &&
-      !ts.isNonNullExpression(p) && !ts.isSatisfiesExpression(p) && !ts.isAwaitExpression(p)
-    ) return true;
-  }
+/** Adds the expressions a statement drops the value of with `e`. */
+function drop(e: IrExpr, dropped: Set<IrExpr>): void {
+  ends(e, (end) => {
+    dropped.add(end);
+    if (end.kind === "logical") drop(end.right, dropped);
+  });
 }
 
 /** Tells `L.generics` whether a void result this pass's program reads can be
@@ -71,49 +55,57 @@ export function noteLostReads(L: Lowerer, functions: readonly IrFunction[], reac
   const starts: IrExpr[] = [];
   // A result whose call is not at hand (awaited, kept in a variable).
   let unknown = false;
-  for (const e of L.voidReads) {
-    let calls = false;
-    tails(e, () => (calls = true));
-    if (calls) starts.push(e);
-    else unknown = true;
-  }
+  const read = (e: IrExpr): void => ends(e, (end) => {
+    if (isCall(end)) starts.push(end);
+    // (An intrinsic is `console.log` or the like: undefined in Node too.)
+    else if (end.kind !== "intrinsic") unknown = true;
+  });
   for (const fn of functions) {
+    const dropped = new Set<IrExpr>();
     eachNode(fn.body, (n) => {
+      const s = n as unknown as IrStmt;
+      if (s.kind === "exprStmt" && !s.gives) drop(s.expr, dropped);
+      const e = n as unknown as IrExpr;
+      const made = dropped.has(e) ? null : madeUndefined(e);
+      if (made !== null) read(made);
       for (const from of crossing(L, n)) {
         const instances = instancesIn(L, from.type);
         starts.push(...voidMethodCalls(instances, from.loc));
-        if (from.kind === "closure") starts.push({ kind: "call", callee: from.fnName, args: [], type: VOID, loc: from.loc });
-        else unknown ||= holdsType(L, from.type, givesVoid) || instances.some((c) => c.def.fields.some((f) => holdsType(L, f.type, givesVoid)));
+        if (from.kind === "closure" && from.type.kind === "func" && from.type.ret.kind === "void") starts.push({ kind: "call", callee: from.fnName, args: [], type: VOID, loc: from.loc });
+        else unknown ||= holdsType(L, from.type, givesVoid, true);
       }
     });
   }
-  if (reaches(starts) || (unknown && (fromDynamic || functions.some(dropsValue)))) L.generics.losesVoid = true;
+  const any = unknown || starts.length > 0;
+  if ((any && L.returnsNull) || reaches(starts) || (unknown && (fromDynamic || functions.some(dropsValue)))) L.generics.losesVoid = true;
 }
 
 const givesVoid = (t: IrType): boolean => (t.kind === "func" && t.ret.kind === "void") || (t.kind === "promise" && t.inner.kind === "void");
-const answersDynamic = (t: IrType): boolean => isDynamic(t) || (t.kind === "func" && isDynamic(t.ret));
+/** (No promise with a value: a void promise never converts to one, that is
+ * refused.) */
+const givesValue = (t: IrType): boolean => isDynamic(t) || (t.kind === "func" && t.ret.kind !== "void");
 
 /** A helper the lowering made (`%fn.adapt.3`), not a function of the program. */
 const HELPER = /^%[\w.]+\.\d+$/;
 
-/** The values whose void results dynamic code may read once `n` has run: the
- * operand of a conversion, or what a conversion's helper is given. */
+/** The values whose void results may be read as another type's once `n` has
+ * run: the operand of a conversion, or what a conversion's helper is given. */
 function crossing(L: Lowerer, n: Node): IrExpr[] {
   const to = n["type"] as IrType | undefined;
-  if (to === undefined || !holdsType(L, to, answersDynamic)) return [];
+  if (to === undefined || !holdsType(L, to, givesValue)) return [];
   const e = n as unknown as IrExpr;
   const from = e.kind === "call" && HELPER.test(e.callee) ? e.args : "value" in e ? [e.value as IrExpr | null] : [];
-  return from.filter((v): v is IrExpr => v?.type !== undefined && !typeEquals(v.type, to) && holdsType(L, v.type, (t) => givesVoid(t) || t.kind === "object"));
+  return from.filter((v): v is IrExpr => v?.type !== undefined && !typeEquals(v.type, to) && holdsType(L, v.type, (t) => givesVoid(t) || t.kind === "object", true));
 }
 
-/** The classes `type` holds instances of, with their bases and subclasses. */
+/** The classes `type` holds instances of, with their bases. (An instance of a
+ * subclass crosses in a conversion of its own.) */
 function instancesIn(L: Lowerer, type: IrType): ClassInfo[] {
   const seen = new Set<ClassInfo>();
   const add = (c: ClassInfo | null | undefined): void => {
     if (!c || seen.has(c)) return;
     seen.add(c);
     add(c.base);
-    c.subclasses.forEach(add);
   };
   holdsType(L, type, (t) => {
     if (t.kind === "object") add(L.classes.get(t.className));

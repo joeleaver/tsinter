@@ -20,7 +20,7 @@
  * alone unless a function they can reach returns something a promise
  * adopts. Only the functions they can reach write the register. */
 import type { Lowerer } from "../lowerer.js";
-import { type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, type SrcLoc, isUnitType, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
+import { type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, type SrcLoc, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
 import { thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper } from "./helper-fn.js";
@@ -41,21 +41,29 @@ const isExpr = (n: Node): n is IrExpr & Node => "type" in n && "kind" in n;
 const isVoid = (e: IrExpr): boolean => e.type.kind === "void";
 const bareReturn = (loc: SrcLoc): IrStmt => ({ kind: "return", value: null, loc });
 
-/** The expressions whose value is `e`'s, a call at each end. */
-export function tails(e: IrExpr, at: (call: IrExpr) => void): void {
+/** The expressions whose value is `e`'s. */
+export function ends(e: IrExpr, at: (end: IrExpr) => void): void {
   switch (e.kind) {
-    case "call":
-    case "callValue":
-    case "virtualCall":
-      return at(e);
     case "ternary":
-      tails(e.then, at);
-      return tails(e.else_, at);
+      ends(e.then, at);
+      return ends(e.else_, at);
     case "optChain":
-      return tails(e.body, at);
+      return ends(e.body, at);
     case "seqExpr":
-      return tails(e.result, at);
+      return ends(e.result, at);
+    default:
+      return at(e);
   }
+}
+
+/** Does `e` call a function of the program? */
+export const isCall = (e: IrExpr): boolean => e.kind === "call" || e.kind === "callValue" || e.kind === "virtualCall";
+
+/** The calls among a value's `ends`. */
+function tails(e: IrExpr, at: (call: IrExpr) => void): void {
+  ends(e, (end) => {
+    if (isCall(end)) at(end);
+  });
 }
 
 /** A void function that runs to its return when called: its result is the
@@ -107,7 +115,7 @@ function returnedBy(fn: IrFunction, adapters: boolean): IrExpr[] {
 
 /** Does `fn`, a void function, itself return a value of any kind? */
 export function dropsValue(fn: IrFunction): boolean {
-  return fn.returnType.kind === "void" && returnedBy(fn, true).some((e) => !isVoid(e) && !isUnitType(e.type));
+  return fn.returnType.kind === "void" && returnedBy(fn, true).some((e) => !isVoid(e));
 }
 
 /** The void calls the program adopts and drops, and which void functions
@@ -173,8 +181,9 @@ function entersAsVoid(L: Lowerer, n: Node): boolean {
 }
 
 /** Is `type`, or one it holds as a value (a field, an arm, an element), one
- * that `test` accepts? */
-export function holdsType(L: Lowerer, type: IrType | undefined, test: (t: IrType) => boolean): boolean {
+ * that `test` accepts? `results`: or what a function or a promise in it
+ * gives? */
+export function holdsType(L: Lowerer, type: IrType | undefined, test: (t: IrType) => boolean, results = false): boolean {
   const seen = new Set<string>();
   const holds = (t: IrType | undefined): boolean => {
     if (t === undefined || seen.has(typeKey(t))) return false;
@@ -192,6 +201,10 @@ export function holdsType(L: Lowerer, type: IrType | undefined, test: (t: IrType
         return holds(t.elem);
       case "map":
         return holds(t.value);
+      case "func":
+        return results && holds(t.ret);
+      case "promise":
+        return results && holds(t.inner);
       default:
         return false;
     }
