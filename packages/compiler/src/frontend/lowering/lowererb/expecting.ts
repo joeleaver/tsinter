@@ -47,7 +47,7 @@ import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
 import { esFuncNameOf } from "../fn-names.js";
-import { flagProvableBuffer } from "../bytes-view-mark.js";
+import { proveBufferCrossing } from "../buffer-proof.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { ownResult } from "../island-views/forwarded.js";
@@ -136,9 +136,8 @@ export const lwExpectingPart = {
       const name = esFuncNameOf(this, node);
       if (name !== null) e = { ...e, fnName: name };
     }
-    // GH #138: a value this crossing's own expression PROVES is a Buffer
-    // enters a dynamic position as one (bytes-view-mark.ts).
-    e = flagProvableBuffer(this, node, e);
+    // What this crossing's own expression proves (buffer-proof.ts).
+    e = proveBufferCrossing(this, node, e);
     // A union the plain re-tag declined (stranded NON-unit arms): when the
     // node's CHECKER type proves those arms away, they trap instead — the
     // sub-union narrowing bridge (narrowedRetagHelper).

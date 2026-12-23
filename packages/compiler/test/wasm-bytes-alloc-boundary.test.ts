@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { Code } from "../src/backend/wasm/code.js";
 import { addZeroTailType, swapZeroTailTypes } from "../src/backend/wasm/codeb/state.js";
+import { BytesMarkState } from "../src/backend/wasm/codeb/bytes-marks.js";
+import type { BytesKind } from "../src/backend/wasm/codeb/bytes-struct.js";
 import { I32, ModuleBuilder } from "../src/backend/wasm/module.js";
 import { BytesBuilder, type BytesDeps } from "../src/backend/wasm/typedarrays.js";
 import { BYTES_U8, STRING, type IrExpr, type SrcLoc } from "../src/ir/nodes.js";
@@ -63,6 +65,61 @@ test("Code.structNew refuses $bytes; alloc makes it, with the instruction struct
   expect(made.bytes()).toEqual(plain.bytes());
 });
 
+/** The opcodes `alloc` writes for `kind`, in a module with the marks. */
+function markedAlloc(b: BytesBuilder, kind: BytesKind, proven?: "proven"): Uint8Array {
+  const c = new Code();
+  b.alloc(c, kind, proven);
+  return Uint8Array.from(c.bytes());
+}
+
+/** `struct.new` of type `t`, as bytes. */
+const structNewOf = (t: number): Uint8Array => Uint8Array.from([0xfb, 0x00, t]);
+
+const endsWith = (code: Uint8Array, tail: Uint8Array): boolean => Buffer.from(code.subarray(-tail.length)).equals(Buffer.from(tail));
+
+test("with the marks a Buffer, a DataView and a value of another's class are the subtype, the rest the plain struct", () => {
+  const b = builder();
+  b.withMarks(true);
+  const plain = structNewOf(b.bytesType());
+  // The subtype's second field: does the source prove the value a Buffer?
+  const made = structNewOf(b.markedType());
+  const marked = Uint8Array.from([0x41, 0, ...made]);
+  expect(markedAlloc(b, "Uint8Array")).toEqual(plain);
+  expect(markedAlloc(b, "internal")).toEqual(plain);
+  expect(markedAlloc(b, "Buffer")).toEqual(Uint8Array.from([0x41, 1, ...marked]));
+  expect(markedAlloc(b, "Buffer", "proven")).toEqual(Uint8Array.from([0x41, 1, 0x41, 1, ...made]));
+  expect(markedAlloc(b, "DataView")).toEqual(Uint8Array.from([0x41, 2, ...marked]));
+  expect(endsWith(markedAlloc(b, { receiver: 0 }), marked)).toBe(true);
+  // structuredClone drops the Buffer's bit and keeps the DataView's.
+  expect(endsWith(markedAlloc(b, { clone: 0 }), Uint8Array.from([0x41, 2, 0x71, ...marked]))).toBe(true);
+});
+
+test("the marked subtype's own fields come after the tails a $bytes may have", () => {
+  const b = builder();
+  b.withMarks(true);
+  b.withIntegrityLevel();
+  b.withProto();
+  b.bytesType();
+  expect(markedAlloc(b, "Buffer")).toEqual(Uint8Array.from([0x41, 0, 0xd0, 0x6d, 0x41, 1, 0x41, 0, ...structNewOf(b.markedType())]));
+});
+
+test("a module is judged by what it asked for: a mark matters where one is made and one is read", () => {
+  const b = builder();
+  b.alloc(new Code(), "Uint8Array");
+  b.alloc(new Code(), { receiver: 0 });
+  expect(b.marks.made).toBe(false);
+  // A shared helper that hit the cache asked too.
+  expect(b.marks.suffix("Buffer")).toBe("");
+  expect(b.marks.made).toBe(true);
+  expect(b.marks.misjudged).toBe(false);
+  b.marks.read = true;
+  expect(b.marks.misjudged).toBe(true);
+  const live = new BytesMarkState(true);
+  expect(live.suffix("Buffer")).not.toBe(live.suffix("Uint8Array"));
+  expect(live.suffix("receiver")).not.toBe(live.suffix("Buffer"));
+  expect(live.suffix("internal")).toBe(live.suffix("Uint8Array"));
+});
+
 test("Code.structNewDefault refuses $bytes", () => {
   const t = builder().bytesType();
   expect(() => new Code().structNewDefault(t as number)).toThrow(/direct struct\.new_default of \$bytes/);
@@ -72,7 +129,7 @@ test("Code.structNewDefault refuses $bytes", () => {
 
 test("a subtype of $bytes is refused without being registered, and so is a subtype of that", () => {
   const b = builder();
-  b.markable = true;
+  b.withMarks(true);
   const t = b.bytesType();
   const sub = b.mb.subStructType("sub", [...b.bytesFields(), { storage: I32, mutable: false }], t, false);
   const subsub = b.mb.subStructType("subsub", [...b.bytesFields(), { storage: I32, mutable: false }], sub);
@@ -100,6 +157,13 @@ test("lint: no declaration widens $bytes's type index to a number", () => {
 
 test("lint: only the allocator names structNewOwn", () => {
   expect(linesMatching(/\bstructNewOwn\b/, ["codeb/gc.ts", "typedarrays.ts"])).toEqual([]);
+});
+
+test("lint: every GC instruction written as raw bytes has the form the next lint reads", () => {
+  // The listed files hold tables, or the reader of finished modules.
+  const others = ["regex-unicode-tables.ts", "casing-tables.ts", "llhttp-tables.ts", "lib-passes.ts"];
+  const named = linesMatching(/\b(?:0x0*fb|251)\b/i, others).filter((l) => !l.startsWith("codeb/"));
+  expect(named.filter((l) => !/: \w+\.u8\((?:0x0*fb|251)\);/i.test(l))).toEqual([]);
 });
 
 test("lint: no GC instruction written as raw bytes makes a $bytes", () => {

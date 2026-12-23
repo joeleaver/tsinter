@@ -9,7 +9,6 @@ import { PROM_CONV } from "../../promisesb/fields.js";
 import { I32 } from "../../module.js";
 import { UNDEF_UNION_TAG } from "../../undef.js";
 import { boxTag } from "../../unions.js";
-import type { WExpr } from "../../smb/wir.js";
 import { PS_TAG_STDOUT, EQ_HEAP } from "../consts/layout.js";
 import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
@@ -92,27 +91,9 @@ export const dynFromPart = {
         }
         // SEMANTICS.md S014's bytes exception: ALIASES, never copies —
         // the SAME `$bytes` ref the caller pushed becomes the payload's
-        // `bytes` field directly. The Buffer flag is `false` here
-        // unconditionally: the IR has no surviving Buffer-vs-Uint8Array
-        // marker by the time a value reaches this call (types.ts erases
-        // both to the identical `bytes<u8>` IR type before dynFrom ever
-        // sees them — measured, not assumed; SEMANTICS.md S037 has the
-        // full trace, including that the LLVM lane's own generic
-        // crossing site has the SAME gap today). Item 10: where the program
-        // marks values (bytes-mark.ts), the mark the value carries decides
-        // instead — a Buffer or DataView however it got here.
-        if (this.bytesMarkLive) {
-          c.localGet(0);
-          c.call(this.bytesMarks.boxU8Fn());
-          return true;
-        }
-        dyn.boxBytes(c, (x) => {
-          dyn.pushNewBytesPayload(
-            x,
-            (y) => y.localGet(0),
-            (y) => y.i32Const(0),
-          );
-        });
+        // `bytes` field directly. Whether it is a Buffer is the value's own
+        // mark (bytes-mark.ts).
+        this.bytesMarks.boxU8(c, (x) => x.localGet(0));
         return true;
       }
       case "url": {
@@ -478,30 +459,10 @@ export const dynFromPart = {
         return false;
     }
   },
-
-  /** GH #138: box the bytes<u8> value `value` evaluates to as a dynamic
-   * Buffer (the BYTES payload's Buffer flag set) — a crossing whose node
-   * the checker types as a Buffer (SEMANTICS.md S037's GH #138 amendment).
-   * The bytes are aliased, as every bytes crossing is (S014). */
-  emitBufferDynBox(value: WExpr): void {
-    const code = this.fn.code;
-    const bref = this.acquireScratch(this.bytesB.bytesRef());
-    this.walkExpr(value);
-    code.localSet(bref);
-    this.dyn.boxBytes(code, (x) =>
-      this.dyn.pushNewBytesPayload(
-        x,
-        (y) => y.localGet(bref),
-        (y) => y.i32Const(1),
-      ),
-    );
-    this.releaseScratch(this.bytesB.bytesRef(), bref);
-  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
   interface Assembler {
     emitDynFromBody: (typeof dynFromPart)["emitDynFromBody"];
-    emitBufferDynBox: (typeof dynFromPart)["emitBufferDynBox"];
   }
 }

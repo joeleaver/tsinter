@@ -141,7 +141,8 @@ export class AssemblerHelperState extends AssemblerPromiseState {
   libToI64U: number | null = null;
   libMemFenceFunc: number | null = null;
   libCheckRangeFunc: number | null = null;
-  libMemToBytesFunc: number | null = null;
+  /** %lib.memToBytes, by its name's suffix (libMemToBytes). */
+  readonly libMemToBytesFns = new Map<string, number>();
   libStageStrFunc: number | null = null;
   readonly libStageListFns = new Map<number, number>();
   libAllocFunc: number | null = null;
