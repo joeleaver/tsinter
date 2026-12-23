@@ -73,6 +73,11 @@ const HANDED: [id: string, body: string][] = [
 const untyped = (body: string): string => body.replace(/^import .*\n/gm, "").replaceAll("v: Buffer", "v").replace("v as Buffer", "v").replace("(): Promise<void>", "()");
 const imports = (body: string): string => (body.match(/^import .*\n/gm) ?? []).join("");
 
+/** Prints what a call made, or its error. */
+const TRIES = `function box(x) { return x; }
+function named(x) { return x.constructor.name + ":" + x.join(); }
+const t = (n, f) => { try { const r = f(); console.log(n, r instanceof Uint8Array ? named(r) : typeof r + ":" + String(r)); } catch (e) { console.log(n, e.name, e.code, e.message.split("\\n")[0]); } };`;
+
 interface Row {
   id: string;
   src: string;
@@ -109,24 +114,47 @@ run(Buffer.from("Hi!")); run(new Uint8Array([72, 105, 33]));`,
     ext: "js",
     src: `import { EventEmitter } from "node:events";
 const e = new EventEmitter();
-function on(v) { try { e.on("x", v); } catch (err) { console.log(err.name, err.code, err.message); } }
-on(Buffer.from("Hi!")); on(new Uint8Array([72, 105, 33]));`,
+const on = (f) => { try { f(); } catch (err) { console.log(err.name, err.code, err.message); } };
+on(() => e.on("x", Buffer.from("Hi!"))); on(() => e.on("x", new Uint8Array([72, 105, 33])));`,
   },
   {
     id: "GH901-43 a Uint8Array as the listener, in a module that makes no Buffer",
     ext: "js",
     src: `import { EventEmitter } from "node:events";
 const e = new EventEmitter();
-function on(v) { try { e.on("x", v); } catch (err) { console.log(err.name, err.code, err.message); } }
-on(new Uint8Array([72, 105, 33]));`,
+const on = (f) => { try { f(); } catch (err) { console.log(err.name, err.code, err.message); } };
+on(() => e.on("x", new Uint8Array([72, 105, 33])));`,
   },
   {
-    id: "GH901-44 the constructor of a chunk, in a program that names no byte array",
+    id: "GH901-44 a Buffer's constructor makes Buffers, with new and without",
     ext: "js",
-    src: `import { PassThrough } from "node:stream";
-const p = new PassThrough();
-p.on("data", (v) => { const s = v.slice(1); console.log(v.constructor.name, s.constructor.name, s.constructor === v.constructor); });
-p.end("Hi!");`,
+    src: `${TRIES}
+const v = box(Buffer.from("Hi!")), C = v.constructor;
+const args = [[3], [0], [2.5], [-1], [NaN], [1e17], [5, "utf8"], ["6869", "hex"], ["aGk=", "BASE64"], ["h\\u00e9"], ["h\\u00e9", "latin1"], ["hi", "utf16le"], ["", "bad"],
+  ["a", 5], ["a", ""], [], [undefined], [null], [true], [v], [[1, 2, 300]], [["7", null, 1.9]], [new Uint8Array([5, 6])]];
+args.forEach((a, i) => { t("new " + i, () => a.length === 0 ? new C() : a.length === 1 ? new C(a[0]) : new C(a[0], a[1])); t("call " + i, () => a.length === 0 ? C() : a.length === 1 ? C(a[0]) : C(a[0], a[1])); });
+const w = new C(v); w[0] = 74; console.log(v[0], w[0]);`,
+  },
+  {
+    id: "GH901-45 write checks its offsets, then the encoding, then the text",
+    ext: "js",
+    src: `${TRIES}
+const v = box(Buffer.from("Hi!"));
+t(1, () => v.write(5)); t(2, () => v.write(null)); t(3, () => v.write({})); t(4, () => v.write(5, "bad")); t(5, () => v.write({}, 9));
+t(6, () => v.write("a", 0, 1, {})); t(7, () => v.write("a", 0, 1, [])); t(8, () => v.write("6a", 0, 1, ["hex"])); t(9, () => v.write("6b", 0, 1, { toString() { return "hex"; } }));
+t(10, () => v.write("a", 0, 1, { toString() { return "nope"; } })); t(11, () => v.write("a", 0, 1, 7)); t(12, () => v.write("a", 0, 1, { x: 1 })); t(13, () => v.write("a", 0, 1, { toString() { throw new Error("mine"); } }));
+console.log(v.join());`,
+  },
+  {
+    id: "GH901-46 a replaced prototype takes the class away",
+    ext: "js",
+    src: `import assert from "node:assert";
+${TRIES}
+const eq = (a, b) => t("equal", () => { assert.deepStrictEqual(a, b); return "yes"; });
+const b = box(Buffer.from("Hi!")), u = box(new Uint8Array([72, 105, 33])), p = {}, q = {};
+eq(b, u); eq(b, b.slice(0)); console.log(JSON.stringify(b));
+Object.setPrototypeOf(b, p); console.log(JSON.stringify([b])); eq(b, u); eq(u, b); eq(b, Buffer.from("Hi!"));
+Object.setPrototypeOf(u, p); eq(b, u); Object.setPrototypeOf(u, q); eq(b, u); Object.setPrototypeOf(b, null); Object.setPrototypeOf(u, null); eq(b, u);`,
   },
 ];
 
@@ -149,7 +177,7 @@ describe.for(["wasm", "wasm-native"] as const)("GH #901: a byte array knows its 
     mkdirSync(dir, { recursive: true });
     const entry = join(dir, `main.${row.ext === "js" && row.src.startsWith("import") ? "mjs" : row.ext}`);
     writeFileSync(entry, row.src.replaceAll("DATA", DATA) + "\n");
-    const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", entry]);
+    const node = spawned(process.execPath, ["--experimental-transform-types", "--disable-warning=ExperimentalWarning", "--disable-warning=DEP0005", entry]);
     expect(node.exitCode, node.stderr).toBe(0);
     const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
     if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
