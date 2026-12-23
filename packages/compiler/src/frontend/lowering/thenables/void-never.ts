@@ -53,7 +53,8 @@ const ADOPTS = "void.neverAdopted";
 /** The helper from the kept type into `to`. What a place does with a value
  * it has no room for is `as`: KEEPS stops; with DROPS nothing reads the
  * place, and it holds undefined; with ADOPTS only a promise adopts from it,
- * so it stops for a promise or a thenable and holds undefined for others. */
+ * so it stops for a promise or a thenable and holds undefined for others. In
+ * a program that builds with void mode off none stops (void-retry.ts). */
 function helperInto(L: Lowerer, to: IrType, loc: IrExpr["loc"], as: typeof KEEPS | typeof DROPS | typeof ADOPTS): string {
   return defineHelper(L, `${as}:${typeKey(to)}`, loc, { params: [keptType(L)], ret: to }, (fn, held) => {
     const arms = to.kind === "union" ? L.unions.get(to.unionId)!.arms : [to];
@@ -73,7 +74,7 @@ function helperInto(L: Lowerer, to: IrType, loc: IrExpr["loc"], as: typeof KEEPS
       ...SCALARS.filter(([t]) => has(t)).map(([type, name]) =>
         when({ kind: "strEq", negated: false, left: typeOf, right: { kind: "strLit", value: name, type: STRING, loc }, type: BOOL, loc }, give({ kind: "dynCheck", value, type, loc }))),
       ...(as === ADOPTS ? whenArm(L, keptGiven(L, held!), UNDEFINED_T, () => [absent]) : []),
-      as === DROPS ? absent : stop,
+      as === DROPS || L.readsAsBefore ? absent : stop,
     ];
   });
 }
@@ -85,8 +86,10 @@ const givenArms = (L: Lowerer, given: IrExpr, to: IrType & { kind: "union" }): I
     .flatMap((arm) => whenArm(L, given, arm, () => [{ kind: "return", value: givenInto(L, given, to), loc: given.loc }]));
 
 /** The kept value `held`, cast to `never`, in a place of type `to`. */
-export const neverInto = (L: Lowerer, held: IrExpr, to: IrType): IrExpr =>
-  ({ kind: "call", callee: helperInto(L, to, held.loc, KEEPS), args: [held], type: to, loc: held.loc });
+export function neverInto(L: Lowerer, held: IrExpr, to: IrType): IrExpr {
+  L.voidReads.stops = true;
+  return { kind: "call", callee: helperInto(L, to, held.loc, KEEPS), args: [held], type: to, loc: held.loc };
+}
 
 /** Drops the stop of every `neverInto` of the lowered program `functions`
  * whose place is proven unread (for what a promise does not adopt, where
