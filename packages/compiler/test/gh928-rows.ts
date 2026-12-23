@@ -1,7 +1,8 @@
 /* The programs of GH #928's tests: helpers they may call, and the run of each
  * row on the wasm and wasm-native lanes against Node (spawned at test time).
- * A row's programs run one after another in one program, 50 ms apart, except
- * the crashing and the `alone` ones. */
+ * A row's programs run one after another in one program, except the crashing
+ * and the `alone` ones. They call `later`, never setTimeout: no output
+ * depends on how fast the machine is. */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,9 +17,33 @@ const HELPERS: [string, string][] = [
     "log",
     `const log = (...a: any[]): void => { console.log(a.map(String).join(" ")); };`,
   ],
+  // A clock of its own: the steps run one after another in the order of their
+  // times, equal times in the order they were asked for, each in a turn of
+  // its own. Real timers a few ms apart may swap or meet on a busy machine.
+  [
+    "later",
+    `interface Step { due: number; run: () => void; }
+const steps: Step[] = [];
+let clock = 0;
+let ticking = false;
+function nextStep(): void {
+  const step = steps.shift();
+  if (step === undefined) { ticking = false; return; }
+  setTimeout(nextStep, 1);
+  clock = step.due;
+  step.run();
+}
+function later(run: () => void, ms: number): void {
+  const due = clock + ms;
+  let i = steps.length;
+  while (i > 0 && steps[i - 1]!.due > due) i--;
+  steps.splice(i, 0, { due, run });
+  if (!ticking) { ticking = true; setTimeout(nextStep, 1); }
+}`,
+  ],
   [
     "sleep",
-    `const sleep = (ms: number): Promise<void> => new Promise<void>((r) => { setTimeout(() => r(), ms); });`,
+    `const sleep = (ms: number): Promise<void> => new Promise<void>((r) => { later(() => r(), ms); });`,
   ],
   [
     "ev",
@@ -85,9 +110,10 @@ function spawned(cmd: string, args: string[]): Out & { stderr: string } {
 }
 
 function source(row: Row): string {
+  for (const c of row.cases) if (c.includes("setTimeout")) throw new Error(`${row.id}: use later(), not setTimeout`);
   if (row.js) return row.cases[0]!;
   if (row.crashes || row.alone) return withHelpers(row.cases.join("\n"));
-  const fns = row.cases.map((c, i) => `function case${i}(): void {\n${c}\n}\nsetTimeout(() => { log("-- ${i}"); case${i}(); }, ${i * 50});`);
+  const fns = row.cases.map((c, i) => `function case${i}(): void {\n${c}\n}\nlater(() => { log("-- ${i}"); case${i}(); }, ${i * 1000});`);
   return withHelpers(fns.join("\n"));
 }
 

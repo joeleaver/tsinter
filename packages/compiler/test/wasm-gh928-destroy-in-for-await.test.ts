@@ -46,7 +46,7 @@ loopB("L", s, (c) => { s.destroy(new Error("boom")); });`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); er("s", s);
 loopB("L", s, (c) => { s.destroy(new Error("boom")); });`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
-loopB("L", s, (c) => { s.destroy(new Error("boom")); process.nextTick(() => log("tick")); Promise.resolve().then(() => log("micro")); setTimeout(() => { log("timer"); }, 0); });`,
+loopB("L", s, (c) => { s.destroy(new Error("boom")); process.nextTick(() => log("tick")); Promise.resolve().then(() => log("micro")); later(() => { log("timer"); }, 0); });`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); er("s", s);
 loopB("L", s, (c) => { s.destroy(new Error("boom")); s.destroy(new Error("second")); });`,
     ],
@@ -72,8 +72,8 @@ loop("L", s); process.nextTick(() => log("t2")); Promise.resolve().then(() => lo
     crashes: false,
     cases: [
       `const s = new PassThrough(); s.write("q"); s.on("close", () => log("close")); s.on("error", () => {}); s.destroy(new Error("boom"));
-setTimeout(() => { loop("L", s); process.nextTick(() => log("tick")); Promise.resolve().then(() => log("micro")); }, 2);`,
-      `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); s.destroy(); setTimeout(() => { loop("L", s); }, 2);`,
+later(() => { loop("L", s); process.nextTick(() => log("tick")); Promise.resolve().then(() => log("micro")); }, 2);`,
+      `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); s.destroy(); later(() => { loop("L", s); }, 2);`,
     ],
   },
   {
@@ -81,16 +81,16 @@ setTimeout(() => { loop("L", s); process.nextTick(() => log("tick")); Promise.re
     crashes: false,
     cases: [
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
-loop("L", s); setTimeout(() => { s.destroy(new Error("boom")); }, 2);`,
+loop("L", s); later(() => { s.destroy(new Error("boom")); }, 2);`,
       `const s = new PassThrough(); s.write("q"); ev("s", s); er("s", s);
-loop("L", s); setTimeout(() => { s.destroy(new Error("boom")); }, 2);`,
+loop("L", s); later(() => { s.destroy(new Error("boom")); }, 2);`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); const w = new PassThrough(); w.on("data", () => { s.destroy(new Error("other")); });
 loopB("L", s, (c) => { w.write("x"); });`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
 async function m() { try { for await (const c of s) { log(c.toString()); s.destroy(new Error("boom")); await sleep(3); log("body end"); } } catch (e) { log("caught", (e as Error).message); } }
 m();`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
-async function m() { try { for await (const c of s) { log(c.toString()); setTimeout(() => { s.destroy(new Error("boom")); }, 1); await sleep(4); log("body end"); } } catch (e) { log("caught", (e as Error).message); } }
+async function m() { try { for await (const c of s) { log(c.toString()); later(() => { s.destroy(new Error("boom")); }, 1); await sleep(4); log("body end"); } } catch (e) { log("caught", (e as Error).message); } }
 m();`,
       `const a = new PassThrough(); const b = new PassThrough(); a.write("a"); b.write("b"); ev("a", a); ev("b", b);
 loopB("A", a, (c) => { b.destroy(new Error("fromA")); }); loopB("B", b, (c) => { a.destroy(new Error("fromB")); });`,
@@ -115,7 +115,7 @@ loopB("L", s, (c) => { s.destroy(); });`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
 loopB("L", s, (c) => { s.destroy(); });`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
-loop("L", s); setTimeout(() => { s.destroy(); }, 2);`,
+loop("L", s); later(() => { s.destroy(); }, 2);`,
       `const s = new PassThrough(); s.write("q"); ev("s", s); s.destroy(); loop("L", s);`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
 async function m() { try { for await (const c of s) { log(c.toString()); s.destroy(); await sleep(3); log("body end"); } } catch (e) { log("caught", (e as Error).message); } }
@@ -127,7 +127,7 @@ m();`,
     crashes: false,
     cases: [
       `let n = 0;
-const s = new Readable({ read() { setTimeout(() => { n++; if (n < 4) s.push("c" + n); else s.push(null); }, 1); } }); ev("s", s);
+const s = new Readable({ read() { later(() => { n++; if (n < 4) s.push("c" + n); else s.push(null); }, 1); } }); ev("s", s);
 loop("L", s);`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s); er("s", s); s.push(null);
 loop("L", s).then(() => { log("after", st(s)); });`,
@@ -137,7 +137,7 @@ loop("L", s).then(() => { log("after", st(s)); });`,
 loop("L", s).then(() => { log("after", st(s)); });`,
       `const s = new Duplex({ read() {}, write(c, e, cb) { cb(); } }); s.push("q"); ev("s", s); er("s", s); s.push(null); s.end();
 loop("L", s);`,
-      `const s = new Duplex({ read() {}, write(c, e, cb) { setTimeout(() => { log("written"); cb(); }, 2); } }); s.push("q"); s.push(null); s.end("x"); ev("s", s); er("s", s);
+      `const s = new Duplex({ read() {}, write(c, e, cb) { later(() => { log("written"); cb(); }, 2); } }); s.push("q"); s.push(null); s.end("x"); ev("s", s); er("s", s);
 loop("L", s);`,
       `const s = new Duplex({ allowHalfOpen: false, read() {}, write(c, e, cb) { cb(); } }); s.push("q"); s.push(null); ev("s", s); er("s", s);
 loop("L", s);`,
@@ -212,13 +212,13 @@ m();`,
 loopB("1", s, (c) => { s.destroy(); }).then(() => loop("2", s));`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
 async function a() { for await (const c of s) { log("a", c.toString()); await sleep(2); break; } log("a out"); }
-a(); setTimeout(() => { loop("b", s); }, 1);`,
+a(); later(() => { loop("b", s); }, 1);`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
 async function a() { for await (const c of s) { log("a", c.toString()); await sleep(3); } log("a out"); }
-a(); setTimeout(() => { loop("b", s); }, 1); setTimeout(() => { s.push("r"); s.push(null); }, 2);`,
+a(); later(() => { loop("b", s); }, 1); later(() => { s.push("r"); s.push(null); }, 2);`,
       `const s = new Readable({ read() {} }); s.push("q"); ev("s", s);
 async function a() { try { for await (const c of s) { log("a", c.toString()); await sleep(3); } log("a out"); } catch (e) { log("a caught", (e as Error).message); } }
-a(); setTimeout(() => { loop("b", s); }, 1); setTimeout(() => { s.destroy(new Error("boom")); }, 2);`,
+a(); later(() => { loop("b", s); }, 1); later(() => { s.destroy(new Error("boom")); }, 2);`,
       `const a = Readable.from(["1", "2"]); const s = new PassThrough(); s.write("q"); ev("s", s); ev("a", a);
 async function m() { try { for await (const c of a) { log("a", c.toString()); for await (const d of s) { log("s", d.toString()); s.destroy(new Error("boom")); } } } catch (e) { log("caught", (e as Error).message, a.destroyed); } }
 m();`,
@@ -249,13 +249,13 @@ m();`,
 const s = new Readable({ read() { if (n++ === 0) { s.push("a"); } else { throw new Error("rd"); } } }); ev("s", s);
 loop("L", s);`,
       `const s = new Transform({ transform(c, e, cb) { if (c.toString() === "bad") cb(new Error("tf")); else cb(null, c); } }); ev("s", s);
-s.write("ok"); loop("L", s); setTimeout(() => { s.write("bad"); }, 2);`,
+s.write("ok"); loop("L", s); later(() => { s.write("bad"); }, 2);`,
       `let n = 0;
-const s = new Readable({ read() { setTimeout(() => { n++; if (n < 4) s.push("c" + n); else s.destroy(new Error("src")); }, 1); } }); ev("s", s);
+const s = new Readable({ read() { later(() => { n++; if (n < 4) s.push("c" + n); else s.destroy(new Error("src")); }, 1); } }); ev("s", s);
 loop("L", s);`,
-      `const s = new Readable({ read() {}, destroy(e, cb) { log("_destroy", e ? e.message : "null"); setTimeout(() => { cb(e); }, 2); } }); s.push("q"); ev("s", s);
+      `const s = new Readable({ read() {}, destroy(e, cb) { log("_destroy", e ? e.message : "null"); later(() => { cb(e); }, 2); } }); s.push("q"); ev("s", s);
 loopB("L", s, (c) => { s.destroy(new Error("boom")); });`,
-      `const s = new Readable({ read() {}, destroy(e, cb) { log("_destroy", e ? e.message : "null"); setTimeout(() => { cb(e); }, 2); } }); s.push("q"); ev("s", s); s.destroy(new Error("boom"));
+      `const s = new Readable({ read() {}, destroy(e, cb) { log("_destroy", e ? e.message : "null"); later(() => { cb(e); }, 2); } }); s.push("q"); ev("s", s); s.destroy(new Error("boom"));
 loop("L", s);`,
       `const s = new Readable({ read() {}, destroy(e, cb) { cb(new Error("from _destroy")); } }); s.push("q"); ev("s", s);
 loopB("L", s, (c) => { s.destroy(); });`,
@@ -282,7 +282,7 @@ s.destroy(new Error("boom")); t.destroy(new Error("other"));`,
     id: "GH928-15 nobody handles it: before a loop that starts too late",
     crashes: true,
     cases: [
-      `const s = new Readable({ read() {} }); s.push("q"); s.destroy(new Error("boom")); setTimeout(() => { loop("L", s); }, 2);`,
+      `const s = new Readable({ read() {} }); s.push("q"); s.destroy(new Error("boom")); later(() => { loop("L", s); }, 2);`,
     ],
   },
   {
@@ -291,7 +291,7 @@ s.destroy(new Error("boom")); t.destroy(new Error("other"));`,
     cases: [
       `const s = new Readable({ read() {} }); s.push("q");
 const t = new Readable({ read() {} });
-loopB("L", s, (c) => { s.destroy(new Error("boom")); }); setTimeout(() => { log("t"); t.destroy(new Error("other")); }, 2); setTimeout(() => { log("never"); }, 5);`,
+loopB("L", s, (c) => { s.destroy(new Error("boom")); }); later(() => { log("t"); t.destroy(new Error("other")); }, 2); later(() => { log("never"); }, 5);`,
     ],
   },
   {
@@ -299,7 +299,7 @@ loopB("L", s, (c) => { s.destroy(new Error("boom")); }); setTimeout(() => { log(
     crashes: true,
     cases: [
       `const s = new Readable({ autoDestroy: false, read() {} }); s.push("q"); s.push(null);
-loop("L", s).then(() => { log(st(s)); s.destroy(new Error("x")); setTimeout(() => { log("never"); }, 2); });`,
+loop("L", s).then(() => { log(st(s)); s.destroy(new Error("x")); later(() => { log("never"); }, 2); });`,
     ],
   },
   {
@@ -324,7 +324,7 @@ s.destroy(new Error("boom"));`,
     crashes: true,
     cases: [
       `const s = new Readable({ read() {} }); ev("s", s);
-s.destroy(new Error("boom")); process.nextTick(() => log("tick")); Promise.resolve().then(() => log("micro")); setTimeout(() => { log("never"); }, 2);`,
+s.destroy(new Error("boom")); process.nextTick(() => log("tick")); Promise.resolve().then(() => log("micro")); later(() => { log("never"); }, 2);`,
     ],
   },
   {
@@ -368,7 +368,7 @@ loop("L", s);`,
     crashes: true,
     cases: [
       `const s = new Readable({ read() {} }); s.push("q");
-loopB("L", s, (c) => { s.removeAllListeners("error"); s.destroy(new Error("boom")); }); setTimeout(() => { log("never"); }, 8);`,
+loopB("L", s, (c) => { s.removeAllListeners("error"); s.destroy(new Error("boom")); }); later(() => { log("never"); }, 8);`,
     ],
   },
   {
@@ -376,7 +376,7 @@ loopB("L", s, (c) => { s.removeAllListeners("error"); s.destroy(new Error("boom"
     crashes: true,
     cases: [
       `const s = new Readable({ read() {} }); s.push("q");
-loopB("L", s, (c) => { s.removeAllListeners(); s.destroy(new Error("boom")); }); setTimeout(() => { log("never"); }, 8);`,
+loopB("L", s, (c) => { s.removeAllListeners(); s.destroy(new Error("boom")); }); later(() => { log("never"); }, 8);`,
     ],
   },
   {
@@ -384,7 +384,7 @@ loopB("L", s, (c) => { s.removeAllListeners(); s.destroy(new Error("boom")); });
     crashes: true,
     cases: [
       `const s = new Readable({ read() {} }); s.push("q"); const nm = ["err", "or"].join("");
-loopB("L", s, (c) => { s.removeAllListeners(nm); s.destroy(new Error("boom")); }); setTimeout(() => { log("never"); }, 8);`,
+loopB("L", s, (c) => { s.removeAllListeners(nm); s.destroy(new Error("boom")); }); later(() => { log("never"); }, 8);`,
     ],
   },
 ];
