@@ -3,18 +3,19 @@
  * without `new`, which lib/buffer.js answers alike. A number is a size, as
  * for Buffer.alloc; a string is its bytes in the encoding given; an Array,
  * a typed array and a DataView are what `new Uint8Array(x)` makes of them,
- * as a Buffer. Any other object stops by name, as it does there. */
+ * as a Buffer. A byte array whose prototype was replaced is read as the
+ * object it is (dyn-buffer-from-object.ts). Any other object stops by name,
+ * as it does there. */
 import { Code } from "./code.js";
 import { argTypeText } from "./dyn-arg-type.js";
+import { bufferFromObject, FIRST_ARGUMENT } from "./dyn-buffer-from-object.js";
 import { byEncoding, encodingCode } from "./dyn-bytes-buffer-str.js";
 import type { DynBuilder } from "./dyn.js";
+import { bytesProtoLive, pushHasBytesLink } from "./dynb/bytes-proto.js";
 import type { BytesMethodDeps } from "./dynb/deps.js";
 import { DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { F64, I32 } from "./module.js";
 import { emitFlatCast } from "./stringsb/flat.js";
-
-const FIRST_ARGUMENT =
-  "The first argument must be of type string or an instance of Buffer, ArrayBuffer, or Array or an Array-like Object. Received ";
 
 /** Does the module make Buffers that carry their class? Only there can a
  * dynamic value hold one, and so its constructor. */
@@ -160,6 +161,17 @@ export function bufferCtor(b: DynBuilder, u8From: () => number): number {
     fail("%TypeError", "ERR_INVALID_ARG_TYPE", FIRST_ARGUMENT, received);
     c.end();
 
+    // Node reads `valueOf` and `length` off the argument here, and a byte
+    // array with a replaced prototype has its new prototype's.
+    if (bytesProtoLive(b)) {
+      pushHasBytesLink(b, c, A);
+      c.ifVoid();
+      c.localGet(A);
+      c.localGet(ENC);
+      c.call(bufferFromObject(b, d, idx, u8From));
+      c.return_();
+      c.end();
+    }
     // A fresh copy, over whose storage the Buffer is made.
     c.localGet(A);
     c.call(u8From());
