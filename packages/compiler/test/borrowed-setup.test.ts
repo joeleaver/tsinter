@@ -141,15 +141,17 @@ describe("claims", () => {
     for (const call of [CALL, "Array.prototype.slice.call(x)"]) {
       const calls = (then: string): string[] => claimed(inside(`const l = ${call}; ${make} return ${then};`));
       expect([calls("l.map((v) => v + '')"), calls("l.map((v) => v)"), calls("l.filter((v) => v + '')")]).toEqual([[], [call], [call]]);
+      expect(calls("Array.prototype.map.call(l, (v) => v + '')")).toEqual([]);
       // Nothing could catch the error here, and the answer would be wrong.
       expect(claimed(`let y = 1;\nconst x = [1];\nconst l = ${call};\n${make}\nconsole.log(l.map((v) => v + ''));\n`)).toEqual([]);
     }
   });
 
   test("a list joined to others before a typed map", () => {
+    // (`y` has no type, so what its methods answer keeps its holes.)
     const calls = (list: string): string[] => claimed(inside(`return ${list}.map((v) => v + '');`));
-    for (const plain of [`${CALL}.concat([1, 2], "a", 5)`, `[].concat(${CALL})`, `${CALL}.concat(${CALL})`]) expect(calls(plain), plain).not.toEqual([]);
-    for (const other of [`${CALL}.concat([1, , 2])`, `${CALL}.concat(y)`, `y.concat(${CALL})`, `[1, ,].concat(${CALL})`, `[${CALL}[0], , 1]`]) expect(calls(other), other).toEqual([]);
+    for (const plain of [`${CALL}.concat([1, 2], "a", 5)`, `[].concat(${CALL})`, `${CALL}.concat(${CALL})`, `y.concat(${CALL})`]) expect(calls(plain), plain).not.toEqual([]);
+    for (const other of [`${CALL}.concat([1, , 2])`, `${CALL}.concat(y)`, `[1, ,].concat(${CALL})`, `[${CALL}[0], , 1]`]) expect(calls(other), other).toEqual([]);
   });
 
   test("not in a function that reads arguments beside its parameters", () => {

@@ -95,12 +95,12 @@ say(() => [].slice.call());
 say(() => [].join.apply());`],
 
   ["B32 what a conversion without user code throws, and the next join is whole", `${SAY}function f(x, s) { return [].join.call(x, s); }
-const a = [1, Symbol("s")];
+const any = (x) => x, a = [1, any(Symbol("s"))];
 say(() => f(a)); a[1] = 2; say(() => f(a)); say(() => f([a, a], "-"));
 say(() => f([1, 2], Symbol("s"))); say(() => [].slice.call([1], Symbol("s"))); say(() => [].slice.call([1], 1n));`],
 
-  ["B10 a join inside the join of the same list", `const a = [1, 2];
-a.push({ toString() { return "<" + [].join.call(a) + ">"; } });
+  ["B10 a join inside the join of the same list", `class J { toString() { return "<" + [].join.call(a) + ">"; } }
+const a = [1, 2, new J()];
 console.log(a.join("-"));`],
 
   ["B33 a join that meets its own this: a list", `const a = [1];
@@ -202,6 +202,12 @@ const SET = "const set = (u, p) => Object.setPrototypeOf(u, p);\n";
 /** For a call that may not run any of the program. */
 const RAN = `const ran = () => { console.log("RAN"); };\n`;
 
+/** A class whose conversions run code of the program, and the same for one
+ * object or function, given to it where the compiler sees no type. */
+const TEXT = `${RAN}class S { toString() { ran(); return "-"; } }\n`;
+const VALUE = `${RAN}class V { valueOf() { ran(); return 1; } }\n`;
+const PUT = `${RAN}const put = (o, v) => { o.toString = v; return o; };\n`;
+
 /** [name, the call, what it needs declared] */
 const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K01 an Int32Array element", `[].join.call(["a", new Int32Array([1, 2])])`],
@@ -218,19 +224,19 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K14 Object.prototype as an element", `[].join.call(["a", Object.prototype])`],
   ["K15 Object.prototype as a position", `[].slice.call([1, 2], Object.prototype)`],
   ["K13 a slice of a typed list with a gap", `[].slice.call(t)`, "const t = [1, , 3];\n"],
-  ["K16 an element with its own toString", `[].join.call(["a", { toString() { ran(); return "x"; } }])`, RAN],
+  ["K16 an element with its own toString", `[].join.call(["a", o])`, PUT + `const o = put({ a: 1 }, () => { ran(); return "x"; });\n`],
   ["K17 an element whose class has a toString", `[].join.call(["a", new T()])`, RAN + "class P { toString() { ran(); return 'x'; } }\nclass T extends P {}\n"],
   ["K18 an element whose prototype has a toString", `[].join.call([1, new T()])`, RAN + "function T() { this.n = 1; }\nT.prototype.toString = function () { ran(); return 'x'; };\n"],
-  ["K19 a separator with its own toString", `[].join.call([1, 2], { toString() { ran(); return "-"; } })`, RAN],
-  ["K20 a position with a valueOf", `[].slice.call([1, 2], { valueOf() { ran(); return 1; } })`, RAN],
-  ["K21 a second position with a valueOf", `[].slice.call([1, 2], 0, { valueOf() { ran(); return 1; } })`, RAN],
+  ["K19 a separator with a toString", `[].join.call([1, 2], new S())`, TEXT],
+  ["K20 a position with a valueOf", `[].slice.call([1, 2], new V())`, VALUE],
+  ["K21 a second position with a valueOf", `[].slice.call([1, 2], 0, new V())`, VALUE],
   ["K22 a length with a valueOf", `[].slice.call({ 0: 1, length: { valueOf() { ran(); return 1; } } })`, RAN],
-  ["K23 an element with a valueOf", `[].join.call([{ valueOf() { ran(); return 1; } }])`, RAN],
-  ["K24 an own toString deep in a list, after elements that convert", `[].join.call([1, [2, [{ toString() { ran(); return "x"; } }]]])`, RAN],
+  ["K23 an element with a valueOf", `[].join.call(["a", new V()])`, VALUE],
+  ["K24 an own toString deep in a list, after elements that convert", `[].join.call([1, [2, [o]]])`, PUT + `const o = put({ a: 1 }, () => { ran(); return "x"; });\n`],
   ["K25 a getter as length", `[].slice.call(o)`, RAN + "const o = Object.defineProperty({ 0: 1 }, 'length', { get() { ran(); return 1; } });\n"],
   ["K26 a getter as an element, and one inherited", `[].join.call(o)`, RAN + "const o = Object.create(Object.defineProperty({}, '1', { get() { ran(); return 1; } }));\no[0] = 'a'; o.length = 2;\n"],
   ["K27 a getter of the class", `[].slice.call(new G())`, RAN + "class G { get length() { ran(); return 1; } }\n"],
-  ["K28 a function with its own toString", `[].join.call([f])`, RAN + "function f() {}\nf.toString = () => { ran(); return 'x'; };\n"],
+  ["K28 a function with its own toString", `[].join.call([f])`, PUT + `function g() {}\nconst f = put(g, () => { ran(); return "x"; });\n`],
   ["K29 lists nested past the limit", `[].join.call(deep)`, "let deep = [];\nfor (let i = 0; i < 100000; i++) deep = [deep];\n"],
   ["K30 members on Object.prototype", `[].slice.call({ length: 1 })`, "Object.prototype[0] = 'p';\n"],
   ["K31 a hole in a list mapped to text", `[].slice.call({ 0: 1, 2: 3, length: 3 }).map((v) => "" + v)`],
@@ -258,8 +264,9 @@ const TYPED: readonly (readonly [string, string, string])[] = [
 
 /** Spellings that behave as before, a feature test's answer included. */
 const SAME: readonly (readonly [string, string, string])[] = [
-  ["S01 the method is no visible value", `${OWN}console.log(typeof [].slice);\nconst slice = [].slice;\nconsole.log(typeof slice, own(() => slice.call("ab", 1)));`, "undefined\nundefined TypeError/Cannot read properties of undefined (reading 'call')\n"],
-  ["S03 a program that asks for the method first", `const slice = [].slice;\nfunction list(x) { if (slice) return slice.call(x); const r = []; for (let i = 0; i < x.length; i++) r.push(x[i]); return r; }\nconsole.log(list("ab"));`, "[ 'a', 'b' ]\n"],
+  ["S01 the method is no visible value", `${OWN}function f(x) { const slice = [].slice; console.log(typeof [].slice, typeof slice); return own(() => slice.call(x, 1)); }\nconsole.log(f("ab"));`,
+    "undefined undefined\nTypeError/Cannot read properties of undefined (reading 'call')\n"],
+  ["S03 a program that asks for the method first", `function list(x) { const slice = [].slice; if (slice) return slice.call(x); const r = []; for (let i = 0; i < x.length; i++) r.push(x[i]); return r; }\nconsole.log(list("ab"));`, "[ 'a', 'b' ]\n"],
   ["S02 other spellings", `${SAY}say(() => []["slice"].call([1, 2]));`,
     "caught TypeError Cannot read properties of undefined (reading 'call')\n"],
 ];
@@ -313,7 +320,15 @@ describe.for(["wasm", "wasm-native"] as const)("GH #961: a borrowed join or slic
     const { out } = await run("P01", src, backend, true);
     expect(out.stdout).toBe("before\n");
     expect(out.stderr).toContain("calling Array.prototype.slice on a value it cannot read or convert here");
-    expect(out.exitCode).not.toBe(0);
+    // (`runWasmToTrap` has no exit code to give.)
+    if (backend === "wasm-native") expect(out.exitCode).not.toBe(0);
+  }, 600_000);
+
+  test("P02 a slice of Array.prototype's whose list loses a gap in a typed map stops by name", async () => {
+    const src = `function f(x) { const l = Array.prototype.slice.call(x); delete l[1]; return l.map((v) => v + ""); }\nconsole.log("before");\nconsole.log(f([1, 2, 3]));`;
+    const { out } = await run("P02", src, backend, true);
+    expect(out.stdout).toBe("before\n");
+    expect(out.stderr).toContain("Function.prototype.call on a compiled function value");
   }, 600_000);
 
   test("G01 a gap made in a typed array after the slice", async () => {
