@@ -21,7 +21,7 @@ import type { IrExpr, IrFunction, IrModule, IrType, SrcLoc } from "../../../ir/n
 import { typeKey } from "../../../ir/nodes.js";
 import { formsTaken } from "./void-kept.js";
 import { keptKinds, type KeptKind, KindsOf } from "./kept-kinds.js";
-import { LOOKS, MOVES, STORES } from "./kept-table.js";
+import { FRESH, LOOKS, MOVES, STORES } from "./kept-table.js";
 import { eachNode, type Node } from "./settle-points.js";
 
 /** An operation a kept value may reach that sends the program back. */
@@ -41,12 +41,56 @@ const SOURCE = /^%void\.(?:value|never\w*)\.\d+$/;
 
 const isExpr = (v: unknown): v is IrExpr => typeof v === "object" && v !== null && "kind" in v && "type" in v && "loc" in v;
 
+/** The member names of the builtin prototypes: a read of one is not a read of
+ * the value's own member. */
+const INHERITED: ReadonlySet<string> = new Set(
+  [Object, Function, Array, String, Number, Boolean, BigInt, Symbol, Error, RegExp, Date, Promise, Map, Set, WeakMap, WeakSet, WeakRef, ArrayBuffer, DataView, Uint8Array, Object.getPrototypeOf(Uint8Array) as { prototype: object }]
+    .flatMap((c) => Object.getOwnPropertyNames(c.prototype))
+    .concat(Object.getOwnPropertyNames(Object.getPrototypeOf(function* () {}.prototype) as object), "next", "return", "throw", "__proto__"),
+);
+
+/** The key a member read has in its operation's name: none for a plain one,
+ * "?" where only the run knows it. */
+function keyOf(n: Node, members: ReadonlySet<string>): string {
+  let key = n["name"];
+  if (n["op"] === "getIdx") {
+    let at = (n["args"] as IrExpr[])[1];
+    while (at?.kind === "jsMarshal" || at?.kind === "dynFrom") at = at.value;
+    if (at?.kind === "numLit") return "";
+    key = at?.kind === "strLit" ? at.value : undefined;
+  }
+  if (typeof key !== "string") return "(?)";
+  return INHERITED.has(key) || members.has(key) ? `(${key})` : "";
+}
+
+/** The checks under a test of the same variable, which they cannot fail. */
+function testedChecks(functions: readonly IrFunction[]): ReadonlySet<Node> {
+  const type: Readonly<Record<string, string>> = { string: "string", number: "f64", boolean: "bool" };
+  const checks = new Set<Node>();
+  for (const fn of functions) {
+    eachNode(fn.body, (n) => {
+      const cond = n["cond"] as IrExpr | undefined;
+      if (n["kind"] !== "ternary" || cond?.kind !== "dynTest" || cond.negated === true) return;
+      const id = variableOf(cond.value);
+      const then = n["then"] as IrExpr;
+      if (id !== undefined && then.kind === "dynCheck" && variableOf(then.value) === id && then.type.kind === type[cond.test]) checks.add(then as unknown as Node);
+    });
+  }
+  return checks;
+}
+const variableOf = (e: IrExpr): string | undefined => (e.kind === "varRef" ? e.localId : e.kind === "dynFromJsval" ? variableOf(e.value) : undefined);
+
 /** The operation `n` is, by the name the table gives it. */
-function opOf(n: Node): string {
+function nameOf(n: Node, members: ReadonlySet<string>, tested: ReadonlySet<Node>): string {
   const kind = String(n["kind"]);
+  if (kind === "jsOp") {
+    const op = String(n["op"]);
+    if (op === "getProp" || op === "getIdx") return `jsOp:${op}${keyOf(n, members)}`;
+    return n["name"] === undefined || op === "setProp" ? `jsOp:${op}` : `jsOp:${op}(${String(n["name"])})`;
+  }
   if (kind === "call" && OWN.test(String(n["callee"]))) return `call:${helperOp(String(n["callee"]))}`;
   const which = [n["op"], n["fn"], n["name"], n["method"], n["test"]].find((x) => typeof x === "string");
-  if (kind === "dynCheck") return `dynCheck:${(n["type"] as IrType).kind}`;
+  if (kind === "dynCheck") return `dynCheck:${(n["type"] as IrType).kind}${tested.has(n) ? "(tested)" : ""}`;
   return which === undefined || kind === "call" || kind === "virtualCall" ? kind : `${kind}:${String(which)}`;
 }
 
@@ -59,6 +103,13 @@ function operandsOf(n: Node, visit: (place: string, e: IrExpr) => void): void {
   };
   for (const key of Object.keys(n)) if (key !== "type" && key !== "loc") go(key, n[key]);
 }
+
+/** The table's name of an operand: with its position only where the table
+ * does not list every argument alike. */
+const tableName = (op: string, place: string): string => {
+  const every = `${op}.args`;
+  return place.startsWith("args") && (MOVES.has(every) || STORES.has(every) || LOOKS.has(every)) ? every : `${op}.${place}`;
+};
 
 class Uses {
   /** Variables, by id, that may hold a kept value. */
@@ -78,6 +129,11 @@ class Uses {
   private readonly shapes;
   private readonly unions;
   private readonly classes;
+  /** The names of the program's class members. */
+  private readonly members: ReadonlySet<string>;
+  private readonly tested: ReadonlySet<Node>;
+  /** The types made dynamic with a kept value in them. */
+  private readonly boxed = new Map<string, IrType>();
 
   constructor(module: IrModule) {
     this.functions = module.functions.filter((f) => !OWN.test(f.name));
@@ -94,6 +150,8 @@ class Uses {
     const members = this.classes.map((c) => `%${c.name}.`);
     const roots = JSON.stringify([module.errViews, module.viewResults, module.settleChecks, module.dynamicResolve, module.wasmLib?.exports]);
     for (const { name } of this.functions) if (members.some((m) => name.startsWith(m)) || roots.includes(`"${name}"`)) this.escaped.add(name);
+    this.members = new Set(this.functions.filter(({ name }) => members.some((m) => name.startsWith(m))).map(({ name }) => name.slice(name.lastIndexOf(".") + 1)));
+    this.tested = testedChecks(this.functions);
     this.exported = new Set(module.wasmLib?.exports.map((x) => x.fnName));
   }
 
@@ -155,9 +213,36 @@ class Uses {
     if (e.kind === "varRef") return this.vars.has(e.localId);
     if (e.kind === "seqExpr") return this.mayBe(e.result);
     if (e.kind === "call") return SOURCE.test(e.callee) || this.results.has(e.callee);
+    if (FRESH.has(this.opOf(e as unknown as Node))) return false;
     let any = false;
     operandsOf(e as unknown as Node, (_, x) => (any ||= this.mayBe(x)));
     return any;
+  }
+
+  private opOf(n: Node): string {
+    const op = nameOf(n, this.members, this.tested);
+    return op === "jsOp:setProp" && this.fits(n) ? "jsOp:setProp(fits)" : op;
+  }
+
+  /** Whether the member write `n` puts into any record of the program what
+   * its type has there. Another value stops at a typed record's live view. */
+  private fits(n: Node): boolean {
+    let value = (n["args"] as IrExpr[])[1];
+    while (value?.kind === "jsMarshal" || value?.kind === "dynFrom") value = value.value;
+    if (value === undefined) return false;
+    const key = typeKey(value.type);
+    return [...this.shapes.values()].every((shape) => {
+      if (shape.indexValue !== undefined || shape.fields.some((f) => f.name.startsWith("%"))) return true;
+      const field = shape.fields.find((f) => f.name === n["name"]);
+      return field !== undefined && typeKey(field.type) === key;
+    });
+  }
+
+  /** Adds to `into` the kinds of what may hold a kept value where one is
+   * looked at: an operation on it looks at the value too. */
+  holders(kinds: KindsOf, into: Set<KeptKind>): void {
+    if (this.anywhere) into.add("array").add("record");
+    for (const t of this.boxed.values()) kinds.add(t, into);
   }
 
   /** Where the operand `e` of `n` goes, for one that may be a kept value. */
@@ -173,17 +258,17 @@ class Uses {
       const param = callee?.params[Number(place.slice(4))];
       return param === undefined ? this.store() : this.mark(this.vars, param.localId);
     }
-    if (STORES.has(`${op}.${place}`)) return this.store();
+    if (STORES.has(tableName(op, place))) return this.store();
     // What it becomes no longer shows that it may hold one.
     const type = n["type"] as IrType | undefined;
+    if ((type?.kind === "dyn" || type?.kind === "jsval") && !["dyn", "jsval", "caught"].includes(e.type.kind)) this.boxed.set(typeKey(e.type), e.type);
     if (type !== undefined && !this.hasRoom(type, false) && this.hasRoom(type, true)) this.store();
-    void e;
   }
 
   private each(visit: (n: Node, op: string, place: string, e: IrExpr, fn: IrFunction) => void): void {
     for (const fn of this.functions) {
       eachNode(fn.body, (n) => {
-        const op = n["kind"] !== "return" ? opOf(n) : this.exported.has(fn.name) ? "return:toHost" : fn.async === true ? "return:async" : "return";
+        const op = n["kind"] !== "return" ? this.opOf(n) : this.exported.has(fn.name) ? "return:toHost" : fn.async === true ? "return:async" : "return";
         operandsOf(n, (place, e) => {
           if (this.mayBe(e)) visit(n, op, place, e, fn);
         });
@@ -200,7 +285,7 @@ class Uses {
     } while (this.changed);
     const uses: { name: string; loc: SrcLoc; e: IrExpr }[] = [];
     this.each((n, op, place, e) => {
-      const name = `${op}.${place}`;
+      const name = tableName(op, place);
       if (!MOVES.has(name) && !STORES.has(name)) uses.push({ name, loc: (n["loc"] as SrcLoc | undefined) ?? e.loc, e });
     });
     yield* uses;
@@ -215,15 +300,17 @@ const textsOf = (L: Lowerer): string[] => L.program.getSourceFiles().filter((sf)
 export function* unlistedUses(L: Lowerer, module: IrModule): Generator<KeptUse> {
   let kinds: Set<KeptKind> | undefined;
   let texts: string[] | undefined;
-  for (const { name, loc } of new Uses(module).find()) {
+  const uses = new Uses(module);
+  for (const { name, loc } of uses.find()) {
     const listed = LOOKS.get(name);
     if (listed === undefined) {
       yield { op: name, kind: "any", loc };
       continue;
     }
-    // (With what a dynamic container around the value may be: any kind the
-    // program makes dynamic, once the value is stored in one.)
-    kinds ??= keptKinds(L, new KindsOf(module), formsTaken(L) > 0);
+    if (kinds === undefined) {
+      const known = new KindsOf(module);
+      uses.holders(known, (kinds = keptKinds(L, known, formsTaken(L) > 0)));
+    }
     const missing = [...kinds].find((k) => !listed.kinds.has(k));
     if (missing !== undefined) yield { op: name, kind: missing, loc };
     else if (listed.unless !== undefined && (texts ??= textsOf(L)).some((t) => listed.unless!.test(t))) yield { op: name, kind: "any", loc };
