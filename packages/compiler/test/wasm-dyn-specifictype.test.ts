@@ -293,6 +293,7 @@ async function buildHandleJsvalTrap(kind: number): Promise<string> {
   json = new JsonBuilder(mb, {
     strRef: () => strRef,
     strType: () => strType,
+    strEq: () => strEqFn,
     concat: () => concatFn,
     f64ToStr: () => f64ToStrFn,
     lit,

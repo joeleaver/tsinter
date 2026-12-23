@@ -357,7 +357,7 @@ export const jbPutDynPart = {
             c.structGet(dynT, DYN_REF);
             emitFlatCast(c, strT);
             this.deps.lit(c, key);
-            c.call(this.deps.strEq!());
+            c.call(this.deps.strEq());
             if (i > 0) c.i32Or();
           }
           c.else_();

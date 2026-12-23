@@ -197,7 +197,7 @@ export const jbToJsonPart = {
         c.localTee(E);
         c.structGet(dyn.entryT(), ENTRY_KEY);
         c.localGet(1);
-        c.call(this.deps.strEq!());
+        c.call(this.deps.strEq());
         c.ifVoid();
         c.localGet(E);
         c.structGet(dyn.entryT(), ENTRY_VALUE);
