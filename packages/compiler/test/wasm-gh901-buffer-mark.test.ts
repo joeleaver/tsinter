@@ -150,11 +150,60 @@ console.log(v.join());`,
     ext: "js",
     src: `import assert from "node:assert";
 ${TRIES}
-const eq = (a, b) => t("equal", () => { assert.deepStrictEqual(a, b); return "yes"; });
+const eq = (a, b) => { try { assert.deepStrictEqual(a, b); console.log("equal"); } catch (e) { console.log(e.code); } };
 const b = box(Buffer.from("Hi!")), u = box(new Uint8Array([72, 105, 33])), p = {}, q = {};
 eq(b, u); eq(b, b.slice(0)); console.log(JSON.stringify(b));
 Object.setPrototypeOf(b, p); console.log(JSON.stringify([b])); eq(b, u); eq(u, b); eq(b, Buffer.from("Hi!"));
 Object.setPrototypeOf(u, p); eq(b, u); Object.setPrototypeOf(u, q); eq(b, u); Object.setPrototypeOf(b, null); Object.setPrototypeOf(u, null); eq(b, u);`,
+  },
+  {
+    id: "GH901-47 two replaced prototypes are equal where Node reads one constructor and one tag",
+    ext: "js",
+    src: `import assert from "node:assert";
+${TRIES}
+const mk = (p) => Object.setPrototypeOf(box(new Uint8Array([72, 105, 33])), p);
+const one = (a, b) => { try { assert.deepStrictEqual(a, b); return "same"; } catch (e) { return e.code ?? e.message; } };
+const eq = (n, a, b) => console.log(n, one(a, b), one(b, a));
+eq("two {}", mk({}), mk({})); eq("two nulls", mk(null), mk(null)); eq("{} and null", mk({}), mk(null));
+eq("null and its own", mk(null), box(new Uint8Array([72, 105, 33]))); eq("{} and its own", mk({}), box(new Uint8Array([72, 105, 33])));
+eq("other bytes", mk({}), Object.setPrototypeOf(box(new Uint8Array([1])), {}));
+eq("Uint8Array read off {}", mk({ constructor: Uint8Array }), box(new Uint8Array([72, 105, 33])));
+const none = { constructor: undefined };
+eq("undefined twice", mk({ constructor: undefined }), mk({ constructor: undefined })); eq("undefined once", mk(none), mk(none));
+eq("one text", mk({ constructor: "a" }), mk({ constructor: "a" })); eq("two texts", mk({ constructor: "a" }), mk({ constructor: "b" }));
+eq("a map", mk(new Map()), mk(new Map())); eq("a map and {}", mk(new Map()), mk({}));
+class A {} class B extends A {}
+eq("one class", mk(new A()), mk(new A())); eq("two classes", mk(new A()), mk(new B()));
+eq("errors", mk(new Error("a")), mk(new Error("b"))); eq("two error classes", mk(new Error("a")), mk(new TypeError("a")));
+const bad = {}; Object.defineProperty(bad, "constructor", { get() { throw new Error("boom"); } }); eq("a getter that throws", mk(bad), mk(bad));`,
+  },
+  {
+    id: "GH901-49 a Buffer's constructor reads an argument with a replaced prototype as an object",
+    ext: "js",
+    src: `${TRIES}
+const mk = (p) => Object.setPrototypeOf(box(Buffer.from("Hi!")), p);
+const v = box(Buffer.from("x"));
+const go = (n, p) => t(n, () => new v.constructor(mk(p)));
+go("length", { length: 3 }); go("no length", {}); go("null", null); go("length 0", { length: 0 }); go("length 2", { length: 2 }); go("length text", { length: "3" });
+const s = {}; s.valueOf = () => "abc"; go("valueOf text", s); const a = {}; a.valueOf = () => [1, 2]; go("valueOf array", a);
+const o = {}; o.valueOf = () => ({ length: 2, 0: 7, 1: "8" }); go("valueOf array-like", o); const i = { length: 3 }; i.valueOf = function () { return this; }; go("valueOf itself", i);
+const bad = {}; bad.valueOf = () => { throw new RangeError("boom"); }; go("valueOf throws", bad); go("a Buffer's JSON", { type: "Buffer", data: [9, 8] });`,
+  },
+  {
+    id: "GH901-48 JSON calls the toJSON a replaced prototype has",
+    ext: "js",
+    src: `${TRIES}
+const mk = (p) => Object.setPrototypeOf(box(new Uint8Array([72, 105, 33])), p);
+const js = (n, f) => t(n, () => JSON.stringify(f()));
+const p = {}; p.toJSON = function (k) { return [typeof k, k, this.length, this[1]].join(); };
+js("root", () => mk(p)); js("member", () => ({ a: mk(p), b: 1 })); js("element", () => [1, mk(p)]);
+const far = mk(Object.create(p)); js("inherited", () => [far]);
+const bad = {}; bad.toJSON = () => { throw new RangeError("boom"); }; js("throws", () => ({ a: mk(bad) }));
+let n = 0; const g = {}; Object.defineProperty(g, "toJSON", { get() { n++; return (k) => "got " + k + n; } }); js("getter", () => ({ a: mk(g) })); console.log(n);
+const gb = {}; Object.defineProperty(gb, "toJSON", { get() { throw new Error("get"); } }); js("getter throws", () => [mk(gb)]);
+js("no function", () => [mk({ toJSON: 1 })]); js("null", () => [mk(null)]);
+const self = {}; self.toJSON = function () { return this; }; js("itself", () => [mk(self)]);
+const gone = {}; gone.toJSON = () => undefined; js("undefined", () => ({ a: mk(gone), b: [mk(gone)] }));`,
   },
 ];
 

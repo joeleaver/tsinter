@@ -3216,6 +3216,10 @@ dynamic value, carries no marks (`codeb/bytes-marks.ts`).
 - **(d) A Uint8Array that `Readable.from` iterates arrives as a Buffer**
   over the same memory, in object mode too; Node hands over the Uint8Array
   itself.
+- **(e) A chunk's `constructor` can read as undefined.** In a program that
+  passes no byte array of its own into a dynamic value, `chunk.constructor`
+  on a stream's or a socket's chunk is `undefined`, where Node's is
+  `Buffer`. Issue #981.
 
 A JavaScript source's static `b.constructor` refuses by name (SC2020 at run
 time), and `instanceof Buffer` / `Buffer.isBuffer` over `any` refuse at
