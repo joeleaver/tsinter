@@ -258,6 +258,9 @@ export const FAIL_ANY = 2;
 export const FAIL_HEARD = 4;
 /** `_final` is running: an error from it is emitted a tick later. */
 export const FAIL_IN_FINAL = 8;
+/** Not a failure: a for-await loop has started on this stream. Without it
+ * `stream.errored` answers as in a program without a loop. */
+export const FAIL_LOOPED = 16;
 
 /** `$w.rs.loop`, one for-await loop over a stream (RS_LOOPS in state.ts). */
 export const LP_NEXT = 0; // ref $w.rs.loop, nullable: the loop started next

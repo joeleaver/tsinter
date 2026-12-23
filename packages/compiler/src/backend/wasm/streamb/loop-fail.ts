@@ -9,7 +9,7 @@
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
 import { I32 } from "../module.js";
-import { RS_AUTO_DESTROY, RS_DESTROYED, RS_ERRORED, RS_FAILED, RS_LOOP_LISTENERS } from "./state.js";
+import { RS_AUTO_DESTROY, RS_DESTROYED, RS_ERRORED, RS_FAILED, RS_LOOP_LISTENERS, RS_LOOPS } from "./state.js";
 import { FAIL_ANY, FAIL_HEARD, FAIL_IN_FINAL, FAIL_OPEN, LOOP_ON_ERROR, OP_FAILED } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -109,7 +109,10 @@ export const sbLoopFailPart = {
   /** `(root) -> void` — the moment Node emits 'error' on a stream that failed
    * with `autoDestroy: false`: the listeners and the loops hear of it now.
    * This tier's OP_ERROR comes only when `_destroy`, which Node does not
-   * call, has called back; it is left with an error nobody heard. */
+   * call, has called back; it is left with an error nobody heard. A stream
+   * nobody loops over just now leaves all of it to OP_ERROR, as in a program
+   * without a loop: what else this tier emits around the error (the
+   * callbacks of dropped writes) is ordered for that moment. */
   failedCore(): number {
     return this.cachedRecursive(
       "failedCore",
@@ -120,6 +123,12 @@ export const sbLoopFailPart = {
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
+        c.localGet(ST);
+        c.structGet(this.stateT(), RS_LOOPS);
+        c.refIsNull();
+        c.ifVoid();
+        c.return_();
+        c.end();
         this.emitLoopLast(c, ROOT, UPTO);
         c.localGet(ST);
         c.structGet(this.stateT(), RS_LOOP_LISTENERS);

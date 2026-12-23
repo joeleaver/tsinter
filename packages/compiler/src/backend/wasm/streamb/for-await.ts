@@ -55,6 +55,7 @@ import {
   LOOP_ON_CLOSED,
   LOOP_WAS_CLOSED,
   FAIL_ANY,
+  FAIL_LOOPED,
   FAIL_OPEN,
 } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
@@ -214,6 +215,7 @@ export const sbForAwaitPart = {
       c.i32Const(1);
       c.i32Add();
       c.structSet(this.stateT(), RS_LOOP_LISTENERS);
+      this.emitFailBits(c, ST, 0, FAIL_LOOPED);
       c.localGet(TICK);
       c.ifVoid();
       c.localGet(ROOT);
