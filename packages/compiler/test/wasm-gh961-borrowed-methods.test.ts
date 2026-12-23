@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { runWasm } from "./wasm-host.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-gh961-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -23,11 +23,9 @@ afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 /** Prints what `f` answers, or the error it throws. */
 const SAY = `const say = (f) => { try { console.log(f()); } catch (e) { console.log("caught", e.name, e.message); } };\n`;
 
-/** An object with a list's length and elements, whose text is a join. */
-const STACK = `function S() { this.length = 0; }
-S.prototype.add = function (v) { this[this.length] = v; this.length += 1; return this; };
-S.prototype.toString = function () { return "S(" + [].join.call(this, "-") + ")"; };
-`;
+/** The TypeError these calls threw, and what a program that catches it
+ * answers instead. */
+const OWN = `const own = (f) => { try { return f(); } catch (e) { return e.name + "/" + e.message; } };\n`;
 
 /** [name, source] */
 const ROWS: readonly (readonly [string, string])[] = [
@@ -68,7 +66,7 @@ for (const x of [[1, 2, 3], "abc", new Uint8Array([4, 5, 6]), { length: 3, 1: 7 
 
   ["B04 lengths", `${SAY}function of(x) { say(() => JSON.stringify([].slice.call(x))); say(() => [].join.call(x)); }
 of({ 0: "a", 1: "b", 2: "c", length: "2" }); of({ 0: "a", 1: "b", 2: "c", length: 2.9 }); of({ 0: "a", length: -1 }); of({ 0: "a", length: NaN }); of({ 0: "a" });
-of({ 0: "a", 1: "b", length: { valueOf() { return 2; } } }); of({ 0: "a", length: function () {} });`],
+of({ 0: "a", length: function () {} }); of({ 0: "a", 1: "b", length: ["1"] }); of({ 0: "a", length: { a: 1 } });`],
 
   ["B29 lengths that cannot be one", `${SAY}function f(x) { return [].slice.call(x); }
 function g(x) { return [].join.call(x); }
@@ -96,48 +94,18 @@ for (const x of [null, undefined]) {
 say(() => [].slice.call());
 say(() => [].join.apply());`],
 
-  ["B08 user code runs in Node's order, once each: slice", `const log = [];
-function f(x, a, b) { return [].slice.call(x, a, b); }
-console.log(f({ 0: 1, 1: 2, 2: 3, length: { valueOf() { log.push("length"); return 3; } } }, { valueOf() { log.push("start"); return 1; } }, { valueOf() { log.push("end"); return 3; } }));
-console.log(log.join());`],
+  ["B32 what a conversion without user code throws, and the next join is whole", `${SAY}function f(x, s) { return [].join.call(x, s); }
+const a = [1, Symbol("s")];
+say(() => f(a)); a[1] = 2; say(() => f(a)); say(() => f([a, a], "-"));
+say(() => f([1, 2], Symbol("s"))); say(() => [].slice.call([1], Symbol("s"))); say(() => [].slice.call([1], 1n));`],
 
-  ["B31 user code runs in Node's order, once each: join", `const log = [];
-function f(x, s) { return [].join.call(x, s); }
-console.log(f({ 0: { toString() { log.push("text 0"); return "A"; } }, 1: { toString() { log.push("text 1"); return "B"; } }, length: { valueOf() { log.push("length"); return 2; } } }, { toString() { log.push("separator"); return "-"; } }));
-console.log(log.join());`],
-
-  ["B09 what user code throws is catchable, and the next join is whole", `${SAY}${STACK}let bad = true;
-function T() { this.n = 1; }
-T.prototype.toString = function () { if (bad) throw new Error("x"); return "ok"; };
-const s = new S().add("a").add(new T());
-say(() => String(s));
-bad = false;
-say(() => String(s));
-say(() => String(s));`],
-
-  ["B32 what a separator, a position, a length or an element throws", `${SAY}function f(x, s) { return [].join.call(x, s); }
-function g(x, s) { return [].slice.call(x, s); }
-say(() => f([1, 2], { toString() { throw new RangeError("text"); } }));
-say(() => g([1, 2], { valueOf() { throw new RangeError("number"); } }));
-say(() => g({ 0: 1, length: { valueOf() { throw new RangeError("length"); } } }));
-say(() => f({ 0: { toString() { throw new RangeError("element"); } }, length: 1 }));
-say(() => f([1, Symbol("s")]));`],
-
-  ["B10 a join that meets its own this: objects", `${STACK}const a = new S().add("x"), b = new S().add("y").add(a);
-a.add(b).add(a);
-console.log(String(a), String(b), [].join.call(a, "+"));`],
+  ["B10 a join inside the join of the same list", `const a = [1, 2];
+a.push({ toString() { return "<" + [].join.call(a) + ">"; } });
+console.log(a.join("-"));`],
 
   ["B33 a join that meets its own this: a list", `const a = [1];
 a.push(a);
 console.log([].join.call(a, "-"));`],
-
-  ["B11 a list that shrinks in the conversions of its own call", `function f(x, a, b) { return [].slice.call(x, a, b); }
-const a = [1, 2, 3, 4];
-console.log(f(a, 0, { valueOf() { a.length = 2; return 4; } }));`],
-
-  ["B36 a list that grows in the conversions of its own call", `function f(x, a) { return [].slice.call(x, a); }
-const a = [1, 2];
-console.log(f(a, { valueOf() { a.push(3); return 0; } }), a.length);`],
 
   ["B12 the result is a list of its own; a typed list stays as it was", `const typed = [1, 2, 3].map((x) => x * 2);
 const words = "a b c".split(" ");
@@ -225,6 +193,9 @@ const TODAY = "caught TypeError Cannot read properties of undefined (reading 'ca
 
 const SET = "const set = (u, p) => Object.setPrototypeOf(u, p);\n";
 
+/** For a call that may not run any of the program. */
+const RAN = `const ran = () => { console.log("RAN"); };\n`;
+
 /** [name, the call, what it needs declared] */
 const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K01 an Int32Array element", `[].join.call(["a", new Int32Array([1, 2])])`],
@@ -241,6 +212,22 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K14 Object.prototype as an element", `[].join.call(["a", Object.prototype])`],
   ["K15 Object.prototype as a position", `[].slice.call([1, 2], Object.prototype)`],
   ["K13 a slice of a typed list with a gap", `[].slice.call(t)`, "const t = [1, , 3];\n"],
+  ["K16 an element with its own toString", `[].join.call(["a", { toString() { ran(); return "x"; } }])`, RAN],
+  ["K17 an element whose class has a toString", `[].join.call(["a", new T()])`, RAN + "class P { toString() { ran(); return 'x'; } }\nclass T extends P {}\n"],
+  ["K18 an element whose prototype has a toString", `[].join.call([1, new T()])`, RAN + "function T() { this.n = 1; }\nT.prototype.toString = function () { ran(); return 'x'; };\n"],
+  ["K19 a separator with its own toString", `[].join.call([1, 2], { toString() { ran(); return "-"; } })`, RAN],
+  ["K20 a position with a valueOf", `[].slice.call([1, 2], { valueOf() { ran(); return 1; } })`, RAN],
+  ["K21 a second position with a valueOf", `[].slice.call([1, 2], 0, { valueOf() { ran(); return 1; } })`, RAN],
+  ["K22 a length with a valueOf", `[].slice.call({ 0: 1, length: { valueOf() { ran(); return 1; } } })`, RAN],
+  ["K23 an element with a valueOf", `[].join.call([{ valueOf() { ran(); return 1; } }])`, RAN],
+  ["K24 an own toString deep in a list, after elements that convert", `[].join.call([1, [2, [{ toString() { ran(); return "x"; } }]]])`, RAN],
+  ["K25 a getter as length", `[].slice.call(o)`, RAN + "const o = Object.defineProperty({ 0: 1 }, 'length', { get() { ran(); return 1; } });\n"],
+  ["K26 a getter as an element, and one inherited", `[].join.call(o)`, RAN + "const o = Object.create(Object.defineProperty({}, '1', { get() { ran(); return 1; } }));\no[0] = 'a'; o.length = 2;\n"],
+  ["K27 a getter of the class", `[].slice.call(new G())`, RAN + "class G { get length() { ran(); return 1; } }\n"],
+  ["K28 a function with its own toString", `[].join.call([f])`, RAN + "function f() {}\nf.toString = () => { ran(); return 'x'; };\n"],
+  ["K29 lists nested past the limit", `[].join.call(deep)`, "let deep = [];\nfor (let i = 0; i < 100000; i++) deep = [deep];\n"],
+  ["K30 members on Object.prototype", `[].slice.call({ length: 1 })`, "Object.prototype[0] = 'p';\n"],
+  ["K31 a hole in a list mapped to text", `[].slice.call({ 0: 1, 2: 3, length: 3 }).map((v) => "" + v)`],
   ["K11 a slice longer than 2^24", `[].slice.call({ length: 2 ** 24 + 2 }, 1)`],
 ];
 
@@ -265,7 +252,8 @@ const TYPED: readonly (readonly [string, string, string])[] = [
 
 /** Spellings that behave as before, a feature test's answer included. */
 const SAME: readonly (readonly [string, string, string])[] = [
-  ["S01 the method is no visible value", `console.log(typeof [].slice);\nconst slice = [].slice;\nconsole.log(typeof slice, slice.call("ab", 1));`, "undefined\nundefined [ 'b' ]\n"],
+  ["S01 the method is no visible value", `${OWN}console.log(typeof [].slice);\nconst slice = [].slice;\nconsole.log(typeof slice, own(() => slice.call("ab", 1)));`, "undefined\nundefined TypeError/Cannot read properties of undefined (reading 'call')\n"],
+  ["S03 a program that asks for the method first", `const slice = [].slice;\nfunction list(x) { if (slice) return slice.call(x); const r = []; for (let i = 0; i < x.length; i++) r.push(x[i]); return r; }\nconsole.log(list("ab"));`, "[ 'a', 'b' ]\n"],
   ["S02 other spellings", `${SAY}say(() => []["slice"].call([1, 2]));`,
     "caught TypeError Cannot read properties of undefined (reading 'call')\n"],
 ];
@@ -281,7 +269,8 @@ function spawned(cmd: string, args: string[]): Out {
   return { stdout: r.stdout, stderr: r.stderr, exitCode: r.status ?? -1 };
 }
 
-async function run(name: string, src: string, backend: "wasm" | "wasm-native"): Promise<{ entry: string; out: Out }> {
+/** (`stops`: the program ends in a stop by name.) */
+async function run(name: string, src: string, backend: "wasm" | "wasm-native", stops = false): Promise<{ entry: string; out: Out }> {
   const dir = join(scratch, `${name.split(" ")[0]}-${backend}`);
   mkdirSync(dir, { recursive: true });
   const entry = join(dir, "main.cjs");
@@ -289,7 +278,7 @@ async function run(name: string, src: string, backend: "wasm" | "wasm-native"): 
   const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
   if (!res.ok) throw new Error(`${name} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   if (backend !== "wasm") return { entry, out: spawned(res.binaryPath!, []) };
-  const r = await runWasm(res.binaryPath!);
+  const r = await (stops ? runWasmToTrap : runWasm)(res.binaryPath!);
   return { entry, out: { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode } };
 }
 
@@ -310,6 +299,21 @@ describe.for(["wasm", "wasm-native"] as const)("GH #961: a borrowed join or slic
   test.for(KEPT)("%s keeps the TypeError", async ([name, call, before]) => {
     const { out } = await run(name, kept(call, before), backend);
     expect(out).toEqual({ stdout: TODAY, stderr: "", exitCode: 0 });
+  }, 600_000);
+
+  // On `Array.prototype` such a call stopped the program by name before.
+  test("P01 a call of Array.prototype's that is out of reach stops by name", async () => {
+    const src = `console.log("before");\ntry { console.log(Array.prototype.slice.call(new Error("m"))); } catch (e) { console.log("caught"); }\nconsole.log("after");`;
+    const { out } = await run("P01", src, backend, true);
+    expect(out.stdout).toBe("before\n");
+    expect(out.stderr).toContain("calling Array.prototype.slice on a value it cannot read or convert here");
+    expect(out.exitCode).not.toBe(0);
+  }, 600_000);
+
+  test("G01 a gap made in a typed array after the slice", async () => {
+    const src = `function f() { return [].slice.call(arguments); }\nconst l = f(1, undefined, 3);\nconst t = [1]; t[3] = 2;\nl.forEach((v) => { console.log(v); });\nconsole.log(l, l.slice(1), t.length);`;
+    const { entry, out } = await run("G01", src, backend);
+    expect(out).toEqual(spawned(process.execPath, [entry]));
   }, 600_000);
 
   test.for([...TYPED, ...SAME])("%s", async ([name, src, stdout]) => {

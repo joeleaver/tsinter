@@ -25,11 +25,14 @@ import { type FlowResult, flowOf } from "./flow.js";
 export interface BorrowedCalls {
   /** The claimed slices of `[]`. */
   readonly calls: ReadonlySet<ts.Node>;
+  /** The slices that keep their TypeError where the list would have a hole,
+   * those of `Array.prototype` included. */
+  readonly whole: ReadonlySet<ts.Node>;
   /** The operators a borrowed slice's values reach. */
   readonly operators: ReadonlySet<ts.Node>;
 }
 
-export const NO_BORROWED: BorrowedCalls = { calls: new Set(), operators: new Set() };
+export const NO_BORROWED: BorrowedCalls = { calls: new Set(), whole: new Set(), operators: new Set() };
 
 export interface BorrowedSetup {
   /** The program to lower: the original's files, the lists typed. */
@@ -78,11 +81,14 @@ function findSlices(program: ts.Program, files: readonly ts.SourceFile[]): Slice
   return found;
 }
 
-/** Does nothing catch the error of a call that fails? One that runs with
- * the entry module itself, outside any function and `try`, ends the
- * program. */
-function endsProgram(call: ts.Node, entry: ts.SourceFile | undefined, files: readonly ts.SourceFile[]): boolean {
-  if (call.getSourceFile() !== entry || files.some((f) => /\buncaughtException|setUncaughtException/.test(f.text))) return false;
+/** What a source that may listen for the program's end mentions: a listener
+ * runs after an error nothing caught, and not after a stop. */
+const LISTENS = /\b(?:on|once|addListener|prependListener|prependOnceListener|setUncaughtExceptionCaptureCallback)\b/;
+
+/** Does nothing see the error of a call that fails? One that runs with the
+ * entry module itself, outside any function and `try`, ends the program. */
+function endsProgram(call: ts.Node, entry: ts.SourceFile | undefined): boolean {
+  if (call.getSourceFile() !== entry) return false;
   for (let n: ts.Node = call.parent; !ts.isSourceFile(n); n = n.parent) {
     if (ts.isFunctionLike(n) || ts.isTryStatement(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return false;
   }
@@ -117,31 +123,29 @@ interface Refusal {
   readonly loc: { readonly file: string; readonly start: number; readonly end: number };
 }
 
-const covers = (n: ts.Node, { loc }: Refusal): boolean => n.getStart() <= loc.start && n.end >= loc.end;
+const covers = (n: ts.Node, { loc }: Refusal): boolean => n.end >= loc.end && n.pos <= loc.start && n.getStart() <= loc.start;
 
-/** The innermost statement of `sf` that holds what `refusal` names. */
-function refusedStatement(sf: ts.SourceFile, refusal: Refusal): ts.Node | null {
-  let found: ts.Node | null = null;
-  const into = (n: ts.Node): void => {
-    if (!covers(n, refusal)) return;
-    if (ts.isStatement(n) && !ts.isBlock(n)) found = n;
-    ts.forEachChild(n, into);
-  };
-  ts.forEachChild(sf, into);
-  return found;
+/** Does a statement inside `n` hold all that `refusal` names? */
+function heldFurtherIn(n: ts.Node, refusal: Refusal): boolean {
+  let held = false;
+  ts.forEachChild(n, (c) => {
+    if (!held && covers(c, refusal)) held = (ts.isStatement(c) && !ts.isBlock(c)) || heldFurtherIn(c, refusal);
+  });
+  return held;
 }
 
-/** Is `at` in what `refusal` stopped? What it names can be a part of the
- * statement that says nothing about the value (`Array` in `v instanceof
- * Array`, a `case`). The body of a function it is not in is lowered by
- * itself. */
-function isRefusedWith(at: ts.Node, refusal: Refusal, stmt: ts.Node | null): boolean {
+/** Is `at` in what `refusal` stopped: the innermost statement that holds what
+ * it names? That can be a part of the statement that says nothing about the
+ * value (`Array` in `v instanceof Array`, a `case`). The body of a function it
+ * is not in is lowered by itself. */
+function isRefusedWith(at: ts.Node, refusal: Refusal): boolean {
   const { loc } = refusal;
   if (at.getSourceFile().fileName !== loc.file) return false;
-  if (at.getStart() >= loc.start && at.end <= loc.end) return true;
-  for (let n: ts.Node = at; stmt !== null && !ts.isSourceFile(n); n = n.parent) {
-    if (n === stmt) return true;
-    if (ts.isFunctionLike(n) && !covers(n, refusal)) return false;
+  if (at.end <= loc.end && at.getStart() >= loc.start) return true;
+  for (let n: ts.Node = at; !ts.isSourceFile(n); n = n.parent) {
+    const held = covers(n, refusal);
+    if (held && ts.isStatement(n) && !ts.isBlock(n)) return !heldFurtherIn(n, refusal);
+    if (!held && ts.isFunctionLike(n)) return false;
   }
   return false;
 }
@@ -161,6 +165,9 @@ class Settling {
   private readonly further = new Set<ts.Node>();
   private readonly listOf: ReadonlyMap<ts.CallExpression, ts.Node>;
 
+  /** May the program listen for its own end? */
+  private readonly listens: boolean;
+
   constructor(
     private readonly program: ts.Program,
     private readonly files: readonly ts.SourceFile[],
@@ -169,6 +176,7 @@ class Settling {
     private readonly byList: Map<ts.Node, ts.CallExpression[]>,
     private readonly proto: readonly ts.CallExpression[],
   ) {
+    this.listens = files.some((f) => LISTENS.test(f.text));
     this.listOf = new Map([...byList].flatMap(([list, calls]) => calls.map((c) => [c, list] as const)));
   }
 
@@ -183,7 +191,7 @@ class Settling {
         if (settled) {
           return {
             program: typed.program,
-            calls: { calls: new Set(claimed), operators: flow.operators },
+            calls: { calls: new Set(claimed), whole: flow.mapped, operators: flow.operators },
             lists: typed.byFile,
             without: (refusals, refusedBuild = false) => this.without(flow, typed, refusals, refusedBuild),
             dispose: typed.dispose,
@@ -221,7 +229,7 @@ class Settling {
 
   /** The claimed lists of `from` whose TypeError something could catch. */
   private caught(from: ReadonlySet<ts.CallExpression>): ts.Node[] {
-    return this.listsOf(from).filter((l) => this.byList.get(l)?.every((c) => endsProgram(c, this.entry, this.files)) === false);
+    return this.listsOf(from).filter((l) => this.byList.get(l)?.every((c) => !this.listens && endsProgram(c, this.entry)) === false);
   }
 
   private giveUp(lists: ReadonlySet<ts.Node>): boolean {
@@ -255,10 +263,8 @@ class Settling {
   private without(flow: FlowResult, typed: TypedLists, refusals: readonly Refusal[], refusedBuild: boolean): BorrowedSetup | null {
     const given = new Set<ts.Node>();
     for (const refusal of refusals) {
-      const sf = this.files.find((f) => f.fileName === refusal.loc.file);
-      const stmt = sf === undefined ? null : refusedStatement(sf, refusal);
       for (const [at, from] of flow.touched) {
-        if (!isRefusedWith(at, refusal, stmt)) continue;
+        if (!isRefusedWith(at, refusal)) continue;
         for (const l of refusedBuild ? this.listsOf(from) : this.caught(from)) given.add(l);
       }
     }

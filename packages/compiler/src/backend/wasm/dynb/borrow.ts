@@ -5,137 +5,58 @@
  * ECMA-262's generic steps: ToObject, `length` once, the arguments'
  * conversions, then each element by HasProperty / Get.
  *
- * Before this existed every such call threw a TypeError a program can
- * catch, and programs do: `try { return slice.call(x) } catch { loop }`.
- * So where an answer is out of reach here, that TypeError is thrown again
- * (`refuse`), never the uncatchable stop of the read or conversion that is
- * missing. `readable` and `textless` ask for those before they are reached. */
+ * Before this existed every such call failed: one on `[]` threw a TypeError
+ * a program can catch, and programs do (`try { return slice.call(x) } catch
+ * { loop }`); one on `Array.prototype` stopped the program by name. So
+ * where an answer is out of reach here, the call fails in that same way
+ * (`refuse`), and never by the stop of the read or conversion that is
+ * missing. Out of reach is every answer that would run code of the program:
+ * a getter, a `toString`, a `valueOf` (SEMANTICS.md S015, GH #979). Nothing
+ * the program can see has happened when a call fails, as borrow-asks.ts
+ * asks before each read and conversion. */
 import { A, F64, Fn, I32, type X } from "../asm.js";
-import type { Code } from "../code.js";
 import { emitArrGetLive, emitArrMove } from "../dyn-array.js";
-import { dataViewPayloadT } from "../dyn-typed-ctor.js";
 import type { DynBuilder } from "../dyn.js";
 import { EQ_REF } from "../ropesb/layout.js";
 import type { BorrowedMethod } from "../../../ir/borrowed-call.js";
-import { FN_PROTO_SRC_TS, FN_PROTO_STUB } from "../../../ir/nodes.js";
-import { pushIsByteArray } from "./bytes-has.js";
-import { bytesLink, bytesProtoLive } from "./bytes-proto.js";
-import { DK, DYN_KIND, DYN_NUM, DYN_REF, FN_ARITY, FN_CLOS, FN_PROTO, FN_SIG, FN_SRC, VIEW_TOKEN } from "./layout.js";
+import { guarded, isKind, isViewOf, objectProtoWritten, READABLE, readable, REFUSED, text, unconverted } from "./borrow-asks.js";
+import { DK, DYN_NUM } from "./layout.js";
+import { trustKnownUndefined } from "./typed-gap.js";
 
 /** The longest result a call builds (SEMANTICS.md S015): past it, today's
  * TypeError stands. */
 const MAX_COUNT = 2 ** 24;
 const MAX_SAFE = 2 ** 53 - 1;
 
-/** The kinds that have no `length` and no elements. */
-const EMPTY_KINDS = [DK.BIGINT, DK.SYMBOL, DK.NUM, DK.BOOL];
-
-/** readable's answers. */
-const REFUSED = 0;
-const READABLE = 1;
-const EMPTY = 2;
-
-const kindOf = (b: DynBuilder, a: A, d: number): X => a.get(b.dynT(), DYN_KIND, a.l(d));
-
-const isKind = (b: DynBuilder, a: A, d: number, kind: number): X => a.eq(kindOf(b, a, d), a.i(kind));
-
-/** A string literal. */
-const text = (b: DynBuilder, a: A, s: string): X => a.raw((c) => b.deps.lit(c, s));
-
-const fnField = (b: DynBuilder, a: A, d: number, field: number): X =>
-  a.raw((c) => {
-    b.fnPayload(c, a.l(d));
-    c.structGet(b.fnT(), field);
-  });
-
-const isDataView = (b: DynBuilder, a: A, d: number): X =>
-  a.andThen(isKind(b, a, d, DK.BYTES), a.test(dataViewPayloadT(b), a.get(b.dynT(), DYN_REF, a.l(d))));
-
-const isErrorProto = (b: DynBuilder, a: A, d: number): X =>
-  b.errProtoLive ? a.ne(a.call(b.isErrProto(), a.l(d)), a.i(0)) : a.i(0);
-
-const isObjectProto = (b: DynBuilder, a: A, d: number): X =>
-  b.objModelLive ? a.refEq(a.get(b.dynT(), DYN_REF, a.l(d)), a.get(b.dynT(), DYN_REF, a.call(b.om.objectProto()))) : a.i(0);
-
-const isViewOf = (b: DynBuilder, a: A, d: number, kind: number): X =>
-  b.viewsLive ? a.andThen(isKind(b, a, d, kind), a.raw((c) => b.isView(c, a.l(d)))) : a.i(0);
-
-/** `%w.dyn.borrowReadable(d) → i32`: can `length` and the elements of `d`,
- * neither undefined nor null, be read here? */
-function readable(b: DynBuilder): number {
-  return b.cached("borrowReadable", [b.dynRef()], [I32], (idx) => {
+/** `%w.dyn.borrowRefuse:<method>(via)`: leaves pending the TypeError the call
+ * threw before it was built, `via` the word it was made through; where
+ * `via` is null, a call of `Array.prototype`'s, stops the program by name
+ * (the header). */
+function refusal(b: DynBuilder, method: BorrowedMethod): number {
+  return b.cached(`borrowRefuse:${method}`, [b.deps.strRef()], [], (idx) => {
     const a = new A(new Fn(1));
-    const answer = (when: X, value: number): void => a.if(when, () => a.ret(a.i(value)));
-    for (const kind of EMPTY_KINDS) answer(isKind(b, a, 0, kind), EMPTY);
-    answer(isDataView(b, a, 0), EMPTY);
-    answer(isErrorProto(b, a, 0), EMPTY);
-    answer(isObjectProto(b, a, 0), EMPTY);
-    answer(isKind(b, a, 0, DK.HANDLE), REFUSED);
-    a.if(isKind(b, a, 0, DK.JSVAL), () => {
-      if (b.typedLive) a.ret(a.test(b.typedT(), a.get(b.dynT(), DYN_REF, a.l(0))));
-      else a.ret(a.i(REFUSED));
+    a.if(a.isNull(a.l(0)), () => {
+      b.deps.fence(a.c, (c) => b.deps.lit(c, `calling Array.prototype.${method} on a value it cannot read or convert here (one with a getter, a toString or a valueOf of its own, an error, ...) is not supported yet (SEMANTICS.md S015)`));
+      a.ret();
     });
-    a.if(isKind(b, a, 0, DK.FUNC), () => {
-      // A `length` keyGet stops on (key-getb/func-arm.ts), unless the program set one.
-      const unknown = a.either(
-        a.bit(b.fnT(), FN_PROTO, a.raw((c) => b.fnPayload(c, a.l(0))), FN_PROTO_STUB),
-        a.eq(fnField(b, a, 0, FN_ARITY), a.i(-1)),
-      );
-      a.ret(a.orElse(a.not(unknown), a.notNull(a.call(b.fnOwnGet(), a.l(0), text(b, a, "length")))));
+    b.deps.throwTypeError(a.c, (c) => {
+      b.deps.lit(c, "Cannot read properties of undefined (reading '");
+      c.localGet(0);
+      c.call(b.deps.concat());
+      b.deps.lit(c, "')");
+      c.call(b.deps.concat());
     });
-    a.do(a.not(a.call(b.isError(), a.l(0))));
     b.mb.setBody(idx, a.f.locals, a.c.bytes());
   });
 }
 
-/** `%w.dyn.borrowTextless(d) → i32`: would converting `d` stop the program
- * by name (to-string.ts), or print what Node does not? A list is asked
- * through its elements, a list met again inside itself holding nothing new
- * (its conversion renders ""). What a user's own `toString` does is not
- * asked. */
-function textless(b: DynBuilder): number {
-  return b.cached("borrowTextless", [b.dynRef()], [I32], (idx) => {
-    const a = new A(new Fn(1));
-    a.if(isKind(b, a, 0, DK.ARR), () => {
-      a.if(a.not(a.call(b.joinEnter(), a.l(0))), () => a.ret(a.i(0)));
-      const vec = a.local(b.arrRef());
-      const i = a.local(I32);
-      const found = a.local(I32);
-      a.put(vec, a.raw((c) => b.arrPayload(c, a.l(0))));
-      a.while(a.andThen(a.not(a.l(found)), a.lt(a.l(i), a.raw((c) => b.arrLen(c, a.l(vec))))), () => {
-        a.put(found, a.call(idx, a.raw((c) => emitArrGetLive(b, c, a.l(vec), a.l(i)))));
-        a.put(i, a.add(a.l(i), a.i(1)));
-      });
-      a.run(b.joinLeave());
-      a.ret(a.l(found));
-    });
-    a.if(a.orElse(isErrorProto(b, a, 0), a.orElse(isDataView(b, a, 0), isKind(b, a, 0, DK.JSVAL))), () => a.ret(a.i(1)));
-    if (b.bytesDynLive && bytesProtoLive(b)) {
-      a.if(a.raw((c) => pushIsByteArray(b, c, 0)), () => a.ret(a.notNull(a.call(bytesLink(b), a.l(0)))));
-    }
-    // (Its conversion finds no toString here, and throws where Node answers.)
-    a.if(isObjectProto(b, a, 0), () => a.ret(a.i(1)));
-    a.if(isKind(b, a, 0, DK.FUNC), () => {
-      a.if(a.notNull(a.call(b.fnOwnGet(), a.l(0), text(b, a, "toString"))), () => a.ret(a.i(0)));
-      const sig = fnField(b, a, 0, FN_SIG);
-      a.if(a.lt(sig, a.i(0)), () => a.ret(a.either(a.eq(sig, a.i(-3)), a.eq(sig, a.i(-8)))));
-      a.ret(a.orElse(
-        a.isNull(fnField(b, a, 0, FN_SRC)),
-        a.bit(b.fnT(), FN_PROTO, a.raw((c) => b.fnPayload(c, a.l(0))), FN_PROTO_SRC_TS),
-      ));
-    });
-    a.do(a.i(0));
-    b.mb.setBody(idx, a.f.locals, a.c.bytes());
-  });
-}
-
-/** `%w.dyn.borrowGet:<method>(d, i) → dyn`: element `i` of `d`; for slice
- * null where `d` has no such property, for join undefined there. Null with
- * the exception pending when a getter threw. */
+/** `%w.dyn.borrowGet:<method>(d, i, via) → dyn`: element `i` of `d`; for
+ * slice null where `d` has no such property, for join undefined there. Null
+ * with the call's failure pending where a getter answers it. */
 function element(b: DynBuilder, method: BorrowedMethod): number {
   const holes = method === "slice";
-  return b.cached(`borrowGet:${method}`, [b.dynRef(), F64], [b.dynRef()], (idx) => {
-    const a = new A(new Fn(2));
+  return b.cached(`borrowGet:${method}`, [b.dynRef(), F64, b.deps.strRef()], [b.dynRef()], (idx) => {
+    const a = new A(new Fn(3));
     const absent: X = holes ? a.nul(b.dynT()) : a.g(b.undefinedGlobal());
     const at: X = a.d2i(a.l(1));
     if (b.viewsLive) {
@@ -151,6 +72,10 @@ function element(b: DynBuilder, method: BorrowedMethod): number {
     });
     const key = a.local(b.deps.strRef());
     a.put(key, a.call(b.deps.f64ToStr(), a.l(1)));
+    a.if(a.call(guarded(b), a.l(0), a.l(key)), () => {
+      a.run(refusal(b, method), a.l(2));
+      a.ret(a.nul(b.dynT()));
+    });
     const ask = (when: X, has: X): void =>
       a.if(when, () => {
         a.if(a.not(has), () => a.ret(absent));
@@ -171,7 +96,7 @@ function element(b: DynBuilder, method: BorrowedMethod): number {
 }
 
 /** The frame both methods share: parameters (self, args, via), where `via`
- * is the word the call was made through. */
+ * is the word the call was made through, null for `Array.prototype`'s. */
 class Frame {
   readonly a = new A(new Fn(3));
   /** f64 local: LengthOfArrayLike(self). */
@@ -179,7 +104,7 @@ class Frame {
   /** dyn local: the value being converted to a number. */
   private readonly value: number;
 
-  constructor(readonly b: DynBuilder, private readonly toNumber: number) {
+  constructor(readonly b: DynBuilder, private readonly method: BorrowedMethod, private readonly toNumber: number) {
     this.value = this.a.local(b.dynRef());
   }
 
@@ -192,24 +117,28 @@ class Frame {
     this.a.if(this.a.g(this.b.deps.excKind()), () => this.bail());
   }
 
-  /** The TypeError this call threw before it was built (the header). */
+  /** Fail as the call did before it was built (the header). */
   refuse(): void {
-    const { a, b } = this;
-    b.deps.throwTypeError(a.c, (c) => {
-      b.deps.lit(c, "Cannot read properties of undefined (reading '");
-      c.localGet(2);
-      c.call(b.deps.concat());
-      b.deps.lit(c, "')");
-      c.call(b.deps.concat());
-    });
+    this.a.run(refusal(this.b, this.method), this.a.l(2));
     this.bail();
+  }
+
+  /** Fail unless `v` converts here. */
+  convertible(v: number, otherwise = (): void => this.refuse()): void {
+    const { a, b } = this;
+    a.if(a.call(unconverted(b), a.l(v), a.i(0)), otherwise);
+  }
+
+  element(i: number): X {
+    const { a, b } = this;
+    return a.call(element(b, this.method), a.l(0), a.l(i), a.l(2));
   }
 
   /** `out` := ToIntegerOrInfinity(`v`), NaN as 0. */
   private integer(v: number, out: number): void {
     const { a, b } = this;
     a.if(isKind(b, a, v, DK.NUM), () => a.put(out, a.get(b.dynT(), DYN_NUM, a.l(v))), () => {
-      a.if(a.call(textless(b), a.l(v)), () => this.refuse());
+      this.convertible(v);
       a.put(out, a.call(this.toNumber, a.l(v)));
       this.bailIfPending();
     });
@@ -227,10 +156,12 @@ class Frame {
       b.pushToObjectFail(a.c);
       this.bail();
     });
+    a.if(objectProtoWritten(b, a), () => this.refuse());
     const state = a.local(I32);
     a.put(state, a.call(readable(b), a.l(0)));
     a.if(a.eq(a.l(state), a.i(REFUSED)), () => this.refuse());
     a.if(a.eq(a.l(state), a.i(READABLE)), () => {
+      a.if(a.call(guarded(b), a.l(0), text(b, a, "length")), () => this.refuse());
       a.put(this.value, a.call(b.keyGet(), a.l(0), text(b, a, "length"), a.i(0)));
       this.bailIfPending();
       this.integer(this.value, this.len);
@@ -292,7 +223,7 @@ class Frame {
   }
 }
 
-function emitBorrowedSlice(f: Frame): void {
+function emitBorrowedSlice(f: Frame, whole: boolean): void {
   const { a, b, len } = f;
   const from = f.position(0, a.d(0));
   const to = f.position(1, a.l(len));
@@ -302,30 +233,22 @@ function emitBorrowedSlice(f: Frame): void {
   const { holesMade } = b.arrKit().deps;
   a.put(out, a.raw((c) => b.pushNewArr(c)));
   f.each(from, a.l(to), () => {
-    a.put(slot, a.call(element(b, "slice"), a.l(0), a.l(from)));
+    a.put(slot, f.element(from));
     f.bailIfPending();
+    if (whole) a.if(a.not(a.notNull(a.l(slot))), () => f.refuse());
     if (holesMade !== undefined) {
-      // Perhaps a hole of a typed array, which reads as undefined: the list
-      // would stop at its first print or forEach (dyn-array.ts, "the typed
-      // gap"), where the TypeError can be caught.
-      const unsure = a.andThen(a.g(holesMade()), a.andThen(a.notNull(a.l(slot)), isKind(b, a, slot, DK.UNDEF)));
-      a.if(unsure, () => f.refuse());
+      a.if(a.andThen(a.notNull(a.l(slot)), isKind(b, a, slot, DK.UNDEF)), () => {
+        // Perhaps a hole of a typed array, which reads as undefined: the
+        // list would stop at its first print or forEach (typed-gap.ts, "the
+        // typed gap"), where the TypeError can be caught. Before the
+        // program has made such a hole it is none, and says so.
+        a.if(a.g(holesMade()), () => a.if(a.deq(a.get(b.dynT(), DYN_NUM, a.l(slot)), a.d(0)), () => f.refuse()));
+        a.put(slot, trustKnownUndefined(b, a));
+      });
     }
     a.run(b.arrPush(), a.l(out), a.l(slot));
   });
   a.do(a.raw((c) => b.boxArr(c, a.l(out))));
-}
-
-/** Pushes the value V8's join stack knows `this` by: a function's and a
- * record view's box is made anew each time the value is boxed, so what
- * stays the same inside stands for it. */
-function joinKey(f: Frame): X {
-  const { a, b } = f;
-  const boxOf = (ref: X): X => a.new_(b.dynT(), kindOf(b, a, 0), a.d(0), ref);
-  const plain = a.sel(b.dynRef(), isKind(b, a, 0, DK.FUNC), boxOf(fnField(b, a, 0, FN_CLOS)), a.l(0));
-  if (!b.viewsLive) return plain;
-  const token = boxOf(a.raw((c: Code) => b.viewField(c, a.l(0), VIEW_TOKEN)));
-  return a.sel(b.dynRef(), isViewOf(b, a, 0, DK.OBJ), token, plain);
 }
 
 function emitBorrowedJoin(f: Frame): void {
@@ -343,15 +266,16 @@ function emitBorrowedJoin(f: Frame): void {
   a.put(sep, text(b, a, ","));
   a.put(out, text(b, a, ""));
   f.arg(0, item, () => {
-    a.if(a.call(textless(b), a.l(item)), () => f.refuse());
+    f.convertible(item);
     a.put(sep, a.call(b.toStrUser(), a.l(item)));
     f.bailIfPending();
   });
   a.if(a.deq(a.l(len), a.d(0)), () => a.ret(answer));
   a.if(a.dgt(a.l(len), a.d(MAX_COUNT)), () => f.refuse());
-  // (Node wraps a string in a new object each time, so it never meets one again.)
-  a.if(a.not(isKind(b, a, 0, DK.STR)), () => {
-    a.put(entered, a.call(b.joinEnter(), joinKey(f)));
+  // V8's join stack: a list met again while its own join runs renders "".
+  // (Any other `this` is met again only in the user's own toString.)
+  a.if(isKind(b, a, 0, DK.ARR), () => {
+    a.put(entered, a.call(b.joinEnter(), a.l(0)));
     a.if(a.not(a.l(entered)), () => a.ret(answer));
   });
   const leaveIfPending = (): void =>
@@ -365,10 +289,10 @@ function emitBorrowedJoin(f: Frame): void {
   };
   f.each(i, a.l(len), () => {
     a.if(a.dgt(a.l(i), a.d(0)), () => append(sep));
-    a.put(item, a.call(element(b, "join"), a.l(0), a.l(i)));
+    a.put(item, f.element(i));
     leaveIfPending();
     a.if(a.not(a.either(isKind(b, a, item, DK.UNDEF), isKind(b, a, item, DK.NULL))), () => {
-      a.if(a.call(textless(b), a.l(item)), () => {
+      f.convertible(item, () => {
         leave();
         f.refuse();
       });
@@ -382,13 +306,14 @@ function emitBorrowedJoin(f: Frame): void {
 }
 
 /** `%w.dyn.borrow:<method>(self, args, via) → dyn`: Array.prototype's
- * `method` called on `self`; null with the exception pending. `toNumber` is
+ * `method` called on `self`; null with the exception pending. A `whole` slice
+ * refuses a list with a hole. `toNumber` is
  * the emitter's ToNumber (`dyn → f64`, pending on a throw). */
-export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, toNumber: number): number {
-  return b.cached(`borrow:${method}`, [b.dynRef(), b.arrRef(), b.deps.strRef()], [b.dynRef()], (idx) => {
-    const f = new Frame(b, toNumber);
+export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, whole: boolean, toNumber: number): number {
+  return b.cached(`borrow:${method}${whole ? ":whole" : ""}`, [b.dynRef(), b.arrRef(), b.deps.strRef()], [b.dynRef()], (idx) => {
+    const f = new Frame(b, method, toNumber);
     f.open();
-    if (method === "slice") emitBorrowedSlice(f);
+    if (method === "slice") emitBorrowedSlice(f, whole);
     else emitBorrowedJoin(f);
     f.finish(idx);
   });

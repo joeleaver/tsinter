@@ -5,8 +5,8 @@
  * (calls/borrowed-array-method.ts). */
 import * as ts from "../ts7/adapter.js";
 import { type BorrowedMethod, isBorrowedMethod } from "../../ir/borrowed-call.js";
+import { everyLocalRef } from "../lowering/exprs/builtin-tokens.js";
 import { runsAfterDeclaration } from "../lowering/calls/runs-after-declaration.js";
-import { bindingNeverWritten } from "../lowering/surfaces/provenance.js";
 
 /** What the recogniser asks; the Lowerer answers all of it. */
 export interface BorrowCx {
@@ -46,17 +46,56 @@ export function borrowedRead(cx: BorrowCx, e: ts.Expression): BorrowedRead | nul
   return isProto ? { method, list: null } : null;
 }
 
-/** The method a binding holds: initialised with such a read, never written
- * again, and used where the initialiser has certainly run. */
+/** The call `ref.call(…)` or `ref.apply(…)` that `ref` is in, or null where
+ * it is used in any other way. */
+export function calledThrough(ref: ts.Identifier): ts.CallExpression | null {
+  let callee: ts.Node = ref;
+  while (ts.isParenthesizedExpression(callee.parent)) callee = callee.parent;
+  const member = callee.parent;
+  if (!ts.isPropertyAccessExpression(member) || member.expression !== callee || member.questionDotToken !== undefined) return null;
+  if (member.name.text !== "call" && member.name.text !== "apply") return null;
+  let whole: ts.Node = member;
+  while (ts.isParenthesizedExpression(whole.parent)) whole = whole.parent;
+  const call = whole.parent;
+  return ts.isCallExpression(call) && call.expression === whole && call.questionDotToken === undefined ? call : null;
+}
+
+/** onlyCalled's answers: the source's alone, so one per declaration. */
+const calledOnly = new WeakMap<ts.VariableDeclaration, boolean>();
+
+/** Is the binding used for such calls alone? Its value is still undefined
+ * (SEMANTICS.md S015), which a `typeof`, a test or another module sees: a
+ * program that asked would take the branch without the method, and calls
+ * that work next to that answer are no program's. */
+export function onlyCalled(cx: Pick<BorrowCx, "checker">, decl: ts.VariableDeclaration, name: ts.Identifier): boolean {
+  const known = calledOnly.get(decl);
+  if (known !== undefined) return known;
+  const statement = decl.parent.parent;
+  let only = !(ts.isVariableStatement(statement) && (statement.modifiers?.length ?? 0) > 0);
+  // (`export { slice }` names a symbol of its own.)
+  if (only) {
+    ts.walkPreorder(decl.getSourceFile(), (n) => {
+      if (ts.isExportSpecifier(n) && (n.propertyName ?? n.name).text === name.text) only = false;
+      return only ? undefined : "stop";
+    });
+  }
+  only &&= everyLocalRef(cx, name, (ref) => calledThrough(ref) !== null);
+  calledOnly.set(decl, only);
+  return only;
+}
+
+/** The method a binding holds: initialised with such a read, used for
+ * nothing but its calls (so never written again), and where the initialiser has
+ * certainly run. */
 function borrowedBinding(cx: BorrowCx, id: ts.Identifier): BorrowedRead | null {
   const sym = cx.checker.getSymbolAtLocation(id);
   const decls = sym ? cx.checker.declarationsOf(sym) : [];
   const decl = decls.length === 1 ? decls[0]! : undefined;
-  if (decl === undefined || !ts.isVariableDeclaration(decl) || decl.initializer === undefined) return null;
+  if (decl === undefined || !ts.isVariableDeclaration(decl) || decl.initializer === undefined || !ts.isIdentifier(decl.name)) return null;
   if (decl.getSourceFile() !== id.getSourceFile()) return null;
   const read = borrowedRead(cx, decl.initializer);
-  if (read === null || !bindingNeverWritten(cx, decl.name)) return null;
-  return runsAfterDeclaration(cx, id, decl) ? read : null;
+  if (read === null) return null;
+  return onlyCalled(cx, decl, decl.name) && runsAfterDeclaration(cx, id, decl) ? read : null;
 }
 
 /** The arguments `.apply`'s list literal holds, or null where they are not

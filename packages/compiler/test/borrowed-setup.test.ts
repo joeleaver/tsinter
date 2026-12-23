@@ -119,6 +119,14 @@ describe("claims", () => {
     expect(claimed(inside(body))).toEqual([]);
   });
 
+  test("the slices whose holes a typed map would lose", () => {
+    const whole = (body: string): string[] => texts(load({ "main.js": inside(body) }).setup.calls.whole);
+    expect(whole(`return ${CALL}.map((v) => v + '');`)).toEqual([CALL]);
+    expect(whole(`const g = (z) => [].slice.call(z); const l = g(x); return l.map((v, i) => i);`)).toEqual(["[].slice.call(z)"]);
+    expect(whole(`return Array.prototype.slice.call(x).map((v) => [v]);`)).toEqual(["Array.prototype.slice.call(x)"]);
+    expect(whole(`return ${CALL}.map((v) => v).filter((v) => v + '');`)).toEqual([]);
+  });
+
   test("each list for itself, a binding's calls together", () => {
     const src = `const s = [].slice;\nfunction a(x) { return s.call(x); }\nfunction b(x) { let l = [1]; l = s.call(x, 1); return l; }\nfunction c(x) { return ${CALL}; }\na(1); b(1); c(1);\n`;
     expect(claimed(src)).toEqual([CALL]);
@@ -132,10 +140,24 @@ describe("claims", () => {
     expect(claimed(`var slice = [].slice;\n${f}f('ab');\nslice = null;\n`)).toEqual([]);
   });
 
+  test("a binding used for its calls alone", () => {
+    const f = "function f(x) { return slice.call(x, 1); }\nf('ab');\n";
+    const all = ["slice.call(x, 1)"];
+    expect(claimed(`const slice = [].slice;\n${f}`)).toEqual(all);
+    expect(claimed(`const slice = [].slice;\n${f}(slice).apply(f, z);\n`)).toEqual(all);
+    for (const use of ["typeof slice;", "if (slice) f(1);", "module.exports = { slice };", "f(slice);", "slice?.call(1);", "slice.call;", "slice.length;"]) {
+      expect(claimed(`const slice = [].slice;\n${f}${use}\n`), use).toEqual([]);
+    }
+    expect(load({ "a.mjs": `export const slice = [].slice;\n${f}` }).setup.calls.calls.size).toBe(0);
+    expect(load({ "a.mjs": `const slice = [].slice;\nexport { slice as s };\n${f}` }).setup.calls.calls.size).toBe(0);
+  });
+
   test("where nothing can catch the error, the call runs", () => {
     expect(claimed(`const l = [].slice.call(process.argv, 2);\nconsole.log(Math.floor(l[0]));\n`)).toEqual(["[].slice.call(process.argv, 2)"]);
     expect(claimed(`let n = 0;\ntry { const l = ${CALL.replace("(x)", "('1')")}; n = Math.floor(l[0]); } catch {}\n`)).toEqual([]);
-    expect(claimed(`process.on('uncaughtException', () => {});\nconsole.log(Math.floor([].slice.call('1')[0]));\n`)).toEqual([]);
+    for (const listens of ["process.on('uncaughtException', () => {});", "process.once('exit', () => {});", "const { on } = process; on.call(process, 'exit', () => {});"]) {
+      expect(claimed(`${listens}\nconsole.log(Math.floor([].slice.call('1')[0]));\n`), listens).toEqual([]);
+    }
   });
 
   test("not a value in a statement the lowering refused", () => {

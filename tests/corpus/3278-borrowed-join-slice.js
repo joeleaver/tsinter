@@ -42,5 +42,9 @@ console.log(toList("héllo"), toList({ 0: "a", 2: "c", length: 3 }), toList(null
 console.log(hex(new Uint8Array([1, 254])), hex(Buffer.from("ok")), Array.prototype.join.apply([1, [2, 3]], ["|"]));
 
 var stack = new Stack().add(1).add("two");
-stack.add(stack);
+stack.add([3, null, [4]]);
 console.log(String(stack), slice.call(stack, 0, -1));
+
+var ring = [1, 2];
+ring.push(ring);
+console.log(join.call(ring, "-"));

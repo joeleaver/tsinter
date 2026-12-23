@@ -11,8 +11,8 @@
  * `[].slice` is still undefined (SEMANTICS.md S015). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { borrowedRead, type Spelled, spelledBorrow } from "../../borrowed/claims.js";
-import { BORROWED_CALL } from "../../../ir/borrowed-call.js";
+import { borrowedRead, calledThrough, onlyCalled, type Spelled, spelledBorrow } from "../../borrowed/claims.js";
+import { BORROWED_CALL, BORROWED_WHOLE_CALL, BORROWED_FROM_PROTOTYPE } from "../../../ir/borrowed-call.js";
 import { DYN, type IrExpr, UNDEFINED_T } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
@@ -34,14 +34,15 @@ function spelled(L: Lowerer, call: ts.CallExpression): Spelled | null {
 export function lowerBorrowedArrayCall(L: Lowerer, call: ts.CallExpression): IrExpr | null {
   const what = spelled(L, call);
   if (what === null) return null;
-  const { method, via, args } = what;
+  const { method, list, via, args } = what;
   const loc = locOf(call);
   const self = call.arguments[0];
   return L.maybeNarrow({
     kind: "dynInvoke",
     recv: self === undefined ? dynUndefinedExpr(loc) : dynCallArg(L, self),
-    method: `${BORROWED_CALL}${method}`,
-    calleeName: via,
+    method: `${L.borrowed.whole.has(call) ? BORROWED_WHOLE_CALL : BORROWED_CALL}${method}`,
+    // (How the call fails goes by it: borrow.ts, `refusal`.)
+    calleeName: list === null ? BORROWED_FROM_PROTOTYPE : via,
     args: args.map((a) => dynCallArg(L, a)),
     type: DYN,
     loc,
@@ -59,20 +60,12 @@ export function lowerBorrowedInitialiser(L: Lowerer, e: ts.Expression): IrExpr |
   while (ts.isParenthesizedExpression(at.parent)) at = at.parent;
   const decl = at.parent;
   if (!ts.isVariableDeclaration(decl) || decl.initializer !== at || !ts.isIdentifier(decl.name)) return null;
-  // (Another module reads an exported one.)
-  const statement = decl.parent.parent;
-  if (ts.isVariableStatement(statement) && (statement.modifiers?.length ?? 0) > 0) return null;
+  if (!onlyCalled(L, decl, decl.name)) return null;
   let uses = 0;
   const called = (ref: ts.Identifier): boolean => {
     uses++;
-    let callee: ts.Node = ref;
-    while (ts.isParenthesizedExpression(callee.parent)) callee = callee.parent;
-    const member = callee.parent;
-    if (!ts.isPropertyAccessExpression(member) || member.expression !== callee) return false;
-    let whole: ts.Node = member;
-    while (ts.isParenthesizedExpression(whole.parent)) whole = whole.parent;
-    const call = whole.parent;
-    return ts.isCallExpression(call) && call.expression === whole && spelled(L, call) !== null;
+    const call = calledThrough(ref);
+    return call !== null && spelled(L, call) !== null;
   };
   if (!everyLocalRef(L, decl.name, called) || uses === 0) return null;
   const type = L.irTypeOf(decl.name);

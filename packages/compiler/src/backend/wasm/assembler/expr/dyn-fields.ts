@@ -4,7 +4,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { RUNTIME_ERROR_CLASSES } from "../../../../ir/nodes.js";
-import { type BorrowedMethod, borrowedMethodOf } from "../../../../ir/borrowed-call.js";
+import { BORROWED_FROM_PROTOTYPE, BORROWED_WHOLE_CALL, type BorrowedMethod, borrowedMethodOf } from "../../../../ir/borrowed-call.js";
 import { bridgeStop } from "../../../../ir/checked-narrowing.js";
 import { DK, DYN_KIND } from "../../dynb/layout.js";
 import { borrowedArrayCall } from "../../dynb/borrow.js";
@@ -38,8 +38,9 @@ function emitBorrowedCall(asm: Assembler, e: Extract<WExpr, { kind: "dynInvoke" 
   }
   code.localGet(d);
   code.localGet(a);
-  asm.pushStrLitInto(code, e.calleeName);
-  code.call(borrowedArrayCall(asm.dyn, method, asm.dynToNumberFn()));
+  if (e.calleeName === BORROWED_FROM_PROTOTYPE) code.refNull(asm.dyn.deps.strType());
+  else asm.pushStrLitInto(code, e.calleeName);
+  code.call(borrowedArrayCall(asm.dyn, method, e.method.startsWith(BORROWED_WHOLE_CALL), asm.dynToNumberFn()));
   asm.releaseScratch(arrRef, a);
   asm.releaseScratch(dynRef, d);
   asm.emitPendingCheck();

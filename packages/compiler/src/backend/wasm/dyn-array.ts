@@ -69,9 +69,10 @@
  * have had a hole, which no dynamic reader can tell apart. Once the program
  * has made a typed hole (the module's holes flag), a presence read
  * (`arrHas`, `arrPresent`) of a slot holding `undefined` stops by name
- * (`typedGapGuard`); dynamic writers never raise that flag. */
+ * (`typedGapGuard`, dynb/typed-gap.ts); dynamic writers never raise that flag. */
 import type { DynBuilder } from "./dyn.js";
-import { DK, DYN_KIND, DYN_REF } from "./dynb/layout.js";
+import { DYN_REF } from "./dynb/layout.js";
+import { typedGapGuard } from "./dynb/typed-gap.js";
 import { Code } from "./code.js";
 import type { VecInfo } from "./arrays.js";
 import type { A, X } from "./asm.js";
@@ -331,38 +332,6 @@ export function emitArrHas(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Pus
 export function emitArrSlot(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Push): void {
   rawRead(b.arrKit(), c, pushVec, pushIndex);
 }
-
-/** `%w.dyn.typedGapGuard(slot) → slot` (header, "the typed gap"): stops by
- * name when the slot holds `undefined` and the program has made a typed
- * hole; a hole (null) or any other value passes through. */
-function typedGapGuard(b: DynBuilder): number {
-  const k = b.arrKit();
-  const holesMade = k.deps.holesMade!;
-  return k.cached("typedGapGuard", [b.dynRef()], [b.dynRef()], (idx) => {
-    const c = new Code();
-    c.globalGet(holesMade());
-    c.ifVoid();
-    c.localGet(0);
-    c.refIsNull();
-    c.i32Eqz();
-    c.ifVoid();
-    c.localGet(0);
-    c.structGet(b.dynT(), DYN_KIND);
-    c.i32Const(DK.UNDEF);
-    c.i32Eq();
-    c.ifVoid();
-    k.deps.fence(c, (x) => k.deps.lit(x, TYPED_GAP_STOP));
-    c.end();
-    c.end();
-    c.end();
-    c.localGet(0);
-    k.mb.setBody(idx, [], c.bytes());
-  });
-}
-
-/** The typed-gap guard's stop (SEMANTICS.md S119 (b)). */
-export const TYPED_GAP_STOP =
-  "observing a dynamic array element that holds undefined once the program has made a hole in a typed array (the undefined may be a hole Node keeps, which a dynamic array cannot tell apart once copied — SEMANTICS.md S119)";
 
 /** Element `i`'s slot for a copy into another vector's slot, hole kept. */
 export function emitArrMove(b: DynBuilder, c: Code, pushVec: Push, pushIndex: Push): void {

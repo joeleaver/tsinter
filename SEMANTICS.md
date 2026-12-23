@@ -1268,32 +1268,47 @@ against Node, and `packages/compiler/test/array-iface-symbol.test.ts`
 and `[].slice.call(x)`.** In JavaScript sources a call of Array.prototype's
 own `join` or `slice` on another value runs Node's method: over arrays, byte
 arrays, plain array-like objects, strings, functions, numbers and booleans,
-with Node's errors: the TypeError for null and undefined, whatever user code
-throws, and the RangeError for a text longer than a string can be. The rule goes by spelling. The
-method is read from an empty array literal or from `Array.prototype`, by a
-fixed name, and called through `.call(this, …)`, `.apply(this)` or
-`.apply(this, [a, b])` with the list written out. The same holds for `m.call(…)`
-and `m.apply(…)` where `m` is a binding initialised with such a read, never
-written again, and used where that initialiser has certainly run. The method
-is still no value: `typeof [].slice`, `list.join.call(o)`,
-`[].push.call(…)`, `[].slice?.call(…)` and every other form answer as this
-entry says above. So does a name computed at run time: `list[name]` stays
-`undefined` for these two names as well.
+with Node's errors: the TypeError for null and undefined, the ones a symbol or
+a BigInt gives, and the RangeError for a text longer than a string can be. The
+rule goes by spelling. The method is read from an empty array literal or from
+`Array.prototype`, by a fixed name, and called through `.call(this, …)`,
+`.apply(this)` or `.apply(this, [a, b])` with the list written out. The same
+holds for `m.call(…)` and `m.apply(…)` where `m` is a binding initialised with
+such a read, never written again, used for nothing but such calls, and used
+where that initialiser has certainly run. The method is still no value:
+`typeof [].slice`, `list.join.call(o)`, `[].push.call(…)`,
+`[].slice?.call(…)` and every other form answer as this entry says above, and
+a binding that is also tested, passed on or exported keeps `undefined` in all
+its uses. So does a name computed at run time: `list[name]` stays `undefined`
+for these two names as well.
 
-Before this every such call threw the TypeError `Cannot read properties of
-undefined (reading 'call')`, which a program can catch to run a loop of its
-own. That TypeError is kept, after the arguments are evaluated, where the
-answer is out of reach here; it is never one of this build's uncatchable
-stops. Kept for:
+Before this every such call failed. One on `[]` threw the TypeError `Cannot
+read properties of undefined (reading 'call')`, which a program can catch to
+run a loop of its own; one on `Array.prototype` stopped the program by name.
+Each still fails in its own way, after the arguments are evaluated, where the
+answer is out of reach here. No code of the program has run by then, and
+nothing it can see has changed. Out of reach are:
+- every answer that would run code of the program (GH #979): an element, a
+  separator, a position or a `length` with a `toString`, a `valueOf`, a
+  `Symbol.toPrimitive` or a `Symbol.toStringTag`, its own or inherited from a
+  class or a prototype of the program's, or a list holding one at any depth;
+  and a `length` or an element of `x` that a getter answers;
+- any call once the program has given `Object.prototype` a member;
+- lists nested more than 1,000 deep in what is converted;
 - a `join` over more than 2^24 (16,777,216) elements, and a `slice` whose
   result would be longer than that (Node runs both, up to its own limits);
 - an element, separator, position or `length` that has no conversion here, or
   a list holding one at any depth: a typed array other than Uint8Array, a
   DataView, a byte array whose prototype was replaced, `Object.prototype`,
-  `Error.prototype` and its like, and a function whose source text this build does not hold;
+  `Error.prototype` and its like, an error whose `name` or `message` is an
+  object, and a function whose source text this build does not hold;
 - a `slice` that meets an element holding `undefined` once the program has made
   a hole in a typed array (`const t = [1, , 3]; [].slice.call(t)`): it may be
-  that hole, and the list would stop at its first print or `forEach` (S119 (b));
+  that hole, and the list would stop at its first print or `forEach` (S119
+  (b)). An `undefined` the list held before then is known to be one;
+- a `slice` whose list would have a hole, in a program that may call `map` on
+  the list with a callback whose result has a type (`(v) => "" + v`): that
+  `map` answers a typed array, which has no holes (S119);
 - a `this` that is an Error object, a runtime handle (a socket, a stream), or
   a function whose `length` this build does not know.
 
@@ -1309,18 +1324,19 @@ catch (S125). The same holds where such a value is part of a statement this
 build refuses and stops at by name (`l[0] == 1`). This is decided for the whole program when it
 is compiled, so it does not depend on `x`; and it is not done for a call of
 the entry module outside every function and `try`, whose TypeError nothing
-could have caught, unless the build itself would be refused for it. Empty lists on the way (`let l = []`, `[].concat(l)`) take
+could have caught, unless the build itself would be refused for it or the
+program may listen for its own end (its sources mention `on`, `once` or the
+like). Empty lists on the way (`let l = []`, `[].concat(l)`) take
 any value. The spelling `Array.prototype.slice.call(x)` never keeps the
 TypeError for this reason: its list goes to those places, as before, and a
 value that does not fit stops the program.
 
 The operators `< > <= >= + - * / % **`, the bitwise ones and unary `-` and
-`~` over a borrowed slice's values convert as Node's do. A stop is still
-possible inside the user code such a call runs (a `toString` that itself does
-something this build stops on). In the list, a hole of `x` is a hole.
+`~` over a borrowed slice's values convert as Node's do. In the list, a hole
+of `x` is a hole.
 
 **Tested by:** `packages/compiler/test/wasm-gh961-borrowed-methods.test.ts`
-(the K and N rows the kept TypeError, B18 the limit),
+(the K and N rows the kept TypeError, P01 the stop, B18 the limit),
 `packages/compiler/test/borrowed-setup.test.ts` (which calls) and corpus 3278.
 
 ## S016 — Keyed writes on `unknown`: what the dyn tree cannot store *(inherited)*

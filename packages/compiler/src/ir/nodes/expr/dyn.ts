@@ -90,7 +90,8 @@ export type IrExprDyn =
    * `%borrow.<m>` (BORROWED_CALL) is `[].<m>.call(recv, ...args)` (GH #961):
    * Array.prototype's own `m` whatever recv holds, a nullish recv throwing
    * only after the arguments ran. `calleeName` is then the word the call
-   * goes through, `call` or `apply`. */
+   * goes through, `call` or `apply`, or `Array.prototype` where the method
+   * is read from that. */
   | { kind: "dynInvoke"; recv: IrExpr; method: string; calleeName: string; args: IrExpr[]; type: IrType; loc: SrcLoc }
   /** A dyn ARRAY built element-by-element (JS mixed-element literals —
    * `['pwd', []]` — and evolving `[]` declarations): each element is

@@ -9,7 +9,11 @@
  * JavaScript an `any` operand is checked to be a number (S015). `misfits`
  * are the places a value enters that are typed too narrowly for it
  * (fits.ts): there the set-up types a further empty list, or leaves the
- * call unclaimed. */
+ * call unclaimed.
+ *
+ * Most of a program holds no such value, and a question to the checker costs
+ * far more than the walk. So it is asked only where a value is known to be,
+ * and about one node once: its answers do not change from round to round. */
 import * as ts from "../ts7/adapter.js";
 import { isAssignmentOperator, isCalleePosition, isDeclarationName, isLogicalAssignment, propertyNameText } from "../narrowing/syntax.js";
 import { fits, holdsAny } from "./fits.js";
@@ -29,8 +33,19 @@ export interface FlowResult {
   readonly misfits: readonly Misfit[];
   /** The bitwise operators among `operators`. */
   readonly bitwise: readonly Misfit[];
+  /** The slices whose list may be the receiver of a `map` with a typed
+   * result: a typed list has no holes to keep (S119). */
+  readonly mapped: From;
   /** Every expression such a value was seen in. */
   readonly touched: ReadonlyMap<ts.Node, ReadonlySet<ts.CallExpression>>;
+}
+
+/** What a call runs: one of the program's functions, a library's, or a value
+ * the checker cannot name. `args` are what its parameters get. */
+interface Target {
+  readonly fn: ts.SignatureDeclaration | null;
+  readonly library: boolean;
+  readonly args: readonly ts.Expression[];
 }
 
 const UPDATES: ReadonlySet<ts.SyntaxKind> = new Set([ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken]);
@@ -57,12 +72,21 @@ class Flow {
   private readonly operators = new Set<ts.Node>();
   private misfits: Misfit[] = [];
   private bitwise: Misfit[] = [];
+  private readonly mapped = new Set<ts.CallExpression>();
   private readonly touched = new Map<ts.Node, From>();
   /** The names read as values, not only called. */
   private readonly asValues = new Set<string>();
   /** The type of a value that fits wherever the checker itself put it. */
   private readonly own: ts.Type;
   private grew = false;
+  /** Counts the sets' growth: `of` answers again only after some. */
+  private version = 0;
+  private readonly answered = new Map<ts.Node, { readonly version: number; readonly from: From }>();
+  /** How the identifiers that hold a value are spelled, and the names of the
+   * imports, which are spelled as they please. */
+  private readonly spelledAs = new Set<string>();
+  private readonly symbolAt = new Map<ts.Node, ts.Symbol | undefined>();
+  private readonly targets = new Map<ts.Node, Target>();
 
   constructor(program: ts.Program, private readonly files: readonly ts.SourceFile[], private readonly slices: ReadonlySet<ts.CallExpression>) {
     this.checker = program.getTypeChecker();
@@ -70,6 +94,9 @@ class Flow {
     const visit = (n: ts.Node): void => {
       ts.forEachChild(n, visit);
       if (ts.isIdentifier(n) && !isDeclarationName(n) && !isCalleePosition(n)) this.asValues.add(n.text);
+      if (ts.isImportSpecifier(n) || ts.isImportClause(n) || ts.isNamespaceImport(n)) {
+        if (n.name !== undefined) this.spelledAs.add(n.name.text);
+      }
     };
     for (const f of files) visit(f);
   }
@@ -81,7 +108,7 @@ class Flow {
       this.bitwise = [];
       for (const f of this.files) this.visit(f);
     } while (this.grew);
-    return { operators: this.operators, misfits: this.misfits, bitwise: this.bitwise, touched: this.touched };
+    return { operators: this.operators, misfits: this.misfits, bitwise: this.bitwise, mapped: this.mapped, touched: this.touched };
   }
 
   // ── the sets ──────────────────────────────────────────────────────────
@@ -91,6 +118,7 @@ class Flow {
       if (to.has(s)) continue;
       to.add(s);
       this.grew = true;
+      this.version++;
     }
   }
 
@@ -101,7 +129,26 @@ class Flow {
     this.add(set, from);
   }
 
+  /** The variable `id` names holds `from`. */
+  private addTo(id: ts.Identifier, from: From): void {
+    if (from.size === 0) return;
+    const sym = this.symbolOf(id);
+    if (sym === undefined) return;
+    if (!this.spelledAs.has(id.text)) {
+      this.spelledAs.add(id.text);
+      this.version++;
+    }
+    this.addAt(this.symbols, sym, from);
+  }
+
   private symbolOf(id: ts.Node): ts.Symbol | undefined {
+    if (this.symbolAt.has(id)) return this.symbolAt.get(id);
+    const sym = this.askSymbol(id);
+    this.symbolAt.set(id, sym);
+    return sym;
+  }
+
+  private askSymbol(id: ts.Node): ts.Symbol | undefined {
     const s = ts.isShorthandPropertyAssignment(id.parent) && id.parent.name === id
       ? this.checker.getShorthandAssignmentValueSymbol(id.parent) : this.checker.getSymbolAtLocation(id);
     return s !== undefined && (s.flags & ts.SymbolFlags.Alias) !== 0 ? this.checker.getAliasedSymbol(s) : s;
@@ -119,8 +166,7 @@ class Flow {
   private bind(name: ts.BindingName, from: From, src: ts.Type, narrow: readonly (ts.Expression | undefined)[]): void {
     if (from.size === 0) return;
     if (ts.isIdentifier(name)) {
-      const sym = this.symbolOf(name);
-      if (sym !== undefined) this.addAt(this.symbols, sym, from);
+      this.addTo(name, from);
       this.enter(from, this.checker.getTypeAtLocation(name), src, narrow);
       return;
     }
@@ -156,10 +202,8 @@ class Flow {
   /** The variable or property `e` names now holds `from` (in part, where the
    * value went into the collection it holds). */
   private hold(e: ts.Expression, from: From): void {
-    if (ts.isIdentifier(e)) {
-      const sym = this.symbolOf(e);
-      if (sym !== undefined) this.addAt(this.symbols, sym, from);
-    } else if (ts.isPropertyAccessExpression(e)) this.addAt(this.names, e.name.text, from);
+    if (ts.isIdentifier(e)) this.addTo(e, from);
+    else if (ts.isPropertyAccessExpression(e)) this.addAt(this.names, e.name.text, from);
     else if (ts.isElementAccessExpression(e)) {
       if (ts.isStringLiteralLike(e.argumentExpression)) this.addAt(this.names, e.argumentExpression.text, from);
       this.hold(e.expression, from);
@@ -173,10 +217,14 @@ class Flow {
    * a plain value of its own. */
   private of(e: ts.Expression | undefined): From {
     if (e === undefined) return NONE;
+    const known = this.answered.get(e);
+    if (known !== undefined && known.version === this.version) return known.from;
+    const { version } = this;
     const from = this.source(e);
-    if (from.size === 0 || !holdsAny(this.checker, this.checker.getTypeAtLocation(e))) return NONE;
-    this.touched.set(e, from);
-    return from;
+    const held = from.size === 0 || !holdsAny(this.checker, this.checker.getTypeAtLocation(e)) ? NONE : from;
+    if (held.size > 0) this.touched.set(e, held);
+    this.answered.set(e, { version, from: held });
+    return held;
   }
 
   private either(...parts: From[]): From {
@@ -186,6 +234,7 @@ class Flow {
 
   private source(e: ts.Expression): From {
     if (ts.isIdentifier(e)) {
+      if (!this.spelledAs.has(e.text)) return NONE;
       const sym = this.symbolOf(e);
       const held = (sym === undefined ? undefined : this.symbols.get(sym)) ?? NONE;
       // An import names what the module exports, not a variable of its own.
@@ -242,9 +291,13 @@ class Flow {
     return ts.isFunctionExpression(f) || ts.isArrowFunction(f) ? f : null;
   }
 
-  /** What a call runs: one of the program's functions, a library's, or a
-   * value the checker cannot name. `args` are what its parameters get. */
-  private target(call: ts.CallExpression | ts.NewExpression): { fn: ts.SignatureDeclaration | null; library: boolean; args: readonly ts.Expression[] } {
+  private target(call: ts.CallExpression | ts.NewExpression): Target {
+    let target = this.targets.get(call);
+    if (target === undefined) this.targets.set(call, (target = this.askTarget(call)));
+    return target;
+  }
+
+  private askTarget(call: ts.CallExpression | ts.NewExpression): Target {
     const args = call.arguments ?? [];
     const callee = Flow.strip(call.expression);
     const direct = this.functionOf(callee);
@@ -268,8 +321,16 @@ class Flow {
     return ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee) ? callee.expression : undefined;
   }
 
+  /** Does a call's receiver or an argument hold a value? */
+  private isGiven(call: ts.CallExpression | ts.NewExpression): boolean {
+    const listed = this.appliesList(call) && call.arguments?.[1] !== undefined ? Flow.strip(call.arguments[1]) : undefined;
+    const parts = listed !== undefined && ts.isArrayLiteralExpression(listed) ? listed.elements : [];
+    return [this.receiver(call), ...(call.arguments ?? []), ...parts].some((e) => this.of(e).size > 0);
+  }
+
   private resultOf(call: ts.CallExpression | ts.NewExpression): From {
     if (ts.isIdentifier(call.expression) && call.expression.text === "require") return this.names.get("exports") ?? NONE;
+    if (this.results.size === 0 && this.returned.size === 0 && this.passed.size === 0 && !this.isGiven(call)) return NONE;
     const { fn, library, args } = this.target(call);
     if (fn !== null) {
       const own = this.results.get(fn) ?? NONE;
@@ -316,11 +377,12 @@ class Flow {
 
   private call(call: ts.CallExpression | ts.NewExpression): void {
     if (ts.isCallExpression(call) && this.slices.has(call)) return;
+    if (!this.isGiven(call)) return;
     const { fn, library, args } = this.target(call);
     const any = this.checker.getAnyType();
     args.forEach((a, i) => {
       const from = this.of(a);
-      if (fn !== null) {
+      if (fn !== null && from.size > 0) {
         const listed = ts.isSpreadElement(a) || (a === call.arguments?.[1] && this.appliesList(call));
         this.pass(fn, listed && !ts.isSpreadElement(a) ? 0 : i, from, listed ? any : this.checker.getTypeAtLocation(a), listed);
       }
@@ -328,9 +390,10 @@ class Flow {
     if (fn !== null) return;
     const given = this.either(this.of(this.receiver(call)), ...args.map((a) => this.of(a)));
     if (given.size === 0) return;
-    this.places(call, args, this.receiver(call));
-    if (!library) return this.add(this.passed, given);
     const receiver = this.receiver(call);
+    this.places(call, args, receiver);
+    this.maps(call, receiver);
+    if (!library) return this.add(this.passed, given);
     // The callbacks get it, and the collection it is called on may keep it.
     args.forEach((a, i) => {
       const callback = this.functionOf(a);
@@ -341,6 +404,17 @@ class Flow {
     // (An emitter's listeners were handed over elsewhere.)
     const callee = Flow.strip(call.expression);
     if (ts.isPropertyAccessExpression(callee) && callee.name.text === "emit") this.add(this.passed, into);
+  }
+
+  private maps(call: ts.CallExpression | ts.NewExpression, receiver: ts.Expression | undefined): void {
+    const callee = Flow.strip(call.expression);
+    if (receiver === undefined || !ts.isPropertyAccessExpression(callee) || callee.name.text !== "map") return;
+    const from = this.of(receiver);
+    if (from.size === 0) return;
+    const t = this.checker.getTypeAtLocation(call);
+    const element = this.checker.isArrayType(t) ? this.checker.getTypeArguments(t as ts.TypeReference)[0] : undefined;
+    if (element !== undefined && (element.flags & ts.TypeFlags.Any) !== 0) return;
+    for (const s of from) this.mapped.add(s);
   }
 
   private appliesList(call: ts.CallExpression | ts.NewExpression): boolean {
@@ -389,16 +463,14 @@ class Flow {
     else if (ts.isConditionalExpression(n)) this.choice(n, [n.whenTrue, n.whenFalse]);
     else if (ts.isElementAccessExpression(n)) this.index(n);
     else if (ts.isArrayLiteralExpression(n)) this.elements(n);
-    else if (ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertion(n)) {
+    else if ((ts.isAsExpression(n) || ts.isSatisfiesExpression(n) || ts.isTypeAssertion(n)) && this.of(n.expression).size > 0) {
       this.enter(this.of(n.expression), this.checker.getTypeAtLocation(n), this.checker.getTypeAtLocation(n.expression), []);
     }
     if (ts.isArrowFunction(n) && !ts.isBlock(n.body)) this.answer(n.body, n.body, n);
     if (ts.isFunctionLike(n)) this.usedAsValue(n);
     if (ts.isMethodDeclaration(n) && (ts.isClassDeclaration(n.parent) || ts.isClassExpression(n.parent))) this.replaces(n, n.parent);
     if (ts.isIdentifier(n) && n.text === "arguments") {
-      const sym = this.symbolOf(n);
-      const from = this.names.get("arguments");
-      if (sym !== undefined && from !== undefined) this.addAt(this.symbols, sym, from);
+      this.addTo(n, this.names.get("arguments") ?? NONE);
     }
   }
 
@@ -414,6 +486,7 @@ class Flow {
       return;
     }
     if (op === ts.SyntaxKind.EqualsToken || isLogicalAssignment(op)) {
+      if (right.size === 0) return;
       return this.assign(n.left, right, this.checker.getTypeAtLocation(n.right), [n.right]);
     }
     // `x op= v` is stored where x is: as a number, or as text.
@@ -516,6 +589,7 @@ class Flow {
   /** A method stands for the one it replaces: where that one returns a
    * slice's list, its own result is read as one. */
   private replaces(fn: ts.MethodDeclaration, cls: ts.ClassDeclaration | ts.ClassExpression): void {
+    if (this.results.size === 0) return;
     for (const base of this.overridden(fn, cls)) {
       const decl = this.checker.signatureDeclaration(base);
       const from = decl === undefined ? undefined : this.results.get(decl);
@@ -544,11 +618,13 @@ class Flow {
 
   /** The parts of a value that is one of several. */
   private choice(n: ts.Expression, among: readonly ts.Expression[]): void {
+    if (among.every((e) => this.of(e).size === 0)) return;
     const whole = this.checker.getTypeAtLocation(n);
     for (const e of among) this.enter(this.of(e), whole, this.checker.getTypeAtLocation(e), among);
   }
 
   private elements(n: ts.ArrayLiteralExpression): void {
+    if (n.elements.every((e) => this.of(e).size === 0)) return;
     const t = this.checker.getTypeAtLocation(n);
     if (!this.checker.isArrayType(t)) return;
     const element = this.checker.getTypeArguments(t as ts.TypeReference)[0];
@@ -561,8 +637,9 @@ class Flow {
   /** `list[v]`: a typed list is read by a number. */
   private index(n: ts.ElementAccessExpression): void {
     const from = this.of(n.argumentExpression);
+    if (from.size === 0) return;
     const of = this.checker.getTypeAtLocation(n.expression);
-    if (from.size === 0 || !(this.checker.isArrayLikeType(of) || (of.flags & ts.TypeFlags.StringLike) !== 0)) return;
+    if (!(this.checker.isArrayLikeType(of) || (of.flags & ts.TypeFlags.StringLike) !== 0)) return;
     this.misfits.push({ from, narrow: [] });
   }
 
@@ -570,6 +647,7 @@ class Flow {
    * unnamed functions pass, and answers them. */
   private usedAsValue(n: ts.Node): void {
     const fn = n as ts.SignatureDeclaration;
+    if ((this.results.get(fn)?.size ?? 0) === 0 && this.passed.size === 0) return;
     if (!this.isValue(fn)) return;
     this.add(this.returned, this.results.get(fn) ?? NONE);
     if (this.passed.size === 0) return;
