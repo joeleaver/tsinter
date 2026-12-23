@@ -109,6 +109,11 @@ export const recordKeyWalkPart = {
      * fields, then every added key; an ordered record its index added keys,
      * then its declared fields and named added keys as created. */
     ovf?: { okey: number; one: () => boolean },
+    /** The bodies can run user code that changes this record: the added
+     * keys and the order are then copied before the first body runs, so the
+     * walk visits the keys the record began with (a `delete` or a write
+     * edits the order vector in place). */
+    runsUser = false,
   ): boolean {
     let keys = -1;
     let kn = -1;
@@ -166,9 +171,10 @@ export const recordKeyWalkPart = {
     };
     /** The fast path: the fields, then every added key. */
     const fastAll = (): boolean => {
+      if (merged && runsUser) snapshot();
       if (!fast()) return false;
       if (!merged) return true;
-      snapshot();
+      if (!runsUser) snapshot();
       return keyLoop(kn);
     };
     if (info.order === null) return fastAll();
@@ -186,6 +192,15 @@ export const recordKeyWalkPart = {
     c.ifVoid();
     if (!fastAll()) return false;
     c.else_();
+    if (runsUser) {
+      c.localGet(ord);
+      c.f64Const(0);
+      c.localGet(ord);
+      c.structGet(vec.struct, 0);
+      c.f64ConvertI32U();
+      c.call(this.vecs.slice(vec));
+      c.localSet(ord);
+    }
     if (merged) {
       // the index prefix, in place (keysJsOrder lists the index keys first)
       const p = this.wlocal(w, I32);
