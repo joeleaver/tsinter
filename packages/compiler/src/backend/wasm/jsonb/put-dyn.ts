@@ -4,7 +4,7 @@
  * Installed on JsonBuilder.prototype by installPart (json.ts). */
 import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
-import { BYTES_PAYLOAD_IS_BUFFER, BYTES_PAYLOAD_PROVEN, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
 import { bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
 import { bytesToJsonHidden } from "../dynb/bytes-proto-json.js";
@@ -459,8 +459,7 @@ export const jbPutDynPart = {
           pushHasBytesLink(dyn, c, 0);
           c.i32Eqz();
           c.i32And();
-          dyn.bytesPayload(c, (x) => x.localGet(0));
-          c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_PROVEN);
+          dyn.pushBytesProven(c, 0);
           c.localGet(0);
           c.call(bytesToJsonHidden(dyn));
           c.i32And();

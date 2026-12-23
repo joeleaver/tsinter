@@ -245,6 +245,7 @@ export const buildersDynPart = {
         : {}),
       ...(this.tplLive ? { tpl: true as const } : {}),
       bytesDyn: this.bytesDyn,
+      bytesMarksLive: () => this.bytesB.marks.live,
       boxU8: (c, pushBytes, how) => this.bytesMarks.boxU8(c, pushBytes, how),
       ...(this.objModelLive ? { objModel: true as const } : {}),
       ...(this.bytesB.levelField() !== null ? { bytesLevel: this.bytesB.levelField()! } : {}),

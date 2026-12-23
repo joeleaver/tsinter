@@ -13,7 +13,7 @@ import { F64, I32 } from "../module.js";
 import { SYM_KEY_PREFIX } from "../om/layout.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { BUFFER_ONLY_NAMES } from "./buffer-names.js";
-import { BYTES_PAYLOAD_PROVEN, DK, DYN_KIND, DYN_REF } from "./layout.js";
+import { DK, DYN_KIND, DYN_REF } from "./layout.js";
 import { TYPED_IN_NAMES } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 
@@ -91,8 +91,7 @@ function pushLength(d: DynBuilder, c: Code, at: number): void {
 function pushIsProvenBuffer(d: DynBuilder, c: Code, at: number): void {
   pushIsBytesKind(d, c, at);
   c.ifResult(I32);
-  d.bytesPayload(c, (x) => x.localGet(at));
-  c.structGet(d.bytesPayloadT(), BYTES_PAYLOAD_PROVEN);
+  d.pushBytesProven(c, at);
   c.else_();
   c.i32Const(0);
   c.end();

@@ -24,7 +24,7 @@ import { emitBytesSort } from "./dyn-bytes-sort.js";
 import { dataViewPayloadT } from "./dyn-typed-ctor.js";
 import type { BytesMethodDeps } from "./dynb/deps.js";
 import { invokeFrame, invokeLocals, type InvokeFrame } from "./dynb/invoke-rawb/frame.js";
-import { BYTES_PAYLOAD_IS_BUFFER, BYTES_PAYLOAD_PROVEN, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
+import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "./dynb/layout.js";
 import { F64, I32 } from "./module.js";
 
 /** Methods whose first argument is called per element with the second as
@@ -130,10 +130,7 @@ function bytesFrame(b: DynBuilder, d: BytesMethodDeps, method: string, c: Code):
     box: (push) => b.deps.boxU8(c, push, { derived: true }),
     boxLike: (push) => b.deps.boxU8(c, push, {
       derived: true,
-      proven: (x) => {
-        b.bytesPayload(x, (y) => y.localGet(0));
-        x.structGet(b.bytesPayloadT(), BYTES_PAYLOAD_PROVEN);
-      },
+      proven: (x) => b.pushBytesProven(x, 0),
     }),
   };
 }

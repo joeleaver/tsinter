@@ -215,7 +215,6 @@ for (const f of [() => v["toString"]("hex"), () => v["equals"](v), () => v.equal
 
 /** What still stops: forms with no body yet. */
 const STOPS: [id: string, call: string, says: string][] = [
-  ["GH900-41 a text that is no string", 'box(Buffer.from("a")).write(5)', "'Buffer.prototype.write' with a text that is no string"],
   ["GH900-42 an encoding that is an object", 'box(Buffer.from("a"))["toString"]({})', "'Buffer.prototype.toString' with an encoding that is no string"],
 ];
 

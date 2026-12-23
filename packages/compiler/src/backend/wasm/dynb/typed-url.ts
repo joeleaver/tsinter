@@ -6,7 +6,7 @@
 import { Code } from "../code.js";
 import { TYPED_CTOR_SIG } from "../dyn-typed-ctor.js";
 import { F64, I32, type ValType } from "../module.js";
-import { DK, DYN_REF, OBJ_PROTO_PLAIN, BYTES_PAYLOAD_REF } from "./layout.js";
+import { DK, DYN_REF, OBJ_PROTO_PLAIN, BYTES_PAYLOAD_PROVEN, BYTES_PAYLOAD_REF } from "./layout.js";
 import { URL_FENCED, TYPED_ELEMS, TYPED_PROTO_FNS } from "./names.js";
 import type { DynBuilder } from "../dyn.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -353,7 +353,7 @@ export const dynTypedUrlPart = {
   },
 
   /* ── the BYTES payload (increment 18 stage C) ──────────────────────────
-   * `$dynBytes` — { bytes: bytes<u8> ref, isBuffer: i32, proven: i32 } — mirrors
+   * `$dynBytes` — { bytes: bytes<u8> ref, isBuffer: i32, proven: i32 (bytesProvenLive) } — mirrors
    * `$dynObj`'s shape exactly (a payload struct wrapping the real value
    * plus flags). Unlike every OTHER composite payload, this one ALIASES:
    * `bytes` holds the SAME `$bytes` struct reference the source value
@@ -369,9 +369,27 @@ export const dynTypedUrlPart = {
     this.bytesPayloadType ??= this.mb.openStructType("dyn:bytes", [
       { storage: this.deps.bytesRefU8(), mutable: false },
       { storage: I32, mutable: false },
-      { storage: I32, mutable: false },
+      ...(this.bytesProvenLive() ? [{ storage: I32, mutable: false }] : []),
     ]);
     return this.bytesPayloadType;
+  },
+
+  /** Does a BYTES payload have the `proven` field? Only where byte arrays
+   * carry their class: every other module proves nothing, and keeps the
+   * two fields. */
+  bytesProvenLive(): boolean {
+    return this.deps.bytesMarksLive?.() === true;
+  },
+
+  /** Pushes i32: the source proves the byte array in local `at`, a BYTES
+   * box, a Buffer (BYTES_PAYLOAD_PROVEN). */
+  pushBytesProven(c: Code, at: number): void {
+    if (!this.bytesProvenLive()) {
+      c.i32Const(0);
+      return;
+    }
+    this.bytesPayload(c, (x) => x.localGet(at));
+    c.structGet(this.bytesPayloadT(), BYTES_PAYLOAD_PROVEN);
   },
 
   bytesPayloadRef(): ValType {
@@ -391,7 +409,7 @@ export const dynTypedUrlPart = {
   ): void {
     pushBytes(c);
     pushIsBuffer(c);
-    pushProven(c);
+    if (this.bytesProvenLive()) pushProven(c);
     c.structNew(this.bytesPayloadT());
   },
 
@@ -451,6 +469,8 @@ declare module "../dyn.js" {
     urlWriteFence: (typeof dynTypedUrlPart)["urlWriteFence"];
     bytesPayloadT: (typeof dynTypedUrlPart)["bytesPayloadT"];
     bytesPayloadRef: (typeof dynTypedUrlPart)["bytesPayloadRef"];
+    bytesProvenLive: (typeof dynTypedUrlPart)["bytesProvenLive"];
+    pushBytesProven: (typeof dynTypedUrlPart)["pushBytesProven"];
     pushNewBytesPayload: (typeof dynTypedUrlPart)["pushNewBytesPayload"];
     boxBytes: (typeof dynTypedUrlPart)["boxBytes"];
     bytesPayload: (typeof dynTypedUrlPart)["bytesPayload"];

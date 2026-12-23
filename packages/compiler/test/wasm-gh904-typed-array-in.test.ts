@@ -280,8 +280,8 @@ describe("GH #904: a module knows whether a dynamic value can be a byte array (d
     expect(payloadMakers(src)).toBe(n);
   });
 
-  test("only a dynamic byte array's own method results and structured clones do not count", () => {
-    expect(hits(/(?:^\s*|, )"derived"[,)]/gm)).toEqual(["assembler/structured-clone/clone.ts", "dyn-bytes-invoke.ts"]);
+  test("only what a dynamic byte array's own methods and constructor make, and structured clones, do not count", () => {
+    expect([...new Set(hits(/\bderived: true\b/g))]).toEqual(["assembler/structured-clone/clone.ts", "dyn-buffer-ctor.ts", "dyn-buffer-from-object.ts", "dyn-bytes-invoke.ts"]);
   });
 
   const IN = `function f(o, k) { console.log("a" in o, k in o); }\nf({ a: 1 }, "b");`;

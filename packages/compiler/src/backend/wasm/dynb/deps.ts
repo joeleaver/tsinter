@@ -92,6 +92,9 @@ export interface DynDeps {
   /** The methods of a dyn BYTES value (dyn-bytes-invoke.ts), in a module
    * where one can exist (dynb/bytes-dyn.ts); every other keeps its bytes. */
   readonly bytesMethods?: BytesMethodDeps | undefined;
+  /** Do byte arrays carry their class in this module (codeb/bytes-marks.ts)?
+   * Absent: no. */
+  bytesMarksLive?: () => boolean;
   /** BytesMarks.boxU8 (bytes-mark.ts). */
   boxU8: (c: Code, pushBytes: (c: Code) => void, how?: BoxU8Options) => void;
   /** The tier's string valtype — `(ref null (array (mut i16)))`. */
