@@ -42,6 +42,11 @@ export const libCallMathStringPart = {
           this.emitPendingCheck();
           return;
         }
+        if (e.fn === "dyn.textless") {
+          this.walkExpr(e.args[0]!);
+          code.call(this.dynTextlessFn());
+          return;
+        }
         if (e.fn === "dyn.argNumber") {
           this.walkExpr(e.args[0]!);
           this.walkExpr(e.args[1]!);

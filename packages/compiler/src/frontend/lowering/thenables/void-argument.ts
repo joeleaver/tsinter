@@ -8,7 +8,7 @@
  * LibArgument, and the method is built by `withArguments`, which holds
  * every operand before it converts any. */
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, type IrExpr, type IrStmt, type IrType, isUnitType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, STRING, type IrExpr, type IrStmt, type IrType, isUnitType, type SrcLoc } from "../../../ir/nodes.js";
 import { ensureString } from "../exprs/to-string.js";
 import { readableLater } from "../exprs/operand-hold.js";
 import * as ts from "../../ts7/adapter.js";
@@ -32,8 +32,12 @@ export function voidArgument(L: Lowerer, e: IrExpr, node: ts.Expression, to: IrT
   if (to.kind !== "f64" && to.kind !== "string") throw new Error(`void-argument: an argument of type '${to.kind}'`);
   const { loc } = e;
   const text = to.kind === "string";
+  if (text) L.voidReads.stops = true;
+  // (A separator with no text of its own: the method's default, as in voidText.)
+  const asBefore = (value: IrExpr, dflt: IrExpr): IrStmt[] => (!text || !L.readsAsBefore ? [] : [{ kind: "if", cond: textless(value), then: [{ kind: "return", value: dflt, loc }], else_: null, loc }]);
   const callee = defineHelper(L, `void.argument:${to.kind}`, loc, { params: [DYN, to], ret: to }, (_, value, dflt) => [
     { kind: "if", cond: { kind: "dynTest", test: "undefined", value: value!, type: BOOL, loc }, then: [{ kind: "return", value: dflt!, loc }], else_: null, loc },
+    ...asBefore(value!, dflt!),
     {
       kind: "return",
       value: text
@@ -44,6 +48,42 @@ export function voidArgument(L: Lowerer, e: IrExpr, node: ts.Expression, to: IrT
   ]);
   return { value: readVoid(L, e), convert: (held) => ({ kind: "call", callee, args: [held, absent], type: to, loc }) };
 }
+
+/** Whether the text of `node` goes straight to the console: develop printed
+ * "undefined" there, so its answer was wrong for any other text. */
+function textPrinted(node: ts.Node): boolean {
+  let n = node;
+  for (let p = n.parent; p !== undefined; n = p, p = n.parent) {
+    if (ts.isCallExpression(p) && p.arguments.some((a) => a === n)) {
+      const f = p.expression;
+      if (ts.isPropertyAccessExpression(f) && ts.isIdentifier(f.expression) && f.expression.text === "console") return true;
+      if (!(ts.isIdentifier(f) && f.text === "String")) return false;
+    } else if (!(ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.PlusToken) && !ts.isTemplateSpan(p) && !ts.isTemplateExpression(p) && !ts.isParenthesizedExpression(p)) return false;
+  }
+  return false;
+}
+
+/** The text `text` makes of the voidResult `e`, lowered from `node`. A
+ * function's or a formless value's text is one this build does not have, and
+ * stops by name; but a program that builds with void mode off may never look
+ * at it, so there it is the "undefined" it was (`readsAsBefore`), unless it is
+ * printed as it is. */
+export function voidText(L: Lowerer, e: IrExpr, node: ts.Node, text: (value: IrExpr) => IrExpr): IrExpr {
+  const value = readVoid(L, e);
+  L.voidReads.stops = true;
+  if (!L.readsAsBefore || textPrinted(node)) return text(value);
+  const { loc } = e;
+  const local = L.declareHiddenLocal("%voidtext", DYN);
+  const held: IrExpr = { kind: "varRef", localId: local.id, type: DYN, loc };
+  return {
+    kind: "seqExpr",
+    stmts: [{ kind: "varDecl", localId: local.id, init: value, loc }],
+    result: { kind: "ternary", cond: textless(held), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: text(held), type: STRING, loc },
+    type: STRING,
+    loc,
+  };
+}
+const textless = (value: IrExpr): IrExpr => ({ kind: "libCall", fn: "dyn.textless", args: [value], type: BOOL, loc: value.loc });
 
 /** The method `build` makes over `operands` (its receiver first), all of
  * them evaluated in order and then converted in order. Where none is

@@ -85,6 +85,7 @@ export class AssemblerDynamicState extends AssemblerHostState {
   dynToNumberIdx: number | null = null;
   dynNumberCallIdx: number | null = null;
   dynArgNumberFns: { entry: number; rest: number } | null = null;
+  dynTextlessIdx: number | null = null;
   urlResolve1Idx: number | null = null;
   uriField: UriBuilder | null = null;
   dateField: DateBuilder | null = null;
@@ -269,6 +270,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
   /** The function that converts an opaque view to a number, by view sig
    * (jsView `number`, read by finalizeDynArgNumber). */
   readonly viewSigNumbers = new Map<number, string>();
+  /** The view sigs of values with no dynamic form (finalizeDynTextless). */
+  readonly viewSigOpaque = new Set<number>();
   viewTokHashIdx: number | null = null;
   warnHintPrintedGlobal: number | null = null;
   defaultWarningReportFunc: number | null = null;

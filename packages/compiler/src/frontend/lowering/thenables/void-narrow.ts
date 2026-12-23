@@ -240,11 +240,11 @@ function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
 
 /** Refuses the void call's value `e`, of `node`, for a literal's field that is
  * `any` or `unknown` where the literal goes (`const q: { r: any } = { r: g() }`)
- * and holds only undefined in the literal's own type, `to`, which it is built
- * as: whoever reads the field through the other type reads the value. */
+ * and, in the literal's own type, which it is built as, a place `to` that does
+ * not hold the value: whoever reads the field through the other type reads it. */
 export function refuseVoidUnderAny(L: Lowerer, node: ts.Node, e: IrExpr, to: IrType): void {
-  if (e.type.kind !== "voidResult" || !(to.kind === "void" || isUnitType(to))) return;
-  const slot = L.checker.getContextualType(node as ts.Expression);
+  if (e.type.kind !== "voidResult" || to.kind === "voidResult" || to.kind === "dyn" || to.kind === "jsval") return;
+  const slot = L.checker.getContextualType(ts.isShorthandPropertyAssignment(node) ? node.name : (node as ts.Expression));
   if (slot === undefined || (slot.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0) return;
   refuse(L, e.loc, "a '() => void' function's result in an 'any' field of an object literal");
 }

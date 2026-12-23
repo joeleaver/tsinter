@@ -5,14 +5,38 @@ import { DK, DYN_KIND } from "../layout.js";
 import type { DynBuilder } from "../../dyn.js";
 import type { KeyGetFrame } from "./frame.js";
 
-/** Loads the receiver's kind into K and fences a bigint; a symbol's and a
- * dynamic typed array's own surfaces answer here. */
+/** The names BigInt.prototype and Object.prototype answer a bigint. */
+const BIGINT_MEMBERS = ["constructor", "toString", "valueOf", "toLocaleString", "__proto__", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable",
+  "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__"];
+
+/** Loads the receiver's kind into K; a bigint's, a symbol's and a dynamic
+ * typed array's own surfaces answer here. */
 export function emitReceiverPrelude(this: DynBuilder, f: KeyGetFrame): void {
   const { c, dynT, K, MSG } = f;
   c.localGet(0);
   c.structGet(dynT, DYN_KIND);
   c.localSet(K);
-  this.bigFence(c, K, "reading a member of");
+  // A bigint has no property of its own: its prototypes' members, and any
+  // symbol key, stop by name; any other key reads undefined (Node).
+  this.bigArm(c, K, () => {
+    const member = (): void => {
+      c.ifVoid();
+      this.bigFence(c, K, "reading a member of");
+      c.end();
+    };
+    for (const m of BIGINT_MEMBERS) {
+      c.localGet(1);
+      this.deps.lit(c, m);
+      c.call(this.deps.strEq());
+      member();
+    }
+    if (this.symLive) {
+      c.localGet(1);
+      c.call(this.reservedKey());
+      member();
+    }
+    c.globalGet(this.undefinedGlobal());
+  });
   // A symbol's own surface: `description`; Symbol.prototype's other
   // members stop by name; any other key reads undefined (Node).
   this.symArm(c, K, () => {

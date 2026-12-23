@@ -17,6 +17,8 @@ import { lowerAssignmentExpr } from "./binary-assign.js";
 import { lowerDynBinary, lowerJsvalBinary } from "./binary-dynamic.js";
 import { lowerLogicalAndOr } from "./binary-logical.js";
 import { lowerLooseEquality, lowerStaticBinary } from "./binary-static.js";
+import { ensureConcatString } from "./to-string.js";
+import { voidText } from "../thenables/void-argument.js";
 import { readVoid, voidIsUndefined } from "../thenables/void-narrow.js";
 
 export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
@@ -102,6 +104,11 @@ export function lowerBinaryValues(L: Lowerer, expr: ts.BinaryExpression, op: ts.
         const test = voidIsUndefined(L, kept);
         return negated ? { kind: "unary", op: "!", operand: test, type: BOOL, loc } : test;
       }
+    }
+    // (Beside a string literal, or after a string, the text is made in its turn.)
+    if (op === ts.SyntaxKind.PlusToken) {
+      if (right.type.kind === "voidResult" && left.type.kind === "string") right = voidText(L, right, expr.right, (v) => ensureConcatString(L, v, expr.right));
+      if (left.type.kind === "voidResult" && right.kind === "strLit") left = voidText(L, left, expr.left, (v) => ensureConcatString(L, v, expr.left));
     }
     left = readVoid(L, left);
     right = readVoid(L, right);

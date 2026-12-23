@@ -91,6 +91,10 @@ export type IrLibFnMathNumStr =
    * function is NaN unless `own`, true where the program defines a
    * conversion a function may have. MAY THROW. Borrows. */
   | "dyn.argNumber"
+  /** dyn.textless(d): whether ToString of `d` stops by name because this
+   * build has no text for it: a function whose source is not kept (S019), or
+   * a value with no dynamic form (jsView `opaque`). Borrows. */
+  | "dyn.textless"
   /** The static global parsers/tests. num.parseInt is
    * ECMA-262 19.2.5 exactly — JS whitespace, sign, ToInt32 radix (the
    * frontend completes an omitted radix to 0 = the spec's "undefined":
