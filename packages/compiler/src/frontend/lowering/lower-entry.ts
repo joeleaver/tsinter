@@ -354,7 +354,6 @@ function lowerSetUp(
     sharesIdentity: emit.sharesIdentity,
     checkedReads: emit.checkedReads,
     voidOff: emit.voidOff,
-    readsAsBefore: emit.readsAsBefore,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });

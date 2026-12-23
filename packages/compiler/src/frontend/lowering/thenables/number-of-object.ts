@@ -15,7 +15,7 @@ import {
 import { conversionFacts, functionMayConvert } from "./conversion-facts.js";
 import { classConverts, classValueMayConvert, convertingSubclasses, recordConversion, recordMayConvert } from "./own-conversions.js";
 import { whenArm } from "./settle.js";
-import { setUnconverted } from "./void-argument.js";
+import { noteStop } from "./void-kept.js";
 
 type View = IrExpr & { kind: "jsView" };
 
@@ -72,8 +72,11 @@ class Numbers {
     // (An array type that holds itself: its own element has none.)
     this.names.set(key, undefined);
     const x: IrExpr = { kind: "varRef", localId: "x.0", type: t, loc };
-    const body = this.convert(x) ?? (this.L.readsAsBefore ? this.stop(t, loc) : undefined);
-    if (body === undefined) return undefined;
+    const body = this.convert(x);
+    if (body === undefined) {
+      noteStop(this.L, loc);
+      return undefined;
+    }
     const name = `%void.number.${this.made.length}`;
     this.names.set(key, name);
     this.made.push({ name, params: [{ localId: "x.0", name: "x", type: t }], returnType: F64, locals: [{ id: "x.0", name: "x", type: t, mutable: false }], body, loc });
@@ -235,10 +238,9 @@ class Numbers {
   }
 
   /** The conversion may be the program's own (or a symbol's TypeError): a
-   * stop by name, or where the program had a build, the argument's default
-   * (void-argument.ts). */
+   * stop by name, in a program develop does not build (void-retry.ts). */
   private stop(t: IrType, loc: SrcLoc): IrStmt[] {
-    if (this.L.readsAsBefore) return [setUnconverted(true, loc), ret(NAN(loc))];
+    noteStop(this.L, loc);
     const message = `converting a '() => void' function's result to a number, a returned '${this.L.fmt(t)}' where it or an element may have a conversion of its own, is not supported yet (SEMANTICS.md S083)`;
     return [{ kind: "runtimeFence", code: "SC1090", message, loc } as IrStmt, ret(NAN(loc))];
   }

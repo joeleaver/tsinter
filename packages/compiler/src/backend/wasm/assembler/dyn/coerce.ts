@@ -5,8 +5,7 @@
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { toNumberThrowingKinds } from "../../to-number-throws.js";
-import { FN_PROTO_SRC_TS } from "../../../../ir/nodes.js";
-import { DK, DYN_KIND, DYN_REF, FN_PROTO, FN_SIG, FN_SRC, VIEW_SIG, VIEW_TOKEN } from "../../dynb/layout.js";
+import { DK, DYN_KIND, DYN_REF, VIEW_SIG, VIEW_TOKEN } from "../../dynb/layout.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32 } from "../../module.js";
@@ -126,61 +125,6 @@ export const dynCoercePart = {
     this.dynArgNumberFns = { entry, rest };
     this.emitDynNumberBody(rest, false, true);
     return entry;
-  },
-
-  /** `%w.dyn.textless(d) -> i32`, the libCall dyn.textless: declared on first
-   * use, its body built once every view sig is known. */
-  dynTextlessFn(): number {
-    return (this.dynTextlessIdx ??= this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], [I32]), "%w.dyn.textless"));
-  },
-
-  /** What dynb/to-string.ts stops on: a function box with no source text, or
-   * a TypeScript one, and a view of a value that has no dynamic form. */
-  finalizeDynTextless(): void {
-    if (this.dynTextlessIdx === null) return;
-    const c = new Code();
-    const { dyn } = this;
-    const d = (x: Code): void => x.localGet(0);
-    d(c);
-    c.structGet(dyn.dynT(), DYN_KIND);
-    c.i32Const(DK.FUNC);
-    c.i32Eq();
-    c.ifVoid();
-    dyn.fnPayload(c, d);
-    c.structGet(dyn.fnT(), FN_SIG);
-    c.i32Const(0);
-    c.i32LtS();
-    c.i32Eqz();
-    dyn.fnPayload(c, d);
-    c.structGet(dyn.fnT(), FN_SRC);
-    c.refIsNull();
-    dyn.fnPayload(c, d);
-    c.structGet(dyn.fnT(), FN_PROTO);
-    c.i32Const(FN_PROTO_SRC_TS);
-    c.i32And();
-    c.i32Or();
-    c.i32Const(0);
-    c.i32Eq();
-    c.i32Eqz();
-    c.i32And();
-    c.return_();
-    c.end();
-    if (this.viewSigOpaque.size > 0) {
-      dyn.isView(c, d);
-      c.ifVoid();
-      for (const sig of this.viewSigOpaque) {
-        dyn.viewField(c, d, VIEW_SIG);
-        c.i32Const(sig);
-        c.i32Eq();
-        c.ifVoid();
-        c.i32Const(1);
-        c.return_();
-        c.end();
-      }
-      c.end();
-    }
-    c.i32Const(0);
-    this.mb.setBody(this.dynTextlessIdx, [], c.bytes());
   },
 
   /** %w.dyn.argNumber's body: a view that names a function for its number
@@ -322,8 +266,6 @@ declare module "../../emitter.js" {
     dynToNumberFn: (typeof dynCoercePart)["dynToNumberFn"];
     dynNumberCallFn: (typeof dynCoercePart)["dynNumberCallFn"];
     dynArgNumberFn: (typeof dynCoercePart)["dynArgNumberFn"];
-    dynTextlessFn: (typeof dynCoercePart)["dynTextlessFn"];
-    finalizeDynTextless: (typeof dynCoercePart)["finalizeDynTextless"];
     finalizeDynArgNumber: (typeof dynCoercePart)["finalizeDynArgNumber"];
     emitDynNumberBody: (typeof dynCoercePart)["emitDynNumberBody"];
     emitDynToPrimInPlace: (typeof dynCoercePart)["emitDynToPrimInPlace"];

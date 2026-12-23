@@ -13,6 +13,7 @@ import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
+import type { KeptUse } from "./thenables/kept-uses.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -125,13 +126,13 @@ export interface VoidRetry {
    * which compares as its original (`opaque` is true); "L", void mode off,
    * where every void result reads as undefined, whatever was returned. */
   round?: "S" | "L";
-  /** How many reads of a void result do not take the value. Each reads
-   * undefined whatever was returned (`asBefore`), or stops the program by
-   * name on anything else. 0 in round L, where no read takes it. */
+  /** How many reads of a void result do not take the value. Each stops
+   * the program by name on anything but undefined. 0 in round L, where no read takes it. */
   checkedReads: number;
-  /** The program builds with void mode off, and its checked reads and the
-   * places that hold only undefined read undefined, as there. */
-  asBefore?: true;
+  /** Round L: the first operation a kept value may reach that
+   * thenables/kept-table.ts does not list, and the kind of value it is not
+   * listed for. */
+  because?: KeptUse;
   /** Every returned object is kept without its dynamic form: a read inside
    * it stops by name. */
   opaque: boolean;
@@ -237,10 +238,6 @@ export interface LowererMode {
   /** SEMANTICS.md S083: void mode stays off: every void result reads as
    * undefined, as before void mode (thenables/void-retry.ts, round L). */
   voidOff?: boolean;
-  /** SEMANTICS.md S083: the program builds with void mode off. A read that
-   * cannot take the value a void call gave reads undefined, as there, and
-   * does not stop the program (thenables/void-kept.ts keptCheck). */
-  readsAsBefore?: boolean;
   /** SEMANTICS.md S122: every subclass downcast of a narrowing
    * (exprs/narrowing.ts) is checked. lowerToIr sets it for a program that
    * answered a class question of a record, a data interface or a mixed

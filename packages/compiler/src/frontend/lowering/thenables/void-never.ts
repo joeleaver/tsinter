@@ -13,11 +13,12 @@
  * asks once everything is lowered (void-unread.ts); a place the proof does
  * not know keeps the stop. */
 import type { Lowerer } from "../lowerer.js";
-import { BIGINT_T, BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, NULL_T, STRING, typeEquals, typeKey, UNDEFINED_T } from "../../../ir/nodes.js";
+import { BIGINT_T, BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, NULL_T, type SrcLoc, STRING, typeEquals, typeKey, UNDEFINED_T } from "../../../ir/nodes.js";
 import { givenInto, takesGiven } from "./given-value.js";
 import { defineHelper } from "./helper-fn.js";
+import { eachNode } from "./settle-points.js";
 import { undefinedLit, whenArm } from "./settle.js";
-import { keptGiven, keptType, keptValue, voidModeOn } from "./void-kept.js";
+import { keptGiven, keptType, keptValue, noteStop, voidModeOn } from "./void-kept.js";
 import { unreadCalls } from "./void-unread.js";
 
 /** The mark on a voidResult a cast to `never` answered: an enumerable
@@ -74,7 +75,7 @@ function helperInto(L: Lowerer, to: IrType, loc: IrExpr["loc"], as: typeof KEEPS
       ...SCALARS.filter(([t]) => has(t)).map(([type, name]) =>
         when({ kind: "strEq", negated: false, left: typeOf, right: { kind: "strLit", value: name, type: STRING, loc }, type: BOOL, loc }, give({ kind: "dynCheck", value, type, loc }))),
       ...(as === ADOPTS ? whenArm(L, keptGiven(L, held!), UNDEFINED_T, () => [absent]) : []),
-      as === DROPS || L.readsAsBefore ? absent : stop,
+      as === DROPS ? absent : stop,
     ];
   });
 }
@@ -87,7 +88,6 @@ const givenArms = (L: Lowerer, given: IrExpr, to: IrType & { kind: "union" }): I
 
 /** The kept value `held`, cast to `never`, in a place of type `to`. */
 export function neverInto(L: Lowerer, held: IrExpr, to: IrType): IrExpr {
-  L.voidReads.stops = true;
   return { kind: "call", callee: helperInto(L, to, held.loc, KEEPS), args: [held], type: to, loc: held.loc };
 }
 
@@ -99,4 +99,8 @@ export function settleNevers(L: Lowerer, functions: readonly IrFunction[]): void
   for (const { call, adopts } of unreadCalls(L, functions, (callee) => callee.startsWith(`%${KEEPS}.`))) {
     call.callee = helperInto(L, call.type, call.loc, adopts ? ADOPTS : DROPS);
   }
+  eachNode(functions.map((fn) => fn.body), (n) => {
+    const callee = n["kind"] === "call" ? String(n["callee"]) : "";
+    if ([KEEPS, ADOPTS].some((as) => callee.startsWith(`%${as}.`))) noteStop(L, n["loc"] as SrcLoc);
+  });
 }

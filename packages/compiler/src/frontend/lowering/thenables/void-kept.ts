@@ -33,6 +33,7 @@ import { defineHelper } from "./helper-fn.js";
 import { thenableSlot } from "../../types/thenable-slot.js";
 import { eachNode } from "./settle-points.js";
 import { undefinedLit, whenArm, wrapArm } from "./settle.js";
+import { noteKeptType } from "./kept-kinds.js";
 
 type UnionT = IrType & { kind: "union" };
 type RecordT = IrType & { kind: "record" };
@@ -145,7 +146,10 @@ export const formsTaken = (L: Lowerer): number => withoutForm.get(L) ?? 0;
 function formOf(L: Lowerer, v: IrExpr): IrExpr {
   const { loc, type } = v;
   const form = dynamicForm(L, v);
-  if (form === null) return opaqueForm(L, v);
+  if (form === null) {
+    noteKeptType(L, type, "opaque");
+    return opaqueForm(L, v);
+  }
   if (SCALAR.has(type.kind)) return form;
   const name = defineHelper(L, `void.form:${typeKey(type)}`, loc, { params: [type], ret: DYN }, (_, held) => [{ kind: "return", value: dynamicForm(L, held!)!, loc }]);
   let helpers = formHelpers.get(L);
@@ -170,6 +174,7 @@ const opaqueForm = (L: Lowerer, v: IrExpr): IrExpr =>
  * does not read the adapter's own facts off the box.) */
 function opaqueFunction(L: Lowerer, f: IrExpr): IrExpr {
   const { loc } = f;
+  noteKeptType(L, f.type, "opaqueFunction");
   const type: IrType & { kind: "func" } = { kind: "func", params: [], ret: VOID };
   const name = defineHelper(L, `${FORMLESS_FN}:${typeKey(f.type)}`, loc, { params: [f.type], ret: type }, (fn, held) => [
     { kind: "return", value: fn.closure([held!], type, () => [fence("calling a '() => void' function's result that is a function with no dynamic form is not supported yet (SEMANTICS.md S083)", loc)], held), loc },
@@ -204,6 +209,7 @@ export function asKept(L: Lowerer, value: IrExpr, lifts = true): IrExpr {
   const kept = keptType(L);
   const { loc, type } = value;
   if (typeEquals(type, kept)) return value;
+  noteKeptType(L, type);
   if (isUnitType(type)) {
     const none = wrapArm(L, undefinedLit(loc), givenType(L));
     const result = type.kind === "undefinedT" ? keptNothing(L, loc) : keptRecord(L, none, { kind: "dynFrom", value: { kind: "unitLit", unit: "null", type, loc }, type: DYN, loc }, "plain", loc);
@@ -339,18 +345,21 @@ export function dynSameValue(L: Lowerer, left: IrExpr, right: IrExpr): IrExpr {
   return { kind: "call", callee, args: [left, right], type: BOOL, loc };
 }
 
+/** Notes that this lowering may stop by name at `loc` over a kept value:
+ * where develop builds the program, void-retry.ts takes that build. */
+export function noteStop(L: Lowerer, loc: SrcLoc): void {
+  L.voidReads.stops ??= loc;
+}
+
 /** The check, a void call, that `held` is undefined: anything else stops
  * the program with `message`, and with `always` undefined too.
  *
- * What makes of the undefined that follows, or of what is computed from it,
- * a difference anyone sees is not known here. So a program that builds with
- * void mode off, where the same place reads undefined, does not stop
- * (`readsAsBefore`; void-retry.ts lowers it again for that): `held` is only
- * evaluated. */
+ * Whether the undefined that follows makes a difference anyone sees is not
+ * known here, so only a program develop does not build runs such a check
+ * (`noteStop`). */
 export function keptCheck(L: Lowerer, name: string, held: IrExpr, message: string, always = false): IrExpr {
   const { loc } = held;
-  L.voidReads.stops = true;
-  if (L.readsAsBefore) return { kind: "call", callee: defineHelper(L, "void.narrow.none:", loc, { params: [keptType(L)], ret: VOID }, () => [{ kind: "return", value: null, loc }]), args: [held], type: VOID, loc };
+  noteStop(L, loc);
   const callee = defineHelper(L, `void.${name}:`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => [
     ...(always ? [fence(message, loc)] : whenArm(L, k!, recordType(L), () => [fence(message, loc)])),
     { kind: "return", value: null, loc },
@@ -404,7 +413,7 @@ export const isDropHelper = (callee: string): boolean => callee.startsWith("%voi
  * adopt from it.
  * Those are rules about which programs exist, not guesses about what `held`
  * is: what stops is decided where it runs. (A program of either kind that
- * did build before void mode reads what it did then: `readsAsBefore`.) */
+ * develop builds is as develop: `noteStop`.) */
 export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast"): IrExpr {
   const { loc } = held;
   const callee = defineHelper(L, lost === "other" ? "void.dropOther:" : `void.drop:${lost}`, loc, { params: [keptType(L)], ret: VOID }, (_, k) => {
@@ -425,8 +434,7 @@ export function keptDrop(L: Lowerer, held: IrExpr, lost: "all" | "other" | "cast
 export function finishDrops(L: Lowerer): void {
   const d = drops.get(L);
   if (d === undefined || !(d.bindsVoid || d.castsVoid)) return;
-  L.voidReads.stops = true;
-  if (L.readsAsBefore) return;
+  noteStop(L, L.moduleOrder[0] === undefined ? { file: "", start: 0, end: 0 } : { file: L.moduleOrder[0].fileName, start: 0, end: 0 });
   for (const { stmts, any, adoptable } of d.bodies.splice(0)) stmts.unshift(...(d.bindsVoid ? any() : adoptable()));
 }
 
