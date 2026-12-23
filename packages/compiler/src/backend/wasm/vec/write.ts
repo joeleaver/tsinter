@@ -132,8 +132,10 @@ export const vecWritePart = {
     c.localSet(I);
   },
 
-  /** %w.vec.set — (vec, f64, elem) → (); [0, len] with i == len append. */
-  set(v: VecInfo): number {
+  /** %w.vec.set — (vec, f64, elem) → (); [0, len] with i == len append.
+   * `within`: this caller never writes past the end. */
+  set(v: VecInfo, within = false): number {
+    if (!within) this.deps.mayRaiseHoles?.();
     return this.cached(`${v.key}:set`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.vecRef(v), F64, v.elemVal], []),

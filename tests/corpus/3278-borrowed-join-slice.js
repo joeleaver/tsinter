@@ -25,25 +25,19 @@ function hex(bytes) {
   return [].join.call(bytes, ":");
 }
 
-function Stack() {
-  this.length = 0;
+function push(list, v) {
+  list[list.length] = v;
+  list.length += 1;
+  return list;
 }
-Stack.prototype.add = function (v) {
-  this[this.length] = v;
-  this.length += 1;
-  return this;
-};
-Stack.prototype.toString = function () {
-  return "Stack(" + join.call(this, ", ") + ")";
-};
 
 console.log(partial(function (a, b, c) { return a + b + c; }, "x", "y")("z"));
 console.log(toList("héllo"), toList({ 0: "a", 2: "c", length: 3 }), toList(null), toList(7));
 console.log(hex(new Uint8Array([1, 254])), hex(Buffer.from("ok")), Array.prototype.join.apply([1, [2, 3]], ["|"]));
 
-var stack = new Stack().add(1).add("two");
-stack.add([3, null, [4]]);
-console.log(String(stack), slice.call(stack, 0, -1));
+var stack = push(push({ length: 0 }, 1), "two");
+push(stack, [3, null, [4]]);
+console.log(join.call(stack, ", "), slice.call(stack, 0, -1));
 
 var ring = [1, 2];
 ring.push(ring);

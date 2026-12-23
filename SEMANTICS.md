@@ -1312,8 +1312,8 @@ nothing it can see has changed. Out of reach are:
 - a `join` over more than 2^24 (16,777,216) elements, and a `slice` whose
   result would be longer than that (Node runs both, up to its own limits);
 - a `slice` that meets an element holding `undefined`, in a program that can
-  make a hole in a typed array (`[1, , 3]`, or `t[i] = v`, which may be past
-  the end): it may be such a hole, and the list would stop at its first print
+  make a hole in a typed array (`[1, , 3]`, a `map` over a typed list, or
+  `t[i] = v`, which may be past the end): it may be such a hole, and the list would stop at its first print
   or `forEach` (S119 (b));
 - a `slice` whose list would have a hole, in a program that may call `map` on
   the list with a callback whose result has a type (`(v) => "" + v`): that

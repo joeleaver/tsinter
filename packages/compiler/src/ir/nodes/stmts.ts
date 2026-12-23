@@ -68,8 +68,9 @@ export type IrStmt =
    * scriptc traps instead, see SEMANTICS.md; in an `undefSlots` module the
    * array grows and the gap holds the element's undefined, S119). Ownership
    * of a refcounted value MOVES into the array; the replaced element is
-   * released. */
-  | { kind: "arraySet"; arr: IrExpr; index: IrExpr; value: IrExpr; loc: SrcLoc }
+   * released. `within`: the write is certainly inside the array, and so can
+   * leave no gap. */
+  | { kind: "arraySet"; arr: IrExpr; index: IrExpr; value: IrExpr; within?: true; loc: SrcLoc }
   /** Typed-array element write `b[i] = v` — arraySet's sibling for bytes
    * receivers: statement-only, receiver and index like bytesIntrinsic
    * `get` (any invalid index TRAPS — JS would ignore the write, a

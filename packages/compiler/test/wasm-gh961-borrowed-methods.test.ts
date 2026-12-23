@@ -47,11 +47,15 @@ function show(a) {
   console.log(a, a.map(() => 7), a.filter(() => true), a.reduce((p, v) => p + v, ""), a.every((v) => v), a.some((v) => v === undefined), 1 in a, Object.keys(a));
   for (const k in a) console.log(k);
 }
-show(f([1, , 3])); show(f({ 0: 1, 2: 3, length: 3 })); show([].slice.call([1, , 3]));
+show(f([1, , 3])); show([].slice.call([1, , 3]));
 [].slice.call([1, , 3]).forEach((v, i) => { console.log(i, v); });
 const l = [].slice.call([1, , 3]);
 l.push("q"); l.unshift(0); l.splice(0, 1, "n");
 console.log(l, l.slice(1), l.concat([1]), l.reverse());`],
+
+  ["B43 a plain object's gap", `const l = [].slice.call({ 0: 1, 2: 3, length: 3 });
+l.forEach((v, i) => { console.log(i, v); });
+console.log(l, l.length, 1 in l, l.filter(() => true));`],
 
   ["B42 undefined is no gap, in a program that makes none in a typed array", `function f(x) { return [].slice.call(x); }
 const l = f([1, undefined, 3]);

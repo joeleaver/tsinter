@@ -215,7 +215,7 @@ export const stmtControlPart = {
         this.walkExpr(s.arr);
         this.walkExpr(s.index);
         this.walkValue(s.value);
-        code.call(this.vecs.set(info));
+        code.call(this.vecs.set(info, s.within));
         return;
       }
 

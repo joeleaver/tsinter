@@ -83,6 +83,8 @@ export interface VecDeps {
   /** Unit U: the module's "a hole was made" flag (an i32 global set by
    * the first write past an array's end). */
   holesFlag?: () => number;
+  /** Told of each writer that can make such a hole. */
+  mayRaiseHoles?: () => void;
   /** Unit U: every union's one undefined box (unions.ts), and a union
    * vector's hole. */
   unionUndefGlobal?: () => number;

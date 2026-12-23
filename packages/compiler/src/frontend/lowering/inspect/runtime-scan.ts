@@ -117,6 +117,7 @@ export function formatSpecsHelper(L: Lowerer, loc: SrcLoc): string {
         arr: out,
         index: f64Bin("-", ref("a.0", F64, loc), num(1, loc), loc),
         value: ref("c.0", F64, loc),
+        within: true, // (one element per argument, pushed above)
         loc,
       }],
       [],
