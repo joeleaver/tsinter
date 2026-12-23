@@ -21,7 +21,7 @@ import { own } from "../own.js";
 import { lowerBufferInstanceMethod } from "./buffer-instance.js";
 import { bufEncoding } from "./buf-encoding.js";
 import { guardedOperands } from "../exprs/literal-arg.js";
-import { lowerWasmBytesSortCall, lowerBytesToSortedCall } from "./bytes-sort.js";
+import { lowerWasmBytesSortCall } from "./bytes-sort.js";
 import { lowerOptionalDefaultArg } from "./default-args.js";
 
 /** Method calls on typed-array/Buffer receivers: slice and subarray (BOTH
@@ -61,9 +61,6 @@ import { lowerOptionalDefaultArg } from "./default-args.js";
     const nArgs = call.arguments.length;
     if (name === "sort" || name === "toSorted") {
       return lowerWasmBytesSortCall(L, call, access, receiverIr, name);
-    }
-    if (receiverIr.elem === "u8" && name === "toSorted") {
-      return lowerBytesToSortedCall(L, call, access, receiverIr);
     }
     if (receiverIr.elem === "u8" && name === "toReversed") {
       if (nArgs !== 0) {
@@ -139,8 +136,8 @@ import { lowerOptionalDefaultArg } from "./default-args.js";
             (d) => ts.isInterfaceDeclaration(d.parent) && d.parent.name.text === "Buffer",
           );
         })();
-      const method = name === "subarray" || declaredOnBuffer ? "subarray" : "slice";
-      return { kind: "bytesIntrinsic", method, receiver, args, type: receiverIr, loc };
+      if (name === "subarray" || declaredOnBuffer) return { kind: "bytesIntrinsic", method: "subarray", receiver, args, type: receiverIr, loc };
+      return { kind: "bytesIntrinsic", method: "slice", receiver, args, bytesKind: "receiver", type: receiverIr, loc };
     }
     if (name === "fill" && receiverIr.elem !== "u8") {
       // TypedArray.prototype.fill on the non-u8 kinds: per-element value
@@ -418,7 +415,7 @@ const BUF_NUM_VAR_METHODS: Record<string, string | undefined> = {
  * kinds whose lib signature declares the optional littleEndian parameter
  * (the 8-bit getters take none). The Big pair only compiles composed
  * inside Number(...) — see the use site. */
-const DV_GETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean } | undefined> = {
+const DV_GETTERS: Record<string, { method: Extract<IrBytesIntrinsicMethod, `dvGet${string}`>; le: boolean } | undefined> = {
   getUint8: { method: "dvGetUint8", le: false },
   getInt8: { method: "dvGetInt8", le: false },
   getUint16: { method: "dvGetUint16", le: true },
@@ -431,7 +428,7 @@ const DV_GETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
   getBigInt64: { method: "dvGetBigInt64Number", le: true },
 };
 
-const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean } | undefined> = {
+const DV_SETTERS: Record<string, { method: Extract<IrBytesIntrinsicMethod, `dvSet${string}`>; le: boolean } | undefined> = {
   setUint8: { method: "dvSetUint8", le: false },
   setInt8: { method: "dvSetInt8", le: false },
   setUint16: { method: "dvSetUint16", le: true },

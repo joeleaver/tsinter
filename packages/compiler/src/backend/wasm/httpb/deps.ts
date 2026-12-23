@@ -2,6 +2,7 @@
  * HttpDeps (the emitter's strings, closures, errors, ticks and the
  * net builder) and the hooks a TLS module adds. */
 import { Code } from "../code.js";
+import type { BytesKind, BytesStructType } from "../codeb/bytes-struct.js";
 import type { ValType } from "../module.js";
 import { NetBuilder } from "../net.js";
 
@@ -38,7 +39,11 @@ export interface HttpDeps {
   errType: () => number;
   newError: (c: Code, className: string, name: string, pushMessage: (c: Code) => void, pushCode: (c: Code) => void) => void;
   throwStack: (c: Code) => void;
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   bufType: () => number;
   /** `(string) -> bytes` for one encoding name (Buffer.from(s, enc)). */
   strToBytes: (enc: string) => number;

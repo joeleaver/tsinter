@@ -225,7 +225,7 @@ export const bytesArrayMethodsPart = {
       c.localGet(OUTBUF);
       c.i32Const(0);
       c.localGet(LENI);
-      c.structNew(this.bytesType());
+      this.alloc(c, "Uint8Array");
       this.mb.setBody(idx, [I32, F64, I32, this.bufRefNN(), I32, I32], c.bytes());
       return idx;
     });
@@ -304,7 +304,7 @@ export const bytesArrayMethodsPart = {
       c.localGet(OUTBUF);
       c.i32Const(0);
       c.localGet(LENI);
-      c.structNew(this.bytesType());
+      this.alloc(c, "Uint8Array");
       this.mb.setBody(idx, [I32, this.bufRefNN(), I32, I32, I32, this.bufRefNN()], c.bytes());
       return idx;
     });

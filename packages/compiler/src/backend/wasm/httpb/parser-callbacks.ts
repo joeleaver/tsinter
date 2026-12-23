@@ -391,7 +391,7 @@ export const httpbParserCallbacksPart = {
       $.put(BUF, $.anew(this.deps.bufType(), $.sub($.l(E), $.l(S))));
       $.do($.l(BUF), $.i(0), $.l(B), $.l(S), $.sub($.l(E), $.l(S)));
       f.c.arrayCopy(this.deps.bufType(), this.deps.bufType());
-      $.run(this.parserOnBodyFn(), $.l(P), $.new_(this.deps.bytesType(), $.raw((c) => {
+      $.run(this.parserOnBodyFn(), $.l(P), $.newBytes(this.deps.allocBytes, "Buffer", $.raw((c) => {
         c.localGet(BUF);
         c.refAsNonNull();
       }), $.i(0), $.sub($.l(E), $.l(S))));

@@ -5,6 +5,8 @@
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
 import { bytesElemCtorName } from "../../../ir/nodes.js";
 import { Code } from "../code.js";
+import type { IrBytesKind } from "../../../ir/nodes.js";
+import { BYTES_KIND_SUFFIX } from "../codeb/bytes-struct.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE } from "./bytes-fields.js";
 import type { BytesBuilder, BytesElem } from "../typedarrays.js";
@@ -85,7 +87,7 @@ export const bytesArrayBufferPart = {
       c.i32Const(0);
       c.localGet(0);
       c.arrayLen();
-      c.structNew(this.bytesType());
+      this.alloc(c, "internal");
       this.mb.setBody(idx, [], c.bytes());
       return idx;
     });
@@ -115,7 +117,7 @@ export const bytesArrayBufferPart = {
       c.call(this.abAsViewHelper());
       c.localGet(1);
       c.localGet(2);
-      c.call(this.sliceHelper("u8"));
+      c.call(this.sliceHelper("u8", "internal"));
       c.structGet(this.bytesType(), STORAGE);
       this.mb.setBody(idx, [], c.bytes());
       return idx;
@@ -141,11 +143,12 @@ export const bytesArrayBufferPart = {
    * <T> should be a multiple of <n>") and cover the offset (the "Start
    * offset" text over the truncated offset); with one, offset + length *
    * size must fit ("Invalid typed array length: <length>"). An omitted
-   * offset arrives as 0 (ToIndex(undefined)). */
-  abViewHelper(elem: BytesElem): number {
+   * offset arrives as 0 (ToIndex(undefined)). `kind`: what the program gets
+   * for the view. */
+  abViewHelper(elem: BytesElem, kind: IrBytesKind): number {
     const esz = this.esize(elem);
     const cls = bytesElemCtorName(elem);
-    return this.cached(`abView:${elem}`, () => {
+    return this.cached(`abView:${elem}${BYTES_KIND_SUFFIX[kind]}`, () => {
       const idx = this.mb.declareFunc(this.mb.funcType([this.abRef(), F64, I32, F64], [this.bytesRef()]), `%w.ab.view:${elem}`);
       const c = new Code();
       const AB = 0, OFFA = 1, HASLEN = 2, LENA = 3, OFF = 4, LEN = 5, BUFLEN = 6;
@@ -259,7 +262,7 @@ export const bytesArrayBufferPart = {
       c.i32TruncF64U();
       c.localGet(LEN);
       c.i32TruncF64U();
-      c.structNew(this.bytesType());
+      this.alloc(c, kind);
       this.mb.setBody(idx, [F64, F64, F64], c.bytes());
       return idx;
     });
@@ -327,7 +330,7 @@ export const bytesArrayBufferPart = {
       c.localGet(OFF);
       c.i32Const(1);
       c.localGet(LEN);
-      c.call(this.abViewHelper("u8"));
+      c.call(this.abViewHelper("u8", "Buffer"));
       this.mb.setBody(idx, [F64, F64, F64], c.bytes());
       return idx;
     });

@@ -60,7 +60,7 @@ export async function buildZlibModule(): Promise<ZlibModule> {
     c.end();
     c.end();
   };
-  const z = new ZlibBuilder(mb, { bufType: () => buf, bytesType: () => bytes, ensureCapacity: ensure, stageCursor: () => cursor });
+  const z = new ZlibBuilder(mb, { bufType: () => buf, bytesType: () => bytes, allocBytes: (c) => c.structNew(bytes), ensureCapacity: ensure, stageCursor: () => cursor });
   const bytesRef: ValType = { kind: "ref", nullable: true, typeIndex: bytes };
 
   /** (inPtr, len) -> bytes: memory → a fresh array */

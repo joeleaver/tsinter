@@ -47,6 +47,7 @@
  *
  * SEMANTICS.md S101 registers where this tier and Node part. */
 import { A, Fn } from "./asm.js";
+import type { BytesStructType } from "./codeb/bytes-struct.js";
 import { I32, ModuleBuilder, type ValType } from "./module.js";
 import type { ZlibDeps } from "./zlibb/deps.js";
 import {
@@ -82,7 +83,7 @@ export class ZlibBuilder {
   get B(): number {
     return this.deps.bufType();
   }
-  get BT(): number {
+  get BT(): BytesStructType {
     return this.deps.bytesType();
   }
   get bRef(): ValType {

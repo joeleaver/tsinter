@@ -11,7 +11,7 @@ import { droppableStatic } from "../exprs/operands.js";
  * binding, or an effectful call returning undefined) selects the default.
  * An effectful `void e` is exact in this context: evaluate e, then produce
  * undefined, instead of hitting value-position void's general fence. */
-export function lowerStaticallyUndefinedArg(L: Lowerer, node: ts.Expression): IrExpr | null {
+function lowerStaticallyUndefinedArg(L: Lowerer, node: ts.Expression): IrExpr | null {
   const peelErasableWrappers = (value: ts.Expression): ts.Expression => {
     let expr = value;
     while (
