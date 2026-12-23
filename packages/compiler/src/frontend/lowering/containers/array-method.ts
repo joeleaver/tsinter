@@ -25,6 +25,7 @@ import { bindOnce, droppableStatic } from "../exprs/operands.js";
 import { ensureString } from "../exprs/to-string.js";
 import { type LibArgument, withArguments } from "../thenables/void-argument.js";
 import { readVoid } from "../thenables/void-narrow.js";
+import { textOrBefore } from "../thenables/void-argument.js";
 import { undefCallSpreadGuard, lowerMemberRecv, undefRecvGuard } from "../exprs/undef-guards.js";
 import { holeFencedCall } from "../exprs/holes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -623,7 +624,7 @@ function joinSeparator(L: Lowerer, sep0: IrExpr, node: ts.Node, loc: SrcLoc): Ir
     kind: "ternary",
     cond: { kind: "dynTest", test: "undefined", value: read, type: BOOL, loc },
     then: comma,
-    else_: ensureString(L, read, node),
+    else_: sep0.type.kind === "voidResult" ? textOrBefore(L, read, comma, ensureString(L, read, node)) : ensureString(L, read, node),
     type: STRING,
     loc,
   }));

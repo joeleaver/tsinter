@@ -90,18 +90,25 @@ function textPrinted(node: ts.Node): boolean {
  * printed as it is. */
 export function voidText(L: Lowerer, e: IrExpr, node: ts.Node, text: (value: IrExpr) => IrExpr): IrExpr {
   const value = readVoid(L, e);
-  L.voidReads.stops = true;
-  if (!L.readsAsBefore || textPrinted(node)) return text(value);
+  if (textPrinted(node)) return text(value);
   const { loc } = e;
   const local = L.declareHiddenLocal("%voidtext", DYN);
   const held: IrExpr = { kind: "varRef", localId: local.id, type: DYN, loc };
   return {
     kind: "seqExpr",
     stmts: [{ kind: "varDecl", localId: local.id, init: value, loc }],
-    result: { kind: "ternary", cond: textless(held), then: { kind: "strLit", value: "undefined", type: STRING, loc }, else_: text(held), type: STRING, loc },
+    result: textOrBefore(L, held, { kind: "strLit", value: "undefined", type: STRING, loc }, text(held)),
     type: STRING,
     loc,
   };
+}
+
+/** `text`, made of a void call's value `held` (a local's read), or in a program
+ * that builds with void mode off `before`, where this build has no text for it. */
+export function textOrBefore(L: Lowerer, held: IrExpr, before: IrExpr, text: IrExpr): IrExpr {
+  L.voidReads.stops = true;
+  if (!L.readsAsBefore) return text;
+  return { kind: "ternary", cond: textless(held), then: before, else_: text, type: STRING, loc: text.loc };
 }
 const textless = (value: IrExpr): IrExpr => ({ kind: "libCall", fn: "dyn.textless", args: [value], type: BOOL, loc: value.loc });
 

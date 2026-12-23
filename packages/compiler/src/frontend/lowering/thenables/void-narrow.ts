@@ -244,7 +244,12 @@ function refuse(L: Lowerer, loc: SrcLoc, feature: string): never {
  * not hold the value: whoever reads the field through the other type reads it. */
 export function refuseVoidUnderAny(L: Lowerer, node: ts.Node, e: IrExpr, to: IrType): void {
   if (e.type.kind !== "voidResult" || to.kind === "voidResult" || to.kind === "dyn" || to.kind === "jsval") return;
-  const slot = L.checker.getContextualType(ts.isShorthandPropertyAssignment(node) ? node.name : (node as ts.Expression));
+  let slot: ts.Type | undefined;
+  if (ts.isShorthandPropertyAssignment(node)) {
+    const literal = L.checker.getContextualType(node.parent as ts.Expression);
+    const member = literal === undefined ? undefined : L.checker.getPropertyOfType(literal, (node.name as ts.Identifier).text);
+    slot = member === undefined ? undefined : L.checker.getTypeOfSymbol(member);
+  } else slot = L.checker.getContextualType(node as ts.Expression);
   if (slot === undefined || (slot.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0) return;
   refuse(L, e.loc, "a '() => void' function's result in an 'any' field of an object literal");
 }

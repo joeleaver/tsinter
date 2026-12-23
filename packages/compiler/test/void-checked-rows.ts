@@ -100,6 +100,14 @@ console.log(new P().toString(), "abc".startsWith("a", u() as undefined), "abc".s
   read("CN19", `const o = { x: 1, valueOf(): number { return 1; } }; const f = (a: { x: number }): number => a.x; const n: { x: number } = o; const g: () => void = () => n; const d: any = JSON.parse("{}"); d.x = 1; console.log(d.x, f(o)); console.log("abc".startsWith("b", g() as undefined));`, "1 1\ntrue", { stop: "reading a '() => void' function's result that has no dynamic form", out: "1 1\n" }),
   // No element has a conversion, but one of its class's subclasses may.
   read("CN20", `class B { n = 1; } class S extends B { toString(): string { return "1"; } } const ms: [Map<number, number>, B] = [new Map([[1, 2]]), new S()]; const f: () => void = () => ms; console.log("before"); console.log("abc".startsWith("a", f() as undefined));`, "before\ntrue"), // stopped: a conversion of its own
+  // A text or a number this build does not have, which nobody looks at.
+  read("CT01", `${K}const f: () => void = () => () => 1; const m: () => void = () => new Map([[1, 2]]); const a = [1, 2].join(f() as undefined); const b = [1, 2].join(m() as undefined); const c = \`\${f()}\`; const d = \`\${m()}\`; console.log(a.length > 0, b.length > 0, c.length > 0, d.length > 0, new K().n);`, "true true true true 1"), // stopped
+  read("CT02", `${K}const f: () => void = () => 1n; const v: any = f(); const w = v?.b; console.log(v?.b, v.c, typeof v, new K().n);`, "undefined undefined bigint 1"), // stopped
+  // The name of an arrow a concise arrow returns is its own: none.
+  read("CT03", `${K}const f: () => void = () => () => 1; console.log(f(), new K().n);`, "[Function (anonymous)] 1"), // was [Function: f]
+  // An any field that a literal's own type calls void: develop has no build.
+  read("CT04", `${K}const f: () => void = () => 5; console.log("before"); const q: { r: any } = { r: f() }; console.log(q.r === undefined, new K().n);`, "before\nfalse 1", { stop: "a '() => void' function's result read as 'undefined'", out: "before\n" }),
+  read("CT05", `${K}const f: () => void = () => 5; console.log("before"); const r = f(); const q: { r: any } = { r }; console.log(q.r === undefined, new K().n);`, "before\nfalse 1", { stop: "a '() => void' function's result read as 'undefined'", out: "before\n" }),
   // A class's prototype takes no member here.
   read("CN21", `class B { n = 1; }\nB.prototype.toString = (): string => "1"; const f: () => void = () => new B(); console.log("abc".startsWith("b", f() as undefined));`, "true", { refuse: "assignment to non-variables" }),
 

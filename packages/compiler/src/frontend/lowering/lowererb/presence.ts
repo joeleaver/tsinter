@@ -230,7 +230,10 @@ export const lwPresencePart = {
             const key = foldedStringKeyOf(this, e);
             return key !== null && provenKey(this, e, key) ? key : null;
           });
-          if (nm !== null) for (const key of keys) defNames.set(`${file}:${key}`, nm);
+          // (`() => () => 1`: the body's start, which the outer one claimed, is
+          // the inner one's own.)
+          if (nm === null) defNames.delete(`${file}:${keys[0]}`);
+          else for (const key of keys) defNames.set(`${file}:${key}`, nm);
         }
         return undefined;
       });
