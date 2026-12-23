@@ -76,29 +76,6 @@ export const jsonWritePart = {
     return answer;
   },
 
-  /** Can serializing a value of this type run user code (a toJSON or a
-   * getter)? Only where the walk reaches a dynamic value (putDyn). Such a
-   * walk may find the record changed under it: keys gone, moved or added. */
-  jsonRunsUser(t: IrType, seen = new Set<string>()): boolean {
-    switch (t.kind) {
-      case "dyn":
-        return true;
-      case "record": {
-        if (seen.has(t.shapeId)) return false;
-        seen.add(t.shapeId);
-        const s = this.recordShapes.get(t.shapeId);
-        if (s === undefined) return false;
-        return s.fields.some((f) => this.jsonRunsUser(f.type, seen)) || (s.indexValue !== undefined && this.jsonRunsUser(s.indexValue, seen));
-      }
-      case "array":
-        return this.jsonRunsUser(t.elem, seen);
-      case "union":
-        return this.unionDef(t.unionId).arms.some((a) => this.jsonRunsUser(a, seen));
-      default:
-        return false;
-    }
-  },
-
   /** %w.json.write:<typeKey> — the serializer for one static type. Null
    * (refusal recorded by whichever part failed) when a constituent is out
    * of tier: a recursive record shape names itself `record:recursive`
@@ -334,7 +311,6 @@ export const jsonWritePart = {
         const jsonFast = (): boolean => fields.every((f) => jsonOne(f));
         // GH #227: the added keys join the walk (index keys first, then as
         // created among the declared fields).
-        const runsUser = this.jsonRunsUser(t);
         let jsonOvf: { okey: number; one: () => boolean } | undefined;
         if (info.overflow !== null) {
           // OVERFLOW entries in JS own-key order, after every declared
@@ -372,17 +348,16 @@ export const jsonWritePart = {
           const oval = this.wlocal(w, info.overflow.valVal);
           const ovfInfo = info.overflow;
           jsonOvf = { okey, one: (): boolean => {
-          // Get(record, okey) at the key's turn. okey was listed when the
-          // walk began, so a toJSON or getter that ran since may have
-          // deleted it: Node then reads undefined and the member drops.
-          // Where the walk runs no user code the key is always found.
+          // The found flag is always true here — okey came from this
+          // exact map's own keysJsOrder scan moments ago, and nothing
+          // else runs (no user code, no async gap) between that scan
+          // and this read to mutate it.
           c.localGet(0);
           c.structGet(info.struct, info.fieldIndex.size);
           c.localGet(okey);
           c.call(this.maps.get(ovfInfo));
           c.localSet(oval);
-          if (runsUser) c.ifVoid();
-          else c.drop();
+          c.drop();
           const ovfUtag = this.undefinedArmTag2(ovfType);
           const ovfSlotDrop = !ovfIsDyn && slotDrop(ovfType);
           if (ovfIsDyn) {
@@ -420,7 +395,9 @@ export const jsonWritePart = {
             c.call(json.jbEdgeProp());
           }
           if (ovfIsDyn) {
-            c.localGet(oval); // emitToJsonMember left its result here
+            c.i32Const(1); // its toJSON has run
+            c.globalSet(json.jbSkipToJson());
+            c.localGet(oval);
             c.call(json.putDyn());
             c.drop();
             this.emitWalkerPending(c, null);
@@ -430,11 +407,10 @@ export const jsonWritePart = {
             c.call(ovfWriter);
           }
           if (ovfIsDyn || ovfSlotDrop || ovfUtag >= 0) c.end();
-          if (runsUser) c.end();
           return true;
           } };
         }
-        if (!this.emitOrderedRecordWalk(c, w, info, shape, loc, jsonFast, jsonOne, jsonOvf, runsUser)) return false;
+        if (!this.emitOrderedRecordWalk(c, w, info, shape, loc, jsonFast, jsonOne, jsonOvf)) return false;
         this.pushStrLitInto(c, "}");
         c.call(json.jbPuts());
         if (cyclic) c.call(json.jbLeave());
@@ -547,7 +523,6 @@ declare module "../../emitter.js" {
   interface Assembler {
     jsonCyclic: (typeof jsonWritePart)["jsonCyclic"];
     jsonCyclicShape: (typeof jsonWritePart)["jsonCyclicShape"];
-    jsonRunsUser: (typeof jsonWritePart)["jsonRunsUser"];
     jsonWriteHelper: (typeof jsonWritePart)["jsonWriteHelper"];
     emitJsonWriteBody: (typeof jsonWritePart)["emitJsonWriteBody"];
   }
