@@ -8,6 +8,7 @@ import { execSyncValueCall } from "../child-options/exec-sync.js";
 import { lowerOptionsValue } from "../child-options/shared.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, UNDEFINED_T, arrayOf } from "../../../ir/nodes.js";
 import { optionMember } from "./args.js";
+import { envAtCall } from "./env-at-call.js";
 import { execSyncOptionsAtRuntime } from "./exec-file.js";
 
 /** `execFileSync(file, args?, options?)` / `execSync(command, options?)`
@@ -301,7 +302,8 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           }
           case "env": {
             hasEnv = bool(true);
-            envPairs = value(L.recordToEnvPairs(m.value));
+            envPairs = L.recordToEnvPairs(m.value);
+            if (inOrder) envPairs = envAtCall(L, envPairs, pre, loc);
             // A later inline env member overrides an earlier conditional
             // spread (JS object-literal order); an earlier member stays
             // the spread's false-arm fallback.
