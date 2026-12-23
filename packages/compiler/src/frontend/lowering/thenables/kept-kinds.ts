@@ -20,6 +20,9 @@ export type KeptKind =
   | "array" | "record" | "instance" | "class" | "error" | "function" | "regexp" | "bytes" | "promise" | "map" | "set" | "generator"
   /** An object or a function kept without its dynamic form (void-kept.ts). */
   | "opaque" | "opaqueFunction"
+  /** Of a record: a member that is there or not, which a look at the whole
+   * record may show as an undefined one. */
+  | "absentMember"
   | "other";
 
 const kept = new WeakMap<Lowerer, Map<string, IrType>>();
@@ -81,7 +84,10 @@ export class KindsOf {
         into.add("record");
         const shape = this.shapes.get(t.shapeId);
         if (shape === undefined) into.add("other");
-        else inner(...shape.fields.map((f) => f.type), shape.indexValue);
+        else {
+          if (shape.fields.some((f) => this.mayBeUndefined(f.type))) into.add("absentMember");
+          inner(...shape.fields.map((f) => f.type), shape.indexValue);
+        }
         return;
       }
       case "union": {
@@ -96,6 +102,10 @@ export class KindsOf {
       case "jsval": this.addDynamic(into); return;
       default: into.add("other");
     }
+  }
+
+  private mayBeUndefined(t: IrType): boolean {
+    return t.kind === "undefinedT" || (t.kind === "union" && (this.unions.get(t.unionId)?.arms ?? []).some((a) => a.kind === "undefinedT"));
   }
 
   /** An instance of `className` or of a class that extends it. */

@@ -112,7 +112,7 @@ const tableName = (op: string, place: string): string => {
 };
 
 class Uses {
-  /** Variables, by id, that may hold a kept value. */
+  /** Variables and optional chains, by id, that may hold a kept value. */
   private readonly vars = new Set<string>();
   /** Functions, by name, whose result may be one. */
   private readonly results = new Set<string>();
@@ -211,6 +211,7 @@ class Uses {
     if (this.anywhere) return this.hasRoom(e.type, true);
     if (!this.hasRoom(e.type, false)) return false;
     if (e.kind === "varRef") return this.vars.has(e.localId);
+    if (e.kind === "chainRecv") return this.vars.has(e.id);
     if (e.kind === "seqExpr") return this.mayBe(e.result);
     if (e.kind === "call") return SOURCE.test(e.callee) || this.results.has(e.callee);
     if (FRESH.has(this.opOf(e as unknown as Node))) return false;
@@ -248,6 +249,7 @@ class Uses {
   /** Where the operand `e` of `n` goes, for one that may be a kept value. */
   private flow(n: Node, op: string, place: string, e: IrExpr, fn: IrFunction): void {
     if (op === "varDecl" || op === "assign" || op === "assignExpr" || op === "forOf") return this.mark(this.vars, n["localId"] as string);
+    if (op === "optChain" && place === "receiver") return this.mark(this.vars, n["id"] as string);
     if (op.startsWith("return")) {
       this.mark(this.results, fn.name);
       if (this.escaped.has(fn.name)) this.store();

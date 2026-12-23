@@ -40,6 +40,8 @@ export const MOVES: ReadonlySet<string> = new Set([
   "dynFromJsval.value",
   "jsMarshal.value",
   "dynFrom.value",
+  "fieldGet.obj",
+  "fieldSet.obj",
 ]);
 
 /** The same, but whoever holds the place it goes to may read it later:
@@ -71,11 +73,11 @@ const SCALARS = of("null", "number", "string", "boolean", "bigint", "symbol");
 const OBJECTS = of("array", "record", "instance", "error", "regexp", "bytes", "promise", "map", "set", "generator");
 /** Whatever it is, it is there, and no `undefined`, string, number or
  * boolean where its kind is not that. */
-const ANY = and(SCALARS, ...OBJECTS, "function", "class", "opaque", "opaqueFunction");
+const ANY = and(SCALARS, ...OBJECTS, "function", "class", "opaque", "opaqueFunction", "absentMember");
 /** Kinds whose typeof is known: a class answers "object" (S083). */
-const TYPED = and(SCALARS, ...OBJECTS, "function", "opaque");
+const TYPED = and(SCALARS, ...OBJECTS, "function", "opaque", "absentMember");
 /** Kinds whose own members are read as Node reads them. */
-const MEMBERS = and(SCALARS, "array", "record", "instance", "error", "function", "regexp");
+const MEMBERS = and(SCALARS, "array", "record", "instance", "error", "function", "regexp", "absentMember");
 
 /** Text that gives an object another answer than its kind has. */
 const OWN_ANSWERS = /\b(?:get|set)\s+[\w$[#"']|\b(?:defineProperty|defineProperties|setPrototypeOf|create|Proxy|freeze|seal|preventExtensions|__proto__|toJSON|toString|valueOf|toPrimitive|inspect)\b/;
@@ -88,12 +90,14 @@ export const LOOKS: ReadonlyMap<string, Listed> = new Map([
   ...looks(ANY, ["dynTest:string.value", "dynTest:number.value", "dynTest:boolean.value"]),
   ...looks(ANY, ["dynCheck:string(tested).value", "dynCheck:f64(tested).value", "dynCheck:bool(tested).value"]),
   ...looks(TYPED, ["jsOp:typeof.args0", "dynTest:function.value"]),
-  ...looks(and(SCALARS, "array", "record", "instance", "error", "function", "regexp", "map", "generator"), ["dynTest:array.value"]),
-  ...looks(MEMBERS, ["dynScalarEq.left", "dynScalarEq.right", "jsOp:eq.args"]),
-  ...looks(MEMBERS, ["jsOp:getProp.args0", "jsOp:getIdx.args0"], OWN_ANSWERS),
+  ...looks(and(SCALARS, "array", "record", "instance", "error", "function", "regexp", "map", "generator", "absentMember"), ["dynTest:array.value"]),
+  // (An opaque value is its own original: void-retry.ts comparesOpaque.)
+  ...looks(and(MEMBERS, "opaque"), ["dynScalarEq.left", "dynScalarEq.right", "jsOp:eq.args", "jsOp:neq.args"]),
+  ...looks(MEMBERS, ["jsOp:getProp.args0", "jsOp:getProp(length).args0", "jsOp:getProp(name).args0", "jsOp:getIdx.args0"], OWN_ANSWERS),
   ...looks(of("null", "number", "string", "boolean", "array", "record"), ["jsonStringify.value"], OWN_ANSWERS),
   ...looks(of("number", "record"), ["jsOp:setProp(fits).args0"], OWN_ANSWERS),
   ...looks(of("null", "number", "string", "boolean", "array", "record", "function"), ["libCall:dyn.objKeys.args0", "libCall:dyn.objEntries.args0"], OWN_ANSWERS),
+  // (A member that is not there prints as an undefined one.)
   // (An instance and a promise stop, an error prints no stack: S027.)
   ...looks(and(SCALARS, "array", "record", "function"), ["libCall:insp.dynS.args0"], OWN_ANSWERS),
   // (The text of a function, a class or an object with a live view stops.)
