@@ -201,9 +201,7 @@ function parseStreamOptions(
       case "highWaterMark": {
         const v = number(value);
         out.hwmR = v;
-        // A Duplex reads a kept one twice: an expression for each operand.
-        const twice = viaBinding && (ctorName === "Duplex" || ctorName === "Transform") ? heldNumber(L, value) : null;
-        out.hwmW = twice === null ? v : seen(twice);
+        out.hwmW = v;
         break;
       }
       case "readableHighWaterMark":
