@@ -331,6 +331,8 @@ export class JsonBuilder {
   jbDepthG: number | null = null;
   jbToJsonKeyG: number | null = null;
   jbSkipToJsonG: number | null = null;
+  jbUserRunsG: number | null = null;
+  jbLiveAtG: number | null = null;
 }
 
 /* JsonBuilder's methods that live in part files (jsonb/, partial-class/install-part.ts). */
