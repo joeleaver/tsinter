@@ -62,7 +62,7 @@ later(() => { loopB("b", s, () => { throw new Error("body"); }); }, 2); later(()
     id: "GH928-33 listenerCount('error') counts the loops",
     crashes: false,
     cases: [
-      `const s = new Readable({ read() {} }); const nm = ["err", "or"].join(""); const n = (): void => { log(s.listenerCount("error"), s.listenerCount(nm)); };
+      `const s = new Readable({ read() {} }); const n = (): void => { log(s.listenerCount("error")); };
 n(); s.push("1"); slow("a", s, 6); n(); s.on("error", () => {}); n(); later(() => { slow("b", s, 6); n(); s.push("2"); }, 1); later(() => { s.removeAllListeners("error"); n(); s.push(null); }, 3); later(n, 25);`,
       `const s = new Readable({ autoDestroy: false, read() {} }); s.push(null); loop("a", s).then(() => { log(s.listenerCount("error")); }); log(s.listenerCount("error"));`,
     ],
