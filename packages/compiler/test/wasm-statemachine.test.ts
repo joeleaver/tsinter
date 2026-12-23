@@ -4312,8 +4312,8 @@ describe("register close-out: S039/S040 forward-instruction pins", () => {
     const stdout = await runWasmExpectNoTrap(res.binaryPath);
     // OUR tier's own answer (S040), Node-diffed and NOT expected to
     // match on the "return"/"throw" sections: Node prints "finally ran"
-    // after EVERY one of the three abandonment shapes (measured in the
-    // entry's own repro — IteratorClose fires on break, return, AND an
+    // after EVERY one of the three abandonment shapes (measured on
+    // 24.18.1 — IteratorClose fires on break, return, AND an
     // uncaught throw alike). lowerForOfGenerator's own desugar places the
     // close statement AFTER the while loop, reached only when control
     // falls out normally (exhaustion or a break inside the body) — a
