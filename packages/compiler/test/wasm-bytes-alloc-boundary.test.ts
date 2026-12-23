@@ -66,9 +66,9 @@ test("Code.structNew refuses $bytes; alloc makes it, with the instruction struct
 });
 
 /** The opcodes `alloc` writes for `kind`, in a module with the marks. */
-function markedAlloc(b: BytesBuilder, kind: BytesKind): Uint8Array {
+function markedAlloc(b: BytesBuilder, kind: BytesKind, proven?: "proven"): Uint8Array {
   const c = new Code();
-  b.alloc(c, kind);
+  b.alloc(c, kind, proven);
   return Uint8Array.from(c.bytes());
 }
 
@@ -81,23 +81,26 @@ test("with the marks a Buffer, a DataView and a value of another's class are the
   const b = builder();
   b.withMarks(true);
   const plain = structNewOf(b.bytesType());
-  const marked = structNewOf(b.markedType());
+  // The subtype's second field: does the source prove the value a Buffer?
+  const made = structNewOf(b.markedType());
+  const marked = Uint8Array.from([0x41, 0, ...made]);
   expect(markedAlloc(b, "Uint8Array")).toEqual(plain);
   expect(markedAlloc(b, "internal")).toEqual(plain);
   expect(markedAlloc(b, "Buffer")).toEqual(Uint8Array.from([0x41, 1, ...marked]));
+  expect(markedAlloc(b, "Buffer", "proven")).toEqual(Uint8Array.from([0x41, 1, 0x41, 1, ...made]));
   expect(markedAlloc(b, "DataView")).toEqual(Uint8Array.from([0x41, 2, ...marked]));
   expect(endsWith(markedAlloc(b, { receiver: 0 }), marked)).toBe(true);
   // structuredClone drops the Buffer's bit and keeps the DataView's.
   expect(endsWith(markedAlloc(b, { clone: 0 }), Uint8Array.from([0x41, 2, 0x71, ...marked]))).toBe(true);
 });
 
-test("the marked subtype's own field comes after the tails a $bytes may have", () => {
+test("the marked subtype's own fields come after the tails a $bytes may have", () => {
   const b = builder();
   b.withMarks(true);
   b.withIntegrityLevel();
   b.withProto();
   b.bytesType();
-  expect(markedAlloc(b, "Buffer")).toEqual(Uint8Array.from([0x41, 0, 0xd0, 0x6d, 0x41, 1, ...structNewOf(b.markedType())]));
+  expect(markedAlloc(b, "Buffer")).toEqual(Uint8Array.from([0x41, 0, 0xd0, 0x6d, 0x41, 1, 0x41, 0, ...structNewOf(b.markedType())]));
 });
 
 test("a module is judged by what it asked for: a mark matters where one is made and one is read", () => {
