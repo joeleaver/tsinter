@@ -185,7 +185,7 @@ export function lowerFileHandleMethodCall(L: Lowerer, call: ts.CallExpression, a
         return {
           kind: "seqExpr",
           stmts: [{ kind: "varDecl", localId: tmp.id, init: text, loc }],
-          result: lib("fh.writeStr", [ref, { kind: "libCall", fn: "buffer.fromStr", args: [ref, enc], type: BYTES_U8, loc }], t),
+          result: lib("fh.writeStr", [ref, { kind: "libCall", fn: "buffer.fromStr", args: [ref, enc], bytesKind: "internal", type: BYTES_U8, loc }], t),
           type: t,
           loc,
         };
@@ -199,7 +199,7 @@ export function lowerFileHandleMethodCall(L: Lowerer, call: ts.CallExpression, a
       let data: IrExpr;
       if ((L.typeOf(a).flags & ts.TypeFlags.StringLike) !== 0) {
         const text = L.lowerExprExpecting(a, STRING);
-        data = { kind: "libCall", fn: "buffer.fromStr", args: [text, { kind: "strLit", value: "utf8", type: STRING, loc }], type: BYTES_U8, loc };
+        data = { kind: "libCall", fn: "buffer.fromStr", args: [text, { kind: "strLit", value: "utf8", type: STRING, loc }], bytesKind: "internal", type: BYTES_U8, loc };
       } else data = bytes(a);
       return lib("fh.writeFile", [data], promiseOf(VOID));
     }

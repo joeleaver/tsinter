@@ -365,7 +365,7 @@ export const x509PemReadPart = {
         $.if($.lt($.l(R), $.i(0)), () => $.ret($.nul(this.BT)));
         $.put(OL, $.add($.l(OL), $.l(R)));
       });
-      $.do($.new_(this.BT, $.raw((c) => {
+      $.do($.newBytes(this.deps.allocBytes, "internal", $.raw((c) => {
         c.localGet(OUT);
         c.refAsNonNull();
       }), $.i(0), $.l(OL)));

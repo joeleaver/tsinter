@@ -381,7 +381,7 @@ export const bytesBufferFillPart = {
       c.localGet(ARR);
       c.i32Const(0);
       c.i32Const(1);
-      c.structNew(this.bytesType());
+      this.alloc(c, "internal");
       c.localSet(PATTERN);
       c.localGet(B);
       c.localGet(PATTERN);
@@ -410,7 +410,7 @@ export const bytesBufferFillPart = {
       const B = 0, S = 1, OFFSET = 2, END = 3;
       const PATTERN = 4, EMPTY = 5;
       c.localGet(S);
-      c.call(this.fromStrHelper(enc));
+      c.call(this.fromStrHelper(enc, "internal"));
       c.localSet(PATTERN);
       if (DECODES_TO_NOTHING.has(enc)) {
         c.localGet(PATTERN);

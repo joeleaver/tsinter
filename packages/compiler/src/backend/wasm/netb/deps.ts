@@ -2,6 +2,7 @@
  * NetDeps (the emitter's strings, closures, errors, ticks and host
  * imports) and the hooks an http, TLS or dgram module adds. */
 import { Code } from "../code.js";
+import type { BytesKind, BytesStructType } from "../codeb/bytes-struct.js";
 import type { ValType } from "../module.js";
 
 export interface NetDeps {
@@ -47,7 +48,11 @@ export interface NetDeps {
   newError: (c: Code, className: string, name: string, pushMessage: (c: Code) => void, pushCode: (c: Code) => void) => void;
   /** Throw the error value on top of the stack (fills the pending cell). */
   throwStack: (c: Code) => void;
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   bufType: () => number;
   /** `(string) -> bytes`, Buffer.from(s, "utf8"). */
   strToBytes: () => number;

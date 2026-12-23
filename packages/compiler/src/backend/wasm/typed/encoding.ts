@@ -4,6 +4,7 @@
  *
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
 import { Code } from "../code.js";
+import type { IrBytesKind } from "../../../ir/nodes.js";
 import { I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
 import type { BytesBuilder } from "../typedarrays.js";
@@ -162,7 +163,7 @@ export const bytesEncodingPart = {
    * uses (the C reference's own scr_bytes_decode_utf8/scr_bytes_from_str
    * shape, ported: malloc worst-case, scr_str_new/return only `o`). TMP
    * is a bufRefNN scratch local. */
-  emitBytesFromScratch(c: Code, SCRATCH: number, LEN: number, TMP: number): void {
+  emitBytesFromScratch(c: Code, kind: IrBytesKind, SCRATCH: number, LEN: number, TMP: number): void {
     c.localGet(LEN);
     c.arrayNewDefault(this.bufType());
     c.localSet(TMP);
@@ -175,7 +176,7 @@ export const bytesEncodingPart = {
     c.localGet(TMP);
     c.i32Const(0);
     c.localGet(LEN);
-    c.structNew(this.bytesType());
+    this.alloc(c, kind);
   },
 
   /** The string twin of emitBytesFromScratch — a fresh strRef of exactly

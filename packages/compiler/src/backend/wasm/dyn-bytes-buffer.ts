@@ -114,7 +114,7 @@ export function emitBufferSearch(f: BytesFrame): void {
   argStr(f, 0);
   c.localSet(S);
   c.localGet(S);
-  c.call(d.bytes.fromStrHelper("utf8"));
+  c.call(d.bytes.fromStrHelper("utf8", "internal"));
   c.localSet(W);
   c.else_();
   f.argIs(0, DK.BYTES);

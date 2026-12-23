@@ -85,7 +85,8 @@ export const fetchHostPart = {
     });
   },
 
-  /** `(ptr, len) -> bytes` — a fresh copy of [ptr, ptr + len). */
+  /** `(ptr, len) -> bytes` — a fresh copy of [ptr, ptr + len): the body as
+   * the response holds it, which only its readers' copies leave. */
   bytesAtFn(): number {
     return this.fn("bytesAt", [I32, I32], [this.bytesRef], (f, $) => {
       const B = f.local(this.ref(this.deps.bufType()));
@@ -100,7 +101,7 @@ export const fetchHostPart = {
       $.do($.l(B));
       $.c.refAsNonNull();
       $.do($.i(0), $.l(1));
-      $.c.structNew(this.deps.bytesType());
+      this.deps.allocBytes($.c, "internal");
     });
   },
 
@@ -119,7 +120,7 @@ export const fetchHostPart = {
       $.do($.l(B));
       $.c.refAsNonNull();
       $.do($.i(0), $.l(N));
-      $.c.structNew(BT);
+      this.deps.allocBytes($.c, "Uint8Array");
     });
   },
 

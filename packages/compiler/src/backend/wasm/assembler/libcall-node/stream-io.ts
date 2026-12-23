@@ -26,7 +26,7 @@ export const libcallStreamIoPart = {
         }
         this.walkExpr(e.args[0]!);
         this.walkExpr(e.args[1]!);
-        if (e.fn === "writable.writeStr") code.call(this.bytesB.fromStrHelper("utf8"));
+        if (e.fn === "writable.writeStr") code.call(this.bytesB.fromStrHelper("utf8", "Buffer"));
         if (e.args[2] !== undefined) {
           this.walkExpr(e.args[2]!);
         } else {
@@ -77,7 +77,7 @@ export const libcallStreamIoPart = {
         code.localGet(recv);
         if (hasBytes || hasStr) {
           this.walkExpr(e.args[tailIdx]!);
-          if (hasStr) code.call(this.bytesB.fromStrHelper("utf8"));
+          if (hasStr) code.call(this.bytesB.fromStrHelper("utf8", "Buffer"));
           tailIdx++;
           code.i32Const(1);
         } else {

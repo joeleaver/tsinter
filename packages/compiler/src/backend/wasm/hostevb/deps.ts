@@ -2,6 +2,7 @@
  * HostEvDeps (the host imports, the emitter's strings, closures,
  * promises and errors, and which surfaces the module reaches). */
 import { Code } from "../code.js";
+import type { BytesKind, BytesStructType } from "../codeb/bytes-struct.js";
 import type { ValType } from "../module.js";
 
 export interface HostEvDeps {
@@ -40,7 +41,11 @@ export interface HostEvDeps {
   /** `tsinter.stdinCall`'s index. */
   stdinCallFunc: () => number;
   /** The $bytes struct and its i8 storage array (typedarrays.ts). */
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   bufType: () => number;
   /** The `(Buffer) => void` closure pair a 'data' listener is stored as. */
   dataClos: () => { clos: number; fn: number };

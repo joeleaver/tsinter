@@ -52,8 +52,8 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
   const srcNode = args[0]!;
   const src = L.lowerExpr(srcNode);
   if (args.length === 1) {
-    if (src.type.kind === "array" && src.type.elem.kind === "f64") return { kind: "bytesNew", source: src, type, loc };
-    if (typeEquals(src.type, type)) return { kind: "bytesNew", source: src, type, loc };
+    if (src.type.kind === "array" && src.type.elem.kind === "f64") return { kind: "bytesNew", source: src, bytesKind: "Uint8Array", type, loc };
+    if (typeEquals(src.type, type)) return { kind: "bytesNew", source: src, bytesKind: "Uint8Array", type, loc };
     L.noLowering(
       `${ctor}.from over '${L.fmt(src.type)}' values`,
       srcNode,
@@ -96,7 +96,7 @@ export function lowerTypedArrayFromCall(L: Lowerer, call: ts.CallExpression, acc
       ],
       body: [
         { kind: "varDecl", localId: "n.0", init: { kind: "arrIntrinsic", method: "length", receiver: a, args: [], type: F64, loc }, loc },
-        { kind: "varDecl", localId: "r.0", init: { kind: "bytesNew", source: n, type, loc }, loc },
+        { kind: "varDecl", localId: "r.0", init: { kind: "bytesNew", source: n, bytesKind: "Uint8Array", type, loc }, loc },
         {
           kind: "for",
           init: { kind: "varDecl", localId: "i.0", init: { kind: "numLit", value: 0, type: F64, loc }, loc },
