@@ -39,7 +39,7 @@ import { exitFromArm, noteDynArmExit } from "../dyn-arm-exits.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { islandFuncValueFence } from "../island/marshal-in.js";
 import { classUnionInto } from "../lower-class-unions.js";
-import { captureAssignValue } from "../exprs/assign-capture.js";
+import { captureValue } from "../exprs/assign-capture.js";
 import { lowerDynObjectLiteral } from "../exprs/dyn-object-literal.js";
 import { maybeNarrow } from "../exprs/narrowing.js";
 import { intoNullSlot } from "../exprs/non-null.js";
@@ -47,7 +47,7 @@ import { lowerUnitComparison } from "../exprs/comparisons.js";
 import { lowerNullishCoalesce } from "../exprs/nullish.js";
 import { lowerOptionalChain, finishOptionalChain } from "../exprs/optional-chain.js";
 import { esFuncNameOf } from "../fn-names.js";
-import { flagProvableBuffer } from "../bytes-view-mark.js";
+import { proveBufferCrossing } from "../buffer-proof.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { ownResult } from "../island-views/forwarded.js";
@@ -136,9 +136,8 @@ export const lwExpectingPart = {
       const name = esFuncNameOf(this, node);
       if (name !== null) e = { ...e, fnName: name };
     }
-    // GH #138: a value this crossing's own expression PROVES is a Buffer
-    // enters a dynamic position as one (bytes-view-mark.ts).
-    e = flagProvableBuffer(this, node, e);
+    // What this crossing's own expression proves (buffer-proof.ts).
+    e = proveBufferCrossing(this, node, e);
     // A union the plain re-tag declined (stranded NON-unit arms): when the
     // node's CHECKER type proves those arms away, they trap instead — the
     // sub-union narrowing bridge (narrowedRetagHelper).
@@ -241,7 +240,7 @@ export const lwExpectingPart = {
   lowerExprExpecting(node: ts.Expression, expected: IrType | undefined): IrExpr {
     // A member assignment's value in value position (exprs/assign-capture.ts
     // lowerMemberAssignValue): this lowering's value lands in a temp.
-    const captured = captureAssignValue(this, node, () => this.lowerExprExpecting(node, expected));
+    const captured = captureValue(this, node, () => this.lowerExprExpecting(node, expected));
     if (captured !== undefined) return captured;
     if (expected?.kind === "array") {
       let x: ts.Expression = node;

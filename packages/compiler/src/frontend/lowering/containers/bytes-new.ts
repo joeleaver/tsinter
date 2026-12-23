@@ -23,7 +23,6 @@ import { readLater } from "../exprs/operand-hold.js";
 import { isGlobalUndefined, isUndefExpr, mayHoldSlotUndef } from "../exprs/undef-values.js";
 import { locOf } from "../../program.js";
 import { typedNewCrossKind } from "../typed-ctor-value.js";
-import { markBytesView } from "../bytes-view-mark.js";
 
 /* ── typed arrays / Buffer ─────────────────────────────────────────────── */
 
@@ -50,8 +49,7 @@ export function bytesCtorElem(L: Lowerer, name: string): IrBytesElem | undefined
    * typed-array construction. */
   export function lowerBytesNew(L: Lowerer, expr: ts.NewExpression, symbol: ts.Symbol | null | undefined): IrExpr | null {
     if (symbol && symbol.name === "DataView" && L.isStdlibSymbol(symbol)) {
-      // Marked as a DataView on the value (bytes-view-mark.ts).
-      return markBytesView(L, lowerDataViewNew(L, expr), "DataView");
+      return lowerDataViewNew(L, expr);
     }
     // `new ArrayBuffer(n)` as a VALUE (WasmGC lanes; docs/design/
     // arraybuffer.md): zeroed storage of ToIndex(n) bytes, or Node's

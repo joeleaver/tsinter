@@ -358,7 +358,6 @@ function emitNumber(f: BytesFrame, io: Extract<IoOp, { kind: string }>): void {
 export function emitBufferIo(f: BytesFrame): void {
   const { b, c, d, V, W } = f;
   const io = BUFFER_IO_METHODS.get(f.method)!;
-  f.stopIfUnmarked();
   switch (io.op) {
     case "equals":
       bytesArg(f, 0, "otherBuffer");

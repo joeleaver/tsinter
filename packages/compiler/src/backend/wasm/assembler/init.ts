@@ -113,7 +113,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesDyn",
-  "bytesMarkLive", "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
+  "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
   "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
 ] as const;
@@ -125,10 +125,17 @@ export type AssemblerInit = Omit<Assembler, (typeof ASSEMBLER_INIT_FIELDS)[numbe
   -readonly [K in (typeof ASSEMBLER_INIT_FIELDS)[number]]: Assembler[K];
 };
 
+/** What one emission assumes of the finished module, null where it makes its
+ * own guess: whether a dynamic value can be a byte array (dynb/bytes-dyn.ts)
+ * and whether byte arrays carry their class (codeb/bytes-marks.ts). */
+export interface EmissionGuess {
+  bytesDyn: boolean | null;
+  marks: boolean | null;
+}
+
 /** Sets the fields in ASSEMBLER_INIT_FIELDS on a new Assembler (its
- * constructor's body). `bytesDyn`: whether a dynamic value can be a byte
- * array, or null to guess it (dynb/bytes-dyn.ts). */
-export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolean | null): void {
+ * constructor's body). */
+export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionGuess): void {
   // SCRIPTC_WASM_IC_STATS=1 (ic-stats.ts): the counters, armed before
   // anything can mint the box type.
   armIcStats(asm.mb);
@@ -447,13 +454,8 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
   asm.accessorsLive = asm.objModelLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "jsOp" && rec["op"] === "defineGetter");
   asm.tplLive = asm.irNodeReachable(mod, (rec) => (rec["kind"] === "jsOp" && rec["op"] === "tplStrings") || rec["kind"] === "tplStringsDyn");
   {
-    const unionHasUrl = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "url"));
     const unionHasBytes = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "bytes"));
-    const crossing = (pred: (t: IrType) => boolean) => (rec: Record<string, unknown>): boolean => {
-      if (rec["kind"] !== "jsMarshal" && rec["kind"] !== "dynFrom") return false;
-      const t = (rec["value"] as { type?: IrType } | undefined)?.type;
-      return t !== undefined && pred(t);
-    };
+    const unionHasUrl = (id: string): boolean => (mod.unions ?? []).some((u) => u.id === id && u.arms.some((arm) => arm.kind === "url"));
     // A crossing whose type carries a non-u8 typed array anywhere (a
     // record field, a union arm, a boxed function's parameter or
     // result), either way (dyn-typed.ts).
@@ -461,11 +463,16 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
     // (Item 10, PR 2: or a 32-bit constructor read as a value, whose
     // `new` makes one; dyn-typed-ctor.ts.)
     asm.typedDynLive = asm.irNodeReachable(mod, (rec) => isTypedCrossing(rec, carriers) || isTypedCtorValue(rec, true));
-    asm.bytesMarkLive = asm.irNodeReachable(mod, (rec) => rec["kind"] === "libCall" && rec["fn"] === "bytes.mark");
-    if (asm.bytesMarkLive) asm.bytesB.openForMarks();
+    // GH #901: the guess is whether the program itself makes a Buffer or a
+    // DataView and boxes a value; emitWasmModule corrects it
+    // (codeb/bytes-marks.ts).
+    asm.bytesB.withMarks(guess.marks ?? (
+      asm.irNodeReachable(mod, (rec) => rec["bytesKind"] === "Buffer" || rec["bytesKind"] === "DataView") &&
+      asm.irNodeReachable(mod, (rec) => rec["kind"] === "dynFrom" || rec["kind"] === "jsMarshal")
+    ));
     // GH #904: the guess is whether any value here has a byte-array type;
     // emitWasmModule corrects it (dynb/bytes-dyn.ts).
-    asm.bytesDyn = new BytesDyn(bytesDyn ?? (asm.typedDynLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "bytes")));
+    asm.bytesDyn = new BytesDyn(guess.bytesDyn ?? (asm.typedDynLive || asm.irNodeReachable(mod, (rec) => rec["kind"] === "bytes")));
     // A replaced prototype is recorded on `$bytes` (before bytesLevelLive,
     // which asks).
     if (asm.libCallReachable(mod, ["om.setPrototypeOf"]) && asm.bytesDyn.live) asm.bytesB.withProto();
@@ -475,6 +482,10 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
     // typed code can and something reads it (SEMANTICS.md S156,
     // assembler/integrity/typed-containers.ts).
     if (asm.bytesLevelLive(mod)) asm.bytesB.withIntegrityLevel();
+    // A read of `constructor` in a module where the program itself passes a
+    // byte array into a dynamic value. One that only a stream or a socket
+    // brings there reads as undefined elsewhere: its `prototype` and statics
+    // would stop a program that takes undefined for an answer.
     asm.bytesCtorLive =
       asm.irNodeReachable(mod, (rec) => isTypedCtorValue(rec, false) || isTypedNewFromDyn(rec)) ||
       asm.irNodeReachable(
@@ -489,7 +500,11 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, bytesDyn: boolea
             (rec["key"] as { kind?: string; value?: unknown } | undefined)?.kind === "strLit" &&
             (rec["key"] as { value?: unknown }).value === "constructor"),
       ) &&
-      asm.irNodeReachable(mod, crossing((t) => t.kind === "bytes" || (t.kind === "union" && unionHasBytes(t.unionId))));
+      asm.irNodeReachable(mod, (rec) => {
+        if (rec["kind"] !== "jsMarshal" && rec["kind"] !== "dynFrom") return false;
+        const t = (rec["value"] as { type?: IrType } | undefined)?.type;
+        return t !== undefined && (t.kind === "bytes" || (t.kind === "union" && unionHasBytes(t.unionId)));
+      });
     asm.urlDynLive = asm.irNodeReachable(mod, (rec) => {
       if (rec["kind"] !== "jsMarshal" && rec["kind"] !== "dynFrom") return false;
       const t = (rec["value"] as { type?: IrType } | undefined)?.type;

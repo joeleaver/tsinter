@@ -216,7 +216,7 @@ export function emitBytesSort(f: BytesFrame): void {
   c.localGet(N);
   c.arrayCopy(buf, buf);
   c.end();
-  if (method === "toSorted") f.box((x) => x.localGet(V), (x) => x.i32Const(0));
+  if (method === "toSorted") f.box((x) => x.localGet(V));
   else c.localGet(0);
 
   function copyOf(bytes: number, kind: IrBytesKind): void {

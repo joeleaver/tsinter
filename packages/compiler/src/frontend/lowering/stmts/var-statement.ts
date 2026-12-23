@@ -13,6 +13,7 @@ import { canonicalBuiltinModule } from "../../shared.js";
 import { lowerExecCompanionDecl } from "../regex/exec-companion.js";
 import { directMatchAllCallOf } from "./for-of-iterators.js";
 import { withMatchExtras } from "../regex/match-extras.js";
+import { keepOptions } from "../stream/option-capture.js";
 
 /** `const X = /* @__PURE__ *\/ makeX()` at a module's top level: every
  * declarator initialized by a call (or `new`) carrying the bundler PURE
@@ -153,8 +154,11 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
       // Board #301: an exec/match result binding reading `.index` /
       // `.input` / `.groups` gets its hidden companions first.
       const companion = lowerExecCompanionDecl(L, decl) ?? [];
-      const lowered = L.lowerVarDecl(decl, isLet);
-      return lowered ? [...companion, lowered] : companion;
+      // A stream options literal keeps the options its constructions read.
+      return keepOptions(L, decl, () => {
+        const lowered = L.lowerVarDecl(decl, isLet);
+        return lowered ? [...companion, lowered] : companion;
+      });
     })()));
   }
 
