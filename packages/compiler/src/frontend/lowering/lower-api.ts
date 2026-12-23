@@ -2,6 +2,7 @@
  * switches (LowerOptions), one pass's configuration (LowererMode), and
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
+import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -110,6 +111,10 @@ export interface LowerResult {
    * as their class and a conflict kept as records, by name: the program was
    * lowered again without them (types/sole-class.ts TestedInterfaces). */
   recordsKept?: readonly string[];
+  /** GH #870: what the program lowers to without the generic functions this
+   * module's `any` slots hold, for a module that is refused after the
+   * lowering. */
+  withoutGenericValues?: LowerResult;
 }
 
 export interface LowerOptions {
@@ -142,6 +147,9 @@ export interface LowerOptions {
    * stale narrowed reads widened (frontend/overlay), and the reads it puts
    * back are checked (narrowing-setup.ts). */
   narrowingOverlay?: boolean;
+  /** GH #870: false for a module without the generic functions its `any`
+   * slots would take. */
+  genericValues?: boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -180,6 +188,9 @@ export interface LowererMode {
    * unproven names do not make them dynamic, after a pass where dynamic
    * mode refused one of their uses. */
   emitterStatic?: ReadonlySet<string>;
+  /** GH #870 (calls/generic-lowering.ts): what this lowering does with the
+   * generic functions of `any` slots; left out, develop's nothing. */
+  generics?: GenericLowering;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

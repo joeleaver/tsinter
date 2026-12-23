@@ -565,6 +565,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
     case "object": {
       const info = L.classes.get(t.className);
       if (!info) throw new Error(`inspect of unknown class ${t.className}`);
+      L.generics.takenWhole.add(info);
       // Node prints the class's OWN name — the declaration's, never the
       // IR name's module qualifier (`m0.Timer` is the frontend's spelling
       // for a class declared in a non-entry module).

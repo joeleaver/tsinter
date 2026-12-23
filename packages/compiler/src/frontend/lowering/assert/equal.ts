@@ -19,6 +19,9 @@ import {
   isUnitType,
   typeEquals,
 } from "../../../ir/nodes.js";
+import { stripParens } from "../calls/generic-any-value.js";
+import { losesGenericMember, writesGenericMember } from "../exprs/object-literal-generic.js";
+import { buildsDynamic } from "../exprs/expr-island-literal.js";
 import { requireStatementPosition, lowerMessageArg } from "./common.js";
 import { unitEffects } from "../unit-values.js";
 
@@ -46,6 +49,18 @@ export function lowerAssertEqual(
   // side effects, so lowering order is unobservable.
   const aNode = expr.arguments[0]!;
   const bNode = expr.arguments[1]!;
+  // GH #870: a side whose static type leaves a generic function out, or two
+  // literals that cannot be dynamic objects (a Map inside), would compare,
+  // and print where they differ, without the functions.
+  const literal = (n: ts.Expression): boolean => {
+    const x = stripParens(n);
+    return ts.isObjectLiteralExpression(x) || ts.isArrayLiteralExpression(x);
+  };
+  if ((writesGenericMember(L, aNode) || writesGenericMember(L, bNode)) &&
+    (losesGenericMember(L, aNode) || losesGenericMember(L, bNode) ||
+      (literal(aNode) && literal(bNode) && !(buildsDynamic(L, aNode) && buildsDynamic(L, bNode))))) {
+    L.generics.lost = true;
+  }
   const emptyArrayLit = (n: ts.Expression): boolean =>
     ts.isArrayLiteralExpression(n) && n.elements.length === 0;
   const emptyOf = (t: IrType): IrExpr => ({ kind: "arrayLit", elems: [], type: t, loc });

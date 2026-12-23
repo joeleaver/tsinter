@@ -8391,6 +8391,9 @@ type), by two rules:
   every field is present, except an optional field whose type is ONLY `undefined`/`null` — TypeScript's
   phantom `b?: undefined` members of a widened literal like `[{ a: 1 }, { b: 2 }]` (board #230) — which is
   absent while it holds `undefined`.
+- A LITERAL written straight into a dynamic slot (`any`, or a declared type the dynamic tier holds, like
+  `{ h: any; k?: number }`) is built as Node builds it: a key it spells is there, `{ h: 1, k: undefined }`
+  included, and one it leaves out is not.
 
 `JSON.stringify` drops `undefined` values either way and is unaffected. Both rules are Node's answer for
 the common cases: required fields, optional fields the program set, optional fields the program left out
@@ -15450,6 +15453,103 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
 
+## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
+
+A generic function compiles as one instance per set of type arguments. An
+`any` or `unknown` slot names none, so it takes the instance whose type
+parameters are dynamic values (GH #870). Every such slot that takes one
+declared function holds one value, equal to the function in a typed slot.
+A program is built this way as a whole or not at all (e). What differs from
+Node:
+
+- **(a) A value of another type than the function declares stops.** Only
+  the type parameters are dynamic. An ordinary parameter (`k: number`), an
+  ordinary result, and a read a constraint types (`x.n` with `T extends {
+  n: number }`) keep their types, so a value of another type passed through
+  the `any` stops by name (SC1100, such as `expected number at $[1], got
+  string`), and no `catch` sees it; Node hands it on. A function that is not
+  generic stops the same way, with the same words. **A program that matched
+  Node before GH #870 can stop here.** Code it skipped because the function
+  was missing now runs, so whatever stops by name for a function that is not
+  generic stops here too. `if (o.m) o.m(…)`, `o.m && …`, `(o.m ?? other)(…)`
+  and `typeof o.m === "function"` all skipped it. What such code can stop at:
+  - a `Date` made for the call: `if (h.onSave) h.onSave(row, new Date(0))`
+    stops because no `Date` can reach a dynamic slot yet (S149, GH #960),
+    not because of the generic function;
+  - an argument of another type than an ordinary, optional, default or rest
+    parameter declares (`o.m(1, "s")` with a second parameter `k: number`),
+    than a class parameter, or without what a constraint reads;
+  - a callback argument that answers another type than declared;
+  - the function's text (`` `${o.m}` ``) and `Object.freeze(o.m)`;
+  - a body that itself stops on some values: `String(x)` of a function,
+    `JSON.stringify(x)` with a `Date` inside.
+
+  **Such a program can also end in a wrong answer with no diagnostic**,
+  where the code it now reaches has one of tsinter's silent gaps. The same
+  program with a function that is not generic gives the same wrong answer,
+  and did before GH #870. The known ones, with `h` holding a generic
+  function and `g` a `() => void` function that returns a value:
+  - right before because the function was missing: `h.a ? h.a(g()) : ob`,
+    where `g` returns `ob`, and `const w = h.a ?? other; w(g())` (GH #686);
+    `if (p.a) p.a.tag = 1` and then a read of `q.a?.tag`, where one arrow
+    expression made both functions (GH #224, (c));
+  - stopped or threw before because it was missing: `"valueOf" in h` with `h`
+    a `{ valueOf: id }` (S015), and `h.a` read into a binding of a function
+    type and called, each before a read of `g()` (GH #686).
+- **(b) Two typed slots at different type arguments**, in a program with
+  no `any` slot holding the function, are two instances and compare
+  unequal (GH #924).
+- **(c) Names and identity that non-generic functions get wrong too.** A
+  function read from a typed binding (`const f: (x: number) => number =
+  id; const g: any = f`) can answer `name` with '' or the binding's name,
+  and print so (GH #929, #14). A typed function over a class instance is a
+  new value each time an `any` slot takes it: with `const g = (c: C):
+  number => c.q; const a: any = g, b: any = g`, `a === b` is false (GH
+  #14). A function expression that captures nothing is one object however
+  often it is evaluated: with `const mk = (): { a: any } => ({ a: <T,>(x:
+  T): T => x })`, `mk().a === mk().a` is true, and a property set on one is
+  on the other (GH #224).
+- **(d) Some equality assertions of literals that hold generic functions**
+  compare, and print, the literals without the functions, so
+  `assert.deepStrictEqual({ a: id }, { a: id2 })` passes where Node throws:
+  with `@types/node` installed, whose `expected` parameter has the
+  literal's own type (`T`), and beside a value with no dynamic form (a
+  `Map`). They count as (e)'s missing functions.
+- **(e) Every generic function is there, or the program is what it is
+  without this entry.** A program is first lowered without generic functions
+  in dynamic slots: an object literal of a record type leaves such a member
+  out (`typeof o.a` is "undefined", a call is the TypeError `o.a is not a
+  function`), and any other dynamic slot (a binding, an argument, an array
+  element, a result, `o.a === id`) refuses one (SC1090). A program refused
+  so, or for anything else, stays refused (GH #1009). **A program that
+  compiles a JavaScript file, its own or a package's, always keeps this
+  first result**: there a refusal is a stop at run time, and the function
+  stays missing or refused as said here (GH #870). A program of TypeScript
+  files only that compiles, and where a slot could take a generic function,
+  is lowered again with them. That module is used only if it compiles,
+  records the stops the first one records and no other (not every stop is
+  recorded, GH #295), no generic function was left out of an object, and
+  each has an instance over dynamic values. A library function (`{ a:
+  structuredClone }`) has none, nor has one with a result of `Generator<T>`,
+  `T[K]`, `Map<string, T>` or `Box<T>[]`, an optional parameter of a
+  function type, or a `this` parameter. Otherwise the first result stands.
+  So one function that cannot be kept takes the others of its program with
+  it: a literal copied, printed or passed at a type that names its generic
+  member leaves that member out (GH #923), a function with members of its
+  own (`id.x = 1`) does not carry them into `util.inspect`, and
+  `Object.assign` read as a typed record leaves the sources' generic members
+  out. An instance of a class with a field that holds a generic function (`a
+  = <T,>(x: T): T => x`) has no slot for it: it counts as left out once such
+  an instance, or one of a class above or below it, is printed, copied into
+  a record, or enters an `any` or `unknown` slot. A generic member left out
+  where nothing can tell does not count: `JSON.stringify` and `Object.is` of
+  a literal, a literal whose variable is only ever read as `s.member`, a
+  field of a class whose instances are only asked for their members, and a
+  `#private` one.
+
+**Tested by:** `packages/compiler/test/wasm-generic-fn-any-fields.test.ts`:
+the FIXED rows, the STOPS rows (a), and the KEPT and REFUSED rows (d, e).
+
 ## S167 — A loop body's `let` without a value keeps the last pass's value: a silent wrong answer, a known gap *(wasm and wasm-native)*
 
 In Node a `let` without a value in a loop body is `undefined` again on
@@ -15568,3 +15668,41 @@ each capture a variable of the function that makes it.
 
 **Tested by:** GRF-11, GRF-14 to GRF-17 and GRF-25 in
 `packages/compiler/test/getter-refusals.test.ts`.
+
+## S171 — What a class, a function or a constructor holds can be missing where it is printed, copied or made: silent wrong answers, known gaps *(wasm and wasm-native)*
+
+Four gaps, each with no diagnostic:
+
+```ts
+import { inspect } from "node:util";
+class C { static b = 1; }
+console.log(inspect(C));                 // Node: [class C] { b: 1 }    tsinter: [class C]
+const w: { b: number } = C;
+console.log(w);                          // Node: [class C] { b: 1 }    tsinter: { b: 1 }
+
+function g(x: number): number { return x; }
+g.n = 1;
+const v: any = g;
+console.log(v, Object.keys(v));          // Node: [Function: g] { n: 1 } [ 'n' ]    tsinter: [Function: g] []
+
+class K { f: any = () => {}; }
+console.log(new K());                    // Node: K { f: [Function: f] }    tsinter: K { f: [Function (anonymous)] }
+
+const o = { x: 1 };
+class M { constructor() { return o as any; } }
+const m: any = new M();
+console.log(m.x);                        // Node: 1    tsinter: undefined
+```
+
+- **A class's own static fields** are missing where the class is inspected,
+  and a class copied into a record type prints as a plain record (GH #968).
+- **A function's own members** are missing once the function is held in an
+  `any` or printed through a typed binding (GH #969).
+- **A function in a class field typed `any`** has no name (GH #668). S020 has
+  the other wrong names, a binding's in place of the function's among them
+  (GH #731).
+- **An object a constructor returns** is ignored: `new` gives the instance
+  (GH #1007).
+
+**Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
+which pins tsinter's answers with Node's beside them.

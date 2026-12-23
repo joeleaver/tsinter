@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, SrcLoc } from "../../../ir/nodes.js";
+import { noteOwnMembers } from "../calls/generic-any-value.js";
 import { inspectExpr } from "./render-expr.js";
 import { str, num } from "./shared.js";
 import { inspectSupport } from "./support.js";
@@ -102,6 +103,7 @@ function directCallableInspect(L: Lowerer, node: ts.Expression, loc: SrcLoc): Ir
   const decl = L.checker.declarationsOf(sym)[0];
   if (!decl) return null;
   if (ts.isFunctionDeclaration(decl) && decl.name) {
+    if (decl.typeParameters !== undefined) noteOwnMembers(L, node);
     return str(`[${fnKindWord(decl)}: ${decl.name.text}]`, loc);
   }
   if (
@@ -112,6 +114,7 @@ function directCallableInspect(L: Lowerer, node: ts.Expression, loc: SrcLoc): Ir
   ) {
     // JS name inference: the binding names the function value — unless
     // the function expression carries its OWN name, which wins.
+    if (decl.initializer.typeParameters !== undefined) noteOwnMembers(L, node);
     const own = ts.isFunctionExpression(decl.initializer) ? decl.initializer.name?.text : undefined;
     return str(`[${fnKindWord(decl.initializer)}: ${own ?? decl.name.text}]`, loc);
   }

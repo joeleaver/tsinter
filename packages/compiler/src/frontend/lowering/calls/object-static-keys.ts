@@ -2,6 +2,7 @@
  * dispatches here). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { markTypedSlot, writesGenericMember } from "../exprs/object-literal-generic.js";
 import { lowerArrayExtrasKeys } from "../array-extras/keys.js";
 import { lowerArrayExtrasValues } from "../array-extras/values.js";
 import { accessorEnumBlocker } from "../accessor-members.js";
@@ -95,8 +96,13 @@ export function lowerObjectKeysValuesEntries(L: Lowerer, call: ts.CallExpression
   const loc = locOf(call);
   const resultT = L.irTypeOf(call);
   if (resultT.kind !== "array") L.badType(call, L.typeOf(call)); // defensive
+  // (The values are read at their static types; the keys off the object.)
+  if (member !== "keys") markTypedSlot(L, argNode);
   const receiver = undefToObjectGuard(L, L.lowerExpr(argNode), loc);
   if (member === "keys") {
+    // A literal holds the generic functions its type leaves out (GH #870).
+    const own = writesGenericMember(L, argNode) && receiver.type.kind === "record" ? L.shapes.get(receiver.type.shapeId) : undefined;
+    if (receiver.type.kind === "record" && own !== undefined) return recordKeysArrayCall(L, receiver, receiver.type, own, loc);
     // The keys walk is shared with for-in (which iterates exactly the
     // keys Object.keys answers — one construction, one intern key).
     return recordKeysArrayCall(L, receiver, argIr, shape, loc);

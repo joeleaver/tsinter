@@ -15,9 +15,11 @@ import { takesGiven } from "../thenables/given-value.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { onlyStubTouches } from "../stub-builtins.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
+import { isGenericAnyLiteral, withDynamicTypeParams } from "./generic-any-value.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
 import { appendImplicitUndefinedReturn } from "./signatures.js";
 import { isThenableMethod } from "../thenables/literal.js";
+import { returnedGenericMember } from "../exprs/object-literal-generic.js";
 import { ownResult } from "../island-views/forwarded.js";
 
 /** Signature checks + param shapes + IR func type for any lambda-like
@@ -33,7 +35,7 @@ import { ownResult } from "../island-views/forwarded.js";
     ) {
       L.unsupported("SC1071", node, "async generators (async function*)");
     }
-    if (node.typeParameters && !isThenableMethod(node)) {
+    if (node.typeParameters && !isThenableMethod(node) && !isGenericAnyLiteral(L, node)) {
       // Generic function-like forms monomorphize only where a static home
       // exists: top-level generic function declarations, generic methods
       // (class and object-literal), and module-scope never-reassigned
@@ -114,6 +116,15 @@ import { ownResult } from "../island-views/forwarded.js";
         (innerRet.kind === "void" ? L.armTag(ctxRet.unionId, UNDEFINED_T) >= 0 : true)
       ) {
         ret = isAsyncLike ? { kind: "promise", inner: ctxRet } : ctxRet;
+      }
+      // GH #870: the inferred result of a body that returns a literal with
+      // generic functions leaves them out; the slot's holds them (that of
+      // the call, for a function called where it is written).
+      const returned = node.type ? null : returnedGenericMember(L, node);
+      if (returned !== null) {
+        const slot = ctxSigs.length > 0 || isAsyncLike ? undefined : L.checker.getContextualType(returned);
+        const slotRet = slot === undefined ? ctxRetRaw : L.mapTypeOf(slot);
+        if (slotRet !== null && slotRet.kind !== "void") ret = slotRet;
       }
       // A VOID slot discards the callback's result (TS's void-returning
       // assignability rule; JS ignores the value), so an UNANNOTATED
@@ -211,6 +222,14 @@ import { ownResult } from "../island-views/forwarded.js";
    * object-literal shorthand method to a module-level function and yields
    * the `closure` expression creating it. */
   export function lowerLambda(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration | ts.GetAccessorDeclaration | ts.SetAccessorDeclaration, opts?: { selfBinding?: boolean }): IrExpr {
+    // GH #870: a generic literal an `any` slot takes (generic-any-value.ts).
+    if (node.typeParameters && !isThenableMethod(node) && isGenericAnyLiteral(L, node)) {
+      return withDynamicTypeParams(L, node, () => lowerLambdaValue(L, node, opts));
+    }
+    return lowerLambdaValue(L, node, opts);
+  }
+
+function lowerLambdaValue(L: Lowerer, node: Parameters<typeof lowerLambda>[1], opts?: { selfBinding?: boolean }): IrExpr {
     // GH #133 review: a JavaScript ARROW's `this` is lexical — the `this`
     // of the code that CREATES it, fixed then. Where no binding is in
     // scope (the creator is a plain function or the module, whose `this`
