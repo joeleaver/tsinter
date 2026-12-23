@@ -27,7 +27,6 @@ const DYN_WRITE = 'const d: any = JSON.parse("{}"); d.x = 1;\n';
 const NARROW = "const vis: (p: { x: number; y: number }) => void = (p) => p; const q = { x: 2, y: 3, z: 4 };\n";
 /** (Kept, the copy is compared with the object, which would be the same one
  * in Node: the comparison stops.) */
-const COPY_STOPS = { stop: "comparing an object a '() => void' function returned with another object, where it may be a copy of that object, is not supported yet (SEMANTICS.md S083)" };
 /** Void mode, and functions of dynamic code that ask about a function. */
 const ASKS = 'const g: () => void = () => {}; const five = () => 5; five(); const r = g(); if (r === undefined) console.log("nothing");\nfunction arity(f: any) { return f.length; } function same(a: any, b: any) { return a === b; }\n';
 const COLLECT = "function collect(v: string, prev: string[] = []): string[] { return [...prev, v]; }";
@@ -69,14 +68,15 @@ export const KEPT_ROWS: readonly MatrixRow[] = [
   row("KF10", `${WIDE}${DYN_WRITE}const v = g(); console.log(d.x, f(o), typeof v, v === g());`, "1 1 object true"),
   row("KF11", `${WIDE}${DYN_WRITE}const v: any = g(); v.x = 4; console.log(d.x, f(o));`, "1 4", { stop: "reading a '() => void' function's result that has no dynamic form (a returned '{ x: number; y: number }') is not supported yet (SEMANTICS.md S083) [SC1090" }),
   // The function's own argument is such a copy, and it returns it: what
-  // the program can tell from the copy is its identity alone.
+  // the program can tell from the copy is its identity alone, and that is
+  // the original's (KF15, KF16: void-retry.ts, round S).
   row("KF12", `${NARROW}const r = vis(q); console.log(q.z, typeof r);`, "4 object"),
   row("KF13", `${NARROW}const xs: unknown[] = []; xs.push(vis(q)); console.log(xs.length, q.z);`, "1 4"),
   row("KF14", "const vis: (p: { x: number }) => void = async (p) => p; const q = { x: 2, z: 4 }; const r = vis(q); await r; console.log(q.z);", "4"),
   row("KF20", "const q = { x: 2, z: 4 }; const p: { x: number } = q; const g: () => void = () => p; const v = g(); console.log(q.z, typeof v);", "4 object"),
   row("KF21", "const q = { x: 2, z: 4 }; const g: () => void = () => { const p: { x: number } = q; return p; }; const v = g(); console.log(q.z);", "4"),
-  row("KF15", `${NARROW}const r: unknown = vis(q); const xs: unknown[] = [q]; console.log(xs.includes(r));`, "true", COPY_STOPS),
-  row("KF16", `${NARROW}const r: unknown = vis(q); console.log(r === (q as unknown));`, "true", COPY_STOPS),
+  row("KF15", `${NARROW}const r: unknown = vis(q); const xs: unknown[] = [q]; console.log(xs.includes(r));`, "true"),
+  row("KF16", `${NARROW}const r: unknown = vis(q); console.log(r === (q as unknown));`, "true"),
   // A generic function in an `any` field beside a kept object read through
   // `any`: the object is read, not kept without its dynamic form.
   row("KF22", `function touch<T extends { x: number }>(t: T): T { t.x = 5; return t; }\nconst h: { on: any; n: number } = { on: touch, n: 1 };\n${WIDE}console.log(typeof h);\nconst v: any = g(); console.log(v.x, f(o));`, "object\n1 1"),

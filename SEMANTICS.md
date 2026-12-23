@@ -8382,21 +8382,21 @@ A sort's comparator that is a void result cast to `never` or `undefined` stops w
 function called through a `() => Promise<void>` type (`f as () => Promise<void>`) hands over the promise it
 returned, and stops when it returned none.
 
-**A program that builds without these rules builds with them.** Where something refuses the program, it is lowered
-again (`thenables/void-retry.ts`), until one of these builds:
-1. with the reads the refusals point at *checked*: such a read takes undefined on, and stops at any other value,
-   when the operand is evaluated (so before the effects of the operands after it). The call still runs once, in its
-   place, and every other read keeps the value: one nobody reads, or that a promise adopts, never stops the program;
+**A program that builds without these rules builds with them, and none of the stops of a *read* is new to it.**
+Where something refuses the program, it is lowered again (`thenables/void-retry.ts`), until one of these builds:
+1. with the reads the refusals point at not taking the value. The call still runs once, in its place, and every other
+   read keeps the value;
 2. with every returned object kept without its dynamic form: a read inside one stops, as above;
 3. the same, where such an object may be a copy (S125): a function handed a width copy of an object and returning it
-   (`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy. Its `typeof`, its
-   truthiness, and comparing it with itself or with a value that is no object, or a function, match Node. Comparing
-   it with another object (`===`, `Object.is`, `switch`, `includes`, a key of a Set or a Map that holds another
-   object) stops, also where the two are not one object in Node: which it is, is not known;
-4. as before a void call's value was kept, so undefined, with a stop at each used call that gave something
-   (`thenables/void-gave.ts`). A call goes on where the function gave nothing, where the compiler proves that nothing
-   reads the value (`thenables/void-unread.ts`, with the limits listed above), and where a promise adopts it. What a
-   field, an element or a union with other members holds is not checked: it reads as undefined, as below.
+   (`const f: (p: { x: number }) => void = (p) => p` called with an `{ x, z }`) gives the copy, which compares as its
+   original (`===`, `includes`, a key of a Set or a Map), as in Node: both have one identity number;
+4. as before a void call's value was kept: every void result reads as undefined.
+
+A read that does not take the value (1), a place that can hold only undefined, a place a value cast to `never` does not
+fit and a sort's comparator differ by program. Where the program builds with these rules off, they read undefined, as it did
+then: a wrong answer where the value shows, but never a stop, as whether it shows is not known at the read
+(`"a,b".split(",", f())` answers the same for 5 as for undefined, and the program may drop the answer). Where it does
+not, there was no answer to keep: anything but undefined stops, at the read.
 
 A program that is refused all the same is one that was refused before any void value was kept, and shows that refusal.
 
@@ -8414,6 +8414,7 @@ difference.
   assignment to such a place is itself the value (`w = o.r = g()` gives `w` Node's). Until such places hold the value, a
   program that reaches a function with a parameter of type `void` (which had no build before), and one that casts a void value to `undefined` where that cast value
   loses a promise or a thenable, stops by name there instead.
+- The reads of the paragraph above, in a program that builds with these rules off.
 - A void function called through a function type that returns `unknown`, or through an `any`, in a program
   that uses no void call's value (#686): `const h: () => unknown = g; h()`.
 
