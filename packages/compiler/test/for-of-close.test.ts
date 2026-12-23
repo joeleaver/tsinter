@@ -332,12 +332,12 @@ console.log(f(pick(false)), f(pick(true))); try { g(pick(true)); } catch (e) { c
     id: "returned-promise-turns",
     files: {
       "main.ts": `${HEAD}
-class Later { then(done: (v: string) => void): void { console.log("then"); done("v"); } }
+const like = (): PromiseLike<string> => { const t: PromiseLike<string> = { then(done, failed) { console.log("then"); return Promise.resolve("v").then(done, failed); } }; return t; };
 const ticks = async (tag: string): Promise<void> => { for (let i = 0; i < 6; i++) { await null; console.log(tag, i); } };
 async function value(): Promise<string> { return "v"; }
 async function promised(): Promise<string> { for (const x of fin("closed")) if (x === 2) return value(); return ""; }
-async function thenable(): Promise<string> { for (const x of fin("closed")) if (x === 2) return new Later(); return ""; }
-async function bare(): Promise<string> { return new Later(); }
+async function thenable(): Promise<string> { for (const x of fin("closed")) if (x === 2) return like(); return ""; }
+async function bare(): Promise<string> { return like(); }
 void ticks("a"); await Promise.all([promised().then((v) => { console.log("promised", v); }), thenable().then((v) => { console.log("thenable", v); }), bare().then((v) => { console.log("bare", v); })]);
 `,
     },
@@ -370,7 +370,7 @@ const DELEGATES: Row[] = [
     files: {
       "main.ts": `${BASE}
 class Method extends Base { return(v: number): R { console.log("method", v); return { value: 7, done: true }; } }
-class Field extends Base { return = (): R => { console.log("field"); return { value: 7, done: true }; }; }
+class Field extends Base { return = (): any => { console.log("field"); return { value: 7, done: true }; }; }
 class Getter extends Base { get return(): any { console.log("get"); return (): any => { console.log("getter"); return { value: 7, done: true }; }; } }
 class Nothing extends Base { return: any = null; }
 class Bad extends Base { return: any = 5; }
