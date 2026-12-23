@@ -3614,10 +3614,13 @@ in the others says nothing.
   `[Symbol.iterator]()` declared `Iterator<T>` that returns an object literal
   or a class instance whose `return()` is a method of the returned
   expression's class or of one it extends;
-- on every one of these exits, over a value typed `any` that holds a
-  class instance with such an `Iterator<T>`; also on `break` when its
-  `[Symbol.iterator]()` names a class instead and the iterator's `return` is
-  a method or a getter (see the exception below).
+- on every one of these exits, over a value typed `any` that holds an
+  instance of a class with such an `Iterator<T>`, or of one whose
+  `[Symbol.iterator]()` names a class and whose iterator has a `return`
+  method or getter (one exception below).
+
+As in Node, a loop that runs to its end, and one whose `next()` throws, do
+not call it.
 
 **Silently skipped:**
 
@@ -3627,24 +3630,31 @@ in the others says nothing.
   class, `Iterator<T>` or record iterable it is a build error (SC1090)
   instead. The same applies when a generator is closed from outside while
   paused at a `yield` inside its own loop: the loop's iterator is not closed.
-- **Every exit, `break` included**, when `[Symbol.iterator]()` names a class
-  and that class has no plain `return()` method, but the object does at run
-  time: `return` is added by a subclass, is a function held in a field, is a
-  getter, or is a generic or `async` method. Declaring `Iterator<T>` does not
-  help if the returned expression is typed as the base class. Array
-  destructuring of such an object does not call it either. Under `any`, a
-  subclass's `return()` is also skipped when the method is declared
-  `Iterator<T>` over the base class.
-- **`yield*`**: closing the outer generator does not run the `finally` of the
-  generator it delegates to (S039), nor call the subclass `return()` just
-  described. Over an `any` value `return()` is otherwise called, but the
-  program may then stop with a named "not supported yet" error if `return()`
-  answered a value or `done: false`.
+- **Every exit, `break` included**, over an iterator that is a class instance
+  (not over `any`), when the compiler sees no `return()` method in the class
+  the source gives it: the class `[Symbol.iterator]()` is declared to return
+  or, under `Iterator<T>`, the class of the returned expression. That is so
+  when
+  - `return` is a function held in a field, or a getter. Declaring
+    `Iterator<T>` does not help;
+  - only a subclass has the `return()`, of any kind (generic and `async`
+    included). Declaring `Iterator<T>` helps only if the returned expression
+    has the subclass's type, as `return new Sub()` does.
+
+  Array destructuring of such an object does not call it either.
+- **Under `any`**, a subclass's `return()` when `[Symbol.iterator]()` is
+  declared `Iterator<T>` and the returned expression has the base class's
+  type.
+- **`yield*`**: closing the outer generator does not close what it delegates
+  to: neither a generator's `finally` nor an iterator's `return()` runs
+  (S039). Over an `any` value `return()` is called, except in the case just
+  above, but the program may then stop with a named "not supported yet" error
+  if `return()` answered a value or `done: false`.
 
 Some other shapes do not compile, with a named error: an iterator typed
-`any`, a `return()` under `Iterator<T>` that takes a parameter, and a
-`[Symbol.iterator]()` declared as a class that has its own `return()`
-(declare it `Iterator<T>`).
+`any`; under `Iterator<T>`, a class whose `return()` takes a parameter or is
+abstract, `async` or a generator; and a `[Symbol.iterator]()` declared as a
+class that has its own `return()` method (declare it `Iterator<T>`).
 
 **What you see:** no message. The `return()` or `finally` does not run, so
 whatever it would have released or reset stays as it was, and later code can
