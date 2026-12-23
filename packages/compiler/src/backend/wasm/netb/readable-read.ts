@@ -93,7 +93,7 @@ export const netbReadableReadPart = {
     off();
     c.i32Add();
     len();
-    c.structNew(bt);
+    this.deps.allocBytes(c, "Buffer");
   },
 
   /** fromList(n, state) — n > 0 bytes off the front of the buffer. */
@@ -185,7 +185,7 @@ export const netbReadableReadPart = {
         c.refAsNonNull();
         c.i32Const(0);
         c.localGet(AT);
-        c.structNew(bt);
+        this.deps.allocBytes(c, "Buffer");
         c.return_();
       });
       this.sget(c, S, S_RBUF);
@@ -296,7 +296,7 @@ export const netbReadableReadPart = {
       c.refAsNonNull();
       c.i32Const(0);
       c.localGet(N);
-      c.structNew(bt);
+      this.deps.allocBytes(c, "Buffer");
     });
   },
 

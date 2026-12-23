@@ -3,9 +3,15 @@
  *
  * Installed on Code.prototype by installPart (code.ts). */
 import { countDynAlloc } from "../ic-stats.js";
-import { guardChars, zeroTail, NULL_TAIL } from "./state.js";
+import type { OtherStructType } from "./bytes-struct.js";
+import { guardChars, isOwnAllocatorType, zeroTail, NULL_TAIL } from "./state.js";
 import type { Code } from "../code.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+
+function refuseOwnAllocator(typeIndex: number, instruction: string): void {
+  if (!isOwnAllocatorType(typeIndex)) return;
+  throw new Error(`wasm emitter bug: a direct ${instruction} of $bytes — make it with BytesBuilder.alloc (typedarrays.ts), which takes the kind of value the program gets`);
+}
 
 export const codeGcPart = {
   refFunc(funcIndex: number): void {
@@ -77,7 +83,14 @@ export const codeGcPart = {
     this.w.u8(0xd4);
   },
 
-  structNew(typeIndex: number): void {
+  structNew(typeIndex: OtherStructType): void {
+    refuseOwnAllocator(typeIndex, "struct.new");
+    this.structNewOwn(typeIndex);
+  },
+
+  /** struct.new, for a type's own allocator (addOwnAllocatorType) and
+   * structNew above; everything else calls structNew. */
+  structNewOwn(typeIndex: number): void {
     countDynAlloc(this, typeIndex); // SCRIPTC_WASM_IC_STATS=1 only (ic-stats.ts)
     const tail = zeroTail.get(typeIndex) ?? 0;
     for (let n = tail & (NULL_TAIL - 1); n > 0; n--) {
@@ -93,7 +106,8 @@ export const codeGcPart = {
     this.w.uleb(typeIndex);
   },
 
-  structNewDefault(typeIndex: number): void {
+  structNewDefault(typeIndex: OtherStructType): void {
+    refuseOwnAllocator(typeIndex, "struct.new_default");
     this.w.u8(0xfb);
     this.w.uleb(0x01);
     this.w.uleb(typeIndex);
@@ -179,6 +193,7 @@ declare module "../code.js" {
     refIsNull: (typeof codeGcPart)["refIsNull"];
     refAsNonNull: (typeof codeGcPart)["refAsNonNull"];
     structNew: (typeof codeGcPart)["structNew"];
+    structNewOwn: (typeof codeGcPart)["structNewOwn"];
     structNewDefault: (typeof codeGcPart)["structNewDefault"];
     structGet: (typeof codeGcPart)["structGet"];
     structSet: (typeof codeGcPart)["structSet"];

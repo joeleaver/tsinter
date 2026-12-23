@@ -497,7 +497,7 @@ function makeHarness(): Harness {
 
   const pushBytesU8 = (c: Code, tmpLocal: number, values: number[]): void => {
     c.f64Const(values.length);
-    c.call(bytesB.newLen("u8"));
+    c.call(bytesB.newLen("u8", "Uint8Array"));
     c.localSet(tmpLocal);
     for (let i = 0; i < values.length; i++) {
       c.localGet(tmpLocal);

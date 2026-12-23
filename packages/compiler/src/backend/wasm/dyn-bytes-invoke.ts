@@ -171,7 +171,8 @@ function asArrFrame(f: BytesFrame): ArrInvokeFrame {
   const newBytes = (pushLen: () => void): void => {
     pushLen();
     c.f64ConvertI32U();
-    c.call(d.bytes.newLen("u8"));
+    // GH #901: map and filter keep the receiver's class, so marking this needs V passed along with the length.
+    c.call(d.bytes.newLen("u8", "receiver"));
     c.localSet(W);
   };
   const boxResult = (): void => f.box((x) => x.localGet(W), f.pushMarked);

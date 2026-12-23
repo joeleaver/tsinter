@@ -59,7 +59,7 @@ export const x509DerPart = {
       $.put(R, $.anew(this.B, $.l(LEN)));
       $.do($.l(R), $.i(0), $.l(BUF), $.l(OFF), $.l(LEN));
       f.c.arrayCopy(this.B, this.B);
-      $.do($.new_(this.BT, $.raw((c) => {
+      $.do($.newBytes(this.deps.allocBytes, "internal", $.raw((c) => {
         c.localGet(R);
         c.refAsNonNull();
       }), $.i(0), $.l(LEN)));
@@ -225,7 +225,7 @@ export const x509DerPart = {
       });
       $.do($.l(R), $.l(HL), $.l(BUF), $.l(CS), $.l(CL));
       f.c.arrayCopy(this.B, this.B);
-      $.do($.new_(this.BT, $.raw((c) => {
+      $.do($.newBytes(this.deps.allocBytes, "internal", $.raw((c) => {
         c.localGet(R);
         c.refAsNonNull();
       }), $.i(0), $.add($.l(HL), $.l(CL))));

@@ -19,6 +19,7 @@
  * then BytesBuilder declares `$bytes` open so it can have the subtype;
  * otherwise nothing here is emitted and `$bytes` stays final. */
 import { Code } from "./code.js";
+import type { BytesStructType } from "./codeb/bytes-struct.js";
 import type { DynBuilder } from "./dyn.js";
 import { boxDataView } from "./dyn-typed-ctor.js";
 import { I32, type ModuleBuilder } from "./module.js";
@@ -29,7 +30,7 @@ export const BYTES_MARK = { Buffer: 1, DataView: 2 } as const;
 export type BytesMarkKind = keyof typeof BYTES_MARK;
 
 export class BytesMarks {
-  private markedField: number | null = null;
+  private markedField: BytesStructType | null = null;
   private readonly markFns = new Map<BytesMarkKind, number>();
   private boxFn: number | null = null;
 
@@ -46,10 +47,10 @@ export class BytesMarks {
   }
 
   /** `$bytesMarked`: `$bytes` plus the kind (an i32 of BYTES_MARK). */
-  markedT(): number {
+  markedT(): BytesStructType {
     if (this.markedField !== null) return this.markedField;
     const bt = this.bytesB.bytesType();
-    this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesB.bytesFields(), { storage: I32, mutable: false }], bt);
+    this.markedField = this.mb.subStructType("bytesMarked", [...this.bytesB.bytesFields(), { storage: I32, mutable: false }], bt) as BytesStructType;
     return this.markedField;
   }
 
@@ -70,7 +71,7 @@ export class BytesMarks {
       c.structGet(bt, f);
     }
     c.i32Const(BYTES_MARK[kind]);
-    c.structNew(this.markedT());
+    this.bytesB.alloc(c, kind, this.markedT());
     this.mb.setBody(idx, [], c.bytes());
     return idx;
   }

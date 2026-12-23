@@ -3,6 +3,8 @@
  *
  * Installed on StreamBuilder.prototype by installPart (stream.ts). */
 import { Code } from "../code.js";
+import type { IrBytesKind } from "../../../ir/nodes.js";
+import { BYTES_KIND_SUFFIX } from "../codeb/bytes-struct.js";
 import { F64, I32 } from "../module.js";
 import {
   RS_HWM,
@@ -31,9 +33,10 @@ export const sbReadPart = {
    * `state.length`. `take` is always <= state.length (the caller's own
    * invariant — read_n clamps before calling). Single-chunk-exact-take is
    * NOT special-cased: array.copy over one segment is exactly as cheap
-   * as the general loop's one iteration. */
-  takeFromChunks(): number {
-    return this.cached("takeFromChunks", () => {
+   * as the general loop's one iteration. `kind`: read()'s Buffer, or the
+   * bytes setEncoding re-encodes. */
+  takeFromChunks(kind: IrBytesKind): number {
+    return this.cached(`takeFromChunks${BYTES_KIND_SUFFIX[kind]}`, () => {
       const idx = this.mb.declareFunc(this.mb.funcType([this.stateRef(), F64], [this.deps.bytesRef()]), "%w.rs.take");
       const c = new Code();
       const ST = 0, TAKE = 1, TOTAL = 2, OUT = 3, DESTOFF = 4, REMAIN = 5, H = 6, AVAIL = 7, HERE = 8;
@@ -131,7 +134,7 @@ export const sbReadPart = {
       c.localGet(OUT);
       c.i32Const(0);
       c.localGet(TOTAL);
-      c.structNew(this.deps.bytesStructType());
+      this.deps.allocBytes(c, kind);
       this.mb.setBody(
         idx,
         [I32, { kind: "ref", nullable: false, typeIndex: this.deps.bytesBufType() }, I32, I32, this.chunkRef(), I32, I32],
@@ -523,7 +526,7 @@ export const sbReadPart = {
       c.ifResult(this.deps.bytesRef());
       c.localGet(ST);
       c.localGet(NW);
-      c.call(this.takeFromChunks());
+      c.call(this.takeFromChunks("Buffer"));
       c.else_();
       c.refNull(this.deps.bytesStructType());
       c.end();

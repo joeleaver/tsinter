@@ -5,6 +5,8 @@
  * Installed on BytesBuilder.prototype by installPart (typedarrays.ts). */
 import { BUF, LEN } from "../vec/layout.js";
 import { Code } from "../code.js";
+import type { IrBytesKind } from "../../../ir/nodes.js";
+import { BYTES_KIND_SUFFIX, type SharedBytesKind } from "../codeb/bytes-struct.js";
 import { buildSetFromArray } from "../typedarrays-set-array.js";
 import { F64, I32, type ValType } from "../module.js";
 import { STORAGE, OFF, BLEN } from "./bytes-fields.js";
@@ -19,10 +21,11 @@ export const bytesConstructPart = {
    * N" RangeError (N is the ORIGINAL argument's ToString — measured
    * against Node directly: `new Uint8Array(-1.5)` reads "...length: -1.5",
    * NOT the truncated "-1" the former C runtime's message rendered; see the
-   * stage-A report for the C-runtime-vs-Node correction). */
-  newLen(elem: BytesElem): number {
+   * stage-A report for the C-runtime-vs-Node correction). `kind`: what the
+   * program gets for the new value. */
+  newLen(elem: BytesElem, kind: SharedBytesKind): number {
     const esz = this.esize(elem);
-    return this.cached(`newLen:${elem}`, () => {
+    return this.cached(`newLen:${elem}${BYTES_KIND_SUFFIX[kind]}`, () => {
       const idx = this.mb.declareFunc(this.mb.funcType([F64], [this.bytesRef()]), `%w.bytes.new:${elem}`);
       const c = new Code();
       const N = 0, T = 1, CNT = 2, BUFV = 3;
@@ -73,7 +76,7 @@ export const bytesConstructPart = {
       c.localGet(BUFV);
       c.i32Const(0);
       c.localGet(CNT);
-      c.structNew(this.bytesType());
+      this.alloc(c, kind);
       this.mb.setBody(idx, [F64, I32, this.bufRefNN()], c.bytes());
       return idx;
     });
@@ -82,9 +85,9 @@ export const bytesConstructPart = {
   /** %w.bytes.fromArrLit:<elem> — (vec(f64)) → bytes; a per-element
    * coerced copy (`new Uint8Array([1, 2.7, -1, 256])`). `slots`: an element
    * of a float source may be its slot's undefined, stored as NaN. */
-  fromArrLit(elem: BytesElem, slots: boolean): number {
+  fromArrLit(elem: BytesElem, slots: boolean, kind: IrBytesKind): number {
     const esz = this.esize(elem);
-    const name = `fromArrLit:${elem}${slots ? ":slots" : ""}`;
+    const name = `fromArrLit:${elem}${slots ? ":slots" : ""}${BYTES_KIND_SUFFIX[kind]}`;
     return this.cached(name, () => {
       const vinfo = this.deps.f64Vec();
       const vref: ValType = { kind: "ref", nullable: true, typeIndex: vinfo.struct };
@@ -139,7 +142,7 @@ export const bytesConstructPart = {
       c.localGet(OUTBUF);
       c.i32Const(0);
       c.localGet(N);
-      c.structNew(this.bytesType());
+      this.alloc(c, kind);
       this.mb.setBody(idx, [I32, this.bufRefNN(), I32, I32, I32, F64], c.bytes());
       return idx;
     });
@@ -149,10 +152,11 @@ export const bytesConstructPart = {
 
   /** %w.bytes.slice:<elem> — (bytes, f64 start, f64 end) → bytes; a fresh
    * COPY over relative/clamped indices (TypedArray.prototype.slice; also
-   * bytesNew's same-elem-copy source form, called with (0, length)). */
-  sliceHelper(elem: BytesElem): number {
+   * bytesNew's same-elem-copy source form, called with (0, length)).
+   * `kind`: what the program gets for the copy. */
+  sliceHelper(elem: BytesElem, kind: SharedBytesKind): number {
     const esz = this.esize(elem);
-    return this.cached(`slice:${elem}`, () => {
+    return this.cached(`slice:${elem}${BYTES_KIND_SUFFIX[kind]}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.bytesRef(), F64, F64], [this.bytesRef()]),
         `%w.bytes.slice:${elem}`,
@@ -206,7 +210,7 @@ export const bytesConstructPart = {
       c.localGet(OUTBUF);
       c.i32Const(0);
       c.localGet(CNT);
-      c.structNew(this.bytesType());
+      this.alloc(c, kind === "receiver" ? { receiver: V } : kind);
       this.mb.setBody(idx, [I32, I32, I32, I32, this.bufRefNN()], c.bytes());
       return idx;
     });
@@ -256,7 +260,7 @@ export const bytesConstructPart = {
       }
       c.i32Add();
       c.localGet(CNT);
-      c.structNew(this.bytesType());
+      this.alloc(c, { receiver: V });
       this.mb.setBody(idx, [I32, I32, I32, I32], c.bytes());
       return idx;
     });

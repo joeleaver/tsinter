@@ -18,6 +18,9 @@ export function checkLibCallExpr(cx: CheckCx, e: IrExpr): void {
           err(`libCall of unknown library function "${e.fn as string}"`, e.loc);
           break;
         }
+        if ((e.fn === "buffer.fromStr") !== (e.bytesKind !== undefined)) {
+          err(`libCall ${e.fn} ${e.bytesKind === undefined ? "without" : "with"} a kind of bytes result`, e.loc);
+        }
         // emitter.emit is variadic: (recv, name) plus the event's tuple.
         // The stream constructors (trailing option callbacks), write/end
         // (the optional chunk/cb tail), and unpipe (the optional

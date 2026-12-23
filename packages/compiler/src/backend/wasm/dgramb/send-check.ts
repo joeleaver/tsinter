@@ -207,7 +207,7 @@ export const dgramSendCheckPart = {
       // the datagram: the buffer (sliced), as bytes
       $.put(BYTES, $.sel(this.bytesRef, $.eq(this.kind($, $.l(BUF)), $.i(K_STR)), $.call(this.deps.strToBytes(), $.flatCast(this.S, $.get(this.DT, 2, $.l(BUF)))), $.call(this.deps.dynBytes(), $.l(BUF))));
       $.if($.l(SLICED), () => {
-        $.put(BYTES, $.new_(this.BT, $.get(this.BT, 0, $.l(BYTES)), $.add($.get(this.BT, 1, $.l(BYTES)), $.d2i($.l(O32))), $.d2i($.l(L32))));
+        $.put(BYTES, $.newBytes(this.deps.allocBytes, "internal", $.get(this.BT, 0, $.l(BYTES)), $.add($.get(this.BT, 1, $.l(BYTES)), $.d2i($.l(O32))), $.d2i($.l(L32))));
       });
       $.do($.call(this.sendFn(), $.l(U), $.l(BYTES), $.sel(F64, $.l(CONNECTED), $.d(0), $.l(PNUM)), $.sel(this.strRef, $.andThen($.notNull($.l(ADDR)), $.eq(this.kind($, $.l(ADDR)), $.i(K_STR))), $.flatCast(this.S, $.get(this.DT, 2, $.l(ADDR))), this.lit($, ""))));
     });

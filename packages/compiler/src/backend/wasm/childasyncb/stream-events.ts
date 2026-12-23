@@ -170,7 +170,7 @@ export const cpaStreamEventsPart = {
       c.refAsNonNull();
       c.i32Const(0);
       c.localGet(LEN);
-      c.structNew(this.deps.bytesType());
+      this.deps.allocBytes(c, "Buffer");
       c.localSet(B);
       c.localGet(ST);
       c.structGet(streamT, S_RESUME_PENDING);
@@ -292,7 +292,7 @@ export const cpaStreamEventsPart = {
       c.refAsNonNull();
       c.i32Const(0);
       c.localGet(LEN);
-      c.structNew(this.deps.bytesType());
+      this.deps.allocBytes(c, "Buffer");
       c.call(this.emitListHelper("emitData", true));
       this.mb.setBody(idx, [this.streamRef(), { kind: "ref", nullable: true, typeIndex: bufT }, I32], c.bytes());
     });

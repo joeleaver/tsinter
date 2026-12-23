@@ -131,6 +131,7 @@ export const buildersTextPart = {
       strEq: () => this.strEqHelper(),
       pushStrLit: (c, value) => this.pushStrLitInto(c, value),
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       bufType: () => this.bytesB.bufType(),
       toStr: (enc) => this.bytesB.toStrHelper(enc),
     });

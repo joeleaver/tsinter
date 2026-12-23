@@ -44,8 +44,9 @@ export const buildersNetPart = {
         c.call(this.reportUncaughtHelper());
       },
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       bufType: () => this.bytesB.bufType(),
-      strToUtf8: () => this.bytesB.fromStrHelper("utf8"),
+      strToUtf8: () => this.bytesB.fromStrHelper("utf8", "internal"),
       textDecode: () => this.bytesB.textDecodeHelper(),
       jsonParse: () => this.json.parse(),
       promRef: () => this.proms.promRef(),
@@ -138,8 +139,9 @@ export const buildersNetPart = {
         c.globalSet(exc.kindG);
       },
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       bufType: () => this.bytesB.bufType(),
-      strToBytes: () => this.bytesB.fromStrHelper("utf8"),
+      strToBytes: () => this.bytesB.fromStrHelper("utf8", "internal"),
       numReceived: () => this.bytesB.numReceivedHelper(),
       inspectStr: () => this.insp.str(),
       dynRef: () => this.dyn.dynRef(),
@@ -210,8 +212,9 @@ export const buildersNetPart = {
       },
       throwStack: (c) => this.emitThrowStackTop(c),
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       bufType: () => this.bytesB.bufType(),
-      strToBytes: () => this.bytesB.fromStrHelper("utf8"),
+      strToBytes: () => this.bytesB.fromStrHelper("utf8", "internal"),
       utf8Decode: () => this.bytesB.toStrHelper("utf8"),
       numReceived: () => this.bytesB.numReceivedHelper(),
       inspectStr: () => this.insp.str(),
@@ -242,6 +245,7 @@ export const buildersNetPart = {
       strType: () => this.strType,
       bufType: () => this.bytesB.bufType(),
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       utf8Decode: () => this.bytesB.toStrHelper("utf8"),
     });
     return this.x509Field;
@@ -254,6 +258,7 @@ export const buildersNetPart = {
       strType: () => this.strType,
       bufType: () => this.bytesB.bufType(),
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       x509: () => this.x509,
       toStr: (enc) => this.bytesB.toStrHelper(enc),
       randomFunc: () => {
@@ -271,6 +276,7 @@ export const buildersNetPart = {
     this.zlibField ??= new ZlibBuilder(this.mb, {
       bufType: () => this.bytesB.bufType(),
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       ensureCapacity: (c, need) => this.emitEnsureCapacity(c, need),
       stageCursor: () => this.cursorGlobal,
     });
@@ -314,8 +320,9 @@ export const buildersNetPart = {
       },
       throwStack: (c) => this.emitThrowStackTop(c),
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       bufType: () => this.bytesB.bufType(),
-      strToBytes: () => this.bytesB.fromStrHelper("utf8"),
+      strToBytes: () => this.bytesB.fromStrHelper("utf8", "internal"),
       strToNumber: () => this.strToNumHelper(),
       specificType: () => this.dyn.specificType(),
       dynRef: () => this.dyn.dynRef(),
@@ -371,8 +378,9 @@ export const buildersNetPart = {
         c.globalSet(exc.kindG);
       },
       bytesType: () => this.bytesB.bytesType(),
+      allocBytes: (c, kind) => this.bytesB.alloc(c, kind),
       bufType: () => this.bytesB.bufType(),
-      strToBytes: (enc) => this.bytesB.fromStrHelper(enc),
+      strToBytes: (enc) => this.bytesB.fromStrHelper(enc, "internal"),
       setTimeoutHandle: () => this.timers.setTimeoutHandle(),
       setInterval: () => this.timers.setInterval(),
       clearTimer: () => this.timers.clear(),

@@ -319,7 +319,7 @@ export const tlsCaStorePart = {
       $.put(R, $.anew(this.B, $.get(this.BT, 2, $.l(0))));
       $.do($.l(R), $.i(0), $.get(this.BT, 0, $.l(0)), $.get(this.BT, 1, $.l(0)), $.get(this.BT, 2, $.l(0)));
       f.c.arrayCopy(this.B, this.B);
-      $.do($.new_(this.BT, $.raw((c) => {
+      $.do($.newBytes(this.deps.allocBytes, "internal", $.raw((c) => {
         c.localGet(R);
         c.refAsNonNull();
       }), $.i(0), $.get(this.BT, 2, $.l(0))));
