@@ -19,7 +19,7 @@ import { emitArrGetLive, emitArrMove } from "../dyn-array.js";
 import type { DynBuilder } from "../dyn.js";
 import { EQ_REF } from "../ropesb/layout.js";
 import type { BorrowedMethod } from "../../../ir/borrowed-call.js";
-import { guarded, isKind, isViewOf, objectProtoWritten, READABLE, readable, REFUSED, text, unconverted } from "./borrow-asks.js";
+import { guarded, isKind, isViewOf, mayHaveLost, objectProtoWritten, READABLE, readable, REFUSED, text, unconverted } from "./borrow-asks.js";
 import { DK, DYN_NUM } from "./layout.js";
 import { trustKnownUndefined } from "./typed-gap.js";
 
@@ -104,7 +104,13 @@ class Frame {
   /** dyn local: the value being converted to a number. */
   private readonly value: number;
 
-  constructor(readonly b: DynBuilder, private readonly method: BorrowedMethod, private readonly toNumber: number) {
+  constructor(
+    readonly b: DynBuilder,
+    private readonly method: BorrowedMethod,
+    private readonly toNumber: number,
+    /** The global of assembler/dyn/copy-loss.ts. */
+    private readonly lost: number,
+  ) {
     this.value = this.a.local(b.dynRef());
   }
 
@@ -126,7 +132,12 @@ class Frame {
   /** Fail unless `v` converts here. */
   convertible(v: number, otherwise = (): void => this.refuse()): void {
     const { a, b } = this;
-    a.if(a.call(unconverted(b), a.l(v), a.i(0)), otherwise);
+    a.if(a.call(unconverted(b, this.lost), a.l(v), a.i(0)), otherwise);
+  }
+
+  /** Fail where `v` may miss something a typed copy dropped. */
+  intact(v: number): void {
+    this.a.if(mayHaveLost(this.b, this.a, v, this.lost), () => this.refuse());
   }
 
   element(i: number): X {
@@ -157,6 +168,8 @@ class Frame {
       this.bail();
     });
     a.if(objectProtoWritten(b, a), () => this.refuse());
+    // (A list that is no view holds what was put in it.)
+    a.if(a.orElse(a.not(isKind(b, a, 0, DK.ARR)), isViewOf(b, a, 0, DK.ARR)), () => this.intact(0));
     const state = a.local(I32);
     a.put(state, a.call(readable(b), a.l(0)));
     a.if(a.eq(a.l(state), a.i(REFUSED)), () => this.refuse());
@@ -236,6 +249,7 @@ function emitBorrowedSlice(f: Frame, whole: boolean): void {
     a.put(slot, f.element(from));
     f.bailIfPending();
     if (whole) a.if(a.not(a.notNull(a.l(slot))), () => f.refuse());
+    a.if(a.notNull(a.l(slot)), () => f.intact(slot));
     if (holesMade !== undefined) {
       a.if(a.andThen(a.notNull(a.l(slot)), isKind(b, a, slot, DK.UNDEF)), () => {
         // Perhaps a hole of a typed array, which reads as undefined: the
@@ -308,10 +322,11 @@ function emitBorrowedJoin(f: Frame): void {
 /** `%w.dyn.borrow:<method>(self, args, via) → dyn`: Array.prototype's
  * `method` called on `self`; null with the exception pending. A `whole` slice
  * refuses a list with a hole. `toNumber` is
- * the emitter's ToNumber (`dyn → f64`, pending on a throw). */
-export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, whole: boolean, toNumber: number): number {
+ * the emitter's ToNumber (`dyn → f64`, pending on a throw), `lost` the
+ * global that says a typed copy dropped something (copy-loss.ts). */
+export function borrowedArrayCall(b: DynBuilder, method: BorrowedMethod, whole: boolean, toNumber: number, lost: number): number {
   return b.cached(`borrow:${method}${whole ? ":whole" : ""}`, [b.dynRef(), b.arrRef(), b.deps.strRef()], [b.dynRef()], (idx) => {
-    const f = new Frame(b, method, toNumber);
+    const f = new Frame(b, method, toNumber, lost);
     f.open();
     if (method === "slice") emitBorrowedSlice(f, whole);
     else emitBorrowedJoin(f);

@@ -10,18 +10,13 @@ import { A, Fn, I32, type X } from "../asm.js";
 import { emitArrGetLive } from "../dyn-array.js";
 import { dataViewPayloadT } from "../dyn-typed-ctor.js";
 import type { DynBuilder } from "../dyn.js";
-import { SYM_KEY_PREFIX } from "../om/layout.js";
-import { FN_PROTO_SRC_TS, FN_PROTO_STUB } from "../../../ir/nodes.js";
-import { pushIsByteArray } from "./bytes-has.js";
+import { FN_PROTO_STUB } from "../../../ir/nodes.js";
 import { bytesLink, bytesProtoLive } from "./bytes-proto.js";
-import { DK, DYN_KIND, DYN_REF, FN_ARITY, FN_CLOS, FN_PROTO, FN_SIG, FN_SRC, OBJ_LEN } from "./layout.js";
+import { DK, DYN_KIND, DYN_REF, FN_ARITY, FN_CLOS, FN_PROTO, OBJ_LEN } from "./layout.js";
 
 /** Lists nested deeper than this are not converted: the conversion recurs,
  * and the stack's end cannot be caught. */
 const MAX_DEPTH = 1000;
-
-/** The members a conversion to a string or a number looks for. */
-const CONVERTERS = ["toString", "valueOf", `${SYM_KEY_PREFIX}toPrimitive`, `${SYM_KEY_PREFIX}toStringTag`];
 
 /** The kinds that have no `length` and no elements. */
 const EMPTY_KINDS = [DK.BIGINT, DK.SYMBOL, DK.NUM, DK.BOOL];
@@ -150,73 +145,42 @@ export function readable(b: DynBuilder): number {
   });
 }
 
+/** The kinds whose conversion to a string or a number reads nothing. */
+const PRIMITIVE_KINDS = [DK.UNDEF, DK.NULL, DK.BOOL, DK.NUM, DK.STR, DK.SYMBOL, DK.BIGINT];
+
+const isOneOf = (b: DynBuilder, a: A, d: number, kinds: readonly number[]): X =>
+  kinds.map((k) => isKind(b, a, d, k)).reduce((x, y) => a.either(x, y));
+
+/** May `d` be, or hold, what is left of a value that lost something in a
+ * typed copy? `lost` is the global that says one was made
+ * (assembler/dyn/copy-loss.ts). */
+export const mayHaveLost = (b: DynBuilder, a: A, d: number, lost: number): X =>
+  a.andThen(a.g(lost), isOneOf(b, a, d, [DK.OBJ, DK.ARR, DK.FUNC]));
+
 /** `%w.dyn.borrowUnconverted(d, depth) → i32`: is `d`'s conversion to a
- * string or a number out of reach? So it is where it would run code of the
- * program (a `toString`, a `valueOf`, whatever they are: S015, GH #979),
- * stop the program by name (to-string.ts), or print what Node does not. A
- * list is asked through its elements, a list met again inside itself
- * holding nothing new (its conversion renders ""); `depth` is how many
- * lists `d` is in. */
-export function unconverted(b: DynBuilder): number {
+ * string or a number out of reach? Only primitive values and lists of them
+ * convert. An object's or a function's conversion runs code of the program
+ * (a `toString`, a `valueOf`: S015, GH #979), or has to know that there is
+ * none, which a value that was in typed storage cannot tell. A list met
+ * again inside itself holds nothing new (its conversion renders ""); `depth`
+ * is how many lists `d` is in. */
+export function unconverted(b: DynBuilder, lost: number): number {
   return b.cached("borrowUnconverted", [b.dynRef(), I32], [I32], (idx) => {
     const a = new A(new Fn(2));
-    const refused = (when: X): void => a.if(when, () => a.ret(a.i(1)));
-    a.if(isKind(b, a, 0, DK.ARR), () => {
-      refused(a.ge(a.l(1), a.i(MAX_DEPTH)));
-      a.if(a.not(a.call(b.joinEnter(), a.l(0))), () => a.ret(a.i(0)));
-      const vec = a.local(b.arrRef());
-      const i = a.local(I32);
-      const found = a.local(I32);
-      a.put(vec, a.raw((c) => b.arrPayload(c, a.l(0))));
-      a.while(a.andThen(a.not(a.l(found)), a.lt(a.l(i), a.raw((c) => b.arrLen(c, a.l(vec))))), () => {
-        a.put(found, a.call(idx, a.raw((c) => emitArrGetLive(b, c, a.l(vec), a.l(i))), a.add(a.l(1), a.i(1))));
-        a.put(i, a.add(a.l(i), a.i(1)));
-      });
-      a.run(b.joinLeave());
-      a.ret(a.l(found));
+    a.if(isOneOf(b, a, 0, PRIMITIVE_KINDS), () => a.ret(a.i(0)));
+    a.if(a.not(isKind(b, a, 0, DK.ARR)), () => a.ret(a.i(1)));
+    a.if(a.either(a.g(lost), a.ge(a.l(1), a.i(MAX_DEPTH))), () => a.ret(a.i(1)));
+    a.if(a.not(a.call(b.joinEnter(), a.l(0))), () => a.ret(a.i(0)));
+    const vec = a.local(b.arrRef());
+    const i = a.local(I32);
+    const found = a.local(I32);
+    a.put(vec, a.raw((c) => b.arrPayload(c, a.l(0))));
+    a.while(a.andThen(a.not(a.l(found)), a.lt(a.l(i), a.raw((c) => b.arrLen(c, a.l(vec))))), () => {
+      a.put(found, a.call(idx, a.raw((c) => emitArrGetLive(b, c, a.l(vec), a.l(i))), a.add(a.l(1), a.i(1))));
+      a.put(i, a.add(a.l(i), a.i(1)));
     });
-    refused(a.orElse(isErrorProto(b, a, 0), a.orElse(isDataView(b, a, 0), isKind(b, a, 0, DK.JSVAL))));
-    if (b.bytesDynLive && bytesProtoLive(b)) {
-      a.if(a.raw((c) => pushIsByteArray(b, c, 0)), () => a.ret(a.notNull(a.call(bytesLink(b), a.l(0)))));
-    }
-    // (Its conversion finds no toString here, and throws where Node answers.)
-    refused(isObjectProto(b, a, 0));
-    const object = a.local(I32);
-    a.put(object, isKind(b, a, 0, DK.OBJ));
-    a.if(a.not(a.either(a.l(object), isKind(b, a, 0, DK.FUNC))), () => a.ret(a.i(0)));
-    if (b.viewsLive) {
-      const key = a.local(b.deps.strRef());
-      a.if(isViewOf(b, a, 0, DK.OBJ), () => {
-        for (const name of CONVERTERS) {
-          a.put(key, text(b, a, name));
-          refused(a.raw((c) => b.viewHasMember(c, 0, key)));
-        }
-        a.ret(a.i(0));
-      });
-    }
-    for (const name of CONVERTERS) refused(a.notNull(a.call(member(b), a.l(0), text(b, a, name))));
-    a.if(a.l(object), () => {
-      // An object under a null-prototyped one inherits no toString.
-      if (b.objModelLive) refused(a.eq(a.call(b.om.protoEnd(), a.raw((c) => b.objPayload(c, a.l(0)))), a.i(2)));
-      a.if(a.call(b.isError(), a.l(0)), () => {
-        // An error's text converts these two in turn.
-        const m = a.local(b.dynRef());
-        for (const name of ["name", "message"]) {
-          a.put(m, a.call(member(b), a.l(0), text(b, a, name)));
-          a.if(a.notNull(a.l(m)), () => {
-            if (b.accessorsLive) refused(isCell(b, a, m));
-            for (const kind of [DK.OBJ, DK.ARR, DK.FUNC]) refused(isKind(b, a, m, kind));
-          });
-        }
-      });
-      a.ret(a.i(0));
-    });
-    const sig = fnField(b, a, 0, FN_SIG);
-    a.if(a.lt(sig, a.i(0)), () => a.ret(a.either(a.eq(sig, a.i(-3)), a.eq(sig, a.i(-8)))));
-    a.do(a.orElse(
-      a.isNull(fnField(b, a, 0, FN_SRC)),
-      a.bit(b.fnT(), FN_PROTO, a.raw((c) => b.fnPayload(c, a.l(0))), FN_PROTO_SRC_TS),
-    ));
+    a.run(b.joinLeave());
+    a.do(a.l(found));
     b.mb.setBody(idx, a.f.locals, a.c.bytes());
   });
 }

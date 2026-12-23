@@ -10,6 +10,7 @@ import { NARROW_FIRST } from "../surfaces/syntax.js";
 import { decidedKeeping } from "../lower-class-unions.js";
 import { pureReemittable } from "./operands.js";
 import { aliasTypeofNarrows } from "./typeof.js";
+import { lowerBorrowedChoice } from "../calls/borrowed-array-method.js";
 import { isArrayKind } from "../isarray-narrowing.js";
 
 /** `c ? a : b` — see the inline comments. `expected` plays the contextual
@@ -82,6 +83,8 @@ import { isArrayKind } from "../isarray-narrowing.js";
         const arm = L.lowerExpr(decided.value ? expr.whenTrue : expr.whenFalse);
         return { kind: "seqExpr", stmts: decided.effects, result: arm, type: arm.type, loc: locOf(expr) };
       }
+      const given = lowerBorrowedChoice(L, expr, cond);
+      if (given !== null) return given;
       const ctxTs = L.checker.getContextualType(expr);
       const ctxMapped = ctxTs ? L.mapTypeOf(ctxTs) : null;
       // Array-literal arms build directly as the slot's array type when

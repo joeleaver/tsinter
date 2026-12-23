@@ -1288,20 +1288,24 @@ run a loop of its own; one on `Array.prototype` stopped the program by name.
 Each still fails in its own way, after the arguments are evaluated, where the
 answer is out of reach here. No code of the program has run by then, and
 nothing it can see has changed. Out of reach are:
-- every answer that would run code of the program (GH #979): an element, a
-  separator, a position or a `length` with a `toString`, a `valueOf`, a
-  `Symbol.toPrimitive` or a `Symbol.toStringTag`, its own or inherited from a
-  class or a prototype of the program's, or a list holding one at any depth;
-  and a `length` or an element of `x` that a getter answers;
+- a `join` that would convert anything but a primitive value or a list of
+  them: an element, a separator, a position or a `length` that is an object, a
+  function, an error or a class instance, or a list holding one at any depth.
+  Its conversion may run code of the program (a `toString`, a `valueOf`, a
+  `Symbol.toPrimitive`: GH #979). The same goes for the positions of a `slice`;
+- a `length` or an element of `x` that a getter answers;
+- an element of a `slice` that is an object, a list or a function, a list
+  inside what a `join` converts, and an `x` that is an object, a function or a
+  typed array or record, once the program has made a typed copy that lacks
+  something of its original. Such a copy is made where a value of untyped code
+  enters a typed variable, field, list or parameter; it lacks the members its
+  type does not name, those that are not enumerable, and a prototype's (S125).
+  Nothing in a value read back out of typed storage says whether that happened
+  to it, so from then on none is trusted;
 - any call once the program has given `Object.prototype` a member;
 - lists nested more than 1,000 deep in what is converted;
 - a `join` over more than 2^24 (16,777,216) elements, and a `slice` whose
   result would be longer than that (Node runs both, up to its own limits);
-- an element, separator, position or `length` that has no conversion here, or
-  a list holding one at any depth: a typed array other than Uint8Array, a
-  DataView, a byte array whose prototype was replaced, `Object.prototype`,
-  `Error.prototype` and its like, an error whose `name` or `message` is an
-  object, and a function whose source text this build does not hold;
 - a `slice` that meets an element holding `undefined` once the program has made
   a hole in a typed array (`const t = [1, , 3]; [].slice.call(t)`): it may be
   that hole, and the list would stop at its first print or `forEach` (S119

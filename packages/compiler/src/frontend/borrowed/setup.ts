@@ -32,9 +32,11 @@ export interface BorrowedCalls {
   readonly whole: ReadonlySet<ts.Node>;
   /** The operators a borrowed slice's values reach. */
   readonly operators: ReadonlySet<ts.Node>;
+  /** Whether `join` is claimed (every call, or none). */
+  readonly joins: boolean;
 }
 
-export const NO_BORROWED: BorrowedCalls = { calls: new Set(), whole: new Set(), operators: new Set() };
+export const NO_BORROWED: BorrowedCalls = { joins: true, calls: new Set(), whole: new Set(), operators: new Set() };
 
 export interface BorrowedSetup {
   /** The program to lower: the original's files, the lists typed. */
@@ -43,8 +45,10 @@ export interface BorrowedSetup {
   readonly lists: ListsByFile;
   /** The set-up again, for a lowering that refused statements their values
    * are in; null where it stays as it is. Disposes this one. Where they
-   * refused the build, no call is exempt: a program that never reaches the
-   * statement builds without it. */
+   * refused the build, no call is exempt, and if none of the values is in
+   * one, every call is given up, joins included: a program must not fail to
+   * build for what a borrowed call added to it (its argument enters untyped
+   * code, say, where the program compares by identity: S125). */
   without(refusals: readonly Refusal[], refusedBuild?: boolean): BorrowedSetup | null;
   dispose(): void;
 }
@@ -56,6 +60,8 @@ interface Slices {
   /** Each `[]` slices are read from, with the calls. */
   readonly byList: Map<ts.Node, ts.CallExpression[]>;
   readonly proto: ts.CallExpression[];
+  /** Is there a borrowed join? */
+  joins: boolean;
 }
 
 /** Is `n` in a function the lowering refuses whole: one that reads
@@ -85,18 +91,19 @@ function findSlices(program: ts.Program, files: readonly ts.SourceFile[]): Slice
       return decls.length > 0 && decls.every((d) => d.getSourceFile().isDeclarationFile);
     },
   };
-  const found: Slices = { byList: new Map(), proto: [] };
+  const found: Slices = { byList: new Map(), proto: [], joins: false };
   const refused = new Map<ts.Node, boolean>();
   const visit = (n: ts.Node): void => {
     ts.forEachChild(n, visit);
     if (!ts.isCallExpression(n)) return;
     const what = spelledBorrow(cx, n);
-    if (what === null || what.method !== "slice") return;
+    if (what?.method === "join") found.joins = true;
+    if (what?.method !== "slice") return;
     if (what.list === null) found.proto.push(n);
     else if (!inRefusedFunction(n, refused)) found.byList.set(what.list, [...(found.byList.get(what.list) ?? []), n]);
   };
   for (const f of files) {
-    if (isJsSourceFile(f) && /\bslice\b/.test(f.text) && /\b(?:call|apply)\b/.test(f.text)) visit(f);
+    if (isJsSourceFile(f) && /\b(?:slice|join)\b/.test(f.text) && /\b(?:call|apply)\b/.test(f.text)) visit(f);
   }
   return found;
 }
@@ -138,6 +145,11 @@ function emptyLists(checker: ts.TypeChecker, e: ts.Expression, seen = new Set<ts
   });
 }
 
+/** The set-up in which no call is borrowed: every one lowers as it did
+ * before there were any. */
+const unborrowed = (program: ts.Program): BorrowedSetup =>
+  ({ program, calls: { ...NO_BORROWED, joins: false }, lists: new Map(), without: () => null, dispose: () => undefined });
+
 /** What stopped a statement from being lowered. */
 interface Refusal {
   readonly loc: { readonly file: string; readonly start: number; readonly end: number };
@@ -171,9 +183,10 @@ function isRefusedWith(at: ts.Node, refusal: Refusal): boolean {
 }
 
 export function setUpBorrowed(program: ts.Program, files: readonly ts.SourceFile[], entry?: ts.SourceFile): BorrowedSetup {
-  const { byList, proto } = findSlices(program, files);
+  const { byList, proto, joins } = findSlices(program, files);
   if (byList.size === 0 && proto.length === 0) {
-    return { program, calls: NO_BORROWED, lists: new Map(), without: () => null, dispose: () => undefined };
+    const without = (_: readonly Refusal[], refusedBuild = false): BorrowedSetup | null => (joins && refusedBuild ? unborrowed(program) : null);
+    return { program, calls: NO_BORROWED, lists: new Map(), without, dispose: () => undefined };
   }
   return new Settling(program, files, entry, byList, proto).settle();
 }
@@ -212,7 +225,7 @@ class Settling {
         if (settled) {
           return {
             program: typed.program,
-            calls: { calls, whole: flow.mapped, operators: flow.operators },
+            calls: { joins: true, calls, whole: flow.mapped, operators: flow.operators },
             lists: typed.byFile,
             without: (refusals, refusedBuild = false) => this.without(flow, typed, refusals, refusedBuild),
             dispose: typed.dispose,
@@ -293,8 +306,9 @@ class Settling {
         for (const l of refusedBuild ? this.listsOf(from) : this.caught(from)) given.add(l);
       }
     }
-    if (!this.giveUp(given)) return null;
+    const fewer = this.giveUp(given);
+    if (!fewer && !refusedBuild) return null;
     typed.dispose();
-    return this.settle();
+    return fewer ? this.settle() : unborrowed(this.program);
   }
 }

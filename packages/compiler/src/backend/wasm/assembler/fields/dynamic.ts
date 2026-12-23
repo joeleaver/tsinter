@@ -280,6 +280,9 @@ export class AssemblerDynamicState extends AssemblerHostState {
   readonly sortInstances = new Map<string, SortInstance>();
   readonly sortClassifiers = new Map<string, number>();
   holesMadeField: number | null = null;
+  /** The two of dyn/copy-loss.ts. */
+  copyLossField: number | null = null;
+  readsCopyLossField: boolean | null = null;
   readonly undefFlags = new Map<string, number>();
   fieldAbsentFunc: number | null = null;
   /** F2 (increment 21 review): jsOp:getProp's Number.prototype-six

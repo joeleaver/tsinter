@@ -61,12 +61,12 @@ for (const p of [{ q: 1 }, null, { length: 1 }]) {
   say(() => [].slice.call(u));
 }`],
 
-  ["B03 slice's positions", `function f(x) { return [[].slice.call(x, -2), [].slice.call(x, 1, 2), [].slice.call(x, "1", "2"), [].slice.call(x, "x"), [].slice.call(x, null, null), [].slice.call(x, true), [].slice.call(x, [1]), [].slice.call(x, {}), [].slice.call(x, undefined, undefined), [].slice.call(x, -Infinity, Infinity), [].slice.call(x, 3, 1), [].slice.call(x, 0, 2, 9), [].slice.call(x, 1.9, -0.5)]; }
+  ["B03 slice's positions", `function f(x) { return [[].slice.call(x, -2), [].slice.call(x, 1, 2), [].slice.call(x, "1", "2"), [].slice.call(x, "x"), [].slice.call(x, null, null), [].slice.call(x, true), [].slice.call(x, [1]), [].slice.call(x, undefined, undefined), [].slice.call(x, -Infinity, Infinity), [].slice.call(x, 3, 1), [].slice.call(x, 0, 2, 9), [].slice.call(x, 1.9, -0.5)]; }
 for (const x of [[1, 2, 3], "abc", new Uint8Array([4, 5, 6]), { length: 3, 1: 7 }]) console.log(JSON.stringify(f(x)));`],
 
   ["B04 lengths", `${SAY}function of(x) { say(() => JSON.stringify([].slice.call(x))); say(() => [].join.call(x)); }
 of({ 0: "a", 1: "b", 2: "c", length: "2" }); of({ 0: "a", 1: "b", 2: "c", length: 2.9 }); of({ 0: "a", length: -1 }); of({ 0: "a", length: NaN }); of({ 0: "a" });
-of({ 0: "a", length: function () {} }); of({ 0: "a", 1: "b", length: ["1"] }); of({ 0: "a", length: { a: 1 } });`],
+of({ 0: "a", 1: "b", length: ["1"] });`],
 
   ["B29 lengths that cannot be one", `${SAY}function f(x) { return [].slice.call(x); }
 function g(x) { return [].join.call(x); }
@@ -236,7 +236,12 @@ const KEPT: readonly (readonly [string, string, string?])[] = [
   ["K24 an own toString deep in a list, after elements that convert", `[].join.call([1, [2, [o]]])`, PUT + `const o = put({ a: 1 }, () => { ran(); return "x"; });\n`],
   ["K32 a toString the element's type does not name", `[].join.call(["a", o])`, DEFINED],
   ["K33 the same deep in a list", `[].join.call([1, [2, [o]]])`, DEFINED],
-  ["K34 the same in an array-like, and in the arm of a condition", `[].join.call(o.a === 1 ? { 0: [o], length: 1 } : [])`, DEFINED],
+  ["K34 the same in the arm of a condition", `[].join.call(o.a === 1 ? ["a", [o]] : [])`, DEFINED],
+  ["K35 the same in a list with a type", `[].join.call(l)`, DEFINED + `const l = ["a", o];\n`],
+  ["K36 a plain object as an element", `[].join.call(["a", { a: 1 }])`],
+  ["K37 an object as length", `[].slice.call({ 0: 1, length: { a: 1 } })`],
+  ["K38 a slice of a list that lost a toString", `[].slice.call(l)`, DEFINED + `const l = ["a", o];\n`],
+  ["K39 a slice of arguments, once a value lost a member", `(function () { return [].slice.call(arguments); })(o)`, DEFINED + `const l = ["a", o];\n`],
   ["K25 a getter as length", `[].slice.call(o)`, RAN + "const o = Object.defineProperty({ 0: 1 }, 'length', { get() { ran(); return 1; } });\n"],
   ["K26 a getter as an element, and one inherited", `[].join.call(o)`, RAN + "const o = Object.create(Object.defineProperty({}, '1', { get() { ran(); return 1; } }));\no[0] = 'a'; o.length = 2;\n"],
   ["K27 a getter of the class", `[].slice.call(new G())`, RAN + "class G { get length() { ran(); return 1; } }\n"],
