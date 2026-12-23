@@ -141,7 +141,7 @@ export const libRunPart = {
         const n = wasmLibValTypes(p).length;
         for (let j = 0; j < n; j++) c.localGet(k + j);
         k += n;
-        this.libInbound(c, p, fn.loc);
+        this.libInbound(c, p, ex.buffers?.includes(i) === true, fn.loc);
         const l = params.length + extraLocals.length;
         extraLocals.push(this.mapTypeSoft(fn.params[i]!.type));
         c.localSet(l);

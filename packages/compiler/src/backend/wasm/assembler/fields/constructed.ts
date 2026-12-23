@@ -267,9 +267,6 @@ export class AssemblerConstructed {
   /** Unit I: the module reads `constructor` off a dynamic value that may
    * be a typed array or a Buffer. */
   readonly bytesCtorLive!: boolean;
-  /** Item 10: the program marks a Buffer or DataView on the value
-   * (`bytes.mark`; bytes-mark.ts), so bytes<u8> boxing reads the mark. */
-  readonly bytesMarkLive!: boolean;
   readonly mayThrow!: Set<string>;
   readonly mayThrowIndirect!: boolean;
   readonly asyncEntry!: boolean;

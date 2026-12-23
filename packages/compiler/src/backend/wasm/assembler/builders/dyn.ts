@@ -17,7 +17,7 @@ import type { PartAccessors } from "../../../../partial-class/install-part.js";
 export const buildersDynPart = {
   get dyn(): DynBuilder {
     const bytesMethods = (): BytesMethodDeps | undefined => this.bytesDyn.live
-      ? { bytes: this.bytesB, toNumber: () => this.dynToNumberFn(), sliceUnmarked: this.netModule }
+      ? { bytes: this.bytesB, toNumber: () => this.dynToNumberFn(), inspectS: () => this.insp.dynS() }
       : undefined;
     this.dynField ??= new DynBuilder(this.mb, {
       idSlot: this.idKeys,
@@ -245,6 +245,8 @@ export const buildersDynPart = {
         : {}),
       ...(this.tplLive ? { tpl: true as const } : {}),
       bytesDyn: this.bytesDyn,
+      bytesMarksLive: () => this.bytesB.marks.live,
+      boxU8: (c, pushBytes, how) => this.bytesMarks.boxU8(c, pushBytes, how),
       ...(this.objModelLive ? { objModel: true as const } : {}),
       ...(this.bytesB.levelField() !== null ? { bytesLevel: this.bytesB.levelField()! } : {}),
       ...(this.bytesB.protoField() !== null ? { bytesProto: this.bytesB.protoField()!, objectCtor: () => this.builtinValueHelper("Object", []), instanceCtor: () => this.instanceCtorHelper() } : {}),

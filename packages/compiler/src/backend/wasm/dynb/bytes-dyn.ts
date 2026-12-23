@@ -5,7 +5,7 @@
  * No list of sources answers it: a socket's, a stream's or a fetch's
  * chunks are boxed by the runtime, and no IR node or type names them. The
  * emission itself does. Every byte-array box is made by one of two methods
- * (dynb/typed-url.ts pushNewBytesPayload and boxTyped, the only makers of
+ * (bytes-mark.ts boxU8 and dynb/typed-url.ts boxTyped, the only makers of
  * the `$dynBytes` and `$dynTyped` payloads), and both report here. A
  * DataView's box, made by a third (dyn-typed-ctor.ts boxDataView), does not:
  * it is no byte array to any code that asks here. So the

@@ -6,6 +6,8 @@ import { Code } from "../code.js";
 import { emitFlatCast } from "../stringsb/flat.js";
 import { BYTES_PAYLOAD_IS_BUFFER, DK, DYN_KIND, DYN_NUM, DYN_REF } from "../dynb/layout.js";
 import { emitArrGetLive } from "../dyn-array.js";
+import { bytesProtoLive, pushHasBytesLink } from "../dynb/bytes-proto.js";
+import { bytesToJsonHidden } from "../dynb/bytes-proto-json.js";
 import { I32 } from "../module.js";
 import type { JsonBuilder } from "../json.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -65,6 +67,17 @@ export const jbPutDynPart = {
       const SAVEDLEN = hideErr ? 24 : 23; // the outer walk's buffer length (SAVEDBUF is its buffer)
       const KEY = SAVEDLEN + 1; // accessors only: ToJsonLocals.KEY
       const toJsonLocals = { TJ, KEY, AV, TR, SAVEDBUF, SAVEDLEN, SAVEDSEEN, SAVEDSEENLEN, SAVEDDEPTH, SAVEDCIRC };
+      const toJsonThrew = (): void => {
+        c.i32Const(0);
+        c.return_();
+      };
+      const toJsonDone = (): void => {
+        c.i32Const(1);
+        c.globalSet(this.jbSkipToJson());
+        c.localGet(TR);
+        c.call(idx);
+        c.return_();
+      };
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -267,18 +280,7 @@ export const jbPutDynPart = {
         c.globalGet(this.jbSkipToJson());
         c.i32Eqz();
         c.ifVoid();
-        {
-          this.emitToJsonCall(c, toJsonLocals, () => {
-            c.i32Const(0);
-            c.return_();
-          }, () => {
-            c.i32Const(1);
-            c.globalSet(this.jbSkipToJson());
-            c.localGet(TR);
-            c.call(idx);
-            c.return_();
-          });
-        }
+        this.emitToJsonCall(c, toJsonLocals, toJsonThrew, toJsonDone);
         c.end();
         // Reached with skip=1 (this `v` IS already a post-toJSON value —
         // the recursive call just above) or skip=0 with no callable
@@ -436,12 +438,33 @@ export const jbPutDynPart = {
       // `{"type":"Buffer","data":[1,2,3]}`;
       // `JSON.stringify(new Uint8Array([1,2,3]))` → `{"0":1,"1":2,"2":3}`).
       this.emitKindArm(c, K, [DK.BYTES], () => {
+        if (bytesProtoLive(dyn)) {
+          c.globalGet(this.jbSkipToJson());
+          c.i32Eqz();
+          c.ifVoid();
+          this.emitBytesToJsonCall(c, toJsonLocals, toJsonThrew, toJsonDone);
+          c.end();
+        }
         dyn.bytesPayloadBytes(c, (x) => x.localGet(0));
         c.localSet(AB);
         dyn.bytesLenI32(c, (x) => x.localGet(AB));
         c.localSet(N);
         dyn.bytesPayload(c, (x) => x.localGet(0));
         c.structGet(dyn.bytesPayloadT(), BYTES_PAYLOAD_IS_BUFFER);
+        // One whose prototype was replaced has lost Buffer's toJSON. Where
+        // the new one can't be called (bytes-proto-json.ts) the text is a
+        // proven Buffer's or the indices, as before GH #901: a program that
+        // has it right stays right.
+        if (bytesProtoLive(dyn)) {
+          pushHasBytesLink(dyn, c, 0);
+          c.i32Eqz();
+          c.i32And();
+          dyn.pushBytesProven(c, 0);
+          c.localGet(0);
+          c.call(bytesToJsonHidden(dyn));
+          c.i32And();
+          c.i32Or();
+        }
         // one a toJSON returned lists its indices (GH #945)
         c.globalGet(this.jbSkipToJson());
         c.i32Eqz();

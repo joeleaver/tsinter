@@ -8,7 +8,6 @@ import { STRING } from "../../../../../ir/nodes.js";
 import { FD_STDERR, FD_STDOUT, HOST_STR_KIND_CWD, HOST_STR_KIND_PLATFORM } from "../../../abi.js";
 import { DK, DYN_KIND } from "../../../dynb/layout.js";
 import { typedCtorElem } from "../../../dyn-typed-ctor.js";
-import type { BytesMarkKind } from "../../../bytes-mark.js";
 import { Code } from "../../../code.js";
 import { F64, I32 } from "../../../module.js";
 import type { WExpr } from "../../../smb/wir.js";
@@ -82,11 +81,9 @@ export const libCallDateBuffersProcessPart = {
           code.call(this.dyn.bytesCtorFn(a.value, 3));
           return;
         }
-        if (e.fn === "bytes.mark") {
-          const k = e.args[1]!;
-          if (k.kind !== "strLit" || (k.value !== "Buffer" && k.value !== "DataView")) throw new Error("emitter bug: bytes.mark without its kind");
+        if (e.fn === "bytes.proven") {
           this.walkExpr(e.args[0]!);
-          code.call(this.bytesMarks.markFn(k.value as BytesMarkKind));
+          this.bytesB.toProven(code);
           return;
         }
         if (e.fn === "typed.newFromDyn") {
