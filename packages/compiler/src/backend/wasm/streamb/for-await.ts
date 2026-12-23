@@ -35,6 +35,7 @@ import {
   WS_DUPLEX_SHAPED,
   WS_ENDING,
   WS_ENDED,
+  WS_FINISHED,
 } from "./state.js";
 import {
   OP_LOOP,
@@ -81,6 +82,33 @@ export const sbForAwaitPart = {
     c.i32And();
     c.i32Eqz();
     c.i32Or();
+  },
+
+  /* ── what the stream's own functions call; nothing without a loop ──── */
+
+  /** Before an event's listeners run: the last loop there is, into local
+   * `upto`, for emitLoopsDone after them. */
+  emitLoopLast(c: Code, root: number, upto: number): void {
+    if (!this.deps.hasLoop()) return;
+    c.localGet(root);
+    c.call(this.loopLastCore());
+    c.localSet(upto);
+  },
+
+  /** After the listeners of an event (LOOP_ON_*): loopsDoneCore. */
+  emitLoopsDone(c: Code, root: number, event: number, upto: number): void {
+    if (!this.deps.hasLoop()) return;
+    c.localGet(root);
+    c.i32Const(event);
+    c.localGet(upto);
+    c.call(this.loopsDoneCore());
+  },
+
+  /** Where new data or the end may answer a loop's read: checkWaiterCore. */
+  emitCheckWaiters(c: Code, root: number): void {
+    if (!this.deps.hasLoop()) return;
+    c.localGet(root);
+    c.call(this.checkWaiterCore());
   },
 
   /* ── a loop's life ─────────────────────────────────────────────────── */
@@ -166,31 +194,56 @@ export const sbForAwaitPart = {
    * promise still costs the awaiting frame its one microtask turn
    * (promises.ts's header: "EVERY AWAIT SPENDS A TURN").
    *
-   * S049: two loops that both wait for a chunk the stream may still deliver
-   * trap here. In Node both wake at the next 'readable' event and the first
-   * one gets everything that arrived until then; this tier hands a waiting
-   * loop each chunk as it is pushed, so the second loop would get chunks
-   * that belong to the first. Loops that only wait for the end are fine. */
+   * S049: this tier has no scheduled 'readable' event, so two loops that
+   * wait at the same time trap here where that event decides what they get:
+   *
+   * - The stream may still deliver a chunk. In Node both wake at 'readable'
+   *   and the first one gets everything that arrived until then; here a
+   *   waiting loop gets each chunk as it is pushed, so the second would get
+   *   chunks that belong to the first.
+   * - The readable half is finished, end() was called and 'finish' is still
+   *   to come, and only one of the two started after the readable half had
+   *   finished (LOOP_TICK). 'finish' ends that loop alone, so it wakes
+   *   first, unless a 'readable' event comes earlier and wakes both.
+   *
+   * Other loops that wait only for the end wake in the order of the list. */
   nextChunkDynCore(): number {
     return this.cached("nextChunkDynCore", () => {
       const root = this.deps.rootRef();
       const idx = this.mb.declareFunc(this.mb.funcType([root, F64], [this.deps.promRef()]), "%w.rs.nextChunkDyn");
       const c = new Code();
-      const ROOT = 0, ID = 1, ST = 2, P = 3, LP = 4;
+      const ROOT = 0, ID = 1, ST = 2, P = 3, LP = 4, OWN = 5, FINISH = 6;
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
+      c.localGet(ROOT);
+      c.localGet(ID);
+      c.call(this.loopFindCore());
+      c.localSet(OWN);
       c.localGet(ST);
       c.structGet(this.stateT(), RS_DESTROYED);
-      this.emitReadableFinished(c, ST);
-      c.i32Or();
       c.i32Eqz();
       c.ifVoid();
+      c.localGet(ST);
+      c.structGet(this.stateT(), WS_ENDING);
+      c.localGet(ST);
+      c.structGet(this.stateT(), WS_FINISHED);
+      c.i32Eqz();
+      c.i32And();
+      c.localSet(FINISH);
       this.emitEachLoop(c, ST, LP, () => {
         c.localGet(LP);
         c.structGet(this.loopT(), LP_WAITER);
         c.refIsNull();
+        c.brIf(0);
+        this.emitReadableFinished(c, ST);
         c.i32Eqz();
+        c.localGet(FINISH);
+        this.emitLoopHas(c, LP, LOOP_TICK);
+        this.emitLoopHas(c, OWN, LOOP_TICK);
+        c.i32Ne();
+        c.i32And();
+        c.i32Or();
         c.ifVoid();
         c.unreachable();
         c.end();
@@ -198,15 +251,13 @@ export const sbForAwaitPart = {
       c.end();
       c.call(this.deps.promMint());
       c.localSet(P);
-      c.localGet(ROOT);
-      c.localGet(ID);
-      c.call(this.loopFindCore());
+      c.localGet(OWN);
       c.localGet(P);
       c.structSet(this.loopT(), LP_WAITER);
       c.localGet(ROOT);
       c.call(this.checkWaiterCore());
       c.localGet(P);
-      this.mb.setBody(idx, [this.stateRef(), this.deps.promRef(), this.loopRef()], c.bytes());
+      this.mb.setBody(idx, [this.stateRef(), this.deps.promRef(), this.loopRef(), this.loopRef(), I32], c.bytes());
       return idx;
     });
   },
@@ -547,6 +598,9 @@ declare module "../stream.js" {
   interface StreamBuilder {
     emitReadableFinished: (typeof sbForAwaitPart)["emitReadableFinished"];
     emitNoCloseToAwait: (typeof sbForAwaitPart)["emitNoCloseToAwait"];
+    emitLoopLast: (typeof sbForAwaitPart)["emitLoopLast"];
+    emitLoopsDone: (typeof sbForAwaitPart)["emitLoopsDone"];
+    emitCheckWaiters: (typeof sbForAwaitPart)["emitCheckWaiters"];
     loopStartCore: (typeof sbForAwaitPart)["loopStartCore"];
     nextChunkDynCore: (typeof sbForAwaitPart)["nextChunkDynCore"];
     checkWaiterCore: (typeof sbForAwaitPart)["checkWaiterCore"];

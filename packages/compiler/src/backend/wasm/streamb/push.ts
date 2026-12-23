@@ -259,8 +259,7 @@ export const sbPushPart = {
       // own readCore call (which mutates RS_LENGTH etc) cannot perturb
       // push()'s own return value.
       c.localSet(RET);
-      c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
+      this.emitCheckWaiters(c, ROOT);
       c.localGet(RET);
       this.mb.setBody(idx, [this.stateRef(), I32, this.deps.dynArrRef(), this.deps.bytesRef(), I32], c.bytes());
       return idx;
@@ -476,8 +475,7 @@ export const sbPushPart = {
       // newly answer it. checkWaiterCore's own idempotent no-op-when-
       // nothing-parked guard makes this safe to call unconditionally,
       // matching every one of its other four call sites.
-      c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
+      this.emitCheckWaiters(c, ROOT);
       c.i32Const(0);
       this.mb.setBody(idx, [this.stateRef(), this.deps.bytesRef()], c.bytes());
       return idx;

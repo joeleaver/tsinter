@@ -205,9 +205,7 @@ export const sbReadableOpsPart = {
       c.structSet(this.stateT(), RS_END_EMITTED);
       // A loop an event's listener starts does not hear of that event
       // (`emit` calls the listeners there were before it).
-      c.localGet(ROOT);
-      c.call(this.loopLastCore());
-      c.localSet(UPTO);
+      this.emitLoopLast(c, ROOT, UPTO);
       this.emitNoArgFrom(c, ROOT, "end", ARGS);
       // eos()'s `onend`: a stream that will not emit 'close' by itself, a
       // duplex-shaped one (the iterator asks only about its readable half)
@@ -218,10 +216,7 @@ export const sbReadableOpsPart = {
       c.structGet(this.stateT(), RS_DESTROYED);
       c.i32Or();
       c.ifVoid();
-      c.localGet(ROOT);
-      c.i32Const(LOOP_ON_END);
-      c.localGet(UPTO);
-      c.call(this.loopsDoneCore());
+      this.emitLoopsDone(c, ROOT, LOOP_ON_END, UPTO);
       c.end();
       // GATE FIX (C2S-1, remedy iteration 3 — build the wiring, refuse/
       // trap came back out): branch selection mirroring Node's real
@@ -308,9 +303,7 @@ export const sbReadableOpsPart = {
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
-      c.localGet(ROOT);
-      c.call(this.loopLastCore());
-      c.localSet(UPTO);
+      this.emitLoopLast(c, ROOT, UPTO);
       // RS_ERROR_EMITTED dropped (the gate round's dead-field instruction
       // — nothing in this file's own scope reads it back; Node's real
       // `errorEmitted` only gates the far-side 'data'/'error' re-entrancy
@@ -348,10 +341,7 @@ export const sbReadableOpsPart = {
       });
       c.end();
       c.end();
-      c.localGet(ROOT);
-      c.i32Const(LOOP_ON_ERROR);
-      c.localGet(UPTO);
-      c.call(this.loopsDoneCore());
+      this.emitLoopsDone(c, ROOT, LOOP_ON_ERROR, UPTO);
       this.mb.setBody(idx, [this.stateRef(), this.loopRef()], c.bytes());
   },
 
@@ -373,9 +363,7 @@ export const sbReadableOpsPart = {
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
-      c.localGet(ROOT);
-      c.call(this.loopLastCore());
-      c.localSet(UPTO);
+      this.emitLoopLast(c, ROOT, UPTO);
       this.emitNoArgFrom(c, ROOT, "close", ARGS);
       // FIX ROUND (gate finding 6): mark close-emitted, then settle any
       // armed consumer via settleConsumerCore — factored out of this
@@ -401,10 +389,7 @@ export const sbReadableOpsPart = {
       c.call(this.fireFinListCore());
       // eos()'s `onclose`: whatever has not ended the for-await loop yet
       // (a plain Readable's end, a destroy() without an error) does now.
-      c.localGet(ROOT);
-      c.i32Const(LOOP_ON_CLOSE);
-      c.localGet(UPTO);
-      c.call(this.loopsDoneCore());
+      this.emitLoopsDone(c, ROOT, LOOP_ON_CLOSE, UPTO);
       this.mb.setBody(idx, [this.deps.dynArrRef(), this.stateRef(), this.loopRef()], c.bytes());
   },
 } satisfies ThisType<StreamBuilder> & PartMethods;

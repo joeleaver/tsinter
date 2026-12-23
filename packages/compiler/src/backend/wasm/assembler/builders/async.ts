@@ -259,6 +259,7 @@ export const buildersAsyncPart = {
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       rootRef: () => this.classes.ref(this.classes.info("%Readable", undefined, false)!),
       rootStruct: () => this.classes.info("%Readable", undefined, false)!.struct,
+      hasLoop: () => this.hasStreamLoop,
       bytesRef: () => this.bytesB.bytesRef(),
       strRef: () => this.strRef,
       bytesLength: () => this.bytesB.length(),

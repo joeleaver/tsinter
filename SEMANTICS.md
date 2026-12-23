@@ -5248,24 +5248,33 @@ Pinned by `wasm-gh928-destroy-in-for-await.test.ts` and
 
 In Node every `for await` over a Readable makes an iterator of its own.
 Several loops over one stream work here as they do there (S048's #928
-amendment), except for one state: two loops wait for a chunk at the same
-time, on a stream that may still deliver one (not destroyed, and not
-ended with an empty buffer). The second loop's read TRAPS there, at the
+amendment), except where two loops wait at the same time and a 'readable'
+event decides what each gets. The second loop's read TRAPS there, at the
 park site in `nextChunkDynCore` (exit 1 per S007's uncaught-is-a-trap
-bridge).
+bridge), as every second waiting loop did before #928:
 
-**Rationale:** in Node both loops wake at the next 'readable' event, and
-the first one's `read()` takes everything that arrived until then, joined.
-This tier hands a waiting loop each chunk while it is pushed, so with two
-chunks pushed in one turn the second loop would get the one that belongs
-to the first: wrong output with exit 0, which rule 1 forbids. Lifting the
-trap takes a 'readable' event that is scheduled as Node's is.
+- The stream may still deliver a chunk: it is not destroyed, and not
+  ended with an empty buffer.
+- A Duplex, Transform or PassThrough whose readable half is finished,
+  after `end()` and before 'finish', if one of the two loops started before
+  the readable half had finished and the other after. Example:
+  `p.write("1"); p.end();` and two loops in the same turn.
+
+**Rationale:** in the first case both loops wake in Node at the next
+'readable' event, and the first one's `read()` takes everything that
+arrived until then, joined. This tier hands a waiting loop each chunk while
+it is pushed, so with two chunks pushed in one turn the second loop would
+get the one that belongs to the first. In the second case 'finish' wakes
+only the later loop, unless a 'readable' event comes first and wakes both,
+so the order of the two depends on it. Either would be wrong output with
+exit 0, which rule 1 forbids. Lifting the trap takes a 'readable' event
+that is scheduled as Node's is.
 
 Loops that wait only for the end of an ended or destroyed stream both
 complete; until #928 they trapped too.
 
-**Tested by:** the two CONCURRENT rows in `wasm-stream-forawait.test.ts`
-(both complete on an ended stream; the trap on a live one), and
+**Tested by:** the CONCURRENT rows in `wasm-stream-forawait.test.ts`
+(both complete on an ended stream; the trap in both cases), and
 `wasm-gh928-two-loops.test.ts`.
 
 ## S050 — A second simultaneous `pipe()` destination TRAPS; Node fans out to every destination *(wasm tier)*

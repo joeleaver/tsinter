@@ -320,8 +320,10 @@ export const sbTickPart = {
         c.i32Const(OP_LOOP);
         c.i32Eq();
         c.ifVoid();
-        c.localGet(ROOT);
-        c.call(this.loopTickCore());
+        if (this.deps.hasLoop()) {
+          c.localGet(ROOT);
+          c.call(this.loopTickCore());
+        } else c.unreachable(); // only a loop schedules one
         c.else_();
         // OP_PRIME_READ, exhaustive: the op codes are this file's own
         // closed enum, never a runtime-supplied value.
