@@ -109,9 +109,9 @@ test("typedarrays.ts: every BytesBuilder helper, every elem kind, emits a VALID 
     bytesB.byteLength(elem);
     bytesB.get(elem);
     bytesB.setElem(elem);
-    bytesB.newLen(elem);
-    bytesB.fromArrLit(elem);
-    bytesB.sliceHelper(elem);
+    bytesB.newLen(elem, "Uint8Array");
+    bytesB.fromArrLit(elem, false, "Uint8Array");
+    bytesB.sliceHelper(elem, "receiver");
     bytesB.subarrayHelper(elem);
     bytesB.setFromHelper(elem);
     bytesB.toArrayHelper(elem);
@@ -130,7 +130,7 @@ test("typedarrays.ts: every BytesBuilder helper, every elem kind, emits a VALID 
   const encodings = ["hex", "base64", "base64url", "latin1", "ascii", "utf16le", "utf8"];
   for (const enc of encodings) {
     bytesB.toStrHelper(enc);
-    bytesB.fromStrHelper(enc);
+    bytesB.fromStrHelper(enc, "Buffer");
   }
   // Stage B: the fixed-width integer readNum/writeNum family (f32/f64
   // kinds are follow-up work — named-refused at the emitter, never built).
@@ -195,7 +195,7 @@ test("typedarrays.ts: every BytesBuilder helper, every elem kind, emits a VALID 
   // view's .buffer" rebasing bug the corpus census caught), so it's
   // called once; every dvGet*/dvSet* method operates on an already-
   // constructed u8-elem view, likewise called once each.
-  bytesB.dataViewNewHelper();
+  bytesB.dataViewNewHelper("DataView");
   const dvIntGetters = ["dvGetUint8", "dvGetInt8", "dvGetUint16", "dvGetInt16", "dvGetUint32", "dvGetInt32"];
   const dvIntSetters = ["dvSetUint8", "dvSetInt8", "dvSetUint16", "dvSetInt16", "dvSetUint32", "dvSetInt32"];
   for (const method of dvIntGetters) bytesB.dvGetIntHelper(method);
@@ -288,7 +288,7 @@ test("S034: fromArrLit's allocation-cap guard traps for a u32 source claiming �
       c.drop();
     },
   });
-  const fromArrLitU32 = bytesB.fromArrLit("u32");
+  const fromArrLitU32 = bytesB.fromArrLit("u32", false, "Uint8Array");
 
   // The driver: build a FAKE vec(f64) — LEN = 2^29 (536,870,912 elements;
   // ×4 bytes = exactly 2^31, the cap's own boundary), BUF = a REAL but
@@ -572,6 +572,7 @@ test("dyn.ts/json.ts/inspect.ts: every function with a BYTES arm emits a VALID m
   json = new JsonBuilder(mb, {
     strRef: () => strRef,
     strType: () => strType,
+    strEq: () => strEqFn,
     concat: () => concatFn,
     f64ToStr: () => f64ToStrFn,
     lit,

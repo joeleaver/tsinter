@@ -53,7 +53,7 @@ export const sbPipePart = {
       c.localGet(D);
       c.structGet(this.deps.dynT(), DYN_REF);
       emitFlatCast(c, this.deps.strType());
-      c.call(this.deps.bytesFromStrUtf8());
+      c.call(this.deps.bytesFromStrUtf8("Buffer"));
       c.else_();
       this.deps.bytesPayloadBytes(c, (cc) => cc.localGet(D));
       c.end();

@@ -3,6 +3,7 @@
  * closures, errors and event loop, and whether the module pipes a
  * child's output). */
 import { Code } from "../code.js";
+import type { BytesKind, BytesStructType } from "../codeb/bytes-struct.js";
 import type { ValType } from "../module.js";
 
 export interface ChildAsyncDeps {
@@ -72,7 +73,11 @@ export interface ChildAsyncDeps {
    * phase read kinds 4 and 5; every other module's bytes are U2's. */
   pipes: boolean;
   /** The $bytes struct and its i8 storage array (typedarrays.ts). */
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   bufType: () => number;
   /** The fixed closure pair a 'data' listener is stored as: (Buffer). */
   dataClos: () => { clos: number; fn: number };

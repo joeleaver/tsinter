@@ -48,6 +48,7 @@
  * replacement. The rows that pin all of this against Node live in
  * packages/compiler/test/wasm-strdec-u3.test.ts. */
 import { Code } from "./code.js";
+import type { BytesKind, BytesStructType } from "./codeb/bytes-struct.js";
 import { F64, I32, ModuleBuilder, type ValType } from "./module.js";
 
 export interface StrdecDeps {
@@ -56,7 +57,11 @@ export interface StrdecDeps {
   strEq: () => number;
   pushStrLit: (c: Code, value: string) => void;
   /** The $bytes struct and its i8 storage array (typedarrays.ts). */
-  bytesType: () => number;
+  bytesType: () => BytesStructType;
+  /** Makes a bytes value of the storage, byte offset and length on the
+   * stack; `kind` is what the program gets for it (typedarrays.ts
+   * alloc). */
+  allocBytes: (c: Code, kind: BytesKind) => void;
   bufType: () => number;
   /** `%w.bytes.toStr:<enc>(bytes) -> string`. */
   toStr: (enc: string) => number;
@@ -505,7 +510,7 @@ export class StrdecBuilder {
         c.refAsNonNull();
         c.localGet(2);
         c.localGet(3);
-        c.structNew(this.deps.bytesType());
+        this.deps.allocBytes(c, "internal");
         c.call(this.deps.toStr(name));
         c.return_();
         c.end();

@@ -312,7 +312,7 @@ export const sbPushPart = {
         c.i32Eq();
         c.ifVoid();
         c.localGet(STR);
-        c.call(this.deps.fromStrByEnc(i));
+        c.call(this.deps.fromStrByEnc(i, "Buffer"));
         c.return_();
         c.end();
       }
@@ -410,7 +410,7 @@ export const sbPushPart = {
       c.localGet(ST);
       c.structGet(this.stateT(), RS_DEC_PENDING);
       c.call(this.deps.toStrUtf8());
-      c.call(this.deps.bytesFromStrUtf8());
+      c.call(this.deps.bytesFromStrUtf8("internal"));
       c.localSet(FLUSHED);
       c.localGet(FLUSHED);
       c.structGet(this.deps.bytesStructType(), BYTES_LEN);

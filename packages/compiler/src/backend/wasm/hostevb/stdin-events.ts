@@ -56,7 +56,7 @@ export const hevStdinEventsPart = {
       c.refAsNonNull();
       c.i32Const(0);
       c.localGet(PLEN);
-      c.structNew(this.deps.bytesType());
+      this.deps.allocBytes(c, "Buffer");
       c.localSet(CHUNK);
       c.block();
       this.if_(c, () => {

@@ -239,8 +239,9 @@ export const libcallBufferPart = {
       if (encArg === undefined || encArg.kind !== "strLit") {
         throw new Error("emitter bug: buffer.fromStr without a strLit encoding");
       }
+      if (e.bytesKind === undefined) throw new Error("emitter bug: buffer.fromStr without the kind of its result");
       this.walkExpr(e.args[0]!);
-      code.call(this.bytesB.fromStrHelper(encArg.value));
+      code.call(this.bytesB.fromStrHelper(encArg.value, e.bytesKind));
       return true;
     }
     if (e.fn === "buffer.byteLenStr") {

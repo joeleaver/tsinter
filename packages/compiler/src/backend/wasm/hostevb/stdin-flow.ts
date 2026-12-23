@@ -119,7 +119,7 @@ export const hevStdinFlowPart = {
     c.arrayNewDefault(this.deps.bufType());
     c.i32Const(0);
     c.i32Const(0);
-    c.structNew(this.deps.bytesType());
+    this.deps.allocBytes(c, "internal");
   },
 
   /** Fulfil promise local `p` with the bytes `push` leaves on the stack. */

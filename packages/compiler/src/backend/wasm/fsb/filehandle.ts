@@ -225,7 +225,7 @@ export const fsFileHandlePart = {
       c.localSet(CAP);
       c.localGet(CAP);
       c.f64ConvertI32S();
-      c.call(this.deps.bytesNewLen());
+      c.call(this.deps.bytesNewLen("internal"));
       c.localSet(BUF);
       const copy = (src: number, srcOff: () => void, dst: number, dstOff: () => void, n: number, fromMem: boolean): void => {
         c.i32Const(0);
@@ -277,7 +277,7 @@ export const fsFileHandlePart = {
       c.localSet(CAP);
       c.localGet(CAP);
       c.f64ConvertI32S();
-      c.call(this.deps.bytesNewLen());
+      c.call(this.deps.bytesNewLen("internal"));
       c.localSet(NB);
       copy(BUF, () => c.i32Const(0), NB, () => c.i32Const(0), TOTAL, false);
       c.localGet(NB);
@@ -334,7 +334,7 @@ export const fsFileHandlePart = {
       // the exact-length result
       c.localGet(TOTAL);
       c.f64ConvertI32S();
-      c.call(this.deps.bytesNewLen());
+      c.call(this.deps.bytesNewLen("Buffer"));
       c.localSet(NB);
       copy(BUF, () => c.i32Const(0), NB, () => c.i32Const(0), TOTAL, false);
       c.localGet(NB);

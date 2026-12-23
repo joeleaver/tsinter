@@ -286,6 +286,7 @@ async function buildHarness(
   json = new JsonBuilder(mb, {
     strRef: () => strRef,
     strType: () => strType,
+    strEq: () => strEqFn,
     concat: () => concatFn,
     f64ToStr,
     lit,
@@ -389,7 +390,7 @@ async function buildHarness(
     c.localGet(ARR);
     c.i32Const(0);
     c.i32Const(bytes.length);
-    c.structNew(bytesB.bytesType());
+    bytesB.alloc(c, "Uint8Array");
     c.localSet(BYTES_LOCAL);
     dyn.boxBytes(c, (x) => {
       dyn.pushNewBytesPayload(

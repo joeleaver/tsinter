@@ -65,7 +65,7 @@ export const libcallNodeCryptoZlibPart = {
       case "crypto.hashDigestStr":
         this.walkExpr(e.args[0]!);
         this.walkExpr(e.args[1]!);
-        code.call(this.bytesB.fromStrHelper("utf8"));
+        code.call(this.bytesB.fromStrHelper("utf8", "internal"));
         withLen();
         this.walkExpr(e.args[2]!);
         code.call(cr.hashDigestFn());
@@ -84,7 +84,7 @@ export const libcallNodeCryptoZlibPart = {
       case "crypto.x509ValidTo":
       case "crypto.x509ValidToStr": {
         this.walkExpr(e.args[0]!);
-        if (e.fn.endsWith("Str")) code.call(this.bytesB.fromStrHelper("utf8"));
+        if (e.fn.endsWith("Str")) code.call(this.bytesB.fromStrHelper("utf8", "internal"));
         const which = e.fn.replace(/Str$/, "");
         code.call(which === "crypto.x509Fingerprint" ? cr.fingerprintFn() : cr.validityFn(which === "crypto.x509ValidTo"));
         const R = this.acquireScratch(this.strRef);

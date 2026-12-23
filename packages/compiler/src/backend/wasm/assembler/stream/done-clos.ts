@@ -185,7 +185,7 @@ export const streamDoneClosPart = {
                 c.refCast(stringArmStruct!);
                 c.structGet(stringArmStruct!, 1); // PAYLOAD: a string value
                 this.emitFlat(c);
-                c.call(this.bytesB.fromStrHelper("utf8"));
+                c.call(this.bytesB.fromStrHelper("utf8", "Buffer"));
                 c.else_();
                 inner();
                 c.end();
@@ -390,7 +390,7 @@ export const streamDoneClosPart = {
       c.localGet(ARG1);
       c.structGet(this.dyn.dynT(), DYN_REF);
       emitFlatCast(c, this.strType);
-      c.call(this.bytesB.fromStrHelper("utf8"));
+      c.call(this.bytesB.fromStrHelper("utf8", "Buffer"));
       c.else_();
       c.refNull(this.bytesB.bytesType());
       c.end();
