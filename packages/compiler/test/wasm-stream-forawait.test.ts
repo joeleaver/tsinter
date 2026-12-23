@@ -333,43 +333,33 @@ test("a THIRD attempt after the second already threw gets the identical AbortErr
   expect(stderr).toBe("");
 });
 
-test("S049 regression guard: two SEQUENTIAL loops (first drains fully, second reuses the ended stream) still do not trap", async () => {
-  const path = await build("sequential-ok.ts", [
-    "import { Readable } from 'node:stream';",
-    "async function main(): Promise<void> {",
-    "  const r = new Readable({ read() {} });",
-    "  r.push('a');",
-    "  r.push('b');",
-    "  r.push(null);",
-    "  for await (const chunk of r) { console.log('first-loop chunk:', chunk.toString()); }",
-    "  console.log('first loop done;', r.readableEnded, r.destroyed);",
-    "  for await (const chunk of r) { console.log('never:', chunk); }",
-    "  console.log('second loop done');",
-    "}",
-    "main();",
-  ]);
+/** Two loops at once over a stream; `after` runs once both have started. */
+const twoLoops = (setUp: string, after: string): string[] => [
+  "import { Readable } from 'node:stream';",
+  "async function main(): Promise<void> {",
+  "  const r = new Readable({ read() {} });",
+  setUp,
+  "  async function loopA(): Promise<void> { for await (const chunk of r) console.log('A:', chunk.toString()); }",
+  "  async function loopB(): Promise<void> { for await (const chunk of r) console.log('B:', chunk.toString()); }",
+  "  const both = Promise.all([loopA(), loopB()]);",
+  after,
+  "  await both;",
+  "  console.log('both done');",
+  "}",
+  "main();",
+];
+
+test("two CONCURRENT loops on a stream that has ended both complete, as in Node", async () => {
+  const path = await build("concurrent-ended.ts", twoLoops("  r.push('a'); r.push('b'); r.push('c'); r.push(null);", ""));
   const { stdout, stderr } = await runWasm(path);
-  expect(stdout).toBe(
-    ["first-loop chunk: ab", "first loop done; true true", "second loop done", ""].join("\n"),
-  );
+  expect(stdout).toBe(["A: abc", "both done", ""].join("\n"));
   expect(stderr).toBe("");
 });
 
-test("S049 regression guard: two CONCURRENT loops on the SAME stream still trap loudly (unaffected by rider #72's own destroy path)", async () => {
-  const path = await build("concurrent-still-traps.ts", [
-    "import { Readable } from 'node:stream';",
-    "async function main(): Promise<void> {",
-    "  const r = new Readable({ read() {} });",
-    "  r.push('a'); r.push('b'); r.push('c'); r.push(null);",
-    "  async function loopA(): Promise<void> { for await (const chunk of r) console.log('A:', chunk.toString()); }",
-    "  async function loopB(): Promise<void> { for await (const chunk of r) console.log('B:', chunk.toString()); }",
-    "  await Promise.all([loopA(), loopB()]);",
-    "  console.log('both done');",
-    "}",
-    "main();",
-  ]);
+test("S049: two CONCURRENT loops that both wait for a chunk trap loudly", async () => {
+  const path = await build("concurrent-still-traps.ts", twoLoops("  console.log('start');", "  r.push('a'); r.push(null);"));
   const { stdout } = await runWasmToTrap(path);
-  expect(stdout).toBe(["A: abc", ""].join("\n"));
+  expect(stdout).toBe(["start", ""].join("\n"));
 });
 
 test("destroy-idempotence: the body's own explicit destroy() before throwing leaves the synthetic finally's destroy a no-op (matching Node: 'close' fires exactly once)", async () => {
@@ -477,10 +467,10 @@ test("cell a2: destroy() while a for-await loop is ALREADY PARKED also rejects E
 });
 
 test("an attached 'error' listener DOES fire with the synthesized AbortError after break — Node does not suppress emission, only the unhandled-crash fallback", async () => {
-  // The other half of IT_LISTENS (streamb/state.ts): Node's
+  // The other half of RS_LOOP_LISTENERS (streamb/state.ts): Node's
   // real behavior is "emit normally to a REAL listener; only skip the
   // no-listener crash", not "never emit at all". Confirms the built
-  // iterCloseCore->destroyErrCore->opError path still dispatches to
+  // loopCloseCore->destroyErrCore->opError path still dispatches to
   // hasErrorListeners() correctly (unchanged, existing machinery) even
   // though the crash-fallback for THIS error is suppressed when no
   // listener exists (the companion pin, shape A, covers that half).
