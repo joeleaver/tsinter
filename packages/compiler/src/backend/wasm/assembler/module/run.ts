@@ -8,7 +8,7 @@ import { emitIcStatsReport, icStatsOn } from "../../ic-stats.js";
 import { PROM_OBSERVED } from "../../promisesb/fields.js";
 import { Code } from "../../code.js";
 import type { WModule } from "../../smb/wir.js";
-import { reachableFunctionNames, perfNowReachable } from "../reach/core.js";
+import { irNodeWhere, reachableFunctionNames, perfNowReachable } from "../reach/core.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -23,25 +23,7 @@ export const moduleRunPart = {
 
   /** Whether any IR node in a reachable function's body satisfies `test`. */
   irNodeReachable(mod: WModule, test: (rec: Record<string, unknown>) => boolean): boolean {
-    const reachable = reachableFunctionNames(mod);
-    let found = false;
-    const scan = (node: unknown): void => {
-      if (found || node === null || typeof node !== "object") return;
-      if (Array.isArray(node)) {
-        for (const item of node) scan(item);
-        return;
-      }
-      const rec = node as Record<string, unknown>;
-      if (test(rec)) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    };
-    for (const fn of mod.functions) {
-      if (reachable.has(fn.name)) scan(fn.body);
-    }
-    return found;
+    return irNodeWhere(mod, test);
   },
 
   run(): void {

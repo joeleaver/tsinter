@@ -3,8 +3,8 @@
  * piped child output. */
 import { moduleUsesBigint } from "../../../../ir/nodes.js";
 import { asIrModule, type WModule } from "../../smb/wir.js";
-import { reachableFunctionNames } from "./core.js";
-import { netModuleReachable, libCallWhere, isTlsKey } from "./net.js";
+import { libCallWhere } from "./core.js";
+import { netModuleReachable, isTlsKey } from "./net.js";
 import { hasStrConcat } from "../string-prescan.js";
 
 /** Does any reachable function call one of the 13 fs.* keys behind
@@ -16,120 +16,101 @@ import { hasStrConcat } from "../string-prescan.js";
  * below was read at CP1 (cp1-plan-p4.txt §3) and none of the 13 touches
  * hostStr/hostNum, so this predicate governs `fsCall` alone. */
 export function fsCallReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node === "fs.readFileSync" ||
-        node === "fs.writeFileSync" ||
-        node === "fs.appendFileSync" ||
-        node === "fs.existsSync" ||
-        node === "fs.mkdirSync" ||
-        node === "fs.mkdirRecursiveSync" ||
-        node === "fs.mkdtempSync" ||
-        node === "fs.rmSync" ||
-        node === "fs.rmOptsSync" ||
-        node === "fs.rmdirSync" ||
-        node === "fs.readdirSync" ||
-        node === "fs.unlinkSync" ||
-        node === "fs.accessSync" ||
-        // INC-26 P5 (brief-p5-v3.md §3A + the CP1 delta 29286fa4 ruling
-        // (2)/C-2): the eighteen fs-tail keys. rmRetrySync REUSES op 14's
-        // row (a third key alongside rmSync/rmOptsSync above) but still
-        // needs its OWN string here — the prescan gates on the KEY the
-        // program actually calls, not the op number it happens to share.
-        // readdirTypesSync likewise reuses op 2's row (D-8) but is its own
-        // key. statSync/lstatSync mint fsCall even though their RESULT
-        // (STATS_T) is consumed by the stats.* accessors, which do not
-        // themselves touch fsCall.
-        node === "fs.openSync" ||
-        node === "fs.closeSync" ||
-        node === "fs.readSync" ||
-        node === "fs.readFdSync" ||
-        node === "fs.readFdSyncBytes" ||
-        node === "fs.readFileSyncBytes" ||
-        node === "fs.writeFileSyncBytes" ||
-        node === "fs.readdirTypesSync" ||
-        node === "fs.chmodSync" ||
-        node === "fs.chownSync" ||
-        node === "fs.copyFileSync" ||
-        node === "fs.writeFileModeSync" ||
-        node === "fs.writeFileExclModeSync" ||
-        node === "fs.mkdirModeSync" ||
-        node === "fs.mkdirRecursiveModeSync" ||
-        node === "fs.rmRetrySync" ||
-        node === "fs.statSync" ||
-        node === "fs.lstatSync" ||
-        node === "fs.statBig" ||
-        node === "fs.fstatBig" ||
-        node === "fsp.statBig" ||
-        node === "fsp.open" ||
-        node === "fsp.openNum" ||
-        node.startsWith("fh.") ||
-        node === "fs.realpathSync" ||
-        // paperclip's stdlib batch 3
-        node === "fs.renameSync" ||
-        node === "fs.linkSync" ||
-        node === "fs.symlinkSync" ||
-        node === "fs.readlinkSync" ||
-        node === "fs.fsyncSync" ||
-        node === "fs.openSyncMode" ||
-        node === "fs.copyFileExclSync" ||
-        // The ten fsp promise twins (design §6.5): SYNCHRONOUS syscall +
-        // an already-settled promise, so they mint fsCall exactly like
-        // their sync siblings — no new import kind, no async machinery.
-        node === "fsp.readFile" ||
-        node === "fsp.readFileBytes" ||
-        node === "fsp.writeFile" ||
-        node === "fsp.rm" ||
-        node === "fsp.stat" ||
-        node === "fsp.mkdir" ||
-        node === "fsp.mkdirRecursive" ||
-        node === "fsp.mkdirRecursiveMode" ||
-        node === "fsp.writeFileMode" ||
-        node === "fsp.writeFileExclMode" ||
-        node === "fsp.readdir" ||
-        node === "fsp.unlink" ||
-        node === "fsp.chmod" ||
-        node === "fsp.realpath" ||
-        node === "fsp.mkdtemp" ||
-        node === "fsp.copyFile" ||
-        node === "fsp.access" ||
-        node === "fsp.rmOpts" ||
-        // INC-26 P6 delta-02 (eba33a02484f182e): fs.existsChk's real-
-        // answer arm reuses P4's existsSyncHelper (fs.ts:1754), which
-        // calls fsCall internally — the SAME failure class as the other
-        // two additions in this file, added here rather than assumed
-        // safe because 2595 happens to ALSO call fs.existsSync directly
-        // (already on this list) and would otherwise mask the gap by
-        // coincidence, not correctness.
-        node === "fs.existsChk" ||
-        // CHECKPOINT-2 (as predicted by the CHECKPOINT-1 comment above):
-        // fs.mkdtempSyncChk's REAL-op arm reuses P4's mkdtempSyncHelper
-        // (fs.ts's own buildReadLengthOp, op 3), which calls fsCall
-        // internally — the identical failure class, found by a build-
-        // time "emitter bug: an fs key (op 3) was reached but tsinter.
-        // fsCall was never imported" on a program using ONLY this key.
-        node === "fs.mkdtempSyncChk"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(
+    mod,
+    (fn) =>
+      fn === "fs.readFileSync" ||
+      fn === "fs.writeFileSync" ||
+      fn === "fs.appendFileSync" ||
+      fn === "fs.existsSync" ||
+      fn === "fs.mkdirSync" ||
+      fn === "fs.mkdirRecursiveSync" ||
+      fn === "fs.mkdtempSync" ||
+      fn === "fs.rmSync" ||
+      fn === "fs.rmOptsSync" ||
+      fn === "fs.rmdirSync" ||
+      fn === "fs.readdirSync" ||
+      fn === "fs.unlinkSync" ||
+      fn === "fs.accessSync" ||
+      // INC-26 P5 (brief-p5-v3.md §3A + the CP1 delta 29286fa4 ruling
+      // (2)/C-2): the eighteen fs-tail keys. rmRetrySync REUSES op 14's
+      // row (a third key alongside rmSync/rmOptsSync above) but still
+      // needs its OWN string here — the prescan gates on the KEY the
+      // program actually calls, not the op number it happens to share.
+      // readdirTypesSync likewise reuses op 2's row (D-8) but is its own
+      // key. statSync/lstatSync mint fsCall even though their RESULT
+      // (STATS_T) is consumed by the stats.* accessors, which do not
+      // themselves touch fsCall.
+      fn === "fs.openSync" ||
+      fn === "fs.closeSync" ||
+      fn === "fs.readSync" ||
+      fn === "fs.readFdSync" ||
+      fn === "fs.readFdSyncBytes" ||
+      fn === "fs.readFileSyncBytes" ||
+      fn === "fs.writeFileSyncBytes" ||
+      fn === "fs.readdirTypesSync" ||
+      fn === "fs.chmodSync" ||
+      fn === "fs.chownSync" ||
+      fn === "fs.copyFileSync" ||
+      fn === "fs.writeFileModeSync" ||
+      fn === "fs.writeFileExclModeSync" ||
+      fn === "fs.mkdirModeSync" ||
+      fn === "fs.mkdirRecursiveModeSync" ||
+      fn === "fs.rmRetrySync" ||
+      fn === "fs.statSync" ||
+      fn === "fs.lstatSync" ||
+      fn === "fs.statBig" ||
+      fn === "fs.fstatBig" ||
+      fn === "fsp.statBig" ||
+      fn === "fsp.open" ||
+      fn === "fsp.openNum" ||
+      fn.startsWith("fh.") ||
+      fn === "fs.realpathSync" ||
+      // paperclip's stdlib batch 3
+      fn === "fs.renameSync" ||
+      fn === "fs.linkSync" ||
+      fn === "fs.symlinkSync" ||
+      fn === "fs.readlinkSync" ||
+      fn === "fs.fsyncSync" ||
+      fn === "fs.openSyncMode" ||
+      fn === "fs.copyFileExclSync" ||
+      // The ten fsp promise twins (design §6.5): SYNCHRONOUS syscall +
+      // an already-settled promise, so they mint fsCall exactly like
+      // their sync siblings — no new import kind, no async machinery.
+      fn === "fsp.readFile" ||
+      fn === "fsp.readFileBytes" ||
+      fn === "fsp.writeFile" ||
+      fn === "fsp.rm" ||
+      fn === "fsp.stat" ||
+      fn === "fsp.mkdir" ||
+      fn === "fsp.mkdirRecursive" ||
+      fn === "fsp.mkdirRecursiveMode" ||
+      fn === "fsp.writeFileMode" ||
+      fn === "fsp.writeFileExclMode" ||
+      fn === "fsp.readdir" ||
+      fn === "fsp.unlink" ||
+      fn === "fsp.chmod" ||
+      fn === "fsp.realpath" ||
+      fn === "fsp.mkdtemp" ||
+      fn === "fsp.copyFile" ||
+      fn === "fsp.access" ||
+      fn === "fsp.rmOpts" ||
+      // INC-26 P6 delta-02 (eba33a02484f182e): fs.existsChk's real-
+      // answer arm reuses P4's existsSyncHelper (fs.ts:1754), which
+      // calls fsCall internally — the SAME failure class as the other
+      // two additions in this file, added here rather than assumed
+      // safe because 2595 happens to ALSO call fs.existsSync directly
+      // (already on this list) and would otherwise mask the gap by
+      // coincidence, not correctness.
+      fn === "fs.existsChk" ||
+      // CHECKPOINT-2 (as predicted by the CHECKPOINT-1 comment above):
+      // fs.mkdtempSyncChk's REAL-op arm reuses P4's mkdtempSyncHelper
+      // (fs.ts's own buildReadLengthOp, op 3), which calls fsCall
+      // internally — the identical failure class, found by a build-
+      // time "emitter bug: an fs key (op 3) was reached but tsinter.
+      // fsCall was never imported" on a program using ONLY this key.
+      fn === "fs.mkdtempSyncChk",
+  );
 }
 
 /** INC-28 U1: the module the may-throw analysis reads. On this tier the
@@ -256,45 +237,26 @@ export function spawnSyncMayThrowView(mod: WModule): WModule {
  * a child through `%w.cp.run`; the spawnRes.* readers only read a struct
  * and never touch the import, so they are not here. */
 export function cpCallReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node === "cp.spawnSync" ||
-        node === "cp.spawnSyncOpts" ||
-        node === "cp.spawnSyncStdioStr" ||
-        node === "cp.execSync" ||
-        node === "cp.execCapture" ||
-        node === "cp.execFileRun" ||
-        // INC-28 U2: ops 5-8 (abi.ts) — spawn's SPAWN, and the KILL, UNREF
-        // and RELEASE a ChildProcess's own members send.
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt" ||
-        node === "child.kill" ||
-        node === "child.killNum" ||
-        node === "child.unref" ||
-        // INC-28 U3: op 9, FLOW, sent by a stream's first 'data' listener.
-        node === "stream.onData"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(
+    mod,
+    (fn) =>
+      fn === "cp.spawnSync" ||
+      fn === "cp.spawnSyncOpts" ||
+      fn === "cp.spawnSyncStdioStr" ||
+      fn === "cp.execSync" ||
+      fn === "cp.execCapture" ||
+      fn === "cp.execFileRun" ||
+      // INC-28 U2: ops 5-8 (abi.ts) — spawn's SPAWN, and the KILL, UNREF
+      // and RELEASE a ChildProcess's own members send.
+      fn === "cp.spawn" ||
+      fn === "cp.spawnOpts" ||
+      fn === "cp.spawnOptsRt" ||
+      fn === "child.kill" ||
+      fn === "child.killNum" ||
+      fn === "child.unref" ||
+      // INC-28 U3: op 9, FLOW, sent by a stream's first 'data' listener.
+      fn === "stream.onData",
+  );
 }
 
 /** Is this an EVENT MODULE — does any reachable function call `cp.spawn`
@@ -303,26 +265,7 @@ export function cpCallReachable(mod: WModule): boolean {
  * prefix of the synchronous cp.spawnSync* keys, which must not make a
  * module an event module. */
 export function eventModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "cp.spawn" || node === "cp.spawnOpts" || node === "cp.spawnOptsRt") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "cp.spawn" || fn === "cp.spawnOpts" || fn === "cp.spawnOptsRt");
 }
 
 /** INC-28 U3: does this module PIPE a child's output — a reachable
@@ -331,35 +274,10 @@ export function eventModuleReachable(mod: WModule): boolean {
  * ChildProcess carries its streams and its poll phase reads the stream
  * kinds (childasync.ts); every other module's bytes stay U2's. */
 export function pipeModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
   const keys = new Set(["child.stdout", "child.stderr", "stream.onData", "stream.onEnd"]);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string") {
-        if (keys.has(rec["fn"])) {
-          found = true;
-          return;
-        }
-        if (rec["fn"] === "cp.spawnOpts" && Array.isArray(rec["args"])) {
-          const args = rec["args"] as { kind?: string; value?: unknown }[];
-          if ([args[3], args[4]].some((a) => a?.kind === "numLit" && a.value === 3)) {
-            found = true;
-            return;
-          }
-        }
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn, args) => {
+    if (keys.has(fn)) return true;
+    const [out, err] = [args[3], args[4]] as ({ kind?: string; value?: unknown } | undefined)[];
+    return fn === "cp.spawnOpts" && [out, err].some((a) => a?.kind === "numLit" && a.value === 3);
+  });
 }
