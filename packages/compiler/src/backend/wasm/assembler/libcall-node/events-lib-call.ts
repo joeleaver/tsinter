@@ -168,9 +168,10 @@ export const libcallEventsPart = {
           }
           boxed.push(from);
         }
-        const dynArrRef = this.dyn.arrRef();
-        const argsLocal = this.acquireScratch(dynArrRef);
         const dynBufType = this.dynArgsBufType();
+        // Node's order: the receiver, the name, then the payload.
+        this.walkExpr(e.args[0]!);
+        this.walkExpr(nameArg);
         code.i32Const(payload.length);
         for (let i = 0; i < payload.length; i++) {
           this.walkExpr(payload[i]!);
@@ -178,12 +179,7 @@ export const libcallEventsPart = {
         }
         code.arrayNewFixed(dynBufType, payload.length);
         code.structNew(this.dynArrStructType());
-        code.localSet(argsLocal);
-        this.walkExpr(e.args[0]!); // receiver
-        this.walkExpr(nameArg);
-        code.localGet(argsLocal);
         code.call(this.events.emitDispatch());
-        this.releaseScratch(dynArrRef, argsLocal);
         this.emitPendingCheck();
         return true;
       }

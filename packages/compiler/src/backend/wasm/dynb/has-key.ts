@@ -43,6 +43,7 @@ export const dynHasKeyPart = {
       const FP = 4;
       const R = 5;
       const XT = 6; // view-extras.ts' table
+      this.deps.envViewName(c);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);
@@ -431,6 +432,7 @@ export const dynHasKeyPart = {
       const dynT = this.dynT();
       const c = new Code();
       const K = 2;
+      this.deps.envViewName(c);
       c.localGet(0);
       c.structGet(dynT, DYN_KIND);
       c.localSet(K);

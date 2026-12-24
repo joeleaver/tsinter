@@ -80,7 +80,7 @@ export function lowerFspWriteFile(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     return g.wrap(deferArgChecks(L, [path, data], loc, (args) => ({ kind: "libCall", fn: "fsp.writeFile", args, type, loc })));
   }
   const mode: IrExpr = lowered ?? { kind: "numLit", value: 0o666, type: F64, loc };
-  return g.wrap(deferArgChecks(L, [path, data, mode], loc, ([p, d, m]) => fspCheckedFileMode(L, m!, loc, "mode", (cm) => ({ kind: "libCall", fn: exclusive ? "fsp.writeFileExclMode" : "fsp.writeFileMode", args: [p!, d!, cm], type, loc }))));
+  return g.wrap(deferArgChecks(L, [path, data, mode], loc, ([p, d, m]) => fspCheckedFileMode(L, [p!, d!], m!, loc, "mode", (held, cm) => ({ kind: "libCall", fn: exclusive ? "fsp.writeFileExclMode" : "fsp.writeFileMode", args: [...held, cm], type, loc }))));
 }
 
 /** The members of a write's options literal, already checked, lowered in

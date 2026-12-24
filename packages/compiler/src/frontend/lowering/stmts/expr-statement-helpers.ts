@@ -173,7 +173,7 @@ export function lowerMemberNullishAssign(L: Lowerer, expr: ts.BinaryExpression):
   if (!mayReachGetter(read)) return nullishMemberWrite(L, expr, left, read);
   const parts: ts.Expression[] = [left.expression];
   if (ts.isElementAccessExpression(left)) parts.push(left.argumentExpression);
-  const bound = bindParts(L, parts.filter((p) => bindablePart(L, p, true) && !readableLater(L, L.lowerExpr(p))), locOf(expr));
+  const bound = bindParts(L, parts.filter((p) => bindablePart(L, p, true)), locOf(expr), (_, v) => readableLater(L, v));
   if (bound === null) return nullishMemberWrite(L, expr, left, read);
   try {
     const write = nullishMemberWrite(L, expr, left, L.lowerExpr(left));
@@ -260,18 +260,22 @@ export function stablePart(L: Lowerer, e: ts.Expression): boolean {
 /** GH #194: for `recv.f = rhs` / `recv[k] = rhs` (and `??=`) whose rhs may
  * write a binding, the receiver (and key) evaluate into hidden locals
  * first; lowerExpr answers those locals for the part nodes while the
- * statement lowers. Only value-typed parts bind (records, class objects,
- * arrays, maps, strings, numbers, checked-dynamic values) — module objects,
- * process.env and other builtin roots keep their own lowering. Null when
- * nothing needs binding. */
+ * statement lowers. Only value-typed parts bind (bindablePart): module
+ * objects, process.env and other builtin roots keep their own lowering.
+ * A key that binds runs ahead of a receiver left in place, so there any
+ * other value binds too (a typed array, an island value), unless reading
+ * it later is the same read. Null when nothing needs binding. */
 export function bindAssignTargetParts(L: Lowerer, expr: ts.BinaryExpression): { stmts: IrStmt[]; nodes: ts.Node[] } | null {
   const left = expr.left;
   if (!ts.isPropertyAccessExpression(left) && !ts.isElementAccessExpression(left)) return null;
   if (left.questionDotToken) return null;
   if (!mayWriteBindings(expr.right)) return null;
-  const parts: ts.Expression[] = [left.expression];
-  if (ts.isElementAccessExpression(left)) parts.push(left.argumentExpression);
-  return bindParts(L, parts.filter((p) => bindablePart(L, p)), locOf(expr));
+  const receiver = left.expression;
+  const key = ts.isElementAccessExpression(left) && bindablePart(L, left.argumentExpression) ? left.argumentExpression : null;
+  const always = bindablePart(L, receiver);
+  const parts = always || (key !== null && bindablePart(L, receiver, true)) ? [receiver] : [];
+  if (key !== null) parts.push(key);
+  return bindParts(L, parts, locOf(expr), (p, v) => p === receiver && !always && readableLater(L, v));
 }
 
 /** Can a hidden local stand for the target part `e`, and is one needed?
@@ -288,19 +292,20 @@ function bindablePart(L: Lowerer, e: ts.Expression, anyValue = false): boolean {
 
 /** Evaluates `parts` into hidden locals, in order, and has lowerExpr answer
  * those for their nodes until the caller deletes them from
- * boundTargetParts. Null when there are none. */
-function bindParts(L: Lowerer, parts: readonly ts.Expression[], loc: SrcLoc): { stmts: IrStmt[]; nodes: ts.Node[] } | null {
-  if (parts.length === 0) return null;
+ * boundTargetParts. A part `leave` accepts, given its lowered value, stays
+ * in place. Null when no part is bound. */
+function bindParts(L: Lowerer, parts: readonly ts.Expression[], loc: SrcLoc, leave: (part: ts.Expression, value: IrExpr) => boolean): { stmts: IrStmt[]; nodes: ts.Node[] } | null {
   const stmts: IrStmt[] = [];
   const nodes: ts.Node[] = [];
   for (const p of parts) {
     const v = L.lowerExpr(p);
+    if (leave(p, v)) continue;
     const t = L.declareHiddenLocal("%asg.part", v.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: v, loc });
     boundTargetParts.set(p, { kind: "varRef", localId: t.id, type: v.type, loc: v.loc });
     nodes.push(p);
   }
-  return { stmts, nodes };
+  return nodes.length === 0 ? null : { stmts, nodes };
 }
 
 /** True for a statement-position expression whose evaluation cannot be

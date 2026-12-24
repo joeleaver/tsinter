@@ -1,5 +1,5 @@
 /* GH #987: `env: process.env` in execSync and execFileSync is read when the
- * child starts, as Node reads it (builtins/env-at-call.ts), so what a later
+ * child starts, as Node reads it (child-options/in-order.ts), so what a later
  * option writes to the environment reaches the child. Any other env object
  * is copied where the option stands; a conditional spread of the option
  * evaluates its object at the call. A program with no getter reads every

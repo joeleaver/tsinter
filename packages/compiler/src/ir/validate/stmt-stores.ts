@@ -74,7 +74,7 @@ export function checkStoreStmts(cx: CheckCx, s: IrStmt): void {
           err(`recordKeyDelete on undeclared shape "${s.shapeId}"`, s.loc);
           break;
         }
-        if (!shape.indexValue || shape.fields.length > 0) {
+        if (!shape.indexValue || (shape.fields.length > 0 && s.overflowOnly !== true)) {
           err(`recordKeyDelete on non-pure-index-signature shape ${s.shapeId}`, s.loc);
           break;
         }

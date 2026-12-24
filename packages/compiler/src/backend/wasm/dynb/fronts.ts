@@ -458,7 +458,7 @@ export const dynFrontsPart = {
         c.localGet(R);
         c.return_();
         c.end();
-        this.boxObj(c, (x) => {
+        this.deps.boxViewSnap(c, (x) => {
           x.localGet(0);
           x.call(this.viewObjSnap());
         });

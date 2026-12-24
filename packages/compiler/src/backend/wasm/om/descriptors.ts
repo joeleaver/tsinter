@@ -308,6 +308,7 @@ export const omDescriptorsPart = {
       [this.d.dynRef()],
       [I32, this.d.entryRef(), I32, this.d.objRef(), this.k.fnPropsRef(), I32],
       (c) => {
+        this.d.deps.envViewName(c);
         this.tplFence(c, "Object.getOwnPropertyDescriptor", (x) => x.globalGet(this.d.undefinedGlobal()));
         const K = 2;
         const E = 3;

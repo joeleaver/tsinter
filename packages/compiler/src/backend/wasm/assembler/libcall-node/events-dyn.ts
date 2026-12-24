@@ -171,18 +171,14 @@ export const libcallEventsDynPart = {
       }
       case "emitter.emitGen": {
         const payload = e.args.slice(2);
-        const dynArrRef = this.dyn.arrRef();
-        const argsLocal = this.acquireScratch(dynArrRef);
+        // Node's order: the receiver, the name, then the payload.
+        this.walkExpr(e.args[0]!);
+        this.walkExpr(e.args[1]!);
         code.i32Const(payload.length);
         for (const a of payload) this.walkExpr(a);
         code.arrayNewFixed(this.dynArgsBufType(), payload.length);
         code.structNew(this.dynArrStructType());
-        code.localSet(argsLocal);
-        this.walkExpr(e.args[0]!);
-        this.walkExpr(e.args[1]!);
-        code.localGet(argsLocal);
         code.call(this.events.emitDispatch());
-        this.releaseScratch(dynArrRef, argsLocal);
         this.emitPendingCheck();
         return true;
       }
