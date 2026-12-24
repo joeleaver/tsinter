@@ -1,6 +1,7 @@
 /* child_process `execSync`/`execFileSync`: their options, read at compile
  * time or at runtime, and the stdio modes. */
 import * as ts from "../../ts7/adapter.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import type { Lowerer } from "../lowerer.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
 import { afterArgs, mayReachGetter, mayRunGetter, programSpellsGetter } from "../exprs/operands.js";
@@ -177,12 +178,15 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
       };
 
       // Of an operand the call does not take, only a getter's read runs.
-      const unused = (e: IrExpr): void => {
+      const unused = (node: ts.Expression): void => {
+        const e = L.lowerExpr(node);
         if (mayReachGetter(e)) pre.push({ kind: "exprStmt", expr: e, loc });
+        else notEvaluated(L, node);
       };
       // The same of a member its type decides, which is not lowered yet.
       const typed = (e: ts.Expression): void => {
-        if (programSpellsGetter() && (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e))) unused(L.lowerExpr(e));
+        if (programSpellsGetter() && (ts.isPropertyAccessExpression(e) || ts.isElementAccessExpression(e))) unused(e);
+        else notEvaluated(L, e);
       };
       cmdArg = value(cmdArg);
       argvExpr = value(argvExpr);
@@ -240,7 +244,9 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
             // means the option is ABSENT (no stdin pipe), "" pipes EMPTY
             // stdin (the child reads immediate EOF): child-options/input.ts.
             if (L.typeOf(m.value).flags & ts.TypeFlags.Undefined) {
-              ({ input, hasInput } = narrowedInput(L, m.value, order) ?? noInput(loc));
+              const narrowed = narrowedInput(L, m.value, order);
+              if (narrowed === null) notEvaluated(L, m.value);
+              ({ input, hasInput } = narrowed ?? noInput(loc));
               env.readFrom();
               break;
             }
@@ -269,7 +275,7 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
           case "maxBuffer":
             // Accepted, not enforced (the capture grows unbounded — no
             // real corpus hits the cap); evaluate for side effects.
-            unused(L.lowerExpr(m.value));
+            unused(m.value);
             break;
           case "killSignal": {
             const t = L.typeOf(m.value);
@@ -284,11 +290,11 @@ import { execSyncOptionsAtRuntime } from "./exec-file.js";
             break;
           }
           case "windowsHide":
-            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
+            unused(m.value); // Node no-op on POSIX
             break;
           case "shell":
             if (shell) {
-              unused(L.lowerExpr(m.value));
+              unused(m.value);
             } else {
               const t = L.typeOf(m.value);
               if (t.flags & ts.TypeFlags.BooleanLiteral && L.checker.typeToString(t) === "false") {

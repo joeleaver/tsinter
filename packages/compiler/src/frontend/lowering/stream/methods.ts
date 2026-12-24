@@ -2,6 +2,7 @@
  * (push/read/pause/resume/pipe/write/end/destroy/...):
  * lowerStreamMethodCall and its utf8-encoding fence. */
 import * as ts from "../../ts7/adapter.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import type { ClassInfo } from "../classes/class-info.js";
@@ -20,7 +21,10 @@ import { BYTES, streamSidesOf, STREAM_API_MEMBERS, strLit, boolLit, f64Lit } fro
 function checkUtf8Encoding(L: Lowerer, member: string, arg: ts.Expression | undefined): void {
   if (arg === undefined) return;
   const t = L.typeOf(arg);
-  if (t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) return;
+  if (t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) {
+    notEvaluated(L, arg);
+    return;
+  }
   L.noLowering(
     `${member} with a ${t.isStringLiteralType() ? `'${t.value}'` : "non-literal"} encoding`,
     arg,
@@ -109,7 +113,10 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
       const t = L.typeOf(args[1]!);
       if (t.isStringLiteralType()) {
         const canonical = knownBufEncoding(t.value);
+        notEvaluated(L, args[1]);
         if (canonical === undefined) {
+          notEvaluated(L, access.expression);
+          notEvaluated(L, args[0]);
           return nodeThrowExpr(1, "ERR_UNKNOWN_ENCODING", `Unknown encoding: ${t.value}`, BOOL, loc);
         }
         const receiver = L.lowerExpr(access.expression);
@@ -376,6 +383,7 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
     requireSide(writableSide, "setDefaultEncoding");
     const t = args[0] ? L.typeOf(args[0]) : null;
     if (t?.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) {
+      notEvaluated(L, args[0]);
       return L.lowerExpr(access.expression);
     }
     L.noLowering(

@@ -1,5 +1,6 @@
 /* lowerNetSocketMethodCall: method calls on netSocket receivers. */
 import * as ts from "../../ts7/adapter.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { isJsSourceFile, locOf } from "../../program.js";
@@ -51,12 +52,14 @@ export function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
         if (encT.value === "buffer" && chunkT.kind === "string" &&
             isJsSourceFile(call.getSourceFile())) {
           L.lowerExpr(args[0]!); // evaluation order (effect-free in practice)
+          for (const e of [access.expression, args[0], args[1]]) notEvaluated(L, e);
           return nodeThrowExpr(1, "ERR_INVALID_ARG_TYPE", "Second argument must be a buffer", VOID, loc);
         }
         const passthrough =
           (chunkT.kind === "string" && (encT.value === "utf8" || encT.value === "utf-8")) ||
           (chunkT.kind === "bytes" && chunkT.elem === "u8");
         if (passthrough) {
+          notEvaluated(L, args[1]);
           const receiver2 = handleReceiver(L, access.expression, NETSOCKET_T);
           const data2 = L.lowerExpr(args[0]!);
           const fn: IrLibFn = data2.type.kind === "string" ? "net.sockWrite" : "net.sockWriteBytes";

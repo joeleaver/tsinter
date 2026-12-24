@@ -3,6 +3,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { operandOrder } from "../child-options/in-order.js";
 import { afterArgs } from "../exprs/operands.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
@@ -156,6 +157,7 @@ import { optionMember } from "./args.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" } (Node\'s own default here)',
               );
             }
+            notEvaluated(L, m.value);
             break;
           }
           case "cwd":
@@ -170,9 +172,11 @@ import { optionMember } from "./args.js";
             break;
           case "maxBuffer":
             L.lowerExpr(m.value); // accepted, not enforced (divergence 50)
+            notEvaluated(L, m.value);
             break;
           case "windowsHide":
             L.lowerExpr(m.value); // Node no-op on POSIX
+            notEvaluated(L, m.value);
             break;
           case "killSignal": {
             const t = L.typeOf(m.value);
@@ -183,6 +187,7 @@ import { optionMember } from "./args.js";
                 "only the SIGTERM default is implemented for the timeout kill",
               );
             }
+            notEvaluated(L, m.value);
             break;
           }
           default:

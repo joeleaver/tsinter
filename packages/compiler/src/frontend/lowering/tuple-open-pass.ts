@@ -46,6 +46,13 @@ function sameElements(L: Lowerer, f: IrFunction): IrRecordShape | null {
 }
 
 export function tupleOpenPass(L: Lowerer, functions: IrFunction[]): void {
+  // Where the program lost an operand's effects, no tuple opens: a length
+  // it should have changed would be read (exprs/not-evaluated.ts).
+  if (!L.losesEffects) openTuples(L, functions);
+  settleTupleLengths(L, functions);
+}
+
+function openTuples(L: Lowerer, functions: IrFunction[]): void {
   const helpers = new Map<string, IrRecordShape>();
   for (const f of functions) {
     if (!TUPLE_COPY.test(f.name)) continue;
@@ -54,7 +61,6 @@ export function tupleOpenPass(L: Lowerer, functions: IrFunction[]): void {
   }
   if (helpers.size > 0) openFlows(functions, helpers);
   openViews(L, functions);
-  settleTupleLengths(L, functions);
 }
 
 function openFlows(functions: IrFunction[], helpers: ReadonlyMap<string, IrRecordShape>): void {
