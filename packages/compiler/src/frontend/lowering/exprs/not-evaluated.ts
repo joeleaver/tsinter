@@ -58,9 +58,9 @@ function runsNoCode(L: Lowerer, n: ts.Node): boolean {
   if (ts.isShorthandPropertyAssignment(n)) return true;
   if (ts.isPropertyAssignment(n)) return !ts.isComputedPropertyName(n.name) && all(n.initializer);
   if (ts.isMethodDeclaration(n) || ts.isGetAccessorDeclaration(n) || ts.isSetAccessorDeclaration(n)) return !ts.isComputedPropertyName(n.name);
-  // `...(c ? { env } : {})` writes the members out; any other spread reads
-  // an object, or runs an iterator.
-  if (ts.isSpreadAssignment(n)) return isObjectLiteral(n.expression) && all(n.expression);
+  // `...(c ? { env } : {})` writes the members out, reading a getter among
+  // them; any other spread reads an object, or runs an iterator.
+  if (ts.isSpreadAssignment(n)) return !programSpellsGetter() && isObjectLiteral(n.expression) && all(n.expression);
   return false;
 }
 
@@ -86,14 +86,27 @@ function isTypeOnly(n: ts.Node): n is TypeOnly {
   return ts.isAsExpression(n) || ts.isTypeAssertion(n) || ts.isNonNullExpression(n) || ts.isSatisfiesExpression(n);
 }
 
-/** Is `e` a primitive by its own type, whatever a cast around it says? */
+/** Is `e` a primitive by its own type, whatever a cast around it says? For a
+ * variable or a member that is the declared type: a call may have stored an
+ * object since the test that narrowed it. */
 function isPrimitive(L: Lowerer, e: ts.Expression): boolean {
   while (ts.isParenthesizedExpression(e) || isTypeOnly(e)) e = e.expression;
+  if (ts.isConditionalExpression(e)) return isPrimitive(L, e.whenTrue) && isPrimitive(L, e.whenFalse);
+  if (ts.isBinaryExpression(e) && WITHOUT_CONVERSION.has(e.operatorToken.kind) && !isComparison(e.operatorToken.kind)) {
+    return (e.operatorToken.kind === ts.SyntaxKind.CommaToken || isPrimitive(L, e.left)) && isPrimitive(L, e.right);
+  }
   const PRIMITIVE = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike |
     ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.Void;
   const primitive = (t: ts.Type): boolean => (t.flags & PRIMITIVE) !== 0 || (t.isUnionType() && t.getTypes().every(primitive));
-  return primitive(L.typeOf(e));
+  if (!primitive(L.typeOf(e))) return false;
+  if (ts.isElementAccessExpression(e)) return false; // (an element has no declaration to ask)
+  if (!ts.isIdentifier(e) && !ts.isPropertyAccessExpression(e)) return true;
+  const declared = L.checker.getSymbolAtLocation(e);
+  return declared !== undefined && primitive(L.checker.getTypeOfSymbol(declared));
 }
+
+const isComparison = (op: ts.SyntaxKind): boolean =>
+  op === ts.SyntaxKind.EqualsEqualsEqualsToken || op === ts.SyntaxKind.ExclamationEqualsEqualsToken;
 
 /** An object literal, or a choice between some and nothing. */
 function isObjectLiteral(e: ts.Expression): boolean {

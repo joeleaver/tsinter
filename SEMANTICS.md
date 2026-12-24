@@ -15500,7 +15500,10 @@ class's static block), so an operand counts as having effects unless it is
 made only of forms that run none: literals, variables, functions, `typeof`,
 `void`, `!`, conditional and logical forms, operators and templates over
 primitives, member reads in a program that spells no getter, and object and
-array literals of these, without a spread or a computed name:
+array literals of these, without a computed name or a spread (other than
+one of an object literal). A getter the program makes without spelling one
+(`d.get = f` on a descriptor, `__defineGetter__`) is not seen, and there
+`t.length` can miss a push:
 
 ```ts
 const t: [number, number] = [1, 2];

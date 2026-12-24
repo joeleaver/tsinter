@@ -17,6 +17,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { sideEffectFreeOptionValue } from "../surfaces/options.js";
+import { notEvaluated } from "./not-evaluated.js";
 import { PoisonError } from "../lower-errors.js";
 import { lowerGlobalObjectAssign } from "../global-object-assign.js";
 import { lowerTaggedTemplate } from "../calls/tagged-template.js";
@@ -185,6 +186,7 @@ export function lowerLiteralOrWrapper(L: Lowerer, expr: ts.Expression, loc: SrcL
     // the value is consumed and the effect would need to sequence before
     // it, which no expression shape carries: fence by name.
     if (sideEffectFreeOptionValue(expr.expression)) {
+      notEvaluated(L, expr.expression); // (`void +v` converts v)
       return { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc: locOf(expr) };
     }
     L.unsupported(

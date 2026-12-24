@@ -96,8 +96,26 @@ execSync("true", { windowsHide: tag\`x\` });`),
   lost("L51 await", CHILD, `const then = async (): Promise<boolean> => { push(); return true; };
 const main = async (): Promise<void> => { execSync("true", { windowsHide: await then() }); };
 void main();`),
+  lost("L54 a getter, read by a member", CHILD, `const o = { get hide(): boolean { return push() > 100; } };
+execSync("true", { windowsHide: o.hide });`),
+  lost("L55 a getter, read by a spread of a literal", CHILD, `spawnSync("true", [], { encoding: typeof { ...{ get x(): number { push(); return 1; } } } === "string" ? "utf8" : "utf8" });`),
+  lost("L56 a variable that no longer holds the string it was tested for", CHILD, `class V { toString(): string { push(); return "v"; } }
+let v: string | V = "a"; const set = (): void => { v = new V(); }; set();
+spawnSync("true", [], { windowsHide: \`${"$"}{v}\` === "" });`),
+  lost("L57 void of a conversion", "", `const num = { valueOf(): number { push(); return 1; } };
+const u = void +num; console.log(u);`),
   { id: "L52 Readable.toWeb with an unknown type", entry: "main.mjs", refused: COPY,
     src: `${JS}try { Readable.toWeb(s(), { type: "nope" }); } catch (e) { console.log("threw"); }\nconsole.log(t.length);` },
+  { id: "L58 an option key Node does not document", entry: "main.mjs", refused: COPY,
+    src: `import * as qs from "node:querystring";
+/** @type {[number, number]} */
+const t = [1, 2];
+/** @type {number[]} */
+const a = t;
+class V { valueOf() { a.push(9); return 1; } }
+/** @type {any} */
+const v = new V();
+console.log(qs.parse("a=1", "&", "=", { wibble: +v }).a, t.length);` },
   lost("L53 http2.connect: an option", `import { connect } from "node:http2";\n`, `const c = connect("http://127.0.0.1:1", { maxSessionMemory: push() });
 c.on("error", () => {}); c.destroy();`),
 ]);
