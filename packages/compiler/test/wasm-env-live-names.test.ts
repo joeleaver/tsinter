@@ -58,6 +58,8 @@ Object.defineProperty(process.env, arg, { value: a[3], writable: true, enumerabl
 try { Object.defineProperty(o, arg, { value: "again" }); } catch (x) { console.log((x as Error).message); } const c: E = { ...e }; Object.defineProperty(c, arg, ${FULL}); console.log(c.undefined, e.undefined, process.env.undefined);`),
   row("U10 a program that only reads", `const a: string[] = ["NONE"]; const arg = process.argv[9]!; console.log(process.env[arg], process.env[a[3]!] ?? "none", process.env[a[0]!], arg in process.env, Object.hasOwn(process.env, a[3]!)); if (process.env[a[3]!] === undefined) console.log("unset");`),
   row("U11 a program that only writes", `const arg = process.argv[9]!; process.env[arg] = "1"; console.log(process.env[arg], process.env.undefined); delete process.env[arg]; console.log(process.env.undefined); process.env.A = arg; console.log(typeof process.env.A);`),
+  row("U12 a name typed as one of the declared ones", `type T = { B?: string; A?: string; [n: string]: string | undefined }; process.env.A = "1"; process.env.undefined = "u"; const a: ("A" | "B")[] = ["A"];
+function f(r: T): void { console.log(r[a[0]!], a[0]! in r); console.log(r[a[3]!]); } f(process.env as T);`),
 ];
 
 defineRows("process.env beside a class called env", CLASS);
