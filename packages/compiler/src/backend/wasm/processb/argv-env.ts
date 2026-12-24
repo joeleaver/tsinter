@@ -243,13 +243,20 @@ export const processArgvEnvPart = {
 
   /** `%w.proc.envCut(s)`: `s` up to its first NUL, itself if it has none. A
    * C string ends there, and so do a name and a value where Node writes a
-   * variable or looks one up (GH #1002). */
+   * variable or looks one up (GH #1002). A string slot that holds undefined
+   * (null: `process.env[process.argv[9]!]`) is the text "undefined". */
   envCut(): number {
     return this.cached("envCut", [this.strRef()], [this.strRef()], (idx) => {
       const c = new Code();
       const S = 0;
       const I = 1;
       const R = 2;
+      c.localGet(S);
+      c.refIsNull();
+      c.ifVoid();
+      this.deps.pushStrLit(c, "undefined");
+      c.return_();
+      c.end();
       c.block();
       c.loop();
       c.localGet(I);

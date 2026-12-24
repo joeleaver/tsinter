@@ -15636,6 +15636,27 @@ try { Object.defineProperty(e, "A", { value: "v" }); } catch (x) { console.log(S
   Node's.
 - **A lone surrogate in a name** is kept, where Node lists U+FFFD in
   `Object.keys(process.env)`. Lookups by the name as written agree.
+- **A null character in a variable's name** (GH #1013). Node cuts the name
+  there when it writes a variable and when it looks one up, so `O\0D` is
+  the variable `O`. tsinter cuts it in every write, in a lookup by
+  `process.env[name]` itself, and in one through `any` (except `in` with a
+  constant name). A typed lookup through another name for the object (a
+  variable, a parameter, a field) takes the name as it is and finds
+  nothing, also right after a write by that name. The program goes on with
+  `undefined`, or stops where it needs the text:
+
+  ```ts
+  const e = process.env;
+  e["O\0D"] = "abc";
+  console.log(process.env.O, e.O, process.env["O\0D"]); // abc abc abc, as in Node
+  console.log(e["O\0D"]);                               // Node: abc, tsinter: undefined
+  console.log(e["O\0D"]!.length);                       // Node: 3, tsinter: stops with a TypeError
+  ```
+
+  The same goes for `in`, `Object.hasOwn` and destructuring. Where the name
+  is an integer before the null character, Node does not cut it in a
+  lookup: after `e["1"] = "one"` it finds nothing under `"1\0"`, and
+  tsinter does by `process.env["1\0"]` or through `any`.
 - **By name, not silently:** a value that is not a string or `undefined`,
   written through `any`, a `delete` through `any`, and
   `Object.defineProperty` on it as `any`, `unknown` or `object` stop the
@@ -15714,7 +15735,9 @@ a getter, but not an undefined `input` (GH #860).
 
 **Tested by:** `packages/compiler/test/wasm-env-live.test.ts` and
 `wasm-child-env-value.test.ts` (both lanes, each program against Node);
-`wasm-env-surrogates.test.ts` for the names; the rows with `skips` in
+`wasm-env-live-names.test.ts` for a class called `env` and names that are
+undefined; the rows of `wasm-env-live.test.ts` with `differs` for the null
+character; `wasm-env-surrogates.test.ts` for the names; the rows with `skips` in
 `wasm-operand-order-child.test.ts`, `wasm-child-input.test.ts` and
 `wasm-operand-order.test.ts` for what is not evaluated.
 

@@ -35,6 +35,9 @@ export interface Row {
   fence?: { text: RegExp; stdout: string };
   /** The program refuses at compile time with a diagnostic matching this. */
   refused?: RegExp;
+  /** An accepted difference from Node (SEMANTICS.md): the stdout of each.
+   * Both exit with 0 and write nothing to stderr. */
+  differs?: { node: string; here: string };
   /** Packages under node_modules whose JavaScript compiles (S133). */
   npmStatic?: string[];
   /** The program starts child processes or opens sockets, which the wasm
@@ -105,6 +108,11 @@ export function defineRows(title: string, rows: Row[]): void {
       expect(got.stdout).toBe(row.fence.stdout);
       expect(got.exitCode).not.toBe(0);
       expect(got.stderr).toMatch(row.fence.text);
+      return;
+    }
+    if (row.differs !== undefined) {
+      expect(node).toEqual({ stdout: row.differs.node, stderr: "", exitCode: 0 });
+      expect(got).toEqual({ stdout: row.differs.here, stderr: "", exitCode: 0 });
       return;
     }
     if (row.uncaught !== undefined) {

@@ -24,8 +24,9 @@
  * Node ends a name and a value at a NUL. The environment's own calls do so
  * for every program, and the records are kept under the name so cut. A
  * lookup in a record takes the name as the program gives it: one with a NUL
- * finds nothing there, where Node finds the variable (SEMANTICS.md S168).
- * Only a dynamic value cuts the name it is asked for (dyn/env-record.ts).
+ * finds nothing there, where Node finds the variable (SEMANTICS.md S168,
+ * GH #1013). Only a dynamic value cuts the name it is asked for
+ * (dyn/env-record.ts).
  *
  * A dynamic value made of the record (an event's argument) carries a mark,
  * and crosses back as the record: assembler/dyn/env-record.ts.
@@ -47,7 +48,7 @@ import { envSnapshotHelpers } from "./process-env.js";
 
 type RecordType = IrType & { kind: "record" };
 
-/** The name of a function this pass makes. A method of a class of the
+/** The name of a function or global this pass makes. A method of a class of the
  * program's own is `%<class>.<method>`, and no class name has a hyphen:
  * `class env { set() {} }` is `%env.set`. */
 const liveFn = (name: string): string => `%env-live.${name}`;
@@ -451,7 +452,7 @@ class EnvLive {
   /** A new live record of `type`, answered by the function `get`. */
   private hold(type: RecordType, get: string): Live {
     const n = this.live.size;
-    const l: Live = { type, get, record: `%g.%env.record.${n}`, made: `%g.%env.made.${n}` };
+    const l: Live = { type, get, record: `%g.${liveFn(`record.${n}`)}`, made: `%g.${liveFn(`made.${n}`)}` };
     // Only process.env's own type crosses into a dynamic value.
     this.L.globalsList.push(
       { id: l.record, name: l.record.slice(3), type, mutable: true, ...(n === 0 ? { envRecord: true as const } : {}) },

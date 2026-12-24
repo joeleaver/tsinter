@@ -16,7 +16,7 @@ const attempt = (f: () => void): void => { try { f(); console.log("done"); } cat
 /** `e` was taken, then A changed: a program that changes it back reads "1". */
 const CHANGED = `${ENV}process.env.A = "x";\n`;
 const at = (id: string, src: string): Row => ({ id, entry: "main.ts", src: `${src}\nexport {};` });
-const env = (id: string, src: string): Row => at(id, ENV + src);
+const env = (id: string, src: string, more: Partial<Row> = {}): Row => ({ ...at(id, ENV + src), ...more });
 const changed = (id: string, src: string, imports = ""): Row => at(id, imports + CHANGED + src);
 
 const ONE: Row[] = [
@@ -156,7 +156,10 @@ const CHILDREN: Row[] = [
 ];
 
 /** Node ends a variable's name and value at the first NUL, in a write and in
- * a lookup (GH #1002). `j` shows what is there. */
+ * a lookup (GH #1002). `j` shows what is there. The rows with `differs` pin
+ * the accepted exception (SEMANTICS.md S168, GH #1013): the live record
+ * holds the variable under the name so cut, and a lookup in it by the name
+ * with the NUL finds nothing. */
 const NUL = String.raw`const j = (v: unknown): string => JSON.stringify(v) ?? "undefined"; const k = "O\0D", v = "a\0b";
 const os = (o: object): string => j(Object.entries(o).filter(([n]) => n === "O" || n.startsWith("O\0")));` + "\n";
 const hi = (o: string): string => `console.log(execSync("echo hi $O", ${o}).toString().trim());`;
@@ -165,13 +168,28 @@ const NULS: Row[] = [
 process.env[k] = "c"; console.log(process.env.O, process.env[k], process.env["O\0other"], k in process.env, "O" in process.env, process.env["\0O"], "\0" in process.env);
 process.env["O\0=x"] = "eq"; process.env["\0x"] = "none"; console.log(process.env.O); delete process.env["O\0z"]; console.log(process.env.O, k in process.env);
 console.log(j((process.env.O = v)), j((process.env.O += "\0c")), j(process.env.O));`),
-  env("N02 written directly, read through the variable", `${NUL}process.env.O = v; console.log(os(e), j(e.O)); process.env[k] = "c"; console.log(os(e), e.O, e[k], os({ ...e }), os(process.env)); delete process.env[k]; console.log(os(e), e[k]);`),
-  env("N03 written through the variable", `${NUL}e.O = v; console.log(os(e), j(process.env.O)); e[k] = v; console.log(os(e), j(e[k]), j(e.O), j(process.env[k])); delete e[k]; console.log(os(e), process.env.O);`),
-  env("N04 hasOwn", `${NUL}e[k] = "c"; console.log(Object.hasOwn(e, k), Object.hasOwn(e, "O"), e.hasOwnProperty(k)); delete e.O; console.log(Object.hasOwn(e, k));`),
+  env("N02 written directly, read through the variable", `${NUL}process.env.O = v; console.log(os(e), j(e.O)); process.env[k] = "c"; console.log(os(e), e.O, e[k], os({ ...e }), os(process.env)); delete process.env[k]; console.log(os(e), e[k]);`, { differs: {
+    node: "[[\"O\",\"a\"]] \"a\"\n[[\"O\",\"c\"]] c c [[\"O\",\"c\"]] [[\"O\",\"c\"]]\n[] undefined\n",
+    here: "[[\"O\",\"a\"]] \"a\"\n[[\"O\",\"c\"]] c undefined [[\"O\",\"c\"]] [[\"O\",\"c\"]]\n[] undefined\n",
+  } }),
+  env("N03 written through the variable", `${NUL}e.O = v; console.log(os(e), j(process.env.O)); e[k] = v; console.log(os(e), j(e[k]), j(e.O), j(process.env[k])); delete e[k]; console.log(os(e), process.env.O);`, { differs: {
+    node: "[[\"O\",\"a\"]] \"a\"\n[[\"O\",\"a\"]] \"a\" \"a\" \"a\"\n[] undefined\n",
+    here: "[[\"O\",\"a\"]] \"a\"\n[[\"O\",\"a\"]] undefined \"a\" \"a\"\n[] undefined\n",
+  } }),
+  env("N04 hasOwn", `${NUL}e[k] = "c"; console.log(Object.hasOwn(e, k), Object.hasOwn(e, "O"), e.hasOwnProperty(k)); delete e.O; console.log(Object.hasOwn(e, k));`, { differs: {
+    node: "true true true\nfalse\n",
+    here: "false true false\nfalse\n",
+  } }),
   env("N05 an object of the program's own keeps both", `${NUL}const o: E = { ...e }; o[k] = v; o.O = v; console.log(os(o), j(o[k]), Object.hasOwn(o, k), j(o.O), j(e.O)); delete o[k]; console.log(os(o));`),
   env("N06 Object.assign", `${NUL}Object.assign(e, { [k]: v }); console.log(os(e), j(process.env.O));`),
-  env("N07 Object.defineProperty", `${NUL}Object.defineProperty(e, k, { value: "d\\0e", writable: true, enumerable: true, configurable: true }); console.log(j(e.O), j(e[k]), j(process.env.O), Object.keys(e).includes("O"), Object.keys(e).includes(k));`),
-  env("N08 a parameter of another type", `${NUL}const f = (r: { readonly [n: string]: string | undefined }, n: string): string => os(r) + j(r[n]); e[k] = v; console.log(f(e, k), f(process.env, "O"), f({ [k]: v }, k));`),
+  env("N07 Object.defineProperty", `${NUL}Object.defineProperty(e, k, { value: "d\\0e", writable: true, enumerable: true, configurable: true }); console.log(j(e.O), j(e[k]), j(process.env.O), Object.keys(e).includes("O"), Object.keys(e).includes(k));`, { differs: {
+    node: "\"d\" \"d\" \"d\" true false\n",
+    here: "\"d\" undefined \"d\" true false\n",
+  } }),
+  env("N08 a parameter of another type", `${NUL}const f = (r: { readonly [n: string]: string | undefined }, n: string): string => os(r) + j(r[n]); e[k] = v; console.log(f(e, k), f(process.env, "O"), f({ [k]: v }, k));`, { differs: {
+    node: "[[\"O\",\"a\"]]\"a\" [[\"O\",\"a\"]]\"a\" [[\"O\\u0000D\",\"a\\u0000b\"]]\"a\\u0000b\"\n",
+    here: "[[\"O\",\"a\"]]undefined [[\"O\",\"a\"]]\"a\" [[\"O\\u0000D\",\"a\\u0000b\"]]\"a\\u0000b\"\n",
+  } }),
   child("N09 a child, written before", `${NUL}e.O = v; ${hi("{ env: process.env }")} ${hi("{ env: e }")} ${hi("{ env: { ...process.env } }")} ${hi("{}")}
 e[k] = "c"; ${hi("{ env: process.env }")} ${hi("{ env: { ...e } }")}`),
   child("N10 a child, written by a later option", `${NUL}const w = (): number => { e[k] = "c"; return 5000; };
@@ -179,7 +197,10 @@ ${hi("{ env: process.env, timeout: (process.env.O = v, 5000) }")} ${hi(`{ env: e
   env("N11 names read in other ways", `${NUL}e[k] = v; let n = k + "", lit: "O\\0D" | "O" = "O\\0D"; const { ["O\\0D"]: a1 } = e; const { [k]: a2 } = e; console.log(a1, a2, e[n], e["O\\0D"], e[lit], e?.[k]);
 const u: any = e; console.log(u[n], u["O\\0D"], n in u, Object.hasOwn(u, n), u.hasOwnProperty(n), u.propertyIsEnumerable(n), Object.getOwnPropertyDescriptor(u, n)?.value); u[n] = "q\\0r"; console.log(j(u.O), j(u[n]), j(e.O), j(process.env.O)); delete e[n]; console.log(j(u[n]), n in u);
 const own: any = { [k]: v }; own.O = "o"; console.log(j(own[n]), n in own, j(own.O));
-const fn = (r: E, s: string): string => s + j(r[s]); console.log(j(fn(e, k)), j(fn({ [k]: v }, k)));`),
+const fn = (r: E, s: string): string => s + j(r[s]); console.log(j(fn(e, k)), j(fn({ [k]: v }, k)));`, { differs: {
+    node: "a a a a a a\na a true true true true a\n\"q\" \"q\" \"q\" \"q\"\nundefined false\n\"a\\u0000b\" true \"o\"\n\"O\\u0000Dundefined\" \"O\\u0000D\\\"a\\\\u0000b\\\"\"\n",
+    here: "undefined undefined undefined undefined undefined undefined\na a true true true true a\n\"q\" \"q\" \"q\" \"q\"\nundefined false\n\"a\\u0000b\" true \"o\"\n\"O\\u0000Dundefined\" \"O\\u0000D\\\"a\\\\u0000b\\\"\"\n",
+  } }),
   child("N12 a child's own env still refuses one", `${NUL}const own: E = { ...process.env, O: v }; try { ${hi("{ env: own }")} } catch (x) { console.log((x as NodeJS.ErrnoException).code); }`),
 ];
 
