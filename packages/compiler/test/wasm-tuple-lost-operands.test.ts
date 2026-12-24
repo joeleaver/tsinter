@@ -27,8 +27,7 @@ defineRows("S164 no tuple opens beside a child process's operand that is left ou
   lost("L04 execSync: killSignal", CHILD, `const k = (): "SIGTERM" => { push(); return "SIGTERM"; };
 execSync("true", { killSignal: k() });`),
   lost("L05 execSync: stdio", CHILD, `execSync("true", { stdio: io() });`),
-  lost("L06 execSync: shell", CHILD, `const sh = (): string => { push(); return "/bin/sh"; };
-execSync("true", { shell: sh() });`),
+  lost("L06 execSync: shell", CHILD, `execSync("true", { shell: push() > 1 });`),
   lost("L07 execSync: an input that is undefined", CHILD, `execSync("true", { input: void push() });`),
   lost("L08 execSync: two conditional envs", CHILD, `execSync("true", { ...(push() > 1 ? { env: { A: "1" } } : {}), ...(t.length > 1 ? { env: { A: "2" } } : {}) });`),
   lost("L09 spawnSync: encoding", CHILD, `spawnSync("true", [], { encoding: utf8() });`),
@@ -60,10 +59,12 @@ defineRows("S164 no tuple opens beside a stream's operand that is left out", [
   lost("L33 push: encoding", STREAM, `new Readable({ read() {} }).push("a", utf8());`),
   lost("L34 unshift: encoding", STREAM, `new Readable({ read() {} }).unshift("a", utf8());`),
   lost("L35 push: everything, where the encoding is unknown", STREAM, `const s = (): string => { push(); return "a"; };
-try { new Readable({ read() {} }).push(s(), "nope" as "utf8"); } catch (e) { console.log((e as Error).message); }`),
+// @ts-ignore: Node throws on the name
+try { new Readable({ read() {} }).push(s(), "nope"); } catch (e) { console.log((e as Error).message); }`),
   lost("L36 defaultEncoding", STREAM, `new Readable({ read() {}, defaultEncoding: utf8(), highWaterMark: t.length });`),
   lost("L37 a highWaterMark that both sides override", STREAM, `new Duplex({ highWaterMark: push(), readableHighWaterMark: 5, read() {}, write(c: any, e: any, cb: () => void) { cb(); }, writableHighWaterMark: t.length });`),
-  lost("L38 a subclass's highWaterMark beside an unknown encoding", STREAM, `class R extends Readable { constructor() { super({ read() {}, highWaterMark: push(), encoding: "nope" as "utf8" }); } }
+  lost("L38 a subclass's highWaterMark beside an unknown encoding", STREAM, `// @ts-ignore: Node throws on the name
+class R extends Readable { constructor() { super({ read() {}, highWaterMark: push(), encoding: "nope" }); } }
 try { new R(); } catch (e) { console.log((e as Error).message); }`),
 ]);
 
