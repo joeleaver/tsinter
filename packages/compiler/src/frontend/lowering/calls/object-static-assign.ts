@@ -22,10 +22,14 @@ import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { recordAssignHelper, lowerObjectAssignHybrid, assignSourceDyn } from "./object-static-helpers.js";
 import { v8Source } from "./call-printer.js";
+import { losesGenericMember } from "../exprs/object-literal-generic.js";
 
 // Object.assign: the forms below, tried in order; null keeps the spread
 // hint (stdlibMemberFence).
 export function lowerObjectAssign(L: Lowerer, call: ts.CallExpression): IrExpr | null {
+  // GH #870: the sources' generic functions reach a dynamic target, and not
+  // the record that a typed result is read as.
+  if (losesGenericMember(L, call)) L.generics.lost = true;
   // Named members onto an array or tuple (array-extras/).
   const xa = lowerArrayExtrasAssign(L, call);
   if (xa !== null) return xa;

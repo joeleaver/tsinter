@@ -63,15 +63,22 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
       ]);
     }
     if (lowered.module === null) return fail(lowered.diagnostics);
-
-    const validation = validateModule(lowered.module);
-    if (validation.length > 0) {
-      return fail(validation.map((v) => iceDiag(v.message, v.loc)));
-    }
     sourceTexts = fe.sourceTexts();
   } finally {
     fe.dispose();
   }
+  const built = await buildExecutable(entryPath, opts, lowered, sourceTexts);
+  // GH #870: a module refused with the generic functions its `any` slots
+  // take is the program without them.
+  const without = lowered.withoutGenericValues;
+  return built.ok || without === undefined ? built : buildExecutable(entryPath, opts, without, sourceTexts);
+}
+
+/** The rest of the pipeline, over what the program lowered to. */
+async function buildExecutable(entryPath: string, opts: CompileOptions, lowered: LowerResult, sourceTexts: Map<string, string>): Promise<CompileResult> {
+  if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
+  const validation = validateModule(lowered.module);
+  if (validation.length > 0) return { ok: false, diagnostics: validation.map((v) => iceDiag(v.message, v.loc)), sourceTexts };
 
   await mkdir(opts.outDir, { recursive: true });
   const stem = basename(entryPath).replace(/\.(ts|js|mjs|cjs)$/, "");

@@ -87,7 +87,7 @@ export function viewOf(L: Lowerer, value: IrExpr, loc: SrcLoc, frozen = false): 
   if (fresh === "object" && e.kind === "recordLit") {
     const members: { name: string; value: IrExpr }[] = [];
     for (const f of e.fields) {
-      if (isUndefLit(f.value)) continue;
+      if (isLeftOut(L, f.value)) continue;
       members.push({ name: f.name, value: liftMember(L, f, loc) });
     }
     return objLitInKeyOrder(L, members, e.spreadKeys ?? null, loc);
@@ -139,7 +139,7 @@ function freshInRunTimeOrder(L: Lowerer, { lit, order, shape }: RunTimeFresh, lo
   const held = new Map<string, IrExpr>();
   for (const f of lit.fields) {
     if (f.drop === true) stmts.push({ kind: "exprStmt", expr: f.value, loc });
-    else if (!isUndefLit(f.value)) held.set(f.name, holdMember(L, stmts, liftMember(L, f, loc), loc));
+    else if (!isLeftOut(L, f.value)) held.set(f.name, holdMember(L, stmts, liftMember(L, f, loc), loc));
   }
   return { kind: "seqExpr", stmts, result: freshObjectInOrder(L, shape, order, held, loc), type: JSVAL, loc };
 }
@@ -171,13 +171,16 @@ function freshLiteralForm(L: Lowerer, e: IrExpr): "array" | "object" | null {
   // here exactly when its keys are its fields (GH #627); otherwise it is a
   // record whose own keys are a runtime fact, lifted as its view.
   if (e.spreadKeys === null || (e.spreadKeys === undefined && e.fields.some((f) => f.value.kind === "recordGet" && f.value.spreadCopy === true))) return null;
-  if (e.spreadKeys !== undefined && !sameKeys(e.spreadKeys, e.fields.filter((f) => !isUndefLit(f.value)).map((f) => f.name))) return null;
+  if (e.spreadKeys !== undefined && !sameKeys(e.spreadKeys, e.fields.filter((f) => !isLeftOut(L, f.value)).map((f) => f.name))) return null;
   if (shape?.tuple) return "array";
   return shape && !shape.indexValue && !shapeHasReservedFields(shape) ? "object" : null;
 }
 
-const isUndefLit = (x: IrExpr): boolean =>
+export const isUndefLit = (x: IrExpr): boolean =>
   (x.kind === "unitLit" && x.unit === "undefined") || (x.kind === "unionWrap" && isUndefLit(x.value));
+
+/** The value of a field the literal does not spell: no own key. */
+const isLeftOut = (L: Lowerer, x: IrExpr): boolean => isUndefLit(x) && !L.spelledUndefined.has(x);
 
 const sameKeys = (a: string[], b: string[]): boolean => a.length === b.length && a.every((k) => b.includes(k));
 

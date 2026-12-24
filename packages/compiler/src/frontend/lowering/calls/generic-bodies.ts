@@ -21,6 +21,8 @@ import { dynUndefinedExpr } from "../binding-types.js";
 import { lowerVoidTernaryStatement, returned } from "../stmts/expr-statement.js";
 import { scopeEntryFences, blockBodyOf } from "./fn-decls.js";
 import { bindDefaultTypeParams, unifySignatureBindings } from "./generic-bindings.js";
+import { anySlot, genericAnyInstance, lowerAdapterInstance, sameFunctionValue } from "./generic-any-value.js";
+import { genericValuesOn } from "./generic-lowering.js";
 import { type GenericFnInfo, type GenericInstance, internGenericInstance } from "./generic-instances.js";
 import { implicitDefaultInstance } from "./implicit-instances.js";
 import { funcTypeOfShapes, type ParamShape } from "./params.js";
@@ -33,6 +35,8 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
    * function's statements once: only the FIRST instance contributes. */
   export function lowerGenericInstance(L: Lowerer, info: GenericFnInfo, inst: GenericInstance): IrFunction {
     const decl = info.decl;
+    const adapter = lowerAdapterInstance(L, info, inst);
+    if (adapter !== null) return adapter;
     const cls = info.member?.cls ?? null;
     const prevBindings = L.typeParamBindings;
     const prevContext = L.instantiationContext;
@@ -306,7 +310,8 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
    * signature however it is reached), and the value is the instance's
    * zero-capture closure — `f === f` holds within an instantiation, the
    * declared-function identity rule. References with no pinning context
-   * (the slot keeps `<T>(x: T) => T`) fence by name. */
+   * (the slot keeps `<T>(x: T) => T`) fence by name, except in an `any` or
+   * `unknown` slot. */
   export function lowerGenericFnValue(L: Lowerer, ref: ts.Expression, info: GenericFnInfo): IrExpr {
     const loc = locOf(ref);
     // An IMPLICIT-ANY function taken as a VALUE: indirect calls carry no
@@ -351,7 +356,12 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
         if (callable.length === 1) target = callable[0]![0]!;
       }
     }
-    if (!target) fenceUnpinned();
+    if (!target || L.genericAnySlots.has(ctxNode)) {
+      // An `any` or `unknown` slot pins nothing: it takes the instance over
+      // dynamic values (generic-any-value.ts).
+      if (anySlot(L, ctxNode) && genericValuesOn(L, ref)) return instanceValue(L, ref, genericAnyInstance(L, ref, info, (bindings) => genericValueInstance(L, ref, info, bindings)));
+      fenceUnpinned();
+    }
     const bindings = new Map<ts.Symbol, IrType>();
     unifySignatureBindings(L, info, target, bindings);
     bindDefaultTypeParams(L, info.typeParams, info.decl.typeParameters, bindings);
@@ -360,13 +370,19 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
     // nothing: mapType answers null for an unsubstituted parameter.
     if (info.typeParams.some((tp) => !bindings.get(tp))) fenceUnpinned();
     const inst = genericValueInstance(L, ref, info, bindings);
+    const value = instanceValue(L, ref, inst);
+    return sameFunctionValue(L, info, inst, value, (any) => genericValueInstance(L, ref, info, any)) ?? value;
+  }
+
+/** The zero-capture closure of an instance, as the value of `ref`. */
+  function instanceValue(L: Lowerer, ref: ts.Expression, inst: GenericInstance): IrExpr {
     // The value's type is the completed ABI signature — exact-arity, the
     // declared-function value rule (dynRest slots stay out of the param
     // list; the rest marker carries the trailing dyn-array ABI).
     const funcType: IrType = funcTypeOfShapes(inst.params, inst.returnType);
     L.admitFunctionValue(ref, ref, inst.params, funcType);
     L.noteEdge(inst.name);
-    return { kind: "closure", fnName: inst.name, captures: [], type: funcType, loc };
+    return { kind: "closure", fnName: inst.name, captures: [], type: funcType, loc: locOf(ref) };
   }
 
 /** The instance a pinned VALUE reference names: the declaration's modes
@@ -397,6 +413,11 @@ import { appendImplicitUndefinedReturn, fenceGenericSignatureResult } from "./si
         const mapped = L.mapTypeOf(pt);
         if (!mapped || mapped.kind === "void") L.badType(declParam.name, pt);
         if (declParam.dotDotDotToken) {
+          // An `any[]` rest is the island rest, as in instanceParamShapes.
+          if (mapped.kind === "jsval" && genericValuesOn(L, ref)) {
+            params.push({ type: mapped, mode: "islandRest" });
+            return;
+          }
           if (mapped.kind !== "array") L.badType(declParam.name, pt);
           params.push({ type: mapped, mode: "rest" });
         } else if (declParam.initializer) {

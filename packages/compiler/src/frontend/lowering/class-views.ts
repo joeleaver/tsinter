@@ -433,6 +433,7 @@ export function classViewFactory(L: Lowerer, className: string, loc: SrcLoc): st
   L.jsinHelpers.set(key, name);
   const info = L.classes.get(className);
   if (!info) throw new Error(`lowerer bug: class view of unknown class ${className}`);
+  L.generics.takenWhole.add(info);
   const label = className.replace(/^%m\d+\./, "").replace(/^%/, "");
   const x = (): IrExpr => ({ kind: "varRef", localId: "x.0", type: t, loc });
   const cap = { localId: "x.0", name: "x", type: t };

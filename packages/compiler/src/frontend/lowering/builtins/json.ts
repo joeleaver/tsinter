@@ -4,6 +4,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { locOf } from "../../program.js";
+import { genericLiteralAsDynamic, markJsonLiteral } from "../exprs/object-literal-generic.js";
 import { bindOnce } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { slotUndefOf, undefElse, undefinedAsText } from "../exprs/undef-values.js";
@@ -70,7 +71,8 @@ import { BOOL, DYN, IrExpr, JSVAL, STRING, type SrcLoc } from "../../../ir/nodes
       }
       const indent = stringifySpaceIndent(L, call);
       const argNode = call.arguments[0]!;
-      const value0 = L.lowerExpr(argNode);
+      markJsonLiteral(L, argNode);
+      const value0 = genericLiteralAsDynamic(L, argNode, L.lowerExpr(argNode));
       // One world (U1a): an island value is the \$dyn value the dyn ROOT
       // arm below serializes — with S119's undefined result for a dropped
       // root (GH #102), where the engine arm answers the text.

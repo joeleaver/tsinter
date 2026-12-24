@@ -9,6 +9,7 @@ import { locOf } from "../../program.js";
 import { stdlibGlobalNameOf } from "../surfaces/provenance.js";
 import { objectIterOverIndexShape } from "../containers/object-iter.js";
 import { recordForInLiveHelper } from "../calls/has-own.js";
+import { markDynamicSlot, writesGenericMember } from "../exprs/object-literal-generic.js";
 import { recordKeysArrayCall } from "../calls/object-static-helpers.js";
 import { fenceNodeClassKeyWalk } from "../node-class-fence.js";
 import { protoMissCall } from "../exprs/in-proto.js";
@@ -59,6 +60,9 @@ import { fenceProtoForIn } from "../proto-literal/reads.js";
     const loc = locOf(stmt);
     // SEMANTICS.md S161: P's enumerable methods would be listed too.
     fenceProtoForIn(L, stmt);
+    // The keys are read off the object: a literal's generic functions too,
+    // which its static type leaves out (GH #870).
+    if (writesGenericMember(L, stmt.expression)) markDynamicSlot(L, stmt.expression);
     // (where globalThis is the object model's box, its for-in stops by
     // name in forInKeys: the box's keys are a stand-in)
     if (stdlibGlobalNameOf(L, stmt.expression) === "globalThis" && !isGlobalBox(L, stmt.expression)) {

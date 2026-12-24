@@ -15,8 +15,10 @@ import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-
 import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
+import { lowerAgain } from "../lib-host.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { appendDynamicImportModules } from "./modules/files.js";
+import { GenericLowering } from "./calls/generic-lowering.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -25,13 +27,19 @@ import { usesClassUnions } from "../../ir/class-unions.js";
 import type { LowerResult, LowerOptions } from "./lower-api.js";
 import { Lowerer } from "./lowerer.js";
 
+/** Does the program hold a JavaScript file: one it compiles (its own, or
+ * an npm package's), or one only an `import()` names? */
+function programHasJsFile(program: ts.Program, moduleOrder: ts.SourceFile[]): boolean {
+  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
+  return moduleOrder.some(isJs) || program.getSourceFiles().some(isJs);
+}
+
 /** Does a --dynamic program carry a JavaScript source: a .js/.cjs/.mjs
  * file of the program, or any file of an npm package it loaded (package
  * code is embedded and runs as JavaScript; `@types` and the TypeScript
  * libraries are declarations of nothing embedded)? */
 function programHasJsSource(program: ts.Program, moduleOrder: ts.SourceFile[]): boolean {
-  const isJs = (sf: ts.SourceFile): boolean => !sf.isDeclarationFile && isJsSourceFile(sf);
-  if (moduleOrder.some(isJs) || program.getSourceFiles().some(isJs)) return true;
+  if (programHasJsFile(program, moduleOrder)) return true;
   return program.getSourceFiles().some((sf) => {
     const f = sf.fileName.replace(/\\/g, "/");
     return /\/node_modules\//.test(f) && !/\/node_modules\/(@types|typescript|@typescript)\//.test(f) && !/\/lib\.[^/]*\.d\.ts$/.test(f);
@@ -69,6 +77,36 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
+  // GH #870: first without the generic functions `any` slots take, as a
+  // program that has none lowers.
+  const without = new GenericLowering(false);
+  const base = lowerKept(program, entry, moduleOrder, options, cycles, without);
+  // A program refused without them stays refused, with these diagnostics:
+  // built with them, it could reach a silent wrong answer (GH #1009). This is
+  // the one place that says so.
+  if (base.module === null) return base;
+  if (options.genericValues === false || without.sites.size === 0) return base;
+  // A program with JavaScript in it stays as it is too: there a refusal is a
+  // stop at run time, in a module that builds, so `base` does not say that
+  // the program was refused.
+  if ((options.dynamic ?? false) ? programHasJsSource(program, moduleOrder) : programHasJsFile(program, moduleOrder)) return base;
+  // Then with them, where a slot could take one. That lowering is used only
+  // as a whole (calls/generic-lowering.ts).
+  const values = new GenericLowering(true);
+  return lowerAgain(() => {
+    const result = lowerKept(program, entry, moduleOrder, options, cycles, values);
+    return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
+  }) ?? base;
+}
+
+function lowerKept(
+  program: ts.Program,
+  entry: ts.SourceFile,
+  moduleOrder: ts.SourceFile[],
+  options: LowerOptions,
+  cycles: { diags: ScrDiagnostic[] | null },
+  generics: GenericLowering,
+): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
   // (types/sole-class.ts). A lowering that meets another type's value
@@ -77,7 +115,7 @@ export function lowerToIr(
   const kept = new Map<string, string>();
   for (;;) {
     const tested = new TestedInterfaces(new Set(kept.keys()));
-    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested);
+    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested, generics);
     if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
     for (const [key, name] of tested.conflicts) kept.set(key, name);
   }
@@ -90,6 +128,7 @@ function lowerNarrowed(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
+  generics: GenericLowering,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -126,7 +165,7 @@ function lowerNarrowed(
   for (;;) {
     let back: PutBack = new Map();
     try {
-      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested);
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, generics);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
       if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
@@ -150,6 +189,7 @@ function lowerSetUp(
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
+  generics: GenericLowering,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -165,9 +205,10 @@ function lowerSetUp(
   const narrowingFacts = narrowing.facts;
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
+    generics,
     testedInterfaces,
   });
-  const reachRoots = [...(options.libRoots ?? [])];
+  let reachRoots = [...(options.libRoots ?? [])];
   let reachable = discovery().discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   // The shapes found to need each record's own key order (GH #633), kept
@@ -216,6 +257,7 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
+        generics,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -305,7 +347,17 @@ function lowerSetUp(
       return step.done === "base" ? restBase! : built;
     }
   };
-  const { emit, result, dynArmSites, noSpec, exactSites } = runArmRounds(pass);
+  let outcome = runArmRounds(pass);
+  while (generics.again(outcome.emit, outcome.result)) {
+    // Each round starts as the first did.
+    armFailures.clear();
+    orderLive = new Set();
+    emitterStatic = new Set();
+    reachRoots = [...(options.libRoots ?? [])];
+    reachable = discovery().discover(reachRoots);
+    outcome = runArmRounds(pass);
+  }
+  const { emit, result, dynArmSites, noSpec, exactSites } = outcome;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
@@ -325,6 +377,7 @@ function lowerSetUp(
     exactSites,
     armFailures,
     emitterStatic,
+    generics,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });

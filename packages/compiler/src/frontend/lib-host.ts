@@ -81,6 +81,20 @@ function declaredHostModules(program: ts.Program): Set<string> {
   return out;
 }
 
+/** Runs a second lowering of the program: its host imports are its own where
+ * `lower` answers a result, and the first one's where it answers null. */
+export function lowerAgain<T>(lower: () => T | null): T | null {
+  const used = current?.used;
+  const first = [...(used ?? [])];
+  used?.clear();
+  const again = lower();
+  if (again === null) {
+    used?.clear();
+    for (const [key, imp] of first) used?.set(key, imp);
+  }
+  return again;
+}
+
 let current: LibHostState | null = null;
 
 export function setLibHost(s: LibHostState | null): void {
