@@ -1,7 +1,7 @@
 /* Reachability prescans of the network surface: fetch, node:net,
  * node:http, TLS and crypto keys, and a server's close override. */
 import type { WModule } from "../../smb/wir.js";
-import { reachableFunctionNames } from "./core.js";
+import { libCallWhere, reachableFunctionNames } from "./core.js";
 
 /** #227: what of the fetch surface a reachable function reaches (the
  * island ops the front end lowers it to: jsOp globalGet "fetch" /
@@ -42,94 +42,26 @@ export function fetchModuleReachable(mod: WModule): "none" | "signal" | "fetch" 
  * pair (a module global) and the runtime option-bag check (it always
  * throws). */
 export function netModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
   const pure = new Set(["net.getAutoSelTimeout", "net.setAutoSelTimeout", "net.connectOptsChk"]);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && rec["fn"].startsWith("net.") && !pure.has(rec["fn"])) {
-        found = true;
-        return;
-      }
+  return libCallWhere(
+    mod,
+    (fn) =>
+      (fn.startsWith("net.") && !pure.has(fn)) ||
       // INC-29 U2: node:http is built over node:net's sockets (http.ts).
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && rec["fn"].startsWith("http.")) {
-        found = true;
-        return;
-      }
+      fn.startsWith("http.") ||
       // INC-29 U4: TLS sockets and servers are net's (tls.ts); UDP
       // sockets share its handle table and event source (dgram.ts).
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" &&
-          ((isTlsKey(rec["fn"]) && !TLS_SOCKETLESS_KEYS.has(rec["fn"])) || rec["fn"].startsWith("dgram."))) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+      (isTlsKey(fn) && !TLS_SOCKETLESS_KEYS.has(fn)) ||
+      fn.startsWith("dgram."),
+  );
 }
 
 /** INC-29 U2: is this an HTTP MODULE — does any reachable function call a
  * node:http libCall? Such a module is a net module (netModuleReachable
  * counts the same keys) whose sockets and servers carry http.ts's fields. */
 export function httpModuleReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      // INC-29 U4: node:https is node:http over TLS (http.ts, tls.ts).
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && (rec["fn"].startsWith("http.") || rec["fn"].startsWith("https."))) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
-}
-
-/** INC-29 U4: a libCall node anywhere in a reachable function whose
- * name `pred` accepts. */
-export function libCallWhere(mod: WModule, pred: (fn: string, args: readonly unknown[]) => boolean): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "libCall" && typeof rec["fn"] === "string" && pred(rec["fn"], Array.isArray(rec["args"]) ? (rec["args"] as unknown[]) : [])) {
-        found = true;
-        return;
-      }
-      for (const value of Object.values(rec)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  // INC-29 U4: node:https is node:http over TLS (http.ts, tls.ts).
+  return libCallWhere(mod, (fn) => fn.startsWith("http.") || fn.startsWith("https."));
 }
 
 /** INC-29 U4: a TLS key that needs the host's engine or stores (imports
