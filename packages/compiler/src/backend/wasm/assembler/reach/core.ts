@@ -1,6 +1,7 @@
 /* Reachability prescans run before the Assembler exists: the reachable
- * function names, and the host imports, timers, Math.random, Date.now and
- * performance.now that reachable code calls. */
+ * function names, the walks over reachable code the other prescans share,
+ * and the host imports, timers, Math.random, Date.now and performance.now
+ * that reachable code calls. */
 import type { IrFunction } from "../../../../ir/nodes.js";
 import { readsDynamically } from "../../../../ir/thrown-lift.js";
 import { buildClassGraph } from "../../../shared/class-graph.js";
@@ -134,11 +135,48 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
   return reachable;
 }
 
-/** Does any reachable function name a `timers.*` libCall? Deliberately a
- * string scan over the IR rather than a per-kind walk: over-approximating
- * (a string literal spelling one of these names) costs an unused import,
- * while missing one would be a miscompile the emitter cannot recover
- * from.
+/** Does any IR node in a reachable function's body satisfy `test`? The one
+ * walk the prescans share. A test looks at a node's `kind` and at a field
+ * that holds a runtime name there, never at a bare string: a program's own
+ * text stands in the IR too (a local's id is `<name>.<number>`, a string
+ * literal or a property name is spelled as written), and can spell
+ * anything (GH #1006: a variable named `transform` read as a stream key). */
+export function irNodeWhere(mod: WModule, test: (rec: Record<string, unknown>) => boolean): boolean {
+  const reachable = reachableFunctionNames(mod);
+  let found = false;
+  const scan = (node: unknown): void => {
+    if (found || node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) scan(item);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (test(rec)) {
+      found = true;
+      return;
+    }
+    for (const value of Object.values(rec)) scan(value);
+  };
+  for (const fn of mod.functions) {
+    if (reachable.has(fn.name)) scan(fn.body);
+  }
+  return found;
+}
+
+/** Is there a libCall in a reachable function whose key and arguments
+ * `pred` accepts? Every runtime key (ir/nodes/lib-fn.ts, IrLibFn) is the
+ * `fn` of a libCall and stands nowhere else in the IR. */
+export function libCallWhere(mod: WModule, pred: (fn: string, args: readonly unknown[]) => boolean): boolean {
+  return irNodeWhere(
+    mod,
+    (rec) => rec["kind"] === "libCall" && typeof rec["fn"] === "string" && pred(rec["fn"], Array.isArray(rec["args"]) ? (rec["args"] as unknown[]) : []),
+  );
+}
+
+/** Does any reachable function call a `timers.*` key? A key joins this
+ * list when its arm touches the timer runtime: missing one would be an
+ * emitter bug (`nowFuncOrThrow`'s throw), while one too many costs an
+ * ordinary module an unused import and a library module its build.
  *
  * INC-26 P3's own addition: `process.activeResources` is NOT spelled
  * "timers." (it is its own libCall name), but its dispatch arm calls
@@ -154,47 +192,28 @@ export function reachableFunctionNames(mod: WModule): Set<string> {
  * differential corpus lane. Exact-matched (not prefixed) since it is the
  * one deliberately-differently-named exception, not a family. */
 export function timerSurfaceReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      // INC-26 P6 delta-02 (eba33a02484f182e): fs.existsChk's real-
-      // answer arm schedules a 0ms timer (fs-ladders.ts's own two-
-      // capture closure), which needs the timer heap's `now` import
-      // exactly like any "timers."-prefixed key — the SAME failure
-      // class this function's own comment above already documents for
-      // "process.activeResources", repeated here on purpose.
-      // INC-28 U2: an event module (cp.spawn / cp.spawnOpts, exact names —
-      // a prefix would also match the cp.spawnSync* keys) builds its
-      // `_loop` from the timer runtime, which reads `now`, whether or not
-      // the program arms a timer itself.
-      if (
-        node.startsWith("timers.") ||
-        // Unit H: node:timers/promises arms the same heap / queue.
-        node.startsWith("tp.") ||
-        node === "process.activeResources" ||
-        node === "fs.existsChk" ||
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  // INC-26 P6 delta-02 (eba33a02484f182e): fs.existsChk's real-
+  // answer arm schedules a 0ms timer (fs-ladders.ts's own two-
+  // capture closure), which needs the timer heap's `now` import
+  // exactly like any "timers."-prefixed key — the SAME failure
+  // class this function's own comment above already documents for
+  // "process.activeResources", repeated here on purpose.
+  // INC-28 U2: an event module (cp.spawn / cp.spawnOpts, exact names —
+  // a prefix would also match the cp.spawnSync* keys) builds its
+  // `_loop` from the timer runtime, which reads `now`, whether or not
+  // the program arms a timer itself.
+  return libCallWhere(
+    mod,
+    (fn) =>
+      fn.startsWith("timers.") ||
+      // Unit H: node:timers/promises arms the same heap / queue.
+      fn.startsWith("tp.") ||
+      fn === "process.activeResources" ||
+      fn === "fs.existsChk" ||
+      fn === "cp.spawn" ||
+      fn === "cp.spawnOpts" ||
+      fn === "cp.spawnOptsRt",
+  );
 }
 
 /** The host imports reachable code calls ("module.name"). */
@@ -218,32 +237,13 @@ export function hostCallsReachable(mod: WModule): Set<string> {
 /** Does any reachable function call `math.random`? The `seed` twin of
  * timerSurfaceReachable above, EXACT-match rather than prefix-match —
  * math.random is the only key that draws, where the timers family has
- * many member keys sharing one prefix. Same over-approximation stance and
- * the same reason: a module that never draws must not declare `seed`
+ * many member keys sharing one prefix. A module that never draws must not
+ * declare `seed`
  * (INC-25 P1, design-number-v6.txt §8.1), and under-approximating would be
  * an emitter bug the runtime should say so by name for, not a silent
  * miscompile. */
 export function mathRandomReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "math.random") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "math.random");
 }
 
 /** Does any reachable function call `date.now`? `mathRandomReachable`'s
@@ -252,34 +252,15 @@ export function mathRandomReachable(mod: WModule): boolean {
  * all through this one key (validate.ts's comment), so this single
  * prescan decides `wallClock`'s presence for every caller. */
 export function dateNowReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      // INC-26 P6 delta-02 (eba33a02484f182e): fs.toUnixTimestamp's own
-      // negative-number branch calls wallClock directly (scr_fs_to_
-      // unix_timestamp's clock_gettime arm, ported) — a DIFFERENT IR
-      // node than "date.now" but the SAME host import, so this scan
-      // must recognize it too, exactly the precedent below (this file's
-      // own timerSurfaceReachable, "process.activeResources") already
-      // set for the identical failure class: a key that reuses a host
-      // import without spelling the name this scan looks for.
-      if (node === "date.now" || node === "fs.toUnixTimestamp") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  // INC-26 P6 delta-02 (eba33a02484f182e): fs.toUnixTimestamp's own
+  // negative-number branch calls wallClock directly (scr_fs_to_
+  // unix_timestamp's clock_gettime arm, ported) — a DIFFERENT key
+  // than "date.now" but the SAME host import, so this scan
+  // must recognize it too, exactly the precedent below (this file's
+  // own timerSurfaceReachable, "process.activeResources") already
+  // set for the identical failure class: a key that reuses a host
+  // import without spelling the name this scan looks for.
+  return libCallWhere(mod, (fn) => fn === "date.now" || fn === "fs.toUnixTimestamp");
 }
 
 /** Does any reachable function call `perf.now`? The SAME exact-match
@@ -287,24 +268,5 @@ export function dateNowReachable(mod: WModule): boolean {
  * INC-25 P6): `now` is present when `timerSurfaceReachable(mod) ||
  * perfNowReachable(mod)`. */
 export function perfNowReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "perf.now") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "perf.now");
 }

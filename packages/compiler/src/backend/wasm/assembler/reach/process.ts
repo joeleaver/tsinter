@@ -2,15 +2,15 @@
  * cwd, platform, counts), the output streams, emitWarning, kill, chdir,
  * umask, exit, and the exit and rejection listeners. */
 import type { WModule } from "../../smb/wir.js";
-import { reachableFunctionNames } from "./core.js";
+import { irNodeWhere, libCallWhere, reachableFunctionNames } from "./core.js";
 
 /** Does any reachable function reach an argv/env/cwd/platform HOST-FACT
  * key? INC-26 P1 (design-host-v7.txt §3B): `hostStr`'s minting condition.
  * A prefix match on "process.argv"/"process.env" (envGet/envSet/envUnset/
  * envPairs all share the prefix) plus an exact match on "process.cwd" and
- * "process.platform" — the same over-approximating shape as every prescan
- * above (an unused import in a refusing module costs nothing; missing one
- * would be an emitter bug). INC-26 P2 adds "path.resolve"/"path.
+ * "process.platform", tested on libCall keys only (libCallWhere: missing
+ * a key is an emitter bug, and one too many refuses a library module that
+ * uses nothing of a process). INC-26 P2 adds "path.resolve"/"path.
  * win32Resolve" AND "path.relative"/"path.win32Relative" — the FOUR path
  * keys that read the cwd, through PathBuilder's own `cwdSnapshot()` memo
  * (D2 ERRATUM 1): `relative`/`win32Relative` call `resolve`/`win32Resolve`
@@ -19,7 +19,8 @@ import { reachableFunctionNames } from "./core.js";
  * (never `path.resolve` directly) still reaches the cwd snapshot — caught
  * by the 3D three-way oracle as a real "tsinter.hostStr was never
  * imported" crash on `path.posix.relative("a","ab")` before this fix.
- * Every OTHER path key needs no host fact at all.
+ * win32's `toNamespacedPath` resolves its argument too, so its two keys
+ * are here as well. Every OTHER path key needs no host fact at all.
  *
  * INC-26 P3 (design-host-v7.txt §3.2, brief-p3-v2.md §3A(i), delta D-1)
  * adds FIVE more exact matches: "process.arch", "process.execPath",
@@ -37,85 +38,69 @@ import { reachableFunctionNames } from "./core.js";
  * on EVERY forced-host chdir row (the whole of design §0.5 W5) — caught by
  * this rule before any arm existed to crash. */
 export function hostStrReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node.startsWith("process.argv") ||
-        node.startsWith("process.env") ||
-        node === "process.cwd" ||
-        node === "process.platform" ||
-        node === "path.resolve" ||
-        node === "path.win32Resolve" ||
-        node === "path.relative" ||
-        node === "path.win32Relative" ||
-        node === "process.arch" ||
-        node === "process.execPath" ||
-        node === "process.versionsNode" ||
-        node === "process.versionsOpenssl" ||
-        node === "process.chdir" ||
-        // INC-29 U3: pathToFileURL resolves against the cwd snapshot.
-        node === "url.pathToFileURL" ||
-        // S118: the host-dispatched pathToFileURL and bare path members
-        // (resolve/relative read the cwd on either arm)
-        node === "url.pathToFileURLHost" ||
-        node === "path.hostResolve" ||
-        node === "path.hostRelative" ||
-        // INC-26 P4 (design-host-v7.txt §3.5, abi.ts kinds 8/9): os.tmpdir
-        // and os.homedir are the pass's ONLY hostStr consumers — none of
-        // the 13 fs.* keys touches hostStr at all (fsCall stages paths
-        // OUTBOUND via its own stageStrUtf16-shaped writes, never through
-        // readHostStr; the UNKNOWN arm's text is a MODULE CONSTANT, A-11 —
-        // no hostStr kind 17 round trip). Confirmed by reading every P4 arm
-        // (fs.ts's own builder), not assumed from this table alone.
-        node === "os.tmpdir" ||
-        node === "os.homedir" ||
-        // INC-26 P5 (brief-p5-v3.md §3A, abi.ts kinds 10/11/13/14/15/16):
-        // six more os.* hostStr consumers, same idiom as P4's tmpdir/
-        // homedir pair above — every one a bare host-fact string read,
-        // never touching fsCall. os.totalmem is NOT here (it is a
-        // hostNum kind, added to hostNumReachable below instead).
-        node === "os.type" ||
-        node === "os.release" ||
-        node === "os.userName" ||
-        node === "os.userHomedir" ||
-        node === "os.userShell" ||
-        node === "os.networkInterfaces" ||
-        // INC-28 U1: every child the module starts is given an environment
-        // BY THE MODULE (abi.ts, cpCall) — its own map when the call has
-        // no env option — so each child_process key's arm reads the env
-        // snapshot (ensureEnv: hostNum kind 1, hostStr kinds 1/2), whether
-        // or not the program itself ever touches process.env.
-        node === "cp.spawnSync" ||
-        node === "cp.spawnSyncOpts" ||
-        node === "cp.spawnSyncStdioStr" ||
-        node === "cp.execSync" ||
-        node === "cp.execCapture" ||
-        node === "cp.execFileRun" ||
-        // INC-28 U2: an asynchronous child's environment comes from the
-        // same map (exact names; the cp.spawnSync* keys are listed above).
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(
+    mod,
+    (fn) =>
+      fn.startsWith("process.argv") ||
+      fn.startsWith("process.env") ||
+      fn === "process.cwd" ||
+      fn === "process.platform" ||
+      fn === "path.resolve" ||
+      fn === "path.win32Resolve" ||
+      fn === "path.relative" ||
+      fn === "path.win32Relative" ||
+      fn === "path.win32ToNamespacedPath" ||
+      fn === "process.arch" ||
+      fn === "process.execPath" ||
+      fn === "process.versionsNode" ||
+      fn === "process.versionsOpenssl" ||
+      fn === "process.chdir" ||
+      // INC-29 U3: pathToFileURL resolves against the cwd snapshot.
+      fn === "url.pathToFileURL" ||
+      // S118: the host-dispatched pathToFileURL and bare path members
+      // (resolve/relative read the cwd on either arm, toNamespacedPath on
+      // the win32 one)
+      fn === "url.pathToFileURLHost" ||
+      fn === "path.hostResolve" ||
+      fn === "path.hostRelative" ||
+      fn === "path.hostToNamespacedPath" ||
+      // INC-26 P4 (design-host-v7.txt §3.5, abi.ts kinds 8/9): os.tmpdir
+      // and os.homedir are the pass's ONLY hostStr consumers — none of
+      // the 13 fs.* keys touches hostStr at all (fsCall stages paths
+      // OUTBOUND via its own stageStrUtf16-shaped writes, never through
+      // readHostStr; the UNKNOWN arm's text is a MODULE CONSTANT, A-11 —
+      // no hostStr kind 17 round trip). Confirmed by reading every P4 arm
+      // (fs.ts's own builder), not assumed from this table alone.
+      fn === "os.tmpdir" ||
+      fn === "os.homedir" ||
+      // INC-26 P5 (brief-p5-v3.md §3A, abi.ts kinds 10/11/13/14/15/16):
+      // six more os.* hostStr consumers, same idiom as P4's tmpdir/
+      // homedir pair above — every one a bare host-fact string read,
+      // never touching fsCall. os.totalmem is NOT here (it is a
+      // hostNum kind, added to hostNumReachable below instead).
+      fn === "os.type" ||
+      fn === "os.release" ||
+      fn === "os.userName" ||
+      fn === "os.userHomedir" ||
+      fn === "os.userShell" ||
+      fn === "os.networkInterfaces" ||
+      // INC-28 U1: every child the module starts is given an environment
+      // BY THE MODULE (abi.ts, cpCall) — its own map when the call has
+      // no env option — so each child_process key's arm reads the env
+      // snapshot (ensureEnv: hostNum kind 1, hostStr kinds 1/2), whether
+      // or not the program itself ever touches process.env.
+      fn === "cp.spawnSync" ||
+      fn === "cp.spawnSyncOpts" ||
+      fn === "cp.spawnSyncStdioStr" ||
+      fn === "cp.execSync" ||
+      fn === "cp.execCapture" ||
+      fn === "cp.execFileRun" ||
+      // INC-28 U2: an asynchronous child's environment comes from the
+      // same map (exact names; the cp.spawnSync* keys are listed above).
+      fn === "cp.spawn" ||
+      fn === "cp.spawnOpts" ||
+      fn === "cp.spawnOptsRt",
+  );
 }
 
 /** `hostNum`'s minting condition. Through INC-26 P2 this was an ALIAS of
@@ -142,107 +127,109 @@ export function hostStrReachable(mod: WModule): boolean {
  * default report reads `pid`) — the same "arm touches the import" rule
  * `hostStrReachable`'s own P3 addition states above. */
 export function hostNumReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (
-        node.startsWith("process.argv") ||
-        node.startsWith("process.env") ||
-        node === "process.cwd" ||
-        node === "process.platform" ||
-        node === "process.pid" ||
-        node === "process.getuid" ||
-        node === "process.getgid" ||
-        node === "process.isTTY" ||
-        node === "process.columns" ||
-        node === "process.stdinSetRawMode" ||
-        node === "process.uptime" ||
-        node === "process.cpuUser" ||
-        node === "process.cpuSystem" ||
-        node === "process.cpuUserDiff" ||
-        node === "process.cpuSystemDiff" ||
-        node === "process.threadCpuUser" ||
-        node === "process.threadCpuSystem" ||
-        node === "process.threadCpuUserDiff" ||
-        node === "process.threadCpuSystemDiff" ||
-        node === "process.availableMemory" ||
-        node === "process.constrainedMemory" ||
-        node === "process.rusage" ||
-        node === "process.emitWarning" ||
-        node === "process.onWarning" ||
-        // INC-26 P5 (brief-p5-v3.md §3A, abi.ts hostNum kind 15): the
-        // sole new hostNum-only os.* key this pass adds.
-        node === "os.totalmem" ||
-        // INC-28 U1: the same five child_process keys as hostStrReachable,
-        // for the same reason (ensureEnv reads the env pair count).
-        node === "cp.spawnSync" ||
-        node === "cp.spawnSyncOpts" ||
-        node === "cp.spawnSyncStdioStr" ||
-        node === "cp.execSync" ||
-        node === "cp.execCapture" ||
-        node === "cp.execFileRun" ||
-        // INC-28 U2: and the two asynchronous keys, as hostStrReachable.
-        node === "cp.spawn" ||
-        node === "cp.spawnOpts" ||
-        node === "cp.spawnOptsRt" ||
-        // SEMANTICS.md S118: the run-time OS choices (hostNum kind 18) —
-        // the bare path module, path.sep/delimiter/os.EOL, the url win32
-        // arms, and every stream's default highWaterMark
-        node.startsWith("path.host") ||
-        node === "os.hostChoice" ||
-        node === "fs.oFlag" ||
-        node === "stream.hostDefaultHwm" ||
-        node.startsWith("url.fileURLToPath") ||
-        node === "url.pathToFileURLHost" ||
-        node.startsWith("readable.") ||
-        node.startsWith("writable.") ||
-        node.startsWith("duplex.") ||
-        node.startsWith("transform.") ||
-        node.startsWith("passthrough.") ||
-        // A process stream held as a value: a dynamic one answers isTTY
-        // and columns through hostNum (procStreamReachable).
-        node === "procStream"
-      ) {
-        found = true;
-      }
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(
+    mod,
+    (fn, args) =>
+      fn.startsWith("process.argv") ||
+      fn.startsWith("process.env") ||
+      fn === "process.cwd" ||
+      fn === "process.platform" ||
+      fn === "process.pid" ||
+      fn === "process.getuid" ||
+      fn === "process.getgid" ||
+      fn === "process.isTTY" ||
+      fn === "process.columns" ||
+      fn === "process.stdinSetRawMode" ||
+      fn === "process.uptime" ||
+      fn === "process.cpuUser" ||
+      fn === "process.cpuSystem" ||
+      fn === "process.cpuUserDiff" ||
+      fn === "process.cpuSystemDiff" ||
+      fn === "process.threadCpuUser" ||
+      fn === "process.threadCpuSystem" ||
+      fn === "process.threadCpuUserDiff" ||
+      fn === "process.threadCpuSystemDiff" ||
+      fn === "process.availableMemory" ||
+      fn === "process.constrainedMemory" ||
+      fn === "process.rusage" ||
+      fn === "process.emitWarning" ||
+      fn === "process.onWarning" ||
+      // INC-26 P5 (brief-p5-v3.md §3A, abi.ts hostNum kind 15): the
+      // sole new hostNum-only os.* key this pass adds.
+      fn === "os.totalmem" ||
+      // INC-28 U1: the same five child_process keys as hostStrReachable,
+      // for the same reason (ensureEnv reads the env pair count).
+      fn === "cp.spawnSync" ||
+      fn === "cp.spawnSyncOpts" ||
+      fn === "cp.spawnSyncStdioStr" ||
+      fn === "cp.execSync" ||
+      fn === "cp.execCapture" ||
+      fn === "cp.execFileRun" ||
+      // INC-28 U2: and the two asynchronous keys, as hostStrReachable.
+      fn === "cp.spawn" ||
+      fn === "cp.spawnOpts" ||
+      fn === "cp.spawnOptsRt" ||
+      // SEMANTICS.md S118: the run-time OS choices (hostNum kind 18) —
+      // the bare path module, path.sep/delimiter/os.EOL, the url win32
+      // arms, and every stream's default highWaterMark
+      fn.startsWith("path.host") ||
+      fn === "os.hostChoice" ||
+      fn === "fs.oFlag" ||
+      fn === "stream.hostDefaultHwm" ||
+      fn.startsWith("url.fileURLToPath") ||
+      fn === "url.pathToFileURLHost" ||
+      fn.startsWith("readable.") ||
+      fn.startsWith("writable.") ||
+      fn.startsWith("duplex.") ||
+      fn.startsWith("transform.") ||
+      fn.startsWith("passthrough.") ||
+      // What names a host signal or errno number of a child it is handed
+      // (S118, kinds 16/17): the function that reads it can be reached in
+      // a module that starts no child, where no cp.* key asks for hostNum.
+      fn === "spawnRes.signal" ||
+      fn === "spawnRes.error" ||
+      fn === "spawnRes.errName" ||
+      fn === "spawnRes.errno" ||
+      fn === "child.signalCode" ||
+      (fn === "child.onExit" && listenerTakesSignal(args[1])),
+  ) ||
+    // A process stream held as a value: a dynamic one answers isTTY
+    // and columns through hostNum (procStreamReachable).
+    irNodeWhere(mod, isProcStreamType);
 }
 
-/** Does any reachable function hold a process output stream as a value
- * (the procStream type or its write)? Such a module boxes the streams as
- * dynamic HANDLEs (PS_TAG_STDOUT / PS_TAG_STDERR) when they cross into a
- * dynamic value, so its HANDLE surface carries the process-stream arms. */
+/** Is this `child.on("exit")` listener's second parameter, the signal's
+ * name, declared? Only then does its adapter name one (child-adapters.ts). */
+function listenerTakesSignal(listener: unknown): boolean {
+  const type = (listener as { type?: { params?: unknown } } | undefined)?.type;
+  return Array.isArray(type?.params) && type.params.length > 1;
+}
+
+/** The type of a process output stream, wherever a node carries one (the
+ * argument of a procStream.write is of it). */
+function isProcStreamType(rec: Record<string, unknown>): boolean {
+  return rec["kind"] === "procStream";
+}
+
+/** Does any reachable function hold a process output stream as a value (an
+ * expression, parameter, local or global of the procStream type)? Such a
+ * module boxes the streams as dynamic HANDLEs (PS_TAG_STDOUT /
+ * PS_TAG_STDERR) when they cross into a dynamic value, so its HANDLE
+ * surface carries the process-stream arms. */
 export function procStreamReachable(mod: WModule): boolean {
   const reachable = reachableFunctionNames(mod);
   let found = false;
   const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "procStream" || node === "procStream.write") found = true;
-      return;
-    }
+    if (found || node === null || typeof node !== "object") return;
     if (Array.isArray(node)) {
       for (const item of node) scan(item);
       return;
     }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
+    if (isProcStreamType(node as Record<string, unknown>)) {
+      found = true;
+      return;
     }
+    for (const value of Object.values(node)) scan(value);
   };
   for (const fn of mod.functions) {
     if (reachable.has(fn.name)) scan(fn);
@@ -283,26 +270,7 @@ export function procStreamReachable(mod: WModule): boolean {
  * measurement: R139-g in wasm-host-boards-b1.test.ts, both stayed green
  * without the widening.) */
 export function emitWarningReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.emitWarning") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.emitWarning");
 }
 
 /** Does any reachable function call `process.kill` OR `process.killNum`?
@@ -312,26 +280,7 @@ export function emitWarningReachable(mod: WModule): boolean {
  * emitter), so a program reaching either needs it. `exitReachable`'s exact
  * shape. */
 export function killReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.kill" || node === "process.killNum") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.kill" || fn === "process.killNum");
 }
 
 /** Does any reachable function call `process.chdir`? INC-26 P3 (design-host
@@ -340,26 +289,7 @@ export function killReachable(mod: WModule): boolean {
  * requires `hostStr` — see `hostStrReachable`'s own P3 addition above;
  * this predicate governs the `chdir` import specifically.) */
 export function chdirReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.chdir") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.chdir");
 }
 
 /** Does any reachable function call `process.umask` OR `process.umaskRead`?
@@ -374,52 +304,14 @@ export function chdirReachable(mod: WModule): boolean {
  * 0-ary-only program never minted the import and crashed at
  * `umaskFuncOrThrow`. */
 export function umaskReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.umask" || node === "process.umaskRead") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.umask" || fn === "process.umaskRead");
 }
 
 /** Does any reachable function call `process.exit`? INC-26 P1's `exit`
  * minting condition — exact match, the same shape `mathRandomReachable`
  * and `dateNowReachable` use. */
 export function exitReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.exit") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.exit");
 }
 
 /** Does any reachable function call `process.onExit` or `process.offExit`?
@@ -436,26 +328,7 @@ export function exitReachable(mod: WModule): boolean {
  * the mutable flag means the gate is correct regardless of which
  * construct happens to trigger a lazy builder first. */
 export function exitListenerSurfaceReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.onExit" || node === "process.offExit") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.onExit" || fn === "process.offExit");
 }
 
 /** Does any reachable function call `process.onUnhandledRejection`? INC-26
@@ -467,26 +340,7 @@ export function exitListenerSurfaceReachable(mod: WModule): boolean {
  * a listener presupposes registering one first, so `onUnhandledRejection`
  * alone is the complete condition. */
 export function unhandledRejectionReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.onUnhandledRejection") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.onUnhandledRejection");
 }
 
 /** Does any reachable function call `process.onRejectionHandled`? RULING
@@ -497,24 +351,5 @@ export function unhandledRejectionReachable(mod: WModule): boolean {
  * fact. `offRejectionHandled` does not exist in this increment's key set
  * (survey, CP1 §2) so there is no removal reach to fold in. */
 export function rejectionHandledReachable(mod: WModule): boolean {
-  const reachable = reachableFunctionNames(mod);
-  let found = false;
-  const scan = (node: unknown): void => {
-    if (found) return;
-    if (typeof node === "string") {
-      if (node === "process.onRejectionHandled") found = true;
-      return;
-    }
-    if (Array.isArray(node)) {
-      for (const item of node) scan(item);
-      return;
-    }
-    if (node !== null && typeof node === "object") {
-      for (const value of Object.values(node)) scan(value);
-    }
-  };
-  for (const fn of mod.functions) {
-    if (reachable.has(fn.name)) scan(fn.body);
-  }
-  return found;
+  return libCallWhere(mod, (fn) => fn === "process.onRejectionHandled");
 }
