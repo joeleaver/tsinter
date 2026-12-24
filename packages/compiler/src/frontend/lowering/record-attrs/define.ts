@@ -38,6 +38,7 @@ import { noteExtrasCore } from "../array-extras/live.js";
 import { internHelper } from "../stdlib-members/shared.js";
 import { noteKeyedIndex } from "./live.js";
 import { noteEnvDefine } from "../builtins/env-live.js";
+import { undefinedAsText } from "../exprs/undef-values.js";
 import { exemptWrite } from "./writes.js";
 import { attrShapeOf, bool, cmp, declaredKeys, entryFlag, js, jsBool, jsKey, namesOneOf, not, num, ref, truthy } from "./table.js";
 
@@ -194,7 +195,8 @@ export function lowerRecordAttrsDefine(L: Lowerer, call: ts.CallExpression, memb
   if (key0.type.kind !== "string") {
     L.unsupported("SC1090", keyNode, `${what} with a key of type '${L.fmt(key0.type)}' (only a string key is supported)`);
   }
-  const [declK, k] = bindLocal(L, key0, "%rak");
+  // A key that holds undefined is the text "undefined", as Node's ToPropertyKey has it.
+  const [declK, k] = bindLocal(L, undefinedAsText(key0, loc), "%rak");
   const stmts: IrStmt[] = [declT, declK];
   // The members in source order: the value in the index value's type, the
   // attributes as jsvals for the table's define.
