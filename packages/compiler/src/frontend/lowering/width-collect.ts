@@ -286,9 +286,6 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
   }
   for (const key of Object.keys(r)) {
     if (key === "type" || key === "loc") continue;
-    // `BigInt(t.length)` is no read of `t` to S125: a program that asks for
-    // it before it writes to the copy cannot tell, and compiles.
-    if (key === "tupleOf" && k === "libCall") continue;
     cx.stack.push([r, key]);
     // (`tupleOf`: a constant made from a tuple's length, tuple-length.ts: a
     // read in place, like an array's `xs.length`.)

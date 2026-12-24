@@ -73,6 +73,7 @@
  */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { leftOut } from "./tuple-length-settle.js";
 import { BOOL, STRING, VOID } from "../../ir/nodes.js";
 import type { IrExpr, IrFunction, IrGlobal, IrStmt, SrcLoc } from "../../ir/nodes.js";
 
@@ -216,9 +217,10 @@ export class ModuleTdz {
    * binding with more guarded source accesses inside `node` (in the same
    * unit) than the lowered IR `ir` carries accesses for — an access is a
    * tdzCheck already placed, or a global read/write the IR pass will
-   * guard. Deepest nodes lower first, so a check lands at the smallest
-   * lowered node containing the folded read; it precedes everything that
-   * node evaluates. Null when nothing is owed. */
+   * guard (a tuple length that folds into a bigint is none: leftOut).
+   * Deepest nodes lower first, so a check lands at the smallest lowered
+   * node containing the folded read; it precedes everything that node
+   * evaluates. Null when nothing is owed. */
   owedChecks(node: ts.Node, ir: unknown): IrStmt[] | null {
     if (this.occByFile.size === 0) return null;
     const sf = node.getSourceFile();
@@ -271,6 +273,9 @@ export class ModuleTdz {
           have.set(b, (have.get(b) ?? 0) + 1);
         }
       }
+      // (Not a length folded away before the IR pass runs: it guards nothing.)
+      const gone = leftOut(r);
+      if (gone !== null) seen.add(gone);
       for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") scan(r[k]);
     };
     scan(ir);

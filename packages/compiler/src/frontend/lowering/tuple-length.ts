@@ -36,17 +36,23 @@
  * width pass counts as a read too (width-uses.ts). A folded receiver that
  * later gains a TDZ check (a module binding read before its declaration)
  * is evaluated after all, by module-tdz-guards.ts, so Node's ReferenceError
- * throws. GH #274. */
+ * throws. Only a number constant has a `tupleOf`: the bigint folded from
+ * one (`BigInt(t.length)`) is a plain literal, no read of the tuple to
+ * anything, and its TDZ check is placed by the lowering, like that of any
+ * other read a fold leaves out (`leftOut`, tuple-length-settle.ts).
+ * GH #274. */
 import * as ts from "../ts7/adapter.js";
 import { F64, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { Lowerer } from "./lowerer.js";
 
-/** The length of the tuple `tuple` (a pure read): its arity, unless its
- * shape turns out to open as an array (tuple-open-pass.ts). */
+/** The length of the tuple `tuple` (a pure read) for code the lowering
+ * writes itself: its arity, unless its shape turns out to open as an array
+ * (tuple-open-pass.ts). The arity comes from the type alone, so the
+ * constant is a plain literal: no analysis takes it for a read. */
 export function tupleArity(L: Lowerer, tuple: IrExpr, loc: SrcLoc): IrExpr {
   if (tuple.type.kind !== "record") throw new Error("lowerer bug: the arity of a non-tuple");
-  return { kind: "tupleLength", tuple, arity: L.shapes.get(tuple.type.shapeId)!.fields.length, dropped: true, type: F64, loc };
+  return { kind: "tupleLength", tuple, arity: L.shapes.get(tuple.type.shapeId)!.fields.length, dropped: true, fromType: true, type: F64, loc };
 }
 
 /** Stops the program when the tuple's length is not its arity: ahead of an

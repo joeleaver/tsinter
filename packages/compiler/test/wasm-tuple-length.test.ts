@@ -252,9 +252,43 @@ push();
 if (u.length === 2) console.log("two"); else console.log(u[2]);`, /a value narrowed to one member of a union holds another member/),
 ];
 
+/** Tuples that stay copies of their arrays: `BigInt(t.length)` is a plain
+ * literal there, and nothing that judges the copy (S125) or asks who else
+ * holds the tuple sees a read of it. */
+const UNREAD: Row[] = [
+  ts("L80 BigInt of the length of a tuple its function returns", `function mk(): [number, number] { const t: [number, number] = [1, 2]; console.log(BigInt(t.length)); return t; }
+const a: number[] | null = mk(); a!.push(3); console.log(a!.length, a);
+const arrow = (): [number, string] => { const t: [number, string] = [1, "x"]; console.log(-BigInt(t.length)); return t; };
+const b: (number | string)[] = arrow(); b[0] = 7; console.log(b);`),
+  ts("L81 BigInt of a module tuple's length in a callback that runs after its declaration", `setTimeout(() => { console.log(BigInt(t.length), -BigInt(t.length)); }, 0);
+const t: [number, number] = [1, 2];
+const a: number[] | null = t; a![0] = 3; console.log(a);`),
+  ts("L82 BigInt of the length of a tuple checked out of an any", `function go(d: any): void { const t: [number, number] = d; console.log(BigInt(t.length)); d[0] = 9; console.log(d); }
+go([1, 2]);`),
+];
+
+/** A module tuple read before its declaration ran: Node's ReferenceError,
+ * where the answer keeps no trace of the read. */
+const EARLY: Row[] = [
+  ts("L85 BigInt of the length", `const early = (f: () => unknown): void => { try { console.log(f()); } catch (e) { console.log((e as Error).name, (e as Error).message); } };
+const all = (): void => {
+  early(() => BigInt(t.length)); early(() => -BigInt(t.length)); early(() => ~BigInt(t.length));
+  early(() => BigInt(t.length).toString()); early(() => BigInt(t.length) + 1n);
+};
+all();
+const t: [number, number] = [1, 2];
+all();`),
+  ts("L86 the length as a radix", `const text = (): string => 255n.toString(ten.length);
+try { console.log(text()); } catch (e) { console.log((e as Error).name); }
+const ten: [number, number, number, number, number, number, number, number, number, number] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
+console.log(text());`),
+];
+
 defineRows("S164 a length is no literal: negated, as a bigint, as an operand", LITERAL);
 defineRows("S164 a length read before a call that changes it", ORDER);
 defineRows("S164 loop bounds, bounds checks, spread, destructuring", PLACES);
+defineRows("S164 a bigint made from a length that settled is no read of the tuple", UNREAD);
+defineRows("S164 a module tuple read too early through a length that folds", EARLY);
 
 /** The modules `srcs` compile to, all from one path (messages name it). */
 async function wasmOf(...srcs: string[]): Promise<Buffer[]> {

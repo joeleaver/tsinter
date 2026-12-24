@@ -17,7 +17,7 @@ import { STRING, type IrExpr, type IrFunction, type IrRecordShape, type IrStmt, 
 import type { Lowerer } from "./lowerer.js";
 import { pureReemittable } from "./exprs/operands.js";
 import { bigLitOf, bigLitValue } from "./lower-bigint.js";
-import { readsLength, type SettledRecv } from "./tuple-length.js";
+import { isLengthConstant, lengthConstant, readsLength, type SettledRecv } from "./tuple-length.js";
 import { openedAs } from "./tuple-pairs.js";
 
 type Node = Record<string, unknown>;
@@ -70,17 +70,25 @@ const lists = (node: Node): unknown[][] => Object.values(node).filter((v): v is 
 const settledOf = (e: IrExpr | undefined): { value: number; tupleOf: IrExpr } | null =>
   e?.kind === "numLit" && e.tupleOf !== undefined ? { value: e.value, tupleOf: e.tupleOf } : null;
 
-/** `value`, with the tuple `of` it was made from: for a further fold, and for
- * the check of a tuple not yet initialized (module-tdz-guards.ts). */
-function bigFrom(value: bigint, of: IrExpr, at: IrExpr): IrExpr {
-  const lit = bigLitOf(value, at.loc);
-  if (lit.kind === "libCall") lit.tupleOf = of;
-  return lit;
+/** The operand of `node` that `folded` leaves out, with the read of the
+ * tuple in it, where the tuple's shape does not open; or null. The bigint or
+ * the text it folds to keeps no trace of the length. So a read in there does
+ * not stand for the source's: the lowering places the check of a module
+ * binding that may not be initialized yet, as for any read it folds away
+ * itself (module-tdz.ts owedChecks). The other reads that settling drops
+ * are of a helper's own locals: a module binding's `tupleCheck` is around an
+ * undefined test, which is evaluated and so stays (`idle`). */
+export function leftOut(node: Node): IrExpr | null {
+  const e = node as unknown as IrExpr;
+  if (e.kind !== "libCall") return null;
+  if (e.fn === "big.fromNum") return isLengthConstant(e.args[0]!) ? e.args[0]! : null;
+  return e.fn === "big.toStrRadix" && lengthConstant(e.args[1]!) === 10 ? e.args[1]! : null;
 }
 
 /** The folds of a literal operand, for an operand that has just become
  * one: exprs/unary.ts (`-n`) and lower-bigint.ts (`BigInt(n)`, `-b`, `~b`,
- * `b.toString(10)`). Null where `e` has none. */
+ * `b.toString(10)`). Null where `e` has none. (The lowering folds `-b` and
+ * `~b` of every other bigint literal, so one met here has just settled.) */
 function folded(e: IrExpr): IrExpr | null {
   if (e.kind === "unary" && e.op === "-") {
     const n = settledOf(e.operand);
@@ -91,13 +99,12 @@ function folded(e: IrExpr): IrExpr | null {
   switch (e.fn) {
     case "big.fromNum": {
       const n = settledOf(arg);
-      return n === null || !Number.isInteger(n.value) ? null : bigFrom(BigInt(n.value), n.tupleOf, e);
+      return n === null || !Number.isInteger(n.value) ? null : bigLitOf(BigInt(n.value), e.loc);
     }
     case "big.neg":
     case "big.not": {
-      if (arg.kind !== "libCall" || arg.tupleOf === undefined) return null;
-      const v = bigLitValue(arg)!;
-      return bigFrom(e.fn === "big.neg" ? -v : ~v, arg.tupleOf, e);
+      const v = bigLitValue(arg);
+      return v === null ? null : bigLitOf(e.fn === "big.neg" ? -v : ~v, e.loc);
     }
     case "big.toStrRadix":
       return settledOf(e.args[1])?.value === 10 ? { kind: "libCall", fn: "big.toStr", args: [arg], type: STRING, loc: e.loc } : null;
@@ -133,10 +140,10 @@ export function settleTupleLengths(L: Lowerer, functions: IrFunction[]): void {
     return x?.kind === "exprStmt" && x.expr.kind === "tupleCheck" && opens(x.expr.tuple) === null && pureReemittable(x.expr.tuple);
   };
   const settleLength = (node: Node, e: IrExpr & { kind: "tupleLength" }): void => {
-    const { tuple, arity, dropped, type, loc } = e;
+    const { tuple, arity, dropped, fromType, type, loc } = e;
     if (arity === undefined) throw new Error("lowerer bug: a tuple's length without its arity");
     if (opens(tuple) !== null) become(node, { kind: "tupleLength", tuple, type, loc });
-    else if (dropped === true) become(node, { kind: "numLit", value: arity, tupleOf: tuple, type, loc });
+    else if (dropped === true) become(node, { kind: "numLit", value: arity, ...(fromType !== true && { tupleOf: tuple }), type, loc });
     else {
       const value: IrExpr = { kind: "numLit", value: arity, type, loc };
       become(node, { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: tuple, loc: tuple.loc }], result: value, type, loc });
