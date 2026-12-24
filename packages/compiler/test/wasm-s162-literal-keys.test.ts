@@ -400,9 +400,9 @@ class K { v: [string, string] = q; w: string[] = str(); set(i: 0 | 1, s: string)
 const k = new K(); k.set(1, "q"); console.log(k.v, k);
 export {};` },
   { id: "846-mesh", src: `type Mesh = { normals?: Float32Array; uvs?: Float32Array; count: number };
-declare function load(n: number): Mesh; declare function floats(n: number): Float32Array | undefined;
+declare function load(n: number): Mesh;
 (globalThis as any).load = (n: number): Mesh => { const m: Mesh = { count: n }; return m; };
-(globalThis as any).floats = (n: number): Float32Array | undefined => (n === 3 ? new Float32Array([1, 2, 3]) : undefined);
+const floats = (n: number): Float32Array | undefined => (n === 3 ? new Float32Array([1, 2, 3]) : undefined);
 const fill = (n: number): Mesh => {
   const mesh = load(n);
   for (const [key, each] of [["normals", 3], ["uvs", 2]] as const) {
