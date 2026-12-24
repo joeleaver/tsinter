@@ -116,6 +116,8 @@ export const buildersDynPart = {
       ...(this.classes.meta("%Error") !== undefined ? { errExactKind: () => this.errExactKind(), errClassName: () => this.errClassNameHelper() } : {}),
       ...(this.undefSlots ? { holesMade: () => this.holesMadeGlobal() } : {}),
       excKind: () => this.exc().kindG,
+      envViewName: (c) => this.cutEnvViewName(c),
+      boxViewSnap: (c, pushSnap) => this.boxEnvViewSnap(c, pushSnap),
       strCmpU16: () => this.strCmpHelper(true),
       strSlice: () => this.strs.slice(),
       strIndexOf: () => this.strs.indexOf(),

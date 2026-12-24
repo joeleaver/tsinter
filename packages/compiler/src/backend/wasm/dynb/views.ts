@@ -440,6 +440,7 @@ export const dynViewsPart = {
       const KS = 2;
       const N = 3;
       const I = 4;
+      this.deps.envViewName(c);
       c.localGet(0);
       c.call(this.viewKeys());
       c.structGet(this.dynT(), DYN_REF);
@@ -495,6 +496,7 @@ export const dynViewsPart = {
   viewGetK(): number {
     return this.cached("viewGetK", [this.dynRef(), this.deps.strRef()], [this.dynRef()], (idx) => {
       const c = new Code();
+      this.deps.envViewName(c);
       this.viewField(c, (x) => x.localGet(0), VIEW_F1);
       this.boxStr(c, (x) => x.localGet(1));
       c.call(this.viewCall(1));

@@ -86,6 +86,7 @@ import { processKillPart } from "../src/backend/wasm/assembler/process/kill.js";
 import { processEmitWarningPart } from "../src/backend/wasm/assembler/process/emit-warning.js";
 import { stringsPooledLiteralsPart } from "../src/backend/wasm/assembler/strings/pooled-literals.js";
 import { dynWalkerKitPart } from "../src/backend/wasm/assembler/dyn/walker-kit.js";
+import { dynEnvRecordPart } from "../src/backend/wasm/assembler/dyn/env-record.js";
 import { dynFromPart } from "../src/backend/wasm/assembler/dyn/from.js";
 import { dynMatchPart } from "../src/backend/wasm/assembler/dyn/match.js";
 import { dynFitsPart } from "../src/backend/wasm/assembler/dyn/fits.js";
@@ -282,6 +283,7 @@ describe("the Assembler's parts", () => {
     ["processEmitWarningPart", processEmitWarningPart],
     ["stringsPooledLiteralsPart", stringsPooledLiteralsPart],
     ["dynWalkerKitPart", dynWalkerKitPart],
+    ["dynEnvRecordPart", dynEnvRecordPart],
     ["dynFromPart", dynFromPart],
     ["dynMatchPart", dynMatchPart],
     ["dynFitsPart", dynFitsPart],

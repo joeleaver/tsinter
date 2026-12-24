@@ -15687,6 +15687,147 @@ The same `x!` was right for `number`, `string`, object, array and
 `packages/compiler/test/wasm-gh255-unassigned-binding.test.ts` (both lanes:
 the kept `string` beside the `= undefined` form).
 
+## S168 — process.env is one live object, with some differences; operands a call does not take are not evaluated *(wasm and wasm-native)*
+
+As in Node, `process.env` is one object: a write or a delete through any
+name for it (a variable, a parameter, a field, an event's payload, `any`)
+changes the environment, a direct write shows in all of them,
+`process.env === process.env` holds, a child process given it reads the
+environment in the call, and `Object.freeze`, `Object.seal`,
+`Object.preventExtensions` and an `Object.defineProperty` that is not a
+plain assignment throw Node's TypeErrors and change nothing. A copy the
+program makes (`{ ...process.env }`) is another object. The compiler does
+this in programs that have both the object and something that writes,
+freezes or compares it. A comparison is `===`, `!==`, `Object.is`, an
+array's `indexOf` or `includes`, or a Map key or Set element,
+where a side or the element is of `process.env`'s type or of a union with
+it (an optional field, `| null`, `| string`). In a program without any of
+these the code is what it was. One that only compares two values typed
+`any` is such a program: there `a === b` is false for two evaluations of
+`process.env`, where Node says true. `==` between an optional value and
+`process.env`, and a `switch` over it, are refused.
+
+These still differ:
+
+```ts
+const e = process.env;
+try { Object.defineProperty(e, "A", { value: "v" }); } catch (x) { console.log(String(x)); }
+// Node:     TypeError: 'process.env' only accepts a configurable, …
+// tsinter:  TypeError [ERR_INVALID_OBJECT_DEFINE_PROPERTY]: 'process.env' only accepts …
+```
+
+- **The define error as text** (`String(x)`, a template, the uncaught
+  report): Node's C++ throws it without the bracket; here an error whose
+  `code` the runtime set always has it. `name`, `message` and `code` are
+  Node's.
+- **A lone surrogate in a name** is kept, where Node lists U+FFFD in
+  `Object.keys(process.env)`. Lookups by the name as written agree.
+- **A null character in a variable's name** (GH #1013). Node cuts the name
+  there when it writes a variable and when it looks one up, so `O\0D` is
+  the variable `O`. tsinter cuts it in every write, in a lookup by
+  `process.env[name]` itself, and in one through `any` (except `in` with a
+  constant name). A typed lookup through another name for the object (a
+  variable, a parameter, a field) takes the name as it is and finds
+  nothing, also right after a write by that name. The program goes on with
+  `undefined`, or stops where it needs the text:
+
+  ```ts
+  const e = process.env;
+  e["O\0D"] = "abc";
+  console.log(process.env.O, e.O, process.env["O\0D"]); // abc abc abc, as in Node
+  console.log(e["O\0D"]);                               // Node: abc, tsinter: undefined
+  console.log(e["O\0D"]!.length);                       // Node: 3, tsinter: stops with a TypeError
+  ```
+
+  The same goes for `in`, `Object.hasOwn` and destructuring. In Node an
+  integer name and one that is an integer before the null character are two
+  variables: after `e["1"] = "one"` it finds nothing under `"1\0"`, and
+  after `e["1\0"] = "one"` nothing under `"1"`. Here both are the variable
+  `1`, which `process.env["1\0"]` and a lookup through `any` find.
+- **By name, not silently:** a value that is not a string or `undefined`,
+  written through `any`, a `delete` through `any`, and
+  `Object.defineProperty` on it as `any`, `unknown` or `object` stop the
+  program at run time (SC1100, SC1090).
+- **On Windows** names are case-insensitive in Node; tsinter has no such
+  rule (it was not tried there).
+
+**The program's own object as a child's `env`.** Node reads the contents of
+that object in the call as well. tsinter copies them earlier (GH #987), so
+what a later option writes to the object can be missing in the child:
+
+```ts
+const env: Record<string, string> = { A: "1" };
+execSync("echo $A", { env, timeout: ((env.A = "2"), 5000), encoding: "utf8" }); // Node: 2, tsinter: 1
+```
+
+- `execSync`, `execFileSync` and the promisified `execFile` copy them after
+  `input` and `cwd`, so only a later `timeout` is missed; `spawn` after the
+  descriptors in `stdio`, so a later `cwd` is missed.
+- In a program with a getter, `execSync` and `execFileSync` copy those of an
+  `env` member where it stands, and those of one in a conditional spread in
+  the call.
+- An object converted to another type on the way (`env: make() as Other`) is
+  evaluated together with its copy: after `input` and `cwd`, where those
+  follow it.
+
+An object that is `process.env`, by whatever expression, is never copied.
+
+An entry that holds `undefined` when the object is copied is left out, as in
+Node, also where the entry's type says `string`; `null` gives the text
+`null`.
+
+**An `env` before a conditional one.** Where the later is not chosen, Node's
+child gets the earlier one's variables. The promisified `execFile` looks at
+the last `env` only and gives the child the parent's environment; it does
+not evaluate the earlier one, or the condition of its spread. `execSync` and
+`execFileSync` do as Node does.
+
+```ts
+await run("sh", ["-c", "echo $A"], { env: { A: "1" }, ...(false ? { env: {} } : {}) }); // Node: 1, tsinter: the parent's A
+```
+
+**`structuredClone(value, options)`** copies the value before the options
+run, so what they write to it is not in the copy, where Node has it:
+
+```ts
+const o = { v: 1 };
+structuredClone(o, ((o.v = 2), undefined)).v; // Node: 2, tsinter: 1
+```
+
+**Operands that are not evaluated.** Node evaluates every operand of a call.
+tsinter leaves out one that has no use here, since evaluating it could only
+stop a program that works without it. Its effects are lost:
+
+```ts
+execSync("true", { maxBuffer: (console.log("asked"), 9999) }); // Node prints "asked", tsinter does not
+```
+
+- a child process's `maxBuffer` and `windowsHide`, and its `encoding`,
+  `killSignal`, `shell` or `stdio` where the type alone says which it is
+  (GH #821);
+- the encoding given to a stream's `write`, `end`, `push`, `unshift` or
+  `setDefaultEncoding`, or to a socket's `write`, where its type says it;
+- a child's `env` or `detached` that a later member of the same options
+  overrides, with the condition of its spread. Of several conditional `env`
+  spreads of `execSync` and `execFileSync` the last is asked first, an
+  earlier one only if that chose none;
+- an `input` whose type is `undefined`, unless it is a plain variable: a
+  field, an element, a call or a choice that TypeScript narrowed to
+  `undefined`, and that holds text by then, gives no input (GH #720). A
+  variable is read, but only text in it counts.
+
+In a program with a getter, `execSync` and `execFileSync` do evaluate the
+overridden `env` members and conditions, and those unused options that read
+a getter, but not an undefined `input` (GH #860).
+
+**Tested by:** `packages/compiler/test/wasm-env-live.test.ts` and
+`wasm-child-env-value.test.ts` (both lanes, each program against Node);
+`wasm-env-live-names.test.ts` for a class called `env` and names that are
+undefined; the rows of `wasm-env-live.test.ts` with `differs` for the null
+character; `wasm-env-surrogates.test.ts` for the names; the rows with `skips` in
+`wasm-operand-order-child.test.ts`, `wasm-child-input.test.ts` and
+`wasm-operand-order.test.ts` for what is not evaluated.
+
 ## S169 — A getter runs wherever Node runs it, also where only its effects matter, so a getter that reaches unsupported code stops the program *(wasm and wasm-native)*
 
 Some calls need no more than the type of an argument: `Array.isArray(g.v)`

@@ -56,6 +56,7 @@ import {
 } from "./ir-facts.js";
 import {
   reachableFunctionNames,
+  libCallWhere,
   timerSurfaceReachable,
   hostCallsReachable,
   mathRandomReachable,
@@ -73,7 +74,6 @@ import {
   fetchModuleReachable,
   netModuleReachable,
   httpModuleReachable,
-  libCallWhere,
   tlsHostKey,
   isCryptoRandomKey,
   isTlsKey,
@@ -231,13 +231,13 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // function index space, so this decision cannot wait for the walk to
   // discover a `timers.*` libCall — it is made by prescanning the
   // REACHABLE functions the same generic way reachability itself is
-  // found. Over-approximating costs one unused import in a module that
-  // then refuses anyway; under-approximating would be an emitter bug,
-  // and the runtime says so by name if it ever happens.
+  // found, on libCall keys only (GH #1006: a program's own names are not
+  // calls). An import too many refuses a library module; one too few is
+  // an emitter bug, and the runtime says so by name if it ever happens.
   // INC-25 P6 (D3/abi.ts's own text): `perf.now` reads the SAME clock
   // timers do, so it widens `now`'s minting condition rather than
   // getting a clock of its own — `timers.*` (prefix) OR `perf.now`
-  // (exact), the same over-approximation stance as before.
+  // (exact).
   // INC-29 U1: a net module's `_loop` is built from the timer runtime,
   // which reads `now`, whether or not the program arms a timer itself.
   const netMod = netModuleReachable(mod);

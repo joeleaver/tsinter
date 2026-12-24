@@ -10,6 +10,7 @@ import {
   IrParam,
   IrStmt,
   IrType,
+  NULL_T,
   STRING,
   SrcLoc,
   UNDEFINED_T,
@@ -18,6 +19,7 @@ import {
   shapeHasReservedFields,
   typeEquals,
 } from "../../../ir/nodes.js";
+import { not } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { fastPresent, orderFields, orderedShape } from "../record-order/shape.js";
 import { addedKeyWalk } from "../rest-keys.js";
@@ -305,12 +307,17 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
 
 /** The interned helper flattening an env-shaped record into the
    * [k0, v0, k1, v1, ...] string[] cp.execSync consumes — declared string
-   * fields first (undefined-armed absents skipped, the Node-drops-undefined
-   * rule), then index-signature overflow in JS own-key order. Every value
-   * source must be a string or a `string | undefined` union whose value arm
-   * is a string. Null when the shape carries a non-string field/value slot
-   * (the caller fences). */
-  export function lowerEnvToPairsHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string | null {
+   * fields first, then index-signature overflow in JS own-key order. Every
+   * value source must be a string or a `string | undefined` union whose
+   * value arm is a string. Null when the shape carries a non-string
+   * field/value slot (the caller fences).
+   *
+   * `use` says what the pairs are for. A child's `env`: Node leaves an
+   * undefined entry out, whatever the slot's type (a plain string slot
+   * holds one written through a cast, SEMANTICS.md S119), and gives null as
+   * the text "null". HTTP `headers`: the undefined and null arms are left
+   * out. */
+  export function lowerEnvToPairsHelper(L: Lowerer, shapeId: string, loc: SrcLoc, use: "env" | "headers"): string | null {
     const shape = L.shapes.get(shapeId);
     if (!shape || shape.tuple) return null;
     // A string | undefined value flows as its string arm; a bare string
@@ -356,10 +363,10 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
       if (!slotOk(f.type)) return null;
     }
     if (shape.indexValue && !slotOk(shape.indexValue)) return null;
-    const key = `env.pairs:${shapeId}`;
+    const key = `${use}.pairs:${shapeId}`;
     const existing = L.widthHelpers.get(key);
     if (existing) return existing;
-    const name = `%env.pairs.${L.widthHelpers.size}`;
+    const name = `%${use}.pairs.${L.widthHelpers.size}`;
     L.widthHelpers.set(key, name);
     const recT: IrType = { kind: "record", shapeId };
     const arrT = arrayOf(STRING);
@@ -391,6 +398,22 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
     // same-name pairs, one per element — and units skip).
     let siteNo = 0;
     const writeFor = (k: IrExpr, raw: IrExpr, t: IrType): IrStmt => {
+      if (use === "headers") return writeArms(k, raw, t);
+      const nullTag = t.kind === "union" ? L.armTag(t.unionId, NULL_T) : -1;
+      const write: IrStmt = nullTag >= 0 && t.kind === "union"
+        ? {
+            kind: "if",
+            cond: { kind: "unionIsTag", unionId: t.unionId, tag: nullTag, negated: false, value: raw, type: BOOL, loc },
+            then: [push(k, { kind: "strLit", value: "null", type: STRING, loc })],
+            else_: [writeArms(k, raw, t)],
+            loc,
+          }
+        : writeArms(k, raw, t);
+      // (writeArms skips the undefined a union has an arm for.)
+      if (t.kind === "union" && L.armTag(t.unionId, UNDEFINED_T) >= 0) return write;
+      return { kind: "if", cond: not({ kind: "isUndef", operand: raw, type: BOOL, loc }, loc), then: [write], else_: null, loc };
+    };
+    const writeArms = (k: IrExpr, raw: IrExpr, t: IrType): IrStmt => {
       const st = strArmTag(t);
       if (st !== null) {
         const write = push(k, asStr(raw, t));

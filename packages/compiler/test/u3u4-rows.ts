@@ -2,8 +2,9 @@
  * program compiled for the wasm and wasm-native lanes and compared with
  * Node byte for byte (stdout, stderr, exit code), Node spawned at test
  * time. A `nodeArgs` row runs Node with extra flags (S132's rows compare
- * against `--disallow-code-generation-from-strings`). Every row's tuple
- * lengths must be read in the source's order too (eval-order-trace.ts). */
+ * against `--disallow-code-generation-from-strings`). Every row's entry
+ * must evaluate its operands in the source's order, each once reached
+ * (eval-order-trace.ts). */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +13,7 @@ import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import typescript from "typescript5";
 import { compile } from "../src/index.js";
-import { lengthOrderFaults, traceEvaluation } from "./eval-order-trace.js";
+import { evalOrderFaults, traceEvaluation } from "./eval-order-trace.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
@@ -34,12 +35,17 @@ export interface Row {
   fence?: { text: RegExp; stdout: string };
   /** The program refuses at compile time with a diagnostic matching this. */
   refused?: RegExp;
+  /** An accepted difference from Node (SEMANTICS.md): the stdout of each.
+   * Both exit with 0 and write nothing to stderr. */
+  differs?: { node: string; here: string };
   /** Packages under node_modules whose JavaScript compiles (S133). */
   npmStatic?: string[];
-  /** The program starts child processes, which the wasm test host cannot:
-   * the wasm lane compiles it and checks the order of its lengths, and
-   * only the wasm-native lane runs it. */
+  /** The program starts child processes or opens sockets, which the wasm
+   * test host cannot: the wasm lane compiles it and checks the order of
+   * its operands, and only the wasm-native lane runs it. */
   spawns?: true;
+  /** Operands that are not evaluated, as the source spells them (S168). */
+  skips?: string[];
 }
 
 interface Out {
@@ -78,7 +84,12 @@ export function defineRows(title: string, rows: Row[]): void {
     for (const [name, src] of Object.entries(row.files ?? {})) { mkdirSync(dirname(join(dir, name)), { recursive: true }); writeFileSync(join(dir, name), src + "\n"); }
     const build = () => compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, ...(row.npmStatic ? { npmStatic: row.npmStatic } : {}) });
     const { result: res, trace } = await traceEvaluation(build);
-    if (res.ok) expect(lengthOrderFaults(typescript.createSourceFile(entry, row.src, typescript.ScriptTarget.Latest, true), trace)).toEqual([]);
+    if (res.ok) {
+      const faults = evalOrderFaults(typescript.createSourceFile(entry, row.src, typescript.ScriptTarget.Latest, true), trace);
+      const skipped = (row.skips ?? []).map((text) => ({ text, faults: faults.filter((f) => f.startsWith(`\`${text}\` (`) && f.endsWith(" never runs")) }));
+      expect(skipped.filter((s) => s.faults.length === 0).map((s) => s.text)).toEqual([]);
+      expect(faults.filter((f) => !skipped.some((s) => s.faults.includes(f)))).toEqual([]);
+    }
     if (row.refused !== undefined) {
       expect(res.ok).toBe(false);
       expect(res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")).toMatch(row.refused);
@@ -97,6 +108,11 @@ export function defineRows(title: string, rows: Row[]): void {
       expect(got.stdout).toBe(row.fence.stdout);
       expect(got.exitCode).not.toBe(0);
       expect(got.stderr).toMatch(row.fence.text);
+      return;
+    }
+    if (row.differs !== undefined) {
+      expect(node).toEqual({ stdout: row.differs.node, stderr: "", exitCode: 0 });
+      expect(got).toEqual({ stdout: row.differs.here, stderr: "", exitCode: 0 });
       return;
     }
     if (row.uncaught !== undefined) {

@@ -29,7 +29,7 @@
  * object literal of data members; an accessor (get/set) or a non-literal
  * descriptor refuses at build time. */
 import * as ts from "../../ts7/adapter.js";
-import { BOOL, F64, JSVAL, STRING, UNDEFINED_T, VOID, type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, F64, JSVAL, STRING, UNDEFINED_T, VOID, type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc, typeEquals } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { defineMessage, redefineMessage } from "../integrity-messages.js";
 import { descriptorMembers, literalKey } from "../array-extras/define.js";
@@ -37,6 +37,8 @@ import { at, bindLocal, hasOwn, tableOf, throwType } from "../array-extras/table
 import { noteExtrasCore } from "../array-extras/live.js";
 import { internHelper } from "../stdlib-members/shared.js";
 import { noteKeyedIndex } from "./live.js";
+import { noteEnvDefine } from "../builtins/env-live.js";
+import { undefinedAsText } from "../exprs/undef-values.js";
 import { exemptWrite } from "./writes.js";
 import { attrShapeOf, bool, cmp, declaredKeys, entryFlag, js, jsBool, jsKey, namesOneOf, not, num, ref, truthy } from "./table.js";
 
@@ -193,7 +195,8 @@ export function lowerRecordAttrsDefine(L: Lowerer, call: ts.CallExpression, memb
   if (key0.type.kind !== "string") {
     L.unsupported("SC1090", keyNode, `${what} with a key of type '${L.fmt(key0.type)}' (only a string key is supported)`);
   }
-  const [declK, k] = bindLocal(L, key0, "%rak");
+  // A key that holds undefined is the text "undefined", as Node's ToPropertyKey has it.
+  const [declK, k] = bindLocal(L, undefinedAsText(key0, loc), "%rak");
   const stmts: IrStmt[] = [declT, declK];
   // The members in source order: the value in the index value's type, the
   // attributes as jsvals for the table's define.
@@ -213,14 +216,16 @@ export function lowerRecordAttrsDefine(L: Lowerer, call: ts.CallExpression, memb
   if (lit === null && declared.length > 0) {
     stmts.push({ kind: "if", cond: namesOneOf(k(), declared, loc), then: [stopAt(L, call, `${what} with a key that is ${S160_WHAT} (SEMANTICS.md S160)`, loc)], else_: null, loc });
   }
+  // From here on the record changes (or the define throws).
+  const define: IrStmt[] = [];
   const st = L.declareHiddenLocal("%ras", F64);
   const state = (): IrExpr => ref(st.id, F64, loc);
-  stmts.push({ kind: "varDecl", localId: st.id, init: { kind: "call", callee: prepHelper(L, shape, loc), args: [r(), k()], type: F64, loc }, loc });
+  define.push({ kind: "varDecl", localId: st.id, init: { kind: "call", callee: prepHelper(L, shape, loc), args: [r(), k()], type: F64, loc }, loc });
   const keyGet = (): IrExpr => ({ kind: "recordKeyGet", obj: r(), shapeId: shape.id, key: k(), ...(declared.length > 0 ? { overflowOnly: true } : {}), type: iv, loc }) as IrExpr;
   const keySet = (v: IrExpr): IrStmt => exemptWrite({ kind: "recordKeySet", obj: r(), shapeId: shape.id, key: k(), value: v, ...(declared.length > 0 ? { overflowOnly: true as const } : {}), loc });
   if (value !== null) {
     const same = sameValue(L, keyGet(), value(), iv, loc);
-    stmts.push({
+    define.push({
       kind: "if",
       cond: cmp("===", state(), num(LOCKED, loc), loc),
       then: [same === null
@@ -231,22 +236,22 @@ export function lowerRecordAttrsDefine(L: Lowerer, call: ts.CallExpression, memb
     });
   }
   const desc = L.declareHiddenLocal("%radesc", JSVAL);
-  stmts.push({ kind: "varDecl", localId: desc.id, init: js("objLit", [], loc), loc });
+  define.push({ kind: "varDecl", localId: desc.id, init: js("objLit", [], loc), loc });
   for (const { key, v } of attrs) {
-    stmts.push({ kind: "exprStmt", expr: js("setProp", [ref(desc.id, JSVAL, loc), v()], loc, { name: key }, VOID), loc });
+    define.push({ kind: "exprStmt", expr: js("setProp", [ref(desc.id, JSVAL, loc), v()], loc, { name: key }, VOID), loc });
   }
-  stmts.push({
+  define.push({
     kind: "exprStmt",
     expr: { kind: "libCall", fn: "om.defineProperty", args: [tableOf(r(), loc), jsKey(k(), loc), ref(desc.id, JSVAL, loc)], type: JSVAL, loc } as IrExpr,
     loc,
   });
   if (value !== null) {
     // A locked key passed SameValue: it already holds the value.
-    stmts.push({ kind: "if", cond: cmp("!==", state(), num(LOCKED, loc), loc), then: [keySet(value())], else_: null, loc });
+    define.push({ kind: "if", cond: cmp("!==", state(), num(LOCKED, loc), loc), then: [keySet(value())], else_: null, loc });
   } else {
     const undef: IrExpr = { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc } as IrExpr;
     const holdsUndef = iv.kind === "union" && (L.unions.get(iv.unionId)?.arms ?? []).some((a) => a.kind === UNDEFINED_T.kind);
-    stmts.push({
+    define.push({
       kind: "if",
       cond: cmp("===", state(), num(ABSENT, loc), loc),
       then: [holdsUndef
@@ -256,6 +261,9 @@ export function lowerRecordAttrsDefine(L: Lowerer, call: ts.CallExpression, memb
       loc,
     });
   }
+  // process.env's own record takes Node's define for it instead (env-live.ts).
+  const onEnv = declared.length === 0 && typeEquals(iv, L.envValueType());
+  stmts.push(...(onEnv ? [noteEnvDefine({ kind: "block", body: define, loc }, { r: r(), k: k(), value: value?.() ?? null, attrs: attrs.map((a) => ({ key: a.key, v: a.v() })) })] : define));
   return { kind: "seqExpr", stmts, result: r(), type: target.type, loc };
 }
 

@@ -11,6 +11,7 @@ import { islandViewPass } from "../island-views/pass.js";
 import { finishDroppedReturns } from "../gen-dropped-returns.js";
 import { buildViewResults } from "../island-views/view-results.js";
 import { dualMemberPass } from "../dual-pass.js";
+import { liveProcessEnv } from "../builtins/env-live.js";
 import { findCopySources, linkCopies } from "../thenables/copy-origins.js";
 import { normalizeUnitSeqs } from "../unit-seq-normalize.js";
 import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
@@ -221,6 +222,10 @@ export const lwLowerProgramPart = {
       functions.push(...this.liftedFns.slice(liftedBefore));
     }
     linkCopies(this, functions);
+    // GH #30: process.env is one live record. After every pass that adds a
+    // write or a copy, and after S125, which judges the copies as they are
+    // made.
+    liveProcessEnv(this, functions);
     // GH #797: a unit value with effects in an effect-only statement or a
     // wrap (unit-seq-normalize.ts). Last, so it sees every pass's IR.
     normalizeUnitSeqs(functions);

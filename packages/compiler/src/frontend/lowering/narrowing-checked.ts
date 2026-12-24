@@ -73,7 +73,7 @@ function memberUseOf(node: ts.Node): MemberUse | null {
 
 /** The IR type the reference `node` is declared with (a variable, a
  * parameter, a property), or null when it is no such reference. */
-function declaredIr(L: Lowerer, node: ts.Node): IrType | null {
+export function declaredIr(L: Lowerer, node: ts.Node): IrType | null {
   const at = ts.isPropertyAccessExpression(node) ? node.name : ts.isIdentifier(node) ? node : null;
   const sym = at === null ? undefined : L.checker.getSymbolAtLocation(at);
   return sym === undefined ? null : L.mapTypeOf(L.checker.getTypeOfSymbol(sym));

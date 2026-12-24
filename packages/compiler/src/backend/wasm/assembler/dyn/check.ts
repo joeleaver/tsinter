@@ -137,6 +137,7 @@ export const dynCheckPart = {
           return true;
         }
         kindGuard(DK.OBJ);
+        this.emitEnvRecordExit(c, t.shapeId);
         // SEMANTICS.md S161: a value that has one of a prototype literal's
         // method names would lose it in the typed copy (whose prototype
         // id is unset): stop by name.

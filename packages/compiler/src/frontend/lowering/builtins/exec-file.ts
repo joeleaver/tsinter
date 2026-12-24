@@ -95,9 +95,8 @@ import { optionMember } from "./args.js";
     });
     const emptyPairs = (): IrExpr => ({ kind: "arrayLit", elems: [], type: arrayOf(STRING), loc });
     let cwd: IrExpr = emptyStr;
-    let env: IrExpr = envRec(false, emptyPairs());
     let timeout: IrExpr = num(0);
-    const { pre, value, unused, typed } = operandOrder(L, expr, loc);
+    const { pre, inOrder, hold, value, env } = operandOrder(L, expr, loc);
     // The WasmGC lanes: an options VALUE (a typed record, a spread with
     // overrides, a literal using members the literal checks below do not
     // take) is read at run time (child-options/exec-file-norm.ts), and
@@ -124,22 +123,13 @@ import { optionMember } from "./args.js";
         // } } : {})` (either orientation). The condition evaluates ONCE
         // and picks between the has-env record (whose pairs build lazily
         // in that arm — tsc's narrowing of the condition holds there) and
-        // the inherit-parent default, exactly the spread's semantics.
+        // the inherit-parent default (an earlier `env` member is not asked:
+        // child-options/in-order.ts).
         if (ts.isSpreadAssignment(p)) {
           const cs = conditionalSpreadOf(p.expression);
           if (cs !== null && cs !== "unsupported" && cs.props.length === 1 &&
               cs.props[0]!.name.text === "env" && ts.isPropertyAssignment(cs.props[0]!)) {
-            const cond = L.lowerCondition(cs.cond);
-            const carried = envRec(true, L.recordToEnvPairs((cs.props[0] as ts.PropertyAssignment).initializer));
-            const absent = envRec(false, emptyPairs());
-            env = value({
-              kind: "ternary",
-              cond,
-              then: cs.whenTrue ? carried : absent,
-              else_: cs.whenTrue ? absent : carried,
-              type: envRecT,
-              loc,
-            });
+            env.spread(L.lowerCondition(cs.cond), cs.whenTrue, (cs.props[0] as ts.PropertyAssignment).initializer);
             continue;
           }
           L.noLowering(
@@ -166,23 +156,23 @@ import { optionMember } from "./args.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" } (Node\'s own default here)',
               );
             }
-            typed(m.value);
             break;
           }
           case "cwd":
             cwd = value(L.lowerExprExpecting(m.value, STRING));
+            env.readFrom();
             break;
           case "env":
-            env = envRec(true, value(L.recordToEnvPairs(m.value)));
+            env.member(m.value);
             break;
           case "timeout":
             timeout = value(L.lowerExprExpecting(m.value, F64));
             break;
           case "maxBuffer":
-            unused(L.lowerExpr(m.value)); // accepted, not enforced (divergence 50)
+            L.lowerExpr(m.value); // accepted, not enforced (divergence 50)
             break;
           case "windowsHide":
-            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
+            L.lowerExpr(m.value); // Node no-op on POSIX
             break;
           case "killSignal": {
             const t = L.typeOf(m.value);
@@ -193,7 +183,6 @@ import { optionMember } from "./args.js";
                 "only the SIGTERM default is implemented for the timeout kill",
               );
             }
-            typed(m.value);
             break;
           }
           default:
@@ -205,7 +194,11 @@ import { optionMember } from "./args.js";
         }
       }
     }
-    return afterArgs(pre, execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, env, helper.envShapeId, timeout, loc), expr, loc), loc);
+    // The normalized options read `env` more than once: one record serves
+    // them all, not a new copy of the environment for each.
+    const chosen = env.choose(envRec(false, emptyPairs()), (pairs) => envRec(true, pairs));
+    const oneEnv = inOrder ? hold(chosen) : chosen;
+    return afterArgs(pre, execFileAsyncValueCall(L, expr, cmd, argv, execNormLiteral(L, cwd, oneEnv, helper.envShapeId, timeout, loc), expr, loc), loc);
   }
 
   /** The WasmGC lanes' choice for an execSync/execFileSync options
@@ -365,14 +358,16 @@ import { optionMember } from "./args.js";
     return { name, shapeId, envShapeId };
   }
 
-/** An `env` option object → the [k, v, ...] pairs array cp.execSync
-   * consumes. The value must be a record (an index-signature ProcessEnv
-   * snapshot — `{ ...process.env, X: y }` — or a plain string-map): its
+/** An `env` option object, lowered, and the [k, v, ...] pairs array
+   * cp.execSync consumes, read off it where `pairsOf`'s answer stands
+   * (Node reads it in the call: child-options/in-order.ts). The value must
+   * be a record (an index-signature ProcessEnv snapshot — `{ ...process.env,
+   * X: y }` — or a plain string-map): its
    * string-typed fields and, for index-signature shapes, overflow entries
    * flatten in JS own-key order, undefined-armed values SKIPPED (Node
    * drops undefined env entries). Reuses the interned overflow-keys/read
    * machinery. */
-  export function recordToEnvPairs(L: Lowerer, node: ts.Expression): IrExpr {
+  export function envRecord(L: Lowerer, node: ts.Expression): { record: IrExpr; pairsOf: (record: IrExpr) => IrExpr } {
     const v = L.lowerExpr(node);
     if (v.type.kind !== "record") {
       L.noLowering(
@@ -389,5 +384,5 @@ import { optionMember } from "./args.js";
         "env fields must be strings (or string | undefined)",
       );
     }
-    return { kind: "call", callee: helper, args: [v], type: arrayOf(STRING), loc: locOf(node) };
+    return { record: v, pairsOf: (record) => ({ kind: "call", callee: helper, args: [record], type: arrayOf(STRING), loc: locOf(node) }) };
   }

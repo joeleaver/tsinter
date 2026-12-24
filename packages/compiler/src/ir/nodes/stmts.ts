@@ -131,8 +131,9 @@ export type IrStmt =
    * cannot be removed): drop the overflow entry, releasing its key and
    * value — exactly a Map delete, insertion order of survivors kept.
    * Deleting an absent key is a no-op, like JS. Evaluation order: obj,
-   * key; both borrowed. Never throws. */
-  | { kind: "recordKeyDelete"; obj: IrExpr; shapeId: string; key: IrExpr; loc: SrcLoc }
+   * key; both borrowed. Never throws. `overflowOnly`: the shape may have
+   * declared fields, and the key is none of them. */
+  | { kind: "recordKeyDelete"; obj: IrExpr; shapeId: string; key: IrExpr; overflowOnly?: true; loc: SrcLoc }
   /** GH #132: store a record's own-key ORDER vector (see recordOrder), or
    * with `hi` its fast-path high-water mark (an f64). `undefSlots` modules
    * only; a shape the backend gives no order slot (no optional field)

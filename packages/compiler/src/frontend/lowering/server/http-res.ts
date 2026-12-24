@@ -224,7 +224,7 @@ export function lowerHttpResMethodCall(L: Lowerer, call: ts.CallExpression,
           "pass an object literal, a Record<string, string>, or a flat [name, value, ...] string array — or call setHeader per entry before writeHead(status)",
         );
       }
-      const helper = L.envToPairsHelper(v.type.shapeId, locOf(headersNode));
+      const helper = L.headersToPairsHelper(v.type.shapeId, locOf(headersNode));
       if (helper === null) {
         L.noLowering(
           `writeHead headers of '${L.fmt(v.type)}' values`,

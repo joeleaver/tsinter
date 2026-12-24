@@ -98,13 +98,10 @@ import {
 /** `process.argv` / `process.platform` / `process.pid` property READS
    * lower to zero-arg libCalls (argv returns +1 on one interned array —
    * identity and mutation semantics match Node's stable process.argv).
-   * `process.env` as a WHOLE value lowers to a fresh SNAPSHOT record —
-   * `{ [k: string]: string | undefined }` built over environ by the
-   * interned %env.snapshot helper: `{ ...process.env }`, Object.keys, and
-   * spawn-env flows all snapshot at the read, exactly what Node's own
-   * spread does (and nothing in a compiled program mutates environ between
-   * a snapshot and its use except process.env writes, which precede the
-   * read in source order). Method members referenced without a call are
+   * `process.env` as a WHOLE value lowers to a
+   * `{ [k: string]: string | undefined }` record built over environ by the
+   * interned %env.snapshot helper: one live record where the program could
+   * tell (GH #30, env-live.ts), else a new one at each read. Method members referenced without a call are
    * rejected specifically. Null for non-process receivers (the chain keeps
    * trying other property lowerings). */
   /** The interned `%process.<getuid|getgid>` function: () => number, its

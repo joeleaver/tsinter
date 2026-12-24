@@ -3,9 +3,8 @@
  * `++` / `--`, `delete` and a destructuring assignment, in statement and
  * value position.
  *
- * `process.env` as a VALUE is a fresh snapshot record (process-env.ts), so
- * a write lowered as an ordinary member write lands in a copy nothing reads
- * again. Every write form is therefore claimed here, ahead of the generic
+ * `process.env` as a VALUE is a record (process-env.ts), which env-live.ts
+ * keeps in step with the environment; the environment is what counts. Every write form is therefore claimed here, ahead of the generic
  * member paths, and reaches the environment through process.envSet /
  * envUnset. The target is matched through parentheses and type-only
  * wrappers (`(process.env as any).X`, `process.env.X!`).

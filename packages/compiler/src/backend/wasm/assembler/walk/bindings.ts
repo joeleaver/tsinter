@@ -184,7 +184,7 @@ export const walkBindingsPart = {
     return index;
   },
 
-  globalIndex(g: IrGlobal, loc: SrcLoc): number {
+  globalIndex(g: IrGlobal, loc: SrcLoc | undefined): number {
     const existing = this.globalWasmIndex.get(g.id);
     if (existing !== undefined) return existing;
     // Zero-value init per representation; the frontend's %init functions

@@ -279,6 +279,11 @@ export interface IrGlobal {
   name: string;
   type: IrType;
   mutable: boolean;
+  /** The global holds process.env's one record (GH #30,
+   * frontend/lowering/builtins/env-live.ts):
+   * a dynamic value made of that record crosses back as the record itself,
+   * not as a copy (backend/wasm/assembler/dyn/env-record.ts). */
+  envRecord?: true;
 }
 
 export interface IrLocal {

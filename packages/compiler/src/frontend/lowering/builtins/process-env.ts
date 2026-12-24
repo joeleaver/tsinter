@@ -30,6 +30,15 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
     return { kind: "libCall", fn: "process.envGet", args: [key], type: L.envValueType(), loc };
   }
 
+/** What the helpers that make process.env's record are interned under. */
+const SNAPSHOT_KEY = "env.snapshot:";
+
+/** The names of those helpers. (By the key: `class env` may have a method
+   * `"snapshot.1"`, whose function is named like one.) */
+  export function envSnapshotHelpers(L: Lowerer): ReadonlySet<string> {
+    return new Set([...L.widthHelpers].filter(([key]) => key.startsWith(SNAPSHOT_KEY)).map(([, name]) => name));
+  }
+
 /** The interned `%env.snapshot` helper behind `process.env` as a VALUE: a
    * fresh `{ [k: string]: string | undefined }` record built over environ —
    * envPairs hands the [k0, v0, k1, v1, ...] strings in environ order and
@@ -37,7 +46,9 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
    * own-key order follows insertion, exactly Node's Object.keys order over
    * process.env). The target shape must be a pure index-signature record
    * whose value slot is the `string | undefined` union (what ProcessEnv
-   * maps to); anything else answers null and the caller keeps its fence. */
+   * maps to); anything else answers null and the caller keeps its fence.
+   * In a program that writes the environment too, the helper answers one
+   * record, filled once and kept in step (env-live.ts). */
   export function envSnapshotHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string | null {
     const shape = L.shapes.get(shapeId);
     if (!shape || shape.tuple || shape.fields.length > 0 || !shape.indexValue) return null;
@@ -46,7 +57,7 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
     if (iv.kind !== "union") return null;
     const strTag = L.armTag(iv.unionId, STRING);
     if (strTag < 0) return null;
-    const key = `env.snapshot:${shapeId}`;
+    const key = `${SNAPSHOT_KEY}${shapeId}`;
     const existing = L.widthHelpers.get(key);
     if (existing) return existing;
     const name = `%env.snapshot.${L.widthHelpers.size}`;

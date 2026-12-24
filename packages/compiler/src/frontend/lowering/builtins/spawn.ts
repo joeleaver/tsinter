@@ -61,7 +61,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
         "the supported form is spawnSync(command, args?, options?)",
       );
     }
-    const { pre, value, unused, typed } = operandOrder(L, expr, loc);
+    const { pre, value } = operandOrder(L, expr, loc);
     const cmd = value(L.lowerExprExpecting(expr.arguments[0]!, STRING));
     const argv = value(L.lowerChildArgsArg(expr.arguments[1], loc));
     const optsNode = expr.arguments[2];
@@ -112,7 +112,6 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
           modeOf(t.value, 0);
           modeOf(t.value, 1);
           modeOf(t.value, 2);
-          typed(node);
           return;
         }
         if (ts.isArrayLiteralExpression(node) && node.elements.length === 3) {
@@ -122,7 +121,6 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               L.noLowering("spawnSync stdio tuple entries beyond string literals", el);
             }
             modeOf(et.value, i as 0 | 1 | 2);
-            typed(el);
           });
           return;
         }
@@ -165,7 +163,6 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
-            typed(m.value);
             break;
           }
           case "timeout":
@@ -182,7 +179,6 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               );
             }
             killSignal = { kind: "strLit", value: t.value, type: STRING, loc };
-            typed(m.value);
             plain = false;
             break;
           }
@@ -191,7 +187,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             plain = false;
             break;
           case "windowsHide":
-            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
+            L.lowerExpr(m.value); // Node no-op on POSIX
             break;
           default:
             L.noLowering(
@@ -256,7 +252,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
       return spawnValueCall(L, cmd, L.lowerChildArgsArg(argsNode, loc), opts, optsNode, loc);
     }
 
-    const { pre, value, unused, typed } = operandOrder(L, expr, loc);
+    const { pre, value, env } = operandOrder(L, expr, loc);
     const cmdArg = value(cmd);
     const argv = value(L.lowerChildArgsArg(argsNode, loc));
     const bool = (v: boolean): IrExpr => ({ kind: "boolLit", value: v, type: BOOL, loc });
@@ -270,8 +266,6 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
     let outFd: IrExpr = numLit(0);
     let errFd: IrExpr = numLit(0);
     let detached: IrExpr = bool(false);
-    let hasEnv: IrExpr = bool(false);
-    let envPairs: IrExpr = { kind: "arrayLit", elems: [], type: arrayOf(STRING), loc };
     let cwd: IrExpr = emptyStr;
     let plain = true; // exactly { stdio: "ignore" }: the historical libCall
 
@@ -282,6 +276,10 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
         'piped STDIN has no lowering — pipe stdout/stderr with the tuple form (stdio: ["ignore", "pipe", "pipe"]), or capture with spawnSync',
       );
     if (optsNode && ts.isObjectLiteralExpression(optsNode) && expr.arguments.length >= 2) {
+      const lastDetached = optsNode.properties.findLast((p) => {
+        const cs = ts.isSpreadAssignment(p) ? conditionalSpreadOf(p.expression) : null;
+        return cs !== null && cs !== "unsupported" ? cs.props[0]?.name.text === "detached" : optionMember(p)?.name === "detached";
+      });
       for (const p of optsNode.properties) {
         // The conditional-spread idiom `...(isWindows ? {} : { detached:
         // true })` (either orientation): the one carried member supported
@@ -298,14 +296,17 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               v.kind === ts.SyntaxKind.FalseKeyword ? false : null;
             if (lit !== null) {
               const cond = L.lowerCondition(cs.cond);
-              detached = value({
+              detached = {
                 kind: "ternary",
                 cond,
                 then: bool(cs.whenTrue ? lit : false),
                 else_: bool(cs.whenTrue ? false : lit),
                 type: BOOL,
                 loc,
-              });
+              };
+              // One a later member overrides is not evaluated (S168).
+              if (p === lastDetached) detached = value(detached);
+              env.readFrom();
               plain = false;
               continue;
             }
@@ -347,7 +348,6 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                   else if (which === 1) outMode = mode;
                   else errMode = mode;
                   if (t.value === "pipe") plain = false;
-                  typed(el);
                   return;
                 }
                 if (which === 0) {
@@ -365,6 +365,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                   );
                 }
                 const fd = value(L.lowerExprExpecting(el, F64));
+                env.readFrom();
                 if (which === 1) { outMode = 2; outFd = fd; }
                 else { errMode = 2; errFd = fd; }
               };
@@ -388,7 +389,6 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             inMode = outMode = errMode = mode;
             sawStdio = true;
             if (v !== "ignore") plain = false;
-            typed(m.value);
             break;
           }
           case "detached": {
@@ -407,8 +407,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             break;
           }
           case "env":
-            hasEnv = bool(true);
-            envPairs = value(L.recordToEnvPairs(m.value));
+            env.member(m.value);
             plain = false;
             break;
           case "cwd":
@@ -416,7 +415,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             plain = false;
             break;
           case "windowsHide":
-            unused(L.lowerExpr(m.value)); // Node no-op on POSIX
+            L.lowerExpr(m.value); // Node no-op on POSIX
             break;
           default:
             L.noLowering(
@@ -437,11 +436,13 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
     if (plain) {
       return afterArgs(pre, { kind: "libCall", fn: "cp.spawn", args: [cmdArg, argv], type: CHILD_T, loc }, loc);
     }
-    return afterArgs(pre, {
+    const spawned = (hasEnv: boolean, envPairs: IrExpr): IrExpr => ({
       kind: "libCall",
       fn: "cp.spawnOpts",
-      args: [cmdArg, argv, numLit(inMode), numLit(outMode), numLit(errMode), outFd, errFd, detached, hasEnv, envPairs, cwd],
+      args: [cmdArg, argv, numLit(inMode), numLit(outMode), numLit(errMode), outFd, errFd, detached, bool(hasEnv), envPairs, cwd],
       type: CHILD_T,
       loc,
-    }, loc);
+    });
+    const call = env.choose(spawned(false, { kind: "arrayLit", elems: [], type: arrayOf(STRING), loc }), (pairs) => spawned(true, pairs));
+    return afterArgs(pre, call, loc);
   }
