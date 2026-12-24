@@ -391,6 +391,28 @@ f(z, 7 as any); f(za, 0); f(zb, 1);` },
 type X = { a: number; [k: string]: number }; let x!: X; const y: X = { a: 1 };
 function f(k: "a"): void { t(() => x[k]); t(() => { x[k] = 2; }); t(() => k in x); t(() => y[k]); }
 f(z); f(za); console.log(y);` },
+  // GH #846: a write with a union-typed key, to a record that also comes from outside the program. The stop
+  // for a key naming another field is made after the program's functions are collected, and was left out.
+  { id: "846-tuple", src: `declare function str(): string[];
+(globalThis as any).str = (): string[] => ["a", "b"];
+const q: [string, string] = ["a", "b"];
+class K { v: [string, string] = q; w: string[] = str(); set(i: 0 | 1, s: string): void { this.v[i] = s; } }
+const k = new K(); k.set(1, "q"); console.log(k.v, k);
+export {};` },
+  { id: "846-mesh", src: `type Mesh = { normals?: Float32Array; uvs?: Float32Array; count: number };
+declare function load(n: number): Mesh; declare function floats(n: number): Float32Array | undefined;
+(globalThis as any).load = (n: number): unknown => ({ count: n });
+(globalThis as any).floats = (n: number): unknown => (n === 3 ? new Float32Array([1, 2, 3]) : undefined);
+const fill = (n: number): Mesh => {
+  const mesh = load(n);
+  for (const [key, each] of [["normals", 3], ["uvs", 2]] as const) {
+    const got = floats(each);
+    if (got !== undefined) mesh[key] = got;
+  }
+  return mesh;
+};
+const m = fill(1); console.log(m.normals?.length, m.normals?.[2], m.uvs === undefined, m.count);
+export {};` },
 ];
 
 /** The stop's text, naming the read at `line` of the program: a helper
@@ -410,6 +432,8 @@ const STOPS: { id: string; src: string; stdout: string; what: RegExp; line: numb
   { id: "proto", src: `${STALE}\nconst m = { a: 1 }; console.log(m[stale('a')]);\nconsole.log(typeof m[stale('toString')]);`, stdout: "1\n", line: 4, what: /a keyed read with a key naming an Object.prototype member the record does not own/ },
   // a write whose key names no field the value fits
   { id: "write", src: `${STALE}\nconst m = { a: 1, s: 'x' }; m[stale('a')] = 2; console.log(m);\nm[stale('s')] = 5; console.log(m);`, stdout: "{ a: 2, s: 'x' }\n", line: 4, what: /a keyed write with a key that names no field of the record the value fits/ },
+  // GH #846: a write to another field of a record that also comes from outside the program
+  { id: "846-write", src: `${AS}\ntype M = { a: number; b: number; c: number }; declare function load(): M; (globalThis as any).load = (): unknown => ({ a: 1, b: 2, c: 3 });\nconst m = load(); m[as<'a' | 'b'>('b')] = 5; console.log(m.b);\nm[as<'a' | 'b'>('c')] = 6; console.log(m.c);\nexport {};`, stdout: "5\n", line: 4, what: /a keyed write to another field of a record the program copies \(S125\)/ },
   // a computed key the literal's type has no place for
   { id: "literal", src: `${STALE}\nconst k = stale('a'), q = stale('b'); console.log({ [k]: 1 });\nconsole.log({ [q]: 1 });`, stdout: "{ a: 1 }\n", line: 4, what: /a computed property name whose value is not 'a'/ },
   // a rest pattern built around the constant

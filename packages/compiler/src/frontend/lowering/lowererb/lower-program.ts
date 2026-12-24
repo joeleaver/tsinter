@@ -204,8 +204,9 @@ export const lwLowerProgramPart = {
     // GH #109 (SEMANTICS.md S125): a width copy the program could tell
     // from the shared object refuses by name.
     {
-      settleOtherKeys(this, functions);
+      // (settleOtherKeys lifts its stop too: GH #846.)
       const liftedBefore = this.liftedFns.length;
+      settleOtherKeys(this, functions);
       completeAddedKeys(this, functions);
       widthCopyPass(this, functions);
       // (Its deferred fences in compiled npm JavaScript intern helpers.)
