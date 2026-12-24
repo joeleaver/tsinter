@@ -15571,7 +15571,10 @@ console.log(v === undefined, t.length);    // Node: false 3, tsinter: true 3
 
 A length is never folded where the shape opens: `-t.length`,
 `BigInt(t.length)`, a loop bound, a bounds check, an index and an argument
-read it when Node does.
+read it when Node does. Where the tuple stays a copy the length is a
+constant, and S125 counts it as a read of the tuple; but not the bigint
+`BigInt(t.length)` makes of it, so that one can miss an earlier push to the
+copy (#1019).
 
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
 object through bindings, closures, fields, class members, generics,

@@ -55,7 +55,7 @@ export type IrExprLibIsland =
    * the program gets for the bytes: Buffer.from's Buffer, TextEncoder's
    * Uint8Array, or an internal value.
    * `tupleOf` (big.lit only): the literal was made from this tuple's length
-   * (`BigInt(t.length)`), as on `numLit`. */
+   * (`BigInt(t.length)`), as on `numLit`; but S125 does not count it. */
   | { kind: "libCall"; fn: IrLibFn; args: IrExpr[]; fmtS?: true; inherited?: true; bytesKind?: IrBytesKind; tupleOf?: IrExpr; type: IrType; loc: SrcLoc }
   /** `JSON.stringify(v)` — type-DIRECTED serialization: `value`'s static IR
    * type must be JSON-safe (f64/string/bool/record/array/union of those,

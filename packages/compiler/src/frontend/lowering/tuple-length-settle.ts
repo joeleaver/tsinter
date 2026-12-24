@@ -70,7 +70,8 @@ const lists = (node: Node): unknown[][] => Object.values(node).filter((v): v is 
 const settledOf = (e: IrExpr | undefined): { value: number; tupleOf: IrExpr } | null =>
   e?.kind === "numLit" && e.tupleOf !== undefined ? { value: e.value, tupleOf: e.tupleOf } : null;
 
-/** `value`, still seen to read the tuple `of` (numLit `tupleOf`). */
+/** `value`, with the tuple `of` it was made from: for a further fold, and for
+ * the check of a tuple not yet initialized (module-tdz-guards.ts). */
 function bigFrom(value: bigint, of: IrExpr, at: IrExpr): IrExpr {
   const lit = bigLitOf(value, at.loc);
   if (lit.kind === "libCall") lit.tupleOf = of;

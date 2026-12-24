@@ -132,6 +132,20 @@ defineRows("S164 a program that leaves out an operand compiles as it did", [
     src: `${STREAM}${READS}const utf8 = (): "utf8" => { step(); return "utf8"; };
 ${SINK}w.write("a", utf8());
 console.log(sum(t), t.length, t);` },
+  { id: "L66 BigInt of the length ahead of a write to the copy", entry: "main.ts", skips: ["utf8()"],
+    src: `${STREAM}${READS}const utf8 = (): "utf8" => { step(); return "utf8"; };
+${SINK}w.write("a", utf8());
+const a: number[] = t;
+console.log(BigInt(t.length), -BigInt(t.length), ~BigInt(t.length));
+a.push(3); console.log(a.length, a);` },
+  { id: "L67 the same where the copy is made for a union", entry: "main.ts",
+    src: `const t: [number, number] = [1, 2];
+const a: number[] | null = t;
+console.log(BigInt(t.length)); a!.push(3); console.log(a!.length);
+const m: [number, string] = [1, "x"]; const b: (number | string)[] = m;
+console.log(BigInt(m.length)); b[0] = 7; console.log(b);
+const f = (xs?: number[]): void => { xs!.push(3); console.log(xs!.length); };
+const o: [number, number] = [1, 2]; console.log(BigInt(o.length)); f(o); export {};` },
   { id: "L61 an operand without effects leaves the tuple an array", entry: "main.ts",
     src: `${STREAM}${SHARED}${SINK}const enc = "utf8" as const;
 w.write("a", enc);
