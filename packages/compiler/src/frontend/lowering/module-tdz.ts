@@ -219,8 +219,10 @@ export class ModuleTdz {
    * unit) than the lowered IR `ir` carries accesses for — an access is a
    * tdzCheck already placed, or a global read/write the IR pass will
    * guard. A tuple length that folds into a bigint is none (leftOut); but
-   * where the tuple's shape opens it stays, guarded where Node reads it, so
-   * a check owed for nothing else is marked `unlessOpen`.
+   * where the tuple's shape opens it stays, guarded where Node reads it. So
+   * a check is marked `unlessOpen` if none is owed there: if those reads,
+   * and the accesses that are there either way, are all the source has. (A
+   * check so marked, already placed inside, is not there either way.)
    * Deepest nodes lower first, so a check lands at the smallest lowered
    * node containing the folded read; it precedes everything that node
    * evaluates. Null when nothing is owed. */
@@ -253,6 +255,9 @@ export class ModuleTdz {
     }
     if (want.size === 0) return null;
     const have = new Map<TdzBinding, number>();
+    /** The checks in `have` that are gone if a shape opens. */
+    const marked = new Map<TdzBinding, number>();
+    const markedChecks = new WeakSet<object>();
     /** The accesses that are there only if a shape opens, and the shapes. */
     const perhaps = new Map<TdzBinding, { count: number; shapes: Set<string> }>();
     const seen = new WeakSet<object>();
@@ -275,13 +280,16 @@ export class ModuleTdz {
       if (b !== undefined && want.has(b)) {
         const loc = r["loc"] as SrcLoc | undefined;
         if (loc !== undefined && loc.file === sf.fileName && loc.start >= start && loc.start < end && (this.unitAt(loc.file, loc.start) ?? sf) === owner) {
-          if (shapeId === null) have.set(b, (have.get(b) ?? 0) + 1);
-          else {
+          if (shapeId === null) {
+            have.set(b, (have.get(b) ?? 0) + 1);
+            if (markedChecks.has(r)) marked.set(b, (marked.get(b) ?? 0) + 1);
+          } else {
             const p = perhaps.get(b) ?? { count: 0, shapes: new Set() };
             perhaps.set(b, { count: p.count + 1, shapes: p.shapes.add(shapeId) });
           }
         }
       }
+      if (kind === "exprStmt" && r["unlessOpen"] !== undefined) markedChecks.add(r["expr"] as object);
       const gone = leftOut(r);
       if (gone !== null) scan(gone, lengthShape(gone));
       for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") scan(r[k], shapeId);
@@ -289,11 +297,11 @@ export class ModuleTdz {
     scan(ir, null);
     const out: IrStmt[] = [];
     for (const [b, w] of want) {
-      const missing = w.count - (have.get(b) ?? 0);
-      if (missing <= 0) continue;
+      const has = have.get(b) ?? 0;
+      if (has >= w.count) continue;
       const check = this.checkStmt(b, { file: sf.fileName, start: w.first.start, end: w.first.end }, w.first.name);
       const p = perhaps.get(b);
-      if (p !== undefined && p.count >= missing && check.kind === "exprStmt") check.unlessOpen = [...p.shapes];
+      if (p !== undefined && has - (marked.get(b) ?? 0) + p.count >= w.count && check.kind === "exprStmt") check.unlessOpen = [...p.shapes];
       out.push(check);
     }
     return out.length > 0 ? out : null;
