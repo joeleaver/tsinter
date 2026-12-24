@@ -7,7 +7,7 @@
  * the value and a write, this pass makes the two agree:
  *
  *  - the helper answers one record, filled at its first evaluation;
- *  - every write of a variable is followed by `%env.sync(k)`, which stores
+ *  - every write of a variable is followed by `%env-live.sync(k)`, which stores
  *    in the record what the environment then holds under `k`;
  *  - a write through a record (`e.X = v`, `delete e.X`, whatever variable
  *    holds it) asks whether it is that record; if so it is a write of the
@@ -22,8 +22,10 @@
  *    assignment throw Node's TypeErrors and leave the record as it is.
  *
  * Node ends a name and a value at a NUL. The environment's own calls do so
- * for every program; here the records are kept under the name so cut, and
- * the program's lookups in them ask for it (env-live-lookups.ts).
+ * for every program, and the records are kept under the name so cut. A
+ * lookup in a record takes the name as the program gives it: one with a NUL
+ * finds nothing there, where Node finds the variable (SEMANTICS.md S168).
+ * Only a dynamic value cuts the name it is asked for (dyn/env-record.ts).
  *
  * A dynamic value made of the record (an event's argument) carries a mark,
  * and crosses back as the record: assembler/dyn/env-record.ts.
@@ -41,8 +43,14 @@ import { truthy } from "../record-attrs/table.js";
 import { str } from "../integrity-messages.js";
 import { eachNode, type Node } from "../thenables/settle-points.js";
 import { isCopyHelper } from "../width-copy-tables.js";
-import { isEnvSnapshotHelper } from "./process-env.js";
-import { become, cutLookups, type LiveRecords, type RecordType } from "./env-live-lookups.js";
+import { envSnapshotHelpers } from "./process-env.js";
+
+type RecordType = IrType & { kind: "record" };
+
+/** The name of a function this pass makes. A method of a class of the
+ * program's own is `%<class>.<method>`, and no class name has a hyphen:
+ * `class env { set() {} }` is `%env.set`. */
+const liveFn = (name: string): string => `%env-live.${name}`;
 
 /** An Object.defineProperty onto a record of process.env's type, its
  * operands already evaluated (record-attrs/define.ts). */
@@ -117,11 +125,17 @@ function madeHere(fn: IrFunction): (obj: IrExpr) => boolean {
   return (obj) => obj.kind === "varRef" && made.has(obj.localId);
 }
 
-function sitesOf(L: Lowerer, functions: readonly IrFunction[], shapeId: string): Sites {
+/** Turns the node `n` into `next`, wherever it hangs. */
+function become(n: Node, next: IrExpr | IrStmt): void {
+  for (const key of Object.keys(n)) delete n[key];
+  Object.assign(n, next);
+}
+
+function sitesOf(L: Lowerer, functions: readonly IrFunction[], snapshot: IrFunction, shapeId: string): Sites {
   const asksFor = (side: IrExpr): boolean => mayBeRecord(L, side.kind === "unionWrap" ? side.value.type : side.type, shapeId);
   const sites: Sites = { direct: [], keyed: [], raises: [], defines: [], envReads: [], envUses: new Set(), compared: false };
   for (const fn of functions) {
-    if (isEnvSnapshotHelper(fn.name)) continue;
+    if (fn === snapshot) continue;
     const own = madeHere(fn);
     eachNode(fn.body, (n) => {
       switch (n["kind"]) {
@@ -173,11 +187,12 @@ function sitesOf(L: Lowerer, functions: readonly IrFunction[], shapeId: string):
 }
 
 export function liveProcessEnv(L: Lowerer, functions: IrFunction[]): void {
-  const [snapshot, ...more] = functions.filter((f) => isEnvSnapshotHelper(f.name));
+  const helpers = envSnapshotHelpers(L);
+  const [snapshot, ...more] = functions.filter((f) => helpers.has(f.name));
   if (snapshot === undefined) return;
   if (more.length > 0) throw new Error("lowerer bug: process.env has more than one record type");
   const t = snapshot.returnType as RecordType;
-  const sites = sitesOf(L, functions, t.shapeId);
+  const sites = sitesOf(L, functions, snapshot, t.shapeId);
   if (sites.compared || sites.direct.length + sites.keyed.length + sites.raises.length + sites.defines.length > 0) {
     new EnvLive(L, functions, snapshot, t).run(sites);
   }
@@ -195,13 +210,15 @@ interface Live {
   convert?: { fn: string; from: Live };
 }
 
-class EnvLive implements LiveRecords {
-  readonly loc: SrcLoc;
+class EnvLive {
+  private readonly loc: SrcLoc;
   /** By record type; the first is process.env's own. */
-  readonly live = new Map<string, Live>();
-  readonly own: Live;
+  private readonly live = new Map<string, Live>();
+  private readonly own: Live;
+  /** How many bodies have moved (split). */
+  private raws = 0;
 
-  constructor(readonly L: Lowerer, readonly functions: IrFunction[], private readonly snapshot: IrFunction, type: RecordType) {
+  constructor(private readonly L: Lowerer, private readonly functions: IrFunction[], private readonly snapshot: IrFunction, type: RecordType) {
     this.loc = snapshot.loc;
     this.own = this.hold(type, snapshot.name);
   }
@@ -213,35 +230,34 @@ class EnvLive implements LiveRecords {
     this.snapshot.locals = [];
     this.snapshot.body = this.answer(own, this.call(fill, [], own.type));
     this.shareConversions();
-    cutLookups(this);
 
     const o = this.ref("o", own.type);
     const k = this.ref("k", STRING);
     const iv = L.envValueType();
     this.defineSync(iv);
-    this.define("%env.set", [["k", STRING], ["v", STRING]], VOID, [
+    this.define(liveFn("set"), [["k", STRING], ["v", STRING]], VOID, [
       this.run1({ kind: "libCall", fn: "process.envSet", args: [k, this.ref("v", STRING)], type: VOID, loc }),
-      this.run1(this.call("%env.sync", [k], VOID)),
+      this.run1(this.call(liveFn("sync"), [k], VOID)),
     ]);
-    this.define("%env.unset", [["k", STRING]], VOID, [
+    this.define(liveFn("unset"), [["k", STRING]], VOID, [
       this.run1({ kind: "libCall", fn: "process.envUnset", args: [k], type: VOID, loc }),
-      this.run1(this.call("%env.sync", [k], VOID)),
+      this.run1(this.call(liveFn("sync"), [k], VOID)),
     ]);
-    for (const n of sites.direct) become(n, { ...this.call(n["fn"] === "process.envSet" ? "%env.set" : "%env.unset", n["args"] as IrExpr[], VOID), loc: n["loc"] as SrcLoc });
+    for (const n of sites.direct) become(n, { ...this.call(n["fn"] === "process.envSet" ? liveFn("set") : liveFn("unset"), n["args"] as IrExpr[], VOID), loc: n["loc"] as SrcLoc });
 
     if (sites.keyed.length > 0) {
       const v = this.ref("v", iv);
-      this.define("%env.put", [["o", own.type], ["k", STRING], ["v", iv]], VOID, [this.whenLive(o, own,
-        [this.run1(this.call("%env.set", [k, this.text(v)], VOID))],
+      this.define(liveFn("put"), [["o", own.type], ["k", STRING], ["v", iv]], VOID, [this.whenLive(o, own,
+        [this.run1(this.call(liveFn("set"), [k, this.text(v)], VOID))],
         [{ kind: "recordKeySet", obj: o, shapeId: own.type.shapeId, key: k, value: v, loc }])]);
-      this.define("%env.drop", [["o", own.type], ["k", STRING]], VOID, [this.whenLive(o, own,
-        [this.run1(this.call("%env.unset", [k], VOID))],
+      this.define(liveFn("drop"), [["o", own.type], ["k", STRING]], VOID, [this.whenLive(o, own,
+        [this.run1(this.call(liveFn("unset"), [k], VOID))],
         [{ kind: "recordKeyDelete", obj: o, shapeId: own.type.shapeId, key: k, loc }])]);
     }
     for (const n of sites.keyed) {
       const at = n["loc"] as SrcLoc;
       const operands = [n["obj"], n["key"], ...(n["kind"] === "recordKeySet" ? [n["value"]] : [])] as IrExpr[];
-      become(n, { kind: "exprStmt", expr: { ...this.call(n["kind"] === "recordKeySet" ? "%env.put" : "%env.drop", operands, VOID), loc: at }, loc: at });
+      become(n, { kind: "exprStmt", expr: { ...this.call(n["kind"] === "recordKeySet" ? liveFn("put") : liveFn("drop"), operands, VOID), loc: at }, loc: at });
     }
 
     for (const n of sites.raises) {
@@ -269,7 +285,7 @@ class EnvLive implements LiveRecords {
     const [record] = n["args"] as IrExpr[];
     const live = record!.type.kind === "record" ? this.live.get(record!.type.shapeId) : undefined;
     if (live === undefined) return;
-    const given = `%env.given.${live.type.shapeId}`;
+    const given = liveFn(`given.${live.type.shapeId}`);
     if (!this.functions.some((f) => f.name === given)) {
       const o = this.ref("o", live.type);
       this.define(given, [["o", live.type]], pairs, [
@@ -277,19 +293,19 @@ class EnvLive implements LiveRecords {
         { kind: "return", value: this.call(callee, [o], pairs), loc },
       ]);
     }
-    if (!this.functions.some((f) => f.name === "%env.atCall")) {
+    if (!this.functions.some((f) => f.name === liveFn("atCall"))) {
       const p = this.ref("p", pairs);
       const length: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: p, args: [], type: F64, loc };
-      this.define("%env.atCall", [["p", pairs]], pairs, [
+      this.define(liveFn("atCall"), [["p", pairs]], pairs, [
         ifThen(bin("===", length, num(1, loc), loc), [{ kind: "return", value: { kind: "libCall", fn: "process.envPairs", args: [], type: pairs, loc }, loc }], loc),
         { kind: "return", value: p, loc },
       ]);
     }
     n["callee"] = given;
-    become(use as unknown as Node, this.call("%env.atCall", [{ ...use }], pairs));
+    become(use as unknown as Node, this.call(liveFn("atCall"), [{ ...use }], pairs));
   }
 
-  /** `%env.sync(k)`: the records again hold what the environment holds
+  /** `%env-live.sync(k)`: the records again hold what the environment holds
    * under `k`. (A name the environment does not take, "" or one with "=",
    * is absent before and after.) */
   private defineSync(iv: IrType): void {
@@ -299,7 +315,7 @@ class EnvLive implements LiveRecords {
     const v = this.ref("v", iv);
     const record = this.ref(own.record, own.type);
     const converted = [...this.live.values()].filter((l) => l !== own);
-    this.define("%env.sync", [["k", STRING]], VOID, [
+    this.define(liveFn("sync"), [["k", STRING]], VOID, [
       ifThen(not(this.ref(own.made, BOOL), loc), [{ kind: "return", value: null, loc }], loc),
       this.cutKey(),
       { kind: "varDecl", localId: "v", init: { kind: "libCall", fn: "process.envGet", args: [k], type: iv, loc }, loc },
@@ -314,21 +330,21 @@ class EnvLive implements LiveRecords {
     ], [["v", iv]]);
   }
 
-  /** `k` becomes the name Node writes and looks up for it: `k` up to its
-   * first NUL. The records hold that name (the environment's own calls cut
+  /** `k` becomes the name Node writes for it: `k` up to its first NUL.
+   * The records hold that name (the environment's own calls cut
    * it themselves: processb/argv-env.ts, envCut). */
-  cutKey(): IrStmt {
+  private cutKey(): IrStmt {
     const { loc } = this;
     const k = this.ref("k", STRING);
-    if (!this.functions.some((f) => f.name === "%env.name")) {
+    if (!this.functions.some((f) => f.name === liveFn("name"))) {
       const at = this.ref("at", F64);
-      this.define("%env.name", [["k", STRING]], STRING, [
+      this.define(liveFn("name"), [["k", STRING]], STRING, [
         { kind: "varDecl", localId: "at", init: { kind: "strIntrinsic", method: "indexOf", receiver: k, args: [str("\0", loc)], type: F64, loc }, loc },
         ifThen(bin("<", at, num(0, loc), loc), [{ kind: "return", value: k, loc }], loc),
         { kind: "return", value: { kind: "strIntrinsic", method: "slice", receiver: k, args: [num(0, loc), at], type: STRING, loc }, loc },
       ], [["at", F64]]);
     }
-    return { kind: "assign", localId: "k", value: this.call("%env.name", [k], STRING), loc };
+    return { kind: "assign", localId: "k", value: this.call(liveFn("name"), [k], STRING), loc };
   }
 
   /** Each helper that copies the live record into another record type
@@ -345,7 +361,7 @@ class EnvLive implements LiveRecords {
         const convert = this.split(fn);
         let target = this.live.get(to.shapeId);
         if (target === undefined) {
-          target = this.hold(to, `%env.as.${this.live.size}`);
+          target = this.hold(to, liveFn(`as.${this.live.size}`));
           target.convert = { fn: convert, from };
           this.define(target.get, [], to, this.answer(target, this.converted(target)));
         }
@@ -366,13 +382,13 @@ class EnvLive implements LiveRecords {
     return this.call(fn, [this.call(from.get, [], from.type)], l.type);
   }
 
-  /** `%env.fresh.<n>(to, from)`: `to` holds what `from` does, its keys in
+  /** `%env-live.fresh.<n>(to, from)`: `to` holds what `from` does, its keys in
    * the same order. */
   private refresher(l: Live): string {
     const { L, loc } = this;
     const { shapeId } = l.type;
     const shape = L.shapes.get(shapeId)!;
-    const name = `${l.get.replace("%env.as.", "%env.fresh.")}`;
+    const name = liveFn(`fresh.${[...this.live.values()].indexOf(l)}`);
     const to = this.ref("to", l.type);
     const from = this.ref("from", l.type);
     const keys = this.ref("ks", arrayOf(STRING));
@@ -401,10 +417,10 @@ class EnvLive implements LiveRecords {
     return name;
   }
 
-  /** `%env.raise.<level>(o)`: Object.freeze and its two siblings. */
+  /** `%env-live.raise.<level>(o)`: Object.freeze and its two siblings. */
   private raiser(level: 0 | 1 | 2): string {
     const { loc, own } = this;
-    const name = `%env.raise.${level}`;
+    const name = liveFn(`raise.${level}`);
     const o = this.ref("o", own.type);
     if (!this.functions.some((f) => f.name === name)) {
       this.define(name, [["o", own.type]], own.type, [
@@ -429,7 +445,7 @@ class EnvLive implements LiveRecords {
     const said = ["configurable", "writable", "enumerable"].map((name) => d.attrs.filter((a) => a.key === name).pop());
     if (d.value === null || said.includes(undefined)) return [refuse];
     const all = said.map((a) => truthy(a!.v, loc)).reduce((left, right): IrExpr => ({ kind: "logical", op: "&&", left, right, type: BOOL, loc }));
-    return [{ kind: "if", cond: all, then: [this.run1(this.call("%env.set", [d.k, this.text(d.value)], VOID))], else_: [refuse], loc }];
+    return [{ kind: "if", cond: all, then: [this.run1(this.call(liveFn("set"), [d.k, this.text(d.value)], VOID))], else_: [refuse], loc }];
   }
 
   /** A new live record of `type`, answered by the function `get`. */
@@ -459,12 +475,12 @@ class EnvLive implements LiveRecords {
 
   /** Moves `fn`'s body to a function of its own; the caller gives it a new one. */
   private split(fn: IrFunction): string {
-    const name = `%env.raw${fn.name.slice(fn.name.lastIndexOf("."))}`;
+    const name = liveFn(`raw.${this.raws++}`);
     this.functions.push({ ...fn, name });
     return name;
   }
 
-  define(name: string, params: [string, IrType][], returnType: IrType, body: IrStmt[], locals: [string, IrType][] = []): void {
+  private define(name: string, params: [string, IrType][], returnType: IrType, body: IrStmt[], locals: [string, IrType][] = []): void {
     this.functions.push({
       name,
       params: params.map(([id, type]) => ({ localId: id, name: id, type })),
@@ -475,7 +491,7 @@ class EnvLive implements LiveRecords {
     });
   }
 
-  same(o: IrExpr, l: Live): IrExpr {
+  private same(o: IrExpr, l: Live): IrExpr {
     return bin("===", o, this.ref(l.record, l.type), this.loc);
   }
 
@@ -488,11 +504,11 @@ class EnvLive implements LiveRecords {
     return { kind: "toString", operand, type: STRING, loc: this.loc };
   }
 
-  ref(localId: string, type: IrType): IrExpr {
+  private ref(localId: string, type: IrType): IrExpr {
     return { kind: "varRef", localId, type, loc: this.loc };
   }
 
-  call(callee: string, args: IrExpr[], type: IrType): IrExpr {
+  private call(callee: string, args: IrExpr[], type: IrType): IrExpr {
     return { kind: "call", callee, args, type, loc: this.loc };
   }
 

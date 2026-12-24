@@ -67,33 +67,27 @@ export const dynEnvRecordPart = {
     return env === undefined ? null : this.globalIndex(env, undefined);
   },
 
-  /** Is the dynamic value in local `d` process.env's record (`env`, its
-   * global): a view of it, or an object with its mark? */
-  pushIsEnvValue(c: Code, env: number, d: number): void {
+  /** In a function (value, name, …): see DynDeps.envViewName. */
+  cutEnvViewName(c: Code): void {
+    const env = this.envViewGlobal();
+    if (env === null) return;
     const dynT = this.dyn.dynT();
-    this.dyn.isView(c, (x) => x.localGet(d));
+    this.dyn.isView(c, (x) => x.localGet(0));
     c.ifResult(I32);
-    this.dyn.viewField(c, (x) => x.localGet(d), VIEW_TOKEN);
+    this.dyn.viewField(c, (x) => x.localGet(0), VIEW_TOKEN);
     c.globalGet(env);
     c.refEq();
     c.else_();
-    c.localGet(d);
+    c.localGet(0);
     c.structGet(dynT, DYN_KIND);
     c.i32Const(DK.OBJ);
     c.i32Eq();
-    c.localGet(d);
+    c.localGet(0);
     c.structGet(dynT, DYN_NUM);
     c.f64Const(1);
     c.f64Eq();
     c.i32And();
     c.end();
-  },
-
-  /** In a function (value, name, …): see DynDeps.envViewName. */
-  cutEnvViewName(c: Code): void {
-    const env = this.envViewGlobal();
-    if (env === null) return;
-    this.pushIsEnvValue(c, env, 0);
     c.ifVoid();
     c.localGet(1);
     c.call(this.proc.envCut());
@@ -124,7 +118,6 @@ declare module "../../emitter.js" {
     envRecordGlobal: (typeof dynEnvRecordPart)["envRecordGlobal"];
     boxRecordObj: (typeof dynEnvRecordPart)["boxRecordObj"];
     envViewGlobal: (typeof dynEnvRecordPart)["envViewGlobal"];
-    pushIsEnvValue: (typeof dynEnvRecordPart)["pushIsEnvValue"];
     cutEnvViewName: (typeof dynEnvRecordPart)["cutEnvViewName"];
     boxEnvViewSnap: (typeof dynEnvRecordPart)["boxEnvViewSnap"];
     emitEnvRecordExit: (typeof dynEnvRecordPart)["emitEnvRecordExit"];

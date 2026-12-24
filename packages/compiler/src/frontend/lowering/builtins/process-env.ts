@@ -30,10 +30,14 @@ import { BOOL, F64, IrExpr, IrStmt, IrType, STRING, SrcLoc, arrayOf, typeEquals 
     return { kind: "libCall", fn: "process.envGet", args: [key], type: L.envValueType(), loc };
   }
 
-const ENV_SNAPSHOT = "%env.snapshot.";
+/** What the helpers that make process.env's record are interned under. */
+const SNAPSHOT_KEY = "env.snapshot:";
 
-/** Is `name` the helper that makes process.env's record? */
-  export const isEnvSnapshotHelper = (name: string): boolean => name.startsWith(ENV_SNAPSHOT);
+/** The names of those helpers. (By the key: `class env` may have a method
+   * `"snapshot.1"`, whose function is named like one.) */
+  export function envSnapshotHelpers(L: Lowerer): ReadonlySet<string> {
+    return new Set([...L.widthHelpers].filter(([key]) => key.startsWith(SNAPSHOT_KEY)).map(([, name]) => name));
+  }
 
 /** The interned `%env.snapshot` helper behind `process.env` as a VALUE: a
    * fresh `{ [k: string]: string | undefined }` record built over environ —
@@ -53,10 +57,10 @@ const ENV_SNAPSHOT = "%env.snapshot.";
     if (iv.kind !== "union") return null;
     const strTag = L.armTag(iv.unionId, STRING);
     if (strTag < 0) return null;
-    const key = `env.snapshot:${shapeId}`;
+    const key = `${SNAPSHOT_KEY}${shapeId}`;
     const existing = L.widthHelpers.get(key);
     if (existing) return existing;
-    const name = `${ENV_SNAPSHOT}${L.widthHelpers.size}`;
+    const name = `%env.snapshot.${L.widthHelpers.size}`;
     L.widthHelpers.set(key, name);
     const recT: IrType = { kind: "record", shapeId };
     const pairsT = arrayOf(STRING);
