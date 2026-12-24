@@ -71,6 +71,17 @@ export const exprDynOpsPart = {
         code.localSet(d);
         // GH #238 (review): a literal-key `in` on an error prototype object
         this.dyn.errProtoGuard(code, (c) => c.localGet(d), "'in' on");
+        // process.env's record: Node asks for the name up to a NUL, which
+        // hasKey cuts (dyn/env-record.ts).
+        const env = e.key.includes("\0") ? this.envViewGlobal() : null;
+        if (env !== null) {
+          this.pushIsEnvValue(code, env, d);
+          this.openIfResult(I32);
+          code.localGet(d);
+          this.pushStrLit(e.key);
+          code.call(this.dyn.hasKey());
+          code.else_();
+        }
         // A typed array, Uint8Array or Buffer answers its elements and
         // inherited names, the key known at compile time (bytes-has.ts).
         // Object.hasOwn takes hasOwn's own-key arm.
@@ -281,6 +292,7 @@ export const exprDynOpsPart = {
           code.i32Or();
           this.releaseScratch(this.dyn.dynRef(), xt);
         }
+        if (env !== null) this.close();
         if (e.negated === true) code.i32Eqz();
         this.releaseScratch(this.dyn.dynRef(), d);
         if (handleIn) this.emitPendingCheck();

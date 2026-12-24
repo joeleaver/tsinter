@@ -23,7 +23,7 @@
  *
  * Node ends a name and a value at a NUL. The environment's own calls do so
  * for every program; here the records are kept under the name so cut, and
- * the program's lookups in them ask for it.
+ * the program's lookups in them ask for it (env-live-lookups.ts).
  *
  * A dynamic value made of the record (an event's argument) carries a mark,
  * and crosses back as the record: assembler/dyn/env-record.ts.
@@ -42,8 +42,7 @@ import { str } from "../integrity-messages.js";
 import { eachNode, type Node } from "../thenables/settle-points.js";
 import { isCopyHelper } from "../width-copy-tables.js";
 import { isEnvSnapshotHelper } from "./process-env.js";
-
-type RecordType = IrType & { kind: "record" };
+import { become, cutLookups, type LiveRecords, type RecordType } from "./env-live-lookups.js";
 
 /** An Object.defineProperty onto a record of process.env's type, its
  * operands already evaluated (record-attrs/define.ts). */
@@ -173,12 +172,6 @@ function sitesOf(L: Lowerer, functions: readonly IrFunction[], shapeId: string):
   return sites;
 }
 
-/** Turns the node `n` into `next`, wherever it hangs. */
-function become(n: Node, next: IrExpr | IrStmt): void {
-  for (const key of Object.keys(n)) delete n[key];
-  Object.assign(n, next);
-}
-
 export function liveProcessEnv(L: Lowerer, functions: IrFunction[]): void {
   const [snapshot, ...more] = functions.filter((f) => isEnvSnapshotHelper(f.name));
   if (snapshot === undefined) return;
@@ -202,13 +195,13 @@ interface Live {
   convert?: { fn: string; from: Live };
 }
 
-class EnvLive {
-  private readonly loc: SrcLoc;
+class EnvLive implements LiveRecords {
+  readonly loc: SrcLoc;
   /** By record type; the first is process.env's own. */
-  private readonly live = new Map<string, Live>();
-  private readonly own: Live;
+  readonly live = new Map<string, Live>();
+  readonly own: Live;
 
-  constructor(private readonly L: Lowerer, private readonly functions: IrFunction[], private readonly snapshot: IrFunction, type: RecordType) {
+  constructor(readonly L: Lowerer, readonly functions: IrFunction[], private readonly snapshot: IrFunction, type: RecordType) {
     this.loc = snapshot.loc;
     this.own = this.hold(type, snapshot.name);
   }
@@ -220,7 +213,7 @@ class EnvLive {
     this.snapshot.locals = [];
     this.snapshot.body = this.answer(own, this.call(fill, [], own.type));
     this.shareConversions();
-    this.cutLookups();
+    cutLookups(this);
 
     const o = this.ref("o", own.type);
     const k = this.ref("k", STRING);
@@ -324,7 +317,7 @@ class EnvLive {
   /** `k` becomes the name Node writes and looks up for it: `k` up to its
    * first NUL. The records hold that name (the environment's own calls cut
    * it themselves: processb/argv-env.ts, envCut). */
-  private cutKey(): IrStmt {
+  cutKey(): IrStmt {
     const { loc } = this;
     const k = this.ref("k", STRING);
     if (!this.functions.some((f) => f.name === "%env.name")) {
@@ -336,44 +329,6 @@ class EnvLive {
       ], [["at", F64]]);
     }
     return { kind: "assign", localId: "k", value: this.call("%env.name", [k], STRING), loc };
-  }
-
-  /** The program's lookups by a computed name in a record that may be live:
-   * a read, and the two kinds of helper that take the record and a name
-   * (has-own.ts, other-key.ts). */
-  private cutLookups(): void {
-    const { loc } = this;
-    const readers = new Map<string, string>();
-    for (const fn of [...this.functions]) {
-      if (fn.name.startsWith("%env.") || isCopyHelper(fn.name)) continue;
-      const [r, k] = fn.params;
-      const of = /^%(obj\.hasOwn|rec\.other)\./.test(fn.name) && r!.type.kind === "record" ? this.live.get(r!.type.shapeId) : undefined;
-      if (of !== undefined) {
-        fn.locals = fn.locals.map((l) => (l.id === k!.localId ? { ...l, mutable: true } : l));
-        const key = this.ref(k!.localId, STRING);
-        this.cutKey();
-        fn.body = [ifThen(this.same(this.ref(r!.localId, r!.type), of), [{ kind: "assign", localId: k!.localId, value: this.call("%env.name", [key], STRING), loc }], loc), ...fn.body];
-      }
-      eachNode(fn.body, (n) => {
-        const live = n["kind"] === "recordKeyGet" ? this.live.get(n["shapeId"] as string) : undefined;
-        const key = n["key"] as IrExpr;
-        // A helper has cut its own key already, or walks the record's.
-        if (live === undefined || (key.kind === "strLit" ? !key.value.includes("\0") : n["overflowOnly"] === true)) return;
-        const { shapeId } = live.type;
-        const type = n["type"] as IrType;
-        const id = `${shapeId} ${JSON.stringify(type)}`;
-        const name = readers.get(id) ?? `%env.at.${readers.size}`;
-        if (!readers.has(id)) {
-          readers.set(id, name);
-          const o = this.ref("o", live.type);
-          this.define(name, [["o", live.type], ["k", STRING]], type, [
-            ifThen(this.same(o, live), [this.cutKey()], loc),
-            { kind: "return", value: { kind: "recordKeyGet", obj: o, shapeId, key: this.ref("k", STRING), type, loc }, loc },
-          ]);
-        }
-        become(n, { ...this.call(name, [n["obj"] as IrExpr, key], type), loc: n["loc"] as SrcLoc });
-      });
-    }
   }
 
   /** Each helper that copies the live record into another record type
@@ -509,7 +464,7 @@ class EnvLive {
     return name;
   }
 
-  private define(name: string, params: [string, IrType][], returnType: IrType, body: IrStmt[], locals: [string, IrType][] = []): void {
+  define(name: string, params: [string, IrType][], returnType: IrType, body: IrStmt[], locals: [string, IrType][] = []): void {
     this.functions.push({
       name,
       params: params.map(([id, type]) => ({ localId: id, name: id, type })),
@@ -520,7 +475,7 @@ class EnvLive {
     });
   }
 
-  private same(o: IrExpr, l: Live): IrExpr {
+  same(o: IrExpr, l: Live): IrExpr {
     return bin("===", o, this.ref(l.record, l.type), this.loc);
   }
 
@@ -533,11 +488,11 @@ class EnvLive {
     return { kind: "toString", operand, type: STRING, loc: this.loc };
   }
 
-  private ref(localId: string, type: IrType): IrExpr {
+  ref(localId: string, type: IrType): IrExpr {
     return { kind: "varRef", localId, type, loc: this.loc };
   }
 
-  private call(callee: string, args: IrExpr[], type: IrType): IrExpr {
+  call(callee: string, args: IrExpr[], type: IrType): IrExpr {
     return { kind: "call", callee, args, type, loc: this.loc };
   }
 
