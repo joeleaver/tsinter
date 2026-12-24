@@ -111,6 +111,13 @@ throw undefined;`,
 console.log(f());`,
     uncaught: { report: "Uncaught null" },
   },
+  ...([["undefined", "undefined"], ["null", "null"], ["true", "true"], ["-1.5", "-1.5"], ['"plain"', "plain"], ["[1]", "[object]"]] as const).map(([value, text]): Row => ({
+    id: `GH1003-01 an unhandled rejection with ${value} in an any reports ${text}`,
+    src: `const reason: any = ${value};
+console.log("a");
+void (async () => { throw reason; })();`,
+    uncaught: { report: `Unhandled promise rejection: ${text}` },
+  })),
   {
     id: "GH683-05 an uncaught typed record exits 1 (S007: its report names no contents)",
     src: `console.log("a");

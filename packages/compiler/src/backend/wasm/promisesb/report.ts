@@ -31,8 +31,8 @@ export const promiseReportPart = {
     c.localGet(p);
     c.structGet(this.promT, PROM_KIND);
     c.localSet(k);
-    // The payload's four renderable shapes, the C runtime's report
-    // exactly; anything else prints "[object]" like the C default.
+    // The payload's four typed shapes, the C runtime's report exactly;
+    // anything else rides the reference (the last arm).
     c.localGet(k);
     c.i32Const(tags.f64);
     c.i32Eq();
@@ -90,8 +90,11 @@ export const promiseReportPart = {
     c.call(out.stage);
     c.end();
     c.else_();
-    this.deps.lit(c, "[object]");
-    c.call(out.stage);
+    // A dynamic primitive (a thenable's reason, an `any` thrown in an async
+    // function) reads as its String(), as uncaught; any other "[object]".
+    c.localGet(p);
+    c.structGet(this.promT, PROM_REF);
+    c.call(this.deps.stageUncaughtRef());
     c.end();
     c.end();
     c.end();

@@ -158,6 +158,22 @@ export function unheard(): void {
 }
 '''}, "call heard\ncall unheard\ncall heard\n", profile(["note_f64","report"], {"heard": RUN, "unheard": RUN}))
 
+row("p6-thenable-throws-text", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// GH #1003: a `then` that throws a string nobody listens to: the report
+// carries the string (S140).
+import * as pw from "pw";
+
+const bad = (): PromiseLike<void> => ({
+  ''' + THEN + ''' {
+    pw.note_f64(2);
+    throw "plain";
+  },
+});
+export function unheard(): void {
+  void (async () => { await bad(); })();
+  pw.note_f64(1);
+}
+'''}, "call unheard\n", profile(["note_f64","report"], {"unheard": RUN}))
+
 row("p6-then-two-callbacks", {"pw.d.ts": dts(["log","report"]), "main.ts": '''// GH #1003: `p.then(a, b)` on a real promise and an awaited `() => void`
 // result queue the same job.
 import * as pw from "pw";
