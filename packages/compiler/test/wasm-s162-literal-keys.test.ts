@@ -401,8 +401,8 @@ const k = new K(); k.set(1, "q"); console.log(k.v, k);
 export {};` },
   { id: "846-mesh", src: `type Mesh = { normals?: Float32Array; uvs?: Float32Array; count: number };
 declare function load(n: number): Mesh; declare function floats(n: number): Float32Array | undefined;
-(globalThis as any).load = (n: number): unknown => ({ count: n });
-(globalThis as any).floats = (n: number): unknown => (n === 3 ? new Float32Array([1, 2, 3]) : undefined);
+(globalThis as any).load = (n: number): Mesh => { const m: Mesh = { count: n }; return m; };
+(globalThis as any).floats = (n: number): Float32Array | undefined => (n === 3 ? new Float32Array([1, 2, 3]) : undefined);
 const fill = (n: number): Mesh => {
   const mesh = load(n);
   for (const [key, each] of [["normals", 3], ["uvs", 2]] as const) {
@@ -412,6 +412,41 @@ const fill = (n: number): Mesh => {
   return mesh;
 };
 const m = fill(1); console.log(m.normals?.length, m.normals?.[2], m.uvs === undefined, m.count);
+export {};` },
+  // GH #846: `j.n` is checked into an N (a copy) only by the lowering tried first; the one without that check
+  // keeps the last write, so it is the one to use.
+  { id: "846-spec-local", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number }; type M = { n: N };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+const run = (): void => {
+  const j = JSON.parse('{"n":{"a":1,"b":2,"c":3}}') as M;
+  console.log(new S().total(j.n));
+  const r: N = { a: 1, b: 2, c: 3 };
+  r[as<'a' | 'b'>('c')] = 9;
+  console.log(r.c);
+};
+run();
+export {};` },
+  { id: "846-spec-module", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number }; type M = { n: N };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+const j = JSON.parse('{"n":{"a":1,"b":2,"c":3}}') as M;
+console.log(new S().total(j.n));
+const r: N = { a: 1, b: 2, c: 3 };
+r[as<'a' | 'b'>('c')] = 9;
+console.log(r.c);
+export {};` },
+  { id: "846-rest-round", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number }; type M = { n: N };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+class B { id = 1; n: N = { a: 1, b: 2, c: 3 }; }
+class D extends B { d = 2; }
+const pick = (sub: boolean): B => (sub ? new D() : new B());
+const { id, ...rest } = pick(false);
+console.log(id, rest, new S().total(rest.n));
+const r: N = { a: 1, b: 2, c: 3 };
+r[as<'a' | 'b'>('c')] = 9;
+console.log(r.c);
 export {};` },
 ];
 
@@ -433,7 +468,8 @@ const STOPS: { id: string; src: string; stdout: string; what: RegExp; line: numb
   // a write whose key names no field the value fits
   { id: "write", src: `${STALE}\nconst m = { a: 1, s: 'x' }; m[stale('a')] = 2; console.log(m);\nm[stale('s')] = 5; console.log(m);`, stdout: "{ a: 2, s: 'x' }\n", line: 4, what: /a keyed write with a key that names no field of the record the value fits/ },
   // GH #846: a write to another field of a record that also comes from outside the program
-  { id: "846-write", src: `${AS}\ntype M = { a: number; b: number; c: number }; declare function load(): M; (globalThis as any).load = (): unknown => ({ a: 1, b: 2, c: 3 });\nconst m = load(); m[as<'a' | 'b'>('b')] = 5; console.log(m.b);\nm[as<'a' | 'b'>('c')] = 6; console.log(m.c);\nexport {};`, stdout: "5\n", line: 4, what: /a keyed write to another field of a record the program copies \(S125\)/ },
+  { id: "846-write", src: `const as = <K extends string>(v: string): K => v as K;\ntype N = { a: number; b: number; c: number }; type M = { n: N };\nclass S { total(x: N): number { return x.a + x.b + x.c; } }\nconst f = (m: N): void => {\n  m[as<'a' | 'b'>('b')] = 5; console.log(m.b);\n  m[as<'a' | 'b'>('c')] = 6; console.log(m.c);\n};\nf(JSON.parse('{"a":1,"b":2,"c":3}'));\nexport {};`, stdout: "5\n", line: 6, what: /a keyed write to another field of a record the program copies \(S125\)/ },
+  { id: "846-write-tuple", src: `type T = [number, number, number];\nconst at = (i: number): 0 | 1 => i as 0 | 1;\nconst f = (t: T): void => {\n  t[at(1)] = 5; console.log(t[1]);\n  t[at(2)] = 6; console.log(t[2]);\n};\nf(JSON.parse('[1,2,3]'));\nexport {};`, stdout: "5\n", line: 5, what: /a keyed write to another field of a record the program copies \(S125\)/ },
   // a computed key the literal's type has no place for
   { id: "literal", src: `${STALE}\nconst k = stale('a'), q = stale('b'); console.log({ [k]: 1 });\nconsole.log({ [q]: 1 });`, stdout: "{ a: 1 }\n", line: 4, what: /a computed property name whose value is not 'a'/ },
   // a rest pattern built around the constant

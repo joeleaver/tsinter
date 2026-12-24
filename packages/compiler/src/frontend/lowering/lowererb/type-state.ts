@@ -72,6 +72,9 @@ export class LowererTypeState extends LowererClassFnState {
   readonly otherKeys = new Map<string, { shapeId: string; what: string }>();
   /** Did a write of another key get lowered (its blocks: otherKeyWrite)? */
   otherKeyStores = false;
+  /** The names of the stops that took the place of such a write
+   * (settleOtherKeys; LowerResult.storeStops). */
+  readonly storeStops = new Set<string>();
   /** The functions that only stop the program at such a key, by message
    * and file, and the test of an Object.prototype name (key "\0proto"). */
   readonly keyStops = new Map<string, string>();

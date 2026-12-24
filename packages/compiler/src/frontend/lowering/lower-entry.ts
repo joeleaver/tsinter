@@ -16,7 +16,7 @@ import { uncheckedReads } from "./narrowing-owed.js";
 import type { PutBack } from "../overlay/put-back.js";
 import { isJsSourceFile } from "../program.js";
 import { lowerAgain } from "../lib-host.js";
-import { validateModule } from "../../ir/validate/module.js";
+import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
@@ -335,7 +335,7 @@ function lowerSetUp(
       // A pass that took either arm must also validate: an IR mismatch it
       // made falls back like a refusal.
       const took = dynArmSites.size > 0 || l.specKeys.size > 0 || noSpec.size > 0 || exactSites.size > 0;
-      const ok = r.module !== null && (!took || validateModule(r.module).length === 0);
+      const ok = r.module !== null && (!took || passValid(r));
       const built: ArmPass = { emit: l, result: r, ok };
       const step: RestKeyStep = restKeyRound(l, r, restKeys, restBase?.result ?? null, restRounds);
       if ("again" in step) {

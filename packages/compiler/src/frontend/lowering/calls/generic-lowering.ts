@@ -8,8 +8,8 @@
  * program that compares the two would change (SEMANTICS.md S165). */
 import * as ts from "../../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../../diagnostics/registry/diagnostic.js";
-import { validateModule } from "../../../ir/validate/module.js";
 import type { LowerResult } from "../lower-api.js";
+import { passValid } from "../pass-valid.js";
 import type { ClassInfo } from "../classes/class-info.js";
 import type { Lowerer } from "../lowerer.js";
 import { nextGenericTwins } from "./generic-any-value.js";
@@ -43,7 +43,7 @@ export class GenericLowering {
   /** Prepares the next round of this lowering after `L`'s, which gave
    * `result`; false when it was the last. */
   again(L: Lowerer, result: LowerResult): boolean {
-    if (!this.values || this.losesAny() || result.module === null || validateModule(result.module).length > 0) return false;
+    if (!this.values || this.losesAny() || !passValid(result)) return false;
     const twins = nextGenericTwins(L, this.twins);
     if (twins === null) return false;
     this.twins = twins;
@@ -53,9 +53,11 @@ export class GenericLowering {
   /** Is `result`, this lowering's, a program with every generic function its
    * slots take? None is left out, and the stops it records are those of the
    * one without them (`base`): a new one would end a program that ran on, and
-   * one that is gone would let a program run on into what it hid (GH #1009). */
+   * one that is gone would let a program run on into what it hid (GH #1009).
+   * Nor is a keyed write a stop (passValid), which `base` may keep. */
   isWhole(result: LowerResult, base: LowerResult): boolean {
     if (result.module === null || this.losesAny()) return false;
+    if (result.storeStops !== undefined && !passValid(result)) return false;
     const before = new Set(base.runtimeFences.map(fenceKey));
     const now = new Set(result.runtimeFences.map(fenceKey));
     return before.size === now.size && [...now].every((k) => before.has(k));
