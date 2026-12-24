@@ -448,6 +448,17 @@ const r: N = { a: 1, b: 2, c: 3 };
 r[as<'a' | 'b'>('c')] = 9;
 console.log(r.c);
 export {};` },
+  // The same choice for the lowering that keeps a generic function in an `any` slot (GH #870).
+  { id: "846-generic-value", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+const r: N = { a: 1, b: 2, c: 3 };
+console.log(new S().total(r));
+const h: { f: any; k: number } = { f: <T,>(x: T): number => new S().total(x as any), k: 1 };
+console.log(h.k);
+r[as<'a' | 'b'>('c')] = 9;
+console.log(r.c);
+export {};` },
 ];
 
 /** The stop's text, naming the read at `line` of the program: a helper
