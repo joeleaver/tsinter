@@ -15503,7 +15503,7 @@ primitives, member reads in a program that spells no getter, and object and
 array literals of these, without a computed name or a spread (other than
 one of an object literal). A getter the program makes without spelling one
 (`d.get = f` on a descriptor, `__defineGetter__`) is not seen, and there
-`t.length` can miss a push:
+`t.length` can miss a push. An example of the rule:
 
 ```ts
 const t: [number, number] = [1, 2];

@@ -96,10 +96,10 @@ execSync("true", { windowsHide: tag\`x\` });`),
   lost("L51 await", CHILD, `const then = async (): Promise<boolean> => { push(); return true; };
 const main = async (): Promise<void> => { execSync("true", { windowsHide: await then() }); };
 void main();`),
-  lost("L54 a getter, read by a member", CHILD, `const o = { get hide(): boolean { return push() > 100; } };
-execSync("true", { windowsHide: o.hide });`),
+  lost("L54 a getter, read by a member", CHILD, `const o = { get enc(): "utf8" { push(); return "utf8"; } };
+spawnSync("true", [], { encoding: o.enc });`),
   lost("L55 a getter, read by a spread of a literal", CHILD, `spawnSync("true", [], { encoding: typeof { ...{ get x(): number { push(); return 1; } } } === "string" ? "utf8" : "utf8" });`),
-  lost("L56 a variable that no longer holds the string it was tested for", CHILD, `class V { toString(): string { push(); return "v"; } }
+  lost("L56 a variable that no longer holds the string it was tested for", CHILD, `class V { valueOf(): number { push(); return 9; } toString(): string { push(); return "9"; } }
 let v: string | V = "a"; const set = (): void => { v = new V(); }; set();
 spawnSync("true", [], { windowsHide: \`${"$"}{v}\` === "" });`),
   lost("L57 void of a conversion", "", `const num = { valueOf(): number { push(); return 1; } };
@@ -112,9 +112,11 @@ const u = void +num; console.log(u);`),
 const t = [1, 2];
 /** @type {number[]} */
 const a = t;
-class V { valueOf() { a.push(9); return 1; } }
+const push = () => { a.push(9); };
+class V { valueOf() { push(); return 1; } }
 /** @type {any} */
 const v = new V();
+if (t.length > 5) push();
 console.log(qs.parse("a=1", "&", "=", { wibble: +v }).a, t.length);` },
   lost("L53 http2.connect: an option", `import { connect } from "node:http2";\n`, `const c = connect("http://127.0.0.1:1", { maxSessionMemory: push() });
 c.on("error", () => {}); c.destroy();`),
@@ -137,6 +139,10 @@ new Readable({ read() {}, defaultEncoding: enc, highWaterMark: push() });
 console.log(t.length, a.length);` },
   { id: "L62 an operand that is evaluated leaves the tuple an array", entry: "main.ts", spawns: true,
     src: `${CHILD}${SHARED}console.log(execSync("pwd", { cwd: push() > 1 ? "/usr" : "/", encoding: "utf8" }), t.length, a.length);` },
+  { id: "L65 a getter that is run though its value is not used", entry: "main.ts", spawns: true,
+    src: `${CHILD}${SHARED}const o = { get hide(): boolean { return push() > 100; } };
+execSync("true", { windowsHide: o.hide });
+console.log(t.length, a.length);` },
   { id: "L63 left-out operands that run no code leave the tuple an array", entry: "main.ts", spawns: true,
     src: `${CHILD}${SHARED}const MB = 1024 * 1024;
 const enc = "utf8";
