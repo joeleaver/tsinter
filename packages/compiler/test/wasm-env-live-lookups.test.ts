@@ -50,8 +50,6 @@ process.env["O\0D"] = "c"; process.env.A = "1";` + "\n";
 const FIELD: Row[] = [
   row("F01 a declared field", String.raw`${T}function f(r: T): void { console.log(r["O\0D"], r["O"], r.A, "O\0D" in r, "A" in r, Object.hasOwn(r, "O\0D")); }
 f(process.env as T); f({ "O\0D": "own" }); f({ O: "own", A: "2" }); delete process.env.O; f(process.env as T); process.env["O\0"] = ""; f(process.env as T);`),
-  row("F06 a declared field, destructured", String.raw`${T}function f(r: T): void { const { "O\0D": x, A: y } = r; console.log(x, y); }
-f(process.env as T); f({ "O\0D": "own" }); f({ O: "own", A: "2" });`),
   row("F02 a later argument writes it", String.raw`${T}function f(r: T, n: number): void { console.log(r["O\0D"], "O\0D" in r, n); }
 f(process.env as T, (process.env["O\0x"] = "d", 1)); f(process.env as T, (delete process.env.O, 2)); f(process.env as T, 3);`),
   row("F03 what lists the record has the name once", String.raw`${T}function f(r: T): void { console.log(Object.keys(r).filter((k) => k[0] === "O" && (k.length === 1 || k[1] === "\0")).length, Object.entries(r).filter(([k]) => k === "O" || k === "O\0D").map(([k, v]) => k.length + "" + v).join()); }
@@ -62,6 +60,8 @@ class obj { static keys(o: T): string | undefined { return o["O\0D"]; } hasOwn(o
 process.env["O\0D"] = "c"; const k = "O\0D" + ""; console.log(new rec("b").haskey(process.env, k), new rec("b").merge(process.env as T), obj.keys(process.env as T), new obj().hasOwn(process.env, k));`),
   row("F05 a key typed as the name, which it may not be", String.raw`${T}const one = (s: string): "O\0D" => (s + "") as "O\0D";
 function f(r: T): void { console.log(r[one("O\0D")], r[one("O")], r[one("A\0")], one("O\0D") in r, one("A\0") in r); } f(process.env as T);`),
+  row("F06 a declared field, destructured", String.raw`${T}function f({ "O\0D": x, A: y }: T): void { console.log(x, y); }
+f(process.env as T); f({ "O\0D": "own" }); f({ O: "own", A: "2" });`),
 ];
 
 const DYNAMIC: Row[] = [
