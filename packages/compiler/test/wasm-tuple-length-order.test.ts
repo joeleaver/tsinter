@@ -13,7 +13,7 @@ import { join } from "node:path";
 import ts from "typescript5";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { lengthOrderFaults, traceEvaluation, type Walk } from "./eval-order-trace.js";
+import { evalOrderFaults, traceEvaluation, type Walk } from "./eval-order-trace.js";
 import { defineRows, type Row } from "./u3u4-rows.js";
 
 /** One object under both types, and calls that grow it. */
@@ -172,23 +172,21 @@ const CHILDREN: Row[] = [
   spawns("X01 execSync: options in source order", `console.log(execSync("pwd; cat", { cwd: root(t.length > 2), input: "i" + push(), encoding: "utf8" }));
 console.log(execSync("pwd; cat", { timeout: 600000 + push(), input: "i" + t.length, cwd: root(t.length > 4), encoding: "utf8" }));
 console.log(execSync("echo $A; cat", { env: { ...process.env, A: "e" + t.length }, input: "i" + push(), encoding: "utf8" }));`),
-  spawns("X02 execSync: a conditional env, and options nothing takes", `console.log(execSync("pwd; echo $A; cat", { cwd: root(t.length > 2), ...(push() > 1 ? { env: { ...process.env, A: "e" + t.length } } : {}), input: "i" + push(), encoding: "utf8" }));
-const utf8 = (): "utf8" => { push(); return "utf8"; };
-console.log(execSync("pwd", { maxBuffer: 9000 * push(), encoding: utf8(), cwd: root(t.length > 5) }), t.length);`),
+  spawns("X02 execSync: a conditional env", `console.log(execSync("pwd; echo $A; cat", { cwd: root(t.length > 2), ...(push() > 1 ? { env: { ...process.env, A: "e" + t.length } } : {}), input: "i" + push(), encoding: "utf8" }));
+console.log(execSync("pwd", { maxBuffer: 9000 * t.length, encoding: "utf8", cwd: root(t.length > 3) }), t.length);`),
   spawns("X03 execFileSync: the file and the arguments first", `const sh = (): string => { push(); return "sh"; };
 console.log(execFileSync(sh(), ["-c", "pwd; cat; echo " + t.length + push()], { cwd: root(t.length > 3), input: "i" + push(), encoding: "utf8" }), t.length);`),
   spawns("X04 spawnSync: stdio ahead of the timeout", `const io = (): "ignore" | "inherit" => { push(); return "ignore"; };
-const utf8 = (): "utf8" => { push(); return "utf8"; };
 console.log(spawnSync("sh", ["-c", "exec sleep 20"], { stdio: io(), timeout: t.length > 2 ? 100 : 600000 }).status);
-console.log(spawnSync("sh", ["-c", "sleep 1"], { timeout: t.length > 3 ? 100 : 600000, encoding: utf8() }).status, t.length);`),
-  spawns("X05 spawn: cwd ahead of env", `const c = spawn("sh", ["-c", "pwd; echo $A"], { cwd: root(push() > 1), env: { ...process.env, A: "e" + t.length }, windowsHide: push() > 1, stdio: ["ignore", "pipe", "pipe"] });
+console.log(spawnSync("sh", ["-c", "sleep 1"], { timeout: t.length > 3 ? 100 : 600000 + push(), encoding: "utf8" }).status, t.length);`),
+  spawns("X05 spawn: cwd ahead of env", `const c = spawn("sh", ["-c", "pwd; echo $A"], { cwd: root(push() > 1), env: { ...process.env, A: "e" + t.length }, windowsHide: t.length > 1, stdio: ["ignore", "pipe", "pipe"] });
 let all = "";
 c.stdout!.on("data", (d) => { all += d.toString(); });
 c.stdout!.on("end", () => console.log(all, t.length));`),
   spawns("X06 promisified execFile", `const main = async (): Promise<void> => {
   const { stdout: one } = await run("sh", ["-c", "pwd; echo $A"], { env: { ...process.env, A: "e" + t.length }, cwd: root(push() > 1), timeout: 600000 + push() });
   console.log(one, t.length);
-  const { stdout: two } = await run("sh", ["-c", "pwd; echo $A"], { cwd: root(t.length > 4), maxBuffer: 9000 * push(), ...(t.length > 1 ? { env: { ...process.env, A: "e" + push() + t.length } } : {}) });
+  const { stdout: two } = await run("sh", ["-c", "pwd; echo $A"], { cwd: root(t.length > 3), ...(t.length > 1 ? { env: { ...process.env, A: "e" + push() + t.length } } : {}) });
   console.log(two, t.length);
 };
 void main();`),
@@ -240,8 +238,8 @@ describe("the evaluation-order check", () => {
 
   test("names a length read on the wrong side of a call", async () => {
     const { source, trace } = await traced(`console.log(t.length, push());`);
-    expect(lengthOrderFaults(source, trace)).toEqual([]);
-    expect(lengthOrderFaults(source, reversed(trace))).toEqual(["`t.length` (line 5) is read after `push()` (line 5)"]);
+    expect(evalOrderFaults(source, trace)).toEqual([]);
+    expect(evalOrderFaults(source, reversed(trace))).toEqual(["`t.length` (line 5) is read after `push()` (line 5)"]);
   }, 120_000);
   test("a pattern's default comes after the value it takes apart", () => {
     const text = "const [p, q = t.length] = [push()];";
@@ -251,7 +249,7 @@ describe("the evaluation-order check", () => {
       [{ stmt: { kind: "varDecl", loc: loc(text) }, outer: null, fn: {}, events: parts.map(([kind, part]) => ({ kind, loc: loc(part) })) }];
     const length: [string, string] = ["tupleLength", "t.length"];
     const call: [string, string] = ["call", "push()"];
-    expect(lengthOrderFaults(source, walked(call, length))).toEqual([]);
-    expect(lengthOrderFaults(source, walked(length, call))).toEqual(["`t.length` (line 1) is read before `push()` (line 1)"]);
+    expect(evalOrderFaults(source, walked(call, length))).toEqual([]);
+    expect(evalOrderFaults(source, walked(length, call))).toEqual(["`t.length` (line 1) is read before `push()` (line 1)"]);
   });
 });

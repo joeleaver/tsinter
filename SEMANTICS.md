@@ -15488,6 +15488,21 @@ function returning `number[]`, GH #727). An array of another length fits
 too, as in Node, and then counts as one whose length changed. A tuple of
 another length does not: S115's stop.
 
+**No tuple is an array in a program that leaves out an operand with
+effects.** Some operands are never evaluated (S168: a stream's or a child
+process's `encoding`, a child's `maxBuffer`; S162 item 8: a stream option
+another one overrides). One that calls something might push onto the array,
+and `t.length` would not show it. If a program has such an operand anywhere,
+every tuple in an array slot is a copy, S125 refuses it where the program
+could tell, and dynamic code gets S115's stop:
+
+```ts
+const t: [number, number] = [1, 2];
+const a: number[] = t;
+const enc = (): "utf8" => { a.push(3); return "utf8"; };
+w.write("x", enc()); // refused (S125); `w.write("x", "utf8")` is not
+```
+
 **The divergence.** `a.push(3)` leaves `t` with three elements, and its
 type still says two. Node goes on. Here these go on too, and match Node:
 
@@ -15525,6 +15540,21 @@ Three stops carry another entry's error:
 - dynamic code changing the length through a value typed as the tuple
   meets S115's stop.
 
+**A program that now compiles can reach an older silent gap.** S125 used to
+refuse every program that could tell a tuple from its copy. One that is no
+longer refused is compiled whole, and where it also keeps the value of a
+`() => void` function that returns something, that value reads as
+`undefined` (GH #686), as it does without the tuple:
+
+```ts
+const g: () => void = () => 5;
+const v = g();
+const t: [number, number] = [1, 7];
+const xs: number[] = t;
+xs.push(8);                                // refused before (S125)
+console.log(v === undefined, t.length);    // Node: false 3, tsinter: true 3
+```
+
 A length is never folded where the shape opens: `-t.length`,
 `BigInt(t.length)`, a loop bound, a bounds check, an index and an argument
 read it when Node does.
@@ -15537,7 +15567,9 @@ grew or shrank; the copies that stay, and S125's refusal of each);
 `wasm-tuple-views.test.ts` (both directions through dynamic code);
 `wasm-tuple-regions.test.ts` (statements that test a tuple once);
 `wasm-tuple-length.test.ts` (the length inside larger expressions, with
-calls that change it in between).
+calls that change it in between); `wasm-tuple-length-order.test.ts` (the
+operands around a length); `wasm-tuple-lost-operands.test.ts` (each operand
+that is left out).
 
 ## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
 
