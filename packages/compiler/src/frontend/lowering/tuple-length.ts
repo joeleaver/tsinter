@@ -90,6 +90,14 @@ export function lengthConstant(e: IrExpr): number | null {
   return v === null ? null : -v;
 }
 
+/** The shape of the tuple whose length the constant `e` is. */
+export function lengthShape(e: IrExpr): string {
+  if (e.kind === "lengthHeld") return lengthShape(e.value);
+  if (e.kind === "unary") return lengthShape(e.operand);
+  if (e.kind !== "tupleLength" || e.tuple.type.kind !== "record") throw new Error("lowerer bug: no tuple's length");
+  return e.tuple.type.shapeId;
+}
+
 export const isLengthConstant = (e: IrExpr): boolean => lengthConstant(e) !== null;
 
 /** Does evaluating `e` read a tuple's length, one already held apart? */
