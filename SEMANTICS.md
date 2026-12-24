@@ -15653,10 +15653,11 @@ try { Object.defineProperty(e, "A", { value: "v" }); } catch (x) { console.log(S
   console.log(e["O\0D"]!.length);                       // Node: 3, tsinter: stops with a TypeError
   ```
 
-  The same goes for `in`, `Object.hasOwn` and destructuring. Where the name
-  is an integer before the null character, Node does not cut it in a
-  lookup: after `e["1"] = "one"` it finds nothing under `"1\0"`, and
-  tsinter does by `process.env["1\0"]` or through `any`.
+  The same goes for `in`, `Object.hasOwn` and destructuring. In Node an
+  integer name and one that is an integer before the null character are two
+  variables: after `e["1"] = "one"` it finds nothing under `"1\0"`, and
+  after `e["1\0"] = "one"` nothing under `"1"`. Here both are the variable
+  `1`, which `process.env["1\0"]` and a lookup through `any` find.
 - **By name, not silently:** a value that is not a string or `undefined`,
   written through `any`, a `delete` through `any`, and
   `Object.defineProperty` on it as `any`, `unknown` or `object` stop the
