@@ -567,6 +567,10 @@ test("dyn.ts/json.ts/inspect.ts: every function with a BYTES arm emits a VALID m
     sameValueF64: () => sameValueF64Fn,
     deqEnter: () => deqEnterFn,
     deqLeave: () => deqLeaveFn,
+    // GH #1002: as in a program that keeps no process.env record — no name is cut, and a
+    // snapshot of a view is a plain object box
+    envViewName: () => {},
+    boxViewSnap: (c, pushSnap) => dyn.boxObj(c, pushSnap),
   });
 
   json = new JsonBuilder(mb, {
