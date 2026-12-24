@@ -435,6 +435,7 @@ export const LIB_FN_SIGS_OBJECTS = {
   "process.emitWarning": { argTypes: [DYN], result: VOID },
   "async.awaitDyn": { argTypes: [DYN], result: DYN },
   "async.hop": { argTypes: [], result: VOID },
+  "async.queueJob": { argTypes: [{ kind: "func", params: [], ret: VOID }], result: VOID },
   "als.new": { argTypes: [], result: F64 },
   "als.get": { argTypes: [F64], result: DYN },
   "als.run": { argTypes: [F64, DYN, DYN, DYN], result: DYN },

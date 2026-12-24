@@ -1009,7 +1009,9 @@ Where this differs from §2, this section wins.
 - **NaN** (S146): every NaN whose bits are observable (the boundary, typed
   array / DataView / Buffer float stores, tsinter:memory) is canonical.
 - **Node's modules** (`node:*`, `crypto`, ...) refuse at the import (SC4026);
-  `queueMicrotask` refuses by its own name for now.
+  `queueMicrotask` refuses by its own name for now. The jobs the compiler
+  queues itself (awaiting an object with its own `then`, `p.then(a, b)`) are
+  `async.queueJob`, which is not refused: every export drains that queue.
 - **Random** (S141): Playweft's mapping, `(x >>> 11) × 2^-53`.
 - **Closed import world** (SC4026): a clock, `performance.now`, timers, the
   console (unless the program puts its own `console` on globalThis, P1b),

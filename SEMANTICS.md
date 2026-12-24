@@ -8103,6 +8103,9 @@ of a whole object, array or tuple holding the result (`{ r: g() } as { r: undefi
 `[g()] as undefined[]`), whose operand's type has no `void` at its top. A result kept in `unknown` or
 `any` (`f() as unknown`, a variable or field of either type) and later awaited is not checked by the
 guard either (#795).
+Nor is the result of an arrow function typed `() => void | T` whose body is the call itself, without
+braces (`const r = (): void | number => f(); await r()`): the await does not wait for what `f` returned
+(#786; with a block body, or as a parameter that is awaited, it is refused by name).
 Void fields are told apart by name, void tuple elements by position, and array elements all together:
 every other void field and element holds undefined and prints as before, while a void field of the same
 name elsewhere (or any void array element, where one is adopted from) holds the given type too, and a

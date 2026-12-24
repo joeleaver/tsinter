@@ -1,0 +1,61 @@
+{
+  "profile_format": 2,
+  "emission": "wasm",
+  "exports": {
+    "sync": {
+      "params": []
+    },
+    "late": {
+      "params": []
+    },
+    "throwsBefore": {
+      "params": []
+    },
+    "throwsAfter": {
+      "params": []
+    },
+    "twice": {
+      "params": []
+    },
+    "doneThenFailed": {
+      "params": []
+    },
+    "failedThenDone": {
+      "params": []
+    },
+    "chain": {
+      "params": []
+    },
+    "returned": {
+      "params": []
+    }
+  },
+  "imports": {
+    "pw": {
+      "log": {
+        "params": [
+          [
+            "msg",
+            "string"
+          ]
+        ]
+      },
+      "report": {
+        "params": [
+          [
+            "code",
+            "u32"
+          ],
+          [
+            "text",
+            "string"
+          ]
+        ]
+      }
+    }
+  },
+  "report": {
+    "module": "pw",
+    "name": "report"
+  }
+}
