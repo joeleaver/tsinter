@@ -4,6 +4,7 @@
  * API's documented option names (the *_DOCUMENTED_OPTIONS sets). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 
 /* ── the options-record stance ───────────────────────────────────────────
  * Node's object-options rule: an options record's unknown keys are simply
@@ -83,6 +84,7 @@ export function fenceOrDropOptionKey(
     );
   }
   // Dropped: Node's own ignore, byte-exact.
+  notEvaluated(L, prop);
 }
 
 /** http.request/http.get's documented option keys (Node v24 — the

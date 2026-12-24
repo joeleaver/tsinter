@@ -15491,10 +15491,16 @@ another length does not: S115's stop.
 **No tuple is an array in a program that leaves out an operand with
 effects.** Some operands are never evaluated (S168: a stream's or a child
 process's `encoding`, a child's `maxBuffer`; S162 item 8: a stream option
-another one overrides). One that calls something might push onto the array,
-and `t.length` would not show it. If a program has such an operand anywhere,
+another one overrides). One that runs code might push onto the array, and
+`t.length` would not show it. If a program has such an operand anywhere,
 every tuple in an array slot is a copy, S125 refuses it where the program
-could tell, and dynamic code gets S115's stop:
+could tell, and dynamic code gets S115's stop. Code can run without a call
+in the source (an iterator under a spread, a `toString` under a template, a
+class's static block), so an operand counts as having effects unless it is
+made only of forms that run none: literals, variables, functions, `typeof`,
+`void`, `!`, conditional and logical forms, operators and templates over
+primitives, member reads in a program that spells no getter, and object and
+array literals of these, without a spread or a computed name:
 
 ```ts
 const t: [number, number] = [1, 2];
@@ -15502,6 +15508,11 @@ const a: number[] = t;
 const enc = (): "utf8" => { a.push(3); return "utf8"; };
 w.write("x", enc()); // refused (S125); `w.write("x", "utf8")` is not
 ```
+
+An encoding is known by its type, so a cast that lies hides a name Node
+does not know: `r.push(s(), "nope" as "utf8")` throws in Node and pushes
+UTF-8 here, with a tuple in the program or without. S125 used to refuse
+such a program where it also shares a tuple.
 
 **The divergence.** `a.push(3)` leaves `t` with three elements, and its
 type still says two. Node goes on. Here these go on too, and match Node:

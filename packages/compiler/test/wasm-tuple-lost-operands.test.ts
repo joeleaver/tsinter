@@ -3,7 +3,9 @@
  * that leaves out an operand with effects keeps its tuples and arrays
  * apart, and S125 judges the copy: refused where the program could tell,
  * and otherwise compiled as it always was. One row per operand that is
- * left out. */
+ * left out, and one per kind of code that runs with no call in the source
+ * (a class's computed name and an http2 server's options are refused for
+ * other reasons first). */
 import { defineRows, type Row } from "./u3u4-rows.js";
 
 const COPY = /SC1090 .*COPY.*S125/;
@@ -68,21 +70,72 @@ class R extends Readable { constructor() { super({ read() {}, highWaterMark: pus
 try { new R(); } catch (e) { console.log((e as Error).message); }`),
 ]);
 
+/** Code that runs with no call in the operand. */
+const IT = `const it = { *[Symbol.iterator](): Generator<number> { push(); yield 1; } };\n`;
+const TS = `class Str { toString(): string { push(); return "9000"; } }
+class Num { valueOf(): number { push(); return 9000; } }
+const str: any = new Str(), num: any = new Num();\n`;
+const JS = `import { Readable } from "node:stream";
+/** @type {[number, number]} */
+const t = [1, 2];
+/** @type {number[]} */
+const a = t;
+const s = () => { a.push(9); return Readable.from(["a"]); };\n`;
+defineRows("S164 no tuple opens beside a left-out operand that runs code with no call", [
+  lost("L40 an iterator: maxBuffer", CHILD, `${IT}execSync("true", { maxBuffer: 9000 + [...it].length });`),
+  lost("L41 an iterator: encoding", CHILD, `${IT}execSync("true", { encoding: [...it].length > 5 ? "utf8" : "utf8" });`),
+  lost("L42 an iterator: windowsHide", CHILD, `${IT}spawnSync("true", [], { windowsHide: [...it].length > 5 });`),
+  lost("L43 an iterator: a stream's encoding", STREAM, `${IT}${SINK}w.write("a", [...it].length > 5 ? "utf8" : "utf8");`),
+  lost("L44 a template's toString", CHILD, `${TS}execSync("true", { windowsHide: \`${"$"}{str}\` === "" });`),
+  lost("L45 a sum's toString", CHILD, `${TS}execSync("true", { windowsHide: "" + str === "" });`),
+  lost("L46 a comparison's valueOf", CHILD, `${TS}execSync("true", { windowsHide: num > 9001 });`),
+  lost("L47 a class's static block", CHILD, `execSync("true", { windowsHide: typeof class { static { push(); } } === "string" });`),
+  lost("L48 a class's static field", CHILD, `execSync("true", { windowsHide: typeof class { static n = push(); } === "string" });`),
+  lost("L50 a tagged template", CHILD, `function tag(_: TemplateStringsArray): boolean { push(); return true; }
+execSync("true", { windowsHide: tag\`x\` });`),
+  lost("L51 await", CHILD, `const then = async (): Promise<boolean> => { push(); return true; };
+const main = async (): Promise<void> => { execSync("true", { windowsHide: await then() }); };
+void main();`),
+  { id: "L52 Readable.toWeb with an unknown type", entry: "main.mjs", refused: COPY,
+    src: `${JS}try { Readable.toWeb(s(), { type: "nope" }); } catch (e) { console.log("threw"); }\nconsole.log(t.length);` },
+  lost("L53 http2.connect: an option", `import { connect } from "node:http2";\n`, `const c = connect("http://127.0.0.1:1", { maxSessionMemory: push() });
+c.on("error", () => {}); c.destroy();`),
+]);
+
 /** A copy no program can tell from the tuple: accepted before tuples opened. */
 const READS = `const t: [number, number] = [1, 2];
 const sum = (xs: readonly number[]): number => xs.reduce((p, q) => p + q, 0);
 let n = 0;
 const step = (): number => ++n;\n`;
 defineRows("S164 a program that leaves out an operand compiles as it did", [
-  { id: "L50 a tuple only read as an array", entry: "main.ts", skips: ["utf8()"],
+  { id: "L60 a tuple only read as an array", entry: "main.ts", skips: ["utf8()"],
     src: `${STREAM}${READS}const utf8 = (): "utf8" => { step(); return "utf8"; };
 ${SINK}w.write("a", utf8());
 console.log(sum(t), t.length, t);` },
-  { id: "L51 an operand without effects leaves the tuple an array", entry: "main.ts",
+  { id: "L61 an operand without effects leaves the tuple an array", entry: "main.ts",
     src: `${STREAM}${SHARED}${SINK}const enc = "utf8" as const;
 w.write("a", enc);
 new Readable({ read() {}, defaultEncoding: enc, highWaterMark: push() });
 console.log(t.length, a.length);` },
-  { id: "L52 an operand that is evaluated leaves the tuple an array", entry: "main.ts", spawns: true,
+  { id: "L62 an operand that is evaluated leaves the tuple an array", entry: "main.ts", spawns: true,
     src: `${CHILD}${SHARED}console.log(execSync("pwd", { cwd: push() > 1 ? "/usr" : "/", encoding: "utf8" }), t.length, a.length);` },
+  { id: "L63 left-out operands that run no code leave the tuple an array", entry: "main.ts", spawns: true,
+    src: `${CHILD}${SHARED}const MB = 1024 * 1024;
+const enc = "utf8";
+const opts: { encoding: "utf8"; hide?: boolean } = { encoding: "utf8" };
+let quiet = true;
+execSync("true", { encoding: "utf8" });
+execSync("true", { encoding: enc, maxBuffer: 10 * MB, windowsHide: !quiet });
+execSync("true", { encoding: opts.encoding, windowsHide: opts.hide ?? (quiet ? true : false) });
+execSync("true", { encoding: opts["encoding"], windowsHide: \`${"$"}{enc}-${"$"}{MB}\`.length > 99 || typeof quiet === "string" });
+spawnSync("true", [], { encoding: enc as "utf8", killSignal: "SIGTERM", windowsHide: quiet && t.length > 1 });
+a.push(3);
+console.log(t.length, a.length, t[0]);` },
+  { id: "L64 a stream's, too", entry: "main.ts",
+    src: `${STREAM}${SHARED}${SINK}const opts: { encoding: "utf8" } = { encoding: "utf8" };
+w.write("a", opts.encoding);
+w.setDefaultEncoding("utf8");
+w.end("b", (opts.encoding)!);
+new Readable({ read() {}, defaultEncoding: opts.encoding, highWaterMark: push() });
+console.log(t.length, a.length);` },
 ]);
