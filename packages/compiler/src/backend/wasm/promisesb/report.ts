@@ -90,8 +90,9 @@ export const promiseReportPart = {
     c.call(out.stage);
     c.end();
     c.else_();
-    // A dynamic primitive (a thenable's reason, an `any` thrown in an async
-    // function) reads as its String(), as uncaught; any other "[object]".
+    // A dynamic undefined, null, boolean, number or string (a primitive a
+    // thenable rejects with) reads as its String(), as uncaught; any other
+    // value "[object]".
     c.localGet(p);
     c.structGet(this.promT, PROM_REF);
     c.call(this.deps.stageUncaughtRef());

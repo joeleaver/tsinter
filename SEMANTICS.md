@@ -13533,7 +13533,8 @@ literal or of a module `const` with a literal initializer) still answers
 after the stop: it reads no state.
 
 **The text** is the failure's line as the wasm lane renders an uncaught value
-(S007): `Uncaught ` + `String(e)` for an Error and for a primitive,
+(S007): `Uncaught ` + `String(e)` for an Error and for a primitive (but a
+bigint or a symbol reads `[object]`, #1018),
 `[object Object]` for a class instance, `[object]` for a value of the
 dynamic world (an object literal, an array); `Unhandled promise rejection: `
 + the same for a rejection. It is UTF-8 (a lone surrogate becomes U+FFFD),
