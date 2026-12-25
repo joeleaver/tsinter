@@ -1,10 +1,12 @@
 /* The Assembler's own parts, as emitter.ts installs them (parts under
  * backend/wasm/assembler/), and a real Assembler instance, whose fields
  * must not hide them. installPart itself: wasm-install-part.test.ts. */
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
 import { ASSEMBLER_INIT_FIELDS } from "../src/backend/wasm/assembler/init.js";
+import { gatesOf, NOT_GATES, SET_BESIDE } from "../src/backend/wasm/assembler/init-gates.js";
 import { AssemblerConstructed } from "../src/backend/wasm/assembler/fields/constructed.js";
 import { inlineArrayCallbacks } from "../src/backend/wasm/inline-hof.js";
 import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
@@ -469,5 +471,26 @@ describe("an Assembler instance", () => {
     const declared = Object.keys(new AssemblerConstructed());
     expect(declared.length).toBeGreaterThan(0);
     expect(declared.filter((f) => !(ASSEMBLER_INIT_FIELDS as readonly string[]).includes(f))).toEqual([]);
+  });
+
+  // GH #1001 (init-gates.ts): what a module decides as a whole is compared
+  // between two lowerings, or named with the reason it is not. The types see
+  // to the fields of ASSEMBLER_INIT_FIELDS; this to what is set beside them.
+  test("compares every gate, and has a reason for all else initAssembler touches", () => {
+    const asm = emptyAssembler();
+    for (const f of ASSEMBLER_INIT_FIELDS) {
+      if (Object.hasOwn(NOT_GATES, f)) continue;
+      const probe = Object.create(asm) as Assembler;
+      Object.defineProperty(probe, f, { value: f.endsWith("Func") ? 7 : true });
+      expect(gatesOf(probe).has(f), f).toBe(true);
+    }
+    const source = readFileSync(new URL("../src/backend/wasm/assembler/init.ts", import.meta.url), "utf8");
+    const body = source.slice(source.indexOf("export function initAssembler(")).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const touched = new Set([...body.matchAll(/\basm\.(\w+)/g)].map((m) => m[1]!));
+    expect(touched.has("mayThrowIndirect") && touched.has("tuplesOpen")).toBe(true);
+    const isMethod = (n: string): boolean => typeof Object.getOwnPropertyDescriptor(Assembler.prototype, n)?.value === "function";
+    const listed = (n: string): boolean => (ASSEMBLER_INIT_FIELDS as readonly string[]).includes(n);
+    const beside = [...touched].filter((n) => !listed(n) && !isMethod(n)).sort();
+    expect(beside).toEqual(Object.keys(SET_BESIDE).sort());
   });
 });

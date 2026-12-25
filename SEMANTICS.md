@@ -10256,7 +10256,7 @@ Node's ReferenceError while the name is not defined and stops by name once it
 is, as before the crossing. (A record, array or tuple alone has no such
 choice: what its use's code refuses, the build refuses.) In a program refused
 without the crossing because of a tuple S164 can share, the first is the one
-that shares it, and the second shares it too. **Tested by:** AGV-09..39 (same
+that shares it, and the second shares it too. **Tested by:** AGV-09..43 (same
 file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
 `p5-ambient-union-made`, `p5-ambient-union-never`,
 `p5-ambient-union-baseline` and `p5-ambient-union-kept`.
@@ -10938,6 +10938,15 @@ deep equality; JSON.stringify drops both, as Node does. A copy carries keys,
 not values, so spread, rest, `Object.assign` and a width copy note nothing;
 copying a field by hand (`{ note: u.note }`) is an explicit store, as in
 Node, and fences in a program that also lacks a key and observes one.
+The flags are kept only in a module with a checked conversion into a
+composite type, a copy that may lack a key, or a function made dynamic. In a
+module without one, a value stored under a computed key into a declared field
+(`rec[k] = JSON.parse('{"a":1}')`) can still lack a required key: the field
+then reads as present and `undefined`, where Node has no key. Where only the
+crossing of an ambient union (S115, GH #1001) brings such a conversion, the
+flags are kept, but with both set the field reads as present, not fenced,
+until a use of the global has crossed. **Tested by:** AGV-40, 41 and 43
+(`packages/compiler/test/ambient-global-own-views.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
 holding `undefined`, a dynamic non-string; a dynamic Buffer, typed array or

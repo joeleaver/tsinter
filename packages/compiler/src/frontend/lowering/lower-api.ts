@@ -169,8 +169,9 @@ export interface LowerOptions {
   /** GH #1001: false for a module whose ambient unions do not cross. */
   ambientUnions?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
-   * those it makes for a module as a whole (ambient-union-rounds.ts)? */
-  emitsAlike?: (baseline: IrModule, crossed: IrModule) => boolean;
+   * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
+   * where it does not; else the gates only `crossed` has on, which may be. */
+  emitterGrowth?: (baseline: IrModule, crossed: IrModule) => readonly string[] | null;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */

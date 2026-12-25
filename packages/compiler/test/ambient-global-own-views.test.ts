@@ -462,6 +462,29 @@ const r = f(2);
 console.log(typeof r === "number" ? r : r.n, f(-1));
 `);
 
+/** A checked value stored under a computed key, in a field it lacks a key of. */
+const KEYED = `interface Q { a: number; b: string }
+interface R { q: Q; [k: string]: unknown }
+const rec: R = { q: { a: 0, b: "x" } };
+const k: string = ["q"][0]!;
+const v: unknown = JSON.parse('{"a":1}');
+rec[k] = v;
+console.log(rec.q.a);
+`;
+const EXPLICIT = `const arr: number[] = [1];
+const e = { x: arr[5]!, y: 2 };
+console.log(e);
+`;
+/** A use whose argument alone checks a parsed record: with the crossing only,
+ * the module marks a missing key (S119 (i)). */
+const CHECKS = `if (typeof f !== "undefined") {
+  const q = f(((): number => { const p: Q = JSON.parse('{"a":1,"b":"x"}'); return p.a; })());
+  console.log(typeof q);
+}
+`;
+const AFTER = neverRow("AGV-43 once a use has crossed, such a program stops at S119 (i)'s fence", TAKES_ANY, `(globalThis as unknown as Record<string, unknown>).f = (x: unknown): number => (x === null ? 0 : 7);
+${KEYED}${CHECKS}${EXPLICIT}`);
+
 /** The crossing turns on a setting of the emitter that the program without it
  * has off (driver/ambient-union-build.ts MAY_GROW), and is kept. */
 const SETTING_KEEPS: Row[] = [
@@ -506,6 +529,36 @@ if (typeof f !== "undefined") {
     const p: Q = JSON.parse('{"a":1,"b":"x"}');
     return p.a;
   })());
+  console.log(typeof q);
+}
+`),
+  neverRow("AGV-40 a parsed record stored under a computed key lacks a key, and an explicit undefined is printed, in a program that never defines the name", TAKES_ANY, `${KEYED}${EXPLICIT}console.log("end");
+${CHECKS}`),
+  neverRow("AGV-41 the crossing is kept in a program with such a write: another global crosses, and the missing key is absent", `declare const g: { n: number } | number;\n${TAKES_ANY}`, `(globalThis as unknown as Record<string, unknown>).g = 5;
+${KEYED}console.log(rec.q, Object.keys(rec.q).length, "b" in rec.q);
+const r = g;
+console.log(typeof r === "number" ? r : r.n);
+${CHECKS}`),
+  neverRow("AGV-42 a WeakSet's refusal of a value stays with its own try, where only the crossing makes a function value that throws", TAKES_ANY, `const ws = new WeakSet<object>();
+const bad: any = JSON.parse("1");
+function add(): void {
+  ws.add(bad);
+}
+const o = { m(n: number): number { return n + 1; } };
+try {
+  add();
+  try {
+    o.m(3);
+  } catch {
+    console.log("inner");
+  }
+  JSON.parse("1");
+} catch {
+  console.log("outer");
+}
+console.log("end");
+if (typeof f !== "undefined") {
+  const q = f(() => { throw new Error("t"); });
   console.log(typeof q);
 }
 `),
@@ -576,6 +629,9 @@ describe("ambient globals of heap types take the own-view exit", () => {
   test(OTHER_REFUSAL.id, async () => {
     await checkRefuses(scratch, OTHER_REFUSAL, "'new Proxy'", "toString");
     await checkRefuses(scratch, OTHER_REFUSAL, "'new Proxy'", "toString", "wasm-native");
+  });
+  test(AFTER.id, async () => {
+    for (const backend of ["wasm", "wasm-native"] as const) await checkFenced(scratch, AFTER, backend, "1\nnumber\n", "telling a missing record key from a field holding an explicit undefined");
   });
   test("AGV-28 coverage reports what a build compiles, and no refusal only the crossing has in code nothing reaches", () => {
     const dts = "declare const pw: { at(i: number): { n: number } | false };\n";

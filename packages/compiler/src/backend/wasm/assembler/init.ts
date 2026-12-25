@@ -98,7 +98,8 @@ import { copyOriginLiveOf } from "./record/copy-origin.js";
 import { NO_EXTRAS_LIVE, extrasLiveOf } from "./extras/live.js";
 import type { Assembler } from "../emitter.js";
 
-/** The fields initAssembler sets, in the order it first sets them. */
+/** The fields initAssembler sets, in the order it first sets them. One that is
+ * neither a boolean nor a host function also goes in init-gates.ts. */
 export const ASSEMBLER_INIT_FIELDS = [
   "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys",
   "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",

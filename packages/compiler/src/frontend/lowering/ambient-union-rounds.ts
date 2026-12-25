@@ -15,7 +15,7 @@
  * exception, hold no stop and miss no generic function the baseline does not,
  * and agree with the baseline on everything the whole program decides about
  * code both hold: the lowering's choices (WholeProgram), the shapes' layout
- * (shape-agreement.ts) and the emitter's (LowerOptions.emitsAlike). Anything
+ * (shape-agreement.ts) and the emitter's (LowerOptions.emitterGrowth). Anything
  * else, and the baseline is the answer, its diagnostics included.
  * lowering-choice.ts has the order, with the program's other settings.
  *
@@ -141,7 +141,12 @@ export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, low
     try {
       crossed = lower();
       if (crossed === null || !asWhole(crossed, baseline)) return null;
-      if (crossed.module !== null && baseline.module !== null && options.emitsAlike?.(baseline.module, crossed.module) === false) return null;
+      // Without a baseline there is nothing to keep: no crossingOnly.
+      if (crossed.module !== null && baseline.module !== null && options.emitterGrowth !== undefined) {
+        const crossingOnly = options.emitterGrowth(baseline.module, crossed.module);
+        if (crossingOnly === null) return null;
+        crossed = { ...crossed, module: { ...crossed.module, crossingOnly } };
+      }
     } catch {
       // Whatever this lowering died of, the program has its baseline. An
       // exception of the baseline itself was thrown before.
