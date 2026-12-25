@@ -221,7 +221,9 @@ describe("a crossing refused after the lowering", () => {
 /** Which lowerings a program gets, told by lowerings that only answer. */
 describe("the lowerings", () => {
   type Say = "access" | "tuple" | "foreign";
-  type Answer = { refuses: Say[] } | "builds" | "stops" | "lost" | "throws";
+  /** misses: a check of its own fails that the baseline's passed
+   * (wholeProgramOf); void: it loses a value to void. */
+  type Answer = { refuses: Say[] } | "builds" | "stops" | "misses" | "lost" | "void" | "throws";
   type Name = "tuples" | "crossing" | "crossing tuples" | "slots" | "crossing slots";
   /** What the plain lowering meets. */
   interface Meets { refuses: Say[]; tuple?: true; ambient?: true }
@@ -240,6 +242,17 @@ describe("the lowerings", () => {
         const use = { getSourceFile: () => load.entry, getStart: () => 0, end: 1 } as unknown as ts.Expression;
         const tried: string[] = [];
         let first: LowerResult | null = null;
+        let voids = false;
+        const slotsOf = (r: LowerResult, copies: TupleArms): ClosedSlotChoice => {
+          const slots = new ClosedSlotChoice(load.program, r, copies);
+          const isWhole = slots.isWhole.bind(slots);
+          slots.isWhole = (...of) => {
+            if (!voids) return isWhole(...of);
+            slots.loss = "void";
+            return false;
+          };
+          return slots;
+        };
         const lower = ({ ambientUnions, tupleArms, closedSlots }: LowerSettings): LowerResult => {
           // Closed slots always come with shared tuples.
           if (closedSlots.on) expect(tupleArms.share).toBe(true);
@@ -252,7 +265,7 @@ describe("the lowerings", () => {
             tupleArms.places.add(atKey(diag("tuple").loc));
           }
           const answer: Answer = name === "plain" ? plain : answers[name as Name] ?? { refuses: ["foreign"] };
-          const wholeProgram = { missing: new Set<string>(answer === "stops" ? [name] : []), choices: new Set<string>() };
+          const wholeProgram = { missing: new Set<string>(answer === "stops" || answer === "misses" ? [name] : []), choices: new Set<string>() };
           if (answer === "throws") throw new Error(name);
           if (typeof answer === "object") {
             const refused = { ...real, module: null, diagnostics: answer.refuses.map(diag) };
@@ -260,13 +273,15 @@ describe("the lowerings", () => {
             return refused;
           }
           if (answer === "lost") closedSlots.lost = true;
-          tupleArms.acted = tupleArms.share;
+          if (answer === "void") voids = true;
+          tupleArms.acted = tupleArms.share && plain.tuple === true;
           const { refusedAs: _, ...built } = real;
           return { ...built, wholeProgram, ...(answer === "stops" ? { runtimeFences: [diag("foreign")] } : {}), name } as LowerResult;
         };
-        const result = chooseLowering({ ambientUnions: allowed }, () => false, lower, (r, copies) => new ClosedSlotChoice(load.program, r, copies));
+        const result = chooseLowering({ ambientUnions: allowed }, () => false, lower, slotsOf);
         const kept = result.module === null ? "refused" : (result as LowerResult & { name: string }).name;
-        if (kept === "refused") expect(result).toBe(first);
+        if (voids) expect(result.diagnostics.map((d, i) => (i === 0 ? d.hint : d))).toEqual(first!.diagnostics.map((d, i) => (i === 0 ? (d.hint === undefined ? "void" : `${d.hint}; void`) : d)));
+        else if (kept === "refused") expect(result).toBe(first);
         else if (kept !== "crossing") expect(result.refusedAs).toBe(first!.diagnostics);
         return { tried, kept, crossed: result.ambientUnions === true };
       } finally {
@@ -298,6 +313,9 @@ describe("the lowerings", () => {
     ["one that throws", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "throws" }, ["slots", "crossing slots"], "slots"],
     ["one that adds a stop", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "stops" }, ["slots", "crossing slots"], "slots"],
     ["one that leaves a generic member out", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "lost" }, ["slots", "crossing slots"], "slots"],
+    ["one that misses what the slots alone have", { refuses: ["access"], ...USES }, { slots: "builds", "crossing slots": "misses" }, ["slots", "crossing slots"], "slots"],
+    ["a value lost to void: the crossing cannot help", { refuses: ["access"], ...USES }, { slots: "void", "crossing slots": "builds" }, ["slots"], "refused"],
+    ["a new stop in a program without a tuple", { refuses: ["access"], ambient: true }, { "crossing slots": "stops" }, ["slots", "crossing slots"], "refused"],
     ["refused without the crossing: whole by itself", { refuses: ["access"], ...USES }, { "crossing slots": "builds" }, ["slots", "crossing slots"], "crossing slots"],
     ["but not with a new stop", { refuses: ["access"], ...USES }, { "crossing slots": "stops" }, ["slots", "crossing slots"], "refused"],
     ["develop's lowerings first: the crossing", { refuses: ["tuple"], ...USES }, { crossing: "builds", slots: "builds", "crossing slots": "builds" }, ["tuples", "crossing"], "crossing"],
