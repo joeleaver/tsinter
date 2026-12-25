@@ -16100,7 +16100,10 @@ An argument is copied into the function's own parameter type only where the
 program cannot tell (S125); else it is refused. A type the program names
 itself (`const w: Wide = s.parse<Base>(text)`) loses the fields that type
 leaves out without a word, as `const w: Wide = parse(text) as Base` does in
-programs without a generic member: a known gap.
+programs without a generic member: a known gap. So does an argument the
+program first named by such a type, where the function's parameter has the
+dropped field as optional (`const n: Base = item; s.show(n)`): it reads
+`undefined`, as with a plain method.
 
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
