@@ -83,6 +83,11 @@ console.log(Object.fromEntries(Object.entries(r).filter(([k]) => k !== "e")));`)
 function run(m: { h(k: number): number }): void { try { add(); try { m.h(3); } catch { console.log("inner"); } JSON.parse("1"); } catch { console.log("outer"); } }
 run({ h: (k) => k + 1 }); console.log("end", r);`),
   runs("RUH-18 functions and a bigint, printed and listed", `${top("g(): number { return 1; }, h: (a: number): number => a, i: 10n")}console.log(r, Object.keys(r), typeof (r as any).g);`),
+  runs("RUH-21 beside a record that lost a key and an undefined stored under a computed key", `interface Q { a: number; b: string }
+interface R { q: Q; [k: string]: unknown }
+const rec: R = { q: { a: 0, b: "x" } }; const k: string = ["q"][0]!; const v: unknown = JSON.parse('{"a":1}'); rec[k] = v;
+const s: { n: number; [k: string]: unknown } = { n: 1 }; const kn: string = ["n"][0]!; s[kn] = undefined;
+${top(SOME)}console.log(n, r, Object.keys(r).join()); console.log(rec.q, "b" in rec.q, JSON.stringify(rec.q));`),
 ];
 
 /** Less than Node, as before: some use may stop (GH #1061). */

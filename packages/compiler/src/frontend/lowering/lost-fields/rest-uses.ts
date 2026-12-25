@@ -34,7 +34,7 @@ const FLOWS: ReadonlySet<string> = new Set([
   "unionWrap", "unionNarrow", "unionIsTag", "upcast", "downcast", "tupleOpen", "tupleLength", "tupleCheck",
   "ternary", "logical", "nullish", "orDefault", "seqExpr", "optChain", "unary", "isUndef", "copyOrigin", "instanceOf",
   "dynFrom", "dynFromJsval", "dynDestrCheck", "jsMarshal", "dynArrLit", "dynObjLit", "dynTest", "dynScalarEq",
-  "recordOvfKeys", "recordOrder", "jsFits", "jsViewOfClass", "jsHoldsPromise",
+  "recordOvfKeys", "recordOrder", "recordOrderSet", "jsFits", "jsViewOfClass", "jsHoldsPromise",
   "mapNew", "mapIntrinsic", "setNew", "setIntrinsic",
 ]);
 /** Array methods that move elements, or compare them with `===`. */
