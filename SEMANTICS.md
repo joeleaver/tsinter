@@ -15741,12 +15741,16 @@ const z: number[] = (list[0] as T | undefined) ?? d; // d, as in Node
 tuple can be, or a union with that tuple in it, and the default is `null`,
 another literal, or the name of a variable or parameter. The program is
 compiled without that first and, where it has such a `??`, once more with it.
-The second is used only if it builds and makes every choice for the program as
-a whole as the first did; else the default is lost as before. It is lost too
-where the default is an expression (`?? [0]`, `?? f()`) or a narrowed
-variable, where the value enters nothing of a known type (a template, `any`),
-and in a program that is compiled again to share its tuples or for an ambient
-union (S115).
+The second is used only if it builds and compiles nothing another way but such
+a `??` and the variable it reads: the rest of the code must be the same, and
+so must each place that tests for a pending exception. Else the default is
+lost as before. One such case is a closure that keeps the default of a
+variable declared after it: that variable is then checked for initialization
+at each read, and a function that could throw nothing before can throw for the
+check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
+or a narrowed variable, where the value enters nothing of a known type (a
+template, `any`), and in a program that is compiled again to share its tuples
+or for an ambient union (S115).
 
 Where the default was lost, later code met undefined, and code behind a test
 of the result (`if (z)`) did not run. Now it meets the default and runs. **It

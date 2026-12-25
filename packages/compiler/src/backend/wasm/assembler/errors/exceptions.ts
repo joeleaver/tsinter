@@ -119,6 +119,8 @@ export const errorsExceptionsPart = {
    * unwind. Values already on the stack are simply abandoned by the
    * branch — wasm truncates the operand stack at a br. */
   emitPendingCheck(): void {
+    const { name } = this.fn.fn;
+    this.pendingChecks.set(name, (this.pendingChecks.get(name) ?? 0) + 1);
     this.fn.code.globalGet(this.exc().kindG);
     this.openIf();
     this.emitUnwind();

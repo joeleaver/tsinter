@@ -181,6 +181,9 @@ export interface LowerOptions {
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
   emitterGrowth?: (baseline: IrModule, crossed: IrModule) => readonly string[] | null;
+  /** GH #1026: does the backend decide the same for the module with the kept
+   * defaults as for the one without (keep-default.ts)? */
+  emittedAlike?: (without: IrModule, kept: IrModule, library: boolean) => boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */

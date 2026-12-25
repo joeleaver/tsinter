@@ -13,7 +13,9 @@
  * file could keep, and it is the plain lowering (lowering-choice.ts, 2), it is
  * lowered that way once more with the defaults kept, and the second one is
  * used only if it is as whole as the first on every count of
- * ambient-union-rounds.ts and the emitter makes the same choices for both.
+ * ambient-union-rounds.ts, its code is the same but for those `??`s and the
+ * variables they read (keep-default-agreement.ts), and the emitter makes the
+ * same of that code (driver/kept-defaults-build.ts emittedAlike).
  * A failure after the lowering goes back to the first too
  * (driver/kept-defaults-build.ts). A program without such a `??` is lowered
  * once, as before. */
@@ -22,6 +24,7 @@ import { type IrExpr, type IrType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { AmbientUnions, keptIfWhole } from "./ambient-union-rounds.js";
 import { bindOnce } from "./exprs/operands.js";
+import { sameBesideDefaults } from "./keep-default-agreement.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./exprs/undef-values.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
@@ -133,11 +136,10 @@ export function chooseKeepingDefaults(
   if (!lost.found || options.keptDefaults === false || options.coverage === true) return chosen;
   // Only the plain lowering: neither the crossing nor shared tuples.
   if (chosen.module === null || chosen.ambientUnions === true || chosen.refusedAs !== undefined) return chosen;
-  // The emitter may not grow by it at all: a gate only the kept defaults turn
-  // on could change what the rest of the program does.
-  const { emitterGrowth } = options;
-  const alike: LowerOptions = emitterGrowth === undefined ? options
-    : { ...options, emitterGrowth: (a, b) => (emitterGrowth(a, b)?.length === 0 ? [] : null) };
+  // No code but the `??`s may differ, in the lowering or in what the emitter
+  // makes of it. (`[]`: no gate is the kept defaults' own.)
+  const emitted = options.emittedAlike ?? ((): boolean => true);
+  const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
   const kept = keptIfWhole(alike, chosen, () => {
     const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(true) });
     const sameValues = (again.withoutGenericValues === undefined) === (chosen.withoutGenericValues === undefined);

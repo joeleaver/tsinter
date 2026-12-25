@@ -5,9 +5,23 @@
  * lowering has both. A program refused with the crossing is lowered again
  * without it, and that one may keep defaults: they are tried within, and left
  * out last. */
+import { emissionChoices } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { type AmbientUnionBuild, buildAmbientUnions, crossedModuleRuns } from "./ambient-union-build.js";
+import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
+
+/** Does the emitter decide the same for `kept` as for the module without the
+ * defaults (LowerOptions.emittedAlike)? Their code is the same but for the
+ * `??`s and the variables these read (keep-default-agreement.ts). Still, a
+ * variable checked for initialization makes its function one that may throw,
+ * and a test for a pending exception after a call of that one can raise what
+ * is raised a step later without it (GH #1051). A module the emitter refuses
+ * is no program whose answer could change. */
+export function emittedAlike(without: IrModule, kept: IrModule, library: boolean): boolean {
+  const before = emissionChoices(without, library);
+  return before === null || before === emissionChoices(kept, library);
+}
 
 /** What one build may add to the plain lowering, and what it added. */
 export interface AddedLowerings {
