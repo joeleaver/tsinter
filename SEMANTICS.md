@@ -8472,8 +8472,9 @@ with SC1090).
   further lowering that would refuse the program, or stop it at a new place, is dropped for the one before.
   Records with accessors, and tuples, keep no key order and take no further lowering;
 - **records the runtime makes store no keys (GH #1066):** the results of `Promise.allSettled` and of a generator's
-  `next`, `return` and `throw`, and the records of the standard library and of Node's modules. While their field
-  is not optional it always shows, as in Node. Two things follow:
+  `next`, `return` and `throw`, and the records of the standard library and of Node's modules. Nor does the rest
+  of a class instance (`const { z, ...o } = new C()`). While their field is not optional it always shows, as in
+  Node. Two things follow:
   - a `?` that comes late is not made known early for a shape such a record may have, so the program stays as it
     was: `value: undefined` of a settled promise shows, and a record of the same shape that the program builds
     itself may lose the key as above. What counts as such a maker is anything not proven to store its keys

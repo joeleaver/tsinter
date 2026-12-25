@@ -203,6 +203,7 @@ export {};`, ...refused },
  * records was compiled: the program is lowered again with it known (GH #1066,
  * wasm-late-optional.test.ts), so the key keeps its place, as in Node. */
 const OWN = "{ k: number; first: Item | undefined }";
+const late = { ...refused, refusesHint: /at main\.ts:\d+ the key 'first' of a record could be lost or out of place/ };
 const LATE: Row[] = [
   store("late-loop", PAGE, FIRST, EACH),
   store("late-loop-find", PAGE, "m(t: string) { return { k: 1, first: [it].find((i) => i.id === t) }; }", EACH),
@@ -216,7 +217,8 @@ const LATE: Row[] = [
   store("late-write", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; if (t === "z") o.first = undefined; return o; }`, EACH),
   store("late-delete", PAGE, `m(t: string) { const o: { first: Item | undefined; k: number } = { first: it, k: 1 }; delete o.first; o.first = it; return o; }`, EACH),
   store("late-rest", PAGE, `m(t: string) { const w = { z: 1, k: 1, first: t === "x" ? it : undefined }; const { z, ...o } = w; return o; }`, EACH),
-  store("late-class-rest", PAGE, "m(t: string) { const { z, ...o } = new C(t); return o; }", `class C { z = 1; k = 1; first: Item | undefined; constructor(t: string) { this.first = t === "x" ? it : undefined; } }\n${EACH}`),
+  // (A rest of an instance does not store its keys: record-order/makers.ts.)
+  store("late-class-rest", PAGE, "m(t: string) { const { z, ...o } = new C(t); return o; }", `class C { z = 1; k = 1; first: Item | undefined; constructor(t: string) { this.first = t === "x" ? it : undefined; } }\n${EACH}`, late),
   store("late-assign", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; const u: { first: Item | undefined } = { first: undefined }; Object.assign(o, u); return o; }`, EACH),
   // Keys in another order than the shape's.
   store("late-order", PAGE, `m(t: string): ${OWN} { return { first: { id: "q" }, k: 1 }; }`, EACH),

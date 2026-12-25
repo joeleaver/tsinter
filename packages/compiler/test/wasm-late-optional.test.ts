@@ -90,7 +90,7 @@ const NEVER = door("never", `function make(): Door { return { id: "a", lock: und
 /** A slot that holds the `any` value itself (S128) was right before too. */
 const HELD = door("held-any", `function conv(d: any): Door { return d; }\nconst d = conv({ id: "a", lock: undefined }); console.log(d.id, Object.keys(d).length);`, `for (const id of ["z"]) { const s: Saved = { id }; console.log(s.id); }`);
 
-/** Records the runtime makes: they store no keys, so a late `?` of their shape
+/** Records the runtime makes, and the rest of a class instance: they store no keys, so a late `?` of their shape
  * is not made known early, and the key that holds undefined shows as it did
  * (record-order/makers.ts). */
 const settled = (id: string, use: string, top = ""): Row => row(id, `type Ok = { status: "fulfilled"; value: string | undefined };
@@ -112,6 +112,9 @@ const RUNTIME: Row[] = [
   settled("settled-generic", `for (const r of rs) if (r.status === "fulfilled") console.log(id(r));`, `function id<T>(x: T): { x: T } { return { x }; }\n`),
   settled("settled-any", `for (const r of rs) { const a: any = r; console.log(a, Object.keys(a).join(), JSON.stringify(a)); }`),
   settled("settled-clone", `console.log(structuredClone(rs));`),
+  row("class-rest", `class C { z = 1; id = "a"; lock: string | undefined = undefined; }
+const { z, ...d } = new C(); console.log(z, d);
+for (const id of ["b"]) { const q: { id: string; lock?: string } = { id }; console.log(q.id); }`),
 ];
 /** What such a record holds, and a copy of it, are the program's own. */
 const BESIDE: Row[] = [
