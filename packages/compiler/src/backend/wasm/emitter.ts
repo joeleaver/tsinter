@@ -265,7 +265,7 @@ import { buildersHostPart } from "./assembler/builders/host.js";
 import { buildersNetPart } from "./assembler/builders/net.js";
 import { exprDispatchPart } from "./assembler/expr/dispatch.js";
 import { AssemblerHelperState } from "./assembler/fields/helpers.js";
-import { initAssembler, type EmissionGuess } from "./assembler/init.js";
+import { ASSEMBLER_INIT_FIELDS, initAssembler, type EmissionGuess } from "./assembler/init.js";
 
 export { WasmUnsupportedError } from "./unsupported.js";
 
@@ -303,8 +303,12 @@ export function emitWasmModule(mod: IrModule, sourceTexts?: ReadonlyMap<string, 
   }
 }
 
+function newAssembler(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
+  return new Assembler(inlineArrayCallbacks(lowerResumableFunctions(resolveGivenPromises(mod), refuse)), refuse, guess);
+}
+
 function assemble(mod: IrModule, refuse: Refuse, guess: EmissionGuess): Assembler {
-  const asm = new Assembler(inlineArrayCallbacks(lowerResumableFunctions(resolveGivenPromises(mod), refuse)), refuse, guess);
+  const asm = newAssembler(mod, refuse, guess);
   asm.run();
   return asm;
 }
@@ -317,6 +321,20 @@ function resetEmission(): void {
   setFlatCrossing(null);
   setCharsType(null);
   resetZeroTailTypes();
+}
+
+/** The gates of init.ts that are on in an emission of `mod`, and the host
+ * functions it imports (without a library's boundary, whose imports are its
+ * driver's to judge). */
+export function emissionGates(mod: IrModule): Set<string> {
+  const program = { ...mod };
+  delete program.wasmLib;
+  try {
+    const asm = newAssembler(program, () => {}, { bytesDyn: null, marks: null });
+    return new Set(ASSEMBLER_INIT_FIELDS.filter((f) => asm[f] === true || (f.endsWith("Func") && asm[f] !== null)));
+  } finally {
+    resetEmission();
+  }
 }
 
 /** Every distinct construct this module needs from the wasm backend, in

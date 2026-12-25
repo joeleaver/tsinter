@@ -1,9 +1,16 @@
 /* An ambient global's record, array or class-instance use takes only the
  * own-view exit (SEMANTICS.md S115, ambient-global note): the program's own
  * shared value comes back by reference (corpus 3061 runs that end to end; AGV-02, -03, -05),
- * and anything else stops at S115's named fence, never a copy. */
-import { describe, test } from "vitest";
-import { checkFenced, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+ * and anything else stops at S115's named fence, never a copy. In a union
+ * with scalars, those cross by value beside it (AGV-09..15, GH #1001), and that crossing is used
+ * only in a program it makes no less whole than the one without it (AGV-16 on). */
+import { describe, expect, test } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
+import type { CompileResult } from "../src/driver/options.js";
+import { analyze } from "../src/index.js";
+import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("ambient-global-own-views");
 
@@ -165,6 +172,335 @@ console.log(cntF().bump(), cntF().n, cntF() === c, c.n);
   },
 };
 
+// GH #1001: a declared union of one record, array or tuple with scalars.
+// The scalars cross by value; the object is still the program's own.
+const SCALARS: Row = {
+  id: "AGV-09 a union of a record or array with scalars: each scalar by value, the object itself, shared and written on both sides",
+  files: {
+    "g.d.ts": `interface Slot { name: string; count: number }
+declare function slotOr(i: number): Slot | string | number | boolean | null | undefined;
+declare function listOr(i: number): number[] | false | null;
+declare const slotG: Slot | number;
+declare const api: { find(i: number): Slot | "none"; cur: number[] | string };
+`,
+    "main.ts": `/// <reference path="./g.d.ts" />
+const G = globalThis as unknown as Record<string, unknown>;
+const mine: Slot = { name: "x", count: 1 };
+const list: number[] = [];
+const all: (Slot | string | number | boolean | null | undefined)[] = [null, undefined, NaN, -0, 0, "", "s", false, true, mine];
+G.slotOr = (i: number): Slot | string | number | boolean | null | undefined => all[i];
+G.listOr = (i: number): number[] | false | null => (i > 0 ? list : i < 0 ? null : false);
+for (let i = 0; i < 10; i++) {
+  const v = slotOr(i);
+  console.log(v, typeof v, v === null, v === undefined, Object.is(v, -0));
+}
+const a = slotOr(9);
+const b = slotOr(9);
+if (typeof a === "object" && a !== null) a.count = 7;
+mine.name = "y";
+console.log(a === b, a === mine, mine.count, b);
+const l = listOr(1);
+const m = listOr(1);
+if (l !== false && l !== null) l.push(3);
+list.push(4);
+console.log(l === m, l === list, m, listOr(0), listOr(-1));
+G.slotG = mine;
+const s = slotG;
+if (typeof s !== "number") s.count++;
+console.log(s === mine, mine.count);
+G.slotG = 4;
+console.log(slotG);
+G.api = { find: (i: number): Slot | "none" => (i > 0 ? mine : "none"), cur: list };
+console.log(api.find(1) === mine, api.find(0), api.cur === list);
+`,
+  },
+};
+
+const SCALAR_USES: Row = {
+  id: "AGV-10 such a result narrowed, destructured, passed on, awaited and returned through a wider union, fresh each time",
+  files: {
+    "g.d.ts": `interface Mesh { positions: Float32Array; triangles: Uint32Array }
+declare function socket(i: number): { ref: string; kind: "2d" | "3d" } | number;
+declare function action(i: number): boolean | number | [number, number] | null;
+declare function mesh(i: number): Mesh | "model" | null;
+declare function cut(i: number): [Mesh | null, Mesh | null] | string;
+declare function build(i: number): Mesh | string;
+declare function shut(i: number): Mesh | string;
+`,
+    "main.ts": `/// <reference path="./g.d.ts" />
+const G = globalThis as unknown as Record<string, unknown>;
+const made = (n: number): Mesh => ({ positions: new Float32Array([n, n + 0.5]), triangles: new Uint32Array([n]) });
+G.socket = (i: number): { ref: string; kind: "2d" | "3d" } | number => (i < 0 ? i : { ref: "r" + i, kind: "2d" });
+G.action = (i: number): boolean | number | number[] | null => (i === 0 ? null : i === 1 ? true : i === 2 ? 0.5 : [i, -1]);
+G.mesh = (i: number): Mesh | "model" | null => (i === 0 ? null : i === 1 ? "model" : made(i));
+G.cut = (i: number): [Mesh | null, Mesh | null] | string => (i === 0 ? "no mesh" : [null, made(i)]);
+G.build = (i: number): Mesh | string => (i === 0 ? "bad" : i === 1 ? "" : made(i));
+G.shut = (): never => { throw new Error("not here"); };
+const under = (i: number): string => {
+  const found = socket(i);
+  if (typeof found === "number") throw new Error("no socket " + found);
+  const { ref, kind } = found;
+  return ref + kind;
+};
+class Reader {
+  get(i: number): string | number | boolean | [number, number] | [number, number, number] | null {
+    return action(i);
+  }
+}
+const built = (got: Mesh | string): number => {
+  if (typeof got === "string") throw new RangeError(got);
+  return got.positions[1]!;
+};
+const said = (f: () => unknown): void => {
+  try {
+    console.log(f());
+  } catch (e) {
+    console.log((e as Error).name, (e as Error).message);
+  }
+};
+for (let i = 0; i < 4; i++) {
+  said(() => under(i - 1));
+  said(() => new Reader().get(i));
+  said(() => built(build(i)));
+  const m = mesh(i);
+  console.log(m === null ? "none" : m === "model" ? m : m.triangles[0]);
+  const c = cut(i);
+  console.log(typeof c === "string" ? c : c[1] === null ? "?" : c[1].positions[0]);
+}
+said(() => built(shut(1)));
+const later = async (): Promise<void> => {
+  const got = await socket(5);
+  console.log(typeof got === "number" ? got : got.ref, socket(1) === socket(1));
+};
+void later();
+`,
+  },
+};
+
+const SCALAR_NEVER: Row = {
+  id: "AGV-11 a never-defined name of such a type still throws Node's ReferenceError",
+  files: {
+    "g.d.ts": `declare function f(i: number): { n: number } | false;
+declare const g: number[] | string;
+`,
+    "main.ts": `/// <reference path="./g.d.ts" />
+for (const use of [(): unknown => f(1), (): unknown => g]) {
+  try {
+    console.log(use());
+  } catch (e) {
+    console.log((e as Error).name, (e as Error).message);
+  }
+}
+console.log(typeof f, typeof g);
+`,
+  },
+};
+
+/** A result the declared union does not admit as it is: `value` stops at
+ * `fence`, after the lines before the call. */
+const scalarStop = (id: string, type: string, value: string, fence: string): { row: Row; fence: string } => ({
+  row: {
+    id,
+    files: {
+      "g.d.ts": `declare function f(i: number): ${type};\n`,
+      "main.ts": `/// <reference path="./g.d.ts" />
+(globalThis as unknown as Record<string, unknown>).f = (i: number): unknown => ${value};
+console.log("before");
+const r = f(0);
+console.log("after", typeof r);
+`,
+    },
+  },
+  fence,
+});
+
+const SCALAR_STOPS = [
+  scalarStop("AGV-12 a union with scalars: an object dynamic code built stops by name", "{ n: number } | number", `JSON.parse('{"n":1}')`, "Cannot store object into a '{ n: number }' slot"),
+  scalarStop("AGV-13 a union with scalars: a scalar of a kind the type does not list stops by name", "{ n: number } | number", `"text"`, "Cannot store string into a '{ n: number }' slot"),
+  scalarStop("AGV-14 a union with scalars and no null arm: null stops by name", "number[] | string", "null", "Cannot store null into a 'number[]' slot"),
+  scalarStop("AGV-15 a union with scalars and no undefined arm: undefined stops by name", "{ n: number } | false", "undefined", "Cannot store undefined into a '"),
+];
+
+// With that crossing, the code around a use is compiled: its arguments and
+// what reads its result. A program that never defines the name never runs
+// that code, so nothing in it may change the program
+// (src/frontend/lowering/ambient-union-rounds.ts). Each row builds and runs
+// like Node without the crossing; with it alone, it is refused, stops, or
+// prints something else.
+const neverRow = (id: string, dts: string, body: string, main: "main.ts" | "main.js" = "main.ts"): Row => ({
+  id,
+  files: { "g.d.ts": dts, [main]: `/// <reference path="./g.d.ts" />\n${body}` },
+});
+const SAID = `catch (e) {
+  console.log((e as Error).name, (e as Error).message);
+}
+console.log("end");
+`;
+const SAID_JS = SAID.replaceAll("(e as Error)", "e");
+const TAKES_ANY = "declare function f(x: unknown): { n: number } | number;\n";
+
+/** A generic function as a value in an `any` field (GH #870). */
+const GENERIC = `const o: { a: any } = { a: <T,>(x: T): T => x };
+console.log(typeof o.a, o.a(3), o.a("s"));
+`;
+
+const NEVER_DEFINED: Row[] = [
+  neverRow("AGV-16 never defined, behind typeof: an unsupported method on the union a member read gives", "declare const pw: { cur: number[] | string };\n", `if (typeof pw !== "undefined") {
+  const c = pw.cur;
+  c.slice(1);
+}
+console.log("end");
+`),
+  neverRow("AGV-17 never defined, in try/catch: an unsupported method on the union a member call gives", "declare const pw: { at(i: number): { n: number } | false };\n", `try {
+  const c = pw.at(1);
+  c.toString();
+} ${SAID}`),
+  neverRow("AGV-18 never defined: an unsupported method on a union the global itself is", "declare const g: { n: number } | number;\n", `try {
+  const r = g;
+  r.toString();
+} ${SAID}`),
+  neverRow("AGV-19 never defined: an unsupported method on a union with a record of typed arrays", "interface Mesh { positions: Float32Array; triangles: Uint32Array }\ndeclare function f(i: number): Mesh | string;\n", `try {
+  const r = f(1);
+  r.toString();
+} ${SAID}`),
+  neverRow("AGV-20 never defined: an argument with no lowering", TAKES_ANY, `const src = { a: 1 };
+try {
+  const r = f(Object.getOwnPropertyDescriptors(src));
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-21 never defined: a function argument whose result S125 does not copy", "declare function f(cb: () => { n: number }): { n: number } | false;\n", `const o: { n: number } = { n: 1 };
+const mk = (() => () => o)();
+if (typeof f !== "undefined") {
+  const r = f(mk);
+  console.log(r === false);
+}
+o.n = 4;
+const q = mk();
+q.n = 5;
+console.log(o.n, q === o);
+`),
+  neverRow("AGV-22 never defined: an argument the backend refuses, after the lowering", TAKES_ANY, `try {
+  const r = f((() => {
+    const e = new DOMException("m", "AbortError");
+    e.name = "Other";
+    return 1;
+  })());
+  console.log(typeof r);
+} ${SAID_JS}`, "main.js"),
+  neverRow("AGV-23 never defined, in JavaScript, where a refused method is a stop at run time in a module that builds", TAKES_ANY, `class K {
+  x = 1;
+  go() {
+    return f(Object.getOwnPropertyDescriptors(this));
+  }
+}
+try {
+  console.log(new K().go());
+} ${SAID_JS}`, "main.js"),
+  neverRow("AGV-24 never defined: a copy only its argument makes, which would stop a keyed write elsewhere", TAKES_ANY, `const wide = { a: 1, b: 2, zz: 3 };
+function take(o: { a: number; b: number }): number {
+  return o.a + o.b;
+}
+const r: { a: number; b: number } = { a: 1, b: 2 };
+const k = JSON.parse('"b"') as "a";
+r[k] = 9;
+console.log(r.a, r.b);
+try {
+  const v = f(take({ ...wide }));
+  console.log(typeof v);
+} ${SAID}`),
+  neverRow("AGV-29 never defined, in a program lowered twice for its generic function values too", TAKES_ANY, `${GENERIC}try {
+  const r = f(new Proxy({ a: 1 }, {}));
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-31 never defined: an argument whose class cannot hold a generic function leaves the program's other ones", TAKES_ANY, `class K {
+  a = <T,>(x: T): T => x;
+  b = 1;
+}
+${GENERIC}try {
+  const r = f(new K());
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-32 never defined: an argument whose lowering throws inside the compiler", TAKES_ANY, `const q = { x: 1 };
+const g: () => void = () => q;
+try {
+  const r = f(((): number => {
+    const z: { v: any } = { v: g() };
+    return z.v === q ? 1 : 2;
+  })());
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-33 never defined: an argument the emitter throws on", TAKES_ANY, `try {
+  const r = f(Object.keys({ "\\uD800": 1 }).length);
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-34 never defined: an argument that listens to stdin gives the program no event loop", TAKES_ANY, `setTimeout(() => console.log("t"), 1);
+void Promise.resolve(1).then((v) => console.log("p", v));
+try {
+  const r = f(((): number => {
+    process.stdin.on("data", () => {});
+    return 1;
+  })());
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-35 never defined: a value its argument checks does not make a key of the program's own objects optional", TAKES_ANY, `interface P {
+  a: number | undefined;
+  b: number;
+}
+const own: P = { a: undefined, b: 1 };
+console.log(Object.keys(own).join(), "a" in own);
+try {
+  const r = f(((): number => {
+    const p: P = JSON.parse('{"b":2}');
+    return p.b;
+  })());
+  console.log(typeof r);
+} ${SAID}`),
+];
+
+const GENERIC_KEEPS = neverRow("AGV-30 the crossing with generic function values: both hold in one program", TAKES_ANY, `${GENERIC}(globalThis as unknown as Record<string, unknown>).f = (x: number): { n: number } | number => (x > 0 ? { n: x } : x);
+const r = f(2);
+console.log(typeof r === "number" ? r : r.n, f(-1));
+`);
+
+const LEFT_OUT: Row = {
+  id: "AGV-25 a program refused with the crossing is compiled without it: every use stops by name once defined, a supported one too",
+  files: {
+    "g.d.ts": "declare function f(i: number): { n: number } | false;\ndeclare const pw: { cur: number[] | string };\n",
+    "main.ts": `/// <reference path="./g.d.ts" />
+(globalThis as unknown as Record<string, unknown>).f = (i: number): { n: number } | false => (i > 0 ? { n: i } : false);
+console.log("before");
+if (typeof pw !== "undefined") {
+  const c = pw.cur;
+  c.slice(1);
+}
+const r = f(1);
+console.log(r === false ? "no" : r.n);
+`,
+  },
+};
+
+const OTHER_REFUSAL = neverRow("AGV-26 a program refused without the crossing too has only that refusal's diagnostics", "declare const pw: { at(i: number): { n: number } | false };\n", `try {
+  const r = pw.at(1);
+  r.toString();
+} catch {}
+console.log(new Proxy({ a: 1 }, {}).a);
+`);
+
+const JS_KEEPS: Row = {
+  id: "AGV-27 JavaScript whose own refused statement stops with or without the crossing keeps the crossing",
+  files: {
+    "g.d.ts": TAKES_ANY,
+    "main.js": `/// <reference path="./g.d.ts" />
+globalThis.f = (i) => (i > 0 ? 5 : 6);
+if (globalThis.unset) {
+  console.log(new Proxy({ a: 1 }, {}).a);
+}
+const r = f(1);
+console.log(r, f(0));
+`,
+  },
+};
+
 describe("ambient globals of heap types take the own-view exit", () => {
   test(CALL_PARSED.id, async () => {
     await checkFenced(scratch, CALL_PARSED, "wasm-native", "before\n", "Cannot store object into a '{ count: number; name: string }[]' slot");
@@ -178,7 +514,60 @@ describe("ambient globals of heap types take the own-view exit", () => {
   test(OTHER_TYPE.id, async () => {
     await checkFenced(scratch, OTHER_TYPE, "wasm-native", "before\n", "Cannot store object into a '{ name: string; count: number }' slot");
   });
-  for (const row of [OWN, UNITS, CLASSES, CALL_CLASS]) {
+  for (const { row, fence } of SCALAR_STOPS) {
+    test(row.id, async () => {
+      await checkFenced(scratch, row, "wasm", "before\n", fence);
+      await checkFenced(scratch, row, "wasm-native", "before\n", fence);
+    });
+  }
+  test(LEFT_OUT.id, async () => {
+    await checkFenced(scratch, LEFT_OUT, "wasm", "before\n", "using the ambient global 'f' here once the global object defines it");
+    await checkFenced(scratch, LEFT_OUT, "wasm-native", "before\n", "using the ambient global 'f' here once the global object defines it");
+  });
+  test(OTHER_REFUSAL.id, async () => {
+    await checkRefuses(scratch, OTHER_REFUSAL, "'new Proxy'", "toString");
+    await checkRefuses(scratch, OTHER_REFUSAL, "'new Proxy'", "toString", "wasm-native");
+  });
+  test("AGV-28 coverage reports what a build compiles, and no refusal only the crossing has in code nothing reaches", () => {
+    const dts = "declare const pw: { at(i: number): { n: number } | false };\n";
+    const report = (name: string, body: string) => {
+      const dir = join(scratch, name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, "g.d.ts"), dts);
+      writeFileSync(join(dir, "main.ts"), `/// <reference path="./g.d.ts" />\n${body}`);
+      const c = analyze(join(dir, "main.ts"), { backend: "wasm" }).coverage;
+      return { refused: c.diagnostics, unreached: c.unreached?.diagnostics, stops: (c.runtimeFences ?? []).length };
+    };
+    const use = "try {\n  const r = pw.at(1);\n  r.toString();\n} catch {}\n";
+    const reached = report("AGV-28-reached", use);
+    expect([reached.refused, reached.unreached]).toEqual([[], []]);
+    expect(reached.stops).toBeGreaterThan(0);
+    expect(report("AGV-28-unreached", `const r = pw.at(1);\nconsole.log(typeof r);\nfunction unused(): void {\n${use}}\n`)).toEqual({ refused: [], unreached: [], stops: 0 });
+  });
+  test("AGV-36 a build with the crossing that fails after the lowering is built again without it, and no other is", async () => {
+    const ok: CompileResult = { ok: true, binaryPath: "p", cPath: "p", backend: "wasm" };
+    const refused: CompileResult = { ok: false, diagnostics: [], sourceTexts: new Map() };
+    /** What each build was allowed, and the outcome. */
+    const run = async (crosses: boolean, first: () => CompileResult) => {
+      const allowed: boolean[] = [];
+      const outcome = await buildAmbientUnions(async (unions) => {
+        allowed.push(unions.allowed);
+        if (!unions.allowed) return ok;
+        unions.crossed = crosses;
+        return first();
+      }).catch((e: unknown) => String(e));
+      return { allowed, outcome };
+    };
+    const dies = (): CompileResult => {
+      throw new Error("in the emitter");
+    };
+    expect(await run(true, () => ok)).toEqual({ allowed: [true], outcome: ok });
+    expect(await run(true, () => refused)).toEqual({ allowed: [true, false], outcome: ok });
+    expect(await run(true, dies)).toEqual({ allowed: [true, false], outcome: ok });
+    expect(await run(false, () => refused)).toEqual({ allowed: [true], outcome: refused });
+    expect(await run(false, dies)).toEqual({ allowed: [true], outcome: "Error: in the emitter" });
+  });
+  for (const row of [OWN, UNITS, CLASSES, CALL_CLASS, SCALARS, SCALAR_USES, SCALAR_NEVER, ...NEVER_DEFINED, JS_KEEPS, GENERIC_KEEPS]) {
     test(row.id, async () => {
       await checkRow(scratch, row, "wasm");
       await checkRow(scratch, row, "wasm-native");

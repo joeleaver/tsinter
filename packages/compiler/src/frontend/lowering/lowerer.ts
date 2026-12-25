@@ -39,6 +39,7 @@ import { collectDynArmSyms, dynArmResultType } from "./dyn-arm.js";
 import { registerBuiltinEmitterClass, registerBuiltinStreamClasses } from "./classes/builtin-bases.js";
 import { mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
+import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
@@ -103,6 +104,8 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
+  /** LowererMode.ambientUnions. */
+  readonly ambientUnions: AmbientUnions;
   readonly genericAnyValues = new Set<ts.Node>();
   /** The functions this pass gave a typed slot (sameFunctionValue). */
   readonly genericTypedValues = new Set<ts.Node>();
@@ -235,6 +238,7 @@ export class Lowerer extends LowererTypeState {
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
     this.generics = mode.generics ?? new GenericLowering(false);
+    this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();

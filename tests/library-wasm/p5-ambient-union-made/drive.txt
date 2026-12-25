@@ -1,0 +1,21 @@
+# results beside scalars, from functions with types of their own, and functions that only throw
+call spot f64:4 string:"hand" -> string
+call spot f64:0 string:"" -> string
+call spot f64:-2 string:"hand" -> string
+call wide f64:0 -> string
+call wide f64:1 -> string
+call wide f64:2 -> string
+call wide f64:3 -> string
+call wide f64:5 -> string
+call pair f64:0 -> string
+call pair f64:1 -> string
+call pair f64:2 -> string
+call pair f64:3 -> string
+call pair f64:5 -> string
+call list f64:-1 -> string
+call list f64:0 -> string
+call list f64:2 -> string
+call shape f64:-1 -> string
+call shape f64:0 -> string
+call shape f64:2 -> string
+call thrown -> string

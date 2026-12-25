@@ -1,0 +1,18 @@
+# results declared as one record, array or tuple beside scalars, of functions a bridge stored on the global object
+call read f64:0 -> string
+call read f64:1 -> string
+call read f64:2 -> string
+call read f64:3 -> string
+call read f64:9 -> string
+call planeOf f64:-1 -> string
+call planeOf f64:0 -> string
+call planeOf f64:2 -> string
+call socketOf f64:4 string:"hand" -> string
+call socketOf f64:5 string:"-" -> string
+call socketOf f64:-2 string:"hand" -> string
+call meshOf f64:-1 -> string
+call meshOf f64:0 -> string
+call meshOf f64:3 -> string
+call cutOf f64:-1 -> string
+call held -> string
+call held -> string

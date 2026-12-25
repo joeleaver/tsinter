@@ -10219,6 +10219,48 @@ stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
 
+*Unions with scalars (GH #1001, 2026-12-24).* A use whose value lands in a
+union of exactly one record, array or tuple with strings, numbers or
+booleans, with or without `undefined`/`null` (`declare function
+socket(i: number): { ref: string } | number`, `number[] | false | null`),
+crosses the same way: a string, number or boolean takes the arm of its kind
+by value, `undefined` and `null` their arms, and anything else the
+composite's own-view exit above, so identity and writes are those of the
+composite alone. A literal arm (`false`, `"model"`) admits any value of its
+kind, unchecked and unchanged (`"other"` behind `Slot | "model"` is
+`"other"`, as in Node). TypeScript then takes what is left of a union after a
+test of its literal for the object, and reading that stops by name where the
+value was another of the literal's kind: `q === "model" ? "m" : q.name` given
+`"other"`, or `r ? r.n : 0` given `true` behind `Slot | false`, where Node
+reads `undefined` off the string or boolean. These end at this entry's fence: a composite that
+is no view of the arm's own type, one dynamic code built included; a scalar
+of a kind the union does not list; `null` with no `null` arm; and
+`undefined` with no `undefined` arm (it is no empty slot here: `typeof`
+tells the union's arms apart). A union with a `bigint`, or of two
+composites, and one read through a function held by a `declare const` keep
+what they did.
+
+The crossing is used only in a program it makes no less whole. With it, the
+code around a use is compiled too, its arguments and what reads its result,
+and a program that never defines the name never runs that code. So a program
+with such a use is compiled without the crossing first, and with it second,
+and the second counts only if it builds, has no run-time stop the first has
+not, keeps the generic function values the first has (S165), and agrees with
+the first on what the whole program decides about code both hold: the key
+order, the optional keys and the arm order of every record shape and union
+(S041, S091), every check and layout choice listed in
+`ambient-union-rounds.ts`, and what the backend settles for the module (an
+event loop, the host functions it imports). Otherwise the first counts, its diagnostics
+included: every such use in the program, a supported one too, then throws
+Node's ReferenceError while the name is not defined and stops by name once it
+is, as before the crossing. (A record, array or tuple alone has no such
+choice: what its use's code refuses, the build refuses.) In a program refused
+without the crossing because of a tuple S164 can share, the first is the one
+that shares it, and the second shares it too. **Tested by:** AGV-09..36 (same
+file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
+`p5-ambient-union-made`, `p5-ambient-union-never` and
+`p5-ambient-union-baseline`.
+
 *Results of compiled functions (GH #713, 2026-12-17).* A compiled function
 stored on the global object (`globalThis.f = (i: number): number[] => [i,
 2, 3]`) and called through its declaration (`declare function f(i:

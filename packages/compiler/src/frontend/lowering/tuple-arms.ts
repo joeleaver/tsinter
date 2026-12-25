@@ -3,7 +3,7 @@
  * takes the tuple itself, as a direct flow does (tuple-open-pass.ts).
  *
  * Only a program that is refused without this is lowered with it
- * (lower-entry.ts lowerToIr): elsewhere such a tuple stays the copy S125
+ * (lowering-choice.ts): elsewhere such a tuple stays the copy S125
  * judges, and nothing here changes a program that builds. */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, type IrExpr, type IrType, isUnitType, typeEquals } from "../../ir/nodes.js";
