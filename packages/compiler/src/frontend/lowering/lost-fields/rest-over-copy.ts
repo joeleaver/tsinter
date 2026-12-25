@@ -51,8 +51,9 @@ interface Rests {
   readonly helpers: Map<string, string>;
   /** Those of them without a body yet. */
   readonly pending: Pending[];
-  /** What each helper takes itself, and the helpers it asks. */
-  readonly carried: Map<string, Carried & { asks: Set<string> }>;
+  /** What each helper takes itself, the helpers it asks, and whether it runs
+   * a getter, which may throw. */
+  readonly carried: Map<string, Carried & { asks: Set<string>; getters: boolean }>;
   /** Something cannot be carried. */
   gaveUp: boolean;
 }
@@ -84,7 +85,7 @@ function helperFor(L: Lowerer, from: Obj, known: ReadonlySet<string>, top: boole
   if (hit !== undefined) return hit;
   const name = `%rest.${top ? "over" : "own"}.${rests.helpers.size}`;
   rests.helpers.set(key, name);
-  rests.carried.set(name, { fields: new Map(), keyed: [], asks: new Set() });
+  rests.carried.set(name, { fields: new Map(), keyed: [], asks: new Set(), getters: false });
   const fn: IrFunction = { name, params: [], returnType: DYN, locals: [], body: [], loc };
   L.liftedFns.push(fn);
   rests.pending.push({ fn, from, known, top });
@@ -96,6 +97,7 @@ function helperFor(L: Lowerer, from: Obj, known: ReadonlySet<string>, top: boole
 export function fillRests(L: Lowerer, functions: () => readonly IrFunction[]): void {
   const rests = restsOf(L);
   if (rests.pending.length === 0) return;
+  const filled: IrFunction[] = [];
   const all = functions();
   const copies = copiesOf(all);
   for (let p = rests.pending.pop(); p !== undefined; p = rests.pending.pop()) {
@@ -117,21 +119,29 @@ export function fillRests(L: Lowerer, functions: () => readonly IrFunction[]): v
       ...(top ? [ret(at.ref(params[1]!), loc)] : new OwnWalk(L, all, at, known, carried).stmts(v)),
     ];
     fn.locals = at.locals;
+    filled.push(fn);
   }
+  for (const fn of filled) if (![...askedBy(rests, fn.name)].some((name) => rests.carried.get(name)!.getters)) fn.neverThrows = true;
+}
+
+/** The helper `name` and all it asks. */
+function askedBy({ carried }: Rests, name: string): ReadonlySet<string> {
+  const asked = new Set([name]);
+  for (const helper of asked) for (const next of carried.get(helper)!.asks) asked.add(next);
+  return asked;
 }
 
 /** What the rest that `%rest.over.<n>` answers can carry; null for any other
  * function. */
 export function carriedBy(L: Lowerer, name: string): Carried | null {
-  const { carried } = restsOf(L);
+  const rests = restsOf(L);
+  const { carried } = rests;
   if (!name.startsWith("%rest.over.") || !carried.has(name)) return null;
   const all: Carried = { fields: new Map(), keyed: [] };
-  const asked = new Set([name]);
-  for (const helper of asked) {
+  for (const helper of askedBy(rests, name)) {
     const own = carried.get(helper)!;
     for (const [field, types] of own.fields) all.fields.set(field, [...(all.fields.get(field) ?? []), ...types]);
     all.keyed.push(...own.keyed);
-    for (const next of own.asks) asked.add(next);
   }
   return all;
 }
@@ -154,7 +164,7 @@ class OwnWalk {
     private readonly functions: readonly IrFunction[],
     private readonly fn: HelperFn,
     private readonly known: ReadonlySet<string>,
-    private readonly carried: Carried,
+    private readonly carried: Carried & { getters: boolean },
   ) {
     this.loc = fn.loc;
     this.out = fn.ref(fn.local("out", JSVAL, true));
@@ -259,6 +269,7 @@ class OwnWalk {
     const { loc } = this;
     // (A member that is data in one literal and a getter in another has a
     // field: dual-pass.ts makes the read run the getter.)
+    this.carried.getters = true;
     if (!slotRunsPlainly(this.functions, shapeId, `%get:${name}`)) return this.giveUp();
     const field = fields.find((f) => f.name === name);
     if (field !== undefined) return this.putRead(name, getF(v, shapeId, field, loc));

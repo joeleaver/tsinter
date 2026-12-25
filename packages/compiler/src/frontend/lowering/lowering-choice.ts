@@ -56,7 +56,7 @@ export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lowe
     // is another program.)
     const same = carried?.lostFields === "carried" && (carried.withoutGenericValues === undefined) === (base.withoutGenericValues === undefined);
     return same ? carried : null;
-  }) ?? base;
+  }, true) ?? base;
 }
 
 /** One of the four ways: the program lowered by it, afresh with each call.

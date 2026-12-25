@@ -10,6 +10,7 @@
  *
  * The same goes for the object rests that ask a copy for its original
  * (GH #312, frontend/lowering/lost-fields/): `buildProgram` tries both. */
+import { computeMayThrow } from "../backend/shared/may-throw.js";
 import { emissionGates } from "../backend/wasm/emitter.js";
 import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import type { IrModule } from "../ir/nodes.js";
@@ -62,20 +63,94 @@ export async function buildOptional(build: (unions: OptionalLowering) => Promise
   return build({ allowed: false, crossed: false });
 }
 
-/** The emitter's gates a module with the crossing may have on and one
- * without it off. Each only lets code answer for a value or an exception of
- * a kind that nothing made before: a view of a typed value, a call that can
- * throw, a string built from parts, a record without one of its keys. The
- * others are the module's own nature (an event loop, a host call, an exit
- * code) or make shared code stop (a key spelled like a symbol's, a
- * reflection on the global object), and must be the same. */
-const MAY_GROW: ReadonlySet<string> = new Set(["viewsLive", "mayThrowIndirect", "nodesLive", "strViewsLive", "undefMarksLive"]);
+/** The emitter's gates (assembler/init-gates.ts) a module with the crossing
+ * may have on and the baseline off. The code only the crossing compiled may
+ * never run, so the question for each is what the gate's readers do with the
+ * values and calls of the BASELINE's code. Leaving the crossing out is no safe
+ * answer to a doubt: it stops every use of the globals that works with it
+ * (AGV-37..39). The other gates are the module's own nature (an event loop, a
+ * host call, an exit code) or make shared code stop (a key spelled like a
+ * symbol's, a reflection on the global object), and must be the same.
+ *
+ * Two of them do change what the baseline's code does. Only `undefMarksLive`
+ * is handled: the emitter is told that the crossing alone turned it on
+ * (IrModule.crossingOnly) and keeps to the baseline there. `mayThrowIndirect`
+ * is known to give wrong output in some programs (GH #1051). For the other
+ * three the reason is from reading, and from programs written to break it,
+ * none of which did; that no program can is not proved. */
+const MAY_GROW: ReadonlySet<string> = new Set([
+  // By reading. On with a string concatenation. Its readers handle ropes,
+  // which only a concatenation makes, and ask first whether the string is
+  // flat: the baseline's all are, and answer themselves.
+  "nodesLive",
+  // By reading. On with a string or regular expression method that takes a
+  // piece. Its readers handle windows on another string's characters; a flat
+  // string is the window from 0 to its length. A use that did not flatten one
+  // would be no valid module (crossedModuleRuns), a window being another type.
+  "strViewsLive",
+  // Handled. On with a checked exit into a composite type, a copy that may
+  // lack a key, or a function made dynamic (ir-facts.ts moduleCanLackKey). An
+  // undefined field then counts as absent once a check has let a value without
+  // a required key through, and a program that also stored an explicit
+  // undefined stops (S119 (i)). The baseline can have such a check with the
+  // gate off, where moduleCanLackKey does not look: a write under a computed
+  // key into a declared field (record/keyed-access.ts) does. So the stop waits
+  // until a use of the crossing has begun (undef/slot-undef.ts
+  // fieldAbsentHelper), whichever check set the mark; before that the field is
+  // present, as in the baseline (AGV-40, AGV-41). A field that only lacks its
+  // key counts as absent, as in Node, where the baseline has it present. Not
+  // handled: an undefined stored under a computed key sets no mark, so after
+  // such a check that field counts as absent too, and the baseline is right
+  // (GH #1042).
+  "undefMarksLive",
+  // By reading. On with a live view of a typed value. Its readers ask whether
+  // a dynamic value is a view, which only the node that turns it on makes. One
+  // reader asks something else: a name looked up in a dynamic process.env is
+  // cut at a NUL (dyn/env-record.ts cutEnvViewName). Only a copy made from
+  // process.env's own record is marked so, and Node cuts the name there too:
+  // the cut is Node's answer. It would be wrong only for a name with a NUL
+  // written into that copy, and the lowering refuses the ways tried to reach
+  // the copy without a view (S125). Unproved: that there is no other.
+  "viewsLive",
+  // Not handled, and known to give wrong output in some programs (GH #1051).
+  // On with a function value that may throw. It adds the check for a pending
+  // exception after a call through a function value, and makes the functions
+  // with such calls ones that may throw; an override that may throw adds
+  // checks in the same way. The analysis (may-throw.ts) misses some throws,
+  // and one it misses is not checked for after the call that threw it. The
+  // baseline runs on past it, and a new check can raise it in an inner `try`
+  // it does not belong to. It stays in the list because leaving it out would
+  // stop programs whose crossing works (AGV-37).
+  "mayThrowIndirect",
+]);
 
 /** Is `crossed` emitted as `baseline` is, in what the emitter decides for a
- * module as a whole (LowerOptions.emitsAlike)? */
-export function emitsAlike(baseline: IrModule, crossed: IrModule): boolean {
-  const [b, c] = [emissionGates(baseline), emissionGates(crossed)];
-  return [...b].every((g) => c.has(g)) && [...c].every((g) => b.has(g) || MAY_GROW.has(g));
+ * module as a whole (LowerOptions.emitterGrowth)? The gates only `crossed`
+ * has on, or null where it is not. What only a library's exports
+ * reach is not seen here: its boundary is made after the lowering. Counting it
+ * would leave out the crossing of an export that hands a typed array or a
+ * structured clone to a global (the library row p5-ambient-union-kept), and no
+ * library was found whose own code a gate turned on that way changes. A host
+ * function its contract does not give fails the build, which falls back.
+ *
+ * `sameThrows`: no function of the baseline may come to need a check for a
+ * pending exception either (GH #1051). The asking rests (GH #312) are held to
+ * that: leaving them out only leaves a rest as empty as it was. */
+export function emitterGrowth(baseline: IrModule, crossed: IrModule, sameThrows: boolean): Pick<IrModule, "crossingOnly" | "viewFnsApart"> | null {
+  const may = sameThrows ? computeMayThrow(baseline) : null;
+  const marks: Pick<IrModule, "viewFnsApart"> = may !== null && !may.indirect ? { viewFnsApart: true } : {};
+  const marked = { ...crossed, ...marks };
+  if (may !== null && !throwsAlike(baseline, may, marked)) return null;
+  const [b, c] = [emissionGates(baseline), emissionGates(marked)];
+  const crossingOnly = [...c].filter((g) => !b.has(g));
+  return [...b].every((g) => c.has(g)) && crossingOnly.every((g) => MAY_GROW.has(g)) ? { ...marks, crossingOnly } : null;
+}
+
+/** Do the same functions, of those both have, count as ones that may throw? */
+function throwsAlike(baseline: IrModule, may: ReturnType<typeof computeMayThrow>, other: IrModule): boolean {
+  const others = computeMayThrow(other);
+  const both = new Set(other.functions.map((f) => f.name));
+  return may.indirect === others.indirect && baseline.functions.every((f) => !both.has(f.name) || may.fns.has(f.name) === others.fns.has(f.name));
 }
 
 /** Node's own, which the project's libraries (no DOM) do not declare. */

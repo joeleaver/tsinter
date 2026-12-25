@@ -180,8 +180,10 @@ export interface LowerOptions {
    * its original. */
   lostFields?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
-   * those it makes for a module as a whole (ambient-union-rounds.ts)? */
-  emitsAlike?: (baseline: IrModule, crossed: IrModule) => boolean;
+   * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
+   * where it does not; else the gates only `crossed` has on, which may be.
+   * `sameThrows`: and no function may come to throw (GH #312). */
+  emitterGrowth?: (baseline: IrModule, crossed: IrModule, sameThrows: boolean) => Pick<IrModule, "crossingOnly" | "viewFnsApart"> | null;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */

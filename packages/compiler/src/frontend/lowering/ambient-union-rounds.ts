@@ -15,7 +15,7 @@
  * exception, hold no stop and miss no generic function the baseline does not,
  * and agree with the baseline on everything the whole program decides about
  * code both hold: the lowering's choices (WholeProgram), the shapes' layout
- * (shape-agreement.ts) and the emitter's (LowerOptions.emitsAlike). Anything
+ * (shape-agreement.ts) and the emitter's (LowerOptions.emitterGrowth). Anything
  * else, and the baseline is the answer, its diagnostics included.
  * lowering-choice.ts has the order, with the program's other settings.
  *
@@ -135,20 +135,29 @@ function hostNames(): string {
  * else null, and it leaves nothing. `lower` answers null where its lowering
  * is no answer for another reason. */
 export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
-  const crossed = keptIfWhole(options, baseline, lower);
+  const crossed = keptIfWhole(options, baseline, lower, false);
   return crossed === null ? null : { ...crossed, ambientUnions: true };
 }
 
 /** The same for any lowering that compiles more than `baseline`: GH #312's
- * too (lowering-choice.ts). */
-export function keptIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
+ * too (lowering-choice.ts), which also may let no function throw that did not
+ * (`sameThrows`). Its baseline may have the crossing: what only that turned on
+ * stays marked so, and what the rests turn on is marked with it, so that the
+ * emitter keeps to the baseline for both. */
+export function keptIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null, sameThrows: boolean): LowerResult | null {
   const names = hostNames();
   return lowerAgain(() => {
     let crossed: LowerResult | null;
     try {
       crossed = lower();
       if (crossed === null || !asWhole(crossed, baseline)) return null;
-      if (crossed.module !== null && baseline.module !== null && options.emitsAlike?.(baseline.module, crossed.module) === false) return null;
+      // Without a baseline there is nothing to keep: no crossingOnly.
+      if (crossed.module !== null && baseline.module !== null && options.emitterGrowth !== undefined) {
+        const grown = options.emitterGrowth(baseline.module, crossed.module, sameThrows);
+        if (grown === null) return null;
+        const crossingOnly = [...new Set([...(baseline.module.crossingOnly ?? []), ...(grown.crossingOnly ?? [])])];
+        crossed = { ...crossed, module: { ...crossed.module, ...grown, crossingOnly } };
+      }
     } catch {
       // Whatever this lowering died of, the program has its baseline. An
       // exception of the baseline itself was thrown before.

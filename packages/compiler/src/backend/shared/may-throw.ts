@@ -74,6 +74,8 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
   // FUNC-targeted dynChecks synthesize adapter closures outside the IR's
   // closure table; any callValue may then reach a throwing body.
   let sawDynFuncAdapter = false;
+  /** The members of views, where they do not count (IrModule.viewFnsApart). */
+  const viewFns = new Set<unknown>();
   const asyncFns = new Set(mod.functions.filter((fn) => fn.async).map((fn) => fn.name));
   // Board #195: String(e) over a catch binding runs the island engine's
   // ToString on a thrown island value, which can throw — only in a module
@@ -234,11 +236,14 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
           if (ot === "dyn") f.throws = true;
           break;
         }
+        case "jsView":
+          if (mod.viewFnsApart === true) for (const fn of rec["fns"] as { kind: string; value: unknown }[]) if (fn.kind === "jsMarshal") viewFns.add(fn.value);
+          f.throws = true;
+          break;
         case "jsOp":
         case "jsExit":
         case "jsMarshal":
         case "jsBridgePromise":
-        case "jsView":
         case "jsUnview":
           // Island operations bridge engine exceptions into the cell
           // (jsMarshal only on engine-level surprise, but the emitted
@@ -329,7 +334,7 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
           f.callsValue = true;
           break;
         case "closure":
-          closureTargets.add(rec["fnName"] as string);
+          if (!viewFns.has(node)) closureTargets.add(rec["fnName"] as string);
           break;
       }
       for (const key of Object.keys(rec)) {
@@ -337,7 +342,7 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       }
     };
     visit(fn.body);
-    facts.set(fn.name, f);
+    facts.set(fn.name, fn.neverThrows === true ? { throws: false, callees: [], callsValue: false } : f);
   }
 
   const may = new Set<string>();

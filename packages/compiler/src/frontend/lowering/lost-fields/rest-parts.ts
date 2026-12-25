@@ -18,8 +18,9 @@ export type Part =
   /** A dynamic array of such values (Object.values), and one `[key, value]`. */
   | { kind: "list"; of: readonly Part[] }
   | { kind: "pair"; value: readonly Part[] }
-  /** An object or array the program made, which may hold anything. */
-  | { kind: "made" }
+  /** An object or array the program made, which may hold anything; `array`:
+   * surely an array. */
+  | { kind: "made"; array?: true }
   /** Dynamic code's view of an object or array of type `type`, no carried one. */
   | { kind: "typed"; type: IrType }
   | { kind: "value"; type: IrType };
@@ -219,12 +220,12 @@ export class RestParts {
       case "jsMarshal": case "dynFrom":
         if (e.value.type.kind === "dyn" || e.value.type.kind === "jsval") return this.of(e.value, fn);
         // (An array of dynamic values takes any.)
-        if (e.value.type.kind === "array" && isDynType(e.value.type.elem)) return [{ kind: "made" }];
+        if (e.value.type.kind === "array" && isDynType(e.value.type.elem)) return [{ kind: "made", array: true }];
         return this.alias.inside(e.value.type).length === 0 ? [] : [{ kind: "typed", type: e.value.type }];
       case "seqExpr": return this.of(e.result, fn);
       case "ternary": return this.any([e.then, e.else_], fn);
       case "logical": case "nullish": case "orDefault": return this.any([e.left, e.right], fn);
-      case "dynArrLit": return this.literal(e.elems, fn);
+      case "dynArrLit": return this.literal(e.elems, fn, true);
       case "dynObjLit": return this.literal((e.fields ?? []).map((f) => f.value), fn);
       case "dynKeyGet": return this.member(this.of(e.value, fn), e.key.kind === "strLit" ? e.key.value : null);
       case "dynInvoke": return this.invoked(e.recv, e.method, fn);
@@ -232,6 +233,7 @@ export class RestParts {
       case "call": {
         const carried = this.carriedBy(e.callee);
         if (carried !== null) return [{ kind: "rest", carried }];
+        if (/^%view\./.test(e.callee) && !isDynType(e.args[0]!.type)) return [{ kind: "typed", type: e.args[0]!.type }];
         if (PASS_THROUGH.test(e.callee)) return this.of(e.args[0]!, fn);
         if (/^%idx\.inherited\./.test(e.callee)) return this.member(this.of(e.args[0]!, fn), null);
         return this.results([e.callee]);
@@ -243,14 +245,14 @@ export class RestParts {
   }
 
   /** A new object made of `values`: nothing carried, if none is. */
-  private literal(values: readonly IrExpr[], fn: string): readonly Part[] {
-    return !this.stored() && this.any(values, fn)?.length === 0 ? [] : [{ kind: "made" }];
+  private literal(values: readonly IrExpr[], fn: string, array = false): readonly Part[] {
+    return !this.stored() && this.any(values, fn)?.length === 0 ? [] : [array ? { kind: "made", array } : { kind: "made" }];
   }
 
   private island(e: IrExpr & { kind: "jsOp" }, fn: string): readonly Part[] | null {
     switch (e.op) {
       case "undefLit": case "nullLit": case "globalGet": return [];
-      case "objLit": case "arrLit": return this.literal(e.args, fn);
+      case "objLit": case "arrLit": return this.literal(e.args, fn, e.op === "arrLit");
       case "objSpread": {
         const parts = this.any(e.args, fn);
         // (A spread array gives its elements, which `rest` does not say.)
@@ -262,8 +264,10 @@ export class RestParts {
         const lit = key.kind === "jsMarshal" ? key.value : key;
         return this.member(this.of(e.args[0]!, fn), lit.kind === "strLit" ? lit.value : null);
       }
-      case "add": case "sub": case "mul": case "div": case "mod": case "pow": case "neg": case "plus":
-        return e.args.every((a) => this.isNumber(a, fn)) ? [{ kind: "value", type: F64 }] : null;
+      case "add":
+        return e.args.some((a) => a.kind === "jsMarshal" && a.value.type.kind === "string") ? [{ kind: "value", type: STRING }] : this.sum(e.args, fn);
+      case "sub": case "mul": case "div": case "mod": case "pow": case "neg": case "plus":
+        return this.sum(e.args, fn);
       case "callMethod": return this.invoked(e.args[0]!, e.name ?? "", fn);
       default: return null;
     }
@@ -273,9 +277,14 @@ export class RestParts {
   private invoked(recv: IrExpr, method: string, fn: string): readonly Part[] | null {
     if (method === "join") return [{ kind: "value", type: STRING }];
     if (method === "map") return [{ kind: "made" }];
-    if (method !== "filter" && method !== "slice") return null;
+    if (method !== "filter" && method !== "slice" && method !== "push") return null;
     const parts = this.of(recv, fn);
+    if (method === "push") return parts !== null && parts.length > 0 && parts.every((p) => p.kind === "made" && p.array === true) ? [{ kind: "value", type: F64 }] : null;
     return parts !== null && parts.every((p) => p.kind === "list") ? parts : [{ kind: "made" }];
+  }
+
+  private sum(args: readonly IrExpr[], fn: string): readonly Part[] | null {
+    return args.every((a) => this.isNumber(a, fn)) ? [{ kind: "value", type: F64 }] : null;
   }
 
   private isNumber(e: IrExpr, fn: string): boolean {
@@ -295,7 +304,7 @@ export class RestParts {
         return [{ kind: "list", of: e.fn === "dyn.objValues" ? values : [{ kind: "pair", value: values }] }];
       }
       // (A text made of a carried value can give any.)
-      case "json.parse": return this.texts() ? null : [];
+      case "json.parse": return this.texts() && e.args[0]!.kind !== "strLit" ? null : [];
       case "om.integrity": return from();
       case "dyn.arrAt": return this.member(from(), null);
       default: return null;
@@ -311,7 +320,11 @@ export class RestParts {
     };
     for (const p of parts) {
       switch (p.kind) {
-        case "made": case "typed": return null;
+        case "made":
+          if (p.array !== true || name !== "length") return null;
+          add([F64]);
+          break;
+        case "typed": return null;
         case "rest":
           if (this.mutated()) return null;
           add(p.carried.keyed);

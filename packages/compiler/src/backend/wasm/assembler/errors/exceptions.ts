@@ -119,6 +119,7 @@ export const errorsExceptionsPart = {
    * unwind. Values already on the stack are simply abandoned by the
    * branch — wasm truncates the operand stack at a br. */
   emitPendingCheck(): void {
+    if (this.fn.fn.neverThrows === true) return;
     this.fn.code.globalGet(this.exc().kindG);
     this.openIf();
     this.emitUnwind();

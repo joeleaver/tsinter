@@ -104,7 +104,8 @@ class Uses {
 
   fit(): boolean {
     if (this.gaps) return false;
-    const judged = this.cx.functions.filter((f) => !JUDGED_BY_CALL.test(f.name));
+    const named = namesIn(this.cx.functions);
+    const judged = this.cx.functions.filter((f) => !JUDGED_BY_CALL.test(f.name) && (named.has(f.name) || !/^%fn\d+$/.test(f.name)));
     for (const f of judged) {
       eachNode(f.body, (n) => {
         if (n.kind === "call" && this.carriedBy(n.callee) !== null) this.reached.add(this.alias.classOf(n, f.name));
@@ -172,8 +173,8 @@ class Uses {
   /** Does `n`, which takes a carried value, make a string of it? (Printing
    * makes one too, but the console alone gets it.) */
   private isTextOf(n: IrExpr): boolean {
-    if (n.type === undefined || FLOWS.has(n.kind) || isDynType(n.type) || (n.kind === "libCall" && n.fn.startsWith("insp."))) return false;
-    if (n.kind === "call" && (!JUDGED_BY_CALL.test(n.callee) || /^%util\.fmtcall\./.test(n.callee))) return false;
+    if (n.type === undefined || FLOWS.has(n.kind) || isDynType(n.type) || (n.kind === "libCall" && (n.fn.startsWith("insp.") || n.fn === "dyn.typeof"))) return false;
+    if (n.kind === "call" && (!JUDGED_BY_CALL.test(n.callee) || /^%util\./.test(n.callee))) return false;
     return allIn(this.L, [n.type]).some((t) => t.kind === "string");
   }
 
@@ -277,6 +278,9 @@ class Uses {
 
   private partFits(p: Part, into: IrType, exact: boolean): boolean {
     if (isDynType(into)) return true;
+    // (What a view shows comes back as itself. A field of a dynamic type may
+    // hold a carried value, which nothing here follows.)
+    if (p.kind === "typed") return typeEquals(p.type, into);
     if (p.kind === "value") return this.fits(p.type, into);
     if (p.kind === "list") return into.kind === "array" && p.of.every((x) => this.partFits(x, into.elem, exact));
     const shape = into.kind === "record" && (p.kind === "rest" || p.kind === "pair") ? this.L.shapes.get(into.shapeId) : undefined;
@@ -411,6 +415,19 @@ class Uses {
       default: return false;
     }
   }
+}
+
+/** Every text in the bodies of `functions`: a function of the program's that
+ * is not among them is one nothing calls or makes a value of (a callback
+ * lowered twice leaves one). */
+function namesIn(functions: readonly IrFunction[]): ReadonlySet<string> {
+  const names = new Set<string>();
+  const walk = (x: unknown): void => {
+    if (typeof x === "string") names.add(x);
+    else if (x !== null && typeof x === "object") for (const [key, y] of Object.entries(x)) if (key !== "type" && key !== "loc") walk(y);
+  };
+  for (const f of functions) walk(f.body);
+  return names;
 }
 
 /** Does `n` put one of `taken`, the operands that can hold a carried value,
