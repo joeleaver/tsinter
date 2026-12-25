@@ -106,6 +106,8 @@ export class Lowerer extends LowererTypeState {
   readonly generics: GenericLowering;
   /** LowererMode.ambientUnions. */
   readonly ambientUnions: AmbientUnions;
+  /** LowererMode.lostFields. */
+  readonly lostFields: boolean;
   readonly genericAnyValues = new Set<ts.Node>();
   /** The functions this pass gave a typed slot (sameFunctionValue). */
   readonly genericTypedValues = new Set<ts.Node>();
@@ -240,6 +242,7 @@ export class Lowerer extends LowererTypeState {
     this.generics = mode.generics ?? new GenericLowering(false);
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
+    this.lostFields = mode.lostFields ?? false;
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

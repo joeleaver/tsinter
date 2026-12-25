@@ -135,6 +135,13 @@ function hostNames(): string {
  * else null, and it leaves nothing. `lower` answers null where its lowering
  * is no answer for another reason. */
 export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
+  const crossed = keptIfWhole(options, baseline, lower);
+  return crossed === null ? null : { ...crossed, ambientUnions: true };
+}
+
+/** The same for any lowering that compiles more than `baseline`: GH #312's
+ * too (lowering-choice.ts). */
+export function keptIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
   const names = hostNames();
   return lowerAgain(() => {
     let crossed: LowerResult | null;
@@ -151,6 +158,6 @@ export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, low
     // Coverage's report on the code nothing reaches is the baseline's where
     // the crossing refuses some of it: that code would build, were it reached.
     const refusedUnreached = (crossed.unreached?.diagnostics.length ?? 0) > 0;
-    return { ...crossed, ambientUnions: true, ...(refusedUnreached ? { unreached: baseline.unreached! } : {}) };
+    return { ...crossed, ...(refusedUnreached ? { unreached: baseline.unreached! } : {}) };
   });
 }

@@ -116,6 +116,9 @@ export type IrLibFnDateBytes =
    * when one did and nothing wrote a may-be-undefined field; a named fence
    * when both happened. */
   | "undef.fieldAbsent"
+  /** The same question where a stop is no answer (an object rest over a
+   * copy's original, SEMANTICS.md S125): when both happened, true. */
+  | "undef.fieldMaybeAbsent"
   /** process.stdin.destroy(): a deliberate no-op (no stream machinery
    * exists to tear down; documented in SEMANTICS.md). */
   | "process.stdinDestroy"

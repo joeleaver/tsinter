@@ -6,24 +6,53 @@
  * an exception of the backend, a module no engine takes. Then the program is
  * built from the start without the crossing, its fallbacks included, so no
  * failure of the crossing's reaches it. Every build mode asks here. The
- * lowering asks here too, for the emitter's part of its comparison. */
+ * lowering asks here too, for the emitter's part of its comparison.
+ *
+ * The same goes for the object rests that ask a copy for its original
+ * (GH #312, frontend/lowering/lost-fields/): `buildProgram` tries both. */
 import { emissionGates } from "../backend/wasm/emitter.js";
+import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
 
-/** What a build says of itself while it runs. */
-export interface AmbientUnionBuild {
-  /** May the program's ambient unions cross? */
+/** One of the two things a build may leave out, and what the build says of
+ * it while it runs. */
+export interface OptionalLowering {
+  /** May the program's ambient unions cross (or its rests ask)? */
   readonly allowed: boolean;
   /** Set once the lowering answers: its module has the crossing. */
   crossed: boolean;
 }
 
+/** Both, for one build. */
+export interface OptionalLowerings {
+  readonly unions: OptionalLowering;
+  readonly rests: OptionalLowering;
+}
+
+/** Has the module one of them? Then, if it fails, the next thing to try is
+ * the program without it, and nothing else. */
+export const hasOptional = (o: OptionalLowerings): boolean => o.unions.crossed || o.rests.crossed;
+
+/** The options a lowering gets for them. */
+export const optionalOptions = (o: OptionalLowerings): { ambientUnions: boolean; lostFields: boolean } => ({ ambientUnions: o.unions.allowed, lostFields: o.rests.allowed });
+
+/** Notes which of them the lowering has. */
+export function noteLowered(o: OptionalLowerings, lowered: LowerResult): void {
+  o.unions.crossed = lowered.ambientUnions === true;
+  o.rests.crossed = lowered.lostFields === "carried";
+}
+
+/** The build of a program: without its asking rests where it fails with them,
+ * and then without its crossing where it fails with that. */
+export const buildProgram = (build: (o: OptionalLowerings) => Promise<CompileResult>): Promise<CompileResult> =>
+  buildOptional((unions) => buildOptional((rests) => build({ unions, rests })));
+
 /** The build with the crossing if it succeeds, else the one without. A
  * program whose lowering has no crossing is built once, and the outcome is
  * its own, an exception included. */
-export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => Promise<CompileResult>): Promise<CompileResult> {
-  const unions: AmbientUnionBuild = { allowed: true, crossed: false };
+export async function buildOptional(build: (unions: OptionalLowering) => Promise<CompileResult>): Promise<CompileResult> {
+  const unions: OptionalLowering = { allowed: true, crossed: false };
   try {
     const built = await build(unions);
     if (built.ok || !unions.crossed) return built;
@@ -52,8 +81,8 @@ export function emitsAlike(baseline: IrModule, crossed: IrModule): boolean {
 /** Node's own, which the project's libraries (no DOM) do not declare. */
 const engine = globalThis as unknown as { WebAssembly: { validate(bytes: Uint8Array): boolean } };
 
-/** Does an engine take a module with the crossing? One it does not is a
+/** Does an engine take a module with one of the two? One it does not is a
  * failure of the emitter that no check before it reports. */
-export function crossedModuleRuns(unions: AmbientUnionBuild, bytes: Uint8Array): boolean {
-  return !unions.crossed || engine.WebAssembly.validate(bytes);
+export function optionalModuleRuns(o: OptionalLowerings, bytes: Uint8Array): boolean {
+  return !hasOptional(o) || engine.WebAssembly.validate(bytes);
 }

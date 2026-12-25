@@ -211,6 +211,11 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
       // S083: a copy's hidden slots are no fields either.
       kids = ["value", "origin"];
       break;
+    case "instanceOf":
+      // GH #312: a rest over a copy's original asks which class's fields that
+      // one has, and lets it go nowhere.
+      if (/^%rest\.own\.\d+$/.test(cx.curFn)) kids = ["value"];
+      break;
     case "fieldSet":
     case "fieldIncDec":
     {

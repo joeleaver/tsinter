@@ -125,9 +125,16 @@ export interface LowerResult {
    * (ambient-union-rounds.ts). One that fails after the lowering is built
    * again without it (LowerOptions.ambientUnions). */
   ambientUnions?: boolean;
-  /** In a program with a use such a crossing would take: what this lowering
-   * is compared with the other one by (ambient-union-rounds.ts). */
+  /** In a program with a use such a crossing would take, or with
+   * `lostFields`: what this lowering is compared with the other one by
+   * (ambient-union-rounds.ts). */
   wholeProgram?: WholeProgram;
+  /** GH #312 (lost-fields/): "shown", some object rest could show that a
+   * copy lost fields of its original; "carried", this module was lowered
+   * again for it, and such a rest takes them from the original. One that
+   * fails after the lowering is built again without (LowerOptions.
+   * lostFields). */
+  lostFields?: "shown" | "carried";
   /** Set on the module of a program that is refused with its tuples as
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
@@ -169,6 +176,9 @@ export interface LowerOptions {
   genericValues?: boolean;
   /** GH #1001: false for a module whose ambient unions do not cross. */
   ambientUnions?: boolean;
+  /** GH #312: false for a module whose object rests do not ask a copy for
+   * its original. */
+  lostFields?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? */
   emitsAlike?: (baseline: IrModule, crossed: IrModule) => boolean;
@@ -219,6 +229,9 @@ export interface LowererMode {
   /** Whether this lowering shares a tuple a union arm or a `??` puts into an
    * array slot (tuple-arms.ts); left out, it is a copy. */
   tupleArms?: TupleArms;
+  /** GH #312 (lost-fields/rest-over-copy.ts): does an object rest that takes
+   * every declared field ask a copy for its original? Left out, no. */
+  lostFields?: boolean;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

@@ -116,23 +116,43 @@ export function hiddenThens(L: Lowerer, t: IrType): (IrType & { kind: "object" }
  * held a function; or a class's statics, whose `then` `live` reads. */
 export type CopySource = { n: number; from: IrType | null; live?: IrExpr };
 
-const registry = new WeakMap<Lowerer, Map<string, CopySource[]>>();
+/** `then`: a promise asks it. (An object rest may ask others, for the fields
+ * a copy lost: lost-fields/rest-over-copy.ts.) */
+type Noted = CopySource & { then: boolean };
 
-/** What an object of `t` may be a copy of. */
+const registry = new WeakMap<Lowerer, Map<string, Noted[]>>();
+
+/** What an object of `t` may be a copy of, for a promise that asks it. */
 export function sourcesOf(L: Lowerer, t: IrType): readonly CopySource[] {
-  return registry.get(L)?.get(markKey(L, t) ?? "") ?? [];
+  return notedOf(L, t).filter((s) => s.then);
 }
 
-/** Notes that an object of `t` may be a copy of that; answers its number. */
-export function noteSource(L: Lowerer, t: IrType, from: IrType | null, live?: IrExpr & { kind: "varRef" }): number {
+const notedOf = (L: Lowerer, t: IrType): readonly Noted[] => registry.get(L)?.get(markKey(L, t) ?? "") ?? [];
+
+/** Notes that an object of `t` may be a copy of that, which a promise asks
+ * for its `then`; answers its number. */
+export const noteSource = (L: Lowerer, t: IrType, from: IrType | null, live?: IrExpr & { kind: "varRef" }): number => note(L, t, from, true, live);
+
+/** Notes that an object of `t` may be a copy of one of type `from`, which
+ * something else asks; answers its number. */
+export const noteOriginal = (L: Lowerer, t: IrType, from: IrType): number => note(L, t, from, false);
+
+/** The number of the source `from` of `t`, or null where nothing noted it. */
+export const numberOfOriginal = (L: Lowerer, t: IrType, from: IrType): number | null =>
+  notedOf(L, t).find((s) => s.from !== null && typeEquals(s.from, from))?.n ?? null;
+
+function note(L: Lowerer, t: IrType, from: IrType | null, then: boolean, live?: IrExpr & { kind: "varRef" }): number {
   let all = registry.get(L);
   if (all === undefined) registry.set(L, (all = new Map()));
   const key = markKey(L, t)!;
   const own = all.get(key) ?? [];
   all.set(key, own);
   const known = own.find((s) => (s.from === null ? from === null : from !== null && typeEquals(s.from, from)) && (s.live as typeof live)?.localId === live?.localId);
-  if (known !== undefined) return known.n;
-  own.push({ n: own.length + 1, from, ...(live !== undefined ? { live } : {}) });
+  if (known !== undefined) {
+    known.then ||= then;
+    return known.n;
+  }
+  own.push({ n: own.length + 1, from, then, ...(live !== undefined ? { live } : {}) });
   return own.length;
 }
 
