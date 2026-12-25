@@ -9,7 +9,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { DYN, STRING, type IrType } from "../src/ir/nodes.js";
+import { STRING, type IrType } from "../src/ir/nodes.js";
 import { ReturnedLiterals, sameResult } from "../src/frontend/types/closed-result.js";
 import type { TypeMapperCtx } from "../src/frontend/types/mapper-ctx.js";
 import { mapType } from "../src/frontend/types/map-type.js";
@@ -219,9 +219,9 @@ export {};
           const ctx: TypeMapperCtx = {
             checker, shapes: new ShapeRegistry(), unions: new UnionRegistry(), classNamer: () => "C",
             isStdlibFile: (sf) => load.program.isSourceFileDefaultLibrary(sf), isNpmFile: () => false,
+            dynamic: true, engine: false, sharedDynamic: true, // as the wasm lanes set it
           };
-          // The type mapper leaves a bare `any` to the lowerer, which reads it as DYN.
-          const read = target === "any" ? DYN : mapType(checker.getTypeAtLocation(to!.name), ctx);
+          const read = mapType(checker.getTypeAtLocation(to!.name), ctx);
           if (read === null) throw new Error(`no compiled type for ${target}`);
           return use(ReturnedLiterals.of(fn!.initializer as ts.FunctionExpression, ctx), read);
         } finally {
