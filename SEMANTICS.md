@@ -15566,7 +15566,11 @@ one the first had only where each compilation has exactly one such write at
 that place, outside code that is compiled once per instance (a generic
 function or class, a mixin, a function compiled for the arguments of a call),
 and it stops in both. Any other counts as new and keeps the program refused,
-so also a write in a generic function that stops in both.
+so also a write in a generic function that stops in both. The stop counts as
+one the first had even where only the second calls the function it is in: with
+`put(p: A, k: string)` holding the write and `put(raw, k)` its one call, `raw`
+an `any`, the first can end with a `put` of its own for `any`. The program then
+stops by name at the write, as it does without a tuple.
 Otherwise it is refused with the diagnostics of the first time. This holds
 for a library too, whose calls of its declared host imports are no reason
 against the second compilation (GH #1045). In that second compilation:
