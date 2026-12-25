@@ -6,6 +6,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { typeReachesItself } from "./inspect/render-expr.js";
+import { canAgree, deepEqAcross } from "./lower-assert-deep-across.js";
 import { recordFieldOwnTest } from "./calls/has-own.js";
 import { holeFenceStmt } from "./exprs/holes.js";
 import { BOOL, F64, IrExpr, IrStmt, IrType, SrcLoc, VOID, accessorSlotProp, isOpaqueBuiltinShape, isUnitType, shapeHasIteratorSlot, typeEquals, typeKey } from "../../ir/nodes.js";
@@ -91,10 +92,12 @@ export function deepUnsupportedReason(L: Lowerer, t: IrType, visiting: Set<strin
   }
 }
 
+export type DeepLocal = { id: string; name: string; type: IrType; mutable: boolean };
+
 /** The interned per-type deep-equality helper `%assert.deq.<n>(a, b):
  * boolean` — Node's strict deep rules over the static type: Object.is
  * numbers, byte-equal strings, per-element arrays, per-field records,
- * tag+payload unions, SameValueZero-keyed Maps with deep values, scalar
+ * unions by the values their arms hold, SameValueZero-keyed Maps with deep values, scalar
  * Sets by membership. Registered in the cache BEFORE the body builds, so
  * recursive record shapes call themselves by name. */
 export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
@@ -121,7 +124,7 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       ? boolLit(true)
       : { kind: "call", callee: deepEqHelper(L, elemT, loc), args: [x, y], type: BOOL, loc };
 
-  let locals: { id: string; name: string; type: IrType; mutable: boolean }[] = [
+  const locals: DeepLocal[] = [
     { id: "a.0", name: "a", type: t, mutable: false },
     { id: "b.0", name: "b", type: t, mutable: false },
   ];
@@ -222,6 +225,14 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
           kind: "if",
           cond: isTag(a(), tag, false),
           then: [
+            // Equal contents can be under another arm of `b` (GH #1025).
+            ...def.arms.flatMap((other, j): IrStmt[] => (j === tag || !canAgree(L, arm, other) ? [] : [{
+              kind: "if",
+              cond: isTag(b(), j, false),
+              then: [ret({ kind: "call", callee: deepEqAcross(L, arm, other, loc), args: [narrow(a(), tag, arm), narrow(b(), j, other)], type: BOOL, loc })],
+              else_: null,
+              loc,
+            }])),
             bailIf(isTag(b(), tag, true)),
             ret(deq(arm, narrow(a(), tag, arm), narrow(b(), tag, arm))),
           ],
@@ -306,31 +317,44 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       throw new Error(`assert deep-equal helper over unexpected type ${typeKey(t)}`);
   }
 
-  // CYCLE-CAPABLE containers (recursive record types and their arrays/
-  // maps) wrap the structural walk in the runtime CYCLE MEMO: identical
-  // references are deep-equal without walking (Node's own val1===val2
-  // shortcut, innerDeepEqual's first line), and deqEnter's 3-way
-  // verdict decides the rest — Node's REAL two-phase memo
-  // (lib/internal/util/comparisons.js handleCycles, lifted directly;
-  // SEMANTICS.md S056 has the full measured record), not a simple
-  // "this pair is already open" memo (undershoots: cannot tell a
-  // genuine cycle-of-cycles match from two same-labeled cyclic
-  // structures of DIFFERENT period, where Node throws) and not a
-  // single set-of-values rule applied from the first comparison either
-  // (nodes.ts's own doc comment on "assert.deqEnter" has the full
-  // phase table and the fix-round history). This wrapper's own shape —
-  // enter, fast-return on a definitive verdict, else walk then leave —
-  // is unchanged by that history; only deqEnter/deqLeave's internal
-  // state machine carries the phases. The walk moves into a sibling
-  // function; `name` becomes the memo wrapper every caller (recursion
-  // included) enters through.
-  if ((t.kind === "record" || t.kind === "array" || t.kind === "map") && typeReachesItself(L, t)) {
+  pushDeepHelper(L, name, t, t, locals, body, loc);
+  return name;
+}
+
+/** The helper `name(a: ta, b: tb)` with this body.
+ *
+ * CYCLE-CAPABLE containers (recursive record types and their arrays/
+ * maps) wrap the structural walk in the runtime CYCLE MEMO: identical
+ * references are deep-equal without walking (Node's own val1===val2
+ * shortcut, innerDeepEqual's first line), and deqEnter's 3-way
+ * verdict decides the rest — Node's REAL two-phase memo
+ * (lib/internal/util/comparisons.js handleCycles, lifted directly;
+ * SEMANTICS.md S056 has the full measured record), not a simple
+ * "this pair is already open" memo (undershoots: cannot tell a
+ * genuine cycle-of-cycles match from two same-labeled cyclic
+ * structures of DIFFERENT period, where Node throws) and not a
+ * single set-of-values rule applied from the first comparison either
+ * (nodes.ts's own doc comment on "assert.deqEnter" has the full
+ * phase table and the fix-round history). This wrapper's own shape —
+ * enter, fast-return on a definitive verdict, else walk then leave —
+ * is unchanged by that history; only deqEnter/deqLeave's internal
+ * state machine carries the phases. The walk moves into a sibling
+ * function; `name` becomes the memo wrapper every caller (recursion
+ * included) enters through. */
+export function pushDeepHelper(L: Lowerer, name: string, ta: IrType, tb: IrType, locals: DeepLocal[], body: IrStmt[], loc: SrcLoc): void {
+  const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+  const a = (): IrExpr => ref("a.0", ta);
+  const b = (): IrExpr => ref("b.0", tb);
+  const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+  const boolLit = (value: boolean): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
+  const ret = (value: IrExpr): IrStmt => ({ kind: "return", value, loc });
+  if ((ta.kind === "record" || ta.kind === "array" || ta.kind === "map") && typeReachesItself(L, ta)) {
     const walkName = `${name}.walk`;
     L.liftedFns.push({
       name: walkName,
       params: [
-        { localId: "a.0", name: "a", type: t },
-        { localId: "b.0", name: "b", type: t },
+        { localId: "a.0", name: "a", type: ta },
+        { localId: "b.0", name: "b", type: tb },
       ],
       returnType: BOOL,
       locals,
@@ -338,13 +362,14 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       loc,
     });
     locals = [
-      { id: "a.0", name: "a", type: t, mutable: false },
-      { id: "b.0", name: "b", type: t, mutable: false },
+      { id: "a.0", name: "a", type: ta, mutable: false },
+      { id: "b.0", name: "b", type: tb, mutable: false },
       { id: "dq.0", name: "dq", type: F64, mutable: false },
       { id: "eq.0", name: "eq", type: BOOL, mutable: false },
     ];
     body = [
-      { kind: "if", cond: { kind: "bin", op: "===", left: a(), right: b(), type: BOOL, loc }, then: [ret(boolLit(true))], else_: null, loc },
+      // (Two types: the walk finds one object equal to itself.)
+      ...(typeEquals(ta, tb) ? [{ kind: "if", cond: { kind: "bin", op: "===", left: a(), right: b(), type: BOOL, loc }, then: [ret(boolLit(true))], else_: null, loc } satisfies IrStmt] : []),
       {
         kind: "varDecl",
         localId: "dq.0",
@@ -374,15 +399,14 @@ export function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
   L.liftedFns.push({
     name,
     params: [
-      { localId: "a.0", name: "a", type: t },
-      { localId: "b.0", name: "b", type: t },
+      { localId: "a.0", name: "a", type: ta },
+      { localId: "b.0", name: "b", type: tb },
     ],
     returnType: BOOL,
     locals,
     body,
     loc,
   });
-  return name;
 }
 
 /** `util.isDeepStrictEqual(a, b)` (paperclip's config store): the verdict

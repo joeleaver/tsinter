@@ -16,7 +16,7 @@ import {
 import { droppableStatic, bindOnce, holdsNarrowing, onlyRunsGetters } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
-import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
+import { nullishIntoArray } from "../tuple-arms.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -86,8 +86,7 @@ import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
           }));
         }
       }
-      refuseLostDefault(L, expr, left);
-      return left;
+      return defaultBehindCast(L, expr, left, loc) ?? left;
     }
     const def = L.unions.get(left.type.unionId);
     if (!def) L.badType(expr.left, L.typeOf(expr.left));
@@ -150,6 +149,63 @@ import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
         ? `'??' on '${L.fmt(left.type)}' (the non-nullish result is a sub-union; check a discriminant field first)`
         : `'??' where the default changes the result type (left is '${L.fmt(left.type)}' but the whole expression is '${L.fmt(type)}' — give both sides one type)`,
     );
+  }
+
+/** `(t as T | undefined) ?? d`, where `t` is narrowed to `T`: the cast is
+   * erased, so `left` is lowered as the `T`, a type without undefined, though
+   * a call may have cleared `t` since. The checker types the whole by the
+   * cast, which can be wider than `T` (`d` of another type): the left's value
+   * enters that type where it has one, and the default runs where it has not
+   * (GH #1026). Null where the checker's left admits no undefined.
+   *
+   * Something the program does with the wider type may have no lowering where
+   * `T` has one. lower-entry.ts then lowers again, `cautious`: the
+   * whole is the `T`, and a left holding undefined stops by name. */
+  function defaultBehindCast(L: Lowerer, expr: ts.BinaryExpression, left: IrExpr, loc: SrcLoc): IrExpr | null {
+    if (!mayHoldSlotUndef(left) || !admitsNullish(L.typeOf(expr.left))) return null;
+    L.tupleArms.risked = true;
+    const whole = L.mapTypeOf(L.typeOf(expr));
+    if (L.tupleArms.cautious || whole === null || whole.kind === "void" || isUnitType(whole)) return stopAtUndef(L, left, loc);
+    const right = L.lowerExprExpecting(expr.right, whole);
+    return bindOnce(L, left, loc, (read) => {
+      const value = L.coerceToExpected(read, whole);
+      if (!typeEquals(value.type, whole) || !typeEquals(right.type, whole)) {
+        L.unsupported("SC1090", expr, `'??' where the default changes the result type (left is '${L.fmt(left.type)}' but the whole expression is '${L.fmt(whole)}' — give both sides one type)`);
+      }
+      return { kind: "ternary", cond: isUndefExpr(read, false, loc), then: right, else_: value, type: whole, loc };
+    });
+  }
+
+  /** `%nullish.held.<n>(x)`: `x`, where it holds a value. */
+  function stopAtUndef(L: Lowerer, x: IrExpr, loc: SrcLoc): IrExpr {
+    const type = x.type;
+    const key = `nullish.held:${typeKey(type)}`;
+    let name = L.widthHelpers.get(key);
+    if (name === undefined) {
+      name = `%nullish.held.${L.widthHelpers.size}`;
+      L.widthHelpers.set(key, name);
+      const read: IrExpr = { kind: "varRef", localId: "x.0", type, loc };
+      L.liftedFns.push({
+        name,
+        params: [{ localId: "x.0", name: "x", type }],
+        returnType: type,
+        locals: [{ id: "x.0", name: "x", type, mutable: false }],
+        body: [
+          { kind: "if", cond: isUndefExpr(read, false, loc), then: [{ kind: "runtimeFence", code: "SC1090", message: LOST_DEFAULT, loc }], else_: null, loc },
+          { kind: "return", value: read, loc },
+        ],
+        loc,
+      });
+    }
+    return { kind: "call", callee: name, args: [x], type, loc };
+  }
+
+  const LOST_DEFAULT = "'??' whose left was narrowed to a type without undefined but holds undefined, where the program uses the result in a way only that type supports (give both sides of the '??' one type)";
+
+  /** Does the checker's type `t` list undefined or null? */
+  function admitsNullish(t: ts.Type): boolean {
+    const unit = ts.TypeFlags.Undefined | ts.TypeFlags.Null;
+    return (t.flags & unit) !== 0 || (t.isUnionType() && t.getTypes().some((a) => (a.flags & unit) !== 0));
   }
 
 /** Is every value of type `t` a string, number, boolean, null or

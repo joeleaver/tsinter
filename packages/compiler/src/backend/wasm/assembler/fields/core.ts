@@ -11,6 +11,7 @@ import type { RecordInfo } from "../state.js";
 import type { ThrownLifts } from "../errors/thrown-lift.js";
 import { AssemblerConstructed } from "./constructed.js";
 import type { TupleOpenLayout } from "../record/tuple-open.js";
+import type { TuplePairs } from "../../../../ir/tuple-pairs.js";
 
 export class AssemblerCoreState extends AssemblerConstructed {
   readonly globalById = new Map<string, IrGlobal>();
@@ -253,6 +254,8 @@ export class AssemblerCoreState extends AssemblerConstructed {
   readonly tupleOpenLayouts = new Map<string, TupleOpenLayout>();
   readonly tupleOpenFns = new Map<string, number>();
   readonly tupleEmptyBufs = new Map<number, number>();
+  /** Which tuple and array types can be one object, once asked for. */
+  tuplePairs: TuplePairs | null = null;
   readonly recordKeySetFns = new Map<string, number>();
   /* ── the resumable lowering's runtime ───────────────────────────────────
    *

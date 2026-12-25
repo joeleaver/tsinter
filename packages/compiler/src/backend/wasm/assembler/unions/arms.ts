@@ -3,7 +3,8 @@
  * helpers, and the arm tags.
  *
  * Installed on Assembler.prototype by installPart (emitter.ts). */
-import { type IrType, type IrUnionDef, type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
+import { type IrType, type IrUnionDef, RUNTIME_ERROR_CLASSES, type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
+import { sharedArms, tuplePairs } from "../../../../ir/tuple-pairs.js";
 import type { UnionArmRep } from "../../unions.js";
 import { Code } from "../../code.js";
 import type { Assembler } from "../../emitter.js";
@@ -125,7 +126,21 @@ export const unionsArmsPart = {
 
   unionEqHelper(unionId: string, sameValue: boolean, loc: SrcLoc | undefined): number | null {
     const reps = this.unionArmReps(unionId, "eq", loc);
-    return reps === null ? null : this.unions.eq(unionId, reps, sameValue);
+    return reps === null ? null : this.unions.eq(unionId, reps, sameValue, this.unionSharedArms(unionId));
+  },
+
+  /** The pairs of arms one object can be under (ir/tuple-pairs.ts). Where
+   * the module boxes an instance under its most derived arm
+   * (union-classes.ts), the arm does tell instances apart. */
+  unionSharedArms(unionId: string): [number, number][] {
+    this.tuplePairs ??= tuplePairs(this.mod.records ?? []);
+    const base = (c: string): string | null | undefined => this.mod.classes?.find((d) => d.name === c)?.base ?? RUNTIME_ERROR_CLASSES.get(c)?.base;
+    const below = (a: string, b: string): boolean => {
+      for (let c = base(a); c != null; c = base(c)) if (c === b) return true;
+      return false;
+    };
+    const { arms } = this.unionDef(unionId);
+    return sharedArms(arms, this.tuplePairs, below).filter(([i]) => !(this.classUnions && arms[i]!.kind === "object"));
   },
 
   unionToStrHelper(unionId: string, loc: SrcLoc | undefined): number | null {
@@ -156,6 +171,7 @@ declare module "../../emitter.js" {
     unionArmReps: (typeof unionsArmsPart)["unionArmReps"];
     unionTruthyHelper: (typeof unionsArmsPart)["unionTruthyHelper"];
     unionEqHelper: (typeof unionsArmsPart)["unionEqHelper"];
+    unionSharedArms: (typeof unionsArmsPart)["unionSharedArms"];
     unionToStrHelper: (typeof unionsArmsPart)["unionToStrHelper"];
     unionArmTag: (typeof unionsArmsPart)["unionArmTag"];
     undefinedArmTag: (typeof unionsArmsPart)["undefinedArmTag"];

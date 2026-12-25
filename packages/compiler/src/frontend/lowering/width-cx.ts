@@ -4,7 +4,8 @@
  * pass's closure state, its mutable cursors included. */
 import type { IrExpr, IrFunction, IrGlobal, IrType, SrcLoc } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
-import { PairedKeys, type TuplePairs, tuplePairs } from "./tuple-pairs.js";
+import { type TuplePairs, tuplePairs } from "../../ir/tuple-pairs.js";
+import { PairedKeys } from "./tuple-pairs.js";
 
 export type Mode = "t" | "r" | "w";
 

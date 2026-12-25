@@ -21,7 +21,7 @@ import { appendDynamicImportModules } from "./modules/files.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
-import { TupleArms } from "./tuple-arms.js";
+import { stopsNoMore, TupleArms } from "./tuple-arms.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -85,7 +85,17 @@ export function lowerToIr(
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
   const lowerWith = (arms: TupleArms): LowerResult => lowerValues(program, entry, moduleOrder, options, cycles, arms);
   const copies = new TupleArms(false);
-  const base = lowerWith(copies);
+  const wide = lowerWith(copies);
+  // Two forms are right wherever they lower, but can get a program refused
+  // that lowers without them (TupleArms.cautious). That program is lowered
+  // without. With JavaScript in it such a refusal is a stop at run time.
+  const careful = copies.risked && (wide.module === null || hasJs(program, moduleOrder, options))
+    ? lowerAgain(() => {
+        const result = lowerWith(new TupleArms(false, true));
+        return result.module !== null && !stopsNoMore(wide, result) ? result : null;
+      })
+    : null;
+  const base = careful ?? wide;
   // THE SECOND LOWERING OF A REFUSED PROGRAM: with the tuples of
   // tuple-arms.ts shared, where it has any. A program that lowers is never
   // lowered so. Nor is one with JavaScript in it: there a refusal is a stop

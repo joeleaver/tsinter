@@ -11,7 +11,6 @@ import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import { bindOnce } from "./exprs/operands.js";
-import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { passValid } from "./pass-valid.js";
 import { locOf } from "../program.js";
 import { tupleOverArray } from "./tuple-pairs.js";
@@ -19,33 +18,34 @@ import { tupleOverArray } from "./tuple-pairs.js";
 export class TupleArms {
   /** Did a lowering meet a place where a tuple could be shared? */
   found = false;
-  /** Is a tuple not the one object this lowering takes it for? It stayed a
-   * copy, or the program compares it by a union's arms (tuple-arm-compares.ts). */
+  /** Is a tuple not the one object this lowering takes it for: it stayed a copy? */
   lost = false;
-  /** `share`: are the tuples shared, or only found? */
-  constructor(readonly share: boolean) {}
+  /** Did a lowering take a form that can get the program refused elsewhere,
+   * and that a `cautious` one does without? */
+  risked = false;
+  /** `share`: are the tuples shared, or only found? `cautious`:
+   *   - a `??` whose default widens the type its left was narrowed to keeps
+   *     that type, and stops where it needs the default (exprs/nullish.ts
+   *     defaultBehindCast);
+   *   - a deep comparison of a tuple with an array reads the tuple position by
+   *     position, not as the array it can be (lower-assert-deep-across.ts). */
+  constructor(readonly share: boolean, readonly cautious = false) {}
 
   /** May the refused program (`base`) be `result`, which shares? Not where
    * it stops at a place `base` does not. */
   isWhole(result: LowerResult, base: LowerResult): boolean {
-    if (result.module === null || this.lost || !passValid(result)) return false;
-    const before = new Set(base.runtimeFences.map(fenceKey));
-    return result.runtimeFences.every((f) => before.has(fenceKey(f)));
+    return !this.lost && passValid(result) && stopsNoMore(result, base);
   }
+}
+
+/** Does `result` build, without a stop at a place `base` does not stop at? */
+export function stopsNoMore(result: LowerResult, base: LowerResult): boolean {
+  if (result.module === null) return false;
+  const before = new Set(base.runtimeFences.map(fenceKey));
+  return result.runtimeFences.every((f) => before.has(fenceKey(f)));
 }
 
 const fenceKey = (d: ScrDiagnostic): string => `${d.code}\0${d.message}\0${d.loc?.file}\0${d.loc?.start}`;
-
-/** A `??` (`node`) is about to leave out its default, because `left` has a type without
- * undefined, though it can hold one: a narrowed variable a call has cleared,
- * under a cast that says so (`(t as T | undefined) ?? d`).
- * A program that builds with its tuples as copies keeps that (GH #1026); one
- * that is refused does not come to it by sharing them. */
-export function refuseLostDefault(L: Lowerer, node: ts.Node, left: IrExpr): void {
-  if (L.tupleArms.share && mayHoldSlotUndef(left)) {
-    L.unsupported("SC1090", node, "a default for a value whose type has no undefined, but which may hold one");
-  }
-}
 
 /** Is a value of type `t` an array of `into`'s own elements, or a tuple that
  * can be that array? */
