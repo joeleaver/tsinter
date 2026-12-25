@@ -296,6 +296,11 @@ export type IrLibFnAssertInspect =
    * NON-promise value — JS awaits non-thenables through exactly one
    * microtask turn and yields the value itself. Never throws. */
   | "async.hop"
+  /** A job the COMPILER queues (a thenable's or adopted promise's settling
+   * step, thenables/settle.ts): the owned zero-param closure enters the
+   * promise queue. Its own name, not `timers.queueMicrotask`'s: that one is
+   * the program's call, refused in library mode. Never throws. */
+  | "async.queueJob"
   | "als.new"
   | "als.get"
   | "als.run"

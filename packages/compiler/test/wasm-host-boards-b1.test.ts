@@ -369,8 +369,10 @@ describe("board #139: emitCheckpointCore drains a fixed point — a listener-que
     // nextTick against the rejection handler, as before).
     // Re-pinned by perf unit P1 (string literals pooled in globals, the
     // lookup memo's map fields, integer lowering); output unchanged.
-    expect(hashA).toBe("89d5eaec9e3aecd2db8488c70e2be1e210179fa27e823052ee91b0e66a96c840");
-    expect(hashB).toBe("32dba5f5b63ddb30001990b4719f71b61e22e6408a729cc4bb377689ccce2083");
+    // Re-pinned by GH #1003 (an unhandled rejection's report renders a dynamic
+    // reason with the uncaught throw's helper); without it the old hashes return.
+    expect(hashA).toBe("df278f5d541c032dcd3b893faac13200c183647719cbd8da5ca323fbc151725b");
+    expect(hashB).toBe("789d0b2a49d35d7d06c3fea068ce3ff6a2853eed5d40045b0166d848b44e11d1");
   });
 
   // R139-g's oracle: rev-27's probe, rev27/probes/b1/139g-two-function-timer.cjs

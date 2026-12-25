@@ -33,6 +33,7 @@ export const buildersAsyncPart = {
       errT: () => this.exc().errT,
       f64ToStr: () => this.f64ToStrHelper(),
       errToStr: () => this.errToStrHelper(),
+      stageUncaughtRef: () => this.renderUncaughtRefHelper(),
       out: () => this.ensureHelpers(),
       lit: (c, s) => this.pushStrLitInto(c, s),
       exitDrainFatal: (c) => {

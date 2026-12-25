@@ -10,7 +10,9 @@
  *     program with other names has;
  *   - for each group of keys, a program that really makes the call imports
  *     what it needs and runs as Node, and a library that makes one is still
- *     refused. */
+ *     refused;
+ *   - a job the compiler queues itself (a thenable's await) is no timer and
+ *     no queueMicrotask of the program's (GH #1003). */
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -225,5 +227,38 @@ describe("a library that really uses the runtime is still refused", () => {
     const { res, said } = await build(src + "\n", { library: true });
     expect(res.ok).toBe(false);
     expect(said).toMatch(/SC4\d\d\d /);
+  });
+});
+
+/** Awaits an object with its own `then`: `LINE` runs beside it. */
+const awaitsThenable = (line: string): string => `const u: PromiseLike<void> = {
+  then<A = void, B = never>(done?: ((value: void) => A | PromiseLike<A>) | null, failed?: ((reason: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
+    console.log("then");
+    return Promise.resolve().then(done, failed);
+  },
+};
+const wait = async (): Promise<void> => { console.log("before"); await u; console.log("after"); };
+${line}
+`;
+
+describe("a job the compiler queues is no timer and not the program's queueMicrotask (GH #1003)", () => {
+  test.for([
+    ["a thenable's await alone", "void wait();", ["write"]],
+    ["beside a timer", "void wait(); setTimeout(() => console.log('late'), 1);", ["now", "write"]],
+    ["p.then(a, b)", "void wait; void Promise.resolve(1).then((n) => console.log(n), () => console.log('no'));", ["write"]],
+  ] as const)("%s", async ([, line, imports]) => {
+    const { entry, res, said } = await build(awaitsThenable(line) + "export {};\n", {});
+    if (!res.ok) throw new Error(said);
+    expect(importsOf(res.binaryPath)).toEqual(imports);
+    expect(await runWasm(res.binaryPath)).toEqual(node([entry]));
+  });
+
+  test("a library's refusal names the program's own call, once", async () => {
+    const src = awaitsThenable("export function step(): void { void wait(); queueMicrotask(() => {}); }").replace(/console\.log\([^)]*\);/g, "");
+    const { res, said } = await build(src, { library: true });
+    if (res.ok) throw new Error("built");
+    expect(res.diagnostics.length, said).toBe(1);
+    expect(said).toContain("SC4026 queueMicrotask");
+    expect(src.slice(res.diagnostics[0]!.loc.start)).toMatch(/^queueMicrotask\(/);
   });
 });

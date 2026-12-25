@@ -34,7 +34,7 @@ const callValue = (callee: IrExpr, args: IrExpr[]): IrExpr => {
   if (callee.type.kind !== "func") throw new Error("thenable: a call of a non-function");
   return { kind: "callValue", callee, args, type: callee.type.ret, loc: callee.loc };
 };
-const queued = (job: IrExpr): IrStmt => run({ kind: "libCall", fn: "timers.queueMicrotask", args: [job], type: VOID, loc: job.loc });
+const queued = (job: IrExpr): IrStmt => run({ kind: "libCall", fn: "async.queueJob", args: [job], type: VOID, loc: job.loc });
 export const undefinedLit = (loc: SrcLoc): IrExpr => ({ kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc });
 
 /** A caught exception as a rejection's reason, the value thrown. */

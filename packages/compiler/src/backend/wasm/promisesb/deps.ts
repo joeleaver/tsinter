@@ -27,6 +27,9 @@ export interface PromiseDeps {
   errInterval: (c: Code) => void;
   f64ToStr: () => number;
   errToStr: () => number;
+  /** `(anyref) -> ()`: stages the text of a value of the dynamic world, as
+   * an uncaught throw's report does (errors/uncaught.ts). */
+  stageUncaughtRef: () => number;
   /** The output staging trio (stage/putc/flush) the report writes with. */
   out: () => { stage: number; putc: number; flush: number };
   lit: (c: Code, s: string) => void;
