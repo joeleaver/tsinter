@@ -232,6 +232,7 @@ export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): v
     const helper = L.otherKeys.get(fn.name);
     const names = helper === undefined ? undefined : lost.get(helper.shapeId);
     if (helper === undefined || names === undefined) continue;
+    L.runtimeFences.noteStop(`key ${fn.loc.file} ${helper.what} ${names === "any" ? "any" : [...names].sort().join()}`);
     const stop = literalKeyFence(`${helper.what} a key this record may have lost in a copy (S125)`, fn.loc, lineParam(fn.loc));
     const k: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc: fn.loc };
     if (names === "any") fn.body.splice(-1, 1, stop);
@@ -239,7 +240,9 @@ export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): v
   }
   const liftedBefore = L.liftedFns.length;
   for (const b of stores) {
-    if (copied.has(b.otherKeyWrite!)) b.body = [stopStmt(L, "a keyed write to another field of a record the program copies (S125)", b.loc)];
+    if (!copied.has(b.otherKeyWrite!)) continue;
+    L.runtimeFences.noteStop(`store ${b.loc.file} ${b.loc.start}`);
+    b.body = [stopStmt(L, "a keyed write to another field of a record the program copies (S125)", b.loc)];
   }
   for (const f of L.liftedFns.slice(liftedBefore)) L.storeStops.add(f.name);
 }
