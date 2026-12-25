@@ -5,9 +5,12 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { type IrType, type IrUnionDef, RUNTIME_ERROR_CLASSES, type SrcLoc, isUnitType, typeEquals } from "../../../../ir/nodes.js";
 import { sharedArms, tuplePairs } from "../../../../ir/tuple-pairs.js";
-import type { UnionArmRep } from "../../unions.js";
+import { emitInInterval } from "../../union-classes.js";
+import { CI_POST, CI_PRE } from "../../classes.js";
+import type { ArmShare, UnionArmRep } from "../../unions.js";
 import { Code } from "../../code.js";
 import type { Assembler } from "../../emitter.js";
+import type { TupleOpenLayout } from "../record/tuple-open.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const unionsArmsPart = {
@@ -143,6 +146,76 @@ export const unionsArmsPart = {
     return sharedArms(arms, this.tuplePairs, below).filter(([i]) => !(this.classUnions && arms[i]!.kind === "object"));
   },
 
+  /** The function that boxes a value under arm `tag` which is held under
+   * another arm one object can be under, and is one of `tag`'s values
+   * (UnionBuilder.share): what a narrowing to `tag` reads. Null where the
+   * union has no such arm. */
+  unionShareFn(unionId: string, tag: number, loc: SrcLoc | undefined): number | null {
+    const others = this.unionSharedArms(unionId).flatMap(([i, j]) => (i === tag ? [j] : j === tag ? [i] : []));
+    if (others.length === 0) return null;
+    const struct = this.unionArmStruct(unionId, tag, loc);
+    if (struct === null) return null;
+    const { arms } = this.unionDef(unionId);
+    const from: ArmShare[] = [];
+    for (const i of others) {
+      const held = this.unionArmStruct(unionId, i, loc);
+      const way = this.armShareWay(arms[i]!, arms[tag]!, loc);
+      if (held !== null && way !== null) from.push({ tag: i, struct: held, payload: this.mapTypeSoft(arms[i]!), ...way });
+    }
+    return from.length === 0 ? null : this.unions.share(unionId, tag, struct, from);
+  },
+
+  /** How a value of the arm `from` is one of the arm `to`, two arms
+   * `sharedArms` pairs; null where no value is both. */
+  armShareWay(from: IrType, to: IrType, loc: SrcLoc | undefined): Pick<ArmShare, "fits" | "as"> | null {
+    const same = (c: Code, val: number): void => c.localGet(val);
+    const open = (t: IrType): TupleOpenLayout | null => {
+      const info = t.kind === "record" ? this.recordInfo(t.shapeId, loc, false) : null;
+      return info?.tuple === true ? info.open : null;
+    };
+    if (from.kind === "object" && to.kind === "object") {
+      const [f, t] = [this.classInfo(from.className, loc), this.classInfo(to.className, loc)];
+      if (f === null || t === null) return null;
+      if (f.meta.pre >= t.meta.pre && f.meta.pre <= t.meta.post) return { fits: null, as: same };
+      return {
+        fits: (c, val, i32) => { c.localGet(val); emitInInterval(c, this.classes.ci(), f, t, i32); },
+        as: (c, val) => { c.localGet(val); c.refCast(t.struct); },
+      };
+    }
+    if (from.kind === "classval" && to.kind === "classval") {
+      const [f, t] = [this.classValInfo(from.className, loc, true), this.classValInfo(to.className, loc, true)];
+      // One layout per constructor signature: a class value is only ever
+      // widened within it (expr/dyn-fields.ts, upcast).
+      if (f === null || t === null || f.objT !== t.objT) return null;
+      const range = this.classes.classObjInterval(t.info.meta);
+      return {
+        fits: (c, val) => {
+          c.localGet(val);
+          c.structGet(f.objT, CI_PRE);
+          c.i32Const(range.pre);
+          c.i32GeS();
+          c.localGet(val);
+          c.structGet(f.objT, CI_POST);
+          c.i32Const(range.post);
+          c.i32LeS();
+          c.i32And();
+        },
+        as: same,
+      };
+    }
+    // A tuple becomes the array it is by opening, for a second tuple type
+    // too: that type's own inline elements are laid out otherwise.
+    const [f, t] = [open(from), open(to)];
+    const as = f === null ? same : (c: Code, val: number): void => { c.localGet(val); c.call(this.tupleOpenHelper(f)); };
+    // Slots of the tuple type take any such array ("either"), or only what
+    // was made as this tuple.
+    if (t === null || t.either) return { fits: null, as };
+    return {
+      fits: (c, val) => { c.localGet(val); c.refTest(t.ext); },
+      as: (c, val) => { as(c, val); c.refCast(t.ext); },
+    };
+  },
+
   unionToStrHelper(unionId: string, loc: SrcLoc | undefined): number | null {
     const reps = this.unionArmReps(unionId, "toStr", loc);
     return reps === null ? null : this.unions.toStr(unionId, reps);
@@ -172,6 +245,8 @@ declare module "../../emitter.js" {
     unionTruthyHelper: (typeof unionsArmsPart)["unionTruthyHelper"];
     unionEqHelper: (typeof unionsArmsPart)["unionEqHelper"];
     unionSharedArms: (typeof unionsArmsPart)["unionSharedArms"];
+    unionShareFn: (typeof unionsArmsPart)["unionShareFn"];
+    armShareWay: (typeof unionsArmsPart)["armShareWay"];
     unionToStrHelper: (typeof unionsArmsPart)["unionToStrHelper"];
     unionArmTag: (typeof unionsArmsPart)["unionArmTag"];
     undefinedArmTag: (typeof unionsArmsPart)["undefinedArmTag"];

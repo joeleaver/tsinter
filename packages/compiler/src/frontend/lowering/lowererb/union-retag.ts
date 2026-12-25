@@ -15,9 +15,34 @@ import {
   typeKey,
 } from "../../../ir/nodes.js";
 import { nearestClassArm } from "../lower-class-unions.js";
+import { tupleOverArray } from "../tuple-pairs.js";
 import type { WidthLift } from "../width-lift.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
+
+/** Can a value be one of `a` and one of `b`: a class and one below it, or
+ * tuples and arrays of one element type? Whether it is so in this program is
+ * the emitter's to say (ir/tuple-pairs.ts sharedArms). */
+function mayShare(L: Lowerer, a: IrType, b: IrType): boolean {
+  if ((a.kind === "object" || a.kind === "classval") && b.kind === a.kind) return L.isSubclassOf(a.className, b.className) || L.isSubclassOf(b.className, a.className);
+  const elem = (t: IrType): IrType | null => (t.kind === "array" ? t.elem : tupleOverArray(L, t)?.elem ?? null);
+  const [x, y] = [elem(a), elem(b)];
+  return x !== null && y !== null && typeEquals(x, y);
+}
+
+/** For the fence that stops arm `from` of the union `value`, whose slot takes
+ * the arms `taken`: what runs instead where the value is one of such an arm
+ * too, held under `from` because it came in as that type (runtimeFence's
+ * underSharedArm). `as` is the value as arm `j`, for the slot. */
+function underSharedArm(L: Lowerer, unionId: string, from: number, value: IrExpr, taken: (j: number) => boolean, as: (j: number) => IrExpr): Partial<Extract<IrStmt, { kind: "runtimeFence" }>> {
+  const arms = L.unions.get(unionId)!.arms;
+  const ways = arms.flatMap((arm, j) => {
+    if (j === from || !taken(j) || !mayShare(L, arms[from]!, arm)) return [];
+    const then: IrStmt[] = [{ kind: "return", value: as(j), loc: value.loc }];
+    return [{ tag: j, then }];
+  });
+  return ways.length === 0 ? {} : { underSharedArm: { unionId, value, from, ways } };
+}
 
 export const lwUnionRetagPart = {
   /** Interned `%union.retag.<n>(u)` — the runtime re-tag for a value of
@@ -269,7 +294,12 @@ export const lwUnionRetagPart = {
         then = [
           // GH #86 review (SEMANTICS.md S122): a check Node never makes — it
           // ends the program; the helper is shared, so no single line.
-          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, ...(widened ? { underClassUnions: widened } : {}), loc },
+          { kind: "runtimeFence", code: "SC1090", message: `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, ...(widened ? { underClassUnions: widened } : {}),
+            ...underSharedArm(this, fromId, i, u, (j) => mapping[j]! >= 0 && !lifts.has(j), (j) => {
+              const to_ = to.arms[mapping[j]!]!;
+              const held: IrExpr = { kind: "unionNarrow", unionId: fromId, tag: j, value: u, type: from.arms[j]!, loc };
+              return { kind: "unionWrap", unionId: toId, tag: mapping[j]!, value: typeEquals(held.type, to_) ? held : { kind: "upcast", value: held, type: to_, loc }, type: toT, loc };
+            }), loc },
         ];
       } else {
         const value: IrExpr = isUnitType(arm)
@@ -358,7 +388,8 @@ export const lwUnionRetagPart = {
         then: [
           // GH #86 review (SEMANTICS.md S122): a check Node never makes — it
           // ends the program; the helper is shared, so no single line.
-          { kind: "runtimeFence", code: "SC1090", message: mismatch !== undefined ? mismatch(what) : `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, ...(widened ? { underClassUnions: widened } : {}), loc },
+          { kind: "runtimeFence", code: "SC1090", message: mismatch !== undefined ? mismatch(what) : `${what} is not representable in the target union (a value narrowed or asserted past it still held it) [SC1090 at a narrowed value's conversion]`, ...(widened ? { underClassUnions: widened } : {}),
+            ...underSharedArm(this, fromId, i, u, (j) => j === tag, (j) => ({ kind: "unionNarrow", unionId: fromId, tag: j, value: u, type: target, loc })), loc },
         ],
         else_: null,
         loc,

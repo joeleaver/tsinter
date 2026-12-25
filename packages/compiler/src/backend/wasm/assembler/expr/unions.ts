@@ -336,6 +336,10 @@ export const exprUnionsPart = {
           const arms = this.unionDef(e.unionId).arms;
           const widen = this.unionClasses.widen(e.unionId, arms, e.tag);
           if (widen !== null) code.call(widen);
+          // One object can be held under another arm (S164): an identity
+          // test finds it there, and so must the narrowing after it.
+          const share = this.unionShareFn(e.unionId, e.tag, e.loc);
+          if (share !== null) code.call(share);
           code.localTee(u);
           // Narrowing assert mode (unit N1) and the checked residual (N2):
           // ir/checked-narrowing.ts.

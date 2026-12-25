@@ -130,6 +130,20 @@ const DEEP: Record<string, string> = {
   records: `import * as assert from "node:assert"; const f = (x: { a: number } | { a: number; b?: string }, y: { a: number } | { a: number; b?: string }): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f({ a: 1 }, { a: 1 }));`,
 };
 
+/** Two Maps with object keys asked for equal contents: Node matches the keys by
+ * content, the deep equality here by identity. Without the Set or Map of `U`
+ * they build, with the wrong answer where equal keys are not one object, and
+ * did before tuples were shared. At each depth, and for keys of other types. */
+const HELD = `import * as assert from "node:assert"; const s = new Set<U>([keep, arr]); const t = (f: () => void): void => { try { f(); console.log("same", s.size); } catch { console.log("differ", s.size); } }; `;
+const DEEP_MAP: Record<string, string> = {
+  union: `import * as assert from "node:assert"; assert.notDeepStrictEqual(new Map<U, string>([[keep, "a"]]), new Map<U, string>([[[5, 1], "a"]]));`,
+  tuple: `${HELD}t(() => assert.deepStrictEqual(new Map<P, string>([[[1, 2], "a"]]), new Map<P, string>([[[1, 2], "a"]])));`,
+  record: `${HELD}t(() => assert.deepStrictEqual(new Map<{ a: number }, string>([[{ a: 1 }, "a"]]), new Map<{ a: number }, string>([[{ a: 1 }, "a"]])));`,
+  "in-a-record": `${HELD}t(() => assert.deepStrictEqual({ m: new Map<{ a: number }, string>([[{ a: 1 }, "a"]]) }, { m: new Map<{ a: number }, string>([[{ a: 1 }, "a"]]) }));`,
+  "in-a-value": `${HELD}const l = (): Map<string, Map<{ a: number }, string>> => new Map([["k", new Map([[{ a: 1 }, "a"]])]]); t(() => assert.deepStrictEqual(l(), l()));`,
+  "key-or-string": `${HELD}type K = { a: number } | string; const l = (): Map<K, number> => new Map<K, number>([[{ a: 1 }, 1], ["b", 2]]); t(() => assert.deepStrictEqual(l(), l()));`,
+};
+
 /** A default dropped because the cast's operand has a type without undefined
  * (GH #1026). */
 const LOST_DEFAULT: Record<string, string> = {
@@ -147,8 +161,15 @@ const LOST_DEFAULT: Record<string, string> = {
 const rows = (kind: string, programs: Record<string, string>): Row[] =>
   Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src: HEAD + src, refuses: /SC1090/, refusesWith: NULLISH }));
 
+/** Deep equality of Maps that stays: primitive keys beside such a Set, and
+ * object keys, the same ones on both sides, without it. */
+const MAPS_KEPT: Row[] = [
+  { id: "kept-primitive-keys", src: `${HEAD}${HELD}t(() => assert.deepStrictEqual(new Map<string | number, number[]>([["k", [1]], [2, []]]), new Map<string | number, number[]>([["k", [1]], [2, []]])));`, nodeTypes: true },
+  { id: "kept-same-keys", src: `${HEAD}import * as assert from "node:assert"; assert.deepStrictEqual(new Map<number[], string>([[arr, "a"]]), new Map<number[], string>([[arr, "a"]])); console.log("passed", keep);`, nodeTypes: true },
+];
+
 describe.each(["wasm", "wasm-native"] as const)("tuples a program would share, refused (%s)", (backend) => {
-  for (const row of [...REFUSED, ...rows("deep", DEEP), ...rows("lost-default", LOST_DEFAULT)]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
+  for (const row of [...REFUSED, ...rows("deep", DEEP), ...rows("deep-map", DEEP_MAP), ...rows("lost-default", LOST_DEFAULT), ...MAPS_KEPT]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
 });
 
 /** isWhole's last question, on results made by hand: no program is known
