@@ -15605,19 +15605,24 @@ under the other arm goes on as the same object: the array as the tuple it
 is, the `Base` as the `Derived` it is. The object itself is asked, so a
 predicate that is wrong about it still stops by name: an array that is no
 such tuple, a `Base` that is no `Derived`. The branch where the test is
-false keeps every value, a tuple among them. A plain array that dynamic code
-handed to a slot of the tuple type counts as a tuple there, and the program
-goes on with Node's answer.
-
-Class values are the exception: `typeof M | typeof N`, where the constructor
-of `N extends M` takes other parameters than that of `M`. An `N` held under
-the arm of `M` and narrowed to `typeof N` stops by name, also where the
-predicate is right.
+false keeps every value, a tuple among them.
 
 ```ts
 const isT = (x: number[] | [number, number]): x is [number, number] => x === t;
 console.log(isT(v) ? v[0] + v[1] : v.length); // 3, as in Node
 ```
+
+Two things are different:
+
+- In a program where dynamic code can hand a plain array to a slot of the
+  tuple type, every such array counts as that tuple here. Its positions and its
+  `length` read as in Node; reading it whole stops by name if it has another
+  length than the tuple type.
+- A class value is taken as one of the other arm only where the two
+  constructors take the same parameters. In `typeof M | typeof N` where they
+  do not, an `N extends M` held under the arm of `M` and narrowed to
+  `typeof N` stops by name, also where the predicate is right. Where they do,
+  a predicate that is wrong is not noticed (below).
 
 **Four silent gaps in programs that build the first time.** Tuples reach the
 first two since this entry; before it S125 refused those programs.
@@ -15635,7 +15640,8 @@ first two since this entry; before it S125 refused those programs.
   two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
   and are equal in Node. It needs no tuple and no union. A program
   that compiles the first time keeps this answer.
-- A predicate that is wrong about a class value is not noticed: with
+- A predicate that is wrong about a class value is not noticed where the
+  constructors take the same parameters: with `class M {}` and
   `class N extends M { static z = 7 }`, `isN(k) ? k.z : 0` given the class `M`
   reads 7 where `isN` says yes to everything, and Node reads undefined.
 
