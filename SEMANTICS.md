@@ -12974,7 +12974,8 @@ Running legacy decorators waits until a workload executes one (Joe,
   differs), or a cast leaves no error to see. An example of the cast form:
   `Tell` returns `{ index?: number }` in the library's order and
   `{ index: number }` in the entry's. Then `const r = g() as ReturnType<Tell>`,
-  where `g` returns `{}`, gives an `r` that has the key `index`:
+  where `g: () => { index?: number }` returns `{}`, gives an `r` that has the
+  key `index`:
   `Object.keys(r)` is `["index"]` and `"index" in r` is `true`, where Node has
   `[]` and `false`. The fix is to lower with the type the file was checked
   with. Until then, declaring the name the same way in every file avoids it.
