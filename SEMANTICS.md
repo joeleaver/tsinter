@@ -12921,7 +12921,8 @@ reaches a file under another option set, the project is mixed:
   otherwise types them by what the code stores in them. So when this program
   would refuse with SC0006 (below) and the own set of every source file
   outside `node_modules` has `noImplicitAny` on, a second one with it on is
-  lowered instead, under the same rules. A project that is not refused keeps the first.
+  lowered instead, under the same rules. A project that is not refused keeps
+  the first.
 - Each distinct option set gets its own check-only program in the same
   tsgo server, rooted at the files of that set. A file's errors come from
   its own set's program only, so every package is gated by its own knobs.
@@ -12984,6 +12985,18 @@ Running legacy decorators waits until a workload executes one (Joe,
 - The second program has the entry's `lib` and `types`. Where a parameter
   gets its type only from a package's own, that program reports an implicit
   `any` there, and refuses (SC0006) naming the parameter.
+- **Wrong output, no report (#1022).** Where declarations of one name in
+  several files give it different types by order, code can be lowered with a
+  type its own check did not give it. Either the lowering program's error
+  there is ignored (no file was checked again and no type-shaping knob
+  differs), or a cast leaves no error to see. An example of the cast form:
+  `Tell` returns `{ index?: number }` in the library's order and
+  `{ index: number }` in the entry's. Then `const r = g() as ReturnType<Tell>`,
+  where `g: () => { index?: number }` returns `{}`, gives an `r` that has the
+  key `index`:
+  `Object.keys(r)` is `["index"]` and `"index" in r` is `true`, where Node has
+  `[]` and `false`. The fix is to lower with the type the file was checked
+  with. Until then, declaring the name the same way in every file avoids it.
 
 **Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts`.
 Its running rows compile synthetic multi-package trees whose packages
@@ -15590,8 +15603,20 @@ program, and what those copies did they still do: the conversions that stop
 at run time (`mk() ?? []` in a `return`, `c ? t : []`: "not representable in
 the target union", GH #658), and the bigint `BigInt(t.length)` below. Only a
 program refused so is compiled again with those tuples shared, and used if
-nothing in it is refused then. Otherwise it is refused with the diagnostics
-of the first time. In that second compilation:
+nothing in it is refused then and it has no stop that the first did not have.
+A stop in place of a keyed write into a copied record (S125) is known to be
+one the first had only where each compilation has exactly one such write at
+that place, outside code that is compiled once per instance (a generic
+function or class, a mixin, a function compiled for the arguments of a call),
+and it stops in both. Any other counts as new and keeps the program refused,
+so also a write in a generic function that stops in both. The stop counts as
+one the first had even where only the second calls the function it is in: with
+`put(p: A, k: string)` holding the write and `put(raw, k)` its one call, `raw`
+an `any`, the first can end with a `put` of its own for `any`. The program then
+stops by name at the write, as it does without a tuple.
+Otherwise it is refused with the diagnostics of the first time. This holds
+for a library too, whose calls of its declared host imports are no reason
+against the second compilation (GH #1045). In that second compilation:
 
 - everything this entry says of a shared tuple holds, the stops after a
   length change among them;

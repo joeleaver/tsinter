@@ -363,7 +363,7 @@ export const lwLowerProgramPart = {
       module,
       diagnostics: this.diags,
       runtimeFences: this.runtimeFences.all(),
-      ...(this.storeStops.size > 0 ? { storeStops: this.storeStops } : {}),
+      ...(this.storeStops.names.size > 0 ? { storeStops: this.storeStops } : {}),
       stats: this.stats,
       ...(this.statsByFile.size > 0 ? { statsByFile: this.statsByFile } : {}),
       ...(this.provenanceElided.length > 0 ? { provenanceElided: this.provenanceElided } : {}),

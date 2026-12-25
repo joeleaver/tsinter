@@ -69,7 +69,7 @@ export function checkCollectionExprs(cx: CheckCx, e: IrExpr): void {
         const U8_ONLY_EXTRA: ReadonlySet<string> = new Set([
           "toString", "equals", "compareBuf", "indexOf", "lastIndexOf", "includes",
           "indexOfNum", "lastIndexOfNum", "includesNum", "fill", "fillNum", "fillStr",
-          "copy", "swap16", "swap32", "swap64", "writeStr",
+          "copy", "swap16", "swap32", "swap64", "writeStr", "isDataView",
         ]);
         const u8Only = U8_ONLY_EXTRA.has(e.method) || isNum || isDvGet;
         if (u8Only && recv.elem !== "u8") {
@@ -104,6 +104,7 @@ export function checkCollectionExprs(cx: CheckCx, e: IrExpr): void {
           fillElem: { argTypes: [F64, F64, F64], minArgs: 1, result: bytesOf(recv.elem) },
           fillStr: { argTypes: [STRING, STRING, F64, F64], minArgs: 2, result: BYTES_U8 },
           copy: { argTypes: [BYTES_U8, F64, F64, F64], minArgs: 1, result: F64 },
+          isDataView: { argTypes: [], minArgs: 0, result: BOOL },
           swap16: { argTypes: [], minArgs: 0, result: BYTES_U8 },
           swap32: { argTypes: [], minArgs: 0, result: BYTES_U8 },
           swap64: { argTypes: [], minArgs: 0, result: BYTES_U8 },

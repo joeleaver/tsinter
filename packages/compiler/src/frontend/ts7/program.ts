@@ -26,6 +26,7 @@ import type {
 } from "typescript/unstable/sync";
 import type { SourceFile } from "typescript/unstable/ast";
 import { CheckerFacade } from "./checker.js";
+import { rememberConstituents } from "./constituents.js";
 import { enumKeyOf, ModuleKind, ModuleResolutionKind, ScriptTarget } from "./enums.js";
 import { tsgoPath } from "../shared.js";
 
@@ -299,6 +300,7 @@ export class Ts7Program {
     private readonly borrowed = false,
   ) {
     (project.program as unknown as { decoder: BomKeepingWtf8Decoder }).decoder = BOM_KEEPING_DECODER;
+    rememberConstituents(project.checker);
   }
 
   getCompilerOptions(): CompilerOptions {

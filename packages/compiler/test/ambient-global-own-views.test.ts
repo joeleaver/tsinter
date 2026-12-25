@@ -557,6 +557,22 @@ console.log("end");
 ${THROWS}`),
 ];
 
+const ARRAY_FROM_KEEPS: Row = {
+  id: "AGV-47 Array.from of an array or a typed array as an argument of such a function keeps the crossing (GH #1046)",
+  files: {
+    "g.d.ts": "declare function build(kind: string, data: any): { n: number } | false;\n",
+    "main.ts": `/// <reference path="./g.d.ts" />
+(globalThis as unknown as Record<string, unknown>).build = (kind: string, data: number[]): { n: number } | false => (data.length > 0 ? { n: data.length + data[0]! } : false);
+const field = (heights: readonly number[] | Float32Array): number => {
+  if (!Array.isArray(heights) && !ArrayBuffer.isView(heights)) throw new TypeError("no list");
+  const r = build("field", Array.from(heights));
+  return r === false ? -1 : r.n;
+};
+console.log(field([1.5, 2]), field(new Float32Array([4, 5, 6])), field([]));
+`,
+  },
+};
+
 const LEFT_OUT: Row = {
   id: "AGV-25 a program refused with the crossing is compiled without it: every use stops by name once defined, a supported one too",
   files: {
@@ -665,7 +681,7 @@ describe("ambient globals of heap types take the own-view exit", () => {
     expect(await run(false, () => refused)).toEqual({ allowed: [true], outcome: refused });
     expect(await run(false, dies)).toEqual({ allowed: [true], outcome: "Error: in the emitter" });
   });
-  for (const row of [OWN, UNITS, CLASSES, CALL_CLASS, SCALARS, SCALAR_USES, SCALAR_NEVER, ...NEVER_DEFINED, JS_KEEPS, GENERIC_KEEPS, ...SETTING_KEEPS]) {
+  for (const row of [OWN, UNITS, CLASSES, CALL_CLASS, SCALARS, SCALAR_USES, SCALAR_NEVER, ...NEVER_DEFINED, JS_KEEPS, GENERIC_KEEPS, ARRAY_FROM_KEEPS, ...SETTING_KEEPS]) {
     test(row.id, async () => {
       await checkRow(scratch, row, "wasm");
       await checkRow(scratch, row, "wasm-native");

@@ -90,6 +90,10 @@ export const exprBytesPart = {
             this.walkExpr(e.receiver);
             code.call(this.bytesB.byteOffset());
             return;
+          case "isDataView":
+            this.walkExpr(e.receiver);
+            this.bytesB.testDataView(code);
+            return;
           case "get":
             this.walkExpr(e.receiver);
             this.walkExpr(e.args[0]!);
