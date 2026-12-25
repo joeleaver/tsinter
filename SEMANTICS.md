@@ -10884,6 +10884,9 @@ that holds undefined once the program has made a hole in a typed array
 that holds a real `undefined` in any dynamic array once it has made a
 typed hole anywhere: the cost of a typed array having no hole mark.
 
+(A `??` that used to lose its default keeps it now where S164 says so: a
+default with holes is then read, and stops here, where undefined went by.)
+
 (c) **`sort` moves a hole as `undefined`.** Node's sort leaves holes after
 the undefineds it moves to the end; here both are the element's undefined at
 the same place, which every observer that cannot tell them apart reads
@@ -15695,14 +15698,14 @@ Two things are different:
 first two since this entry; before it S125 refused those programs.
 
 - `assert.deepStrictEqual` and `notDeepStrictEqual` still go by the arm (GH
-  #1025): through a type that names both, a tuple and its array differ, though
+  #1064): through a type that names both, a tuple and its array differ, though
   they are one object. So do two objects with equal contents under two arms,
   and two record types (`A | B`) need no tuple for that.
-- `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
-  and the result goes into an array, is undefined and not `d` (GH #1026). So it
-  is without a tuple wherever `d` has another type than `T`: `(s as string |
-  undefined) ?? 5`. It takes no cleared variable either: `(list[0] as string |
-  undefined) ?? 5` is undefined past the end of a `string[]`.
+- `(s as string | undefined) ?? 5`, where a call has cleared the narrowed `s`,
+  is undefined and not 5 (GH #1026), and so is `(list[0] as string |
+  undefined) ?? 5` past the end of a `string[]`: wherever the cast hides an
+  undefined and the default has another type than the left. With a tuple on the
+  left most such defaults are kept (below).
 - Deep equality matches a Map's object keys by reference and not by content:
   two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
   and are equal in Node. It needs no tuple and no union. A program
@@ -15720,7 +15723,59 @@ const a: number[] = t;
 f(t, a);                                   // Node: passes, tsinter: throws
 ```
 
-A program with a JavaScript file in it is never compiled a second time.
+A program with a JavaScript file in it is never compiled a second time to
+share a tuple.
+
+**A default behind a cast to a tuple is kept.** The type of a tuple does not
+say that a value read past the end of a list, or cleared by a call, is
+undefined, and a cast can:
+
+```ts
+type T = [number, number];
+const list: T[] = [];
+const d = [0];
+const z: number[] = (list[0] as T | undefined) ?? d; // d, as in Node
+```
+
+`z` is `d` itself (GH #1026). This holds where the value enters an array the
+tuple can be, or a union with that tuple in it, and the default is `null`,
+another literal, or the name of a variable or parameter. The program is
+compiled without that first and, where it has such a `??`, once more with it.
+The second is used only if it builds and compiles nothing another way but such
+a `??` and the variable it reads: the rest of the code must be the same, the
+same functions must be able to throw, and each function must have as many
+tests for a pending exception (that number is not compared in a library). Where
+the emitter refuses the first, there is no program to compare these last two
+with, and the second is used without them. Else the default is lost as before. One such case is a closure that keeps the default of a
+variable declared after it: that variable is then checked for initialization
+at each read, and a function that could throw nothing before can throw for the
+check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
+or a narrowed variable, where the value enters nothing of a known type (a
+template, `any`), and in a program that is compiled again to share its tuples,
+for an ambient union (S115), or for a generic function in an `any` slot
+(S165).
+
+Where the default was lost, later code met undefined, and code behind a test
+of the result (`if (z)`) did not run. Now it meets the default and runs. **It
+does what the same code does with the default written alone, `z = d`: known
+stops and known wrong answers included, in that code or later.** So a program whose left is undefined, and whose output was
+right all the same, can now
+
+- stop in that code: `z.map(f)` where `d` has holes (S119 (b)), a tuple whose
+  length changed read whole (below), a cast of the result back to the tuple
+  (S122);
+- stop later, for what that code did: `if (z) z[3] = 1` makes a hole, and
+  printing `[undefined]` anywhere after it stops (S119 (b)); `if (z)
+  a.push(9)` changes the length of the tuple that shares `a`;
+- print a wrong answer: `if (z) assert.deepStrictEqual(z, ["a"])` passes where
+  `d` is a regular expression's match (GH #1038), and throws for a tuple and
+  an array of equal contents in a union (GH #1064); a `??` in that code can
+  lose its own default, where its left is no tuple (the rest of GH #1026).
+
+A program that was refused without the default, for an `await` on the left of
+such a `??`, can build now. It has the known gaps of any program that builds,
+also with a value on the left: an exception from a call that has no test of its
+own (GH #1051) can surface in a later `try`, as it does with `z = d`.
 
 Through dynamic code it holds the same way: where S115 hands a typed slot
 the value a view stands for, the view of a tuple also fits a slot of its
@@ -15865,6 +15920,8 @@ that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
 `wasm-tuple-arms-refused.test.ts` (the refusals that stay, and a library);
 `wasm-union-shared-arms.test.ts` (one object under two arms, compared);
 `wasm-union-shared-narrow.test.ts` (the same, narrowed);
+`wasm-keep-default.test.ts` (a default behind a cast to a tuple, and the
+second compilation);
 `wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
 `??` gives); corpus 3278.
