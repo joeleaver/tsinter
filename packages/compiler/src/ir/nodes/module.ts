@@ -100,6 +100,11 @@ export interface IrModule {
    * tools observe which world a build took); the wasm backend reads it for
    * one choice, the miss of a dynamic `x.constructor` read (GH #135). */
   sharedDynamic?: true;
+  /** GH #1001 (ambient-union-rounds.ts): the module has the ambient unions'
+   * crossing, and the program without it, the baseline, builds. The emitter's
+   * gates only the crossing turns on (driver/ambient-union-build.ts), for the
+   * readers that must answer the baseline's code as the baseline does. */
+  crossingOnly?: readonly string[];
   /** docs/design/vue-object-model.md (B): the program has TypeScript
    * dynamic constructors, so the backend builds the object model (a
    * prototype read, an expando, an inspect header) even where no
