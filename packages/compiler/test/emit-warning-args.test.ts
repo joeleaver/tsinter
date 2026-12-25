@@ -14,6 +14,7 @@ process.on("warning", (w: any) => { console.log("listener", w.name, w.message, w
 const undef: any = undefined;
 function ctor(): void {}
 function thrown(id: string, e: any): void { console.log(id, e.name, e.code, e.message); }
+function typeError(): Error { return new TypeError("m"); }
 `;
 
 /** Each call is emitted where a throw reaches the enclosing `catch`. */
@@ -42,12 +43,12 @@ const CHANGED: Record<string, string> = {
   "options-code-undefined": `process.emitWarning("m", { type: "T", code: undefined })`,
   "options-code-function": `process.emitWarning("m", { type: "T", code: ctor } as any)`,
   "options-detail-number": `process.emitWarning("m", { type: "T", detail: 5 } as any)`,
-  "error-type-undefined": `process.emitWarning(new TypeError("m"), undefined)`,
-  "error-type-undefined-code": `process.emitWarning(new TypeError("m"), undefined, "C")`,
-  "error-code": `process.emitWarning(new TypeError("m"), "T", "C")`,
-  "error-code-undefined": `process.emitWarning(new TypeError("m"), "T", undefined)`,
-  "error-code-function": `process.emitWarning(new TypeError("m"), "T", ctor as any)`,
-  "error-options": `process.emitWarning(new TypeError("m"), { type: "T", code: "C", detail: "d" })`,
+  "error-type-undefined": `process.emitWarning(typeError(), undefined)`,
+  "error-type-undefined-code": `process.emitWarning(typeError(), undefined, "C")`,
+  "error-code": `process.emitWarning(typeError(), "T", "C")`,
+  "error-code-undefined": `process.emitWarning(typeError(), "T", undefined)`,
+  "error-code-function": `process.emitWarning(typeError(), "T", ctor as any)`,
+  "error-options": `process.emitWarning(typeError(), { type: "T", code: "C", detail: "d" })`,
   "type-and-warning-bad": `process.emitWarning(1 as any, 2 as any)`,
   "code-and-warning-bad": `process.emitWarning(1 as any, "T", 3 as any)`,
 };
@@ -62,13 +63,13 @@ const SAME: Record<string, string> = {
   "options": `process.emitWarning("m", { type: "T", code: "C", detail: "d" })`,
   "options-empty": `process.emitWarning("m", {})`,
   "options-then-code": `process.emitWarning("m", { type: "T" } as any, 5 as any)`,
-  "error": `process.emitWarning(new TypeError("m"))`,
-  "error-type": `process.emitWarning(new TypeError("m"), "T")`,
+  "error": `process.emitWarning(typeError())`,
+  "error-type": `process.emitWarning(typeError(), "T")`,
   "type-null": `process.emitWarning("m", null as any)`,
   "type-number": `process.emitWarning("m", 5 as any)`,
   "type-boolean": `process.emitWarning("m", false as any)`,
   "type-array": `process.emitWarning("m", ["T"] as any)`,
-  "error-type-number": `process.emitWarning(new TypeError("m"), 5 as any)`,
+  "error-type-number": `process.emitWarning(typeError(), 5 as any)`,
   "code-null": `process.emitWarning("m", "T", null as any)`,
   "code-number": `process.emitWarning("m", "T", 5 as any)`,
   "code-object": `process.emitWarning("m", "T", {} as any)`,
