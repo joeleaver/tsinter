@@ -8464,7 +8464,7 @@ to that crossing (a class instance or a record with accessors does not cross the
 with SC1090).
 
 **What stays, precisely (wasm and wasm-native):**
-- (b) stays, silently, where the type with the `?` is first compiled later than that code (issue to follow):
+- (b) stays, silently, where the type with the `?` is first compiled later than that code (GH #1066):
   `{ first: X | undefined }` and `{ first?: X }` are one shape, and the `?` joins it when the second type is
   first compiled. A record that a function builds with `first: undefined` stores no order if the program's
   first `{ first?: X }` is the type of a local inside a later loop or function, and `first` is then no key
@@ -16406,7 +16406,7 @@ other:
 one shape, which gets the `?` when the second type is first compiled, often
 the call's own result type. Code compiled before that took `first` for a key
 of every record, and a record holding `undefined` there would lose it: a known
-gap in programs without a generic member (S091 (b), issue to follow). With a closed
+gap in programs without a generic member (S091 (b), GH #1066). With a closed
 slot the program is refused instead: whatever makes, writes or lists records
 notes the fields it took that way (`frontend/lowering/record-order/undecided.ts`),
 and if one is optional in the end, the result is not used. The hint says "the
