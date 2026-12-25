@@ -19,6 +19,7 @@ import { lowerAgain } from "../lib-host.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
+import { type AmbientUnions, lowerAmbientUnions } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -79,8 +80,12 @@ export function lowerToIr(
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
   // GH #870: first without the generic functions `any` slots take, as a
   // program that has none lowers.
-  const without = new GenericLowering(false);
-  const base = lowerKept(program, entry, moduleOrder, options, cycles, without);
+  // GH #1001: with the crossing of ambient unions, or without it where that
+  // refuses (ambient-union-rounds.ts); every later lowering does the same.
+  const { base, without, unions } = lowerAmbientUnions(options.ambientUnions !== false, (unions) => {
+    const without = new GenericLowering(false);
+    return { base: lowerKept(program, entry, moduleOrder, options, cycles, without, unions), without, unions };
+  });
   // A program refused without them stays refused, with these diagnostics:
   // built with them, it could reach a silent wrong answer (GH #1009). This is
   // the one place that says so.
@@ -94,8 +99,8 @@ export function lowerToIr(
   // as a whole (calls/generic-lowering.ts).
   const values = new GenericLowering(true);
   return lowerAgain(() => {
-    const result = lowerKept(program, entry, moduleOrder, options, cycles, values);
-    return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
+    const result = lowerKept(program, entry, moduleOrder, options, cycles, values, unions);
+    return values.isWhole(result, base) ? { ...result, withoutGenericValues: base, ambientUnions: base.ambientUnions } : null;
   }) ?? base;
 }
 
@@ -106,6 +111,7 @@ function lowerKept(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   generics: GenericLowering,
+  unions: AmbientUnions,
 ): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
@@ -115,7 +121,7 @@ function lowerKept(
   const kept = new Map<string, string>();
   for (;;) {
     const tested = new TestedInterfaces(new Set(kept.keys()));
-    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested, generics);
+    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested, generics, unions);
     if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
     for (const [key, name] of tested.conflicts) kept.set(key, name);
   }
@@ -129,6 +135,7 @@ function lowerNarrowed(
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
   generics: GenericLowering,
+  unions: AmbientUnions,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -165,7 +172,7 @@ function lowerNarrowed(
   for (;;) {
     let back: PutBack = new Map();
     try {
-      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, generics);
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, generics, unions);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
       if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
@@ -190,6 +197,7 @@ function lowerSetUp(
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
   generics: GenericLowering,
+  unions: AmbientUnions,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
@@ -206,6 +214,7 @@ function lowerSetUp(
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
     generics,
+    ambientUnions: unions,
     testedInterfaces,
   });
   let reachRoots = [...(options.libRoots ?? [])];
@@ -258,6 +267,7 @@ function lowerSetUp(
         armFailures,
         emitterStatic,
         generics,
+        ambientUnions: unions,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -357,6 +367,7 @@ function lowerSetUp(
     reachable = discovery().discover(reachRoots);
     outcome = runArmRounds(pass);
   }
+  unions.settled(outcome);
   const { emit, result, dynArmSites, noSpec, exactSites } = outcome;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
@@ -378,6 +389,7 @@ function lowerSetUp(
     armFailures,
     emitterStatic,
     generics,
+    ambientUnions: unions,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });

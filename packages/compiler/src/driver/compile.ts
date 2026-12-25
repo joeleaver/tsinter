@@ -32,6 +32,12 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
   if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
+  return compileExecutable(entryPath, opts, true);
+}
+
+/** `ambientUnions`: may the program's ambient unions cross
+ * (frontend/lowering/ambient-union-rounds.ts)? */
+async function compileExecutable(entryPath: string, opts: CompileOptions, ambientUnions: boolean): Promise<CompileResult> {
   const fe = frontendOrGate(entryPath, opts.npmStatic);
   if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
   let lowered: LowerResult;
@@ -50,6 +56,7 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
     try {
       lowered = fe.lower({
         dynamic: opts.dynamic ?? false,
+        ambientUnions,
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
       });
@@ -67,11 +74,14 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   } finally {
     fe.dispose();
   }
-  const built = await buildExecutable(entryPath, opts, lowered, sourceTexts);
+  let built = await buildExecutable(entryPath, opts, lowered, sourceTexts);
   // GH #870: a module refused with the generic functions its `any` slots
   // take is the program without them.
   const without = lowered.withoutGenericValues;
-  return built.ok || without === undefined ? built : buildExecutable(entryPath, opts, without, sourceTexts);
+  if (!built.ok && without !== undefined) built = await buildExecutable(entryPath, opts, without, sourceTexts);
+  // GH #1001: and one refused with the crossing of its ambient unions, the
+  // program without that.
+  return built.ok || lowered.ambientUnions !== true ? built : compileExecutable(entryPath, opts, false);
 }
 
 /** The rest of the pipeline, over what the program lowered to. */

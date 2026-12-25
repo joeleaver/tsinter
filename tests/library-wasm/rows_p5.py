@@ -341,3 +341,138 @@ row("p5-ambient-union-results",
   "held": {"params": [], "result": "string"},
  }),
  comment="results declared as one record, array or tuple beside scalars, of functions a bridge stored on the global object")
+
+# The same, from functions whose own types are written differently from the
+# declarations, and functions that only throw.
+MADE_GLOBALS = '''// Installed on the global object by bridge.ts; typed here only.
+interface Shape { xs: Float32Array; ks: Uint32Array }
+declare function pw_spot(idx: number, name: string): { at: string; side: "left" | "right" } | number;
+declare function pw_wide(kind: number): boolean | number | [number, number] | null;
+declare function pw_pair(kind: number): boolean | number | [number, number] | null;
+declare function pw_list(idx: number): number[] | false | null;
+declare function pw_shape(idx: number): Shape | "none" | null;
+declare function pw_part(idx: number): Shape | "none" | null;
+declare function pw_make(idx: number): Shape | string;
+declare function pw_sides(idx: number): Shape | string;
+'''
+
+MADE_BRIDGE = '''// The bridge: each function has the type it was written with.
+const G = globalThis as unknown as Record<string, unknown>;
+G.pw_spot = (idx: number, name: string): { at: string; side: "left" | "right" } | number => {
+  if (idx < 0) return idx;
+  return { at: `${name}:${idx}`, side: name === "" ? "left" : "right" };
+};
+G.pw_wide = (kind: number): boolean | number | number[] | null => {
+  if (kind === 0) return true;
+  if (kind === 1) return false;
+  if (kind === 2) return 0.25;
+  if (kind === 3) return null;
+  const x = kind / 2;
+  const y = -1;
+  return [x, y];
+};
+G.pw_pair = (kind: number): boolean | number | [number, number] | null => {
+  if (kind === 0) return true;
+  if (kind === 1) return false;
+  if (kind === 2) return 0.25;
+  if (kind === 3) return null;
+  const x = kind / 2;
+  const y = -1;
+  return [x, y];
+};
+function filled(n: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(i + 0.5);
+  return out;
+}
+G.pw_list = (idx: number): number[] | false | null => (idx < 0 ? null : idx === 0 ? false : filled(6));
+interface Built { xs: Float32Array; ks: Uint32Array }
+G.pw_shape = (idx: number): Built | "none" | null => {
+  if (idx < 0) return null;
+  if (idx === 0) return "none";
+  const out: Built = { xs: new Float32Array([idx]), ks: new Uint32Array([0, 1, idx]) };
+  return out;
+};
+const missing = (what: string): Error => new RangeError(`${what} is not here`);
+G.pw_part = (): never => {
+  throw missing("part");
+};
+G.pw_make = (): never => {
+  throw new Error("make");
+};
+G.pw_sides = (): never => {
+  throw missing("sides");
+};
+'''
+
+MADE_MAIN = '''import "./bridge.ts";
+
+function said(f: () => string): string {
+  try {
+    return f();
+  } catch (e) {
+    return `${e instanceof RangeError} ${(e as Error).name}: ${(e as Error).message}`;
+  }
+}
+const word = (v: boolean | number | [number, number] | null): string => {
+  if (!Array.isArray(v)) return `${typeof v} ${v}`;
+  const [x, y] = v;
+  return `pair ${x} ${y} ${v.length} ${JSON.stringify(v)}`;
+};
+export function spot(idx: number, name: string): string {
+  const r = pw_spot(idx, name);
+  return typeof r === "number" ? `miss ${r}` : `${r.at} ${r.side}`;
+}
+export function wide(kind: number): string {
+  return word(pw_wide(kind));
+}
+export function pair(kind: number): string {
+  return word(pw_pair(kind));
+}
+export function list(idx: number): string {
+  const p = pw_list(idx);
+  return p === null ? "none" : p === false ? "off" : `${p.length} ${p.join()}`;
+}
+export function shape(idx: number): string {
+  const m = pw_shape(idx);
+  if (m === null || m === "none") return String(m);
+  return `${m.xs[0]} ${m.xs.length} ${m.ks[2]}`;
+}
+export function thrown(): string {
+  const all = [(): Shape | string | null => pw_part(1), (): Shape | string | null => pw_make(1), (): Shape | string | null => pw_sides(1)];
+  return all.map((f) => said(() => typeof f())).join("; ");
+}
+'''
+IDX = {"params": [["idx", "f64"]], "result": "string"}
+row("p5-ambient-union-made",
+ {"pw.d.ts": dts(["report"]), "globals.d.ts": MADE_GLOBALS, "bridge.ts": MADE_BRIDGE, "main.ts": MADE_MAIN},
+ 'call spot f64:4 string:"hand" -> string\ncall spot f64:0 string:"" -> string\ncall spot f64:-2 string:"hand" -> string\n' +
+ "".join(f"call {f} f64:{k} -> string\n" for f in ("wide", "pair") for k in (0, 1, 2, 3, 5)) +
+ "".join(f"call {f} f64:{k} -> string\n" for f in ("list", "shape") for k in (-1, 0, 2)) +
+ "call thrown -> string\n",
+ profile(["report"], {
+  "spot": {"params": [["idx", "f64"], ["name", "string"]], "result": "string"},
+  "wide": {"params": [["kind", "f64"]], "result": "string"},
+  "pair": {"params": [["kind", "f64"]], "result": "string"},
+  "list": IDX,
+  "shape": IDX,
+  "thrown": {"params": [], "result": "string"},
+ }),
+ comment="results beside scalars, from functions with types of their own, and functions that only throw")
+
+# Never defined: what only the crossing compiles must not refuse the module,
+# here in a check after the lowering (the clock, SC4026).
+row("p5-ambient-union-never",
+ {"pw.d.ts": dts(["report"]), "globals.d.ts": "declare function pw_never(x: number): { n: number } | number;\n",
+  "main.ts": '''export function clock(): string {
+  try {
+    const r = pw_never(Date.now());
+    return typeof r;
+  } catch (e) {
+    return `${(e as Error).name}: ${(e as Error).message}`;
+  }
+}
+'''},
+ "call clock -> string\n",
+ profile(["report"], {"clock": {"params": [], "result": "string"}}),
+ comment="a never-defined global whose argument library mode refuses")

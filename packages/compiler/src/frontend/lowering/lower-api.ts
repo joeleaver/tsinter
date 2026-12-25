@@ -3,6 +3,7 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import type { GenericLowering } from "./calls/generic-lowering.js";
+import type { AmbientUnions } from "./ambient-union-rounds.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -118,6 +119,10 @@ export interface LowerResult {
    * module's `any` slots hold, for a module that is refused after the
    * lowering. */
   withoutGenericValues?: LowerResult;
+  /** GH #1001: the module was lowered with the crossing of ambient unions
+   * (ambient-union-rounds.ts). One refused after the lowering is built again
+   * without it (LowerOptions.ambientUnions). */
+  ambientUnions?: boolean | undefined;
 }
 
 export interface LowerOptions {
@@ -153,6 +158,8 @@ export interface LowerOptions {
   /** GH #870: false for a module without the generic functions its `any`
    * slots would take. */
   genericValues?: boolean;
+  /** GH #1001: false for a module whose ambient unions do not cross. */
+  ambientUnions?: boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -194,6 +201,9 @@ export interface LowererMode {
   /** GH #870 (calls/generic-lowering.ts): what this lowering does with the
    * generic functions of `any` slots; left out, develop's nothing. */
   generics?: GenericLowering;
+  /** GH #1001 (ambient-union-rounds.ts): does an ambient global's union of
+   * one object with scalars cross? Left out, no. */
+  ambientUnions?: AmbientUnions;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

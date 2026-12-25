@@ -1,0 +1,2 @@
+# a never-defined global whose argument library mode refuses
+call clock -> string

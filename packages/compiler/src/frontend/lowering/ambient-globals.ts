@@ -361,7 +361,8 @@ function landingTypeOf(L: Lowerer, e: ts.Expression): IrType | null | undefined 
 
 /** useTypeOf for the whole chain `c` that `e` spells, unions of one record
  * or array with scalars included (`f(): Found | number`:
- * crossesBesideScalars). Such a use is claimed only where the chain has no
+ * crossesBesideScalars) in a lowering where they cross
+ * (ambient-union-rounds.ts). Such a use is claimed only where the chain has no
  * ordinary lowering over its root alone: the root does not cross, or it is
  * a `declare function` called by name, which has no value to call there
  * (call-declared.ts). Over any other root (a class instance, a function
@@ -373,7 +374,9 @@ function chainUseTypeOf(L: Lowerer, e: ts.Expression, c: Chain): IrType | null |
   if (landing === null || landing === undefined || !crossesBesideScalars(L, landing)) return undefined;
   const root = rootOf(c);
   const calledByName = c.kind === "call" && c.base.kind !== "get" && c.base.kind !== "call" && ambientUndefinedFnSymbolOf(L, root) !== null;
-  return c.kind === "root" || calledByName || useTypeOf(L, root, false) === undefined ? landing : undefined;
+  if (c.kind !== "root" && !calledByName && useTypeOf(L, root, false) !== undefined) return undefined;
+  L.ambientUnions.claimed = true;
+  return landing;
 }
 
 /** Is the call `e` a use chainUseTypeOf claims for its union result? */

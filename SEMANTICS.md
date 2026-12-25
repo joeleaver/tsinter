@@ -10234,8 +10234,22 @@ of a kind the union does not list; `null` with no `null` arm; and
 `undefined` with no `undefined` arm (it is no empty slot here: `typeof`
 tells the union's arms apart). A union with a `bigint`, or of two
 composites, and one read through a function held by a `declare const` keep
-what they did. **Tested by:** AGV-09..15 (same file); the library row
-`p5-ambient-union-results`.
+what they did.
+
+This crossing is given up for a whole program that needs it gone. With it,
+the code around a use is compiled too, its arguments and what reads its
+result, and a program that never defines the name never runs that code. So a
+program refused with the crossing is compiled again without it, and that
+second result counts, its diagnostics included: every such use in the
+program, a supported one too, then throws Node's ReferenceError while the
+name is not defined and stops by name once it is, as before the crossing. A
+JavaScript statement refused at run time in a module that builds, or a keyed
+write or copy stopped by what the whole program holds, counts as refused
+when the program without the crossing does not have it. (A record, array or
+tuple alone has no such second try: what its use's code refuses, the build
+refuses.) **Tested by:** AGV-09..30 (same file); the library rows
+`p5-ambient-union-results`, `p5-ambient-union-made` and
+`p5-ambient-union-never`.
 
 *Results of compiled functions (GH #713, 2026-12-17).* A compiled function
 stored on the global object (`globalThis.f = (i: number): number[] => [i,
