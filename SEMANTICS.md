@@ -16281,11 +16281,12 @@ closed slots. Shared tuples are always on beside them, with every condition of
 S164. A program that uses an ambient union is compiled with closed slots
 twice, without the crossing and with it, and S115 says when the second counts.
 The result is used only if it has no other generic member left out and no
-generic function in an `any`, no stop at run time outside such a member that the first compilation does not have (where
-it shares a tuple or crosses), and loses no value to a void type (S172); if it
-does lose one, the hint of the first diagnostic also names the line. A program
-refused all the same shows the first compilation's diagnostics, also where
-only the backend or a library's checks refuse it.
+generic function in an `any`, no stop at run time outside such a member that
+the first compilation does not have (where it shares a tuple or crosses), and
+loses no value to a void type (S172); if it does lose one, the hint of the
+first diagnostic also names the line. A program refused all the same shows the
+first compilation's diagnostics, also where only the backend or a library's
+checks refuse it.
 
 **What a call reads.** The slot has one result for every call, and each call
 reads it at its own type. A value that sat in a type without a field would
