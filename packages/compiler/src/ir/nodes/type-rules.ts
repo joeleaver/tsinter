@@ -199,7 +199,7 @@ export function typeKey(t: IrType): string {
     case "set":
       return `${t.weak === true ? "weak" : ""}set<${typeKey(t.elem)}>`;
     case "func":
-      return `func(${[
+      return `${t.sole === undefined ? "" : `sole<${t.sole}>`}func(${[
         ...t.params.map((p, i) => (t.restAbi === "array" && i === t.params.length - 1 ? `...${typeKey(p)}` : typeKey(p))),
         ...(t.rest && t.restAbi !== "array" ? [t.restAbi === "jsval" ? "...jsval[]" : "...dyn[]"] : []),
       ].join(",")})=>${typeKey(t.ret)}`;
@@ -250,6 +250,7 @@ export function typeEquals(a: IrType, b: IrType): boolean {
       a.params.length === b.params.length &&
       (a.rest === true) === (b.rest === true) &&
       a.restAbi === b.restAbi &&
+      a.sole === b.sole &&
       a.params.every((p, i) => typeEquals(p, b.params[i]!)) &&
       typeEquals(a.ret, b.ret)
     );

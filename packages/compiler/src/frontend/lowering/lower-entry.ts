@@ -3,6 +3,7 @@
  * fresh Lowerer over the same program. */
 import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/live.js";
 import { orderedShape } from "./record-order/shape.js";
+import { lateFields } from "./record-order/undecided.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
@@ -23,6 +24,7 @@ import { wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { chooseLowering, type LowerSettings } from "./lowering-choice.js";
+import { ClosedSlotChoice } from "./closed-slot-choice.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -84,7 +86,12 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  return chooseLowering(options, () => hasJs(program, moduleOrder, options), (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings));
+  return chooseLowering(
+    options,
+    () => hasJs(program, moduleOrder, options),
+    (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings),
+    (plain, copies) => new ClosedSlotChoice(program, plain, copies),
+  );
 }
 
 /** The program with the generic functions its `any` slots take, or without
@@ -105,6 +112,12 @@ function lowerValues(
   // built with them, it could reach a silent wrong answer (GH #1009). This is
   // the one place that says so.
   if (base.module === null) return base;
+  // Nor does one that builds only with closed slots take them (S173): there
+  // a slot that could take one holds undefined, so it does not count.
+  if (settings.closedSlots.on) {
+    settings.closedSlots.lost = without.losesAny() || without.sites.size > 0;
+    return base;
+  }
   if (options.genericValues === false || without.sites.size === 0) return base;
   // A program with JavaScript in it stays as it is too: there a refusal is a
   // stop at run time, in a module that builds, so `base` does not say that
@@ -385,10 +398,12 @@ function lowerSetUp(
   const { emit, dynArmSites, noSpec, exactSites } = outcome;
   // Only a program with such a use is compared with another lowering of it.
   const result = settings.ambientUnions.used ? { ...outcome.result, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : outcome.result;
+  settings.closedSlots.late = lateFields(emit)[0] ?? null;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
   if (options.coverage !== true) return { result, unchecked };
+  generics.settle();
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
     remainder: true,

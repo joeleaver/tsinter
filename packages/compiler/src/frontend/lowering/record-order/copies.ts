@@ -8,6 +8,7 @@ import { NUMS, emptyOrder, num, ref, isUndef, not, bin, at, ifThen, decl, ret, o
 import { canKeepOrder, noteContestedOrder, noteOrderFlow } from "./live.js";
 import { orderNoteSpread } from "./literals.js";
 import { testable, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
+import { noteUndecided, typeMayBeUndef } from "./undecided.js";
 import { materializeHelper } from "./writes.js";
 
 /** The order snapshots spreads take at their own position (the spread's
@@ -107,7 +108,7 @@ export function hasOwnField(L: Lowerer, o: IrExpr, shapeId: string, name: string
   const i = fields.findIndex((f) => f.name === name);
   const recT: IrType = { kind: "record", shapeId };
   const r = ref("o.0", recT, loc);
-  const fast = fastPresent(fields[i]!, r, shapeId, loc);
+  const fast = fastPresent(L, fields[i]!, r, shapeId, loc);
   if (fast === null) return null;
   const a = ref("a.0", NUMS, loc);
   const helper = lift(L, `ord.has:${shapeId}:${i}`, [{ id: "o.0", type: recT }], [{ id: "a.0", type: NUMS }], BOOL, loc, () => (orderedShape(L, shapeId) === null
@@ -139,10 +140,12 @@ export function orderNoteCopy(L: Lowerer, copy: IrExpr, toId: string, src: IrExp
   const left = sf.filter((f) => taken?.has(f.name) !== true);
   const shared = left.map((f) => tf.findIndex((g) => g.name === f.name)).filter((i) => i >= 0);
   const sameOrder = shared.every((v, k) => k === 0 || v > shared[k - 1]!);
+  noteUndecided(L, fromId, null, loc);
+  for (const f of left) if (f.optional === true || typeMayBeUndef(L, f.type)) noteUndecided(L, toId, f.name, loc);
   if (orderedShape(L, toId) === null) {
     // the copy answers in its own shape's order (SEMANTICS.md S041), unless
     // a spread's keys reach it (live.ts)
-    if (canKeepOrder(to) && (!sameOrder || orderedShape(L, fromId) !== null)) noteContestedOrder(L, to);
+    if (canKeepOrder(to) && (!sameOrder || orderedShape(L, fromId) !== null)) noteContestedOrder(L, to, loc);
     return copy;
   }
   const leftOutDyn = tf.some((f) => f.optional === true && (f.type.kind === "dyn" || f.type.kind === "jsval") && !left.some((g) => g.name === f.name));

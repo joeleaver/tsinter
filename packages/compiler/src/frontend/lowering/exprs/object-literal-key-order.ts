@@ -12,7 +12,9 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
+import { locOf } from "../../program.js";
 import { orderedShape } from "../record-order/shape.js";
+import { noteUndecided } from "../record-order/undecided.js";
 import { literalComputedKey, propNameText } from "./object-literal-keys.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
 
@@ -37,6 +39,7 @@ export function spreadLiteralKeyOrder(L: Lowerer, expr: ts.ObjectLiteralExpressi
       const shape = L.shapes.get(t.shapeId);
       if (!shape || shape.tuple === true || shape.indexValue !== undefined || t.shapeId.startsWith("%")) return null;
       if (shape.fields.some((f) => f.optional === true) || orderedShape(L, t.shapeId) !== null) return null;
+      noteUndecided(L, t.shapeId, null, locOf(expr));
       for (const n of shape.declaredOrder ?? shape.fields.filter((f) => f.internal !== true).map((f) => f.name)) add(n);
       continue;
     }

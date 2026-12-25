@@ -39,6 +39,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, F64, STRING, UNDEFINED_T, VOID, arrayOf, type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { bin, ifThen, not, num, ordOf, hiOf, setHi, setOrd } from "../record-order/ir.js";
 import { orderedShape } from "../record-order/shape.js";
+import { noteUndecided } from "../record-order/undecided.js";
 import { throwType } from "../array-extras/table.js";
 import { truthy } from "../record-attrs/table.js";
 import { str } from "../integrity-messages.js";
@@ -413,6 +414,7 @@ class EnvLive {
         ...eachKey(from, { kind: "recordKeySet", obj: to, shapeId, key, value: { kind: "recordKeyGet", obj: from, shapeId, key, overflowOnly: true, type: shape.indexValue, loc }, overflowOnly: true, loc }),
       );
     }
+    noteUndecided(L, shapeId, null, loc);
     if (orderedShape(L, shapeId) !== null) body.push(setOrd(to, shapeId, ordOf(from, shapeId, loc), loc), setHi(to, shapeId, hiOf(from, shapeId, loc), loc));
     this.define(name, [["to", l.type], ["from", l.type]], VOID, body, [["ks", arrayOf(STRING)], ["i", F64]]);
     return name;

@@ -14,6 +14,7 @@ import type * as ts from "../ts7/adapter.js";
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import type { ClassInfo } from "./classes/class-info.js";
+import { noteUndecided } from "./record-order/undecided.js";
 import type { Lowerer } from "./lowerer.js";
 
 /** A rest's source, kept beside its record literal (`Lowerer.classRests`). */
@@ -117,6 +118,7 @@ export function classInstanceRestValue(L: Lowerer, blame: ts.Node,
   });
   const own = remaining.map((f) => f.name);
   const lit = (fields: { name: string; value: IrExpr }[]): RestLit => ({ kind: "recordLit", fields, type: restT, loc });
+  noteUndecided(L, restT.shapeId, null, loc);
   const rest = lit(fieldsOf(info, srcRef, own));
   L.classRestNoted = true;
   L.classRests.set(rest, {

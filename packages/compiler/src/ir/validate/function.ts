@@ -28,6 +28,7 @@ import { checkOperatorExprs } from "./expr-operators.js";
 import { checkRecordDynUnionExprs } from "./expr-records-dyn-unions.js";
 import { alwaysReturns } from "./helpers.js";
 import type { IrValidationError } from "./module.js";
+import { voidChecksOk } from "./module.js";
 import { checkStoreStmts } from "./stmt-stores.js";
 
 export function validateFunction(
@@ -182,6 +183,12 @@ export function validateFunction(
 
   function checkExpr(e: IrExpr): void {
     if (e.kind === "asyncDelegate" && (e !== returned || fn.async !== true)) err("asyncDelegate must be the whole value of an async function's return", e.loc);
+    // A closed slot's function (SEMANTICS.md S173) comes from its own closure,
+    // a field that has the slot, or a local that holds a copy of one: no
+    // conversion, check or call makes one.
+    if (e.type.kind === "func" && e.type.sole !== undefined && e.kind !== "closure" && e.kind !== "recordGet" && e.kind !== "varRef") {
+      err(`${e.kind} gives a closed slot's function type`, e.loc);
+    }
     switch (e.kind) {
       case "numLit":
       case "strLit":
@@ -402,6 +409,9 @@ export function validateFunction(
       }
       case "exprStmt":
         checkExpr(s.expr);
+        if (s.checked === true && !(voidChecksOk && (s.expr.type.kind === "dyn" || s.expr.type.kind === "jsval"))) {
+          err("a checked expression statement needs a dynamic value and a module that checks voids", s.loc);
+        }
         break;
       case "if":
         checkExpr(s.cond);

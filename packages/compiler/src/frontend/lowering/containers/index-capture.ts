@@ -21,6 +21,7 @@ import { orderFromKeys, ownKeysHelper } from "../record-order/own-keys.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { noteSpreadRead } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
+import { noteUndecided } from "../record-order/undecided.js";
 import { afterArgs, evaluateArgsFirst } from "../exprs/operands.js";
 import { locOf } from "../../program.js";
 import { addedKeyWalk } from "../rest-keys.js";
@@ -389,6 +390,7 @@ import { WidthLift } from "../width-lift.js";
         ordLocals.push({ id, name: lname.slice(1), type, mutable: true });
         return id;
       };
+      noteUndecided(L, plan.fromId, null, loc);
       if (orderedShape(L, plan.fromId) !== null) {
         // GH #227, GH #633, GH #307: a source whose records keep their own
         // order copies its keys in it (keys its type does not declare

@@ -8446,8 +8446,9 @@ is exact for every program that does not write `undefined` into a field that is 
 widened-literal, index-signature and checked-conversion cells with Node's answers, and the divergent
 cells pinned with Node's output beside them).
 
-**Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) and (b) close on the
-wasm and wasm-native lanes.** A record whose shape has an optional field (no index signature, no tuple)
+**Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) closes on the wasm and
+wasm-native lanes, and (b) where the compiler reads the type with the `?` before the code that builds, writes
+or lists the record (see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
 (`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
@@ -8463,6 +8464,12 @@ to that crossing (a class instance or a record with accessors does not cross the
 with SC1090).
 
 **What stays, precisely (wasm and wasm-native):**
+- (b) stays, silently, where the type with the `?` is first compiled later than that code (GH #1066):
+  `{ first: X | undefined }` and `{ first?: X }` are one shape, and the `?` joins it when the second type is
+  first compiled. A record that a function builds with `first: undefined` stores no order if the program's
+  first `{ first?: X }` is the type of a local inside a later loop or function, and `first` is then no key
+  (Node: a key). The same holds for a spread, a write, a rest object and a copy. A lowering with closed slots
+  is not used then (S173);
 - (c) unchanged, for literals AND writes: a field required in its own type but undefined-armed, of a shape
   a checked conversion builds, becomes optional only after the program was lowered, so neither the literal
   `{ a: undefined, b: 2 }` nor the write `z.a = undefined` gives it a key (`[ 'b' ]`, Node `[ 'a', 'b' ]`);
@@ -10258,7 +10265,11 @@ Node's ReferenceError while the name is not defined and stops by name once it
 is, as before the crossing. (A record, array or tuple alone has no such
 choice: what its use's code refuses, the build refuses.) In a program refused
 without the crossing because of a tuple S164 can share, the first is the one
-that shares it, and the second shares it too. **Tested by:** AGV-09..39 and
+that shares it, and the second shares it too. In one that is still refused and
+calls a generic interface member S173 can compile, the first and the second
+both have S173's closed slots and shared tuples. Where the first is refused
+all the same, the second counts if it passes the checks of the rules it uses
+by itself. **Tested by:** AGV-09..39 and
 45 (same file); AGV-40, 41, 43 and 48..55
 (`packages/compiler/test/ambient-union-missing-keys.test.ts`); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
 `p5-ambient-union-made`, `p5-ambient-union-never`,
@@ -15628,7 +15639,10 @@ an `any`, the first can end with a `put` of its own for `any`. The program then
 stops by name at the write, as it does without a tuple.
 Otherwise it is refused with the diagnostics of the first time. This holds
 for a library too, whose calls of its declared host imports are no reason
-against the second compilation (GH #1045). In that second compilation:
+against the second compilation (GH #1045). A program that also needs a closed
+slot for a generic interface member (S173) is compiled again with both rules
+on, and must pass the checks of both (`frontend/lowering/lowering-choice.ts`
+has the order, with the crossing of S115). In a compilation that shares:
 
 - everything this entry says of a shared tuple holds, the stops after a
   length change among them;
@@ -15672,7 +15686,14 @@ under the other arm goes on as the same object: the array as the tuple it
 is, the `Base` as the `Derived` it is. The object itself is asked, so a
 predicate that is wrong about it still stops by name: an array that is no
 such tuple, a `Base` that is no `Derived`. The branch where the test is
-false keeps every value, a tuple among them.
+false keeps every value, a tuple among them. A plain array that dynamic code
+handed to a slot of the tuple type counts as a tuple there, and the program
+goes on with Node's answer.
+
+Class values are the exception: `typeof M | typeof N`, where the constructor
+of `N extends M` takes other parameters than that of `M`. An `N` held under
+the arm of `M` and narrowed to `typeof N` stops by name, also where the
+predicate is right.
 
 ```ts
 const isT = (x: number[] | [number, number]): x is [number, number] => x === t;
@@ -16263,3 +16284,190 @@ console.log(m.x);                        // Node: 1    tsinter: undefined
 
 **Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
 which pins tsinter's answers with Node's beside them.
+
+## S172 — A value returned where nothing is expected: some programs are refused, and a dynamic function that does so ends the program *(wasm and wasm-native)*
+
+TypeScript lets a function that returns something stand where `() => void`
+is expected, and Node keeps what it returned:
+
+```ts
+const g: () => void = () => 5;
+const v: any = g();
+console.log(v);                          // Node: 5
+```
+
+tsinter keeps nothing of a value typed `void`, `undefined` or `never`. A
+program that builds only through the closed interface slots of GH #992 is
+looked through for the places where any other value gets such a type
+(`frontend/lowering/void-loss`), and is refused, with the place, where it has
+one Node does not throw away itself:
+
+- **L1, L2:** a function that returns something where `=> void` is expected,
+  written there or converted. `null` counts, and so does an async function's
+  promise. Braces fix it: `(x) => { list.push(x); }`. A literal written as the
+  argument of `forEach`, a timer function, `queueMicrotask`,
+  `process.nextTick` or `new Promise` is no loss.
+- **L3, L4, G2:** an `any`, also one a function gives, or a value cast to
+  `never` (`null!`), in a place typed void, or in a type parameter that is
+  void in some use (written, inferred or by default).
+- **L7:** a promise of a value used as a `Promise<void>`.
+- **G3:** a type predicate to void, undefined or never.
+- **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
+  parameter, where it is called with an argument
+  (`emitter.once("x", resolve)`).
+- **G7, G8:** a constructor's returned value, and any other returned value
+  whose type says there is none.
+
+In such a program two cases show only when it runs, and end it by name
+(S122, SC1090) unless the value is undefined: a dynamic function called
+through a `=> void` type (L5), and a dynamic value returned from a void
+function (L6). Node goes on there, also where nothing reads the value.
+
+**Outside this:** a host function declared `void` (library mode) whose host
+returns something. The import has no result, so nothing arrives, and no
+Node answer exists to compare with. Programs that the first compilation
+builds are not looked at, nor those that build through shared tuples alone
+(S164): there the value is lost silently, a known gap (GH #686). Where a
+program needs a closed slot and shared tuples, the check above holds.
+
+**Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
+`packages/compiler/test/wasm-lowering-choice.test.ts`.
+
+## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*
+
+```ts
+interface Api {
+  choice<Names extends string>(name: string): Field & { readonly names?: Names };
+  readonly version: number;
+}
+const api: Api = { choice(name: string) { return { name, width: 5 }; }, version: 1 };
+api.choice<"red" | "blue">("team");
+```
+
+A record leaves a generic member out, since no slot holds every instance of
+a generic function, and a call of it was refused. Where the whole program has
+exactly one implementation of the member, a function in an object literal that
+is not generic itself, the record has a **closed slot** for it
+(`frontend/types/sole-literal.ts`): a function type that names that one
+function, so no other value has it. The call goes through the slot, so each
+closure of the function keeps its captures.
+
+The member must be required, have one signature, and be declared once, in an
+interface of the program that is not generic. The function must be written in
+the literal, and be neither async nor a generator, nor stand in generic code
+or in a class expression. Everything else is refused as before, among it a
+function that is generic too, rest parameters, an interface with an index
+signature, `a["get"]`, and reading the member as a value.
+
+**Which programs.** Only a program that is refused without the rule, with
+shared tuples (S164) and with the crossing of ambient unions (S115) too, is
+compiled with it (`frontend/lowering/lowering-choice.ts`): the code of a
+program that built before does not change. Each refusal must lie at such a
+member or at a tuple that S164 shares, or be gone in one of the compilations
+with those two rules. A program with a JavaScript file is not compiled with
+closed slots. Shared tuples are always on beside them, with every condition of
+S164. A program that uses an ambient union is compiled with closed slots
+twice, without the crossing and with it, and S115 says when the second counts.
+The result is used only if it has no other generic member left out and no
+generic function in an `any`, no stop at run time outside such a member that
+the first compilation does not have (where it shares a tuple or crosses), and
+loses no value to a void type (S172) and no key to a late `?` (below); if it
+does lose one, the hint of the first diagnostic also names the line. A
+program refused all the same shows the first compilation's diagnostics, also
+where only the backend or a library's checks refuse it.
+
+**What a call reads.** The slot has one result for every call, and each call
+reads it at its own type. A value that sat in a type without a field would
+answer `undefined` where the call's type has that field. So a call compiles
+only in two cases (`frontend/types/closed-result.ts`), and is refused in every
+other:
+
+- **The function's result type is the type the call reads**, both compiled:
+  `s.load<Item>(id)` where the function gives an `Item`, or `s.parse<any>(text)`
+  where it gives an `any`. (In an optional chain the call's type may have the
+  chain's `undefined` too.)
+- **Every `return` directly returns an object literal** (parentheses allowed),
+  and the literal's text shows what the call reads. The body must end in a
+  `return`, a `throw` or an `if` whose two branches do. The literal may have
+  only `name: value` and `name` fields, with no spread, computed name,
+  `__proto__`, method or accessor, and none that the call's type lacks. In it:
+  - a nested object or array literal follows the same rules;
+  - a string, template, number, `true`, `false`, `null` or `undefined` goes into
+    a type that has it;
+  - for any other value (a name, a call, `-1`) its compiled type must be the
+    type read at that place, and not `undefined` or `null`: TypeScript may have
+    narrowed a variable that a callback wrote;
+  - a field that only the call's type has must be able to be `undefined` there,
+    and must not be a name that every object inherits (`toString`).
+
+  All this holds for the function's own result type and the slot's too.
+
+**A `?` that comes late.** `{ first: X | undefined }` and `{ first?: X }` are
+one shape, which gets the `?` when the second type is first compiled, often
+the call's own result type. Code compiled before that took `first` for a key
+of every record, and a record holding `undefined` there would lose it: a known
+gap in programs without a generic member (S091 (b), GH #1066). With a closed
+slot the program is refused instead: whatever makes, writes or lists records
+notes the fields it took that way (`frontend/lowering/record-order/undecided.ts`),
+and if one is optional in the end, the result is not used. The hint says "the
+key 'first' of a record could be lost or out of place". This refuses more than
+goes wrong: a variable counts as possibly undefined, and so does a record that
+nothing lists. Naming the type with the `?` above the literal, as the type of a
+value, lets such a program compile.
+
+`choice(name): Field { return { kind, name }; }` shows that `names` is not
+there. Refused are, among others: a function that gives an `any` where the call
+reads anything else (`parse<T>(text: string): T` written with `JSON.parse`), also
+as a field of a literal; an existing object of a smaller type
+(`{ load(): Base { return item; } } as Store`); `? :`, a cast, a variable, `null`
+or a call of the function itself in a `return`, unless the types are the same.
+
+An argument is copied into the function's own parameter type only where the
+program cannot tell (S125); else it is refused. An argument the program first
+named by a type that leaves a field out, where the function's parameter has
+that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
+without a word, as with a plain method: a known gap (GH #1030).
+
+**Another function** in the slot (an object of the same shape, a class
+instance, a cast) is refused. From dynamic code it ends the program by name
+(S122, SC1090), where Node goes on:
+
+- a store into an array of the interface, or into a field that holds it
+  (`d.push(x)`, `d[0] = x`, `h.api = x`), and an argument of a typed method;
+- a store into the member itself (`d[0].get = f`), also of the very function
+  that is there, or of another closure of it;
+- `Object.defineProperty` on such a record;
+- a listener that takes the interface, read back as a value
+  (`emitter.listeners("x")`).
+
+Three more stops do not depend on another function, and Node goes on there too:
+
+- a callback typed at the constraint, called through a type with other fields
+  (`f: (x: Base) => string` given a function of an `Item`; S122);
+- a callback whose parameter the function has as `any`, given a value of
+  another type than the call names (`on(cb: (x: any) => void) { cb("s"); }`
+  called as `on<number>(...)`; SC1100);
+- `delete` on a typed record that dynamic code shares (SC1090).
+
+The stores are the stops S115 has for every typed record with a function field,
+generic or not. An `any` that is only typed as the interface stays dynamic,
+and a call calls its own function, as in Node.
+
+**Three known gaps, the same without a generic member.** The function read
+out of an `any` can be another object than the one the record holds (`===` is
+false, GH #649) and can have lost its name (GH #1031). It depends on the
+signature, on both backends:
+
+| Function | `===` through `any` | `name` through `any` |
+|---|---|---|
+| primitives or `any` in and out | as in Node | as in Node, but `get: function named() {}` gives `get`, not `named` |
+| gives a record | wrong | wrong |
+| takes a function | wrong | wrong |
+
+The third is GH #1030, above.
+
+**Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
+`packages/compiler/test/wasm-lowering-choice.test.ts`,
+`packages/compiler/test/wasm-sole-literal-any.test.ts`,
+`packages/compiler/test/wasm-closed-result.test.ts`; the library row
+`p5-ambient-union-closed-slot`.

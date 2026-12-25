@@ -87,6 +87,7 @@ function openFlows(L: Lowerer, functions: IrFunction[], helpers: ReadonlyMap<str
       kept.add(e.callee);
       return;
     }
+    if (inArm) L.tupleArms.acted = true;
     helpers.get(e.callee)!.opens = "tuple";
     become(node, { kind: "tupleOpen", tuple, type: e.type, loc: e.loc });
   });

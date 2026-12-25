@@ -3,7 +3,7 @@
  * shapes must first gain the slot to store one (record-order/live.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { type IrExpr, type IrRecordShape, type IrType, UNDEFINED_T, isUnitType, shapeHasAccessorSlots } from "../../../ir/nodes.js";
+import { type IrExpr, type IrRecordShape, shapeHasAccessorSlots } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
 import { accessorMemberOrder } from "../accessor-members.js";
@@ -11,6 +11,7 @@ import { spreadSnapshots } from "../record-order/copies.js";
 import { canKeepOrder, noteContestedOrder, noteNeedsOrder, noteOrderFlow, noteSpreadRead, orderShapeKey } from "../record-order/live.js";
 import { orderNoteLiteral, orderNoteSpread, type SpreadPart, withoutSnapshots } from "../record-order/literals.js";
 import { orderFields, orderedShape } from "../record-order/shape.js";
+import { noteUndecided, typeMayBeUndef, valueMayBeUndef } from "../record-order/undecided.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
 import { isIteratorLiteralMember } from "./object-literal-iterator.js";
 import { propNameText } from "./object-literal-keys.js";
@@ -27,12 +28,6 @@ type Contributor =
 /** Past this many contributors that may bring nothing, the literal's order
  * is left to the run. */
 const MAX_MAYBE = 4;
-
-/** May a value of this type be undefined at run time? */
-function typeMayBeUndef(L: Lowerer, t: IrType): boolean {
-  if (isUnitType(t) || t.kind === "dyn" || t.kind === "jsval") return true;
-  return t.kind === "union" && L.armTag(t.unionId, UNDEFINED_T) >= 0;
-}
 
 /** Are the literal's own keys, in Node's order, the ones `keys` (the
  * shape's, in the shape's order) lists, on every run? */
@@ -118,6 +113,8 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
   };
   const spell = (name: string, undef: boolean): void => {
     if (undef && shape.fields.find((f) => f.name === name)?.optional === true) maybeUndef.push(name);
+    const v = values?.get(name);
+    if (undef && (v === undefined || valueMayBeUndef(L, v))) noteUndecided(L, shapeId, name, lowered.loc);
   };
   // A literal whose keys this cannot order: an added key (GH #307) sorts
   // last there, which is not always its place.
@@ -125,6 +122,7 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
     if (spreads && shape.fields.some((f) => f.added === true)) {
       refuseAddedKeys(L, expr, "beside members whose place in the key order is not followed");
     }
+    noteUndecided(L, shapeId, null, lowered.loc);
     return lowered;
   };
   for (const p of expr.properties) {
@@ -146,6 +144,8 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
       }
       const source = L.shapes.get(note.shapeId)!;
       noteOrderFlow(L, source, shape, "spread");
+      noteUndecided(L, source.id, null, lowered.loc);
+      for (const f of source.fields) if (f.optional === true || typeMayBeUndef(L, f.type)) noteUndecided(L, shapeId, f.name, lowered.loc);
       contributors.push({ source, snap: note.snap, maybe: note.maybe === true });
       continue;
     }
@@ -166,7 +166,7 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
   if (orderedShape(L, shapeId) === null) {
     if (exact) return lowered;
     if (!spreads) {
-      if (canKeepOrder(shape)) noteContestedOrder(L, shape);
+      if (canKeepOrder(shape)) noteContestedOrder(L, shape, lowered.loc);
       return lowered;
     }
     if (!canKeepOrder(shape) || shape.fields.some((f) => f.optional === true)) {

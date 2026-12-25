@@ -186,6 +186,8 @@ export const lwFnAdaptersPart = {
    * (===, refEqFn, deepStrictEqual, EventEmitter's off() family) answers
    * for the wrapped function, without altering calling behavior. */
   funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc): string | null {
+    // A closed slot takes its own function alone, under no adapter (S173).
+    if (toT.sole !== undefined) return null;
     // A TYPED rest (restAbi "array", GH #725) packs the slot's surplus
     // parameters into its own rest array: no dynamic crossing.
     if (fromT.restAbi === "array" && toT.rest !== true) return restPackAdapter(this, fromT, toT, loc, false);

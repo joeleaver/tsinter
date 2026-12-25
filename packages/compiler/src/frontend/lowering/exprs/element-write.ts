@@ -9,6 +9,7 @@ import type { Lowerer } from "../lowerer.js";
 import { orderNoteKeyedWrite, orderNoteWrite } from "../record-order/writes.js";
 import type { IrRecordShape, SrcLoc } from "../../../ir/nodes.js";
 import { orderedShape } from "../record-order/shape.js";
+import { noteUndecided, valueMayBeUndef } from "../record-order/undecided.js";
 import {
   DYN,
   F64,
@@ -312,6 +313,7 @@ export interface ElementWriteSite {
           const value = L.coerceInto(expr.right, L.lowerExpr(expr.right), common);
           if (!typeEquals(value.type, common)) L.badType(expr.right, L.typeOf(expr.right));
           const keyed: IrStmt = { kind: "recordKeySet", obj, shapeId: receiverIr.shapeId, key, value, loc: locOf(expr.at) };
+          if (valueMayBeUndef(L, value)) noteUndecided(L, receiverIr.shapeId, null, keyed.loc);
           // (#235 review) an ordered record gets a deleted key back
           if (orderedShape(L, receiverIr.shapeId) !== null) {
             const kloc = locOf(expr.at);
@@ -464,6 +466,7 @@ export function keyWriteGuard(L: Lowerer, obj: IrExpr, o: IrExpr, k: IrExpr, loc
 
 export function orderedRecordWrite(L: Lowerer, write: IrStmt & { kind: "recordSet" }, receiverGuard: boolean): IrStmt {
   const wrap = (w: IrStmt): IrStmt => (receiverGuard ? undefWriteGuard(L, w) : w);
+  if (valueMayBeUndef(L, write.value)) noteUndecided(L, write.shapeId, write.field, write.loc);
   const shape = orderedShape(L, write.shapeId);
   // (#235 review: a required field too — a `delete` can have removed its key)
   if (shape === null || !shape.fields.some((f) => f.name === write.field)) return wrap(write);

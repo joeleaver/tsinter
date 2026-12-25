@@ -23,6 +23,9 @@ interface PrimitiveCtor {
   global: number;
 }
 
+/** SEMANTICS.md S172's stop. */
+const VOID_GIVEN = "a dynamic function called where nothing is expected back ('=> void') returned a value, which tsinter would lose [SC1090]";
+
 export const dynFnBoundaryPart = {
   /** The signature's interned id — dense, assigned on first sight. */
   dynFnSigId(key: string): number {
@@ -471,6 +474,23 @@ export const dynFnBoundaryPart = {
     return made;
   },
 
+  /** %w.dyn.voidGiven(value) — SEMANTICS.md S172: ends the program by name
+   * where a dynamic value about to be dropped as a void result is anything
+   * but undefined. Only a module with IrModule.checksVoid has it. */
+  voidGivenCheck(): number {
+    if (this.voidGivenFn !== null) return this.voidGivenFn;
+    const idx = this.mb.declareFunc(this.mb.funcType([this.dyn.dynRef()], []), "%w.dyn.voidGiven");
+    this.voidGivenFn = idx;
+    const c = new Code();
+    this.emitKindIs(c, DK.UNDEF);
+    c.i32Eqz();
+    c.ifVoid();
+    this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, VOID_GIVEN), "SC1090");
+    c.end();
+    this.mb.setBody(idx, [], c.bytes());
+    return idx;
+  },
+
   emitDynFnAdapterBody(
     w: WalkerCtx,
     t: IrType & { kind: "func" },
@@ -510,6 +530,10 @@ export const dynFnBoundaryPart = {
     c.localSet(r);
     this.emitWalkerPending(c, retVal);
     if (t.ret.kind === "void") {
+      if (this.mod.checksVoid === true) {
+        c.localGet(r);
+        c.call(this.voidGivenCheck());
+      }
       const given = this.mod.dynamicGiven;
       if (given !== undefined) {
         c.refNull(this.fnClosPair(this.funcByName.get(given)!).clos);
@@ -552,6 +576,7 @@ declare module "../../emitter.js" {
     emitPrimitiveCtorUnbox: (typeof dynFnBoundaryPart)["emitPrimitiveCtorUnbox"];
     dynFnBox: (typeof dynFnBoundaryPart)["dynFnBox"];
     dynFnAdapter: (typeof dynFnBoundaryPart)["dynFnAdapter"];
+    voidGivenCheck: (typeof dynFnBoundaryPart)["voidGivenCheck"];
     emitDynFnAdapterBody: (typeof dynFnBoundaryPart)["emitDynFnAdapterBody"];
   }
 }

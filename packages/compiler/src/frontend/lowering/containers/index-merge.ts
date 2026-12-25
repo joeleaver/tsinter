@@ -22,6 +22,7 @@ import {
 import { not } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { fastPresent, orderFields, orderedShape } from "../record-order/shape.js";
+import { noteUndecided } from "../record-order/undecided.js";
 import { addedKeyWalk } from "../rest-keys.js";
 import { WidthLift } from "../width-lift.js";
 
@@ -210,7 +211,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
           }];
         };
         const fast = orderFields(from).flatMap((ff): IrStmt[] => {
-          const has = fastPresent(ff, sRef, plan.shapeId, loc);
+          const has = fastPresent(L, ff, sRef, plan.shapeId, loc);
           return has === null ? each(ff) : [{ kind: "if", cond: has, then: each(ff), else_: null, loc }];
         });
         body.push(...orderedFieldStmts(L, sRef, plan.shapeId, fast, each, contributorLocal(ci), loc));
@@ -245,6 +246,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
             : write,
         );
       }
+      noteUndecided(L, plan.shapeId, null, loc);
       if (orderedShape(L, plan.shapeId) !== null) {
         // GH #227: a hybrid source contributes its own keys in its own order.
         body.push(...orderedFieldStmts(L, sRef, plan.shapeId, srcDeclared, (f) => {

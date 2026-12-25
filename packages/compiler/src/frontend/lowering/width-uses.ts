@@ -70,6 +70,7 @@ export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, 
  * without it has none to keep, and there the test counts as `===` does. */
 export function noteDynSearch(cx: WidthCx, a: IrExpr, b: IrExpr): void {
   if (!cx.L.tupleArms.share || !mayBeComposite(cx, a) || !mayBeComposite(cx, b)) return;
+  cx.L.tupleArms.acted = true;
   cx.dynIdentity = true;
   cx.dynIdentityOps.push({ e: a, fn: cx.curFn }, { e: b, fn: cx.curFn });
 }

@@ -50,7 +50,7 @@ export function ownKeysHelper(L: Lowerer, shapeId: string, loc: SrcLoc): string 
     }
     const name = (f: Field): IrExpr => ({ kind: "strLit", value: f.name, type: STRING, loc });
     const fast: IrStmt[] = fields.map((f) => {
-      const has = fastPresent(f, o, shapeId, loc);
+      const has = fastPresent(L, f, o, shapeId, loc);
       return has === null ? pushK(name(f)) : ifThen(has, [pushK(name(f))], loc);
     });
     body.push(...orderedFieldStmts(L, o, shapeId, fast, (f) => [pushK(name(f))], (n0, type) => {

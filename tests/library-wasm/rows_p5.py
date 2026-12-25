@@ -501,6 +501,42 @@ export function generic(): string {
  profile(["report"], {"generic": {"params": [], "result": "string"}}),
  comment="a never-defined global whose argument would lose the module its generic function values")
 
+# A generic method of an interface, a tuple shared through a `??` and an
+# ambient union that crosses, in one module: it builds only with all three
+# rules on (SEMANTICS.md S173, S164, S115).
+row("p5-ambient-union-closed-slot",
+ {"pw.d.ts": dts(["report"]), "globals.d.ts": "declare function pw_spot(x: number): { n: number } | number;\n",
+  "main.ts": '''interface Kit {
+  field<Names extends string>(name: string): { name: string; width: number } & { readonly names?: Names };
+  readonly version: number;
+}
+const kit: Kit = {
+  field(name: string) {
+    return { name, width: 5 };
+  },
+  version: 1,
+};
+const made = { n: 4 };
+(globalThis as unknown as Record<string, unknown>).pw_spot = (x: number): { n: number } | number => (x > 0 ? made : x);
+const pair: [number, number] = [2, 1];
+const other: number[] = [3];
+function first(t: [number, number] | undefined, by: number): number[] {
+  const r: number[] = t ?? other;
+  r[0] = by;
+  return r;
+}
+export function all(x: number): string {
+  const s = pw_spot(x);
+  if (typeof s !== "number") s.n++;
+  const f = kit.field<"a" | "b">("team");
+  const r = first(typeof s === "number" ? undefined : pair, f.width);
+  return `${typeof s === "number" ? s : s.n} ${made.n} ${f.name} ${f.names} ${r.join()} ${pair.join()} ${other.join()}`;
+}
+'''},
+ "call all f64:1 -> string\ncall all f64:-1 -> string\n",
+ profile(["report"], {"all": {"params": [["x", "f64"]], "result": "string"}}),
+ comment="a closed slot, a shared tuple and an ambient union's crossing in one module")
+
 # The crossing is kept where an export's own use of it turns a setting of the
 # emitter on (a typed array or a structured clone as a dynamic value).
 row("p5-ambient-union-kept",

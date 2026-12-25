@@ -22,17 +22,30 @@ export class TupleArms {
   /** Is a tuple not the one object this lowering takes it for? It stayed a
    * copy, or a deep equality takes it by a union's arm (tuple-arm-compares.ts). */
   lost = false;
+  /** Did this lowering share a tuple? If not, its stops at run time are not
+   * sharing's. */
+  acted = false;
+  /** Where the lowering that finds may refuse what sharing lowers (atKey):
+   * such a `??` or conditional, a copy S125 refuses. */
+  readonly places = new Set<string>();
   /** `share`: are the tuples shared, or only found? */
   constructor(readonly share: boolean) {}
 
   /** May the refused program (`base`) be `result`, which shares? Not where
    * it stops at a place `base` does not, a keyed write among them. */
   isWhole(result: LowerResult, base: LowerResult): boolean {
-    if (result.module === null || this.lost || !passValidBeside(result, base)) return false;
-    const before = new Set(base.runtimeFences.map(fenceKey));
-    return result.runtimeFences.every((f) => before.has(fenceKey(f)));
+    return result.module !== null && !this.lost && passValidBeside(result, base) && newStops(result, base).length === 0;
   }
 }
+
+/** The stops at run time `result` has and `base` has not. */
+export function newStops(result: LowerResult, base: LowerResult): ScrDiagnostic[] {
+  const before = new Set(base.runtimeFences.map(fenceKey));
+  return result.runtimeFences.filter((f) => !before.has(fenceKey(f)));
+}
+
+/** A place in the source. */
+export const atKey = (loc: { file: string; start: number }): string => `${loc.file}\0${loc.start}`;
 
 const fenceKey = (d: ScrDiagnostic): string => `${d.code}\0${d.message}\0${d.loc?.file}\0${d.loc?.start}`;
 
@@ -73,7 +86,9 @@ export function nullishIntoArray(L: Lowerer, expr: ts.BinaryExpression, left: Ir
   const arms = tupleLeft(L, left.type, into);
   if (arms === null) return null;
   L.tupleArms.found = true;
+  L.tupleArms.places.add(atKey(locOf(expr)));
   if (!L.tupleArms.share) return null;
+  L.tupleArms.acted = true;
   const loc = locOf(expr);
   const right = L.lowerExprExpecting(expr.right, into);
   return bindOnce(L, left, loc, (l) => arms.reduceRight((else_, arm, tag): IrExpr => (isUnitType(arm) ? else_ : {
@@ -99,6 +114,7 @@ export function tupleArmsInto(L: Lowerer, node: ts.Expression, into: IrType): Ir
   const own = L.mapTypeOf(L.typeOf(x));
   const arms = own?.kind === "union" ? L.unions.get(own.unionId)?.arms ?? [] : [];
   if (!arms.some((a) => entersAs(L, a, into) === "tuple") || !arms.every((a) => a.kind === "array" || entersAs(L, a, into) !== null)) return null;
+  L.tupleArms.acted = true;
   if (ts.isConditionalExpression(x)) {
     const cond = L.lowerCondition(x.condition);
     if (cond.kind === "boolLit") return L.lowerExprExpecting(cond.value ? x.whenTrue : x.whenFalse, into);
@@ -115,7 +131,10 @@ export function tupleArmsInto(L: Lowerer, node: ts.Expression, into: IrType): Ir
  * of a program that builds differently. */
 function seen(L: Lowerer, x: ts.Expression): null {
   const t = L.checker.getTypeAtLocation(x);
-  if (t.isUnionType() && t.getTypes().some((a) => L.checker.isTupleType(a))) L.tupleArms.found = true;
+  if (t.isUnionType() && t.getTypes().some((a) => L.checker.isTupleType(a))) {
+    L.tupleArms.found = true;
+    L.tupleArms.places.add(atKey(locOf(x)));
+  }
   return null;
 }
 

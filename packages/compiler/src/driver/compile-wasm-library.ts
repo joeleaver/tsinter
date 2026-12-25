@@ -36,7 +36,8 @@ export async function compileWasmLibrary(entryPath: string, opts: CompileOptions
     // GH #870: a module refused with the generic functions its `any` slots
     // take is the program without them.
     if (took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took, unions);
-    // Refused again with its tuples shared: refused as it was without.
+    // A refused program that was lowered again and is refused here: refused
+    // as it was the first time (frontend/lowering/lowering-choice.ts).
     return !built.ok && took.refusedAs !== null ? { ok: false, diagnostics: took.refusedAs, sourceTexts: built.sourceTexts } : built;
   });
 }

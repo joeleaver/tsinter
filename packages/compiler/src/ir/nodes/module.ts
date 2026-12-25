@@ -64,6 +64,11 @@ export interface IrModule {
    * that returned (thenables/void-results.ts), a root too. Absent where no
    * promise can adopt it. */
   dynamicGiven?: string;
+  /** SEMANTICS.md S172: the void check (frontend/lowering/void-loss) passed
+   * this module, on the ground that a dynamic function called through a
+   * `=> void` type gives undefined. That call ends the program by name where
+   * it gives anything else, as an exprStmt marked `checked` does. */
+  checksVoid?: true;
   /** The helper that calls a `() => void` dynamic code passed an argument,
    * which a promise's `resolve` settles it with (thenables/dropped-
    * arguments.ts), a root too. Absent where the module has no such one. */
@@ -245,6 +250,9 @@ export interface IrFunction {
    * removal, a box in an `any`). Calls are unaffected. Never set on a
    * function the program wrote, whatever it captures. */
   adapterOf?: string;
+  /** The function is the one a closed slot holds (the func type's `sole`,
+   * types.ts): a closure over it has that type, and no other closure has. */
+  sole?: string;
   /** Async: the body runs on a fiber; `returnType` is the INNER type T (a
    * `return v` fulfills with v) while call sites receive Promise<T>. */
   async?: true;

@@ -81,7 +81,8 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, unions
   const without = lowered.withoutGenericValues;
   if (built.ok || unions.crossed) return built;
   if (without !== undefined) built = await buildExecutable(entryPath, opts, without, sourceTexts, unions);
-  // Refused again with its tuples shared: refused as it was without.
+  // A refused program that was lowered again and is refused here: refused
+  // as it was the first time (frontend/lowering/lowering-choice.ts).
   return !built.ok && lowered.refusedAs !== undefined ? { ok: false, diagnostics: lowered.refusedAs, sourceTexts } : built;
 }
 

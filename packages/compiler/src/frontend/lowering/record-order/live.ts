@@ -13,8 +13,9 @@
  * Shapes are named by their fields' names and kinds, which are the same in
  * every pass (ids are not). Two shapes with one name share the decision,
  * which is only ever a choice of layout. */
-import { accessorSlotProp, type IrRecordShape, type IrType } from "../../../ir/nodes.js";
+import { accessorSlotProp, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
+import { noteUndecided } from "./undecided.js";
 
 /** The pass-independent name of a shape with these fields. */
 export function orderShapeKey(fields: readonly { name: string; type: { kind: string } }[]): string {
@@ -63,7 +64,8 @@ export function noteNeedsOrder(L: object, shape: IrRecordShape): void {
  * spread literal's (ShapeRegistry.spreadOrdered), that order is that
  * literal's alone: the record needs its own, as Node keeps every literal's.
  * Otherwise S041's stance holds, unless a spread reads the shape. */
-export function noteContestedOrder(L: Lowerer, shape: IrRecordShape): void {
+export function noteContestedOrder(L: Lowerer, shape: IrRecordShape, loc: SrcLoc): void {
+  noteUndecided(L, shape.id, null, loc);
   const n = notesOf(L);
   const key = orderShapeKey(shape.fields);
   if (L.shapes.spreadOrdered.has(shape.id)) n.needed.add(key);
