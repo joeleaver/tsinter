@@ -3,19 +3,21 @@
  *
  * A use of an ambient global whose value lands in a record, an array, an
  * instance of a viewable class, or a union of one such value with
- * `undefined`/`null` (`pw.ray(…): PwHit | null`) never copies: the global
+ * `undefined`/`null` (`pw.ray(…): PwHit | null`) or with strings, numbers
+ * and booleans (`socket(…): Found | number`) never copies: the global
  * object still holds the value, and a value the program put there is its
  * own live view (S115: a typed composite handed to dynamic code). So the
  * crossing unwraps the program's own view of exactly the slot's type by
- * reference (`jsUnview`), takes `undefined`/`null` as their arms, and ends
- * the program at S115's named fence for anything else. */
+ * reference (`jsUnview`), takes `undefined`/`null` and the scalars the union
+ * lists as their arms, and ends the program at S115's named fence for
+ * anything else. */
 import type { Lowerer } from "./lowerer.js";
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
-import { typeKey } from "../../ir/nodes/type-rules.js";
+import { isUnitType, typeKey } from "../../ir/nodes.js";
 import { classUnionExitHelper, classUnview, viewableClass } from "./class-views.js";
 import { unviewWhat } from "./island-views/exits.js";
 import { exitsAsThenable, thenableExit } from "./thenables/island.js";
-import { soleValueArm, unitArmsExitHelper } from "./unit-arm-exit.js";
+import { isScalarArm, soleValueArm, unitArmsExitHelper } from "./unit-arm-exit.js";
 
 /** A heap type the own-view exit takes as itself. */
 function isViewArm(L: Lowerer, t: IrType): boolean {
@@ -27,6 +29,25 @@ function isViewArm(L: Lowerer, t: IrType): boolean {
 function soleViewArm(L: Lowerer, unionId: string): IrType | null {
   const arm = soleValueArm(L, unionId);
   return arm !== null && (arm.kind === "record" || arm.kind === "array") ? arm : null;
+}
+
+/** The one record/array arm of a union that also has a string, number or
+ * boolean arm, and otherwise only `undefined`/`null`; else null. (A class
+ * arm beside scalars is classUnionExitHelper's.) */
+function viewArmBesideScalars(L: Lowerer, unionId: string): IrType | null {
+  const arms = L.unions.get(unionId)?.arms ?? [];
+  const values = arms.filter((a) => !isUnitType(a) && !isScalarArm(a));
+  const arm = values.length === 1 ? values[0]! : null;
+  return arm !== null && (arm.kind === "record" || arm.kind === "array") && arms.some(isScalarArm) ? arm : null;
+}
+
+/** Is `t` a union of one record or array with scalars (and perhaps
+ * `undefined`/`null`)? ownViewExit takes it, but crossesAsOwnView does not
+ * answer for it: a receiver of such a type keeps its live reads
+ * (`f().length` on a `string | number[]` result: ambient-globals.ts
+ * endsAtResult), and the exits outside the ambient globals keep theirs. */
+export function crossesBesideScalars(L: Lowerer, t: IrType): boolean {
+  return L.sharedDynamic && t.kind === "union" && viewArmBesideScalars(L, t.unionId) !== null;
 }
 
 /** Does a use landing in `t` cross through the own-view exit? Only on the
@@ -49,16 +70,17 @@ function unview(L: Lowerer, value: IrExpr, t: IrType, loc: SrcLoc): IrExpr {
   return { kind: "jsUnview", value, typeKey: typeKey(t), what: unviewWhat(L, t), type: t, loc };
 }
 
-/** The crossing of `value` (a jsval) into `t`, which crossesAsOwnView accepted. */
+/** The crossing of `value` (a jsval) into `t`, which crossesAsOwnView or
+ * crossesBesideScalars accepted. */
 export function ownViewExit(L: Lowerer, value: IrExpr, t: IrType): IrExpr {
   const loc = value.loc;
   if (t.kind !== "union") return unview(L, value, t, loc);
   // A `PromiseLike<void>`: its promise, or its thenable's view.
   const thenable = thenableExit(L, value, t);
   if (thenable !== null) return thenable;
-  const arm = soleViewArm(L, t.unionId);
-  // A record/array arm with `undefined`/`null` (unit-arm-exit.ts): unit
-  // values take their arms, anything else the arm's own-view exit.
+  const arm = soleViewArm(L, t.unionId) ?? viewArmBesideScalars(L, t.unionId);
+  // A record/array arm with `undefined`/`null` or scalars (unit-arm-exit.ts):
+  // those values take their arms, anything else the arm's own-view exit.
   const helper = arm !== null
     ? unitArmsExitHelper(L, t.unionId, arm, "aexit", (v) => unview(L, v, arm, loc), loc)
     : classUnionExitHelper(L, t.unionId, loc);

@@ -10219,6 +10219,24 @@ stopped by name when the global was defined. **Tested by:** corpus
 `3061-ambient-global-own-views`;
 `packages/compiler/test/ambient-global-own-views.test.ts` (AGV-01..06).
 
+*Unions with scalars (GH #1001, 2026-12-24).* A use whose value lands in a
+union of exactly one record, array or tuple with strings, numbers or
+booleans, with or without `undefined`/`null` (`declare function
+socket(i: number): { ref: string } | number`, `number[] | false | null`),
+crosses the same way: a string, number or boolean takes the arm of its kind
+by value, `undefined` and `null` their arms, and anything else the
+composite's own-view exit above, so identity and writes are those of the
+composite alone. A literal arm (`false`, `"model"`) admits any value of its
+kind, unchecked and unchanged (`"other"` behind `Slot | "model"` is
+`"other"`, as in Node). These end at this entry's fence: a composite that
+is no view of the arm's own type, one dynamic code built included; a scalar
+of a kind the union does not list; `null` with no `null` arm; and
+`undefined` with no `undefined` arm (it is no empty slot here: `typeof`
+tells the union's arms apart). A union with a `bigint`, or of two
+composites, and one read through a function held by a `declare const` keep
+what they did. **Tested by:** AGV-09..15 (same file); the library row
+`p5-ambient-union-results`.
+
 *Results of compiled functions (GH #713, 2026-12-17).* A compiled function
 stored on the global object (`globalThis.f = (i: number): number[] => [i,
 2, 3]`) and called through its declaration (`declare function f(i:

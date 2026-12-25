@@ -35,7 +35,8 @@
  * ends the program), not a new divergence.
  *
  * A use whose finished value is a typed heap value (a record, an array, an
- * instance of a viewable class, or one of them or `undefined`/`null`:
+ * instance of a viewable class, or a union of one of them with
+ * `undefined`/`null`, strings, numbers or booleans, which cross by value:
  * ambient-own-view.ts) never copies it: such a value is one the
  * program shared with dynamic code (SEMANTICS.md S115: a typed composite
  * handed to dynamic code is its live view), so the crossing takes the
@@ -90,9 +91,10 @@ import { viewableClass } from "./class-views.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { calleeNameOf, v8Source } from "./calls/call-printer.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
-import { crossesAsOwnView, ownViewExit } from "./ambient-own-view.js";
+import { crossesAsOwnView, crossesBesideScalars, ownViewExit } from "./ambient-own-view.js";
 import { askForView } from "./island-views/view-results.js";
 import { stdlibGlobalNameOf } from "./surfaces/provenance.js";
+import { ambientUndefinedFnSymbolOf } from "./namespaces/ambient-reads.js";
 
 /** Object.prototype's own names: an ambient global spelled like one would
  * read the prototype's member in Node (the global object inherits it). */
@@ -330,16 +332,8 @@ export function ambientGlobalRootOf(L: Lowerer, e: ts.Expression): ts.Identifier
  * number = hostAdd`), when that maps. A program-owned .d.ts's types map
  * like the program's own. */
 function useTypeOf(L: Lowerer, e: ts.Expression, ownView = true): IrType | null | undefined {
-  const p = parentOf(e);
-  if (p !== undefined && ts.isExpressionStatement(p)) return null;
-  const t = L.typeOf(e);
-  if ((t.flags & ts.TypeFlags.Void) !== 0) return null;
-  let mapped = L.mapTypeOf(t);
-  if (mapped === null) {
-    const slot = L.checker.getContextualType(e);
-    if (slot !== undefined) mapped = L.mapTypeOf(slot);
-  }
-  if (mapped === null || mapped.kind === "void") return undefined;
+  const mapped = landingTypeOf(L, e);
+  if (mapped === null || mapped === undefined) return mapped;
   if (mapped.kind === "jsval" || mapped.kind === "dyn") return mapped;
   // A record or array (alone or with undefined/null) crosses only as the
   // value itself, never as a composed root; a class instance also crosses
@@ -350,17 +344,56 @@ function useTypeOf(L: Lowerer, e: ts.Expression, ownView = true): IrType | null 
   return probe.type.kind === "jsval" ? undefined : mapped;
 }
 
+/** The type a use's value lands in: null when it is discarded, undefined
+ * when neither the use's type nor its slot's maps (useTypeOf). */
+function landingTypeOf(L: Lowerer, e: ts.Expression): IrType | null | undefined {
+  const p = parentOf(e);
+  if (p !== undefined && ts.isExpressionStatement(p)) return null;
+  const t = L.typeOf(e);
+  if ((t.flags & ts.TypeFlags.Void) !== 0) return null;
+  let mapped = L.mapTypeOf(t);
+  if (mapped === null) {
+    const slot = L.checker.getContextualType(e);
+    if (slot !== undefined) mapped = L.mapTypeOf(slot);
+  }
+  return mapped === null || mapped.kind === "void" ? undefined : mapped;
+}
+
+/** useTypeOf for the whole chain `c` that `e` spells, unions of one record
+ * or array with scalars included (`f(): Found | number`:
+ * crossesBesideScalars). Such a use is claimed only where the chain has no
+ * ordinary lowering over its root alone: the root does not cross, or it is
+ * a `declare function` called by name, which has no value to call there
+ * (call-declared.ts). Over any other root (a class instance, a function
+ * held by a `declare const`) that lowering answers the use. */
+function chainUseTypeOf(L: Lowerer, e: ts.Expression, c: Chain): IrType | null | undefined {
+  const t = useTypeOf(L, e);
+  if (t !== undefined) return t;
+  const landing = landingTypeOf(L, e);
+  if (landing === null || landing === undefined || !crossesBesideScalars(L, landing)) return undefined;
+  const root = rootOf(c);
+  const calledByName = c.kind === "call" && c.base.kind !== "get" && c.base.kind !== "call" && ambientUndefinedFnSymbolOf(L, root) !== null;
+  return c.kind === "root" || calledByName || useTypeOf(L, root, false) === undefined ? landing : undefined;
+}
+
+/** Is the call `e` a use chainUseTypeOf claims for its union result? */
+function claimsUnionResult(L: Lowerer, e: ts.Expression, c: Chain): boolean {
+  const t = chainUseTypeOf(L, e, c);
+  return t !== undefined && t !== null && crossesBesideScalars(L, t);
+}
+
 /** Does a dynamic value cross into `t` as a value, with nothing shared?
  * Primitives, their unions with undefined/null, and functions (a checked
  * adapter calls the live function). An instance of a program class crosses
  * as itself: the class unview (class-views.ts) hands back the instance the
  * global object holds, identity kept, and stops anything else by name
  * (SEMANTICS.md S115's class amendment; S157 for an interface represented
- * as its class). A record or array is the own-view exit's (useTypeOf);
- * any other heap shape (a Map, a union with a record arm beside a scalar)
- * would be a COPY of a value the global object still holds (S115: the
- * sharing judges refuse such crossings), so a use landing in one is not
- * claimed: it keeps the never-defined lowering, guarded (guardAmbientThrow). */
+ * as its class). A record or array, alone or in a union with units and
+ * scalars, is the own-view exit's (chainUseTypeOf); any other heap shape (a
+ * Map, a union of two records) would be a COPY of a value the global object
+ * still holds (S115: the sharing judges refuse such crossings), so a use
+ * landing in one is not claimed: it keeps the never-defined lowering,
+ * guarded (guardAmbientThrow). */
 function crossesByValue(L: Lowerer, t: IrType): boolean {
   switch (t.kind) {
     case "f64":
@@ -396,10 +429,11 @@ export function ambientGlobalReadable(L: Lowerer, e: ts.Expression): boolean {
     const top = stripAssertions(e);
     let r = top;
     for (;;) {
-      // a call the chain ends at (endsAtResult): that call is the claimed use
+      // a call the chain ends at (endsAtResult), or one whose union result
+      // the steps above it take typed: that call is the claimed use
       if (r !== top && ts.isCallExpression(r)) {
         const rc = chainOf(L, r);
-        if (rc !== null && endsAtResult(L, rc)) return true;
+        if (rc !== null && (endsAtResult(L, rc) || claimsUnionResult(L, r, rc))) return true;
       }
       if (ts.isPropertyAccessExpression(r) || ts.isElementAccessExpression(r) || ts.isCallExpression(r) || ts.isNewExpression(r)) r = stripAssertions(r.expression);
       else if (ts.isTaggedTemplateExpression(r)) r = stripAssertions(r.tag);
@@ -410,7 +444,7 @@ export function ambientGlobalReadable(L: Lowerer, e: ts.Expression): boolean {
   // A root composed over (its chain's ordinary lowering on the typed root)
   // crosses by value only: a heap-typed root's own-view exit serves the
   // uses this module claims, not chains it leaves to the typed lowering.
-  return useTypeOf(L, stripAssertions(e)) !== undefined || useTypeOf(L, rootOf(c), false) !== undefined;
+  return chainUseTypeOf(L, stripAssertions(e), c) !== undefined || useTypeOf(L, rootOf(c), false) !== undefined;
 }
 
 /* ── the global object's property ───────────────────────────────────── */
@@ -509,13 +543,13 @@ function lowerSpreadChainCall(L: Lowerer, c: Chain & { kind: "call" }, callee: t
 export function lowerAmbientGlobalUse(L: Lowerer, e: ts.Identifier | ts.PropertyAccessExpression | ts.CallExpression): IrExpr | null {
   const c = chainOf(L, e);
   if (c === null) return null;
-  const t = useTypeOf(L, e);
+  const t = chainUseTypeOf(L, e, c);
   if (t === undefined) return null;
   const root = rootOf(c);
   refuseProtoName(L, root.text, root);
   const value = lowerChain(L, c);
   if (t === null) return value;
-  return crossesAsOwnView(L, t) ? ownViewExit(L, askForView(L, value, t), t) : L.coerceToExpected(value, t);
+  return crossesAsOwnView(L, t) || crossesBesideScalars(L, t) ? ownViewExit(L, askForView(L, value, t), t) : L.coerceToExpected(value, t);
 }
 
 /** `typeof k` on an ambient global: Node's answer for an unresolvable
