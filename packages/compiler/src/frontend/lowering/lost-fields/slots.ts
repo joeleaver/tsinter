@@ -50,6 +50,16 @@ function madeIn(functions: readonly IrFunction[]): ReadonlySet<string> {
   return made;
 }
 
+/** The shapes of the records a field of which `e` can be, where it is surely
+ * defined but for those; null where it may be undefined otherwise. */
+function fieldsIn(e: IrExpr): readonly string[] | null {
+  if (DEFINED.has(e.kind)) return [];
+  if (e.kind === "recordGet") return [e.shapeId];
+  if (e.kind !== "ternary") return null;
+  const [a, b] = [fieldsIn(e.then), fieldsIn(e.else_)];
+  return a === null || b === null ? null : [...a, ...b];
+}
+
 export class Slots {
   /** Shapes a record of which may lack a key, or hold undefined, where the
    * type has none; `every`: any shape. */
@@ -61,6 +71,7 @@ export class Slots {
 
   constructor(private readonly L: Lowerer, functions: readonly IrFunction[]) {
     const checked = new Set<string>();
+    const followed = new Set<string>();
     const stored: { shapeId: string; name: string; value: IrExpr }[] = [];
     const made = madeIn(functions);
     let writes = false;
@@ -73,9 +84,9 @@ export class Slots {
       };
       eachNode(f.body, (n) => {
         switch (n.kind) {
-          case "dynCheck": case "jsExit": this.shapesIn(n.type, checked); break;
+          case "dynCheck": case "jsExit": this.shapesIn(n.type, checked, followed); break;
           case "dynFrom": case "jsMarshal":
-            if (n.value.type.kind === "func") for (const p of n.value.type.params) this.shapesIn(p, checked);
+            if (n.value.type.kind === "func") for (const p of n.value.type.params) this.shapesIn(p, checked, followed);
             break;
           case "recordLit": {
             const { type } = n;
@@ -107,12 +118,18 @@ export class Slots {
     if (checked.size === 0) return;
     // A value that lacks a key can be stored on, and a slot may hold an
     // undefined of the program's own once one was.
-    this.every = writes;
+    this.every ||= writes;
     for (const s of checked) this.lacking.add(s);
-    for (let had = -1; had !== this.lacking.size;) {
-      had = this.lacking.size;
-      for (const s of stored) if (this.plainSlot(s.shapeId, s.name) && !this.isDefined(s.value)) this.lacking.add(s.shapeId);
+    // By shape, those a field of it is stored in.
+    const fills = new Map<string, Set<string>>();
+    for (const s of stored) {
+      if (!this.plainSlot(s.shapeId, s.name)) continue;
+      const from = fieldsIn(s.value);
+      if (from === null) this.lacking.add(s.shapeId);
+      else for (const shape of from) fills.set(shape, (fills.get(shape) ?? new Set()).add(s.shapeId));
     }
+    // (What is added on the way is gone through too.)
+    for (const s of this.lacking) for (const shape of fills.get(s) ?? []) this.lacking.add(shape);
   }
 
   private statement(n: unknown, own: boolean, stored: { shapeId: string; name: string; value: IrExpr }[]): void {
@@ -129,29 +146,27 @@ export class Slots {
     return type === undefined || isPlainSlot(type);
   }
 
-  private isDefined(e: IrExpr): boolean {
-    if (DEFINED.has(e.kind)) return true;
-    if (e.kind === "ternary") return this.isDefined(e.then) && this.isDefined(e.else_);
-    return e.kind === "recordGet" && !this.lacking.has(e.shapeId);
-  }
-
-  /** The shapes with a plain slot in values of type `t`. */
-  private shapesIn(t: IrType, out: Set<string>, seen = new Set<string>()): void {
-    if (seen.has(typeKey(t))) return;
-    seen.add(typeKey(t));
-    const inside = (x: IrType): void => this.shapesIn(x, out, seen);
-    switch (t.kind) {
-      case "union": armsOf(this.L, t).forEach(inside); break;
-      case "array": case "set": inside(t.elem); break;
-      case "map": inside(t.key); inside(t.value); break;
-      case "promise": inside(t.inner); break;
-      // (What an instance holds is not followed.)
-      case "object": this.every = true; out.add(typeKey(t)); break;
-      case "record": {
-        const shape = this.L.shapes.get(t.shapeId);
-        if (shape?.fields.some((f) => isPlainSlot(f.type)) === true) out.add(t.shapeId);
-        shape?.fields.forEach((f) => inside(f.type));
-        if (shape?.indexValue !== undefined) inside(shape.indexValue);
+  /** The shapes with a plain slot in values of type `t`; `seen`: the types
+   * gone through before. */
+  private shapesIn(t: IrType, out: Set<string>, seen: Set<string>): void {
+    const open = [t];
+    for (let at = open.pop(); at !== undefined; at = open.pop()) {
+      if (seen.has(typeKey(at))) continue;
+      seen.add(typeKey(at));
+      switch (at.kind) {
+        case "union": for (const a of armsOf(this.L, at)) open.push(a); break;
+        case "array": case "set": open.push(at.elem); break;
+        case "map": open.push(at.key, at.value); break;
+        case "promise": open.push(at.inner); break;
+        // (What an instance holds is not followed.)
+        case "object": this.every = true; out.add(typeKey(at)); break;
+        case "record": {
+          const shape = this.L.shapes.get(at.shapeId);
+          if (shape === undefined) break;
+          if (shape.fields.some((f) => isPlainSlot(f.type))) out.add(at.shapeId);
+          for (const f of shape.fields) open.push(f.type);
+          if (shape.indexValue !== undefined) open.push(shape.indexValue);
+        }
       }
     }
   }

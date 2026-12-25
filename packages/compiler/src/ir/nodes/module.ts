@@ -252,11 +252,12 @@ export interface IrFunction {
    * removal, a box in an `any`). Calls are unaffected. Never set on a
    * function the program wrote, whatever it captures. */
   adapterOf?: string;
-  /** The compiler's own function, in which nothing throws, though some node
-   * kinds in it can elsewhere. No check for a pending exception is made in it
-   * or after a call of it, so an exception that is already pending (GH #1051)
-   * comes up where it does without the call. */
-  neverThrows?: true;
+  /** The compiler's own function, in which nothing throws but the functions
+   * named here (none: nothing), though some node kinds in it can elsewhere.
+   * Where none of those may throw either, no check for a pending exception is
+   * made in it or after a call of it, so an exception that is already pending
+   * (GH #1051) comes up where it does without the call. */
+  throwsOnlyAs?: readonly string[];
   /** Async: the body runs on a fiber; `returnType` is the INNER type T (a
    * `return v` fulfills with v) while call sites receive Promise<T>. */
   async?: true;

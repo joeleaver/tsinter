@@ -21,18 +21,29 @@
  * judged against 2, with the crossing or not (TupleArms.isWhole), and a
  * program refused every way says what 2 says.
  *
+ * The lowering chosen may then keep the defaults its `??`s would lose
+ * (GH #1026, keep-default.ts), with one lowering more.
+ *
  * Over all of these, GH #312 (lost-fields/): where the lowering chosen has an
  * object rest that could show that a copy lost fields of its original, the
- * program is lowered that way, and no other, once more, with such rests asking
- * the original. That one is used on 1's terms, with the one chosen first as
- * its baseline. A program without such a rest is not lowered again, and the
+ * program is lowered that way, and no other, once more, its kept defaults
+ * included, with such rests asking the original. That one is used on 1's
+ * terms, with the one chosen first as its baseline, and only if it keeps the
+ * same defaults. A program without such a rest is not lowered again, and the
  * first lowering only notes that there is one.
+ *
+ * So this step comes last, after the defaults: what it falls back to is what
+ * the program is without it, whole. Asked the other way round, the defaults
+ * would be compared with a lowering that may still be left out (keep-default.ts
+ * onlyModule), and would be lost with it.
  *
  * A lowering that is not kept leaves nothing: each has its own Lowerer and
  * settings, lowerAgain puts the host imports back, and the module order and
  * the cycle diagnostics are settled by the first and the same in all. */
 import { lowerAgain } from "../lib-host.js";
+import { reportFault, RESTS } from "../../internal-faults.js";
 import { AmbientUnions, crossedIfWhole, keptIfWhole } from "./ambient-union-rounds.js";
+import { chooseKeepingDefaults, KeptDefaults, type KeepingSettings } from "./keep-default.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
 import { TupleArms } from "./tuple-arms.js";
 
@@ -46,18 +57,38 @@ export interface LowerSettings {
 /** `lower` lowers the program afresh with the settings given; `hasJs`: does
  * it hold JavaScript? There a refusal is a stop at run time, so 2 does not
  * say that the program was refused, and tuples are never shared. */
-export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lower: (settings: LowerSettings) => LowerResult): LowerResult {
-  const { result: base, again } = chooseWay(options, hasJs, lower);
+export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lower: (settings: KeepingSettings) => LowerResult): LowerResult {
+  let way: Way = () => null;
+  const base = chooseKeepingDefaults(options, (lowerWay) => {
+    const chosen = chooseWay(options, hasJs, lowerWay);
+    way = chosen.again;
+    return chosen.result;
+  }, lower);
   // (Coverage only reports what is refused, and no refusal is new here.)
   if (base.module === null || base.lostFields !== "shown" || options.lostFields === false || options.coverage === true) return base;
-  return keptIfWhole(options, base, () => {
-    const carried = again(true);
-    // (Its generic function values are settled as the first's were, or it
-    // is another program.)
-    const same = carried?.lostFields === "carried" && (carried.withoutGenericValues === undefined) === (base.withoutGenericValues === undefined);
+  // (Only 2 can keep defaults.)
+  if (base.keptDefaults === true) way = (lostFields) => lower({ ...plainSettings(), lostFields, keptDefaults: new KeptDefaults(true) });
+  let marks = {};
+  const growth: LowerOptions["emitterGrowth"] = (a, b) => {
+    if (options.restsGrowth === undefined) return [];
+    const grown = options.restsGrowth(a, b);
+    if (grown === null) return null;
+    const { crossingOnly, ...more } = grown;
+    marks = more;
+    return crossingOnly;
+  };
+  const kept = keptIfWhole({ ...options, emitterGrowth: growth }, base, () => {
+    const carried = way(true);
+    // (Its defaults and its generic function values are settled as the first's
+    // were, or it is another program.)
+    const same = carried?.lostFields === "carried" && carried.keptDefaults === base.keptDefaults &&
+      (carried.withoutGenericValues === undefined) === (base.withoutGenericValues === undefined);
     return same ? carried : null;
-  }, true) ?? base;
+  }, (e) => reportFault(RESTS, e));
+  return kept === null || kept.module === null ? base : { ...kept, module: { ...kept.module, ...marks } };
 }
+
+const plainSettings = (): Omit<LowerSettings, "lostFields"> => ({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false) });
 
 /** One of the four ways: the program lowered by it, afresh with each call.
  * Null where that is not whole. */
@@ -84,7 +115,7 @@ function chooseWay(options: LowerOptions, hasJs: () => boolean, lower: (settings
   const baseline = baseShared ?? plain;
   const asBaseline = {
     result: baseline,
-    again: baseShared !== null ? shared(false) : (lostFields: boolean) => lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), lostFields }),
+    again: baseShared !== null ? shared(false) : (lostFields: boolean) => lower({ ...plainSettings(), lostFields }),
   };
   if (options.ambientUnions === false || !off.used) return asBaseline;
 

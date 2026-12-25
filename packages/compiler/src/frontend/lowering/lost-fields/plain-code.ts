@@ -26,65 +26,89 @@ const BUILTIN_ERRORS: ReadonlySet<string> = new Set(["%Error", "%TypeError", "%R
 
 const isPrimitive = (e: unknown): boolean => ["f64", "string", "bool"].includes((e as { type: IrType }).type.kind);
 
-/** Does the function `name`, with all it calls, consist of plain code? */
-export function runsPlainly(functions: readonly IrFunction[], name: string): boolean {
-  const byName = new Map(functions.map((f) => [f.name, f]));
-  const seen = new Set<string>();
-  const reach = (callee: string): boolean => {
-    if (seen.has(callee)) return true;
-    seen.add(callee);
-    const fn = byName.get(callee);
-    return fn !== undefined && fn.async !== true && fn.generator === undefined && fn.body.every(plain);
-  };
-  const plain = (n: unknown): boolean => {
-    if (n === null || typeof n !== "object") return true;
-    if (Array.isArray(n)) return n.every(plain);
-    const node = n as Node;
-    const kind = node["kind"];
-    if (typeof kind === "string" && !PLAIN.has(kind)) {
-      if (kind === "call") {
-        if (!reach(node["callee"] as string)) return false;
-      } else if (kind === "strConcat") {
-        // (`+` of an undefined string and a number stops: S119 (h).)
-        if (node["undefNaN"] !== undefined) return false;
-      } else if (kind === "toString") {
-        if (!isPrimitive(node["operand"])) return false;
-      } else if (kind === "intrinsic") {
-        const { name: what, args } = node as { name: string; args: unknown[] };
-        if ((what !== "console.log" && what !== "console.error") || !args.every(isPrimitive)) return false;
-      } else if (kind === "new") {
-        // (One of the program's own classes runs its constructor.)
-        if (!BUILTIN_ERRORS.has(node["className"] as string)) return false;
-      } else if (kind === "libCall") {
-        if (node["fn"] !== "error.new") return false;
-      } else if (kind === "dynFrom") {
-        if ((node["value"] as Node)["kind"] !== "unitLit") return false;
-      } else if (kind === "arrIntrinsic") {
-        if (node["method"] !== "push") return false;
-      } else {
-        return false;
+/** The plain functions of one program. */
+export class PlainCode {
+  private readonly byName: ReadonlyMap<string, IrFunction>;
+  /** Those known to be plain, with all they call. */
+  private readonly known = new Set<string>();
+  /** What the program puts into each slot of a record, by shape and field;
+   * null where some of it is no closure made there. */
+  private slots: Map<string, Set<string> | null> | null = null;
+
+  constructor(private readonly functions: readonly IrFunction[]) {
+    this.byName = new Map(functions.map((f) => [f.name, f]));
+  }
+
+  /** The functions the program puts into the slot `field` of a `shapeId`
+   * record; null where not all are known to run plainly. */
+  inSlot(shapeId: string, field: string): readonly string[] | null {
+    const names = (this.slots ??= this.collectSlots()).get(slotKey(shapeId, field));
+    if (names === undefined) return [];
+    return names !== null && [...names].every((name) => this.runsPlainly(name)) ? [...names] : null;
+  }
+
+  private collectSlots(): Map<string, Set<string> | null> {
+    const slots = new Map<string, Set<string> | null>();
+    const visit = (n: unknown): void => {
+      if (n === null || typeof n !== "object") return;
+      if (Array.isArray(n)) return n.forEach(visit);
+      const node = n as Node;
+      if (node["kind"] === "recordSet") slots.set(slotKey(node["shapeId"] as string, node["field"] as string), null);
+      if (node["kind"] === "recordLit") {
+        for (const f of node["fields"] as { name: string; value: Node }[]) {
+          const key = slotKey((node["type"] as { shapeId: string }).shapeId, f.name);
+          const had = slots.get(key);
+          if (had === null || f.value["kind"] === "slotUndef") continue;
+          if (f.value["kind"] !== "closure") slots.set(key, null);
+          else if (had === undefined) slots.set(key, new Set([f.value["fnName"] as string]));
+          else had.add(f.value["fnName"] as string);
+        }
       }
+      for (const [k, x] of Object.entries(node)) if (k !== "type" && k !== "loc") visit(x);
+    };
+    for (const f of this.functions) visit(f.body);
+    return slots;
+  }
+
+  /** Does the function `name`, with all it calls, consist of plain code? */
+  private runsPlainly(name: string): boolean {
+    const seen = new Set([name]);
+    for (const callee of seen) {
+      if (this.known.has(callee)) continue;
+      const fn = this.byName.get(callee);
+      if (fn === undefined || fn.async === true || fn.generator !== undefined || !isPlain(fn.body, (next) => seen.add(next))) return false;
     }
-    return Object.entries(node).every(([k, x]) => k === "type" || k === "loc" || plain(x));
-  };
-  return reach(name);
+    for (const callee of seen) this.known.add(callee);
+    return true;
+  }
 }
 
-/** Do all functions the program puts into the slot `field` of a `shapeId`
- * record run plainly? */
-export function slotRunsPlainly(functions: readonly IrFunction[], shapeId: string, field: string): boolean {
-  const visit = (n: unknown): boolean => {
-    if (n === null || typeof n !== "object") return true;
-    if (Array.isArray(n)) return n.every(visit);
-    const node = n as Node;
-    if (node["kind"] === "recordSet" && node["shapeId"] === shapeId && node["field"] === field) return false;
-    if (node["kind"] === "recordLit" && (node["type"] as { shapeId?: string }).shapeId === shapeId) {
-      for (const f of node["fields"] as { name: string; value: Node }[]) {
-        if (f.name !== field || f.value["kind"] === "slotUndef") continue;
-        if (f.value["kind"] !== "closure" || !runsPlainly(functions, f.value["fnName"] as string)) return false;
+const slotKey = (shapeId: string, field: string): string => `${shapeId}\0${field}`;
+
+/** Is `n` plain, but for the functions it calls? `call` is told of those. */
+function isPlain(n: unknown, call: (callee: string) => void): boolean {
+  if (n === null || typeof n !== "object") return true;
+  if (Array.isArray(n)) return n.every((x) => isPlain(x, call));
+  const node = n as Node;
+  const kind = node["kind"];
+  if (typeof kind === "string" && !PLAIN.has(kind)) {
+    switch (kind) {
+      case "call": call(node["callee"] as string); break;
+      // (`+` of an undefined string and a number stops: S119 (h).)
+      case "strConcat": if (node["undefNaN"] !== undefined) return false; break;
+      case "toString": if (!isPrimitive(node["operand"])) return false; break;
+      case "intrinsic": {
+        const { name: what, args } = node as { name: string; args: unknown[] };
+        if ((what !== "console.log" && what !== "console.error") || !args.every(isPrimitive)) return false;
+        break;
       }
+      // (One of the program's own classes runs its constructor.)
+      case "new": if (!BUILTIN_ERRORS.has(node["className"] as string)) return false; break;
+      case "libCall": if (node["fn"] !== "error.new") return false; break;
+      case "dynFrom": if ((node["value"] as Node)["kind"] !== "unitLit") return false; break;
+      case "arrIntrinsic": if (node["method"] !== "push") return false; break;
+      default: return false;
     }
-    return Object.entries(node).every(([k, x]) => k === "type" || k === "loc" || visit(x));
-  };
-  return functions.every((f) => visit(f.body));
+  }
+  return Object.entries(node).every(([k, x]) => k === "type" || k === "loc" || isPlain(x, call));
 }

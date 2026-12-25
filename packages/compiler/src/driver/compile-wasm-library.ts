@@ -21,21 +21,21 @@ import { LibHostState, setLibHost } from "../frontend/lib-host.js";
 import { DEFAULT_MAX_DEPTH, loadWasmProfile, type WasmLibProfile } from "../library/wasm-profile.js";
 import { BUDGET_LEFT_EXPORT, BUDGET_SET_EXPORT } from "../backend/wasm/lib-budget.js";
 import type { CompileOptions, WasmLibContract, CompileResult } from "./options.js";
-import { buildProgram, hasOptional, noteLowered, optionalModuleRuns, optionalOptions, type OptionalLowerings } from "./ambient-union-build.js";
+import { addedModuleRuns, addedOptions, type AddedLowerings, buildProgram, hasAdded, noteAdded } from "./kept-defaults-build.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
 import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE, wasmLibIrRefusals } from "./wasm-library-refusals.js";
 
 export async function compileWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }): Promise<CompileResult> {
-  return buildProgram(async (optional) => {
+  return buildProgram(async (added) => {
     const took: LibraryLowering = { genericValues: false, refusedAs: null };
-    let built = await buildWasmLibrary(entryPath, opts, lib, true, took, optional);
-    // One with an optional lowering goes back to the program without that,
-    // and tries nothing else.
-    if (built.ok || hasOptional(optional)) return built;
+    let built = await buildWasmLibrary(entryPath, opts, lib, true, took, added);
+    // One with the crossing of its ambient unions, or with defaults kept, goes
+    // back to the program without that, and tries nothing else.
+    if (built.ok || hasAdded(added)) return built;
     // GH #870: a module refused with the generic functions its `any` slots
     // take is the program without them.
-    if (took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took, optional);
+    if (took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took, added);
     // Refused again with its tuples shared: refused as it was without.
     return !built.ok && took.refusedAs !== null ? { ok: false, diagnostics: took.refusedAs, sourceTexts: built.sourceTexts } : built;
   });
@@ -51,7 +51,7 @@ interface LibraryLowering {
 
 /** One build, with the generic functions `any` slots take or without them.
  * `took` is told which lowering the module is. */
-async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }, genericValues: boolean, took: LibraryLowering, optional: OptionalLowerings): Promise<CompileResult> {
+async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }, genericValues: boolean, took: LibraryLowering, added: AddedLowerings): Promise<CompileResult> {
   const entryLoc = { file: entryPath, start: 0, end: 0 };
   if (opts.backend !== "wasm") {
     return {
@@ -98,7 +98,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
         lowered = fe.lower({
           dynamic: false,
           genericValues,
-          ...optionalOptions(optional),
+          ...addedOptions(added),
           libRoots: exportNames,
           ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
           ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
@@ -107,7 +107,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
         if (!isCheckerPanic(e)) throw e;
         return fail([checkerPanicDiag(e.message.split("\n", 1)[0]!, entryLoc)]);
       }
-      noteLowered(optional, lowered);
+      noteAdded(added, lowered);
       if (lowered.module === null) return fail(lowered.diagnostics);
       took.genericValues = lowered.withoutGenericValues !== undefined;
       took.refusedAs = lowered.refusedAs ?? null;
@@ -233,7 +233,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
     }
     return { ok: false, diagnostics: [backendRefusalDiag(err, entryPath)], sourceTexts, wasmSurvey: surveyWasmModule(mod) };
   }
-  if (!optionalModuleRuns(optional, bytes)) return { ok: false, diagnostics: [], sourceTexts };
+  if (!addedModuleRuns(added, bytes)) return { ok: false, diagnostics: [], sourceTexts };
   await mkdir(dirname(wasmPath), { recursive: true });
   await writeFile(wasmPath, bytes);
   const w = mod.wasmLib!;

@@ -19,6 +19,7 @@ import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
 import { NarrowingAssert } from "./narrowing-assert.js";
 import type {
+  IrExpr,
   IrLocal,
   IrType,
 } from "../../ir/nodes.js";
@@ -40,6 +41,7 @@ import { mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
+import { KeptDefaults } from "./keep-default.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -101,6 +103,11 @@ export class Lowerer extends LowererTypeState {
   readonly emitterStaticRetry = new Set<string>();
   /** LowererMode.tupleArms. */
   readonly tupleArms: TupleArms;
+  /** LowererMode.keptDefaults, the `??` whose default each value lost (null
+   * for one that lost several), and whether this pass kept one. */
+  readonly keptDefaults: KeptDefaults;
+  readonly lostDefaults = new WeakMap<IrExpr, ts.BinaryExpression | null>();
+  keepsDefault = false;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -243,6 +250,7 @@ export class Lowerer extends LowererTypeState {
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.lostFields = mode.lostFields ?? false;
+    this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

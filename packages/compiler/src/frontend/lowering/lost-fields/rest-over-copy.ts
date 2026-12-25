@@ -35,14 +35,16 @@ import { noteSpreadRead } from "../record-order/live.js";
 import { fastPresent, orderedShape, orderFields } from "../record-order/shape.js";
 import { addedFields, mayLackField, subclassesOf } from "../rest-keys.js";
 import { HelperFn, type VarRef } from "../thenables/helper-fn.js";
-import { isCopyOf, markKey, noteOriginal, originalOf } from "../thenables/stored-then.js";
+import { isCopyOf, noteOriginal, originalOf } from "../thenables/stored-then.js";
 import type { Carried } from "./carried.js";
-import { slotRunsPlainly } from "./plain-code.js";
-import { copiesBehind, copiesOf, type Copy, someLoses, type TakesAll } from "./detect.js";
+import { PlainCode } from "./plain-code.js";
+import { Copies, someLoses, type TakesAll } from "./detect.js";
 import { usesFit } from "./rest-uses.js";
 
 type Obj = IrType & { kind: "record" | "object" };
 type Pending = { fn: IrFunction; from: Obj; known: ReadonlySet<string>; top: boolean };
+
+type Own = Carried & { readonly asks: Set<string>; readonly getters: Set<string> };
 
 interface Rests {
   /** Every such rest of this pass. */
@@ -51,9 +53,9 @@ interface Rests {
   readonly helpers: Map<string, string>;
   /** Those of them without a body yet. */
   readonly pending: Pending[];
-  /** What each helper takes itself, the helpers it asks, and whether it runs
-   * a getter, which may throw. */
-  readonly carried: Map<string, Carried & { asks: Set<string>; getters: boolean }>;
+  /** What each helper takes itself, the helpers it asks, and the getters it
+   * can run, which may throw. */
+  readonly carried: Map<string, Own>;
   /** Something cannot be carried. */
   gaveUp: boolean;
 }
@@ -85,7 +87,7 @@ function helperFor(L: Lowerer, from: Obj, known: ReadonlySet<string>, top: boole
   if (hit !== undefined) return hit;
   const name = `%rest.${top ? "over" : "own"}.${rests.helpers.size}`;
   rests.helpers.set(key, name);
-  rests.carried.set(name, { fields: new Map(), keyed: [], asks: new Set(), getters: false });
+  rests.carried.set(name, { fields: new Map(), keyed: [], asks: new Set(), getters: new Set() });
   const fn: IrFunction = { name, params: [], returnType: DYN, locals: [], body: [], loc };
   L.liftedFns.push(fn);
   rests.pending.push({ fn, from, known, top });
@@ -97,9 +99,9 @@ function helperFor(L: Lowerer, from: Obj, known: ReadonlySet<string>, top: boole
 export function fillRests(L: Lowerer, functions: () => readonly IrFunction[]): void {
   const rests = restsOf(L);
   if (rests.pending.length === 0) return;
-  const filled: IrFunction[] = [];
   const all = functions();
-  const copies = copiesOf(all);
+  const copies = new Copies(L, all);
+  const code = new PlainCode(all);
   for (let p = rests.pending.pop(); p !== undefined; p = rests.pending.pop()) {
     const { fn, from, known, top } = p;
     const { loc } = fn;
@@ -109,19 +111,18 @@ export function fillRests(L: Lowerer, functions: () => readonly IrFunction[]): v
     const carried = rests.carried.get(fn.name)!;
     fn.params = params.map((l) => ({ localId: l.id, name: l.name, type: l.type }));
     fn.body = [
-      ...originals(L, copies, from).map((a) => {
+      ...originals(copies, from).map((a) => {
         const n = noteOriginal(L, from, a);
         const callee = helperFor(L, a, known, false, loc);
         carried.asks.add(callee);
         const own: IrExpr = { kind: "call", callee, args: [originalOf(v, n, a)], type: DYN, loc };
         return ifThen(isCopyOf(v, n), [ret(own, loc)], loc);
       }),
-      ...(top ? [ret(at.ref(params[1]!), loc)] : new OwnWalk(L, all, at, known, carried).stmts(v)),
+      ...(top ? [ret(at.ref(params[1]!), loc)] : new OwnWalk(L, all, code, at, known, carried).stmts(v)),
     ];
     fn.locals = at.locals;
-    filled.push(fn);
+    fn.throwsOnlyAs = [...carried.asks, ...carried.getters];
   }
-  for (const fn of filled) if (![...askedBy(rests, fn.name)].some((name) => rests.carried.get(name)!.getters)) fn.neverThrows = true;
 }
 
 /** The helper `name` and all it asks. */
@@ -137,21 +138,23 @@ export function carriedBy(L: Lowerer, name: string): Carried | null {
   const rests = restsOf(L);
   const { carried } = rests;
   if (!name.startsWith("%rest.over.") || !carried.has(name)) return null;
-  const all: Carried = { fields: new Map(), keyed: [] };
+  const keyed = new Map<string, IrType>();
+  const fields = new Map<string, Map<string, IrType>>();
   for (const helper of askedBy(rests, name)) {
     const own = carried.get(helper)!;
-    for (const [field, types] of own.fields) all.fields.set(field, [...(all.fields.get(field) ?? []), ...types]);
-    all.keyed.push(...own.keyed);
+    for (const t of own.keyed) keyed.set(typeKey(t), t);
+    for (const [field, types] of own.fields) {
+      let had = fields.get(field);
+      if (had === undefined) fields.set(field, (had = new Map()));
+      for (const t of types) had.set(typeKey(t), t);
+    }
   }
-  return all;
+  return { fields: new Map([...fields].map(([field, types]) => [field, [...types.values()]])), keyed: [...keyed.values()] };
 }
 
 /** The types an object of type `t` can be a direct copy of. */
-function originals(L: Lowerer, copies: readonly Copy[], t: Obj): Obj[] {
-  const key = markKey(L, t);
-  const found = new Map<string, Obj>();
-  for (const c of copiesBehind(L, copies, t)) if (markKey(L, c.to) === key) found.set(typeKey(c.from), c.from as Obj);
-  return [...found.values()];
+function originals(copies: Copies, t: Obj): Obj[] {
+  return [...new Map(copies.sources(t).map((from) => [typeKey(from), from as Obj])).values()];
 }
 
 /** The body that builds the rest of an object from its own properties. */
@@ -162,9 +165,10 @@ class OwnWalk {
   constructor(
     private readonly L: Lowerer,
     private readonly functions: readonly IrFunction[],
+    private readonly code: PlainCode,
     private readonly fn: HelperFn,
     private readonly known: ReadonlySet<string>,
-    private readonly carried: Carried & { getters: boolean },
+    private readonly carried: Own,
   ) {
     this.loc = fn.loc;
     this.out = fn.ref(fn.local("out", JSVAL, true));
@@ -199,7 +203,9 @@ class OwnWalk {
   /** Notes that the rest can have the property `name` of type `type`. */
   private note(name: string, type: IrType): void {
     const { fields } = this.carried;
-    fields.set(name, [...(fields.get(name) ?? []), type]);
+    const had = fields.get(name);
+    if (had === undefined) fields.set(name, [type]);
+    else had.push(type);
   }
 
   private name(name: string): IrExpr {
@@ -269,8 +275,9 @@ class OwnWalk {
     const { loc } = this;
     // (A member that is data in one literal and a getter in another has a
     // field: dual-pass.ts makes the read run the getter.)
-    this.carried.getters = true;
-    if (!slotRunsPlainly(this.functions, shapeId, `%get:${name}`)) return this.giveUp();
+    const getters = this.code.inSlot(shapeId, `%get:${name}`);
+    if (getters === null) return this.giveUp();
+    for (const g of getters) this.carried.getters.add(g);
     const field = fields.find((f) => f.name === name);
     if (field !== undefined) return this.putRead(name, getF(v, shapeId, field, loc));
     const getter = fields.find((f) => f.name === `%get:${name}`);
@@ -316,21 +323,20 @@ class OwnWalk {
  * without a dynamic form (class-views.ts fencedValue)? */
 function reachesStop(functions: readonly IrFunction[]): boolean {
   const byName = new Map(functions.map((f) => [f.name, f]));
-  const seen = new Set<string>();
-  const visit = (n: unknown): boolean => {
-    if (n === null || typeof n !== "object") return false;
-    if (Array.isArray(n)) return n.some(visit);
+  const reached = new Set(functions.map((f) => f.name).filter((name) => /^%rest\.(over|own)\.\d+$/.test(name)));
+  const visit = (n: unknown): void => {
+    if (n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) return n.forEach(visit);
     const node = n as Record<string, unknown>;
-    return ["callee", "fnName"].some((k) => typeof node[k] === "string" && reach(node[k])) ||
-      Object.entries(node).some(([k, x]) => k !== "type" && k !== "loc" && visit(x));
+    for (const k of ["callee", "fnName"]) if (typeof node[k] === "string") reached.add(node[k]);
+    for (const [k, x] of Object.entries(node)) if (k !== "type" && k !== "loc") visit(x);
   };
-  const reach = (name: string): boolean => {
+  // (What is added on the way is gone through too.)
+  for (const name of reached) {
     if (/^%fenced\.\d+$/.test(name)) return true;
-    if (seen.has(name)) return false;
-    seen.add(name);
-    return visit(byName.get(name)?.body);
-  };
-  return functions.some((f) => /^%rest\.(over|own)\.\d+$/.test(f.name) && reach(f.name));
+    visit(byName.get(name)?.body);
+  }
+  return false;
 }
 
 /** What the finished pass says of its rests (LowerResult.lostFields). */

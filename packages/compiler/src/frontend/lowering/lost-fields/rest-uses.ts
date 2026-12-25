@@ -21,7 +21,8 @@ import type { Lowerer } from "../lowerer.js";
 import { newWidthCx, type DynAliasClasses, type WidthCx } from "../width-cx.js";
 import { isDynType, PASS_THROUGH } from "../width-copy-tables.js";
 import { collectValueFns } from "../width-reach.js";
-import { allIn, armsOf, type Carried, isPlainName, type Kind, kindOf, mayBeCircular, type Shapes } from "./carried.js";
+import { armsOf, type Carried, CarriedTypes, isPlainName, type Kind } from "./carried.js";
+import { Copies } from "./detect.js";
 import { CALLS_BACK, eachNode, type Part, RestParts } from "./rest-parts.js";
 import { Slots } from "./slots.js";
 
@@ -49,7 +50,11 @@ const READS: ReadonlySet<string> = new Set(["includes", "indexOf", "slice"]);
 const SCALAR_OPS: ReadonlySet<string> = new Set(["typeof", "not", "eq", "neq", "truthy", "sub", "mul", "div", "mod", "pow", "neg", "plus", "lt", "le", "gt", "ge"]);
 const NUMBER_OPS: ReadonlySet<string> = new Set(["add", "sub", "mul", "div", "mod", "pow", "neg", "plus", "lt", "le", "gt", "ge", "toStr"]);
 
-const PRINTED: readonly Kind[] = ["scalar", "bigint", "record", "array", "func", "regex"];
+/** What dynamic code prints as Node does. (No function: a print names it, and
+ * the name, or that it is async, can be wrong here for one that was typed.) */
+const PRINTED: readonly Kind[] = ["scalar", "bigint", "record", "array", "regex"];
+/** What a promise can be settled with: nothing in it is asked for a `then`. */
+const SETTLED: readonly Kind[] = [...PRINTED, "func"];
 const SERIALIZED: readonly Kind[] = ["scalar", "bigint", "record", "array", "func"];
 const CLONED: readonly Kind[] = ["scalar", "bigint", "record", "array"];
 /** What a conversion to a string or a number is known for. */
@@ -59,25 +64,41 @@ const LISTED: readonly Kind[] = ["scalar", "record", "array"];
 /** Does every use of the rests in the finished program do for what they
  * carry what it did for an empty object: run, or throw as in Node? */
 export function usesFit(L: Lowerer, functions: readonly IrFunction[], carriedBy: (callee: string) => Carried | null): boolean {
-  const all = functions.flatMap((f) => carriedBy(f.name) ?? []);
+  const rests = new Map(functions.flatMap((f): [string, Carried][] => {
+    const carried = carriedBy(f.name);
+    return carried === null ? [] : [[f.name, carried]];
+  }));
+  const all = [...rests.values()];
   // (An index signature's keys are known to the run alone; one that names a
   // function could be a `then`.)
   if (all.some((c) => ![...c.fields.keys()].every(isPlainName) || c.keyed.some((t) => armsOf(L, t).some((a) => a.kind !== "f64" && a.kind !== "string" && a.kind !== "bool")))) return false;
   const byName = new Map(functions.map((f) => [f.name, f]));
   const cx = newWidthCx(L, [...functions], byName);
   collectValueFns(cx);
-  return new Uses(L, cx, all, carriedBy).fit();
+  return new Uses(L, cx, rests).fit();
+}
+
+/** A node of the program, with its operands that can be, or hold, a carried
+ * value (`taken`). */
+interface Use {
+  readonly n: IrExpr;
+  readonly parent: IrExpr | null;
+  readonly f: IrFunction;
+  readonly taken: Set<IrExpr>;
 }
 
 class Uses {
   private readonly alias: DynAliasClasses;
   private readonly parts: RestParts;
-  private readonly shapes: Shapes;
+  private readonly types: CarriedTypes;
   /** The alias classes that can hold a carried value. */
   private readonly reached = new Set<string>();
   private stored = false;
   private mutated = false;
   private texts = false;
+  /** What deepIn and mayRefuse found. */
+  private readonly deeply = new Map<readonly Kind[], Map<Part, boolean>>();
+  private readonly refusing = new Map<string, boolean>();
   /** May a carried value hold itself? A clone and a %j of one stop. */
   private readonly circular: boolean;
   /** May a list of what is carried hold what counts as a hole? */
@@ -88,86 +109,96 @@ class Uses {
   constructor(
     private readonly L: Lowerer,
     private readonly cx: WidthCx,
-    all: readonly Carried[],
-    private readonly carriedBy: (callee: string) => Carried | null,
+    private readonly rests: ReadonlyMap<string, Carried>,
   ) {
     this.alias = dynAliasClasses(cx);
-    this.parts = new RestParts(L, cx, this.alias, carriedBy, () => this.stored, () => this.mutated, () => this.texts);
+    this.parts = new RestParts(L, cx, this.alias, (callee) => rests.get(callee) ?? null, () => this.stored, () => this.mutated, () => this.texts);
     const slots = new Slots(L, cx.functions);
-    this.shapes = { L, slots };
-    const types = allIn(L, all.flatMap((c) => [...c.keyed, ...[...c.fields.values()].flat()]));
-    this.anything = [...all.map((carried): Part => ({ kind: "rest", carried })), ...types.map((type): Part => ({ kind: "value", type }))];
-    this.circular = mayBeCircular(L, types);
+    const all = [...rests.values()];
+    this.types = new CarriedTypes({ L, slots, copies: new Copies(L, cx.functions) }, all.flatMap((c) => [...c.keyed, ...[...c.fields.values()].flat()]));
+    const types = this.types.list();
+    const { table } = this.parts;
+    this.anything = [...all.map((carried) => table.rest(carried)), ...types.map((type) => table.value(type))];
+    this.circular = this.types.mayBeCircular();
     // A list of the rest's values may hold an undefined.
     this.gaps = slots.holes && types.some((t) => t.kind === "undefinedT" || (t.kind === "record" && slots.mayLack(t.shapeId)));
   }
 
   fit(): boolean {
     if (this.gaps) return false;
-    const named = namesIn(this.cx.functions);
-    const judged = this.cx.functions.filter((f) => !JUDGED_BY_CALL.test(f.name) && (named.has(f.name) || !/^%fn\d+$/.test(f.name)));
-    for (const f of judged) {
-      eachNode(f.body, (n) => {
-        if (n.kind === "call" && this.carriedBy(n.callee) !== null) this.reached.add(this.alias.classOf(n, f.name));
-      });
-    }
-    // What an operation makes of a carried value may hold it too.
-    for (let had = ""; had !== `${this.reached.size} ${this.texts}`;) {
-      had = `${this.reached.size} ${this.texts}`;
-      for (const f of judged) eachNode(f.body, (n) => this.spread(n, f.name));
-    }
+    const uses = this.follow();
     // (Asked with what is known so far: the first store into a rest is one
     // into a value known to be a rest.)
-    for (let had = !this.mutated; had !== this.mutated;) {
-      had = this.mutated;
-      for (const f of judged) eachNode(f.body, (n) => { this.mutated ||= this.mutates(n, f.name); });
+    this.mutated = uses.some((u) => this.mutates(u));
+    return uses.every((u) => (u.taken.size === 0 || this.runs(u.n, u.parent, u.f)) && !this.stopsBy(u.n, u.f.name));
+  }
+
+  /** Finds the classes that can hold a carried value, and what takes one: from
+   * the rests on, what an operation makes of one may hold it too. */
+  private follow(): readonly Use[] {
+    const named = namesIn(this.cx.functions);
+    const judged = this.cx.functions.filter((f) => !JUDGED_BY_CALL.test(f.name) && (named.has(f.name) || !/^%fn\d+$/.test(f.name)));
+    const uses: Use[] = [];
+    for (const f of judged) eachNode(f.body, (n, parent) => uses.push({ n, parent, f, taken: new Set() }));
+    // (Asking for a class can join two: after this, none changes.)
+    for (const { n, f } of uses) this.classesOf(n, f.name);
+    const waiting = new Map<string, { use: Use; operand: IrExpr }[]>();
+    const parsed: Use[] = [];
+    const open: string[] = [];
+    const reach = (c: string): void => {
+      if (this.reached.has(c)) return;
+      this.reached.add(c);
+      open.push(c);
+    };
+    for (const use of uses) {
+      const { n, f } = use;
+      for (const operand of operandsOf(n)) {
+        for (const c of this.classesOf(operand, f.name)) {
+          const had = waiting.get(c);
+          if (had === undefined) waiting.set(c, [{ use, operand }]);
+          else had.push({ use, operand });
+        }
+      }
+      if (n.kind === "libCall" && n.fn === "json.parse" && n.args[0]!.kind !== "strLit") parsed.push(use);
+      if (n.kind === "call" && this.rests.has(n.callee)) reach(this.alias.classOf(n, f.name));
     }
-    return judged.every((f) => {
-      let fits = true;
-      eachNode(f.body, (n, parent) => {
-        if (fits && this.takes(n, f.name).length > 0) fits = this.runs(n, parent, f);
-        if (fits && this.stopsBy(n, f.name)) fits = false;
-      });
-      return fits;
-    });
+    for (let c = open.pop(); c !== undefined; c = open.pop()) {
+      for (const { use, operand } of waiting.get(c) ?? []) {
+        if (use.taken.has(operand)) continue;
+        use.taken.add(operand);
+        const had = this.texts;
+        for (const made of this.spread(use, use.taken.size === 1)) reach(made);
+        // (What is parsed of a text made of a carried value: `{"e":2}`.)
+        if (this.texts && !had) for (const { n, f } of parsed) reach(this.alias.classOf(n, f.name));
+      }
+    }
+    return uses;
+  }
+
+  /** The classes a value in which makes `e` one that is, or holds, a carried
+   * value. */
+  private classesOf(e: IrExpr, fn: string): readonly string[] {
+    // (A typed function is none: `fits` lets no carried one become typed.)
+    if (e.type === undefined || e.type.kind === "func") return [];
+    if ((e.kind === "jsMarshal" || e.kind === "dynFrom") && !isDynType(e.value.type)) return this.classesOf(e.value, fn);
+    if (e.kind === "jsOp" && SCALAR_OPS.has(e.op)) return [];
+    return isDynType(e.type) ? [this.alias.classOf(e, fn)] : this.alias.inside(e.type);
   }
 
   /** Can `e` be, or hold, a carried value? */
   private holds(e: IrExpr, fn: string): boolean {
-    if (e.type === undefined) return false;
-    // (A typed function is none: `fits` lets no carried one become typed.)
-    if (e.type.kind === "func") return false;
-    if ((e.kind === "jsMarshal" || e.kind === "dynFrom") && !isDynType(e.value.type)) return this.holds(e.value, fn);
-    if (e.kind === "jsOp" && SCALAR_OPS.has(e.op)) return false;
-    if (isDynType(e.type)) return this.reached.has(this.alias.classOf(e, fn));
-    return this.alias.inside(e.type).some((c) => this.reached.has(c));
+    return this.classesOf(e, fn).some((c) => this.reached.has(c));
   }
 
-  /** The operands of `n` that can. */
-  private takes(n: IrExpr, fn: string): IrExpr[] {
-    const out: IrExpr[] = [];
-    const operands = (x: unknown): void => {
-      if (x === null || typeof x !== "object") return;
-      if (Array.isArray(x)) return x.forEach(operands);
-      if (typeof (x as IrExpr).kind !== "string") return Object.entries(x).forEach(([k, y]) => k !== "type" && k !== "loc" && operands(y));
-      if (this.holds(x as IrExpr, fn)) out.push(x as IrExpr);
-    };
-    for (const [key, x] of Object.entries(n)) if (key !== "type" && key !== "loc") operands(x);
-    return out;
-  }
-
-  private spread(n: IrExpr, fn: string): void {
-    // (What is parsed of a text made of a carried value: `{"e":2}`.)
-    if (this.texts && n.kind === "libCall" && n.fn === "json.parse" && n.args[0]!.kind !== "strLit") this.reached.add(this.alias.classOf(n, fn));
-    const taken = this.takes(n, fn);
-    if (taken.length === 0) return;
+  /** Notes what `use` does with the operand last taken, and answers the
+   * classes of what it makes, which are the same for each (`first`). */
+  private spread({ n, f, taken }: Use, first: boolean): readonly string[] {
     this.texts ||= this.isTextOf(n);
-    if (stores(n, taken)) this.stored = true;
-    if (n.type === undefined || (n.kind === "jsOp" && SCALAR_OPS.has(n.op))) return;
-    if (isDynType(n.type)) this.reached.add(this.alias.classOf(n, fn));
-    else for (const c of this.alias.inside(n.type)) this.reached.add(c);
+    this.stored ||= stores(n, taken);
+    if (!first || n.type === undefined || (n.kind === "jsOp" && SCALAR_OPS.has(n.op))) return [];
+    const made = isDynType(n.type) ? [this.alias.classOf(n, f.name)] : this.alias.inside(n.type);
     // (A loop's or a catch's variable is one nothing follows.)
-    if (n.kind === "awaitExpr" || n.kind === "yieldExpr") this.reached.add(this.alias.unknown());
+    return n.kind === "awaitExpr" || n.kind === "yieldExpr" ? [...made, this.alias.unknown()] : made;
   }
 
   /** Does `n`, which takes a carried value, make a string of it? (Printing
@@ -175,15 +206,15 @@ class Uses {
   private isTextOf(n: IrExpr): boolean {
     if (n.type === undefined || FLOWS.has(n.kind) || isDynType(n.type) || (n.kind === "libCall" && (n.fn.startsWith("insp.") || n.fn === "dyn.typeof"))) return false;
     if (n.kind === "call" && (!JUDGED_BY_CALL.test(n.callee) || /^%util\./.test(n.callee))) return false;
-    return allIn(this.L, [n.type]).some((t) => t.kind === "string");
+    return this.types.hasText(n.type);
   }
 
   /** Does `n` store a carried value in anything but an object the program
    * made, or a typed one? (Each store of a typed one fits: `writes`.) */
-  private mutates(n: IrExpr, fn: string): boolean {
-    if (!stores(n, this.takes(n, fn)) || (n.kind === "libCall" && /^dyn\.packPush/.test(n.fn))) return false;
+  private mutates({ n, f, taken }: Use): boolean {
+    if (!stores(n, taken) || (n.kind === "libCall" && /^dyn\.packPush/.test(n.fn))) return false;
     const target = n.kind === "dynInvoke" ? n.recv : (n as Op<"jsOp">).args[0]!;
-    return this.parts.of(target, fn)?.every((p) => p.kind === "made" || p.kind === "typed") !== true;
+    return this.parts.of(target, f.name)?.every((p) => p.kind === "made" || p.kind === "typed") !== true;
   }
 
   /** Is `e` surely one of the things `ok` takes? */
@@ -196,7 +227,16 @@ class Uses {
     return this.is(e, fn, (p) => this.deepIn(p, kinds));
   }
 
+  /** The same of one part; found once for each (rest-parts.ts PartTable). */
   private deepIn(p: Part, kinds: readonly Kind[]): boolean {
+    let known = this.deeply.get(kinds);
+    if (known === undefined) this.deeply.set(kinds, (known = new Map()));
+    let all = known.get(p);
+    if (all === undefined) known.set(p, (all = this.findDeep(p, kinds)));
+    return all;
+  }
+
+  private findDeep(p: Part, kinds: readonly Kind[]): boolean {
     switch (p.kind) {
       case "made": return this.anything.every((x) => this.deepIn(x, kinds));
       case "typed": return true; // (as it was)
@@ -208,12 +248,12 @@ class Uses {
   }
 
   private typesFit(types: readonly IrType[], kinds: readonly Kind[]): boolean {
-    return allIn(this.L, types).every((t) => kinds.includes(kindOf(this.shapes, t)));
+    return types.every((t) => this.types.fit(t, kinds));
   }
 
   /** Is `p` itself of `kinds`? What is no carried field's value is. */
   private self(p: Part, kinds: readonly Kind[]): boolean {
-    return p.kind !== "value" || kinds.includes(kindOf(this.shapes, p.type));
+    return p.kind !== "value" || kinds.includes(this.types.kind(p.type));
   }
 
   /** Does `n`, which takes a carried value, run on it without a stop? */
@@ -243,7 +283,7 @@ class Uses {
   }
 
   private settles(e: IrExpr, fn: string): boolean {
-    return e.type.kind === "promise" || (isDynType(e.type) && this.is(e, fn, (p) => this.self(p, PRINTED)));
+    return e.type.kind === "promise" || (isDynType(e.type) && this.is(e, fn, (p) => this.self(p, SETTLED)));
   }
 
   /** Can `e` become a string or a number? */
@@ -260,7 +300,7 @@ class Uses {
       if (p.kind !== "value" && p.kind !== "pair") return true;
       if (p.kind === "pair") return name === "length" || lit.type.kind === "f64" || (name !== null && /^\d+$/.test(name));
       if (p.type.kind === "nullT" || p.type.kind === "undefinedT") return true;
-      const kind = kindOf(this.shapes, p.type);
+      const kind = this.types.kind(p.type);
       if (kind === "array" || p.type.kind === "string") return name === "length" || lit.type.kind === "f64" || (name !== null && isPlainName(name) && !(name in (kind === "array" ? Array.prototype : String.prototype)));
       if (kind === "record") return name !== null && isPlainName(name);
       return kind === "scalar" && name !== null && isPlainName(name) && !(name in Number.prototype);
@@ -301,7 +341,7 @@ class Uses {
 
   private fits(t: IrType, into: IrType): boolean {
     const slots = armsOf(this.L, into);
-    return armsOf(this.L, t).every((a) => slots.some((s) => isDynType(s) || (typeEquals(a, s) && ["scalar", "record", "array"].includes(kindOf(this.shapes, a)))));
+    return armsOf(this.L, t).every((a) => slots.some((s) => isDynType(s) || (typeEquals(a, s) && ["scalar", "record", "array"].includes(this.types.kind(a)))));
   }
 
   /** A store into `target`: the rest is an object of its own, which takes any
@@ -312,7 +352,7 @@ class Uses {
     return this.is(target, fn, (p) => {
       if (p.kind === "rest" || p.kind === "made") return true;
       if (p.kind === "typed") return !this.holds(value, fn);
-      if (p.kind !== "value" || p.type.kind !== "record" || name === null || kindOf(this.shapes, p.type) !== "record") return false;
+      if (p.kind !== "value" || p.type.kind !== "record" || name === null || this.types.kind(p.type) !== "record") return false;
       const field = this.L.shapes.get(p.type.shapeId)?.fields.find((x) => x.name === name);
       const given = value.kind === "jsMarshal" || value.kind === "dynFrom" ? value.value.type : null;
       return field !== undefined && given !== null && ["f64", "string", "bool"].includes(given.kind) && typeEquals(given, field.type);
@@ -322,7 +362,7 @@ class Uses {
   private invokes(recv: IrExpr, method: string, args: readonly IrExpr[], fn: string): boolean {
     if (method === "hasOwnProperty") return this.is(recv, fn, (p) => p.kind === "rest") && args.every((a) => !this.holds(a, fn));
     const parts = this.holds(recv, fn) ? this.parts.of(recv, fn) : [];
-    const array = parts !== null && parts.every((p) => p.kind === "list" || p.kind === "made" || p.kind === "typed" || (p.kind === "value" && kindOf(this.shapes, p.type) === "array"));
+    const array = parts !== null && parts.every((p) => p.kind === "list" || p.kind === "made" || p.kind === "typed" || (p.kind === "value" && this.types.kind(p.type) === "array"));
     if (array && READS.has(method)) return true;
     if (array && method === "join") return parts.every((p) => this.deepIn(p, TEXT));
     if (array && CALLS_BACK.has(method)) return args.length === 1 && this.takesElements(args[0]!, parts);
@@ -354,6 +394,12 @@ class Uses {
   /** Is `callee` a function the compiler made that stops for some values?
    * (A stop in the program's own code is one it would reach in any case.) */
   private mayRefuse(callee: string): boolean {
+    let refuses = this.refusing.get(callee);
+    if (refuses === undefined) this.refusing.set(callee, (refuses = this.findRefusal(callee)));
+    return refuses;
+  }
+
+  private findRefusal(callee: string): boolean {
     if (!/^%(?!init\.|fn\d)/.test(callee) || this.cx.classPrefixes.some((p) => callee.startsWith(p))) return false;
     let found = false;
     eachNode(this.cx.byName.get(callee)?.body, (n) => { found ||= (n as { kind: string }).kind === "runtimeFence"; });
@@ -431,10 +477,24 @@ function namesIn(functions: readonly IrFunction[]): ReadonlySet<string> {
   return names;
 }
 
+/** The expressions `n` holds directly, in lists and plain objects too. */
+function operandsOf(n: IrExpr): readonly IrExpr[] {
+  const out: IrExpr[] = [];
+  const add = (x: unknown): void => {
+    if (x === null || typeof x !== "object") return;
+    if (Array.isArray(x)) x.forEach(add);
+    else if (typeof (x as IrExpr).kind === "string") out.push(x as IrExpr);
+    else inside(x);
+  };
+  const inside = (x: object): void => Object.entries(x).forEach(([key, y]) => key !== "type" && key !== "loc" && add(y));
+  inside(n);
+  return out;
+}
+
 /** Does `n` put one of `taken`, the operands that can hold a carried value,
  * into another object? */
-function stores(n: IrExpr, taken: readonly IrExpr[]): boolean {
-  const into = (args: readonly IrExpr[]): boolean => args.some((x) => taken.includes(x));
+function stores(n: IrExpr, taken: ReadonlySet<IrExpr>): boolean {
+  const into = (args: readonly IrExpr[]): boolean => args.some((x) => taken.has(x));
   if (n.kind === "jsOp") return (n.op === "setProp" || n.op === "setIdx" || n.op === "defineGetter" || n.op === "callMethod" || n.op === "optCallMethod") && into(n.args.slice(1));
   if (n.kind === "libCall") return /^(dyn\.(keySet|assign|assignAll|assignExcept|defineProps|packPush|packPushSpread|packPushSpreadIter)|om\.(defineProperty|defineProperties))$/.test(n.fn) && into(n.args.slice(1));
   return n.kind === "dynInvoke" && into(n.args);

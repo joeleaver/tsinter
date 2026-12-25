@@ -26,28 +26,57 @@ export function copiesOf(functions: readonly IrFunction[]): Copy[] {
     .map((fn) => ({ fn, from: fn.params[0]!.type, to: fn.returnType }));
 }
 
-/** The copies an object of type `t` can come from: those into `t`, those
- * into what they were made from, and so on. */
-export function copiesBehind(L: Lowerer, copies: readonly Copy[], t: IrType): Copy[] {
-  const behind = new Set<Copy>();
-  const seen = new Set<string>();
-  const open = [t];
-  for (let at = open.pop(); at !== undefined; at = open.pop()) {
-    const key = markKey(L, at);
-    if (key === null || seen.has(key)) continue;
-    seen.add(key);
-    for (const c of copies) {
-      if (markKey(L, c.to) !== key) continue;
-      behind.add(c);
-      open.push(c.from);
+/** A program's copies, by the type they make. */
+export class Copies {
+  private readonly into = new Map<string, Copy[]>();
+  /** What `behind` found, by type. */
+  private readonly found = new Map<string, readonly IrType[]>();
+
+  constructor(private readonly L: Lowerer, functions: readonly IrFunction[]) {
+    for (const c of copiesOf(functions)) {
+      const key = markKey(L, c.to)!;
+      const had = this.into.get(key);
+      if (had === undefined) this.into.set(key, [c]);
+      else had.push(c);
     }
   }
-  return [...behind];
+
+  /** The types an object of type `t` can be a direct copy of. */
+  sources(t: IrType): readonly IrType[] {
+    return (this.into.get(markKey(this.L, t) ?? "") ?? []).map((c) => c.from);
+  }
+
+  /** Those, the ones they can be copies of, and so on. */
+  private behind(t: IrType): readonly IrType[] {
+    const key = markKey(this.L, t) ?? "";
+    const had = this.found.get(key);
+    if (had !== undefined) return had;
+    const all: IrType[] = [];
+    const seen = new Set<string>();
+    const open = [t];
+    for (let at = open.pop(); at !== undefined; at = open.pop()) {
+      const k = markKey(this.L, at);
+      if (k === null || seen.has(k)) continue;
+      seen.add(k);
+      for (const from of this.sources(at)) {
+        all.push(from);
+        open.push(from);
+      }
+    }
+    this.found.set(key, all);
+    return all;
+  }
+
+  /** Can an object of type `t` be a copy of one with an own property besides
+   * those of `known`? */
+  lose(t: IrType, known: ReadonlySet<string>): boolean {
+    return this.behind(t).some((from) => hasMoreThan(this.L, from, known));
+  }
 }
 
 /** Can an object of type `t` have an own enumerable property besides those
  * of `known`? (Its class may be a subclass of the one `t` names.) */
-export function hasMoreThan(L: Lowerer, t: IrType, known: ReadonlySet<string>): boolean {
+function hasMoreThan(L: Lowerer, t: IrType, known: ReadonlySet<string>): boolean {
   if (t.kind === "record") {
     const shape = L.shapes.get(t.shapeId);
     if (shape === undefined) return false;
@@ -68,6 +97,12 @@ export interface TakesAll {
 /** Could one of `uses` get an object that lost a field the use would take? */
 export function someLoses(L: Lowerer, functions: readonly IrFunction[], uses: readonly TakesAll[]): boolean {
   if (uses.length === 0) return false;
-  const copies = copiesOf(functions);
-  return uses.some((u) => copiesBehind(L, copies, u.from).some((c) => hasMoreThan(L, c.from, u.known)));
+  const copies = new Copies(L, functions);
+  const asked = new Set<string>();
+  return uses.some((u) => {
+    const key = JSON.stringify([markKey(L, u.from), [...u.known].sort()]);
+    if (asked.has(key)) return false;
+    asked.add(key);
+    return copies.lose(u.from, u.known);
+  });
 }

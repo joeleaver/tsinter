@@ -4,14 +4,17 @@
  *
  * It follows a value through the bindings that hold it, the functions that
  * return it and the members read from it. Where it loses the trail it says
- * so (null), and the value may be anything carried. */
+ * so (null), and the value may be anything carried. What it finds for each
+ * expression and binding is kept (settled.ts): "anything" is never wrong, so
+ * that is what one answers while it is being worked out. */
 import type { IrExpr, IrFunction, IrType } from "../../../ir/nodes.js";
-import { F64, STRING, typeEquals } from "../../../ir/nodes.js";
+import { F64, STRING, typeKey } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
 import { isDynType, PASS_THROUGH } from "../width-copy-tables.js";
 import type { DynAliasClasses, WidthCx } from "../width-cx.js";
 import { bkey } from "../width-uses.js";
 import { armsOf, type Carried } from "./carried.js";
+import { type Question, Settled } from "./settled.js";
 
 export type Part =
   | { kind: "rest"; carried: Carried }
@@ -25,6 +28,74 @@ export type Part =
   | { kind: "typed"; type: IrType }
   | { kind: "value"; type: IrType };
 
+type Parts = readonly Part[] | null;
+
+/** The parts of one program, one object for each: what is asked of a part can
+ * be kept by it, and a list of them holds none twice. */
+export class PartTable {
+  private readonly made = new Map<string, Part>();
+  private readonly ids = new Map<Part | Carried, number>();
+  readonly object = this.one("made", { kind: "made" });
+  readonly array = this.one("array", { kind: "made", array: true });
+
+  private one(key: string, part: Part): Part {
+    const had = this.made.get(key);
+    if (had !== undefined) return had;
+    this.made.set(key, part);
+    return part;
+  }
+
+  private id(x: Part | Carried): number {
+    let id = this.ids.get(x);
+    if (id === undefined) this.ids.set(x, (id = this.ids.size));
+    return id;
+  }
+
+  private idsOf(parts: readonly Part[]): string {
+    return parts.map((p) => this.id(p)).sort((a, b) => a - b).join();
+  }
+
+  rest(carried: Carried): Part {
+    return this.one(`rest ${this.id(carried)}`, { kind: "rest", carried });
+  }
+
+  typed(type: IrType): Part {
+    return this.one(`typed ${typeKey(type)}`, { kind: "typed", type });
+  }
+
+  value(type: IrType): Part {
+    return this.one(`value ${typeKey(type)}`, { kind: "value", type });
+  }
+
+  list(of: readonly Part[]): Part {
+    return this.one(`list ${this.idsOf(of)}`, { kind: "list", of });
+  }
+
+  pair(value: readonly Part[]): Part {
+    return this.one(`pair ${this.idsOf(value)}`, { kind: "pair", value });
+  }
+}
+
+/** All of `lists`; null (anything) if one of them is. */
+function allOf(lists: readonly Parts[]): Parts {
+  const held: (readonly Part[])[] = [];
+  for (const parts of lists) {
+    if (parts === null) return null;
+    if (parts.length > 0 && held[held.length - 1] !== parts) held.push(parts);
+  }
+  if (held.length < 2) return held[0] ?? [];
+  const out = new Set<Part>();
+  for (const parts of held) for (const p of parts) out.add(p);
+  return [...out];
+}
+
+function sameParts(a: Parts, b: Parts): boolean {
+  if (a === b || a === null || b === null) return a === b;
+  if (a.length !== b.length) return false;
+  const all = new Set(a);
+  return b.every((p) => all.has(p));
+}
+
 /** Every node of a function's body, with the one that holds it, outer first. */
 export function eachNode(body: unknown, visit: (node: IrExpr, parent: IrExpr | null) => void, parent: IrExpr | null = null): void {
   if (body === null || typeof body !== "object") return;
@@ -35,7 +106,7 @@ export function eachNode(body: unknown, visit: (node: IrExpr, parent: IrExpr | n
   for (const [key, x] of Object.entries(node)) if (key !== "type" && key !== "loc") eachNode(x, visit, kinded ? node : parent);
 }
 
-type Source = { value: IrExpr; fn: string } | { outer: string } | { elementOf: IrExpr; fn: string };
+type Source = { value: IrExpr; fn: string } | { elementOf: IrExpr; fn: string };
 
 /** Array methods that call a function with (element, index, array). */
 export const CALLS_BACK: ReadonlySet<string> = new Set(["map", "filter", "forEach", "some", "every", "find", "findIndex"]);
@@ -57,13 +128,24 @@ function isListing(e: IrExpr): boolean {
 }
 
 export class RestParts {
+  readonly table = new PartTable();
   /** What each binding is given; none for one that something else fills. */
   private readonly given = new Map<string, Source[] | null>();
+  /** The bindings one closure's capture makes one: the way to the one that
+   * stands for them all. */
+  private readonly sameAs = new Map<string, string>();
   /** The functions of collectCalledBack. */
   private readonly calledBack = new Set<string>();
   private readonly returned = new Map<string, IrExpr[]>();
-  private readonly open = new Set<IrExpr>();
   private readonly chains = new Map<string, IrExpr>();
+  private readonly settled = new Settled<Parts>(null, sameParts);
+  /** The questions so far, of expressions by function, of bindings and of
+   * functions' results. */
+  private readonly ofExprs = new Map<string, Map<IrExpr, Question<Parts>>>();
+  private readonly ofBindings = new Map<string, Question<Parts>>();
+  private readonly ofResults = new Map<string, Question<Parts>>();
+  /** What the answers kept took for given (`stored` and the others). */
+  private asked = "";
 
   /** `stored`: may a carried value be stored in an object the program made?
    * Then no such object is known by what it was made of. `mutated`: or in a
@@ -81,6 +163,7 @@ export class RestParts {
     this.collectCalledBack();
     for (const f of cx.functions) this.collect(f);
     for (const f of cx.functions) this.collectArguments(f);
+    this.joinCaptures();
   }
 
   /** Finds the functions only such a method of a listing calls: their first
@@ -106,13 +189,39 @@ export class RestParts {
     }
   }
 
+  private give(key: string, s: Source | null): void {
+    const had = this.given.get(key);
+    if (had === null) return;
+    if (s === null) this.given.set(key, null);
+    else if (had === undefined) this.given.set(key, [s]);
+    else had.push(s);
+  }
+
+  /** The binding that stands for `key` and those joined with it. */
+  private one(key: string): string {
+    let at = key;
+    for (let up = this.sameAs.get(at); up !== undefined; up = this.sameAs.get(at)) {
+      const over = this.sameAs.get(up);
+      if (over !== undefined) this.sameAs.set(at, over);
+      at = up;
+    }
+    return at;
+  }
+
+  /** Gives the binding that stands for others all that they are given. */
+  private joinCaptures(): void {
+    for (const key of this.sameAs.keys()) {
+      const sources = this.given.get(key);
+      if (sources === undefined) continue;
+      const one = this.one(key);
+      if (sources === null) this.give(one, null);
+      else if (sources.length === 0) this.given.set(one, this.given.get(one) ?? (this.given.has(one) ? null : []));
+      else for (const s of sources) this.give(one, s);
+    }
+  }
+
   private collect(f: IrFunction): void {
-    const giveTo = (k: string, s: Source | null): void => {
-      const had = this.given.get(k);
-      if (had === null) return;
-      this.given.set(k, s === null ? null : [...(had ?? []), s]);
-    };
-    const give = (id: string, s: Source | null): void => giveTo(bkey(this.cx, f.name, id), s);
+    const give = (id: string, s: Source | null): void => this.give(bkey(this.cx, f.name, id), s);
     // (What its calls pass, where all are known: collectArguments.)
     if (!this.alias.followed(f.name) && !this.calledBack.has(f.name)) for (const p of f.params) give(p.localId, null);
     eachNode(f.body, (node) => {
@@ -123,16 +232,19 @@ export class RestParts {
           const inner = g?.captures?.[i];
           if (g === undefined || inner === undefined) return;
           // (A closure that writes its capture writes the outer binding.)
-          const from = bkey(this.cx, f.name, id);
-          const to = bkey(this.cx, g.name, inner.localId);
-          if (from === to) return;
-          giveTo(to, { outer: from });
-          giveTo(from, { outer: to });
+          const from = this.one(bkey(this.cx, f.name, id));
+          const to = this.one(bkey(this.cx, g.name, inner.localId));
+          if (from !== to) this.sameAs.set(to, from);
         });
         return;
       }
-      const n = node as unknown as { kind: string; localId?: unknown; init?: IrExpr | null; value?: IrExpr | null };
-      if (n.kind === "return" && n.value) this.returned.set(f.name, [...(this.returned.get(f.name) ?? []), n.value]);
+      const n = node as unknown as { kind: string; localId?: unknown; catchLocalId?: unknown; init?: IrExpr | null; value?: IrExpr | null };
+      if (n.kind === "return" && n.value) {
+        const had = this.returned.get(f.name);
+        if (had === undefined) this.returned.set(f.name, [n.value]);
+        else had.push(n.value);
+      }
+      if (typeof n.catchLocalId === "string") give(n.catchLocalId, null);
       if (typeof n.localId !== "string" || n.kind === "varRef") return;
       if (n.kind === "varDecl") {
         if (n.init) give(n.localId, { value: n.init, fn: f.name });
@@ -145,11 +257,8 @@ export class RestParts {
     const pass = (names: readonly string[], args: readonly IrExpr[]): void => {
       for (const g of names.map((name) => this.cx.byName.get(name))) {
         g?.params.forEach((p, i) => {
-          const key = bkey(this.cx, g.name, p.localId);
-          const had = this.given.get(key);
-          if (had === null) return;
           const arg = args[i];
-          if (arg !== undefined) this.given.set(key, [...(had ?? []), { value: arg, fn: f.name }]);
+          if (arg !== undefined) this.give(bkey(this.cx, g.name, p.localId), { value: arg, fn: f.name });
         });
       }
     };
@@ -161,53 +270,47 @@ export class RestParts {
 
   /** What `e` can be of the carried values, besides what it was without
    * them; null: anything. */
-  of(e: IrExpr, fn: string): readonly Part[] | null {
-    if (this.open.has(e)) return null; // (`c = c.next`: at any depth)
-    this.open.add(e);
-    try {
-      return this.find(e, fn);
-    } finally {
-      this.open.delete(e);
+  of(e: IrExpr, fn: string): Parts {
+    const asked = `${this.stored()} ${this.mutated()} ${this.texts()}`;
+    if (asked !== this.asked) {
+      this.asked = asked;
+      this.settled.clear();
     }
+    let exprs = this.ofExprs.get(fn);
+    if (exprs === undefined) this.ofExprs.set(fn, (exprs = new Map()));
+    let q = exprs.get(e);
+    if (q === undefined) exprs.set(e, (q = { work: () => this.find(e, fn) }));
+    return this.settled.ask(q);
   }
 
-  private any(es: readonly IrExpr[], fn: string): readonly Part[] | null {
-    const out: Part[] = [];
-    for (const e of es) {
-      const parts = this.of(e, fn);
-      if (parts === null) return null;
-      out.push(...parts);
-    }
-    return out;
+  private any(es: readonly IrExpr[], fn: string): Parts {
+    return allOf(es.map((e) => this.of(e, fn)));
   }
 
-  private binding(key: string, seen = new Set<string>()): readonly Part[] | null {
-    if (seen.has(key)) return [];
-    seen.add(key);
-    const given = this.given.get(key);
+  private binding(key: string): Parts {
+    const one = this.one(key);
+    const given = this.given.get(one);
     if (given === undefined || given === null) return null;
-    const out: Part[] = [];
-    for (const s of given) {
-      const parts = "outer" in s ? this.binding(s.outer, seen) : "elementOf" in s ? this.member(this.of(s.elementOf, s.fn), null) : this.of(s.value, s.fn);
-      if (parts === null) return null;
-      out.push(...parts);
+    let q = this.ofBindings.get(one);
+    if (q === undefined) {
+      const work = (): Parts => allOf(given.map((s) => ("elementOf" in s ? this.member(this.of(s.elementOf, s.fn), null) : this.of(s.value, s.fn))));
+      this.ofBindings.set(one, (q = { work }));
     }
-    return out;
+    return this.settled.ask(q);
   }
 
-  private results(names: readonly string[] | null): readonly Part[] | null {
-    const out: Part[] = [];
-    for (const name of names ?? []) {
+  private results(names: readonly string[] | null): Parts {
+    if (names === null || names.length === 0) return null;
+    return allOf(names.map((name) => {
       const f = this.cx.byName.get(name);
       if (f === undefined || f.generator !== undefined) return null;
-      const parts = this.any(this.returned.get(name) ?? [], name);
-      if (parts === null) return null;
-      out.push(...parts);
-    }
-    return names === null || names.length === 0 ? null : out;
+      let q = this.ofResults.get(name);
+      if (q === undefined) this.ofResults.set(name, (q = { work: () => this.any(this.returned.get(name) ?? [], name) }));
+      return this.settled.ask(q);
+    }));
   }
 
-  private find(e: IrExpr, fn: string): readonly Part[] | null {
+  private find(e: IrExpr, fn: string): Parts {
     switch (e.kind) {
       case "varRef": return this.binding(bkey(this.cx, fn, e.localId));
       case "optChain": return this.of(e.body, fn);
@@ -220,8 +323,8 @@ export class RestParts {
       case "jsMarshal": case "dynFrom":
         if (e.value.type.kind === "dyn" || e.value.type.kind === "jsval") return this.of(e.value, fn);
         // (An array of dynamic values takes any.)
-        if (e.value.type.kind === "array" && isDynType(e.value.type.elem)) return [{ kind: "made", array: true }];
-        return this.alias.inside(e.value.type).length === 0 ? [] : [{ kind: "typed", type: e.value.type }];
+        if (e.value.type.kind === "array" && isDynType(e.value.type.elem)) return [this.table.array];
+        return this.alias.inside(e.value.type).length === 0 ? [] : [this.table.typed(e.value.type)];
       case "seqExpr": return this.of(e.result, fn);
       case "ternary": return this.any([e.then, e.else_], fn);
       case "logical": case "nullish": case "orDefault": return this.any([e.left, e.right], fn);
@@ -232,8 +335,8 @@ export class RestParts {
       case "callValue": return this.results(this.alias.callees(e.callee, fn));
       case "call": {
         const carried = this.carriedBy(e.callee);
-        if (carried !== null) return [{ kind: "rest", carried }];
-        if (/^%view\./.test(e.callee) && !isDynType(e.args[0]!.type)) return [{ kind: "typed", type: e.args[0]!.type }];
+        if (carried !== null) return [this.table.rest(carried)];
+        if (/^%view\./.test(e.callee) && !isDynType(e.args[0]!.type)) return [this.table.typed(e.args[0]!.type)];
         if (PASS_THROUGH.test(e.callee)) return this.of(e.args[0]!, fn);
         if (/^%idx\.inherited\./.test(e.callee)) return this.member(this.of(e.args[0]!, fn), null);
         return this.results([e.callee]);
@@ -246,17 +349,17 @@ export class RestParts {
 
   /** A new object made of `values`: nothing carried, if none is. */
   private literal(values: readonly IrExpr[], fn: string, array = false): readonly Part[] {
-    return !this.stored() && this.any(values, fn)?.length === 0 ? [] : [array ? { kind: "made", array } : { kind: "made" }];
+    return !this.stored() && this.any(values, fn)?.length === 0 ? [] : [array ? this.table.array : this.table.object];
   }
 
-  private island(e: IrExpr & { kind: "jsOp" }, fn: string): readonly Part[] | null {
+  private island(e: IrExpr & { kind: "jsOp" }, fn: string): Parts {
     switch (e.op) {
       case "undefLit": case "nullLit": case "globalGet": return [];
       case "objLit": case "arrLit": return this.literal(e.args, fn, e.op === "arrLit");
       case "objSpread": {
         const parts = this.any(e.args, fn);
         // (A spread array gives its elements, which `rest` does not say.)
-        return parts === null || parts.some((p) => p.kind !== "rest") ? [{ kind: "made" }] : parts;
+        return parts === null || parts.some((p) => p.kind !== "rest") ? [this.table.object] : parts;
       }
       case "getProp": return this.member(this.of(e.args[0]!, fn), e.name ?? null);
       case "getIdx": {
@@ -265,7 +368,7 @@ export class RestParts {
         return this.member(this.of(e.args[0]!, fn), lit.kind === "strLit" ? lit.value : null);
       }
       case "add":
-        return e.args.some((a) => a.kind === "jsMarshal" && a.value.type.kind === "string") ? [{ kind: "value", type: STRING }] : this.sum(e.args, fn);
+        return e.args.some((a) => a.kind === "jsMarshal" && a.value.type.kind === "string") ? [this.table.value(STRING)] : this.sum(e.args, fn);
       case "sub": case "mul": case "div": case "mod": case "pow": case "neg": case "plus":
         return this.sum(e.args, fn);
       case "callMethod": return this.invoked(e.args[0]!, e.name ?? "", fn);
@@ -274,17 +377,17 @@ export class RestParts {
   }
 
   /** What a method of `recv` answers, where that is known by its name. */
-  private invoked(recv: IrExpr, method: string, fn: string): readonly Part[] | null {
-    if (method === "join") return [{ kind: "value", type: STRING }];
-    if (method === "map") return [{ kind: "made" }];
+  private invoked(recv: IrExpr, method: string, fn: string): Parts {
+    if (method === "join") return [this.table.value(STRING)];
+    if (method === "map") return [this.table.object];
     if (method !== "filter" && method !== "slice" && method !== "push") return null;
     const parts = this.of(recv, fn);
-    if (method === "push") return parts !== null && parts.length > 0 && parts.every((p) => p.kind === "made" && p.array === true) ? [{ kind: "value", type: F64 }] : null;
-    return parts !== null && parts.every((p) => p.kind === "list") ? parts : [{ kind: "made" }];
+    if (method === "push") return parts !== null && parts.length > 0 && parts.every((p) => p.kind === "made" && p.array === true) ? [this.table.value(F64)] : null;
+    return parts !== null && parts.every((p) => p.kind === "list") ? parts : [this.table.object];
   }
 
-  private sum(args: readonly IrExpr[], fn: string): readonly Part[] | null {
-    return args.every((a) => this.isNumber(a, fn)) ? [{ kind: "value", type: F64 }] : null;
+  private sum(args: readonly IrExpr[], fn: string): Parts {
+    return args.every((a) => this.isNumber(a, fn)) ? [this.table.value(F64)] : null;
   }
 
   private isNumber(e: IrExpr, fn: string): boolean {
@@ -293,15 +396,15 @@ export class RestParts {
     return parts !== null && parts.length > 0 && parts.every((p) => p.kind === "value" && p.type.kind === "f64");
   }
 
-  private library(e: IrExpr & { kind: "libCall" }, fn: string): readonly Part[] | null {
-    const from = (): readonly Part[] | null => this.of(e.args[0]!, fn);
+  private library(e: IrExpr & { kind: "libCall" }, fn: string): Parts {
+    const from = (): Parts => this.of(e.args[0]!, fn);
     switch (e.fn) {
-      case "dyn.objKeys": case "om.forInKeys": return [{ kind: "list", of: [{ kind: "value", type: STRING }] }];
+      case "dyn.objKeys": case "om.forInKeys": return [this.table.list([this.table.value(STRING)])];
       case "dyn.structuredClone": case "dyn.iterLive": case "dyn.iterPack": case "dyn.assign": case "dyn.assignAll": return from();
       case "dyn.objValues": case "dyn.objEntries": {
         const values = this.member(from(), null);
         if (values === null || this.of(e.args[0]!, fn)!.some((p) => p.kind !== "rest")) return null;
-        return [{ kind: "list", of: e.fn === "dyn.objValues" ? values : [{ kind: "pair", value: values }] }];
+        return [this.table.list(e.fn === "dyn.objValues" ? values : [this.table.pair(values)])];
       }
       // (A text made of a carried value can give any.)
       case "json.parse": return this.texts() && e.args[0]!.kind !== "strLit" ? null : [];
@@ -312,11 +415,11 @@ export class RestParts {
   }
 
   /** The member `name` (null: one the run names) of one of `parts`. */
-  private member(parts: readonly Part[] | null, name: string | null): readonly Part[] | null {
+  private member(parts: Parts, name: string | null): Parts {
     if (parts === null) return null;
-    const out: Part[] = [];
+    const out = new Set<Part>();
     const add = (types: Iterable<IrType>): void => {
-      for (const t of types) for (const type of armsOf(this.L, t)) if (!out.some((p) => p.kind === "value" && typeEquals(p.type, type))) out.push({ kind: "value", type });
+      for (const t of types) for (const type of armsOf(this.L, t)) out.add(this.table.value(type));
     };
     for (const p of parts) {
       switch (p.kind) {
@@ -332,11 +435,11 @@ export class RestParts {
           break;
         case "list":
           if (name === "length") add([F64]);
-          else out.push(...p.of);
+          else for (const x of p.of) out.add(x);
           break;
         case "pair":
           if (name !== "1") add([name === "length" ? F64 : STRING]);
-          if (name === "1" || name === null) out.push(...p.value);
+          if (name === "1" || name === null) for (const x of p.value) out.add(x);
           break;
         case "value": {
           const { type: t } = p;
@@ -352,6 +455,6 @@ export class RestParts {
         }
       }
     }
-    return out;
+    return [...out];
   }
 }

@@ -6,59 +6,31 @@
  * an exception of the backend, a module no engine takes. Then the program is
  * built from the start without the crossing, its fallbacks included, so no
  * failure of the crossing's reaches it. Every build mode asks here. The
- * lowering asks here too, for the emitter's part of its comparison.
- *
- * The same goes for the object rests that ask a copy for its original
- * (GH #312, frontend/lowering/lost-fields/): `buildProgram` tries both. */
+ * lowering asks here too, for the emitter's part of its comparison. */
 import { computeMayThrow } from "../backend/shared/may-throw.js";
 import { emissionGates } from "../backend/wasm/emitter.js";
-import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import type { IrModule } from "../ir/nodes.js";
 import type { CompileResult } from "./options.js";
 
-/** One of the two things a build may leave out, and what the build says of
- * it while it runs. */
-export interface OptionalLowering {
-  /** May the program's ambient unions cross (or its rests ask)? */
+/** What a build says of itself while it runs. */
+export interface AmbientUnionBuild {
+  /** May the program's ambient unions cross? */
   readonly allowed: boolean;
   /** Set once the lowering answers: its module has the crossing. */
   crossed: boolean;
 }
 
-/** Both, for one build. */
-export interface OptionalLowerings {
-  readonly unions: OptionalLowering;
-  readonly rests: OptionalLowering;
-}
-
-/** Has the module one of them? Then, if it fails, the next thing to try is
- * the program without it, and nothing else. */
-export const hasOptional = (o: OptionalLowerings): boolean => o.unions.crossed || o.rests.crossed;
-
-/** The options a lowering gets for them. */
-export const optionalOptions = (o: OptionalLowerings): { ambientUnions: boolean; lostFields: boolean } => ({ ambientUnions: o.unions.allowed, lostFields: o.rests.allowed });
-
-/** Notes which of them the lowering has. */
-export function noteLowered(o: OptionalLowerings, lowered: LowerResult): void {
-  o.unions.crossed = lowered.ambientUnions === true;
-  o.rests.crossed = lowered.lostFields === "carried";
-}
-
-/** The build of a program: without its asking rests where it fails with them,
- * and then without its crossing where it fails with that. */
-export const buildProgram = (build: (o: OptionalLowerings) => Promise<CompileResult>): Promise<CompileResult> =>
-  buildOptional((unions) => buildOptional((rests) => build({ unions, rests })));
-
 /** The build with the crossing if it succeeds, else the one without. A
  * program whose lowering has no crossing is built once, and the outcome is
- * its own, an exception included. */
-export async function buildOptional(build: (unions: OptionalLowering) => Promise<CompileResult>): Promise<CompileResult> {
-  const unions: OptionalLowering = { allowed: true, crossed: false };
+ * its own, an exception included. `died` is told of one with the crossing. */
+export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => Promise<CompileResult>, died?: (e: unknown) => void): Promise<CompileResult> {
+  const unions: AmbientUnionBuild = { allowed: true, crossed: false };
   try {
     const built = await build(unions);
     if (built.ok || !unions.crossed) return built;
   } catch (e) {
     if (!unions.crossed) throw e;
+    died?.(e);
   }
   return build({ allowed: false, crossed: false });
 }
@@ -130,33 +102,47 @@ const MAY_GROW: ReadonlySet<string> = new Set([
  * would leave out the crossing of an export that hands a typed array or a
  * structured clone to a global (the library row p5-ambient-union-kept), and no
  * library was found whose own code a gate turned on that way changes. A host
- * function its contract does not give fails the build, which falls back.
- *
- * `sameThrows`: no function of the baseline may come to need a check for a
- * pending exception either (GH #1051). The asking rests (GH #312) are held to
- * that: leaving them out only leaves a rest as empty as it was. */
-export function emitterGrowth(baseline: IrModule, crossed: IrModule, sameThrows: boolean): Pick<IrModule, "crossingOnly" | "viewFnsApart"> | null {
-  const may = sameThrows ? computeMayThrow(baseline) : null;
-  const marks: Pick<IrModule, "viewFnsApart"> = may !== null && !may.indirect ? { viewFnsApart: true } : {};
-  const marked = { ...crossed, ...marks };
-  if (may !== null && !throwsAlike(baseline, may, marked)) return null;
-  const [b, c] = [emissionGates(baseline), emissionGates(marked)];
-  const crossingOnly = [...c].filter((g) => !b.has(g));
-  return [...b].every((g) => c.has(g)) && crossingOnly.every((g) => MAY_GROW.has(g)) ? { ...marks, crossingOnly } : null;
+ * function its contract does not give fails the build, which falls back. */
+export function emitterGrowth(baseline: IrModule, crossed: IrModule): readonly string[] | null {
+  const [b, c] = [emissionGates(baseline), emissionGates(crossed)];
+  const grown = [...c].filter((g) => !b.has(g));
+  return [...b].every((g) => c.has(g)) && grown.every((g) => MAY_GROW.has(g)) ? grown : null;
 }
 
-/** Do the same functions, of those both have, count as ones that may throw? */
+/** Is the module whose rests ask the original (GH #312) emitted as `baseline`
+ * is (LowerOptions.restsGrowth)? Leaving those rests out only leaves them as
+ * empty as they were, so they are held to more than the crossing: no code of
+ * the baseline may come to test for a pending exception where it did not,
+ * which could raise one of before (GH #1051). */
+export function restsGrowth(baseline: IrModule, carried: IrModule): Pick<IrModule, "viewFnsApart"> & { readonly crossingOnly: readonly string[] } | null {
+  const may = computeMayThrow(baseline);
+  const marks: Pick<IrModule, "viewFnsApart"> = may.indirect ? {} : { viewFnsApart: true };
+  const marked = { ...carried, ...marks };
+  if (!throwsAlike(baseline, may, marked)) return null;
+  const crossingOnly = emitterGrowth(baseline, marked);
+  return crossingOnly === null ? null : { ...marks, crossingOnly };
+}
+
+/** Does every function both have test for a pending exception after the same
+ * calls? The emitter does so after a call of a function that may throw, and
+ * after one through a value if any function that is a value may (`indirect`).
+ * So both must agree on the second, on which of their functions may throw, and,
+ * for each function, on the ones it calls that may: a helper only `other` has
+ * is one more there. (The compiler numbers its helpers as it makes them, so
+ * the numbers do not count.) */
 function throwsAlike(baseline: IrModule, may: ReturnType<typeof computeMayThrow>, other: IrModule): boolean {
   const others = computeMayThrow(other);
-  const both = new Set(other.functions.map((f) => f.name));
-  return may.indirect === others.indirect && baseline.functions.every((f) => !both.has(f.name) || may.fns.has(f.name) === others.fns.has(f.name));
+  if (may.indirect !== others.indirect) return false;
+  const after = ({ fns, callees }: typeof may, name: string): string =>
+    callees.get(name)!.filter((c) => fns.has(c)).map((c) => (c.startsWith("%") ? c.replace(/\d+$/, "") : c)).join();
+  return baseline.functions.every(({ name }) => !others.callees.has(name) || (may.fns.has(name) === others.fns.has(name) && after(may, name) === after(others, name)));
 }
 
 /** Node's own, which the project's libraries (no DOM) do not declare. */
 const engine = globalThis as unknown as { WebAssembly: { validate(bytes: Uint8Array): boolean } };
 
-/** Does an engine take a module with one of the two? One it does not is a
+/** Does an engine take a module with the crossing? One it does not is a
  * failure of the emitter that no check before it reports. */
-export function optionalModuleRuns(o: OptionalLowerings, bytes: Uint8Array): boolean {
-  return !hasOptional(o) || engine.WebAssembly.validate(bytes);
+export function crossedModuleRuns(unions: AmbientUnionBuild, bytes: Uint8Array): boolean {
+  return !unions.crossed || engine.WebAssembly.validate(bytes);
 }

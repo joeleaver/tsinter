@@ -62,8 +62,9 @@ export function presentLocals(fn: { body: unknown; locals: readonly { id: string
  * Fixpoint over the call graph; runtime traps (array OOB etc.) are aborts,
  * not exceptions, so most intrinsics never contribute. The module evaluator's
  * internal await and throwing library calls are the exceptions: both can
- * surface a catchable rejection/error and seed the fixpoint like a `throw`. */
-export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: boolean } {
+ * surface a catchable rejection/error and seed the fixpoint like a `throw`.
+ * `callees`: the functions each one calls by name, in the order written. */
+export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: boolean; callees: ReadonlyMap<string, readonly string[]> } {
   interface Facts {
     throws: boolean;
     callees: string[];
@@ -342,7 +343,7 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       }
     };
     visit(fn.body);
-    facts.set(fn.name, fn.neverThrows === true ? { throws: false, callees: [], callsValue: false } : f);
+    facts.set(fn.name, fn.throwsOnlyAs !== undefined ? { throws: false, callees: [...fn.throwsOnlyAs], callsValue: false } : f);
   }
 
   const may = new Set<string>();
@@ -365,5 +366,5 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
       changed = true;
     }
   }
-  return { fns: may, indirect };
+  return { fns: may, indirect, callees: new Map([...facts].map(([name, f]) => [name, f.callees])) };
 }
