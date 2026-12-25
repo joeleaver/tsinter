@@ -4,7 +4,7 @@
  * the original's bindings do with it. */
 import type { IrExpr, IrType } from "../../ir/nodes.js";
 import { shapeHasIteratorSlot } from "../../ir/nodes.js";
-import { BUILDER, isScalar, KEYS, tkey, UNKNOWN } from "./width-copy-tables.js";
+import { BUILDER, isScalar, KEYS, tkey, UNKNOWN, fillsItsOwn } from "./width-copy-tables.js";
 import type { Binding, Site, UseSite, WidthCx } from "./width-cx.js";
 import { orderNotedValue } from "./fresh-literal-keys.js";
 import { reachType } from "./width-reach.js";
@@ -47,6 +47,8 @@ export function isWritten(cx: WidthCx, t: IrType, fields: string[] | undefined, 
   // write that function makes in a later statement.
   const counts = (key: string): boolean =>
     (cx.written.get(key) ?? []).some((w) =>
+      // `names.map(f)` fills an array of its own, which nothing else holds.
+      !(site?.adapter === true && fillsItsOwn(w.fn)) &&
       // Judging a dynamic crossing (S125 (c)): a view accessor's own write
       // (island-views/view-factory.ts) runs only for a store through that view, which
       // is noted as a dynamic write on its receiver where it is made.

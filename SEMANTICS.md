@@ -12330,6 +12330,33 @@ a host import's result (never fresh: the host may keep it).
   name, as any observable copy does.
   **Tested by:** S125-P01 to S125-P17 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
+**Amendment (Q) — a method called through an interface (2026-12-25, GH
+#1055).** No new divergence: some calls that stopped by name (S122, `…
+function invoked through a … slot`) now run as in Node. A function whose
+parameters or result differ from its slot's by a copy (`(names: readonly
+(string | Kind)[]) => …` behind `(names: readonly string[]) => …`, such an
+array in a record's field, a pair into an array, a wider record behind a
+narrower one, a result that is a union of records behind a record of the
+field they share) is called with the argument copied, and its result copied
+back, only where nothing in the program could tell. The rule is (b)'s, with
+these differences, since one adapter serves every call through the slot:
+  - an argument's copy is judged in the parameter of EVERY function the
+    program puts behind the slot, and by type when one of them is not
+    written where it is handed over; a result counts as fresh only when
+    each of those functions hands out a fresh value;
+  - where the types copied between are also copied elsewhere in the program
+    (a copy of a copy), nothing in the program may write to, compare, print
+    with other keys, or widen again any type of that chain;
+  - a refusal is not the build's: the call keeps its stop by name, whose
+    text says that the types convert `only by a copy the program could tell
+    from the object JavaScript shares`. A program that never makes the call
+    runs. One such adapter being refused never refuses another copy.
+  Still stopping by name: a piece with a class, function, `unknown` or `any`
+  part to convert, an index signature, a member an accessor may satisfy, a
+  field the source's type does not name, and a union result beside
+  `undefined` or `null` whose record arm has no single counterpart.
+  **Tested by:** AC-01 to AC-62 in
+  `packages/compiler/test/wasm-adapter-copies.test.ts` (both lanes).
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
