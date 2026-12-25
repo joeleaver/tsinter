@@ -68,6 +68,9 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
    * lose it; undefined where it is known to lose nothing. */
   const loses = (f: IrExpr, fn: IrFunction): "G4" | "G5" | undefined => {
     const from = f.kind === "varRef" ? (held.get(f.localId) ?? held.get(`${fn.name} ${f.localId}`) ?? f) : f;
+    // A listener's guard against undefined: the listener, or Node's throw.
+    if (from.kind === "ternary") return loses(from.then, fn) ?? loses(from.else_, fn);
+    if (from.kind === "libCall" && from.fn.startsWith("error.")) return undefined;
     if (from.kind === "closure") return lostParameter(from.fnName) ? "G5" : undefined;
     return takers.get(typeKey(f.type));
   };

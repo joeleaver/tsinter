@@ -25,6 +25,9 @@ export interface SourceLosses {
 /** Library functions that throw their callback's result away. */
 const DROPS_RESULT = new Set(["forEach", "setTimeout", "setInterval", "setImmediate", "queueMicrotask", "nextTick"]);
 
+/** Node's types, TypeScript's library, and this compiler's edition of them. */
+const LIBRARY_FILE = /[\\/]@types[\\/]node[\\/]|(^|[\\/])lib\.[\w.]+\.d\.ts$|[\\/]ambient[\\/]scriptc[\w-]*\.d\.ts$/;
+
 function unwrapped(e: ts.Expression): ts.Expression {
   while (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
   return e;
@@ -66,6 +69,8 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
   const declared = new Map<string, number>();
   const ownMembers = new Set<string>();
   const intoParameter: ts.Node[] = [];
+  /** What the excused literals return: thrown away, so in no place. */
+  const thrownAway = new Set<ts.Node>();
   let voidInstance = false;
   const lose = (rule: VoidLoss["rule"], node: ts.Node, reason: string): void => void losses.push({ rule, loc: locOf(node), reason });
 
@@ -100,7 +105,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     if (ownMembers.has(name) || !(ts.isNewExpression(call) ? name === "Promise" : DROPS_RESULT.has(name))) return false;
     const signature = checker.getResolvedSignature(call);
     const file = signature === undefined ? undefined : checker.signatureDeclaration(signature)?.getSourceFile();
-    return file !== undefined && file.isDeclarationFile && (/[\\/]@types[\\/]node[\\/]/.test(file.fileName) || /(^|[\\/])lib\.[\w.]+\.d\.ts$/.test(file.fileName));
+    return file !== undefined && file.isDeclarationFile && LIBRARY_FILE.test(file.fileName);
   };
 
   const checkFunction = (node: ts.SignatureDeclaration): void => {
@@ -117,6 +122,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     if (!("body" in node) || node.body === undefined) return;
     if (isExcused(node)) {
       excused.add(locKey(locOf(node)));
+      for (const e of returnedBy(node).flatMap((r) => [r, ...valuesOf(r)])) thrownAway.add(e);
       return;
     }
     const signature = checker.getSignatureFromDeclaration(node);
@@ -129,7 +135,8 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const gives = isAsync ? checker.getAwaitedType(own) : own;
     if (!voidPlace && (gives === undefined || !isVoidish(gives))) return;
     for (const e of returnedBy(node).flatMap(valuesOf)) {
-      const type = checker.getTypeAtLocation(e);
+      const given = checker.getTypeAtLocation(e);
+      const type = isAsync ? (checker.getAwaitedType(given) ?? given) : given;
       if (forged(e)) lose("G2", e, "a value cast to 'never' would be lost");
       else if (!isVoidish(type)) lose("L1", e, "this function's result would be lost: its type says it returns nothing; use braces");
     }
@@ -137,6 +144,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
 
   /** An `any`, or a value cast to `never`, in a place of another type. */
   const checkValue = (e: ts.Expression): void => {
+    if (thrownAway.has(e)) return;
     const never = forged(e);
     if (!never && !holdsAny(checker, checker.getTypeAtLocation(e))) return;
     const place = checker.getContextualType(e);

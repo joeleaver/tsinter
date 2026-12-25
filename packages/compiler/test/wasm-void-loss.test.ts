@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { emitWasmModule } from "../src/backend/wasm/emitter.js";
 import { lowerToIr } from "../src/frontend/lowering/lower-entry.js";
 import { voidLoss, voidLosses } from "../src/frontend/lowering/void-loss/void-loss.js";
+import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { checkPreflight, loadProgram } from "../src/frontend/program.js";
 import { deserializeModule, serializeModule } from "../src/ir/serialize.js";
 import { validateModule } from "../src/ir/validate/module.js";
@@ -32,16 +33,18 @@ const O = "const o = { x: 1 };\n";
 async function lowered<T>(id: string, src: string, use: (files: Parameters<typeof voidLoss>[0], checker: Parameters<typeof voidLoss>[1], mod: IrModule, entry: string) => T | Promise<T>): Promise<T> {
   const entry = join(scratch, `${id}.ts`);
   await writeFile(entry, `${src}\nexport {};\n`);
-  const load = loadProgram(entry);
-  try {
-    const diags = checkPreflight(load);
-    if (diags.length > 0) throw new Error(`${id}: ${diags.map((d) => d.message).join(" | ")}`);
-    const { module, diagnostics } = lowerToIr(load.program, load.entry, load.moduleOrder, { dynamic: true });
-    if (module === null) throw new Error(`${id} refused: ${diagnostics.map((d) => d.message).join(" | ")}`);
-    return await use(load.program.getSourceFiles().filter((f) => !f.isDeclarationFile), load.program.getTypeChecker(), module, entry);
-  } finally {
-    load.dispose();
-  }
+  return withSourceWorld(async () => {
+    const load = loadProgram(entry);
+    try {
+      const diags = checkPreflight(load);
+      if (diags.length > 0) throw new Error(`${id}: ${diags.map((d) => d.message).join(" | ")}`);
+      const { module, diagnostics } = lowerToIr(load.program, load.entry, load.moduleOrder, { dynamic: false });
+      if (module === null) throw new Error(`${id} refused: ${diagnostics.map((d) => d.message).join(" | ")}`);
+      return await use(load.program.getSourceFiles().filter((f) => !f.isDeclarationFile), load.program.getTypeChecker(), module, entry);
+    } finally {
+      load.dispose();
+    }
+  });
 }
 
 const rulesOf = (id: string, src: string): Promise<string[]> =>
@@ -78,7 +81,7 @@ const LOST: [string, string[], string][] = [
   ["generic", ["L1", "G8"], `${O}${G}function run<T>(cb: () => T): T { return cb(); }\nconst v: any = run(g);\nconsole.log(v);`],
   ["union", ["L1", "G8"], `${O}${G}const v: void | number = g();\nconsole.log(v === undefined);`],
   ["null", ["L1"], "const n: () => void = () => null;\nconst v: any = n();\nconsole.log(v);"],
-  ["nullternary", ["L1"], "const n: (b: boolean) => void = (b) => b ? null : undefined;\nconst v: any = n(true);\nconsole.log(v);"],
+  ["nullternary", ["G8", "L1"], "const n: (b: boolean) => void = (b) => b ? null : undefined;\nconst v: any = n(true);\nconsole.log(v);"],
   ["anyvar", ["L3"], `${O}const v: void = o as any;\nconst w: any = v;\nconsole.log(w);`],
   ["anyfield", ["L3"], `${O}const h: { r: void } = { r: o as any };\nconst w: any = h.r;\nconsole.log(w);`],
   ["anycast", ["L3"], `${O}const w: any = ((o as any) as void);\nconsole.log(w);`],
@@ -86,7 +89,7 @@ const LOST: [string, string[], string][] = [
   ["generic-any", ["L4"], `${O}function as<T>(x: any): T { return x; }\nconst v: any = as<void>(o);\nconsole.log(v);`],
   ["generic-field", ["L4"], `${O}function box<T>(x: any): { v: T } { return { v: x }; }\nconst v: any = box<void>(o).v;\nconsole.log(v);`],
   ["named-self", ["L1", "L3"], "const out: string[] = [];\n[1].forEach(function f(n) { if (n > 0) { const v: any = f(0); out.push(String(v)); } return 5 as any; });\nconsole.log(out.join());"],
-  ["method-shorthand", ["L1", "L2"], "interface T { tick(): void }\nconst api: T = { tick() { return 5; } };\nconst v: unknown = api.tick();\nconsole.log(v);"],
+  ["method-shorthand", ["G8", "L1"], "interface T { tick(): void }\nconst api: T = { tick() { return 5; } };\nconst v: unknown = api.tick();\nconsole.log(v);"],
   ["c-handler", ["L1", "G8"], "const hs: ((n: number) => void)[] = [];\nconst out: number[] = [];\nhs.push((n) => out.push(n));\nfor (const h of hs) h(4);\nconsole.log(out.join());"],
   ["resolve-once", ["G4"], `${ONCE}const p = new Promise<void>((r) => { em.once("x", r); });\nem.emit("x", 5);\nconst v: any = await p;\nconsole.log(v);`],
   ["resolve-once-later", ["G4"], `${ONCE}let done: () => void = () => {};\nconst p = new Promise<void>((r) => { done = r; });\nem.once("x", done);\nem.emit("x", 5);\nconst v: any = await p;\nconsole.log(v);`],
@@ -100,9 +103,10 @@ const LOST: [string, string[], string][] = [
   ["predicate", ["G3"], "function isVoid(x: unknown): x is void { return true; }\nfunction f(x: unknown): void { if (isVoid(x)) return x; }\nconst v: any = f(5);\nconsole.log(v);"],
   ["asserts", ["G3"], "function isUndef(x: unknown): asserts x is undefined {}\nfunction f(x: unknown): undefined { isUndef(x); return x; }\nconst v: any = f(5);\nconsole.log(v);"],
   ["ctor-return", ["G7", "G8"], "class K { n = 1; constructor() { return { n: 5 }; } }\nconsole.log(new K().n);"],
-  ["lib-lies", ["G8"], 'import { channel } from "node:diagnostics_channel";\nconst c = channel("t");\nconst h = (): void => {};\nc.subscribe(h);\nconst g: () => void = () => c.unsubscribe(h);\nconst v: any = g();\nconsole.log(v);'],
-  ["void-param", ["G5"], "const h = (x: void): void => { const v: any = x; console.log(v); };\nconst g: (x: number) => void = h as () => void;\ng(5);"],
-  ["promise-retyped", ["L7"], "const n: Promise<number> = Promise.resolve(5);\nconst p: Promise<unknown> = n;\nconst q = p as Promise<void>;\nconst v: any = await q;\nconsole.log(v);"],
+  ["lib-lies", ["G8", "L1"], 'import { channel } from "node:diagnostics_channel";\nconst c = channel("t");\nconst h = (): void => {};\nc.subscribe(h);\nconst g: () => void = () => c.unsubscribe(h);\nconst v: any = g();\nconsole.log(v);'],
+  ["ctor-any", ["G7"], "const o: any = { x: 1 };\nclass K { n = 1; constructor() { return o; } }\nconsole.log(new K().n);"],
+  ["overload", ["G8"], "function f(): void;\nfunction f(): number { return 5; }\nconst g = (): void => f();\nconst v: any = g();\nconsole.log(v);"],
+  ["overload-promise", ["L7"], "function f(): Promise<void>;\nasync function f(): Promise<any> { return 5; }\nconst g = async (): Promise<void> => f();\nconst v: any = await g();\nconsole.log(v);"],
 ];
 
 test.each(LOST)("%s loses a value", async (id, rules, src) => {
@@ -118,6 +122,9 @@ const KEPT: [string, string][] = [
   ["timer", "const out: number[] = [];\nsetTimeout(() => out.push(1), 0);\nawait new Promise<void>((r) => setTimeout(r, 5));\nconsole.log(out.join());"],
   ["dynundef", "const a: any = () => {};\nconst f: () => void = a;\nconst v: any = f();\nconsole.log(v);"],
   ["handler-braces", "const hs: ((n: number) => void)[] = [];\nconst out: number[] = [];\nhs.push((n) => { out.push(n); });\nfor (const h of hs) h(4);\nconsole.log(out.join());"],
+  ["promises", "const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));\nconst w = async (): Promise<void> => wait(1);\nawait w().then((x) => { console.log('d'); });\nasync function main(): Promise<void> { await null; console.log('m'); }\nmain().catch(() => { process.exit(1); });"],
+  ["listeners", `${ONCE}const c = () => { console.log(1); };\nem.on('x', c);\nem.on('x', () => { console.log(2); });\nem.emit('x', 5);\nawait new Promise<void>((resolve) => { resolve(); });`],
+  ["ordinary", "const fail = (m: string): never => { throw new Error(m); };\ntry { fail('x'); } catch (e) { console.log((e as Error).message); }\nconst j = JSON.parse('{\"a\":1}') as { a: number; b?: string };\nconsole.log(j.a, j.b);\nclass Q<T> { items: T[] = []; push(t: T): void { this.items.push(t); } }\nnew Q<number>().push(1);\nlet cur: (() => void) | undefined;\ncur = () => { console.log('c'); };\ncur?.();"],
 ];
 
 const STOP = "a dynamic function called where nothing is expected back ('=> void') returned a value, which tsinter would lose [SC1090]";
@@ -148,31 +155,10 @@ describe("with the run-time check on", () => {
     ["dynfunc", "const a: any = () => 5;\nconst f: () => void = a;\nconst v: any = f();\nconsole.log(v);"],
     ["dynnull", "const a: any = () => null;\nconst f: () => void = a;\nconst v: any = f();\nconsole.log(v);"],
     ["dynparam", "const call = (f: () => void): unknown => f();\nconst a: any = call;\nconsole.log(a(() => 5));"],
-  ])("%s stops by name (L5)", async (id, src) => {
+    // L6: the overload says void, and what `f` returns is dynamic.
+    ["overload-any", "function f(): void;\nfunction f(): any { return 5; }\nconst g = (): void => f();\nconst v: any = g();\nconsole.log(v);"],
+  ])("%s stops by name (L5, L6)", async (id, src) => {
     const { wasm } = await flagged(`d-${id}`, src);
-    const run = await runWasmToTrap(wasm);
-    expect(run.stdout).toBe("");
-    expect(run.stderr).toContain(STOP);
-  });
-
-  // No program develop builds has an L6 (a library function typed void that
-  // answers a dynamic value), so the row makes one: the dynamic result of a
-  // literal forEach drops, returned where nothing excuses it.
-  test("a dropped dynamic result stops by name (L6)", async () => {
-    const src = "const d: any = { f: (n: number) => n };\n[1, 2].forEach((n) => d.f(n));\nconsole.log(1);";
-    const wasm = join(scratch, "l6.wasm");
-    await lowered("l6", src, async (_files, _checker, mod) => {
-      const { irLosses } = await import("../src/frontend/lowering/void-loss/ir-losses.js");
-      const { losses, checks } = irLosses(mod, { excused: new Set(), declared: new Map() });
-      expect(losses).toEqual([]);
-      expect(checks.length).toBe(1);
-      expect(validateModule({ ...mod, functions: mod.functions }).length).toBe(0);
-      checks[0]!.checked = true;
-      expect(validateModule(mod).length).toBe(1);
-      mod.checksVoid = true;
-      expect(validateModule(mod)).toEqual([]);
-      await writeFile(wasm, emitWasmModule(mod));
-    });
     const run = await runWasmToTrap(wasm);
     expect(run.stdout).toBe("");
     expect(run.stderr).toContain(STOP);

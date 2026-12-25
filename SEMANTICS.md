@@ -15995,3 +15995,47 @@ console.log(m.x);                        // Node: 1    tsinter: undefined
 
 **Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
 which pins tsinter's answers with Node's beside them.
+
+## S172 — A value returned where nothing is expected: some programs are refused, and a dynamic function that does so ends the program *(wasm and wasm-native)*
+
+TypeScript lets a function that returns something stand where `() => void`
+is expected, and Node keeps what it returned:
+
+```ts
+const g: () => void = () => 5;
+const v: any = g();
+console.log(v);                          // Node: 5
+```
+
+tsinter keeps nothing of a value typed `void`, `undefined` or `never`. A
+program that builds only through the closed interface slots of GH #992 is
+looked through for the places where any other value gets such a type
+(`frontend/lowering/void-loss`), and is refused, with the place, where it has
+one Node does not throw away itself:
+
+- **L1, L2:** a function that returns something where `=> void` is expected,
+  written there or converted. `null` counts, and so does an async function's
+  promise. Braces fix it: `(x) => { list.push(x); }`. A literal written as the
+  argument of `forEach`, a timer function, `queueMicrotask`,
+  `process.nextTick` or `new Promise` is no loss.
+- **L3, L4, G2:** an `any`, or a value cast to `never` (`null!`), in a place
+  typed void, or in a type parameter that is void in some use.
+- **L7:** a promise of a value used as a `Promise<void>`.
+- **G3:** a type predicate to void, undefined or never.
+- **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
+  parameter, where it is called with an argument
+  (`emitter.once("x", resolve)`).
+- **G7, G8:** a constructor's returned value, and any other returned value
+  whose type says there is none.
+
+In such a program two cases show only when it runs, and end it by name
+(S122, SC1090) unless the value is undefined: a dynamic function called
+through a `=> void` type (L5), and a dynamic value returned from a void
+function (L6). Node goes on there, also where nothing reads the value.
+
+**Outside this:** a host function declared `void` (library mode) whose host
+returns something. The import has no result, so nothing arrives, and no
+Node answer exists to compare with. Programs that build without GH #992 are
+not looked at: there the value is lost silently, a known gap (GH #686).
+
+**Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`.
