@@ -8447,8 +8447,7 @@ widened-literal, index-signature and checked-conversion cells with Node's answer
 cells pinned with Node's output beside them).
 
 **Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) closes on the wasm and
-wasm-native lanes, and (b) where the compiler reads the type with the `?` before the code that builds, writes
-or lists the record (see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
+wasm-native lanes, and (b) and (c) with it (GH #1066; see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
 (`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
@@ -8464,15 +8463,18 @@ to that crossing (a class instance or a record with accessors does not cross the
 with SC1090).
 
 **What stays, precisely (wasm and wasm-native):**
-- (b) stays, silently, where the type with the `?` is first compiled later than that code (GH #1066):
+- (b) is closed where the type with the `?` is first compiled later than that code, too (GH #1066):
   `{ first: X | undefined }` and `{ first?: X }` are one shape, and the `?` joins it when the second type is
-  first compiled. A record that a function builds with `first: undefined` stores no order if the program's
-  first `{ first?: X }` is the type of a local inside a later loop or function, and `first` is then no key
-  (Node: a key). The same holds for a spread, a write, a rest object and a copy. A lowering with closed slots
-  is not used then (S173);
-- (c) unchanged, for literals AND writes: a field required in its own type but undefined-armed, of a shape
-  a checked conversion builds, becomes optional only after the program was lowered, so neither the literal
-  `{ a: undefined, b: 2 }` nor the write `z.a = undefined` gives it a key (`[ 'b' ]`, Node `[ 'a', 'b' ]`);
+  first compiled. Whatever makes, writes or lists records notes the fields it took for keys of every record
+  (`frontend/lowering/record-order/undecided.ts`); if one is optional when the lowering is over, the program is
+  lowered again with that field optional from the start (`record-order/late-rounds.ts`), so a record that a
+  function builds with `first: undefined` has the key, as in Node, wherever the first `{ first?: X }` stands. A
+  further lowering that would refuse the program, or stop it at a new place, is dropped for the one before,
+  and only there the gap stays: such a record has no key `first` (no program is known to do so). Records with
+  accessors, and tuples, keep no key order and take no further lowering;
+- (c) is closed the same way, for literals AND writes: a field required in its own type but undefined-armed,
+  of a shape a checked conversion builds, becomes optional only after the program was lowered, and is known in
+  the next lowering, so the literal `{ a: undefined, b: 2 }` and the write `z.a = undefined` give it a key;
 - (d) closes for printing these records (Joe, 2026-11-10): every explicit undefined the program writes,
   spells or copies (a spread, a rest object, a width copy — a source field holding undefined, required or
   not, that lands in an optional field) gives the record an order, so printing on the fast path uses the
@@ -16405,15 +16407,11 @@ other:
 **A `?` that comes late.** `{ first: X | undefined }` and `{ first?: X }` are
 one shape, which gets the `?` when the second type is first compiled, often
 the call's own result type. Code compiled before that took `first` for a key
-of every record, and a record holding `undefined` there would lose it: a known
-gap in programs without a generic member (S091 (b), GH #1066). With a closed
-slot the program is refused instead: whatever makes, writes or lists records
-notes the fields it took that way (`frontend/lowering/record-order/undecided.ts`),
-and if one is optional in the end, the result is not used. The hint says "the
-key 'first' of a record could be lost or out of place". This refuses more than
-goes wrong: a variable counts as possibly undefined, and so does a record that
-nothing lists. Naming the type with the `?` above the literal, as the type of a
-value, lets such a program compile.
+of every record, and a record holding `undefined` there would lose it. The
+program is lowered again with the field optional from the start, as any program
+is (S091 (b), GH #1066). If a field is still late after that, the result with
+the closed slot is not used and the program is refused; the hint says "the key
+'first' of a record could be lost or out of place".
 
 `choice(name): Field { return { kind, name }; }` shows that `names` is not
 there. Refused are, among others: a function that gives an `any` where the call

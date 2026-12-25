@@ -15,7 +15,9 @@
  * code, no generic member left out, no value lost to void (S172), no key
  * decided before its `?` was known (record-order/undecided.ts). The last two are
  * never asked of a lowering without closed slots: there they would refuse
- * programs that build today, where the loss is a known gap (GH #686, S091 (b)). */
+ * programs that build today, where the loss is a known gap (GH #686, S091 (b)).
+ * A `?` that comes late is known in a further pass (record-order/late-rounds.ts),
+ * so the last asks only for what that did not settle. */
 import type * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { isJsSourceFile } from "../program.js";
@@ -34,7 +36,8 @@ export class ClosedSlots {
    * (GenericLowering.sites)? Set when the lowering is over. */
   lost = false;
   /** A field that became optional after code took its key for one that every
-   * record has. Set when the lowering is over. */
+   * record has, and that lowering again with it known did not settle
+   * (record-order/late-rounds.ts). Set when the lowering is over. */
   late: LateField | null = null;
 
   /** `on`: does a covered member have a slot? */

@@ -10,8 +10,9 @@
  * where the `?` would have changed what it does, and lateFields says, once the
  * pass is over, which of them got one.
  *
- * Notes belong to one pass (one Lowerer) and change nothing in it. The one
- * reader today is a lowering with closed slots, which is then not taken
+ * Notes belong to one pass (one Lowerer) and change nothing in it. The
+ * program is then lowered again with those fields known (late-rounds.ts). A
+ * lowering with closed slots that still has one is not taken
  * (closed-slot-choice.ts, SEMANTICS.md S173). */
 import { UNDEFINED_T, isUnitType, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { completeTypes, keepsUndefinedKeys, optionalFieldKey, ShapeNames } from "../../types/known-optional.js";
