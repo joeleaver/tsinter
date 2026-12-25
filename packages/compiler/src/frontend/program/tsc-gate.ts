@@ -36,6 +36,14 @@ function worldErrors(
   return { errors, checkedAgain };
 }
 
+/** "Cannot find name / namespace / module", with every hint tsc may add. The
+ * declaration order never makes one, as both orders load the same files:
+ * the lowering program lacks what a file's own `types` or lib gives, as it
+ * may in a project no file of which was checked again. */
+const NAME_MISSING: ReadonlySet<number> = new Set([
+  2304, 2307, 2503, 2552, 2580, 2581, 2582, 2583, 2584, 2591, 2592, 2593, 2792, 2833, 2867, 2868, 7016,
+]);
+
 const siteOf = (d: ts.Diagnostic): string => `${d.fileName}:${d.pos}`;
 
 /** Reports the type errors that gate the build, and answers the
@@ -64,7 +72,7 @@ export function runTscGate(load: LoadResult, checkerErrors: CheckerErrors, diags
   // lowering's marks a site whose static types do not hold: it refuses by
   // name if Node evaluates that file (checked after the module order).
   // Once files were checked again in their own tsconfig's declaration order,
-  // so does every such error, in any file: the lowering program loads the
+  // so does every such error but a missing name, in any file: the lowering program loads the
   // declarations in the entry's order, and what that changes may show at
   // another place than the first check's error did.
   const shapingSites: ts.Diagnostic[] = [];
@@ -82,7 +90,7 @@ export function runTscGate(load: LoadResult, checkerErrors: CheckerErrors, diags
     }
     for (const d of tscErrors) {
       if (d.fileName === undefined || own.has(siteOf(d))) continue;
-      if (checkedAgain || typeShapingDiffers(pkg.setOf(d.fileName), pkg.loweringSet)) shapingSites.push(d);
+      if ((checkedAgain && !NAME_MISSING.has(d.code)) || typeShapingDiffers(pkg.setOf(d.fileName), pkg.loweringSet)) shapingSites.push(d);
     }
   } else if (tscErrors.length > 0) {
     for (const d of errorsOf(load.projectWorld())) diags.push(toPassthrough(d));
