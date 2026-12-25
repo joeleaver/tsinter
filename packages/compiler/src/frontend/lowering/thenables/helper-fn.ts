@@ -29,8 +29,8 @@ export class HelperFn {
   /** A closure over `captured` locals of this function (which the body
    * reads under the same ids). One that only adapts `original`, a captured
    * function, is the compiler's adapter of it (IrFunction.adapterOf): that
-   * function wherever functions are compared. */
-  closure(captured: readonly VarRef[], type: FuncT, body: (fn: HelperFn, ...params: VarRef[]) => IrStmt[], original?: VarRef): IrExpr {
+   * function wherever functions are compared. `losesValue`: IrFunction's. */
+  closure(captured: readonly VarRef[], type: FuncT, body: (fn: HelperFn, ...params: VarRef[]) => IrStmt[], original?: VarRef, losesValue = false): IrExpr {
     const fnName = `${this.name}.${this.count.closures++}`;
     const inner = new HelperFn(this.L, this.name, this.count, this.loc);
     const ids = captured.map((c) => c.localId);
@@ -51,6 +51,8 @@ export class HelperFn {
       locals: inner.locals,
       body: stmts,
       loc: this.loc,
+      synthesized: true,
+      ...(losesValue ? { losesValue } : {}),
       ...(original === undefined ? {} : { adapterOf: original.localId }),
     });
     return { kind: "closure", fnName, captures: ids, type, loc: this.loc };
@@ -80,6 +82,7 @@ export function defineHelper(
     locals: fn.locals,
     body: stmts,
     loc,
+    synthesized: true,
     ...(sig.async ? { async: true as const } : {}),
   });
   return name;

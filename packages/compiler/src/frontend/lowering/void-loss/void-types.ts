@@ -52,12 +52,13 @@ export const holdsOpen = (checker: ts.TypeChecker, t: ts.Type): boolean => withi
 /** Whether `at` answers yes for a pair of types that meet where a value of
  * type `from` is used as a `to`: the two themselves, their members, type
  * arguments and properties, and, unlike `within`, what their functions
- * give and take (a parameter's value goes the other way). */
-export function meets(checker: ts.TypeChecker, from: ts.Type, to: ts.Type, at: (from: ts.Type, to: ts.Type) => boolean): boolean {
+ * give and take (a parameter's value goes the other way; `argument` says
+ * that the pair is such a one). */
+export function meets(checker: ts.TypeChecker, from: ts.Type, to: ts.Type, at: (from: ts.Type, to: ts.Type, argument: boolean) => boolean): boolean {
   const seen = new Map<ts.Type, Set<ts.Type>>();
   const paramsOf = (s: ts.Signature): ts.Type[] => s.getParameters().map((p) => checker.getTypeOfSymbol(p));
-  const go = (a: ts.Type, b: ts.Type): boolean => {
-    if (at(a, b)) return true;
+  const go = (a: ts.Type, b: ts.Type, argument = false): boolean => {
+    if (at(a, b, argument)) return true;
     const had = seen.get(a) ?? new Set<ts.Type>();
     if (had.has(b)) return false;
     seen.set(a, had.add(b));
@@ -70,7 +71,7 @@ export function meets(checker: ts.TypeChecker, from: ts.Type, to: ts.Type, at: (
       for (const t of checker.getCallSignatures(b)) {
         if (go(checker.getReturnTypeOfSignature(s), checker.getReturnTypeOfSignature(t))) return true;
         const given = paramsOf(t);
-        if (paramsOf(s).some((p, i) => given[i] !== undefined && go(given[i], p))) return true;
+        if (paramsOf(s).some((p, i) => given[i] !== undefined && go(given[i], p, true))) return true;
       }
     }
     const args = checker.getTypeArguments(b as ts.TypeReference);

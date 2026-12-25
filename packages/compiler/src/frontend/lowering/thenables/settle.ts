@@ -63,14 +63,15 @@ export function whenArm(L: Lowerer, u: IrExpr, arm: IrType, then: (value: IrExpr
   return [{ kind: "if", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: u, type: BOOL, loc }, then: then(value), else_: null, loc }];
 }
 
-/** The reactions `then` gets: each settles and gives undefined. */
+/** The reactions `then` gets: each settles and gives undefined. The first,
+ * for a slot of nothing, drops a value the program gives it all the same. */
 function callbacks(L: Lowerer, fn: HelperFn, slot: ThenableSlot, resolve: VarRef, reject: VarRef): IrExpr[] {
   return ([[slot.done, resolve], [slot.failed, reject]] as const).map(([into, settler]) => {
     const t = L.unions.get(into.unionId)!.arms.find((a): a is FuncT => a.kind === "func")!;
     return wrapArm(L, fn.closure([settler], t, (_, ...args) => [
       run(callValue(settler, args)),
       { kind: "return", value: wrapArm(L, undefinedLit(fn.loc), t.ret), loc: fn.loc },
-    ]), into);
+    ], undefined, settler === resolve && slot.inner.kind === "void"), into);
   });
 }
 
@@ -126,7 +127,8 @@ function settleWith(L: Lowerer, slot: ThenableSlot, uT: IrType, loc: SrcLoc): st
           const e = job.local("e", CAUGHT);
           return [{
             kind: "tryCatch",
-            tryBody: [run(callValue(job.ref(then), callbacks(L, job, slot, resolve!, reject!)))],
+            // (NewPromiseResolveThenableJob gives this call's result to no one.)
+            tryBody: [{ kind: "exprStmt", expr: callValue(job.ref(then), callbacks(L, job, slot, resolve!, reject!)), drops: "job", loc }],
             catchBody: [run(callValue(reject!, [reasonOf(slot, job.ref(e))]))],
             catchLocalId: e.id,
             finallyBody: null,
