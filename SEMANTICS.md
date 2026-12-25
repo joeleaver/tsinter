@@ -15519,7 +15519,10 @@ at run time (`mk() ?? []` in a `return`, `c ? t : []`: "not representable in
 the target union", GH #658), and the bigint `BigInt(t.length)` below. Only a
 program refused so is compiled again with those tuples shared, and used if
 nothing in it is refused then. Otherwise it is refused with the diagnostics
-of the first time. In that second compilation:
+of the first time. A program that also needs a closed slot for a generic
+interface member (S173) is compiled again with both rules on, and must pass
+the checks of both (`frontend/lowering/refused-again.ts`). In a compilation
+that shares:
 
 - everything this entry says of a shared tuple holds, the stops after a
   length change among them;
@@ -15559,6 +15562,10 @@ const u: number[] | [number, number] = t;
 const v: number[] | [number, number] = a;
 console.log(u === v);                      // Node: true, tsinter: false
 ```
+
+One program that this second compilation could build is refused for another
+reason: it would lose a function's result to `=> void` and show the loss
+(S172).
 
 A program with a JavaScript file in it is never compiled a second time.
 
@@ -16141,10 +16148,20 @@ function (L6). Node goes on there, also where nothing reads the value.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no
-Node answer exists to compare with. Programs that build without GH #992 are
-not looked at: there the value is lost silently, a known gap (GH #686).
+Node answer exists to compare with. Programs that the first compilation
+builds are not looked at: there the value is lost silently, a known gap
+(GH #686).
 
-**Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`.
+**A program that builds only through shared tuples (S164)** is looked through
+for one form (`void-loss/lost-reads.ts`): a `const` holds a function under a
+`=> void` type, the function gives a value that is never undefined, and a call
+by that name is shown (`console.log`, a template, `typeof`, a comparison with
+`undefined`), in code that runs. It is refused then, with the place. Every
+other loss in such a program stays silent (GH #686). Where the program needs a
+closed slot too, the whole check above holds.
+
+**Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
+`packages/compiler/test/wasm-refused-again.test.ts`.
 
 ## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*
 
@@ -16172,12 +16189,16 @@ or in a class expression. Everything else is refused as before, among it a
 function that is generic too, rest parameters, an interface with an index
 signature, `a["get"]`, and reading the member as a value.
 
-**Which programs.** Only a program that is refused without the rule, and only
-at such members, is compiled with it (`frontend/lowering/sole-literal-gate.ts`):
-the code of a program that built before does not change. A program with a
-JavaScript file is not. The result is used only if it has no other generic
-member left out and loses no value to a void type (S172); if it does lose one,
-the hint of the first diagnostic also names the line.
+**Which programs.** Only a program that is refused without the rule is
+compiled with it (`frontend/lowering/refused-again.ts`), and only if each
+refusal lies at such a member or at a tuple that S164 shares: the code of a
+program that built before does not change. A program with a JavaScript file is
+not. Both rules are on in that compilation; if it fails after a tuple was
+shared, closed slots are tried alone, but not where S164 refuses a comparison
+of a tuple with its array or a lost default. The result is used only if it has
+no other generic member left out and loses no value to a void type (S172); if
+it does lose one, the hint of the first diagnostic also names the line. A
+program refused all the same shows the first compilation's diagnostics.
 
 **What a call reads.** The slot has one result type for every call. It is the
 function's annotation; else, where the function gives an `any` for a type
@@ -16192,7 +16213,7 @@ An argument is copied into the function's own parameter type only where the
 program cannot tell (S125); else it is refused. A type the program names
 itself (`const w: Wide = s.parse<Base>(text)`) loses the fields that type
 leaves out without a word, as `const w: Wide = parse(text) as Base` does in
-programs without a generic member: a known gap. So does an argument the
+programs without a generic member: a known gap (GH #1030). So does an argument the
 program first named by such a type, where the function's parameter has the
 dropped field as optional (`const n: Base = item; s.show(n)`): it reads
 `undefined`, as with a plain method.
@@ -16224,5 +16245,19 @@ The stores are the stops S115 has for every typed record with a function field,
 generic or not. An `any` that is only typed as the interface stays dynamic,
 and a call calls its own function, as in Node.
 
+**Three known gaps, the same without a generic member.** The function read
+out of an `any` can be another object than the one the record holds (`===` is
+false, GH #649) and can have lost its name (GH #1031). It depends on the
+signature, on both backends:
+
+| Function | `===` through `any` | `name` through `any` |
+|---|---|---|
+| primitives or `any` in and out | as in Node | as in Node, but `get: function named() {}` gives `get`, not `named` |
+| gives a record | wrong | wrong |
+| takes a function | wrong | wrong |
+
+The third is GH #1030, above: a type on the way drops an optional field.
+
 **Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
+`packages/compiler/test/wasm-refused-again.test.ts`,
 `packages/compiler/test/wasm-sole-literal-any.test.ts`.

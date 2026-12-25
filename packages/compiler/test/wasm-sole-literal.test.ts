@@ -3,7 +3,7 @@
  * ("calls of the generic method ..."). The record now has a CLOSED slot for
  * that one function (SEMANTICS.md S173, frontend/types/sole-literal.ts), in
  * a second lowering that only a program refused at such a member gets
- * (frontend/lowering/sole-literal-gate.ts).
+ * (frontend/lowering/refused-again.ts, sole-literal-gate.ts).
  *
  * MATCH rows were refused before and equal Node. STOPS rows put another
  * function into the slot by a dynamic route, and end by name before anything
