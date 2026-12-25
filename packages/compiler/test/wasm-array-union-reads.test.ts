@@ -11,6 +11,9 @@
  *                  Node's TypeError, the index evaluated first;
  *   of-*           the array at loop entry is walked, its length and
  *                  elements read live; breaks, labels, closures, patterns;
+ *   from-*         Array.from, with and without a mapper, where the other
+ *                  arms may be typed arrays too (GH #1046,
+ *                  stdlib-members/array-from-union.ts);
  *   kept-*         element writes, spreads and mixed unions keep their refusal;
  *   overlay-*      a narrowed read a call replaced, built with the overlay:
  *                  it reads here, with nothing put back. */
@@ -88,6 +91,74 @@ for (const s of ['axbx', 'q']) {
   console.log((s.match(/b/) ?? none).length, (s.match(/b/g) || none).length);
 }`,
   },
+  { id: "from-arms", src: `type H = readonly number[] | Uint8Array | Int32Array | Uint32Array | Float32Array | Float64Array;
+const f = (h: H): number[] => Array.from(h);
+const all: H[] = [[1, 2.5], new Uint8Array([1, 257]), new Int32Array([-1, 2 ** 31]), new Uint32Array([-1]), new Float32Array([0.1]), new Float64Array([0.1, NaN, -0])];
+for (const h of all) { const r = f(h); r.push(7); console.log(r, f(h).length, Array.isArray(r)); }
+console.log(f([]), f(new Float32Array(0)), f(Buffer.from('ab')), f(new Uint8Array([1, 2, 3, 4]).subarray(1, 3)));` },
+  { id: "from-map", src: `const f = (h: readonly number[] | Float32Array): unknown[] => [Array.from(h, (v, i) => v * 2 + i), Array.from(h, (v) => '<' + v + '>'), Array.from(h, () => 1)];
+console.log(f([1, 2.5]), f(new Float32Array([0.1, 3])), f([]));` },
+  { id: "from-map-live", src: `const f = (h: number[] | Float32Array): number[] => Array.from(h, (v, i) => { if (i === 0) { if (Array.isArray(h)) h.push(50); else h.set([9.5], 1); } return v; });
+const g = (h: number[] | Int32Array): number[] => Array.from(h, (v, i) => { if (Array.isArray(h) && i === 0) h.length = 1; return v; });
+console.log(f([1, 2]), f(new Float32Array([1, 2, 3])), g([1, 2, 3]));` },
+  { id: "from-map-order", src: `type H = number[] | Int32Array;
+const log: string[] = []; const box: { cur: H } = { cur: [1, 2] };
+const src = (): H => { log.push('src'); return box.cur; };
+const mk = (): ((v: number) => number) => { log.push('mk'); box.cur = new Int32Array([7]); return (v) => { log.push('v' + v); return v + 1; }; };
+console.log(Array.from(src(), mk()), Array.from(src(), mk()), log.join());
+let cur: H = [3];
+const swap = (): ((v: number) => number) => { cur = new Int32Array([7]); return (v) => v + 1; };
+const h = (): number[] => Array.from(cur, swap()); console.log(h(), h());
+const none = (x: H | undefined): void => { log.length = 0; try { console.log(Array.from(x!, mk())); } catch (e) { console.log(String(e), log.join()); } }; none(undefined);
+try { Array.from(src(), (v): number => { if (v > 0) throw new RangeError('at ' + v); return v; }); } catch (e) { console.log(String(e)); }` },
+  { id: "from-elements", src: `const f = (h: number[] | string[]): (number | string)[] => Array.from<number | string>(h);
+const b = (h: string[] | Uint8Array): string[] => Array.from<number | string, string>(h, (v, i) => typeof v + v + i);
+const c = (h: string[] | Uint8Array): (number | string)[] => Array.from<number | string>(h);
+console.log(f([1]), f(['a', '']), b(['a']), b(new Uint8Array([3])), c(['a']), c(new Uint8Array([3])));` },
+  { id: "from-objects", src: `type P = { a: number }; type Q = { b: string };
+const f = (h: P[] | Q[]): (P | Q)[] => Array.from<P | Q>(h);
+const o: P[] = [{ a: 1 }]; const r = f(o); o[0]!.a = 5; const x = r[0]!;
+console.log('a' in x ? x.a : -1, r[0] === o[0], f([{ b: 'q' }])); if ('a' in x) x.a = 6; console.log(o[0]!.a);` },
+  { id: "from-holes", src: `const f = (h: number[] | Float32Array): number[] => Array.from(h);
+const s = (h: number[] | string[]): (number | string)[] => Array.from<number | string>(h);
+const m = (h: number[] | string[]): string[] => Array.from<number | string, string>(h, (v) => typeof v + (v === undefined));
+const a = [1]; a[2] = 4; const b = ['x']; b[2] = 'y';
+const q = f(a); console.log(q.length, q[0], q[1], q[1] === undefined, q[2]);
+for (const r of [s(a), s(b)]) console.log(r.length, r[0], r[1], r[1] === undefined, r[2]);
+console.log(m(a), m(b));` },
+  { id: "from-nullish", src: `type H = number[] | Float32Array;
+const f = (h: H | null | undefined): number[] => Array.from(h!); const m = (h: H | null | undefined): number[] => Array.from(h!, (v) => v + 1);
+console.log(f([1]), m(new Float32Array([2])));
+const slots: H[] = [[1]];
+for (const t of [() => f(undefined), () => f(null), () => m(undefined), () => m(null), () => Array.from(slots[4]!), () => Array.from(slots[4]!, (v) => v)]) try { console.log(t()); } catch (e) { console.log(String(e), e instanceof TypeError); }` },
+  { id: "from-narrowed", src: `const f = (h: string | number[] | Float32Array | undefined): number[] => { if (h === undefined || typeof h === 'string') return []; return Array.from(h); };
+console.log(f('x'), f([1]), f(new Float32Array([2])), f(undefined));
+const g = <T extends number[] | Float32Array>(h: T): number[] => Array.from(h); console.log(g([1]), g(new Float32Array([2])));` },
+  // The guard leaves intersections (`readonly number[] & any[]`) in the checker's type.
+  { id: "from-guarded", src: `const f = (h: readonly number[] | Float32Array): number[] => { if (!Array.isArray(h) && !ArrayBuffer.isView(h)) throw new TypeError('no list'); return Array.from(h); };
+const m = (h: readonly number[] | Float32Array): number[] => { if (!Array.isArray(h) && !ArrayBuffer.isView(h)) throw new TypeError('no list'); return Array.from(h, (v) => v + 1); };
+console.log(f([1, 2]), f(new Float32Array([3])), m([1, 2]), m(new Float32Array([3])));` },
+  // ... and a call typed `any[]`: a dynamic array.
+  { id: "from-guarded-any", src: `const f = (h: readonly number[] | Float32Array) => { if (!Array.isArray(h) && !ArrayBuffer.isView(h)) throw new TypeError('no list'); const r = Array.from(h); r.push('x'); r[0] = { q: 1 }; return r; };
+const g = (h: readonly number[] | Uint8Array) => { if (!Array.isArray(h) && !ArrayBuffer.isView(h)) throw new TypeError('no list'); return [Array.from(h), Array.from(h, (v) => v), Array.from(h, (v, i) => typeof v + i)]; };
+const a = [1, 2]; console.log(f(a), f(new Float32Array([3, 4])), a.length, g(a), g(new Uint8Array([5])), g(new DataView(new ArrayBuffer(3)) as unknown as Uint8Array));` },
+  // A DataView cast into the union has the Uint8Array's type here, and neither
+  // an iterator nor a length in Node.
+  { id: "from-dataview", src: `const f = (h: number[] | Uint8Array): number[] => Array.from(h); const m = (h: number[] | Uint8Array): number[] => Array.from(h, (v) => v + 1);
+const dv = new DataView(new ArrayBuffer(2)) as unknown as Uint8Array;
+console.log(f(dv), m(dv), f(new Uint8Array(2)), m(new Uint8Array(2)), f(Buffer.from('a')));` },
+  {
+    id: "from-stray",
+    src: `const is = (h: unknown): h is number[] | Float32Array => true;
+const f = (h: string | number[] | Float32Array): number[] => (is(h) ? Array.from(h) : []);
+console.log(f([1]).length);
+console.log(f('ab'));`,
+    fence: { text: /^tsinter: unsupported: Array\.from of a value narrowed to an array that holds another member of its union .*SC1100/, stdout: "1\n" },
+  },
+  // As for an array alone: no `this` argument, no rest mapper; no tuple arm.
+  { id: "kept-from-this", src: `const f = (h: number[] | Float32Array): number[] => Array.from(h, function (this: { k: number }, v: number) { return v * this.k; }, { k: 3 });\nconsole.log(f([1]));`, refuses: /^SC2020$/ },
+  { id: "kept-from-rest", src: `const f = (h: number[] | Float32Array): number[] => Array.from(h, (...a: number[]) => a.length);\nconsole.log(f([1]));`, refuses: /^SC2020$/ },
+  { id: "kept-from-tuple", src: `const f = (h: [number, number] | Float32Array): number[] => Array.from(h);\nconsole.log(f([1, 2]));`, refuses: /^SC2020$/ },
   { id: "kept-write", src: `${NS}\nconst x = ns(1); x[0] = 1 as never; console.log(x.length);`, refuses: /^SC1090$/ },
   { id: "kept-spread", src: `${NS}\nconsole.log([...ns(1)]);`, refuses: /^SC1090$/ },
   { id: "kept-mixed-string", src: `const f = (i: number): number[] | string => { if (i > 0) return [1]; return 'ab'; };\nconsole.log(f(0).length);`, refuses: /^SC1090$/ },

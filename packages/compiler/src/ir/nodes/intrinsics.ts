@@ -258,6 +258,9 @@ export type IrBytesIntrinsicMethod =
   | "swap64"
   | "writeStr"
   | "byteOffset"
+  /** Is this bytes<u8> value a DataView at run time? → bool. A DataView and
+   * a Uint8Array share the type, but only one of them iterates. */
+  | "isDataView"
   | "dataViewNew"
   | "dvGetUint8"
   | "dvGetInt8"

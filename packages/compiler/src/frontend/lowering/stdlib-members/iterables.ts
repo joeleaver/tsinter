@@ -8,6 +8,7 @@ import {
   BOOL,
   DYN,
   F64,
+  JSVAL,
   STRING,
   VOID,
   arrayOf,
@@ -20,8 +21,10 @@ import {
 } from "../../../ir/nodes.js";
 import { bindOnce } from "../exprs/operands.js";
 import { mayHoldSlotUndef, undefinedAsAbsent } from "../exprs/undef-values.js";
+import { isArrayNarrowed } from "../isarray-narrowing.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { strCharsCall } from "../containers/array-from.js";
+import { arrayFromUnion } from "./array-from-union.js";
 import { num, ref, bin, arrLen, decl, assign, ret, exprStmt, whileLoop, internHelper } from "./shared.js";
 
 /* ── iterables: new Set(iterable), Array.from(iterable[, mapFn]) ──────── */
@@ -42,7 +45,13 @@ export function iterableArray(
   undefIter: string | null,
 ): { arr: IrExpr; fresh: boolean } | null {
   if (ts.isSpreadElement(node)) return null;
-  const src = L.lowerExpr(node);
+  return iterableValues(L, L.lowerExpr(node), elem, loc, undefIter);
+}
+
+/** iterableArray over the lowered source. */
+function iterableValues(
+  L: Lowerer, src: IrExpr, elem: IrType | null, loc: SrcLoc, undefIter: string | null,
+): { arr: IrExpr; fresh: boolean } | null {
   if (!mayHoldSlotUndef(src)) return convertIterable(L, src, elem, loc);
   let converted: { arr: IrExpr; fresh: boolean } | null = null;
   const arr = bindOnce(L, src, loc, (x) => {
@@ -132,32 +141,57 @@ export function lowerSetFromIterable(L: Lowerer, argNode: ts.Expression, setT: I
   return { kind: "setNew", seed, type: setT, loc };
 }
 
-const NOT_ITERABLE = "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
+export const NOT_ITERABLE = "undefined is not iterable (cannot read property Symbol(Symbol.iterator))";
 
-/** `%arr.map.<n>(a, f)` (named as the HOF loop it is): Array.from's mapping loop over an array source —
- * the array iterator's walk (the length re-read at every step, so an
- * element the mapper appends is visited, as in Node), each value and its
- * index handed to the mapper. */
-function fromMapHelper(L: Lowerer, arrT: IrType & { kind: "array" }, fnT: IrType & { kind: "func" }, loc: SrcLoc): string {
-  const outT = arrayOf(fnT.ret);
+/** The array Array.from makes of a mapper's answers: a dynamic one
+ * (`any[]`) where they are dynamic. */
+export const mappedType = (ret: IrType): IrType & { kind: "array" | "jsval" } => (ret.kind === "jsval" ? { kind: "jsval" } : { kind: "array", elem: ret });
+
+/** A new empty array of such a type. */
+export const emptyList = (type: IrType & { kind: "array" | "jsval" }, loc: SrcLoc): IrExpr =>
+  type.kind === "array" ? { kind: "arrayLit", elems: [], type, loc } : { kind: "jsOp", op: "arrLit", args: [], type, loc };
+
+/** `%arr.map.<n>(a, f)` (named as the HOF loop it is): Array.from's mapping
+ * loop over an array or a typed array — the array iterator's walk (the
+ * length and the element re-read at every step, so an element the mapper
+ * appends or writes is seen, as in Node), each value and its index handed
+ * to the mapper. `lift` makes a value the mapper's parameter type. Where
+ * `to` is an array type there is no mapper: `%arr.map.<n>(a)` gives the
+ * values lifted to its elements. */
+export function fromMapHelper(
+  L: Lowerer, srcT: IrType & { kind: "array" | "bytes" }, to: IrType & { kind: "func" | "array" }, loc: SrcLoc,
+  lift: (value: IrExpr) => IrExpr = (value) => value,
+): string {
+  const outT = to.kind === "array" ? to : mappedType(to.ret);
   return internHelper(
     L,
-    `arr.fromMap:${typeKey(arrT)}:${typeKey(fnT)}`,
+    `arr.fromMap:${typeKey(srcT)}:${typeKey(to)}`,
     "arr.map", // width-copies.ts: a HOF loop (reads the spine, hands elements to the callback)
-    [{ id: "a.0", type: arrT }, { id: "f.0", type: fnT }],
+    [{ id: "a.0", type: srcT }, ...(to.kind === "func" ? [{ id: "f.0", type: to }] : [])],
     [{ id: "o.0", type: outT }, { id: "i.0", type: F64 }],
     outT,
     loc,
     () => {
-      const a = ref("a.0", arrT, loc);
+      const a = ref("a.0", srcT, loc);
       const i = ref("i.0", F64, loc);
       const o = ref("o.0", outT, loc);
-      const args: IrExpr[] = [{ kind: "arrayGet", arr: a, index: i, type: arrT.elem, loc } as IrExpr, i].slice(0, fnT.params.length);
+      const length: IrExpr = srcT.kind === "array" ? arrLen(a, loc) : { kind: "bytesIntrinsic", method: "length", receiver: a, args: [], type: F64, loc };
+      const value = (): IrExpr => srcT.kind === "array"
+        ? { kind: "arrayGet", arr: a, index: i, type: srcT.elem, loc }
+        : { kind: "bytesIntrinsic", method: "get", receiver: a, args: [i], type: F64, loc };
+      const answer: IrExpr = to.kind === "array"
+        ? lift(value())
+        : { kind: "callValue", callee: ref("f.0", to, loc), args: to.params.length === 0 ? [] : [lift(value()), i].slice(0, to.params.length), type: to.ret, loc };
       return [
-        decl("o.0", { kind: "arrayLit", elems: [], type: outT, loc }, loc),
+        decl("o.0", emptyList(outT, loc), loc),
         decl("i.0", num(0, loc), loc),
-        whileLoop(bin("<", i, arrLen(a, loc), loc), [
-          exprStmt({ kind: "arrIntrinsic", method: "push", receiver: o, args: [{ kind: "callValue", callee: ref("f.0", fnT, loc), args, type: fnT.ret, loc }], type: F64, loc }, loc),
+        whileLoop(bin("<", i, length, loc), [
+          exprStmt(
+            outT.kind === "array"
+              ? { kind: "arrIntrinsic", method: "push", receiver: o, args: [answer], type: F64, loc }
+              : { kind: "jsOp", op: "callMethod", name: "push", args: [o, answer], type: JSVAL, loc },
+            loc,
+          ),
           assign("i.0", bin("+", i, num(1, loc), loc), loc),
         ], loc),
         ret(o, loc),
@@ -170,22 +204,32 @@ function fromMapHelper(L: Lowerer, arrT: IrType & { kind: "array" }, fnT: IrType
  * sources iterableArray reads. With a mapper the source must be one the
  * mapper cannot change behind the walk, or one whose live walk the loop
  * reproduces: a string, an array (walked live, as the array iterator
- * does), or a fresh `new Set(...)`. Null otherwise. */
+ * does), or a fresh `new Set(...)`. A union of arrays and typed arrays
+ * goes by the arm it holds (array-from-union.ts). Null otherwise. */
 export function lowerArrayFromIterable(L: Lowerer, call: ts.CallExpression): IrExpr | null {
   const args = call.arguments;
   if (args.length < 1 || args.length > 2 || args.some((a) => ts.isSpreadElement(a))) return null;
   const loc = locOf(call);
   const resT = L.mapTypeOf(L.typeOf(call));
-  if (resT?.kind !== "array") return null;
+  // A name an array predicate narrowed to `any[]`: the call's type says no
+  // more, but the value may still be a union the program declared.
+  const narrowed = L.sharedDynamic && isArrayNarrowed(L, args[0]!);
+  if (resT?.kind !== "array" && !(resT?.kind === "jsval" && narrowed)) return null;
   if (args.length === 1) {
-    const r = iterableArray(L, args[0]!, resT.elem, loc, NOT_ITERABLE);
+    const src = L.lowerExpr(args[0]!);
+    if (src.type.kind === "union") return arrayFromUnion(L, args[0]!, src, null, resT, loc);
+    if (resT.kind !== "array") return null;
+    const r = iterableValues(L, src, resT.elem, loc, NOT_ITERABLE);
     if (!r) return null;
     return r.fresh ? r.arr : { kind: "arrIntrinsic", method: "slice", receiver: r.arr, args: [], type: r.arr.type, loc };
   }
   let srcNode: ts.Expression = args[0]!;
   while (ts.isParenthesizedExpression(srcNode)) srcNode = srcNode.expression;
   const srcT = L.mapTypeOf(L.typeOf(srcNode));
-  if (srcT?.kind === "map") return arrayFromMapMapped(L, call, srcNode, srcT, resT, loc);
+  if (srcT?.kind === "map" && resT.kind === "array") return arrayFromMapMapped(L, call, srcNode, srcT, resT, loc);
+  // (A union the checker narrowed by a guard may have no type of its own.)
+  if (srcT === null || srcT.kind === "union" || (srcT.kind === "jsval" && narrowed)) return arrayFromUnion(L, srcNode, L.lowerExpr(srcNode), args[1]!, resT, loc);
+  if (resT.kind !== "array") return null;
   const freshSet = ts.isNewExpression(srcNode) && srcT?.kind === "set";
   if (srcT?.kind !== "string" && srcT?.kind !== "array" && !freshSet) return null;
   const r = iterableArray(L, srcNode, null, loc, NOT_ITERABLE);

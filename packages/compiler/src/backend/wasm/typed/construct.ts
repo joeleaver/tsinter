@@ -118,6 +118,31 @@ export const bytesConstructPart = {
     c.call(this.newLike());
   },
 
+  /** The bytes value on the stack, replaced by an i32: is it a DataView?
+   * With the marks its own class says; without them the module makes none. */
+  testDataView(c: Code): void {
+    this.marks.read = true;
+    if (!this.marks.live) {
+      c.drop();
+      c.i32Const(0);
+      return;
+    }
+    c.call(this.isDataView());
+  },
+
+  /** %w.bytes.isDataView — (bytes) → i32, for testDataView. */
+  isDataView(): number {
+    return this.cached("isDataView", () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.bytesRef()], [I32]), "%w.bytes.isDataView");
+      const c = new Code();
+      this.pushMark(c, 0);
+      c.i32Const(BYTES_MARK.DataView);
+      c.i32Eq();
+      this.mb.setBody(idx, [], c.bytes());
+      return idx;
+    });
+  },
+
   /** %w.bytes.newLike — (bytes, f64 n) → bytes<u8>, for pushNewLike. */
   newLike(): number {
     return this.cached("newLike", () => {
@@ -531,6 +556,8 @@ declare module "../typedarrays.js" {
     newLen: (typeof bytesConstructPart)["newLen"];
     pushNewLike: (typeof bytesConstructPart)["pushNewLike"];
     newLike: (typeof bytesConstructPart)["newLike"];
+    testDataView: (typeof bytesConstructPart)["testDataView"];
+    isDataView: (typeof bytesConstructPart)["isDataView"];
     toBufferInPlace: (typeof bytesConstructPart)["toBufferInPlace"];
     asBuffer: (typeof bytesConstructPart)["asBuffer"];
     toProven: (typeof bytesConstructPart)["toProven"];
