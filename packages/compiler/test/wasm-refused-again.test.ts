@@ -7,7 +7,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
 import type { ScrDiagnostic } from "../src/diagnostics/registry/diagnostic.js";
 import { loadProgram } from "../src/frontend/program.js";
@@ -60,6 +60,12 @@ const G = "const g: () => void = () => 5;\n";
 const KEPT: Row[] = [
   row("unread", `${G}g();\nconst v = g();\nconsole.log("x");`),
   row("maybe-undefined", `const m = new Map<string, number>();\nconst g: () => void = () => m.get("a");\nconst v = g();\nconsole.log(v === undefined);`),
+  row("maybe-no-return", `const g: () => void = () => { if (keep.length > 5) return 5; };\nconst v = g();\nconsole.log(v === undefined);`),
+  row("maybe-cast", `const m = new Map<string, number>();\nconst g: () => void = () => m.get("a") as number;\nconst v = g();\nconsole.log(v === undefined);`),
+  row("maybe-element", `const g: () => void = () => keep[Number("7")]!;\nconst v = g();\nconsole.log(v === undefined);`),
+  row("null", `const g: () => void = () => null;\nconst v = g();\nconsole.log(v == undefined);`),
+  row("not-in-this-run", `${G}const v = g();\nif (other.length > 9) console.log(v === undefined);\nconsole.log("x");`),
+  row("ended-before", `${G}function main(): void { if (other.length < 9) return; console.log(typeof g()); }\nmain();\nconsole.log("x");`),
   row("unreached", `${G}function dead(): void { const v = g(); console.log(v === undefined); }\nconsole.log(typeof f);`),
   row("really-void", `${G}const h = (): void => { g(); };\nconst v = h();\nconsole.log(v === undefined);`),
   row("ignored-argument", `${G}const ignore = (x: unknown): string => "k";\nconsole.log(ignore(g()));`),
@@ -80,7 +86,7 @@ const REFUSED: Row[] = [
   refused("void-both", `${API}${TUPLES}${SHARE}${G}const v = g();\nconsole.log(f(keep), ${GET}, v === undefined);`, { refuses: /./, refusesHint: LOST }),
   refused("void-tuple", `${G}const v = g();\n${TUPLES}${SHARE}console.log(f(keep), v === undefined);`, { refusesHint: LOST }),
   refused("void-text", `${TUPLES}${SHARE}console.log(f(keep));\n${G}const v = \`\${g()}\`;\nconsole.log(v);`, { refusesHint: LOST }),
-  refused("void-tested", `${TUPLES}${SHARE}console.log(f(keep));\n${G}function main(): void { const v = g(); if (v === undefined) console.log("lost"); }\nmain();`, { refusesHint: LOST }),
+  refused("void-in-function", `${TUPLES}${SHARE}console.log(f(keep));\n${G}function main(): void { const v = g(); console.log(typeof v); }\nmain();`, { refusesHint: LOST }),
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
@@ -170,9 +176,33 @@ describe("the lowerings", () => {
     ["only the slots alone build", ["access"], false, { both: { refuses: ["foreign"], acted: true }, slots: "builds" }, ["both", "slots"], true],
     ["sharing adds a stop", ["access"], false, { both: "stops", slots: "builds" }, ["both", "slots"], true],
     ["a refused tuple whose sharing adds a stop", ["tuple"], true, { tuples: "stops" }, ["tuples"], false],
+    ["not with a refused tuple", ["access", "tuple"], true, { both: { refuses: ["foreign"], acted: true } }, ["both"], false],
     ["sharing changed nothing", ["access"], false, { both: { refuses: ["access"] } }, ["both"], false],
     ["a guard of sharing spoke", ["access"], false, { both: { refuses: ["foreign"], guarded: true } }, ["both"], false],
   ])("%s", async (_, first, found, answers, tried, built) => {
     expect(await run(first, found, answers)).toEqual({ tried, built, own: !built });
+  });
+
+  // Only the lowering with the tuples alone asks isWhole.
+  test.each<[string, string, number]>([
+    ["a program of both rules does not get it", `${API}${TUPLES}${SHARE}console.log(f(keep), ${GET});\nexport {};\n`, 0],
+    ["a program of the tuples does", `${TUPLES}${SHARE}console.log(f(keep));\nexport {};\n`, 1],
+  ])("the tuples alone: %s", async (_, src, times) => {
+    const entry = join(dir, "alone.ts");
+    await writeFile(entry, src);
+    const asked = vi.spyOn(TupleArms.prototype, "isWhole");
+    try {
+      await withSourceWorld(async () => {
+        const load = loadProgram(entry);
+        try {
+          expect(lowerToIr(load.program, load.entry, [load.entry]).module).not.toBeNull();
+        } finally {
+          load.dispose();
+        }
+      });
+      expect(asked).toHaveBeenCalledTimes(times);
+    } finally {
+      asked.mockRestore();
+    }
   });
 });

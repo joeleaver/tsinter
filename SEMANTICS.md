@@ -16154,9 +16154,10 @@ builds are not looked at: there the value is lost silently, a known gap
 
 **A program that builds only through shared tuples (S164)** is looked through
 for one form (`void-loss/lost-reads.ts`): a `const` holds a function under a
-`=> void` type, the function gives a value that is never undefined, and a call
-by that name is shown (`console.log`, a template, `typeof`, a comparison with
-`undefined`), in code that runs. It is refused then, with the place. Every
+`=> void` type, the function gives a value whose own form shows that it is one
+(a literal, `n++`, `a + b`), and a call by that name is printed
+(`console.log`; also in a template, a `typeof` or a comparison with
+`undefined`) where every run comes by. It is refused then, with the place. Every
 other loss in such a program stays silent (GH #686). Where the program needs a
 closed slot too, the whole check above holds.
 

@@ -89,7 +89,7 @@ export function lowerRefused(program: ts.Program, base: LowerResult, copies: Tup
     return attempt(() => lowerings.withValues({ generics: new GenericLowering(false), tupleArms }), (r) => {
       if (r.module === null) seen.shared = refusals(r);
       return tupleArms.isWhole(r, base);
-    }, (r) => lossAt(files, readsLostResult(files, checker, r.module!), "the program could compile"));
+    }, () => lossAt(files, readsLostResult(files, checker), "the program could compile"));
   };
   const closed = (tupleArms: TupleArms): LowerResult | null => {
     const generics = new GenericLowering(false, true);
