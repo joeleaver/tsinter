@@ -17,11 +17,9 @@ export const libcallTimersPart = {
    * another shape) and handles are f64 ids. Statement-position setTimeout
    * is the one with no handle at all — nothing can clear or unref it.
    *
-   * `timers.queueMicrotask` is deliberately absent: the microtask queue's
-   * nodes are typed for (resume, frame) pairs, and admitting a plain
-   * closure would widen that type for every async program to serve the
-   * one corpus program that asks — which asks in the `dyn` spelling
-   * anyway. It keeps refusing by name. */
+   * `timers.queueMicrotask` (the program's own call) and `async.queueJob`
+   * (a job the compiler queues) touch no timer: both put the closure on
+   * the promise queue in a frame of their own (promise/microtask.ts). */
   emitTimerCall(e: Extract<IrExpr, { kind: "libCall" }>): boolean {
     const code = this.fn.code;
     // Unit B: in a module that reaches AsyncLocalStorage, a scheduled
@@ -87,6 +85,7 @@ export const libcallTimersPart = {
         call1(this.timers.hasRef());
         return true;
       case "timers.queueMicrotask":
+      case "async.queueJob":
         call1(this.mtEnqueueHelper());
         return true;
       case "timers.queueMicrotaskDyn":

@@ -1,0 +1,4 @@
+call fulfilled
+call rejected
+call voidResult
+call voidCallbacks

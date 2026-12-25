@@ -111,6 +111,18 @@ throw undefined;`,
 console.log(f());`,
     uncaught: { report: "Uncaught null" },
   },
+  ...([["undefined", "undefined"], ["null", "null"], ["true", "true"], ["-1.5", "-1.5"], ['"plain"', "plain"], ["[1]", "[object]"]] as const).map(([value, text]): Row => ({
+    id: `GH1003-01 a thenable whose then throws ${value}, with nobody listening, reports ${text}`,
+    src: `const bad: PromiseLike<void> = {
+  then<A = void, B = never>(
+    done?: ((value: void) => A | PromiseLike<A>) | null,
+    failed?: ((reason: unknown) => B | PromiseLike<B>) | null,
+  ): PromiseLike<A | B> { throw ${value}; },
+};
+console.log("a");
+void (async () => { await bad; })();`,
+    uncaught: { report: `Unhandled promise rejection: ${text}` },
+  })),
   {
     id: "GH683-05 an uncaught typed record exits 1 (S007: its report names no contents)",
     src: `console.log("a");
