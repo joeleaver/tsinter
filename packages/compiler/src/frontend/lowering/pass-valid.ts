@@ -1,22 +1,31 @@
 /* Is a lowering one to keep while another could be tried? The arm rounds,
  * the rest-key rounds, the generic-values lowering (lower-entry.ts) and the
  * one that shares tuples (tuple-arms.ts) ask. */
-import type { IrModule, SrcLoc } from "../../ir/nodes.js";
+import type { IrModule } from "../../ir/nodes.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { libHost } from "../lib-host.js";
 import type { LowerResult } from "./lower-api.js";
-import { recordIdentities, type LoweredTypes } from "./record-identity.js";
+
+/** A write of a key its type does not name (exprs/other-key.ts
+ * otherKeyWrite), in a finished lowering. */
+export interface KeyedWrite {
+  /** Where it is in the source: file, start and end. */
+  readonly place: string;
+  /** Does it only stop the program (settleOtherKeys)? */
+  readonly stops: boolean;
+  /** Is it in a body that is lowered once per instance: of a generic
+   * function or class, a mixin, a function lowered for its arguments? */
+  readonly perInstance: boolean;
+}
 
 /** The stops a lowering put in place of keyed writes into copied records
- * (exprs/other-key.ts settleOtherKeys), and what the ids in its types mean,
- * also where it has no module. */
-export interface StoreStops extends LoweredTypes {
+ * (settleOtherKeys). */
+export interface StoreStops {
   /** The functions that only stop the program there. Writes of one file
    * share one. */
   readonly names: ReadonlySet<string>;
-  /** Each write, with the record type it writes to: a generic function's
-   * write is one per instance, and only some may stop. */
-  readonly writes: readonly { readonly loc: SrcLoc; readonly shapeId: string }[];
+  /** Every keyed write, those that do not stop too. */
+  readonly writes: readonly KeyedWrite[];
 }
 
 /** Did `r` lower, to a module that validates without the stops it put in
@@ -34,20 +43,22 @@ export function passValid(r: LowerResult): boolean {
 /** passValid where `base`, another lowering of the program, stops at every
  * keyed write `r` stops at: then those are not `r`'s doing. */
 export function passValidBeside(r: LowerResult, base: LowerResult): boolean {
-  return r.storeStops !== undefined && r.module !== null && stopsWithin(r.storeStops, base.storeStops) ? valid(r.module) : passValid(r);
+  return r.storeStops !== undefined && r.module !== null && stopsWithin(r.storeStops.writes, base.storeStops?.writes ?? []) ? valid(r.module) : passValid(r);
 }
 
 /** A library's driver declares its host imports on the finished module, so
  * they are handed to the check here. */
 const valid = (module: IrModule): boolean => validateModule(module, libHost()?.imports()).length === 0;
 
-/** Is each write of `stops` one of `base`: the same place, and the same type
- * of record (record-identity.ts)? */
-function stopsWithin(stops: StoreStops, base: StoreStops | undefined): boolean {
-  if (base === undefined) return false;
-  const [mine, theirs] = recordIdentities(stops, base);
-  const keys = (s: StoreStops, of: (shapeId: string) => string): string[] =>
-    s.writes.map(({ loc, shapeId }) => `${loc.file}\0${loc.start}\0${loc.end}\0${of(shapeId)}`);
-  const known = new Set(keys(base, theirs));
-  return keys(stops, mine).every((k) => known.has(k));
+/** Is each stop among `writes` known to be one of `base`, the writes of
+ * another lowering? Only where both have one write at its place, in code that
+ * is not lowered per instance: that is one statement of one function, and it
+ * stops in both. Of several writes, or of an instance's, nothing says which
+ * is which: the ids of their types differ between lowerings. */
+export function stopsWithin(writes: readonly KeyedWrite[], base: readonly KeyedWrite[]): boolean {
+  const only = (all: readonly KeyedWrite[], place: string): KeyedWrite | null => {
+    const [one, ...more] = all.filter((w) => w.place === place);
+    return one === undefined || more.length > 0 || one.perInstance ? null : one;
+  };
+  return writes.every((w) => !w.stops || (only(writes, w.place) !== null && only(base, w.place)?.stops === true));
 }

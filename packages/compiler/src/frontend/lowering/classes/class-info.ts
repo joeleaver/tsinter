@@ -221,8 +221,7 @@ export interface ClassDecorationInfo {
  * Instances key by comma-joined type-argument typeKeys; `info` is null
  * WHILE the instance's shape collects (self-referential layouts — `next:
  * Box<T> | null` — re-enter by key and take the name without recursing)
- * and stays null with `poisoned` set when collection fenced. `args` are the
- * type arguments. */
+ * and stays null with `poisoned` set when collection fenced. */
 export interface GenericClassInfo {
   decl: ts.ClassDeclaration;
   /** Unqualified source name, for diagnostics. */
@@ -230,5 +229,5 @@ export interface GenericClassInfo {
   /** Declaration-order type parameter symbols. */
   typeParams: ts.Symbol[];
   family: ClassInfo;
-  instances: Map<string, { name: string; args: readonly IrType[]; info: ClassInfo | null; poisoned?: boolean }>;
+  instances: Map<string, { name: string; info: ClassInfo | null; poisoned?: boolean }>;
 }

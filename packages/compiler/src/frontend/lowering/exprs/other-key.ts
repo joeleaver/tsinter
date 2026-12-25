@@ -204,7 +204,8 @@ export function otherKeyWrite(L: Lowerer, obj: IrExpr, shape: IrRecordShape, key
   // its value. Where the record takes part in a copy, the store stops
   // instead (settleOtherKeys).
   L.otherKeyStores = true;
-  return { kind: "block", body: chain, otherKeyWrite: shape.id, loc };
+  const perInstance = L.instantiationContext !== null || L.emitSpecCtx !== null;
+  return { kind: "block", body: chain, otherKeyWrite: shape.id, ...(perInstance ? { perInstance } : {}), loc };
 }
 
 /** Expression kinds whose record, if they answer one, is another
@@ -240,9 +241,10 @@ export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): v
   }
   const liftedBefore = L.liftedFns.length;
   for (const b of stores) {
-    if (!copied.has(b.otherKeyWrite!)) continue;
+    const stops = copied.has(b.otherKeyWrite!);
+    L.storeStops.writes.push({ place: `${b.loc.file}\0${b.loc.start}\0${b.loc.end}`, stops, perInstance: b.perInstance === true });
+    if (!stops) continue;
     L.runtimeFences.noteStop(`store ${b.loc.file} ${b.loc.start}`);
-    L.storeStops.writes.push({ loc: b.loc, shapeId: b.otherKeyWrite! });
     b.body = [stopStmt(L, "a keyed write to another field of a record the program copies (S125)", b.loc)];
   }
   for (const f of L.liftedFns.slice(liftedBefore)) L.storeStops.names.add(f.name);

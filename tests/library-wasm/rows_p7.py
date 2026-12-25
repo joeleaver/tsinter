@@ -105,8 +105,7 @@ export function write(): void {
 '''}, "call run\n", profile(["note_f64","report"], {"run": RUN, "write": RUN}),
  refuse="SC1090 '??' where the default changes the result type")
 
-BOX = '''class Box<T> { constructor(public v: T) {} }
-const as = <K extends string>(v: string): K => v as K;
+PUT = '''const as = <K extends string>(v: string): K => v as K;
 const put = <T extends { b?: number[]; c?: number[] }>(p: T, k: string): T => { p[as<"b">(k)] = [7]; return p; };
 '''
 row("p7-refuse-new-key-stop-generic-class", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// `A` and `B` differ only in the type argument of a generic class. `A` is
@@ -116,7 +115,8 @@ import * as pw from "pw";
 
 interface A { d: Box<number>; b?: number[]; c?: number[] }
 interface B { d: Box<string>; b?: number[]; c?: number[] }
-''' + BOX + '''const cutA = (w: A): { d: Box<number> } => w;
+class Box<T> { constructor(public v: T) {} }
+''' + PUT + '''const cutA = (w: A): { d: Box<number> } => w;
 const own: number[] = [0, 1];
 const turn = (r: [number, number] | undefined, w: B): number => {
   const x: { r: number[]; p: { d: Box<string> } } = { r: r ?? own, p: w };
@@ -131,22 +131,40 @@ export function run(): void {
 '''}, "call run\n", profile(["log","note_f64","report"], {"run": RUN}),
  refuse="SC1090 '??' where the default changes the result type")
 
-row("p7-shared-tuple-key-stop-generic-class", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// The same generic class's instances, in records that are copied in both
-// lowerings: neither stop is new, and the tuple is shared.
+row("p7-refuse-new-key-stop-recursive", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// `A` and `B` are recursive types of one structure. `A` is copied in both
+// lowerings, `B` only in the one that shares the tuple: the stop for `B` is new.
 import * as pw from "pw";
 
-interface A { d: Box<number>; b?: number[]; c?: number[] }
-interface B { d: Box<Box<string>[]>; b?: number[]; c?: number[] }
-''' + BOX + '''const cutA = (w: A): { d: Box<number> } => w;
-const cutB = (w: B): { d: Box<Box<string>[]> } => w;
+interface A { d: number; next?: A; b?: number[]; c?: number[] }
+interface B { d: number; next?: B; b?: number[]; c?: number[] }
+''' + PUT + '''const cutA = (w: A): { d: number } => w;
+const own: number[] = [0, 1];
+const turn = (r: [number, number] | undefined, w: B): number => {
+  const x: { r: number[]; p: { d: number } } = { r: r ?? own, p: w };
+  return x.r.length;
+};
+export function run(): void {
+  pw.note_f64(turn(undefined, { d: 2 }));
+  pw.note_f64(cutA({ d: 1 }).d);
+  pw.log(String(put<A>({ d: 1 }, "b").b));
+  pw.log(String(put<B>({ d: 2 }, "c").c));
+}
+'''}, "call run\n", profile(["log","note_f64","report"], {"run": RUN}),
+ refuse="SC1090 '??' where the default changes the result type")
+
+row("p7-refuse-generic-key-stop", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// The write in `put` stops in both lowerings. In a generic function that is
+// not enough: which instance's stop it is cannot be told, so it counts as new.
+import * as pw from "pw";
+
+interface A { a: number[]; b?: number[]; c?: number[] }
+''' + PUT + '''const cut = (w: A): { a: number[] } => w;
 ''' + SHARED + '''export function run(): void {
   pw.note_f64(turn([1, 2, 3, 4]) + turn());
-  pw.note_f64(cutA({ d: new Box<number>(1) }).d.v);
-  pw.log(cutB({ d: new Box([new Box("x")]) }).d.v[0]!.v);
-  pw.log(String(put<A>({ d: new Box<number>(1) }, "b").b));
-  pw.log(String(put<B>({ d: new Box([new Box("x")]) }, "b").b));
+  pw.note_f64(cut({ a: [1] }).a.length);
+  pw.log(String(put<A>({ a: [1] }, "b").b));
 }
-'''}, "call run\n", profile(["log","note_f64","report"], {"run": RUN}))
+'''}, "call run\n", profile(["log","note_f64","report"], {"run": RUN}),
+ refuse="SC1090 '??' where the default changes the result type")
 
 row("p7-function-in-two-slots", {"pw.d.ts": dts(["note_bool","report"]), "main.ts": '''// One generic function in an `any` slot and in a typed one is one function:
 // the round that makes it so is kept in a library that calls its host.
