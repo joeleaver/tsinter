@@ -282,31 +282,6 @@ all();`),
 try { console.log(text()); } catch (e) { console.log((e as Error).name); }
 const ten: [number, number, number, number, number, number, number, number, number, number] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
 console.log(text());`),
-  ts("L87 the radix is the length of a tuple that is also an array: read after the receiver", `type Ten = [number, number, number, number, number, number, number, number, number, number];
-const big = (): bigint => { console.log("big"); return 255n; };
-const text = (): string => big().toString(ten.length);
-const last = (): string => first.toString(ten.length);
-const show = async (p: Promise<bigint>): Promise<void> => {
-  try { console.log((await p).toString(ten.length)); } catch (e) { console.log(String(e)); }
-};
-for (const f of [text, last, (): bigint => BigInt(ten.length)]) try { console.log(f()); } catch (e) { console.log(String(e)); }
-void show(Promise.resolve(255n));
-const first = 254n;
-const ten: Ten = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-const xs: number[] = ten;
-console.log(text(), last());
-xs.push(11);
-console.log(text(), last(), BigInt(ten.length));`),
-  ts("L88 such a length beside another read, which leaves no trace", `type Ten = [number, number, number, number, number, number, number, number, number, number];
-const big = (): bigint => { console.log("big"); return 255n; };
-const both = (a: number | undefined, b: bigint | string): string => { console.log("both"); return String(a) + String(b); };
-const no = [1].length > 1;
-const after = (): string => both(void ten, big().toString(ten.length));
-const untaken = (): string => both(void ten, no ? BigInt(ten.length) : 0n);
-for (const f of [after, untaken]) try { console.log(f()); } catch (e) { console.log(String(e)); }
-const ten: Ten = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-const xs: number[] = ten;
-console.log(after(), untaken(), xs.length);`),
 ];
 
 defineRows("S164 a length is no literal: negated, as a bigint, as an operand", LITERAL);

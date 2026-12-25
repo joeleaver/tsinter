@@ -15575,9 +15575,11 @@ read it when Node does. Where the tuple stays a copy the length is a
 constant, and S125 counts it as a read of the tuple; but not the bigint
 `BigInt(t.length)` makes of it, so that one can miss an earlier push to the
 copy (#1019).
-Likewise in `f().toString(ten.length)`, `f()` a bigint and `ten` a module's
-tuple of ten elements: read before its declaration, a `ten` that stays a copy
-throws ahead of `f()`, where Node calls `f` first.
+
+In `x.toString(t.length)`, `x` a bigint and `t` a module's tuple of ten
+elements, shared or a copy, the check that `t` is initialized runs ahead of
+`x`: read before `t`'s declaration, the ReferenceError comes before what `x`
+does, or although `x` awaits past the declaration (#1020).
 
 **Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
 object through bindings, closures, fields, class members, generics,

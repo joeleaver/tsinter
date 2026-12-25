@@ -75,8 +75,7 @@ const settledOf = (e: IrExpr | undefined): { value: number; tupleOf: IrExpr } | 
  * the text it folds to keeps no trace of the length. So a read in there does
  * not stand for the source's: the lowering places the check of a module
  * binding that may not be initialized yet, as for any read it folds away
- * itself, and takes it back where the shape opens (module-tdz.ts
- * owedChecks, `unlessOpen`). The other reads that settling drops
+ * itself (module-tdz.ts owedChecks). The other reads that settling drops
  * are of a helper's own locals: a module binding's `tupleCheck` is around an
  * undefined test, which is evaluated and so stays (`idle`). */
 export function leftOut(node: Node): IrExpr | null {
@@ -135,15 +134,9 @@ export function settleTupleLengths(L: Lowerer, functions: IrFunction[]): void {
     return shape?.opens === undefined ? null : shape;
   };
   /** Is `s` the check of a tuple that never opens, reading it for nothing
-   * else, or a check for reads that a fold would have left out and that,
-   * the shapes open, are all there (`unlessOpen`)? */
+   * else? */
   const idle = (s: unknown): boolean => {
     const x = s as IrStmt;
-    if (x?.kind === "exprStmt" && x.unlessOpen !== undefined) {
-      if (x.unlessOpen.every((id) => L.shapes.get(id)?.opens !== undefined)) return true;
-      delete x.unlessOpen;
-      return false;
-    }
     return x?.kind === "exprStmt" && x.expr.kind === "tupleCheck" && opens(x.expr.tuple) === null && pureReemittable(x.expr.tuple);
   };
   const settleLength = (node: Node, e: IrExpr & { kind: "tupleLength" }): void => {
@@ -173,9 +166,9 @@ export function settleTupleLengths(L: Lowerer, functions: IrFunction[]): void {
       return true;
     };
     walkNodes(fn, (node) => {
+      const emptied = lists(node).map((list) => drop(list, idle)).includes(true);
       const e = node as unknown as IrExpr;
-      // (Again for what it becomes, which is not visited as a node of its own.)
-      while (lists(node).map((list) => drop(list, idle)).includes(true) && e.kind === "seqExpr" && e.stmts.length === 0) become(node, e.result);
+      if (emptied && e.kind === "seqExpr" && e.stmts.length === 0) become(node, e.result);
     }, (node) => {
       const e = node as unknown as IrExpr;
       if (lists(node).map((list) => drop(list, settledHold)).includes(true) && e.kind === "seqExpr" && e.stmts.length === 0) {

@@ -73,7 +73,6 @@
  */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { lengthShape } from "./tuple-length.js";
 import { leftOut } from "./tuple-length-settle.js";
 import { BOOL, STRING, VOID } from "../../ir/nodes.js";
 import type { IrExpr, IrFunction, IrGlobal, IrStmt, SrcLoc } from "../../ir/nodes.js";
@@ -218,11 +217,7 @@ export class ModuleTdz {
    * binding with more guarded source accesses inside `node` (in the same
    * unit) than the lowered IR `ir` carries accesses for — an access is a
    * tdzCheck already placed, or a global read/write the IR pass will
-   * guard. A tuple length that folds into a bigint is none (leftOut); but
-   * where the tuple's shape opens it stays, guarded where Node reads it. So
-   * a check is marked `unlessOpen` if none is owed there: if those reads,
-   * and the accesses that are there either way, are all the source has. (A
-   * check so marked, already placed inside, is not there either way.)
+   * guard (a tuple length that folds into a bigint is none: leftOut).
    * Deepest nodes lower first, so a check lands at the smallest lowered
    * node containing the folded read; it precedes everything that node
    * evaluates. Null when nothing is owed. */
@@ -255,17 +250,12 @@ export class ModuleTdz {
     }
     if (want.size === 0) return null;
     const have = new Map<TdzBinding, number>();
-    /** The checks in `have` that are gone if a shape opens. */
-    const marked = new Map<TdzBinding, number>();
-    const markedChecks = new WeakSet<object>();
-    /** The accesses that are there only if a shape opens, and the shapes. */
-    const perhaps = new Map<TdzBinding, { count: number; shapes: Set<string> }>();
     const seen = new WeakSet<object>();
-    const scan = (v: unknown, shapeId: string | null): void => {
+    const scan = (v: unknown): void => {
       if (v === null || typeof v !== "object" || seen.has(v)) return;
       seen.add(v);
       if (Array.isArray(v)) {
-        for (const x of v) scan(x, shapeId);
+        for (const x of v) scan(x);
         return;
       }
       const r = v as Record<string, unknown>;
@@ -280,29 +270,19 @@ export class ModuleTdz {
       if (b !== undefined && want.has(b)) {
         const loc = r["loc"] as SrcLoc | undefined;
         if (loc !== undefined && loc.file === sf.fileName && loc.start >= start && loc.start < end && (this.unitAt(loc.file, loc.start) ?? sf) === owner) {
-          if (shapeId === null) {
-            have.set(b, (have.get(b) ?? 0) + 1);
-            if (markedChecks.has(r)) marked.set(b, (marked.get(b) ?? 0) + 1);
-          } else {
-            const p = perhaps.get(b) ?? { count: 0, shapes: new Set() };
-            perhaps.set(b, { count: p.count + 1, shapes: p.shapes.add(shapeId) });
-          }
+          have.set(b, (have.get(b) ?? 0) + 1);
         }
       }
-      if (kind === "exprStmt" && r["unlessOpen"] !== undefined) markedChecks.add(r["expr"] as object);
+      // (Not a length folded away before the IR pass runs: it guards nothing.)
       const gone = leftOut(r);
-      if (gone !== null) scan(gone, lengthShape(gone));
-      for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") scan(r[k], shapeId);
+      if (gone !== null) seen.add(gone);
+      for (const k of Object.keys(r)) if (k !== "type" && k !== "loc") scan(r[k]);
     };
-    scan(ir, null);
+    scan(ir);
     const out: IrStmt[] = [];
     for (const [b, w] of want) {
-      const has = have.get(b) ?? 0;
-      if (has >= w.count) continue;
-      const check = this.checkStmt(b, { file: sf.fileName, start: w.first.start, end: w.first.end }, w.first.name);
-      const p = perhaps.get(b);
-      if (p !== undefined && has - (marked.get(b) ?? 0) + p.count >= w.count && check.kind === "exprStmt") check.unlessOpen = [...p.shapes];
-      out.push(check);
+      if ((have.get(b) ?? 0) >= w.count) continue;
+      out.push(this.checkStmt(b, { file: sf.fileName, start: w.first.start, end: w.first.end }, w.first.name));
     }
     return out.length > 0 ? out : null;
   }

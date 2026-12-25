@@ -20,12 +20,8 @@ export type IrStmt =
    * is dropped, and only the void-results pass reads the mark
    * (frontend/lowering/thenables/void-results.ts). `resolves`: JavaScript
    * resolves a promise with the dropped value here, one of nothing in the
-   * types (thenables/settle-points.ts). `unlessOpen` (lowering only, on the
-   * check of a module binding, frontend module-tdz.ts): it stands for reads
-   * of tuples of these shapes that a fold leaves out. Where the shapes open
-   * nothing folds and the reads have their own checks, so
-   * tuple-length-settle.ts drops it. */
-  | { kind: "exprStmt"; expr: IrExpr; gives?: true; resolves?: true; unlessOpen?: string[]; loc: SrcLoc }
+   * types (thenables/settle-points.ts). */
+  | { kind: "exprStmt"; expr: IrExpr; gives?: true; resolves?: true; loc: SrcLoc }
   | { kind: "if"; cond: IrExpr; then: IrStmt[]; else_: IrStmt[] | null; loc: SrcLoc }
   /** `labels` (here and on doWhile/for/forOf/switch/block): the JS label
    * names of the enclosing `lbl:` statements, outermost first — the targets
