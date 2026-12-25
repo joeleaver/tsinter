@@ -40,6 +40,7 @@ import { collectDynArmSyms, dynArmResultType } from "./dyn-arm.js";
 import { registerBuiltinEmitterClass, registerBuiltinStreamClasses } from "./classes/builtin-bases.js";
 import { mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
+import { TupleArms } from "./tuple-arms.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -98,6 +99,8 @@ export class Lowerer extends LowererTypeState {
   /** The families this pass found dynamic mode cannot lower: the next
    * pass keeps them static (lower-entry.ts). */
   readonly emitterStaticRetry = new Set<string>();
+  /** LowererMode.tupleArms. */
+  readonly tupleArms: TupleArms;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -233,6 +236,7 @@ export class Lowerer extends LowererTypeState {
     this.armFailures = mode.armFailures ?? new Map();
     this.emitterStatic = mode.emitterStatic ?? new Set();
     this.generics = mode.generics ?? new GenericLowering(false);
+    this.tupleArms = mode.tupleArms ?? new TupleArms(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);

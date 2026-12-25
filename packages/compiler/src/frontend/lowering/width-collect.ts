@@ -4,7 +4,7 @@
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
-import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isSpread, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isSpread, noteDynSearch, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
@@ -408,6 +408,8 @@ function noteDynNode(cx: WidthCx, r: Record<string, unknown>, parent: Record<str
         const k = fn === "dyn.keySet" && args[1]?.kind === "strLit" ? args[1].value : undefined;
         noteDynWrite(cx, args[0] ?? null, undefined, k);
       }
+      // (a strict pair; the deep one compares structure)
+      if (fn === "assert.eqDyn" && args[3]?.kind === "boolLit" && !args[3].value) noteDynSearch(cx, args[0]!, args[1]!);
       return;
     }
     case "dynInvoke": {
@@ -485,6 +487,8 @@ function noteDynNode(cx: WidthCx, r: Record<string, unknown>, parent: Record<str
         }
       } else if (op === "setProp" || op === "setIdx" || op === "callMethod" || op === "optCallMethod" || op === "defineGetter") noteDynWrite(cx, null);
       else if (JS_WRITING_OPS.has(op) && (args.slice(1).some((a) => passesJs(cx, a)) || r["recvThis"] === true)) noteDynWrite(cx, null);
+      // `l.includes(x)` over a dynamic array (an `unknown[]`, an `object[]`).
+      if ((op === "callMethod" || op === "optCallMethod") && DYN_IDENTITY.has(r["name"] as string) && args[0] && args[1]) noteDynSearch(cx, args[0], args[1]);
       if (op === "eq" || op === "neq") {
         cx.dynIdentity = true;
         cx.dynIdentityOps.push(null);

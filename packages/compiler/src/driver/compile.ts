@@ -67,11 +67,14 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   } finally {
     fe.dispose();
   }
-  const built = await buildExecutable(entryPath, opts, lowered, sourceTexts);
+  let built = await buildExecutable(entryPath, opts, lowered, sourceTexts);
   // GH #870: a module refused with the generic functions its `any` slots
   // take is the program without them.
   const without = lowered.withoutGenericValues;
-  return built.ok || without === undefined ? built : buildExecutable(entryPath, opts, without, sourceTexts);
+  if (!built.ok && without !== undefined) built = await buildExecutable(entryPath, opts, without, sourceTexts);
+  // Refused again, after a further lowering of a refused program: refused as
+  // it was the first time (frontend/lowering/refused-again.ts).
+  return !built.ok && lowered.refusedAs !== undefined ? { ok: false, diagnostics: lowered.refusedAs, sourceTexts } : built;
 }
 
 /** The rest of the pipeline, over what the program lowered to. */

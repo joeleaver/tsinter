@@ -12,8 +12,10 @@
  *   - a tuple whose elements are stored otherwise in the array;
  *   - a tuple literal written in place, which nothing else can hold;
  *   - a tuple inside another value being converted (a list of tuples, a
- *     record's field, a union's arm): the outer value is rebuilt there, so
- *     opening the inner one would share only half of it;
+ *     record's field): the outer value is rebuilt there, so opening the
+ *     inner one would share only half of it;
+ *   - a tuple in a union's arm, in the lowering that only finds those
+ *     (tuple-arms.ts); a union has no identity, so the other one opens it;
  *   - a tuple spread into another array, whose elements are only read.
  * The other way in is through dynamic code (openViews, below).
  * A shape no flow names is left as it was, so a program without one
@@ -28,6 +30,7 @@
  * integrity pass and S125's judgement read the shapes' `opens`. */
 import { type IrExpr, type IrFunction, type IrRecordShape, type IrType, typeEquals, typeKey } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
+import { comparesSharedByArm } from "./tuple-arm-compares.js";
 import { become, eachNode, settleTupleLengths } from "./tuple-length-settle.js";
 import { tupleOverArray } from "./tuple-pairs.js";
 import { isCopyHelper, spreadSources } from "./width-copy-tables.js";
@@ -49,6 +52,8 @@ export function tupleOpenPass(L: Lowerer, functions: IrFunction[]): void {
   // Where the program lost an operand's effects, no tuple opens: a length
   // it should have changed would be read (exprs/not-evaluated.ts).
   if (!L.losesEffects) openTuples(L, functions);
+  else if (L.tupleArms.share) L.tupleArms.lose();
+  if (L.tupleArms.share && comparesSharedByArm(L, functions)) L.tupleArms.lose();
   settleTupleLengths(L, functions);
 }
 
@@ -59,24 +64,30 @@ function openTuples(L: Lowerer, functions: IrFunction[]): void {
     const shape = sameElements(L, f);
     if (shape !== null) helpers.set(f.name, shape);
   }
-  if (helpers.size > 0) openFlows(functions, helpers);
+  if (helpers.size > 0) openFlows(L, functions, helpers);
   openViews(L, functions);
 }
 
-function openFlows(functions: IrFunction[], helpers: ReadonlyMap<string, IrRecordShape>): void {
+function openFlows(L: Lowerer, functions: IrFunction[], helpers: ReadonlyMap<string, IrRecordShape>): void {
   const kept = new Set<string>();
-  /** The operands seen so far that a union arm or a spread takes. */
-  const copied = new Set<unknown>();
+  /** The operands seen so far that a union arm takes, and that a spread. */
+  const armed = new Set<unknown>();
+  const spread = new Set<unknown>();
+  const inCopies = retagsInCopies(functions);
   eachNode(functions, (node, fn) => {
     const e = node as unknown as IrExpr;
-    if (e.kind === "unionWrap") copied.add(e.value);
-    for (const source of spreadSources(e)) copied.add(source);
+    if (e.kind === "unionWrap") armed.add(e.value);
+    for (const source of spreadSources(e)) spread.add(source);
     if (e.kind !== "call" || !helpers.has(e.callee)) return;
     const tuple = e.args[0]!;
-    if (tuple.kind === "recordLit" || copied.has(e) || isCopyHelper(fn.name) || RETAG_HELPER.test(fn.name)) {
+    const inArm = armed.has(e) || RETAG_HELPER.test(fn.name);
+    const copy = tuple.kind === "recordLit" || spread.has(e) || isCopyHelper(fn.name) || inCopies.has(fn.name);
+    if (inArm && !copy) L.tupleArms.found = true;
+    if (copy || (inArm && !L.tupleArms.share)) {
       kept.add(e.callee);
       return;
     }
+    if (inArm) L.tupleArms.acted = true;
     helpers.get(e.callee)!.opens = "tuple";
     become(node, { kind: "tupleOpen", tuple, type: e.type, loc: e.loc });
   });
@@ -84,6 +95,26 @@ function openFlows(functions: IrFunction[], helpers: ReadonlyMap<string, IrRecor
     const name = functions[i]!.name;
     if (helpers.has(name) && !kept.has(name)) functions.splice(i, 1);
   }
+}
+
+/** The union retags a copy helper calls, itself or through another: they
+ * convert a part of the value it rebuilds. */
+function retagsInCopies(functions: IrFunction[]): ReadonlySet<string> {
+  const calls = new Map<string, string[]>();
+  eachNode(functions.filter((f) => isCopyHelper(f.name) || RETAG_HELPER.test(f.name)), (node, fn) => {
+    const e = node as unknown as IrExpr;
+    if (e.kind === "call" && RETAG_HELPER.test(e.callee)) calls.set(fn.name, [...(calls.get(fn.name) ?? []), e.callee]);
+  });
+  const out = new Set<string>();
+  const reach = (from: string): void => {
+    for (const callee of calls.get(from) ?? []) {
+      if (out.has(callee)) continue;
+      out.add(callee);
+      reach(callee);
+    }
+  };
+  for (const name of calls.keys()) if (isCopyHelper(name)) reach(name);
+  return out;
 }
 
 /** The flows through dynamic code. A typed value there is a view of itself

@@ -26,16 +26,27 @@ import { frontendOrGate } from "./frontend.js";
 import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE, wasmLibIrRefusals } from "./wasm-library-refusals.js";
 
 export async function compileWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }): Promise<CompileResult> {
-  const took = { genericValues: false };
-  const built = await buildWasmLibrary(entryPath, opts, lib, took);
+  const took: LibraryLowering = { genericValues: false, refusedAs: null };
+  let built = await buildWasmLibrary(entryPath, opts, lib, true, took);
   // GH #870: a module refused with the generic functions its `any` slots
   // take is the program without them.
-  return built.ok || !took.genericValues ? built : buildWasmLibrary(entryPath, opts, lib, null);
+  if (!built.ok && took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took);
+  // Refused again, after a further lowering of a refused program: refused as
+  // it was the first time (frontend/lowering/refused-again.ts).
+  return !built.ok && took.refusedAs !== null ? { ok: false, diagnostics: took.refusedAs, sourceTexts: built.sourceTexts } : built;
 }
 
-/** One build. `took` is told whether the module's `any` slots hold generic
- * functions; null for a module without them. */
-async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }, took: { genericValues: boolean } | null): Promise<CompileResult> {
+/** Which lowering a module is (LowerResult). */
+interface LibraryLowering {
+  /** Do its `any` slots hold generic functions? */
+  genericValues: boolean;
+  /** LowerResult.refusedAs. */
+  refusedAs: ScrDiagnostic[] | null;
+}
+
+/** One build, with the generic functions `any` slots take or without them.
+ * `took` is told which lowering the module is. */
+async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }, genericValues: boolean, took: LibraryLowering): Promise<CompileResult> {
   const entryLoc = { file: entryPath, start: 0, end: 0 };
   if (opts.backend !== "wasm") {
     return {
@@ -81,7 +92,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
       try {
         lowered = fe.lower({
           dynamic: false,
-          genericValues: took !== null,
+          genericValues,
           libRoots: exportNames,
           ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
           ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
@@ -91,7 +102,8 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
         return fail([checkerPanicDiag(e.message.split("\n", 1)[0]!, entryLoc)]);
       }
       if (lowered.module === null) return fail(lowered.diagnostics);
-      if (took !== null) took.genericValues = lowered.withoutGenericValues !== undefined;
+      took.genericValues = lowered.withoutGenericValues !== undefined;
+      took.refusedAs = lowered.refusedAs ?? null;
       const mod = lowered.module;
       // The exports' IR functions and classes.
       const fnByName = new Map(mod.functions.map((f) => [f.name, f]));

@@ -3,6 +3,7 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import type { GenericLowering } from "./calls/generic-lowering.js";
+import type { TupleArms } from "./tuple-arms.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -118,6 +119,9 @@ export interface LowerResult {
    * module's `any` slots hold, for a module that is refused after the
    * lowering. */
   withoutGenericValues?: LowerResult;
+  /** Set on the module of a refused program that was lowered again with the
+   * rules for those (refused-again.ts): the first lowering's diagnostics, for a module refused after the lowering. */
+  refusedAs?: ScrDiagnostic[];
 }
 
 export interface LowerOptions {
@@ -194,6 +198,9 @@ export interface LowererMode {
   /** GH #870 (calls/generic-lowering.ts): what this lowering does with the
    * generic functions of `any` slots; left out, develop's nothing. */
   generics?: GenericLowering;
+  /** Whether this lowering shares a tuple a union arm or a `??` puts into an
+   * array slot (tuple-arms.ts); left out, it is a copy. */
+  tupleArms?: TupleArms;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

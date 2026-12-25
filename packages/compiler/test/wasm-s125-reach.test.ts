@@ -15,8 +15,8 @@
  * And (review of 59e69bd5) a write through a cast alias of the copy — the
  * slot's binding, a parameter, a returned alias, the tuple itself — grows
  * the tuple as in Node, since the array slot holds the tuple itself (S164);
- * a tuple into an optional array slot converts, and refuses when such a
- * write could be seen (wasm-s125-tuple-copies.test.ts).
+ * so does an optional array slot, in a program that a copy there would
+ * refuse (wasm-s125-tuple-copies.test.ts).
  *
  * S125-K's rows (amendment (K)) are in wasm-s125-k-reach.test.ts. */
 import { defineRows } from "./u3u4-rows.js";
@@ -196,7 +196,7 @@ console.log(f1<Mode>(MODES), MODES.length);` },
   { id: "S125-J-18 `satisfies` and then a cast, written, reaches the tuple", entry: "main.ts",
     src: CM + `function g<T extends string>(xs: readonly T[]): number { ((xs satisfies readonly T[]) as T[]).push("z" as T); return xs.length; }
 console.log(g<Mode>(MODES), MODES.length);` },
-  { id: "S125-J-19 an optional parameter written through `xs! as T[]` refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-19 an optional parameter written through `xs! as T[]` reaches the tuple", entry: "main.ts",
     src: CM + `function g<T extends string>(xs: readonly T[] | undefined): number { (xs! as T[]).push("z" as T); return xs!.length; }
 console.log(g<Mode>(MODES), MODES.length);` },
   { id: "S125-J-20 a returned alias written through a cast reaches the tuple (Node: 3 3)", entry: "main.ts",

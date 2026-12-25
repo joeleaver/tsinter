@@ -34,7 +34,7 @@ function unwrapped(e: ts.Expression): ts.Expression {
 }
 
 /** The expressions whose value is `e`'s. */
-function valuesOf(e: ts.Expression): ts.Expression[] {
+export function valuesOf(e: ts.Expression): ts.Expression[] {
   const x = unwrapped(e);
   if (ts.isConditionalExpression(x)) return [...valuesOf(x.whenTrue), ...valuesOf(x.whenFalse)];
   if (ts.isBinaryExpression(x)) {
@@ -51,7 +51,7 @@ function valuesOf(e: ts.Expression): ts.Expression[] {
 }
 
 /** What `node`'s own `return`s answer, or its concise body. */
-function returnedBy(node: ts.Node): ts.Expression[] {
+export function returnedBy(node: ts.Node): ts.Expression[] {
   if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) return [node.body];
   const out: ts.Expression[] = [];
   const visit = (n: ts.Node): void => {

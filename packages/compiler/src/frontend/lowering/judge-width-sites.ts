@@ -1,16 +1,34 @@
 /* S125 (b)'s judgement (SEMANTICS.md S125): every width copy, and every
  * island spread into a declared record shape, that the program could
  * observe refuses by name (SC1090). */
-import type { IrType } from "../../ir/nodes.js";
+import { type IrType, typeEquals } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { armFailureNote } from "./arm-failures.js";
 import { freshLiteralKeysDiffer } from "./fresh-literal-keys.js";
 import { readonlyCopyUnobserved } from "./readonly-copies.js";
 import { copiedFields, deepFresh, destBinding, fresh, isWritten, judgeValue, keysDiffer, printDiffer, retagArgsFresh, soleCopyUse, sourceIsSole } from "./width-copy-fresh.js";
 import { IDENTITY, isComposite, KEYS, tkey, UNKNOWN, WRITE_FROM, WRITE_TO } from "./width-copy-tables.js";
-import type { WidthCx } from "./width-cx.js";
+import type { Site, WidthCx } from "./width-cx.js";
 import { callReach, pairsOf } from "./width-reach.js";
+import { atKey } from "./tuple-arms.js";
+import { tupleOverArray } from "./tuple-pairs.js";
 import { refsOf } from "./width-uses.js";
+
+/** A copy that is compared by identity stands for what it was made of: the
+ * source's type is compared too, back through every copy of a copy. Asked
+ * only of a program that is refused with its tuples as copies
+ * (tuple-arms.ts); elsewhere such a chain is judged by its last copy. */
+function identityOfCopied(cx: WidthCx, pairs: readonly { from: IrType; to: IrType }[]): void {
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const { from, to } of pairs) {
+      if (!cx.identity.has(tkey(to)) || cx.identity.has(tkey(from))) continue;
+      cx.identity.add(tkey(from));
+      cx.L.tupleArms.acted = true;
+      grew = true;
+    }
+  }
+}
 
 /** S125 (b): every width copy the program could observe refuses by name
  * (SC1090), and so does GH #148's island spread into a declared record
@@ -36,12 +54,14 @@ export function judgeWidthSites(cx: WidthCx): void {
       }
     }
   }
+  const pairsAt = (s: Site): { from: IrType; to: IrType }[] => {
+    const acc = new Map<string, { from: IrType; to: IrType }>();
+    pairsOf(cx, s.callee, acc);
+    return [...acc.values()];
+  };
+  if (cx.L.tupleArms.share) identityOfCopied(cx, cx.sites.flatMap(pairsAt));
   for (const s of cx.sites) {
-    const pairs = [...(() => {
-      const acc = new Map<string, { from: IrType; to: IrType }>();
-      pairsOf(cx, s.callee, acc);
-      return acc;
-    })().values()];
+    const pairs = pairsAt(s);
     const top = pairs[0];
     if (!top) continue;
     // S125-J (M1): a read-only tuple into a read-only array slot that
@@ -132,6 +152,11 @@ export function judgeWidthSites(cx: WidthCx): void {
     const at = `${s.loc.file}:${s.loc.start}`;
     if (reported.has(at)) continue;
     reported.add(at);
+    if (cx.L.tupleArms.acted && reason === IDENTITY) cx.L.tupleArms.guarded = true;
+    if (pairs.some(({ from, to }) => {
+      const tuple = tupleOverArray(cx.L, from);
+      return tuple !== null && to.kind === "array" && typeEquals(tuple.elem, to.elem);
+    })) cx.L.tupleArms.places.add(atKey(s.loc));
     const nested = blame !== top ? ` (inside it, '${cx.L.fmt(blame.from)}' into '${cx.L.fmt(blame.to)}')` : "";
     cx.L.pushDiag(
       unsupportedDiag(

@@ -51,6 +51,7 @@ import { proveBufferCrossing } from "../buffer-proof.js";
 import { delegateTo, refuseOtherThenable } from "../thenables/settle.js";
 import { noteAdoptedVoid } from "../thenables/lost-void.js";
 import { ownResult } from "../island-views/forwarded.js";
+import { tupleArmsInto } from "../tuple-arms.js";
 import type { Lowerer } from "../lowerer.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -248,6 +249,8 @@ export const lwExpectingPart = {
       if (ts.isArrayLiteralExpression(x) && x.elements.length === 0) {
         return this.coerceInto(node, this.lowerArrayLiteral(x, expected), expected);
       }
+      const shared = tupleArmsInto(this, x, expected);
+      if (shared !== null) return this.coerceInto(node, shared, expected);
     }
     // An OBJECT LITERAL against a checked-dynamic slot in a JS file (the
     // getSupportInfo options argument — a dyn-ABI param): the value's

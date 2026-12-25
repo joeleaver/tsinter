@@ -18,10 +18,11 @@ import { isJsSourceFile } from "../program.js";
 import { lowerAgain } from "../lib-host.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
-import { withClosedSlots } from "./sole-literal-gate.js";
+import { lowerRefused, type LowerRules } from "./refused-again.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
+import { TupleArms } from "./tuple-arms.js";
 import { TestedInterfaces } from "../types/sole-class.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { usesClassUnions } from "../../ir/class-unions.js";
@@ -45,6 +46,11 @@ function programHasJsSource(program: ts.Program, moduleOrder: ts.SourceFile[]): 
     const f = sf.fileName.replace(/\\/g, "/");
     return /\/node_modules\//.test(f) && !/\/node_modules\/(@types|typescript|@typescript)\//.test(f) && !/\/lib\.[^/]*\.d\.ts$/.test(f);
   });
+}
+
+/** Does the program hold JavaScript, in the sense its mode asks for? */
+function hasJs(program: ts.Program, moduleOrder: ts.SourceFile[], options: LowerOptions): boolean {
+  return (options.dynamic ?? false) ? programHasJsSource(program, moduleOrder) : programHasJsFile(program, moduleOrder);
 }
 
 /** Build lowering runs in two passes over the same ts.Program:
@@ -74,37 +80,33 @@ export function lowerToIr(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions = {},
 ): LowerResult {
-  const holdsJs = (): boolean => ((options.dynamic ?? false) ? programHasJsSource(program, moduleOrder) : programHasJsFile(program, moduleOrder));
   // The inadmissible cycles of the modules only a dynamic import() reaches:
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
-  // GH #870: first without the generic functions `any` slots take, as a
-  // program that has none lowers.
-  const without = new GenericLowering(false);
-  const base = lowerKept(program, entry, moduleOrder, options, cycles, without);
-  // A program refused without them stays refused, with these diagnostics:
-  // built with them, it could reach a silent wrong answer (GH #1009). Only a
-  // refusal at a generic interface member that one literal implements is
-  // tried again, with a closed slot for it (sole-literal-gate.ts, S173), in
-  // a program without JavaScript. This is the one place for a second
-  // lowering of a refused program: another rule joins this one here.
-  if (base.module === null) {
-    if (holdsJs()) return base;
-    return withClosedSlots(program, base, (g) => lowerKept(program, entry, moduleOrder, options, cycles, g)) ?? base;
-  }
-  if (options.genericValues === false || without.sites.size === 0) return base;
-  // A program with JavaScript in it stays as it is too: there a refusal is a
-  // stop at run time, in a module that builds, so `base` does not say that
-  // the program was refused.
-  if (holdsJs()) return base;
-  // Then with them, where a slot could take one. That lowering is used only
-  // as a whole (calls/generic-lowering.ts).
-  const values = new GenericLowering(true);
-  return lowerAgain(() => {
-    const result = lowerKept(program, entry, moduleOrder, options, cycles, values);
-    return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
-  }) ?? base;
+  const first: LowerRules = { generics: new GenericLowering(false), tupleArms: new TupleArms(false) };
+  const lower = (rules: LowerRules): LowerResult => lowerKept(program, entry, moduleOrder, options, cycles, rules);
+  // A program with JavaScript in it is lowered once: there a refusal is a
+  // stop at run time, in a module that builds, so the first lowering does
+  // not say whether the program was refused.
+  const again = (): boolean => !hasJs(program, moduleOrder, options);
+  /** A lowering, and where it builds the one with the generic functions
+   * `any` slots take (GH #870), if a slot could take one. That is used only
+   * as a whole (calls/generic-lowering.ts). A program refused without them
+   * is not tried with them: it could reach a silent wrong answer (GH #1009). */
+  const withValues = (rules: LowerRules): LowerResult => {
+    const base = lower(rules);
+    if (base.module === null || options.genericValues === false || rules.generics.sites.size === 0 || !again()) return base;
+    const values = new GenericLowering(true);
+    return lowerAgain(() => {
+      const result = lower({ ...rules, generics: values });
+      return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
+    }) ?? base;
+  };
+  const base = withValues(first);
+  // A program that lowers is never lowered with the rules for refused ones.
+  if (base.module !== null || !again()) return base;
+  return lowerRefused(program, base, first.tupleArms, { withValues, lower });
 }
 
 function lowerKept(
@@ -113,7 +115,7 @@ function lowerKept(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
-  generics: GenericLowering,
+  rules: LowerRules,
 ): LowerResult {
   // SEMANTICS.md S157: a data interface the program asks for its class is
   // stored as that class where the source shows nothing else entering it
@@ -123,7 +125,7 @@ function lowerKept(
   const kept = new Map<string, string>();
   for (;;) {
     const tested = new TestedInterfaces(new Set(kept.keys()));
-    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested, generics);
+    const r = lowerNarrowed(program, entry, moduleOrder, options, cycles, tested, rules);
     if (tested.conflicts.size === 0) return kept.size === 0 ? r : { ...r, recordsKept: [...kept.values()] };
     for (const [key, name] of tested.conflicts) kept.set(key, name);
   }
@@ -136,7 +138,7 @@ function lowerNarrowed(
   options: LowerOptions,
   cycles: { diags: ScrDiagnostic[] | null },
   tested: TestedInterfaces,
-  generics: GenericLowering,
+  rules: LowerRules,
 ): LowerResult {
   // Narrowing after calls (narrowing-setup.ts): with the overlay on, every
   // pass below lowers the overlay's program. A lowering that refuses what
@@ -173,7 +175,7 @@ function lowerNarrowed(
   for (;;) {
     let back: PutBack = new Map();
     try {
-      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, generics);
+      const { result, unchecked } = lowerSetUp(narrowing, entry, moduleOrder, dynamicCycleDiags, options, tested, rules);
       const r = unchecked.length === 0 ? result : { ...result, module: null, diagnostics: unchecked.map(uncheckedRead) };
       if (r.module === null && unchecked.length === 0) back = narrowing.putBackFor(r.diagnostics);
       if (back.size === 0) return narrowing.overlayStats === undefined ? r : { ...r, narrowingOverlay: narrowing.overlayStats };
@@ -197,8 +199,9 @@ function lowerSetUp(
   dynamicCycleDiags: readonly ScrDiagnostic[],
   options: LowerOptions,
   testedInterfaces: TestedInterfaces,
-  generics: GenericLowering,
+  rules: LowerRules,
 ): { result: LowerResult; unchecked: readonly ts.Node[] } {
+  const { generics } = rules;
   const program = narrowing.program;
   const dynamic = options.dynamic ?? false;
   // The one dynamic world (units U1a/U1b): `any`, `unknown` and `object`
@@ -213,7 +216,7 @@ function lowerSetUp(
   const narrowingFacts = narrowing.facts;
   const discovery = (): Lowerer => new Lowerer(program, entry, moduleOrder, dynamic, {
     sharedDynamic,
-    generics,
+    ...rules,
     testedInterfaces,
   });
   let reachRoots = [...(options.libRoots ?? [])];
@@ -265,7 +268,7 @@ function lowerSetUp(
         exactSites,
         armFailures,
         emitterStatic,
-        generics,
+        ...rules,
         externalFns: options.libRoots ?? [],
         subclassChecks,
         testedInterfaces,
@@ -386,7 +389,7 @@ function lowerSetUp(
     exactSites,
     armFailures,
     emitterStatic,
-    generics,
+    ...rules,
     subclassChecks: emit.subclassChecks,
     testedInterfaces,
   });
