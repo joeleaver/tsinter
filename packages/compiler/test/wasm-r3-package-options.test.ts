@@ -27,6 +27,17 @@ const ASK_MAIN = 'import { answer } from "./lib/lib.ts";\nconsole.log(typeof ans
 const IGENERAL = "interface Ask { (q: string): { index: number } }";
 const ISPECIAL = "interface Ask { (q: number): { surface: number } }";
 
+/** A library checked again in its own order, beside another of its files. */
+const besideCheckedAgain = (list: string, libOptions: Record<string, unknown> = {}): Row["files"] => ({
+  "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "main.ts"]),
+  "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts", "list.ts"], { ...OTHER, ...libOptions }),
+  "general.d.ts": GENERAL,
+  "lib/special.d.ts": SPECIAL,
+  "lib/lib.ts": ASK_LIB,
+  "lib/list.ts": list,
+  "main.ts": `${ASK_MAIN}\nimport { list } from "./lib/list.ts";\nconsole.log(list(3));`,
+});
+
 const RUNS: Row[] = [
   {
     id: "R3-01 a library valid under its own looser tsconfig compiles inside a stricter app",
@@ -234,6 +245,52 @@ export const answer = (): number => r.surface;`,
       "lib/special.d.ts": "declare var X: { b: number };",
       "lib/lib.ts": "export const answer = (): number => X.b;",
       "main.ts": ASK_MAIN,
+    },
+  },
+  {
+    id: "R3-33 beside a library checked again, arrays without a type are typed by their pushes (issue #1044)",
+    nodeTypes: false,
+    files: besideCheckedAgain(`const size = (xs: readonly number[]): number => xs.length;
+export const list = (n: number): string[] => {
+  const indices = [];
+  const names = [];
+  for (let i = 0; i < n; i++) {
+    indices.push(i);
+    names.push("k" + i);
+  }
+  console.log(indices, indices[1]! + 1, size(indices), names[0]!.toUpperCase());
+  return names;
+};`),
+  },
+  {
+    id: "R3-34 beside a library checked again, a variable that starts as null is typed by its writes (issue #1044)",
+    nodeTypes: false,
+    files: besideCheckedAgain(`export const list = (n: number): number => {
+  let best = null;
+  for (let i = 0; i < n; i++) if (best === null || i > best.at) best = { at: i };
+  return best === null ? -1 : best.at;
+};`),
+  },
+  {
+    id: "R3-35 without a refusal the first lowering program stays: what only it compiles still does",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": cfg({ strict: true }),
+      "lib/tsconfig.json": cfg({ strict: true, ...OTHER }),
+      "lib/l.ts": `interface Box { n: number; tags: string[] }
+const show = (b: Box | null): number => (b === null ? 0 : b.n);
+export const run = (xs: number[]): void => {
+  const a = [];
+  a.push(...xs);
+  const o = { a, b: 2 };
+  o.a.push(5);
+  console.log(JSON.stringify(o), Math.max(...a));
+  let p = null;
+  const q: { p: Box | null } = { p };
+  console.log(show(p), q);
+};
+export const none = () => { let u; return u; };`,
+      "main.ts": 'import { none, run } from "./lib/l.ts";\nrun([1, 7]);\nconsole.log(none());',
     },
   },
 ];
@@ -456,6 +513,61 @@ import { tell } from "./other/other.ts"; tell();`,
     },
     expected: "Type 'number' is not assignable to type 'string'.",
     absent: "Property 'surface' does not exist",
+  },
+  {
+    row: {
+      id: "R3-36 an error the order makes still refuses beside an array without a type (SC0006)",
+      nodeTypes: false,
+      files: {
+        ...besideCheckedAgain(`export const list = (n: number): number[] => {
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(i);
+  return out;
+};`),
+        "tsconfig.json": listing(["lib/special.d.ts", "general.d.ts", "main.ts"]),
+      },
+    },
+    expected: "where it does not: Property 'surface' does not exist",
+    absent: "'never'",
+  },
+  {
+    row: {
+      id: "R3-37 an error the order makes is found where the array's never[] hid it (SC0006)",
+      nodeTypes: false,
+      files: {
+        ...besideCheckedAgain(`const make = (): ReturnType<Tell> => ({ index: 1 });
+export const list = (_n: number): number => {
+  const out = [];
+  out.push(make());
+  const first: { index: number } = out[0]!;
+  return first.index;
+};`),
+        "tsconfig.json": listing(["lib/tell.d.ts", "general.d.ts", "lib/special.d.ts", "main.ts"]),
+        "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "tell.d.ts", "lib.ts", "list.ts"], OTHER),
+        "general.d.ts": `${GENERAL}\ninterface Tell { (q: string): { index?: number } }`,
+        "lib/tell.d.ts": "interface Tell { (q: string): { index: number } }",
+      },
+    },
+    expected: "SC0006 this code type-checks under its own package's tsconfig",
+    absent: "'never'",
+  },
+  {
+    row: {
+      id: "R3-38 where one package has noImplicitAny off, the array's never[] still refuses (SC0006)",
+      nodeTypes: false,
+      files: {
+        ...besideCheckedAgain(`export const list = (n: number): number[] => {
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) out.push(i);
+  return out;
+};`, { noImplicitAny: false }),
+        "main.ts": `${ASK_MAIN}
+import { list } from "./lib/list.ts";
+const all = (): string[] => { const out = []; out.push("a"); return out; };
+console.log(list(3), all());`,
+      },
+    },
+    expected: "SC0006 this code type-checks under its own package's tsconfig",
   },
 ];
 
