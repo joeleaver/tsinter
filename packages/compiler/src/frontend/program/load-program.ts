@@ -15,6 +15,7 @@ import {
 import {
   adoptedOptionsFor,
   CHECK_ONLY_RELAXED,
+  effectiveOption,
   nearestTsconfig,
   SURFACE_LIB,
   SURFACE_TYPES,
@@ -164,7 +165,8 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
   };
   const configOf = (file: string | undefined): string | null =>
     (file === undefined ? null : nearestTsconfig(file)) ?? config.configFile;
-  const mixed = dev.files.some((f) => !isNodeModulesPath(f) && optionSetKey(setOf(f)) !== entryKey);
+  const files = dev.files.filter((f) => !isNodeModulesPath(f));
+  const mixed = files.some((f) => optionSetKey(setOf(f)) !== entryKey);
   let loweringSet: AdoptedOptions = entrySet;
   if (mixed) {
     const relaxed: Record<string, unknown> = { ...options };
@@ -186,15 +188,28 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
   // A CORE root: preflight's project world (the second-chance program
   // without the overrides) needs them as much as the lowering world does.
   if (!libIncludesDom(options.lib as string[] | undefined)) coreRoots.push(fetchInitDtsPath());
-  const program = ts.createProgram([...coreRoots, overridesDtsPath(), ...npmStaticDtsRoots()], options, host);
-  if (config.syntheticDefaults !== undefined) syntheticDefaultsByProgram.set(program, config.syntheticDefaults);
-  installDtsBridge(program);
-  const entry = program.getSourceFile(entryPath);
-  if (!entry) {
-    program.dispose();
-    throw new EntryLoadError(entryPath);
-  }
-  let projectWorld: ts.Program | null = null;
+  const lowering: ts.Program[] = [];
+  const loweringProgram = (opts: ts.Ts7CompilerOptions): { program: ts.Program; entry: ts.SourceFile } => {
+    const made = ts.createProgram([...coreRoots, overridesDtsPath(), ...npmStaticDtsRoots()], opts, host);
+    if (config.syntheticDefaults !== undefined) syntheticDefaultsByProgram.set(made, config.syntheticDefaults);
+    installDtsBridge(made);
+    const entry = made.getSourceFile(entryPath);
+    if (!entry) {
+      made.dispose();
+      throw new EntryLoadError(entryPath);
+    }
+    lowering.push(made);
+    return { program: made, entry };
+  };
+  const { program, entry } = loweringProgram(options);
+  const projectWorlds: ts.Program[] = [];
+  const projectWorldOf = (opts: ts.Ts7CompilerOptions): (() => ts.Program) => {
+    let world: ts.Program | null = null;
+    return () => {
+      if (world === null) projectWorlds.push((world = ts.createProgram(coreRoots, opts, host)));
+      return world;
+    };
+  };
   let worlds: CheckWorld[] | null = null;
   const reordered: ts.Program[] = [];
   const typeRoots = [ambientDtsPath(), nodeTypes ?? fallbackDtsPath()];
@@ -258,18 +273,25 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
     }
     return out;
   };
+  // See LoadResult.packageChecks.typedByWrites.
+  const typedByWrites = files.every((f) => effectiveOption(setOf(f), "noImplicitAny") === true)
+    ? () => {
+        const opts: ts.Ts7CompilerOptions = { ...options, noImplicitAny: true };
+        return { ...loweringProgram(opts), projectWorld: projectWorldOf(opts) };
+      }
+    : undefined;
   return {
     program,
     entry,
     moduleOrder: [],
     configDiags,
-    projectWorld: () => (projectWorld ??= ts.createProgram(coreRoots, options, host)),
-    ...(mixed ? { packageChecks: { loweringSet, setOf, configOf, worlds: () => (worlds ??= buildWorlds()) } } : {}),
+    projectWorld: projectWorldOf(options),
+    ...(mixed ? { packageChecks: { loweringSet, setOf, configOf, worlds: () => (worlds ??= buildWorlds()), typedByWrites } } : {}),
     disposeAll: () => {
-      projectWorld?.dispose();
+      for (const p of projectWorlds) p.dispose();
       for (const w of worlds ?? []) w.program.dispose();
       for (const p of reordered) p.dispose();
-      program.dispose();
+      for (const p of lowering) p.dispose();
       setPackageOptions(null);
     },
   };

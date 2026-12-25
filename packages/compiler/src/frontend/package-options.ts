@@ -9,8 +9,8 @@
  *
  * One program still LOWERS the whole project. When the project's files
  * carry more than one adopted option set, that program runs with the
- * CHECK-ONLY knobs relaxed (they decide which programs are errors, never
- * which type a node has), and every option set gets its own check-only
+ * CHECK-ONLY knobs relaxed (they decide which programs are errors, not
+ * which type a node has; CHECK_ONLY_RELAXED names the exception), and every option set gets its own check-only
  * program whose diagnostics gate that set's files. The TYPE-SHAPING knobs
  * (TYPE_SHAPING below) stay the entry's in the lowering program: where a
  * package's own value differs and the lowering program reports an error in
@@ -58,8 +58,12 @@ export const TYPE_SHAPING = [
 ] as const;
 
 /** Knobs that only decide which programs are errors: relaxed to their
- * permissive value in a mixed project's lowering program. noImplicitAny and
- * noImplicitThis leave the implicit type `any` either way; exactOptional-
+ * permissive value in a mixed project's lowering program. noImplicitAny is
+ * the exception: with it off, `const a = []` is `never[]` and `let x = null`
+ * is `null`, where tsc otherwise types them by what is stored in them. A
+ * project refused for that is lowered with it on (LoadResult.packageChecks.
+ * typedByWrites). noImplicitThis can make `this` in an object literal's
+ * method `any`, which the lowering refuses either way; exactOptional-
  * PropertyTypes changes assignability only; noUncheckedIndexedAccess off is
  * the setting every tsconfig-less program (the corpus) lowers under;
  * the decorator mode only changes how decorator CALLS are checked (a
