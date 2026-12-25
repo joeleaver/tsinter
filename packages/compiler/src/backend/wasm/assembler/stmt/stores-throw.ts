@@ -210,6 +210,20 @@ export const stmtStoresThrowPart = {
           for (const st of s.underClassUnions as WStmt[]) this.walkStmt(st);
           return;
         }
+        for (const way of s.underSharedArm?.ways ?? []) {
+          const { unionId, from, value } = s.underSharedArm!;
+          if (!this.unionSharedArms(unionId).some(([i, j]) => (i === from && j === way.tag) || (j === from && i === way.tag))) continue;
+          const share = this.unionShareFn(unionId, way.tag, s.loc);
+          if (share === null) continue;
+          this.walkExpr(value as WExpr);
+          code.call(share);
+          code.structGet(this.unions.base(), 0);
+          code.i32Const(way.tag);
+          code.i32Eq();
+          this.openIf();
+          for (const st of way.then as WStmt[]) this.walkStmt(st);
+          this.close();
+        }
         // SC9002 is the checker-proved-unreachable fallthrough trap
         // (appendImplicitUndefinedReturn): wasm's own `unreachable` IS
         // that trap — reached only if the checker's proof is wrong, and

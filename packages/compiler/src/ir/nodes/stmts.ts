@@ -201,7 +201,13 @@ export type IrStmt =
       /** What runs instead in a program that uses class unions (GH #171,
        * class-unions.ts): there a box sits under its most derived arm, so a
        * value this fence ruled out by its static type may be the slot's. */
-      underClassUnions?: IrStmt[]; loc: SrcLoc }
+      underClassUnions?: IrStmt[];
+      /** The fence says arm `from` of the union `value` is not what its slot
+       * takes. Where one object can be under `from` and under another arm
+       * (tuple-pairs.ts sharedArms), and the value is one of that arm's too,
+       * that arm's `then`, which returns, runs instead (SEMANTICS.md S164). */
+      underSharedArm?: { unionId: string; value: IrExpr; from: number; ways: { tag: number; then: IrStmt[] }[] };
+      loc: SrcLoc }
   /** Rethrow of a catch binding (`throw e` where e is the binding):
    * re-raises the SAVED exception exactly — kind and payload preserved,
    * payload retained (the binding stays live until its scope exits).

@@ -76,6 +76,20 @@ export function boxTag(arms: readonly IrType[], i: number): number {
   return arms[i]?.kind === "undefinedT" ? UNDEF_UNION_TAG : i;
 }
 
+/** How a value held under one arm of a union is one of another arm
+ * (UnionBuilder.share). Both work on the payload in local `val`; `i32` is a
+ * scratch local. */
+export interface ArmShare {
+  tag: number;
+  struct: number;
+  payload: ValType;
+  /** Leaves whether the payload, which is not null, is a value of the other
+   * arm; null where it always is. */
+  fits: ((c: Code, val: number, i32: number) => void) | null;
+  /** Leaves the payload as the other arm's. */
+  as: (c: Code, val: number) => void;
+}
+
 const TAG = 0; // struct field indices
 const PAYLOAD = 1;
 
@@ -203,6 +217,49 @@ export class UnionBuilder {
     });
   }
 
+  /** `%w.u.share:<id>:<tag>`: (box) -> box. A box under one of `from`, the
+   * arms that can hold one object with arm `tag` (ir/tuple-pairs.ts
+   * sharedArms), boxed under `tag` where its value is one of that arm's; the
+   * same object, and any other box unchanged. */
+  share(unionId: string, tag: number, struct: number, from: readonly ArmShare[]): number {
+    return this.cached(`share:${unionId}:${tag}`, () => {
+      const idx = this.mb.declareFunc(this.mb.funcType([this.baseRef()], [this.baseRef()]), `%w.u.share:${unionId}:${tag}`);
+      const c = new Code();
+      const I = 1;
+      from.forEach((arm, k) => {
+        const val = I + 1 + k;
+        c.localGet(0);
+        c.structGet(this.base(), TAG);
+        c.i32Const(arm.tag);
+        c.i32Eq();
+        c.ifVoid();
+        c.localGet(0);
+        c.refCast(arm.struct);
+        c.structGet(arm.struct, PAYLOAD);
+        c.localTee(val);
+        c.refIsNull();
+        c.i32Eqz();
+        if (arm.fits !== null) {
+          c.ifResult(I32);
+          arm.fits(c, val, I);
+          c.else_();
+          c.i32Const(0);
+          c.end();
+        }
+        c.ifVoid();
+        c.i32Const(tag);
+        arm.as(c, val);
+        c.structNew(struct);
+        c.return_();
+        c.end();
+        c.end();
+      });
+      c.localGet(0);
+      this.mb.setBody(idx, [I32, ...from.map((arm) => arm.payload)], c.bytes());
+      return idx;
+    });
+  }
+
   /** Emits the per-arm dispatch skeleton shared by every helper: tag into
    * a local, one `if (tag == i) { ...; return }` per arm, and the
    * corrupted-tag trap after the last (C's scr_trap default). Generic
@@ -297,11 +354,13 @@ export class UnionBuilder {
   }
 
   /** %w.u.eq:<id> (and the eqsv SameValue variant) — JS-exact strict
-   * equality of the ARM values: differing tags never equal, unit arms of
-   * one tag equal, f64 by `==` (SameValue: NaN equals NaN, +0 differs
-   * from -0), strings by content, bools by value, ref arms by POINTER
-   * identity (a function arm: of the function under its adapters). `negated` stays at the call site. */
-  eq(unionId: string, arms: UnionArmRep[], sameValue: boolean): number {
+   * equality of the ARM values: differing tags never equal, except the pairs
+   * of `shared` (arms that can hold one object, ir/tuple-pairs.ts), which
+   * compare by POINTER identity. Unit arms of one tag are equal, f64 by `==`
+   * (SameValue: NaN equals NaN, +0 differs from -0), strings by content,
+   * bools by value, ref arms by POINTER identity (a function arm: of the
+   * function under its adapters). `negated` stays at the call site. */
+  eq(unionId: string, arms: UnionArmRep[], sameValue: boolean, shared: readonly (readonly [number, number])[]): number {
     return this.cached(`${sameValue ? "eqsv" : "eq"}:${unionId}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.baseRef(), this.baseRef()], [I32]),
@@ -312,8 +371,8 @@ export class UnionBuilder {
       const X = 3;
       const Y = 4;
       // Tags first: differing tags are never equal (null !== undefined
-      // included), and every later case may assume both operands sit on
-      // the SAME arm.
+      // included) unless two arms can hold one object, and every later case
+      // may assume both operands sit on the SAME arm.
       c.localGet(0);
       c.structGet(this.base(), TAG);
       c.localTee(TAGL);
@@ -321,6 +380,22 @@ export class UnionBuilder {
       c.structGet(this.base(), TAG);
       c.i32Ne();
       c.ifVoid();
+      for (const [l, r] of shared.flatMap(([i, j]) => [[i, j], [j, i]] as const)) {
+        c.localGet(TAGL);
+        c.i32Const(l);
+        c.i32Eq();
+        c.localGet(1);
+        c.structGet(this.base(), TAG);
+        c.i32Const(r);
+        c.i32Eq();
+        c.i32And();
+        c.ifVoid();
+        this.payload(c, arms[l]!, 0);
+        this.payload(c, arms[r]!, 1);
+        c.refEq();
+        c.return_();
+        c.end();
+      }
       c.i32Const(0);
       c.return_();
       c.end();

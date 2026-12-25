@@ -18,7 +18,7 @@ import type { Lowerer } from "./lowerer.js";
 import { pureReemittable } from "./exprs/operands.js";
 import { bigLitOf, bigLitValue } from "./lower-bigint.js";
 import { isLengthConstant, lengthConstant, readsLength, type SettledRecv } from "./tuple-length.js";
-import { openedAs } from "./tuple-pairs.js";
+import { openedAs } from "../../ir/tuple-pairs.js";
 
 type Node = Record<string, unknown>;
 

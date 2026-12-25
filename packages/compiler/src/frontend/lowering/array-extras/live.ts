@@ -14,7 +14,7 @@
  * node also note their core here (noteExtrasCore) and lower-entry.ts
  * reads the notes of a failed pass. */
 import { typeKey, type IrModule, type IrType } from "../../../ir/nodes.js";
-import { tuplePairs } from "../tuple-pairs.js";
+import { tuplePairs } from "../../../ir/tuple-pairs.js";
 
 const noted = new WeakMap<object, Set<string>>();
 
