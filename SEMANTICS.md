@@ -15508,7 +15508,9 @@ made only of forms that run none: literals, variables, functions, `typeof`,
 primitives, member reads in a program that spells no getter, and object and
 array literals of these, without a computed name or a spread (other than
 one of an object literal). A getter the program makes without spelling one
-(`d.get = f` on a descriptor, `__defineGetter__`) is not seen, and there
+(`d.get = f` on a descriptor, `__defineGetter__`) is not seen. Nor are the
+operands left out of `"k" in { k: +v }` and of the bare statement
+`Array.prototype.slice(+v);`, where `+v` can run a `valueOf`. In all of these
 `t.length` can miss a push. An example of the rule:
 
 ```ts
