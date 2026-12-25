@@ -463,7 +463,7 @@ console.log(typeof r === "number" ? r : r.n, f(-1));
 `);
 
 const ARRAY_FROM_KEEPS: Row = {
-  id: "AGV-37 Array.from of an array or a typed array as an argument of such a function keeps the crossing (GH #1046)",
+  id: "AGV-47 Array.from of an array or a typed array as an argument of such a function keeps the crossing (GH #1046)",
   files: {
     "g.d.ts": "declare function build(kind: string, data: any): { n: number } | false;\n",
     "main.ts": `/// <reference path="./g.d.ts" />
