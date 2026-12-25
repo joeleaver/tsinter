@@ -21,7 +21,7 @@ import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
-import { fixesDynamic, givenByFunction, keepsAll } from "./closed-result.js";
+import { ReturnedLiterals } from "./closed-result.js";
 import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
 import { mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
@@ -155,33 +155,25 @@ export function soleName(fn: SoleFn): string {
 /** The closed slot's type for the interface member `member`, or null when it
  * is not covered or has no typed form. The parameters are the function's own.
  *
- * The result is one type for every call. It may be what the function itself
- * gives, which loses nothing. It is the interface's result, each type
- * parameter at its constraint, where that is proven to lose nothing either
- * (closed-result.ts): then `{ name }` is built at once as the wider record
- * a caller expects, and not copied into one (S125). Not where a dynamic
- * value would be fitted to the constraint: a call reads its own type of it.
- * What a call then reads of the result, closedCallResult proves again. */
+ * The result is one type for every call: what the function itself gives, or,
+ * where that and the interface's result with each type parameter at its
+ * constraint both take all of the literals it returns (closed-result.ts), the
+ * latter. Then `{ name }` is built at once as the wider record a caller
+ * expects, and not copied into one (S125). What a call may read of it is
+ * closedCallResult's question. */
 export function closedSlotType(member: ts.Symbol, ctx: TypeMapperCtx): (IrType & { kind: "func" }) | null {
   const fn = ctx.soleLiterals?.implementationOf(member) ?? null;
   if (fn === null) return null;
-  const { checker } = ctx;
-  const own = mapType(checker.getTypeAtLocation(fn), ctx);
+  const own = mapType(ctx.checker.getTypeAtLocation(fn), ctx);
   if (own?.kind !== "func" || own.rest === true) return null;
-  const gives = writtenResult(fn, ctx);
-  const dynamic = ctx.sharedDynamic === true ? JSVAL : DYN;
-  const declared = declaredResult(member, ctx, dynamic, true);
-  const wider =
-    gives !== null &&
-    declared !== null &&
-    keepsAll(ctx, gives, declared, givenByFunction(checker, fn), true) &&
-    !fixesDynamic(ctx, own.ret, declared, declaredResult(member, ctx, dynamic, false) ?? undefined);
+  const literals = ReturnedLiterals.of(fn, ctx);
+  const declared = literals === null ? null : declaredResult(member, ctx);
+  const wider = declared !== null && literals!.fit(own.ret) && literals!.fit(declared);
   return { kind: "func", params: own.params, ret: wider ? declared : own.ret, sole: soleName(fn) };
 }
 
 /** The result type `fn` has in the program, or null. Its compiled form may
- * give an `any` for it (dyn-arm.ts), also from a typed value: that `any`
- * holds no more than this type does. */
+ * give an `any` for it (dyn-arm.ts). */
 export function writtenResult(fn: SoleFn, ctx: TypeMapperCtx): IrType | null {
   const { checker } = ctx;
   const plain: TypeMapperCtx = { ...ctx };
@@ -190,9 +182,9 @@ export function writtenResult(fn: SoleFn, ctx: TypeMapperCtx): IrType | null {
 }
 
 /** The result type the interface declares for `member`, each of its type
- * parameters at its constraint (`dynamic` where it has none), or all of them
- * `dynamic`; null where that has no typed form. */
-function declaredResult(member: ts.Symbol, ctx: TypeMapperCtx, dynamic: IrType, atConstraint: boolean): IrType | null {
+ * parameters at its constraint, dynamic where it has none; null where that
+ * has no typed form. */
+function declaredResult(member: ts.Symbol, ctx: TypeMapperCtx): IrType | null {
   const { checker } = ctx;
   const sig = checker.getCallSignatures(checker.getTypeOfSymbol(member))[0]!;
   const params = new Set(sig.getTypeParameters().map((t) => t.getSymbol()));
@@ -203,7 +195,7 @@ function declaredResult(member: ts.Symbol, ctx: TypeMapperCtx, dynamic: IrType, 
       const s = t.getSymbol();
       if (s === undefined || !params.has(s)) return outer?.(t) ?? null;
       const constraint = checker.declarationsOf(s).find((d) => ts.isTypeParameterDeclaration(d))?.constraint;
-      return constraint === undefined || !atConstraint ? dynamic : mapType(checker.getTypeAtLocation(constraint), at);
+      return constraint === undefined ? (ctx.sharedDynamic === true ? JSVAL : DYN) : mapType(checker.getTypeAtLocation(constraint), at);
     },
   };
   return mapType(checker.getReturnTypeOfSignature(sig), at);

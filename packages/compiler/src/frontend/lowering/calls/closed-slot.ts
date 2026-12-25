@@ -4,7 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { funcOf, typeEquals } from "../../../ir/nodes.js";
-import { givenByFunction, keepsAll } from "../../types/closed-result.js";
+import { ReturnedLiterals, sameResult } from "../../types/closed-result.js";
 import { type SoleFn, soleName, writtenResult } from "../../types/sole-literal.js";
 import type { Lowerer } from "../lowerer.js";
 
@@ -39,17 +39,20 @@ function soleFnOf(L: Lowerer, call: ts.CallExpression): SoleFn | null {
 }
 
 /** What a call through a closed slot gives, as the type the call has in the
- * interface. The slot's result (closedSlotType) is another type than that in
- * many calls, and the call is refused unless nothing it can read is lost on
- * the way from what the function gives (types/closed-result.ts). An `any`
- * goes into no void type (S172): coerceInto refuses it. */
+ * interface. It has to be the type of the slot and of the function, or each
+ * of the three has to take all of the object literals the function returns
+ * (types/closed-result.ts): anything else is refused. */
 export function closedCallResult(L: Lowerer, call: ts.CallExpression, out: IrExpr): IrExpr {
   const want = L.mapTypeOf(L.typeOf(call));
   if (want === null) L.badType(call, L.typeOf(call));
   const fn = soleFnOf(L, call);
   const gives = fn === null ? null : writtenResult(fn, L.typeCtx);
-  const given = fn === null ? null : givenByFunction(L.checker, fn);
-  if (gives === null || !keepsAll(L, gives, want, given) || !keepsAll(L, out.type, want, given)) {
+  const same = (t: IrType): boolean => sameResult(L.unions, t, want, (call.flags & ts.NodeFlags.OptionalChain) !== 0);
+  const shown = (): boolean => {
+    const literals = fn === null ? null : ReturnedLiterals.of(fn, L.typeCtx);
+    return literals !== null && [gives!, out.type, want].every((t) => literals.fit(t));
+  };
+  if (gives === null || !((same(gives) && same(out.type)) || shown())) {
     L.unsupported("SC1090", call, `a generic interface member's result read as a '${L.fmt(want)}', where its one function gives a '${L.fmt(gives ?? out.type)}'`);
   }
   return typeEquals(want, out.type) ? out : L.coerceInto(call, out, want);

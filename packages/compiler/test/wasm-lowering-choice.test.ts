@@ -28,6 +28,11 @@ const api: Api = { get(k: string) { return { n: k.length }; }, v: 1 };
 const TUPLES = `const keep: [number, number] = [2, 1];
 const other: number[] = [3];
 `;
+/** A keyed write that stops for a key its type does not name, once some copy
+ * of a Parts is made (S125). */
+const PARTS = `interface Parts { a: number[]; b?: number[]; c?: number[] }
+const fill = (p: Parts): Parts => { for (const [key, each] of [["b", 3], ["c", 2]] as const) p[key] = [each]; return p; };
+`;
 const SHARE = `const f = (t: [number, number] | undefined): number[] => { const r: number[] = t ?? other; r[0] = 5; return r; };
 `;
 const GET = `api.get("ab").n`;
@@ -73,8 +78,20 @@ const REFUSED: Row[] = [
   // Refusals of closed slots, beside a shared tuple.
   refused("two-literals", `${API}${TUPLES}${SHARE}const b: Api = { get(k: string) { return { n: 1 }; }, v: 1 };\nconsole.log(f(keep), ${GET}, b.get("a").n);`),
   refused("elsewhere", `import { EventEmitter } from "node:events";\n${API}${TUPLES}${SHARE}console.log(f(keep));\nconst e = new EventEmitter();\ne.on("x", (x: Api) => { console.log(x.get("m").n); });\nconst fs: any = e.listeners("x");\nfs[0](api);`),
+  // Only the lowering with closed slots gets to that copy.
+  refused("a-keyed-write-stop-of-its-own", `${API}${PARTS}console.log(api.get(String((JSON.parse('{"a":[1]}') as Parts).a.length)).n, fill({ a: [1] }));`),
   // The void check (S172), with both rules.
   refused("void-both", `${API}${TUPLES}${SHARE}${G}const v = g();\nconsole.log(f(keep), ${GET}, v === undefined);`, { refuses: /./, refusesHint: LOST }),
+];
+
+const STOPS: Row[] = [
+  // The plain lowering stops at it too.
+  { ...row("beside-a-keyed-write-stop", `${API}${PARTS}const read = (text: string): Parts => JSON.parse(text) as Parts;
+console.log(${GET}, read('{"a":[1]}'));
+const as = <K extends string>(v: string): K => v as K;
+const p = fill({ a: [1] });
+p[as<"b">("c")] = [4];
+console.log(p);`), fence: { text: /a keyed write to another field of a record the program copies \(S125\)/, stdout: "2 { a: [ 1 ] }\n" } },
 ];
 
 /** The ambient globals of the rows below. */
@@ -154,7 +171,7 @@ const CROSSING_STOPS: Row[] = [
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  for (const [kind, rows] of [["match", MATCH], ["refused", REFUSED], ["crossing", CROSSING], ["crossing-refused", CROSSING_REFUSED], ["crossing-stops", CROSSING_STOPS]] as const) {
+  for (const [kind, rows] of [["match", MATCH], ["refused", REFUSED], ["stops", STOPS], ["crossing", CROSSING], ["crossing-refused", CROSSING_REFUSED], ["crossing-stops", CROSSING_STOPS]] as const) {
     test.each(rows.map((r) => ({ ...r, id: `${kind}-${r.id}` })))("$id", (r) => check(r, backend));
   }
 });

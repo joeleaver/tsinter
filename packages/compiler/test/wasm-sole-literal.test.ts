@@ -51,7 +51,7 @@ const MATCH: Row[] = [
   row("example1", EXAMPLE),
   row("example1-types", EXAMPLE, { nodeTypes: true }),
   row("keys", `interface Api { pick<T extends string>(n: number): T | undefined; v: number }
-const api: Api = { pick(n: number) { return undefined; }, v: 1 };
+const api = { pick(n: number): string | undefined { return undefined; }, v: 1 } as Api;
 console.log(Object.keys(api).join(), api.pick<"a">(1), "pick" in api);`),
   // Two closures of the one function: each keeps its own captures.
   row("capture", `interface Counter { next<T extends string>(by: number): { n: number; tag?: T } }
@@ -77,16 +77,10 @@ console.log(a.get("k", 2), a.get("k"));`),
   row("defparam", `interface Api { get<T>(name: string, more?: number): string; v: number }
 const a: Api = { get(name: string, more: number = 4) { return name + String(more); }, v: 1 };
 console.log(a.get("k", 2), a.get("k"));`),
-  row("anyreturn", `interface Api { get<T>(name: string): T; v: number }
-const a: Api = { get(name: string): any { return name === "n" ? 5 : [1, 2]; }, v: 1 };
-console.log(a.get<number>("n") + 1, a.get<number[]>("l").length, a.get<undefined | number>("n"));`),
   row("argarr", `interface Api { fill<T>(bag: T[]): number; v: number }
 const a: Api = { fill(bag: any[]) { bag.push(5); return bag.length; }, v: 1 };
 const b: number[] = [1];
 console.log(a.fill<number>(b), b.length);`),
-  row("callback", `interface Api { run<T>(f: (x: number) => T): T; v: number }
-const a: Api = { run(f: (x: number) => any): any { return f(3); }, v: 1 };
-console.log(a.run((x) => x + 1), a.run((x) => "s" + x));`),
   row("genericuse", `${A}const id = <X extends Api>(x: X): string => x.get("k");\nconsole.log(id(a));`),
   row("twointerfaces", `${A}interface Other { get<T>(name: string): string; v: number }
 const p: Other = { get: (n: string) => n + "?", v: 1 };
@@ -183,6 +177,15 @@ const REFUSED: Row[] = [
   refused("anyfunction", `${A}const f: any = (n: string) => n + "?";\nconst b: Api = { get: f, v: 2 };\nconsole.log(a.get("k"), b.get("k"));`),
   // Called for nothing (S172): the 'any' it gives goes into no void type.
   refused("voidcall", `interface Api { get<T>(name: string): T; v: number }\nconst a: Api = { get(name: string): any { return 5; }, v: 1 };\nconst v = a.get<void>("n");\nconsole.log(v);`),
+  // An `any` read at another type (more in wasm-sole-literal-any.test.ts).
+  refused("anyreturn", `interface Api { get<T>(name: string): T; v: number }
+const a: Api = { get(name: string): any { return name === "n" ? 5 : [1, 2]; }, v: 1 };
+console.log(a.get<number>("n") + 1, a.get<number[]>("l").length, a.get<undefined | number>("n"));`),
+  refused("callbackany", `interface Api { run<T>(f: (x: number) => T): T; v: number }
+const a: Api = { run(f: (x: number) => any): any { return f(3); }, v: 1 };
+console.log(a.run((x) => x + 1), a.run((x) => "s" + x));`),
+  refused("voidbox", `interface Box<T> { value: T }\ninterface Api { get<T>(name: string): Box<T>; v: number }\nconst a: Api = { get(name: string): Box<any> { return { value: 5 }; }, v: 1 };\nconsole.log(a.get<void>("n").value);`),
+  refused("voidunion", `interface Api { get<T>(name: string): T | string; v: number }\nconst a: Api = { get(name: string): any { return 5; }, v: 1 };\nconst v = a.get<void>("n");\nconsole.log(typeof v);`),
   // The index does not see the cast's literal; the slot refuses it.
   refused("generic-cast", `${A}function mk<X extends Api>(): X { return ${O} as X; }\nconsole.log(a.get("k"), mk<Api>().get("k"));`),
   // An index signature: the record holds its other members dynamically.
@@ -205,9 +208,7 @@ const NEVER = /a value cast to 'never' would be lost/;
 const USE = `${A}${SHOWN}`;
 
 const VOID: Row[] = [
-  // The member's own result and callbacks, called with T = void.
-  lost("box", INSTANCE, `interface Box<T> { value: T }\ninterface Api { get<T>(name: string): Box<T>; v: number }\nconst a: Api = { get(name: string): Box<any> { return { value: 5 }; }, v: 1 };\nconsole.log(a.get<void>("n").value);`),
-  lost("union", INSTANCE, `interface Api { get<T>(name: string): T | string; v: number }\nconst a: Api = { get(name: string): any { return 5; }, v: 1 };\nconst v = a.get<void>("n");\nconsole.log(typeof v);`),
+  // The member's callbacks, called with T = void.
   lost("callbackarray", INSTANCE, `interface Api { each<T>(f: (x: T[]) => number): number; v: number }\nconst a: Api = { each(f: (x: any[]) => number): number { return f([5]); }, v: 1 };\nconsole.log(a.each((x: void[]) => { console.log(x[0]); return 1; }));`),
   lost("plainslot", /an 'any' this function gives would be lost/, `interface Api { get<T>(name: string): string; each(f: (x: undefined[]) => number): number }\nconst a: Api = { get: (name: string) => name, each(f: (x: any[]) => number): number { return f([5]); } };\nconsole.log(a.get("k"), a.each((x) => { console.log(x[0]); return 1; }));`),
   // Of `on`'s types only the callback's parameter is `T`.

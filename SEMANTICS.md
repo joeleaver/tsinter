@@ -16359,36 +16359,42 @@ checks refuse it.
 
 **What a call reads.** The slot has one result for every call, and each call
 reads it at its own type. A value that sat in a type without a field would
-answer `undefined` where the call's type has that field, so a call is refused
-unless every field it can read is known to be kept, or known not to exist
-(`frontend/types/closed-result.ts`):
+answer `undefined` where the call's type has that field. So a call compiles
+only in two cases (`frontend/types/closed-result.ts`), and is refused in every
+other:
 
-- The slot keeps what the function itself gives. An `any` stays one, and each
-  call checks the whole of it against the type it reads
-  (`s.parse<Item>(text).label`); so does a function read from an `any`. The
-  object it gives then has its type's key order (S041).
-- A typed value is kept if its type has the field, also inside arrays, tuples,
-  sets, maps, promises, unions and function types. Two different types of any
-  other form are refused (a class instance read as a record, an iterator).
-- A field only the call's type has must be shown not to exist by what the
-  function returns: an object literal without spread or computed names (also
-  through `? :`, `??`, a cast, an array literal, an array's `map`, or a `const`
-  that is only returned and read by field), `null`, a primitive, `throw`.
-  `choice(name): Field { return { kind, name }; }` shows that `names` is not
-  there. `page(t): { k: number } { return JSON.parse(t); }`, read as
-  `{ k: number; first?: T }`, shows nothing and is refused; so is an existing
-  object of a smaller type (`{ load(): Base { return item; } } as Store`).
-- An `any` inside another object (`{ item: any }`, `Promise<any>`) has no
-  conversion and is refused, and so is a typed object read as an `any`.
+- **The function's result type is the type the call reads**, both compiled:
+  `s.load<Item>(id)` where the function gives an `Item`, or `s.parse<any>(text)`
+  where it gives an `any`. (In an optional chain the call's type may have the
+  chain's `undefined` too.)
+- **Every `return` directly returns an object literal** (parentheses allowed),
+  and the literal's text shows what the call reads. The body must end in a
+  `return`, a `throw` or an `if` whose two branches do. The literal may have
+  only `name: value` and `name` fields, with no spread, computed name,
+  `__proto__`, method or accessor, and none that the call's type lacks. In it:
+  - a nested object or array literal follows the same rules;
+  - a string, template, number, `true`, `false`, `null` or `undefined` goes into
+    a type that has it;
+  - for any other value (a name, a call, `-1`) its compiled type must be the
+    type read at that place, and not `undefined` or `null`: TypeScript may have
+    narrowed a variable that a callback wrote;
+  - a field that only the call's type has must be able to be `undefined` there,
+    and must not be a name that every object inherits (`toString`).
+
+  All this holds for the function's own result type and the slot's too.
+
+`choice(name): Field { return { kind, name }; }` shows that `names` is not
+there. Refused are, among others: a function that gives an `any` where the call
+reads anything else (`parse<T>(text: string): T` written with `JSON.parse`), also
+as a field of a literal; an existing object of a smaller type
+(`{ load(): Base { return item; } } as Store`); `? :`, a cast, a variable, `null`
+or a call of the function itself in a `return`, unless the types are the same.
 
 An argument is copied into the function's own parameter type only where the
-program cannot tell (S125); else it is refused. A type the program names
-itself (`const w: Wide = s.parse<Base>(text)`) loses the fields that type
-leaves out without a word, as `const w: Wide = parse(text) as Base` does in
-programs without a generic member: a known gap (GH #1030). So does an argument the
-program first named by such a type, where the function's parameter has the
-dropped field as optional (`const n: Base = item; s.show(n)`): it reads
-`undefined`, as with a plain method.
+program cannot tell (S125); else it is refused. An argument the program first
+named by a type that leaves a field out, where the function's parameter has
+that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
+without a word, as with a plain method: a known gap (GH #1030).
 
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
@@ -16402,13 +16408,8 @@ instance, a cast) is refused. From dynamic code it ends the program by name
 - a listener that takes the interface, read back as a value
   (`emitter.listeners("x")`).
 
-Four more stops do not depend on another function, and Node goes on there too:
+Two more stops do not depend on another function, and Node goes on there too:
 
-- an `any` result that does not fit the type the call reads (`cast<number>("s")`),
-  also a value for a `void` or `undefined` inside a record or a union
-  (SC1100);
-- an `any` result with more fields than the call's type, where the program
-  prints, lists or spreads it, or gives it to a wider type (S128);
 - a callback typed at the constraint, called through a type with other fields
   (`f: (x: Base) => string` given a function of an `Item`; S122);
 - `delete` on a typed record that dynamic code shares (SC1090).
@@ -16428,7 +16429,7 @@ signature, on both backends:
 | gives a record | wrong | wrong |
 | takes a function | wrong | wrong |
 
-The third is GH #1030, above: a type on the way drops an optional field.
+The third is GH #1030, above.
 
 **Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`,

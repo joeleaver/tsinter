@@ -1,9 +1,10 @@
 /* What a call through a closed slot reads (SEMANTICS.md S173, GH #992): the
  * slot's result is one type for every call, and a call may read more than the
- * type parameter's constraint says. MATCH rows give an `any` (or no object at
- * all) there and equal Node. STOPS rows end by name, REFUSED rows are
- * refused: in each of them a value would lose a field, or be a copy where
- * Node shares it. More of the rule is in wasm-sole-literal.test.ts. */
+ * type parameter's constraint says. An `any` shows nothing of what it holds,
+ * so a call that reads more exactly is refused (REFUSED), as is every call
+ * where a value would lose a field, or be a copy where Node shares it. MATCH
+ * rows equal Node, STOPS rows end by name. More of the rule is in
+ * wasm-closed-result.test.ts and wasm-sole-literal.test.ts. */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,169 +17,7 @@ const ONE = `${ITEM}interface Store { one<T extends Base>(t: string): T; n: numb
 const row = (id: string, src: string, more: Partial<Row> = {}): Row => ({ id, src: `${src}\nexport {};`, ...more });
 
 const MATCH: Row[] = [
-  // An `any` keeps what the call reads of it.
-  row("json", `interface Base { id: string }
-interface Store { parse<T extends Base>(t: string): T }
-interface Item extends Base { label?: string }
-const s: Store = { parse(t: string) { return JSON.parse(t); } };
-const r = s.parse<Item>('{"id":"x","label":"L"}');
-console.log(r.label ?? "none");`),
-  row("lossextra", `interface Base { id: string }
-interface Store { load<T extends Base>(id: string): T }
-const db: Record<string, any> = { x: { id: "x", extra: 7 } };
-const s: Store = { load(id: string) { return db[id]; } };
-const r = s.load<{ id: string; extra?: number }>("x");
-console.log(r.id, r.extra);`),
-  row("lossextrareq", `interface Base { id: string }
-interface Store { load<T extends Base>(id: string): T }
-const db: Record<string, any> = { x: { id: "x", extra: 7 } };
-const s: Store = { load(id: string) { return db[id]; } };
-const r = s.load<{ id: string; extra: number }>("x");
-console.log(r.id, r.extra);`),
-  row("typed", `interface Base { id: string }
-interface Store { load<T extends Base>(id: string): T }
-interface Item { id: string; extra: number }
-const items: Item[] = [{ id: "x", extra: 7 }];
-const s: Store = { load(id: string) { return items.find((i) => i.id === id) as any; } };
-const r = s.load<{ id: string; extra?: number }>("x");
-console.log(r.id, r.extra);`),
-  row("objlit", `interface Base { id: string }
-interface Store { mk<T extends Base>(t: string): T }
-const s: Store = { mk(t: string) { return { id: t, extra: 7 } as any; } };
-const r = s.mk<{ id: string; extra?: number }>("q");
-console.log(r.id, r.extra);`),
-  row("arr", `interface Base { id: string }
-interface Store { all<T extends Base>(t: string): T[] }
-interface Item extends Base { label?: string }
-const s: Store = { all(t: string) { return JSON.parse(t); } };
-const r = s.all<Item>('[{"id":"x","label":"L"}]');
-console.log(r[0]!.label ?? "none");`),
-  row("default", `interface Base { id: string }
-interface Store { parse<T extends Base = Base & { label?: string }>(t: string): T }
-const s: Store = { parse(t: string) { return JSON.parse(t); } };
-const r = s.parse('{"id":"x","label":"L"}');
-console.log(r.label ?? "none");`),
-  row("optval", `interface Opts { a?: number }
-interface Store { cfg<T extends Opts>(t: string): T }
-const s: Store = { cfg(t: string) { return JSON.parse(t); } };
-const r = s.cfg<{ a?: number; b?: string }>('{"a":1,"b":"B"}');
-console.log(r.a, r.b);`),
-  row("keys", `interface Base { id: string }
-interface Store { parse<T extends Base>(t: string): T }
-const s: Store = { parse(t: string) { return JSON.parse(t); } };
-const r = s.parse<{ id: string; label?: string }>('{"id":"x","label":"L"}');
-const { id, ...rest } = r;
-console.log(id, rest.label, "label" in r);`),
-  row("union", `interface Store { cfg<T extends { k: string } | null>(t: string): T }
-const s: Store = { cfg(t: string) { return JSON.parse(t); } };
-const r = s.cfg<{ k: string; b?: string }>('{"k":"a","b":"B"}');
-console.log(r.k, r.b);`),
-  row("unk", `${ONE}const s = { one(t: string) { return JSON.parse(t) as unknown; }, n: 1 } as Store;
-console.log(s.one<Item>('{"id":"x","label":"L"}').label ?? "none");`),
-  row("tupleany", `${ITEM}interface Store { one<T extends Base>(t: string): [T, number]; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-const [a, b] = s.one<Item>('[{"id":"x","label":"L"},3]');
-console.log(a.label ?? "none", b);`),
-  row("record", `${ITEM}interface Store { one<T extends Base>(t: string): Record<string, T>; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-console.log(s.one<Item>('{"k":{"id":"x","label":"L"}}')["k"]!.label ?? "none");`),
-  row("partial", `interface Base { id: string }
-interface Store { one<T extends Base>(t: string): Partial<T>; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-const r = s.one<{ id: string; label: string }>('{"id":"x","label":"L"}');
-console.log(r.label ?? "none", r.id);`),
-  row("intersect", `interface Base { id: string }
-interface Store { one<T extends Base>(t: string): T & { at?: number }; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-const r = s.one<{ id: string; label?: string }>('{"id":"x","label":"L","at":4}');
-console.log(r.label ?? "none", r.at);`),
-  row("keyof", `interface Base { id: string }
-interface Store { one<T extends Base, K extends keyof T>(x: T, k: K): T[K]; n: number }
-const s: Store = { one(x: any, k: any) { return x[k]; }, n: 1 };
-const r = s.one({ id: "x", sub: { a: 1, b: "B" } as { a: number; b?: string } }, "sub");
-console.log(r.a, r.b ?? "none");`),
-  row("nestedopt", `interface Base { sub: { a: number } }
-interface Store { one<T extends Base>(t: string): T; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-const r = s.one<{ sub: { a: number; b?: string } }>('{"sub":{"a":1,"b":"B"}}');
-console.log(r.sub.a, r.sub.b ?? "none");`),
-  row("ingeneric", `${ONE}const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-function load<U extends Base>(t: string): U { return s.one<U>(t); }
-console.log(load<Item>('{"id":"x","label":"L"}').label ?? "none");`),
-  row("chain", `${ONE}const s: Store | undefined = { one(t: string) { return JSON.parse(t); }, n: 1 };
-const m = new Map<string, Store>([["s", s]]);
-console.log(m.get("s")?.one<Item>('{"id":"x","label":"L"}').label ?? "none", m.get("t")?.one<Item>("").label ?? "none");`),
-  row("class", `class P { constructor(public id: string, public label?: string) {} hi(): string { return this.label ?? "none"; } }
-interface Base { id: string }
-interface Store { one<T extends Base>(t: string): T; n: number }
-const p = new P("x", "L");
-const s: Store = { one(t: string) { return p as any; }, n: 1 };
-console.log(s.one<P>("x").hi(), s.one<P>("x") === p);`),
-  row("chainconstraint", `${ITEM}interface Store { one<U extends Base, T extends U>(t: string): T; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-console.log(s.one<Item, Item>('{"id":"x","label":"L"}').label ?? "none");`),
-  row("boxiface", `${ITEM}interface Box<T> { v: T; w?: number }
-interface Store { one<T extends Base>(t: string): Box<T>; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-console.log(s.one<Item>('{"v":{"id":"x","label":"L"}}').v.label ?? "none");`),
-  row("nested2", `${ITEM}interface Store { one<T extends Base>(): T; n: number }
-const s: Store = { one() { return JSON.parse('{"id":"x","label":"L"}'); }, n: 1 };
-function use(i: Item): string { return i.label ?? "none"; }
-const o: { it: Item; l: Item[] } = { it: s.one<Item>(), l: [s.one<Item>()] };
-console.log(use(o.it), use(o.l[0]!), [s.one<Item>()].map((x) => x.label).join());`),
-  row("optmissing", `interface Base { id?: string }
-interface Store { one<T extends Base>(): T; n: number }
-const s: Store = { one() { return JSON.parse("{}"); }, n: 1 };
-const r = s.one<{ id?: string; b?: number }>();
-console.log("b" in r, Object.keys(r).length, r.id ?? "u", { ...r, z: 1 });`),
-  // The function says `any` itself, or the constraint has no fields.
-  row("jsonann", `interface Base { id: string }
-interface Store { parse<T extends Base>(t: string): T }
-interface Item extends Base { label?: string }
-const s: Store = { parse(t: string): any { return JSON.parse(t); } };
-const r = s.parse<Item>('{"id":"x","label":"L"}');
-console.log(r.label ?? "none");`),
-  row("lossann", `interface Base { id: string }
-interface Store { load<T extends Base>(id: string): T }
-const db: Record<string, any> = { x: { id: "x", extra: 7 } };
-const s: Store = { load(id: string): any { return db[id]; } };
-const r = s.load<{ id: string; extra?: number }>("x");
-console.log(r.id, r.extra);`),
-  row("nocons", `interface Store { parse<T>(t: string): T }
-interface Item { id: string; label?: string }
-const s: Store = { parse(t: string) { return JSON.parse(t); } };
-const r = s.parse<Item>('{"id":"x","label":"L"}');
-console.log(r.label ?? "none");`),
-  row("obj", `interface Store { parse<T extends object>(t: string): T }
-interface Item { id: string; label?: string }
-const s: Store = { parse(t: string) { return JSON.parse(t); } };
-const r = s.parse<Item>('{"id":"x","label":"L"}');
-console.log(r.label ?? "none");`),
-  row("empty", `interface Store { parse<T extends {}>(t: string): T }
-interface Item { id?: string; label?: string }
-const s: Store = { parse(t: string) { return JSON.parse(t); } };
-const r = s.parse<Item>('{"id":"x","label":"L"}');
-console.log(r.label ?? "none", r.id);`),
-  row("cond", `interface Item { id: string; label?: string }
-interface Store { one<T>(t: string): T extends string ? string : { v: T }; n: number }
-const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-console.log(s.one<Item>('{"v":{"id":"x","label":"L"}}').v.label ?? "none");`),
-  row("meta", `interface Meta { m: string }
-interface Store { one<T>(t: string): { item: T; meta: Meta }; n: number }
-const s: Store = { one(t: string) { return { item: JSON.parse(t), meta: JSON.parse('{"m":"M","x":1}') }; }, n: 1 };
-const r = s.one<number>("4");
-console.log(r.item + 1, r.meta.m);`),
-  row("anybaseid", `interface Base { id: string }
-interface Store { load<T extends Base>(id: string): T; n: number }
-const db: any = { x: { id: "x", label: "L" } };
-const s: Store = { load(id: string) { return db[id]; }, n: 1 };
-console.log(s.load<Base>("x").id);`),
-  // No object where the type parameter is: nothing to lose.
-  row("null", `${ITEM}interface Store { one<T extends Base>(t: string): T | null; n: number }
-const s: Store = { one(t: string) { return null; }, n: 1 };
-console.log(s.one<Item>("x")?.label ?? "none", s.one<Item>("y"));`),
-  row("throws", `${ONE}const s: Store = { one(t: string) { throw new Error("no " + t); }, n: 1 };
-try { console.log(s.one<Item>("x").label); } catch (e) { console.log((e as Error).message); }`),
+  // The literal shows that the field of type `T` is not there.
   row("optfield", `${ITEM}interface Store { page<T extends Base>(k: number): { k: number; first?: T }; n: number }
 const s: Store = { page(k: number) { return { k }; }, n: 1 };
 const r = s.page<Item>(4);
@@ -205,27 +44,189 @@ f.on(() => { console.log("none"); });`),
 ];
 
 const STOPS: Row[] = [
-  // A field the type leaves out, where the program lists the fields.
-  row("stale", `${ONE}const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
-const r = s.one<Item>('{"id":"x","label":"L"}');
-const { id, ...rest } = r;
-console.log(rest, "label" in r, Object.keys(r).join(), r, { ...r }, JSON.stringify(r));`, { fence: { text: /does not have exactly its typed slot's shape/, stdout: "" } }),
-  row("orstring", `${ITEM}interface Store { one<T extends Base>(k: string): T | string; n: number }
-const s: Store = { one(k: string) { return k === "s" ? "str" : JSON.parse('{"id":"x","label":"L"}'); }, n: 1 };
-const r = s.one<Item>("o"), q = s.one<Item>("s");
-console.log(typeof r === "string" ? r : r.label ?? "none", typeof q === "string" ? q : "obj");`, { fence: { text: /does not have exactly its typed slot's shape/, stdout: "" } }),
-  // A callback typed at the constraint, given or giving more.
+  // A callback typed at the constraint, given more.
   row("cbbase", `${ITEM}interface Store { each<T extends Base>(f: (x: T) => string): string; n: number }
 const items: Item[] = [{ id: "a", label: "L" }];
 const s = { each(f: (x: Base) => string) { return f(items[0]!); }, n: 1 } as Store;
 console.log(s.each<Item>((x) => x.label ?? "none"));`, { fence: { text: /function invoked through a '.*' slot/, stdout: "" } }),
-  row("cbgives", `${ITEM}interface Store { make<T extends Base>(f: () => T): T; n: number }
-const s: Store = { make(f: () => Base) { return f() as any; }, n: 1 };
-console.log(s.make<Item>(() => ({ id: "a", label: "L" })).label ?? "none");`, { fence: { text: /function invoked through a '.*' slot/, stdout: "" } }),
 ];
 
-const refused = (id: string, src: string): Row => row(id, src, { refuses: /SC1090|SC2002/ });
+// (The diagnostics are those of the lowering without closed slots.)
+const refused = (id: string, src: string): Row => row(id, src, { refuses: /SC1090|SC2002/, refusesWith: /^(?!.*its one function gives)/s });
 const REFUSED: Row[] = [
+  // What the function gives is no object literal, and has another type than
+  // the call reads: an `any`, null, nothing.
+  refused("json", `interface Base { id: string }
+interface Store { parse<T extends Base>(t: string): T }
+interface Item extends Base { label?: string }
+const s: Store = { parse(t: string) { return JSON.parse(t); } };
+const r = s.parse<Item>('{"id":"x","label":"L"}');
+console.log(r.label ?? "none");`),
+  refused("lossextra", `interface Base { id: string }
+interface Store { load<T extends Base>(id: string): T }
+const db: Record<string, any> = { x: { id: "x", extra: 7 } };
+const s: Store = { load(id: string) { return db[id]; } };
+const r = s.load<{ id: string; extra?: number }>("x");
+console.log(r.id, r.extra);`),
+  refused("lossextrareq", `interface Base { id: string }
+interface Store { load<T extends Base>(id: string): T }
+const db: Record<string, any> = { x: { id: "x", extra: 7 } };
+const s: Store = { load(id: string) { return db[id]; } };
+const r = s.load<{ id: string; extra: number }>("x");
+console.log(r.id, r.extra);`),
+  refused("typed", `interface Base { id: string }
+interface Store { load<T extends Base>(id: string): T }
+interface Item { id: string; extra: number }
+const items: Item[] = [{ id: "x", extra: 7 }];
+const s: Store = { load(id: string) { return items.find((i) => i.id === id) as any; } };
+const r = s.load<{ id: string; extra?: number }>("x");
+console.log(r.id, r.extra);`),
+  refused("objlit", `interface Base { id: string }
+interface Store { mk<T extends Base>(t: string): T }
+const s: Store = { mk(t: string) { return { id: t, extra: 7 } as any; } };
+const r = s.mk<{ id: string; extra?: number }>("q");
+console.log(r.id, r.extra);`),
+  refused("arr", `interface Base { id: string }
+interface Store { all<T extends Base>(t: string): T[] }
+interface Item extends Base { label?: string }
+const s: Store = { all(t: string) { return JSON.parse(t); } };
+const r = s.all<Item>('[{"id":"x","label":"L"}]');
+console.log(r[0]!.label ?? "none");`),
+  refused("default", `interface Base { id: string }
+interface Store { parse<T extends Base = Base & { label?: string }>(t: string): T }
+const s: Store = { parse(t: string) { return JSON.parse(t); } };
+const r = s.parse('{"id":"x","label":"L"}');
+console.log(r.label ?? "none");`),
+  refused("optval", `interface Opts { a?: number }
+interface Store { cfg<T extends Opts>(t: string): T }
+const s: Store = { cfg(t: string) { return JSON.parse(t); } };
+const r = s.cfg<{ a?: number; b?: string }>('{"a":1,"b":"B"}');
+console.log(r.a, r.b);`),
+  refused("keys", `interface Base { id: string }
+interface Store { parse<T extends Base>(t: string): T }
+const s: Store = { parse(t: string) { return JSON.parse(t); } };
+const r = s.parse<{ id: string; label?: string }>('{"id":"x","label":"L"}');
+const { id, ...rest } = r;
+console.log(id, rest.label, "label" in r);`),
+  refused("union", `interface Store { cfg<T extends { k: string } | null>(t: string): T }
+const s: Store = { cfg(t: string) { return JSON.parse(t); } };
+const r = s.cfg<{ k: string; b?: string }>('{"k":"a","b":"B"}');
+console.log(r.k, r.b);`),
+  refused("unk", `${ONE}const s = { one(t: string) { return JSON.parse(t) as unknown; }, n: 1 } as Store;
+console.log(s.one<Item>('{"id":"x","label":"L"}').label ?? "none");`),
+  refused("tupleany", `${ITEM}interface Store { one<T extends Base>(t: string): [T, number]; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+const [a, b] = s.one<Item>('[{"id":"x","label":"L"},3]');
+console.log(a.label ?? "none", b);`),
+  refused("record", `${ITEM}interface Store { one<T extends Base>(t: string): Record<string, T>; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+console.log(s.one<Item>('{"k":{"id":"x","label":"L"}}')["k"]!.label ?? "none");`),
+  refused("partial", `interface Base { id: string }
+interface Store { one<T extends Base>(t: string): Partial<T>; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+const r = s.one<{ id: string; label: string }>('{"id":"x","label":"L"}');
+console.log(r.label ?? "none", r.id);`),
+  refused("intersect", `interface Base { id: string }
+interface Store { one<T extends Base>(t: string): T & { at?: number }; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+const r = s.one<{ id: string; label?: string }>('{"id":"x","label":"L","at":4}');
+console.log(r.label ?? "none", r.at);`),
+  refused("keyof", `interface Base { id: string }
+interface Store { one<T extends Base, K extends keyof T>(x: T, k: K): T[K]; n: number }
+const s: Store = { one(x: any, k: any) { return x[k]; }, n: 1 };
+const r = s.one({ id: "x", sub: { a: 1, b: "B" } as { a: number; b?: string } }, "sub");
+console.log(r.a, r.b ?? "none");`),
+  refused("nestedopt", `interface Base { sub: { a: number } }
+interface Store { one<T extends Base>(t: string): T; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+const r = s.one<{ sub: { a: number; b?: string } }>('{"sub":{"a":1,"b":"B"}}');
+console.log(r.sub.a, r.sub.b ?? "none");`),
+  refused("ingeneric", `${ONE}const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+function load<U extends Base>(t: string): U { return s.one<U>(t); }
+console.log(load<Item>('{"id":"x","label":"L"}').label ?? "none");`),
+  refused("chain", `${ONE}const s: Store | undefined = { one(t: string) { return JSON.parse(t); }, n: 1 };
+const m = new Map<string, Store>([["s", s]]);
+console.log(m.get("s")?.one<Item>('{"id":"x","label":"L"}').label ?? "none", m.get("t")?.one<Item>("").label ?? "none");`),
+  refused("class", `class P { constructor(public id: string, public label?: string) {} hi(): string { return this.label ?? "none"; } }
+interface Base { id: string }
+interface Store { one<T extends Base>(t: string): T; n: number }
+const p = new P("x", "L");
+const s: Store = { one(t: string) { return p as any; }, n: 1 };
+console.log(s.one<P>("x").hi(), s.one<P>("x") === p);`),
+  refused("chainconstraint", `${ITEM}interface Store { one<U extends Base, T extends U>(t: string): T; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+console.log(s.one<Item, Item>('{"id":"x","label":"L"}').label ?? "none");`),
+  refused("boxiface", `${ITEM}interface Box<T> { v: T; w?: number }
+interface Store { one<T extends Base>(t: string): Box<T>; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+console.log(s.one<Item>('{"v":{"id":"x","label":"L"}}').v.label ?? "none");`),
+  refused("nested2", `${ITEM}interface Store { one<T extends Base>(): T; n: number }
+const s: Store = { one() { return JSON.parse('{"id":"x","label":"L"}'); }, n: 1 };
+function use(i: Item): string { return i.label ?? "none"; }
+const o: { it: Item; l: Item[] } = { it: s.one<Item>(), l: [s.one<Item>()] };
+console.log(use(o.it), use(o.l[0]!), [s.one<Item>()].map((x) => x.label).join());`),
+  refused("optmissing", `interface Base { id?: string }
+interface Store { one<T extends Base>(): T; n: number }
+const s: Store = { one() { return JSON.parse("{}"); }, n: 1 };
+const r = s.one<{ id?: string; b?: number }>();
+console.log("b" in r, Object.keys(r).length, r.id ?? "u", { ...r, z: 1 });`),
+  refused("jsonann", `interface Base { id: string }
+interface Store { parse<T extends Base>(t: string): T }
+interface Item extends Base { label?: string }
+const s: Store = { parse(t: string): any { return JSON.parse(t); } };
+const r = s.parse<Item>('{"id":"x","label":"L"}');
+console.log(r.label ?? "none");`),
+  refused("lossann", `interface Base { id: string }
+interface Store { load<T extends Base>(id: string): T }
+const db: Record<string, any> = { x: { id: "x", extra: 7 } };
+const s: Store = { load(id: string): any { return db[id]; } };
+const r = s.load<{ id: string; extra?: number }>("x");
+console.log(r.id, r.extra);`),
+  refused("nocons", `interface Store { parse<T>(t: string): T }
+interface Item { id: string; label?: string }
+const s: Store = { parse(t: string) { return JSON.parse(t); } };
+const r = s.parse<Item>('{"id":"x","label":"L"}');
+console.log(r.label ?? "none");`),
+  refused("obj", `interface Store { parse<T extends object>(t: string): T }
+interface Item { id: string; label?: string }
+const s: Store = { parse(t: string) { return JSON.parse(t); } };
+const r = s.parse<Item>('{"id":"x","label":"L"}');
+console.log(r.label ?? "none");`),
+  refused("empty", `interface Store { parse<T extends {}>(t: string): T }
+interface Item { id?: string; label?: string }
+const s: Store = { parse(t: string) { return JSON.parse(t); } };
+const r = s.parse<Item>('{"id":"x","label":"L"}');
+console.log(r.label ?? "none", r.id);`),
+  refused("cond", `interface Item { id: string; label?: string }
+interface Store { one<T>(t: string): T extends string ? string : { v: T }; n: number }
+const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+console.log(s.one<Item>('{"v":{"id":"x","label":"L"}}').v.label ?? "none");`),
+  refused("meta", `interface Meta { m: string }
+interface Store { one<T>(t: string): { item: T; meta: Meta }; n: number }
+const s: Store = { one(t: string) { return { item: JSON.parse(t), meta: JSON.parse('{"m":"M","x":1}') }; }, n: 1 };
+const r = s.one<number>("4");
+console.log(r.item + 1, r.meta.m);`),
+  refused("anybaseid", `interface Base { id: string }
+interface Store { load<T extends Base>(id: string): T; n: number }
+const db: any = { x: { id: "x", label: "L" } };
+const s: Store = { load(id: string) { return db[id]; }, n: 1 };
+console.log(s.load<Base>("x").id);`),
+  refused("null", `${ITEM}interface Store { one<T extends Base>(t: string): T | null; n: number }
+const s: Store = { one(t: string) { return null; }, n: 1 };
+console.log(s.one<Item>("x")?.label ?? "none", s.one<Item>("y"));`),
+  refused("throws", `${ONE}const s: Store = { one(t: string) { throw new Error("no " + t); }, n: 1 };
+try { console.log(s.one<Item>("x").label); } catch (e) { console.log((e as Error).message); }`),
+  refused("stale", `${ONE}const s: Store = { one(t: string) { return JSON.parse(t); }, n: 1 };
+const r = s.one<Item>('{"id":"x","label":"L"}');
+const { id, ...rest } = r;
+console.log(rest, "label" in r, Object.keys(r).join(), r, { ...r }, JSON.stringify(r));`),
+  refused("orstring", `${ITEM}interface Store { one<T extends Base>(k: string): T | string; n: number }
+const s: Store = { one(k: string) { return k === "s" ? "str" : JSON.parse('{"id":"x","label":"L"}'); }, n: 1 };
+const r = s.one<Item>("o"), q = s.one<Item>("s");
+console.log(typeof r === "string" ? r : r.label ?? "none", typeof q === "string" ? q : "obj");`),
+  refused("cbgives", `${ITEM}interface Store { make<T extends Base>(f: () => T): T; n: number }
+const s: Store = { make(f: () => Base) { return f() as any; }, n: 1 };
+console.log(s.make<Item>(() => ({ id: "a", label: "L" })).label ?? "none");`),
   // A typed value that a narrower type holds.
   refused("castbase", `${ITEM}interface Store { load<T extends Base>(id: string): T; n: number }
 const item: Item = { id: "x", label: "L" };
