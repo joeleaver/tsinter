@@ -10262,8 +10262,9 @@ that shares it, and the second shares it too. In one that is still refused and
 calls a generic interface member S173 can compile, the first and the second
 both have S173's closed slots and shared tuples. Where the first is refused
 all the same, the second counts if it passes the checks of the rules it uses
-by itself. **Tested by:** AGV-09..41, 43 and
-45 (same file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
+by itself. **Tested by:** AGV-09..39 and
+45 (same file); AGV-40, 41, 43 and 48..55
+(`packages/compiler/test/ambient-union-missing-keys.test.ts`); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
 `p5-ambient-union-made`, `p5-ambient-union-never`,
 `p5-ambient-union-baseline` and `p5-ambient-union-kept`.
 
@@ -10950,16 +10951,27 @@ module without one, a value stored under a computed key into a declared field
 (`rec[k] = JSON.parse('{"a":1}')`) can still lack a required key: the field
 then reads as present and `undefined`, where Node has no key. Where only the
 crossing of an ambient union (S115, GH #1001) brings such a conversion, the
-flags are kept, but with both set the field reads as present, not fenced,
-until a use of the global has crossed. So a key that is really missing then
-counts as present in printing, `in`, `Object.hasOwn`, `Object.keys`,
-`Object.entries`, `for…in`, `Object.assign` and a conversion to `any`, as in a
-module without the flags; and `"b" in o` can answer `false`, then `true` for
-the same record once the program has stored an explicit `undefined`. One gap remains there (GH #1042): an
-`undefined` stored under a computed key (`s[k] = undefined`) sets no flag, so
-once such a value has been stored, that field counts as a missing key and
-prints as `{}`, silently. **Tested by:** AGV-40, 41 and 43
-(`packages/compiler/test/ambient-global-own-views.test.ts`).
+flags are kept, but they do not count until a use of such a global begins at
+run time: until the program reads one in a use that crosses. A bare name
+nothing defined throws there, and begins none; `globalThis.g` begins one
+whether or not `g` is defined. A use that needs no crossing begins none
+either: a cast to one arm (`(g as { n: number }).n`), or a member the live
+value answers (`.length` of a `number[] | string`). Until then every observer
+answers as in a module without the flags (Joe's decision, GH #1042,
+2026-12-25). That holds in a program that never uses the global, for what is
+read before a later use, after a use that needs no crossing, and in a program
+that only builds because of something newer than the crossing: a key that is really missing counts as present, so
+`rec[k] = JSON.parse('{"a":1}')` prints `{ a: 1, b: undefined }` where Node
+prints `{ a: 1 }`, and the same in `in`, `Object.hasOwn`, `Object.keys`,
+`values`, `entries`, for-in and a conversion to `any` (a spread, a rest or a
+`structuredClone` in the program keeps the flags on its own account). From
+then on the flags count, for records written before it too: `"b" in o` can
+answer `true`, then `false`, for the same record. One gap remains wherever
+the flags count: an `undefined` stored under a computed key
+(`s[k] = undefined`) sets no flag, so in a program where some record lacks a
+key that field counts as a missing key and prints as `{}`, silently.
+**Tested by:** AGV-40, 41, 43 and 48..55
+(`packages/compiler/test/ambient-union-missing-keys.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
 holding `undefined`, a dynamic non-string; a dynamic Buffer, typed array or
