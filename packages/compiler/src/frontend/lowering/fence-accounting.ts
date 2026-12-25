@@ -169,9 +169,10 @@ export class FenceLedger {
   /** The stops of the module that can end a run at another place than the
    * construct with no lowering, by keys two lowerings of one program can be
    * compared by (ambient-union-rounds.ts). A "ladder" is none: its call is
-   * compiled and runs in Node's order up to it. Of the "pass" verdicts, only
-   * those of a compiled package's own code are: the others stand in a class
-   * view's set(), which only a store from dynamic code runs. */
+   * compiled and runs in Node's order up to it. Of the "pass" verdicts,
+   * the copies are (judge-dyn-sites.ts notes each), and whatever a compiled
+   * package's own code holds; the others stand in a class view's set(),
+   * which only a store from dynamic code runs. */
   stops(): Set<string> {
     const out = new Set(this.unlisted);
     for (const d of this.entries) {

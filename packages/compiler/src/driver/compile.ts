@@ -14,6 +14,7 @@ import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import type { CompileOptions, CompileResult } from "./options.js";
 import { backendRefusalDiag } from "./backend-refusals.js";
 import { frontendOrGate } from "./frontend.js";
+import { buildAmbientUnions, crossedModuleRuns, type AmbientUnionBuild } from "./ambient-union-build.js";
 import { compileWasmLibrary } from "./compile-wasm-library.js";
 import { backendOptionRefusal } from "./backend-option.js";
 
@@ -32,12 +33,10 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
   if (opts.library !== undefined) return compileWasmLibrary(entryPath, opts, opts.library);
-  return compileExecutable(entryPath, opts, true);
+  return buildAmbientUnions((unions) => compileExecutable(entryPath, opts, unions));
 }
 
-/** `ambientUnions`: may the program's ambient unions cross
- * (frontend/lowering/ambient-union-rounds.ts)? */
-async function compileExecutable(entryPath: string, opts: CompileOptions, ambientUnions: boolean): Promise<CompileResult> {
+async function compileExecutable(entryPath: string, opts: CompileOptions, unions: AmbientUnionBuild): Promise<CompileResult> {
   const fe = frontendOrGate(entryPath, opts.npmStatic);
   if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
   let lowered: LowerResult;
@@ -56,7 +55,7 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, ambien
     try {
       lowered = fe.lower({
         dynamic: opts.dynamic ?? false,
-        ambientUnions,
+        ambientUnions: unions.allowed,
         ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
         ...(opts.narrowingOverlay === true ? { narrowingOverlay: true } : {}),
       });
@@ -69,23 +68,23 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, ambien
         checkerPanicDiag(e.message.split("\n", 1)[0]!, { file: entryPath, start: 0, end: 0 }),
       ]);
     }
+    unions.crossed = lowered.ambientUnions === true;
     if (lowered.module === null) return fail(lowered.diagnostics);
     sourceTexts = fe.sourceTexts();
   } finally {
     fe.dispose();
   }
-  let built = await buildExecutable(entryPath, opts, lowered, sourceTexts);
+  const built = await buildExecutable(entryPath, opts, lowered, sourceTexts, unions);
   // GH #870: a module refused with the generic functions its `any` slots
-  // take is the program without them.
+  // take is the program without them. One with the crossing of its ambient
+  // unions is not tried so: it goes back to the program without that first.
   const without = lowered.withoutGenericValues;
-  if (!built.ok && without !== undefined) built = await buildExecutable(entryPath, opts, without, sourceTexts);
-  // GH #1001: and one refused with the crossing of its ambient unions, the
-  // program without that.
-  return built.ok || lowered.ambientUnions !== true ? built : compileExecutable(entryPath, opts, false);
+  if (built.ok || without === undefined || unions.crossed) return built;
+  return buildExecutable(entryPath, opts, without, sourceTexts, unions);
 }
 
 /** The rest of the pipeline, over what the program lowered to. */
-async function buildExecutable(entryPath: string, opts: CompileOptions, lowered: LowerResult, sourceTexts: Map<string, string>): Promise<CompileResult> {
+async function buildExecutable(entryPath: string, opts: CompileOptions, lowered: LowerResult, sourceTexts: Map<string, string>, unions: AmbientUnionBuild): Promise<CompileResult> {
   if (lowered.module === null) return { ok: false, diagnostics: lowered.diagnostics, sourceTexts };
   const validation = validateModule(lowered.module);
   if (validation.length > 0) return { ok: false, diagnostics: validation.map((v) => iceDiag(v.message, v.loc)), sourceTexts };
@@ -142,6 +141,7 @@ async function buildExecutable(entryPath: string, opts: CompileOptions, lowered:
       ...irField,
     };
   }
+  if (!crossedModuleRuns(unions, bytes)) return { ok: false, diagnostics: [], sourceTexts };
   await mkdir(dirname(wasmPath), { recursive: true });
   await writeFile(wasmPath, bytes);
   if (opts.backend === "wasm-native") {

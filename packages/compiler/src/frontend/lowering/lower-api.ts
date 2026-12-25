@@ -3,7 +3,7 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import type { GenericLowering } from "./calls/generic-lowering.js";
-import type { AmbientUnions } from "./ambient-union-rounds.js";
+import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -120,9 +120,12 @@ export interface LowerResult {
    * lowering. */
   withoutGenericValues?: LowerResult;
   /** GH #1001: the module was lowered with the crossing of ambient unions
-   * (ambient-union-rounds.ts). One refused after the lowering is built again
-   * without it (LowerOptions.ambientUnions). */
-  ambientUnions?: boolean | undefined;
+   * (ambient-union-rounds.ts). One that fails after the lowering is built
+   * again without it (LowerOptions.ambientUnions). */
+  ambientUnions?: boolean;
+  /** In a program with a use such a crossing would take: what this lowering
+   * is compared with the other one by (ambient-union-rounds.ts). */
+  wholeProgram?: WholeProgram;
 }
 
 export interface LowerOptions {
@@ -160,6 +163,9 @@ export interface LowerOptions {
   genericValues?: boolean;
   /** GH #1001: false for a module whose ambient unions do not cross. */
   ambientUnions?: boolean;
+  /** GH #1001: does the backend make the same choices for both modules, of
+   * those it makes for a module as a whole (ambient-union-rounds.ts)? */
+  emitsAlike?: (baseline: IrModule, crossed: IrModule) => boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */

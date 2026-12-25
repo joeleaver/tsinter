@@ -2,11 +2,13 @@
  * own-view exit (SEMANTICS.md S115, ambient-global note): the program's own
  * shared value comes back by reference (corpus 3061 runs that end to end; AGV-02, -03, -05),
  * and anything else stops at S115's named fence, never a copy. In a union
- * with scalars, those cross by value beside it (AGV-09..15, GH #1001), and a program refused
- * with that crossing is compiled without it (AGV-16 on). */
+ * with scalars, those cross by value beside it (AGV-09..15, GH #1001), and that crossing is used
+ * only in a program it makes no less whole than the one without it (AGV-16 on). */
 import { describe, expect, test } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
+import type { CompileResult } from "../src/driver/options.js";
 import { analyze } from "../src/index.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -321,9 +323,10 @@ const SCALAR_STOPS = [
 
 // With that crossing, the code around a use is compiled: its arguments and
 // what reads its result. A program that never defines the name never runs
-// that code, so what tsinter does not support there must not refuse it
+// that code, so nothing in it may change the program
 // (src/frontend/lowering/ambient-union-rounds.ts). Each row builds and runs
-// like Node without the crossing, and is refused, or stops, with it alone.
+// like Node without the crossing; with it alone, it is refused, stops, or
+// prints something else.
 const neverRow = (id: string, dts: string, body: string, main: "main.ts" | "main.js" = "main.ts"): Row => ({
   id,
   files: { "g.d.ts": dts, [main]: `/// <reference path="./g.d.ts" />\n${body}` },
@@ -407,6 +410,49 @@ try {
 } ${SAID}`),
   neverRow("AGV-29 never defined, in a program lowered twice for its generic function values too", TAKES_ANY, `${GENERIC}try {
   const r = f(new Proxy({ a: 1 }, {}));
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-31 never defined: an argument whose class cannot hold a generic function leaves the program's other ones", TAKES_ANY, `class K {
+  a = <T,>(x: T): T => x;
+  b = 1;
+}
+${GENERIC}try {
+  const r = f(new K());
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-32 never defined: an argument whose lowering throws inside the compiler", TAKES_ANY, `const q = { x: 1 };
+const g: () => void = () => q;
+try {
+  const r = f(((): number => {
+    const z: { v: any } = { v: g() };
+    return z.v === q ? 1 : 2;
+  })());
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-33 never defined: an argument the emitter throws on", TAKES_ANY, `try {
+  const r = f(Object.keys({ "\\uD800": 1 }).length);
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-34 never defined: an argument that listens to stdin gives the program no event loop", TAKES_ANY, `setTimeout(() => console.log("t"), 1);
+void Promise.resolve(1).then((v) => console.log("p", v));
+try {
+  const r = f(((): number => {
+    process.stdin.on("data", () => {});
+    return 1;
+  })());
+  console.log(typeof r);
+} ${SAID}`),
+  neverRow("AGV-35 never defined: a value its argument checks does not make a key of the program's own objects optional", TAKES_ANY, `interface P {
+  a: number | undefined;
+  b: number;
+}
+const own: P = { a: undefined, b: 1 };
+console.log(Object.keys(own).join(), "a" in own);
+try {
+  const r = f(((): number => {
+    const p: P = JSON.parse('{"b":2}');
+    return p.b;
+  })());
   console.log(typeof r);
 } ${SAID}`),
 ];
@@ -497,6 +543,29 @@ describe("ambient globals of heap types take the own-view exit", () => {
     expect([reached.refused, reached.unreached]).toEqual([[], []]);
     expect(reached.stops).toBeGreaterThan(0);
     expect(report("AGV-28-unreached", `const r = pw.at(1);\nconsole.log(typeof r);\nfunction unused(): void {\n${use}}\n`)).toEqual({ refused: [], unreached: [], stops: 0 });
+  });
+  test("AGV-36 a build with the crossing that fails after the lowering is built again without it, and no other is", async () => {
+    const ok: CompileResult = { ok: true, binaryPath: "p", cPath: "p", backend: "wasm" };
+    const refused: CompileResult = { ok: false, diagnostics: [], sourceTexts: new Map() };
+    /** What each build was allowed, and the outcome. */
+    const run = async (crosses: boolean, first: () => CompileResult) => {
+      const allowed: boolean[] = [];
+      const outcome = await buildAmbientUnions(async (unions) => {
+        allowed.push(unions.allowed);
+        if (!unions.allowed) return ok;
+        unions.crossed = crosses;
+        return first();
+      }).catch((e: unknown) => String(e));
+      return { allowed, outcome };
+    };
+    const dies = (): CompileResult => {
+      throw new Error("in the emitter");
+    };
+    expect(await run(true, () => ok)).toEqual({ allowed: [true], outcome: ok });
+    expect(await run(true, () => refused)).toEqual({ allowed: [true, false], outcome: ok });
+    expect(await run(true, dies)).toEqual({ allowed: [true, false], outcome: ok });
+    expect(await run(false, () => refused)).toEqual({ allowed: [true], outcome: refused });
+    expect(await run(false, dies)).toEqual({ allowed: [true], outcome: "Error: in the emitter" });
   });
   for (const row of [OWN, UNITS, CLASSES, CALL_CLASS, SCALARS, SCALAR_USES, SCALAR_NEVER, ...NEVER_DEFINED, JS_KEEPS, GENERIC_KEEPS]) {
     test(row.id, async () => {

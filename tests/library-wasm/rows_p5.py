@@ -476,3 +476,27 @@ row("p5-ambient-union-never",
  "call clock -> string\n",
  profile(["report"], {"clock": {"params": [], "result": "string"}}),
  comment="a never-defined global whose argument library mode refuses")
+
+# What the crossing compiles must not take a generic function value from the
+# rest of the module either.
+row("p5-ambient-union-baseline",
+ {"pw.d.ts": dts(["report"]), "globals.d.ts": "declare function pw_never(x: unknown): { n: number } | number;\n",
+  "main.ts": '''class K {
+  a = <T,>(x: T): T => x;
+  b = 1;
+}
+function said(f: () => string): string {
+  try {
+    return f();
+  } catch (e) {
+    return `${(e as Error).name}: ${(e as Error).message}`;
+  }
+}
+export function generic(): string {
+  const o: { a: any } = { a: <T,>(x: T): T => x };
+  return `${typeof o.a} ${o.a(3)} ${o.a("s")} ${said(() => typeof pw_never(new K()))}`;
+}
+'''},
+ "call generic -> string\n",
+ profile(["report"], {"generic": {"params": [], "result": "string"}}),
+ comment="a never-defined global whose argument would lose the module its generic function values")

@@ -1,0 +1,2 @@
+# a never-defined global whose argument would lose the module its generic function values
+call generic -> string

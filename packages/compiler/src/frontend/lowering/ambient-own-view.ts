@@ -42,13 +42,18 @@ function viewArmBesideScalars(L: Lowerer, unionId: string): IrType | null {
 }
 
 /** Is `t` a union of one record or array with scalars (and perhaps
- * `undefined`/`null`), in a lowering where those cross
+ * `undefined`/`null`)? */
+export function isObjectBesideScalars(L: Lowerer, t: IrType): boolean {
+  return L.sharedDynamic && t.kind === "union" && viewArmBesideScalars(L, t.unionId) !== null;
+}
+
+/** Is `t` such a union, in a lowering where those cross
  * (ambient-union-rounds.ts)? ownViewExit takes it, but crossesAsOwnView does not
  * answer for it: a receiver of such a type keeps its live reads
  * (`f().length` on a `string | number[]` result: ambient-globals.ts
  * endsAtResult), and the exits outside the ambient globals keep theirs. */
 export function crossesBesideScalars(L: Lowerer, t: IrType): boolean {
-  return L.ambientUnions.on && L.sharedDynamic && t.kind === "union" && viewArmBesideScalars(L, t.unionId) !== null;
+  return L.ambientUnions.on && isObjectBesideScalars(L, t);
 }
 
 /** Does a use landing in `t` cross through the own-view exit? Only on the

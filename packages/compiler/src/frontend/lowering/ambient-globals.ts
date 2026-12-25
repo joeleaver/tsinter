@@ -91,7 +91,7 @@ import { viewableClass } from "./class-views.js";
 import { isStrictCodeAt } from "./calls/fn-decls.js";
 import { calleeNameOf, v8Source } from "./calls/call-printer.js";
 import { declLeavesBinding, isTypeWorldDecl } from "../program/strip-model.js";
-import { crossesAsOwnView, crossesBesideScalars, ownViewExit } from "./ambient-own-view.js";
+import { crossesAsOwnView, crossesBesideScalars, isObjectBesideScalars, ownViewExit } from "./ambient-own-view.js";
 import { askForView } from "./island-views/view-results.js";
 import { stdlibGlobalNameOf } from "./surfaces/provenance.js";
 import { ambientUndefinedFnSymbolOf } from "./namespaces/ambient-reads.js";
@@ -366,17 +366,18 @@ function landingTypeOf(L: Lowerer, e: ts.Expression): IrType | null | undefined 
  * ordinary lowering over its root alone: the root does not cross, or it is
  * a `declare function` called by name, which has no value to call there
  * (call-declared.ts). Over any other root (a class instance, a function
- * held by a `declare const`) that lowering answers the use. */
+ * held by a `declare const`) that lowering answers the use. A lowering
+ * without the crossing only notes that it met one. */
 function chainUseTypeOf(L: Lowerer, e: ts.Expression, c: Chain): IrType | null | undefined {
   const t = useTypeOf(L, e);
   if (t !== undefined) return t;
   const landing = landingTypeOf(L, e);
-  if (landing === null || landing === undefined || !crossesBesideScalars(L, landing)) return undefined;
+  if (landing === null || landing === undefined || !isObjectBesideScalars(L, landing)) return undefined;
   const root = rootOf(c);
   const calledByName = c.kind === "call" && c.base.kind !== "get" && c.base.kind !== "call" && ambientUndefinedFnSymbolOf(L, root) !== null;
   if (c.kind !== "root" && !calledByName && useTypeOf(L, root, false) !== undefined) return undefined;
-  L.ambientUnions.claimed = true;
-  return landing;
+  L.ambientUnions.noteUse(e);
+  return L.ambientUnions.on ? landing : undefined;
 }
 
 /** Is the call `e` a use chainUseTypeOf claims for its union result? */

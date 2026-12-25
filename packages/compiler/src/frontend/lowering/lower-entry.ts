@@ -19,7 +19,7 @@ import { lowerAgain } from "../lib-host.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
-import { type AmbientUnions, lowerAmbientUnions } from "./ambient-union-rounds.js";
+import { type AmbientUnions, lowerAmbientUnions, wholeProgramOf } from "./ambient-union-rounds.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
 import { TestedInterfaces } from "../types/sole-class.js";
@@ -78,14 +78,25 @@ export function lowerToIr(
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
   const cycles: { diags: ScrDiagnostic[] | null } = { diags: null };
+  // GH #1001: without the crossing of ambient unions, and with it where a
+  // use would cross; ambient-union-rounds.ts says which is the program's.
+  return lowerAmbientUnions(options, (unions) => lowerValues(program, entry, moduleOrder, options, cycles, unions));
+}
+
+/** The program with the generic functions its `any` slots take, or without
+ * them where that is not whole. */
+function lowerValues(
+  program: ts.Program,
+  entry: ts.SourceFile,
+  moduleOrder: ts.SourceFile[],
+  options: LowerOptions,
+  cycles: { diags: ScrDiagnostic[] | null },
+  unions: AmbientUnions,
+): LowerResult {
   // GH #870: first without the generic functions `any` slots take, as a
   // program that has none lowers.
-  // GH #1001: with the crossing of ambient unions, or without it where that
-  // refuses (ambient-union-rounds.ts); every later lowering does the same.
-  const { base, without, unions } = lowerAmbientUnions(options.ambientUnions !== false, (unions) => {
-    const without = new GenericLowering(false);
-    return { base: lowerKept(program, entry, moduleOrder, options, cycles, without, unions), without, unions };
-  });
+  const without = new GenericLowering(false);
+  const base = lowerKept(program, entry, moduleOrder, options, cycles, without, unions);
   // A program refused without them stays refused, with these diagnostics:
   // built with them, it could reach a silent wrong answer (GH #1009). This is
   // the one place that says so.
@@ -100,7 +111,7 @@ export function lowerToIr(
   const values = new GenericLowering(true);
   return lowerAgain(() => {
     const result = lowerKept(program, entry, moduleOrder, options, cycles, values, unions);
-    return values.isWhole(result, base) ? { ...result, withoutGenericValues: base, ambientUnions: base.ambientUnions } : null;
+    return values.isWhole(result, base) ? { ...result, withoutGenericValues: base } : null;
   }) ?? base;
 }
 
@@ -367,8 +378,9 @@ function lowerSetUp(
     reachable = discovery().discover(reachRoots);
     outcome = runArmRounds(pass);
   }
-  unions.settled(outcome);
-  const { emit, result, dynArmSites, noSpec, exactSites } = outcome;
+  const { emit, dynArmSites, noSpec, exactSites } = outcome;
+  // Only a program with such a use is compared with another lowering of it.
+  const result = unions.used ? { ...outcome.result, wholeProgram: wholeProgramOf(outcome, generics, unions) } : outcome.result;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
