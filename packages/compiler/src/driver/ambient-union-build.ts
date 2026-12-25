@@ -129,7 +129,8 @@ export function restsGrowth(baseline: IrModule, carried: IrModule): Pick<IrModul
  * So both must agree on the second, on which of their functions may throw, and,
  * for each function, on the ones it calls that may: a helper only `other` has
  * is one more there. (The compiler numbers its helpers as it makes them, so
- * the numbers do not count.) */
+ * the numbers do not count.) To be removed when GH #1051 is repaired: once
+ * every call that can throw is checked, one more check raises nothing old. */
 function throwsAlike(baseline: IrModule, may: ReturnType<typeof computeMayThrow>, other: IrModule): boolean {
   const others = computeMayThrow(other);
   if (may.indirect !== others.indirect) return false;

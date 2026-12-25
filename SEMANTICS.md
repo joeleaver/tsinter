@@ -11860,9 +11860,12 @@ type some object with more fields is copied into. It is lowered a second
 time for it, and keeps that lowering only if nothing is refused, stopped or
 emitted otherwise that was not before, and no operation the program has
 could stop for what the rest now holds. For that, every operation such a
-rest, or a value out of it, can reach must be one known to take it; one that
-is not known counts as one that may stop. Every other program is built as if
-this did not exist.
+rest, or a value out of it, can reach must be one known to take it and to
+answer as Node does; one that is not known counts as one that may stop. And
+no function may come to test for a pending exception where it did not, since
+that could raise an older one there (GH #1051). Every other program is built
+as if this did not exist: a default it keeps (GH #1026) is kept with the
+rests or without them.
 
 What stays silently wrong (GH #1061): a program that fails one of these
 tests keeps the empty rest, in all its rests of this kind.
@@ -11870,10 +11873,13 @@ tests keeps the empty rest, in all its rests of this kind.
 - *A field the rest cannot carry.* A `Map`, a `Set`, a `WeakMap`, a promise,
   a generator, an error, a class value, an `ArrayBuffer` or a `URL`; a
   function whose parameters or result would be copies in dynamic code; a
-  `RegExp`, where the program hands no other one to dynamic code; a nested
-  record with a getter, or with one of these in it; a getter that does more
-  than plain work on typed values, since it might stop a program that never
-  ran it before; a field an instance may lack (`declare d: number`, or an
+  `RegExp`, where the program hands no other one to dynamic code; a field of
+  type `any` or `unknown`; a nested record with a getter, or with one of these
+  in it, or that may itself be a copy without all its original's fields
+  (GH #313); a getter that does more than plain work on typed values, since it
+  might stop a program that never ran it before, or that may throw as the build
+  reckons it (it throws, adds to an array, or reads a member of a variable's
+  object); a field an instance may lack (`declare d: number`, or an
   instance still under construction); the statics of a class passed as the
   source.
 - *A field an operation asks for by itself:* `then`, `toJSON`, `toString`,
@@ -11883,9 +11889,11 @@ tests keeps the empty rest, in all its rests of this kind.
 - *A use that may stop.* A typed slot, parameter or result the fields do not
   fit, or a closed type that does not name them all (`const w: { e?: number }
   = r` with one more field); a class instance printed or read; a function
-  called, cloned or formatted with `%s`; a `RegExp` cloned; a bigint in a
-  format or read from; a clone or a `%j` of a value whose type can hold
-  itself; a write into a nested object unless it is a primitive of the field's
+  printed, in the rest or in anything in it, since its name, or that it is
+  async, can be wrong here for one that was typed; a function called, cloned
+  or formatted with `%s`; a `RegExp` cloned; a bigint in a
+  format or read from; a clone, a `JSON.stringify` or a `%j` of a value whose
+  type can hold itself; a write into a nested object unless it is a primitive of the field's
   own type; a carried value written into an object nobody knows, or into a
   typed one through dynamic code; a text the program parses with `JSON.parse`
   and checks into a type, where it also makes texts of a rest or its values
@@ -11907,8 +11915,9 @@ tests keeps the empty rest, in all its rests of this kind.
 In a program that both lacked a required key in a checked value and stored an
 `undefined` in a plain field (S119 (i)), a lost field that holds `undefined`
 is left out of the rest, where other observers stop.
-**Tested by:** `packages/compiler/test/wasm-gh312-rest-over-copy.test.ts` and
-`packages/compiler/test/wasm-gh312-rest-uses.test.ts` (both lanes).
+**Tested by:** `packages/compiler/test/wasm-gh312-rest-over-copy.test.ts`,
+`packages/compiler/test/wasm-gh312-rest-uses.test.ts` and
+`packages/compiler/test/wasm-gh312-rest-beside.test.ts` (both lanes).
 
 *Unit U2 amendment (wasm and wasm-native).* A copy (c) refuses at a
 CONTAINED slot — a `const`/`let` binding, a cast used in place, a typed

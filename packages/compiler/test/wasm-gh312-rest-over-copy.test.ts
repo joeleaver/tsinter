@@ -7,8 +7,8 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, test, vi } from "vitest";
-import { buildProgram, hasOptional, type OptionalLowerings } from "../src/driver/ambient-union-build.js";
+import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
+import { type AddedLowerings, buildProgram, hasAdded } from "../src/driver/kept-defaults-build.js";
 import type { CompileResult } from "../src/driver/options.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { chooseLowering } from "../src/frontend/lowering/lowering-choice.js";
@@ -70,19 +70,15 @@ console.log(a, r);`),
 const get = (): { n: number } => { const o = { n: 1, get e(): number { runs++; return runs * 10; }, z: "z" }; return o; };
 const f = ({ n, ...r }: { n: number }): object => r;
 console.log(runs); const r1 = f(get()); console.log(runs, r1, runs); console.log(f(get()), runs);`),
-  runs("ROC-07 two getters run in the key order, around a data field", `const mk = (l: string[]): { n: number } => { const o = { n: 1, get b(): string { l.push("b"); return "B"; }, a: 1, get c(): string { l.push("c"); return "C"; } }; return o; };
-const l: string[] = []; const { n, ...r } = mk(l); console.log(l.join(), r);`),
+  runs("ROC-07 two getters run in the key order, around a data field", `let l = "";
+const mk = (): { n: number } => { const o = { n: 1, get b(): string { l += "b"; return "B"; }, a: 1, get c(): string { l += "c"; return "C"; } }; return o; };
+const { n, ...r } = mk(); console.log(l, r);`),
   runs("ROC-08 a getter with a log and a counter", `let runs = 0;
-class Log { lines: string[] = []; }
-const log = new Log();
-const o = { n: 1, get a() { runs++; log.lines.push("a"); return runs; }, get b() { if (runs > 100) throw new TypeError("never"); return "b" + runs; } };
+let log = "";
+const o = { n: 1, get a() { runs++; log += "a"; return runs; }, get b() { return "b" + runs; } };
 const q: { n: number } = o;
-const { n, ...r } = q; console.log(n, r, runs, log.lines);
-const { n: m, ...s } = q; console.log(m, s, runs, log.lines);`),
-  runs("ROC-09 a getter that throws, before the next one runs", `const o = { n: 1, get a(): number { console.log("a"); return 1; }, get e(): number { throw new Error("boom"); }, get z(): number { console.log("z"); return 1; } };
-const q: { n: number } = o;
-const f = ({ n, ...r }: { n: number }): object => r;
-try { f(q); console.log("no"); } catch (e) { console.log((e as Error).message); }`),
+const { n, ...r } = q; console.log(n, r, runs, log);
+const { n: m, ...s } = q; console.log(m, s, runs, log);`),
   runs("ROC-10 a setter alone and a pair", `let v = 0;
 const mk = (): { n: number } => { const o = { n: 1, set w(x: number) { v = x; }, get e(): number { return v; }, set e(x: number) { v = x; } }; return o; };
 const f = ({ n, ...r }: { n: number }): object => r;
@@ -394,7 +390,7 @@ const VIEWS: Row[] = [
   // (A class whose constructor writes the taken field is refused with a subclass: S125 (b).)
   runs("ROV-03 instances of a class, a subclass and its subclass", `class A { own = "a"; readonly n!: number; }
 class B extends A { extra = [1, 2]; }
-class C extends B { last = true; f: () => number = () => 1; }
+class C extends B { last = true; }
 const all: A[] = [new A(), new B(), new C()];
 const get = (k: number): { n: number } => all[k]!;
 const f = ({ n, ...r }: { n: number }): object => r;
@@ -411,13 +407,20 @@ const r = f(o); r.e = 5; r.z = 1; r.in.x = 9; delete r.nope;
 console.log(r, o, f(o), f(o) === f(o), f(o).in === f(o).in);`),
 ];
 
-/** Lost fields nothing can carry: GH #1061. What Node prints, and what this does. */
-const LOST: { id: string; src: string; node: string; stdout: string }[] = [
+/** Lost fields nothing can carry: GH #1061. What Node prints, and what this
+ * does. `asked`: found only once the program was lowered with them. */
+const LOST: { id: string; src: string; node: string; stdout: string; asked?: 1 }[] = [
   { id: "ROL-01 a Map", src: 'const mk = (): { n: number } => { const o = { n: 1, m: new Map([["a", 1]]) }; return o; };\nconst { n, ...r } = mk();\nconsole.log(r);', node: "{ m: Map(1) { 'a' => 1 } }\n", stdout: "{}\n" },
   { id: "ROL-02 a promise", src: 'const mk = (): { n: number } => { const o = { n: 1, m: Promise.resolve(1), e: "x" }; return o; };\nconst { n, ...r } = mk();\nconsole.log(Object.keys(r).join());', node: "m,e\n", stdout: "\n" },
   { id: "ROL-03 a function that would get a copy", src: "const f = ({ n, ...r }: { n: number }): object => r;\nconst o = { n: 1, go: (xs: number[]): number => xs.length };\nconsole.log(Object.keys(f(o)).join());", node: "go\n", stdout: "\n" },
   { id: "ROL-04 the program's other rests lose theirs too", src: 'const mk = (): { n: number } => { const o = { n: 1, m: new Set([1]) }; return o; };\nconst o = { n: 1, e: 2 };\nconst f = ({ n, ...r }: { n: number }): object => r;\nconsole.log(f(o)); const { n, ...r } = mk(); console.log(n);', node: "{ e: 2 }\n1\n", stdout: "{}\n1\n" },
   { id: "ROL-05 a getter that calls into dynamic code", src: 'const d: any = { v: 1 };\nconst mk = (): { n: number } => { const o = { n: 1, get e(): number { return d.v; } }; return o; };\nconst { n, ...r } = mk();\nconsole.log(r);', node: "{ e: 1 }\n", stdout: "{}\n" },
+  { id: "ROL-06 a field of type any", src: 'const mk = (): { n: number } => { const o = { n: 1, e: "x" as any, f: 2 }; return o; };\nconst { n, ...r } = mk();\nconsole.log(r);', node: "{ e: 'x', f: 2 }\n", stdout: "{}\n" },
+  { id: "ROL-07 a field of type unknown", src: 'const mk = (): { n: number } => { const o = { n: 1, e: "x" as unknown, f: 2 }; return o; };\nconst { n, ...r } = mk();\nconsole.log(r);', node: "{ e: 'x', f: 2 }\n", stdout: "{}\n" },
+  // (The call that runs it would test for a pending exception: GH #1051.)
+  { id: "ROL-08 a getter that throws", asked: 1, src: 'const o = { n: 1, get a(): number { console.log("a"); return 1; }, get e(): number { throw new Error("boom"); } };\nconst q: { n: number } = o;\nconst f = ({ n, ...r }: { n: number }): object => r;\ntry { f(q); console.log("no"); } catch (e) { console.log((e as Error).message); }', node: "a\nboom\n", stdout: "no\n" },
+  { id: "ROL-09 a getter that adds to an array, which could be frozen", asked: 1, src: 'const l: string[] = [];\nconst mk = (): { n: number } => { const o = { n: 1, get b(): string { l.push("b"); return "B"; } }; return o; };\nconst { n, ...r } = mk();\nconsole.log(l.join(), r);', node: "b { b: 'B' }\n", stdout: " {}\n" },
+  { id: "ROL-10 a getter that reads a member of another object, which could be undefined", asked: 1, src: 'class C { v = 2; }\nconst c = new C();\nconst mk = (): { n: number } => { const o = { n: 1, get e(): number { return c.v; } }; return o; };\nconst { n, ...r } = mk();\nconsole.log(r);', node: "{ e: 2 }\n", stdout: "{}\n" },
 ];
 
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-gh312-"));
@@ -439,6 +442,15 @@ async function build(id: string, src: string, mode: typeof rests.mode): Promise<
     rests.mode = "on";
   }
 }
+/** The warnings of a fault of the compiler's own so far. */
+const warned = vi.spyOn(process, "emitWarning");
+const faults = (): string[] => warned.mock.calls.filter(([, o]) => (o as { code?: string } | undefined)?.code === "TSINTER_INTERNAL").map(([message]) => String(message));
+/** None is due but in the tests that make one, which clear it. */
+afterEach(() => {
+  const all = faults();
+  warned.mockClear();
+  expect(all).toEqual([]);
+});
 /** (Not `toBe` on the bytes: a difference would print both modules.) */
 const same = (a: { made: string }, b: { made: string }): boolean => a.made === b.made;
 
@@ -454,7 +466,7 @@ describe("GH #312: a program without the asking rests", () => {
     expect(pinned?.expected, "Node").toMatchObject({ stdout: l.node });
     expect(pinned?.actual, "here").toMatchObject({ stdout: l.stdout, exitCode: 0 });
     const on = await build(id, l.src, "on");
-    expect(on.carried).toBe(0);
+    expect(on.carried).toBe(l.asked ?? 0);
     expect(same(on, await build(id, l.src, "off"))).toBe(true);
   }, 120_000);
 
@@ -485,25 +497,27 @@ describe("GH #312: a program without the asking rests", () => {
     }
   }, 120_000);
 
-  test("ROB-04 the build leaves out the rests first, then the crossing, and only what it had", async () => {
+  test("ROB-04 the build leaves out the rests first, then what else it had", async () => {
     const ok: CompileResult = { ok: true, binaryPath: "p", cPath: "p", backend: "wasm" };
     const bad: CompileResult = { ok: false, diagnostics: [], sourceTexts: new Map() };
-    const tried = async (has: { unions: boolean; rests: boolean }, good: (o: OptionalLowerings) => boolean) => {
+    type Part = keyof AddedLowerings;
+    const tried = async (has: readonly Part[], good: (o: AddedLowerings) => boolean) => {
       const asked: string[] = [];
       const outcome = await buildProgram(async (o) => {
-        o.unions.crossed = has.unions && o.unions.allowed;
-        o.rests.crossed = has.rests && o.rests.allowed;
-        asked.push(`${o.unions.crossed ? "unions" : ""}${o.rests.crossed ? " rests" : ""}`);
-        expect(hasOptional(o)).toBe(o.unions.crossed || o.rests.crossed);
+        const took = has.filter((part) => (o[part].crossed = o[part].allowed));
+        asked.push(took.join(" "));
+        expect(hasAdded(o)).toBe(took.length > 0);
         return good(o) ? ok : bad;
       });
       return { asked, ok: outcome.ok };
     };
-    expect(await tried({ unions: true, rests: true }, () => true)).toEqual({ asked: ["unions rests"], ok: true });
-    expect(await tried({ unions: true, rests: true }, (o) => !o.rests.crossed)).toEqual({ asked: ["unions rests", "unions"], ok: true });
-    expect(await tried({ unions: true, rests: true }, (o) => !o.unions.crossed)).toEqual({ asked: ["unions rests", "unions", " rests"], ok: true });
-    expect(await tried({ unions: false, rests: true }, () => false)).toEqual({ asked: [" rests", ""], ok: false });
-    expect(await tried({ unions: false, rests: false }, () => false)).toEqual({ asked: [""], ok: false });
+    for (const other of ["unions", "defaults"] as const) {
+      expect(await tried([other, "rests"], () => true)).toEqual({ asked: [`${other} rests`], ok: true });
+      expect(await tried([other, "rests"], (o) => !o.rests.crossed)).toEqual({ asked: [`${other} rests`, other], ok: true });
+      expect(await tried([other, "rests"], (o) => !o[other].crossed)).toEqual({ asked: [`${other} rests`, other, "rests"], ok: true });
+    }
+    expect(await tried(["rests"], () => false)).toEqual({ asked: ["rests", ""], ok: false });
+    expect(await tried([], () => false)).toEqual({ asked: [""], ok: false });
   });
 
   test("ROB-05 the lowering with them is asked for once a loss shows, and kept only if as whole", () => {
@@ -524,7 +538,11 @@ describe("GH #312: a program without the asking rests", () => {
     expect(choose({ lostFields: "shown" }, { lostFields: "carried" })).toEqual({ asked: twice, kept: "asking" });
     expect(choose({ lostFields: "shown" }, { lostFields: "carried" }, { lostFields: false })).toEqual({ asked: [false], kept: "plain" });
     expect(choose({ lostFields: "shown" }, {})).toEqual({ asked: twice, kept: "plain" });
+    expect(faults()).toEqual([]);
+    // (The program is built, and the fault is told.)
     expect(choose({ lostFields: "shown" }, "throws")).toEqual({ asked: twice, kept: "plain" });
+    expect(faults()).toEqual([expect.stringMatching(/^tsinter: internal error in object rests[^]*Error: in the lowering/)]);
+    warned.mockClear();
     expect(choose({ lostFields: "shown" }, { lostFields: "carried", module: null, diagnostics: [fence] })).toEqual({ asked: twice, kept: "plain" });
     expect(choose({ lostFields: "shown" }, { lostFields: "carried", runtimeFences: [fence], wholeProgram: { missing: new Set(["m"]), choices: new Set() } } as unknown as Said)).toEqual({ asked: twice, kept: "plain" });
   });

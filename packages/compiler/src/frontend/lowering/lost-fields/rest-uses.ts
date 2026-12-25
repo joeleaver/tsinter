@@ -99,7 +99,8 @@ class Uses {
   /** What deepIn and mayRefuse found. */
   private readonly deeply = new Map<readonly Kind[], Map<Part, boolean>>();
   private readonly refusing = new Map<string, boolean>();
-  /** May a carried value hold itself? A clone and a %j of one stop. */
+  /** May a carried value hold itself? A clone and a %j of one stop, and
+   * JSON.stringify throws another error than Node's. */
   private readonly circular: boolean;
   /** May a list of what is carried hold what counts as a hole? */
   private readonly gaps: boolean;
@@ -266,7 +267,7 @@ class Uses {
       case "awaitExpr": case "jsBridgePromise": return this.settles(n.value, fn);
       case "yieldExpr": return f.async !== true;
       case "toString": return this.isText(n.operand, fn);
-      case "jsonStringify": return isDynType(n.value.type) && this.deep(n.value, fn, SERIALIZED);
+      case "jsonStringify": return !this.circular && isDynType(n.value.type) && this.deep(n.value, fn, SERIALIZED);
       case "arrIntrinsic": return MOVES.has(n.method);
       case "intrinsic": return /^console\.(log|error|warn|info|debug)$/.test(n.name) ? n.args.every((a) => this.deep(a, fn, PRINTED)) : n.name === "promise.resolve" && n.args.every((a) => this.settles(a, fn));
       case "dynKeyGet": return this.reads(n.value, fn, n.key);

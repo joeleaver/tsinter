@@ -82,7 +82,7 @@ console.log(Object.fromEntries(Object.entries(r).filter(([k]) => k !== "e")));`)
   runs("RUH-20 no call gets a check for an exception it had none for", `${top("e: 2, in: { x: 1 }")}const ws = new WeakSet<object>(); const bad: any = JSON.parse("1"); function add(): void { ws.add(bad); }
 function run(m: { h(k: number): number }): void { try { add(); try { m.h(3); } catch { console.log("inner"); } JSON.parse("1"); } catch { console.log("outer"); } }
 run({ h: (k) => k + 1 }); console.log("end", r);`),
-  runs("RUH-18 functions and a bigint, printed and listed", `${top("g(): number { return 1; }, h: (a: number): number => a, i: 10n")}console.log(r, Object.keys(r), typeof (r as any).g);`),
+  runs("RUH-18 functions and a bigint, listed, and the bigint printed", `${top("g(): number { return 1; }, h: (a: number): number => a, i: 10n")}console.log(Object.keys(r), typeof (r as any).g, typeof (r as any).h, (r as any).i, JSON.stringify({ g: (r as any).g }));`),
   runs("RUH-21 beside a record that lost a key and an undefined stored under a computed key", `interface Q { a: number; b: string }
 interface R { q: Q; [k: string]: unknown }
 const rec: R = { q: { a: 0, b: "x" } }; const k: string = ["q"][0]!; const v: unknown = JSON.parse('{"a":1}'); rec[k] = v;
@@ -102,6 +102,8 @@ const SILENT: { id: string; src: string; node: string; stdout: string }[] = [
   { id: "RUS-09 its JSON text parsed into a type", src: `${top("e: 2")}const back = JSON.parse(JSON.stringify(r)) as { e: number }; console.log(back.e, r);`, node: "2 { e: 2 }\n", stdout: "undefined {}\n" },
   { id: "RUS-10 the rest frozen, in a program that adds to typed arrays", src: `${top("e: 2, a: [1]")}const z: any = Object.freeze(r); const l: number[] = []; l.push(1); console.log(z, l);`, node: "{ e: 2, a: [ 1 ] } [ 1 ]\n", stdout: "{} [ 1 ]\n" },
   { id: "RUS-08 a rest assigned to a typed variable", src: `const mk = (): { n: number } => { const o = { n: 1, e: 2 }; return o; };\nlet n: number; let r: { e?: number }; ({ n, ...r } = mk()); console.log(r);`, node: "{ e: 2 }\n", stdout: "{}\n" },
+  // (Their names can be wrong: GH #312's rows RBW-01 and 02.)
+  { id: "RUS-11 a function printed", src: `${top("g(): number { return 1; }, e: 2")}console.log(r);`, node: "{ g: [Function: g], e: 2 }\n", stdout: "{}\n" },
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("GH #312, uses of a rest, %s", (backend) => {

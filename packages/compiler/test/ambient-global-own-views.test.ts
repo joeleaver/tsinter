@@ -8,7 +8,7 @@
 import { describe, expect, test } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildOptional } from "../src/driver/ambient-union-build.js";
+import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
 import type { CompileResult } from "../src/driver/options.js";
 import { analyze } from "../src/index.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
@@ -632,7 +632,7 @@ describe("ambient globals of heap types take the own-view exit", () => {
     /** What each build was allowed, and the outcome. */
     const run = async (crosses: boolean, first: () => CompileResult) => {
       const allowed: boolean[] = [];
-      const outcome = await buildOptional(async (unions) => {
+      const outcome = await buildAmbientUnions(async (unions) => {
         allowed.push(unions.allowed);
         if (!unions.allowed) return ok;
         unions.crossed = crosses;
