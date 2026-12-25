@@ -16018,8 +16018,9 @@ one Node does not throw away itself:
   promise. Braces fix it: `(x) => { list.push(x); }`. A literal written as the
   argument of `forEach`, a timer function, `queueMicrotask`,
   `process.nextTick` or `new Promise` is no loss.
-- **L3, L4, G2:** an `any`, or a value cast to `never` (`null!`), in a place
-  typed void, or in a type parameter that is void in some use.
+- **L3, L4, G2:** an `any`, also one a function gives, or a value cast to
+  `never` (`null!`), in a place typed void, or in a type parameter that is
+  void in some use (written, inferred or by default).
 - **L7:** a promise of a value used as a `Promise<void>`.
 - **G3:** a type predicate to void, undefined or never.
 - **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
@@ -16039,3 +16040,54 @@ Node answer exists to compare with. Programs that build without GH #992 are
 not looked at: there the value is lost silently, a known gap (GH #686).
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`.
+
+## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*
+
+```ts
+interface Api {
+  choice<Names extends string>(name: string): Field & { readonly names?: Names };
+  readonly version: number;
+}
+const api: Api = { choice(name: string) { return { name, width: 5 }; }, version: 1 };
+api.choice<"red" | "blue">("team");
+```
+
+A record leaves a generic member out, since no slot holds every instance of
+a generic function, and a call of it was refused. Where the whole program has
+exactly one implementation of the member, a function in an object literal that
+is not generic itself, the record has a **closed slot** for it
+(`frontend/types/sole-literal.ts`): a function type that names that one
+function, so no other value has it. The call goes through the slot, so each
+closure of the function keeps its captures.
+
+The member must be required, have one signature, and be declared once, in an
+interface of the program that is not generic. The function must be written in
+the literal, and be neither async nor a generator, nor stand in generic code
+or in a class expression. Everything else is refused as before, among it a
+function that is generic too, rest parameters, an interface with an index
+signature, `a["get"]`, and reading the member as a value.
+
+**Which programs.** Only a program that is refused without the rule, and only
+at such members, is compiled with it (`frontend/lowering/sole-literal-gate.ts`):
+the code of a program that built before does not change. A program with a
+JavaScript file is not. The result is used only if it has no other generic
+member left out and loses no value to a void type (S172); if it does lose one,
+the refusal's hint names the line.
+
+**Another function** in the slot (an object of the same shape, a class
+instance, a cast) is refused. From dynamic code it ends the program by name
+(S122, SC1090), where Node goes on:
+
+- a store into an array of the interface, or into a field that holds it
+  (`d.push(x)`, `d[0] = x`, `h.api = x`), and an argument of a typed method;
+- a store into the member itself (`d[0].get = f`), also of the very function
+  that is there, or of another closure of it;
+- `Object.defineProperty` on such a record;
+- a listener that takes the interface, read back as a value
+  (`emitter.listeners("x")`).
+
+These are the stops S115 has for every typed record with a function field,
+generic or not. An `any` that is only typed as the interface stays dynamic,
+and a call calls its own function, as in Node.
+
+**Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`.

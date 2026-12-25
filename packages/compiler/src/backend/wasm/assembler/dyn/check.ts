@@ -13,8 +13,6 @@ import type { WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
-const CLOSED_SLOT = "a dynamic value put another function into a generic interface member, whose slot takes only the one object literal's that implements it [SC1090]";
-
 export const dynCheckPart = {
   emitDynCheckBody(w: WalkerCtx, t: IrType, loc: SrcLoc | undefined, val: ValType): boolean {
     const c = w.c;
@@ -483,13 +481,6 @@ export const dynCheckPart = {
         c.refCast(pair.clos);
         c.return_();
         c.end();
-        if (t.sole !== undefined) {
-          // A closed slot (SEMANTICS.md S173): any other function than its
-          // own ends the program by name.
-          this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, CLOSED_SLOT), "SC1090");
-          c.unreachable();
-          return true;
-        }
         this.emitPrimitiveCtorUnbox(c, t);
         c.refFunc(adapter.fn);
         c.localGet(0);

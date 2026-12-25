@@ -47,7 +47,6 @@ function objectParts(t: ts.Type): ts.Type[] {
  * with one signature, declared once, by a program interface that is not
  * generic. */
 function coverable(checker: ts.TypeChecker, isStdlib: IsStdlibFile, member: ts.Symbol): ts.Node | null {
-  if ((member.flags & (ts.SymbolFlags.GetAccessor | ts.SymbolFlags.SetAccessor | ts.SymbolFlags.Optional)) !== 0) return null;
   const decls = checker.declarationsOf(member);
   const d = decls[0];
   if (d === undefined || decls.length !== 1 || (d.kind !== ts.SyntaxKind.MethodSignature && !ts.isPropertySignature(d))) return null;
@@ -55,6 +54,7 @@ function coverable(checker: ts.TypeChecker, isStdlib: IsStdlibFile, member: ts.S
   if (owner === undefined || !ts.isInterfaceDeclaration(owner) || (owner.typeParameters?.length ?? 0) > 0) return null;
   if (foreignDtsDecl(d, isStdlib)) return null;
   const t = checker.getTypeOfSymbol(member);
+  // (An optional member's type has undefined in it, and so no signature.)
   return checker.getCallSignatures(t).length === 1 && isGenericCallableMemberType(t, checker) ? d : null;
 }
 

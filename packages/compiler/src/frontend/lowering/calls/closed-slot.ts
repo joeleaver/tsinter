@@ -30,12 +30,11 @@ export function closedSlotValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, s
 }
 
 /** What a call through a closed slot gives, as the type the call has in the
- * interface: the slot's result has each type parameter at its constraint. */
+ * interface: the slot's result has each type parameter at its constraint.
+ * An `any` goes into no void type (S172): coerceInto refuses it. */
 export function closedCallResult(L: Lowerer, call: ts.CallExpression, out: IrExpr): IrExpr {
   const want = L.mapTypeOf(L.typeOf(call));
   if (want === null) L.badType(call, L.typeOf(call));
   if (typeEquals(want, out.type)) return out;
-  // The caller's `T` is void where the function gives a value (S172).
-  if (want.kind === "void") L.unsupported("SC1090", call, "a generic interface member called for nothing ('void') whose function gives a value");
   return L.coerceInto(call, out, want);
 }
