@@ -23,7 +23,7 @@ console.log(api.all(["p", "q"]), api.all([]));`,
     id: "AC-02-record-field",
     src: `${KIND}
 interface Api { query(q: { readonly inc: readonly string[]; n?: number }): string }
-const api: Api = { query: (q: { readonly inc: readonly Name[]; n?: number }) => q.inc.map(text).join("+") + ("n" in q) };
+const api: Api = { query: (q: { readonly inc: readonly Name[]; n?: number }) => q.inc.map(text).join("+") + (q.n ?? "none") };
 console.log(api.query({ inc: ["p", "q"] }), api.query({ inc: [], n: 1 }));`,
   },
   {
@@ -35,24 +35,28 @@ const api: Api = {
     return JSON.stringify([q.inc === undefined ? "none" : q.inc.map(text), "inc" in q, Object.keys(q)]) + JSON.stringify(q);
   },
 };
-console.log(api.query({ inc: ["p"] }), api.query({}), api.query({ n: 1 }), api.query({ inc: [] }));`,
+console.log("start");
+console.log(api.query({ inc: ["p"] }), api.query({}), api.query({ n: 1 }), api.query({ inc: [] }));`,    stops: { stdout: "start\n", text: COPY },
   },
+
   {
     id: "AC-04-optional-field-printed",
     src: `${KIND}
 interface Api { show(q: { readonly inc?: readonly string[] }): void }
 const api: Api = { show(q: { readonly inc?: readonly Name[] }) { console.log(q, Object.keys(q)); } };
+console.log("start");
 api.show({});
 api.show({ inc: ["p"] });
-api.show({ inc: undefined });`,
+api.show({ inc: undefined });`,    stops: { stdout: "start\n", text: COPY },
   },
+
   {
     id: "AC-05-pair",
     src: `${KIND}
 interface Api { between(pair: readonly [string, string]): string; q(o: { contactsBetween?: readonly [string, string] }): string }
 const api: Api = {
   between: (pair: readonly Name[]) => pair.map(text).join("-"),
-  q: (o: { contactsBetween?: readonly Name[] }) => (o.contactsBetween ?? []).map(text).join("/") + ("contactsBetween" in o),
+  q: (o: { contactsBetween?: readonly Name[] }) => (o.contactsBetween ?? []).map(text).join("/") + (o.contactsBetween === undefined),
 };
 console.log(api.between(["a", "b"]), api.q({ contactsBetween: ["c", "d"] }), api.q({}));`,
   },
@@ -92,6 +96,38 @@ interface Api { all(names: readonly string[]): unknown }
 const api: Api = { all(names: readonly Name[]): void { console.log(names.map(text).join()); } };
 console.log(api.all(["p", "q"]));`,
   },
+  {
+    id: "AC-10-optional-fields-read",
+    src: `${KIND}
+interface Q { readonly inc?: readonly string[]; readonly exc?: readonly string[]; n?: number }
+interface Api { query(q: Q): string }
+const api: Api = {
+  query(q: { readonly inc?: readonly Name[]; readonly exc?: readonly Name[]; n?: number }) {
+    const { inc, exc = [] } = q;
+    const all = [...(inc ?? []), ...exc];
+    if (!q.inc) return "none" + all.length + (q.n ?? "-");
+    let s = "";
+    for (const n of q.inc) s += text(n);
+    for (let i = 0; i < q.inc.length; i++) s += text(q.inc[i]!) + (q.exc?.includes("z") ? "z" : "-") + q.inc.indexOf("p");
+    return s + all.map(text).join("+");
+  },
+};
+console.log(api.query({ inc: ["p", "q"], exc: ["z"] }), api.query({}), api.query({ n: 1 }), api.query({ inc: [] }), api.query({ inc: undefined, exc: ["y"] }));`,
+  },
+  {
+    id: "AC-11-pair-in-a-literal-query",
+    src: `${KIND}
+interface World { contacts(q: { between: readonly [string, string]; near?: readonly string[] }): number }
+const world: World = {
+  contacts({ between, near }: { between: readonly Name[]; near?: readonly Name[] }) {
+    let n = 0;
+    for (const b of between) n += text(b).length;
+    near?.forEach((b) => { n += text(b).length * between.length; });
+    return n;
+  },
+};
+console.log(world.contacts({ between: ["ab", "c"] }), world.contacts({ between: ["a", "b"], near: ["xyz"] }));`,
+  },
   // ── results that convert ──────────────────────────────────────────
   {
     id: "AC-20-union-result",
@@ -111,23 +147,27 @@ const s = api.ball(3);
 console.log(s.shape, s.shape.length);`,
   },
   {
-    id: "AC-22-kept-result-read",
+    id: "AC-22-kept-result-listed",
     src: `${SHAPES}
 const kept: Shape = { shape: "ball", radius: 2 };
 interface Api { get(): AnyShape }
 const api: Api = { get: (): Shape => kept };
+console.log("start");
 const all = [api.get(), api.get()];
-console.log(all.map((s) => s.shape).join());`,
+console.log(all.map((s) => s.shape).join());`,    stops: { stdout: "start\n", text: COPY },
   },
+
   {
     id: "AC-23-fresh-result-written",
     src: `${SHAPES}
 interface Api { get(k: number): AnyShape }
 const api: Api = { get: (k: number): Shape => (k ? { shape: "ball", radius: 2 } : { shape: "box", size: [] }) };
+console.log("start");
 const s = api.get(1);
 s.shape = "other";
-console.log(s.shape, api.get(1).shape, api.get(0).shape);`,
+console.log(s.shape, api.get(1).shape, api.get(0).shape);`,    stops: { stdout: "start\n", text: COPY },
   },
+
   {
     id: "AC-24-both",
     src: `${KIND}
@@ -135,6 +175,31 @@ ${SHAPES}
 interface Api { of(names: readonly string[]): AnyShape }
 const api: Api = { of: (names: readonly Name[]): Shape => ({ shape: "box", size: names.map((n) => text(n).length) }) };
 console.log(api.of(["a", "bc"]).shape);`,
+  },
+  {
+    // Read at once: whoever else holds the original cannot have run.
+    id: "AC-25-kept-result-read-at-once",
+    src: `interface Item { id: number }
+interface Row { id: number; name: string }
+const row: Row = { id: 1, name: "a" };
+interface Api { get(): Item }
+const api: Api = { get: (): Row => row };
+const was = api.get().id;
+row.id = 2;
+console.log(was, api.get().id, api.get().id === api.get().id);`,
+  },
+  {
+    id: "AC-26-kept-result-held-over-a-write",
+    src: `interface Item { id: number }
+interface Row { id: number; name: string }
+const row: Row = { id: 1, name: "a" };
+interface Api { get(): Item }
+const api: Api = { get: (): Row => row };
+console.log("start");
+const it = api.get();
+row.id = 2;
+console.log(it.id);`,
+    stops: { stdout: "start\n", text: COPY },
   },
   // ── a copy the program could tell: the call stops by name ─────────
   {

@@ -12338,40 +12338,54 @@ parameters or result differ from its slot's by a copy (`(names: readonly
 array in a record's field, a pair into an array, a wider record behind a
 narrower one, a result that is a union of records behind a record of the
 field they share) is called with the argument copied, and its result copied
-back, only where nothing in the program could tell. That judgement is its own,
-stricter than (b)'s, since what it declines only keeps the stop:
-  - what a program does with a value is harmless when it is on a closed list
-    (the reference handed on, stored or read back, one field, one element or
-    the length read, a new array made of the same elements) and otherwise
-    counts against the copy, whatever it is. An array loop's last argument, an
-    object rest or spread, `Object.assign` from or to the value, dynamic code
-    and the host are uses like any other;
-  - an argument is copied where every function the program puts behind the
-    slot is known, lets go of it before it returns and only reads it, prints
-    or lists it only where the copy has the same fields, and nothing the call
-    can run writes to a type copied into or out of the ones involved;
-  - a result is copied where each of those functions builds it in its
-    `return`;
-  - any other copy, argument or result, needs that nothing in the program
-    writes to, compares or hands to unknown code a value of any type linked to
-    it by copies;
-  - in every case nothing may list or print a result with other fields than
-    its original's, or copy it on into a type that names more of them, no
-    array involved may hold a hole, no tuple be of another length than its
-    type's, and the own-key order must be the one Node shows;
+back, where the program never gets to use both a copy and its original, or
+two copies of one original. That is judged by following the value through
+the source, not by its type, and every place not named here is a stop:
+  - **the places.** A copied record: a field the type names is read (not
+    written, not called), itself followed where the field is copied too, by
+    `.` or an object pattern of plain names. A copied array: its `length`, an
+    element by a number, `for…of`, an array pattern, a spread into an array
+    literal or an argument list, `at`, `includes`, `indexOf`, `lastIndexOf`, `join`,
+    `slice`, and `map`, `filter`, `forEach`, `some`, `every`, `find`,
+    `findIndex`, `findLast`, `findLastIndex`, `flatMap`, `reduce` and
+    `reduceRight` with a callback written there or named by a constant, that
+    takes no parameter for the array and names no `arguments`. Either: a test
+    whether there is a value (`if`, `!`, `?:`, `&&`, a comparison with `null`
+    or `undefined`), a default (`??`, `||`), `(…)` and `!`, and a `const` or
+    `let` that is not exported, followed on;
+  - **an argument** is copied where every function the program puts behind
+    the slot is known, is neither async nor a generator, and its source only
+    puts the parameter in those places, outside any function that may run
+    after the call; and nothing the call can run writes to a type the
+    original may have, or one linked to it by plain copies;
+  - **a result** is copied where every call through the slot stands in the
+    source, no value holding the method goes where its calls cannot be seen,
+    and the result either has its field or `length` read at once, before
+    anything else runs, or, where each function behind the slot builds it in
+    its `return` (with everything copied inside it), stands in those places at
+    any time;
+  - so a copy that is stored, passed on, returned, captured, compared,
+    listed, printed, cast, or asked for a key (`in`, `Object.keys`, an object
+    rest or spread) keeps the stop, whatever it is asked. The key order of a
+    copy, and the `index` and `input` a copied `match()` result loses, which a
+    plain call's copy can print, are therefore never seen on these;
   - a refusal is not the build's: the call keeps its stop by name, whose
     text says that the types convert `only by a copy the program could tell
     from the object JavaScript shares`. A program that never makes the call
     runs. An adapter that does not convert changes nothing else in the
     program, and one that does refuses no other copy.
-  Still stopping by name: a piece with a class, function, `unknown` or `any`
-  part to convert, an index signature, a member an accessor may satisfy, a
-  field the source's type does not name, a type that contains itself, and a
-  union result beside
-  `undefined` or `null` whose record arm has no single counterpart.
+  Still stopping by name, too: a piece with a class, function, `unknown` or
+  `any` part to convert, an index signature, a member an accessor may
+  satisfy, a field the source's type does not name, a type that contains
+  itself, an array of values that are copied themselves, a tuple with an
+  optional element or one something may have lengthened (S164), and an array
+  holding a hole (S119), which stops as it is copied.
   **Tested by:** AC-01 to AC-62 in
-  `packages/compiler/test/wasm-adapter-copies.test.ts` and AC-70 to AC-108 in
-  `packages/compiler/test/wasm-adapter-copies-uses.test.ts` (both lanes).
+  `packages/compiler/test/wasm-adapter-copies.test.ts`, AC-70 to AC-108 in
+  `packages/compiler/test/wasm-adapter-copies-uses.test.ts` and AK-01 to AK-38
+  in `packages/compiler/test/wasm-adapter-copies-kinds.test.ts` (both lanes);
+  every place by syntax kind, operator and array method in
+  `packages/compiler/test/adapter-copy-places.test.ts`.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,

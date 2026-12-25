@@ -202,7 +202,6 @@ export function lowerUnionSourceSpread(
       `object spread of a checked-dynamic '${L.fmt(srcType)}' source (${NARROW_FIRST})`,
     );
   }
-  L.wholeReads.push(recArm);
   const srcShape = L.shapes.get(recArm.shapeId);
   if (!srcShape) throw new Error(`lowerer bug: spread of unknown shape ${recArm.shapeId}`);
   fenceAccessorSpreadSource(L, prop, srcShape);

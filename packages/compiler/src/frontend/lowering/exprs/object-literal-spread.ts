@@ -89,7 +89,6 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
       "object spread of computed sources (the field copies re-read the source — bind it to a const first)",
     );
   }
-  L.wholeReads.push(srcType);
   const srcShape = L.shapes.get(srcType.shapeId);
   if (!srcShape) throw new Error(`lowerer bug: spread of unknown shape ${srcType.shapeId}`);
   fenceAccessorSpreadSource(L, prop, srcShape);

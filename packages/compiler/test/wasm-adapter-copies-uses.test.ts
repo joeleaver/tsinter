@@ -106,7 +106,7 @@ console.log(api.n, typeof held.id, held.inc.length);`,
   writes("AC-85-map-array-written", `names.map((n, i, a) => { if (i === 0) (a as Name[]).push("w"); return i; });`),
   writes("AC-86-filter-array-written", `names.filter((n, i, a) => { if (i === 0) (a as Name[]).push("w"); return true; });`),
   {
-    id: "AC-87-array-argument-only-read",
+    id: "AC-87-array-argument-named",
     src: `${KIND}
 interface Api { all(names: readonly string[]): string }
 const api: Api = {
@@ -116,8 +116,10 @@ const api: Api = {
     return names.map((n, i, a) => text(n) + text(a[a.length - 1 - i]!)).join() + names.reduce((sum, n, i, a) => sum + a.length, 0) + seen;
   },
 };
-console.log(api.all(["p", "q"]));`,
+console.log("start");
+console.log(api.all(["p", "q"]));`,    stops: STOPS,
   },
+
   {
     // A typed array moves as it is; only the array beside it is copied.
     id: "AC-88-typed-array-beside-a-copy",
@@ -164,7 +166,7 @@ console.log(api.f({ inc: ["p"], n: 7 }));`,
 interface Api { all(names: readonly string[]): string; one(q: { inc: string[] }): string }
 const api: Api = {
   all: (names: readonly Name[]) => names.map((n) => typeof n).join(),
-  one: (q: { inc: readonly Name[] }) => typeof q + typeof q?.inc,
+  one: (q: { inc: readonly Name[] }) => (q === undefined ? "none" : "one") + String(q?.inc.length),
 };
 const list = ["p"];
 const lists: { inc: string[] }[] = [];

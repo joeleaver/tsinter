@@ -149,12 +149,12 @@ export const lwLowerProgramPart = {
     // Lambdas lifted while lowering any of the above (plus synthetic
     // array-HOF loop functions, which ride the same list), and the
     // implicit-any instances lowered eagerly at their first call sites.
-    // Unit H: typed composites cross into the island as VIEWS, and every
-    // composite exit not proven fresh refuses (SEMANTICS.md S115).
-    // GH #191: the error-mirror helpers (class-views.ts).
     // GH #1055: the function adapters that convert by copying, before any
     // pass reads the bodies.
     settleAdapterCopies(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
+    // Unit H: typed composites cross into the island as VIEWS, and every
+    // composite exit not proven fresh refuses (SEMANTICS.md S115).
+    // GH #191: the error-mirror helpers (class-views.ts).
     // GH #683: thrown values' lifters, for a program that can run them.
     finishThrownLifts(this, functions);
     const errViews = buildErrorViews(this);

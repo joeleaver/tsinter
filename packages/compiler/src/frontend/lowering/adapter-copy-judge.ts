@@ -8,124 +8,107 @@
  * could tell from JavaScript's sharing their converting body. The others are
  * left as they are, so they mean nothing to anything that follows.
  *
- * One walk over the program notes what it does with the values of each type
- * (copy-uses.ts: a closed list of harmless uses, everything else stops), and
- * one graph links the types that are copied into each other, by a plain copy
- * or by any plan. A copy is judged with its whole linked part of that graph:
+ * The rule: of a copy and its original, the program never gets to use more
+ * than one. Telling them apart takes both, or a look at more of the copy than
+ * was copied, so no question a program can ask (a comparison, a Set, a write,
+ * a print) has to be known here:
  *
- *   in every case  no instance of a class is copied there, no array may have
- *                  a hole, and no key order is lost;
- *   an argument    every function behind the slot is known, only reads it,
- *                  and lets go of it (argument-flow.ts), and nothing the call
- *                  can run writes to a linked type (write-reach.ts); or else
- *                  as a result;
- *   a result       every function behind the slot builds it anew, or nothing
- *                  in the program writes to, compares or hands to unknown
- *                  code a linked type. Either way nothing lists or prints it
- *                  where the copy's fields differ, or copies it on into a
- *                  type with more fields.
+ *   an argument  the function's own source only takes parts of it that are
+ *                not copied (source-reads.ts), so the copy is never stored,
+ *                passed on or listed, and is gone when the call returns; and
+ *                nothing the call can run writes to an object the original
+ *                may be (write-reach.ts), so until then the two are equal;
+ *   a result     every call through the slot stands in the source, and the
+ *                source only takes such parts of it: either at once, before
+ *                anything else runs, or, where each function behind the slot
+ *                builds the object in its `return`, at any time, as nothing
+ *                then holds the original.
+ *
+ * A function or a call this cannot find in the source keeps the stop.
  *
  * A kept adapter refuses nothing elsewhere: S125's own judgement, whose
  * refusals are the build's, is asked about the program without the converting
- * bodies (withoutAdapterCopies). What it says of the plain copies stays
- * right, as a kept copy is linked to none that could tell. */
-import type { IrFunction, IrStmt, IrType } from "../../ir/nodes.js";
-import { type AdapterPlan, adapterPlans, copiedParts, type CopiedPart } from "./adapter-copies.js";
-import { ArgumentFlow, Mentions } from "./argument-flow.js";
-import { armsOf, type CopyUses, copyUses, eachOperand } from "./copy-uses.js";
-import { FreshResults } from "./fresh-results.js";
+ * bodies (withoutAdapterCopies). */
+import * as ts from "../ts7/adapter.js";
+import { type IrExpr, type IrFunction, type IrStmt, type IrType, type SrcLoc } from "../../ir/nodes.js";
+import { type AdapterPlan, adapterPlans, copiedOf, copiedParts, type CopiedPart } from "./adapter-copies.js";
 import { KnownClosures } from "./known-closures.js";
 import type { Lowerer } from "./lowerer.js";
-import { canKeepOrder, withoutOrderNotes } from "./record-order/live.js";
-import { orderedShape, orderFields } from "./record-order/shape.js";
+import { armsOf, type Asked, askedOf, eachOperand, type TypeUses, typeUses } from "./operand-uses.js";
+import { type FunctionNode, SourceNames, SourceReads } from "./source-reads.js";
 import { isCopyHelper, tkey } from "./width-copy-tables.js";
 import { WriteReach } from "./write-reach.js";
 
-/** The types copied into each other, linked. */
-interface Linked {
-  keys: Set<string>;
-  /** A copy here has other fields than its original. */
-  differs: boolean;
-  /** An instance of a class is copied here. */
-  classes: boolean;
-}
-
-class CopyGraph {
+/** The types plain copies link: a write to a value of one may be meant for
+ * the original of another. (What an adapter copies is never written to, and
+ * goes nowhere.) */
+class Links {
   private readonly parent = new Map<string, string>();
-  private readonly into = new Map<string, { to: string; adds: boolean }[]>();
-  private readonly differing = new Set<string>();
+  /** The instances of classes copied somewhere, by type. */
   private readonly classes = new Set<string>();
-  private parts: Map<string, Linked> | null = null;
+  private parts: Map<string, Set<string>> | null = null;
 
   constructor(private readonly L: Lowerer) {}
 
   add(from: IrType, to: IrType): void {
     for (const a of armsOf(this.L, from)) {
       for (const b of armsOf(this.L, to)) {
-        if (!COPIED.has(a.kind) || !COPIED.has(b.kind) || tkey(a) === tkey(b)) continue;
-        const [ka, kb] = [tkey(a), tkey(b)];
-        const look = this.look(a, b);
-        const had = this.into.get(ka);
-        if (had === undefined) this.into.set(ka, [{ to: kb, adds: look.adds }]);
-        else if (!had.some((e) => e.to === kb)) had.push({ to: kb, adds: look.adds });
-        if (look.differs) this.differing.add(ka);
-        for (const [t, k] of [[a, ka], [b, kb]] as const) if (t.kind === "object") this.classes.add(k);
-        this.parent.set(this.root(ka), this.root(kb));
+        if (!COPIED.has(a.kind) || !COPIED.has(b.kind)) continue;
+        for (const t of [a, b]) if (t.kind === "object") this.classes.add(tkey(t));
+        this.parent.set(this.root(tkey(a)), this.root(tkey(b)));
       }
     }
-  }
-
-  /** How the keys of a `to` differ from those of the `from` it copies. */
-  private look(from: IrType, to: IrType): { differs: boolean; adds: boolean } {
-    if (from.kind === "object" || to.kind === "object") return { differs: true, adds: true };
-    if (from.kind !== "record" || to.kind !== "record") return { differs: false, adds: false };
-    const [f, t] = [from, to].map((r) => this.L.shapes.get(r.shapeId));
-    if (f === undefined || t === undefined || f.indexValue !== undefined || t.indexValue !== undefined) return { differs: true, adds: true };
-    const had = new Map(f.fields.map((x) => [x.name, x.optional === true]));
-    return {
-      differs: had.size !== t.fields.length || t.fields.some((x) => had.get(x.name) !== (x.optional === true)),
-      adds: t.fields.some((x) => !had.has(x.name)),
-    };
   }
 
   private root(k: string): string {
     let r = k;
     for (let up = this.parent.get(r); up !== undefined && up !== r; up = this.parent.get(r)) r = up;
-    if (r !== k) this.parent.set(k, r);
-    else if (!this.parent.has(k)) this.parent.set(k, k);
+    this.parent.set(k, r);
     return r;
   }
 
-  /** Everything linked to the type `k`. */
-  linked(k: string): Linked {
+  /** Every type linked to `t`, itself included; null where an instance of a
+   * class is among them. */
+  of(t: IrType): ReadonlySet<string> | null {
     if (this.parts === null) {
       this.parts = new Map();
       for (const x of [...this.parent.keys()]) {
-        const r = this.root(x);
-        let part = this.parts.get(r);
-        if (part === undefined) this.parts.set(r, (part = { keys: new Set(), differs: false, classes: false }));
-        part.keys.add(x);
-        if (this.differing.has(x)) part.differs = true;
-        if (this.classes.has(x)) part.classes = true;
+        const had = this.parts.get(this.root(x));
+        if (had === undefined) this.parts.set(this.root(x), new Set([x]));
+        else had.add(x);
       }
     }
-    return this.parts.get(this.root(k)) ?? { keys: new Set([k]), differs: true, classes: true };
-  }
-
-  /** The types a `k` may be copied on into, itself first; null when one of
-   * them has a field its source does not name, which the copy lost. */
-  onward(k: string): ReadonlySet<string> | null {
-    const seen = new Set([k]);
-    for (const at of seen) {
-      for (const e of this.into.get(at) ?? []) {
-        if (e.adds) return null;
-        seen.add(e.to);
-      }
-    }
-    return seen;
+    const all = this.parts.get(this.root(tkey(t))) ?? new Set([tkey(t)]);
+    return [...all].some((k) => this.classes.has(k)) ? null : all;
   }
 }
 const COPIED: ReadonlySet<string> = new Set(["record", "array", "object"]);
+
+/** The source's functions and calls, by where they stand. */
+class SourcePlaces {
+  private readonly files = new Map<string, Map<string, { fn?: FunctionNode; call?: ts.CallExpression }>>();
+
+  constructor(private readonly L: Lowerer) {}
+
+  at(loc: SrcLoc): { fn?: FunctionNode; call?: ts.CallExpression } {
+    let places = this.files.get(loc.file);
+    if (places === undefined) {
+      this.files.set(loc.file, (places = new Map()));
+      const all = places;
+      const sf = this.L.program.getSourceFile(loc.file);
+      if (sf !== undefined) {
+        ts.walkPreorder(sf, (n) => {
+          const isFn = ts.isArrowFunction(n) || ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isMethodDeclaration(n);
+          if (!isFn && !ts.isCallExpression(n)) return;
+          const key = `${n.getStart(sf)}:${n.getEnd()}`;
+          const had = all.get(key) ?? {};
+          all.set(key, isFn ? { ...had, fn: n } : { ...had, call: n });
+        });
+      }
+    }
+    return places.get(`${loc.start}:${loc.end}`) ?? {};
+  }
+}
 
 interface Kept {
   /** Each kept adapter's function → the body that stops. */
@@ -143,49 +126,59 @@ export function settleAdapterCopies(L: Lowerer, functions: readonly IrFunction[]
     return parts === null ? [] : [{ plan, ...parts }];
   });
   if (plans.length === 0) return;
-  const graph = new CopyGraph(L);
-  for (const f of functions) if (isCopyHelper(f.name) && f.params[0] !== undefined) graph.add(f.params[0].type, f.returnType);
-  for (const p of plans) for (const c of [...[...p.params.values()].flat(), ...p.ret]) graph.add(c.from, c.to);
-  const judge = new Judge(L, functions, byName, graph, new Set(plans.flatMap((p) => [...p.params.values()].flat().map((c) => tkey(c.from)))));
+  const judge = new Judge(L, functions, byName, plans.flatMap((p) => [...[...p.params.values()].flat(), ...p.ret]));
   const kept = plans.filter((p) => judge.mayConvert(p.plan, p.params, p.ret));
   if (kept.length === 0) return;
   const before = L.liftedFns.length;
   const stops = new Map<string, IrStmt[]>();
-  withoutOrderNotes(L, () => {
-    for (const { plan } of kept) {
-      const f = byName.get(plan.impl)!;
-      stops.set(plan.impl, f.body);
-      f.body = plan.build();
-    }
-  });
+  for (const { plan } of kept) {
+    const f = byName.get(plan.impl)!;
+    stops.set(plan.impl, f.body);
+    f.body = plan.build();
+  }
   settled.set(L, { stops, made: new Set(L.liftedFns.slice(before).map((f) => f.name)) });
 }
 
 class Judge {
-  private readonly uses: CopyUses;
+  private readonly links: Links;
+  private readonly knows: Asked;
   private readonly closures: KnownClosures;
-  private readonly mentions: Mentions;
-  private readonly fresh: FreshResults;
+  private readonly places: SourcePlaces;
+  private readonly reads: SourceReads;
+  /** The functions each adapter's factory is given; null: any. */
   private readonly behind = new Map<string, readonly string[] | null>();
+  /** The calls of each function type, by key. */
+  private readonly calls = new Map<string, (IrExpr & { kind: "callValue" })[]>();
+  private readonly asked = new Set<string>();
   private reach: WriteReach | null = null;
+  private uses: TypeUses | null = null;
 
   constructor(
     private readonly L: Lowerer,
     private readonly functions: readonly IrFunction[],
     private readonly byName: ReadonlyMap<string, IrFunction>,
-    private readonly graph: CopyGraph,
-    private readonly given: ReadonlySet<string>,
+    copies: readonly CopiedPart[],
   ) {
-    this.uses = copyUses(L, functions, byName);
+    this.links = new Links(L);
+    for (const f of functions) if (isCopyHelper(f.name) && f.params[0] !== undefined) this.links.add(f.params[0].type, f.returnType);
+    for (const c of copies) for (const k of this.links.of(c.from) ?? []) this.asked.add(k);
+    this.knows = askedOf(L, byName);
     this.closures = new KnownClosures(functions, L.globalsList.map((g) => g.id), byName);
-    this.mentions = new Mentions(byName);
-    this.fresh = new FreshResults(L, byName);
+    this.places = new SourcePlaces(L);
+    this.reads = new SourceReads(new SourceNames(), (id) => this.named(id), (e) => (L.checker.getTypeAtLocation(e).flags & ts.TypeFlags.NumberLike) !== 0);
     const factories = new Set(adapterPlans(L).map((p) => p.factory));
     for (const f of functions) {
       eachOperand(f.body, () => {}, (n) => {
+        if (n["kind"] === "callValue") {
+          const call = n as unknown as IrExpr & { kind: "callValue" };
+          const key = tkey(call.callee.type);
+          const had = this.calls.get(key);
+          if (had === undefined) this.calls.set(key, [call]);
+          else had.push(call);
+        }
         if (n["kind"] !== "call" || !factories.has(n["callee"] as string)) return;
         const name = n["callee"] as string;
-        const fns = this.closures.of((n["args"] as Parameters<KnownClosures["of"]>[0][])[0]!, f.name);
+        const fns = this.closures.of((n["args"] as IrExpr[])[0]!, f.name);
         const had = this.behind.get(name);
         this.behind.set(name, fns === null || had === null ? null : [...(had ?? []), ...fns]);
       });
@@ -193,93 +186,97 @@ class Judge {
   }
 
   mayConvert(plan: AdapterPlan, params: ReadonlyMap<number, CopiedPart[]>, ret: readonly CopiedPart[]): boolean {
-    const every = [...[...params.values()].flat(), ...ret];
-    if (!every.every((p) => this.exact(p))) return false;
+    if (![...[...params.values()].flat(), ...ret].every((p) => this.exact(p))) return false;
     const fns = this.functionsBehind(plan);
+    if (fns === null) return false;
     for (const [i, parts] of params) {
-      if (!(fns !== null && this.onlyRead(fns, i, parts)) && !this.untold(parts)) return false;
+      const copied = copiedOf(this.L, plan.toT.params[i]!, plan.fromT.params[i]!);
+      if (copied === null || copied === "other" || !fns.every((f) => this.reads.parameter(f.source, i, copied))) return false;
+      const types = new Set(parts.flatMap((p) => [...this.links.of(p.from)!]));
+      this.reach ??= new WriteReach(this.L, this.functions, this.byName, this.closures, this.knows, this.asked);
+      const reach = this.reach;
+      if (fns.some((f) => reach.mayWrite(f.name, types))) return false;
     }
     if (ret.length === 0) return true;
-    const from = new Set(ret.map((p) => tkey(p.from)));
-    if (fns !== null && fns.every((fn) => this.fresh.builds(fn, from))) return this.unlisted(ret);
-    return this.untold(ret);
+    const copied = copiedOf(this.L, plan.fromT.ret, plan.toT.ret);
+    if (copied === null || copied === "other") return false;
+    const calls = this.callsThrough(plan.toT);
+    if (calls === null) return false;
+    const fresh = fns.every((f) => this.reads.builds(f.source, copied));
+    return calls.every((call) => this.reads.result(call, copied, fresh));
   }
 
-  /** The functions called through the slot, or null when one is unknown. */
-  private functionsBehind({ factory, fromT }: AdapterPlan): readonly string[] | null {
-    const fns = this.behind.get(factory);
-    if (fns === undefined || fns === null) return null;
-    const plain = fns.every((name) => {
+  /** The functions called through the slot with their source, or null when
+   * one is unknown. */
+  private functionsBehind({ factory, fromT }: AdapterPlan): readonly { name: string; source: FunctionNode }[] | null {
+    const names = this.behind.get(factory);
+    if (names === undefined || names === null) return null;
+    const out: { name: string; source: FunctionNode }[] = [];
+    for (const name of names) {
       const f = this.byName.get(name);
-      return f !== undefined && f.async !== true && f.generator === undefined && f.params.length <= fromT.params.length &&
-        f.params.every((p, i) => tkey(p.type) === tkey(fromT.params[i]!));
-    });
-    return plain ? fns : null;
-  }
-
-  /** Is the copy equal to its original when it is made, and are both plain
-   * data? */
-  private exact({ from, to }: CopiedPart): boolean {
-    const { L, uses } = this;
-    const { keys, classes } = this.graph.linked(tkey(from));
-    if (classes) return false;
-    for (const k of keys) if (uses.holed.has(k) || (uses.dynamicWrites && uses.unknown.has(k))) return false;
-    if (from.kind !== "record") return true;
-    const f = L.shapes.get(from.shapeId)!;
-    // (A generic function the literal holds, which the shape does not say.)
-    if ((L.genericShapes.get(from.shapeId)?.size ?? 0) > 0) return false;
-    // A tuple something lengthened (S164) has elements its type does not name,
-    // one with an optional element may be shorter. (Neither gets here today:
-    // the one stops where it is read, the other has no lift.)
-    if (f.tuple === true && (f.fields.some((x) => x.optional === true) || [...keys].some((k) => uses.written.has(k) || uses.unknown.has(k)))) return false;
-    if (to.kind !== "record") return true;
-    const t = L.shapes.get(to.shapeId)!;
-    if ([...f.fields, ...t.fields].some((x) => x.added === true || x.name === "then")) return false;
-    if (!canKeepOrder(t) || orderedShape(L, t.id) !== null) return true;
-    const at = orderFields(f).map((x) => orderFields(t).findIndex((y) => y.name === x.name)).filter((i) => i >= 0);
-    return orderedShape(L, f.id) === null && at.every((v, i) => i === 0 || v > at[i - 1]!);
-  }
-
-  /** An argument's copy dies with the call, unwritten on either side. */
-  private onlyRead(fns: readonly string[], param: number, parts: readonly CopiedPart[]): boolean {
-    const linked = parts.map((p) => this.graph.linked(tkey(p.from)));
-    const differs = linked.some((l) => l.differs);
-    const copies = new Set(parts.map((p) => tkey(p.to)));
-    if (differs && [...copies].some((k) => this.uses.traceless.has(k))) return false;
-    const types = new Set(linked.flatMap((l) => [...l.keys]));
-    const flow = new ArgumentFlow(this.L, this.byName, this.closures, this.mentions, copies, differs);
-    this.reach ??= new WriteReach(this.L, this.functions, this.byName, this.closures, this.askedKeys());
-    const reach = this.reach;
-    return fns.every((name) => {
-      const p = this.byName.get(name)!.params[param];
-      return p === undefined || (flow.letsGo(name, p.localId) && !reach.mayWrite(name, types));
-    });
-  }
-
-  private askedKeys(): ReadonlySet<string> {
-    const out = new Set<string>();
-    for (const k of this.given) if (!out.has(k)) for (const x of this.graph.linked(k).keys) out.add(x);
+      // (A helper may stand where the function it was made for does.)
+      if (f === undefined || (name.startsWith("%") && !/^%fn\d+(_|$)/.test(name))) return null;
+      const source = this.places.at(f.loc).fn;
+      if (source === undefined || f.params.length > fromT.params.length || f.params.length !== source.parameters.length) return null;
+      const same = f.params.every((p, i) => {
+        const own = source.parameters[i]!.name;
+        return tkey(p.type) === tkey(fromT.params[i]!) && (!ts.isIdentifier(own) || own.text === p.name);
+      });
+      if (!same) return null;
+      out.push({ name, source });
+    }
     return out;
   }
 
-  /** Does nothing in the program write to, compare or hand on a value of a
-   * linked type? */
-  private untold(parts: readonly CopiedPart[]): boolean {
-    const { written, compared, unknown } = this.uses;
-    for (const p of parts) {
-      for (const k of this.graph.linked(tkey(p.from)).keys) if (written.has(k) || compared.has(k) || unknown.has(k)) return false;
+  /** The source of every call of a function of type `t`, or null when one
+   * cannot be found: made by a helper, or by whatever such a function is
+   * handed to. */
+  private callsThrough(t: IrType): readonly ts.CallExpression[] | null {
+    this.uses ??= typeUses(this.L, this.functions, this.knows);
+    if (this.uses.lost.has(tkey(t))) return null;
+    const out = new Set<ts.CallExpression>();
+    for (const n of this.calls.get(tkey(t)) ?? []) {
+      const { call } = this.places.at(n.loc);
+      // (A helper's call may stand where the call that needs it does.)
+      if (call === undefined || call.expression.getStart() !== n.callee.loc.start || call.expression.getEnd() !== n.callee.loc.end) return null;
+      out.add(call);
     }
-    return this.unlisted(parts);
+    return [...out];
   }
 
-  /** Does nothing show that the copy lacks what its type does not name? */
-  private unlisted(parts: readonly CopiedPart[]): boolean {
-    return parts.every((p) => {
-      const onward = this.graph.onward(tkey(p.to));
-      if (onward === null) return false;
-      const { differs } = this.graph.linked(tkey(p.from));
-      return ![...onward].some((k) => this.uses.unknown.has(k) || (differs && this.uses.listed.has(k)));
-    });
+  /** The function `id` always names: a declared one, or a constant's. */
+  private named(id: ts.Identifier): FunctionNode | null {
+    const { checker } = this.L;
+    const symbol = checker.getSymbolAtLocation(id);
+    const d = symbol === undefined ? undefined : checker.valueDeclarationOf(symbol);
+    if (d === undefined) return null;
+    if (ts.isFunctionDeclaration(d)) return d;
+    if (!ts.isVariableDeclaration(d) || (d.parent.flags & ts.NodeFlags.Const) === 0 || d.initializer === undefined) return null;
+    return ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer) ? d.initializer : null;
+  }
+
+  /** Is the copy equal to its original when it is made, and are both plain
+   * data? (An array with a hole stops in the copy's own body;
+   * nothing can ask a copied record for the order of its keys.) */
+  private exact({ from, to }: CopiedPart): boolean {
+    const { L } = this;
+    const linked = this.links.of(from);
+    if (linked === null) return false;
+    for (const t of [from, to]) {
+      if (t.kind !== "record") continue;
+      const shape = L.shapes.get(t.shapeId)!;
+      // (A generic function the literal holds, which the shape does not say.)
+      if ((L.genericShapes.get(t.shapeId)?.size ?? 0) > 0) return false;
+      if (shape.fields.some((x) => x.added === true || x.name === "then")) return false;
+      if (shape.tuple !== true) continue;
+      // A tuple something lengthened (S164) has elements its type does not
+      // name (written through the array it was passed as, too), one with an
+      // optional element may be shorter.
+      this.uses ??= typeUses(L, this.functions, this.knows);
+      const { written, lost } = this.uses;
+      if (shape.fields.some((x) => x.optional === true) || [...linked].some((k) => written.has(k) || lost.has(k))) return false;
+    }
+    return true;
   }
 }
 

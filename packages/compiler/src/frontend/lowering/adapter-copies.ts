@@ -16,7 +16,7 @@
  * width family's: the passes that read those (tuple-open-pass.ts, S125's
  * judgement) answer for plain copies, and this one is already judged. */
 import { type IrExpr, type IrStmt, type IrType, type SrcLoc, BOOL, F64, isUnitType, pureArityDrop, shapeHasReservedFields, typeEquals, typeKey } from "../../ir/nodes.js";
-import { orderNoteCopy } from "./record-order/copies.js";
+import { holeFenceStmt } from "./exprs/holes.js";
 import type { Lowerer } from "./lowerer.js";
 import { isScalar } from "./width-copy-tables.js";
 
@@ -109,6 +109,65 @@ function armTarget(L: Lowerer, arm: IrType, dst: IrType, parts?: Map<string, Cop
   const lift = L.widthLiftPlan(arm, dst);
   if (lift?.how !== "liftWrap") return null;
   return copyConverts(L, arm, lift.arm, parts, open) ? lift.arm : null;
+}
+
+/** How a value that is copied may be read (source-reads.ts): an array whose
+ * elements move as they are, or a record by its fields, each with what is
+ * copied inside it, or null where the field moves as it is. */
+export type Copied = { kind: "array" } | { kind: "record"; fields: ReadonlyMap<string, Copied | null> };
+
+/** What is copied of a `src` that becomes a `dst`: null when it moves as it
+ * is, and "other" for what source-reads.ts does not follow (an array of
+ * copies, a union with an array beside a record). Only asked of types that
+ * convert. */
+export function copiedOf(L: Lowerer, src: IrType, dst: IrType): Copied | null | "other" {
+  const parts = new Map<string, CopiedPart>();
+  if (!copyConverts(L, src, dst, parts)) return "other";
+  if (parts.size === 0) return null;
+  if (src.kind === "union") {
+    let all: Copied | null = null;
+    for (const arm of armsOf(L, src)) {
+      if (isUnitType(arm)) continue;
+      const to = dst.kind === "union" ? armTarget(L, arm, dst) : dst;
+      const one = to === null ? "other" : copiedOf(L, arm, to);
+      if (one === null || one === "other" || (all !== null && all.kind !== one.kind)) return "other";
+      const both: Copied | "other" = all === null ? one : bothOf(all, one);
+      if (both === "other") return both;
+      all = both;
+    }
+    return all ?? "other";
+  }
+  if (dst.kind === "union") {
+    const to = armTarget(L, src, dst);
+    return to === null ? "other" : copiedOf(L, src, to);
+  }
+  if (dst.kind === "array") {
+    const elems = src.kind === "array" ? [src.elem] : L.shapes.get((src as IrType & { kind: "record" }).shapeId)!.fields.map((f) => f.type);
+    return elems.every((e) => copiedOf(L, e, dst.elem) === null) ? { kind: "array" } : "other";
+  }
+  if (src.kind !== "record" || dst.kind !== "record") return "other";
+  const from = L.shapes.get(src.shapeId)!;
+  const fields = new Map<string, Copied | null>();
+  for (const f of L.shapes.get(dst.shapeId)!.fields) {
+    const one = copiedOf(L, from.fields.find((g) => g.name === f.name)!.type, f.type);
+    if (one === "other") return one;
+    fields.set(f.name, one);
+  }
+  return { kind: "record", fields };
+}
+
+/** What may be copied where either of two values of one type stands. */
+function bothOf(a: Copied, b: Copied): Copied | "other" {
+  if (a.kind === "array" || b.kind === "array") return a;
+  const fields = new Map<string, Copied | null>();
+  for (const [name, x] of a.fields) {
+    const y = b.fields.get(name) ?? null;
+    if (x !== null && y !== null && x.kind !== y.kind) return "other";
+    const one = x === null ? y : y === null ? x : bothOf(x, y);
+    if (one === "other") return one;
+    fields.set(name, one);
+  }
+  return { kind: "record", fields };
 }
 
 /** Which of the pieces an adapter's plain conversions leave over copy. */
@@ -223,6 +282,8 @@ export class AdapterCopier {
       } else {
         const elem = (src as IrType & { kind: "array" }).elem;
         locals.push({ id: "i.0", name: "i", type: F64, mutable: true });
+        // A loop over the original would skip a hole; the copy has none.
+        body.push(holeFenceStmt(v, "a copy for a method's argument or result", loc));
         const i: IrExpr = { kind: "varRef", localId: "i.0", type: F64, loc };
         const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
         body.push({
@@ -246,7 +307,8 @@ export class AdapterCopier {
         type: dst,
         loc,
       };
-      body.push(give(orderNoteCopy(L, lit, to, v, from, loc))); // GH #132
+      // (Its own-key order is no matter: nothing lists a copy.)
+      body.push(give(lit));
     }
     L.liftedFns.push({ name, params: [{ localId: "v.0", name: "v", type: src }], returnType: dst, locals, body, loc });
     return name;

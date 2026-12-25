@@ -6,28 +6,18 @@
  * the types it writes, and an edge to everything it can run. A function
  * handed to another is an edge where it is handed over, so a loop's helper
  * is not taken to run every callback in the program; a call of an unknown
- * function runs any the program made a value of; a node this file does not
- * know may write anything. Each strongly connected part has one answer. */
-import { type IrExpr, type IrFunction, type IrType, shapeHasReservedFields } from "../../ir/nodes.js";
-import { armsOf, eachOperand, innerTypes, isFormatter, type Node, placeOf } from "./copy-uses.js";
+ * function runs any the program made a value of. What a node does is
+ * operand-uses.ts's to say, and where that says "open" or "anything", so
+ * does this. Each strongly connected part has one answer. */
+import { type IrExpr, type IrFunction, shapeHasReservedFields } from "../../ir/nodes.js";
 import type { KnownClosures } from "./known-closures.js";
 import type { Lowerer } from "./lowerer.js";
-import { fillsItsOwn, isCopyHelper, isScalar, PURE_LIB, tkey } from "./width-copy-tables.js";
+import { armsOf, type Asked, eachOperand, type Node, runsOf, useOf } from "./operand-uses.js";
+import { fillsItsOwn, isScalar, PURE_LIB, tkey } from "./width-copy-tables.js";
 
-/** Node kinds that run nothing and write nothing beyond what placeOf says
- * of their operands. */
-const INERT: ReadonlySet<string> = new Set([
-  "varDecl", "assign", "exprStmt", "if", "while", "doWhile", "switch", "for", "return", "break", "continue", "block", "throw", "rethrow", "tryCatch", "runtimeFence",
-  "arraySet", "bytesSet", "fieldSet", "recordKeySet", "recordKeyDelete", "recordOrderSet",
-  "numLit", "strLit", "boolLit", "unitLit", "slotUndef", "isUndef", "arrHasUndef", "varRef", "selfRef", "classRef", "bin", "unary", "incDec", "fieldIncDec",
-  "assignExpr", "toBool", "logical", "strEq", "strCmp", "ternary", "nullish", "orDefault", "optChain", "chainRecv",
-  "seqExpr", "lengthHeld", "tupleLength", "tupleCheck", "upcast", "downcast", "arityWiden", "instanceOf", "fieldGet", "recordLit",
-  "recordKeyGet", "recordOvfKeys", "recordOrder", "unionWrap", "unionNarrow", "unionDisc", "unionKeyGet", "unionIsTag", "unionEq",
-  "awaitExpr", "strIntrinsic", "regexLit", "regexIntrinsic", "templateStrings", "arrayLit", "arrayNewLen", "arrayGet",
-  "bytesNew", "bytesIntrinsic", "mapNew", "mapIntrinsic", "setNew", "setIntrinsic", "caughtTest", "caughtNarrow", "caughtCheck", "closure",
-]);
-
-const DATA: ReadonlySet<string> = new Set(["record", "array", "union"]);
+/** The console's formatters: in their bodies they write to lists of their
+ * own. */
+const isFormatter = (fn: string): boolean => /^%util\.(insp|fmt[a-z]+)\./.test(fn);
 
 /** Stands for everything the program made a value of, and for a write of
  * anything. */
@@ -39,13 +29,13 @@ export class WriteReach {
   private readonly runs = new Map<string, Set<string>>();
   private readonly writes = new Map<string, Set<string>>();
   private readonly answers = new Map<string, ReadonlySet<string>>();
-  private readonly runsCode = new Map<string, boolean>();
 
   constructor(
     private readonly L: Lowerer,
     functions: readonly IrFunction[],
     private readonly byName: ReadonlyMap<string, IrFunction>,
     private readonly closures: KnownClosures,
+    private readonly knows: Asked,
     /** The type keys anyone asks about: the others are not kept. */
     private readonly asked: ReadonlySet<string>,
   ) {
@@ -55,7 +45,7 @@ export class WriteReach {
       const dot = f.name.lastIndexOf(".");
       if (dot > 0) this.edge(method(f.name.slice(dot + 1)), f.name);
     }
-    for (const f of functions) if (!isCopyHelper(f.name)) this.scan(f);
+    for (const f of functions) this.scan(f);
   }
 
   /** May a call of `fn` write to a value of one of `types`? */
@@ -82,7 +72,7 @@ export class WriteReach {
   }
 
   private scan(f: IrFunction): void {
-    const { L, byName } = this;
+    const { L } = this;
     const own = new Set(f.params.map((p) => p.localId).filter((id) => this.closures.given(f.name, id).length === 0));
     const building = fillsItsOwn(f.name) || isFormatter(f.name);
     /** Runs the function `e`, which this one calls or hands over. */
@@ -93,34 +83,35 @@ export class WriteReach {
       else for (const fn of fns) this.edge(f.name, fn);
     };
     eachOperand(f.body, (at, up, key) => {
-      if (up === null || isScalar(at.type)) return;
-      if (at.type.kind === "func" && (key === "args" || key === "callee")) run(at);
-      const place = placeOf(L, byName, up, key, at);
-      // (A helper's own body says what it writes.)
-      const writes = place === "writes" || (place === "unknown" && up["kind"] !== "call");
-      if (!building && writes && !this.isOwnNew(f, at)) {
-        for (const t of armsOf(L, at.type)) if (this.asked.has(tkey(t))) this.write(f.name, tkey(t));
-      }
-    }, (n) => this.node(f.name, n));
+      if (isScalar(at.type)) return;
+      const use = useOf(up, key, at, this.knows);
+      if (use === "calls" || (at.type.kind === "func" && key === "args")) run(at);
+      if (use === "open") this.edge(f.name, ANYTHING);
+      if (use !== "writes" || building || this.isOwnNew(f, at)) return;
+      for (const t of armsOf(L, at.type)) if (this.asked.has(tkey(t))) this.write(f.name, tkey(t));
+    }, (n) => {
+      const runs = runsOf(n);
+      if (runs === "anything") this.edge(f.name, ANYTHING);
+      else if (runs === "asked") this.node(f.name, n);
+    });
   }
 
+  /** What a node runs beyond its operands, where the table says to look. */
   private node(fn: string, n: Node): void {
-    const kind = n["kind"] as string;
-    switch (kind) {
+    const { byName } = this;
+    switch (n["kind"] as string) {
       case "call":
-        this.edge(fn, this.byName.has(n["callee"] as string) ? (n["callee"] as string) : ANYTHING);
+        this.edge(fn, byName.has(n["callee"] as string) ? (n["callee"] as string) : ANYTHING);
         return;
       case "closure":
         this.edge(ANY_FUNCTION, n["fnName"] as string);
         return;
-      case "callValue":
-        return; // (its callee is an operand)
       case "virtualCall":
         this.edge(fn, this.runs.has(method(n["method"] as string)) ? method(n["method"] as string) : ANYTHING);
         return;
       case "new": {
         const ctor = `%${n["className"] as string}.constructor`;
-        this.edge(fn, this.byName.has(ctor) ? ctor : ANYTHING);
+        this.edge(fn, byName.has(ctor) ? ctor : ANYTHING);
         return;
       }
       case "recordGet":
@@ -130,47 +121,15 @@ export class WriteReach {
         if (shape === undefined || shapeHasReservedFields(shape)) this.edge(fn, ANY_FUNCTION);
         return;
       }
-      case "toString":
-      case "strConcat":
-      case "jsonStringify":
-      case "arrIntrinsic":
-        if (kind === "arrIntrinsic" && n["method"] !== "join") return;
-        // (toString and toJSON may be the program's.)
-        for (const key of ["operand", "left", "right", "value", "receiver"]) {
-          const e = n[key] as IrExpr | undefined;
-          if (e !== undefined && this.mayRunCode(e.type)) this.edge(fn, ANYTHING);
-        }
-        return;
       case "libCall":
         if (!PURE_LIB.test(n["fn"] as string)) this.edge(fn, ANYTHING);
         return;
       case "intrinsic":
         if (!/^console\.|^promise\.resolve$/.test(n["name"] as string)) this.edge(fn, ANYTHING);
         return;
-      case "dynFrom":
-        if (!isScalar((n["value"] as IrExpr).type)) this.edge(fn, ANYTHING);
-        return;
-      case "forOf": {
-        const over = (n["iterable"] as IrExpr).type.kind;
-        if (over !== "array" && over !== "string") this.edge(fn, ANYTHING);
-        return;
-      }
       default:
-        if (!INERT.has(kind)) this.edge(fn, ANYTHING);
+        this.edge(fn, ANYTHING);
     }
-  }
-
-  /** Does a value of type `t` hold more than data (a class instance, a
-   * function), whose own toString or toJSON a rendering may run? */
-  private mayRunCode(t: IrType): boolean {
-    const key = tkey(t);
-    let may = this.runsCode.get(key);
-    if (may === undefined) {
-      this.runsCode.set(key, false); // (a type inside itself)
-      may = !isScalar(t) && (!DATA.has(t.kind) || innerTypes(this.L, t).some((x) => this.mayRunCode(x)));
-      this.runsCode.set(key, may);
-    }
-    return may;
   }
 
   /** Is `at` a local of `f` that only ever holds objects `f` made in this
@@ -181,7 +140,7 @@ export class WriteReach {
     const local = f.locals.find((l) => l.id === at.localId);
     if (local === undefined || (local.boxed === true && local.mutable)) return false;
     const values = this.closures.given(f.name, at.localId);
-    return values.length > 0 && values.every((v) => v.kind === "arrayLit" || (v.kind === "recordLit" && this.L.writtenRecords.has(v)));
+    return values.length > 0 && values.every((v) => v !== null && ((v.kind === "arrayLit" && v.sameTuple === undefined) || (v.kind === "recordLit" && this.L.writtenRecords.has(v))));
   }
 
   /** The asked types a run of `root` may write: Tarjan's walk, iterative. */

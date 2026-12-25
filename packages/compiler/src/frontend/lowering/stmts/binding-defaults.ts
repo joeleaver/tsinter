@@ -358,7 +358,6 @@ import { patternBindingType } from "./destructure-common.js";
     srcType: IrType & { kind: "record" },
     shape: IrRecordShape,): IrExpr {
     const loc = locOf(el);
-    L.wholeReads.push(srcType);
     const restT = patternBindingType(L, el.name!); // callers skip nameless elisions
     // A DYN rest type is the top-type spelling (`const { ...rest } = src`
     // where the checker's rest type is `{}` — every field consumed, or the
