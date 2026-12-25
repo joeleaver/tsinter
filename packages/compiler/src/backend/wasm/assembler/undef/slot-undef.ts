@@ -149,7 +149,28 @@ export const undefSlotUndefPart = {
     return g;
   },
 
-  /** %w.undef.absent(isUndef) → is this plain field a missing key? */
+  /** GH #1001: are the marks on only for the ambient unions' crossing
+   * (IrModule.crossingOnly)? */
+  marksForCrossing(): boolean {
+    return this.undefMarksLive && asIrModule(this.mod).crossingOnly?.includes("undefMarksLive") === true;
+  },
+
+  /** An i32 global, set once a use of the crossing has read its global
+   * (jsOp getProp's `crossing`). The program without the crossing has
+   * stopped by then. */
+  crossingBegunGlobal(): number {
+    this.crossingBegunField ??= this.mb.addGlobal(I32, true, (w) => {
+      w.u8(0x41); // i32.const 0
+      w.sleb(0);
+    });
+    return this.crossingBegunField;
+  },
+
+  /** %w.undef.absent(isUndef) → is this plain field a missing key? With both
+   * flags set it cannot tell, and stops. Where the marks are on only for the
+   * crossing, the program without it has none and answers "present" there, so
+   * this does too until the crossing has begun: whichever check set
+   * "missing", the crossing adds no stop to code that ran without it. */
   fieldAbsentHelper(): number {
     if (this.fieldAbsentFunc !== null) return this.fieldAbsentFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.undef.absent");
@@ -165,6 +186,14 @@ export const undefSlotUndefPart = {
     c.end();
     c.globalGet(this.undefFlag("explicit"));
     c.ifVoid();
+    if (this.marksForCrossing()) {
+      c.globalGet(this.crossingBegunGlobal());
+      c.i32Eqz();
+      c.ifVoid();
+      c.i32Const(0);
+      c.return_();
+      c.end();
+    }
     this.emitFenceFatal(c, (x) =>
       this.pushStrLitInto(x, "telling a missing record key from a field holding an explicit undefined, in a program that has both, is not supported yet (SEMANTICS.md S119 (i))"));
     c.end();
@@ -376,6 +405,8 @@ declare module "../../emitter.js" {
     isSureValue: (typeof undefSlotUndefPart)["isSureValue"];
     fromMayStoreSlotUndef: (typeof undefSlotUndefPart)["fromMayStoreSlotUndef"];
     undefFlag: (typeof undefSlotUndefPart)["undefFlag"];
+    marksForCrossing: (typeof undefSlotUndefPart)["marksForCrossing"];
+    crossingBegunGlobal: (typeof undefSlotUndefPart)["crossingBegunGlobal"];
     fieldAbsentHelper: (typeof undefSlotUndefPart)["fieldAbsentHelper"];
     emitNoteExplicitUndef: (typeof undefSlotUndefPart)["emitNoteExplicitUndef"];
     holesMadeGlobal: (typeof undefSlotUndefPart)["holesMadeGlobal"];

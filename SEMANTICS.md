@@ -10250,16 +10250,18 @@ the first on what the whole program decides about code both hold: the key
 order, the optional keys and the arm order of every record shape and union
 (S041, S091), every check and layout choice listed in
 `ambient-union-rounds.ts`, and what the backend settles for the module (an
-event loop, the host functions it imports). Otherwise the first counts, its diagnostics
-included: every such use in the program, a supported one too, then throws
+event loop, the host functions it imports). Five backend settings may differ,
+with the reasons in `driver/ambient-union-build.ts`; one of them can still
+raise an exception in the wrong `try`, silently (GH #1051). Otherwise the
+first counts, its diagnostics included: every such use in the program, a supported one too, then throws
 Node's ReferenceError while the name is not defined and stops by name once it
 is, as before the crossing. (A record, array or tuple alone has no such
 choice: what its use's code refuses, the build refuses.) In a program refused
 without the crossing because of a tuple S164 can share, the first is the one
-that shares it, and the second shares it too. **Tested by:** AGV-09..36 (same
-file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
-`p5-ambient-union-made`, `p5-ambient-union-never` and
-`p5-ambient-union-baseline`.
+that shares it, and the second shares it too. **Tested by:** AGV-09..41, 43 and
+45 (same file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
+`p5-ambient-union-made`, `p5-ambient-union-never`,
+`p5-ambient-union-baseline` and `p5-ambient-union-kept`.
 
 *Results of compiled functions (GH #713, 2026-12-17).* A compiled function
 stored on the global object (`globalThis.f = (i: number): number[] => [i,
@@ -10961,6 +10963,22 @@ deep equality; JSON.stringify drops both, as Node does. A copy carries keys,
 not values, so spread, rest, `Object.assign` and a width copy note nothing;
 copying a field by hand (`{ note: u.note }`) is an explicit store, as in
 Node, and fences in a program that also lacks a key and observes one.
+The flags are kept only in a module with a checked conversion into a
+composite type, a copy that may lack a key, or a function made dynamic. In a
+module without one, a value stored under a computed key into a declared field
+(`rec[k] = JSON.parse('{"a":1}')`) can still lack a required key: the field
+then reads as present and `undefined`, where Node has no key. Where only the
+crossing of an ambient union (S115, GH #1001) brings such a conversion, the
+flags are kept, but with both set the field reads as present, not fenced,
+until a use of the global has crossed. So a key that is really missing then
+counts as present in printing, `in`, `Object.hasOwn`, `Object.keys`,
+`Object.entries`, `for…in`, `Object.assign` and a conversion to `any`, as in a
+module without the flags; and `"b" in o` can answer `false`, then `true` for
+the same record once the program has stored an explicit `undefined`. One gap remains there (GH #1042): an
+`undefined` stored under a computed key (`s[k] = undefined`) sets no flag, so
+once such a value has been stored, that field counts as a missing key and
+prints as `{}`, silently. **Tested by:** AGV-40, 41 and 43
+(`packages/compiler/test/ambient-global-own-views.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
 holding `undefined`, a dynamic non-string; a dynamic Buffer, typed array or

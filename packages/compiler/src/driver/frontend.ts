@@ -15,7 +15,7 @@ import { mayTypeLets } from "../frontend/lowering/stmts/written-lets.js";
 import { type LowerOptions, type LowerResult } from "../frontend/lowering/lower-api.js";
 import type { NpmStaticStatus } from "../coverage/report.js";
 import { SourceWorld } from "../frontend/world/source-world.js";
-import { emitsAlike } from "./ambient-union-build.js";
+import { emitterGrowth } from "./ambient-union-build.js";
 import { detectAutoPackages, byEvaluationOrder } from "./auto-packages.js";
 import type { WrittenTypesBuild } from "./written-types-build.js";
 import { diagKey, sc0001Keys, packagesNamedByDiag } from "./npm-attribution.js";
@@ -307,7 +307,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
       ),
     lower: (opts) => {
       lowered = true;
-      return lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitsAlike, writtenLets: types?.on === true, startupCrash: finalLoad.startupCrash ?? null });
+      return lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitterGrowth, writtenLets: types?.on === true, startupCrash: finalLoad.startupCrash ?? null });
     },
     npmStatic: statuses,
     dispose: () => {
