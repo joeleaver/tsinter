@@ -323,25 +323,15 @@ function resetEmission(): void {
   resetZeroTailTypes();
 }
 
-/** What an emission of `mod` settles for the module as a whole: the gates of
- * init.ts that are on, with the host functions it imports, and the functions
- * and method names after whose calls it looks for an exception. */
-export function emissionSettings(mod: IrModule): { gates: Set<string>; mayThrow: ReadonlySet<string>; mayThrowMethods: ReadonlySet<string> } {
+/** The gates of init.ts that are on in an emission of `mod`, and the host
+ * functions it imports (without a library's boundary, whose imports are its
+ * driver's to judge). */
+export function emissionGates(mod: IrModule): Set<string> {
+  const program = { ...mod };
+  delete program.wasmLib;
   try {
-    const asm = newAssembler(mod, () => {}, { bytesDyn: null, marks: null });
-    const gates = new Set<string>(ASSEMBLER_INIT_FIELDS.filter((f) => asm[f] === true || (f.endsWith("Func") && asm[f] !== null)));
-    return { gates, mayThrow: asm.mayThrow, mayThrowMethods: asm.mayThrowMethods };
-  } finally {
-    resetEmission();
-  }
-}
-
-/** The gates off in an emission of `mod` that some of its code relies on
- * being off: with one on, that code could run differently
- * (Assembler.reliedOff). It takes a whole emission. */
-export function settingsReliedOff(mod: IrModule): ReadonlySet<string> {
-  try {
-    return assemble(mod, () => {}, { bytesDyn: null, marks: null }).reliedOff;
+    const asm = newAssembler(program, () => {}, { bytesDyn: null, marks: null });
+    return new Set(ASSEMBLER_INIT_FIELDS.filter((f) => asm[f] === true || (f.endsWith("Func") && asm[f] !== null)));
   } finally {
     resetEmission();
   }

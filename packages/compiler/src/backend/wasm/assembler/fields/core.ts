@@ -59,11 +59,6 @@ export class AssemblerCoreState extends AssemblerConstructed {
   randomHelperFuncIdx: number | null = null;
   helpers: { stage: number; putc: number; flush: number } | null = null;
   readonly thisReaders = new Set<string>();
-  /** The module settings (ASSEMBLER_INIT_FIELDS) that are off and that code
-   * emitted so far would run differently under (GH #1001: emitter.ts
-   * settingsReliedOff). Only `undefMarksLive`, `viewsLive` and
-   * `mayThrowIndirect` are noted, where that code is emitted. */
-  readonly reliedOff = new Set<"undefMarksLive" | "viewsLive" | "mayThrowIndirect">();
   /** Method names with at least one may-throw implementation — a virtual
    * dispatch cannot name its callee, so the pending check keys on the
    * METHOD (the native lanes' mayThrowMethods, ported). */

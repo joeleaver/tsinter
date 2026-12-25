@@ -7,10 +7,8 @@
  * built from the start without the crossing, its fallbacks included, so no
  * failure of the crossing's reaches it. Every build mode asks here. The
  * lowering asks here too, for the emitter's part of its comparison. */
-import { emissionSettings, settingsReliedOff } from "../backend/wasm/emitter.js";
-import { libHost } from "../frontend/lib-host.js";
+import { emissionGates } from "../backend/wasm/emitter.js";
 import type { IrModule } from "../ir/nodes.js";
-import { DEFAULT_MAX_DEPTH } from "../library/wasm-profile.js";
 import type { CompileResult } from "./options.js";
 
 /** What a build says of itself while it runs. */
@@ -36,100 +34,68 @@ export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => P
 }
 
 /** The emitter's gates (init.ts) a module with the crossing may have on and
- * the baseline off. The question for each is what its readers do with the
- * values the BASELINE's code makes and asks about: the code only the crossing
- * compiled may never run. The other gates are the module's own nature (an
- * event loop, a host call, an exit code) or make shared code stop, and must
- * be the same. */
+ * the baseline off. The code only the crossing compiled may never run, so the
+ * question for each is what the gate's readers do with the values and calls of
+ * the BASELINE's code. Leaving the crossing out is no safe answer to a doubt:
+ * it stops every use of the globals that works with it (AGV-37..39). The
+ * other gates are the module's own nature (an event loop, a host call, an exit
+ * code) or make shared code stop (a key spelled like a symbol's, a reflection
+ * on the global object), and must be the same.
+ *
+ * Each reason is from reading, and from programs written to break it. None
+ * did; that no program can is not proved. */
 const MAY_GROW: ReadonlySet<string> = new Set([
-  // On with a string concatenation (or strViewsLive). Its readers handle
-  // ropes, which only a concatenation makes. They ask first whether the
-  // string is flat, and the baseline's all are: a flat string answers itself.
+  // On with a string concatenation. Its readers handle ropes, which only a
+  // concatenation makes, and ask first whether the string is flat: the
+  // baseline's all are, and answer themselves.
   "nodesLive",
   // On with a string or regular expression method that takes a piece. Its
-  // readers handle windows on another string's characters. A flat string is
-  // the window from 0 to its length, with the same clamps. The baseline's
-  // own dynamic calls of such methods may now make windows too: a use that
-  // did not flatten one would not be a valid module (crossedModuleRuns),
-  // since a window is another type than the characters.
+  // readers handle windows on another string's characters; a flat string is
+  // the window from 0 to its length. A use that did not flatten one would be
+  // no valid module (crossedModuleRuns), a window being another type.
   "strViewsLive",
-]);
-
-/** The gates that may grow only where nothing in the baseline relies on them
- * being off (settingsReliedOff, which emits it to find out). */
-const MAY_GROW_UNRELIED: ReadonlySet<string> = new Set([
   // On with a checked exit into a composite type, a copy that may lack a key,
-  // or a function made dynamic. It makes an undefined field of a record count
-  // as absent, or stop by name, once a run has met a value without a required
-  // key (undefFlag "missing"). Until then every reader answers as without it.
-  // But a check the gate does not look for (what a generator returns as
-  // `any`) can hold the code that sets that flag. No program is known where
-  // such a check runs that code: relied on wherever it is emitted.
+  // or a function made dynamic (ir-facts.ts moduleCanLackKey). It counts an
+  // undefined field as absent once a check has let a value without a required
+  // key through. The baseline has such a check with the gate off only where
+  // moduleCanLackKey does not look. The one known is a generator's `any`
+  // return (gen/values.ts): its target is `any` or a union, and a union's arm
+  // is chosen by a deep match (dyn/match.ts) that takes no value lacking a
+  // required key, so it stops by name (SC1100) before the mark. Unproved: that
+  // it is the only one.
   "undefMarksLive",
   // On with a live view of a typed value. Its readers ask whether a dynamic
-  // value is a view, and only the node that turns it on makes one; any other
-  // value takes the code there was. One reader asks something else: the name
-  // looked up in a dynamic copy of process.env is cut at a NUL
-  // (cutEnvViewName). An event's argument is such a copy, but its
-  // listener takes the record itself out of it, and no program is known that
-  // looks a name up in the copy: relied on wherever one is made.
+  // value is a view, which only the node that turns it on makes. One reader
+  // asks something else: a name looked up in a dynamic process.env is cut at
+  // a NUL (dyn/env-record.ts cutEnvViewName). Only a copy made from
+  // process.env's own record is marked so, and Node cuts the name there too:
+  // the cut is Node's answer. It would be wrong only for a name with a NUL
+  // written into that copy, and the lowering refuses the ways tried to reach
+  // the copy without a view (S125). Unproved: that there is no other.
   "viewsLive",
   // On with a function value that may throw. It adds the check for a pending
-  // exception after each call through a function value, and after calls of
-  // the functions that make one. Where the analysis missed a throw, the
-  // baseline runs on and the check would not. No such miss is known: relied
-  // on wherever the baseline calls through a function value. An override that may throw adds
-  // checks in the same way without the gate (moreChecks).
+  // exception after a call through a function value, and makes the functions
+  // with such calls ones that may throw; an override that may throw adds
+  // checks in the same way. A throw the analysis (may-throw.ts) sees is
+  // checked for already, so a new check finds nothing. One it missed would
+  // stay pending: the baseline runs on past it, and a new check would raise it
+  // late. The emitter's checks were read against the analysis and its wasm
+  // view (reach/fs-child.ts) and no missed throw was found. One is an error of
+  // the analysis, wrong in the baseline as well (its `catch` never runs), and
+  // is to be mended there.
   "mayThrowIndirect",
 ]);
 
-/** `mod` as the emitter would get it. A library's boundary is made only after
- * the lowering (compile-wasm-library.ts), but its exports are called from
- * outside, so what they reach counts here: they are given a boundary without
- * parameters or results. */
-function asEmitted(mod: IrModule, libRoots: readonly string[] | undefined): IrModule {
-  if (libRoots === undefined) return mod;
-  const known = new Set(mod.functions.map((f) => f.name));
-  return {
-    ...mod,
-    wasmLib: {
-      exports: libRoots.filter((n) => known.has(n)).map((name) => ({ name, fnName: name, params: [], result: null })),
-      imports: libHost()?.imports() ?? [],
-      report: null,
-      alloc: null,
-      maxDepth: DEFAULT_MAX_DEPTH,
-      budget: false,
-      initialize: true,
-    },
-  };
-}
-
 /** Is `crossed` emitted as `baseline` is, in what the emitter decides for a
- * module as a whole (LowerOptions.emitsAlike)? `libRoots`: a library's
- * exports.
- *
- * Not compared, from reading: the emitter's plans that are no gate. They
- * choose a representation (which numbers are i32), or add a slot that stays
- * empty in a value the crossing's code never touches (integrity levels, named
- * members of arrays, a copy's original), or refuse the build
- * (`qsParseShapes`), which then falls back. Nor its first guess about byte
- * arrays, which each emission corrects by what it made. Nor the lowering's
- * `viewResults`: only a call the lowering marked asks for such a view, and
- * any other call of the same function gets its result as before. */
-export function emitsAlike(baseline: IrModule, crossed: IrModule, libRoots?: readonly string[]): boolean {
-  const before = asEmitted(baseline, libRoots);
-  const [b, c] = [emissionSettings(before), emissionSettings(asEmitted(crossed, libRoots))];
-  if (![...b.gates].every((g) => c.gates.has(g))) return false;
-  const grown = [...c.gates].filter((g) => !b.gates.has(g) && !MAY_GROW.has(g));
-  // Is an exception looked for after more calls the baseline has?
-  const moreChecks =
-    baseline.functions.some((f) => c.mayThrow.has(f.name) && !b.mayThrow.has(f.name)) ||
-    [...c.mayThrowMethods].some((m) => !b.mayThrowMethods.has(m));
-  if (moreChecks) grown.push("mayThrowIndirect");
-  if (!grown.every((g) => MAY_GROW_UNRELIED.has(g))) return false;
-  if (grown.length === 0) return true;
-  const relied = settingsReliedOff(before);
-  return !grown.some((g) => relied.has(g));
+ * module as a whole (LowerOptions.emitsAlike)? What only a library's exports
+ * reach is not seen here: its boundary is made after the lowering. Counting it
+ * would leave out the crossing of an export that hands a typed array or a
+ * structured clone to a global (the library row p5-ambient-union-kept), and no
+ * library was found whose own code a gate turned on that way changes. A host
+ * function its contract does not give fails the build, which falls back. */
+export function emitsAlike(baseline: IrModule, crossed: IrModule): boolean {
+  const [b, c] = [emissionGates(baseline), emissionGates(crossed)];
+  return [...b].every((g) => c.has(g)) && [...c].every((g) => b.has(g) || MAY_GROW.has(g));
 }
 
 /** Node's own, which the project's libraries (no DOM) do not declare. */
