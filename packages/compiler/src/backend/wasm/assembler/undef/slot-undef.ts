@@ -168,9 +168,9 @@ export const undefSlotUndefPart = {
 
   /** %w.undef.absent(isUndef) → is this plain field a missing key? With both
    * flags set it cannot tell, and stops. Where the marks are on only for the
-   * crossing, the program without it has none and answers "present" there, so
-   * this does too until the crossing has begun: whichever check set
-   * "missing", the crossing adds no stop to code that ran without it. */
+   * crossing, the program without it has none and answers "present"
+   * everywhere, so this does too until the crossing has begun, whatever the
+   * flags say (GH #1042). It is the flags' only reader. */
   fieldAbsentHelper(): number {
     if (this.fieldAbsentFunc !== null) return this.fieldAbsentFunc;
     const idx = this.mb.declareFunc(this.mb.funcType([I32], [I32]), "%w.undef.absent");
@@ -179,6 +179,10 @@ export const undefSlotUndefPart = {
     c.localGet(0);
     c.globalGet(this.undefFlag("missing"));
     c.i32And();
+    if (this.marksForCrossing()) {
+      c.globalGet(this.crossingBegunGlobal());
+      c.i32And();
+    }
     c.i32Eqz();
     c.ifVoid();
     c.i32Const(0);
@@ -186,14 +190,6 @@ export const undefSlotUndefPart = {
     c.end();
     c.globalGet(this.undefFlag("explicit"));
     c.ifVoid();
-    if (this.marksForCrossing()) {
-      c.globalGet(this.crossingBegunGlobal());
-      c.i32Eqz();
-      c.ifVoid();
-      c.i32Const(0);
-      c.return_();
-      c.end();
-    }
     this.emitFenceFatal(c, (x) =>
       this.pushStrLitInto(x, "telling a missing record key from a field holding an explicit undefined, in a program that has both, is not supported yet (SEMANTICS.md S119 (i))"));
     c.end();

@@ -161,7 +161,8 @@ export async function checkFencedLine(scratch: string, row: Row, suffix: string)
   expect(line.endsWith(suffix), `${row.id}: ${line}`).toBe(true);
 }
 
-export async function checkRow(scratch: string, row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
+/** What Node and the compiled program print and exit with. */
+export async function runBoth(scratch: string, row: Row, backend: "wasm" | "wasm-native"): Promise<{ node: Out; got: Out }> {
   const entry = write(scratch, row, backend);
   const dir = join(entry, "..");
   const args: string[] = [];
@@ -171,7 +172,20 @@ export async function checkRow(scratch: string, row: Row, backend: "wasm" | "was
   const got: Out = backend === "wasm"
     ? await runWasm(res.binaryPath!, row.env ? { env: Object.entries(row.env).filter((e): e is [string, string] => e[1] !== undefined) } : undefined).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }))
     : await nativeRun(res.binaryPath!, args, envOf(row));
+  return { node, got };
+}
+
+export async function checkRow(scratch: string, row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
+  const { node, got } = await runBoth(scratch, row, backend);
   expect(got, row.id).toEqual(node);
+}
+
+/** A row where a registered difference (SEMANTICS.md) shows: Node prints
+ * `nodeStdout`, the compiled program `ours`, and both end normally. */
+export async function checkDiffers(scratch: string, row: Row, backend: "wasm" | "wasm-native", nodeStdout: string, ours: string): Promise<void> {
+  const { node, got } = await runBoth(scratch, row, backend);
+  expect(node, `${row.id}: Node`).toEqual({ stdout: nodeStdout, stderr: "", exitCode: 0 });
+  expect(got, row.id).toEqual({ stdout: ours, stderr: "", exitCode: 0 });
 }
 
 /** A row whose program an error ends, in Node and here: both runs. The wasm
