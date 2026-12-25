@@ -5,7 +5,7 @@
  * hidden locals ahead of the call. */
 import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";
-import { readableLater } from "../exprs/operand-hold.js";
+import { readableLater, readLater } from "../exprs/operand-hold.js";
 import { droppableStatic } from "../exprs/operands.js";
 
 /** The operands `args` of a construction, and the statements that evaluate
@@ -20,7 +20,11 @@ export function inSourceOrder(L: Lowerer, args: readonly IrExpr[], options: read
   const stmts: IrStmt[] = [];
   const held = new Map<IrExpr, IrExpr>();
   used.forEach((o, i) => {
-    if (readableLater(L, o, used.slice(i + 1))) return;
+    const now = readLater(L, o, stmts, loc, used.slice(i + 1));
+    if (now !== null) {
+      held.set(o, now);
+      return;
+    }
     const t = L.declareHiddenLocal("%sopt", o.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: o, loc });
     held.set(o, { kind: "varRef", localId: t.id, type: o.type, loc });

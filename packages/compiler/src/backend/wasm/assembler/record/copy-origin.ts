@@ -54,7 +54,7 @@ export const copyOriginPart = {
    * the next, and the struct's last. */
   recordCopyOriginSlot(shape: IrRecordShape): number | null {
     if (!this.copyOriginLive.shapes.has(shape.id)) return null;
-    if (this.extrasLive.shapes.has(shape.id)) throw new Error(`copyOrigin on tuple shape ${shape.id}`);
+    if (this.extrasLive.shapes.has(shape.id) || shape.opens !== undefined) throw new Error(`copyOrigin on tuple shape ${shape.id}`);
     return shape.fields.length + (shape.indexValue !== undefined ? 1 : 0) + (recordOrderSlot(shape) !== null ? 2 : 0) +
       (this.recordIdhSlot(shape) !== null ? 1 : 0) + (this.recordLevelSlot(shape) !== null ? 1 : 0);
   },

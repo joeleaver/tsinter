@@ -20,6 +20,7 @@ import {
   VOID,
 } from "../../../ir/nodes.js";
 import { builtinFenceHintOf } from "../surfaces/module-lookup.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import { fenceOrDropOptionKey, sideEffectFreeOptionValue, TLS_SERVER_DOCUMENTED_OPTIONS } from "../surfaces/options.js";
 import { lowerCallbackArg } from "./shared.js";
 
@@ -63,6 +64,7 @@ function lowerTlsServerOptions(L: Lowerer, node: ts.Expression, what: string): {
         // `ca` verifies CLIENT certificates and rejectUnauthorized only
         // gates that verification — Node-observably droppable, matching
         // the runtime walk's split (effectful values keep the fence).
+        notEvaluated(L, prop);
         continue;
       }
       if (k === "requestCert" &&

@@ -9,6 +9,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { BOOL, DYN, F64, STRING, arrayOf, typeKey, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
+import { tupleArity } from "../tuple-length.js";
 import { holeFencedArray } from "../exprs/holes.js";
 import { arrayIfaceOfType } from "./members.js";
 import { at, bindLocal, coreValue, tableOf } from "./table.js";
@@ -29,7 +30,7 @@ function lengthOf(L: Lowerer, v: IrExpr, loc: SrcLoc): IrExpr {
   if (v.type.kind !== "record") throw new Error("lowerer bug: array-extras keys over a non-core value");
   const shape = L.shapes.get(v.type.shapeId);
   if (shape === undefined) throw new Error(`lowerer bug: unknown shape ${v.type.shapeId}`);
-  return num(shape.fields.length, loc);
+  return tupleArity(L, v, loc);
 }
 
 const keysHelpers = new WeakMap<Lowerer, Map<string, string>>();

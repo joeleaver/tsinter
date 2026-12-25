@@ -10,6 +10,7 @@
  * one its type decides (`encoding`), one POSIX ignores (`windowsHide`), one
  * a later member overrides. */
 import * as ts from "../../ts7/adapter.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";
 import { noteEnvRead } from "../builtins/env-live.js";
@@ -64,6 +65,8 @@ function holdIn(L: Lowerer, e: IrExpr, stmts: IrStmt[], loc: SrcLoc): IrExpr {
 interface Member {
   when: { cond: IrExpr; is: boolean } | null;
   record: IrExpr;
+  /** Where the source spells it. */
+  node: ts.Expression;
   /** The pairs read off the object where the answer stands. */
   pairsOf: (record: IrExpr) => IrExpr;
   /** Its place: before `pre[at]`. */
@@ -106,19 +109,31 @@ export class ChildEnv {
     if (this.everyEnv && first !== undefined && first.when === null) {
       this.insert(first.at, [{ kind: "exprStmt", expr: first.pairsOf(first.record), loc: this.loc }]);
     }
+    this.overridden();
     this.members = [this.memberOf(null, node)];
   }
 
   /** `...(cond ? { env: node } : {})`, or with the arms swapped. */
   spread(cond: IrExpr, whenTrue: boolean, node: ts.Expression): void {
     const held = this.everyEnv ? holdIn(this.L, cond, this.pre, this.loc) : cond;
+    this.overridden();
     if (this.lastOnly) this.members = [];
     this.members.push(this.memberOf({ cond: held, is: whenTrue }, node));
   }
 
+  /** A later member may leave those so far unevaluated: each with the
+   * spread around it. */
+  private overridden(): void {
+    for (const { node } of this.members) {
+      let source: ts.Node = node;
+      while (!ts.isSpreadAssignment(source) && source.parent !== undefined && !ts.isCallExpression(source.parent)) source = source.parent;
+      notEvaluated(this.L, ts.isSpreadAssignment(source) ? source : node);
+    }
+  }
+
   private memberOf(when: Member["when"], node: ts.Expression): Member {
     const { record, pairsOf } = this.L.envRecord(node);
-    return { when, record, pairsOf, at: this.pre.length };
+    return { when, record, node, pairsOf, at: this.pre.length };
   }
 
   /** The call, once every operand is lowered: `given` over the chosen

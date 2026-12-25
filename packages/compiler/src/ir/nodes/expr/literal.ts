@@ -18,11 +18,13 @@ export type IrExprLiteral =
       kind: "numLit";
       value: number;
       spelling?: string;
-      /** A folded tuple `t.length` (the arity constant): the tuple binding
-       * it was read from. Nothing evaluates it; it keeps the read visible
-       * to the analyses that ask who still observes a value (S125: a copy
-       * written through a cast alias is observable while the original's
-       * length is read). */
+      /** A constant made from a tuple's `t.length` (the arity): the tuple
+       * binding it was read from. Nothing evaluates it; it keeps the read
+       * visible to the analyses that ask who still observes a value (S125:
+       * a copy written through a cast alias is observable while the
+       * original's length is read). Set only once it is settled that the
+       * tuple's shape never opens (frontend tuple-length-settle.ts): until
+       * then the length is a `tupleLength`, never a literal. */
       tupleOf?: IrExpr;
       type: IrType;
       loc: SrcLoc;

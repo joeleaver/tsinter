@@ -3,6 +3,7 @@
 import type { Lowerer } from "../lowerer.js";
 import { IrExpr, IrStmt, IrType, SrcLoc, isUnitType } from "../../../ir/nodes.js";
 import { checksNarrowing } from "../../../ir/class-unions.js";
+import { holdLengths, isLengthConstant } from "../tuple-length.js";
 
   /** A static expression whose evaluation is unobservable — safe to DROP
    * (typeof's constant fold: JS evaluates the operand, but when nothing in
@@ -11,13 +12,19 @@ import { checksNarrowing } from "../../../ir/class-unions.js";
    * arithmetic (f64 ops never throw — division by zero is Infinity),
    * string concatenation, logical/ternary composition, and unit/literal
    * leaves compose; anything with a call, an island op, an index read (can
-   * trap), or an unknown kind answers false. */
+   * trap), or an unknown kind answers false. It says nothing about
+   * READING `e` later: a caller that leaves `e` in place while something
+   * with effects runs first passes it through holdLengths. */
   export function droppableStatic(e: IrExpr): boolean {
     switch (e.kind) {
       case "numLit":
       case "strLit":
       case "boolLit":
       case "unitLit":
+        return true;
+      case "tupleLength":
+        return e.dropped === true;
+      case "lengthHeld":
         return true;
       case "bin":
         return droppableStatic(e.left) && droppableStatic(e.right);
@@ -95,9 +102,10 @@ export function evaluateArgsFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, for
   const textOfHeap = (t: IrType): boolean =>
     !(t.kind === "f64" || t.kind === "string" || t.kind === "bool" || t.kind === "void" || isUnitType(t));
   // A fresh literal of literals (`{ k: 1 }`, `[10, 20]`) is out of every
-  // later argument's reach: converting it early is unobservable.
+  // later argument's reach: converting it early is unobservable. So is a
+  // tuple's length: a number once it is read, and it is read in its place.
   const constLit = (v: IrExpr): boolean =>
-    v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit" ||
+    v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit" || isLengthConstant(v) ||
     (v.kind === "arrayLit" && v.elems.every(constLit)) ||
     (v.kind === "recordLit" && v.fields.every((f) => constLit(f.value)));
   const needed = last >= 0 && (force || values.slice(0, last).some((v) => !constLit(v) && (deferred ?? textOfHeap)(v.type)));
@@ -106,6 +114,7 @@ export function evaluateArgsFirst(L: Lowerer, values: IrExpr[], loc: SrcLoc, for
   const out = values.map((v, i): IrExpr => {
     if (i > last) return v;
     if (v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "unitLit") return v;
+    if (isLengthConstant(v)) return holdLengths(L, v, stmts, loc);
     if (isUnitType(v.type)) {
       stmts.push({ kind: "exprStmt", expr: v, loc });
       return { kind: "unitLit", unit: v.type.kind === "nullT" ? "null" : "undefined", type: v.type, loc };
@@ -180,7 +189,7 @@ export function programSpellsGetter(): boolean {
 const INERT = new Set<IrExpr["kind"]>([
   "numLit", "strLit", "boolLit", "unitLit", "varRef", "closure", "bin", "unary", "logical", "ternary", "nullish", "strConcat",
   "toBool", "isUndef", "unionIsTag", "unionWrap", "unionNarrow", "downcast", "upcast", "arrayLit", "recordLit", "recordGet",
-  "fieldGet", "arrayGet",
+  "fieldGet", "arrayGet", "tupleLength", "lengthHeld",
 ]);
 
 /** May evaluating the lowered `e` run a getter, however the source spells

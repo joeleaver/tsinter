@@ -5,11 +5,13 @@ import { boolToNumber, toNumberCanon } from "../exprs/undef-values.js";
 import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, DYN, F64, IrExpr, IrLibFn, JSVAL, STRING, SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, DYN, F64, IrExpr, IrLibFn, IrStmt, JSVAL, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { ISLAND_SURFACE, IslandFnEntry } from "../surfaces/island.js";
 import { MATH_CONSTANTS, STATIC_MATH_FNS } from "../surfaces/math-number.js";
 import { locOf } from "../../program.js";
 import { own } from "../own.js";
+import { afterArgs } from "../exprs/operands.js";
+import { holdLengths, isLengthConstant } from "../tuple-length.js";
 
 /** Method calls on the island-backed ambient surface: `Math.<fn>(...)`
    * (the engine's own Math object executes) and the number/string methods
@@ -148,17 +150,23 @@ import { own } from "../own.js";
    * non-literal one each non-literal argument is first evaluated, left to
    * right, into a hidden local, and only then converted (sequenced through
    * the first argument's position: an always-true condition that performs
-   * the stores). */
+   * the stores). A tuple's length is a literal here but for being read in
+   * its turn, ahead of the conversions (holdLengths). */
   function lowerMathArgs(L: Lowerer, _name: string, call: ts.CallExpression): IrExpr[] {
     const isLiteral = (e: IrExpr): boolean => e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit";
     const raw = call.arguments.map((a, i): IrExpr => mathOperand(L, L.lowerExpr(a), call.arguments[i]!));
     const convert = (e: IrExpr): IrExpr => mathConvert(L, e);
     const firstDynamic = raw.findIndex((e) => e.type.kind === "dyn" || e.type.kind === "jsval");
     if (firstDynamic < 0 || !raw.some((e, j) => j > firstDynamic && !isLiteral(e))) return raw.map(convert);
+    if (!raw.some((e, j) => j > firstDynamic && !isLiteral(e) && !isLengthConstant(e))) return lengthsBeforeConversion(L, raw, firstDynamic).map(convert);
     // Evaluate first, convert after: every non-literal argument into a hidden local.
     const stores: IrExpr[] = [];
-    const reads = raw.map((e): IrExpr => {
-      if (isLiteral(e)) return e;
+    let lengths: IrStmt[] = [];
+    const reads = raw.map((arg): IrExpr => {
+      if (isLiteral(arg)) return arg;
+      if (isLengthConstant(arg)) return holdLengths(L, arg, lengths, arg.loc);
+      const e = afterArgs(lengths, arg, arg.loc);
+      lengths = [];
       const loc = e.loc;
       const t = L.declareHiddenMutableLocal("%mathArg", e.type);
       const store: IrExpr = { kind: "assignExpr", localId: t.id, value: e, type: e.type, loc };
@@ -180,7 +188,20 @@ import { own } from "../own.js";
     const loc = out[0]!.loc;
     let cond = stores[0]!;
     for (let i = 1; i < stores.length; i++) cond = { kind: "logical", op: "&&", left: cond, right: stores[i]!, type: BOOL, loc };
-    out[0] = { kind: "ternary", cond, then: out[0]!, else_: { kind: "numLit", value: NaN, type: F64, loc }, type: F64, loc };
+    out[0] = { kind: "ternary", cond, then: afterArgs(lengths, out[0]!, loc), else_: { kind: "numLit", value: NaN, type: F64, loc }, type: F64, loc };
+    return out;
+  }
+
+/** lowerMathArgs where only tuples' lengths follow the dynamic argument
+   * at `at`: it is evaluated, then they are read, and only then is it
+   * converted. */
+  function lengthsBeforeConversion(L: Lowerer, raw: IrExpr[], at: number): IrExpr[] {
+    const dynamic = raw[at]!;
+    const loc = dynamic.loc;
+    const t = L.declareHiddenLocal("%mathArg", dynamic.type);
+    const stmts: IrStmt[] = [{ kind: "varDecl", localId: t.id, init: dynamic, loc }];
+    const out = raw.map((e, j) => (j > at ? holdLengths(L, e, stmts, e.loc) : e));
+    out[at] = { kind: "seqExpr", stmts, result: { kind: "varRef", localId: t.id, type: dynamic.type, loc }, beforeLengths: true, type: dynamic.type, loc };
     return out;
   }
 

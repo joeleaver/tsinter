@@ -44,6 +44,9 @@ export const exprDispatchPart = {
       case "mapIntrinsic":
       case "setNew":
       case "setIntrinsic":
+      case "tupleOpen":
+      case "tupleLength":
+      case "tupleCheck":
       case "recordLit":
       case "recordGet":
       case "recordKeyGet":
@@ -265,6 +268,9 @@ export const exprDispatchPart = {
       case "hostCall":
         this.walkExprJsExitUndef(e);
         return;
+
+      case "lengthHeld":
+        throw new Error("emitter bug: a lengthHeld left by the lowering");
 
       default: {
         const rest: never = e;

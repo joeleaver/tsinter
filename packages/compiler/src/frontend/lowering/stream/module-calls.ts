@@ -8,6 +8,7 @@ import { dynFallbackType } from "../binding-types.js";
 import { nodeThrowExpr } from "../lower-errors.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import {
   DYN,
   F64,
@@ -60,7 +61,8 @@ export function lowerStreamStaticCall(L: Lowerer, call: ts.CallExpression,
       if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "type") {
         const t = L.typeOf(p.initializer);
         if (t.isStringLiteralType() && t.value !== "bytes") {
-          L.lowerExpr(call.arguments[0]!); // evaluation order (the stream argument)
+          L.lowerExpr(call.arguments[0]!); // (for what it refuses)
+          for (const e of call.arguments) notEvaluated(L, e);
           return nodeThrowExpr(
             1,
             "ERR_INVALID_ARG_VALUE",

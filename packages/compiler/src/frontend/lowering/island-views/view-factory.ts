@@ -8,6 +8,7 @@ import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { noteViewed } from "../record-order/live.js";
 import { orderedShape } from "../record-order/shape.js";
 import type { Lowerer } from "../lowerer.js";
+import { tupleArity, tupleCheckStmt } from "../tuple-length.js";
 import {
   BOOL,
   F64,
@@ -112,10 +113,9 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
       ],
     });
   } else if (shape?.tuple) {
-    const arity = shape.fields.length;
     const i = ref("i.0", F64, loc);
     const v = ref("v.0", JSVAL, loc);
-    impls.push({ suffix: "len", params: [], ret: F64, body: [{ kind: "return", value: num(arity, loc), loc }] });
+    impls.push({ suffix: "len", params: [], ret: F64, body: [{ kind: "return", value: tupleArity(L, x(), loc), loc }] });
     const getBody: IrStmt[] = shape.fields.map((f) => ({
       kind: "if",
       cond: { kind: "bin", op: "===", left: i, right: num(Number(f.name), loc), type: BOOL, loc },
@@ -123,7 +123,7 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
       else_: null,
       loc,
     }));
-    getBody.push({ kind: "return", value: undef(loc), loc });
+    getBody.push(tupleCheckStmt(x(), loc), { kind: "return", value: undef(loc), loc });
     impls.push({ suffix: "get", params: [{ id: "i.0", type: F64 }], ret: JSVAL, body: getBody });
     const setBody: IrStmt[] = [];
     const locals: { id: string; type: IrType }[] = [];
@@ -151,7 +151,7 @@ export function viewFactory(L: Lowerer, t: IrType, loc: SrcLoc, frozen = false):
       ret: VOID,
       body: [{
         kind: "if",
-        cond: { kind: "bin", op: "!==", left: ref("n.0", F64, loc), right: num(arity, loc), type: BOOL, loc },
+        cond: { kind: "bin", op: "!==", left: ref("n.0", F64, loc), right: tupleArity(L, x(), loc), type: BOOL, loc },
         then: [fenceStmt(`${what} shared from typed code is a tuple: its length is fixed (SEMANTICS.md S115)`, loc)],
         else_: null,
         loc,

@@ -119,7 +119,7 @@ export const dynCheckPart = {
             (x) => x.localGet(0),
           );
           c.end();
-          const r = this.wlocal(w, val);
+          const r = this.wlocal(w, { kind: "ref", nullable: true, typeIndex: info.elems.allocated });
           info.elems.allocDefault(c);
           c.localSet(r);
           for (let i = 0; i < fields.length; i++) {
@@ -130,7 +130,7 @@ export const dynCheckPart = {
             dyn.arrGet(c, (x) => x.localGet(a), (x) => x.i32Const(i));
             dyn.pushPathIndex(c, (x) => x.localGet(1), (x) => x.i32Const(i));
             c.call(inner);
-            info.elems.set(c, f.name);
+            info.elems.init(c, f.name);
             this.emitWalkerPending(c, val);
           }
           c.localGet(r);

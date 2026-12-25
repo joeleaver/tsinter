@@ -19,6 +19,7 @@ import { builtinFenceHintOf } from "../surfaces/module-lookup.js";
 import { fenceOrDropOptionKey, HTTP2_SECURE_SERVER_DOCUMENTED_OPTIONS } from "../surfaces/options.js";
 import { lowerRequestHandlerArg } from "./http-server.js";
 import { lowerCallbackArg } from "./shared.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 
 /** The h2 SESSION-tuning options of http2.createSecureServer: knobs that
  * configure HTTP/2 sessions, which the allowHTTP1 lowering never creates
@@ -74,8 +75,12 @@ export function lowerHttp2ModuleCall(L: Lowerer, expr: ts.CallExpression,
     // handler is NOT the lowered shape (register via server.on("stream")).
     let handlerNode: ts.Expression | null = null;
     for (const a of args) {
-      if (ts.isObjectLiteralExpression(a)) continue; // tuning options: ignored
+      if (ts.isObjectLiteralExpression(a)) { // tuning options: ignored
+        notEvaluated(L, a);
+        continue;
+      }
       if (ts.isFunctionExpression(a) || ts.isArrowFunction(a)) {
+        notEvaluated(L, handlerNode ?? undefined);
         handlerNode = a;
         continue;
       }
@@ -87,7 +92,10 @@ export function lowerHttp2ModuleCall(L: Lowerer, expr: ts.CallExpression,
       const t = L.typeOf(a);
       if (L.checker.getCallSignatures(t).length > 0 ||
           (t.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) {
+        notEvaluated(L, handlerNode ?? undefined);
         handlerNode = a;
+      } else {
+        notEvaluated(L, a);
       }
     }
     if (handlerNode === null) {
@@ -142,8 +150,10 @@ export function lowerHttp2ModuleCall(L: Lowerer, expr: ts.CallExpression,
             name = (pr.name as ts.Identifier).text;
             valueNode = pr.name as ts.Identifier;
           } else {
+            notEvaluated(L, pr);
             continue;
           }
+          if (name !== "ca") notEvaluated(L, valueNode);
           if (name === "createConnection") {
             L.noLowering("http2.connect with a createConnection option", args[1]!,
               "custom transports are not modeled — connect dials TCP itself");
@@ -174,9 +184,12 @@ export function lowerHttp2ModuleCall(L: Lowerer, expr: ts.CallExpression,
             }
           }
         }
+      } else {
+        notEvaluated(L, args[1]);
       }
       listenerNode = args[2];
     } else if (args.length === 3) {
+      notEvaluated(L, args[1]);
       listenerNode = args[2];
     }
     if (listenerNode !== undefined) {

@@ -25,6 +25,7 @@ import { asDynOperand } from "../exprs/unary.js";
 import { checkedDynKeyGet } from "../exprs/keyed-reads.js";
 import { bindLocal, coreValue, throwType } from "../array-extras/table.js";
 import { str } from "../integrity-messages.js";
+import { isLengthConstant } from "../tuple-length.js";
 
 /** Reflect.get(target, key), or null when this is not a Reflect.get call. */
 export function lowerReflectGetCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression): IrExpr | null {
@@ -51,7 +52,8 @@ export function lowerReflectGetCall(L: Lowerer, call: ts.CallExpression, access:
   // with effects is bound first (a literal key stays literal, so its read
   // keeps the literal routes).
   const key1 = L.lowerExpr(keyNode);
-  const literal = key1.kind === "strLit" || key1.kind === "numLit";
+  // (Nothing with effects runs between a key left in place and its read.)
+  const literal = key1.kind === "strLit" || key1.kind === "numLit" || isLengthConstant(key1);
   const [declK, kv] = literal ? [null, () => key1] : bindLocal(L, key1, "%rgk");
   if (declK !== null) stmts.push(declK);
   const key0 = kv();

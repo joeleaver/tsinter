@@ -195,8 +195,11 @@ export type IrExprDyn =
    * control flow, no jumps; the validator enforces the subset), and any
    * varDecl-introduced local is a function local like every hidden temp.
    * `awaitsGiven`: `await f()` of a void call, the first statement, the hop
-   * the result, for the void-results pass (exprStmt's `gives`). */
-  | { kind: "seqExpr"; stmts: IrStmt[]; result: IrExpr; awaitsGiven?: true; type: IrType; loc: SrcLoc }
+   * the result, for the void-results pass (exprStmt's `gives`).
+   * `beforeLengths`: lowering only; the first statement holds the result in
+   * a local while tuple lengths are read, and is the whole expression
+   * where none stays live (frontend tuple-length-settle.ts). */
+  | { kind: "seqExpr"; stmts: IrStmt[]; result: IrExpr; awaitsGiven?: true; beforeLengths?: true; type: IrType; loc: SrcLoc }
   /** RequireObjectCoercible with V8's destructuring TypeError: a nullish
    * value throws `head` + "undefined" or "null" + `tail` (the pattern's and
    * the source's compile-time text, frontend destructure-nullish.ts); any

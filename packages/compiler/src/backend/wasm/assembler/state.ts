@@ -9,6 +9,7 @@ import type { WExpr, WFunction } from "../smb/wir.js";
 import type { Range } from "../i32.js";
 import { FRAME_SHAPE_PREFIX } from "./consts/layout.js";
 import type { TupleElems } from "./record/fields.js";
+import type { TupleOpenLayout } from "./record/tuple-open.js";
 
 /** A resolution value cast from an `any` into a typed slot (board #234):
  * the checked-dynamic `dynCheck` or the island's `jsExit`. */
@@ -109,6 +110,10 @@ export interface FnState {
    * SAME "%init." module-init function — never meaningful, and never
    * read, outside one. */
   topStmtIndex: number;
+  /** Inside a statement emitted under one closed test (record/
+   * tuple-regions.ts): the locals known to hold a closed tuple → the slot
+   * to read it from, empty in the copy that knows nothing. Null outside. */
+  closedTuples: Map<string, number> | null;
 }
 
 /** A resolved record shape's wasm representation: `struct`, the slots of
@@ -154,6 +159,10 @@ export interface PlainRecordInfo extends RecordInfoCommon {
  * `tuple` and recordOrderSlot). */
 export interface TupleRecordInfo extends RecordInfoCommon {
   tuple: true;
+  /** The layout of a tuple that meets its array type (record/tuple-open.ts);
+   * null for every other tuple. `struct` is then what its slots hold, and
+   * the header slots are the vector's own. */
+  open: TupleOpenLayout | null;
   elems: TupleElems;
   overflow: null;
   order: null;

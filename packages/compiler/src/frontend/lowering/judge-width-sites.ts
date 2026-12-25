@@ -47,6 +47,9 @@ export function judgeWidthSites(cx: WidthCx): void {
     // S125-J (M1): a read-only tuple into a read-only array slot that
     // nothing writes, lets go or compares by identity.
     if (readonlyCopyUnobserved(cx, s, pairs)) continue;
+    // Spread on the spot, none of its elements copied: nothing is left that
+    // a write, a comparison or a key listing could tell from the original.
+    if (s.spread === true && pairs.length === 1) continue;
     const sole = sourceIsSole(cx, s);
     // The copy is the ONLY reference left: the source is fresh, or a sole
     // binding this copy is the one use of. Writes and identity cannot

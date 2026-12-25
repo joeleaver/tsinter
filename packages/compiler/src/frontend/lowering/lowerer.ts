@@ -186,6 +186,8 @@ export class Lowerer extends LowererTypeState {
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
    * `unknown`, `object` and JS residue are the shared island value. */
   readonly sharedDynamic: boolean;
+  /** An operand with effects was left out (exprs/not-evaluated.ts). */
+  losesEffects = false;
   /** The island world is on: --dynamic, or the WasmGC lanes' one dynamic
    * world (sharedDynamic). Every island lowering gates on this; the
    * engine-only surfaces (package code, `__island_eval`, the

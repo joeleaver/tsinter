@@ -8,6 +8,7 @@ import { isJsSourceFile, locOf } from "../../program.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import { dynArmParam } from "../dyn-arm.js";
 import { undefCallSpreadGuard } from "../exprs/undef-guards.js";
+import { isLengthConstant } from "../tuple-length.js";
 
 /** How a parameter participates in CALL-SITE COMPLETION (the frontend
  * completes every call to the one full signature, so the IR and backends
@@ -453,7 +454,7 @@ export function funcTypeOfShapes(
         const v = L.lowerExpr(a);
         if (
           v.kind !== "unitLit" && v.kind !== "numLit" && v.kind !== "strLit" &&
-          v.kind !== "boolLit" && v.kind !== "varRef" && v.kind !== "closure"
+          v.kind !== "boolLit" && v.kind !== "varRef" && v.kind !== "closure" && !isLengthConstant(v)
         ) {
           L.unsupported(
             "SC1090",

@@ -4,7 +4,7 @@
 import type { IrExpr, IrType, SrcLoc } from "../../ir/nodes.js";
 import { ARG_MUTATOR, BUILDER, closedRecordArms, DYN_IDENTITY, DYN_MUTATING, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, isPatternHelper, isScalar, JS_READING_METHODS, JS_WRITING_OPS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, READING_ARR, spreadMayCarryExtra, spreadsIn, staticReadsArgs, tkey, TRANSPARENT } from "./width-copy-tables.js";
 import type { Mode, Site, WidthCx } from "./width-cx.js";
-import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
+import { atReturn, binding, bkey, consumedAt, dynUseAt, escape, exposedParts, forwardFrom, hasRef, holderAt, isSpread, noteDynWrite, noteWrite, ownUseAt, readsPart, refsOf, rootOf, transparentCallee, typedOwnUseAt, useOf } from "./width-uses.js";
 
 /** Visits `n`; `mode` says where a VALUE found directly here sits in
  * its nearest kinded parent: a transparent position ("t"), a read-only
@@ -137,7 +137,7 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     case "call": {
       const callee = r["callee"] as string;
       const args = r["args"] as IrExpr[];
-      if (isCopyHelper(callee)) cx.sites.push({ callee, arg: args[0], loc: r["loc"] as SrcLoc, where: cx.curFn, top: cx.curTop, dest: destOf(cx, parent, pkey, r) });
+      if (isCopyHelper(callee)) cx.sites.push({ callee, arg: args[0], loc: r["loc"] as SrcLoc, where: cx.curFn, top: cx.curTop, dest: destOf(cx, parent, pkey, r), spread: isSpread(cx, r) });
       if (ARG_MUTATOR.test(callee) && args[0]) {
         noteWrite(cx, tkey(args[0].type));
         kids = ["args"];
@@ -225,11 +225,6 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
     case "arraySet":
       noteWrite(cx, tkey((r["arr"] as IrExpr).type));
       break;
-    // A folded tuple `t.length` reads its tuple's arity (tuple-length.ts):
-    // a read in place, like an array's `xs.length`.
-    case "numLit":
-      kids = ["tupleOf"];
-      break;
     case "recordLit":
       if (cx.L.classRests.has(r)) cx.classRests.push({ lit: n as IrExpr & { kind: "recordLit" }, dest: destOf(cx, parent, pkey, r) });
       break;
@@ -292,7 +287,9 @@ function visit(cx: WidthCx, n: unknown, mode: Mode, parent: Record<string, unkno
   for (const key of Object.keys(r)) {
     if (key === "type" || key === "loc") continue;
     cx.stack.push([r, key]);
-    visit(cx, r[key], kids.includes(key) ? "t" : rest, r, key);
+    // (`tupleOf`: a constant made from a tuple's length, tuple-length.ts: a
+    // read in place, like an array's `xs.length`.)
+    visit(cx, r[key], key === "tupleOf" || kids.includes(key) ? "t" : rest, r, key);
     cx.stack.pop();
   }
 }

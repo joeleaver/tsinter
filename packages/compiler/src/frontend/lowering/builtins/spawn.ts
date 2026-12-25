@@ -1,6 +1,7 @@
 /* child_process `spawnSync` and `spawn`: their argument lists, options and
  * kill signals. */
 import * as ts from "../../ts7/adapter.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { conditionalSpreadOf } from "../exprs/object-literal-members.js";
@@ -112,6 +113,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
           modeOf(t.value, 0);
           modeOf(t.value, 1);
           modeOf(t.value, 2);
+          notEvaluated(L, node);
           return;
         }
         if (ts.isArrayLiteralExpression(node) && node.elements.length === 3) {
@@ -121,6 +123,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               L.noLowering("spawnSync stdio tuple entries beyond string literals", el);
             }
             modeOf(et.value, i as 0 | 1 | 2);
+            notEvaluated(L, el);
           });
           return;
         }
@@ -163,6 +166,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                 'outputs are captured as utf8 — pass { encoding: "utf8" }',
               );
             }
+            notEvaluated(L, m.value);
             break;
           }
           case "timeout":
@@ -179,6 +183,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               );
             }
             killSignal = { kind: "strLit", value: t.value, type: STRING, loc };
+            notEvaluated(L, m.value);
             plain = false;
             break;
           }
@@ -188,6 +193,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             break;
           case "windowsHide":
             L.lowerExpr(m.value); // Node no-op on POSIX
+            notEvaluated(L, m.value);
             break;
           default:
             L.noLowering(
@@ -306,6 +312,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
               };
               // One a later member overrides is not evaluated (S168).
               if (p === lastDetached) detached = value(detached);
+              else notEvaluated(L, p);
               env.readFrom();
               plain = false;
               continue;
@@ -348,6 +355,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
                   else if (which === 1) outMode = mode;
                   else errMode = mode;
                   if (t.value === "pipe") plain = false;
+                  notEvaluated(L, el);
                   return;
                 }
                 if (which === 0) {
@@ -389,6 +397,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             inMode = outMode = errMode = mode;
             sawStdio = true;
             if (v !== "ignore") plain = false;
+            notEvaluated(L, m.value);
             break;
           }
           case "detached": {
@@ -416,6 +425,7 @@ import { spawnOptionsAtRuntime } from "./exec-file.js";
             break;
           case "windowsHide":
             L.lowerExpr(m.value); // Node no-op on POSIX
+            notEvaluated(L, m.value);
             break;
           default:
             L.noLowering(

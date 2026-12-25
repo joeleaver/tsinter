@@ -18,6 +18,7 @@ import { droppedArgumentsPass } from "../thenables/dropped-arguments.js";
 import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
+import { tupleOpenPass } from "../tuple-open-pass.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -169,6 +170,8 @@ export const lwLowerProgramPart = {
     finishDroppedReturns([...functions, ...this.liftedFns, ...this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
+    // A tuple in an array slot of its own element type is that array.
+    tupleOpenPass(this, functions);
     // Dual members (dual-pass.ts): reads and writes of a member an
     // accessor may satisfy dispatch at run time, and its presence tests ask
     // for the accessor first (resolvePresenceTests, below, then settles

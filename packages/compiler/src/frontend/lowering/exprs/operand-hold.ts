@@ -8,12 +8,18 @@
  *
  * droppableStatic is not that test. It says an evaluation is unobservable,
  * so it may be dropped; `n` is droppable whatever writes it next. Ask
- * readableLater here instead, or let holdOperands do the whole list. */
+ * readableLater here instead, or let holdOperands do the whole list.
+ *
+ * A tuple's length is one of the values that may change: whether an array
+ * can resize the tuple is not known yet (tuple-length.ts). readableLater
+ * refuses it, and readLater holds it in a local that goes away again
+ * where the length turns out to be a constant. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrStmt, SrcLoc } from "../../../ir/nodes.js";
 import { bindingNeverReassigned } from "../calls/nullish-bindings.js";
 import { THIS_BINDING } from "../fn-ctx.js";
+import { holdLengths, readsLength } from "../tuple-length.js";
 import { droppableStatic, mayReachGetter, pureReemittable } from "./operands.js";
 
 /** May `e`, already lowered, be read after Node's place for it, with no
@@ -26,7 +32,16 @@ import { droppableStatic, mayReachGetter, pureReemittable } from "./operands.js"
  *     anything may run in between.
  * An operand this refuses goes into a hidden local at its own place. */
 export function readableLater(L: Lowerer, e: IrExpr, later?: readonly IrExpr[]): boolean {
-  return droppableStatic(e) && ((later !== undefined && later.every(droppableStatic)) || fixedValue(L, e));
+  return droppableStatic(e) && ((later !== undefined && later.every(droppableStatic)) || (!readsLength(e) && fixedValue(L, e)));
+}
+
+/** What to read in place of `e` after the later operands: `e` itself where
+ * readableLater allows it, or `e` with its tuple lengths held (in `stmts`,
+ * at this place) where only they stand in the way. Null for any other,
+ * which the caller holds in a local of its own. */
+export function readLater(L: Lowerer, e: IrExpr, stmts: IrStmt[], loc: SrcLoc, later?: readonly IrExpr[]): IrExpr | null {
+  if (readableLater(L, e, later)) return e;
+  return droppableStatic(e) && fixedValue(L, e) ? holdLengths(L, e, stmts, loc) : null;
 }
 
 /** The operands of one call, lowered, in Node's order: the statements that
@@ -35,7 +50,8 @@ export function readableLater(L: Lowerer, e: IrExpr, later?: readonly IrExpr[]):
 export function holdOperands(L: Lowerer, operands: readonly IrExpr[], label: string, loc: SrcLoc): { stmts: IrStmt[]; values: IrExpr[] } {
   const stmts: IrStmt[] = [];
   const values = operands.map((e, i): IrExpr => {
-    if (readableLater(L, e, operands.slice(i + 1))) return e;
+    const now = readLater(L, e, stmts, loc, operands.slice(i + 1));
+    if (now !== null) return now;
     const t = L.declareHiddenLocal(label, e.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: e, loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc };
@@ -70,8 +86,9 @@ export function holdWriteOperands(L: Lowerer, operands: readonly IrExpr[], label
   });
 }
 
-/** Does the droppable `e` give one value whenever it is read? Its leaves
- * decide: a literal does, a variable where its binding does
+/** Does the droppable `e` give one value whenever it is read, its tuple
+ * lengths apart (readLater holds those)? Its leaves decide: a literal
+ * does, a variable where its binding does
  * (fixedBindingRead), a closure does (it captures variables, not their
  * values), and a field or property never (`o.n` changes with no write to
  * `o`, `this.n` too, and `readonly` binds only the alias that says so). */
@@ -82,6 +99,8 @@ function fixedValue(L: Lowerer, e: IrExpr): boolean {
     case "boolLit":
     case "unitLit":
     case "closure":
+    case "tupleLength":
+    case "lengthHeld":
       return true;
     case "varRef":
       return fixedBindingRead(L, e);

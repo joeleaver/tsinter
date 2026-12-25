@@ -17,6 +17,7 @@
  * vecExtrasLive). */
 import { typeKey, type IrType } from "../../../../ir/nodes.js";
 import type { WModule } from "../../smb/wir.js";
+import { openedArrayTypes } from "../record/tuple-open.js";
 
 export interface ExtrasLive {
   /** The array types given named properties, by typeKey. */
@@ -31,6 +32,7 @@ export const NO_EXTRAS_LIVE: ExtrasLive = { arrays: new Map(), shapes: new Set()
 export function extrasLiveOf(mod: WModule): ExtrasLive {
   const arrays = new Map<string, IrType & { kind: "array" }>();
   const shapes = new Set<string>();
+  const opened = openedArrayTypes(mod);
   const seen = new Set<object>();
   const scan = (node: unknown): void => {
     if (node === null || typeof node !== "object" || seen.has(node)) return;
@@ -41,7 +43,9 @@ export function extrasLiveOf(mod: WModule): ExtrasLive {
     }
     const rec = node as Record<string, unknown>;
     if (rec["kind"] === "arrExtras") {
-      const t = (rec["value"] as { type: IrType }).type;
+      const own = (rec["value"] as { type: IrType }).type;
+      // A tuple that is also an array has that array's vector's slot.
+      const t = (own.kind === "record" ? opened.get(own.shapeId) : undefined) ?? own;
       if (t.kind === "array") arrays.set(typeKey(t), t);
       else if (t.kind === "record") shapes.add(t.shapeId);
     }

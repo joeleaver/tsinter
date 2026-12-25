@@ -143,6 +143,8 @@ const HELD_RIGHT: { id: string; src: string }[] = [
   { id: "fsp-write-called", src: `let p = "/a"; let d = "one"; const b = (): "utf8" => { p = "/b"; d = "two"; return as("utf8"); }; writeFile(dir + p, d + "!", b()).then(done);` },
   { id: "fsp-read-direct", src: `let p = at("a"); readFile(p, ((p = at("b")), as<"utf8">("utf8"))).then((t) => { console.log(t); done(); });` },
   { id: "fsp-read-called", src: `let p = at("a"); const b = (): "utf8" => { p = at("b"); return as("utf8"); }; readFile(p, b()).then((t) => { console.log(t); done(); });` },
+  // the length of a tuple an array resizes (SEMANTICS.md S164)
+  { id: "write-tuple-length", src: `const t: [number, number] = [1, 2]; const l: number[] = t; writeFileSync(dir + "/n" + t.length, t.length + "!", { mode: 0o600 * (5 - 2 * t.length), encoding: (l.push(3), as<"utf8">("utf-8")) }); writeFileSync(dir + "/n" + t.length, -t.length + "!", (l.pop(), as<"utf8">("utf-8"))); done();` },
   // the review's program: open(p, b()) truncated the wrong file
   { id: "open-path-direct", src: `let p = at("a"); open(p, ((p = at("b")), as<"w">("w"))).then(async (h) => { await h.close(); done(); });` },
   { id: "open-path-called", src: `let p = at("a"); const b = (): "w" => { p = at("b"); return as("w"); }; open(p, b()).then(async (h) => { await h.close(); done(); });` },

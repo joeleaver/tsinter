@@ -266,6 +266,14 @@ export const exprJsExitUndefPart = {
           this.dyn.viewField(code, (c) => c.localGet(d), VIEW_SIG);
           code.i32Const(this.viewSigId(e.typeKey));
           code.i32Eq();
+          // A tuple's view in a slot of its array type, or an array's in a
+          // tuple's (record/tuple-views.ts): the same object.
+          for (const key of this.tupleViewKeys(e.type)) {
+            this.dyn.viewField(code, (c) => c.localGet(d), VIEW_SIG);
+            code.i32Const(this.viewSigId(key));
+            code.i32Eq();
+            code.i32Or();
+          }
         }
         code.else_();
         code.i32Const(0);
@@ -276,6 +284,11 @@ export const exprJsExitUndefPart = {
         } else {
           code.localGet(d);
           code.structGet(this.dyn.dynT(), DYN_REF);
+        }
+        const opened = e.classTest === true ? null : this.tupleViewOpenFn(e.type);
+        if (opened !== null) {
+          this.dyn.viewField(code, (c) => c.localGet(d), VIEW_SIG);
+          code.call(opened);
         }
         code.refCast(vt.typeIndex);
         code.else_();

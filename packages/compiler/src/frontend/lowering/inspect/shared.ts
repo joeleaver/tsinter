@@ -4,6 +4,7 @@
  * (inspectQuote, inspectKey). */
 import { BOOL, F64, IrExpr, STRING, SrcLoc } from "../../../ir/nodes.js";
 import { pureReemittable } from "../exprs/operands.js";
+import { isLengthConstant } from "../tuple-length.js";
 
 /* ── IR construction shorthand ───────────────────────────────────────── */
 
@@ -18,7 +19,7 @@ export const boolLit = (value: boolean, loc: SrcLoc): IrExpr => ({ kind: "boolLi
  * fold away). */
 export function constAfter(value: IrExpr, text: string, loc: SrcLoc): IrExpr {
   const result = str(text, loc);
-  if (pureReemittable(value) || value.kind === "unitLit" || value.kind === "numLit" ||
+  if (pureReemittable(value) || isLengthConstant(value) || value.kind === "unitLit" || value.kind === "numLit" ||
       value.kind === "strLit" || value.kind === "boolLit") {
     return result;
   }

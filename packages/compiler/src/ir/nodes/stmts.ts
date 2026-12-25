@@ -12,7 +12,8 @@ export type IrStmt =
    * assignment on every path, so backends never need a runtime
    * initialized-check; refcounted locals simply stay NULL until the first
    * `assign`. */
-  | { kind: "varDecl"; localId: string; init: IrExpr | null; loc: SrcLoc }
+  /** `held`: lowering only, the local of a `lengthHeld`. */
+  | { kind: "varDecl"; localId: string; init: IrExpr | null; held?: true; loc: SrcLoc }
   | { kind: "assign"; localId: string; value: IrExpr; loc: SrcLoc }
   /** `gives`: the function ends here and `expr` is what it returned, though
    * its type is void (`() => p`, `return p`, an adapter's call). The value

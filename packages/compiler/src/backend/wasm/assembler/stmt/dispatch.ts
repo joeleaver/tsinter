@@ -11,6 +11,7 @@ import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const stmtDispatchPart = {
   walkStmt(s: WStmt): void {
+    if (this.tuplesOpen && this.walkTupleRegion(s)) return;
     switch (s.kind) {
       case "exprStmt":
       case "varDecl":

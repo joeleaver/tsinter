@@ -106,7 +106,7 @@ export function lowerTupleWalk(L: Lowerer, call: ts.CallExpression, access: ts.P
   const asElem = (e: IrExpr): IrExpr => (typeEquals(e.type, s.elemT) ? e : L.coerceInto(access.expression, e, s.elemT));
   /** The callback called for position k with value `v` (and `acc`). */
   const callAt = (k: number, v: IrExpr, acc?: IrExpr): IrExpr => {
-    const live: IrExpr = { kind: "arrayLit", elems: s.byIndex.map((f) => asElem(read(f))), type: arrayOf(s.elemT), loc };
+    const live: IrExpr = { kind: "arrayLit", elems: s.byIndex.map((f) => asElem(read(f))), sameTuple: tRef, type: arrayOf(s.elemT), loc };
     const args = [...(acc === undefined ? [] : [acc]), asElem(v), { kind: "numLit", value: k, type: F64, loc } as IrExpr, live];
     return { kind: "callValue", callee: fRef, args: args.slice(0, arity), type: fnRet, loc };
   };

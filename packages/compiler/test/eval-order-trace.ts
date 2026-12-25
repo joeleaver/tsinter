@@ -11,6 +11,9 @@
  *   - effects (a call, `new`, an assignment, `++`, `await`, `yield`) run in
  *     the source's order;
  *   - a variable is read on the right side of an effect that writes it;
+ *   - the length of a tuple that shares its storage with an array, which
+ *     any call can change (SEMANTICS.md S164), is read on the right side
+ *     of every effect;
  *   - an operand that runs code of the program's own is not dropped.
  *
  * What it cannot see:
@@ -101,7 +104,7 @@ export async function traceEvaluation<T>(compile: () => Promise<T>): Promise<{ r
 
 /** Nodes that only read or build: the ones a call's or a write's source
  * range may also carry without being its effect. */
-const QUIET = new Set(["varRef", "numLit", "strLit", "boolLit", "unitLit", "selfRef", "classRef", "closure", "recordGet", "fieldGet", "upcast"]);
+const QUIET = new Set(["varRef", "numLit", "strLit", "boolLit", "unitLit", "selfRef", "classRef", "closure", "tupleLength", "recordGet", "fieldGet", "upcast", "tupleOpen"]);
 
 /** The statement that ends the program by name: a construct with no
  * lowering stands behind it, its operands with it. */
@@ -147,6 +150,7 @@ const statementOf = (n: ts.Node): ts.Node | undefined => ts.findAncestor(n, (x) 
 class SourceEffects {
   readonly effects = new Map<string, ts.Node>();
   readonly reads = new Map<string, ts.Identifier>();
+  readonly lengths = new Map<string, ts.PropertyAccessExpression>();
   private readonly functions = new Map<string, ts.Node>();
   private readonly written = new Set<string>();
 
@@ -154,6 +158,7 @@ class SourceEffects {
     const visit = (n: ts.Node): void => {
       if (ts.isTypeNode(n)) return;
       if (hasEffect(n)) this.effects.set(key(n.getStart(source), n.getEnd()), n);
+      if (ts.isPropertyAccessExpression(n) && n.name.text === "length") this.lengths.set(key(n.getStart(source), n.getEnd()), n);
       if (ts.isFunctionDeclaration(n) && n.name !== undefined && n.body !== undefined) this.functions.set(n.name.text, n);
       if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer !== undefined &&
         (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer))) this.functions.set(n.name.text, n.initializer);
@@ -283,6 +288,7 @@ export function evalOrderFaults(source: ts.SourceFile, trace: readonly Walk[]): 
     if (at !== source) reached.add(at);
     const first = new Map<ts.Node, number>();
     const reads = new Map<ts.Identifier, number>();
+    const lengths: { node: ts.Node; at: number }[] = [];
     events.forEach(({ kind, loc }, i) => {
       if (kind === STOP) stopped.add(at);
       if (loc.file !== source.fileName) return;
@@ -294,6 +300,8 @@ export function evalOrderFaults(source: ts.SourceFile, trace: readonly Walk[]): 
       }
       const read = kind === "varRef" ? facts.reads.get(k) : undefined;
       if (read !== undefined && !reads.has(read)) reads.set(read, i);
+      const length = kind === "tupleLength" ? facts.lengths.get(k) : undefined;
+      if (length !== undefined) lengths.push({ node: length, at: i });
     });
     const apart = (a: ts.Node, b: ts.Node): boolean => functionOf(a) !== functionOf(b) || statementOf(a) !== statementOf(b);
     for (const [a, i] of first) {
@@ -304,6 +312,11 @@ export function evalOrderFaults(source: ts.SourceFile, trace: readonly Walk[]): 
         if (apart(a, read) || !facts.writes(a, read.text)) continue;
         if (evaluatedFirst(read, a) && j > i) faults.add(`${say(read)} is read after ${say(a)}`);
         if (evaluatedFirst(a, read) && j < i) faults.add(`${say(read)} is read before ${say(a)}`);
+      }
+      for (const { node, at: j } of lengths) {
+        if (functionOf(a) !== functionOf(node)) continue;
+        if (evaluatedFirst(node, a) && j > i) faults.add(`${say(node)} is read after ${say(a)}`);
+        if (evaluatedFirst(a, node) && j < i) faults.add(`${say(node)} is read before ${say(a)}`);
       }
     }
   }

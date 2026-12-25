@@ -2,6 +2,7 @@
  * the static option walk (parseStreamOptions), the checked-dynamic options
  * value (dynOptionsValue), and lowerStreamNew. */
 import * as ts from "../../ts7/adapter.js";
+import { notEvaluated } from "../exprs/not-evaluated.js";
 import type { Lowerer } from "../lowerer.js";
 import { dynFallbackType } from "../binding-types.js";
 import { nodeThrowExpr } from "../lower-errors.js";
@@ -9,7 +10,8 @@ import type { ClassInfo } from "../classes/class-info.js";
 import { locOf } from "../../program.js";
 import { bufEncoding, knownBufEncoding } from "../containers/buf-encoding.js";
 import { foldedArgGuard, guardedOperands, type ArgGuard } from "../exprs/literal-arg.js";
-import { readableLater } from "../exprs/operand-hold.js";
+import { readLater } from "../exprs/operand-hold.js";
+import { droppableStatic } from "../exprs/operands.js";
 import { asDynOperand } from "../exprs/unary.js";
 import { BOOL, F64, IrExpr, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, SrcLoc, VOID, funcOf } from "../../../ir/nodes.js";
 import { lowerStreamCallback, cbTuples, lowerStreamCallbackValue } from "./callbacks.js";
@@ -251,6 +253,7 @@ function parseStreamOptions(
           out.encGuard = foldedArgGuard(L, value, "", [], what, { read, undefinedOk: true });
         } else if (t.isStringLiteralType() && knownBufEncoding(t.value) === undefined) {
           out.badEncoding = t.value;
+          if (!viaBinding) notEvaluated(L, value);
         } else {
           const enc = bufEncoding(L, what, value, false, read, false);
           out.encoding = enc.canonical;
@@ -269,6 +272,7 @@ function parseStreamOptions(
         // write(string) does) stays fenced on the writable classes.
         {
           const t = L.typeOf(value);
+          if (!viaBinding) notEvaluated(L, value);
           if (t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8")) break;
           if (t.isStringLiteralType() && knownBufEncoding(t.value) === undefined) {
             out.badEncoding = t.value;
@@ -348,13 +352,18 @@ function parseStreamOptions(
 /** An unproven encoding's place in the options: every option value
  * lowered ahead of it is evaluated first, in source order, into a local
  * the construction reads (unless nothing the encoding or a later option
- * runs can change it: readableLater), then the encoding (the guard's
+ * runs can change it: readLater), then the encoding (the guard's
  * bind). */
 function hoistAhead(L: Lowerer, out: StreamOptions, present: Map<string, IrExpr>, loc: SrcLoc): void {
   const refs = new Map<IrExpr, IrExpr>();
   // Those left in place give the same value whenever they are read.
   for (const e of out.lowered.splice(0)) {
-    if (readableLater(L, e) || refs.has(e)) continue;
+    if (refs.has(e)) continue;
+    const now = readLater(L, e, out.pre, loc);
+    if (now !== null) {
+      refs.set(e, now);
+      continue;
+    }
     const t = L.declareHiddenLocal("%sopt", e.type);
     out.pre.push({ kind: "varDecl", localId: t.id, init: e, loc });
     refs.set(e, { kind: "varRef", localId: t.id, type: e.type, loc });
@@ -398,6 +407,9 @@ export function streamCtorArgs(L: Lowerer, cls: string, arg: ts.Expression | und
   const operands = [...head, ...o.cbs];
   // A held literal ran before. What is evaluated again here (no slot
   // serves it) keeps the operands' order: Node has none to follow.
+  // (One that is no operand is not evaluated, and none is where an unknown
+  // encoding throws.)
+  if (!o.viaBinding && (o.badEncoding !== null || o.lowered.some((e) => !operands.includes(e) && !droppableStatic(e)))) notEvaluated(L, arg);
   const { stmts, args } = o.viaBinding ? { stmts: [], args: operands } : inSourceOrder(L, operands, o.lowered, loc);
   return { args, encoding: o.encoding, badEncoding: o.badEncoding, pushEncoding: o.pushEncoding, encGuard: o.encGuard, pre: [...o.pre, ...stmts] };
 }

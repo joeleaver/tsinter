@@ -11,6 +11,7 @@ import { v8Source } from "../calls/call-printer.js";
 import { droppableStatic, pureReemittable } from "./operands.js";
 import { holdOperands } from "./operand-hold.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
+import { isLengthConstant, lengthConstant, withSettledRecv } from "../tuple-length.js";
 
 export function undefRecvGuard(L: Lowerer, operand: IrExpr, member: string, loc: SrcLoc): IrExpr {
   return undefThrowGuard(L, operand, `Cannot read properties of undefined (reading '${member}')`, loc);
@@ -275,10 +276,21 @@ export function undefCallSpreadGuard(L: Lowerer, src: IrExpr, spreadOf: ts.Expre
  * backend at the read (the mark's member "\0"). */
 export function undefIndexRecv(L: Lowerer, recv: IrExpr, index: IrExpr, loc: SrcLoc): IrExpr {
   if (!mayHoldSlotUndef(recv)) return recv;
+  if (isLengthConstant(index)) return lengthIndexRecv(L, recv, index, loc);
   const member = index.kind === "numLit" ? String(index.value) : "\0";
   if (pureReemittable(recv)) return markUndefRecv(recv, member);
   if (member === "\0") return recv; // the backend's arrayGet test covers a non-binding array
   return undefRecvGuard(L, recv, member, loc);
+}
+
+/** undefIndexRecv for an index made from a tuple's length: the member is
+ * the run-time index, unless the length settles to a constant, which then
+ * names it as a literal would (tuple-length-settle.ts). */
+function lengthIndexRecv(L: Lowerer, recv: IrExpr, index: IrExpr, loc: SrcLoc): IrExpr {
+  const member = String(lengthConstant(index));
+  if (pureReemittable(recv)) return withSettledRecv(markUndefRecv(recv, "\0"), { index, member });
+  const guarded = undefRecvGuard(L, recv, member, loc);
+  return guarded.kind === "call" && guarded !== recv ? withSettledRecv(recv, { index, guard: guarded.callee }) : recv;
 }
 
 /** Unit U (SEMANTICS.md S119 (a)): a binding-read receiver marked for the

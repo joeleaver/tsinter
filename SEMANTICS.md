@@ -10238,9 +10238,12 @@ the dynamic dispatch reads (a receiver that is not a plain object or a
 function; a member named `constructor`, `__proto__` or by an index).
 Before, a fresh result reached the exit as that copy and ended the program
 at this note's fence. The result's view is of the function's own result
-type, so a result of another type still ends there: a `number[]` result
-behind a tuple declaration (`[number, number, number]`, another layout),
-another element type, or an `any` result dynamic code built. A function
+type, so a result of another type still ends there: another element type, a
+tuple of another length, or an `any` result dynamic code built. A tuple
+and an array of its element type are one object (S164), so a `number[]`
+result behind a tuple declaration (`[number, number, number]`, GH #727)
+is that array, and a tuple result behind a `number[]` declaration that
+tuple. A function
 whose result type has no view (a record with accessors) keeps the copy and
 the fence. **Tested by:** corpus `3268-ambient-call-array-result`;
 `packages/compiler/test/wasm-ambient-globals.test.ts` (the GH #713 rows);
@@ -11466,7 +11469,7 @@ types; making every record field access dispatch over representations
 would slow every field read of the affected shapes, and the per-call-site
 instance covers the dominant spelling (an interface- or record-typed
 parameter) at no run-time cost. **Tested by:**
-`packages/compiler/test/wasm-width-identity.test.ts` (exact rows against
+`packages/compiler/test/wasm-width-identity.test.ts` and `wasm-width-identity-callbacks.test.ts` (exact rows against
 Node on wasm and wasm-native, and the refused rows).
 
 (c) **Dynamic crossings are copies too (GH #120, unit U0; wasm and
@@ -11930,7 +11933,10 @@ was tried (2026-11-24, unit S125-J of docs/design/s125-copy-family.md).**
   of those refuses by name (review of 97207d74 found the first fix
   recorded only the bare binding). The fold is the only place a tuple's
   arity becomes a constant: destructuring, spread, `.at()`, loops and
-  element reads all read the tuple itself. A tuple cast to an array type
+  element reads all read the tuple itself. (Since S164 a tuple that flows
+  straight into an array slot of its own element type is that array, no
+  copy; its `.length` is then read live. This amendment stands for the
+  tuple-into-array copies that remain, listed there.) A tuple cast to an array type
   (`MODES as readonly string[]`, `t as unknown as number[]`) is rebuilt as
   that array at the cast — the tuple-into-array copy every array slot
   makes, judged like them — instead of reaching array code as a tuple (an
@@ -12284,7 +12290,8 @@ a host import's result (never fresh: the host may keep it).
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
 both lanes); `packages/compiler/test/wasm-s125-reach.test.ts` (S125-J-*,
-both lanes); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
+both lanes); `packages/compiler/test/wasm-s125-tuple-copies.test.ts`
+(TC-*, both lanes: a tuple into a slot that still copies it); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
 both lanes); `packages/compiler/test/wasm-s125-l-reach.test.ts` (S125-L-*,
 both lanes); `packages/compiler/test/wasm-s125-m.test.ts` (S125-M-*, both
 lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B)),
@@ -15458,6 +15465,141 @@ Carrying that value waits for the D2 object-shape design (GH #802).
 **Tested by:** GR-F2, GR-F3 and GR-F4 (the stops), GR-08 (values that
 fit, read by `.next()`, and values that do not, dropped by for-of and
 spread), GR-10 (a subclass instance parks as its base), all in `packages/compiler/test/wasm-yield-star-dynamic.test.ts`.
+
+## S164 — A tuple in an array slot of its own element type is that array; once the array's length changes, reading the tuple as a whole stops by name *(wasm and wasm-native)*
+
+`const t: [number, number] = [1, 2]; const a: number[] = t` is one object
+under two types, as in Node: a write, a sort, a freeze, a named member or
+an `===` through either name is seen through the other. It holds for a
+tuple whose positions all have the array's element type, flowing directly
+into the slot: a binding, an assignment, a field, an argument, a return
+value, an element. These still build a copy, which S125 judges, and
+refuses where the program could tell:
+
+- a tuple whose positions are stored otherwise in the array (`[string,
+  number]` into `(string | number)[]`, `[number, number]` into
+  `(number | string)[]`, any tuple into `any[]`);
+- a tuple inside a value that is itself rebuilt: a list of tuples into a
+  list of arrays, a record's field in a wider record, the array arm of a
+  union (`number[] | string`, an optional `xs?: number[]`);
+- a tuple spread where it is converted (`[...(t as number[])]`): only its
+  elements go on, so no program can tell and nothing refuses, unless the
+  elements are copied too.
+
+Through dynamic code it holds the same way: where S115 hands a typed slot
+the value a view stands for, the view of a tuple also fits a slot of its
+array type, and the view of an array fits a slot of a tuple type over it
+(`declare function vec(): [number, number, number]` implemented by a
+function returning `number[]`, GH #727). An array of another length fits
+too, as in Node, and then counts as one whose length changed. A tuple of
+another length does not: S115's stop.
+
+**No tuple is an array in a program that leaves out an operand with
+effects.** Some operands are never evaluated (S168: a stream's or a child
+process's `encoding`, a child's `maxBuffer`; S162 item 8: a stream option
+another one overrides). One that runs code might push onto the array, and
+`t.length` would not show it. If a program has such an operand anywhere,
+every tuple in an array slot is a copy, S125 refuses it where the program
+could tell, and dynamic code gets S115's stop. Code can run without a call
+in the source (an iterator under a spread, a `toString` under a template, a
+class's static block), so an operand counts as having effects unless it is
+made only of forms that run none: literals, variables, functions, `typeof`,
+`void`, `!`, conditional and logical forms, operators and templates over
+primitives, member reads in a program that spells no getter, and object and
+array literals of these, without a computed name or a spread (other than
+one of an object literal). A getter the program makes without spelling one
+(`d.get = f` on a descriptor, `__defineGetter__`) is not seen. Nor are the
+operands left out of `"k" in { k: +v }` and of the bare statement
+`Array.prototype.slice(+v);`, where `+v` can run a `valueOf`. In all of these
+`t.length` can miss a push. An example of the rule:
+
+```ts
+const t: [number, number] = [1, 2];
+const a: number[] = t;
+const enc = (): "utf8" => { a.push(3); return "utf8"; };
+w.write("x", enc()); // refused (S125); `w.write("x", "utf8")` is not
+```
+
+An encoding is known by its type, so a cast that lies hides a name Node
+does not know: `r.push(s(), "nope" as "utf8")` throws in Node and pushes
+UTF-8 here, with a tuple in the program or without. S125 used to refuse
+such a program where it also shares a tuple.
+
+**The divergence.** `a.push(3)` leaves `t` with three elements, and its
+type still says two. Node goes on. Here these go on too, and match Node:
+
+- every operation on the array;
+- `t.length`, which reads the length the array has now;
+- one position by name, `t[1]`: undefined past the end;
+- a write to a position the array still has.
+
+What takes the number of elements from the tuple's type stops the program
+instead, with an error no `catch` receives, when the length is not the
+type's. A length changed and changed back is no difference. The error
+names this entry in all of these:
+
+- printing the tuple and JSON of it;
+- destructuring it, spreading it, a loop over it once the loop reaches an
+  element;
+- the array methods called on the tuple, the built-ins that read all of it
+  (`structuredClone`, `Array.from`, `new Set`), and `in`;
+- `Object.isFrozen(t)`, `Object.isSealed(t)` and `Object.isExtensible(t)`,
+  whose answer can depend on there being elements;
+- the length and the elements of a dynamic view of it, and its conversion
+  into another type;
+- a write to a position the array no longer has.
+
+Three stops carry another entry's error:
+
+- a tuple in a union of tuples told apart by their length
+  (`[number, number] | [number, number, number]`): after `u.length === 3`
+  the type is the longer tuple and the value is still the shorter one, so
+  reading it as the longer one stops with "a value narrowed to one member
+  of a union holds another member";
+- a typed array over `new SharedArrayBuffer(t.length)`, whose size is taken
+  from the type (S162's stop; `new ArrayBuffer(t.length)` has the live
+  length);
+- dynamic code changing the length through a value typed as the tuple
+  meets S115's stop.
+
+**A program that now compiles can reach an older silent gap.** S125 used to
+refuse every program that could tell a tuple from its copy. One that is no
+longer refused is compiled whole, and where it also keeps the value of a
+`() => void` function that returns something, that value reads as
+`undefined` (GH #686), as it does without the tuple:
+
+```ts
+const g: () => void = () => 5;
+const v = g();
+const t: [number, number] = [1, 7];
+const xs: number[] = t;
+xs.push(8);                                // refused before (S125)
+console.log(v === undefined, t.length);    // Node: false 3, tsinter: true 3
+```
+
+A length is never folded where the shape opens: `-t.length`,
+`BigInt(t.length)`, a loop bound, a bounds check, an index and an argument
+read it when Node does. Where the tuple stays a copy the length is a
+constant, and S125 counts it as a read of the tuple; but not the bigint
+`BigInt(t.length)` makes of it, so that one can miss an earlier push to the
+copy (#1019).
+
+In `x.toString(t.length)`, `x` a bigint and `t` a module's tuple of ten
+elements, shared or a copy, the check that `t` is initialized runs ahead of
+`x`: read before `t`'s declaration, the ReferenceError comes before what `x`
+does, or although `x` awaits past the declaration (#1020).
+
+**Tested by:** `packages/compiler/test/wasm-tuple-open.test.ts` (one
+object through bindings, closures, fields, class members, generics,
+callbacks, Maps, generators and dynamic views; freezes, seals and named
+members from either side; each way of observing a tuple after the array
+grew or shrank; the copies that stay, and S125's refusal of each);
+`wasm-tuple-views.test.ts` (both directions through dynamic code);
+`wasm-tuple-regions.test.ts` (statements that test a tuple once);
+`wasm-tuple-length.test.ts` (the length inside larger expressions, with
+calls that change it in between); `wasm-tuple-length-order.test.ts` (the
+operands around a length); `wasm-tuple-lost-operands.test.ts` (each operand
+that is left out).
 
 ## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
 

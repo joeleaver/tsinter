@@ -13,9 +13,10 @@
  *       lower names its first diagnostic.
  *
  * And (review of 59e69bd5) a write through a cast alias of the copy — the
- * slot's binding, a parameter, a returned alias, the tuple itself — while
- * the original's length is still read refuses by name instead of growing
- * the copy alone; a tuple into an optional array slot converts.
+ * slot's binding, a parameter, a returned alias, the tuple itself — grows
+ * the tuple as in Node, since the array slot holds the tuple itself (S164);
+ * a tuple into an optional array slot converts, and refuses when such a
+ * write could be seen (wasm-s125-tuple-copies.test.ts).
  *
  * S125-K's rows (amendment (K)) are in wasm-s125-k-reach.test.ts. */
 import { defineRows } from "./u3u4-rows.js";
@@ -77,31 +78,28 @@ for (const m of DEPLOYMENT_MODES) console.log(m.length);
 console.log(mode, picked, parseEnumList("authenticated,zz,local_trusted", DEPLOYMENT_MODES), names, DEPLOYMENT_MODES.join("|"), DEPLOYMENT_MODES);`,
   },
   {
-    id: "S125-J-02 (M1) a cast alias of the tuple that is then written refuses: the copy would miss the write",
+    id: "S125-J-02 (M1) a cast alias of the tuple that is then written: the read-only slot sees the write",
     entry: "main.ts",
     src: `const MODES = ["local", "cloud"] as const;
 function parseEnum<T extends string>(raw: string, allowed: readonly T[]): T | null { return allowed.includes(raw as T) ? (raw as T) : null; }
 const w = MODES as unknown as string[];
 w.push("third");
 console.log(parseEnum<"local" | "cloud">("third", MODES), MODES.length);`,
-    refused: /SC1090 .*S125/,
   },
   {
-    id: "S125-J-03 (M1) a mutable tuple, written while the copy is held, refuses",
+    id: "S125-J-03 (M1) a mutable tuple, written while the array slot is held",
     entry: "main.ts",
     src: `const MODES: [string, string] = ["local", "cloud"];
 function check(raw: string, allowed: readonly string[], during: () => void): boolean { during(); return allowed.includes(raw); }
 console.log(check("third", MODES, () => { MODES[0] = "third"; }), MODES);`,
-    refused: /SC1090 .*COPY.*S125/,
   },
   {
-    id: "S125-J-04 (M1) `===` on the array type refuses: the copy is a different object",
+    id: "S125-J-04 (M1) `===` on the array type: one object",
     entry: "main.ts",
     src: `const MODES = ["local", "cloud"] as const;
 function same(a: readonly string[], b: readonly string[]): boolean { return a === b; }
 function parseEnum<T extends string>(raw: string, allowed: readonly T[]): T | null { return allowed.includes(raw as T) ? (raw as T) : null; }
 console.log(same(MODES, MODES), parseEnum<"local" | "cloud">("cloud", MODES));`,
-    refused: /SC1090 .*COPY.*S125/,
   },
   {
     id: "S125-J-05 (M2, paperclip's onboard select) a clack-shaped select whose options are fresh literals with `as const` values: the package prints them as Node does",
@@ -159,34 +157,34 @@ names.push("y");
 const COPY = /SC1090 .*COPY.*S125/;
 
 defineRows("S125-J cast-alias writes", [
-  { id: "S125-J-09 a write through a cast of the read-only slot's binding refuses (Node: 3 3)", entry: "main.ts", refused: COPY,
+  { id: "S125-J-09 a write through a cast of the read-only slot's binding reaches the tuple (Node: 3 3)", entry: "main.ts",
     src: `const MODES = ["a", "b"] as const; const ro: readonly string[] = MODES; (ro as string[]).push("z"); console.log(ro.length, MODES.length);` },
-  { id: "S125-J-10 a generic callee writing its parameter through `as T[]` refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-10 a generic callee writing its parameter through `as T[]` reaches the tuple", entry: "main.ts",
     src: CM + `function g<T extends string>(xs: readonly T[]): number { (xs as T[]).push("z" as T); return xs.length; }
 console.log(g<Mode>(MODES), MODES.length);` },
-  { id: "S125-J-11 a rest parameter written through a cast refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-11 a rest parameter written through a cast reaches the tuple", entry: "main.ts",
     src: CM + `function g<T extends string>(...rest: (readonly T[])[]): number { (rest[0] as T[]).push("z" as T); return rest[0]!.length; }
 console.log(g<Mode>(MODES), MODES.length);` },
-  { id: "S125-J-12 a constructor parameter property written through a cast refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-12 a constructor parameter property written through a cast reaches the tuple", entry: "main.ts",
     src: CM + `class C<T extends string> { constructor(readonly xs: readonly T[]) {} }
 const c = new C<Mode>(MODES);
 (c.xs as string[]).push("z");
 console.log(c.xs.length, MODES.length);` },
-  { id: "S125-J-13 a method writing its parameter through a cast refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-13 a method writing its parameter through a cast reaches the tuple", entry: "main.ts",
     src: CM + `class K { run<T extends string>(xs: readonly T[]): number { (xs as T[]).push("z" as T); return xs.length; } }
 console.log(new K().run<Mode>(MODES), MODES.length);` },
-  { id: "S125-J-14 an async function writing its parameter through a cast refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-14 an async function writing its parameter through a cast reaches the tuple", entry: "main.ts",
     src: CM + `async function g<T extends string>(xs: readonly T[]): Promise<number> { await 0; (xs as T[]).push("z" as T); return xs.length; }
 void g<Mode>(MODES).then((n) => console.log(n, MODES.length));` },
-  { id: "S125-J-15 a callback writing what it is handed through a cast refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-15 a callback writing what it is handed through a cast reaches the tuple", entry: "main.ts",
     src: CM + `function g<T extends string>(xs: readonly T[], cb: (x: readonly T[]) => void): number { cb(xs); return xs.length; }
 console.log(g<Mode>(MODES, (x) => { (x as string[]).push("z"); }), MODES.length);` },
-  { id: "S125-J-16 a function called through a const alias, and an arrow const, writing through a cast refuse", entry: "main.ts", refused: COPY,
+  { id: "S125-J-16 a function called through a const alias, and an arrow const, writing through a cast reaches the tuple", entry: "main.ts",
     src: CM + `function w(xs: readonly string[]): number { (xs as string[]).push("z"); return xs.length; }
 const g = w;
 const a = (xs: readonly string[]): number => { (xs as string[]).reverse(); return xs.length; };
 console.log(g(MODES), a(MODES), MODES.length);` },
-  { id: "S125-J-17 a write seven calls deep refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-17 a write seven calls deep reaches the tuple", entry: "main.ts",
     src: CM + `function f7<T extends string>(xs: readonly T[]): number { (xs as T[]).push("z" as T); return xs.length; }
 function f6<T extends string>(xs: readonly T[]): number { return f7(xs); }
 function f5<T extends string>(xs: readonly T[]): number { return f6(xs); }
@@ -195,19 +193,19 @@ function f3<T extends string>(xs: readonly T[]): number { return f4(xs); }
 function f2<T extends string>(xs: readonly T[]): number { return f3(xs); }
 function f1<T extends string>(xs: readonly T[]): number { return f2(xs); }
 console.log(f1<Mode>(MODES), MODES.length);` },
-  { id: "S125-J-18 `satisfies` and then a cast, written, refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-18 `satisfies` and then a cast, written, reaches the tuple", entry: "main.ts",
     src: CM + `function g<T extends string>(xs: readonly T[]): number { ((xs satisfies readonly T[]) as T[]).push("z" as T); return xs.length; }
 console.log(g<Mode>(MODES), MODES.length);` },
   { id: "S125-J-19 an optional parameter written through `xs! as T[]` refuses", entry: "main.ts", refused: COPY,
     src: CM + `function g<T extends string>(xs: readonly T[] | undefined): number { (xs! as T[]).push("z" as T); return xs!.length; }
 console.log(g<Mode>(MODES), MODES.length);` },
-  { id: "S125-J-20 a returned alias written through a cast refuses (Node: 3 3)", entry: "main.ts", refused: COPY,
+  { id: "S125-J-20 a returned alias written through a cast reaches the tuple (Node: 3 3)", entry: "main.ts",
     src: CM + `function keep<T extends string>(xs: readonly T[]): readonly T[] { return xs; }
 const k = keep<Mode>(MODES);
 (k as Mode[]).push("a");
 (keep<Mode>(MODES) as Mode[]).push("b");
 console.log(k.length, MODES.length);` },
-  { id: "S125-J-21 the tuple itself written through `as unknown as string[]`, with no binding, refuses by name", entry: "main.ts", refused: COPY,
+  { id: "S125-J-21 the tuple itself written through `as unknown as string[]`, with no binding, reaches the tuple", entry: "main.ts",
     src: `const MODES = ["a", "b"] as const; (MODES as unknown as string[]).push("z"); console.log(MODES.length);` },
   { id: "S125-J-23 a union of tuples cast to `string[]` and written refuses by name (no one array rebuilds both)", entry: "main.ts", refused: /SC1090 a '.*' value cast to 'string\[\]' \(a tuple arm is a fixed shape/,
     src: `const MODES = ["a", "b"] as const;
@@ -224,54 +222,53 @@ console.log(g<Mode>(MODES), g<Mode>(undefined), h(MODES), h(), MODES.length, nam
 /** (Review of 97207d74) A tuple's folded `.length` read through any
  * receiver form the fold admits — a namespace member, a module namespace
  * import, a static field, an object property, `this` — still observes the
- * original, so a write through a cast alias of its copy refuses (Node: 3). */
+ * tuple, so a write through a cast alias of it shows (Node: 3). */
 defineRows("S125-J folded length receivers", [
-  { id: "S125-J-24 a namespace member's length after a write through a cast alias refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-24 a namespace member's length after a write through a cast alias reaches the tuple", entry: "main.ts",
     src: `namespace NS { export const T = ["a", "b"] as const; }
 const ro: readonly string[] = NS.T;
 (ro as string[]).push("z");
 console.log(NS.T.length);` },
-  { id: "S125-J-25 a module namespace import's length (`ns.T.length`) after a write through a cast alias refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-25 a module namespace import's length (`ns.T.length`) after a write through a cast alias reaches the tuple", entry: "main.ts",
     files: { "modes.ts": `export const T = ["a", "b"] as const;` },
     src: `import * as ns from "./modes.ts";
 const ro: readonly string[] = ns.T;
 (ro as string[]).push("z");
 console.log(ns.T.length);` },
-  { id: "S125-J-26 a static class field's length after a write through a cast alias refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-26 a static class field's length after a write through a cast alias reaches the tuple", entry: "main.ts",
     src: `class C { static readonly T = ["a", "b"] as const; }
 const ro: readonly string[] = C.T;
 (ro as string[]).push("z");
 console.log(C.T.length);` },
-  { id: "S125-J-27 an object property's length after a write through a cast alias refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-27 an object property's length after a write through a cast alias reaches the tuple", entry: "main.ts",
     src: `const h = { t: ["a", "b"] as const };
 const ro: readonly string[] = h.t;
 (ro as string[]).push("z");
 console.log(h.t.length);` },
-  { id: "S125-J-28 `this.t.length` after a write through a cast alias refuses", entry: "main.ts", refused: COPY,
+  { id: "S125-J-28 `this.t.length` after a write through a cast alias reaches the tuple", entry: "main.ts",
     src: `class H { t = ["a", "b"] as const; run(): number { const ro: readonly string[] = this.t; (ro as string[]).push("z"); return this.t.length; } }
 console.log(new H().run());` },
 ]);
 
 /** (Review of 97207d74) A tuple cast to an array type outside a method
  * call: a read straight off the cast reads a copy dropped on the spot
- * (Node's output); a write through it is the judged width copy and refuses
- * while the tuple is still observed. */
+ * (Node's output); a write through it writes the tuple (S164). */
 defineRows("S125-J tuple casts", [
   { id: "S125-J-29 `.length`, an element and a read-only method read straight off a tuple cast to an array match Node", entry: "main.ts",
     src: CM + `const t: [number, number] = [1, 2];
 const i = process.argv.length > 99 ? 0 : 1;
 console.log((MODES as readonly string[]).length, (MODES as unknown as string[])[1], (t as unknown as number[])[i], (t as unknown as number[])[5]);
 console.log((MODES as readonly string[]).includes("b"), MODES.length, t, names);` },
-  { id: "S125-J-30 `.sort()` through `as unknown as string[]` refuses (the copy would be sorted alone)", entry: "main.ts", refused: COPY,
+  { id: "S125-J-30 `.sort()` through `as unknown as string[]` sorts the tuple", entry: "main.ts",
     src: `const T = ["b", "a"] as const;
 (T as unknown as string[]).sort();
 console.log(T[0], T.length);` },
-  { id: "S125-J-31 an element written through `as unknown as number[]` refuses (Node: 9)", entry: "main.ts", refused: COPY,
+  { id: "S125-J-31 an element written through `as unknown as number[]` reaches the tuple (Node: 9)", entry: "main.ts",
     src: `const t: [number, number] = [1, 2];
 (t as unknown as number[])[0] = 9;
 console.log(t[0]);` },
   // since GH #726 `++` of an element reaches the element write, so it refuses as S125-J-31's write does
-  { id: "S125-J-32 an element incremented through `as unknown as number[]` refuses (Node: 2)", entry: "main.ts", refused: COPY,
+  { id: "S125-J-32 an element incremented through `as unknown as number[]` reaches the tuple (Node: 2)", entry: "main.ts",
     src: `const t: [number, number] = [1, 2];
 (t as unknown as number[])[0]++;
 console.log(t[0]);` },

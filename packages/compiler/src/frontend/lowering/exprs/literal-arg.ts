@@ -13,7 +13,7 @@ import type { Lowerer } from "../lowerer.js";
 import { locOf } from "../../program.js";
 import { BOOL, DYN, NULL_T, STRING, isUnitType, type IrExpr, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { constantValueOf, constDecl, elseStop, keyIs, keyText, lowerKeyValue, strIs, symbolOf } from "./literal-key.js";
-import { readableLater } from "./operand-hold.js";
+import { readLater } from "./operand-hold.js";
 import { droppableStatic } from "./operands.js";
 import { isUndefExpr, mayHoldSlotUndef } from "./undef-values.js";
 
@@ -173,9 +173,11 @@ function absentTests(L: Lowerer, value: IrExpr, loc: SrcLoc): IrExpr[] {
 }
 
 /** The lowered argument `raw`, in a hidden local unless nothing can change
- * it before the call (readableLater). */
+ * it before the call (readLater). */
 function heldValue(L: Lowerer, raw: IrExpr, loc: SrcLoc): Omit<ArgGuard, "check"> {
-  if (readableLater(L, raw)) return { bind: [], value: raw };
+  const bind: IrStmt[] = [];
+  const now = readLater(L, raw, bind, loc);
+  if (now !== null) return { bind, value: now };
   const t = L.declareHiddenLocal("%argv", raw.type);
   return {
     bind: [{ kind: "varDecl", localId: t.id, init: raw, loc }],
@@ -265,7 +267,7 @@ function asciiTrimmed(L: Lowerer, str: IrExpr, stmts: IrStmt[], loc: SrcLoc): { 
  * around an argument `bind` evaluates (ArgGuard's; the empty list where it
  * already ran): `before` it, then `bind`, then `after` it. The statements,
  * and the operands to use after them: each in a hidden local, unless
- * nothing evaluated behind it can change it (readableLater), and a unit
+ * nothing evaluated behind it can change it (readLater), and a unit
  * its literal. */
 export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: readonly IrStmt[], after: readonly IrExpr[],
   loc: SrcLoc): { stmts: IrStmt[]; before: IrExpr[]; after: IrExpr[] } {
@@ -276,7 +278,8 @@ export function evaluatedAround(L: Lowerer, before: readonly IrExpr[], bind: rea
       if (!droppableStatic(a)) stmts.push({ kind: "exprStmt", expr: a, loc });
       return { kind: "unitLit", unit: a.type.kind === "nullT" ? "null" : "undefined", type: a.type, loc };
     }
-    if (readableLater(L, a, later)) return a;
+    const now = readLater(L, a, stmts, loc, later);
+    if (now !== null) return now;
     const t = L.declareHiddenLocal("%eva", a.type);
     stmts.push({ kind: "varDecl", localId: t.id, init: a, loc });
     return { kind: "varRef", localId: t.id, type: a.type, loc };

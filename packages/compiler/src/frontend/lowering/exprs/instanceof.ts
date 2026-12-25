@@ -32,6 +32,7 @@ import { declaredClassOverDynamic } from "../../declared-dynamic.js";
 import { pureReemittable } from "./operands.js";
 import { asDynOperand } from "./unary.js";
 import { mayHoldSlotUndef, undefElse, isUndefExpr } from "./undef-values.js";
+import { isLengthConstant } from "../tuple-length.js";
 
 /** SEMANTICS.md S133 (l): `x instanceof C` against a declared class the
  * program only types against (its instances are the implementation's own
@@ -84,7 +85,7 @@ function primitiveInstanceofFalse(e: IrExpr, loc: SrcLoc): IrExpr | null {
   const k = e.type.kind;
   if (!(k === "string" || k === "f64" || k === "bool" || isUnitType(e.type))) return null;
   const no: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
-  const pure = e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit" || e.kind === "unitLit";
+  const pure = e.kind === "varRef" || e.kind === "strLit" || e.kind === "numLit" || e.kind === "boolLit" || e.kind === "unitLit" || isLengthConstant(e);
   return pure ? no : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: e, loc }], result: no, type: BOOL, loc };
 }
 

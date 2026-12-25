@@ -163,16 +163,17 @@ console.log(fresh, (globalThis as unknown as Record<string, unknown>).fresh);
   // (corpus 3268); one that is not a view of exactly the declared type
   // stops by name, never a copy.
   {
-    // A 'number[]' array behind a tuple declaration: a tuple is another
-    // layout, so the array is no tuple's view (Playweft's pw_getVec3).
+    // A 'number[]' array behind a tuple declaration (GH #727, Playweft's
+    // pw_getVec3): the tuple is that array (SEMANTICS.md S164).
     id: "tuple-declared-array-returned",
     src: `declare function vec(): [number, number, number];
 (globalThis as any).vec = (): number[] => [1, 2, 3];
 console.log("before");
 const v = vec();
-console.log("after", v[0]);
+v[0] = 9;
+console.log("after", v[0], v.length);
 `,
-    expect: { stdout: "before\n", stderr: SHARED_FENCE("[number, number, number]"), exitCode: 1 },
+    expect: { stdout: "before\nafter 9 3\n", stderr: "", exitCode: 0 },
   },
   {
     // The wrong element type.

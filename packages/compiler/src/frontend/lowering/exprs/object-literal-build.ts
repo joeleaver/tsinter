@@ -16,6 +16,7 @@ import { writesGenericMember } from "./object-literal-generic.js";
 import { isUndefLit } from "../island-views/view-of.js";
 import { asDynOperand } from "./unary.js";
 import { settledDropNames, propNameText } from "./object-literal-keys.js";
+import { isLengthConstant } from "../tuple-length.js";
 
 /** The field-by-field desugar's shared state: lowerObjectLiteralCore builds it
  * once, before its property loop, and each member lowerer reads it. `type` and
@@ -147,7 +148,7 @@ export function lowerPlainMember(
         // released by the statement frame.
         if (
           v.kind !== "unitLit" && v.kind !== "numLit" && v.kind !== "strLit" &&
-          v.kind !== "boolLit" && v.kind !== "varRef" && v.kind !== "closure"
+          v.kind !== "boolLit" && v.kind !== "varRef" && v.kind !== "closure" && !isLengthConstant(v)
         ) {
           fields.push({ name, value: v, drop: true });
         }

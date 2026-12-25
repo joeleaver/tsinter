@@ -1,9 +1,9 @@
 // A TUPLE flowing into an array slot — the `as const` table pattern
 // (`const NAMES = [...] as const` annotated `readonly Name[]`, the service
-// registry shape): TS erases the arity for free; the monomorphic tuple
-// REBUILDS as a fresh array through the interned %tup.arr helper, each
-// position lifted into the element type (the width family's copy stance —
-// SEMANTICS.md; readonly sources make the non-aliasing unobservable).
+// registry shape): TS erases the arity for free. NAME_LIST's positions have
+// literal types stored as the array's element type is, so the array is the
+// tuple itself (SEMANTICS.md S164); a tuple stored otherwise is rebuilt as
+// a fresh array, each position lifted into the element type (S125).
 // Every read below must byte-match Node.
 
 const NAME_LIST = ["vercel", "github", "google", "slack"] as const;
@@ -15,9 +15,9 @@ console.log(NAMES.join(","));
 for (const n of NAMES) console.log(n.toUpperCase());
 
 // The declared-tuple spelling (no `as const`) into a plain mutable array.
-// The rebuild is a fresh array — mutations through the array value do NOT
-// reach the tuple (divergence 35's copy stance, extended to tuples; this
-// fixture only observes the array side, where Node agrees byte-for-byte).
+// Both names hold one object (SEMANTICS.md S164): the push reaches the
+// tuple too. This fixture only observes the array side; the tuple side is
+// in packages/compiler/test/wasm-tuple-open.test.ts.
 const pair: [number, number] = [3, 4];
 const nums: number[] = pair;
 nums.push(5);

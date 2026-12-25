@@ -583,6 +583,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
     for (const [id, r] of asm.i32Plan.globals) process.stderr.write(`i32 global ${id} [${r.lo}, ${r.hi}]\n`);
   }
   for (const r of mod.records ?? []) asm.recordShapes.set(r.id, r);
+  asm.tuplesOpen = (mod.records ?? []).some((r) => r.opens !== undefined);
   for (const u of mod.unions ?? []) asm.unionsById.set(u.id, u);
   // The native backends' may-throw analysis is a pure function of the
   // IR — reused verbatim to place the pending-exception checks. It runs

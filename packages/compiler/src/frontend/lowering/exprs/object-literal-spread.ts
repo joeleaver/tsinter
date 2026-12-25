@@ -21,6 +21,7 @@ import { refuseSpreadDrop, fenceAccessorSpreadSource, conditionalSpreadOf } from
 import { pureReemittable } from "./operands.js";
 import type { ObjectLiteralBuild } from "./object-literal-build.js";
 import { heldSpreadSource, holdEarlierEntry, holdSpreadSource, lowerConditionalSpreadMember, lowerUnionSourceSpread, spreadDisjointFromEarlier } from "./object-literal-spread-arms.js";
+import { isLengthConstant } from "../tuple-length.js";
 
 // A spread member of the field-by-field desugar: a conditional spread
 // (lowerConditionalSpreadMember), a spread of an optional record
@@ -239,7 +240,7 @@ export function lowerSpreadMember(L: Lowerer, cx: ObjectLiteralBuild, prop: ts.S
     } else if (at >= 0) {
       const earlier = fields[at]!.value;
       if (present !== null) {
-        const lit = earlier.kind === "numLit" || earlier.kind === "strLit" || earlier.kind === "boolLit" || earlier.kind === "ternary" || earlier.kind === "seqExpr";
+        const lit = earlier.kind === "numLit" || isLengthConstant(earlier) || earlier.kind === "strLit" || earlier.kind === "boolLit" || earlier.kind === "ternary" || earlier.kind === "seqExpr";
         if (lit || pureReemittable(earlier)) {
           value = { kind: "ternary", cond: present, then: value, else_: earlier, type: targetType, loc: locOf(prop) };
         } else {

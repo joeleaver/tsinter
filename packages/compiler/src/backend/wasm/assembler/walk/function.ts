@@ -114,6 +114,7 @@ export const walkFunctionPart = {
       finallyStack: [],
       pretLocal: null,
       topStmtIndex: -1,
+      closedTuples: null,
     };
 
     // Library mode: the call-depth counter (SEMANTICS.md S142) — one up at

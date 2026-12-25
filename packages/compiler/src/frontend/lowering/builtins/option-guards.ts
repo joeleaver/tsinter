@@ -13,7 +13,7 @@ import type { Lowerer } from "../lowerer.js";
 import type { IrExpr, IrStmt } from "../../../ir/nodes.js";
 import { argGuard, literalArgOf, provenBoolean, type ArgGuard } from "../exprs/literal-arg.js";
 import { constantValueOf } from "../exprs/literal-key.js";
-import { readableLater } from "../exprs/operand-hold.js";
+import { readLater } from "../exprs/operand-hold.js";
 import { OPEN_FLAG_CODES } from "../../../ir/open-flags.js";
 
 /** Every spelling Node reads as UTF-8 at a site (normalizeEncoding:
@@ -73,7 +73,7 @@ export const sameWriteFlags = (flag: string): [string, ...string[]] =>
  * argument) it changes nothing: hold answers its operand, take answers
  * null and wrap answers the call. Active, hold evaluates each operand into
  * a hidden local where it sits, unless nothing a later operand does can
- * change it (readableLater; a `dyn.argStr` check keeps its place in
+ * change it (readLater; a `dyn.argStr` check keeps its place in
  * the call, around the evaluated value, so a TypeError still comes from
  * inside it), take places a guard's evaluation the same way and queues its
  * check, and wrap runs the evaluations, then the checks, then the call, as
@@ -87,7 +87,8 @@ export class CallGuards {
   hold(e: IrExpr): IrExpr {
     if (!this.active) return e;
     if (e.kind === "libCall" && e.fn === "dyn.argStr") return { ...e, args: [this.hold(e.args[0]!), ...e.args.slice(1)] };
-    if (readableLater(this.L, e)) return e;
+    const now = readLater(this.L, e, this.stmts, e.loc);
+    if (now !== null) return now;
     const t = this.L.declareHiddenLocal("%arg", e.type);
     this.stmts.push({ kind: "varDecl", localId: t.id, init: e, loc: e.loc });
     return { kind: "varRef", localId: t.id, type: e.type, loc: e.loc };

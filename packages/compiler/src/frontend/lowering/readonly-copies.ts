@@ -91,6 +91,8 @@ function usesLeaveIt(cx: WidthCx, b: Binding, seen: Set<string>, depth: number):
  * of a program function does when its parameter's own uses do. */
 function useLeavesIt(cx: WidthCx, u: UseSite, seen: Set<string>, depth: number): boolean {
   const pk = u.up["kind"] as string;
+  // The tuple a constant's length was read from (tuple-length.ts).
+  if (u.key === "tupleOf") return true;
   switch (pk) {
     case "recordGet":
       return u.key === "obj" && !u.up["spreadCopy"];
@@ -99,9 +101,8 @@ function useLeavesIt(cx: WidthCx, u: UseSite, seen: Set<string>, depth: number):
     case "recordOrder":
     case "fieldGet":
       return u.key === "obj";
-    // A folded tuple `t.length` (tuple-length.ts) reads the arity.
-    case "numLit":
-      return u.key === "tupleOf";
+    case "tupleLength":
+      return true;
     // A value evaluated for effect and discarded (tuple-length.ts).
     case "exprStmt":
       return true;

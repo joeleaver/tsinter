@@ -24,6 +24,9 @@ export type IrExprBuiltin =
        * undefined, and for "index" also a fractional or NaN index, which
        * names no element. args[0] is then a pure read. */
       undefOob?: "index" | "at";
+      /** Lowering only: `undefOob` is "at" once this index, made from a
+       * tuple's length, settles to a whole constant. */
+      wholeIndex?: IrExpr;
       type: IrType;
       loc: SrcLoc;
     }
@@ -84,6 +87,11 @@ export type IrExprBuiltin =
       kind: "arrayLit";
       elems: IrExpr[];
       spreads?: number[];
+      /** The elements are this tuple's, read in place of the array it is to
+       * JavaScript: the literal becomes the tuple itself where its shape
+       * `opens` (frontend tuple-open-pass.ts, which drops the mark
+       * otherwise). */
+      sameTuple?: IrExpr;
       /** Unit U (`undefSlots` modules only): the literal has an elision
        * (`[1, , 3]`) — a HOLE, stored as the element's undefined; building
        * it raises the module's holes flag (SEMANTICS.md S119 (b)). */

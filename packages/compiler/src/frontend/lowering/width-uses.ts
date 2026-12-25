@@ -4,9 +4,10 @@
  * its child — the binding uses, exposed parts, dynamic and ownership uses
  * the judgements read. */
 import type { IrExpr, IrType } from "../../ir/nodes.js";
-import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER } from "./width-copy-tables.js";
+import { DYN_IDENTITY, DYN_MUTATING, DYN_READER, DYN_WRITER, HOF_HELPER, isComposite, isCopyHelper, isDynType, JS_SCALAR_METHODS, KEYS_HELPER, KEYS_KINDS, MUTATING_ARR, isScalar, ORDER_HELPER, PASS_THROUGH, PRINT_HELPER, PRINT_KINDS, PURE_LIB, SPINE_READS, tkey, TRANSPARENT_HELPER, spreadSources } from "./width-copy-tables.js";
 import type { Binding, Use, WidthCx } from "./width-cx.js";
 import type { Lowerer } from "./lowerer.js";
+import { pairedWrites } from "./tuple-pairs.js";
 import { PROTO_METHOD_FN } from "../types/proto-literal.js";
 
 /** A program function of any module: the entry's are bare names, every
@@ -32,9 +33,11 @@ export function bkey(cx: WidthCx, fn: string, id: string): string {
 
 /** Notes a write under `key`, where it happens. */
 export function noteWrite(cx: WidthCx, key: string): void {
-  let at = cx.written.get(key);
-  if (!at) cx.written.set(key, (at = []));
-  at.push({ fn: cx.curFn, top: cx.curTop });
+  for (const k of [key, ...pairedWrites(cx.pairs, key)]) {
+    let at = cx.written.get(k);
+    if (!at) cx.written.set(k, (at = []));
+    at.push({ fn: cx.curFn, top: cx.curTop });
+  }
 }
 
 /** `view`: the value escapes only as the argument of a view factory
@@ -164,6 +167,8 @@ export function readsPart(cx: WidthCx, parent: Record<string, unknown>, key: str
 /** The use a parent of kind `pk` makes of its child under `key`. */
 export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string): Use {
   const pk = parent["kind"] as string;
+  // The tuple a constant's length was read from (tuple-length.ts).
+  if (key === "tupleOf") return "read";
   switch (pk) {
     // GH #132: the own-key order slot is bookkeeping, not a field.
     case "recordOrder":
@@ -172,9 +177,9 @@ export function useOf(cx: WidthCx, parent: Record<string, unknown>, key: string)
       return "read";
     case "recordGet":
       return key === "obj" && !parent["spreadCopy"] ? "read" : "other";
-    // A folded tuple `t.length` (tuple-length.ts): the arity read.
-    case "numLit":
-      return key === "tupleOf" ? "read" : "other";
+    // The length, live, of a tuple that is also an array.
+    case "tupleLength":
+      return "read";
     // A value evaluated for effect and discarded (a tuple `.length`
     // receiver that may run a getter, tuple-length.ts): read, never kept.
     case "exprStmt":
@@ -368,7 +373,7 @@ export function typedOwnUseAt(cx: WidthCx, i: number, t: IrType): { ok: boolean;
     return { ok: !hasRef(cx, anc["type"] as IrType) };
   }
   if ((ak === "recordSet" || ak === "fieldSet" || ak === "recordKeySet") && key === "obj") return { ok: true, stored: [anc["value"] as IrExpr] };
-  if ((ak === "fieldIncDec" && key === "obj") || ak === "toBool" || ak === "isUndef" || (ak === "numLit" && key === "tupleOf") || ak === "exprStmt") return { ok: true };
+  if ((ak === "fieldIncDec" && key === "obj") || ak === "toBool" || ak === "isUndef" || key === "tupleOf" || ak === "tupleLength" || ak === "exprStmt") return { ok: true };
   if (ak === "arraySet" && key === "arr") return { ok: true, stored: [anc["value"] as IrExpr] };
   if (ak === "arrIntrinsic" && key === "receiver") {
     const m = anc["method"] as string;
@@ -450,6 +455,12 @@ export function holderAt(cx: WidthCx, i: number): { key: string; list: unknown[]
   const index = list ? list.indexOf(decl) : -1;
   if (!list || index < 0) return undefined;
   return { key: bkey(cx, cx.curFn, decl["localId"] as string), list, index };
+}
+
+/** Is the copy `r` spread into another array where it is made (its parent on
+ * top of the stack, a spread's iterable guard at most between them)? */
+export function isSpread(cx: WidthCx, r: Record<string, unknown>): boolean {
+  return cx.stack.slice(-2).some(([up]) => spreadSources(up as unknown as IrExpr).includes(r as unknown as IrExpr));
 }
 
 /** Does the out-crossing whose parent sits at stack index `i` build

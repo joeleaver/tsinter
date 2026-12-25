@@ -186,6 +186,10 @@ export function validateModule(mod: IrModule): IrValidationError[] {
       if (rec.indexValue) {
         errors.push({ message: `record ${rec.id}: a tuple cannot carry an index signature`, loc: noLoc });
       }
+      const elem = rec.fields[0]?.type;
+      if (rec.opens !== undefined && (elem === undefined || elem.kind === "jsval" || rec.fields.some((f) => !typeEquals(f.type, elem)))) {
+        errors.push({ message: `record ${rec.id}: an opening tuple's elements are not all one array element type`, loc: noLoc });
+      }
     }
     // Index-signature shapes: the overflow value type is fenced to the map
     // VALUE kinds plus dyn (`unknown` signatures) — isSupportedIndexValue.
