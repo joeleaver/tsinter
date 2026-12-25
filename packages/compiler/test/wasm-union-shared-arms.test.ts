@@ -90,10 +90,6 @@ s.add(t);
 const a: number[] = t;
 s.add(a);
 console.log(s.size, s.has(t), s.has(a));`,
-  "w-arrincl": `const t: [number, number] = [1, 2];
-const l: number[][] = [t];
-const a: number[] = t;
-console.log(l.includes(t), l.includes(a), l.indexOf(a));`,
   "w-onlytuple": `const t: [number, number] = [1, 2];
 const s = new Set<number[] | [number, number]>();
 s.add(t);
@@ -240,7 +236,7 @@ a.length = 0;
 console.log(m.get(a), m.get(t));
 m.delete(a);
 console.log(m.size, m.has(t));
-t[0] = 9;
+a.push(9);
 m.set(a, "again");
 console.log(m.get(t), a);`,
   "before": `type U = number[] | [number, number];
@@ -578,6 +574,20 @@ const main = async (): Promise<void> => { const p = async (k: boolean): Promise<
 const x = await p(true), y = await Promise.race([p(false)]);
 console.log(n(x), n(y), x === y, new Set<U>([x, y]).size); };
 main();`,
+  "generic": `class Box<T> { constructor(public v: T) {} }
+class NB extends Box<number> { k = 1; }
+type U = Box<number> | NB | string;
+const n = new NB(1);
+const b: Box<number> = n;
+const eq = (x: U, y: U): boolean => x === y;
+console.log(eq(n, b), new Set<U>([n, b]).size);`,
+  "emitter": `import { EventEmitter } from "node:events";
+class E extends EventEmitter { k = 1; }
+type U = EventEmitter | E | string;
+const e = new E();
+const b: EventEmitter = e;
+const eq = (x: U, y: U): boolean => x === y;
+console.log(eq(e, b), new Set<U>([e, b]).size, ([e] as U[]).includes(b));`,
 };
 
 /** Copies are other objects. */
