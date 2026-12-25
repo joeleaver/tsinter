@@ -1,0 +1,1 @@
+SC1090 '??' where the default changes the result type

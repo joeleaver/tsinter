@@ -22,6 +22,9 @@ import type { IrModule, IrRecordShape, IrType, IrUnionDef } from "../../ir/nodes
 /** The structure of each shape and union of a module, by id. */
 type Structures = Map<string, string>;
 
+/** What the ids in a lowering's types stand for. */
+type Shapes = { readonly records?: readonly IrRecordShape[]; readonly unions?: readonly IrUnionDef[] };
+
 const digest = (v: unknown): string => createHash("sha1").update(JSON.stringify(v)).digest("base64");
 
 /** `t` with every shape and union in it spelled by its structure, and a
@@ -41,11 +44,24 @@ const structureOfShape = (s: IrRecordShape, of: Structures): string =>
 const armsOf = (u: IrUnionDef, of: Structures): string[] => u.arms.map((a) => digest(spelled(a, of)));
 
 /** One more level of structure than `of` tells apart. */
-function refine(m: IrModule, of: Structures): Structures {
+function refine(m: Shapes, of: Structures): Structures {
   const next: Structures = new Map();
   for (const s of m.records ?? []) next.set(s.id, structureOfShape(s, of));
   for (const u of m.unions ?? []) next.set(u.id, digest(armsOf(u, of).sort()));
   return next;
+}
+
+/** The structures of two lowerings of one program, by the ids of each: equal
+ * where the types are. */
+export function structuresOf(base: Shapes, other: Shapes): [Structures, Structures] {
+  let [b, o]: [Structures, Structures] = [new Map(), new Map()];
+  // Until another level tells no more of them apart, in either.
+  for (let known = -1; ; ) {
+    [b, o] = [refine(base, b), refine(other, o)];
+    const now = new Set(b.values()).size + new Set(o.values()).size;
+    if (now === known) return [b, o];
+    known = now;
+  }
 }
 
 /** What `m` says of each of its structures beside the structure, as texts. */
@@ -72,14 +88,7 @@ const ownKeys = (s: IrRecordShape): string => JSON.stringify(s.fields.filter((f)
  * has a shape of the same keys as one it lacks, that is the same type laid
  * out another way. */
 export function shapesAgree(base: IrModule, other: IrModule): boolean {
-  let [b, o]: [Structures, Structures] = [new Map(), new Map()];
-  // Until another level tells no more of them apart, in either module.
-  for (let known = -1; ; ) {
-    [b, o] = [refine(base, b), refine(other, o)];
-    const now = new Set(b.values()).size + new Set(o.values()).size;
-    if (now === known) break;
-    known = now;
-  }
+  const [b, o] = structuresOf(base, other);
   const shapes = factsOf(other.records, o, factsOfShape);
   if (![...factsOf(base.records, b, factsOfShape)].every(([key, said]) => same(said, shapes.get(key) ?? said))) return false;
   const keys = new Set((other.records ?? []).map(ownKeys));

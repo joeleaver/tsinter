@@ -26,17 +26,21 @@ export interface IrValidationError {
   loc: SrcLoc;
 }
 
+type HostImports = NonNullable<IrModule["wasmLib"]>["imports"];
+
 /** Library mode's host imports, by "module.name" (validateModule sets it
  * for the duration of one validation). */
-export let hostImports = new Map<string, NonNullable<IrModule["wasmLib"]>["imports"][number]>();
+export let hostImports = new Map<string, HostImports[number]>();
 
 /** The WasmGC lanes emit a seqExpr's statements as an ordinary body inside
  * the expression, so an `if` may sit there (a member assignment used as a
  * value whose write guards its receiver); the C emission point cannot. */
 export let seqIfOk = false;
 
-export function validateModule(mod: IrModule): IrValidationError[] {
-  hostImports = new Map((mod.wasmLib?.imports ?? []).map((i) => [`${i.module}.${i.name}`, i]));
+/** `imports`: the host functions a library module may call, where `mod` does
+ * not declare them yet (the driver does, once it is lowered). */
+export function validateModule(mod: IrModule, imports: HostImports = mod.wasmLib?.imports ?? []): IrValidationError[] {
+  hostImports = new Map(imports.map((i) => [`${i.module}.${i.name}`, i]));
   seqIfOk = mod.undefSlots === true;
   const errors: IrValidationError[] = [];
   const functionsByName = new Map<string, IrFunction>();

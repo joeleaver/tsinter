@@ -1,0 +1,134 @@
+# P7 rows: a library whose first lowering is not the last one tried
+# (GH #1045). Whether another lowering is used is asked of the validator,
+# which has to know the profile's host imports, and of the stops the refused
+# lowering put in place of keyed writes (frontend/lowering/pass-valid.ts).
+from rowlib import dts, profile, row
+
+RUN = {"params": []}
+SHARED = '''const own: number[] = [0, 0, 0, 1];
+const turn = (r?: [number, number, number, number]): number => {
+  const rotation = r ?? own;
+  rotation[0] = rotation[0]! + 10;
+  return rotation[0]!;
+};
+'''
+FILL = '''interface Parts { a: number[]; b?: number[]; c?: number[] }
+const fill = (p: Parts): Parts => {
+  for (const [key, each] of [["b", 3], ["c", 2]] as const) p[key] = [each];
+  return p;
+};
+'''
+STOP = "tsinter: unsupported: a keyed write to another field of a record the program copies (S125)"
+
+row("p7-shared-tuple-import", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// SEMANTICS.md S164: `r ?? own` is refused with a copy of the tuple and
+// built with the tuple shared, also where the library calls its host.
+import * as pw from "pw";
+
+''' + SHARED + '''export function run(): void {
+  const q: [number, number, number, number] = [1, 2, 3, 4];
+  pw.note_f64(turn(q));
+  pw.note_f64(turn());
+  pw.log(q.join() + " " + own.join());
+}
+'''}, "call run\ncall run\n", profile(["log","note_f64","report"], {"run": RUN}))
+
+row("p7-shared-tuple-noprofile", {"pw.d.ts": dts(["note_f64"]), "main.ts": '''// Without a profile the imports are the ones the library calls.
+import * as pw from "pw";
+
+''' + SHARED + '''export function run(): void {
+  pw.note_f64(turn([1, 2, 3, 4]) + turn());
+}
+'''}, "call run\n")
+
+row("p7-refuse-shared-tuple-undeclared", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// The same with a host function the profile does not declare.
+import * as pw from "pw";
+
+''' + SHARED + '''export function run(): void {
+  pw.note_f64(turn([1, 2, 3, 4]) + turn());
+}
+'''}, "call run\n", profile(["log","report"], {"run": RUN}),
+ refuse="SC4024 the profile's imports.pw does not declare 'note_f64'")
+
+row("p7-shared-tuple-key-stop", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// `p[key] = [each]` is a stop with the tuple copied and with it shared:
+// `read` copies such a record in both. The tuple is shared then, and only
+// the write itself stops (SEMANTICS.md S125).
+import * as pw from "pw";
+
+''' + FILL + SHARED + '''const read = (text: string): Parts => JSON.parse(text) as Parts;
+export function run(): void {
+  pw.note_f64(turn([1, 2, 3, 4]) + turn());
+  pw.note_f64(read('{"a":[1]}').a.length);
+}
+export function write(): void {
+  pw.note_f64(fill({ a: [1] }).a.length);
+}
+'''}, "call run\ncall write\n", profile(["note_f64","report"], {"run": RUN, "write": RUN}),
+ expect=f'note_f64 21\nnote_f64 1\nreport 2 "{STOP}"\nwrite trapped\nerror "{STOP}"\n')
+
+NEW = '''const own: number[] = [0, 0, 0, 1];
+const turn = (r: [number, number, number, number] | undefined, text: string): number => {
+  const x = { rotation: r ?? own, parts: JSON.parse(text) as %s };
+  return x.rotation.length + x.parts.%s.length;
+};
+'''
+row("p7-refuse-new-key-stop", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// Only the lowering that shares the tuple gets as far as the copy of a
+// `Parts` beside it, which makes `p[key] = [each]` a stop: the program
+// stays refused.
+import * as pw from "pw";
+
+''' + FILL + NEW % ("Parts", "a") + '''export function run(): void {
+  pw.note_f64(turn(undefined, '{"a":[1]}'));
+}
+export function write(): void {
+  pw.note_f64(fill({ a: [1] }).a.length);
+}
+'''}, "call run\n", profile(["note_f64","report"], {"run": RUN, "write": RUN}),
+ refuse="SC1090 '??' where the default changes the result type")
+
+row("p7-refuse-new-key-stop-instance", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// One write in a generic function: a stop for `A` in both lowerings, for
+// `B` only in the one that shares the tuple. A new stop at an old place.
+import * as pw from "pw";
+
+interface A { a: number[]; b?: number[]; c?: number[] }
+interface B { d: number[]; b?: number[]; c?: number[] }
+const fill = <T extends { b?: number[]; c?: number[] }>(p: T): T => {
+  for (const [key, each] of [["b", 3], ["c", 2]] as const) p[key] = [each];
+  return p;
+};
+const readA = (text: string): number => (JSON.parse(text) as A).a.length;
+''' + NEW % ("B", "d") + '''export function run(): void {
+  pw.note_f64(turn(undefined, '{"d":[1]}') + readA('{"a":[1]}'));
+}
+export function write(): void {
+  pw.note_f64(fill<A>({ a: [1] }).a.length + fill<B>({ d: [1] }).d.length);
+}
+'''}, "call run\n", profile(["note_f64","report"], {"run": RUN, "write": RUN}),
+ refuse="SC1090 '??' where the default changes the result type")
+
+row("p7-function-in-two-slots", {"pw.d.ts": dts(["note_bool","report"]), "main.ts": '''// One generic function in an `any` slot and in a typed one is one function:
+// the round that makes it so is kept in a library that calls its host.
+import * as pw from "pw";
+
+function id<T>(x: T): T { return x; }
+const f: (x: number) => number = id;
+const o: { a: any } = { a: id };
+export function run(): void {
+  pw.note_bool(o.a === f);
+  pw.note_bool(o.a(4) === f(4));
+}
+'''}, "call run\n", profile(["note_bool","report"], {"run": RUN}))
+
+row("p7-spread-of-parsed", {"pw.d.ts": dts(["log","report"]), "main.ts": '''// GH #148's program as a library that calls its host: the round that keeps
+// the spread one object is used there too.
+import * as pw from "pw";
+
+type Wide = { a: number; b: number };
+type Narrow = { a: number };
+const w = JSON.parse('{"b":2,"a":1}') as Wide;
+const n: Narrow = { ...w };
+const k = { ...w };
+const j: Narrow = k;
+export function run(): void {
+  pw.log(JSON.stringify(n) + JSON.stringify(j) + JSON.stringify(k) + (j === k));
+}
+'''}, "call run\n", profile(["log","report"], {"run": RUN}))

@@ -242,9 +242,10 @@ export function settleOtherKeys(L: Lowerer, functions: readonly IrFunction[]): v
   for (const b of stores) {
     if (!copied.has(b.otherKeyWrite!)) continue;
     L.runtimeFences.noteStop(`store ${b.loc.file} ${b.loc.start}`);
+    L.storeStops.writes.push({ loc: b.loc, shapeId: b.otherKeyWrite! });
     b.body = [stopStmt(L, "a keyed write to another field of a record the program copies (S125)", b.loc)];
   }
-  for (const f of L.liftedFns.slice(liftedBefore)) L.storeStops.add(f.name);
+  for (const f of L.liftedFns.slice(liftedBefore)) L.storeStops.names.add(f.name);
 }
 
 type Names = Set<string> | "any";

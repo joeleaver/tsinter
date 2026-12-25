@@ -1,0 +1,5 @@
+note_f64 21
+note_f64 1
+report 2 "tsinter: unsupported: a keyed write to another field of a record the program copies (S125)"
+write trapped
+error "tsinter: unsupported: a keyed write to another field of a record the program copies (S125)"

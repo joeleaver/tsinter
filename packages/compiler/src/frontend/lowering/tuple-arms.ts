@@ -12,7 +12,7 @@ import type { LowerResult } from "./lower-api.js";
 import type { Lowerer } from "./lowerer.js";
 import { bindOnce } from "./exprs/operands.js";
 import { mayHoldSlotUndef } from "./exprs/undef-values.js";
-import { passValid } from "./pass-valid.js";
+import { passValidBeside } from "./pass-valid.js";
 import { locOf } from "../program.js";
 import { tupleOverArray } from "./tuple-pairs.js";
 
@@ -26,9 +26,9 @@ export class TupleArms {
   constructor(readonly share: boolean) {}
 
   /** May the refused program (`base`) be `result`, which shares? Not where
-   * it stops at a place `base` does not. */
+   * it stops at a place `base` does not, a keyed write among them. */
   isWhole(result: LowerResult, base: LowerResult): boolean {
-    if (result.module === null || this.lost || !passValid(result)) return false;
+    if (result.module === null || this.lost || !passValidBeside(result, base)) return false;
     const before = new Set(base.runtimeFences.map(fenceKey));
     return result.runtimeFences.every((f) => before.has(fenceKey(f)));
   }

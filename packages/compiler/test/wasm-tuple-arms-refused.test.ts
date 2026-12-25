@@ -99,6 +99,32 @@ console.log(l.has(z));`,
     refusesWith: NULLISH,
   },
   {
+    // Only the second lowering gets to the copy of a Parts beside the tuple,
+    // which makes `p[key] = [each]` a stop (S125).
+    id: "a-keyed-write-stop-of-its-own",
+    src: `interface Parts { a: number[]; b?: number[]; c?: number[] }
+const fill = (p: Parts): Parts => { for (const [key, each] of [["b", 3], ["c", 2]] as const) p[key] = [each]; return p; };
+const own: number[] = [0, 1];
+const turn = (r: [number, number] | undefined, text: string): number => { const x = { r: r ?? own, p: JSON.parse(text) as Parts }; return x.r.length + x.p.a.length; };
+console.log(turn(undefined, '{"a":[1]}'), fill({ a: [1] }));`,
+    refuses: /SC1090/,
+    refusesWith: NULLISH,
+  },
+  {
+    // The write is one place and two instances: a stop for A in both
+    // lowerings, for B in the second only.
+    id: "a-keyed-write-stop-of-another-instance",
+    src: `interface A { a: number[]; b?: number[]; c?: number[] }
+interface B { d: number[]; b?: number[]; c?: number[] }
+const fill = <T extends { b?: number[]; c?: number[] }>(p: T): T => { for (const [key, each] of [["b", 3], ["c", 2]] as const) p[key] = [each]; return p; };
+const readA = (text: string): number => (JSON.parse(text) as A).a.length;
+const own: number[] = [0, 1];
+const turn = (r: [number, number] | undefined, text: string): number => { const x = { r: r ?? own, p: JSON.parse(text) as B }; return x.r.length + x.p.d.length; };
+console.log(turn(undefined, '{"d":[1]}'), readA('{"a":[1]}'), fill<B>({ d: [1] }), fill<A>({ a: [1] }));`,
+    refuses: /SC1090/,
+    refusesWith: NULLISH,
+  },
+  {
     // There a refusal is a stop at run time, so nothing is lowered again.
     id: "a-program-with-javascript-in-it",
     src: `import { one } from "./one.js";
