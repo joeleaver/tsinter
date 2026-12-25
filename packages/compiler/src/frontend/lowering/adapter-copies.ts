@@ -58,14 +58,50 @@ export function planAdapter(L: Lowerer, plan: AdapterPlan): void {
  * completed: the object may hold one its type does not name. A type that
  * contains itself does not: its value may, and the copy would not end.
  * `parts` takes what is copied. */
-export function copyConverts(L: Lowerer, src: IrType, dst: IrType, parts: Map<string, CopiedPart> = new Map(), open: Set<string> = new Set()): boolean {
+export function copyConverts(L: Lowerer, src: IrType, dst: IrType, parts: Map<string, CopiedPart> = new Map()): boolean {
+  if (endless(L, src, dst)) return false;
+  return L.widthPlanning.once(() => converts(L, src, dst, parts, new Set()));
+}
+
+/** The pairs that must convert for `src` to become `dst` by a copy, as far as
+ * the types say it at a glance: in a union, only where one arm can be meant. */
+function needed(L: Lowerer, src: IrType, dst: IrType): [IrType, IrType][] {
+  if (typeEquals(src, dst)) return [];
+  if (src.kind === "union" || dst.kind === "union") {
+    const into = armsOf(L, dst).filter((b) => b.kind === "record" || b.kind === "array" || b.kind === "object");
+    return into.length === 1 ? armsOf(L, src).filter((a) => !isScalar(a) && armOf(L, dst, a) === null).map((a) => [a, into[0]!]) : [];
+  }
+  if (src.kind === "array" && dst.kind === "array") return [[src.elem, dst.elem]];
+  if (src.kind !== "record") return [];
+  const from = L.shapes.get(src.shapeId)?.fields ?? [];
+  if (dst.kind === "array") return from.map((f) => [f.type, dst.elem]);
+  if (dst.kind !== "record") return [];
+  return (L.shapes.get(dst.shapeId)?.fields ?? []).flatMap((t) => from.filter((f) => f.name === t.name).map((f): [IrType, IrType] => [f.type, t.type]));
+}
+
+/** Does a pair that must convert need itself? Then the answer is no
+ * (`converts` would come to it again), found without asking widthLiftPlan,
+ * which goes every way through types that contain one another. */
+function endless(L: Lowerer, src: IrType, dst: IrType, done: Set<string> = new Set(), open: Set<string> = new Set()): boolean {
+  const key = `${typeKey(src)}>${typeKey(dst)}`;
+  if (open.has(key)) return true;
+  if (done.has(key)) return false;
+  open.add(key);
+  const is = needed(L, src, dst).some(([a, b]) => endless(L, a, b, done, open));
+  open.delete(key);
+  done.add(key);
+  return is;
+}
+
+/** `open`: the pairs being asked about. */
+function converts(L: Lowerer, src: IrType, dst: IrType, parts: Map<string, CopiedPart>, open: Set<string>): boolean {
   if (typeEquals(src, dst)) return true;
   const key = `${typeKey(src)}>${typeKey(dst)}`;
   if (open.has(key)) return false;
   if (parts.has(key)) return true;
   open.add(key);
-  const inner = (a: IrType, b: IrType): boolean => copyConverts(L, a, b, parts, open);
-  const converts = ((): boolean => {
+  const inner = (a: IrType, b: IrType): boolean => converts(L, a, b, parts, open);
+  const does = ((): boolean => {
     const lift = L.widthLiftPlan(src, dst);
     switch (lift?.how) {
       case "wrap":
@@ -93,8 +129,8 @@ export function copyConverts(L: Lowerer, src: IrType, dst: IrType, parts: Map<st
     }
   })();
   open.delete(key);
-  if (converts && src.kind !== "union" && (dst.kind === "record" || dst.kind === "array")) parts.set(key, { from: src, to: dst });
-  return converts;
+  if (does && src.kind !== "union" && (dst.kind === "record" || dst.kind === "array")) parts.set(key, { from: src, to: dst });
+  return does;
 }
 
 const armsOf = (L: Lowerer, t: IrType): readonly IrType[] => (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]);
@@ -103,12 +139,12 @@ const armsOf = (L: Lowerer, t: IrType): readonly IrType[] => (t.kind === "union"
 const armOf = (L: Lowerer, dst: IrType, arm: IrType): IrType | null => armsOf(L, dst).find((a) => typeEquals(a, arm)) ?? null;
 
 /** The arm of the union `dst` a value of type `arm` lands in, or null. */
-function armTarget(L: Lowerer, arm: IrType, dst: IrType, parts?: Map<string, CopiedPart>, open?: Set<string>): IrType | null {
+function armTarget(L: Lowerer, arm: IrType, dst: IrType, parts: Map<string, CopiedPart> = new Map(), open: Set<string> = new Set()): IrType | null {
   const own = armOf(L, dst, arm);
   if (own !== null) return own;
   const lift = L.widthLiftPlan(arm, dst);
   if (lift?.how !== "liftWrap") return null;
-  return copyConverts(L, arm, lift.arm, parts, open) ? lift.arm : null;
+  return converts(L, arm, lift.arm, parts, open) ? lift.arm : null;
 }
 
 /** How a value that is copied may be read (source-reads.ts): an array whose
@@ -116,40 +152,66 @@ function armTarget(L: Lowerer, arm: IrType, dst: IrType, parts?: Map<string, Cop
  * copied inside it, or null where the field moves as it is. */
 export type Copied = { kind: "array" } | { kind: "record"; fields: ReadonlyMap<string, Copied | null> };
 
+type Answer = Copied | null | "other";
+
+/** What copiedOf has worked out for one question: each pair of types, and
+ * each two parts merged, once, so that a part two fields lead to is one
+ * object. (Nothing writes to a `Copied`.) */
+interface Known {
+  /** What is copied anywhere in it (copyConverts's `parts`). */
+  parts: Map<string, CopiedPart>;
+  of: Map<string, Answer>;
+  both: Map<Copied, Map<Copied, Copied | "other">>;
+}
+
 /** What is copied of a `src` that becomes a `dst`: null when it moves as it
  * is, and "other" for what source-reads.ts does not follow (an array of
  * copies, a union with an array beside a record). Only asked of types that
  * convert. */
-export function copiedOf(L: Lowerer, src: IrType, dst: IrType): Copied | null | "other" {
+export function copiedOf(L: Lowerer, src: IrType, dst: IrType): Answer {
   const parts = new Map<string, CopiedPart>();
   if (!copyConverts(L, src, dst, parts)) return "other";
-  if (parts.size === 0) return null;
+  return L.widthPlanning.once(() => partOf(L, src, dst, { parts, of: new Map(), both: new Map() }));
+}
+
+/** copiedOf for a pair that converts, and with it every pair inside, each
+ * worked out once. None is asked about while it is worked out: a type that
+ * contains itself does not convert. */
+function partOf(L: Lowerer, src: IrType, dst: IrType, known: Known): Answer {
+  const key = `${typeKey(src)}>${typeKey(dst)}`;
+  let part = known.of.get(key);
+  if (part === undefined) known.of.set(key, (part = workOutPart(L, src, dst, known)));
+  return part;
+}
+
+function workOutPart(L: Lowerer, src: IrType, dst: IrType, known: Known): Answer {
+  if (armsOf(L, src).every((arm) => isUnitType(arm) || armOf(L, dst, arm) !== null)) return null;
   if (src.kind === "union") {
     let all: Copied | null = null;
     for (const arm of armsOf(L, src)) {
       if (isUnitType(arm)) continue;
-      const to = dst.kind === "union" ? armTarget(L, arm, dst) : dst;
-      const one = to === null ? "other" : copiedOf(L, arm, to);
+      const to = dst.kind === "union" ? armTarget(L, arm, dst, known.parts) : dst;
+      const one = to === null ? "other" : partOf(L, arm, to, known);
       if (one === null || one === "other" || (all !== null && all.kind !== one.kind)) return "other";
-      const both: Copied | "other" = all === null ? one : bothOf(all, one);
+      const both: Copied | "other" = all === null ? one : bothOf(all, one, known);
       if (both === "other") return both;
       all = both;
     }
     return all ?? "other";
   }
   if (dst.kind === "union") {
-    const to = armTarget(L, src, dst);
-    return to === null ? "other" : copiedOf(L, src, to);
+    const to = armTarget(L, src, dst, known.parts);
+    return to === null ? "other" : partOf(L, src, to, known);
   }
   if (dst.kind === "array") {
     const elems = src.kind === "array" ? [src.elem] : L.shapes.get((src as IrType & { kind: "record" }).shapeId)!.fields.map((f) => f.type);
-    return elems.every((e) => copiedOf(L, e, dst.elem) === null) ? { kind: "array" } : "other";
+    return elems.every((e) => partOf(L, e, dst.elem, known) === null) ? { kind: "array" } : "other";
   }
   if (src.kind !== "record" || dst.kind !== "record") return "other";
   const from = L.shapes.get(src.shapeId)!;
   const fields = new Map<string, Copied | null>();
   for (const f of L.shapes.get(dst.shapeId)!.fields) {
-    const one = copiedOf(L, from.fields.find((g) => g.name === f.name)!.type, f.type);
+    const one = partOf(L, from.fields.find((g) => g.name === f.name)!.type, f.type, known);
     if (one === "other") return one;
     fields.set(f.name, one);
   }
@@ -157,13 +219,21 @@ export function copiedOf(L: Lowerer, src: IrType, dst: IrType): Copied | null | 
 }
 
 /** What may be copied where either of two values of one type stands. */
-function bothOf(a: Copied, b: Copied): Copied | "other" {
-  if (a.kind === "array" || b.kind === "array") return a;
+function bothOf(a: Copied, b: Copied, known: Known): Copied | "other" {
+  if (a === b || a.kind === "array" || b.kind === "array") return a;
+  let had = known.both.get(a);
+  if (had === undefined) known.both.set(a, (had = new Map()));
+  let both = had.get(b);
+  if (both === undefined) had.set(b, (both = mergeFields(a.fields, b.fields, known)));
+  return both;
+}
+
+function mergeFields(a: ReadonlyMap<string, Copied | null>, b: ReadonlyMap<string, Copied | null>, known: Known): Copied | "other" {
   const fields = new Map<string, Copied | null>();
-  for (const [name, x] of a.fields) {
-    const y = b.fields.get(name) ?? null;
+  for (const [name, x] of a) {
+    const y = b.get(name) ?? null;
     if (x !== null && y !== null && x.kind !== y.kind) return "other";
-    const one = x === null ? y : y === null ? x : bothOf(x, y);
+    const one = x === null ? y : y === null ? x : bothOf(x, y, known);
     if (one === "other") return one;
     fields.set(name, one);
   }
@@ -229,13 +299,16 @@ function movesAsItIs(L: Lowerer, src: IrType, dst: IrType): boolean {
 /** Builds one plan's copies: each pair of types gets one function. */
 export class AdapterCopier {
   private readonly made = new Map<string, string>();
+  /** What is known to convert (copyConverts's `parts`). */
+  private readonly parts = new Map<string, CopiedPart>();
 
   constructor(private readonly L: Lowerer, private readonly factory: string, private readonly loc: SrcLoc) {}
 
   /** `value` as a `dst`: moved where it can be, else copied. */
   convert(value: IrExpr, dst: IrType): IrExpr {
     if (movesAsItIs(this.L, value.type, dst)) return this.L.coerceToExpected(value, dst);
-    return { kind: "call", callee: this.copyFn(value.type, dst), args: [value], type: dst, loc: this.loc };
+    const callee = this.L.widthPlanning.once(() => this.copyFn(value.type, dst));
+    return { kind: "call", callee, args: [value], type: dst, loc: this.loc };
   }
 
   /** The function that copies a `src` into a `dst`. A slot of either type
@@ -316,7 +389,7 @@ export class AdapterCopier {
 
   /** `value` in the arm of the union `dst` it lands in. */
   private intoArm(value: IrExpr, dst: IrType & { kind: "union" }): IrExpr {
-    const arm = armTarget(this.L, value.type, dst)!;
+    const arm = armTarget(this.L, value.type, dst, this.parts)!;
     return { kind: "unionWrap", unionId: dst.unionId, tag: this.L.armTag(dst.unionId, arm), value: this.convert(value, arm), type: dst, loc: this.loc };
   }
 }

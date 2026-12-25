@@ -12404,7 +12404,8 @@ the source, not by its type, and every place not named here is a stop:
   **Tested by:** AC-01 to AC-62 in
   `packages/compiler/test/wasm-adapter-copies.test.ts`, AC-70 to AC-108 in
   `packages/compiler/test/wasm-adapter-copies-uses.test.ts` and AK-01 to AK-59
-  in `packages/compiler/test/wasm-adapter-copies-kinds.test.ts` (both lanes);
+  in `packages/compiler/test/wasm-adapter-copies-kinds.test.ts` and AN-01 to
+  AN-23 in `packages/compiler/test/wasm-adapter-copies-nested.test.ts` (both lanes);
   every place by syntax kind, operator and array method in
   `packages/compiler/test/adapter-copy-places.test.ts`.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,

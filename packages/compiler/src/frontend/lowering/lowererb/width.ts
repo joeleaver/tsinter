@@ -146,7 +146,7 @@ export const lwWidthPart = {
     }
     if (dst.kind === "union") {
       if (src.kind === "union") {
-        return this.unionRetagMappable(src.unionId, dst.unionId) ? { how: "retag" } : null;
+        return this.widthPlanning.worked(`u:${src.unionId}:${dst.unionId}`, () => this.unionRetagMappable(src.unionId, dst.unionId)) ? { how: "retag" } : null;
       }
       // A unit-typed source can't wrap here (unionWrap requires the
       // LITERAL unit — and no lowered shape carries a bare unit field).
@@ -208,7 +208,7 @@ export const lwWidthPart = {
       return { how: "funcAdapt" };
     }
     if (dst.kind === "record" && src.kind === "record") {
-      return this.recordWidthPlan(src.shapeId, dst.shapeId) !== null ? { how: "width" } : null;
+      return this.widthPlanning.worked(`${src.shapeId}:${dst.shapeId}`, () => this.recordWidthPlan(src.shapeId, dst.shapeId) !== null) ? { how: "width" } : null;
     }
     if (dst.kind === "record" && src.kind === "object") {
       return this.objToRecordPlan(src.className, dst.shapeId) !== null ? { how: "objWidth" } : null;

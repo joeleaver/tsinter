@@ -14,6 +14,7 @@ import { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ExecCompanionEntry } from "../regex/exec-companion.js";
 import type { FnCtx } from "../fn-ctx.js";
 import type { KeyedWrite } from "../pass-valid.js";
+import { WidthPlanning } from "../width-planning.js";
 import { LowererClassFnState } from "./class-fn-state.js";
 
 export class LowererTypeState extends LowererClassFnState {
@@ -102,7 +103,7 @@ export class LowererTypeState extends LowererClassFnState {
    * built helper terminates because recordWidthHelper interns its name
    * before building the body, so the recursive reference resolves to the
    * helper itself). */
-  readonly widthPlanning = new Set<string>();
+  readonly widthPlanning = new WidthPlanning();
   /** Interned node:assert helpers (deep-equality comparisons keyed by
    * typeKey, throws wrappers keyed by callback type + expected class) —
    * the widthHelpers pattern with its own namespace. */
