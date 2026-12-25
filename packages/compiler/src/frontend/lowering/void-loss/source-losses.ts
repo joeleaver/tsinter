@@ -3,7 +3,8 @@
  * TypeScript has few such doors: a function that returns something where
  * `=> void` is expected (L1), an `any`, also one a function gives (L3, and
  * L4 into a type parameter that is void in some instance), a value cast to `never` (G2), a type
- * predicate (G3) and a constructor's `return` (G7). */
+ * predicate (G3) and a constructor's `return` (G7). A type that hides a
+ * function's void parameter (G5) is noted apart, in `hidden`. */
 import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
 import type { SrcLoc } from "../../../ir/nodes.js";

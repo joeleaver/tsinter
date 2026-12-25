@@ -16306,7 +16306,8 @@ one Node does not throw away itself:
   written there or converted. `null` counts, and so does an async function's
   promise. Braces fix it: `(x) => { list.push(x); }`. A literal written as the
   argument of `forEach`, a timer function, `queueMicrotask`,
-  `process.nextTick` or `new Promise` is no loss.
+  `process.nextTick` or `new Promise` is no loss, and neither is what a
+  thenable's `then` returns: the job that calls it throws that away.
 - **L3, L4, G2:** an `any`, also one a function gives, or a value cast to
   `never` (`null!`), in a place typed void, or in a type parameter that is
   void in some use (written, inferred or by default).
@@ -16314,9 +16315,19 @@ one Node does not throw away itself:
 - **G3:** a type predicate to void, undefined or never.
 - **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
   parameter, where it is called with an argument
-  (`emitter.once("x", resolve)`).
+  (`emitter.once("x", resolve)`). A thenable's `then` gets such a function
+  for a promise of nothing; in a program that awaits one, a cast or a type
+  that hides a function's void parameter is a loss too.
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
+
+`resolve` has the type `() => void`. While the program's `new Promise<void>`
+functions only call theirs, or put it into a field of an object literal that
+is only read to be called, no other function of that type is suspected
+(`void-loss/resolvers.ts`). Where a `resolve` goes anywhere else (an argument,
+a variable, an array, a class field, a computed key, dynamic code), where an
+awaited thenable makes the promise, or with `Promise.withResolvers`, every
+function of its type that goes into dynamic code is refused as if it were one.
 
 In such a program two cases show only when it runs, and end it by name
 (S122, SC1090) unless the value is undefined: a dynamic function called
@@ -16331,6 +16342,7 @@ builds are not looked at, nor those that build through shared tuples alone
 program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
+`packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`.
 
 ## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*
@@ -16368,7 +16380,8 @@ with those two rules. A program with a JavaScript file is not compiled with
 closed slots. Shared tuples are always on beside them, with every condition of
 S164. A program that uses an ambient union is compiled with closed slots
 twice, without the crossing and with it, and S115 says when the second counts.
-The result is used only if it has no other generic member left out and no
+The result is used only if it has no other generic member left out (the array
+methods of a tuple do not count: no tuple's record has them) and no
 generic function in an `any`, no stop at run time outside such a member that
 the first compilation does not have (where it shares a tuple or crosses), and
 loses no value to a void type (S172) and no key to a late `?` (below); if it
@@ -16469,5 +16482,6 @@ The third is GH #1030, above.
 **Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`,
 `packages/compiler/test/wasm-sole-literal-any.test.ts`,
+`packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-closed-result.test.ts`; the library row
 `p5-ambient-union-closed-slot`.
