@@ -32,11 +32,13 @@ export class GenericLowering {
    * that showed they are. */
   twins: ReadonlySet<ts.Node> = new Set();
 
-  /** `values`: do `any` slots take the functions? */
-  constructor(readonly values: boolean) {}
+  /** `values`: do `any` slots take the functions? `closedSlots`: does a
+   * generic interface member one literal implements have a slot
+   * (sole-literal-gate.ts)? */
+  constructor(readonly values: boolean, readonly closedSlots = false) {}
 
   /** `lost`, or an instance taken whole lacks a field. */
-  private losesAny(): boolean {
+  losesAny(): boolean {
     return this.lost || [...this.takenWhole].some(lacksField);
   }
 

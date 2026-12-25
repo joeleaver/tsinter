@@ -5,6 +5,7 @@ import type { IrType } from "../../ir/nodes.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
 import type { SoleClassIndex } from "./sole-class.js";
 import type { ProtoLiteralIndex } from "./proto-literal.js";
+import type { SoleLiteralIndex } from "./sole-literal.js";
 import type { DualMemberIndex } from "./dual-members.js";
 import type { VoidPlaces } from "./thenable-slot.js";
 
@@ -133,6 +134,10 @@ export interface TypeMapperCtx {
    * (dual-members.ts): they keep their field and gain nullable closure
    * slots. WasmGC lanes only. */
   dualMembers?: DualMemberIndex;
+  /** The generic interface members one object literal implements
+   * (sole-literal.ts): they have a closed slot. Only in the lowering that
+   * follows a refusal (lowering/sole-literal-gate.ts). */
+  soleLiterals?: SoleLiteralIndex;
   /** Unit U2 (dyn-arm.ts): the dynamic type a function literal's result
    * takes on the dynamic arm (its signature's declaration), or null. Every
    * mapping of the literal's function type agrees with its lowered ABI. */

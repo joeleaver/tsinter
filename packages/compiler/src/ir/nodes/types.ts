@@ -295,8 +295,13 @@ export type IrType =
    * value packs exactly as a direct call does (completeArgs), and the dyn
    * call thunk packs from the surplus of a dynamic call (GH #725). The
    * predicates spellsRest / hidesRest (type-rules.ts) tell the forms
-   * apart. */
-  | { kind: "func"; params: IrType[]; ret: IrType; rest?: true; restAbi?: "jsval" | "array" }
+   * apart.
+   *
+   * `sole` names a CLOSED slot (SEMANTICS.md S173): the one object-literal
+   * property whose function is every value of this type. It is part of the
+   * type's identity, so a function of another type is not one of this, and
+   * the validator lets only that function's own closure make one. */
+  | { kind: "func"; params: IrType[]; ret: IrType; rest?: true; restAbi?: "jsval" | "array"; sole?: string }
   | { kind: "object"; className: string } // heap, refcounted class instance
   /** The class STATIC side as a value — `typeof C`, the type of the class
    * name itself and of `new (…) => T` constructor-typed slots. Runtime

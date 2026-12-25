@@ -191,6 +191,8 @@ export const lwWidthPart = {
     ) {
       return { how: "upcast" };
     }
+    // A closed slot takes its own function alone (SEMANTICS.md S173).
+    if (dst.kind === "func" && dst.sole !== undefined) return null;
     // Board #85: a PURE arity-drop (nothing but trailing params differ)
     // wins BEFORE the general funcAdapt check — identity-preserving, no
     // wrapper minted (see pureArityDrop's own doc, coerceToExpected's

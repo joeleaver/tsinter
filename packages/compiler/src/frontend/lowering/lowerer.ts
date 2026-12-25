@@ -32,6 +32,7 @@ import { buildSoleClassIndex, TestedInterfaces, type SoleClassIndex } from "../t
 import { buildProtoLiteralIndex, type ProtoLiteralIndex } from "../types/proto-literal.js";
 import { withMapperHook } from "../types/record-groups.js";
 import { type TypeMapperCtx } from "../types/mapper-ctx.js";
+import { buildSoleLiteralIndex, type SoleLiteralIndex } from "../types/sole-literal.js";
 import { buildDualMemberIndex, type DualMemberIndex } from "../types/dual-members.js";
 import { programHoldsBigint } from "./big-widen.js";
 import { fieldArmParamType } from "./island-views/field-arm.js";
@@ -290,6 +291,11 @@ export class Lowerer extends LowererTypeState {
     // Dual members (types/dual-members.ts): data members a program literal
     // satisfies with an accessor. Built before anything maps a type.
     (this.typeCtx as { dualMembers?: DualMemberIndex }).dualMembers = buildDualMemberIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    // The generic interface members one literal implements
+    // (types/sole-literal.ts), in the lowering that has closed slots.
+    if (this.generics.closedSlots) {
+      (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+    }
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.
     (this.typeCtx as { voidPlaces?: VoidPlaces }).voidPlaces = buildVoidPlaces(this.checker, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);

@@ -183,6 +183,12 @@ export function validateFunction(
 
   function checkExpr(e: IrExpr): void {
     if (e.kind === "asyncDelegate" && (e !== returned || fn.async !== true)) err("asyncDelegate must be the whole value of an async function's return", e.loc);
+    // A closed slot's function (SEMANTICS.md S173) comes from its own closure,
+    // a field that has the slot, or a local that holds a copy of one: no
+    // conversion, check or call makes one.
+    if (e.type.kind === "func" && e.type.sole !== undefined && e.kind !== "closure" && e.kind !== "recordGet" && e.kind !== "varRef") {
+      err(`${e.kind} gives a closed slot's function type`, e.loc);
+    }
     switch (e.kind) {
       case "numLit":
       case "strLit":

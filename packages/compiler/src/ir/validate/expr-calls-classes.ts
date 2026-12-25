@@ -88,6 +88,9 @@ export function checkCallClassExprs(cx: CheckCx, e: IrExpr): void {
           err("closure must have func type", e.loc);
           break;
         }
+        // A closed slot's type (SEMANTICS.md S173) is that of its own
+        // function's closure alone.
+        if (e.type.sole !== target.sole) err(`closure ${e.fnName}: a closed slot takes only its own function`, e.loc);
         const wantCaps = target.captures ?? [];
         if (target.captures === undefined && e.captures.length > 0) {
           err(`closure over plain function "${e.fnName}" cannot capture`, e.loc);

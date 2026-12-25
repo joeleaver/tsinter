@@ -10,6 +10,7 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { computedMember } from "./computed-member.js";
 import { fenceClosureProbe } from "./dyn-object-literal.js";
 import { genericMember, stripParens, type FnMember } from "../calls/generic-any-value.js";
+import { closedSlotValue } from "../calls/closed-slot.js";
 import { genericValuesOn } from "../calls/generic-lowering.js";
 import { isUnseenLoss } from "./confined-literal.js";
 import { writesGenericMember } from "./object-literal-generic.js";
@@ -162,7 +163,10 @@ export function lowerPlainMember(
   let valueNode: ts.Node = prop;
   const propDiagsBefore = L.diags.length;
   try {
-  if (genericFn !== null) {
+  const sole = fieldType === undefined ? null : closedSlotValue(L, prop, fieldType);
+  if (sole !== null) {
+    value = sole;
+  } else if (genericFn !== null) {
     if (ts.isPropertyAssignment(genericFn)) valueNode = genericFn.initializer;
     value = lowerGenericMember(L, genericFn);
   } else if (ts.isPropertyAssignment(prop)) {

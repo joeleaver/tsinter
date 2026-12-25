@@ -18,6 +18,7 @@ import { isJsSourceFile } from "../program.js";
 import { lowerAgain } from "../lib-host.js";
 import { passValid } from "./pass-valid.js";
 import { appendDynamicImportModules } from "./modules/files.js";
+import { withClosedSlots } from "./sole-literal-gate.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { restKeyRound, type RestKeys, type RestKeyStep } from "./rest-keys.js";
 import { runArmRounds, type ArmPass, type ArmPassFn } from "./arm-rounds.js";
@@ -82,9 +83,15 @@ export function lowerToIr(
   const without = new GenericLowering(false);
   const base = lowerKept(program, entry, moduleOrder, options, cycles, without);
   // A program refused without them stays refused, with these diagnostics:
-  // built with them, it could reach a silent wrong answer (GH #1009). This is
-  // the one place that says so.
-  if (base.module === null) return base;
+  // built with them, it could reach a silent wrong answer (GH #1009). Only a
+  // refusal at a generic interface member that one literal implements is
+  // tried again, with a closed slot for it (sole-literal-gate.ts, S173), in
+  // a program without JavaScript. This is the one place for a second
+  // lowering of a refused program: another rule joins this one here.
+  if (base.module === null) {
+    if (programHasJsSource(program, moduleOrder)) return base;
+    return withClosedSlots(program, base, (g) => lowerKept(program, entry, moduleOrder, options, cycles, g)) ?? base;
+  }
   if (options.genericValues === false || without.sites.size === 0) return base;
   // A program with JavaScript in it stays as it is too: there a refusal is a
   // stop at run time, in a module that builds, so `base` does not say that

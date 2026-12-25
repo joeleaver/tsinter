@@ -14,6 +14,7 @@ import { STREAM_API_MEMBERS, streamSidesOf } from "../stream/shared.js";
 import { lowerStreamMethodCall } from "../stream/methods.js";
 import { classViewOf, viewableClass } from "../class-views.js";
 import { reconcileOverloadReturn } from "./call.js";
+import { closedCallResult } from "./closed-slot.js";
 import { valueCallArgs } from "./call-value.js";
 
   export function lowerRecordFieldCall(L: Lowerer, call: ts.CallExpression,
@@ -29,7 +30,8 @@ import { valueCallArgs } from "./call-value.js";
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
     if (callee.type.kind !== "func") L.badType(access, L.typeOf(access));
     const args = valueCallArgs(L, callee.type, call.arguments, locOf(call), call);
-    return { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
+    const out: IrExpr = { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
+    return callee.type.sole === undefined ? out : closedCallResult(L, call, out);
   }
 
 /** `obj.method(args)` — whole-program devirtualization decides the form:

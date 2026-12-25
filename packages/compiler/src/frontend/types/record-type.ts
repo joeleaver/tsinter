@@ -32,6 +32,7 @@ import { isCjsExportLiteral } from "./provenance.js";
 import { keyedIndexShape } from "./keyed-index.js";
 import { inSpreadOrder, spreadLiteralOf } from "./spread-key-order.js";
 import { hookDepth, frameHookDepth } from "./record-groups.js";
+import { closedSlotType } from "./sole-literal.js";
 import { esOwnKeyOrder, unitOnlyUnion, isUnitOnlyTsType } from "./type-queries.js";
 import { unitSlotType } from "./thenable-slot.js";
 
@@ -435,7 +436,13 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
       // can hold them — see isGenericCallableMemberType): the shape keeps
       // its data fields, and calls of the member monomorphize per call
       // site against the defining object literal's declaration.
-      if (isGenericCallableMemberType(fieldTs, checker)) continue;
+      // One literal's plain function implements it: a closed slot
+      // (sole-literal.ts; only in the lowering that follows a refusal).
+      if (isGenericCallableMemberType(fieldTs, checker)) {
+        const slot = indexValue === undefined ? closedSlotType(p, ctx) : null;
+        if (slot !== null) fields.push({ name: p.name, type: slot });
+        continue;
+      }
       let pt = mapType(fieldTs, ctx);
       // tsgo PANICS computing `readonly []` through the symbol-type query
       // (the TupleType conversion — the facade's panic fence answers

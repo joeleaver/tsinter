@@ -245,6 +245,9 @@ export interface IrFunction {
    * removal, a box in an `any`). Calls are unaffected. Never set on a
    * function the program wrote, whatever it captures. */
   adapterOf?: string;
+  /** The function is the one a closed slot holds (the func type's `sole`,
+   * types.ts): a closure over it has that type, and no other closure has. */
+  sole?: string;
   /** Async: the body runs on a fiber; `returnType` is the INNER type T (a
    * `return v` fulfills with v) while call sites receive Promise<T>. */
   async?: true;
