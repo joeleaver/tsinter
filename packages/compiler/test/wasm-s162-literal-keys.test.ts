@@ -391,6 +391,74 @@ f(z, 7 as any); f(za, 0); f(zb, 1);` },
 type X = { a: number; [k: string]: number }; let x!: X; const y: X = { a: 1 };
 function f(k: "a"): void { t(() => x[k]); t(() => { x[k] = 2; }); t(() => k in x); t(() => y[k]); }
 f(z); f(za); console.log(y);` },
+  // GH #846: a write with a union-typed key, to a record that also comes from outside the program. The stop
+  // for a key naming another field is made after the program's functions are collected, and was left out.
+  { id: "846-tuple", src: `declare function str(): string[];
+(globalThis as any).str = (): string[] => ["a", "b"];
+const q: [string, string] = ["a", "b"];
+class K { v: [string, string] = q; w: string[] = str(); set(i: 0 | 1, s: string): void { this.v[i] = s; } }
+const k = new K(); k.set(1, "q"); console.log(k.v, k);
+export {};` },
+  { id: "846-mesh", src: `type Mesh = { normals?: Float32Array; uvs?: Float32Array; count: number };
+declare function load(n: number): Mesh;
+(globalThis as any).load = (n: number): Mesh => { const m: Mesh = { count: n }; return m; };
+const floats = (n: number): Float32Array | undefined => (n === 3 ? new Float32Array([1, 2, 3]) : undefined);
+const fill = (n: number): Mesh => {
+  const mesh = load(n);
+  for (const [key, each] of [["normals", 3], ["uvs", 2]] as const) {
+    const got = floats(each);
+    if (got !== undefined) mesh[key] = got;
+  }
+  return mesh;
+};
+const m = fill(1); console.log(m.normals?.length, m.normals?.[2], m.uvs === undefined, m.count);
+export {};` },
+  // GH #846: `j.n` is checked into an N (a copy) only by the lowering tried first; the one without that check
+  // keeps the last write, so it is the one to use.
+  { id: "846-spec-local", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number }; type M = { n: N };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+const run = (): void => {
+  const j = JSON.parse('{"n":{"a":1,"b":2,"c":3}}') as M;
+  console.log(new S().total(j.n));
+  const r: N = { a: 1, b: 2, c: 3 };
+  r[as<'a' | 'b'>('c')] = 9;
+  console.log(r.c);
+};
+run();
+export {};` },
+  { id: "846-spec-module", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number }; type M = { n: N };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+const j = JSON.parse('{"n":{"a":1,"b":2,"c":3}}') as M;
+console.log(new S().total(j.n));
+const r: N = { a: 1, b: 2, c: 3 };
+r[as<'a' | 'b'>('c')] = 9;
+console.log(r.c);
+export {};` },
+  { id: "846-rest-round", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number }; type M = { n: N };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+class B { id = 1; n: N = { a: 1, b: 2, c: 3 }; }
+class D extends B { d = 2; }
+const pick = (sub: boolean): B => (sub ? new D() : new B());
+const { id, ...rest } = pick(false);
+console.log(id, rest, new S().total(rest.n));
+const r: N = { a: 1, b: 2, c: 3 };
+r[as<'a' | 'b'>('c')] = 9;
+console.log(r.c);
+export {};` },
+  // The same choice for the lowering that keeps a generic function in an `any` slot (GH #870).
+  { id: "846-generic-value", src: `const as = <K extends string>(v: string): K => v as K;
+type N = { a: number; b: number; c: number };
+class S { total(x: N): number { return x.a + x.b + x.c; } }
+const r: N = { a: 1, b: 2, c: 3 };
+console.log(new S().total(r));
+const h: { f: any; k: number } = { f: <T,>(x: T): number => new S().total(x as any), k: 1 };
+console.log(h.k);
+r[as<'a' | 'b'>('c')] = 9;
+console.log(r.c);
+export {};` },
 ];
 
 /** The stop's text, naming the read at `line` of the program: a helper
@@ -410,6 +478,9 @@ const STOPS: { id: string; src: string; stdout: string; what: RegExp; line: numb
   { id: "proto", src: `${STALE}\nconst m = { a: 1 }; console.log(m[stale('a')]);\nconsole.log(typeof m[stale('toString')]);`, stdout: "1\n", line: 4, what: /a keyed read with a key naming an Object.prototype member the record does not own/ },
   // a write whose key names no field the value fits
   { id: "write", src: `${STALE}\nconst m = { a: 1, s: 'x' }; m[stale('a')] = 2; console.log(m);\nm[stale('s')] = 5; console.log(m);`, stdout: "{ a: 2, s: 'x' }\n", line: 4, what: /a keyed write with a key that names no field of the record the value fits/ },
+  // GH #846: a write to another field of a record that also comes from outside the program
+  { id: "846-write", src: `const as = <K extends string>(v: string): K => v as K;\ntype N = { a: number; b: number; c: number }; type M = { n: N };\nclass S { total(x: N): number { return x.a + x.b + x.c; } }\nconst f = (m: N): void => {\n  m[as<'a' | 'b'>('b')] = 5; console.log(m.b);\n  m[as<'a' | 'b'>('c')] = 6; console.log(m.c);\n};\nf(JSON.parse('{"a":1,"b":2,"c":3}'));\nexport {};`, stdout: "5\n", line: 6, what: /a keyed write to another field of a record the program copies \(S125\)/ },
+  { id: "846-write-tuple", src: `type T = [number, number, number];\nconst at = (i: number): 0 | 1 => i as 0 | 1;\nconst f = (t: T): void => {\n  t[at(1)] = 5; console.log(t[1]);\n  t[at(2)] = 6; console.log(t[2]);\n};\nf(JSON.parse('[1,2,3]'));\nexport {};`, stdout: "5\n", line: 5, what: /a keyed write to another field of a record the program copies \(S125\)/ },
   // a computed key the literal's type has no place for
   { id: "literal", src: `${STALE}\nconst k = stale('a'), q = stale('b'); console.log({ [k]: 1 });\nconsole.log({ [q]: 1 });`, stdout: "{ a: 1 }\n", line: 4, what: /a computed property name whose value is not 'a'/ },
   // a rest pattern built around the constant

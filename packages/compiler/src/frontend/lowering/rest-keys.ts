@@ -19,7 +19,7 @@
  * the rest stops by name (restKeyRound). */
 import { isUnitType, recordOrderFields, type IrExpr, type IrFunction, type IrRecordShape, type IrType, type SrcLoc, typeEquals, typeKey } from "../../ir/nodes.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
-import { validateModule } from "../../ir/validate/module.js";
+import { passValid } from "./pass-valid.js";
 import * as ts from "../ts7/adapter.js";
 import { withUndefinedArm } from "../types/type-queries.js";
 import type { ClassInfo } from "./classes/class-info.js";
@@ -284,7 +284,7 @@ const MAX_ROUNDS = 12;
  * some): lower again with the slots it asked for, keep it, or fall back to
  * `base`. */
 export function restKeyRound(L: Lowerer, r: LowerResult, keys: RestKeys | null, base: LowerResult | null, round: number): RestKeyStep {
-  if (keys !== null && (r.module === null || r.runtimeFences.length > base!.runtimeFences.length || validateModule(r.module).length > 0)) return { done: "base" };
+  if (keys !== null && (r.module === null || r.runtimeFences.length > base!.runtimeFences.length || !passValid(r))) return { done: "base" };
   if (r.module === null || L.restKeyWants.length === 0) return { done: "this" };
   const wants = new Map(keys?.wants ?? []);
   for (const w of L.restKeyWants) wants.set(wantKey(w), w);
