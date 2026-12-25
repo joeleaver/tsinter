@@ -5,12 +5,14 @@ import { extrasCoreKeys, extrasGrew, notedExtrasCores } from "./array-extras/liv
 import { orderedShape } from "./record-order/shape.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
+import { ownOrderShapes, recordsByFirstType } from "./record-order/any-order.js";
 import { grownOrderShapes } from "./record-order/live.js";
 import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { FenceLedger } from "./fence-accounting.js";
+import { settleArmTries } from "./arm-tries.js";
 import { orderByWrittenLet } from "./stmts/written-lets.js";
 import { setUpNarrowing, uncheckedRead, type NarrowingSetup } from "./narrowing-setup.js";
 import { uncheckedReads } from "./narrowing-owed.js";
@@ -234,11 +236,15 @@ function lowerSetUp(
     testedInterfaces,
   });
   let reachRoots = [...(options.libRoots ?? [])];
-  let reachable = discovery().discover(reachRoots);
+  const first = discovery();
+  let reachable = first.discover(reachRoots);
   const armFailures: ArmFailures = new Map();
   // The shapes found to need each record's own key order (GH #633), kept
   // across the arm rounds: a choice of layout, right for every round.
-  let orderLive: ReadonlySet<string> = new Set();
+  // It starts with those the discovery mapped in two orders, in a build where
+  // that matters (record-order/any-order.ts), which saves it a round.
+  const ownOrders = ownOrderShapes(first);
+  let orderLive = ownOrders;
   // S162 item 8 (events/dyn-family.ts): the emitter families every later
   // pass keeps static, grown by passes whose dynamic mode refused them
   // where the family rule could not know it would (it only grows, so the
@@ -377,7 +383,7 @@ function lowerSetUp(
   while (generics.again(outcome.emit, outcome.result)) {
     // Each round starts as the first did.
     armFailures.clear();
-    orderLive = new Set();
+    orderLive = ownOrders;
     emitterStatic = new Set();
     reachRoots = [...(options.libRoots ?? [])];
     reachable = discovery().discover(reachRoots);
@@ -388,7 +394,11 @@ function lowerSetUp(
   const result = settings.ambientUnions.used ? { ...outcome.result, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : outcome.result;
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
-  if (emit.shapes.guesses.contradicted) return { result: { ...result, module: null, diagnostics: [orderByWrittenLet(entry)] }, unchecked: [] };
+  // (GH #1047) Asked of the module that is kept, whatever the rounds before.
+  if (options.writtenLets === true && result.module !== null) {
+    if (recordsByFirstType(emit, result.module)) return { result: { ...result, module: null, diagnostics: [orderByWrittenLet(entry)] }, unchecked: [] };
+    settleArmTries(emit, result.module.unions ?? []);
+  }
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);
   if (options.coverage !== true) return { result, unchecked };
   const remainder = new Lowerer(program, entry, moduleOrder, dynamic, {

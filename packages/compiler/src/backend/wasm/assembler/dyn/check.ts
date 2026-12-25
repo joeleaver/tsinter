@@ -418,7 +418,7 @@ export const dynCheckPart = {
       }
       case "union": {
         const def = this.unionDef(t.unionId);
-        // Arms in CANONICAL order, first FULL match wins — which is how
+        // Arms in CANONICAL order (or armTries'), first FULL match wins — which is how
         // discriminated unions disambiguate: the arm whose declared
         // fields all fit. Matching is what makes that decidable BEFORE
         // any construction, so the chosen arm's builder cannot fail.
@@ -431,7 +431,9 @@ export const dynCheckPart = {
         // accepted something its checker rejects — an emitter bug, not a
         // runtime condition. Add one if the two ever stop being generated
         // from the same type.
-        for (let i = 0; i < def.arms.length; i++) {
+        const tries = this.armTries(def, loc);
+        if (tries === null) return false;
+        for (const i of tries) {
           const arm = def.arms[i]!;
           const match = this.dynMatchHelper(arm, loc);
           if (match === null) return false;

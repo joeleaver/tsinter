@@ -3574,6 +3574,10 @@ oracle, since it drifts silently if `abi.ts` changes); C and LLVM via
 ordinary `tsinter build --backend c|llvm` binaries. All three lanes
 agree with each other and diverge from Node identically, both directions.
 
+**Amendment (GH #1047).** A program built again with its variables typed by
+their writes (S115's amendment) does not have this divergence: there a shape
+with several orders lets each record answer its own, or the build is refused.
+
 **The IteratorResult record is the generator-relevant instance of this
 general rule, not a special case of it.** `genResultRecord`'s shape
 (`{done: bool, value: V}`, this increment's `declaredOrder: ["value",
@@ -10356,11 +10360,15 @@ no read is `any`, and nothing is read from an assignment itself
 annotated one. If that build is refused too, the first one's
 diagnostics are the answer. A program that builds with the dynamic value
 keeps it, with this entry's fences: `x.layers = []` ends it by name where
-`layers` is a typed array. The type of the binding never decides the key
-order of a record shape (S041): that stays with the first type the rest of
-the program maps to it. Where the binding's type would come first (a read of
-it in a loop, before the write) and a type with the same fields in another
-order follows, the program is refused, as by the first build.
+`layers` is a typed array. In the build with the binding typed, no record's
+keys and no choice of a union's arm follow from which type came first
+(S041), for the binding's type could be that one: a shape that types spell in
+several orders gives each of its records the order it was built in, and an arm
+whose values fit another is tried before it. What cannot do that is refused,
+as by the first build: such a shape with an accessor, or built by the library
+in another order; a class instance copied into one, or the rest of one, in
+another order; a dynamic value checked into a union two of whose arms can
+both take it.
 **Tested by:**
 `packages/compiler/test/wasm-r3-written-types.test.ts` and
 `packages/compiler/test/wasm-r3-written-types-first.test.ts`.

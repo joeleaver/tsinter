@@ -18,10 +18,11 @@
  * and is taken whole or not at all: a program refused both ways gets the
  * answer of the first, and the files of the first. Every build mode asks here;
  * analyze() goes by the same rule. */
-import { copyFile, mkdir, mkdtemp, readdir, rename, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { CompileOptions, CompileResult } from "./options.js";
+import { type Placement, placeFiles } from "./place-files.js";
 
 /** What a build says of itself while it runs. */
 export interface WrittenTypesBuild {
@@ -38,24 +39,29 @@ export async function buildWrittenTypes(opts: CompileOptions, build: (types: Wri
   const types: WrittenTypesBuild = { on: false, possible: false };
   const built = await build(types, opts);
   if (built.ok || !types.possible) return built;
-  // Built elsewhere, so that nothing of it is left if it is not taken.
+  // The program was refused, and that is its answer whatever goes wrong here:
+  // the second build may die, and there may be no room for its files.
+  try {
+    return (await buildElsewhere(opts, build)) ?? built;
+  } catch {
+    return built;
+  }
+}
+
+/** The build with the written types, its files put in place, or null where it
+ * is refused. It runs elsewhere, so that nothing of it is left if it is not
+ * taken. */
+async function buildElsewhere(opts: CompileOptions, build: (types: WrittenTypesBuild, opts: CompileOptions) => Promise<CompileResult>): Promise<CompileResult | null> {
   const stage = await mkdtemp(join(tmpdir(), "tsinter-build-"));
   try {
     const dirs: [from: string, to: string][] = [[join(stage, "out"), opts.outDir], [join(stage, "bin"), dirname(opts.outPath)]];
     const outPath = join(dirs[1]![0], basename(opts.outPath));
-    let typed: CompileResult;
-    try {
-      for (const [from] of dirs) await mkdir(from);
-      typed = await build({ on: true, possible: false }, { ...opts, outDir: dirs[0]![0], outPath });
-    } catch {
-      // Whatever it died of, the program has the answer of the first.
-      return built;
-    }
-    if (!typed.ok) return built;
-    for (const [from, to] of dirs) {
-      await mkdir(to, { recursive: true });
-      for (const name of await readdir(from)) await moveFile(join(from, name), join(to, name));
-    }
+    for (const [from] of dirs) await mkdir(from);
+    const typed = await build({ on: true, possible: false }, { ...opts, outDir: dirs[0]![0], outPath });
+    if (!typed.ok) return null;
+    const files: Placement[] = [];
+    for (const [from, to] of dirs) for (const name of await readdir(from)) files.push({ from: join(from, name), to: join(to, name) });
+    await placeFiles(files);
     const placed = (path: string): string => {
       if (path === outPath) return opts.outPath;
       const [from, to] = dirs.find(([dir]) => dirname(path) === dir)!;
@@ -63,17 +69,6 @@ export async function buildWrittenTypes(opts: CompileOptions, build: (types: Wri
     };
     return { ...typed, binaryPath: placed(typed.binaryPath), cPath: placed(typed.cPath), ...(typed.irPath !== undefined ? { irPath: placed(typed.irPath) } : {}) };
   } finally {
-    await rm(stage, { recursive: true, force: true });
-  }
-}
-
-async function moveFile(from: string, to: string): Promise<void> {
-  try {
-    await rename(from, to);
-  } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
-    // Another disk. An executable that is running cannot be written over.
-    await rm(to, { force: true });
-    await copyFile(from, to);
+    await rm(stage, { recursive: true, force: true }).catch(() => {});
   }
 }

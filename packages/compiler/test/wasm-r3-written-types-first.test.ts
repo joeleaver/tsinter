@@ -1,12 +1,15 @@
 /* What the rule for a `let` typed by its writes (GH #1047, SEMANTICS.md S115)
  * must not do: the first type mapped to a record shape decides the shape's key
  * order (S041), and it stays the program's own. A program that builds without
- * the rule never notices it, and in one built with it the types of the
- * variable decide nothing (src/frontend/types/shape-guesses.ts). */
+ * the rule never notices it. In one built with it no type decides an order by
+ * coming first: each record keeps the order it was built in, and what cannot
+ * is refused (src/frontend/lowering/record-order/any-order.ts). */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import type * as WrittenLetsModule from "../src/frontend/lowering/stmts/written-lets.js";
+import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
+import { compileExecutable } from "../src/driver/compile.js";
 import { compile } from "../src/index.js";
 import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -78,9 +81,9 @@ const BODIES: [string, string][] = [
   console.log(x.a);`],
 ];
 
-/** Bodies where the variable's type gives a shape its order before a type
- * with the other one is mapped: a read of the variable asks for it, or it is
- * recursive and mapped inside the other. */
+/** Bodies where the variable's type is mapped before a type with the other
+ * order: a read of the variable asks for it, or it is recursive and mapped
+ * inside the other. */
 const DECIDES: [string, string][] = [
   ["read before the other type's first value", `LET
   console.log(x);
@@ -109,6 +112,116 @@ const DECIDES: [string, string][] = [
     show(p);
     x = { b: 1, a: 2 } as Q;
   }`],
+];
+
+/** What the bodies below use that cannot be declared in a function. A program
+ * has only what its body names: the others would map types first. */
+const DECLARED: [name: string, code: string][] = [
+  ["Three", "class Three { a = 1; b = 2; c = 3; }"],
+  ["Fields", "class Fields { p: P = { a: 1, b: 2 }; q = { b: 3, a: 4 }; }"],
+  ["Turned", "class Turned { b = 1; a = 2; }"],
+  ["Base", "class Base { n = 1; s = \"bs\"; }"],
+  ["Derived", "class Derived extends Base { d = 2; }"],
+  ["gen(", "const gen = (b: Base) => { const { n, ...r } = b; return r; };"],
+  ["pair(", "const pair = <A, B>(a: A, b: B): { a: A; b: B } => ({ a, b });"],
+  ["copy(", "function copy<T extends P>(v: T): P { return { ...v, a: 9 }; }"],
+];
+
+/** Every way to build a record, after a read that maps the variable's type.
+ * Both orders are built, and each record prints its own. */
+const BUILDS: [string, string][] = ([
+  ["literals", `const p: P = { a: 1, b: 2 }; see(p); const q: P = { b: 1, a: 2 }; see(q); show(q);`],
+  ["literals in literals", `const n: { p: P; l: P[] } = { p: { b: 1, a: 2 }, l: [{ a: 3, b: 4 }] }; show(n); see(n.p); see(n.l[0]!);`],
+  ["spreads", `const s = { a: 5 }; const p: P = { ...s, b: 2 }; see(p); see({ ...p }); show({ ...p, a: 9 }); see({ b: 1, ...s });`],
+  ["object rests", `const w = { a: 1, z: 0, b: 2 }; const { z, ...r } = w; see(r); let r2: P; let z2; ({ z: z2, ...r2 } = w); see(r2); console.log(z, z2);`],
+  ["Object.assign and fromEntries", `see(Object.assign({ a: 1 }, { b: 2 })); see(Object.fromEntries([["a", 1], ["b", 2]]) as P);`],
+  ["JSON.parse and structuredClone", `see(JSON.parse('{"a":1,"b":2}') as P); see(JSON.parse('{"b":1,"a":2}') as P); see(structuredClone({ a: 1, b: 2 }));`],
+  ["a checked dynamic value", `const v: any = { a: 1, b: 2 }; const p: P = v; see(p); const u: unknown = { b: 1, a: 2 }; see(u as P);`],
+  ["collections", `const l = [1, 2].map((n) => ({ a: n, b: n * 2 })); show(l); l.push({ b: 1, a: 2 }); for (const e of l) see(e); console.log(new Map([["k", { a: 1, b: 2 }]]), new Set<P>([{ b: 1, a: 2 }]));`],
+  ["returns, defaults and conditions", `const mk = (p: P = { a: 7, b: 8 }): P => p; see(mk()); see(mk({ b: 1, a: 2 })); see(boxes.length > 0 ? { a: 1, b: 2 } : { b: 1, a: 2 });`],
+  ["generics", `see(pair(1, 2)); see(copy({ b: 1, a: 2 })); see(copy({ a: 1, b: 2 }));`],
+  ["class fields", `const f = new Fields(); console.log(f); see(f.p); see(f.q);`],
+  ["mapped types and assertions", `const r: Record<"a" | "b", number> = { b: 1, a: 2 }; show(r); const k: Pick<P, "a" | "b"> = { a: 1, b: 2 }; see(k); show({ a: 1, b: 2 } satisfies P); show(Object.freeze({ a: 1, b: 2 }));`],
+  ["generators", `function* g(): Generator<P> { yield { a: 1, b: 2 }; yield { b: 1, a: 2 }; } for (const p of g()) see(p);`],
+  ["an array typed by its pushes", `const xs = []; xs.push({ b: 1, a: 2 } as Q); console.log(xs); const p: P = { a: 1, b: 2 }; see(p);`],
+] satisfies [string, string][]).map(([what, body]) => [what, `LET
+  const see = (v: P): void => { console.log(v, JSON.stringify(v), Object.keys(v)); };
+  console.log(x);
+  ${body}
+  x = { b: 1, a: 2 } as Q;
+  console.log(x.a, x);`]);
+
+/** Bodies of records that cannot keep an order of their own. */
+const REFUSES: [string, string][] = [
+  ["accessors in two orders", `LET
+  type GP = { get a(): number; b: number };
+  type GQ = { b: number; get a(): number };
+  const mk = (): GQ => ({ b: 2, get a(): number { return 1; } });
+  const p: GP = { get a(): number { return 1; }, b: 2 };
+  console.log(p);
+  x = mk();
+  console.log(x.a);`],
+  ["an accessor literal in another order than its type", `LET
+  type GP = { get a(): number; b: number };
+  const p: GP = { b: 2, get a(): number { return 1; } };
+  console.log(p);
+  x = p;
+  console.log(x.a);`],
+  ["records the library builds", `LET
+  type S = { value: number; status: "fulfilled" };
+  console.log(x);
+  const all = async (): Promise<void> => { console.log(await Promise.allSettled([Promise.resolve(1)])); };
+  void all();
+  x = { value: 3, status: "fulfilled" } as S;
+  console.log(x.value);`],
+  ["a dynamic value that fits two arms", `LET
+  type A = { k: string; a?: number };
+  type B = { k: string; b?: number };
+  console.log(x);
+  console.log(JSON.parse('[{"k":"a","a":1},{"k":"b","b":2}]') as (A | B)[]);
+  x = { k: "z", b: 3 } as B;
+  console.log(x.b);`],
+  ["an instance copied in another order", `const sum = (v: P): number => v.a + v.b;
+  LET
+  const p: P = new Turned();
+  console.log(p.a, sum({ a: 1, b: 2 }));
+  x = { b: 1, a: 2 } as Q;
+  console.log(x.a);`],
+];
+
+/** The rest of an instance has the instance's order, and nothing else. */
+const INSTANCE_REST: [string, string][] = [["the rest of an instance in another order than its type's", `LET
+  console.log(x);
+  const { c, ...r } = new Three();
+  show(r);
+  console.log(c);
+  x = { b: 1, a: 2 } as Q;
+  console.log(x.a);`]];
+
+/** A class rest lowered again in a further round, and arms that contain one
+ * another, checked from a dynamic value. */
+const FURTHER: [string, string][] = [
+  ["a class rest over a subclass", `LET
+  console.log(x);
+  const p: P = { a: 1, b: 2 };
+  show(p);
+  x = { b: 1, a: 2 } as Q;
+  console.log(x.a, gen(new Base()), gen(new Derived()));`],
+  ["an instance copied in the order the variable gave", `LET
+  const p: P = new Turned();
+  console.log(p.a);
+  const q: P = { a: 1, b: 2 };
+  show(q);
+  x = { b: 1, a: 2 } as Q;
+  console.log(x.a);`],
+  ["an arm that contains another", `LET
+  type A = { k: string; a: number };
+  type B = { k: string; a: number; b: number };
+  console.log(x);
+  const l = JSON.parse('[{"k":"a","a":1},{"k":"b","a":1,"b":2}]') as (A | B)[];
+  for (const u of l) console.log("b" in u, u);
+  x = { k: "z", a: 1, b: 3 } as B;
+  console.log(x.b);`],
 ];
 
 const rows = (tag: string, before: string, bodies = BODIES): Row[] =>
@@ -164,13 +277,26 @@ describe("R3W-22 a program that builds without the rule is the same module with 
   }, 600_000);
 });
 
-describe("R3W-24 refused as by the first build, not built with the variable's order", () => {
-  const again = numbered(rows("R3W-24", REFUSED, DECIDES).filter((r) => "lib/l.ts" in r.files));
-  test.for(again.map((r) => [r.id, r] as const))("%s", async ([, row]) => {
-    const got = await outcome(row, false);
-    // Here the value of the first type is mapped before any read asks.
-    if (row.id.includes("other questions") && row.id.includes("= null")) await checkRow(scratch, row, "wasm");
-    else expect((got as string[]).join()).toContain("reading 'layers' from a value of type 'never'");
+/** Rows of the second build: refused by the first, for its options. */
+const second = (tag: string, bodies: [string, string][]): (readonly [string, Row])[] =>
+  numbered(bodies.flatMap((b) => rows(tag, DECLARED.filter(([name]) => b[1].includes(name)).map(([, code]) => `${code}\n`).join("") + REFUSED, [b])).filter((r) => "lib/l.ts" in r.files)).map((r) => [r.id, r] as const);
+
+describe("in the second build each record keeps its own order, whichever type came first", () => {
+  test.for([...second("R3W-24", DECIDES), ...second("R3W-26", BUILDS), ...second("R3W-27", FURTHER)])("%s", async ([, row]) => {
+    await checkRow(scratch, row, "wasm");
+  }, 600_000);
+  test.for([...second("R3W-28", [DECIDES[3]!, BUILDS[0]!, BUILDS[5]!, FURTHER[2]!])])("%s, wasm-native", async ([, row]) => {
+    await checkRow(scratch, row, "wasm-native");
+  }, 600_000);
+});
+
+describe("records that cannot keep their own order are refused as by the first build", () => {
+  test.for(second("R3W-29", [...REFUSES, ...INSTANCE_REST]))("%s", async ([, row]) => {
+    expect(((await outcome(row, false)) as string[]).join()).toContain("reading 'layers' from a value of type 'never'");
+    // The second build's own reason, which is not shown.
+    const dir = join(scratch, `${row.id.split(" ")[0]}-bytes`);
+    const typed = await buildAmbientUnions((unions) => compileExecutable(join(dir, "main.ts"), { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" }, unions, { on: true, possible: false }));
+    expect(typed.ok ? "built" : typed.diagnostics.map((d) => d.message).join()).toMatch(/^a variable typed by its writes, whose type decides the key order|armsByChance|packed key order cannot match/);
   }, 600_000);
 });
 

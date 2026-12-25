@@ -74,7 +74,6 @@ import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubc
     const key = mapped.map(typeKey).join(",");
     const existing = gci.instances.get(key);
     if (existing) {
-      L.shapes.instanceUsed(existing.name);
       return existing.poisoned ? null : { kind: "object", className: existing.name };
     }
     // The generic-fn cap, same rationale (polymorphic recursion through
@@ -95,7 +94,7 @@ import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubc
     L.typeParamBindings = bindings;
     L.instantiationContext = `instantiating class '${gci.baseName}' with ${typeArgsText}`;
     try {
-      L.shapes.guesses.collectInstance(name, () => L.collectClassShapeInner(decl, undefined, { family: gci.family, name, bindings, typeArgsText, ordinal }));
+      L.collectClassShapeInner(decl, undefined, { family: gci.family, name, bindings, typeArgsText, ordinal });
     } catch (e) {
       // Collection fenced under THESE bindings: the diagnostic (with the
       // instantiation context) is recorded; the type stays unmapped.

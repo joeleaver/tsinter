@@ -6,6 +6,7 @@
 import { type IrExpr, type IrType, type SrcLoc, BOOL, F64, UNDEFINED_T, typeKey } from "../../../ir/nodes.js";
 import { ClassInfo } from "../classes/class-info.js";
 import { findMethodOn, findStaticOn, findGenericMethodOn, findGenericStaticOn } from "../classes/hierarchy.js";
+import { classCopyDecided } from "../record-order/any-order.js";
 import { orderNoteCopy } from "../record-order/copies.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 import type { WidthLift } from "../width-lift.js";
@@ -346,7 +347,7 @@ export const lwWidthHelpersPart = {
       body: [
         {
           kind: "return",
-          value: {
+          value: classCopyDecided({
             kind: "recordLit",
             fields: to.fields.map((f) => {
               const lift = plan.get(f.name)!;
@@ -369,7 +370,7 @@ export const lwWidthHelpersPart = {
             }),
             type: toT,
             loc,
-          },
+          }, this.classes.get(className)!, to),
           loc,
         },
       ],

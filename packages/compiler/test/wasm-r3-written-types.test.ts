@@ -3,7 +3,7 @@
  * options. A build refused with such a variable as a dynamic value is built
  * again with the types written (src/driver/written-types-build.ts).
  * Running rows match Node on both WasmGC lanes. */
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
@@ -71,7 +71,38 @@ export const run = (): void => {
   }
 };`;
 
+const HITS = `interface Hit { m: Box; d: number }
+export const run = (): void => {
+  let last = null;
+  for (const m of boxes) { const h: Hit = { d: m.far, m }; last = h; }
+  if (last === null) return;
+  add(last.m.layers, "z");
+  const kept: string[] = last.m.layers;
+  let least = null;
+  for (const m of boxes) { const d = m.far; if (least === null || d < least.d) least = { m, d }; }
+  let most = null;
+  for (const m of boxes) most = !most || m.far > most.d ? { d: m.far, m } : most;
+  let near;
+  for (const m of boxes) { if (near == null || m.far < near.d) { near = { m, d: m.far }; } }
+  if (least === null || most === null || near === undefined) return;
+  add(least.m.layers, "least");
+  add(most.m.layers, "most");
+  console.log(kept, last, least, most, near, least.m === boxes[2], most.m === boxes[1]);
+};`;
+
+const LITERAL = `export const run = (): void => {
+  let best = null;
+  best = { d: 1, in: { m: boxes[0]!, f: (n: number): number => n + 1 }, l: [boxes[1]!] };
+  const kept: string[] = best.in.m.layers;
+  best.in.m.layers = ["n"];
+  add(kept, "old");
+  best.l.push(boxes[2]!);
+  console.log(best.in.m, best.l, boxes, kept, best.in.f(2), best.in.m === boxes[0]);
+};`;
+
 const RUNS: Row[] = [
+  mixed("R3W-30 the nearest one with its distance, in the usual spellings, each literal in its own order", HITS),
+  mixed("R3W-31 a literal written to the variable has its own type, and holds the objects themselves", LITERAL),
   mixed("R3W-01 let x = null written in a loop has the type of its writes, and is the object itself", PICK),
   mixed("R3W-02 read before any write it is null", `export const run = (): void => {
   let n = null;
@@ -356,6 +387,36 @@ describe("R3W-14 which build is the answer", () => {
       expect(says(result)).toBe("first");
       expect(result).toMatchObject({ irPath: ir });
       expect(under(join(opts.outDir, ".."))).toEqual({ "o/p.ir.json": "first" });
+    }
+  });
+  test("with no folder to build in, or no way to place the files, the first is the answer", async () => {
+    const tmp = process.env["TMPDIR"];
+    process.env["TMPDIR"] = join(scratch, "no-such-folder");
+    try {
+      expect(says((await run(true, () => no("first"), () => yes)).result)).toBe("first");
+    } finally {
+      if (tmp === undefined) delete process.env["TMPDIR"];
+      else process.env["TMPDIR"] = tmp;
+    }
+    // A folder has the name of the last file: what was placed before is taken back.
+    const opts = place("in-the-way");
+    writeFileSync(join(opts.outDir, "p.c"), "before");
+    mkdirSync(opts.outPath, { recursive: true });
+    const { asked, result } = await run(true, () => no("first"), (o) => ({ ok: true, backend: "wasm-native", ...writes(o, "second") }), opts);
+    expect(asked).toEqual([false, true]);
+    expect(says(result)).toBe("first");
+    expect(under(join(opts.outDir, ".."))).toEqual({ "o/p.c": "before" });
+  });
+  test("an output path that is a link keeps being one, and what it links to is written", async () => {
+    const opts = place("linked");
+    mkdirSync(join(opts.outPath, ".."), { recursive: true });
+    mkdirSync(join(opts.outDir, "..", "real"));
+    symlinkSync(join("..", "real", "prog"), opts.outPath);
+    for (const text of ["second", "third"]) {
+      const { result } = await run(true, () => no("first"), (o) => ({ ok: true, backend: "wasm-native", ...writes(o, text) }), opts);
+      expect(says(result)).toBe("built");
+      expect(lstatSync(opts.outPath).isSymbolicLink()).toBe(true);
+      expect(readFileSync(join(opts.outDir, "..", "real", "prog"), "utf8")).toBe(text);
     }
   });
 });

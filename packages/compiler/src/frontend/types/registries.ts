@@ -3,7 +3,7 @@
 import * as ts from "../ts7/adapter.js";
 import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../../ir/nodes.js";
 import { canKeepOrder, orderShapeKey } from "../lowering/record-order/live.js";
-import { ShapeGuesses, type ShapeOrder } from "./shape-guesses.js";
+import type { BuiltBy, KeyOrders } from "./key-orders.js";
 
 /** The frontend's record-shape interner. Records are monomorphic structural
  * shapes: fields sorted by name form the canonical identity, and two types
@@ -22,6 +22,10 @@ export class ShapeRegistry {
    * record of the shape built in another order cannot answer by it
    * (record-order/live.ts noteContestedOrder). */
   readonly spreadOrdered = new Set<string>();
+  /** Every key order each shape was mapped with, in a build where the first
+   * one may decide nothing (key-orders.ts); null in any other. Set before the
+   * first type maps. */
+  keyOrders: KeyOrders | null = null;
   /** All interned shapes in first-seen (`r0`, `r1`, ...) order. */
   readonly shapes: IrRecordShape[] = [];
   /** ts.Types currently being mapped — a BACK-REFERENCE to one of these is
@@ -46,8 +50,6 @@ export class ShapeRegistry {
    * permanently pending when the outer mapping failed (such shapes are
    * referenced by nothing reachable and prune at module assembly). */
   private readonly pendingRec = new Set<string>();
-  /** The shapes only a guess has mapped so far (shape-guesses.ts). */
-  readonly guesses = new ShapeGuesses();
 
   /** The interning key of a canonical field list — shared by intern and
    * finalizeRecursive so the two registration paths can never disagree. */
@@ -102,9 +104,7 @@ export class ShapeRegistry {
    * never mapped, mid-construction, or permanently failed. */
   recursiveShapeFor(t: ts.Type): string | undefined {
     const id = this.recIds.get(t);
-    if (id === undefined || this.pendingRec.has(id)) return undefined;
-    this.guesses.close(id);
-    return id;
+    return id !== undefined && !this.pendingRec.has(id) ? id : undefined;
   }
 
   /** True when a back-reference minted a placeholder for `t` that the
@@ -118,9 +118,10 @@ export class ShapeRegistry {
    * registers the structural key (first writer wins — the key may already
    * belong to a structurally identical shape; the recursive id stays
    * authoritative for its own checker type either way). */
-  finalizeRecursive(t: ts.Type, fields: { name: string; type: IrType; optional?: true; internal?: true }[], indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
+  finalizeRecursive(t: ts.Type, fields: { name: string; type: IrType; optional?: true; internal?: true }[], indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true, by: BuiltBy = "program"): string {
     const id = this.recIds.get(t);
     if (id === undefined) throw new Error("shape registry bug: finalizeRecursive without a placeholder");
+    this.keyOrders?.note(id, { fields, declaredOrder, memberOrder }, by, literalKeys === true);
     if (this.pendingRec.has(id)) {
       const shape = this.byId.get(id)!;
       shape.fields = fields;
@@ -134,7 +135,6 @@ export class ShapeRegistry {
       if ((literalKeys === true && !this.byKey.has(key)) || this.keepsOrder(shape)) shape.literalKeys = true;
       this.pendingRec.delete(id);
       if (!this.byKey.has(key)) this.byKey.set(key, id);
-      if (this.guesses.on) this.guesses.add(shape, true);
     }
     return id;
   }
@@ -146,23 +146,14 @@ export class ShapeRegistry {
    * a JSON array, an object a JSON object). A string index signature's
    * value type (`indexValue`) is part of the identity too: the same
    * declared fields with and without an overflow portion — or with
-   * differently-typed ones — are different structs. */
-  intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
+   * differently-typed ones — are different structs.
+   *
+   * `by` says who builds the shape's records (key-orders.ts): the library or
+   * the compiler, unless the caller knows better. */
+  intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true, by: BuiltBy = "library"): string {
     const key = this.keyOf(fields, tuple, indexValue);
-    const order: ShapeOrder = { fields, declaredOrder, memberOrder, literalKeys, spreadOrder };
     let id = this.byKey.get(key);
-    if (this.guesses.on) {
-      // A guess leaves a shape the program has as it is.
-      if (id !== undefined) this.guesses.mapped(id, order);
-    } else if (id !== undefined && this.guesses.isOpen(id)) {
-      // The program's first type of a guessed shape. A recursive one keeps
-      // its shape to itself: mapped after this type, it would not own the key.
-      if (this.guesses.isRecursive(id)) id = undefined;
-      else this.giveOrder(id, order);
-    } else if (id !== undefined) {
-      this.mergeOptional(id, fields);
-      this.guesses.programMaps(this.byId.get(id)!, declaredOrder, false);
-    }
+    if (id !== undefined) this.mergeOptional(id, fields);
     if (id === undefined) {
       id = `r${this.shapes.length}`;
       const shape: IrRecordShape = {
@@ -170,50 +161,27 @@ export class ShapeRegistry {
         fields,
         ...(tuple ? { tuple: true as const } : {}),
         ...(indexValue ? { indexValue } : {}),
+        // First-seen declaration order — metadata, NOT identity (see the
+        // IrRecordShape doc): a later structurally-equal type keeps the
+        // first one's order.
+        ...(declaredOrder ? { declaredOrder } : {}),
+        ...(memberOrder ? { memberOrder } : {}),
+        // GH #235: first construction wins, like declaredOrder.
+        ...(literalKeys === true && !tuple ? { literalKeys: true as const } : {}),
       };
+      if (this.keepsOrder(shape)) shape.literalKeys = true;
+      if (declaredOrder && spreadOrder && !tuple) this.spreadOrdered.add(id);
       this.byKey.set(key, id);
       this.byId.set(id, shape);
       this.shapes.push(shape);
-      this.describe(shape, order);
-      if (this.guesses.on) {
-        this.guesses.add(shape, false);
-        this.guesses.mapped(id, order);
-      }
     }
+    if (!tuple) this.keyOrders?.note(id, { fields, declaredOrder, memberOrder }, by, literalKeys === true);
     return id;
   }
 
-  /** Gives `shape` what the first type mapped to it decides. First-seen
-   * declaration order is metadata, NOT identity (see the IrRecordShape doc):
-   * a later structurally-equal type keeps the first one's order. GH #235: so
-   * it is with the order slot. */
-  private describe(shape: IrRecordShape, { declaredOrder, memberOrder, literalKeys, spreadOrder }: ShapeOrder): void {
-    if (declaredOrder) shape.declaredOrder = declaredOrder;
-    if (memberOrder) shape.memberOrder = memberOrder;
-    if ((literalKeys === true && shape.tuple !== true) || this.keepsOrder(shape)) shape.literalKeys = true;
-    if (declaredOrder && spreadOrder && shape.tuple !== true) this.spreadOrdered.add(shape.id);
-  }
-
-  /** The program maps a type to a shape only a guess had mapped: the shape is
-   * as if that type were the first. */
-  private giveOrder(id: string, order: ShapeOrder): void {
-    const shape = this.byId.get(id)!;
-    this.guesses.close(id);
-    this.guesses.programMaps(shape, order.declaredOrder, true);
-    delete shape.declaredOrder;
-    delete shape.memberOrder;
-    delete shape.literalKeys;
-    this.spreadOrdered.delete(id);
-    shape.fields = order.fields;
-    this.describe(shape, order);
-  }
-
-  /** The program names a generic class instance collected before. */
-  instanceUsed(name: string): void {
-    this.guesses.instanceUsed(name, (id, order) => {
-      if (this.guesses.isRecursive(id)) this.guesses.close(id);
-      else this.giveOrder(id, order);
-    });
+  /** `intern` for records the program builds, each in an order of its own. */
+  internProgram(fields: IrRecordShape["fields"], indexValue?: IrType, declaredOrder?: string[]): string {
+    return this.intern(fields, false, indexValue, declaredOrder, undefined, undefined, undefined, "program");
   }
 
   get(shapeId: string): IrRecordShape | undefined {
@@ -223,8 +191,7 @@ export class ShapeRegistry {
   /** Starts this (empty) registry as a copy of `from`, so that its shape ids
    * and checker-type knots hold in a further lowering pass over the same
    * program. `from` keeps its own shapes: a change to a copy's fields never
-   * reaches the module built from it. Its pass is over, so no shape is open
-   * to another order here (shape-guesses.ts). */
+   * reaches the module built from it. */
   adopt(from: ShapeRegistry): void {
     if (this.shapes.length > 0) throw new Error("shape registry bug: adopt into a registry in use");
     for (const s of from.shapes) {
@@ -238,6 +205,7 @@ export class ShapeRegistry {
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
     for (const id of from.pendingRec) this.pendingRec.add(id);
     for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
+    if (from.keyOrders !== null) this.keyOrders?.adopt(from.keyOrders);
   }
 
   /** Gives the order slot to every settled shape `orderLive` names. A shape

@@ -20,8 +20,8 @@
  * A program that builds with the dynamic value keeps it, so the rule is only
  * on for a build that was refused (driver/written-types-build.ts). Off, it
  * asks nothing at all: a type mapped here would be the first of its shape, and
- * decide the key order of other values (SEMANTICS.md S041). On, the written
- * types are mapped as guesses (types/shape-guesses.ts) for the same reason. */
+ * decide the key order of other values (SEMANTICS.md S041). On, no type may
+ * decide it by coming first (record-order/any-order.ts, arm-tries.ts). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { type IrType, NULL_T, UNDEFINED_T, isUnitType, typeEquals, typeKey } from "../../../ir/nodes.js";
@@ -50,6 +50,8 @@ interface Writes {
   startsNull: boolean;
   /** The types of the values, in the order written. */
   values: ts.Type[];
+  /** The object literals among them, written in place. */
+  literals: ts.Expression[];
 }
 
 /** The writes of `decl`, a `let` declaration, or null where the syntax or the
@@ -72,6 +74,12 @@ function writesOf(checker: ts.TypeChecker, decl: ts.VariableDeclaration): Writes
   const { text } = decl.name;
   const home = runsIn(decl);
   const values: ts.Type[] = [];
+  const literals: ts.Expression[] = [];
+  const addLiterals = (e: ts.Expression): void => {
+    if (ts.isParenthesizedExpression(e)) addLiterals(e.expression);
+    else if (ts.isConditionalExpression(e)) for (const arm of [e.whenTrue, e.whenFalse]) addLiterals(arm);
+    else if (ts.isObjectLiteralExpression(e)) literals.push(e);
+  };
 
   const visit = (n: ts.Node): boolean => {
     if (!ts.isIdentifier(n) || n === decl.name || n.text !== text) return n.forEachChild((c) => !visit(c) || undefined) !== true;
@@ -88,11 +96,12 @@ function writesOf(checker: ts.TypeChecker, decl: ts.VariableDeclaration): Writes
       if (isWriteTarget(p) || isReceiver(p) || runsIn(n) !== home) return false;
       const value = checker.getTypeAtLocation(p.right);
       values.push(value);
+      addLiterals(p.right);
       return (value.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0;
     }
     return !isWriteTarget(n) && (checker.getTypeAtLocation(n).flags & ts.TypeFlags.Any) === 0;
   };
-  return visit(scope) && values.length > 0 ? { startsNull, values } : null;
+  return visit(scope) && values.length > 0 ? { startsNull, values, literals } : null;
 }
 
 /** May the rule give some `let` of the program a type? For a build that ran
@@ -116,11 +125,26 @@ export function mayTypeLets(program: ts.Program): boolean {
 export function writtenLetType(L: Lowerer, decl: ts.VariableDeclaration): IrType | null {
   if (!L.writtenLets) return null;
   const writes = writesOf(L.checker, decl);
-  return writes === null ? null : L.shapes.guesses.guess(() => slotOf(L, writes));
+  const slot = writes === null ? null : slotOf(L, writes);
+  if (slot !== null) {
+    let known = writtenLiterals.get(L);
+    if (known === undefined) writtenLiterals.set(L, (known = new Set()));
+    for (const e of writes!.literals) known.add(e);
+  }
+  return slot;
 }
 
-/** The refusal where such a type set another type's key order
- * (ShapeGuesses.contradicted). Only the build with the rule on has it, and
+/** Per pass, the literals written to a `let` the rule gave a type. The checker
+ * still says that their slot is `any`. */
+const writtenLiterals = new WeakMap<Lowerer, Set<ts.Node>>();
+
+/** Does the literal `e` build at its own type, for such a `let`? */
+export function isWrittenLiteral(L: Lowerer, e: ts.Node): boolean {
+  return L.writtenLets && writtenLiterals.get(L)?.has(e) === true;
+}
+
+/** The refusal where such a type could set another type's key order
+ * (recordsByFirstType). Only the build with the rule on has it, and
  * the diagnostics of the one before are what is shown. */
 export function orderByWrittenLet(entry: ts.SourceFile): ScrDiagnostic {
   const at = { file: entry.fileName, start: 0, end: 0 };

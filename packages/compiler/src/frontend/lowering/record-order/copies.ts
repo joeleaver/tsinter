@@ -4,6 +4,7 @@
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { BOOL, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { orderDecided } from "./any-order.js";
 import { NUMS, emptyOrder, num, ref, isUndef, not, bin, at, ifThen, decl, ret, ordOf } from "./ir.js";
 import { canKeepOrder, noteContestedOrder, noteOrderFlow } from "./live.js";
 import { orderNoteSpread } from "./literals.js";
@@ -145,6 +146,7 @@ export function orderNoteCopy(L: Lowerer, copy: IrExpr, toId: string, src: IrExp
     if (canKeepOrder(to) && (!sameOrder || orderedShape(L, fromId) !== null)) noteContestedOrder(L, to);
     return copy;
   }
+  orderDecided(copy);
   const leftOutDyn = tf.some((f) => f.optional === true && (f.type.kind === "dyn" || f.type.kind === "jsval") && !left.some((g) => g.name === f.name));
   // A source field the source always has as a key (required) but whose
   // value may be undefined, landing in a field the copy makes optional: the

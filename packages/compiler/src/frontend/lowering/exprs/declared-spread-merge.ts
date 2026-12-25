@@ -1,6 +1,7 @@
 /* Spreads merged into a declared record shape (lowerDeclaredSpreadMerge). */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { orderDecided } from "../record-order/any-order.js";
 import { NUMS, decl, emptyOrder, ref as orderRef, setOrd } from "../record-order/ir.js";
 import { orderFields, orderedShape } from "../record-order/shape.js";
 import { addKey } from "../record-order/writes.js";
@@ -149,19 +150,13 @@ import {
         locals.push({ id: `s${j}.0`, name: `s${j}`, type: s.value.type, mutable: true });
         return { localId: `s${j}.0`, name: `s${j}`, type: s.value.type };
       });
-      const body: IrStmt[] = [
-        {
-          kind: "varDecl",
-          localId: "out.0",
-          init: {
-            kind: "recordLit",
-            fields: shape.fields.map((f) => ({ name: f.name, value: L.wrappedUndefined(f.type, loc)! })),
-            type,
-            loc,
-          },
-          loc,
-        },
-      ];
+      const out: IrExpr = {
+        kind: "recordLit",
+        fields: shape.fields.map((f) => ({ name: f.name, value: L.wrappedUndefined(f.type, loc)! })),
+        type,
+        loc,
+      };
+      const body: IrStmt[] = [{ kind: "varDecl", localId: "out.0", init: ordered === null ? out : orderDecided(out), loc }];
       if (ordered !== null) {
         body.push(
           decl("a.0", emptyOrder(ofields.length, loc), loc),

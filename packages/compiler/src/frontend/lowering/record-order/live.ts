@@ -15,6 +15,7 @@
  * which is only ever a choice of layout. */
 import { accessorSlotProp, type IrRecordShape, type IrType } from "../../../ir/nodes.js";
 import type { Lowerer } from "../lowerer.js";
+import { ownOrderShapes } from "./any-order.js";
 
 /** The pass-independent name of a shape with these fields. */
 export function orderShapeKey(fields: readonly { name: string; type: { kind: string } }[]): string {
@@ -105,18 +106,22 @@ export function noteViewed(L: object, shape: IrRecordShape): void {
  * with, or null when `live` answers them all. A found shape of `shapes` that
  * has the slot already (for an optional field: `hasSlot`) needs no new
  * lowering, only the mark, which makes a dynamic value checked into it
- * (`structuredClone`'s result) keep its own order too. */
-export function grownOrderShapes(L: object, live: ReadonlySet<string>, shapes: readonly IrRecordShape[], hasSlot: (shape: IrRecordShape) => boolean): ReadonlySet<string> | null {
-  const n = notes.get(L);
-  if (n === undefined) return null;
-  const found = new Set([...live, ...n.needed, ...[...n.contested].filter((k) => n.spreadFrom.has(k) || (n.dynamicSpread && n.viewed.has(k)))]);
+ * (`structuredClone`'s result) keep its own order too. In a build where no
+ * type may be the one that came first (any-order.ts), every shape with a
+ * second order is found. */
+export function grownOrderShapes(L: Lowerer, live: ReadonlySet<string>, shapes: readonly IrRecordShape[], hasSlot: (shape: IrRecordShape) => boolean): ReadonlySet<string> | null {
+  const own = ownOrderShapes(L);
+  if (!notes.has(L) && own.size === 0) return null;
+  const n = notesOf(L);
+  const found = new Set([...live, ...own, ...n.needed, ...[...n.contested].filter((k) => L.writtenLets || n.spreadFrom.has(k) || (n.dynamicSpread && n.viewed.has(k)))]);
   for (const k of found) for (const to of n.flows.get(k) ?? []) found.add(to); // (a Set visits what it gains)
   let grew = false;
   for (const shape of shapes) {
     if (!canKeepOrder(shape)) continue;
     const key = orderShapeKey(shape.fields);
     if (!found.has(key) || live.has(key)) continue;
-    if (hasSlot(shape)) shape.literalKeys = true;
+    // (where any order counts, a slot may be younger than a record built)
+    if (hasSlot(shape) && !L.writtenLets) shape.literalKeys = true;
     else grew = true;
   }
   return grew ? found : null;
