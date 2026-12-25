@@ -16,6 +16,7 @@ import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
+import type { StoreStops } from "./pass-valid.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -86,9 +87,9 @@ export interface LowerResult {
   /** JS statements whose compile fences DEFERRED to runtime (runtimeFence
    * statements in the module) — off the build, on the coverage report. */
   runtimeFences: ScrDiagnostic[];
-  /** The functions that only stop the program, made to take the place of a
-   * keyed write into a copied record (settleOtherKeys): see passValid. */
-  storeStops?: ReadonlySet<string>;
+  /** The stops made to take the place of a keyed write into a copied record
+   * (settleOtherKeys): see passValid. */
+  storeStops?: StoreStops;
   stats: LowerStats;
   /** --provenance-sources only: per-file statement attribution (the
    * coverage report aggregates it per provenance package). */

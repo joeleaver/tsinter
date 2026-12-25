@@ -48,6 +48,28 @@ test("validator rejects type mismatches and bad references", () => {
   ]);
 });
 
+/** A library's lowerings are checked before the driver declares its host
+ * imports on the module (frontend/lowering/pass-valid.ts). */
+test("a host call is checked against the imports handed over, or the module's own", () => {
+  const loc = { file: "t.ts", start: 0, end: 0 };
+  const call = (name: string): IrModule => ({
+    ...fibModule,
+    functions: fibModule.functions.map((f) => ({
+      ...f,
+      body: [{ kind: "exprStmt" as const, expr: { kind: "hostCall" as const, module: "pw", name, args: [], type: { kind: "void" as const }, loc }, loc }, ...f.body],
+    })),
+  });
+  const note = { module: "pw", name: "note", params: [], result: null };
+  const errors = (...args: Parameters<typeof validateModule>): string[] => [...new Set(validateModule(...args).map((e) => e.message))];
+  const undeclared = (name: string): unknown => expect.stringContaining(`host call to undeclared import "pw.${name}"`);
+  expect(errors(call("note"), [note])).toEqual([]);
+  expect(errors(call("other"), [note])).not.toEqual([]);
+  expect(errors(call("other"), [note]).every((m) => m.includes('undeclared import "pw.other"'))).toBe(true);
+  expect(errors(call("note"))).toContainEqual(undeclared("note"));
+  // A list handed over is not kept for the next module.
+  expect(errors(call("note"), [])).toContainEqual(undeclared("note"));
+});
+
 test("serializer round-trips ±Infinity and NaN", () => {
   const mod = structuredClone(fibModule);
   const fn = mod.functions[0]!;
