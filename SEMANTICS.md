@@ -10954,7 +10954,9 @@ whether or not `g` is defined. A use that needs no crossing begins none
 either: a cast to one arm (`(g as { n: number }).n`), or a member the live
 value answers (`.length` of a `number[] | string`). Until then every observer
 answers as in a module without the flags (Joe's decision, GH #1042,
-2026-12-25): a key that is really missing counts as present, so
+2026-12-25). That holds in a program that never uses the global, for what is
+read before a later use, after a use that needs no crossing, and in a program
+that only builds because of something newer than the crossing: a key that is really missing counts as present, so
 `rec[k] = JSON.parse('{"a":1}')` prints `{ a: 1, b: undefined }` where Node
 prints `{ a: 1 }`, and the same in `in`, `Object.hasOwn`, `Object.keys`,
 `values`, `entries`, for-in and a conversion to `any` (a spread, a rest or a
