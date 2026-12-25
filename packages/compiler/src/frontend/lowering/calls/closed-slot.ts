@@ -4,7 +4,8 @@
 import * as ts from "../../ts7/adapter.js";
 import type { IrExpr, IrType } from "../../../ir/nodes.js";
 import { funcOf, typeEquals } from "../../../ir/nodes.js";
-import { givesNoObject, soleName } from "../../types/sole-literal.js";
+import { givenByFunction, keepsAll } from "../../types/closed-result.js";
+import { type SoleFn, soleName, writtenResult } from "../../types/sole-literal.js";
 import type { Lowerer } from "../lowerer.js";
 
 /** The value `prop` puts into a field of type `slot`, or null when that is
@@ -29,56 +30,27 @@ export function closedSlotValue(L: Lowerer, prop: ts.ObjectLiteralElementLike, s
   return { ...value, type: slot };
 }
 
-/** Whether a `from` turned into a `to` holds all that the program can read of
- * it as a `to`. A dynamic value does: its conversion is checked against the
- * whole of `to`. A record does only if it has the very fields of the other:
- * the compiler chose the slot's record (a type parameter's constraint), and
- * the value may have held a field more, which would now read undefined. */
-function givesAll(L: Lowerer, from: IrType, to: IrType, open: readonly string[] = []): boolean {
-  if (typeEquals(from, to) || from.kind === "dyn" || from.kind === "jsval") return true;
-  if (from.kind === "union") return L.unions.get(from.unionId)!.arms.every((a) => givesAll(L, a, to, open));
-  if (to.kind === "union") return isPrimitive(from) || L.unions.get(to.unionId)!.arms.some((a) => givesAll(L, from, a, open));
-  if (from.kind === "array" && to.kind === "array") return givesAll(L, from.elem, to.elem, open);
-  if (from.kind === "set" && to.kind === "set") return givesAll(L, from.elem, to.elem, open);
-  if (from.kind === "map" && to.kind === "map") return givesAll(L, from.key, to.key, open) && givesAll(L, from.value, to.value, open);
-  if (from.kind === "promise" && to.kind === "promise") return givesAll(L, from.inner, to.inner, open);
-  if (from.kind === "record" && to.kind === "record") {
-    const pair = `${from.shapeId}>${to.shapeId}`;
-    if (open.includes(pair)) return true;
-    const [a, b] = [L.shapes.get(from.shapeId), L.shapes.get(to.shapeId)];
-    if (a === undefined || b === undefined || a.fields.length !== b.fields.length) return false;
-    if ((a.indexValue === undefined) !== (b.indexValue === undefined)) return false;
-    if (a.indexValue !== undefined && !givesAll(L, a.indexValue, b.indexValue!, [...open, pair])) return false;
-    return a.fields.every((f) => {
-      const g = b.fields.find((x) => x.name === f.name);
-      return g !== undefined && givesAll(L, f.type, g.type, [...open, pair]);
-    });
-  }
-  return isPrimitive(from);
-}
-
-const PRIMITIVES: ReadonlySet<IrType["kind"]> = new Set(["f64", "string", "bool", "bigint", "symbol", "undefinedT", "nullT", "void"]);
-const isPrimitive = (t: IrType): boolean => PRIMITIVES.has(t.kind);
-
-/** Does the function `call` calls give no object for a type parameter? */
-function readsNoObject(L: Lowerer, call: ts.CallExpression): boolean {
+/** The function that `call` calls through a closed slot, or null. */
+function soleFnOf(L: Lowerer, call: ts.CallExpression): SoleFn | null {
   const access = call.expression;
-  if (!ts.isPropertyAccessExpression(access)) return false;
+  if (!ts.isPropertyAccessExpression(access)) return null;
   const member = L.checker.getPropertyOfType(L.checker.getNonNullableType(L.checker.getTypeAtLocation(access.expression)), access.name.text);
-  const fn = member === undefined ? null : (L.typeCtx.soleLiterals?.implementationOf(member) ?? null);
-  return fn !== null && givesNoObject(L.checker, member!, fn);
+  return member === undefined ? null : (L.typeCtx.soleLiterals?.implementationOf(member) ?? null);
 }
 
 /** What a call through a closed slot gives, as the type the call has in the
- * interface. The slot's result is the function's own, or has each type
- * parameter at its constraint (closedSlotType). An `any` goes into no void
- * type (S172): coerceInto refuses it. */
+ * interface. The slot's result (closedSlotType) is another type than that in
+ * many calls, and the call is refused unless nothing it can read is lost on
+ * the way from what the function gives (types/closed-result.ts). An `any`
+ * goes into no void type (S172): coerceInto refuses it. */
 export function closedCallResult(L: Lowerer, call: ts.CallExpression, out: IrExpr): IrExpr {
   const want = L.mapTypeOf(L.typeOf(call));
   if (want === null) L.badType(call, L.typeOf(call));
-  if (typeEquals(want, out.type)) return out;
-  if (!givesAll(L, out.type, want) && !readsNoObject(L, call)) {
-    L.unsupported("SC1090", call, `a generic interface member's result read as a '${L.fmt(want)}', where its one function gives a '${L.fmt(out.type)}'`);
+  const fn = soleFnOf(L, call);
+  const gives = fn === null ? null : writtenResult(fn, L.typeCtx);
+  const given = fn === null ? null : givenByFunction(L.checker, fn);
+  if (gives === null || !keepsAll(L, gives, want, given) || !keepsAll(L, out.type, want, given)) {
+    L.unsupported("SC1090", call, `a generic interface member's result read as a '${L.fmt(want)}', where its one function gives a '${L.fmt(gives ?? out.type)}'`);
   }
-  return L.coerceInto(call, out, want);
+  return typeEquals(want, out.type) ? out : L.coerceInto(call, out, want);
 }

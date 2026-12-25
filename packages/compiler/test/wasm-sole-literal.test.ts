@@ -185,8 +185,6 @@ const REFUSED: Row[] = [
   refused("voidcall", `interface Api { get<T>(name: string): T; v: number }\nconst a: Api = { get(name: string): any { return 5; }, v: 1 };\nconst v = a.get<void>("n");\nconsole.log(v);`),
   // The index does not see the cast's literal; the slot refuses it.
   refused("generic-cast", `${A}function mk<X extends Api>(): X { return ${O} as X; }\nconsole.log(a.get("k"), mk<Api>().get("k"));`),
-  // The function's compiled form follows the interface, not its annotation.
-  refused("widerresult", `interface Api { get<T>(name: string): string | number; v: number }\nconst a: Api = { get: (name: string): string => name, v: 1 };\nconsole.log(a.get("k"));`),
   // An index signature: the record holds its other members dynamically.
   refused("indexsignature", `interface Api { get<T>(name: string): string; [k: string]: unknown }\nconst a: Api = { get: (name: string) => name + "!", v: 1 };\nconsole.log(a.get("k"), Object.keys(a).join());`),
   // A refusal elsewhere too: not lowered again, though it would build.

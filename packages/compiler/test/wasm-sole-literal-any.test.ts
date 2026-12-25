@@ -226,11 +226,7 @@ console.log(s.make<Item>(() => ({ id: "a", label: "L" })).label ?? "none");`, { 
 
 const refused = (id: string, src: string): Row => row(id, src, { refuses: /SC1090|SC2002/ });
 const REFUSED: Row[] = [
-  // A typed value in the slot's narrower record.
-  refused("castitem", `${ITEM}interface Store { load<T extends Base>(id: string): T; n: number }
-const item: Item = { id: "x", label: "L" };
-const s = { load(id: string) { return item; }, n: 1 } as Store;
-console.log(s.load<Item>("x").label ?? "none");`),
+  // A typed value that a narrower type holds.
   refused("castbase", `${ITEM}interface Store { load<T extends Base>(id: string): T; n: number }
 const item: Item = { id: "x", label: "L" };
 const s = { load(id: string): Base { return item; }, n: 1 } as Store;
@@ -239,10 +235,6 @@ console.log(s.load<Item>("x").label ?? "none");`),
 const db: any = { x: { id: "x", label: "L" } };
 const s = { load(id: string): Base { return db[id]; }, n: 1 } as Store;
 console.log(s.load<Item>("x").label ?? "none");`),
-  refused("partcast", `${ITEM}interface Store { one<T extends Base>(): Partial<T>; n: number }
-const it: Item = { id: "x", label: "L" };
-const s = { one() { return it; }, n: 1 } as Store;
-console.log(s.one<Item>().label ?? "none");`),
   refused("asany", `${ITEM}interface Store { one<T extends Base>(): T; n: number }
 const it: Item = { id: "x", label: "L" };
 const s = { one() { return it; }, n: 1 } as Store;

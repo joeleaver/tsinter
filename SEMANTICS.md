@@ -16189,15 +16189,29 @@ no other generic member left out and loses no value to a void type (S172); if
 it does lose one, the hint of the first diagnostic also names the line. A
 program refused all the same shows the first compilation's diagnostics.
 
-**What a call reads.** The slot has one result type for every call. It is the
-function's annotation; else, where the function gives an `any` for a type
-parameter whose constraint has fields, what the function itself gives, and
-each call checks the whole of that value against the type it reads
-(`s.parse<Item>(text).label`); else what the interface says, each type
-parameter at its constraint. A call that reads a record with other fields
-than the slot's result has is refused: `{ load() { return item; } } as Store`,
-an annotation `: Base` read as an `Item`. The same goes for an `any` inside
-another object (`{ item: any }`, `Promise<any>`), which has no conversion.
+**What a call reads.** The slot has one result for every call, and each call
+reads it at its own type. A value that sat in a type without a field would
+answer `undefined` where the call's type has that field, so a call is refused
+unless every field it can read is known to be kept, or known not to exist
+(`frontend/types/closed-result.ts`):
+
+- The slot keeps what the function itself gives. An `any` stays one, and each
+  call checks the whole of it against the type it reads
+  (`s.parse<Item>(text).label`); so does a function read from an `any`.
+- A typed value is kept if its type has the field, also inside arrays, tuples,
+  sets, maps, promises, unions and function types. Two different types of any
+  other form are refused (a class instance read as a record, an iterator).
+- A field only the call's type has must be shown not to exist by what the
+  function returns: an object literal without spread or computed names (also
+  through `? :`, `??`, a cast, an array literal, an array's `map`, or a `const`
+  that is only returned and read by field), `null`, a primitive, `throw`.
+  `choice(name): Field { return { kind, name }; }` shows that `names` is not
+  there. `page(t): { k: number } { return JSON.parse(t); }`, read as
+  `{ k: number; first?: T }`, shows nothing and is refused; so is an existing
+  object of a smaller type (`{ load(): Base { return item; } } as Store`).
+- An `any` inside another object (`{ item: any }`, `Promise<any>`) has no
+  conversion and is refused, and so is a typed object read as an `any`.
+
 An argument is copied into the function's own parameter type only where the
 program cannot tell (S125); else it is refused. A type the program names
 itself (`const w: Wide = s.parse<Base>(text)`) loses the fields that type
@@ -16249,4 +16263,5 @@ The third is GH #1030, above: a type on the way drops an optional field.
 
 **Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
 `packages/compiler/test/wasm-refused-again.test.ts`,
-`packages/compiler/test/wasm-sole-literal-any.test.ts`.
+`packages/compiler/test/wasm-sole-literal-any.test.ts`,
+`packages/compiler/test/wasm-closed-result.test.ts`.
