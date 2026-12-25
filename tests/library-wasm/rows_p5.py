@@ -536,3 +536,23 @@ export function all(x: number): string {
  "call all f64:1 -> string\ncall all f64:-1 -> string\n",
  profile(["report"], {"all": {"params": [["x", "f64"]], "result": "string"}}),
  comment="a closed slot, a shared tuple and an ambient union's crossing in one module")
+
+# The crossing is kept where an export's own use of it turns a setting of the
+# emitter on (a typed array or a structured clone as a dynamic value).
+row("p5-ambient-union-kept",
+ {"pw.d.ts": dts(["report"]), "globals.d.ts": "declare function pw_f(x: unknown): { n: number } | number;\n",
+  "bridge.ts": "const G = globalThis as unknown as Record<string, unknown>;\nG.pw_f = (x: unknown): number => (x === null ? 0 : 7);\n",
+  "main.ts": '''import "./bridge.ts";
+function told(r: { n: number } | number): string {
+  return typeof r === "number" ? `n${r}` : `r${r.n}`;
+}
+export function typed(): string {
+  return told(pw_f(new Float32Array([1, 2])));
+}
+export function clone(): string {
+  return told(pw_f(structuredClone({ a: 1 })));
+}
+'''},
+ "call typed -> string\ncall clone -> string\n",
+ profile(["report"], {"typed": {"params": [], "result": "string"}, "clone": {"params": [], "result": "string"}}),
+ comment="arguments only an export makes, which turn emitter settings on")

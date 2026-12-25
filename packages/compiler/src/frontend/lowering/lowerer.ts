@@ -24,7 +24,6 @@ import type {
 } from "../../ir/nodes.js";
 import {
   type StartupCrash,
-  isNodeTypesPath,
   locOf,
   workspacePackageOfPath,
 } from "../program.js";
@@ -73,6 +72,7 @@ import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
+import { stdlibFilesOf } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
 
@@ -379,14 +379,12 @@ export class Lowerer extends LowererTypeState {
    * fallback (see loadProgram — the lowering tables recognize the same
    * members by name + this provenance, and everything else those files
    * declare hits the SC2020-family fence). The file half of every
-   * supported-surface provenance check. */
-  readonly isStdlibFile = (sf: ts.SourceFile): boolean =>
-    sf.fileName === this.ambient ||
-    sf.fileName === this.overridesAmbient ||
-    sf.fileName === this.fallbackAmbient ||
-    sf.fileName === this.fetchInitAmbient ||
-    this.program.isSourceFileDefaultLibrary(sf) ||
-    (sf.isDeclarationFile && isNodeTypesPath(sf.fileName));
+   * supported-surface provenance check. Remembered per file
+   * (stdlib-files.ts, which names what the answer depends on). */
+  readonly isStdlibFile = stdlibFilesOf(
+    (name) => name === this.ambient || name === this.overridesAmbient || name === this.fallbackAmbient || name === this.fetchInitAmbient,
+    (sf) => this.program.isSourceFileDefaultLibrary(sf),
+  );
 
   /** True for an npm package's shipped declaration files — under
    * node_modules but NOT the standard library (typescript's own lib files

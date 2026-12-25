@@ -10250,8 +10250,10 @@ the first on what the whole program decides about code both hold: the key
 order, the optional keys and the arm order of every record shape and union
 (S041, S091), every check and layout choice listed in
 `ambient-union-rounds.ts`, and what the backend settles for the module (an
-event loop, the host functions it imports). Otherwise the first counts, its diagnostics
-included: every such use in the program, a supported one too, then throws
+event loop, the host functions it imports). Five backend settings may differ,
+with the reasons in `driver/ambient-union-build.ts`; one of them can still
+raise an exception in the wrong `try`, silently (GH #1051). Otherwise the
+first counts, its diagnostics included: every such use in the program, a supported one too, then throws
 Node's ReferenceError while the name is not defined and stops by name once it
 is, as before the crossing. (A record, array or tuple alone has no such
 choice: what its use's code refuses, the build refuses.) In a program refused
@@ -10260,10 +10262,10 @@ that shares it, and the second shares it too. In one that is still refused and
 calls a generic interface member S173 can compile, the first and the second
 both have S173's closed slots and shared tuples. Where the first is refused
 all the same, the second counts if it passes the checks of the rules it uses
-by itself. **Tested by:** AGV-09..36 (same
-file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
-`p5-ambient-union-made`, `p5-ambient-union-never` and
-`p5-ambient-union-baseline`.
+by itself. **Tested by:** AGV-09..41, 43 and
+45 (same file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
+`p5-ambient-union-made`, `p5-ambient-union-never`,
+`p5-ambient-union-baseline` and `p5-ambient-union-kept`.
 
 *Results of compiled functions (GH #713, 2026-12-17).* A compiled function
 stored on the global object (`globalThis.f = (i: number): number[] => [i,
@@ -10942,6 +10944,22 @@ deep equality; JSON.stringify drops both, as Node does. A copy carries keys,
 not values, so spread, rest, `Object.assign` and a width copy note nothing;
 copying a field by hand (`{ note: u.note }`) is an explicit store, as in
 Node, and fences in a program that also lacks a key and observes one.
+The flags are kept only in a module with a checked conversion into a
+composite type, a copy that may lack a key, or a function made dynamic. In a
+module without one, a value stored under a computed key into a declared field
+(`rec[k] = JSON.parse('{"a":1}')`) can still lack a required key: the field
+then reads as present and `undefined`, where Node has no key. Where only the
+crossing of an ambient union (S115, GH #1001) brings such a conversion, the
+flags are kept, but with both set the field reads as present, not fenced,
+until a use of the global has crossed. So a key that is really missing then
+counts as present in printing, `in`, `Object.hasOwn`, `Object.keys`,
+`Object.entries`, `for…in`, `Object.assign` and a conversion to `any`, as in a
+module without the flags; and `"b" in o` can answer `false`, then `true` for
+the same record once the program has stored an explicit `undefined`. One gap remains there (GH #1042): an
+`undefined` stored under a computed key (`s[k] = undefined`) sets no flag, so
+once such a value has been stored, that field counts as a missing key and
+prints as `{}`, silently. **Tested by:** AGV-40, 41 and 43
+(`packages/compiler/test/ambient-global-own-views.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
 holding `undefined`, a dynamic non-string; a dynamic Buffer, typed array or
@@ -12902,7 +12920,13 @@ reaches a file under another option set, the project is mixed:
   `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnused*`, the
   unused-label and unreachable-code knobs, and the decorator mode.
   `noUncheckedIndexedAccess` off is the setting every tsconfig-less program
-  lowers under.
+  lowers under. `noImplicitAny` does change types in one case: with it off,
+  `const a = []` is `never[]` and `let x = null` is `null`, where tsc
+  otherwise types them by what the code stores in them. So when this program
+  would refuse with SC0006 (below) and the own set of every source file
+  outside `node_modules` has `noImplicitAny` on, a second one with it on is
+  lowered instead, under the same rules. A project that is not refused keeps
+  the first.
 - Each distinct option set gets its own check-only program in the same
   tsgo server, rooted at the files of that set. A file's errors come from
   its own set's program only, so every package is gated by its own knobs.
@@ -12958,6 +12982,25 @@ Running legacy decorators waits until a workload executes one (Joe,
   triple-slash reference) is grouped by its own nearest tsconfig, but its
   set does not by itself make the project mixed.
 - `useDefineForClassFields` stays unread (S130).
+- Where some file's set has `noImplicitAny` off, a push into `const a = []`
+  or a write to `let x = null` is an error of the lowering program alone, and
+  refuses (SC0006) once files were checked again. Giving the variable a type
+  avoids it.
+- The second program has the entry's `lib` and `types`. Where a parameter
+  gets its type only from a package's own, that program reports an implicit
+  `any` there, and refuses (SC0006) naming the parameter.
+- **Wrong output, no report (#1022).** Where declarations of one name in
+  several files give it different types by order, code can be lowered with a
+  type its own check did not give it. Either the lowering program's error
+  there is ignored (no file was checked again and no type-shaping knob
+  differs), or a cast leaves no error to see. An example of the cast form:
+  `Tell` returns `{ index?: number }` in the library's order and
+  `{ index: number }` in the entry's. Then `const r = g() as ReturnType<Tell>`,
+  where `g: () => { index?: number }` returns `{}`, gives an `r` that has the
+  key `index`:
+  `Object.keys(r)` is `["index"]` and `"index" in r` is `true`, where Node has
+  `[]` and `false`. The fix is to lower with the type the file was checked
+  with. Until then, declaring the name the same way in every file avoids it.
 
 **Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts`.
 Its running rows compile synthetic multi-package trees whose packages
@@ -15564,11 +15607,23 @@ program, and what those copies did they still do: the conversions that stop
 at run time (`mk() ?? []` in a `return`, `c ? t : []`: "not representable in
 the target union", GH #658), and the bigint `BigInt(t.length)` below. Only a
 program refused so is compiled again with those tuples shared, and used if
-nothing in it is refused then. Otherwise it is refused with the diagnostics
-of the first time. A program that also needs a closed slot for a generic
-interface member (S173) is compiled again with both rules on, and must pass
-the checks of both (`frontend/lowering/lowering-choice.ts` has the order,
-with the crossing of S115). In a compilation that shares:
+nothing in it is refused then and it has no stop that the first did not have.
+A stop in place of a keyed write into a copied record (S125) is known to be
+one the first had only where each compilation has exactly one such write at
+that place, outside code that is compiled once per instance (a generic
+function or class, a mixin, a function compiled for the arguments of a call),
+and it stops in both. Any other counts as new and keeps the program refused,
+so also a write in a generic function that stops in both. The stop counts as
+one the first had even where only the second calls the function it is in: with
+`put(p: A, k: string)` holding the write and `put(raw, k)` its one call, `raw`
+an `any`, the first can end with a `put` of its own for `any`. The program then
+stops by name at the write, as it does without a tuple.
+Otherwise it is refused with the diagnostics of the first time. This holds
+for a library too, whose calls of its declared host imports are no reason
+against the second compilation (GH #1045). A program that also needs a closed
+slot for a generic interface member (S173) is compiled again with both rules
+on, and must pass the checks of both (`frontend/lowering/lowering-choice.ts`
+has the order, with the crossing of S115). In a compilation that shares:
 
 - everything this entry says of a shared tuple holds, the stops after a
   length change among them;
@@ -15626,6 +15681,18 @@ const isT = (x: number[] | [number, number]): x is [number, number] => x === t;
 console.log(isT(v) ? v[0] + v[1] : v.length); // 3, as in Node
 ```
 
+Two things are different:
+
+- In a program where dynamic code can hand a plain array to a slot of the
+  tuple type, every such array counts as that tuple here. Its positions and its
+  `length` read as in Node; reading it whole stops by name if it has another
+  length than the tuple type.
+- A class value is taken as one of the other arm only where the two
+  constructors take the same parameters. In `typeof M | typeof N` where they
+  do not, an `N extends M` held under the arm of `M` and narrowed to
+  `typeof N` stops by name, also where the predicate is right. Where they do,
+  a predicate that is wrong is not noticed (below).
+
 **Four silent gaps in programs that build the first time.** Tuples reach the
 first two since this entry; before it S125 refused those programs.
 
@@ -15636,12 +15703,14 @@ first two since this entry; before it S125 refused those programs.
 - `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
   and the result goes into an array, is undefined and not `d` (GH #1026). So it
   is without a tuple wherever `d` has another type than `T`: `(s as string |
-  undefined) ?? 5`.
+  undefined) ?? 5`. It takes no cleared variable either: `(list[0] as string |
+  undefined) ?? 5` is undefined past the end of a `string[]`.
 - Deep equality matches a Map's object keys by reference and not by content:
   two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
   and are equal in Node. It needs no tuple and no union. A program
   that compiles the first time keeps this answer.
-- A predicate that is wrong about a class value is not noticed: with
+- A predicate that is wrong about a class value is not noticed where the
+  constructors take the same parameters: with `class M {}` and
   `class N extends M { static z = 7 }`, `isN(k) ? k.z : 0` given the class `M`
   reads 7 where `isN` says yes to everything, and Node reads undefined.
 

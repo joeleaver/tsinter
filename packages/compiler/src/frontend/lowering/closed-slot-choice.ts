@@ -20,7 +20,7 @@ import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { isJsSourceFile } from "../program.js";
 import type { LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
-import { passValid } from "./pass-valid.js";
+import { passValidBeside } from "./pass-valid.js";
 import { closedSlotSites, INHERITED } from "./sole-literal-gate.js";
 import { atKey, newStops, type TupleArms } from "./tuple-arms.js";
 import { voidLoss, type VoidLoss } from "./void-loss/void-loss.js";
@@ -75,7 +75,7 @@ export class ClosedSlotChoice {
    * lowering its stops at run time are compared with. */
   isWhole(result: LowerResult, settings: LowerSettings, base: LowerResult): boolean {
     const { ambientUnions, tupleArms, closedSlots } = settings;
-    if (result.module === null || closedSlots.lost || tupleArms.lost || !passValid(result)) return false;
+    if (result.module === null || closedSlots.lost || tupleArms.lost || !passValidBeside(result, base)) return false;
     // (A stop in covered code is in code that is lowered only now.)
     if ((tupleArms.acted || ambientUnions.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
     this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module));

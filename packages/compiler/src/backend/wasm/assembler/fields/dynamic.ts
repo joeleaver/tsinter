@@ -284,6 +284,7 @@ export class AssemblerDynamicState extends AssemblerHostState {
   holesMadeField: number | null = null;
   readonly undefFlags = new Map<string, number>();
   fieldAbsentFunc: number | null = null;
+  crossingBegunField: number | null = null;
   /** F2 (increment 21 review): jsOp:getProp's Number.prototype-six
    * placeholder, ONE interned dyn FUNC per NAME — never a fresh
    * struct.new per call site. Node's own answer requires this:

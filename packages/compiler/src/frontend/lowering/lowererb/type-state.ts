@@ -13,6 +13,7 @@ import { ShapeRegistry, UnionRegistry } from "../../types/registries.js";
 import { GenericFnInfo } from "../calls/generic-instances.js";
 import type { ExecCompanionEntry } from "../regex/exec-companion.js";
 import type { FnCtx } from "../fn-ctx.js";
+import type { KeyedWrite } from "../pass-valid.js";
 import { LowererClassFnState } from "./class-fn-state.js";
 
 export class LowererTypeState extends LowererClassFnState {
@@ -72,9 +73,9 @@ export class LowererTypeState extends LowererClassFnState {
   readonly otherKeys = new Map<string, { shapeId: string; what: string }>();
   /** Did a write of another key get lowered (its blocks: otherKeyWrite)? */
   otherKeyStores = false;
-  /** The names of the stops that took the place of such a write
+  /** The stops that took the place of such writes, and all such writes
    * (settleOtherKeys; LowerResult.storeStops). */
-  readonly storeStops = new Set<string>();
+  readonly storeStops = { names: new Set<string>(), writes: [] as KeyedWrite[] };
   /** The functions that only stop the program at such a key, by message
    * and file, and the test of an Object.prototype name (key "\0proto"). */
   readonly keyStops = new Map<string, string>();

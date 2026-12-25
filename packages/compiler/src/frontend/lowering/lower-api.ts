@@ -17,6 +17,7 @@ import type { IrModule, IrStmt } from "../../ir/nodes.js";
 import type { NpmBuiltinUse, NpmLazyTrap } from "../npm.js";
 import type { StartupCrash } from "../program.js";
 import type { ArmFailures } from "./arm-failures.js";
+import type { StoreStops } from "./pass-valid.js";
 
 /** Entry function name. '%' cannot appear in a TS identifier, so a user
  * function can never collide with it (mangling is injective per prefix). */
@@ -87,9 +88,9 @@ export interface LowerResult {
   /** JS statements whose compile fences DEFERRED to runtime (runtimeFence
    * statements in the module) — off the build, on the coverage report. */
   runtimeFences: ScrDiagnostic[];
-  /** The functions that only stop the program, made to take the place of a
-   * keyed write into a copied record (settleOtherKeys): see passValid. */
-  storeStops?: ReadonlySet<string>;
+  /** The stops made to take the place of a keyed write into a copied record
+   * (settleOtherKeys): see passValid. */
+  storeStops?: StoreStops;
   stats: LowerStats;
   /** --provenance-sources only: per-file statement attribution (the
    * coverage report aggregates it per provenance package). */
@@ -170,8 +171,9 @@ export interface LowerOptions {
   /** GH #1001: false for a module whose ambient unions do not cross. */
   ambientUnions?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
-   * those it makes for a module as a whole (ambient-union-rounds.ts)? */
-  emitsAlike?: (baseline: IrModule, crossed: IrModule) => boolean;
+   * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
+   * where it does not; else the gates only `crossed` has on, which may be. */
+  emitterGrowth?: (baseline: IrModule, crossed: IrModule) => readonly string[] | null;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */

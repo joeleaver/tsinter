@@ -462,6 +462,117 @@ const r = f(2);
 console.log(typeof r === "number" ? r : r.n, f(-1));
 `);
 
+/** A checked value stored under a computed key, in a field it lacks a key of. */
+const KEYED = `interface Q { a: number; b: string }
+interface R { q: Q; [k: string]: unknown }
+const rec: R = { q: { a: 0, b: "x" } };
+const k: string = ["q"][0]!;
+const v: unknown = JSON.parse('{"a":1}');
+rec[k] = v;
+console.log(rec.q.a);
+`;
+const EXPLICIT = `const arr: number[] = [1];
+const e = { x: arr[5]!, y: 2 };
+console.log(e);
+`;
+/** A use whose argument alone checks a parsed record: with the crossing only,
+ * the module marks a missing key (S119 (i)). */
+const CHECKS = `if (typeof f !== "undefined") {
+  const q = f(((): number => { const p: Q = JSON.parse('{"a":1,"b":"x"}'); return p.a; })());
+  console.log(typeof q);
+}
+`;
+const AFTER = neverRow("AGV-43 once a use has crossed, such a program stops at S119 (i)'s fence", TAKES_ANY, `(globalThis as unknown as Record<string, unknown>).f = (x: unknown): number => (x === null ? 0 : 7);
+${KEYED}${CHECKS}${EXPLICIT}`);
+
+/** A use whose argument is the program's only function value that throws. */
+const THROWS = `if (typeof f !== "undefined") {
+  const q = f(() => { throw new Error("t"); });
+  console.log(typeof q);
+}
+`;
+
+/** The crossing turns on a setting of the emitter that the program without it
+ * has off (driver/ambient-union-build.ts MAY_GROW), and is kept. */
+const SETTING_KEEPS: Row[] = [
+  neverRow("AGV-37 the crossing is kept where only its code makes a function value that throws, in a program that calls others", "declare const g: { n: number } | number;\ndeclare function h(x: () => number): { n: number } | number;\n", `(globalThis as unknown as Record<string, unknown>).g = 5;
+const fns = [(n: number): number => n + 1, (n: number): number => n * 2];
+let sum = 0;
+for (const f of fns) sum += f(3);
+const r = g;
+console.log(sum, typeof r === "number" ? r : r.n);
+if (typeof h !== "undefined") {
+  const q = h(() => { throw new Error("t"); });
+  console.log(typeof q === "number" ? q : q.n);
+}
+`),
+  neverRow("AGV-38 the crossing is kept where only its code makes a view, in a program that hands process.env to a listener", TAKES_ANY, `import { EventEmitter } from "node:events";
+const ee = new EventEmitter();
+process.env["AGV_38"] = "1";
+ee.on("e", (o: typeof process.env) => console.log(typeof o, o["AGV_38"]));
+ee.emit("e", process.env);
+(globalThis as unknown as Record<string, unknown>).f = (x: unknown): number => (x === null ? 0 : 7);
+const own = { n: 1 };
+const r = f(own);
+console.log(typeof r === "number" ? r : r.n);
+`),
+  neverRow("AGV-39 the crossing is kept where only its code checks a parsed record, in a program whose generator returns an any", `declare const g: { n: number } | number;\n${TAKES_ANY}`, `(globalThis as unknown as Record<string, unknown>).g = 5;
+interface Q {
+  a: number;
+  b: string;
+}
+function* gen(): Generator<Q> {
+  yield { a: 0, b: "b" };
+  const v: any = { a: 1, b: "c" };
+  return v;
+}
+const it = gen();
+it.next();
+const last: Q = it.next().value;
+const r = g;
+console.log(last.a, typeof r === "number" ? r : r.n);
+if (typeof f !== "undefined") {
+  const q = f(((): number => {
+    const p: Q = JSON.parse('{"a":1,"b":"x"}');
+    return p.a;
+  })());
+  console.log(typeof q);
+}
+`),
+  neverRow("AGV-40 a parsed record stored under a computed key lacks a key, and an explicit undefined is printed, in a program that never defines the name", TAKES_ANY, `${KEYED}${EXPLICIT}console.log("end");
+${CHECKS}`),
+  neverRow("AGV-41 the crossing is kept in a program with such a write: another global crosses, and the missing key is absent", `declare const g: { n: number } | number;\n${TAKES_ANY}`, `(globalThis as unknown as Record<string, unknown>).g = 5;
+${KEYED}console.log(rec.q, Object.keys(rec.q).length, "b" in rec.q);
+const r = g;
+console.log(typeof r === "number" ? r : r.n);
+${CHECKS}`),
+  neverRow("AGV-45 a WeakSet's refusal inside a function value is raised at its call, where only the crossing makes one that throws", TAKES_ANY, `const ws = new WeakSet<object>();
+const bad: any = JSON.parse("1");
+const o = { m(): void { ws.add(bad); } };
+try {
+  o.m();
+  console.log("no throw");
+} catch (x) { console.log("at the call", (x as Error).name); }
+console.log("end");
+${THROWS}`),
+];
+
+const ARRAY_FROM_KEEPS: Row = {
+  id: "AGV-47 Array.from of an array or a typed array as an argument of such a function keeps the crossing (GH #1046)",
+  files: {
+    "g.d.ts": "declare function build(kind: string, data: any): { n: number } | false;\n",
+    "main.ts": `/// <reference path="./g.d.ts" />
+(globalThis as unknown as Record<string, unknown>).build = (kind: string, data: number[]): { n: number } | false => (data.length > 0 ? { n: data.length + data[0]! } : false);
+const field = (heights: readonly number[] | Float32Array): number => {
+  if (!Array.isArray(heights) && !ArrayBuffer.isView(heights)) throw new TypeError("no list");
+  const r = build("field", Array.from(heights));
+  return r === false ? -1 : r.n;
+};
+console.log(field([1.5, 2]), field(new Float32Array([4, 5, 6])), field([]));
+`,
+  },
+};
+
 const LEFT_OUT: Row = {
   id: "AGV-25 a program refused with the crossing is compiled without it: every use stops by name once defined, a supported one too",
   files: {
@@ -528,6 +639,9 @@ describe("ambient globals of heap types take the own-view exit", () => {
     await checkRefuses(scratch, OTHER_REFUSAL, "'new Proxy'", "toString");
     await checkRefuses(scratch, OTHER_REFUSAL, "'new Proxy'", "toString", "wasm-native");
   });
+  test(AFTER.id, async () => {
+    for (const backend of ["wasm", "wasm-native"] as const) await checkFenced(scratch, AFTER, backend, "1\nnumber\n", "telling a missing record key from a field holding an explicit undefined");
+  });
   test("AGV-28 coverage reports what a build compiles, and no refusal only the crossing has in code nothing reaches", () => {
     const dts = "declare const pw: { at(i: number): { n: number } | false };\n";
     const report = (name: string, body: string) => {
@@ -567,7 +681,7 @@ describe("ambient globals of heap types take the own-view exit", () => {
     expect(await run(false, () => refused)).toEqual({ allowed: [true], outcome: refused });
     expect(await run(false, dies)).toEqual({ allowed: [true], outcome: "Error: in the emitter" });
   });
-  for (const row of [OWN, UNITS, CLASSES, CALL_CLASS, SCALARS, SCALAR_USES, SCALAR_NEVER, ...NEVER_DEFINED, JS_KEEPS, GENERIC_KEEPS]) {
+  for (const row of [OWN, UNITS, CLASSES, CALL_CLASS, SCALARS, SCALAR_USES, SCALAR_NEVER, ...NEVER_DEFINED, JS_KEEPS, GENERIC_KEEPS, ARRAY_FROM_KEEPS, ...SETTING_KEEPS]) {
     test(row.id, async () => {
       await checkRow(scratch, row, "wasm");
       await checkRow(scratch, row, "wasm-native");
