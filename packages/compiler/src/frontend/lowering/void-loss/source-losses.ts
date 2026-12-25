@@ -7,7 +7,7 @@
 import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
 import type { SrcLoc } from "../../../ir/nodes.js";
-import { holdsAny, holdsTypeParameter, holdsVoid, isVoidish, meets } from "./void-types.js";
+import { holdsAny, holdsOpen, holdsVoid, isVoidish, isOpen, meets } from "./void-types.js";
 
 /** `rule`: the kind of loss, by the names SEMANTICS.md S172 gives them. */
 export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "G2" | "G3" | "G4" | "G5" | "G7" | "G8"; loc: SrcLoc; reason: string }
@@ -149,7 +149,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const anyInto = (holds: typeof holdsVoid): boolean =>
       meets(checker, from, to, (a, b) => (a.flags & ts.TypeFlags.Any) !== 0 && (b.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0 && holds(checker, b));
     if (anyInto(holdsVoid)) lose("L3", node, `an 'any' this function gives would be lost in a place of type '${checker.typeToString(to)}'`);
-    else if (anyInto(holdsTypeParameter)) intoParameter.push(node);
+    else if (anyInto(holdsOpen)) intoParameter.push(node);
   };
 
   /** An `any`, or a value cast to `never`, in a place of another type. */
@@ -164,7 +164,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
       return;
     }
     if (holdsVoid(checker, place)) lose(never ? "G2" : "L3", e, `${never ? "a value cast to 'never'" : "an 'any'"} would be lost in a place of type '${checker.typeToString(place)}'`);
-    else if (holdsTypeParameter(checker, place)) intoParameter.push(e);
+    else if (holdsOpen(checker, place)) intoParameter.push(e);
   };
 
   const checkCast = (e: ts.AsExpression | ts.TypeAssertion): void => {
@@ -172,7 +172,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     if ((to.flags & ts.TypeFlags.Never) !== 0) return;
     const from = checker.getTypeAtLocation(e.expression);
     if (holdsVoid(checker, to) && !holdsVoid(checker, from)) lose("L3", e, `a value cast to '${checker.typeToString(to)}' would be lost`);
-    else if (holdsAny(checker, from) && holdsTypeParameter(checker, to)) intoParameter.push(e);
+    else if (holdsAny(checker, from) && holdsOpen(checker, to)) intoParameter.push(e);
     else checkFunctionType(e, from, to);
   };
 
@@ -186,16 +186,16 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const signature = checker.getResolvedSignature(node);
     const decl = signature === undefined ? undefined : checker.signatureDeclaration(signature);
     if (signature === undefined || decl === undefined || decl.getSourceFile().isDeclarationFile || !("typeParameters" in decl) || decl.typeParameters === undefined) return;
-    const types = [checker.getReturnTypeOfSignature(signature), ...signature.getParameters().map((p) => checker.getTypeOfSymbol(p))];
     const written = checker.getSignatureFromDeclaration(decl);
     const [asWritten, asCalled] = [written, signature].map((s) => (s === undefined ? [] : [checker.getReturnTypeOfSignature(s), ...s.getParameters().map((p) => checker.getTypeOfSymbol(p))]));
-    // (either way round: `meets` turns a callback's parameters)
+    // (Either way round: `meets` turns a callback's parameters. A void the
+    // signature itself writes, as in `on<T>(f: (x: T) => void): void`, is
+    // none.)
     const parameterIsVoid = (a: ts.Type, b: ts.Type): boolean =>
-      [[a, b], [b, a]].some(([p, is]) => (p!.flags & ts.TypeFlags.TypeParameter) !== 0 && holdsVoid(checker, is!));
+      [[a, b], [b, a]].some(([p, is]) => isOpen(p!) && (holdsVoid(checker, is!) || signaturesOf(is!).some((s) => holdsVoid(checker, checker.getReturnTypeOfSignature(s)))));
     if (asWritten!.some((t, i) => asCalled![i] !== undefined && meets(checker, t, asCalled![i], parameterIsVoid))) voidInstance = true;
     // One the call says nothing of is its default, or its constraint.
     if ((decl.typeParameters as readonly ts.TypeParameterDeclaration[] | undefined)?.some((p) => [p.defaultType, p.constraint].some((t) => t !== undefined && holdsVoid(checker, checker.getTypeFromTypeNode(t))))) voidInstance = true;
-    if (types.some((t) => holdsVoid(checker, t) || signaturesOf(t).some((s) => holdsVoid(checker, checker.getReturnTypeOfSignature(s))))) voidInstance = true;
   };
   const ownClass = (node: ts.NewExpression): boolean => {
     const symbol = checker.getTypeAtLocation(node).getSymbol();

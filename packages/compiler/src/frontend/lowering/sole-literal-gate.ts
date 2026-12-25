@@ -63,7 +63,8 @@ export function withClosedSlots(
     if (result.module === null || generics.losesAny() || !passValid(result)) return null;
     const loss = voidLoss(files, checker, result.module);
     if (loss === null) return result;
-    return { ...base, diagnostics: base.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: lossHint(loss.loc.file, lineOf(files, loss.loc), loss.reason) } : d)) };
+    const hint = lossHint(loss.loc.file, lineOf(files, loss.loc), loss.reason);
+    return { ...base, diagnostics: base.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: d.hint === undefined ? hint : `${d.hint}; ${hint}` } : d)) };
   });
 }
 

@@ -212,6 +212,8 @@ const VOID: Row[] = [
   lost("union", INSTANCE, `interface Api { get<T>(name: string): T | string; v: number }\nconst a: Api = { get(name: string): any { return 5; }, v: 1 };\nconst v = a.get<void>("n");\nconsole.log(typeof v);`),
   lost("callbackarray", INSTANCE, `interface Api { each<T>(f: (x: T[]) => number): number; v: number }\nconst a: Api = { each(f: (x: any[]) => number): number { return f([5]); }, v: 1 };\nconsole.log(a.each((x: void[]) => { console.log(x[0]); return 1; }));`),
   lost("plainslot", /an 'any' this function gives would be lost/, `interface Api { get<T>(name: string): string; each(f: (x: undefined[]) => number): number }\nconst a: Api = { get: (name: string) => name, each(f: (x: any[]) => number): number { return f([5]); } };\nconsole.log(a.get("k"), a.each((x) => { console.log(x[0]); return 1; }));`),
+  // Of `on`'s types only the callback's parameter is `T`.
+  lost("callbackparam", INSTANCE, `interface Api { on<T>(f: (x: T) => void): void; v: number }\nconst a: Api = { on(f: (x: any) => void) { f(5); }, v: 1 };\nfunction h(x: undefined): void { const y: unknown = x; console.log(y); }\na.on(h);`),
   // Anywhere else in the program.
   lost("template", RESULT, `${USE}const g: () => void = () => 5;\nconsole.log(\`\${g()}\`);`),
   lost("array", RESULT, `${USE}const fs: (() => void)[] = [() => 5];\nfor (const f of fs) { const v: any = f(); console.log(v); }`),

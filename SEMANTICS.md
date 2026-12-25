@@ -16085,7 +16085,22 @@ at such members, is compiled with it (`frontend/lowering/sole-literal-gate.ts`):
 the code of a program that built before does not change. A program with a
 JavaScript file is not. The result is used only if it has no other generic
 member left out and loses no value to a void type (S172); if it does lose one,
-the refusal's hint names the line.
+the hint of the first diagnostic also names the line.
+
+**What a call reads.** The slot has one result type for every call. It is the
+function's annotation; else, where the function gives an `any` for a type
+parameter whose constraint has fields, what the function itself gives, and
+each call checks the whole of that value against the type it reads
+(`s.parse<Item>(text).label`); else what the interface says, each type
+parameter at its constraint. A call that reads a record with other fields
+than the slot's result has is refused: `{ load() { return item; } } as Store`,
+an annotation `: Base` read as an `Item`. The same goes for an `any` inside
+another object (`{ item: any }`, `Promise<any>`), which has no conversion.
+An argument is copied into the function's own parameter type only where the
+program cannot tell (S125); else it is refused. A type the program names
+itself (`const w: Wide = s.parse<Base>(text)`) loses the fields that type
+leaves out without a word, as `const w: Wide = parse(text) as Base` does in
+programs without a generic member: a known gap.
 
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
@@ -16099,8 +16114,20 @@ instance, a cast) is refused. From dynamic code it ends the program by name
 - a listener that takes the interface, read back as a value
   (`emitter.listeners("x")`).
 
-These are the stops S115 has for every typed record with a function field,
+Four more stops do not depend on another function, and Node goes on there too:
+
+- an `any` result that does not fit the type the call reads (`cast<number>("s")`),
+  also a value for a `void` or `undefined` inside a record or a union
+  (SC1100);
+- an `any` result with more fields than the call's type, where the program
+  prints, lists or spreads it, or gives it to a wider type (S128);
+- a callback typed at the constraint, called through a type with other fields
+  (`f: (x: Base) => string` given a function of an `Item`; S122);
+- `delete` on a typed record that dynamic code shares (SC1090).
+
+The stores are the stops S115 has for every typed record with a function field,
 generic or not. An `any` that is only typed as the interface stays dynamic,
 and a call calls its own function, as in Node.
 
-**Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`.
+**Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
+`packages/compiler/test/wasm-sole-literal-any.test.ts`.

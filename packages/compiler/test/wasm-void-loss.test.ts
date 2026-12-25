@@ -95,6 +95,8 @@ const LOST: [string, string[], string][] = [
   ["resolve-once-later", ["G4"], `${ONCE}let done: () => void = () => {};\nconst p = new Promise<void>((r) => { done = r; });\nem.once("x", done);\nem.emit("x", 5);\nconst v: any = await p;\nconsole.log(v);`],
   ["undef-return", ["L1", "L3"], "const f = (x: any): undefined => x;\nconst v: any = f(5);\nconsole.log(v);"],
   ["undef-async", ["L1", "L3"], "async function f(x: any): Promise<undefined> { return x; }\nconst v: any = await f(5);\nconsole.log(v);"],
+  ["generic-mapped", ["L4"], "function as<T extends object>(x: any, p: Partial<T>): Partial<T>[] { return x; }\nconst p: { r: undefined; s: number } = { r: undefined, s: 1 };\nconst q: any = [{ r: 5, s: 1 }];\nconst v: any = as(q, p)[0]!.r;\nconsole.log(v);"],
+  ["generic-conditional", ["L4"], "function as<T extends string | number>(x: any, k: T): T extends string ? undefined : number { return x; }\nconst v: any = as(5, 'r');\nconsole.log(v);"],
   ["undef-generic", ["L4"], "function run<T>(f: () => any): T { return f(); }\nconst v: any = run<undefined>(() => 5);\nconsole.log(v);"],
   ["never-nonnull", ["G2"], "function f(): void { return null!; }\nconst v: any = f();\nconsole.log(v);"],
   ["never-cast", ["G2", "G8"], "function f(): void { return 5 as never; }\nconst v: any = f();\nconsole.log(v);"],

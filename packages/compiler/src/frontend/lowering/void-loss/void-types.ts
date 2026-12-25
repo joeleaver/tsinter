@@ -13,7 +13,7 @@ export const isVoidish = (t: ts.Type): boolean => partsOf(t).every((p) => (p.fla
  * a property a program's own declaration (or a literal) gives it. `at` sees
  * a union whole and then its members, told apart by `member`. A function's
  * parameters and result are not inside it. */
-function within(checker: ts.TypeChecker, t: ts.Type, at: (t: ts.Type, member: boolean) => boolean): boolean {
+export function within(checker: ts.TypeChecker, t: ts.Type, at: (t: ts.Type, member: boolean) => boolean): boolean {
   const seen = new Set<ts.Type>();
   const go = (type: ts.Type, member: boolean): boolean => {
     if (at(type, member)) return true;
@@ -41,8 +41,13 @@ export const holdsVoid = (checker: ts.TypeChecker, t: ts.Type): boolean =>
 export const holdsAny = (checker: ts.TypeChecker, t: ts.Type): boolean =>
   within(checker, t, (p) => (p.flags & ts.TypeFlags.Any) !== 0);
 
-export const holdsTypeParameter = (checker: ts.TypeChecker, t: ts.Type): boolean =>
-  within(checker, t, (p) => (p.flags & ts.TypeFlags.TypeParameter) !== 0);
+/** Is `t` a type parameter, or a type computed from one (`Partial<T>`,
+ * `T[K]`)? What it stands for, only a use of the generic says. */
+export const isOpen = (t: ts.Type): boolean =>
+  (t.flags & (ts.TypeFlags.TypeParameter | ts.TypeFlags.IndexedAccess | ts.TypeFlags.Conditional | ts.TypeFlags.Substitution)) !== 0 ||
+  ((t.flags & ts.TypeFlags.Object) !== 0 && ((t as ts.ObjectType).objectFlags & ts.ObjectFlags.Mapped) !== 0);
+
+export const holdsOpen = (checker: ts.TypeChecker, t: ts.Type): boolean => within(checker, t, isOpen);
 
 /** Whether `at` answers yes for a pair of types that meet where a value of
  * type `from` is used as a `to`: the two themselves, their members, type

@@ -37,9 +37,17 @@ export class GenericLowering {
    * (sole-literal-gate.ts)? */
   constructor(readonly values: boolean, readonly closedSlots = false) {}
 
+  private answer: boolean | null = null;
+
   /** `lost`, or an instance taken whole lacks a field. */
   losesAny(): boolean {
-    return this.lost || [...this.takenWhole].some(lacksField);
+    return this.answer ?? (this.lost || [...this.takenWhole].some(lacksField));
+  }
+
+  /** Keeps the answer for the code the program reaches: coverage goes on to
+   * lower the rest, which no build has and which must not change it. */
+  settle(): void {
+    this.answer = this.losesAny();
   }
 
   /** Prepares the next round of this lowering after `L`'s, which gave
