@@ -28,19 +28,30 @@ import { WASMLIB_IMPORT_CAPABILITY, WASMLIB_KIND_RE, wasmLibIrRefusals } from ".
 
 export async function compileWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }): Promise<CompileResult> {
   return buildAmbientUnions(async (unions) => {
-    const took = { genericValues: false };
-    const built = await buildWasmLibrary(entryPath, opts, lib, took, unions);
+    const took: LibraryLowering = { genericValues: false, refusedAs: null };
+    let built = await buildWasmLibrary(entryPath, opts, lib, true, took, unions);
+    // One with the crossing of its ambient unions goes back to the program
+    // without that, and tries nothing else.
+    if (built.ok || unions.crossed) return built;
     // GH #870: a module refused with the generic functions its `any` slots
-    // take is the program without them. One with the crossing of its ambient
-    // unions goes back to the program without that first.
-    if (built.ok || !took.genericValues || unions.crossed) return built;
-    return buildWasmLibrary(entryPath, opts, lib, null, unions);
+    // take is the program without them.
+    if (took.genericValues) built = await buildWasmLibrary(entryPath, opts, lib, false, took, unions);
+    // Refused again with its tuples shared: refused as it was without.
+    return !built.ok && took.refusedAs !== null ? { ok: false, diagnostics: took.refusedAs, sourceTexts: built.sourceTexts } : built;
   });
 }
 
-/** One build. `took` is told whether the module's `any` slots hold generic
- * functions; null for a module without them. */
-async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }, took: { genericValues: boolean } | null, unions: AmbientUnionBuild): Promise<CompileResult> {
+/** Which lowering a module is (LowerResult). */
+interface LibraryLowering {
+  /** Do its `any` slots hold generic functions? */
+  genericValues: boolean;
+  /** LowerResult.refusedAs. */
+  refusedAs: ScrDiagnostic[] | null;
+}
+
+/** One build, with the generic functions `any` slots take or without them.
+ * `took` is told which lowering the module is. */
+async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { profilePath?: string }, genericValues: boolean, took: LibraryLowering, unions: AmbientUnionBuild): Promise<CompileResult> {
   const entryLoc = { file: entryPath, start: 0, end: 0 };
   if (opts.backend !== "wasm") {
     return {
@@ -86,7 +97,7 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
       try {
         lowered = fe.lower({
           dynamic: false,
-          genericValues: took !== null,
+          genericValues,
           ambientUnions: unions.allowed,
           libRoots: exportNames,
           ...(opts.narrowingAssert === true ? { narrowingAssert: true } : {}),
@@ -98,7 +109,8 @@ async function buildWasmLibrary(entryPath: string, opts: CompileOptions, lib: { 
       }
       unions.crossed = lowered.ambientUnions === true;
       if (lowered.module === null) return fail(lowered.diagnostics);
-      if (took !== null) took.genericValues = lowered.withoutGenericValues !== undefined;
+      took.genericValues = lowered.withoutGenericValues !== undefined;
+      took.refusedAs = lowered.refusedAs ?? null;
       const mod = lowered.module;
       // The exports' IR functions and classes.
       const fnByName = new Map(mod.functions.map((f) => [f.name, f]));

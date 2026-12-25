@@ -16,6 +16,7 @@ import {
 import { droppableStatic, bindOnce, holdsNarrowing, onlyRunsGetters } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
+import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -85,6 +86,7 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
           }));
         }
       }
+      refuseLostDefault(L, expr, left);
       return left;
     }
     const def = L.unions.get(left.type.unionId);
@@ -102,6 +104,8 @@ import { unitEffects, unitLitOf } from "../unit-values.js";
       const right = L.lowerExprExpecting(expr.right, type);
       return { kind: "nullish", left, right, type, loc };
     }
+    const shared = nullishIntoArray(L, expr, left, type);
+    if (shared !== null) return shared;
     // The RETAGGED shape — the default changes the result union (`s ??
     // null` over `string | undefined` answers `null | string`): every
     // non-unit arm of the left has a home in the result, so an interned

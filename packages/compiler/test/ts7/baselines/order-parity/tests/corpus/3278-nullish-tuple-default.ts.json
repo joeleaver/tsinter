@@ -1,0 +1,6 @@
+{
+ "order": [
+  "<repo>/tests/corpus/3278-nullish-tuple-default.ts"
+ ],
+ "diags": []
+}

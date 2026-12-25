@@ -4,6 +4,7 @@
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
+import type { TupleArms } from "./tuple-arms.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -126,6 +127,10 @@ export interface LowerResult {
   /** In a program with a use such a crossing would take: what this lowering
    * is compared with the other one by (ambient-union-rounds.ts). */
   wholeProgram?: WholeProgram;
+  /** Set on the module of a program that is refused with its tuples as
+   * copies and was lowered again with them shared (tuple-arms.ts): the
+   * first lowering's diagnostics, for a module refused after the lowering. */
+  refusedAs?: ScrDiagnostic[];
 }
 
 export interface LowerOptions {
@@ -210,6 +215,9 @@ export interface LowererMode {
   /** GH #1001 (ambient-union-rounds.ts): does an ambient global's union of
    * one object with scalars cross? Left out, no. */
   ambientUnions?: AmbientUnions;
+  /** Whether this lowering shares a tuple a union arm or a `??` puts into an
+   * array slot (tuple-arms.ts); left out, it is a copy. */
+  tupleArms?: TupleArms;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

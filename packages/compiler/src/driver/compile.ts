@@ -74,13 +74,15 @@ async function compileExecutable(entryPath: string, opts: CompileOptions, unions
   } finally {
     fe.dispose();
   }
-  const built = await buildExecutable(entryPath, opts, lowered, sourceTexts, unions);
+  let built = await buildExecutable(entryPath, opts, lowered, sourceTexts, unions);
   // GH #870: a module refused with the generic functions its `any` slots
   // take is the program without them. One with the crossing of its ambient
   // unions is not tried so: it goes back to the program without that first.
   const without = lowered.withoutGenericValues;
-  if (built.ok || without === undefined || unions.crossed) return built;
-  return buildExecutable(entryPath, opts, without, sourceTexts, unions);
+  if (built.ok || unions.crossed) return built;
+  if (without !== undefined) built = await buildExecutable(entryPath, opts, without, sourceTexts, unions);
+  // Refused again with its tuples shared: refused as it was without.
+  return !built.ok && lowered.refusedAs !== undefined ? { ok: false, diagnostics: lowered.refusedAs, sourceTexts } : built;
 }
 
 /** The rest of the pipeline, over what the program lowered to. */

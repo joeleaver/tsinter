@@ -8,17 +8,16 @@
  * name once the name is defined, and that code is never looked at. A program
  * that never defines the name must not change for code it never runs.
  *
- * So the program is first lowered without the crossing, all the way, its
- * generic function values included. Where no use would have crossed, that is
- * the answer, and nothing is lowered again. Where one would, it is the
- * BASELINE: the program is lowered with the crossing too, and that lowering is
- * used only if it is at least as whole on every count (asWhole). It must
- * lower without an exception, hold no stop and miss no generic function the
- * baseline does not, and agree with the baseline on everything the whole
- * program decides about code both hold: the lowering's choices
- * (WholeProgram), the shapes' layout (shape-agreement.ts) and the emitter's
- * (LowerOptions.emitsAlike). Anything else, and the baseline is the
- * answer, its diagnostics included.
+ * So the program is first lowered without the crossing, all the way. Where no
+ * use would have crossed, that is the answer. Where one would, it is the
+ * BASELINE, and a lowering with the crossing is used only if it is at least as
+ * whole on every count (asWhole, crossedIfWhole). It must lower without an
+ * exception, hold no stop and miss no generic function the baseline does not,
+ * and agree with the baseline on everything the whole program decides about
+ * code both hold: the lowering's choices (WholeProgram), the shapes' layout
+ * (shape-agreement.ts) and the emitter's (LowerOptions.emitsAlike). Anything
+ * else, and the baseline is the answer, its diagnostics included.
+ * lowering-choice.ts has the order, with the program's other settings.
  *
  * What comes after the lowering can fail too: the drivers' checks, the
  * backend, an exception in either. driver/ambient-union-build.ts is that
@@ -132,23 +131,20 @@ function hostNames(): string {
   return JSON.stringify((libHost()?.imports() ?? []).map((i) => `${i.module}.${i.name}`).sort());
 }
 
-/** The lowering the build keeps: `lower`'s without the crossing, or, where a
- * use would cross (and may), its lowering with it if that is as whole.
- * `lower` starts afresh each time. */
-export function lowerAmbientUnions(options: LowerOptions, lower: (unions: AmbientUnions) => LowerResult): LowerResult {
-  const off = new AmbientUnions(false);
-  const baseline = lower(off);
-  if (options.ambientUnions === false || !off.used) return baseline;
+/** `lower`'s lowering, one with the crossing, if it is as whole as `baseline`;
+ * else null, and it leaves nothing. `lower` answers null where its lowering
+ * is no answer for another reason. */
+export function crossedIfWhole(options: LowerOptions, baseline: LowerResult, lower: () => LowerResult | null): LowerResult | null {
   const names = hostNames();
   return lowerAgain(() => {
-    let crossed: LowerResult;
+    let crossed: LowerResult | null;
     try {
-      crossed = lower(new AmbientUnions(true));
-      if (!asWhole(crossed, baseline)) return null;
+      crossed = lower();
+      if (crossed === null || !asWhole(crossed, baseline)) return null;
       if (crossed.module !== null && baseline.module !== null && options.emitsAlike?.(baseline.module, crossed.module) === false) return null;
     } catch {
       // Whatever this lowering died of, the program has its baseline. An
-      // exception of the baseline itself was thrown above.
+      // exception of the baseline itself was thrown before.
       return null;
     }
     if (baseline.module !== null && hostNames() !== names) return null;
@@ -156,5 +152,5 @@ export function lowerAmbientUnions(options: LowerOptions, lower: (unions: Ambien
     // the crossing refuses some of it: that code would build, were it reached.
     const refusedUnreached = (crossed.unreached?.diagnostics.length ?? 0) > 0;
     return { ...crossed, ambientUnions: true, ...(refusedUnreached ? { unreached: baseline.unreached! } : {}) };
-  }) ?? baseline;
+  });
 }

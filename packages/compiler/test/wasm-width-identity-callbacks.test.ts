@@ -372,7 +372,6 @@ const a: number[] = t;
 const same = (x: number[] | null) => x === a;
 const b: number[] | null = t;
 console.log(same(b));`,
-    refused: "some",
   },
   {
     id: "recheck-zc5-obj-field-identity",

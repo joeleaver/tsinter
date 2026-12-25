@@ -30,6 +30,7 @@ import { lowerMemberLastResort } from "./expr-member-fallback.js";
 import { lowerMemberModuleOrField, lowerMemberSpecialForm } from "./expr-member.js";
 import { lowerTypeofExpr } from "./expr-typeof.js";
 import { lowerDynPrivateRead } from "./private-dyn.js";
+import { tupleArmsInSlot } from "../tuple-arms.js";
 
 export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     const loc = locOf(expr);
@@ -76,6 +77,9 @@ export function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     if (ts.isPrefixUnaryExpression(expr)) return L.lowerPrefixUnary(expr);
     // `x++` / `x--` in expression position: yields the OLD value.
     if (ts.isPostfixUnaryExpression(expr)) return lowerIncDec(L, expr, false);
+    // A tuple or an array, stored where an array is declared (tuple-arms.ts).
+    const sharedArms = tupleArmsInSlot(L, expr);
+    if (sharedArms !== null) return sharedArms;
     if (ts.isBinaryExpression(expr)) return L.lowerBinary(expr);
     if (ts.isCallExpression(expr)) {
       // The tail of an optional chain whose `?.` sits deeper

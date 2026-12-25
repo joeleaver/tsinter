@@ -442,14 +442,6 @@ console.log(u[0], u);`),
 const a: number[] = t;
 const u: readonly (number | string)[] = a;
 console.log((u as unknown) === t);`),
-  refuses("T74 the array arm of a union, written", `const t: [number, number] = [1, 2];
-const u: number[] | string = t;
-if (typeof u !== "string") { u[0] = 4; } console.log(t);`),
-  refuses("T75 a union arm in a field", `const t: [number, number] = [1, 2];
-const a: number[] = t;
-const u: { k: number[] | string } = { k: t };
-a[0] = 5;
-console.log(u);`),
   refuses("T76 tuples in a list of arrays", `const t: [[number, number], [number, number]] = [[1, 2], [3, 4]];
 const a: number[][] = t;
 a[0]![0] = 7;
@@ -477,6 +469,16 @@ console.log(r[0]);`),
 
 defineRows("S164 one object", ONE_OBJECT);
 defineRows("S164 the length changed", LENGTH_CHANGED);
+defineRows("S164 a union's array arm, where a copy would be refused", [
+  ts("T74 the array arm of a union, written", `const t: [number, number] = [1, 2];
+const u: number[] | string = t;
+if (typeof u !== "string") { u[0] = 4; } console.log(t);`),
+  ts("T75 a union arm in a field", `const t: [number, number] = [1, 2];
+const a: number[] = t;
+const u: { k: number[] | string } = { k: t };
+a[0] = 5;
+console.log(u);`),
+]);
 defineRows("S164 the copies that stay", COPIES);
 
 /** The tuple shapes of `src` that are laid out as arrays, by their `opens`. */
