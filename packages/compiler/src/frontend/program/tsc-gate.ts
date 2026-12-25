@@ -7,8 +7,44 @@ import { resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import { appendDynamicImportModules } from "../lowering/modules/files.js";
 import { typeShapingDiffers } from "../package-options.js";
-import type { LoadResult } from "./load-result.js";
+import type { CheckWorld, LoadResult } from "./load-result.js";
 import type { CheckerErrors } from "./checker-errors.js";
+
+/** One option set's errors, and whether files were checked again in the
+ * order their own tsconfig lists the declarations.
+ *
+ * Overloads and merged interfaces declared across files resolve by load
+ * order, and the world loads its own files first. So files with errors there
+ * are checked again in the order their tsconfig gives tsc, and that answer
+ * stands. A file clean in the first order is not asked again: what compiled
+ * keeps compiling. */
+function worldErrors(
+  world: CheckWorld,
+  configOf: (file: string | undefined) => string | null,
+  errorsOf: CheckerErrors["errorsOf"],
+): { errors: ts.Diagnostic[]; checkedAgain: boolean } {
+  const first = errorsOf(world.program).filter((d) => world.owns(d.fileName));
+  const errors: ts.Diagnostic[] = [];
+  let checkedAgain = false;
+  for (const config of new Set(first.map((d) => configOf(d.fileName)))) {
+    const under = (d: ts.Diagnostic): boolean => world.owns(d.fileName) && configOf(d.fileName) === config;
+    const before = first.filter(under);
+    const again = config === null ? null : world.inOrderOf(config);
+    errors.push(...(again === null ? before : errorsOf(again).filter(under)));
+    checkedAgain ||= again !== null;
+  }
+  return { errors, checkedAgain };
+}
+
+/** "Cannot find name / namespace / module", with the hints about a missing
+ * library or types package. The declaration order never makes one, as both orders load the same files:
+ * the lowering program lacks what a file's own `types` or lib gives, as it
+ * may in a project no file of which was checked again. */
+const NAME_MISSING: ReadonlySet<number> = new Set([
+  2304, 2307, 2503, 2552, 2580, 2581, 2582, 2583, 2584, 2591, 2592, 2593, 2792, 2833, 2867, 2868, 7016,
+]);
+
+const siteOf = (d: ts.Diagnostic): string => `${d.fileName}:${d.pos}`;
 
 /** Reports the type errors that gate the build, and answers the
  * lowering-program errors refuseTypeShapingSites judges once the module
@@ -35,20 +71,26 @@ export function runTscGate(load: LoadResult, checkerErrors: CheckerErrors, diags
   // program error in a file whose TYPE-SHAPING knobs differ from the
   // lowering's marks a site whose static types do not hold: it refuses by
   // name if Node evaluates that file (checked after the module order).
+  // Once files were checked again in their own tsconfig's declaration order,
+  // so does every such error but a missing name, in any file: the lowering
+  // program loads the declarations in the entry's order, and what that
+  // changes may show at another place than the first check's error did.
   const shapingSites: ts.Diagnostic[] = [];
   const pkg = load.packageChecks;
   if (pkg !== undefined) {
     const own = new Set<string>();
+    let checkedAgain = false;
     for (const w of pkg.worlds()) {
-      for (const d of errorsOf(w.program)) {
-        if (!w.owns(d.fileName)) continue;
-        own.add(`${d.fileName}:${d.pos}`);
+      const world = worldErrors(w, pkg.configOf, errorsOf);
+      checkedAgain ||= world.checkedAgain;
+      for (const d of world.errors) {
+        own.add(siteOf(d));
         diags.push(toPassthrough(d));
       }
     }
     for (const d of tscErrors) {
-      if (d.fileName === undefined || own.has(`${d.fileName}:${d.pos}`)) continue;
-      if (typeShapingDiffers(pkg.setOf(d.fileName), pkg.loweringSet)) shapingSites.push(d);
+      if (d.fileName === undefined || own.has(siteOf(d))) continue;
+      if ((checkedAgain && !NAME_MISSING.has(d.code)) || typeShapingDiffers(pkg.setOf(d.fileName), pkg.loweringSet)) shapingSites.push(d);
     }
   } else if (tscErrors.length > 0) {
     for (const d of errorsOf(load.projectWorld())) diags.push(toPassthrough(d));
