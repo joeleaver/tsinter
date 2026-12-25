@@ -28,7 +28,8 @@ import { voidLoss, type VoidLoss } from "./void-loss/void-loss.js";
 /** Closed slots, in one lowering (LowererMode.closedSlots). */
 export class ClosedSlots {
   /** Does something miss a generic member that has no slot
-   * (GenericLowering.losesAny)? Set when the lowering is over. */
+   * (GenericLowering.losesAny), or an `any` a generic function
+   * (GenericLowering.sites)? Set when the lowering is over. */
   lost = false;
 
   /** `on`: does a covered member have a slot? */

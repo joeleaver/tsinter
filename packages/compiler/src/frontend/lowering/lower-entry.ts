@@ -111,9 +111,10 @@ function lowerValues(
   // built with them, it could reach a silent wrong answer (GH #1009). This is
   // the one place that says so.
   if (base.module === null) return base;
-  // Nor does one that builds only with closed slots take them (S173).
+  // Nor does one that builds only with closed slots take them (S173): there
+  // a slot that could take one holds undefined, so it does not count.
   if (settings.closedSlots.on) {
-    settings.closedSlots.lost = without.losesAny();
+    settings.closedSlots.lost = without.losesAny() || without.sites.size > 0;
     return base;
   }
   if (options.genericValues === false || without.sites.size === 0) return base;

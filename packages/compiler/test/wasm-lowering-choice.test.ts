@@ -67,6 +67,8 @@ const LOST = /this function's result would be lost/;
 const REFUSED: Row[] = [
   // A guard of the tuples (GH #1025), beside a closed slot.
   refused("deeply-compared-by-arm", `import assert from "node:assert";\n${API}${TUPLES}${SHARE}const same = (x: number[] | [number, number], y: number[] | [number, number]): void => assert.deepStrictEqual(x, y);\nsame(keep, keep);\nconsole.log(f(keep), ${GET});`),
+  // The function would be undefined there.
+  refused("generic-function-in-an-any", `${API}const o: { a: any } = { a: <T>(x: T): T => x };\nconsole.log(typeof o.a, ${GET});`),
   refused("maps-compared-by-content", `import assert from "node:assert";\n${API}${TUPLES}${SHARE}const u: number[] | [number, number] = keep;\nconst w: number[] | [number, number] = other;\nassert.deepStrictEqual(new Map([[{ a: 1 }, 1]]), new Map([[{ a: 1 }, 1]]));\nconsole.log(f(keep), u === w, ${GET});`),
   // Refusals of closed slots, beside a shared tuple.
   refused("two-literals", `${API}${TUPLES}${SHARE}const b: Api = { get(k: string) { return { n: 1 }; }, v: 1 };\nconsole.log(f(keep), ${GET}, b.get("a").n);`),
@@ -211,7 +213,7 @@ describe("a crossing refused after the lowering", () => {
     const res = await build(src);
     expect(res.ok ? [] : res.diagnostics.map((d) => d.message)).toEqual([]);
     // Refused every way, it has the plain lowering's diagnostics, not the clock's.
-    const refused = await build(`${src}const b: Api = { get(k: string) { return { n: 1 }; }, v: 1 };\nexport const other = (): number => b.get("a").n;\n`);
+    const refused = await build(`${src}const b: Api = { get(k: string) { return { n: 1 }; }, v: 1 };\nexport const more = (): number => b.get("a").n;\n`);
     expect(refused.ok ? ["built"] : refused.diagnostics.map((d) => d.message).filter((m) => !PLAIN_ONLY.test(m))).toEqual([]);
   });
 });
