@@ -1,0 +1,98 @@
+/* What closed slots (SEMANTICS.md S173, types/sole-literal.ts) can do for a
+ * program that the plain lowering refuses, and whether a lowering with them
+ * may be the program. Which lowerings there are, and their order, is
+ * lowering-choice.ts's.
+ *
+ * WHICH PROGRAMS. Every refusal of the plain lowering must be one that a
+ * rule of the lowering with closed slots lifts: it lies at a covered member
+ * (sole-literal-gate.ts), or at a tuple that sharing lowers. Where another
+ * is left, a lowering without closed slots is asked too, and has to have
+ * lifted it, by sharing or by the crossing of ambient unions. At least one
+ * refusal must be a covered member's.
+ *
+ * WHICH LOWERINGS ARE WHOLE. The module must pass what each rule asks of its
+ * own: no shared tuple lost and no new stop at run time outside the covered
+ * code, no generic member left out, no value lost to void (S172). The last
+ * is never asked of a lowering without closed slots: there it would refuse
+ * programs that build today, where the loss is a known gap (GH #686). */
+import type * as ts from "../ts7/adapter.js";
+import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { isJsSourceFile } from "../program.js";
+import type { LowerResult } from "./lower-api.js";
+import type { LowerSettings } from "./lowering-choice.js";
+import { passValid } from "./pass-valid.js";
+import { closedSlotSites, INHERITED } from "./sole-literal-gate.js";
+import { atKey, newStops, type TupleArms } from "./tuple-arms.js";
+import { voidLoss, type VoidLoss } from "./void-loss/void-loss.js";
+
+/** Closed slots, in one lowering (LowererMode.closedSlots). */
+export class ClosedSlots {
+  /** Does something miss a generic member that has no slot
+   * (GenericLowering.losesAny)? Set when the lowering is over. */
+  lost = false;
+
+  /** `on`: does a covered member have a slot? */
+  constructor(readonly on: boolean) {}
+}
+
+export class ClosedSlotChoice {
+  /** Is a covered member itself refused, which nothing but a closed slot
+   * lowers? */
+  readonly needed: boolean;
+  /** Where a module with closed slots, else whole, loses a value to void. */
+  loss: string | null = null;
+  private readonly files: readonly ts.SourceFile[];
+  private readonly sites: ReturnType<typeof closedSlotSites>;
+  /** Do closed slots and shared tuples lift all that the last refused
+   * lowering without closed slots says, by its crossing? */
+  private readonly lifted = { off: false, on: false };
+
+  /** `plain`: the lowering that refused the program; `copies`: what it found
+   * of its tuples. */
+  constructor(private readonly program: ts.Program, private readonly plain: LowerResult, copies: TupleArms) {
+    this.files = program.getSourceFiles().filter((sf) => !sf.isDeclarationFile && !isJsSourceFile(sf));
+    this.sites = closedSlotSites(program.getTypeChecker(), (sf) => program.isSourceFileDefaultLibrary(sf), this.files);
+    this.needed = plain.diagnostics.some((d) => this.sites.refuses(d) && !copies.places.has(atKey(d.loc)));
+    this.note(plain, copies, false);
+  }
+
+  /** Takes in what a lowering without closed slots refuses. */
+  note(result: LowerResult, tupleArms: TupleArms, crossing: boolean): void {
+    if (result.module !== null) return;
+    const left = result.diagnostics.filter((d) => d.code !== INHERITED);
+    const isTuple = (d: ScrDiagnostic): boolean => !tupleArms.share && tupleArms.places.has(atKey(d.loc));
+    this.lifted[crossing ? "on" : "off"] = left.some((d) => this.sites.holds(d)) && left.every((d) => this.sites.holds(d) || isTuple(d));
+  }
+
+  /** May the program build with closed slots and shared tuples, as far as
+   * the lowerings so far tell? */
+  mayBuild(crossing: boolean): boolean {
+    return this.lifted.off || (crossing && this.lifted.on);
+  }
+
+  /** May the program be `result`, a lowering with closed slots? `base` is the
+   * lowering its stops at run time are compared with. */
+  isWhole(result: LowerResult, settings: LowerSettings, base: LowerResult): boolean {
+    const { ambientUnions, tupleArms, closedSlots } = settings;
+    if (result.module === null || closedSlots.lost || tupleArms.lost || !passValid(result)) return false;
+    // (A stop in covered code is in code that is lowered only now.)
+    if ((tupleArms.acted || ambientUnions.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
+    this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module));
+    return this.loss === null;
+  }
+
+  /** The program refused every way: the plain lowering, which names the
+   * `loss` too. */
+  refused(): LowerResult {
+    const { plain, loss } = this;
+    if (loss === null) return plain;
+    return { ...plain, diagnostics: plain.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: d.hint === undefined ? loss : `${d.hint}; ${loss}` } : d)) };
+  }
+
+  private hintOf(loss: VoidLoss | null): string | null {
+    if (loss === null) return null;
+    const { file, start } = loss.loc;
+    const line = this.files.find((f) => f.fileName === file)?.text.slice(0, start).split("\n").length ?? 1;
+    return `the generic member could compile, but at ${file.slice(file.lastIndexOf("/") + 1)}:${line} ${loss.reason}`;
+  }
+}

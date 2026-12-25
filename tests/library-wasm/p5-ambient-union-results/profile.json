@@ -1,0 +1,88 @@
+{
+  "profile_format": 2,
+  "emission": "wasm",
+  "exports": {
+    "read": {
+      "params": [
+        [
+          "kind",
+          "f64"
+        ]
+      ],
+      "result": "string"
+    },
+    "planeOf": {
+      "params": [
+        [
+          "idx",
+          "f64"
+        ]
+      ],
+      "result": "string"
+    },
+    "socketOf": {
+      "params": [
+        [
+          "idx",
+          "f64"
+        ],
+        [
+          "name",
+          "string"
+        ]
+      ],
+      "result": "string"
+    },
+    "meshOf": {
+      "params": [
+        [
+          "idx",
+          "f64"
+        ]
+      ],
+      "result": "string"
+    },
+    "cutOf": {
+      "params": [
+        [
+          "idx",
+          "f64"
+        ]
+      ],
+      "result": "string"
+    },
+    "held": {
+      "params": [],
+      "result": "string"
+    }
+  },
+  "imports": {
+    "pw": {
+      "give_f64": {
+        "params": [
+          [
+            "k",
+            "u32"
+          ]
+        ],
+        "result": "f64"
+      },
+      "report": {
+        "params": [
+          [
+            "code",
+            "u32"
+          ],
+          [
+            "text",
+            "string"
+          ]
+        ]
+      }
+    }
+  },
+  "report": {
+    "module": "pw",
+    "name": "report"
+  }
+}

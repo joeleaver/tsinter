@@ -43,6 +43,7 @@
 import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { locOf } from "../program.js";
+import { npmStaticPackageOfPath } from "../npm-static.js";
 import type * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -107,6 +108,9 @@ export class FenceLedger {
   private entries: ScrDiagnostic[] = [];
   /** What uncountedRejections asks about. */
   private readonly rejections = new Map<ScrDiagnostic, Rejection>();
+  private readonly kinds = new Map<ScrDiagnostic, FenceKind>();
+  /** Stops that have no entry (stops). */
+  private readonly unlisted = new Set<string>();
   private readonly open: CountedStmt[] = [];
   private readonly closed = new Map<string, CountedStmt[]>();
 
@@ -126,6 +130,7 @@ export class FenceLedger {
 
   record(kind: FenceKind, ...fences: ScrDiagnostic[]): void {
     this.entries.push(...fences);
+    for (const d of fences) this.kinds.set(d, kind);
     if (kind === "collection") for (const d of fences) this.rejections.set(d, { declaration: true });
     if (kind === "statement") {
       // Recorded by the statement's own lowering: it is the innermost open.
@@ -148,8 +153,34 @@ export class FenceLedger {
    * it becomes stops the run all the same. A counted statement's own failure
    * counts without an entry. */
   recordUnexplained(kind: "statement" | "rejected", at: ts.Node, feature: string): void {
-    if (kind === "statement" && this.open.at(-1)?.counts !== false) return;
+    if (kind === "statement" && this.open.at(-1)?.counts !== false) {
+      this.noteStop(`${kind} ${locOf(at).file} ${locOf(at).start}`);
+      return;
+    }
     this.record(kind, unsupportedDiag("SC1090", locOf(at), feature));
+  }
+
+  /** A stop with no entry, by a key that is the same in every lowering of
+   * the program. */
+  noteStop(key: string): void {
+    this.unlisted.add(key);
+  }
+
+  /** The stops of the module that can end a run at another place than the
+   * construct with no lowering, by keys two lowerings of one program can be
+   * compared by (ambient-union-rounds.ts). A "ladder" is none: its call is
+   * compiled and runs in Node's order up to it. Of the "pass" verdicts,
+   * the copies are (judge-dyn-sites.ts notes each), and whatever a compiled
+   * package's own code holds; the others stand in a class view's set(),
+   * which only a store from dynamic code runs. */
+  stops(): Set<string> {
+    const out = new Set(this.unlisted);
+    for (const d of this.entries) {
+      const kind = this.kinds.get(d);
+      if (kind === "ladder" || (kind === "pass" && npmStaticPackageOfPath(d.loc.file) === null)) continue;
+      out.add(`${kind} ${d.code} ${d.loc.file} ${d.loc.start}`);
+    }
+    return out;
   }
 
   /** Takes `dropped` back out (a held probe nothing used): a construct is

@@ -3,7 +3,9 @@
  * the result (LowerResult) with its statement statistics (LowerStats,
  * and stmtUsesIsland, which classifies a lowered statement for them). */
 import type { GenericLowering } from "./calls/generic-lowering.js";
+import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
+import type { ClosedSlots } from "./closed-slot-choice.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -119,8 +121,16 @@ export interface LowerResult {
    * module's `any` slots hold, for a module that is refused after the
    * lowering. */
   withoutGenericValues?: LowerResult;
-  /** Set on the module of a refused program that was lowered again with the
-   * rules for those (refused-again.ts): the first lowering's diagnostics, for a module refused after the lowering. */
+  /** GH #1001: the module was lowered with the crossing of ambient unions
+   * (ambient-union-rounds.ts). One that fails after the lowering is built
+   * again without it (LowerOptions.ambientUnions). */
+  ambientUnions?: boolean;
+  /** In a program with a use such a crossing would take: what this lowering
+   * is compared with the other one by (ambient-union-rounds.ts). */
+  wholeProgram?: WholeProgram;
+  /** Set on the module of a refused program that was lowered again with
+   * shared tuples or closed slots (lowering-choice.ts): the plain lowering's
+   * diagnostics, for a module refused after the lowering. */
   refusedAs?: ScrDiagnostic[];
 }
 
@@ -157,6 +167,11 @@ export interface LowerOptions {
   /** GH #870: false for a module without the generic functions its `any`
    * slots would take. */
   genericValues?: boolean;
+  /** GH #1001: false for a module whose ambient unions do not cross. */
+  ambientUnions?: boolean;
+  /** GH #1001: does the backend make the same choices for both modules, of
+   * those it makes for a module as a whole (ambient-union-rounds.ts)? */
+  emitsAlike?: (baseline: IrModule, crossed: IrModule) => boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -198,9 +213,15 @@ export interface LowererMode {
   /** GH #870 (calls/generic-lowering.ts): what this lowering does with the
    * generic functions of `any` slots; left out, develop's nothing. */
   generics?: GenericLowering;
+  /** GH #1001 (ambient-union-rounds.ts): does an ambient global's union of
+   * one object with scalars cross? Left out, no. */
+  ambientUnions?: AmbientUnions;
   /** Whether this lowering shares a tuple a union arm or a `??` puts into an
    * array slot (tuple-arms.ts); left out, it is a copy. */
   tupleArms?: TupleArms;
+  /** Whether a generic interface member one literal implements has a slot
+   * (closed-slot-choice.ts); left out, it has none. */
+  closedSlots?: ClosedSlots;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

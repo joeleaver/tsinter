@@ -1,6 +1,6 @@
 /* Where closed slots (SEMANTICS.md S173; types/sole-literal.ts) change what
  * is lowered, so that a refused program is lowered again with them only if
- * it is refused there (refused-again.ts). */
+ * it is refused there (closed-slot-choice.ts). */
 import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
