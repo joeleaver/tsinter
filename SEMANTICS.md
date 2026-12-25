@@ -15573,33 +15573,67 @@ of the first time. In that second compilation:
   where the slot is not an annotated variable, a field, an argument or the
   annotated return of a function that is not async, and in some nested ones;
 - a program that leaves out an operand with effects (below) stays refused;
-- so does one that compares values of a union naming both a shared tuple and
-  its array (`===`, `case`, `Object.is`, a search of a list, a Set's element,
-  a Map's key), unless one side is a primitive (`u === "all"`); one that asks
-  node:assert whether two values of a union with two array types, or two record
-  types, are deeply equal; and one with a `??` that would lose its default.
-  These are the gaps of the next paragraph.
+- so does one that asks node:assert whether two values of a union with two
+  array types, or two record types, are deeply equal; one that asks it of
+  Maps with object keys and also compares by identity two values of a union
+  with a tuple and its array (`===`, `includes`, a Set of them);
+  and one with a `??` that would lose its default. These are the gaps below.
 
-**Two silent gaps in programs that build the first time.** Tuples reach them
-since this entry; before it S125 refused those programs.
-
-- A union compares by the arm a value is held under. A tuple and its array,
-  compared through a type that names both, are two values: `===` and `!==`,
-  `switch`, `Object.is`, a Set's elements, a Map's keys, `includes` and
-  `indexOf` (GH #1025). Compared as `unknown` they are one. `deepStrictEqual`
-  through such a type goes by the arm too, also for two objects with equal
-  contents, and for two record types (`A | B`).
-- `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
-  and the result goes into an array, is undefined and not `d` (GH #1026). So it
-  is without a tuple wherever `d` has another type than `T`: `(s as string |
-  undefined) ?? 5`.
+**One object under two arms of a union is one object.** A union value is held
+under the arm of the type it came in from, so a type that names both a tuple
+and its array holds one object under either. Such arms compare by reference:
+in `===`, `!==`, `case`, `Object.is`, `includes`, `indexOf`, a property's
+redefinition, and as a Set's element or a Map's key, whose hash is the
+object's own and stays when the object changes. The same holds for two tuple
+types over one array, where dynamic code hands that array to slots of both,
+and for a class and one below it (`Base | Derived`, `typeof Base | typeof
+Derived`, `Error | TypeError`), with or without a tuple in the program. A
+copy is still another object.
 
 ```ts
 const t: [number, number] = [1, 2];
 const a: number[] = t;
 const u: number[] | [number, number] = t;
 const v: number[] | [number, number] = a;
-console.log(u === v);                      // Node: true, tsinter: false
+console.log(u === v, new Set([u, v]).size); // true 1, as in Node
+```
+
+Narrowing goes with the comparison. Where the program narrows a union to
+one of two such arms (a type predicate, an assertion function, `x === t`,
+`as`, `!`, `filter`), or to a smaller union with that arm in it, a value held
+under the other arm goes on as the same object: the array as the tuple it
+is, the `Base` as the `Derived` it is. The object itself is asked, so a
+predicate that is wrong about it still stops by name: an array that is no
+such tuple, a `Base` that is no `Derived`. The branch where the test is
+false keeps every value, a tuple among them.
+
+```ts
+const isT = (x: number[] | [number, number]): x is [number, number] => x === t;
+console.log(isT(v) ? v[0] + v[1] : v.length); // 3, as in Node
+```
+
+**Three silent gaps in programs that build the first time.** Tuples reach the
+first two since this entry; before it S125 refused those programs.
+
+- `assert.deepStrictEqual` and `notDeepStrictEqual` still go by the arm (GH
+  #1025): through a type that names both, a tuple and its array differ, though
+  they are one object. So do two objects with equal contents under two arms,
+  and two record types (`A | B`) need no tuple for that.
+- `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
+  and the result goes into an array, is undefined and not `d` (GH #1026). So it
+  is without a tuple wherever `d` has another type than `T`: `(s as string |
+  undefined) ?? 5`.
+- Deep equality matches a Map's object keys by reference and not by content:
+  two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
+  and are equal in Node. It needs no tuple and no union. A program
+  that compiles the first time keeps this answer.
+
+```ts
+const f = (x: number[] | [number, number], y: number[] | [number, number]): void =>
+  assert.deepStrictEqual(x, y);
+const t: [number, number] = [1, 2];
+const a: number[] = t;
+f(t, a);                                   // Node: passes, tsinter: throws
 ```
 
 A program with a JavaScript file in it is never compiled a second time.
@@ -15744,7 +15778,10 @@ calls that change it in between); `wasm-tuple-length-order.test.ts` (the
 operands around a length); `wasm-tuple-lost-operands.test.ts` (each operand
 that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
 `wasm-tuple-arms-conditional.test.ts` (conditionals, and the stops) and
-`wasm-tuple-arms-refused.test.ts` (the refusals that stay, and a library); `wasm-nullish-wider-default.test.ts`
+`wasm-tuple-arms-refused.test.ts` (the refusals that stay, and a library);
+`wasm-union-shared-arms.test.ts` (one object under two arms, compared);
+`wasm-union-shared-narrow.test.ts` (the same, narrowed);
+`wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
 `??` gives); corpus 3278.
 

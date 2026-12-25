@@ -119,45 +119,29 @@ const keep: P = [2, 1]; const none: number[] = [9]; const mk = (c: boolean): P |
 const arr: number[] = mk(true) ?? none; arr[0] = 5;
 `;
 
-/** One object under two arms of a union, compared: by its arm it would not
- * be itself (GH #1025). */
-const BY_ARM: Record<string, string> = {
-  set: `const s = new Set<U>([keep]); s.add(arr); console.log(s.size, s.has(arr), s.delete(arr), s.size);`,
-  map: `const m = new Map<U, string>(); m.set(keep, "t"); console.log(m.get(arr), m.has(arr)); m.set(arr, "a"); console.log(m.size, m.get(keep));`,
-  weakset: `const s = new WeakSet<number[] | P>(); s.add(keep); console.log(s.has(arr));`,
-  weakmap: `const s = new WeakMap<number[] | P, number>(); s.set(keep, 1); console.log(s.get(arr));`,
-  union: `const a = new Set<U>([keep]), b = new Set<U>([arr]); console.log(a.union(b).size, a.intersection(b).size, a.difference(b).size, a.isSubsetOf(b), a.isDisjointFrom(b));`,
-  groupby: `const l: U[] = [keep, arr]; const m = Map.groupBy(l, (x): U => x); console.log(m.size);`,
-  includes: `const l: U[] = [keep]; console.log(l.includes(arr), l.indexOf(arr));`,
-  tuplelist: `const l: [U, U] = [keep, "x"]; console.log(l.includes(arr), l.indexOf(arr));`,
-  eq: `const f = (x: U, y: U): boolean => x === y; console.log(f(keep, arr), f(arr, keep));`,
-  ne: `const f = (x: U, y: U): boolean => x !== y; console.log(f(keep, arr));`,
-  eqplain: `const f = (x: U): boolean => x === keep; console.log(f(keep), f(arr));`,
-  eqarr: `const f = (x: U): boolean => x === arr; console.log(f(keep), f(arr));`,
-  switch: `const f = (x: U): string => { switch (x) { case "a": return "a"; case keep: return "keep"; default: return "other"; } }; console.log(f(keep), f(arr));`,
-  objectis: `const f = (x: U, y: U): boolean => Object.is(x, y); console.log(f(keep, arr));`,
-  filter: `const l: U[] = [keep, arr, keep]; console.log(l.filter((x, i) => l.indexOf(x) === i).length);`,
-  uniq: `const l: U[] = [keep, arr, keep]; console.log([...new Set(l)].length);`,
-  find: `const l: U[] = [keep]; console.log(l.findIndex((x) => x === arr), l.some((x) => x === arr));`,
-  generic: `const has = <T,>(l: T[], x: T): boolean => l.includes(x); console.log(has<U>([keep], arr));`,
-  opt: `const f = (x?: number[] | P, y?: number[] | P): boolean => x === y; console.log(f(keep, arr), f());`,
-  record: `const o: { a: U; b: U } = { a: keep, b: arr }; console.log(o.a === o.b);`,
-  class: `class C { constructor(readonly u: U) {} same(o: C): boolean { return this.u === o.u; } } console.log(new C(keep).same(new C(arr)));`,
-  defprop: `const o: { [k: string]: number[] | P } = {}; Object.defineProperty(o, "k", { value: keep }); try { Object.defineProperty(o, "k", { value: arr }); console.log("ok"); } catch { console.log("threw"); }`,
-  assignvalue: `let r: number[] = [0]; const q = (r = none.length > 0 ? keep : []); console.log(q === r);`,
-  direct: `const t: P = [1, 2]; const a: number[] = t; const u: number[] | P = t; const v: number[] | P = a; console.log(u === v, u === a, u !== v, u !== a);`,
-  directset: `const t: P = [1, 2]; const a: number[] = t; console.log(new Set<number[] | P>([t, a]).size);`,
-  directfn: `const t: P = [1, 2]; const s = new Set<number[] | P>([t]); const m = new Map<number[] | P, number>([[t, 1]]); const f = (a: number[]): string => s.has(a) + " " + m.get(a); console.log(f(t));`,
-};
-
 /** Two values of one union asked for equal contents, which two of its arms can
- * have, shared or not (GH #1025). */
+ * have, shared or not (GH #1025). Compared by identity they build:
+ * wasm-union-shared-arms.test.ts. */
 const DEEP: Record<string, string> = {
   one: `import * as assert from "node:assert"; const f = (x: U, y: U): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f(keep, arr));`,
   equal: `import * as assert from "node:assert"; const f = (x: U, y: U): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f(keep, [5, 1]), f(keep, "x"));`,
   list: `import * as assert from "node:assert"; const f = (x: U[], y: U[]): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f([keep], [arr]));`,
   not: `import * as assert from "node:assert"; const f = (x: U, y: U): string => { try { assert.notDeepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f(keep, arr));`,
   records: `import * as assert from "node:assert"; const f = (x: { a: number } | { a: number; b?: string }, y: { a: number } | { a: number; b?: string }): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f({ a: 1 }, { a: 1 }));`,
+};
+
+/** Two Maps with object keys asked for equal contents: Node matches the keys by
+ * content, the deep equality here by identity. Without the Set or Map of `U`
+ * they build, with the wrong answer where equal keys are not one object, and
+ * did before tuples were shared. At each depth, and for keys of other types. */
+const HELD = `import * as assert from "node:assert"; const s = new Set<U>([keep, arr]); const t = (f: () => void): void => { try { f(); console.log("same", s.size); } catch { console.log("differ", s.size); } }; `;
+const DEEP_MAP: Record<string, string> = {
+  union: `import * as assert from "node:assert"; assert.notDeepStrictEqual(new Map<U, string>([[keep, "a"]]), new Map<U, string>([[[5, 1], "a"]]));`,
+  tuple: `${HELD}t(() => assert.deepStrictEqual(new Map<P, string>([[[1, 2], "a"]]), new Map<P, string>([[[1, 2], "a"]])));`,
+  record: `${HELD}t(() => assert.deepStrictEqual(new Map<{ a: number }, string>([[{ a: 1 }, "a"]]), new Map<{ a: number }, string>([[{ a: 1 }, "a"]])));`,
+  "in-a-record": `${HELD}t(() => assert.deepStrictEqual({ m: new Map<{ a: number }, string>([[{ a: 1 }, "a"]]) }, { m: new Map<{ a: number }, string>([[{ a: 1 }, "a"]]) }));`,
+  "in-a-value": `${HELD}const l = (): Map<string, Map<{ a: number }, string>> => new Map([["k", new Map([[{ a: 1 }, "a"]])]]); t(() => assert.deepStrictEqual(l(), l()));`,
+  "key-or-string": `${HELD}type K = { a: number } | string; const l = (): Map<K, number> => new Map<K, number>([[{ a: 1 }, 1], ["b", 2]]); t(() => assert.deepStrictEqual(l(), l()));`,
 };
 
 /** A default dropped because the cast's operand has a type without undefined
@@ -177,8 +161,23 @@ const LOST_DEFAULT: Record<string, string> = {
 const rows = (kind: string, programs: Record<string, string>): Row[] =>
   Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src: HEAD + src, refuses: /SC1090/, refusesWith: NULLISH }));
 
+/** Deep equality of Maps that stays: primitive keys beside such a Set, and
+ * object keys, the same ones on both sides, without it. */
+const MAPS_KEPT: Row[] = [
+  { id: "kept-primitive-keys", src: `${HEAD}${HELD}t(() => assert.deepStrictEqual(new Map<string | number, number[]>([["k", [1]], [2, []]]), new Map<string | number, number[]>([["k", [1]], [2, []]])));`, nodeTypes: true },
+  { id: "kept-same-keys", src: `${HEAD}import * as assert from "node:assert"; assert.deepStrictEqual(new Map<number[], string>([[arr, "a"]]), new Map<number[], string>([[arr, "a"]])); console.log("passed", keep);`, nodeTypes: true },
+];
+
+/** Refused with an ambient global's union that crosses too, and where that
+ * crossing is refused: lowering-choice.ts shares tuples in either. */
+const beside = (name: string, use: string): Row => ({
+  id: `deep-map-beside-${name}`, files: { "g.d.ts": "declare function f(x: unknown): { n: number } | number;\n" }, nodeTypes: true, refuses: /SC1090/, refusesWith: NULLISH,
+  src: `/// <reference path="./g.d.ts" />\n${HEAD}try { console.log(typeof f(${use})); } catch (e) { console.log((e as Error).message); }\n${DEEP_MAP["record"]!}`,
+});
+const BESIDE = [beside("a-crossing", "1"), beside("a-refused-crossing", "Object.getOwnPropertyDescriptors(keep)")];
+
 describe.each(["wasm", "wasm-native"] as const)("tuples a program would share, refused (%s)", (backend) => {
-  for (const row of [...REFUSED, ...rows("by-arm", BY_ARM), ...rows("deep", DEEP), ...rows("lost-default", LOST_DEFAULT)]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
+  for (const row of [...REFUSED, ...rows("deep", DEEP), ...rows("deep-map", DEEP_MAP), ...rows("lost-default", LOST_DEFAULT), ...MAPS_KEPT, ...BESIDE]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
 });
 
 /** isWhole's last question, on results made by hand: no program is known
