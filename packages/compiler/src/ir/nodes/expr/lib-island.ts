@@ -118,6 +118,10 @@ export type IrExprLibIsland =
        * lowering makes itself, whose callee is a function by
        * construction, leaves it out. */
       spelling?: string;
+      /** getProp of the global object only (GH #1001): the read starts a use
+       * of an ambient global that the program without the crossing stops at
+       * (ambient-globals.ts), so nothing after it runs there. */
+      crossing?: true;
       /** callFn only (GH #133, the element call `handlers[0](4)`): the
        * callee (args[0]) is a keyed read (`keyedReadRecv`) and the call
        * runs with `this` bound to that read's receiver, which evaluates

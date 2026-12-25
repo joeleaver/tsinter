@@ -66,6 +66,10 @@ export const jsOpValuesPart = {
             // helper, let alone need a runtime check for them there.
             if (e.name === undefined) throw new Error("emitter bug: jsOp getProp without a name");
             const name = e.name;
+            if (e.crossing === true && this.marksForCrossing()) {
+              code.i32Const(1);
+              code.globalSet(this.crossingBegunGlobal());
+            }
             // "__proto__"/"caller"/"arguments" ride the gate as SPECIAL
             // names rather than table members (review round 3, R1/R2):
             // they are ACCESSORS (an own-property/proto pair, or a

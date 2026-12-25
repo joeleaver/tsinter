@@ -1,0 +1,3 @@
+# arguments only an export makes, which turn emitter settings on
+call typed -> string
+call clone -> string

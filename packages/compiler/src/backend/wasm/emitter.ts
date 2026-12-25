@@ -265,7 +265,8 @@ import { buildersHostPart } from "./assembler/builders/host.js";
 import { buildersNetPart } from "./assembler/builders/net.js";
 import { exprDispatchPart } from "./assembler/expr/dispatch.js";
 import { AssemblerHelperState } from "./assembler/fields/helpers.js";
-import { ASSEMBLER_INIT_FIELDS, initAssembler, type EmissionGuess } from "./assembler/init.js";
+import { initAssembler, type EmissionGuess } from "./assembler/init.js";
+import { gatesOf } from "./assembler/init-gates.js";
 
 export { WasmUnsupportedError } from "./unsupported.js";
 
@@ -323,15 +324,14 @@ function resetEmission(): void {
   resetZeroTailTypes();
 }
 
-/** The gates of init.ts that are on in an emission of `mod`, and the host
- * functions it imports (without a library's boundary, whose imports are its
+/** The gates (init-gates.ts) that are on in an emission of `mod`, the host
+ * functions it imports among them (without a library's boundary, whose imports are its
  * driver's to judge). */
 export function emissionGates(mod: IrModule): Set<string> {
   const program = { ...mod };
   delete program.wasmLib;
   try {
-    const asm = newAssembler(program, () => {}, { bytesDyn: null, marks: null });
-    return new Set(ASSEMBLER_INIT_FIELDS.filter((f) => asm[f] === true || (f.endsWith("Func") && asm[f] !== null)));
+    return gatesOf(newAssembler(program, () => {}, { bytesDyn: null, marks: null }));
   } finally {
     resetEmission();
   }
