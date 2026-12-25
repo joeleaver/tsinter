@@ -16,7 +16,7 @@ import {
 import { droppableStatic, bindOnce, holdsNarrowing, onlyRunsGetters } from "./operands.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
 import { unitEffects, unitLitOf } from "../unit-values.js";
-import { nullishIntoArray } from "../tuple-arms.js";
+import { nullishIntoArray, refuseLostDefault } from "../tuple-arms.js";
 
 /** `a ?? b` — JS-exact nullish coalescing: ONLY null/undefined take the
    * default (0, "", and false do not), and the right side evaluates lazily.
@@ -86,6 +86,7 @@ import { nullishIntoArray } from "../tuple-arms.js";
           }));
         }
       }
+      refuseLostDefault(L, expr, left);
       return left;
     }
     const def = L.unions.get(left.type.unionId);
