@@ -7,6 +7,7 @@ import { lateFields } from "./record-order/undecided.js";
 import { notedKeyedIndex } from "./record-attrs/live.js";
 import { noteLiteralExits } from "./record-order/exits.js";
 import { grownOrderShapes } from "./record-order/live.js";
+import { dropMarks } from "./record-order/makers.js";
 import { LateRounds, type LatePass } from "./record-order/late-rounds.js";
 import { matchRowsNoted } from "./regex/match-crossing.js";
 import * as ts from "../ts7/adapter.js";
@@ -415,6 +416,7 @@ function lowerSetUp(
   // Only a program with such a use is compared with another lowering of it.
   const result = settings.ambientUnions.used ? { ...outcome.result, wholeProgram: wholeProgramOf(outcome, generics, settings.ambientUnions) } : outcome.result;
   settings.closedSlots.late = lateFields(emit)[0] ?? null;
+  if (result.module !== null) dropMarks(result.module);
   testedInterfaces.conflicts.clear();
   for (const [key, name] of emit.typeCtx.soleClass?.conflicts ?? []) testedInterfaces.conflicts.set(key, name);
   const unchecked = result.module === null ? [] : uncheckedReads(emit, result.module);

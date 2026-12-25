@@ -29,7 +29,18 @@ const NOTED = Symbol("noted keys");
 /** `node`, of shape `shapeId`, is lowered by code that stores the keys of its
  * record where the shape has a place for them. */
 export function storesKeys(node: IrExpr | IrStmt, shapeId: string): void {
-  Object.defineProperty(node, NOTED, { value: shapeId, enumerable: true });
+  (node as { [NOTED]?: string })[NOTED] = shapeId;
+}
+
+/** Takes the marks of storesKeys off a finished module: only the passes ask
+ * for them, and a module is what its serialized form says. (Not recursive: a
+ * module can nest deeper than the stack.) */
+export function dropMarks(mod: IrModule): void {
+  const left: object[] = [mod.functions];
+  for (let v = left.pop(); v !== undefined; v = left.pop()) {
+    if (NOTED in v) delete v[NOTED];
+    for (const [k, x] of Object.entries(v)) if (x !== null && typeof x === "object" && k !== "type" && k !== "loc") left.push(x as object);
+  }
 }
 
 const notesKeys = (node: object, shapeId: string): boolean => (node as { [NOTED]?: string })[NOTED] === shapeId;

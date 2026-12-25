@@ -6,10 +6,11 @@
  * (frontend/lowering/record-order/late-rounds.ts), so the key is kept as in
  * Node. The programs with a generic member in a closed slot are in
  * wasm-closed-result.test.ts (`result-late-*`). */
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtempSync, rmSync } from "node:fs";
+import { readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test, vi } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
 import { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
@@ -100,16 +101,17 @@ ${top}async function main() {
   for (const n of ["fulfilled"] as const) { const q: { status: "fulfilled"; value?: string } = { status: n }; console.log(q.status); }
 }
 main();`);
-const STEP = `function* g(): Generator<string, string | undefined, unknown> { yield "a"; return undefined; }
-const it = g();`;
-const STEP_LAST = `for (const d of [true] as const) { const q: { done: boolean; value?: string } = { done: d }; console.log(q.done); }`;
 const RUNTIME: Row[] = [
   settled("settled", `console.log(rs);`),
-  settled("settled-keys", `for (const r of rs) if (r.status === "fulfilled") console.log("value" in r, Object.entries(r));`),
-  settled("settled-held", `const box: { last: Ok | null } = { last: null }; for (const r of rs) if (r.status === "fulfilled") box.last = r; console.log(box);`),
-  settled("settled-list", `const all = new Map<string, Ok[]>(); for (const r of rs) if (r.status === "fulfilled") all.set("k", [r]); console.log(all);`),
-  settled("settled-and-literal", `console.log(rs, mk("x"));`, `function mk(value: string): Ok { return { status: "fulfilled", value }; }\n`),
-  row("generator-result", `${STEP} for (let i = 0; i < 3; i++) { const r = it.next(); console.log(r, Object.keys(r).join()); }\n${STEP_LAST}`),
+  settled("settled-write", `for (const r of rs) if (r.status === "fulfilled") { r.value = undefined; } console.log(rs);`),
+  settled("settled-and-literal", `const l: Ok = { status: "fulfilled", value: undefined }; console.log(rs, l);`),
+  settled("settled-array", `const all: Ok[] = [{ status: "fulfilled", value: undefined }]; for (const r of rs) if (r.status === "fulfilled") all.push(r); console.log(all);`),
+  settled("settled-map", `const all = new Map<string, Ok>(); for (const r of rs) if (r.status === "fulfilled") all.set("r", r); console.log(all);`),
+  settled("settled-nested", `const box: { n: { d: Ok } } = { n: { d: { status: "fulfilled", value: undefined } } }; for (const r of rs) if (r.status === "fulfilled") box.n.d = r; console.log(box.n);`),
+  settled("settled-class", `const c = new Cl(); for (const r of rs) if (r.status === "fulfilled") c.last = r; console.log(c.last, new Cl().last);`, `class Cl { last: Ok = { status: "fulfilled", value: undefined }; }\n`),
+  settled("settled-generic", `for (const r of rs) if (r.status === "fulfilled") console.log(id(r));`, `function id<T>(x: T): { x: T } { return { x }; }\n`),
+  settled("settled-any", `for (const r of rs) { const a: any = r; console.log(a, Object.keys(a).join(), JSON.stringify(a)); }`),
+  settled("settled-clone", `console.log(structuredClone(rs));`),
 ];
 /** What such a record holds, and a copy of it, are the program's own. */
 const BESIDE: Row[] = [
@@ -122,10 +124,15 @@ async function main() {
 main();`),
   row("settled-copy", `async function f(): Promise<string | undefined> { return undefined; }
 async function main() {
-  for (const r of await Promise.allSettled([f()])) if (r.status === "fulfilled") { const c = { ...r, z: 1 }; console.log(c, Object.keys(c).join()); }
+  const rs = await Promise.allSettled([f()]);
+  for (const r of rs) if (r.status === "fulfilled") { const c = { ...r, z: 1 }; console.log(c, Object.keys(c).join()); }
   for (const status of ["fulfilled"] as const) { const q: { status: "fulfilled"; value?: string; z: number } = { status, z: 1 }; console.log(q); }
 }
 main();`),
+  row("generator-literal", `function* g(): Generator<number, string | undefined, unknown> { yield 1; return undefined; }
+type R = { done: true; value: string | undefined };
+const it = g(); const l: R = { done: true, value: undefined }; it.next(); console.log(it.next(), l);
+for (const done of [true] as const) { const q: { done: true; value?: string } = { done }; console.log(q.done); }`),
   row("yielded", `type In = { k: number; first: string | undefined };
 function* g(): Generator<In> { yield { k: 1, first: undefined }; }
 for (const v of g()) console.log(v, Object.keys(v).join());
@@ -143,6 +150,10 @@ interface Built {
   bytes: Buffer;
 }
 
+/** One place for all: a module names its source file. */
+const dir = mkdtempSync(join(tmpdir(), "tsinter-late-optional-"));
+afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
 /** `change` alters what a lowering with known fields gives; `see` is shown each
  * lowering without them. */
 async function build(src: string, change = (r: LowerResult): LowerResult => r, see = (_l: Lowerer, _r: LowerResult): void => {}): Promise<Built> {
@@ -153,7 +164,6 @@ async function build(src: string, change = (r: LowerResult): LowerResult => r, s
     see(this, r);
     return r;
   });
-  const dir = await mkdtemp(join(tmpdir(), "tsinter-late-optional-"));
   try {
     const entry = join(dir, "main.ts");
     await writeFile(entry, src);
@@ -162,7 +172,6 @@ async function build(src: string, change = (r: LowerResult): LowerResult => r, s
     return { passes: run.mock.contexts.map((l) => (l as Lowerer).optionalLive.size), bytes: await readFile(join(dir, "p.wasm")) };
   } finally {
     run.mockRestore();
-    await rm(dir, { recursive: true, force: true });
   }
 }
 
@@ -246,7 +255,7 @@ describe("the lowerings", () => {
   // the one that is kept.
   test("the rounds end", () => {
     const pass = (i: number, live: ReadonlySet<string>): LatePass => {
-      const shape: IrRecordShape = { id: "r0", fields: [{ name: `f${i}`, type: { kind: "undefinedT" } }, { name: "k", type: { kind: "f64" } }] };
+      const shape: IrRecordShape = { id: "r0", fields: [{ name: `f${i}`, type: { kind: "dyn" } }, { name: "k", type: { kind: "f64" } }] };
       const table = { get: () => shape, settled: () => shape };
       const emit = { shapes: table, unions: { get: () => undefined, settled: () => undefined }, optionalLive: live } as unknown as Lowerer;
       noteUndecided(emit, "r0", `f${i}`, { file: "main.ts", start: 0, end: 0 });
