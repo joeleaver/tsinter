@@ -10,8 +10,9 @@
  * One program still LOWERS the whole project. When the project's files
  * carry more than one adopted option set, that program runs with the
  * CHECK-ONLY knobs relaxed (they decide which programs are errors, not
- * which type a node has; CHECK_ONLY_RELAXED names the exception), and every option set gets its own check-only
- * program whose diagnostics gate that set's files. The TYPE-SHAPING knobs
+ * which type a node has; CHECK_ONLY_RELAXED names the exception), and every
+ * option set gets its own check-only program whose diagnostics gate that
+ * set's files. The TYPE-SHAPING knobs
  * (TYPE_SHAPING below) stay the entry's in the lowering program: where a
  * package's own value differs and the lowering program reports an error in
  * a file Node evaluates, the lowering's static types do not hold there and
