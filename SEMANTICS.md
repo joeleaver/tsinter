@@ -10945,7 +10945,10 @@ module without one, a value stored under a computed key into a declared field
 then reads as present and `undefined`, where Node has no key. Where only the
 crossing of an ambient union (S115, GH #1001) brings such a conversion, the
 flags are kept, but with both set the field reads as present, not fenced,
-until a use of the global has crossed. **Tested by:** AGV-40, 41 and 43
+until a use of the global has crossed. One gap remains there (GH #1042): an
+`undefined` stored under a computed key (`s[k] = undefined`) sets no flag, so
+once such a value has been stored, that field counts as a missing key and
+prints as `{}`, silently. **Tested by:** AGV-40, 41 and 43
 (`packages/compiler/test/ambient-global-own-views.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
