@@ -168,8 +168,16 @@ const MAPS_KEPT: Row[] = [
   { id: "kept-same-keys", src: `${HEAD}import * as assert from "node:assert"; assert.deepStrictEqual(new Map<number[], string>([[arr, "a"]]), new Map<number[], string>([[arr, "a"]])); console.log("passed", keep);`, nodeTypes: true },
 ];
 
+/** Refused with an ambient global's union that crosses too, and where that
+ * crossing is refused: lowering-choice.ts shares tuples in either. */
+const beside = (name: string, use: string): Row => ({
+  id: `deep-map-beside-${name}`, files: { "g.d.ts": "declare function f(x: unknown): { n: number } | number;\n" }, nodeTypes: true, refuses: /SC1090/, refusesWith: NULLISH,
+  src: `/// <reference path="./g.d.ts" />\n${HEAD}try { console.log(typeof f(${use})); } catch (e) { console.log((e as Error).message); }\n${DEEP_MAP["record"]!}`,
+});
+const BESIDE = [beside("a-crossing", "1"), beside("a-refused-crossing", "Object.getOwnPropertyDescriptors(keep)")];
+
 describe.each(["wasm", "wasm-native"] as const)("tuples a program would share, refused (%s)", (backend) => {
-  for (const row of [...REFUSED, ...rows("deep", DEEP), ...rows("deep-map", DEEP_MAP), ...rows("lost-default", LOST_DEFAULT), ...MAPS_KEPT]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
+  for (const row of [...REFUSED, ...rows("deep", DEEP), ...rows("deep-map", DEEP_MAP), ...rows("lost-default", LOST_DEFAULT), ...MAPS_KEPT, ...BESIDE]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
 });
 
 /** isWhole's last question, on results made by hand: no program is known

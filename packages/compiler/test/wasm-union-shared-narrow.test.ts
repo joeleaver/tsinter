@@ -47,6 +47,7 @@ const f = (x: U): string => { try { mustNot(x); return "ok" + x.length; } catch 
   written: `const f = (x: U): void => { if (isUnit(x)) x[0] = 40; else x[0] = 50; }; for (const x of [a, other, plain] as U[]) f(x); console.log(unit, other, plain, a);`,
   returned: `const f = (x: U): P => isUnit(x) ? x : [0, 0]; const r = f(a); r[1] = 77; console.log(unit, a, r === unit, f(plain));`,
   "set-of-known": `const s = new Set<U>([unit]); const isK = (x: U): x is P => s.has(x); const f = (x: U): string => { if (isK(x)) { const [p, q] = x; return p + ":" + q; } return x[0] + ";" + x[1]; }; for (const x of all) console.log(f(x));`,
+  while: `let x: U = plain; let n = 0; while (!isUnit(x)) { n += x.length; x = a; } console.log(n, x[0], x[1]);`,
   field: `const o: { v: U } = { v: a }; if (isUnit(o.v)) { console.log(o.v[1], o.v.length); const { v: [p, q] } = { v: o.v }; console.log(p, q); }`,
   switch: `const f = (x: U): string => { switch (x) { case unit: return "unit" + x[0] + x.length; case plain: return "plain" + x.length; default: return "d" + x[1]; } }; for (const x of all) console.log(f(x));`,
   generator: `function* g(l: U[]): Generator<P> { for (const x of l) if (isUnit(x)) yield x; } for (const x of g(all)) console.log(x[0], x[1]);`,
@@ -80,7 +81,7 @@ const OWN: Record<string, string> = {
   "two-tuples": `type P = [number, number]; type Q = [number, number, number]; type U = P | Q | number[]; const p: P = [1, 2]; const q: Q = [1, 2, 3]; const ap: number[] = p; const aq: number[] = q; const isP = (u: U): u is P => u === p; const isQ = (u: U): u is Q => u === q; for (const u of [p, q, ap, aq, [4], [5, 6] as P] as U[]) console.log(isP(u) ? "p" + u[1] : isQ(u) ? "q" + u[2] : "a" + u.length);`,
   readonly: `type P = readonly [string, string]; type U = P | readonly string[]; const k: P = ["a", "b"]; const w: readonly string[] = k; const isK = (x: U): x is P => x === k; const f = (x: U): string => isK(x) ? x[0] + x[1] : x.join("|"); console.log(f(w), f(k), f(["z"]), f(["q", "r"] as P));`,
   "three-classes": `class A { a = 1; } class B extends A { b = 2; } class C extends B { c = 3; } type U = A | B | C; const c = new C(); const l: U[] = [c, c as B, c as A, new B(), new B() as A, new A()]; const isC = (u: U): u is C => u === c; const isB = (u: U): u is B => u !== l[5]; for (const u of l) console.log(isC(u) ? "c" + u.c + u.b : "n" + u.a, isB(u) ? "b" + u.b : "a");`,
-  errors: `type U = Error | RangeError | string; const t = new RangeError("t"); const e: Error = t; const isT = (u: U): u is RangeError => u === t; const f = (u: U): string => { if (isT(u)) return "T" + u.message + u.name; return typeof u === "string" ? u : "E"; }; for (const u of [t, e, new Error("e"), "s"] as U[]) console.log(f(u));`,
+  errors: `type U = Error | RangeError | string; const t = new RangeError("t"); const e: Error = t; const isT = (u: U): u is RangeError => u === t; const f = (u: U): string => isT(u) ? "T" + u.message + u.name : "other"; for (const u of [t, e, new Error("e"), new RangeError("r"), "s"] as U[]) console.log(f(u));`,
   "class-values": `class B { x = 1; } class D extends B { y = 2; } type U = typeof B | typeof D | string; const dv: typeof B = D; const known = new Set<U>([D]); const isD = (u: U): u is typeof D => known.has(u); const f = (u: U): string => { if (!isD(u)) return "no"; const k: typeof D = u; const o = new k(); return "D" + o.y + o.x; }; console.log(f(D), f(dv), f(B), f("s"));`,
 };
 
@@ -95,11 +96,29 @@ const STOPS: Row[] = [
   { id: "stop-read-whole-when-grown", src: `${PAIR}a.push(9); const f = (x: U): string => { if (!isUnit(x)) return "no"; const [p, q] = x; return p + "," + q; }; console.log(f(plain)); console.log(f(a));`, fence: { text: /./, stdout: "no\n" } },
 ];
 
+/** A program compiled a second time to share its tuple, while an ambient
+ * global's union crosses too (lowering-choice.ts; without that `q === made`
+ * is false). */
+const CROSSED: Row = {
+  id: "beside-an-ambient-union-that-crosses",
+  files: { "g.d.ts": "declare function f(x: unknown): { n: number } | number;\n" },
+  src: `/// <reference path="./g.d.ts" />
+type P = [number, number]; type U = number[] | P | string;
+const keep: P = [2, 1]; const none: number[] = [9]; const mk = (c: boolean): P | undefined => c ? keep : undefined;
+const arr: number[] = mk(true) ?? none; arr[0] = 5;
+const made = { n: 4 };
+(globalThis as unknown as Record<string, unknown>).f = (x: number): { n: number } | number => (x > 0 ? made : x);
+const q = f(1); if (typeof q !== "number") q.n++; console.log(q === made, made.n, f(-2));
+const is = (x: U): x is P => x === keep;
+const g = (x: U): string => is(x) ? "k" + x[0] + x[1] : typeof x === "string" ? x : "a" + x.length;
+console.log(g(arr), g(keep), g([1]), g("s"), new Set<U>([keep, arr]).size);`,
+};
+
 const rows = (kind: string, head: string, programs: Record<string, string>): Row[] =>
   Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src: head + src }));
 
 describe.each(["wasm", "wasm-native"] as const)("narrowed to another arm of one object (%s)", (backend) => {
   for (const row of [
-    ...rows("tuple", PAIR, TUPLES), ...rows("text", PAIR_TEXT, TEXT), ...rows("class", CLASS, CLASSES), ...rows("own", "", OWN), ...STOPS,
+    ...rows("tuple", PAIR, TUPLES), ...rows("text", PAIR_TEXT, TEXT), ...rows("class", CLASS, CLASSES), ...rows("own", "", OWN), ...STOPS, CROSSED,
   ]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
 });
