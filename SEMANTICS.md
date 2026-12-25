@@ -15668,6 +15668,16 @@ const f = (t: [number, number] | undefined): number[] => {
 console.log(f(keep), v === undefined);     // Node: [ 5, 1 ] false, tsinter: [ 5, 1 ] true
 ```
 
+The same goes for one that clones an object holding another one twice:
+`structuredClone` makes two copies of it where Node keeps it one object,
+with or without a tuple (GH #1029):
+
+```ts
+const a: number[] = [1, 2];
+const o = structuredClone({ a, b: a });
+console.log(o.a === o.b);                  // Node: true, tsinter: false
+```
+
 A length is never folded where the shape opens: `-t.length`,
 `BigInt(t.length)`, a loop bound, a bounds check, an index and an argument
 read it when Node does. Where the tuple stays a copy the length is a
