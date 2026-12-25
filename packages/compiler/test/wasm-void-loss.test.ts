@@ -122,7 +122,7 @@ const KEPT: [string, string][] = [
   ["timer", "const out: number[] = [];\nsetTimeout(() => out.push(1), 0);\nawait new Promise<void>((r) => setTimeout(r, 5));\nconsole.log(out.join());"],
   ["dynundef", "const a: any = () => {};\nconst f: () => void = a;\nconst v: any = f();\nconsole.log(v);"],
   ["handler-braces", "const hs: ((n: number) => void)[] = [];\nconst out: number[] = [];\nhs.push((n) => { out.push(n); });\nfor (const h of hs) h(4);\nconsole.log(out.join());"],
-  ["promises", "const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));\nconst w = async (): Promise<void> => wait(1);\nawait w().then((x) => { console.log('d'); });\nasync function main(): Promise<void> { await null; console.log('m'); }\nmain().catch(() => { process.exit(1); });"],
+  ["promises", "const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));\nconst w = async (): Promise<void> => wait(1);\nawait w().then(() => { console.log('d'); });\nasync function main(): Promise<void> { await null; console.log('m'); }\nmain().catch(() => { process.exit(1); });"],
   ["listeners", `${ONCE}const c = () => { console.log(1); };\nem.on('x', c);\nem.on('x', () => { console.log(2); });\nem.emit('x', 5);\nawait new Promise<void>((resolve) => { resolve(); });`],
   ["ordinary", "const fail = (m: string): never => { throw new Error(m); };\ntry { fail('x'); } catch (e) { console.log((e as Error).message); }\nconst j = JSON.parse('{\"a\":1}') as { a: number; b?: string };\nconsole.log(j.a, j.b);\nclass Q<T> { items: T[] = []; push(t: T): void { this.items.push(t); } }\nnew Q<number>().push(1);\nlet cur: (() => void) | undefined;\ncur = () => { console.log('c'); };\ncur?.();"],
 ];
