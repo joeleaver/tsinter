@@ -54,6 +54,9 @@ console.log(api.set("abcd", keep), api.set("abcde", undefined), keep, other);`),
   row("tuple-alone", `${TUPLES}${SHARE}console.log(f(keep), keep, f(undefined), other);`),
 ];
 
+/** A function whose result is lost to `=> void`. */
+const G = "const g: () => void = () => 5;\n";
+
 const refused = (id: string, src: string, more: Partial<Row> = {}): Row => ({ ...row(id, src), refuses: /SC1090/, ...more });
 const ARMS = "const a: number[] = keep;\nconst u: number[] | [number, number] = keep;\nconst w: number[] | [number, number] = a;\n";
 const LOST = /this function's result would be lost/;
@@ -85,7 +88,7 @@ afterAll(() => rm(dir, { recursive: true, force: true }));
 // wrong (GH #686), so it is built and not run.
 test.each(["wasm", "wasm-native"] as const)("%s: a program of the tuples alone that loses a void result still builds", async (backend) => {
   const entry = join(dir, `lost-${backend}.ts`);
-  await writeFile(entry, `const g: () => void = () => 5;\nconst v = g();\n${TUPLES}${SHARE}console.log(f(keep), v === undefined);\nexport {};\n`);
+  await writeFile(entry, `${G}const v = g();\n${TUPLES}${SHARE}console.log(f(keep), v === undefined);\nexport {};\n`);
   const res = await compile(entry, { backend, outPath: join(dir, `lost-${backend}${backend === "wasm" ? ".wasm" : ""}`), outDir: dir });
   expect(res.ok ? [] : res.diagnostics.map((d) => d.message)).toEqual([]);
 });
