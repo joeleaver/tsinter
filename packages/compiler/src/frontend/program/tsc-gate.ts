@@ -36,8 +36,8 @@ function worldErrors(
   return { errors, checkedAgain };
 }
 
-/** "Cannot find name / namespace / module", with every hint tsc may add. The
- * declaration order never makes one, as both orders load the same files:
+/** "Cannot find name / namespace / module", with the hints about a missing
+ * library or types package. The declaration order never makes one, as both orders load the same files:
  * the lowering program lacks what a file's own `types` or lib gives, as it
  * may in a project no file of which was checked again. */
 const NAME_MISSING: ReadonlySet<number> = new Set([
@@ -72,9 +72,9 @@ export function runTscGate(load: LoadResult, checkerErrors: CheckerErrors, diags
   // lowering's marks a site whose static types do not hold: it refuses by
   // name if Node evaluates that file (checked after the module order).
   // Once files were checked again in their own tsconfig's declaration order,
-  // so does every such error but a missing name, in any file: the lowering program loads the
-  // declarations in the entry's order, and what that changes may show at
-  // another place than the first check's error did.
+  // so does every such error but a missing name, in any file: the lowering
+  // program loads the declarations in the entry's order, and what that
+  // changes may show at another place than the first check's error did.
   const shapingSites: ts.Diagnostic[] = [];
   const pkg = load.packageChecks;
   if (pkg !== undefined) {
