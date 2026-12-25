@@ -1,19 +1,10 @@
-/* A tuple that enters an array type inside a union, or through a `??` or a
- * conditional that converts one side, is that array (SEMANTICS.md S164;
- * frontend/lowering/tuple-arms.ts), in a program that is refused with a copy
- * there. Rows without `refuses` or `fence` equal Node on both WasmGC
- * lanes. */
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, describe, expect, test } from "vitest";
-import { compile } from "../src/index.js";
+/* A tuple that enters an array type inside a union, or through a `??`, is
+ * that array (SEMANTICS.md S164; frontend/lowering/tuple-arms.ts), in a
+ * program that is refused with a copy there. Every row equals Node on both
+ * WasmGC lanes. Conditionals and stops: wasm-tuple-arms-conditional.test.ts;
+ * what stays refused: wasm-tuple-arms-refused.test.ts. */
+import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
-
-/** What a program refused with copies says: also where the lowering that
- * shares its tuples is refused in turn. */
-const NULLISH = /'\?\?' where the default changes the result type \(left is '\[number, number\] \| undefined'/;
 
 const SHARED: Row[] = [
   {
@@ -423,280 +414,33 @@ const a = f(h); a.push(3);
 const w = new Writable({ write(c: any, e: any, cb: () => void) { cb(); } }); w.write("x", "utf8");
 console.log(h.length);`,
   },
-  {
-    id: "conditional-with-array-literals",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const u: T | undefined = [h, undefined][0]; const d = [6];
-const z: number[] | undefined = u; z![1] = 40;
-const f = (k: number): number[] => { const r: number[] = k === 0 ? h : k === 1 ? [] : k === 2 ? d : [k, k]; r[0] = -k; return r; };
-console.log(f(0), f(1), f(2), f(3), h, d);`,
-  },
-  {
-    id: "default-of-an-empty-literal",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const u: T | undefined = [h, undefined][0];
-const f = (t: T | undefined): number[] => { const r: number[] = (t ?? ([])); r[0] = 5; return r; };
-const g = (t: T | undefined): number => { let r: number[] = []; r = t ?? []; return r.length; };
-const z: number[] | undefined = u; z![1] = 40;
-console.log(f(h), f(undefined), g(h), g(undefined), h);`,
-  },
-  {
-    id: "conditional-on-array-isarray",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const u: T | number | undefined = [h, 5, undefined][0];
-const f = (x: T | number | undefined): number[] => { const r: number[] = Array.isArray(x) ? x : typeof x === "number" ? [x] : []; r[0] = 9; return r; };
-const z = (t: T | undefined): number[] | undefined => t; z(h)![1] = 7;
-console.log(f(u), f(5), f(undefined), h);`,
-  },
-  {
-    id: "conditional-on-not-array-isarray",
-    src: `type T = [number, number];
-const h: T = [1, 2];
-const f = (x: T | number | undefined): number[] => { const r: number[] = !Array.isArray(x) ? [] : x; r[0] = 9; return r; };
-const z = (t: T | undefined): number[] | undefined => t; z(h)![1] = 7;
-console.log(f(h), f(5), f(undefined), h);`,
-  },
-  {
-    id: "conditional-with-an-any-arm",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const a: any = h; const v: any = [8, 8];
-const f = (b: boolean): number[] => { const r: number[] = b ? h : v; r[0] = 9; return r; };
-const z = (t: T | undefined): number[] | undefined => t; z(h)![1] = 7;
-console.log(f(true), f(false), h, a, v);`,
-  },
-  {
-    id: "stored-in-fields-and-returned",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const z = (t: T | undefined): number[] | undefined => t; z(h)![1] = 7;
-class C { r: number[] = []; n = 0; get me(): C { this.n++; return this; } set(b: boolean): void { this.me.r = b ? h : []; } }
-const c = new C(); c.set(true); c.r[0] = 5; console.log(c.r, h, c.n); c.set(false); c.r.push(1); console.log(c.r, h, c.n);
-const f = (b: boolean): number[] => b ? h : [];
-const g = (t?: T): number[] => { return t ?? []; };
-f(true)[0] = 3; g(h)[1] = 4; console.log(h, f(false), g(), f(true) === g(h));
-let r: number[] = [0]; const q = (r = f(true).length > 1 ? h : []); r[0] = 8; console.log(q, h, q === r);`,
-  },
-  {
-    id: "conditional-runs-its-test-once",
-    src: `type T = [number, number];
-const h: T = [1, 2]; let n = 0;
-const c = (b: boolean): boolean => { n++; console.log("c", n); return b; };
-const f = (b: boolean): number[] => { const r: number[] = c(b) ? h : []; r[0] = n; return r; };
-const z = (t: T | undefined): number[] | undefined => t; z(h)![1] = 7;
-console.log(f(true), f(false), h, n);`,
-  },
-  {
-    id: "conditionals-as-arguments",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const zero = (r: number[]): number => { r[0] = 0; return r.length; };
-const z = (t: T | undefined): number[] | undefined => t; z(h)![1] = 7;
-const f = (b: boolean, t: T | undefined): void => console.log(zero(b ? h : []), zero(t ?? []), zero(t ?? [1]));
-f(true, h); f(false, undefined); console.log(h);`,
-  },
-  {
-    id: "nullish-assignment-of-the-union",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const o: { a?: number[] } = {}; const u: T | undefined = [h, undefined][0];
-o.a ??= u; o.a![0] = 5; o.a ??= [1]; console.log(h, o);`,
-  },
-  {
-    id: "a-parameter-default",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const f = (x: number[] | undefined = h): number[] => { x[0] = 7; return x; };
-const u: T | undefined = [h, undefined][0]; f(u); console.log(h, f(), f([1]));`,
-  },
 ];
 
-/** Shared, and then the length its type states is not the one it has. */
-const STOPS: Row[] = [
-  {
-    id: "printed-after-it-grew",
-    src: `type T = [number, number];
-const h: T = [1, 2];
-const f = (t: T | undefined, d: number[]): number[] => { const r: number[] = t ?? d; r.push(1); return r; };
-f(h, []); console.log(h.length, h[1]);
-try { console.log(h); } catch (e) { console.log("caught"); }`,
-    fence: { text: /whole tuple of 2 elements whose length an array alias changed .*S164/, stdout: "3 2\n" },
-  },
-  {
-    id: "destructured-after-it-shrank",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const z: T = [7, 8];
-const f = (t: T | undefined): number[] | undefined => t;
-const u: T | undefined = [h, undefined][0];
-f(u)!.pop();
-console.log(u!.length, u![0], u![1]);
-if (u) { const [p, q] = u; console.log(p, q); }`,
-    fence: { text: /whole tuple of 2 elements whose length an array alias changed .*S164/, stdout: "1 1 undefined\n" },
-  },
-  {
-    id: "cloned-after-it-grew",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const f = (t: T | undefined): number[] | undefined => t; f(h)!.push(4);
-console.log(structuredClone(h).length);`,
-    fence: { text: /whole tuple of 2 elements whose length an array alias changed .*S164/, stdout: "" },
-  },
-  {
-    id: "told-apart-by-a-length-it-lost",
-    src: `type A = [number, number]; type B = [number, number, number];
-const a: A = [1, 2]; const b: B = [1, 2, 3];
-const f = (u: A | B | undefined): number[] | undefined => u;
-f(a)!.push(3); f(b)!.pop();
-const show = (u: A | B): void => { if (u.length === 3) console.log("3", u[2]); else console.log("2", u[1]); };
-show(b); show(a);`,
-    fence: { text: /a value narrowed to one member of a union holds another member/, stdout: "" },
-  },
-];
+/** A tuple and its array, shared by a `??` that is refused with copies. */
+const HEAD = `type P = [number, number]; type U = number[] | P | string;
+const keep: P = [2, 1]; const none: number[] = [9]; const mk = (c: boolean): P | undefined => c ? keep : undefined;
+const arr: number[] = mk(true) ?? none; arr[0] = 5;
+`;
 
-/** Refused with the tuples shared too: with the first lowering's text. */
-const REFUSED: Row[] = [
-  {
-    id: "beside-an-operand-that-is-left-out",
-    src: `import { execSync } from "node:child_process";
-type T = [number, number];
-const h: T = [1, 2]; const d = [0];
-const f = (t: T | undefined): number => { const r: number[] = t ?? d; return r.length; };
-const say = (): number => { console.log("said"); return 2; };
-execSync("true", { windowsHide: say() > 1 });
-console.log(f(h), f(undefined));`,
-    nodeTypes: true,
-    refuses: /SC1090/,
-    refusesWith: NULLISH,
-  },
-  {
-    id: "a-lost-operand-may-change-the-length",
-    src: `import { execSync } from "node:child_process";
-type T = [number, number];
-const h: T = [1, 2]; const d = [0];
-const f = (t: T | undefined): number[] => { const r: number[] = t ?? d; r[0] = 5; return r; };
-const a = f(h);
-const push = (): number => { a.push(3); return 2; };
-execSync("true", { windowsHide: push() > 1 });
-console.log(h.length);`,
-    nodeTypes: true,
-    refuses: /SC1090/,
-    refusesWith: NULLISH,
-  },
-  {
-    id: "elements-stored-otherwise",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const d: (number | string)[] = ["x"];
-const f = (t: T | undefined): (number | string)[] => { const r: (number | string)[] = t ?? d; r[0] = "w"; return r; };
-console.log(f(h), h);`,
-    refuses: /SC1090/,
-    refusesText: /'\?\?' where the default changes the result type/,
-  },
-  {
-    id: "another-copy-that-is-seen",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const o: { t: T } = { t: h }; const e = [4];
-const g = (t: T | undefined): number[] => { const r: number[] = t ?? e; r[1] = 44; return r; }; g(h);
-const w: { t: number[] } = o; w.t[0] = 7;
-console.log(h, o.t);`,
-    refuses: /SC1090 SC1090/,
-    refusesText: /'\{ t: \[number, number\] \}' value where '\{ t: number\[\] \}' is expected/,
-  },
-  {
-    id: "a-list-of-unions-is-rebuilt",
-    src: `type T = [number, number];
-const h: T = [1, 2]; const l: (T | undefined)[] = [h, undefined]; const e = [4];
-const g = (t: T | undefined): number[] => { const r: number[] = t ?? e; r[1] = 44; return r; }; g(h);
-const w: (number[] | undefined)[] = l; w[0]![0] = 7;
-console.log(h, l);`,
-    refuses: /SC1090/,
-    refusesText: NULLISH,
-  },
-  {
-    id: "a-copy-of-a-copy-compared",
-    src: `const keep: [number, number] = [2, 1]; const d: number[] = [3];
-const t: [number, number] | undefined = [keep, undefined][0];
-const l: unknown[] = [keep];
-const r: number[] = t ?? d;
-const w: readonly (number | string)[] = r;
-const z: readonly (number | string | boolean)[] = w;
-console.log(l[0] === z);`,
-    refuses: /SC1090/,
-    refusesWith: NULLISH,
-  },
-  {
-    id: "a-copy-of-a-copy-as-a-key",
-    src: `const keep: [number, number] = [2, 1]; const d: number[] = [3];
-const t: [number, number] | undefined = [keep, undefined][0];
-const l = new Set<unknown>([keep]);
-const r: number[] = t ?? d;
-const w: readonly (number | string)[] = r;
-const z: readonly (number | string | boolean)[] = w;
-console.log(l.has(z));`,
-    refuses: /SC1090/,
-    refusesWith: NULLISH,
-  },
-  {
-    // There a refusal is a stop at run time, so nothing is lowered again.
-    id: "a-program-with-javascript-in-it",
-    src: `import { one } from "./one.js";
-type T = [number, number];
-const h: T = [1, 2]; const d = [one];
-const f = (t: T | undefined): number[] | undefined => t;
-f(h)![0] = 5; console.log(h, d);`,
-    files: { "one.js": "export const one = 1;\n", "package.json": '{"type":"module"}' },
-    tsconfig: '{"compilerOptions":{"strict":true,"allowJs":true,"checkJs":false}}',
-    refuses: /SC1090/,
-    refusesText: /'\[number, number\]' value where 'number\[\]' is expected: the slot would hold a COPY/,
-  },
-];
-
-/** A program that builds with its copies keeps them (GH #658). */
-const KEPT: Row[] = [
-  {
-    id: "a-program-that-builds-keeps-its-stop",
-    src: `const mk = (b: boolean): [number, number] | undefined => b ? [1, 2] : undefined;
-const f = (b: boolean): number[] => mk(b) ?? [];
-console.log(f(false)); console.log(f(true));`,
-    fence: { text: /not representable in the target union/, stdout: "[]\n" },
-  },
+/** Beside what wasm-tuple-arms-refused.test.ts refuses: compared, but not by
+ * the arms of a union that names both; a cast, but no default lost. */
+const BESIDE: Row[] = [
+  { id: "a-list-of-both-arms-not-compared", src: `${HEAD}const l: U[] = [keep, arr, "s"]; for (const x of l) console.log(typeof x === "string" ? x : x.length); console.log(JSON.stringify(l));` },
+  { id: "both-arms-compared-with-a-text", src: `${HEAD}const f = (x: U): boolean => x === "all"; console.log(f("all"), f(keep), f(arr));` },
+  { id: "both-arms-switched-on-texts", src: `${HEAD}const f = (x: U): string => { switch (x) { case "a": return "A"; case "b": return "B"; default: return "o"; } }; console.log(f("a"), f(keep), f(arr));` },
+  { id: "both-arms-tested-for-undefined", src: `${HEAD}const f = (x: number[] | P | undefined): boolean => x === undefined; console.log(f(keep), f(arr), f(undefined));` },
+  { id: "a-set-that-names-only-the-array", src: `${HEAD}const s = new Set<number[] | string>(); s.add(keep); s.add(arr); console.log(s.size, s.has(keep)); const l: (number[] | string)[] = [keep]; console.log(l.includes(arr), l.indexOf(arr));` },
+  { id: "a-set-that-names-only-the-tuple", src: `${HEAD}const s = new Set<P | string>(); s.add(keep); console.log(s.size, s.has(keep), s.has("x"));` },
+  { id: "a-set-of-an-inferred-element", src: `${HEAD}const t: P = [1, 2]; const a: number[] = t; console.log(new Set([t, a]).size);` },
+  { id: "a-set-of-unknown", src: `${HEAD}const s = new Set<unknown>(); s.add(keep); console.log(s.has(arr)); s.add(arr); console.log(s.size);` },
+  { id: "compared-as-unknown", src: `${HEAD}const f = (x: unknown, y: unknown): boolean => x === y; console.log(f(keep, arr));` },
+  { id: "searched-for-as-unknown", src: `${HEAD}const l: unknown[] = [keep]; console.log(l.includes(arr), l.indexOf(arr), l.lastIndexOf(arr));` },
+  { id: "a-set-of-two-tuple-types", src: `${HEAD}type Q = [number, number, number]; const q: Q = [1, 2, 3]; const s = new Set<P | Q>(); s.add(keep); s.add(q); console.log(s.size, s.has(keep), s.has(q));` },
+  { id: "a-cast-value-kept-in-a-variable", src: `${HEAD}let t: P | undefined; const clear = (): void => { t = undefined; }; t = [1, 2]; clear(); const u = t as P | undefined; const z: number[] = u ?? none; console.log(z === none);` },
+  { id: "a-cast-value-tested", src: `${HEAD}let t: P | undefined; const clear = (): void => { t = undefined; }; t = [1, 2]; clear(); const z: number[] = (t as P | undefined) ? t : none; console.log(z === none);` },
+  { id: "a-cast-value-with-a-tuple-default", src: `${HEAD}let t: P | undefined; const clear = (): void => { t = undefined; }; t = [1, 2]; clear(); const z: P = (t as P | undefined) ?? keep; console.log(z === keep);` },
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("tuples in a union's array arm (%s)", (backend) => {
-  for (const row of [...SHARED, ...STOPS, ...REFUSED, ...KEPT]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
-});
-
-const scratch = mkdtempSync(join(tmpdir(), "tsinter-tuple-arms-"));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-
-async function library(name: string, src: string) {
-  const entry = join(scratch, `${name}.ts`);
-  writeFileSync(entry, src);
-  return compile(entry, { backend: "wasm", outPath: join(scratch, `${name}.wasm`), outDir: scratch, library: {} });
-}
-
-const QUAT = `type Q = [number, number, number, number];
-const makeQuat = (x: number): Q => [x, 2, 3, 4];
-const other: number[] = [9, 8, 7, 6];
-`;
-
-test("a library build shares them too", async () => {
-  const src = `${QUAT}export function spawn(c: boolean, x: number): number {
-  const rot = c ? undefined : makeQuat(x);
-  const r: number[] = rot ?? other;
-  r[0] = r[0]! + 10;
-  return rot === undefined ? other[0]! : rot[0];
-}
-`;
-  const res = await library("shares", src);
-  if (!res.ok) throw new Error(res.diagnostics.map((d) => `${d.code} ${d.message}`).join("\n"));
-  const { instance } = (await WebAssembly.instantiate(await readFile(res.binaryPath!), {})) as unknown as { instance: WebAssembly.Instance };
-  const { _initialize, spawn } = instance.exports as Record<string, (...a: number[]) => number>;
-  _initialize!();
-  expect([spawn!(0, 1), spawn!(1, 1), spawn!(1, 1)]).toEqual([11, 19, 29]);
-});
-
-test("a library that is refused either way says what it said", async () => {
-  const src = `${QUAT}export function spawn(c: boolean, xs: number[][]): number {
-  const rot = c ? undefined : makeQuat(1);
-  const r: number[] = rot ?? other;
-  r[0] = xs.length;
-  return rot === undefined ? other[0]! : rot[0];
-}
-`;
-  const res = await library("refused", src);
-  expect(res.ok ? [] : res.diagnostics.map((d) => `${d.code} ${d.message}`)).toEqual([expect.stringMatching(/^SC1090 '\?\?' where the default changes the result type/)]);
+  for (const row of [...SHARED, ...BESIDE]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
 });

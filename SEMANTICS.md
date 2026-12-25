@@ -15530,7 +15530,29 @@ of the first time. In that second compilation:
 - a conditional or `??` with a `[]` beside the tuple still stops as above
   where the slot is not an annotated variable, a field, an argument or the
   annotated return of a function that is not async, and in some nested ones;
-- a program that leaves out an operand with effects (below) stays refused.
+- a program that leaves out an operand with effects (below) stays refused;
+- so does one that compares values of a union naming both a shared tuple and
+  its array (`===`, `case`, `Object.is`, a search of a list, a Set's element,
+  a Map's key), unless one side is a primitive (`u === "all"`), and one with a
+  `??` that would lose its default. Both are the gaps of the next paragraph.
+
+**Two silent gaps in programs that build the first time.** Both came with
+this entry; before it S125 refused these programs.
+
+- A union compares by the arm a value is held under. A tuple and its array,
+  compared through a type that names both, are two values: `===` and `!==`,
+  `switch`, `Object.is`, a Set's elements, a Map's keys, `includes` and
+  `indexOf` (GH #1025). Compared as `unknown` they are one.
+- `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
+  and the result goes into an array, is undefined and not `d` (GH #1026).
+
+```ts
+const t: [number, number] = [1, 2];
+const a: number[] = t;
+const u: number[] | [number, number] = t;
+const v: number[] | [number, number] = a;
+console.log(u === v);                      // Node: true, tsinter: false
+```
 
 A program with a JavaScript file in it is never compiled a second time.
 
@@ -15625,6 +15647,21 @@ xs.push(8);                                // refused before (S125)
 console.log(v === undefined, t.length);    // Node: false 3, tsinter: true 3
 ```
 
+So does one that the second compilation builds:
+
+```ts
+const g: () => void = () => 5;
+const v = g();
+const keep: [number, number] = [2, 1];
+const d: number[] = [3];
+const f = (t: [number, number] | undefined): number[] => {
+  const r: number[] = t ?? d;              // refused before (SC1090)
+  r[0] = 5;
+  return r;
+};
+console.log(f(keep), v === undefined);     // Node: [ 5, 1 ] false, tsinter: [ 5, 1 ] true
+```
+
 A length is never folded where the shape opens: `-t.length`,
 `BigInt(t.length)`, a loop bound, a bounds check, an index and an argument
 read it when Node does. Where the tuple stays a copy the length is a
@@ -15647,8 +15684,9 @@ grew or shrank; the copies that stay, and S125's refusal of each);
 `wasm-tuple-length.test.ts` (the length inside larger expressions, with
 calls that change it in between); `wasm-tuple-length-order.test.ts` (the
 operands around a length); `wasm-tuple-lost-operands.test.ts` (each operand
-that is left out); `wasm-tuple-arms.test.ts` (unions, `??` and conditionals,
-the refusals that stay, and a library); `wasm-nullish-wider-default.test.ts`
+that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
+`wasm-tuple-arms-conditional.test.ts` (conditionals, and the stops) and
+`wasm-tuple-arms-refused.test.ts` (the refusals that stay, and a library); `wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
 `??` gives); corpus 3278.
 

@@ -3,6 +3,7 @@
  * union can hold, and a shared tuple is one: `number[] | [number, number]`
  * holds it as the tuple or as the array it also is (SEMANTICS.md S164).
  *
+ * A program that builds with its tuples as copies has that gap (GH #1025).
  * Asked once of the finished functions of a refused program's second
  * lowering (tuple-arms.ts), which is not used where the answer is yes. */
 import { type IrExpr, type IrFunction, type IrType, isUnitType, typeKey } from "../../ir/nodes.js";
@@ -11,17 +12,15 @@ import { eachNode } from "./tuple-length-settle.js";
 import { tuplePairs } from "./tuple-pairs.js";
 import { isScalar } from "./width-copy-tables.js";
 
-const SEARCHES = new Set(["includes", "indexOf", "lastIndexOf"]);
-
 /** Does the program compare two values of a union that can hold one object
  * under two of its arms? Everything that compares a union by its arms is one
- * of these:
+ * of two things:
  *
  *   unionEq          `===`, `!==`, `==`, `!=`, `case`, `Object.is`, a search
- *                    of an array of unions, a property's redefinition;
+ *                    of an array of unions (containers/union-search.ts), a
+ *                    property's redefinition;
  *   a Map or Set     whose key or element is the union: its operations, the
- *                    set operations and `Map.groupBy` hash and compare it;
- *   arrIntrinsic     a search the backend does itself.
+ *                    set operations and `Map.groupBy` hash and compare it.
  *
  * Dynamic code compares the object, not the arm it came from. */
 export function comparesSharedByArm(L: Lowerer, functions: IrFunction[]): boolean {
@@ -37,7 +36,6 @@ export function comparesSharedByArm(L: Lowerer, functions: IrFunction[]): boolea
     if (found) return;
     const e = node as unknown as IrExpr;
     if (e.kind === "unionEq") found = !onePlain(e.left) && !onePlain(e.right) && holdsTwice({ kind: "union", unionId: e.unionId });
-    else if (e.kind === "arrIntrinsic") found = SEARCHES.has(e.method) && e.receiver.type.kind === "array" && holdsTwice(e.receiver.type.elem);
     const t = (node as { type?: IrType }).type;
     if (t?.kind === "map") found ||= holdsTwice(t.key);
     else if (t?.kind === "set") found ||= holdsTwice(t.elem);

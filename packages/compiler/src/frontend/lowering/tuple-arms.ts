@@ -39,7 +39,7 @@ const fenceKey = (d: ScrDiagnostic): string => `${d.code}\0${d.message}\0${d.loc
 /** A `??` (`node`) is about to leave out its default, because `left` has a type without
  * undefined, though it can hold one: a narrowed variable a call has cleared,
  * under a cast that says so (`(t as T | undefined) ?? d`).
- * A program that builds with its tuples as copies keeps that (GH #ISSUE2); one
+ * A program that builds with its tuples as copies keeps that (GH #1026); one
  * that is refused does not come to it by sharing them. */
 export function refuseLostDefault(L: Lowerer, node: ts.Node, left: IrExpr): void {
   if (L.tupleArms.share && mayHoldSlotUndef(left)) {
