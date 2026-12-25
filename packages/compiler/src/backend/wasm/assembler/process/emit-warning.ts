@@ -101,6 +101,164 @@ export const processEmitWarningPart = {
       this.close();
     };
 
+    const truthy = (local: number): void => {
+      code.localGet(local);
+      code.refIsNull();
+      this.openIfResult(I32);
+      code.i32Const(0);
+      code.else_();
+      code.localGet(local);
+      code.call(this.dyn.truthy());
+      this.close();
+    };
+
+    // Node takes an explicit undefined as an argument not given, and a
+    // function in the code's place as the constructor, which counts for
+    // nothing here.
+    const dropped = (local: number, kind: number): void => {
+      dynKindIs(local, kind);
+      this.openIf();
+      code.refNull(dynT);
+      code.localSet(local);
+      this.close();
+    };
+    dropped(POS1, DK.UNDEF);
+    dropped(POS2, DK.UNDEF);
+    dropped(POS2, DK.FUNC);
+
+    // Decode type/code/detail from POS1 (R-10): OBJECT = options bag;
+    // STRING or absent = type (position 2 may then supply code); FUNCTION =
+    // the ctor position, ignored; a primitive, null or an array throws; any
+    // other object (bytes, a promise) is an options bag that holds none of
+    // the three. Node checks the type, then the code, then the warning.
+    const TYPE = this.acquireScratch(this.strRef);
+    this.pushStrLit("Warning");
+    code.localSet(TYPE);
+    const CODE = this.acquireScratch(dynRefT);
+    code.refNull(dynT);
+    code.localSet(CODE);
+    const DETAIL = this.acquireScratch(dynRefT);
+    code.refNull(dynT);
+    code.localSet(DETAIL);
+
+    dynKindIs(POS1, DK.OBJ);
+    const pos1IsObj = this.acquireScratch(I32);
+    code.localSet(pos1IsObj);
+    dynKindIs(POS1, DK.STR);
+    const pos1IsStr = this.acquireScratch(I32);
+    code.localSet(pos1IsStr);
+
+    // Each of these is false for an absent argument.
+    [DK.NULL, DK.BOOL, DK.NUM, DK.ARR, DK.BIGINT, DK.SYMBOL].forEach((kind, i) => {
+      dynKindIs(POS1, kind);
+      if (i > 0) code.i32Or();
+    });
+    this.openIf();
+    this.emitSetCellError(
+      code,
+      "%TypeError",
+      "TypeError",
+      (c) => {
+        this.pushStrLitInto(c, 'The "type" argument must be of type string. Received ');
+        c.localGet(POS1);
+        c.call(this.dyn.specificType());
+        c.call(this.concatHelper());
+      },
+      "ERR_INVALID_ARG_TYPE",
+    );
+    this.emitUnwind();
+    this.close();
+
+    code.localGet(pos1IsObj);
+    this.openIf();
+    {
+      const OBJPAY = this.acquireScratch(objRefT);
+      this.dyn.objPayload(code, (c) => c.localGet(POS1));
+      code.localSet(OBJPAY);
+      const OTYPE = this.acquireScratch(dynRefT);
+      code.localGet(OBJPAY);
+      this.pushStrLit("type");
+      code.call(this.dyn.objGet());
+      code.localSet(OTYPE);
+      truthy(OTYPE);
+      this.openIf();
+      code.localGet(OTYPE);
+      code.structGet(dynT, DYN_REF);
+      emitFlatCast(code, this.strType);
+      code.localSet(TYPE);
+      this.close();
+      this.releaseScratch(dynRefT, OTYPE);
+      code.localGet(OBJPAY);
+      this.pushStrLit("code");
+      code.call(this.dyn.objGet());
+      code.localSet(CODE);
+      dropped(CODE, DK.UNDEF);
+      dropped(CODE, DK.FUNC);
+      code.localGet(OBJPAY);
+      this.pushStrLit("detail");
+      code.call(this.dyn.objGet());
+      code.localSet(DETAIL);
+      // Node keeps a detail only when it is a string.
+      dynKindIs(DETAIL, DK.STR);
+      code.i32Eqz();
+      this.openIf();
+      code.refNull(dynT);
+      code.localSet(DETAIL);
+      this.close();
+      this.releaseScratch(objRefT, OBJPAY);
+    }
+    this.close();
+
+    code.localGet(pos1IsStr);
+    this.openIf();
+    code.localGet(POS1);
+    code.structGet(dynT, DYN_REF);
+    emitFlatCast(code, this.strType);
+    code.localSet(TYPE);
+    this.close();
+
+    // An empty type is Node's default name.
+    code.localGet(TYPE);
+    code.arrayLen();
+    code.i32Eqz();
+    this.openIf();
+    this.pushStrLit("Warning");
+    code.localSet(TYPE);
+    this.close();
+
+    // The code position (POS2) only applies when POS1 was a plain type
+    // string or absent; the options bag already read its own "code" field
+    // above, and the ctor shape takes none.
+    code.localGet(pos1IsStr);
+    code.localGet(POS1);
+    code.refIsNull();
+    code.i32Or();
+    code.localGet(POS2);
+    code.refIsNull();
+    code.i32Eqz();
+    code.i32And();
+    this.openIf();
+    dynKindIs(POS2, DK.STR);
+    code.i32Eqz();
+    this.openIf();
+    this.emitSetCellError(
+      code,
+      "%TypeError",
+      "TypeError",
+      (c) => {
+        this.pushStrLitInto(c, 'The "code" argument must be of type string. Received ');
+        c.localGet(POS2);
+        c.call(this.dyn.specificType());
+        c.call(this.concatHelper());
+      },
+      "ERR_INVALID_ARG_TYPE",
+    );
+    this.emitUnwind();
+    this.close();
+    code.localGet(POS2);
+    code.localSet(CODE);
+    this.close();
+
     // Position 0 ("warning"): string OR an Error instance.
     dynKindIs(POS0, DK.STR);
     const isPos0Str = this.acquireScratch(I32);
@@ -136,126 +294,6 @@ export const processEmitWarningPart = {
     this.emitUnwind();
     this.close();
 
-    // Decode type/code/detail from POS1 (R-10): OBJECT = options bag;
-    // STRING = type (position 2 may then supply code); FUNCTION = the
-    // ctor position, ignored; anything else (when present) throws.
-    const TYPE = this.acquireScratch(this.strRef);
-    this.pushStrLit("Warning");
-    code.localSet(TYPE);
-    const CODE = this.acquireScratch(dynRefT);
-    code.refNull(dynT);
-    code.localSet(CODE);
-    const DETAIL = this.acquireScratch(dynRefT);
-    code.refNull(dynT);
-    code.localSet(DETAIL);
-
-    dynKindIs(POS1, DK.OBJ);
-    const pos1IsObj = this.acquireScratch(I32);
-    code.localSet(pos1IsObj);
-    dynKindIs(POS1, DK.STR);
-    const pos1IsStr = this.acquireScratch(I32);
-    code.localSet(pos1IsStr);
-    dynKindIs(POS1, DK.FUNC);
-    const pos1IsFunc = this.acquireScratch(I32);
-    code.localSet(pos1IsFunc);
-
-    code.localGet(POS1);
-    code.refIsNull();
-    code.i32Eqz();
-    code.localGet(pos1IsObj);
-    code.localGet(pos1IsStr);
-    code.i32Or();
-    code.localGet(pos1IsFunc);
-    code.i32Or();
-    code.i32Eqz();
-    code.i32And();
-    this.openIf();
-    this.emitSetCellError(
-      code,
-      "%TypeError",
-      "TypeError",
-      (c) => {
-        this.pushStrLitInto(c, 'The "type" argument must be of type string. Received ');
-        c.localGet(POS1);
-        c.call(this.dyn.specificType());
-        c.call(this.concatHelper());
-      },
-      "ERR_INVALID_ARG_TYPE",
-    );
-    this.emitUnwind();
-    this.close();
-
-    code.localGet(pos1IsObj);
-    this.openIf();
-    {
-      const OBJPAY = this.acquireScratch(objRefT);
-      this.dyn.objPayload(code, (c) => c.localGet(POS1));
-      code.localSet(OBJPAY);
-      const OTYPE = this.acquireScratch(dynRefT);
-      code.localGet(OBJPAY);
-      this.pushStrLit("type");
-      code.call(this.dyn.objGet());
-      code.localSet(OTYPE);
-      code.localGet(OTYPE);
-      code.refIsNull();
-      code.i32Eqz();
-      this.openIf();
-      code.localGet(OTYPE);
-      code.structGet(dynT, DYN_REF);
-      emitFlatCast(code, this.strType);
-      code.localSet(TYPE);
-      this.close();
-      this.releaseScratch(dynRefT, OTYPE);
-      code.localGet(OBJPAY);
-      this.pushStrLit("code");
-      code.call(this.dyn.objGet());
-      code.localSet(CODE);
-      code.localGet(OBJPAY);
-      this.pushStrLit("detail");
-      code.call(this.dyn.objGet());
-      code.localSet(DETAIL);
-      this.releaseScratch(objRefT, OBJPAY);
-    }
-    this.close();
-
-    code.localGet(pos1IsStr);
-    this.openIf();
-    code.localGet(POS1);
-    code.structGet(dynT, DYN_REF);
-    emitFlatCast(code, this.strType);
-    code.localSet(TYPE);
-    this.close();
-
-    // The code position (POS2) only applies when POS1 was a plain type
-    // string (the 3-ary positional form); the options bag already read
-    // its own "code" field above, and the ctor/absent shapes take none.
-    code.localGet(pos1IsStr);
-    code.localGet(POS2);
-    code.refIsNull();
-    code.i32Eqz();
-    code.i32And();
-    this.openIf();
-    dynKindIs(POS2, DK.STR);
-    code.i32Eqz();
-    this.openIf();
-    this.emitSetCellError(
-      code,
-      "%TypeError",
-      "TypeError",
-      (c) => {
-        this.pushStrLitInto(c, 'The "code" argument must be of type string. Received ');
-        c.localGet(POS2);
-        c.call(this.dyn.specificType());
-        c.call(this.concatHelper());
-      },
-      "ERR_INVALID_ARG_TYPE",
-    );
-    this.emitUnwind();
-    this.close();
-    code.localGet(POS2);
-    code.localSet(CODE);
-    this.close();
-
     // Build the warning's dyn value — L6 (DECISIONS.md 416a45a1): a REAL
     // %Error instance, `instanceof Error` true, `constructor === Error`,
     // through the tier's EXISTING dyn error encoding (dyn.ts's
@@ -264,13 +302,14 @@ export const processEmitWarningPart = {
     // C runtime's shape). An Error warning (isPos0Err) IS ALREADY that
     // encoding (POS0 arrived boxed by `dcMessageArg`'s own error-rooted
     // `dynFrom`) — reused AS-IS, keeping its own identity and name,
-    // TYPE ignored entirely (R-10). A string warning builds a FRESH
-    // %Error instance (name = TYPE, message = POS0's string) via
+    // TYPE ignored entirely (R-10), and so are code and detail. A string
+    // warning builds a FRESH %Error instance (name = TYPE, message = POS0's
+    // string) via
     // `emitBuildPlainError` (this file's own "construct, don't cell-
     // write" twin of `emitSetCellError`), then wraps it with
     // `fromError()` the same way a real `new Error()` would cross into
-    // `unknown`. `code`/`detail`, when given, are ADDED onto whichever
-    // box results — `fromError()`'s own cache keeps a fresh instance's
+    // `unknown`. `code`/`detail`, when given, are ADDED onto that fresh
+    // box — `fromError()`'s own cache keeps a fresh instance's
     // identity stable, so mutating its OBJ payload here is safe and
     // matches `caughtToDyn`'s "one error, one box" invariant.
     const WARNDYN = this.acquireScratch(dynRefT);
@@ -303,6 +342,8 @@ export const processEmitWarningPart = {
     code.localGet(CODE);
     code.refIsNull();
     code.i32Eqz();
+    code.localGet(isPos0Str);
+    code.i32And();
     this.openIf();
     this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
     this.pushStrLit("code");
@@ -313,6 +354,8 @@ export const processEmitWarningPart = {
     code.localGet(DETAIL);
     code.refIsNull();
     code.i32Eqz();
+    code.localGet(isPos0Str);
+    code.i32And();
     this.openIf();
     this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
     this.pushStrLit("detail");
@@ -335,7 +378,6 @@ export const processEmitWarningPart = {
     this.releaseScratch(dynRefT, DETAIL);
     this.releaseScratch(dynRefT, CODE);
     this.releaseScratch(this.strRef, TYPE);
-    this.releaseScratch(I32, pos1IsFunc);
     this.releaseScratch(I32, pos1IsStr);
     this.releaseScratch(I32, pos1IsObj);
     this.releaseScratch(I32, isPos0Err);
@@ -424,9 +466,15 @@ export const processEmitWarningPart = {
     c.call(this.concatHelper());
     c.localSet(REPORT);
 
+    // Node writes the brackets for a code that is not empty.
     c.localGet(CODED);
     c.refIsNull();
-    c.i32Eqz();
+    c.ifResult(I32);
+    c.i32Const(0);
+    c.else_();
+    c.localGet(CODED);
+    c.call(this.dyn.truthy());
+    c.end();
     c.ifVoid();
     c.localGet(REPORT);
     this.pushStrLitInto(c, "[");
