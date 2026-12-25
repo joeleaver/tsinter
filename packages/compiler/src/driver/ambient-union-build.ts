@@ -64,14 +64,12 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // a required key through, and a program that also stored an explicit
   // undefined stops (S119 (i)). The baseline can have such a check with the
   // gate off, where moduleCanLackKey does not look: a write under a computed
-  // key into a declared field (record/keyed-access.ts) does. So the stop waits
-  // until a use of the crossing has begun (undef/slot-undef.ts
-  // fieldAbsentHelper), whichever check set the mark; before that the field is
-  // present, as in the baseline (AGV-40, AGV-41). A field that only lacks its
-  // key counts as absent, as in Node, where the baseline has it present. Not
-  // handled: an undefined stored under a computed key sets no mark, so after
-  // such a check that field counts as absent too, and the baseline is right
-  // (GH #1042).
+  // key into a declared field (record/keyed-access.ts) does. So the marks do
+  // not count until a use of the crossing has begun, whichever check set them:
+  // every reader asks undef/slot-undef.ts fieldAbsentHelper, which answers
+  // "present" until then, as the baseline does. That keeps an undefined stored
+  // under a computed key, which sets no mark, and it keeps the baseline's
+  // wrong answer for a key that is missing (GH #1042; AGV-40, 48..53).
   "undefMarksLive",
   // By reading. On with a live view of a typed value. Its readers ask whether
   // a dynamic value is a view, which only the node that turns it on makes. One
