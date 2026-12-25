@@ -32,7 +32,7 @@ export function isArrayKind(L: Lowerer, t: IrType): boolean {
 const partsOf = (t: ts.Type): readonly ts.Type[] => (t.isUnionType() ? t.getTypes() : [t]);
 
 /** `any[]`, alone or intersected with a tuple or array type. */
-const isAnyArray = (L: Lowerer, t: ts.Type): boolean =>
+export const isAnyArray = (L: Lowerer, t: ts.Type): boolean =>
   (t.isIntersectionType() ? t.getTypes() : [t]).some((x) =>
     L.checker.isArrayType(x) && ((L.checker.getTypeArguments(x as ts.TypeReference)[0]?.flags ?? 0) & ts.TypeFlags.Any) !== 0);
 

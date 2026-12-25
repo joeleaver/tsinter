@@ -104,8 +104,8 @@ export function arrayUnionAt(L: Lowerer, node: ts.Expression, t: IrType, read: "
 }
 
 /** `value` past the arms `au` narrowed away: one of those ends the program
- * by name. Null, undefined and a slot's undefined pass (readThrow answers). */
-function strayChecked(L: Lowerer, au: ArrayUnion, value: IrExpr, what: string, loc: SrcLoc): IrExpr {
+ * by name. Null, undefined and a slot's undefined pass (the caller answers). */
+export function strayChecked(L: Lowerer, au: Pick<ArrayUnion, "type" | "strays">, value: IrExpr, what: string, loc: SrcLoc): IrExpr {
   const { type, strays = [] } = au;
   if (strays.length === 0) return value;
   const message = `${what} of a value narrowed to an array that holds another member of its union (a type predicate ('x is T') answered true for it, or a write the checker did not track replaced it — SEMANTICS.md S122)`;
