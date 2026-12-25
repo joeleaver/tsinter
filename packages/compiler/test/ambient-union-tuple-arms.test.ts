@@ -4,6 +4,7 @@
  * its lowerings count is lowering-choice.ts's. */
 import { describe, expect, test } from "vitest";
 import { type LibHostState, setLibHost } from "../src/frontend/lib-host.js";
+import type { ClosedSlotChoice } from "../src/frontend/lowering/closed-slot-choice.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { chooseLowering, type LowerSettings } from "../src/frontend/lowering/lowering-choice.js";
 import type * as ts from "../src/frontend/ts7/adapter.js";
@@ -68,7 +69,8 @@ function choose(says: Record<string, "builds" | "throws" | "stops">, sees: { amb
         wholeProgram: { missing: new Set(said === "stops" ? [name] : []), choices: new Set() },
         name,
       } as unknown as LowerResult;
-    });
+    // No interface member that closed slots could cover.
+    }, (plain) => ({ needed: false, loss: null, note: () => {}, mayBuild: () => false, refused: () => plain }) as unknown as ClosedSlotChoice);
   } finally {
     setLibHost(null);
   }

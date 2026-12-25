@@ -13,6 +13,11 @@ const isNothing = (t: IrType): boolean => t.kind === "void" || t.kind === "undef
 const isDynamic = (t: IrType): boolean => t.kind === "dyn" || t.kind === "jsval";
 const isVoidPromise = (t: IrType): boolean => t.kind === "promise" && isNothing(t.inner);
 
+/** The functions that show a typed value to dynamic code, and take one back.
+ * Each has the place of the code that first needed it, which can be all of a
+ * function of the program. */
+const VIEW_HELPER = /^%(?:view|viewret|jsin(?:\.[a-z]+)*)\.\d+(?:\.|$)/;
+
 /** The module's losses, and the dropped dynamic values to check when the
  * program runs. */
 export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "declared">): { losses: VoidLoss[]; checks: (IrStmt & { kind: "exprStmt" })[] } {
@@ -22,7 +27,8 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
   const records = new Map((mod.records ?? []).map((r) => [r.id, r]));
   const unions = new Map((mod.unions ?? []).map((u) => [u.id, u]));
   const classes = new Map((mod.classes ?? []).map((c) => [c.name, c]));
-  const isOwn = (f: IrFunction): boolean => source.declared.has(locKey(f.loc));
+  const declaredBy = (f: IrFunction): number | undefined => (VIEW_HELPER.test(f.name) ? undefined : source.declared.get(locKey(f.loc)));
+  const isOwn = (f: IrFunction): boolean => declaredBy(f) !== undefined;
 
   /** Whether `at` answers yes for `t` or a type a value of it holds. */
   const holds = (t: IrType, at: (t: IrType) => boolean, seen = new Set<string>()): boolean => {
@@ -45,7 +51,7 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
    * the others are void. */
   const lostParameter = (name: string): boolean => {
     const f = functions.get(name);
-    const params = f === undefined ? undefined : source.declared.get(locKey(f.loc));
+    const params = f === undefined ? undefined : declaredBy(f);
     return f !== undefined && params !== undefined && params > f.params.filter((p) => p.name !== "this").length;
   };
 

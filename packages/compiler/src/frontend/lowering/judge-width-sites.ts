@@ -24,7 +24,6 @@ function identityOfCopied(cx: WidthCx, pairs: readonly { from: IrType; to: IrTyp
     for (const { from, to } of pairs) {
       if (!cx.identity.has(tkey(to)) || cx.identity.has(tkey(from))) continue;
       cx.identity.add(tkey(from));
-      cx.L.tupleArms.acted = true;
       grew = true;
     }
   }
@@ -152,7 +151,6 @@ export function judgeWidthSites(cx: WidthCx): void {
     const at = `${s.loc.file}:${s.loc.start}`;
     if (reported.has(at)) continue;
     reported.add(at);
-    if (cx.L.tupleArms.acted && reason === IDENTITY) cx.L.tupleArms.guarded = true;
     if (pairs.some(({ from, to }) => {
       const tuple = tupleOverArray(cx.L, from);
       return tuple !== null && to.kind === "array" && typeEquals(tuple.elem, to.elem);

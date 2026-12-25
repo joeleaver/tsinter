@@ -422,8 +422,9 @@ const keep: P = [2, 1]; const none: number[] = [9]; const mk = (c: boolean): P |
 const arr: number[] = mk(true) ?? none; arr[0] = 5;
 `;
 
-/** Beside what wasm-tuple-arms-refused.test.ts refuses: compared, but not by
- * the arms of a union that names both; a cast, but no default lost. */
+/** Beside what wasm-tuple-arms-refused.test.ts refuses, and what
+ * wasm-union-shared-arms.test.ts compares: not by the arms of a union that
+ * names both; a cast, but no default lost. */
 const BESIDE: Row[] = [
   { id: "a-list-of-both-arms-not-compared", src: `${HEAD}const l: U[] = [keep, arr, "s"]; for (const x of l) console.log(typeof x === "string" ? x : x.length); console.log(JSON.stringify(l));` },
   { id: "both-arms-compared-with-a-text", src: `${HEAD}const f = (x: U): boolean => x === "all"; console.log(f("all"), f(keep), f(arr));` },

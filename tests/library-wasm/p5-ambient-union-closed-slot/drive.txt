@@ -1,0 +1,3 @@
+# a closed slot, a shared tuple and an ambient union's crossing in one module
+call all f64:1 -> string
+call all f64:-1 -> string

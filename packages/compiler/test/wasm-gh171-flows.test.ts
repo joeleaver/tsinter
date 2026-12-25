@@ -105,7 +105,7 @@ const l = [x];
 console.log(l[0]!.n);`,
   },
   {
-    id: "GH171-64 a descendant the checker ruled out stops at the conversion, as it did",
+    id: "GH171-64 a descendant the checker ruled out converts as the class above it (S164)",
     src: `class Base { n = 1; }
 class Leaf extends Base { l = 3; }
 class Leaf2 extends Base { l = 4; }
@@ -118,7 +118,20 @@ const show = (v: Base | Other): number => 1;
 u = pick();
 put();
 console.log(show(u));`,
-    fence: { text: /a 'Leaf' value is not representable in the target union/, stdout: "" },
+  },
+  {
+    id: "GH171-64b a Base the predicate calls a Leaf stops at the conversion",
+    src: `class Base { n = 1; }
+class Leaf extends Base { l = 3; }
+class Other { o = 7; }
+type U = Base | Leaf | Other;
+const lies = (v: U): v is Leaf | Other => true;
+const show = (v: Leaf | Other): number => 1;
+const go = (v: U): number => lies(v) ? show(v) : 0;
+const b: Base = new Leaf();
+console.log(go(new Leaf()), go(b));
+console.log(go(new Base()));`,
+    fence: { text: /a 'Base' value is not representable in the target union/, stdout: "1 1\n" },
   },
   {
     id: "GH171-42 instanceof over a union with one class",

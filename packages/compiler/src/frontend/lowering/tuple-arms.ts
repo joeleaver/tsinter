@@ -20,23 +20,16 @@ export class TupleArms {
   /** Did a lowering meet a place where a tuple could be shared? */
   found = false;
   /** Is a tuple not the one object this lowering takes it for? It stayed a
-   * copy, or the program compares it by a union's arms (tuple-arm-compares.ts). */
+   * copy, or a deep equality takes it by a union's arm (tuple-arm-compares.ts). */
   lost = false;
-  /** Did sharing change anything here: a tuple shared, or a refusal only a
-   * lowering that shares has? If not, it is the lowering without. */
+  /** Did this lowering share a tuple? If not, its stops at run time are not
+   * sharing's. */
   acted = false;
-  /** Did one of the guards of a lowering that shares find something: `lost`,
-   * a default that would be lost, an identity test on a copy? */
-  guarded = false;
   /** Where the lowering that finds may refuse what sharing lowers (atKey):
    * such a `??` or conditional, a copy S125 refuses. */
   readonly places = new Set<string>();
   /** `share`: are the tuples shared, or only found? */
   constructor(readonly share: boolean) {}
-
-  lose(): void {
-    this.acted = this.guarded = this.lost = true;
-  }
 
   /** May the refused program (`base`) be `result`, which shares? Not where
    * it stops at a place `base` does not. */
@@ -63,7 +56,6 @@ const fenceKey = (d: ScrDiagnostic): string => `${d.code}\0${d.message}\0${d.loc
  * that is refused does not come to it by sharing them. */
 export function refuseLostDefault(L: Lowerer, node: ts.Node, left: IrExpr): void {
   if (L.tupleArms.share && mayHoldSlotUndef(left)) {
-    L.tupleArms.acted = L.tupleArms.guarded = true;
     L.unsupported("SC1090", node, "a default for a value whose type has no undefined, but which may hold one");
   }
 }
