@@ -15,9 +15,9 @@ const DEFINED: ReadonlySet<string> = new Set([
 /** Dynamic writes, which may reach a typed value through its view. */
 const STORES = /^dyn\.(keySet|assign|assignAll|assignExcept|defineProps)$/;
 /** Functions that write only to what they make (a format's own list of
- * specifiers), or to the value of a view a dynamic write reached (counted at
+ * specifiers), to a record's own list of its key order, or to the value of a view a dynamic write reached (counted at
  * that write). */
-const OWN_WRITES = /^%(rest\.(over|own)|c?view|util\.fmt[a-z]*)\./;
+const OWN_WRITES = /^%(rest\.(over|own)|c?view|ord|util\.fmt[a-z]*)\./;
 const MADE: ReadonlySet<string> = new Set(["objLit", "arrLit", "objSpread"]);
 
 const isPlainSlot = (t: IrType): boolean => t.kind !== "union" && t.kind !== "dyn" && t.kind !== "jsval" && !isUnitType(t);

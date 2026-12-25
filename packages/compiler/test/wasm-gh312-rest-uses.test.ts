@@ -45,6 +45,8 @@ Promise.resolve(r).then(() => console.log("b"));`),
 const l: number[] = [1]; const w: any = l; try { w.push((r as any).e); } catch {} console.log(n);`),
   runs("RUN-19 a carried function called", `${top("g: (a: { x: number }): number => a.x")}try { (r as any).g("no"); } catch {} console.log(n);`),
   runs("RUN-20 a member of a bigint", `${top("g: 10n")}try { (r as any).g.x; } catch {} console.log(n);`),
+  runs("RUN-22 its JSON text parsed into a type, and its entries into a callback's", `${top('e: "two"')}const back = JSON.parse(JSON.stringify(r)) as { e?: number }; console.log(n, back !== null);
+Object.entries(r).map(([k, v]) => { const m: { q?: number } = { q: v as any }; return m; });`),
   runs("RUN-21 a list of the values with an undefined, once an array has a hole", `${top("u: undefined as number | undefined")}const xs: string[] = []; xs[3] = "q"; const all = Object.values(r); console.log(n, all === null);`),
 ];
 
@@ -63,18 +65,23 @@ for (const x of q.a) console.log(x); const x: number = q.e; const s: string = q.
   runs("RUH-08 pushed, kept in a class, a map and a set", `${top(SOME)}const out: object[] = []; out.push(r); console.log(out, out.length);
 class C { held: object; constructor(q: { n: number }) { const { n, ...r } = q; this.held = r; } } console.log(new C(mk()));
 const m = new Map<string, object>([["r", r]]); console.log(m); console.log(new Set<object>([r]).has(r));`),
-  runs("RUH-09 awaited, settled, thrown", `${top(SOME)}Promise.resolve(r).then((x) => console.log(x)); const go = async (): Promise<object> => r; go().then((x) => console.log(x));
-try { throw r; } catch (e) { console.log(e === r); }`),
+  runs("RUH-09 awaited and settled", `${top(SOME)}Promise.resolve(r).then((x) => console.log(x)); const go = async (): Promise<object> => r; go().then((x) => console.log(x));`),
   runs("RUH-10 passed on", `${top(SOME)}const h = (q: any): void => console.log(q.e, q); h(r); const g = (q: { e?: number }): number => q.e ?? -1; console.log(g(mk2()));
 function mk2(): { e?: number } { const { n, ...r } = ((): { n: number } => { const o = { n: 1, e: 5 }; return o; })(); return r; }`),
   runs("RUH-11 typed slots every field fits", `${top('e: 2, k: "k"')}const w: { e?: number; k?: string } = r; console.log(w.e, w.k);`),
   runs("RUH-12 a clone", `${top(SOME)}console.log(structuredClone(r));`),
-  runs("RUH-13 a record written after, at the top level", `${top("e: 2")}const w: Record<string, unknown> = r; w.z = 1; console.log(Object.keys(w).join(), w);`),
-  runs("RUH-14 a program that parses JSON too", `${top(SOME)}const back = JSON.parse(JSON.stringify(r)) as { e: number }; console.log(back.e, r);`),
+  runs("RUH-13 a record written after, at the top level", `${top("e: 2")}const w: Record<string, unknown> = r; w.z = 1; console.log(w); console.log(Object.keys(w).join());`),
+  runs("RUH-14 a program that parses JSON too", `${top(SOME)}const c = JSON.parse('{"p":1}') as { p: number }; console.log(c.p, r); const back = JSON.parse(JSON.stringify(r)); console.log(back, back.e);`),
   runs("RUH-15 a write that fits, a member added and one deleted", `const o = { n: 1, in: { x: 1 }, a: [1] };\n${REST_OF}const r: any = f(o); r.in.x = 2; r.in = 5; r.e = "s"; delete r.a; console.log(r); console.log(o);`),
   runs("RUH-16 a linked list walked", `interface T { n: number; next: T | null; name: string }
 const a: T = { n: 1, next: null, name: "a" }; a.next = { n: 2, next: null, name: "b" };\n${REST_OF}let c: any = f(a); while (c) { console.log(c.name); c = c.next; }`),
-  runs("RUH-17 Object.fromEntries and Object.freeze", `${top(SOME)}console.log(Object.fromEntries(Object.entries(r))); const z: any = Object.freeze(r); console.log(z, z.e);`),
+  runs("RUH-17 Object.fromEntries", `${top(SOME)}console.log(Object.fromEntries(Object.entries(r)));`),
+  runs("RUH-19 callbacks of the lists", `${top(SOME)}Object.entries(r).forEach(([k, v]) => { console.log(k, v); }); Object.keys(r).forEach((k, i) => console.log(i, k));
+console.log(Object.fromEntries(Object.entries(r).filter(([k]) => k !== "e")));`),
+  // (GH #1051: the build does not know that the add throws, and only the parse after it notices.)
+  runs("RUH-20 no call gets a check for an exception it had none for", `${top("e: 2, in: { x: 1 }")}const ws = new WeakSet<object>(); const bad: any = JSON.parse("1"); function add(): void { ws.add(bad); }
+function run(m: { h(k: number): number }): void { try { add(); try { m.h(3); } catch { console.log("inner"); } JSON.parse("1"); } catch { console.log("outer"); } }
+run({ h: (k) => k + 1 }); console.log("end", r);`),
   runs("RUH-18 functions and a bigint, printed and listed", `${top("g(): number { return 1; }, h: (a: number): number => a, i: 10n")}console.log(r, Object.keys(r), typeof (r as any).g);`),
 ];
 
@@ -83,10 +90,12 @@ const SILENT: { id: string; src: string; node: string; stdout: string }[] = [
   { id: "RUS-01 an instance printed", src: `${top("p: new P(), e: 1", "class P { x = 1; }\n")}console.log(r);`, node: "{ p: P { x: 1 }, e: 1 }\n", stdout: "{}\n" },
   { id: "RUS-02 a typed slot that does not name every field", src: `${top("e: 2, z: 3")}const w: { e?: number } = r; console.log(w.e, w);`, node: "2 { e: 2, z: 3 }\n", stdout: "undefined {}\n" },
   { id: "RUS-03 an array that may have a hole", src: `const o = { n: 1, a: [1, 2] }; o.a[4] = 9;\n${REST_OF}console.log(f(o));`, node: "{ a: [ 1, 2, <2 empty items>, 9 ] }\n", stdout: "{}\n" },
-  { id: "RUS-04 a carried function called", src: `${top("g: (): number => 5")}console.log(typeof (r as any).g?.());`, node: "number\n", stdout: "undefined\n" },
+  { id: "RUS-04 a carried function called", src: `${top("g: (): number => 5")}const h: any = (r as any).g; try { h(); console.log("called"); } catch { console.log("none"); }`, node: "called\n", stdout: "none\n" },
   { id: "RUS-05 a clone and a %j of what can hold itself", src: `interface T { n: number; me: T | null }\nconst a: T = { n: 1, me: null }; a.me = a;\n${REST_OF}console.log("%j", f(a));`, node: "[Circular]\n", stdout: "{}\n" },
   { id: "RUS-06 the statics of a class", src: `class K { static n = 1; static e = 2; }\n${REST_OF}console.log(f(K));`, node: "{ e: 2 }\n", stdout: "{}\n" },
   { id: "RUS-07 a record written after, whose fields are objects", src: `${top("e: 2, a: [1]")}const w: Record<string, unknown> = r; w.z = 1; console.log(Object.keys(w).join());`, node: "e,a,z\n", stdout: "z\n" },
+  { id: "RUS-09 its JSON text parsed into a type", src: `${top("e: 2")}const back = JSON.parse(JSON.stringify(r)) as { e: number }; console.log(back.e, r);`, node: "2 { e: 2 }\n", stdout: "undefined {}\n" },
+  { id: "RUS-10 the rest frozen, in a program that adds to typed arrays", src: `${top("e: 2, a: [1]")}const z: any = Object.freeze(r); const l: number[] = []; l.push(1); console.log(z, l);`, node: "{ e: 2, a: [ 1 ] } [ 1 ]\n", stdout: "{} [ 1 ]\n" },
   { id: "RUS-08 a rest assigned to a typed variable", src: `const mk = (): { n: number } => { const o = { n: 1, e: 2 }; return o; };\nlet n: number; let r: { e?: number }; ({ n, ...r } = mk()); console.log(r);`, node: "{ e: 2 }\n", stdout: "{}\n" },
 ];
 

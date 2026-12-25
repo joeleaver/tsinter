@@ -11870,12 +11870,16 @@ tests keeps the empty rest, in all its rests of this kind.
   = r` with one more field); a class instance printed or read; a function
   called, cloned or formatted with `%s`; a `RegExp` cloned; a bigint in a
   format or read from; a clone or a `%j` of a value whose type can hold
-  itself; a write into a nested object unless it is a primitive of the
-  field's own type; a carried value written into an object nobody knows, or
-  into a typed one through dynamic code; methods of a nested array other
-  than `map`, `filter`, `forEach`, `some`, `every`, `find`, `findIndex`,
-  `includes`, `indexOf`, `slice` and `join`; and any operation not named
-  here that takes a dynamic value.
+  itself; a write into a nested object unless it is a primitive of the field's
+  own type; a carried value written into an object nobody knows, or into a
+  typed one through dynamic code; a text the program parses with `JSON.parse`
+  and checks into a type, where it also makes texts of a rest or its values
+  (`JSON.parse(JSON.stringify(r)) as { e: number }`; a literal text, or a
+  result that stays `any`, is no such use); `Object.freeze` of the rest, where
+  a typed array the program adds to could then count as frozen; methods of a
+  nested array other than `map`, `filter`, `forEach`, `some`, `every`, `find`,
+  `findIndex`, `includes`, `indexOf`, `slice` and `join`; and any operation
+  not named here that takes a dynamic value.
 - *A slot that may be undefined where its type is not* (S119): a nested array
   that may have a hole, any list of the fields in a program that makes a hole
   where a field may be `undefined`, and a nested record that a checked value

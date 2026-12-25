@@ -34,7 +34,7 @@ const FLOWS: ReadonlySet<string> = new Set([
   "unionWrap", "unionNarrow", "unionIsTag", "upcast", "downcast", "tupleOpen", "tupleLength", "tupleCheck",
   "ternary", "logical", "nullish", "orDefault", "seqExpr", "optChain", "unary", "isUndef", "copyOrigin", "instanceOf",
   "dynFrom", "dynFromJsval", "dynDestrCheck", "jsMarshal", "dynArrLit", "dynObjLit", "dynTest", "dynScalarEq",
-  "recordOvfKeys", "recordOrder", "jsFits",
+  "recordOvfKeys", "recordOrder", "jsFits", "jsViewOfClass", "jsHoldsPromise",
   "mapNew", "mapIntrinsic", "setNew", "setIntrinsic",
 ]);
 /** Array methods that move elements, or compare them with `===`. */
@@ -411,6 +411,7 @@ class Uses {
       case "dyn.assign": case "dyn.assignAll": return ownObject(a!) && others.every(listed);
       case "dyn.keySet": return !this.holds(others[0]!, fn) && this.writes(a!, fn, others[0]!.kind === "strLit" ? others[0]!.value : null, others[1]!);
       case "dyn.structuredClone": return !this.circular && this.deep(a!, fn, CLONED) && !others.some((x) => this.holds(x, fn));
+      case "om.isIntegrity": return n.args.every(listed);
       case "om.integrity": case "om.delete": return ownObject(a!) && !others.some((x) => this.holds(x, fn));
       default: return false;
     }
