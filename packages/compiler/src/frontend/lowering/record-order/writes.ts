@@ -86,7 +86,7 @@ export function materializeHelper(L: Lowerer, shape: IrRecordShape, loc: SrcLoc)
     const body: IrStmt[] = [decl("a.0", emptyOrder(fields.length, loc), loc)];
     fields.forEach((f, i) => {
       const put = [setAt(a, num(i, loc), num(1, loc), loc), push(a, num(i, loc), loc)];
-      const has = fastPresent(f, o, shape.id, loc);
+      const has = fastPresent(L, f, o, shape.id, loc);
       body.push(...(has === null ? put : [ifThen(has, put, loc)]));
     });
     if (shape.indexValue !== undefined) {
@@ -116,7 +116,7 @@ function highHelper(L: Lowerer, shape: IrRecordShape, loc: SrcLoc): string {
     for (let i = fields.length - 1; i >= 0; i--) {
       const f = fields[i]!;
       if (isArrayIndexKey(f.name)) break; // the integer fields number first
-      const has = fastPresent(f, o, shape.id, loc);
+      const has = fastPresent(L, f, o, shape.id, loc);
       if (has === null) { body.push(ret(num(i + 2, loc), loc)); return body; }
       body.push(ifThen(has, [ret(num(i + 2, loc), loc)], loc));
     }

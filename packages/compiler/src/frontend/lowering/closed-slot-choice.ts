@@ -12,15 +12,17 @@
  *
  * WHICH LOWERINGS ARE WHOLE. The module must pass what each rule asks of its
  * own: no shared tuple lost and no new stop at run time outside the covered
- * code, no generic member left out, no value lost to void (S172). The last
- * is never asked of a lowering without closed slots: there it would refuse
- * programs that build today, where the loss is a known gap (GH #686). */
+ * code, no generic member left out, no value lost to void (S172), no key
+ * decided before its `?` was known (record-order/undecided.ts). The last two are
+ * never asked of a lowering without closed slots: there they would refuse
+ * programs that build today, where the loss is a known gap (GH #686, S091 (b)). */
 import type * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import { isJsSourceFile } from "../program.js";
 import type { LowerResult } from "./lower-api.js";
 import type { LowerSettings } from "./lowering-choice.js";
 import { passValidBeside } from "./pass-valid.js";
+import type { LateField } from "./record-order/undecided.js";
 import { closedSlotSites, INHERITED } from "./sole-literal-gate.js";
 import { atKey, newStops, type TupleArms } from "./tuple-arms.js";
 import { voidLoss, type VoidLoss } from "./void-loss/void-loss.js";
@@ -31,6 +33,9 @@ export class ClosedSlots {
    * (GenericLowering.losesAny), or an `any` a generic function
    * (GenericLowering.sites)? Set when the lowering is over. */
   lost = false;
+  /** A field that became optional after code took its key for one that every
+   * record has. Set when the lowering is over. */
+  late: LateField | null = null;
 
   /** `on`: does a covered member have a slot? */
   constructor(readonly on: boolean) {}
@@ -40,7 +45,8 @@ export class ClosedSlotChoice {
   /** Is a covered member itself refused, which nothing but a closed slot
    * lowers? */
   readonly needed: boolean;
-  /** Where a module with closed slots, else whole, loses a value to void. */
+  /** Where a module with closed slots, else whole, loses a value to void or
+   * a record's key. */
   loss: string | null = null;
   private readonly files: readonly ts.SourceFile[];
   private readonly sites: ReturnType<typeof closedSlotSites>;
@@ -78,7 +84,7 @@ export class ClosedSlotChoice {
     if (result.module === null || closedSlots.lost || tupleArms.lost || !passValidBeside(result, base)) return false;
     // (A stop in covered code is in code that is lowered only now.)
     if ((tupleArms.acted || ambientUnions.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
-    this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module));
+    this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module) ?? lateReason(closedSlots.late));
     return this.loss === null;
   }
 
@@ -90,10 +96,16 @@ export class ClosedSlotChoice {
     return { ...plain, diagnostics: plain.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: d.hint === undefined ? loss : `${d.hint}; ${loss}` } : d)) };
   }
 
-  private hintOf(loss: VoidLoss | null): string | null {
+  private hintOf(loss: Pick<VoidLoss, "loc" | "reason"> | null): string | null {
     if (loss === null) return null;
     const { file, start } = loss.loc;
     const line = this.files.find((f) => f.fileName === file)?.text.slice(0, start).split("\n").length ?? 1;
     return `the generic member could compile, but at ${file.slice(file.lastIndexOf("/") + 1)}:${line} ${loss.reason}`;
   }
+}
+
+/** Why a lowering with the late field is not taken. */
+function lateReason(late: LateField | null): Pick<VoidLoss, "loc" | "reason"> | null {
+  if (late === null) return null;
+  return { loc: late.loc, reason: `the key '${late.field}' of a record could be lost or out of place: a type compiled only after this makes it optional (SEMANTICS.md S173)` };
 }

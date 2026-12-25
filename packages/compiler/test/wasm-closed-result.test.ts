@@ -37,6 +37,10 @@ const PAGE = "{ k: number; first?: T }";
 const SHOW = `const r = s.m<Item>("ab"); console.log(r, r.first?.label ?? "none", "first" in r, Object.keys(r).join(), JSON.stringify(r));`;
 const LABEL = `console.log(s.m<Item>("ab").first?.label ?? "none");`;
 const PAGE_ANY = `console.log(s.m<Item>('{"k":1,"first":{"id":"x","label":"L"}}').first?.label ?? "none");`;
+/** A `first` that may be undefined, in a type without the `?`. */
+const FIRST = `m(t: string) { return { k: 1, first: t === "x" ? it : undefined }; }`;
+const KEYS = "console.log(Object.keys(r).join());";
+const EACH = `for (const k of ["x", "z"]) { const r = s.m<Item>(k); ${KEYS} }`;
 const choice = (id: string, fn: string, more: Partial<Row> = {}, use = `const a = api.choice<"red" | "blue">("team"), b = api.choice("x");
 console.log(a.name, a, JSON.stringify(b), Object.keys(a), "names" in a, a.names ?? "none", a === b);`): Row => ({
   id,
@@ -88,6 +92,11 @@ console.log(l[0]?.m<Item>(""), l[1]?.m<Item>(""), l[0]?.m<Item>("").k, l[1]?.m<I
   // Any other value in it has the type the call reads there.
   store("literal-item", "{ v: T; w?: T }", "m(t: string) { return { v: it }; }", `const r = s.m<Item>("ab"); console.log(r.v.label, r.v === it, r.w?.label ?? "none");`),
   store("literal-function", "{ k: number; hi: () => string; first?: T }", `m(t: string) { return { k: 1, hi: () => "hi" + t }; }`, `const r = s.m<Item>("a"); console.log(r.hi(), r.first ?? "none");`),
+  // The key that holds undefined stays: the type with the `?` is read first.
+  store("late-const", PAGE, FIRST, `const k = ["x", "z"][1]!; const r = s.m<Item>(k); console.log(Object.keys(r).join(), r, "first" in r);`),
+  store("late-in-function", PAGE, FIRST, `function show(k: string) { const r = s.m<Item>(k); console.log(Object.keys(r).join(), r, "first" in r); }\nshow("x"); show("z");`),
+  { id: "late-named-before", src: `${BASE}const early: { k: number; first?: Item } = { k: 0 };\ninterface Store { m<T extends Base>(t: string): ${PAGE}; n: number }\nconst s = { ${FIRST}, n: 1 } as Store;\n${EACH}\nconsole.log(early);\nexport {};` },
+  store("late-order-kept", PAGE, `m(t: string) { return { first: { id: "q" }, k: 1 }; }`, EACH),
 ];
 
 const refused = { refuses: /SC1090|SC2002/, refusesWith: /^(?!.*its one function gives)/s };
@@ -190,8 +199,38 @@ export {};`, ...refused },
   { id: "in-generic", src: `${BASE}interface Store { m<T>(t: string): ${PAGE}; n: number }\nfunction mk<X>(x: X): Store { return { m(t: string) { return { k: 1 }; }, n: 1 }; }\nconsole.log(mk(1).m<Item>("a").k);\nexport {};`, ...refused },
 ];
 
+/** A `?` that the shape gets only after the code that makes or walks its
+ * records was compiled: Node keeps the key (`k,first`) and its place. */
+const OWN = "{ k: number; first: Item | undefined }";
+const late = { ...refused, refusesHint: /at main\.ts:\d+ the key 'first' of a record could be lost or out of place/ };
+const LATE: Row[] = [
+  store("late-loop", PAGE, FIRST, EACH, late),
+  store("late-loop-find", PAGE, "m(t: string) { return { k: 1, first: [it].find((i) => i.id === t) }; }", EACH, late),
+  store("late-loop-local", PAGE, "m(t: string) { const f = [it].find((i) => i.id === t); return { k: 1, first: f }; }", EACH, late),
+  store("late-loop-count", PAGE, FIRST, `for (let i = 0; i < 2; i++) { const r = s.m<Item>("z"); ${KEYS} }`, late),
+  store("late-loop-only-z", PAGE, FIRST, `for (const k of ["z"]) { const r = s.m<Item>(k); ${KEYS} }`, late),
+  store("late-callback", PAGE, FIRST, `console.log(["x", "z"].map((k) => { const r = s.m<Item>(k); return Object.keys(r).join(); }).join(" "));`, late),
+  store("late-loop-print", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log(r); }`, late),
+  store("late-loop-in", PAGE, FIRST, `for (const k of ["x", "z"]) { const r = s.m<Item>(k); console.log("first" in r); }`, late),
+  // The other ways to make a record or to change its keys.
+  store("late-write", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; if (t === "z") o.first = undefined; return o; }`, EACH, late),
+  store("late-delete", PAGE, `m(t: string) { const o: { first: Item | undefined; k: number } = { first: it, k: 1 }; delete o.first; o.first = it; return o; }`, EACH, late),
+  store("late-rest", PAGE, `m(t: string) { const w = { z: 1, k: 1, first: t === "x" ? it : undefined }; const { z, ...o } = w; return o; }`, EACH, late),
+  store("late-class-rest", PAGE, "m(t: string) { const { z, ...o } = new C(t); return o; }", `class C { z = 1; k = 1; first: Item | undefined; constructor(t: string) { this.first = t === "x" ? it : undefined; } }\n${EACH}`, late),
+  store("late-assign", PAGE, `m(t: string) { const o: ${OWN} = { k: 1, first: it }; const u: { first: Item | undefined } = { first: undefined }; Object.assign(o, u); return o; }`, EACH, late),
+  // Keys in another order than the shape's.
+  store("late-order", PAGE, `m(t: string): ${OWN} { return { first: { id: "q" }, k: 1 }; }`, EACH, late),
+  // Code that walks the keys, compiled before the `?`.
+  store("late-reader", PAGE, `m(t: string) { return { k: 1, first: { id: "q" } }; }`, `function show(x: ${OWN}) { return Object.keys(x).join(); }
+console.log(show({ k: 1, first: { id: "q" } }));
+for (const k of ["x"]) { const r = s.m<Item>(k); const e: typeof r = { k: 2, first: undefined }; console.log(Object.keys(e).join()); }`, late),
+  store("late-reader-in", PAGE, `m(t: string) { return { k: 1, first: { id: "q" } }; }`, `function show(x: ${OWN}, k: string) { console.log("first" in x, Object.hasOwn(x, k), Object.entries(x).length); }
+show({ k: 1, first: { id: "q" } }, "first");
+for (const q of ["first", "k"]) { const r = s.m<Item>(q); const e: typeof r = { k: 2, first: undefined }; console.log("first" in e, Object.hasOwn(e, q), Object.entries(e).length); }`, late),
+];
+
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  for (const [kind, rows] of [["match", MATCH], ["refused", REFUSED]] as const) {
+  for (const [kind, rows] of [["match", MATCH], ["refused", REFUSED], ["late", LATE]] as const) {
     test.each(rows.map((r) => ({ ...r, id: `result-${kind}-${r.id}` })))("$id", (r) => check(r, backend));
   }
 });

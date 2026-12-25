@@ -22,6 +22,7 @@ import {
   digitLead,
 } from "./ir.js";
 import { orderedShape, orderFields } from "./shape.js";
+import { noteUndecided } from "./undecided.js";
 
 /** A balanced dispatch on field number `v` (an f64 read) over 0..n-1:
  * `body(i)` runs for v === i, in log n compares. */
@@ -58,6 +59,7 @@ export function orderedFieldStmts(
   /** false: skip the index added keys (a key list that needs no order). */
   withIndexKeys = true,
 ): IrStmt[] {
+  noteUndecided(L, shapeId, null, loc);
   const shape = orderedShape(L, shapeId);
   if (shape === null) return fast;
   const fields = orderFields(shape);
@@ -142,6 +144,7 @@ export function orderedFieldStmts(
  * `fastTest` on the fast path and the presence flag off it; `fastTest`
  * unchanged when the shape keeps no order. */
 export function orderedPresence(L: Lowerer, o: IrExpr, shapeId: string, field: string, fastTest: IrExpr, loc: SrcLoc): IrExpr {
+  noteUndecided(L, shapeId, field, loc);
   const shape = orderedShape(L, shapeId);
   if (shape === null) return fastTest;
   const i = orderFields(shape).findIndex((f) => f.name === field);

@@ -8446,8 +8446,9 @@ is exact for every program that does not write `undefined` into a field that is 
 widened-literal, index-signature and checked-conversion cells with Node's answers, and the divergent
 cells pinned with Node's output beside them).
 
-**Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) and (b) close on the
-wasm and wasm-native lanes.** A record whose shape has an optional field (no index signature, no tuple)
+**Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) closes on the wasm and
+wasm-native lanes, and (b) where the compiler reads the type with the `?` before the code that builds, writes
+or lists the record (see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
 (`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
@@ -8463,6 +8464,12 @@ to that crossing (a class instance or a record with accessors does not cross the
 with SC1090).
 
 **What stays, precisely (wasm and wasm-native):**
+- (b) stays, silently, where the type with the `?` is first compiled later than that code (issue to follow):
+  `{ first: X | undefined }` and `{ first?: X }` are one shape, and the `?` joins it when the second type is
+  first compiled. A record that a function builds with `first: undefined` stores no order if the program's
+  first `{ first?: X }` is the type of a local inside a later loop or function, and `first` is then no key
+  (Node: a key). The same holds for a spread, a write, a rest object and a copy. A lowering with closed slots
+  is not used then (S173);
 - (c) unchanged, for literals AND writes: a field required in its own type but undefined-armed, of a shape
   a checked conversion builds, becomes optional only after the program was lowered, so neither the literal
   `{ a: undefined, b: 2 }` nor the write `z.a = undefined` gives it a key (`[ 'b' ]`, Node `[ 'a', 'b' ]`);
@@ -16364,10 +16371,10 @@ twice, without the crossing and with it, and S115 says when the second counts.
 The result is used only if it has no other generic member left out and no
 generic function in an `any`, no stop at run time outside such a member that
 the first compilation does not have (where it shares a tuple or crosses), and
-loses no value to a void type (S172); if it does lose one, the hint of the
-first diagnostic also names the line. A program refused all the same shows the
-first compilation's diagnostics, also where only the backend or a library's
-checks refuse it.
+loses no value to a void type (S172) and no key to a late `?` (below); if it
+does lose one, the hint of the first diagnostic also names the line. A
+program refused all the same shows the first compilation's diagnostics, also
+where only the backend or a library's checks refuse it.
 
 **What a call reads.** The slot has one result for every call, and each call
 reads it at its own type. A value that sat in a type without a field would
@@ -16394,6 +16401,19 @@ other:
     and must not be a name that every object inherits (`toString`).
 
   All this holds for the function's own result type and the slot's too.
+
+**A `?` that comes late.** `{ first: X | undefined }` and `{ first?: X }` are
+one shape, which gets the `?` when the second type is first compiled, often
+the call's own result type. Code compiled before that took `first` for a key
+of every record, and a record holding `undefined` there would lose it: a known
+gap in programs without a generic member (S091 (b), issue to follow). With a closed
+slot the program is refused instead: whatever makes, writes or lists records
+notes the fields it took that way (`frontend/lowering/record-order/undecided.ts`),
+and if one is optional in the end, the result is not used. The hint says "the
+key 'first' of a record could be lost or out of place". This refuses more than
+goes wrong: a variable counts as possibly undefined, and so does a record that
+nothing lists. Naming the type with the `?` above the literal, as the type of a
+value, lets such a program compile.
 
 `choice(name): Field { return { kind, name }; }` shows that `names` is not
 there. Refused are, among others: a function that gives an `any` where the call

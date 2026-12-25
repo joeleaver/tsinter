@@ -32,6 +32,7 @@ import { plainFieldPresent } from "./exprs/holes.js";
 import type { Lowerer } from "./lowerer.js";
 import { orderedPresence } from "./record-order/key-walk.js";
 import { orderedShape } from "./record-order/shape.js";
+import { noteUndecided } from "./record-order/undecided.js";
 import {
   S091_STOP, addMessage, defineMessage, deleteMessage, readOnlyMessage, redefineMessage, str,
 } from "./integrity-messages.js";
@@ -108,6 +109,7 @@ export function receiverName(L: Lowerer, o: IrExpr, loc: SrcLoc): IrExpr {
  * stop on undefined: "it holds a value", so it is own. */
 function fieldPresence(L: Lowerer, o: IrExpr, shape: IrRecordShape, f: Field, what: string, loc: SrcLoc): { pre: IrStmt[]; present: IrExpr | null; has?: IrExpr } {
   const read: IrExpr = { kind: "recordGet", obj: o, shapeId: shape.id, field: f.name, type: f.type, loc };
+  noteUndecided(L, shape.id, f.name, loc);
   if (f.optional !== true) return { pre: [], present: plainFieldPresent(read, loc) };
   if (!testable(f.type)) return { pre: [fence(`${what} ${S091_STOP}`, loc)], present: null };
   const has = not({ kind: "isUndef", operand: read, type: BOOL, loc }, loc);

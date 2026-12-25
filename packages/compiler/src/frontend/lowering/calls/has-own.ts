@@ -27,6 +27,7 @@ import { droppableStatic } from "../exprs/operands.js";
 import { undefRecvGuard, undefToObjectGuard } from "../exprs/undef-guards.js";
 import { probeLower } from "../exprs/probes.js";
 import { asDynOperand } from "../exprs/unary.js";
+import { noteUndecided } from "../record-order/undecided.js";
 import { v8Callee } from "./call-printer.js";
 import { holdLengths } from "../tuple-length.js";
 
@@ -259,6 +260,7 @@ import { holdLengths } from "../tuple-length.js";
    * key rule, L.markPresence), a plain field through the S119 (i) flags,
    * any other field true. */
   function recordFieldFastPresence(L: Lowerer, rRef: IrExpr, shapeId: string, f: { name: string; type: IrType }, loc: SrcLoc): IrExpr {
+    noteUndecided(L, shapeId, f.name, loc);
     const read: IrExpr = { kind: "recordGet", obj: rRef, shapeId, field: f.name, type: f.type, loc };
     const utag = f.type.kind === "union" ? L.armTag(f.type.unionId, UNDEFINED_T) : -1;
     if (utag >= 0 && f.type.kind === "union") {

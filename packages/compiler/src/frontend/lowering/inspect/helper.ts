@@ -22,6 +22,7 @@ import {
 import { plainFieldPresent, holeFenceStmt } from "../exprs/holes.js";
 import { isUndefExpr } from "../exprs/undef-values.js";
 import { orderFields, orderedShape } from "../record-order/shape.js";
+import { noteUndecided } from "../record-order/undecided.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { isNumberFlag, inspectExpr, undefGuard, holdsDynamicSlot, typeReachesItself } from "./render-expr.js";
 import { str, num, boolLit, concatAll, inspectKey } from "./shared.js";
@@ -331,6 +332,7 @@ export function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       // GH #132 / S091 (d): a shape that keeps its own key order tracks every
       // explicit undefined (record-order/), so its fast path prints by the
       // key rule — an optional field holding undefined has no key there.
+      noteUndecided(L, t.shapeId, null, loc);
       const keyRule = orderedShape(L, t.shapeId) !== null;
       const presence = (fname: string, ft: IrType): IrExpr | null => {
         if (keyRule && (byField.get(fname)?.optional === true)) {

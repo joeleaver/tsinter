@@ -19,6 +19,7 @@ import {
 } from "../../../ir/nodes.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { orderedShape } from "../record-order/shape.js";
+import { noteUndecided } from "../record-order/undecided.js";
 import { undefToObjectGuard } from "../exprs/undef-guards.js";
 import { plainFieldPresent } from "../exprs/holes.js";
 import { locOf } from "../../program.js";
@@ -257,6 +258,7 @@ import { typeKey } from "../../../ir/nodes.js";
         return member === "keys" ? k : member === "values" ? rv! : { kind: "recordLit", fields: [{ name: "0", value: k }, { name: "1", value: rv! }], type: tupleT!, loc };
       };
       const ordLocals: IrLocal[] = [];
+      noteUndecided(L, argIr.shapeId, null, loc);
       if (orderedShape(L, argIr.shapeId) !== null) {
         outerBody.push(...orderedFieldStmts(L, rRef, argIr.shapeId, declared, (f) => eachOf.get(f.name) ?? [], (name, type) => {
           const id = `${name.slice(1)}.0`;

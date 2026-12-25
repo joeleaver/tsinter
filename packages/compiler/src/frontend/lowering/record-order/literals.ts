@@ -27,6 +27,7 @@ import {
 } from "./ir.js";
 import { dispatch } from "./key-walk.js";
 import { testable, undefTest, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
+import { noteUndecided } from "./undecided.js";
 import { addKey, materializeHelper } from "./writes.js";
 
 /** The order an object literal's own keys take when the literal spells
@@ -48,6 +49,7 @@ function spelledOrder(fields: Field[], names: string[]): number[] {
  * an interned `%ord.<n>(t) -> t`, or `lit` unchanged when nothing can need
  * it. */
 export function orderNoteLiteral(L: Lowerer, lit: IrExpr, shapeId: string, names: string[], maybeUndef: string[], loc: SrcLoc): IrExpr {
+  for (const name of maybeUndef) noteUndecided(L, shapeId, name, loc);
   const shape = orderedShape(L, shapeId);
   if (shape === null) return lit;
   const fields = orderFields(shape);
@@ -239,7 +241,7 @@ export function orderNoteSpread(L: Lowerer, lit: IrExpr, shapeId: string, parts:
         srcFields.forEach((sf) => {
           const ti = target(sf);
           if (ti < 0) return;
-          const has = fastPresent(sf, src, part.shapeId, loc);
+          const has = fastPresent(L, sf, src, part.shapeId, loc);
           body.push(...(has === null ? add(ti) : [ifThen(has, add(ti), loc)]));
         });
       }
