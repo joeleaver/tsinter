@@ -63,13 +63,13 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // a required key through, and a program that also stored an explicit
   // undefined stops (S119 (i)). The baseline can have such a check with the
   // gate off, where moduleCanLackKey does not look: a write under a computed
-  // key into a declared field (record/keyed-access.ts) does. So the stop waits until a use of the crossing has begun
-  // (undef/slot-undef.ts fieldAbsentHelper), whichever check set the mark;
-  // before that the field is present, as in the baseline (AGV-40, AGV-41). A
-  // field that only lacks its key counts as absent, as in Node, where the
-  // baseline has it present. Not handled: an undefined stored under a computed
-  // key sets no mark, so after such a check that field counts as absent too,
-  // and the baseline is right.
+  // key into a declared field (record/keyed-access.ts) does. So the stop waits
+  // until a use of the crossing has begun (undef/slot-undef.ts
+  // fieldAbsentHelper), whichever check set the mark; before that the field is
+  // present, as in the baseline (AGV-40, AGV-41). A field that only lacks its
+  // key counts as absent, as in Node, where the baseline has it present. Not
+  // handled: an undefined stored under a computed key sets no mark, so after
+  // such a check that field counts as absent too, and the baseline is right.
   "undefMarksLive",
   // By reading. On with a live view of a typed value. Its readers ask whether
   // a dynamic value is a view, which only the node that turns it on makes. One
@@ -83,12 +83,14 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // Handled. On with a function value that may throw. It adds the check for a
   // pending exception after a call through a function value, and makes the
   // functions with such calls ones that may throw; an override that may throw
-  // adds checks in the same way. A throw the analysis (may-throw.ts) sees is
-  // checked for already, so a new check finds nothing. One it missed stays
-  // pending, the baseline runs on past it, and a new check raises it late,
-  // perhaps in an inner `try` (AGV-42). The emitter's checks were read against
-  // the analysis; the throws it misses are seeded in a module with the
-  // crossing (reach/fs-child.ts missedThrow). Unproved: that they are all.
+  // adds checks in the same way. The analysis (may-throw.ts) misses some
+  // throws. One it misses is not checked for after the call that threw it, the
+  // baseline runs on past it, and a new check would raise it late, perhaps in
+  // an inner `try` (AGV-42, AGV-44). So a module with the crossing does not ask
+  // the analysis: it checks after every call (assembler/init.ts), and each
+  // throw is raised where Node raises it, a missed one too. That leaves a
+  // throw the emitter itself has no check for: it is raised when its function
+  // returns at the latest. None is known.
   "mayThrowIndirect",
 ]);
 

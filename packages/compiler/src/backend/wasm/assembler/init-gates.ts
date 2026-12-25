@@ -6,7 +6,8 @@
  * and is compared. Anything else it sets is named here with the reason it is
  * not. A new field that is neither a boolean nor a host function does not
  * compile until it is in NOT_GATES; state set beside ASSEMBLER_INIT_FIELDS
- * fails wasm-install-part-assembler.test.ts until it is in SET_BESIDE. */
+ * fails wasm-install-part-assembler.test.ts until it is in SET_BESIDE, or in
+ * SET_BY_CALL where a method called from there sets it. */
 import type { Assembler } from "../emitter.js";
 import { ASSEMBLER_INIT_FIELDS } from "./init.js";
 
@@ -25,7 +26,7 @@ export const NOT_GATES: Readonly<Record<Exclude<InitField, Gate>, string>> = {
   copyOriginLive: "the types whose copies carry a lost `then`: one more has it unset until code of the crossing sets it",
   bytesDyn: "a guess, corrected once the module is built (emitWasmModule)",
   i32Plan: "which numbers are kept as integers: the same values either way",
-  mayThrow: "grows with mayThrowIndirect, which has the reason; a call into code of the crossing is a new call",
+  mayThrow: "every function with the crossing, for mayThrowIndirect's reason (init.ts)",
 };
 
 /** What initAssembler sets or asks beside ASSEMBLER_INIT_FIELDS, by the
@@ -43,6 +44,15 @@ export const SET_BESIDE: Readonly<Partial<Record<keyof Assembler, string>>> = {
   qsParseShapes: "only refuses, and a refusal builds the program without the crossing",
   thisReaders: "calls set `this` as Node does wherever it is on",
   mayThrowMethods: "mayThrow's, by method name",
+};
+
+/** The Assembler's methods initAssembler calls that set state, by name, and
+ * why that state is not compared. */
+export const SET_BY_CALL: Readonly<Partial<Record<keyof Assembler, string>>> = {
+  attachIslandEngine: "follows engineLive, which is compared",
+  libInit: "a library's boundary, which no lowering has",
+  concatHelper: "a function built when code asks for it",
+  strTooLongHelper: "a function built when code asks for it",
 };
 
 /** The gates that are on. */

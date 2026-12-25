@@ -10256,7 +10256,7 @@ Node's ReferenceError while the name is not defined and stops by name once it
 is, as before the crossing. (A record, array or tuple alone has no such
 choice: what its use's code refuses, the build refuses.) In a program refused
 without the crossing because of a tuple S164 can share, the first is the one
-that shares it, and the second shares it too. **Tested by:** AGV-09..43 (same
+that shares it, and the second shares it too. **Tested by:** AGV-09..46 (same
 file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
 `p5-ambient-union-made`, `p5-ambient-union-never`,
 `p5-ambient-union-baseline` and `p5-ambient-union-kept`.

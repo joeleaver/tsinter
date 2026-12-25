@@ -113,20 +113,6 @@ export function fsCallReachable(mod: WModule): boolean {
   );
 }
 
-/** GH #1001: throws the may-throw analysis misses everywhere else, so an
- * exception stays pending past the call: a key of a dynamic type that a
- * WeakMap or WeakSet does not take, and a server's close (its override runs
- * in it) and 'connection' listener (a named fence on a tls.Server). In a
- * module with the ambient unions' crossing more calls check for a pending
- * exception than without it, and one of them could raise such a throw late,
- * in an inner `try` it does not belong to. So there each is checked where it
- * is thrown, as in Node. */
-function missedThrow(node: Record<string, unknown>): boolean {
-  if (node["kind"] === "libCall") return node["fn"] === "net.serverClose" || node["fn"] === "net.serverOnConnection";
-  const adds = (node["kind"] === "mapIntrinsic" && node["method"] === "set") || (node["kind"] === "setIntrinsic" && node["method"] === "add");
-  return adds && ((node["receiver"] as { type?: { weak?: boolean } }).type?.weak === true);
-}
-
 /** INC-28 U1: the module the may-throw analysis reads. On this tier the
  * three spawnSync keys THROW (Node's own argument validation —
  * ERR_INVALID_ARG_VALUE, ERR_OUT_OF_RANGE, ERR_UNKNOWN_SIGNAL — before the
@@ -182,7 +168,6 @@ export function spawnSyncMayThrowView(mod: WModule): WModule {
     // unknown readable encoding throws Node's TypeError on this tier.
     "readable.initDyn", "writable.initDyn",
   ]);
-  const crossing = asIrModule(mod).crossingOnly !== undefined;
   let found = false;
   const scan = (node: unknown): void => {
     if (found) return;
@@ -198,10 +183,6 @@ export function spawnSyncMayThrowView(mod: WModule): WModule {
       }
       // GH #93: repeat's RangeErrors are catchable on this tier.
       if (rec["kind"] === "strIntrinsic" && rec["method"] === "repeat") {
-        found = true;
-        return;
-      }
-      if (crossing && missedThrow(rec)) {
         found = true;
         return;
       }
@@ -239,9 +220,6 @@ export function spawnSyncMayThrowView(mod: WModule): WModule {
       }
       if (out["kind"] === "strIntrinsic" && out["method"] === "repeat") {
         return { kind: "libCall", fn: "cp.execSync", args: [out["receiver"], ...(out["args"] as unknown[])], type: out["type"], loc: out["loc"] };
-      }
-      if (crossing && missedThrow(out)) {
-        return { kind: "libCall", fn: "cp.execSync", args: [out["receiver"] ?? null, ...(out["args"] as unknown[])], type: out["type"], loc: out["loc"] };
       }
       if (out["kind"] === "dynHasKey" && (netKeys || bigKeys)) {
         return { kind: "libCall", fn: "cp.execSync", args: [out["value"]], type: out["type"], loc: out["loc"] };

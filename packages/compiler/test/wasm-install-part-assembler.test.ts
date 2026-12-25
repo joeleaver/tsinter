@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import { installedPartMethods } from "../src/partial-class/install-part.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
 import { ASSEMBLER_INIT_FIELDS } from "../src/backend/wasm/assembler/init.js";
-import { gatesOf, NOT_GATES, SET_BESIDE } from "../src/backend/wasm/assembler/init-gates.js";
+import { gatesOf, NOT_GATES, SET_BESIDE, SET_BY_CALL } from "../src/backend/wasm/assembler/init-gates.js";
 import { AssemblerConstructed } from "../src/backend/wasm/assembler/fields/constructed.js";
 import { inlineArrayCallbacks } from "../src/backend/wasm/inline-hof.js";
 import { lowerResumableFunctions } from "../src/backend/wasm/statemachine.js";
@@ -434,13 +434,14 @@ describe("an Assembler instance", () => {
   // define semantics) is an own property of every instance and hides the
   // method. So construct one exactly as emitWasmModule does, over the
   // smallest real module, and look.
-  const emptyAssembler = (): Assembler => {
+  const emptyAssembler = (extra: Partial<IrModule> = {}): Assembler => {
     const loc: SrcLoc = { file: "shadow.ts", start: 0, end: 0 };
     const mod: IrModule = {
       irVersion: 3,
       sourceFile: "shadow.ts",
       entry: "%main",
       functions: [{ name: "%main", params: [], returnType: VOID, locals: [], body: [], loc }],
+      ...extra,
     };
     const refuse = (kind: string): never => {
       throw new Error(`unexpected refusal: ${kind}`);
@@ -492,5 +493,27 @@ describe("an Assembler instance", () => {
     const listed = (n: string): boolean => (ASSEMBLER_INIT_FIELDS as readonly string[]).includes(n);
     const beside = [...touched].filter((n) => !listed(n) && !isMethod(n)).sort();
     expect(beside).toEqual(Object.keys(SET_BESIDE).sort());
+
+    // The state a method called from there sets, itself or through another.
+    const writes = (n: string, seen = new Set<string>()): boolean => {
+      if (seen.has(n) || !isMethod(n)) return false;
+      seen.add(n);
+      const text = String((Assembler.prototype as unknown as Record<string, unknown>)[n]);
+      return /\bthis\.\w+(\.(set|add|push|delete|clear)\(|\s*(\?\?|\|\||&&|[-+|&])?=(?!=))/.test(text) || [...text.matchAll(/\bthis\.(\w+)\(/g)].some((m) => writes(m[1]!, seen));
+    };
+    expect(writes("libInit") && !writes("irNodeReachable")).toBe(true);
+    expect([...touched].filter((n) => writes(n)).sort()).toEqual(Object.keys(SET_BY_CALL).sort());
+    // `asm` itself goes nowhere else, so nothing out of sight sets it.
+    expect(body.replace("initAssembler(asm: AssemblerInit", "").match(/\basm\b(?!\.)/g)).toBeNull();
+  });
+
+  // GH #1001: a throw the may-throw analysis misses is caught where a call's
+  // pending check stands, so with the crossing every function has one after
+  // its calls, whatever the analysis says: no list of missed throws to keep.
+  test("takes every function to throw in a module with the ambient unions' crossing, and only there", () => {
+    const plain = emptyAssembler();
+    expect([[...plain.mayThrow], plain.mayThrowIndirect]).toEqual([[], false]);
+    const crossed = emptyAssembler({ crossingOnly: [] });
+    expect([[...crossed.mayThrow], crossed.mayThrowIndirect]).toEqual([["%main"], true]);
   });
 });

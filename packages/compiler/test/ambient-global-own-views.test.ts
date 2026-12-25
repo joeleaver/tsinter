@@ -485,6 +485,13 @@ const CHECKS = `if (typeof f !== "undefined") {
 const AFTER = neverRow("AGV-43 once a use has crossed, such a program stops at S119 (i)'s fence", TAKES_ANY, `(globalThis as unknown as Record<string, unknown>).f = (x: unknown): number => (x === null ? 0 : 7);
 ${KEYED}${CHECKS}${EXPLICIT}`);
 
+/** A use whose argument is the program's only function value that throws. */
+const THROWS = `if (typeof f !== "undefined") {
+  const q = f(() => { throw new Error("t"); });
+  console.log(typeof q);
+}
+`;
+
 /** The crossing turns on a setting of the emitter that the program without it
  * has off (driver/ambient-union-build.ts MAY_GROW), and is kept. */
 const SETTING_KEEPS: Row[] = [
@@ -561,6 +568,47 @@ if (typeof f !== "undefined") {
   const q = f(() => { throw new Error("t"); });
   console.log(typeof q);
 }
+`),
+  neverRow("AGV-44 process.emitWarning's refusals stay with their own try, where only the crossing makes a function value that throws", TAKES_ANY, `const bad: any = JSON.parse("1");
+const o = { m(n: number): number { return n + 1; } };
+function warning(): void { process.emitWarning(bad); }
+function type(): void { process.emitWarning("w", bad); }
+function code(): void { process.emitWarning("w", "T", bad); }
+for (const which of [0, 1, 2]) {
+  try {
+    if (which === 0) warning();
+    else if (which === 1) type();
+    else code();
+    try { o.m(3); } catch { console.log("inner"); }
+    JSON.parse("1");
+    console.log("no throw");
+  } catch (x) { console.log("outer", which, (x as Error).name); }
+}
+console.log("end");
+${THROWS}`),
+  neverRow("AGV-45 a WeakSet's refusal inside a function value is raised at its call, where only the crossing makes one that throws", TAKES_ANY, `const ws = new WeakSet<object>();
+const bad: any = JSON.parse("1");
+const o = { m(): void { ws.add(bad); } };
+try {
+  o.m();
+  console.log("no throw");
+} catch (x) { console.log("at the call", (x as Error).name); }
+console.log("end");
+${THROWS}`),
+  neverRow("AGV-46 a WeakSet's refusal stays with its own try, where the next one calls a function that holds the use", TAKES_ANY, `const ws = new WeakSet<object>();
+const bad: any = JSON.parse("1");
+function add(): void { ws.add(bad); }
+function use(on: boolean): void {
+  if (on && typeof f !== "undefined") console.log(typeof f(1));
+}
+try {
+  add();
+  try { use(false); } catch { console.log("inner"); }
+  JSON.parse("1");
+  console.log("no throw");
+} catch (x) { console.log("outer", (x as Error).name); }
+console.log("end");
+use(true);
 `),
 ];
 
