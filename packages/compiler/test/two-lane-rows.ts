@@ -1,6 +1,6 @@
 /* A row of a GH #171 suite: one program that, on a WasmGC lane, equals Node
  * (spawned at test time), stops at the named fence after printing Node's
- * prefix, or refuses the build. */
+ * prefix, prints a known wrong answer, or refuses the build. */
 import { execFile, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -36,6 +36,9 @@ export interface Row {
   /** Ends at a run-time fence whose message matches, after printing
    * exactly `stdout` (a prefix of Node's). */
   fence?: { text: RegExp; stdout: string };
+  /** A known gap: prints exactly `stdout`, where Node prints something else.
+   * Whoever closes `issue` drops this from the row, which then equals Node. */
+  gap?: { issue: string; stdout: string };
   /** The build stops with a diagnostic matching this. */
   refuses?: RegExp;
   /** With refuses: what the diagnostics' messages must say. */
@@ -124,5 +127,11 @@ export async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<
         () => runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 })),
       )
     : await nativeRun(res.binaryPath!);
+  if (row.gap !== undefined) {
+    const known = `${row.id}: a known gap, ${row.gap.issue}; once that is closed, drop the row's \`gap\``;
+    expect(node.stdout, known).not.toBe(row.gap.stdout);
+    expect(got, known).toEqual({ stdout: row.gap.stdout, stderr: "", exitCode: 0 });
+    return;
+  }
   expect(got, row.id).toEqual(node);
 }
