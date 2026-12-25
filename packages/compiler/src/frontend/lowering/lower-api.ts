@@ -84,6 +84,9 @@ export interface LowerResult {
   /** JS statements whose compile fences DEFERRED to runtime (runtimeFence
    * statements in the module) — off the build, on the coverage report. */
   runtimeFences: ScrDiagnostic[];
+  /** The functions that only stop the program, made to take the place of a
+   * keyed write into a copied record (settleOtherKeys): see passValid. */
+  storeStops?: ReadonlySet<string>;
   stats: LowerStats;
   /** --provenance-sources only: per-file statement attribution (the
    * coverage report aggregates it per provenance package). */
