@@ -87,11 +87,32 @@ export function noteOrderFlow(L: object, from: IrRecordShape, to: IrRecordShape,
  * keys of a source of type `t`: a record, or a union's record arms. A
  * dynamic source may be the view of any record that has one. */
 export function noteSpreadRead(L: Lowerer, t: IrType): void {
+  L.wholeReads.push(t);
   const n = notesOf(L);
   if (t.kind === "dyn" || t.kind === "jsval") n.dynamicSpread = true;
   for (const a of t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? []) : [t]) {
     const shape = a.kind === "record" ? L.shapes.get(a.shapeId) : undefined;
     if (shape !== undefined) n.spreadFrom.add(orderShapeKey(shape.fields));
+  }
+}
+
+/** Runs `build` leaving the notes as they were: for a copy whose order is
+ * known to be kept as things stand (adapter-copy-judge.ts), which so asks
+ * nothing of another lowering. */
+export function withoutOrderNotes<T>(L: object, build: () => T): T {
+  const n = notesOf(L);
+  const had: Notes = {
+    needed: new Set(n.needed),
+    contested: new Set(n.contested),
+    spreadFrom: new Set(n.spreadFrom),
+    viewed: new Set(n.viewed),
+    dynamicSpread: n.dynamicSpread,
+    flows: new Map([...n.flows].map(([k, to]) => [k, new Set(to)])),
+  };
+  try {
+    return build();
+  } finally {
+    notes.set(L, had);
   }
 }
 

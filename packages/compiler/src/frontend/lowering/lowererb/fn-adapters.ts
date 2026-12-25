@@ -26,7 +26,7 @@ import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
-import { adapterPieces, bothBodies } from "../adapter-copies.js";
+import { AdapterCopier, adapterPieces, planAdapter } from "../adapter-copies.js";
 import { noteDropped } from "../thenables/dropped-arguments.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -163,7 +163,8 @@ export const lwFnAdaptersPart = {
    * either side decline (the pack shapes don't line up mechanically).
    * A piece outside coercibleValue stops the program by name where the slot
    * is called, unless every such piece converts by a copy nothing in the
-   * program could tell from the original (adapter-copies.ts, S125).
+   * program could tell from the original (planned here, decided and built
+   * once the program is lowered: adapter-copies.ts, S125).
    *
    * BOARD #85 (landed): this always mints a new closure value (but for
    * undefined, fn-adapter-factory.ts) — sound
@@ -320,7 +321,21 @@ export const lwFnAdaptersPart = {
         body = [{ kind: "return", value: result, loc }];
       }
     }
-    const both = copies ? bothBodies(this, name, fromT, toT, { given: missing, call: callWith, undef }, body, loc) : null;
+    if (copies) {
+      planAdapter(this, {
+        impl,
+        factory: name,
+        fromT,
+        toT,
+        build: () => {
+          const copier = new AdapterCopier(this, name, loc);
+          const wide = callWith(fromT.params.map((pt, i) => missing(i) ?? copier.convert(aRef(i), pt)));
+          return toT.ret.kind === "void" || undef !== null
+            ? [{ kind: "exprStmt", expr: wide, gives: true, loc }, { kind: "return", value: undef, loc }]
+            : [{ kind: "return", value: copier.convert(wide, toT.ret), loc }];
+        },
+      });
+    }
     this.liftedFns.push({
       name: impl,
       params,
@@ -330,9 +345,8 @@ export const lwFnAdaptersPart = {
       locals: [
         { id: "f.0", name: "f", type: fromT, mutable: false, boxed: true },
         ...toT.params.map((t, i) => ({ id: `a.${i}`, name: `a${i}`, type: t, mutable: false })),
-        ...(both?.locals ?? []),
       ],
-      body: both?.body ?? body,
+      body,
       loc,
     });
     this.liftedFns.push(adapterFactory(name, impl, fromT, toT, loc));

@@ -144,6 +144,7 @@ export const copiedByRest = (name: string): boolean => !name.startsWith("#") && 
  * reads (`lit`'s) carry the mark as well. Answers `rest`. */
 export function noteRecordRest(L: Lowerer, rest: IrExpr, from: IrType, lit?: IrExpr): IrExpr {
   L.recordRests.set(rest, from);
+  L.wholeReads.push(from);
   if (lit?.kind === "recordLit" && (rest.type.kind === "dyn" || rest.type.kind === "jsval")) {
     for (const f of lit.fields) L.recordRests.set(f.value, from);
   }

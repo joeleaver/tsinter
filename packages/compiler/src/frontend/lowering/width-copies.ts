@@ -66,34 +66,44 @@
  *   across-records.ts     the records compared across two unions, judged
  *                         first and for every program: a closed list of
  *                         the sources that hand over a reference.
- *   adapter-copy-judge.ts GH #1055's choice, made first, of the function
- *                         adapters that may convert by copying.
  *   class-rest-judge.ts   GH #307's judgement of the object rests over a
  *                         class instance a subclass may widen.
  *
  * width-copy-tables.ts holds the fixed helper and node-kind tables. */
 import type { IrFunction } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
-import { collected, settleAdapterCopies } from "./adapter-copy-judge.js";
+import { withoutAdapterCopies } from "./adapter-copy-judge.js";
 import { judgeRecordsAcross } from "./across-records.js";
 import { hasWidenedRest, judgeClassRests } from "./class-rest-judge.js";
 import { judgeDynSites } from "./judge-dyn-sites.js";
 import { judgeWidthSites } from "./judge-width-sites.js";
+import { collectUses } from "./width-collect.js";
 import { hasDynCrossing, isCopyHelper } from "./width-copy-tables.js";
+import { newWidthCx } from "./width-cx.js";
+import { buildReachSets, collectValueFns, findCtorLeaks, noteFoldedObservers } from "./width-reach.js";
 
 export { isCopyHelper } from "./width-copy-tables.js";
 
 /** Finds every width copy and dynamic crossing in the finished function
- * list and refuses by name (SC1090) each one the program could observe. */
+ * list and refuses by name (SC1090) each one the program could observe. (The
+ * function adapters that copy were judged before: adapter-copy-judge.ts.) */
 export function widthCopyPass(L: Lowerer, functions: IrFunction[]): void {
-  const converting = settleAdapterCopies(L, functions);
+  withoutAdapterCopies(L, functions, (seen) => judgeCopies(L, seen));
+}
+
+function judgeCopies(L: Lowerer, functions: IrFunction[]): void {
   judgeRecordsAcross(L, functions);
   const byName = new Map<string, IrFunction>();
   for (const f of functions) byName.set(f.name, f);
   if (![...byName.keys()].some(isCopyHelper) && !functions.some((f) => hasDynCrossing(f.body)) &&
     !hasWidenedRest(L, functions)) return;
 
-  const cx = collected(L, functions, byName, converting);
+  const cx = newWidthCx(L, functions, byName);
+  collectUses(cx);
+  noteFoldedObservers(cx);
+  buildReachSets(cx);
+  findCtorLeaks(cx);
+  collectValueFns(cx);
   judgeWidthSites(cx);
   judgeDynSites(cx);
   judgeClassRests(cx);

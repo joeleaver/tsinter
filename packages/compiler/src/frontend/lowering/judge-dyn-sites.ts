@@ -370,10 +370,6 @@ export function judgeDynSites(base: WidthCx): void {
         }
       }
     }
-    if (cx.trial !== null) {
-      if (why) cx.trial.push(s);
-      continue;
-    }
     if (!why) {
       // An accepted copy at a contained slot: the next pass tries the
       // dynamic arm (Node's sharing, Node's keys), falling back to it.

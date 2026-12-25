@@ -152,6 +152,7 @@ import { accessorMemberOrder } from "../accessor-members.js";
     const helper = `%obj.assign.${L.arrHofHelpers.size}`;
     L.arrHofHelpers.set(key, helper);
     L.assignFlows.push({ from: { kind: "record", shapeId: srcShapeId }, to: { kind: "record", shapeId: targetShapeId } });
+    L.wholeReads.push({ kind: "record", shapeId: srcShapeId }, { kind: "record", shapeId: targetShapeId });
     const sShape = L.shapes.get(srcShapeId)!;
     const tT: IrType = { kind: "record", shapeId: targetShapeId };
     const sT: IrType = { kind: "record", shapeId: srcShapeId };

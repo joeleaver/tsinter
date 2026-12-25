@@ -27,8 +27,6 @@ export interface Site {
   /** The copy is spread into another array where it is made: its elements
    * go on, the copy itself is gone. */
   spread?: boolean;
-  /** A copy only an adapter's converting body makes (adapter-copy-judge.ts). */
-  adapter?: true;
 }
 
 /** A dynamic crossing (S125 (c)): "in" copies typed `t` into a dynamic
@@ -230,9 +228,6 @@ export interface WidthCx {
   readonly ctorLeaks: Set<string>;
   /** The root classes whose constructors hold a copy site. */
   readonly siteInCtor: Set<string>;
-  /** A trial (adapter-copy-judge.ts) collects the sites it would refuse
-   * here, and the judgements then change nothing. */
-  trial: Site[] | null;
   /** judgeDynSites is judging: isWritten applies S125 (c)'s view rule. */
   judgingDyn: boolean;
   /** retagArgsFresh's memo, by helper name. */
@@ -312,7 +307,6 @@ export function newWidthCx(L: Lowerer, functions: IrFunction[], byName: Map<stri
     reachWDyn: typeKeys(),
     ctorLeaks: new Set<string>(),
     siteInCtor: new Set<string>(),
-    trial: null,
     judgingDyn: false,
     retagMemo: new Map<string, boolean>(),
     freshMemo: new Map<string, boolean>(),

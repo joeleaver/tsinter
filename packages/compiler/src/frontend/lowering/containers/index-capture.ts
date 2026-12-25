@@ -339,6 +339,7 @@ import { WidthLift } from "../width-lift.js";
       }
       plans.push({ fromId: srcIr.shapeId, fields, ovfLift });
       noteSpreadRead(L, srcIr);
+      L.wholeReads.push(targetIr);
     }
     const helperFor = (plan: SourcePlan): string => {
       const key = `assign:${targetIr.shapeId}:${plan.fromId}`;

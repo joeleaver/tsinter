@@ -146,10 +146,6 @@ export function judgeWidthSites(cx: WidthCx): void {
       }
     }
     if (!reason) continue;
-    if (cx.trial !== null) {
-      cx.trial.push(s);
-      continue;
-    }
     const at = `${s.loc.file}:${s.loc.start}`;
     if (reported.has(at)) continue;
     reported.add(at);

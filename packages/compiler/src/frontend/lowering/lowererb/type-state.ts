@@ -205,6 +205,11 @@ export class LowererTypeState extends LowererClassFnState {
   readonly keyObservedTypes: IrType[] = [];
   /** The same for class questions (`instanceof`, which can fold). */
   readonly classObservedTypes: IrType[] = [];
+  /** GH #1055: types whose values a lowering read whole, field by field (an
+   * object rest, a spread, Object.assign's source and target): the IR shows
+   * the fields the type names, not that JavaScript takes every key. Read by
+   * copy-uses.ts; a plain copy's judgement does not ask yet. */
+  readonly wholeReads: IrType[] = [];
   /** Per checker type: does it map to a JSDoc-rule union (typeOf above)? */
   readonly jsMixedUnionTypes = new Map<ts.Type, boolean>();
   /** Per receiver node: does the JSDoc-union rule make it dynamic where the
