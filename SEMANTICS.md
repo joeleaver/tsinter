@@ -12910,7 +12910,12 @@ reaches a file under another option set, the project is mixed:
   `noImplicitReturns`, `noFallthroughCasesInSwitch`, `noUnused*`, the
   unused-label and unreachable-code knobs, and the decorator mode.
   `noUncheckedIndexedAccess` off is the setting every tsconfig-less program
-  lowers under.
+  lowers under. `noImplicitAny` does change types in one case: with it off,
+  `const a = []` is `never[]` and `let x = null` is `null`, where tsc
+  otherwise types them by what the code stores in them. So when this program
+  would refuse with SC0006 (below) and the own set of every source file
+  outside `node_modules` has `noImplicitAny` on, a second one with it on is
+  lowered instead, under the same rules. A project that is not refused keeps the first.
 - Each distinct option set gets its own check-only program in the same
   tsgo server, rooted at the files of that set. A file's errors come from
   its own set's program only, so every package is gated by its own knobs.
@@ -12966,6 +12971,13 @@ Running legacy decorators waits until a workload executes one (Joe,
   triple-slash reference) is grouped by its own nearest tsconfig, but its
   set does not by itself make the project mixed.
 - `useDefineForClassFields` stays unread (S130).
+- Where some file's set has `noImplicitAny` off, a push into `const a = []`
+  or a write to `let x = null` is an error of the lowering program alone, and
+  refuses (SC0006) once files were checked again. Giving the variable a type
+  avoids it.
+- The second program has the entry's `lib` and `types`. Where a parameter
+  gets its type only from a package's own, that program reports an implicit
+  `any` there, and refuses (SC0006) naming the parameter.
 
 **Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts`.
 Its running rows compile synthetic multi-package trees whose packages

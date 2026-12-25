@@ -56,11 +56,29 @@ export function checkPreflightTs7(
   }
 }
 
-function preflight7(load: LoadResult): {
+interface Preflight {
   diags: ScrDiagnostic[];
   moduleOrder: ts.SourceFile[];
   startupCrash: StartupCrash | null;
-} {
+}
+
+/** One pass over the load, and a second one with the other lowering program
+ * (LoadResult.packageChecks.typedByWrites, which `load` then holds) when the
+ * first is refused with SC0006: its error may come from noImplicitAny being
+ * off, not from the package. The second is held to the same rule, so an
+ * error the declaration order makes still refuses. Only refused builds get
+ * there: every other program lowers from the first one, since arrays and
+ * variables without a type compile differently from the second, and some
+ * that build today would not. */
+function preflight7(load: LoadResult): Preflight {
+  const first = preflightOnce(load);
+  const typedByWrites = load.packageChecks?.typedByWrites;
+  if (typedByWrites === undefined || !first.diags.some((d) => d.code === "SC0006")) return first;
+  Object.assign(load, typedByWrites());
+  return preflightOnce(load);
+}
+
+function preflightOnce(load: LoadResult): Preflight {
   const { program, entry } = load;
   const diags: ScrDiagnostic[] = [...load.configDiags];
   registerWorkspaceImports(program);
