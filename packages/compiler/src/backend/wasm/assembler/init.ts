@@ -98,8 +98,7 @@ import { copyOriginLiveOf } from "./record/copy-origin.js";
 import { NO_EXTRAS_LIVE, extrasLiveOf } from "./extras/live.js";
 import type { Assembler } from "../emitter.js";
 
-/** The fields initAssembler sets, in the order it first sets them. One that is
- * neither a boolean nor a host function also goes in init-gates.ts. */
+/** The fields initAssembler sets, in the order it first sets them. */
 export const ASSEMBLER_INIT_FIELDS = [
   "strType", "strViewsLive", "ropes", "nodesLive", "undefSlots", "classUnions", "idKeys",
   "integrityLive", "extrasLive", "copyOriginLive", "undefMarksLive", "engineLive", "lib", "libRandomFunc",
@@ -591,14 +590,8 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // on the LOWERED module and walks it generically, so the `%async.*`
   // kinds recurse through it like any node it has no case for.
   const mt = computeMayThrow(asIrModule(spawnSyncMayThrowView(mod)));
-  // GH #1001: the analysis misses some throws, and a check made only for the
-  // ambient unions' crossing would raise one late, in a `try` it does not
-  // belong to. So with the crossing every call is checked, whatever the
-  // analysis says of its callee: a pending exception never outlives the
-  // function that threw it. It costs a test of one global per call.
-  const crossing = asIrModule(mod).crossingOnly !== undefined;
-  asm.mayThrow = crossing ? new Set(mod.functions.map((fn) => fn.name)) : mt.fns;
-  asm.mayThrowIndirect = crossing || mt.indirect;
+  asm.mayThrow = mt.fns;
+  asm.mayThrowIndirect = mt.indirect;
   // GH #133: the functions whose own body reads the ambient receiver
   // (`this` in a plain JavaScript function, libCall dyn.this). A direct
   // call of one is a plain call — `this` undefined — so it brackets the

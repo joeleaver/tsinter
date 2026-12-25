@@ -42,11 +42,12 @@ export async function buildAmbientUnions(build: (unions: AmbientUnionBuild) => P
  * host call, an exit code) or make shared code stop (a key spelled like a
  * symbol's, a reflection on the global object), and must be the same.
  *
- * Two of them did change what the baseline's code does. The emitter is told
- * that the crossing alone turned them on (IrModule.crossingOnly) and keeps to
- * the baseline there. For the other three the reason is from reading, and from
- * programs written to break it, none of which did; that no program can is not
- * proved. */
+ * Two of them do change what the baseline's code does. Only `undefMarksLive`
+ * is handled: the emitter is told that the crossing alone turned it on
+ * (IrModule.crossingOnly) and keeps to the baseline there. `mayThrowIndirect`
+ * is known to give wrong output in some programs (GH #1051). For the other
+ * three the reason is from reading, and from programs written to break it,
+ * none of which did; that no program can is not proved. */
 const MAY_GROW: ReadonlySet<string> = new Set([
   // By reading. On with a string concatenation. Its readers handle ropes,
   // which only a concatenation makes, and ask first whether the string is
@@ -69,7 +70,8 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // present, as in the baseline (AGV-40, AGV-41). A field that only lacks its
   // key counts as absent, as in Node, where the baseline has it present. Not
   // handled: an undefined stored under a computed key sets no mark, so after
-  // such a check that field counts as absent too, and the baseline is right.
+  // such a check that field counts as absent too, and the baseline is right
+  // (GH #1042).
   "undefMarksLive",
   // By reading. On with a live view of a typed value. Its readers ask whether
   // a dynamic value is a view, which only the node that turns it on makes. One
@@ -80,17 +82,15 @@ const MAY_GROW: ReadonlySet<string> = new Set([
   // written into that copy, and the lowering refuses the ways tried to reach
   // the copy without a view (S125). Unproved: that there is no other.
   "viewsLive",
-  // Handled. On with a function value that may throw. It adds the check for a
-  // pending exception after a call through a function value, and makes the
-  // functions with such calls ones that may throw; an override that may throw
-  // adds checks in the same way. The analysis (may-throw.ts) misses some
-  // throws. One it misses is not checked for after the call that threw it, the
-  // baseline runs on past it, and a new check would raise it late, perhaps in
-  // an inner `try` (AGV-42, AGV-44). So a module with the crossing does not ask
-  // the analysis: it checks after every call (assembler/init.ts), and each
-  // throw is raised where Node raises it, a missed one too. That leaves a
-  // throw the emitter itself has no check for: it is raised when its function
-  // returns at the latest. None is known.
+  // Not handled, and known to give wrong output in some programs (GH #1051).
+  // On with a function value that may throw. It adds the check for a pending
+  // exception after a call through a function value, and makes the functions
+  // with such calls ones that may throw; an override that may throw adds
+  // checks in the same way. The analysis (may-throw.ts) misses some throws,
+  // and one it misses is not checked for after the call that threw it. The
+  // baseline runs on past it, and a new check can raise it in an inner `try`
+  // it does not belong to. It stays in the list because leaving it out would
+  // stop programs whose crossing works (AGV-37).
   "mayThrowIndirect",
 ]);
 
