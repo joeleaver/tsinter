@@ -15624,7 +15624,19 @@ const isT = (x: number[] | [number, number]): x is [number, number] => x === t;
 console.log(isT(v) ? v[0] + v[1] : v.length); // 3, as in Node
 ```
 
-**Three silent gaps in programs that build the first time.** Tuples reach the
+Two things are different:
+
+- In a program where dynamic code can hand a plain array to a slot of the
+  tuple type, every such array counts as that tuple here. Its positions and its
+  `length` read as in Node; reading it whole stops by name if it has another
+  length than the tuple type.
+- A class value is taken as one of the other arm only where the two
+  constructors take the same parameters. In `typeof M | typeof N` where they
+  do not, an `N extends M` held under the arm of `M` and narrowed to
+  `typeof N` stops by name, also where the predicate is right. Where they do,
+  a predicate that is wrong is not noticed (below).
+
+**Four silent gaps in programs that build the first time.** Tuples reach the
 first two since this entry; before it S125 refused those programs.
 
 - `assert.deepStrictEqual` and `notDeepStrictEqual` still go by the arm (GH
@@ -15634,11 +15646,16 @@ first two since this entry; before it S125 refused those programs.
 - `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
   and the result goes into an array, is undefined and not `d` (GH #1026). So it
   is without a tuple wherever `d` has another type than `T`: `(s as string |
-  undefined) ?? 5`.
+  undefined) ?? 5`. It takes no cleared variable either: `(list[0] as string |
+  undefined) ?? 5` is undefined past the end of a `string[]`.
 - Deep equality matches a Map's object keys by reference and not by content:
   two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
   and are equal in Node. It needs no tuple and no union. A program
   that compiles the first time keeps this answer.
+- A predicate that is wrong about a class value is not noticed where the
+  constructors take the same parameters: with `class M {}` and
+  `class N extends M { static z = 7 }`, `isN(k) ? k.z : 0` given the class `M`
+  reads 7 where `isN` says yes to everything, and Node reads undefined.
 
 ```ts
 const f = (x: number[] | [number, number], y: number[] | [number, number]): void =>
