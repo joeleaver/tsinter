@@ -144,9 +144,20 @@ const BY_ARM: Record<string, string> = {
   record: `const o: { a: U; b: U } = { a: keep, b: arr }; console.log(o.a === o.b);`,
   class: `class C { constructor(readonly u: U) {} same(o: C): boolean { return this.u === o.u; } } console.log(new C(keep).same(new C(arr)));`,
   defprop: `const o: { [k: string]: number[] | P } = {}; Object.defineProperty(o, "k", { value: keep }); try { Object.defineProperty(o, "k", { value: arr }); console.log("ok"); } catch { console.log("threw"); }`,
+  assignvalue: `let r: number[] = [0]; const q = (r = none.length > 0 ? keep : []); console.log(q === r);`,
   direct: `const t: P = [1, 2]; const a: number[] = t; const u: number[] | P = t; const v: number[] | P = a; console.log(u === v, u === a, u !== v, u !== a);`,
   directset: `const t: P = [1, 2]; const a: number[] = t; console.log(new Set<number[] | P>([t, a]).size);`,
   directfn: `const t: P = [1, 2]; const s = new Set<number[] | P>([t]); const m = new Map<number[] | P, number>([[t, 1]]); const f = (a: number[]): string => s.has(a) + " " + m.get(a); console.log(f(t));`,
+};
+
+/** Two values of one union asked for equal contents, which two of its arms can
+ * have, shared or not (GH #1025). */
+const DEEP: Record<string, string> = {
+  one: `import * as assert from "node:assert"; const f = (x: U, y: U): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f(keep, arr));`,
+  equal: `import * as assert from "node:assert"; const f = (x: U, y: U): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f(keep, [5, 1]), f(keep, "x"));`,
+  list: `import * as assert from "node:assert"; const f = (x: U[], y: U[]): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f([keep], [arr]));`,
+  not: `import * as assert from "node:assert"; const f = (x: U, y: U): string => { try { assert.notDeepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f(keep, arr));`,
+  records: `import * as assert from "node:assert"; const f = (x: { a: number } | { a: number; b?: string }, y: { a: number } | { a: number; b?: string }): string => { try { assert.deepStrictEqual(x, y); return "same"; } catch { return "differ"; } }; console.log(f({ a: 1 }, { a: 1 }));`,
 };
 
 /** A default dropped because the cast's operand has a type without undefined
@@ -167,7 +178,7 @@ const rows = (kind: string, programs: Record<string, string>): Row[] =>
   Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src: HEAD + src, refuses: /SC1090/, refusesWith: NULLISH }));
 
 describe.each(["wasm", "wasm-native"] as const)("tuples a program would share, refused (%s)", (backend) => {
-  for (const row of [...REFUSED, ...rows("by-arm", BY_ARM), ...rows("lost-default", LOST_DEFAULT)]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
+  for (const row of [...REFUSED, ...rows("by-arm", BY_ARM), ...rows("deep", DEEP), ...rows("lost-default", LOST_DEFAULT)]) test(row.id, { timeout: 120_000 }, () => check(row, backend));
 });
 
 /** isWhole's last question, on results made by hand: no program is known

@@ -56,7 +56,7 @@ const c = new C(); c.set(true); c.r[0] = 5; console.log(c.r, h, c.n); c.set(fals
 const f = (b: boolean): number[] => b ? h : [];
 const g = (t?: T): number[] => { return t ?? []; };
 f(true)[0] = 3; g(h)[1] = 4; console.log(h, f(false), g(), f(true) === g(h));
-let r: number[] = [0]; const q = (r = f(true).length > 1 ? h : []); r[0] = 8; console.log(q, h, q === r);`,
+let r: number[] = [0]; const q = (r = f(true).length > 1 ? h : []); r[0] = 8; console.log(q, h, r);`,
   },
   {
     id: "conditional-runs-its-test-once",

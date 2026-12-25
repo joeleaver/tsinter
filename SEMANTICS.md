@@ -15533,18 +15533,24 @@ of the first time. In that second compilation:
 - a program that leaves out an operand with effects (below) stays refused;
 - so does one that compares values of a union naming both a shared tuple and
   its array (`===`, `case`, `Object.is`, a search of a list, a Set's element,
-  a Map's key), unless one side is a primitive (`u === "all"`), and one with a
-  `??` that would lose its default. Both are the gaps of the next paragraph.
+  a Map's key), unless one side is a primitive (`u === "all"`); one that asks
+  node:assert whether two values of a union with two array types, or two record
+  types, are deeply equal; and one with a `??` that would lose its default.
+  These are the gaps of the next paragraph.
 
-**Two silent gaps in programs that build the first time.** Both came with
-this entry; before it S125 refused these programs.
+**Two silent gaps in programs that build the first time.** Tuples reach them
+since this entry; before it S125 refused those programs.
 
 - A union compares by the arm a value is held under. A tuple and its array,
   compared through a type that names both, are two values: `===` and `!==`,
   `switch`, `Object.is`, a Set's elements, a Map's keys, `includes` and
-  `indexOf` (GH #1025). Compared as `unknown` they are one.
+  `indexOf` (GH #1025). Compared as `unknown` they are one. `deepStrictEqual`
+  through such a type goes by the arm too, also for two objects with equal
+  contents, and for two record types (`A | B`).
 - `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
-  and the result goes into an array, is undefined and not `d` (GH #1026).
+  and the result goes into an array, is undefined and not `d` (GH #1026). So it
+  is without a tuple wherever `d` has another type than `T`: `(s as string |
+  undefined) ?? 5`.
 
 ```ts
 const t: [number, number] = [1, 2];
