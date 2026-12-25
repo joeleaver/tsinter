@@ -77,7 +77,7 @@ function plainFunction(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLik
     while (ts.isParenthesizedExpression(fn)) fn = fn.expression;
   }
   if (!ts.isMethodDeclaration(fn) && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return null;
-  if ((fn.typeParameters?.length ?? 0) > 0 || fn.asteriskToken !== undefined) return null;
+  if (fn.asteriskToken !== undefined) return null;
   if ((fn.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return null;
   const sigs = checker.getCallSignatures(checker.getTypeAtLocation(fn));
   if (sigs.length !== 1 || sigs[0]!.getTypeParameters().length > 0) return null;
