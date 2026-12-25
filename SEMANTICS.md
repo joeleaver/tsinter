@@ -15563,10 +15563,6 @@ const v: number[] | [number, number] = a;
 console.log(u === v);                      // Node: true, tsinter: false
 ```
 
-One program that this second compilation could build is refused for another
-reason: it would lose a function's result to `=> void` and show the loss
-(S172).
-
 A program with a JavaScript file in it is never compiled a second time.
 
 Through dynamic code it holds the same way: where S115 hands a typed slot
@@ -16149,17 +16145,9 @@ function (L6). Node goes on there, also where nothing reads the value.
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no
 Node answer exists to compare with. Programs that the first compilation
-builds are not looked at: there the value is lost silently, a known gap
-(GH #686).
-
-**A program that builds only through shared tuples (S164)** is looked through
-for one form (`void-loss/lost-reads.ts`): a `const` holds a function under a
-`=> void` type, the function gives a value whose own form shows that it is one
-(a literal, `n++`, `a + b`), and a call by that name is printed
-(`console.log`; also in a template, a `typeof` or a comparison with
-`undefined`) where every run comes by. It is refused then, with the place. Every
-other loss in such a program stays silent (GH #686). Where the program needs a
-closed slot too, the whole check above holds.
+builds are not looked at, nor those that build through shared tuples alone
+(S164): there the value is lost silently, a known gap (GH #686). Where a
+program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
 `packages/compiler/test/wasm-refused-again.test.ts`.

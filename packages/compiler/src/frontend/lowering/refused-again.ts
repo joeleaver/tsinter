@@ -24,8 +24,13 @@
  * them: it lies at a covered member, or at a tuple that sharing lowers.
  * Where another is left, 1 is asked too, and has to have lifted it. The
  * module must pass what each rule asks of its own: no shared tuple lost and
- * no new stop, no generic member left out, no value lost to void. Closed
- * slots alone need every refusal at a covered member.
+ * no new stop, no generic member left out. Closed slots alone need every
+ * refusal at a covered member.
+ *
+ * VOID (S172). The check for a value lost to void is asked of every module
+ * with closed slots on, shared tuples or not, and never of 1: there it
+ * would refuse programs that build today, where the loss is a known gap
+ * (GH #686).
  *
  * A program refused all the same has the first lowering's diagnostics, also
  * when it is refused later, by the backend (LowerResult.refusedAs). A
@@ -42,7 +47,6 @@ import type { LowerResult } from "./lower-api.js";
 import { passValid } from "./pass-valid.js";
 import { closedSlotSites, INHERITED } from "./sole-literal-gate.js";
 import { atKey, newStops, TupleArms } from "./tuple-arms.js";
-import { readsLostResult } from "./void-loss/lost-reads.js";
 import { voidLoss, type VoidLoss } from "./void-loss/void-loss.js";
 
 /** What differs between two lowerings of one program. */
@@ -69,19 +73,17 @@ export function lowerRefused(program: ts.Program, base: LowerResult, copies: Tup
   const refusals = (r: LowerResult): ScrDiagnostic[] => r.diagnostics.filter((d) => d.code !== INHERITED);
 
   const seen: {
-    /** Where a module that is whole loses a value to void. */
+    /** Where a module with closed slots, else whole, loses a value to void. */
     loss: string | null;
     /** What is left to refuse with the tuples shared; null where that was
      * not asked, or gave a module. */
     shared: ScrDiagnostic[] | null;
   } = { loss: null, shared: null };
-  /** `lower`'s module, if it is `whole` and loses nothing to void. */
-  const attempt = (lower: () => LowerResult, whole: (r: LowerResult) => boolean, lost: (r: LowerResult) => string | null): LowerResult | null =>
+  /** `lower`'s module, if it is `whole`. */
+  const attempt = (lower: () => LowerResult, whole: (r: LowerResult) => boolean): LowerResult | null =>
     lowerAgain(() => {
       const result = lower();
-      if (!whole(result)) return null;
-      seen.loss = lost(result);
-      return seen.loss === null ? { ...result, refusedAs: base.diagnostics } : null;
+      return whole(result) ? { ...result, refusedAs: base.diagnostics } : null;
     });
 
   const sharedAlone = (): LowerResult | null => {
@@ -89,7 +91,7 @@ export function lowerRefused(program: ts.Program, base: LowerResult, copies: Tup
     return attempt(() => lowerings.withValues({ generics: new GenericLowering(false), tupleArms }), (r) => {
       if (r.module === null) seen.shared = refusals(r);
       return tupleArms.isWhole(r, base);
-    }, () => lossAt(files, readsLostResult(files, checker), "the program could compile"));
+    });
   };
   const closed = (tupleArms: TupleArms): LowerResult | null => {
     const generics = new GenericLowering(false, true);
@@ -98,8 +100,10 @@ export function lowerRefused(program: ts.Program, base: LowerResult, copies: Tup
       // record, and something may miss it.
       if (r.module === null || generics.losesAny() || !passValid(r)) return false;
       // (A stop in a covered function is in code that is lowered only now.)
-      return !tupleArms.acted || (!tupleArms.lost && newStops(r, base).every((d) => slots.holds(d)));
-    }, (r) => lossAt(files, voidLoss(files, checker, r.module!), "the generic member could compile"));
+      if (tupleArms.acted && (tupleArms.lost || !newStops(r, base).every((d) => slots.holds(d)))) return false;
+      seen.loss = lossHint(files, voidLoss(files, checker, r.module));
+      return seen.loss === null;
+    });
   };
 
   const result = ((): LowerResult | null => {
@@ -108,7 +112,7 @@ export function lowerRefused(program: ts.Program, base: LowerResult, copies: Tup
     const foreign = all.some((d) => !slots.holds(d) && !isTuple(d));
     if (copies.found && (!needsSlot || foreign)) {
       const alone = sharedAlone();
-      if (alone !== null || seen.loss !== null) return alone;
+      if (alone !== null) return alone;
     }
     const left = seen.shared ?? all;
     if (!left.some((d) => slots.holds(d)) || !left.every((d) => slots.holds(d) || (seen.shared === null && isTuple(d)))) return null;
@@ -125,9 +129,9 @@ function withHint(base: LowerResult, hint: string): LowerResult {
   return { ...base, diagnostics: base.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: d.hint === undefined ? hint : `${d.hint}; ${hint}` } : d)) };
 }
 
-function lossAt(files: readonly ts.SourceFile[], loss: VoidLoss | null, could: string): string | null {
+function lossHint(files: readonly ts.SourceFile[], loss: VoidLoss | null): string | null {
   if (loss === null) return null;
   const { file, start } = loss.loc;
   const line = files.find((f) => f.fileName === file)?.text.slice(0, start).split("\n").length ?? 1;
-  return `${could}, but at ${file.slice(file.lastIndexOf("/") + 1)}:${line} ${loss.reason}`;
+  return `the generic member could compile, but at ${file.slice(file.lastIndexOf("/") + 1)}:${line} ${loss.reason}`;
 }
