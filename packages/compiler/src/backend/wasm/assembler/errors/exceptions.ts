@@ -125,6 +125,16 @@ export const errorsExceptionsPart = {
     this.close();
   },
 
+  /** After a call through a function value: the check, in a module where
+   * some function value may throw (computeMayThrow's `indirect`). One that
+   * analysis does not see, such as the checked form of a function inside a
+   * checked record, can leave an exception that a module without the check
+   * runs past. */
+  emitIndirectCheck(): void {
+    if (this.mayThrowIndirect) this.emitPendingCheck();
+    else this.reliedOff.add("mayThrowIndirect");
+  },
+
   caughtRef(): ValType {
     return { kind: "ref", nullable: true, typeIndex: this.exc().caughtT };
   },
@@ -324,6 +334,7 @@ declare module "../../emitter.js" {
     emitDynamicPre: (typeof errorsExceptionsPart)["emitDynamicPre"];
     emitUnwind: (typeof errorsExceptionsPart)["emitUnwind"];
     emitPendingCheck: (typeof errorsExceptionsPart)["emitPendingCheck"];
+    emitIndirectCheck: (typeof errorsExceptionsPart)["emitIndirectCheck"];
     caughtRef: (typeof errorsExceptionsPart)["caughtRef"];
     emitCaughtIsClass: (typeof errorsExceptionsPart)["emitCaughtIsClass"];
     caughtMayBeView: (typeof errorsExceptionsPart)["caughtMayBeView"];

@@ -36,6 +36,9 @@ export const dynEnvRecordPart = {
       this.dyn.boxObj(c, (x) => x.localGet(o));
       return;
     }
+    // With views, a name asked of an object with this mark is cut
+    // (cutEnvViewName).
+    if (!this.viewsLive) this.reliedOff.add("viewsLive");
     c.i32Const(DK.OBJ);
     c.localGet(0);
     c.globalGet(env);

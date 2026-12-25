@@ -294,7 +294,7 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
           (sf) => [sf.fileName, sf.text],
         ),
       ),
-    lower: (opts) => lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitsAlike, startupCrash: finalLoad.startupCrash ?? null }),
+    lower: (opts) => lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitsAlike: (b, c) => emitsAlike(b, c, opts.libRoots), startupCrash: finalLoad.startupCrash ?? null }),
     npmStatic: statuses,
     dispose: finalLoad.dispose,
   };

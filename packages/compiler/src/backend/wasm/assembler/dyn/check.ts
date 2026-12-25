@@ -226,6 +226,8 @@ export const dynCheckPart = {
               c.structSet(info.struct, slot);
               c.i32Const(1);
               c.globalSet(this.undefFlag("missing"));
+              // With the marks on, the flag set here is read.
+              if (!this.undefMarksLive) this.reliedOff.add("undefMarksLive");
             } else {
               // Missing and required: the failure names the FIELD's path
               // and a null `got`, which kindName renders "undefined" —

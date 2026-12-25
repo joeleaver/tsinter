@@ -198,7 +198,7 @@ export const exprCorePart = {
           code.localGet(c);
           code.structGet(pair.clos, 0);
           code.callRef(pair.fn);
-          if (this.mayThrowIndirect) this.emitPendingCheck();
+          this.emitIndirectCheck();
           this.close();
           this.releaseScratch(dynRef, d);
           this.releaseScratch(closRef, c);
@@ -223,7 +223,7 @@ export const exprCorePart = {
         // The indirect callee is unknown; one closure target that may
         // throw makes every callValue a check site (may-throw.ts's
         // `indirect` answer, the native rule).
-        if (this.mayThrowIndirect) this.emitPendingCheck();
+        this.emitIndirectCheck();
         return;
       }
 
