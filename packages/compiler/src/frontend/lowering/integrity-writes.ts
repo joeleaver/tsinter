@@ -37,7 +37,7 @@ import { mayHoldSlotUndef } from "./exprs/undef-values.js";
 import { pureReemittable } from "./exprs/operands.js";
 import type { Lowerer } from "./lowerer.js";
 import { classRootOf, isPropField, leveled, writeHelper, type WriteOp } from "./integrity-helpers.js";
-import { tuplePairs } from "./tuple-pairs.js";
+import { tuplePairs } from "../../ir/tuple-pairs.js";
 import { presencePass } from "./integrity-presence.js";
 import { addIntegrityViews, dynIntegrityUse, guardViewAdds, viewSites } from "./integrity-views.js";
 import { cloneArguments, copyCarryingLevel, dynFrozenViews, type CopyCx } from "./integrity-crossing.js";

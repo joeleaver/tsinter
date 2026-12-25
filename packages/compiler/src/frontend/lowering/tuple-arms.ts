@@ -20,7 +20,7 @@ export class TupleArms {
   /** Did a lowering meet a place where a tuple could be shared? */
   found = false;
   /** Is a tuple not the one object this lowering takes it for? It stayed a
-   * copy, or the program compares it by a union's arms (tuple-arm-compares.ts). */
+   * copy, or a deep equality takes it by a union's arm (tuple-arm-compares.ts). */
   lost = false;
   /** `share`: are the tuples shared, or only found? */
   constructor(readonly share: boolean) {}

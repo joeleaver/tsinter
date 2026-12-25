@@ -297,11 +297,13 @@ export class UnionBuilder {
   }
 
   /** %w.u.eq:<id> (and the eqsv SameValue variant) — JS-exact strict
-   * equality of the ARM values: differing tags never equal, unit arms of
-   * one tag equal, f64 by `==` (SameValue: NaN equals NaN, +0 differs
-   * from -0), strings by content, bools by value, ref arms by POINTER
-   * identity (a function arm: of the function under its adapters). `negated` stays at the call site. */
-  eq(unionId: string, arms: UnionArmRep[], sameValue: boolean): number {
+   * equality of the ARM values: differing tags never equal, except the pairs
+   * of `shared` (arms that can hold one object, ir/tuple-pairs.ts), which
+   * compare by POINTER identity. Unit arms of one tag are equal, f64 by `==`
+   * (SameValue: NaN equals NaN, +0 differs from -0), strings by content,
+   * bools by value, ref arms by POINTER identity (a function arm: of the
+   * function under its adapters). `negated` stays at the call site. */
+  eq(unionId: string, arms: UnionArmRep[], sameValue: boolean, shared: readonly (readonly [number, number])[]): number {
     return this.cached(`${sameValue ? "eqsv" : "eq"}:${unionId}`, () => {
       const idx = this.mb.declareFunc(
         this.mb.funcType([this.baseRef(), this.baseRef()], [I32]),
@@ -312,8 +314,8 @@ export class UnionBuilder {
       const X = 3;
       const Y = 4;
       // Tags first: differing tags are never equal (null !== undefined
-      // included), and every later case may assume both operands sit on
-      // the SAME arm.
+      // included) unless two arms can hold one object, and every later case
+      // may assume both operands sit on the SAME arm.
       c.localGet(0);
       c.structGet(this.base(), TAG);
       c.localTee(TAGL);
@@ -321,6 +323,22 @@ export class UnionBuilder {
       c.structGet(this.base(), TAG);
       c.i32Ne();
       c.ifVoid();
+      for (const [l, r] of shared.flatMap(([i, j]) => [[i, j], [j, i]] as const)) {
+        c.localGet(TAGL);
+        c.i32Const(l);
+        c.i32Eq();
+        c.localGet(1);
+        c.structGet(this.base(), TAG);
+        c.i32Const(r);
+        c.i32Eq();
+        c.i32And();
+        c.ifVoid();
+        this.payload(c, arms[l]!, 0);
+        this.payload(c, arms[r]!, 1);
+        c.refEq();
+        c.return_();
+        c.end();
+      }
       c.i32Const(0);
       c.return_();
       c.end();

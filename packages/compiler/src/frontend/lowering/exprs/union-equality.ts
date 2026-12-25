@@ -1,7 +1,9 @@
 /* `===` / `!==` (and `case`) with a union-typed operand.
  *
  * A union value is a tag (its arm) and a payload, and `unionEq` compares the
- * tag first. Two cases need more than that:
+ * tag first; two arms of its own union that can hold one object it compares
+ * by reference (ir/tuple-pairs.ts `sharedArms`: a tuple and its array, a
+ * class and one below it). Two cases are lowered here:
  *
  *   one object under two arms   `B | D` holds a D under either arm, whichever
  *                               type it came in from. The tags differ and the
