@@ -117,6 +117,9 @@ console.log(h((): any => w[0]));`),
 const u: unknown = a;
 if (isApi(u)) console.log(u.get("m"), u === a);`),
   row("own-emit", `${EM}e.emit("x", a);`),
+  // Uses of a name whose declaration the refused call stopped are refused
+  // for that alone (SC2004), outside the call.
+  row("inherited", `interface Api { get<T>(name: string): { n: number }; v: number }\nconst a: Api = { get: (name: string) => ({ n: name.length }), v: 1 };\nfunction main(): void {\n  const { n } = a.get("key");\n  console.log(n, n + 1);\n}\nmain();`),
   // A value typed Api that stays dynamic: its own function is called.
   row("other-result", `${A}function h(f: any): string { const g: () => Api = f; return g().get("m"); }\nconsole.log(a.get("k"), h((): any => (${O})));`),
   row("other-guard", `${A}function isApi(x: unknown): x is Api { return typeof x === "object"; }
