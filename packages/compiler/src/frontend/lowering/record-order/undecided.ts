@@ -14,8 +14,10 @@
  * reader today is a lowering with closed slots, which is then not taken
  * (closed-slot-choice.ts, SEMANTICS.md S173). */
 import { UNDEFINED_T, isUnitType, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { completeTypes, keepsUndefinedKeys, optionalFieldKey, ShapeNames } from "../../types/known-optional.js";
 import { mayHoldSlotUndef } from "../exprs/undef-values.js";
 import type { Lowerer } from "../lowerer.js";
+import { testable } from "./shape.js";
 
 /** A noted field that is optional now, and the first place that noted it. */
 export interface LateField {
@@ -58,5 +60,17 @@ export function lateFields(L: Lowerer): LateField[] {
   return [...(notes.get(L)?.values() ?? [])].flatMap(({ shapeId, field, loc }) => {
     const shape = L.shapes.get(shapeId)!;
     return shape.fields.some((f) => f.name === field && f.optional === true) ? [{ shape, field, loc }] : [];
+  });
+}
+
+/** The late fields a further pass can know as optional from the start, by
+ * their names in every pass (optionalFieldKey). None of a shape whose records
+ * could not keep a key holding undefined all the same. */
+export function lateFieldKeys(L: Lowerer): string[] {
+  const names = new ShapeNames(completeTypes(L));
+  return lateFields(L).flatMap(({ shape, field }) => {
+    if (!keepsUndefinedKeys(shape) || shape.fields.some((f) => f.optional === true && !testable(f.type))) return [];
+    const name = names.of(shape.id);
+    return name === null ? [] : [optionalFieldKey(name, field)];
   });
 }

@@ -72,6 +72,7 @@ import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
 import { adoptRestKeys } from "./rest-keys.js";
+import { completeTypes, KnownOptional } from "../types/known-optional.js";
 import { stdlibFilesOf } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
 import type { VoidPlaces } from "../types/thenable-slot.js";
@@ -188,6 +189,8 @@ export class Lowerer extends LowererTypeState {
   readonly keyedLive: ReadonlySet<string>;
   /** LowererMode.orderLive: the shapes whose records keep their own key order. */
   readonly orderLive: ReadonlySet<string>;
+  /** LowererMode.optionalLive: the fields known as optional from the start. */
+  readonly optionalLive: ReadonlySet<string>;
   /** LowererMode.narrowingFacts: assert mode's marks and counts, or null. */
   readonly narrowingAssert: NarrowingAssert | null;
   /** LowererMode.sharedDynamic: one dynamic world (wasm lanes) — `any`,
@@ -231,6 +234,10 @@ export class Lowerer extends LowererTypeState {
     this.keyedLive = mode.keyedLive ?? new Set();
     this.orderLive = mode.orderLive ?? new Set();
     this.shapes.orderLive = this.orderLive;
+    this.optionalLive = mode.optionalLive ?? new Set();
+    if (this.optionalLive.size > 0) {
+      this.shapes.knownOptional = this.unions.knownOptional = new KnownOptional(this.optionalLive, completeTypes(this));
+    }
     this.narrowingAssert = mode.narrowingFacts ? new NarrowingAssert(mode.narrowingFacts, mode.narrowingMarks ?? true, mode.narrowingOwed) : null;
     this.startupCrash = mode.startupCrash ?? null;
     this.dynArmSites = mode.dynArmSites ?? new Set();

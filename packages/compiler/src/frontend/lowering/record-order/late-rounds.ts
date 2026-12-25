@@ -1,0 +1,61 @@
+/* Lowering again for the fields that got their `?` late (GH #1066,
+ * SEMANTICS.md S091 (b)).
+ *
+ * A pass that took a field for a key of every record, and then met a type
+ * that makes it optional, may lose the key where it holds undefined
+ * (undecided.ts). It is lowered again with those fields optional from the
+ * start (types/known-optional.ts), and again while a pass finds more: the set
+ * only grows. A pass without such a field, and one that refuses the program,
+ * asks for nothing.
+ *
+ * Some code is refused, or stops at run time, only beside an optional field.
+ * A program that builds must not come to that by this: such a pass is dropped
+ * for the one before it, and no other is tried. So a field can stay late: a
+ * lowering with closed slots is then not taken (closed-slot-choice.ts), any
+ * other keeps the gap S091 names. */
+import type { Lowerer } from "../lowerer.js";
+import type { LowerResult } from "../lower-api.js";
+import { passValidBeside } from "../pass-valid.js";
+import { lateFieldKeys } from "./undecided.js";
+
+/** One finished pass. */
+export interface LatePass {
+  readonly emit: Lowerer;
+  readonly result: LowerResult;
+}
+
+/** Every round adds a field, so this is only a guard. */
+const MAX_ROUNDS = 8;
+
+export class LateRounds {
+  /** The fields the next pass knows as optional (LowererMode.optionalLive). */
+  live: ReadonlySet<string> = new Set();
+  private rounds = 0;
+  private stopped = false;
+
+  /** After pass `now`; `before` is the pass it repeats with more fields
+   * known, if it does. Says to lower again (`live` has grown), or which of
+   * the two to go on with. */
+  next(now: LatePass, before: LatePass | null): "again" | LatePass {
+    if (before !== null && !asWhole(now.result, before.result)) {
+      this.live = before.emit.optionalLive;
+      this.stopped = true;
+      return before;
+    }
+    if (this.stopped || now.result.module === null || this.rounds >= MAX_ROUNDS) return now;
+    const found = lateFieldKeys(now.emit).filter((k) => !this.live.has(k));
+    if (found.length === 0) return now;
+    this.live = new Set([...this.live, ...found]);
+    this.rounds++;
+    return "again";
+  }
+}
+
+/** Does `now` build all that `before` built, with no stop at a new place?
+ * (A stop's text may name the type, which now shows the `?`.) */
+function asWhole(now: LowerResult, before: LowerResult): boolean {
+  if (!passValidBeside(now, before)) return false;
+  const place = (d: LowerResult["runtimeFences"][number]): string => `${d.code}\0${d.loc?.file}\0${d.loc?.start}`;
+  const known = new Set(before.runtimeFences.map(place));
+  return now.runtimeFences.every((d) => known.has(place(d)));
+}
