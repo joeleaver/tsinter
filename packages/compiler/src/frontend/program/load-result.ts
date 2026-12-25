@@ -5,6 +5,15 @@ import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
 import type { AdoptedOptions } from "../package-options.js";
 
+/** One check-only program of a mixed project: the files of one option set. */
+export interface CheckWorld {
+  program: ts.Program;
+  owns: (file: string | undefined) => boolean;
+  /** The same files and options with the roots in the order `config` lists
+   * them, as `tsc -p` loads them; null when that is this program's order. */
+  inOrderOf: (config: string) => ts.Program | null;
+}
+
 export interface LoadResult {
   program: ts.Program;
   entry: ts.SourceFile;
@@ -35,7 +44,9 @@ export interface LoadResult {
   packageChecks?: {
     loweringSet: AdoptedOptions;
     setOf: (file: string) => AdoptedOptions;
-    worlds: () => { program: ts.Program; owns: (file: string | undefined) => boolean }[];
+    /** The tsconfig that governs a file: its nearest, else the entry's. */
+    configOf: (file: string | undefined) => string | null;
+    worlds: () => CheckWorld[];
   };
 }
 

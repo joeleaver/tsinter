@@ -50,7 +50,7 @@ import {
   syntheticDefaultsByProgram,
   resolveNodeTypes7,
 } from "./project-config.js";
-import { type LoadResult, EntryLoadError } from "./load-result.js";
+import { type CheckWorld, type LoadResult, EntryLoadError } from "./load-result.js";
 import {
   registerDtsView,
   registerDtsViewsFromGraph,
@@ -71,6 +71,18 @@ function devConflictDiags(conflicts: readonly DevGraphConflict[]): ScrDiagnostic
     for (const s of c.sites) out.push(unsupportedDiag("SC1010", { file: s.file, start: s.start, end: s.end }, feature));
   }
   return out;
+}
+
+/** A check program's `roots` in the order tsc gives them under a tsconfig
+ * that lists `listed` (its files, then its include matches; references add no
+ * roots). Between overloads declared in several files tsc tries the last
+ * file's first, so the included declaration files that tsconfig does not
+ * list, which its own tsc never sees, go ahead of the ones it does. */
+function rootsInOrderOf(listed: readonly string[], roots: readonly string[], includedDts: readonly string[]): string[] {
+  const own = listed.map((f) => resolve(f));
+  const unlisted = includedDts.filter((f) => !own.includes(f));
+  const known = new Set(roots);
+  return [...new Set([...unlisted, ...own.filter((f) => known.has(f)), ...roots])];
 }
 
 export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { disposeAll: () => void } {
@@ -150,6 +162,8 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
     const set = { ...BASE_OPTIONS, ...adoptedOptionsFor(file) } as AdoptedOptions;
     return optionSetKey(set) === entryKey ? entrySet : set;
   };
+  const configOf = (file: string | undefined): string | null =>
+    (file === undefined ? null : nearestTsconfig(file)) ?? config.configFile;
   const mixed = dev.files.some((f) => !isNodeModulesPath(f) && optionSetKey(setOf(f)) !== entryKey);
   let loweringSet: AdoptedOptions = entrySet;
   if (mixed) {
@@ -181,11 +195,12 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
     throw new EntryLoadError(entryPath);
   }
   let projectWorld: ts.Program | null = null;
-  let worlds: { program: ts.Program; owns: (file: string | undefined) => boolean }[] | null = null;
+  let worlds: CheckWorld[] | null = null;
+  const reordered: ts.Program[] = [];
   const typeRoots = [ambientDtsPath(), nodeTypes ?? fallbackDtsPath()];
   // Every check world shares the entry's type surface: its included
   // declaration files and scriptc's lib.dom fetch-init names.
-  const buildWorlds = (): { program: ts.Program; owns: (file: string | undefined) => boolean }[] => {
+  const buildWorlds = (): CheckWorld[] => {
     // The program's own files, grouped by their set's identity. The common
     // knobs (lib, types, paths, the forced ones) are the lowering
     // program's; only the adopted knobs differ per set.
@@ -203,7 +218,7 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
       if (g === undefined) groups.set(key, (g = { set: setOf(file), files: [] }));
       g.files.push(file);
     }
-    const out: { program: ts.Program; owns: (file: string | undefined) => boolean }[] = [];
+    const out: CheckWorld[] = [];
     for (const [key, g] of groups) {
       if (g.files.length === 0) continue;
       // skipLibCheck is FORCED beside @types/node (see above), whatever
@@ -220,7 +235,8 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
       } as ts.Ts7CompilerOptions;
       const setHasDom = libs.some((l) => /^(lib\.)?dom(\.d\.ts)?$/i.test(l));
       const surface = [...includedDts.filter((f) => !g.files.includes(f)), ...(setHasDom ? [] : [fetchInitDtsPath()])];
-      const world = ts.createProgram([...g.files, ...surface, ...typeRoots], opts, host);
+      const roots = [...g.files, ...surface, ...typeRoots];
+      const world = ts.createProgram(roots, opts, host);
       const isEntry = key === entryKey;
       out.push({
         program: world,
@@ -229,6 +245,14 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
           const abs = resolve(file);
           if (isNodeModulesPath(abs) || typeRoots.includes(abs)) return isEntry;
           return keyOfFile(abs) === key;
+        },
+        inOrderOf: (config) => {
+          const ordered = rootsInOrderOf(host.parseConfigFile(config).fileNames, roots, includedDts);
+          if (ordered.every((f, i) => f === roots[i])) return null;
+          // Beside the first program's config, so only the order differs.
+          const again = host.createProgram(ordered, opts, false, dirname(roots[0]!));
+          reordered.push(again);
+          return again;
         },
       });
     }
@@ -240,10 +264,11 @@ export function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & 
     moduleOrder: [],
     configDiags,
     projectWorld: () => (projectWorld ??= ts.createProgram(coreRoots, options, host)),
-    ...(mixed ? { packageChecks: { loweringSet, setOf, worlds: () => (worlds ??= buildWorlds()) } } : {}),
+    ...(mixed ? { packageChecks: { loweringSet, setOf, configOf, worlds: () => (worlds ??= buildWorlds()) } } : {}),
     disposeAll: () => {
       projectWorld?.dispose();
       for (const w of worlds ?? []) w.program.dispose();
+      for (const p of reordered) p.dispose();
       program.dispose();
       setPackageOptions(null);
     },
