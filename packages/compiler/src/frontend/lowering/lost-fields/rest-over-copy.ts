@@ -16,9 +16,10 @@
  * asked of the finished plain lowering) and used only if it is as whole as
  * the plain one (lowering-choice.ts). What it cannot carry (a function or a
  * Map with no dynamic form, a getter that may stop the program, a class field
- * that may not be there) makes it give up, so the program stays the plain
- * one. */
-import { accessorSlotProp, BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, type SrcLoc, STRING, typeKey } from "../../../ir/nodes.js";
+ * that may not be there), or a use of the rest that could stop the program for
+ * what it now holds (rest-uses.ts), makes it give up: the program stays the
+ * plain one. */
+import { accessorSlotProp, BOOL, DYN, F64, type IrExpr, type IrFunction, type IrStmt, type IrType, JSVAL, type SrcLoc, STRING, typeKey, UNDEFINED_T } from "../../../ir/nodes.js";
 import { accessorEnumBlocker, accessorMemberOrder } from "../accessor-members.js";
 import { builtField, isBuiltAs } from "../class-construction.js";
 import { copiedByRest } from "../class-rest.js";
@@ -35,8 +36,10 @@ import { fastPresent, orderedShape, orderFields } from "../record-order/shape.js
 import { addedFields, mayLackField, subclassesOf } from "../rest-keys.js";
 import { HelperFn, type VarRef } from "../thenables/helper-fn.js";
 import { isCopyOf, markKey, noteOriginal, originalOf } from "../thenables/stored-then.js";
+import type { Carried } from "./carried.js";
 import { slotRunsPlainly } from "./plain-code.js";
 import { copiesBehind, copiesOf, type Copy, someLoses, type TakesAll } from "./detect.js";
+import { usesFit } from "./rest-uses.js";
 
 type Obj = IrType & { kind: "record" | "object" };
 type Pending = { fn: IrFunction; from: Obj; known: ReadonlySet<string>; top: boolean };
@@ -48,6 +51,8 @@ interface Rests {
   readonly helpers: Map<string, string>;
   /** Those of them without a body yet. */
   readonly pending: Pending[];
+  /** What each helper takes itself, and the helpers it asks. */
+  readonly carried: Map<string, Carried & { asks: Set<string> }>;
   /** Something cannot be carried. */
   gaveUp: boolean;
 }
@@ -56,7 +61,7 @@ const registry = new WeakMap<Lowerer, Rests>();
 
 function restsOf(L: Lowerer): Rests {
   let r = registry.get(L);
-  if (r === undefined) registry.set(L, (r = { uses: [], helpers: new Map(), pending: [], gaveUp: false }));
+  if (r === undefined) registry.set(L, (r = { uses: [], helpers: new Map(), pending: [], carried: new Map(), gaveUp: false }));
   return r;
 }
 
@@ -79,6 +84,7 @@ function helperFor(L: Lowerer, from: Obj, known: ReadonlySet<string>, top: boole
   if (hit !== undefined) return hit;
   const name = `%rest.${top ? "over" : "own"}.${rests.helpers.size}`;
   rests.helpers.set(key, name);
+  rests.carried.set(name, { fields: new Map(), keyed: [], asks: new Set() });
   const fn: IrFunction = { name, params: [], returnType: DYN, locals: [], body: [], loc };
   L.liftedFns.push(fn);
   rests.pending.push({ fn, from, known, top });
@@ -98,17 +104,36 @@ export function fillRests(L: Lowerer, functions: () => readonly IrFunction[]): v
     const at = new HelperFn(L, fn.name, { closures: 0, locals: 0 }, loc);
     const params = (top ? [from, DYN] : [from]).map((t, i) => at.local(`p${i}`, t));
     const v = at.ref(params[0]!);
+    const carried = rests.carried.get(fn.name)!;
     fn.params = params.map((l) => ({ localId: l.id, name: l.name, type: l.type }));
     fn.body = [
       ...originals(L, copies, from).map((a) => {
         const n = noteOriginal(L, from, a);
-        const own: IrExpr = { kind: "call", callee: helperFor(L, a, known, false, loc), args: [originalOf(v, n, a)], type: DYN, loc };
+        const callee = helperFor(L, a, known, false, loc);
+        carried.asks.add(callee);
+        const own: IrExpr = { kind: "call", callee, args: [originalOf(v, n, a)], type: DYN, loc };
         return ifThen(isCopyOf(v, n), [ret(own, loc)], loc);
       }),
-      ...(top ? [ret(at.ref(params[1]!), loc)] : new OwnWalk(L, all, at, known).stmts(v)),
+      ...(top ? [ret(at.ref(params[1]!), loc)] : new OwnWalk(L, all, at, known, carried).stmts(v)),
     ];
     fn.locals = at.locals;
   }
+}
+
+/** What the rest that `%rest.over.<n>` answers can carry; null for any other
+ * function. */
+export function carriedBy(L: Lowerer, name: string): Carried | null {
+  const { carried } = restsOf(L);
+  if (!name.startsWith("%rest.over.") || !carried.has(name)) return null;
+  const all: Carried = { fields: new Map(), keyed: [] };
+  const asked = new Set([name]);
+  for (const helper of asked) {
+    const own = carried.get(helper)!;
+    for (const [field, types] of own.fields) all.fields.set(field, [...(all.fields.get(field) ?? []), ...types]);
+    all.keyed.push(...own.keyed);
+    for (const next of own.asks) asked.add(next);
+  }
+  return all;
 }
 
 /** The types an object of type `t` can be a direct copy of. */
@@ -129,6 +154,7 @@ class OwnWalk {
     private readonly functions: readonly IrFunction[],
     private readonly fn: HelperFn,
     private readonly known: ReadonlySet<string>,
+    private readonly carried: Carried,
   ) {
     this.loc = fn.loc;
     this.out = fn.ref(fn.local("out", JSVAL, true));
@@ -160,6 +186,12 @@ class OwnWalk {
     return assign(this.out.localId, { kind: "jsOp", op: "objSpread", args: [this.out, one], type: JSVAL, loc }, loc);
   }
 
+  /** Notes that the rest can have the property `name` of type `type`. */
+  private note(name: string, type: IrType): void {
+    const { fields } = this.carried;
+    fields.set(name, [...(fields.get(name) ?? []), type]);
+  }
+
   private name(name: string): IrExpr {
     return { kind: "strLit", value: name, type: STRING, loc: this.loc };
   }
@@ -171,6 +203,7 @@ class OwnWalk {
    * this read is one the program without it did not make.) */
   private putRead(name: string, read: IrExpr): IrStmt[] {
     const { loc } = this;
+    this.note(name, read.type);
     if (plainFieldPresent(read, loc) === null) return [this.put(this.name(name), liftField(this.L, read, name, loc))];
     const held = this.fn.ref(this.fn.local("f", read.type));
     return [
@@ -194,6 +227,7 @@ class OwnWalk {
       return present === null ? each(f) : [ifThen(present, each(f), loc)];
     });
     const index = shape.indexValue;
+    if (index !== undefined) this.carried.keyed.push(index);
     const added = (key: IrExpr): IrStmt[] => {
       const k = this.fn.ref(this.fn.local("k", STRING));
       const value: IrExpr = { kind: "recordKeyGet", obj: v, shapeId, key: k, overflowOnly: true, type: index!, loc };
@@ -229,7 +263,10 @@ class OwnWalk {
     const field = fields.find((f) => f.name === name);
     if (field !== undefined) return this.putRead(name, getF(v, shapeId, field, loc));
     const getter = fields.find((f) => f.name === `%get:${name}`);
-    if (getter === undefined) return [this.put(this.name(name), { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc })];
+    if (getter === undefined) {
+      this.note(name, UNDEFINED_T);
+      return [this.put(this.name(name), { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc })];
+    }
     if (getter.type.kind !== "func" || getter.type.ret.kind === "void") return this.giveUp();
     return this.putRead(name, { kind: "callValue", callee: getF(v, shapeId, getter, loc), args: [], type: getter.type.ret, loc });
   }
@@ -254,8 +291,10 @@ class OwnWalk {
       for (const at of chainOf(c)) {
         for (const f of at.fieldOrder) if (f.redeclared !== true && copiedByRest(f.name) && !fields.has(f.name)) fields.set(f.name, c.fields.get(f.name) ?? f.type);
       }
-      const puts = [...fields].filter(([name]) => !this.known.has(name)).map(([name, type]) =>
-        this.put(this.name(name), liftField(L, { kind: "fieldGet", obj: self, className: c.def.name, field: name, type, loc }, name, loc)));
+      const puts = [...fields].filter(([name]) => !this.known.has(name)).map(([name, type]) => {
+        this.note(name, type);
+        return this.put(this.name(name), liftField(L, { kind: "fieldGet", obj: self, className: c.def.name, field: name, type, loc }, name, loc));
+      });
       const all = [ifThen(isBuiltAs(base, built, v, c, loc), puts, loc)];
       return c === base ? all : [ifThen({ kind: "instanceOf", value: v, className: c.def.name, type: BOOL, loc }, [...all, this.done()], loc)];
     });
@@ -287,6 +326,6 @@ function reachesStop(functions: readonly IrFunction[]): boolean {
 export function shownLoss(L: Lowerer, functions: readonly IrFunction[]): "shown" | "carried" | undefined {
   const rests = registry.get(L);
   if (rests === undefined) return undefined;
-  if (L.lostFields) return rests.helpers.size === 0 || rests.gaveUp || reachesStop(functions) ? undefined : "carried";
+  if (L.lostFields) return rests.helpers.size === 0 || rests.gaveUp || reachesStop(functions) || !usesFit(L, functions, (name) => carriedBy(L, name)) ? undefined : "carried";
   return someLoses(L, functions, rests.uses) ? "shown" : undefined;
 }

@@ -23,10 +23,10 @@
  *
  * Over all of these, GH #312 (lost-fields/): where the lowering chosen has an
  * object rest that could show that a copy lost fields of its original, the
- * program is lowered the same way once more, with such rests asking the
- * original. That one is used on 1's terms, with the one chosen first as its
- * baseline and by the same of the four ways. A program without such a rest
- * is not lowered again, and the first lowering only notes that there is one.
+ * program is lowered that way, and no other, once more, with such rests asking
+ * the original. That one is used on 1's terms, with the one chosen first as
+ * its baseline. A program without such a rest is not lowered again, and the
+ * first lowering only notes that there is one.
  *
  * A lowering that is not kept leaves nothing: each has its own Lowerer and
  * settings, lowerAgain puts the host imports back, and the module order and
@@ -47,41 +47,53 @@ export interface LowerSettings {
  * it hold JavaScript? There a refusal is a stop at run time, so 2 does not
  * say that the program was refused, and tuples are never shared. */
 export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lower: (settings: LowerSettings) => LowerResult): LowerResult {
-  const choose = (lostFields: boolean): LowerResult => chooseWay(options, hasJs, (s) => lower({ ...s, lostFields }));
-  const base = choose(false);
+  const { result: base, again } = chooseWay(options, hasJs, lower);
   // (Coverage only reports what is refused, and no refusal is new here.)
   if (base.module === null || base.lostFields !== "shown" || options.lostFields === false || options.coverage === true) return base;
   return keptIfWhole(options, base, () => {
-    const carried = choose(true);
-    return carried.lostFields === "carried" && sameWay(base, carried) ? carried : null;
+    const carried = again(true);
+    // (Its generic function values are settled as the first's were, or it
+    // is another program.)
+    const same = carried?.lostFields === "carried" && (carried.withoutGenericValues === undefined) === (base.withoutGenericValues === undefined);
+    return same ? carried : null;
   }) ?? base;
 }
 
-/** Were both lowered by the same of the four ways, and both or neither with
- * their generic function values? */
-const sameWay = (a: LowerResult, b: LowerResult): boolean =>
-  (["ambientUnions", "refusedAs", "withoutGenericValues"] as const).every((k) => (a[k] === undefined) === (b[k] === undefined));
+/** One of the four ways: the program lowered by it, afresh with each call.
+ * Null where that is not whole. */
+type Way = (lostFields: boolean) => LowerResult | null;
 
-/** The four ways. */
-function chooseWay(options: LowerOptions, hasJs: () => boolean, lower: (settings: Omit<LowerSettings, "lostFields">) => LowerResult): LowerResult {
+/** The way the program goes, and what it gave. */
+function chooseWay(options: LowerOptions, hasJs: () => boolean, lower: (settings: LowerSettings) => LowerResult): { result: LowerResult; again: Way } {
   const off = new AmbientUnions(false);
   const copies = new TupleArms(false);
-  const plain = lower({ ambientUnions: off, tupleArms: copies });
-  /** 3 or 4; null where that is not whole. */
-  const shared = (ambientUnions: AmbientUnions): LowerResult | null => {
+  const plain = lower({ ambientUnions: off, tupleArms: copies, lostFields: false });
+  /** 3 or 4. */
+  const shared = (crossing: boolean): Way => (lostFields) => {
     const tupleArms = new TupleArms(true);
-    const result = lower({ ambientUnions, tupleArms });
+    const result = lower({ ambientUnions: new AmbientUnions(crossing), tupleArms, lostFields });
     return tupleArms.isWhole(result, plain) ? { ...result, refusedAs: plain.diagnostics } : null;
   };
+  /** A way with the crossing, marked as one (crossedIfWhole). */
+  const crossedBy = (way: Way): Way => (lostFields) => {
+    const result = way(lostFields);
+    return result === null ? null : { ...result, ambientUnions: true };
+  };
   const mayShare = plain.module === null && !hasJs();
-  const baseline = (mayShare && copies.found ? lowerAgain(() => shared(off)) : null) ?? plain;
-  if (options.ambientUnions === false || !off.used) return baseline;
+  const baseShared = mayShare && copies.found ? lowerAgain(() => shared(false)(false)) : null;
+  const baseline = baseShared ?? plain;
+  const asBaseline = {
+    result: baseline,
+    again: baseShared !== null ? shared(false) : (lostFields: boolean) => lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), lostFields }),
+  };
+  if (options.ambientUnions === false || !off.used) return asBaseline;
 
   // The code only the crossing compiles can hold a tuple to share too.
   const crossedCopies = new TupleArms(false);
   const crossed = baseline !== plain ? null
-    : crossedIfWhole(options, baseline, () => lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies }));
-  if (crossed !== null) return crossed;
-  if (!mayShare || !(copies.found || crossedCopies.found)) return baseline;
-  return crossedIfWhole(options, baseline, () => shared(new AmbientUnions(true))) ?? baseline;
+    : crossedIfWhole(options, baseline, () => lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies, lostFields: false }));
+  if (crossed !== null) return { result: crossed, again: crossedBy((lostFields) => lower({ ambientUnions: new AmbientUnions(true), tupleArms: new TupleArms(false), lostFields })) };
+  if (!mayShare || !(copies.found || crossedCopies.found)) return asBaseline;
+  const both = crossedIfWhole(options, baseline, () => shared(true)(false));
+  return both === null ? asBaseline : { result: both, again: crossedBy(shared(true)) };
 }

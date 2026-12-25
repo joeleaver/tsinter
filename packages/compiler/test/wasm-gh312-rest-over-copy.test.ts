@@ -3,7 +3,8 @@
  * the copy lost, as that object is at that moment. Both wasm lanes, Node the
  * oracle. What cannot be carried (GH #1061) leaves the whole program as it is
  * without this: the same bytes. */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test, vi } from "vitest";
@@ -11,7 +12,7 @@ import { buildProgram, hasOptional, type OptionalLowerings } from "../src/driver
 import type { CompileResult } from "../src/driver/options.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
 import { chooseLowering } from "../src/frontend/lowering/lowering-choice.js";
-import { compile } from "../src/index.js";
+import { analyze, compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 /** What the rests of a build do: ask ("on"), as if this were not there
@@ -443,26 +444,6 @@ const same = (a: { made: string }, b: { made: string }): boolean => a.made === b
 
 describe.each(["wasm", "wasm-native"] as const)("GH #312, %s", (backend) => {
   test.each([...FIXED, ...ASKED, ...SAME, ...REFUSED, ...VIEWS].map((r) => [r.id, r] as const))("%s", (_, row) => check(row, backend), 120_000);
-
-  // What the rest now holds meets the stops any dynamic value meets (S115).
-  // Each stops the same way with the original in the rest's place.
-  const at = (id: string, how: string, src: string, text: RegExp): Row => ({ id: `${id}${how}`, src: `${src.replaceAll("IT", how)}\nexport {};`, fence: { text, stdout: "" } });
-  test.each(["f(o)", "o"])("ROW-01 a write of another type through %s stops", async (how) => {
-    // (Without the rest's fields it threw a TypeError, which was caught.)
-    await check(at("ROW-01-", how, `const o = { n: 1, inner: { x: 1 } };
-const f = ({ n, ...r }: { n: number }): object => r;
-f({ n: 1 });
-try { (IT as any).inner.x = "s"; } catch (e) { }
-console.log("ok");`, /Cannot store a value that is not a number into the 'x' field of a '\{ x: number \}' shared from typed code/), backend);
-  }, 120_000);
-  test.each(["f(o)", "o"])("ROW-02 a print of a class instance in %s stops", async (how) => {
-    // (Without the rest's fields it printed {}.)
-    await check(at("ROW-02-", how, `class P { x = 1; }
-const o = { n: 1, p: new P() };
-const f = ({ n, ...r }: { n: number }): object => r;
-const a: any = IT;
-console.log(a);`, /printing a 'P' instance shared with dynamic code is not supported yet/), backend);
-  }, 120_000);
 });
 
 describe("GH #312: a program without the asking rests", () => {
@@ -547,4 +528,58 @@ describe("GH #312: a program without the asking rests", () => {
     expect(choose({ lostFields: "shown" }, { lostFields: "carried", module: null, diagnostics: [fence] })).toEqual({ asked: twice, kept: "plain" });
     expect(choose({ lostFields: "shown" }, { lostFields: "carried", runtimeFences: [fence], wholeProgram: { missing: new Set(["m"]), choices: new Set() } } as unknown as Said)).toEqual({ asked: twice, kept: "plain" });
   });
+
+  /** A program whose rest asks. */
+  const ASKS = "const mk = (): { n: number } => { const o = { n: 1, e: 2, a: [1] }; return o; };\nconst { n, ...r } = mk();\nconst seen = (): number => Object.keys(r).length;\n";
+  const project = (id: string, src: string): { dir: string; entry: string } => {
+    const dir = join(scratch, id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "main.ts"), src);
+    return { dir, entry: join(dir, "main.ts") };
+  };
+  /** `run` as if the rests did what `mode` says. */
+  const inMode = async <T>(mode: typeof rests.mode, run: () => T | Promise<T>): Promise<T> => {
+    Object.assign(rests, { mode, carried: 0 });
+    try {
+      return await run();
+    } finally {
+      rests.mode = "on";
+    }
+  };
+
+  test("ROB-06 a coverage report is the same, and asks for no other lowering", async () => {
+    const { entry } = project("rob-06", `${ASKS}console.log(seen());\nexport {};\n`);
+    const [off, on] = [await inMode("off", () => analyze(entry).coverage), await inMode("on", () => analyze(entry).coverage)];
+    expect(rests.carried).toBe(0);
+    expect(on).toEqual(off);
+    expect(on.diagnostics).toEqual([]);
+  });
+
+  test("ROB-07 a library's rest asks too", async () => {
+    const { dir, entry } = project("rob-07", `${ASKS}export function run(): number { return seen(); }\n`);
+    const ran = async (mode: typeof rests.mode): Promise<number> => {
+      const res = await inMode(mode, () => compile(entry, { outPath: join(dir, `${mode}.wasm`), outDir: dir, library: {} }));
+      if (!res.ok) throw new Error(res.diagnostics.map((d) => d.message).join(" | "));
+      const { instance } = await WebAssembly.instantiate(readFileSync(res.binaryPath), {});
+      const { _initialize, run } = instance.exports as { _initialize: () => void; run: () => number };
+      _initialize();
+      return run();
+    };
+    expect([await ran("off"), await ran("on")]).toEqual([0, 2]);
+  }, 120_000);
+
+  test("ROB-08 a build whose helpers cannot be emitted leaves the files of one without them", async () => {
+    const { dir, entry } = project("rob-08", `${ASKS}console.log(seen());\nexport {};\n`);
+    const left = async (mode: typeof rests.mode): Promise<Record<string, string>> => {
+      const out = join(dir, "out");
+      rmSync(out, { recursive: true, force: true });
+      const res = await inMode(mode, () => compile(entry, { outPath: join(out, "p.wasm"), outDir: out, backend: "wasm", emitIr: true }));
+      expect(res.ok).toBe(true);
+      return Object.fromEntries(readdirSync(out).sort().map((f) => [f, createHash("sha256").update(readFileSync(join(out, f))).digest("hex")]));
+    };
+    const [off, broken] = [await left("off"), await left("broken")];
+    expect(rests.carried).toBe(1);
+    expect(Object.keys(off)).toEqual(["main.ir.json", "p.wasm"]);
+    expect(broken).toEqual(off);
+  }, 120_000);
 });

@@ -4,6 +4,8 @@
 import type { IrExpr } from "../../ir/nodes.js";
 import { dynArmKey } from "./dyn-arm.js";
 import { orderNotedValue } from "./fresh-literal-keys.js";
+import { holdsScalars } from "./lost-fields/carried.js";
+import { carriedBy } from "./lost-fields/rest-over-copy.js";
 import { fresh } from "./width-copy-fresh.js";
 import { DYN_FRESH_LIB, isDynType, isIslandLit, ORDERED_LITERAL, PASS_THROUGH, tkey } from "./width-copy-tables.js";
 import type { DynJudgeCx } from "./width-cx.js";
@@ -197,6 +199,12 @@ export function uniqueDyn(cx: DynJudgeCx, e: IrExpr | undefined, fn: string, dep
         const a = unwrap(cx, e.args[0]);
         if (a !== undefined && a.kind === "jsMarshal") return dynDeepFresh(cx, a.value, fn, depth + 1);
         return uniqueDyn(cx, e.args[0], fn, depth + 1);
+      }
+      // A rest over a copied record (GH #312) is a new object: nothing else
+      // holds it when what it carries has no identity.
+      {
+        const carried = carriedBy(cx.L, e.callee);
+        if (carried !== null) return uniqueDyn(cx, e.args[1], fn, depth + 1) && holdsScalars(cx.L, carried);
       }
       if (ORDERED_LITERAL.test(e.callee)) return e.args.slice(1).every((x) => uniqueDyn(cx, x, fn, depth + 1));
       return /^%view\.\d+$/.test(e.callee) && dynDeepFresh(cx, e.args[0], fn, depth + 1);

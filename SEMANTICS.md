@@ -11819,28 +11819,59 @@ they are at that moment and in Node's key order: fields changed, added or
 deleted after the copy was made, a subclass's fields, an index signature's
 keys. A getter runs once for each rest, where Node runs it. Fields enter the
 rest as they enter any dynamic value (S115): an inner object is the
-original's own, and a store its type cannot hold, or a print of a class
-instance in it, stops by name. An object that is no copy has no more fields,
-and its rest stays empty.
+original's own. An object that is no copy has no more fields, and its rest
+stays empty.
 
 Only a program where this could show is built so: one with such a rest, of a
 type some object with more fields is copied into. It is lowered a second
 time for it, and keeps that lowering only if nothing is refused, stopped or
-emitted otherwise that was not before; every other program is built as if
+emitted otherwise that was not before, and no operation the program has
+could stop for what the rest now holds. For that, every operation such a
+rest, or a value out of it, can reach must be one known to take it; one that
+is not known counts as one that may stop. Every other program is built as if
 this did not exist.
 
-What stays silently wrong (GH #1061): a program where such an original may
-have a field the rest cannot carry keeps the empty rest, in all its rests of
-this kind. Those fields are a `Map`, a `Set` or a promise; a function whose
-parameters or result would be copies in dynamic code; a `RegExp`, where the
-program hands no other one to dynamic code; a getter that does more than
-plain work on typed values, since it might stop a program that never ran it
-before; and a field an instance may lack (`declare d: number`). In a program
-that both lacked a required key in a checked value and stored an `undefined`
-in a plain field (S119 (i)), a lost field that holds `undefined` is left out
-of the rest, where other observers stop.
-**Tested by:** `packages/compiler/test/wasm-gh312-rest-over-copy.test.ts`
-(both lanes).
+What stays silently wrong (GH #1061): a program that fails one of these
+tests keeps the empty rest, in all its rests of this kind.
+
+- *A field the rest cannot carry.* A `Map`, a `Set`, a `WeakMap`, a promise,
+  a generator, an error, a class value, an `ArrayBuffer` or a `URL`; a
+  function whose parameters or result would be copies in dynamic code; a
+  `RegExp`, where the program hands no other one to dynamic code; a nested
+  record with a getter, or with one of these in it; a getter that does more
+  than plain work on typed values, since it might stop a program that never
+  ran it before; a field an instance may lack (`declare d: number`, or an
+  instance still under construction); the statics of a class passed as the
+  source.
+- *A field an operation asks for by itself:* `then`, `toJSON`, `toString`,
+  `valueOf`, `constructor` and the other names of `Object.prototype`, or a
+  name that starts with `__` or has a `%` or `@` in it; and an index
+  signature whose values are not strings, numbers or booleans.
+- *A use that may stop.* A typed slot, parameter or result the fields do not
+  fit, or a closed type that does not name them all (`const w: { e?: number }
+  = r` with one more field); a class instance printed or read; a function
+  called, cloned or formatted with `%s`; a `RegExp` cloned; a bigint in a
+  format or read from; a clone or a `%j` of a value whose type can hold
+  itself; a write into a nested object unless it is a primitive of the
+  field's own type; a carried value written into an object nobody knows, or
+  into a typed one through dynamic code; methods of a nested array other
+  than `map`, `filter`, `forEach`, `some`, `every`, `find`, `findIndex`,
+  `includes`, `indexOf`, `slice` and `join`; and any operation not named
+  here that takes a dynamic value.
+- *A slot that may be undefined where its type is not* (S119): a nested array
+  that may have a hole, any list of the fields in a program that makes a hole
+  where a field may be `undefined`, and a nested record that a checked value
+  may have left without a required key.
+- *A rest that must be a copy:* one in a variable of a declared record type
+  (`let r: { e?: number }; ({ n, ...r } = q)`), and at the top level of a
+  module a `Record<string, unknown>` made of the rest and written later, if
+  a field holds an object ((c) above; with primitive fields it works).
+
+In a program that both lacked a required key in a checked value and stored an
+`undefined` in a plain field (S119 (i)), a lost field that holds `undefined`
+is left out of the rest, where other observers stop.
+**Tested by:** `packages/compiler/test/wasm-gh312-rest-over-copy.test.ts` and
+`packages/compiler/test/wasm-gh312-rest-uses.test.ts` (both lanes).
 
 *Unit U2 amendment (wasm and wasm-native).* A copy (c) refuses at a
 CONTAINED slot — a `const`/`let` binding, a cast used in place, a typed
