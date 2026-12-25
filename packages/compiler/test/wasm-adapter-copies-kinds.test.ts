@@ -32,6 +32,32 @@ export {};`,
   stops: STOPS,
 });
 
+const SIDES = `${NAME}
+interface Wide { u: readonly Name[]; v: readonly Name[] }
+type U = { u: readonly string[]; v: readonly Name[] };
+type V = { u: readonly Name[]; v: readonly string[] };
+interface Sides { a: U; b: V; c?: U }
+interface WideSides { a: Wide; b: Wide; c?: Wide }`;
+/** `body` gives one name parts of `q` that are copied differently: `u` in
+ * `a` and `c`, `v` in `b`. Called with both answers of `first`, twice. */
+const sides = (id: string, body: string, stops = true): Row => ({
+  id,
+  src: `${SIDES}
+interface Api { pick(q: Sides, first: boolean): number }
+const kept: (readonly Name[])[] = [];
+const api: Api = { pick: (q: WideSides, first: boolean): number => { ${body} } };
+const us = ["p"];
+const vs = ["r", "s"];
+const q: Sides = { a: { u: us, v: [] }, b: { u: [], v: vs } };
+console.log("start");
+for (const first of [true, false, true, false]) console.log(api.pick(q, first));
+us.push("x");
+vs.push("y");
+console.log(kept.map((k) => k.length).join(), new Set(kept).size);
+export {};`,
+  ...(stops ? { stops: STOPS } : {}),
+});
+
 const ROWS: Row[] = [
   results("AK-01-set-seed", "const s = new Set([api.get(1), api.get(2)]);\nconsole.log(s.size);"),
   results("AK-02-map-seed", "const m = new Map([[api.get(1), 1], [api.get(2), 2]]);\nconsole.log(m.size);"),
@@ -147,6 +173,52 @@ export {};`,
     stops: STOPS,
   },
   args("AK-37-list-of-lists", "const seen: (readonly Name[])[] = [];", "seen.push([names, names][seen.length]!); return new Set(seen).size;"),
+  // ── one name for two parts that are copied differently ────────────
+  sides("AK-50-one-name-two-parts", "const side = first ? q.a : q.b; kept.push(side.v); return side.v.length;"),
+  sides("AK-51-one-name-two-parts-other-order", "const side = first ? q.b : q.a; kept.push(side.u); return side.u.length;"),
+  {
+    id: "AK-52-one-name-with-a-default",
+    src: `${SIDES}
+interface Api { pick(q: { a?: U; b: V }): number }
+let kept: readonly Name[] = [];
+const api: Api = { pick: (q: { a?: Wide; b: Wide }) => { const side = q.a ?? q.b; kept = side.v; return side.v.length; } };
+const vs = ["p"];
+console.log("start");
+console.log(api.pick({ b: { u: [], v: vs } }));
+vs.push("q");
+console.log(kept.length);
+export {};`,
+    stops: STOPS,
+  },
+  sides("AK-53-pattern-from-a-choice", "const { v } = first ? q.a : q.b; kept.push(v); return v.length;"),
+  sides("AK-54-three-parts-the-last-differs", "const side = first ? q.a : q.c !== undefined ? q.c : q.b; kept.push(side.v); return side.v.length;"),
+  {
+    id: "AK-55-written-through-the-name",
+    src: `${NAME}
+interface Wide { u: readonly Name[]; v: Name[] }
+interface Api { add(q: { a: { u: readonly string[]; v: Name[] }; b: { u: readonly Name[]; v: string[] } }, first: boolean): void }
+const api: Api = { add: (q: { a: Wide; b: Wide }, first: boolean) => { const side = first ? q.a : q.b; side.v.push("new"); } };
+const vs = ["p"];
+console.log("start");
+api.add({ a: { u: [], v: [] }, b: { u: [], v: vs } }, false);
+console.log(vs.length);
+export {};`,
+    stops: STOPS,
+  },
+  {
+    id: "AK-56-returned-from-the-name",
+    src: `${SIDES}
+interface Api { pick(q: Sides, first: boolean): readonly Name[] }
+const api: Api = { pick: (q: WideSides, first: boolean) => { const { v: got } = first ? q.a : q.b; return got; } };
+const q: Sides = { a: { u: [], v: [] }, b: { u: [], v: ["p"] } };
+console.log("start");
+console.log(api.pick(q, false) === api.pick(q, false));
+export {};`,
+    stops: STOPS,
+  },
+  sides("AK-57-a-name-given-to-another", "const one = first ? q.a : q.b; const two = one; kept.push(two.v); return two.v.length;"),
+  sides("AK-58-only-read-two-parts-differ", "const side = first ? q.a : q.b; const { u } = side; let n = u.length; for (const v of side.v) n += v === \"r\" ? 10 : 1; return n;", false),
+  sides("AK-59-only-read-two-parts-alike", "const side = q.c ?? q.a; const { u } = first ? side : q.a; return u.length + side.u.map((x) => (typeof x === \"string\" ? 1 : 2)).length;", false),
   // ── a copy that would not equal its original ──────────────────────
   {
     id: "AK-40-lengthened-pair",

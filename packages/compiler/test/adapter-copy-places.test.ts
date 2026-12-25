@@ -113,6 +113,23 @@ const METHODS: Record<string, number> = {
   reduce: 3, reduceRight: 3,
 };
 
+/** A name that may hold either of two parts, for the test of that. */
+const EITHER = "const both = other ? p.a : p.b; ";
+/** The same as RECORD, but for which field is copied. */
+const FLIPPED: Copied = { kind: "record", fields: new Map<string, Copied | null>([["n", ARRAY], ["inc", null]]) };
+const pairOf = (a: Copied, b: Copied): Copied => ({ kind: "record", fields: new Map([["a", a], ["b", b], ["c", a]]) });
+/** Ways one name gets two or more of the parts `a`, `b` and `c` (as `a`) of
+ * `p`; `both.n` is copied in `b` only. */
+const CHOICES: readonly string[] = [
+  "const both = other ? p.a : p.b;", "const both = other ? p.b : p.a;", "const both = p.a ?? p.b;", "const both = p.b ?? p.a;", "const both = p.a || p.b;", "const both = (other && p.a) || p.b;",
+  "const both = other ? p.a : other ? p.c : p.b;", "const both = p.a ?? p.c ?? p.b;", "const one = other ? p.a : p.b; const both = one;", "const { a, b } = p; let both = other ? a : b;",
+];
+const USES: Record<string, boolean> = {
+  "g(both.n.length, both.inc.length);": true, "const { n } = both; g(n.length);": true, "for (const x of both.n) g(x);": true,
+  "g(both.n);": false, "return both.n;": false, "both.n.push(1);": false, "const { n } = both; g(n);": false, "const { n: [...x], inc } = both; g(x, inc);": false, "g(() => both.n.length);": false,
+};
+const choices = CHOICES.flatMap((choice) => Object.entries(USES).map(([use, read]) => ({ body: `${choice} ${use}`, read })));
+
 interface Case { place: string; reads: string }
 const cases: Case[] = Object.entries(PLACES).map(([place, reads]) => ({ place, reads }));
 for (const op of Object.values(OPERATORS)) {
@@ -155,7 +172,9 @@ beforeAll(() => withSourceWorld(() => {
       const body = place.replace(/\bX\b/g, text);
       lines.push(`function ${nameOf(i, text)}(p: any) { ${text === "s" ? "const s = call(); " : ""}${body}\n}`);
     }
+    lines.push(`function ${nameOf(i, "both")}(p: any) { ${EITHER}${place.replace(/\bX\b/g, "both")}\n}`);
   });
+  choices.forEach(({ body }, i) => lines.push(`function choice${i}(p: any) { ${body}\n}`));
   const main = join(mkdtempSync(join(tmpdir(), "copy-places-")), "main.ts");
   writeFileSync(main, lines.join("\n") + "\nexport {};\n");
   program = host.createProgram([main], options7());
@@ -199,6 +218,27 @@ test("a place reads the values its line names, and no others", () => withSourceW
 test("a result something else may hold is not held in a constant", () => withSourceWorld(() => {
   const held = cases.filter((_, i) => callsIn(functions.get(nameOf(i, "s"))!).some((c) => reads.result(c, RECORD, false)));
   expect(held).toEqual([]);
+}));
+
+test("a name that may hold two parts is only read where both are", () => withSourceWorld(() => {
+  const wrong: string[] = [];
+  let apart = 0;
+  cases.forEach(({ place }, i) => {
+    const fn = functions.get(nameOf(i, "both"))!;
+    const read = (a: Copied, b: Copied): boolean => reads.parameter(fn, 0, pairOf(a, b));
+    for (const [a, b] of [[RECORD, FLIPPED], [RECORD, ARRAY], [FLIPPED, ARRAY]] as const) {
+      const [one, other] = [read(a, a), read(b, b)];
+      if (one !== other) apart++;
+      if (read(a, b) !== (one && other) || read(b, a) !== (one && other)) wrong.push(place);
+    }
+  });
+  expect(wrong).toEqual([]);
+  expect(apart).toBeGreaterThan(20);
+}));
+
+test("every way to give one name two parts follows both", () => withSourceWorld(() => {
+  const wrong = choices.filter(({ read }, i) => reads.parameter(functions.get(`choice${i}`)!, 0, pairOf(RECORD, FLIPPED)) !== read);
+  expect(wrong.map((c) => c.body)).toEqual([]);
 }));
 
 const K = ts.SyntaxKind as unknown as Record<string, number>;

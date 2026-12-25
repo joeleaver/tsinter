@@ -145,7 +145,12 @@ const isNothing = (e: ts.Node): boolean => e.kind === ts.SyntaxKind.NullKeyword 
 
 /** One value followed through the source. */
 class Follow {
-  private readonly bound = new Set<ts.Node>();
+  /** What each name was followed for. One name can hold several parts that
+   * are copied differently (`const m = back ? q.undo : q.redo`), and what is
+   * only read of the one may be the copied field of the other: each part is
+   * followed. The parts are the finitely many objects inside the `Copied`
+   * asked about, so this ends. */
+  private readonly bound = new Map<ts.BindingName, Set<Copied>>();
   /** Functions a loop runs, and is then done with. */
   private readonly runNow = new Set<ts.Node>();
 
@@ -171,8 +176,10 @@ class Follow {
   }
 
   private bind(name: ts.BindingName, copied: Copied, scope: ts.Node): boolean {
-    if (this.bound.has(name)) return true;
-    this.bound.add(name);
+    let parts = this.bound.get(name);
+    if (parts === undefined) this.bound.set(name, (parts = new Set()));
+    if (parts.has(copied)) return true; // (a no to it is a no to the whole)
+    parts.add(copied);
     if (ts.isIdentifier(name)) {
       if (this.names.within(name.getSourceFile(), "eval").length > 0) return false;
       return this.names.within(scope, name.text).every((id) => {

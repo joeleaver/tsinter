@@ -12370,7 +12370,10 @@ the source, not by its type, and every place not named here is a stop:
     takes no parameter for the array and names no `arguments`. Either: a test
     whether there is a value (`if`, `!`, `?:`, `&&`, a comparison with `null`
     or `undefined`), a default (`??`, `||`), `(…)` and `!`, and a `const` or
-    `let` that is not exported, followed on;
+    `let` that is not exported, followed on. A name that may hold one of
+    several parts (`const side = first ? q.a : q.b`) is followed for each of
+    them, as they may be copied differently, and one that is not only read
+    is a stop;
   - **an argument** is copied where every function the program puts behind
     the slot is known, is neither async nor a generator, and its source only
     puts the parameter in those places, outside any function that may run
@@ -12400,7 +12403,7 @@ the source, not by its type, and every place not named here is a stop:
   holding a hole (S119), which stops as it is copied.
   **Tested by:** AC-01 to AC-62 in
   `packages/compiler/test/wasm-adapter-copies.test.ts`, AC-70 to AC-108 in
-  `packages/compiler/test/wasm-adapter-copies-uses.test.ts` and AK-01 to AK-41
+  `packages/compiler/test/wasm-adapter-copies-uses.test.ts` and AK-01 to AK-59
   in `packages/compiler/test/wasm-adapter-copies-kinds.test.ts` (both lanes);
   every place by syntax kind, operator and array method in
   `packages/compiler/test/adapter-copy-places.test.ts`.
