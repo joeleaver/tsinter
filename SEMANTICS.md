@@ -15744,8 +15744,9 @@ compiled without that first and, where it has such a `??`, once more with it.
 The second is used only if it builds and compiles nothing another way but such
 a `??` and the variable it reads: the rest of the code must be the same, the
 same functions must be able to throw, and each function must have as many
-tests for a pending exception (that number is not compared in a library). Else
-the default is lost as before. One such case is a closure that keeps the default of a
+tests for a pending exception (that number is not compared in a library). Where
+the emitter refuses the first, there is no program to compare these last two
+with, and the second is used without them. Else the default is lost as before. One such case is a closure that keeps the default of a
 variable declared after it: that variable is then checked for initialization
 at each read, and a function that could throw nothing before can throw for the
 check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
@@ -15770,6 +15771,11 @@ right all the same, can now
   `d` is a regular expression's match (GH #1038), and throws for a tuple and
   an array of equal contents in a union (GH #1064); a `??` in that code can
   lose its own default, where its left is no tuple (the rest of GH #1026).
+
+A program that was refused without the default, for an `await` on the left of
+such a `??`, can build now. It has the known gaps of any program that builds,
+also with a value on the left: an exception from a call that has no test of its
+own (GH #1051) can surface in a later `try`, as it does with `z = d`.
 
 Through dynamic code it holds the same way: where S115 hands a typed slot
 the value a view stands for, the view of a tuple also fits a slot of its
