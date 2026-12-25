@@ -401,6 +401,48 @@ console.log(f());`,
   },
   {
     row: {
+      id: "R3-31 the entry's order gives a value another type at another place than the first check's error (SC0006)",
+      nodeTypes: false,
+      files: {
+        "tsconfig.json": listing(["r1.d.ts", "r2.d.ts", "lib/c.d.ts", "main.ts"]),
+        "lib/tsconfig.json": listing(["c.d.ts", "../r2.d.ts", "../r1.d.ts", "lib.ts"], OTHER),
+        "r1.d.ts": "interface Ask { (q: string): { surface?: number } }",
+        "r2.d.ts": "interface Ask { (q: string): unknown }",
+        "lib/c.d.ts": "interface Ask { (q: string): { surface: number } }",
+        "lib/lib.ts": `const g = (): { surface?: number } => ({});
+const u = (x: { surface?: number }): string => (x.surface === undefined ? "U" : "N");
+export const go = (): void => {
+  const r: ReturnType<Ask> = g();
+  u(r); console.log(JSON.stringify(Object.keys(r)), "surface" in r);
+};`,
+        "main.ts": `import { go } from "./lib/lib.ts"; go();`,
+      },
+    },
+    expected: "SC0006 this code type-checks under its own package's tsconfig",
+  },
+  {
+    row: {
+      id: "R3-32 beside a library checked again, a file that only its first order accepts is not lowered in the entry's (SC0006)",
+      nodeTypes: false,
+      files: {
+        "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "other/special.d.ts", "main.ts"]),
+        "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], OTHER),
+        "other/tsconfig.json": listing(["special.d.ts", "../general.d.ts", "other.ts"], OTHER),
+        "general.d.ts": `${GENERAL}
+interface Tell { (q: string): { index?: number } }`,
+        "lib/special.d.ts": SPECIAL,
+        "lib/lib.ts": ASK_LIB,
+        "other/special.d.ts": "interface Tell { (q: string): { index: number } }",
+        "other/other.ts": `const g = (): { index?: number } => ({});
+export const tell = (): void => { const r: ReturnType<Tell> = g(); console.log("index" in r); };`,
+        "main.ts": `${ASK_MAIN}
+import { tell } from "./other/other.ts"; tell();`,
+      },
+    },
+    expected: "SC0006 this code type-checks under its own package's tsconfig",
+  },
+  {
+    row: {
       id: "R3-30 a library's true error is reported without the ones only the load order made",
       nodeTypes: false,
       files: {

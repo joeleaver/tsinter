@@ -12876,8 +12876,9 @@ reaches a file under another option set, the project is mixed:
   come first, so the ones it lists win, as in its own tsc. Files without
   errors in the first order are not checked again, so a program that only
   the first order accepts still compiles. The lowering program loads the
-  declarations in the entry's order. A site that holds only in its own
-  tsconfig's order, and not in the entry's, refuses by name (SC0006).
+  declarations in the entry's order. Once files were checked again, an
+  error that only the entry's order gives, in any file Node evaluates,
+  refuses by name (SC0006).
 
 **Legacy decorators.** In a file whose own tsconfig enables
 `experimentalDecorators`, Node under the loader runs TypeScript's legacy
