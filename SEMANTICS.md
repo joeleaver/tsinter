@@ -11935,8 +11935,10 @@ was tried (2026-11-24, unit S125-J of docs/design/s125-copy-family.md).**
   arity becomes a constant: destructuring, spread, `.at()`, loops and
   element reads all read the tuple itself. (Since S164 a tuple that flows
   straight into an array slot of its own element type is that array, no
-  copy; its `.length` is then read live. This amendment stands for the
-  tuple-into-array copies that remain, listed there.) A tuple cast to an array type
+  copy; its `.length` is then read live. So is one that enters it inside a
+  union, by a `??` or by a conditional, in a program this entry would refuse
+  for the copy. This amendment stands for the tuple-into-array copies that
+  remain, listed there.) A tuple cast to an array type
   (`MODES as readonly string[]`, `t as unknown as number[]`) is rebuilt as
   that array at the cast — the tuple-into-array copy every array slot
   makes, judged like them — instead of reaching array code as a tuple (an
@@ -12291,7 +12293,7 @@ both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,
 both lanes); `packages/compiler/test/wasm-s125-reach.test.ts` (S125-J-*,
 both lanes); `packages/compiler/test/wasm-s125-tuple-copies.test.ts`
-(TC-*, both lanes: a tuple into a slot that still copies it); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
+(TC-*, both lanes: a tuple that meets an array inside a union); `packages/compiler/test/wasm-s125-k-reach.test.ts` (S125-K-*,
 both lanes); `packages/compiler/test/wasm-s125-l-reach.test.ts` (S125-L-*,
 both lanes); `packages/compiler/test/wasm-s125-m.test.ts` (S125-M-*, both
 lanes) and corpus 3011-const-arrow-fresh-tuple (amendment (M) (B)),
@@ -15480,11 +15482,44 @@ refuses where the program could tell:
   number]` into `(string | number)[]`, `[number, number]` into
   `(number | string)[]`, any tuple into `any[]`);
 - a tuple inside a value that is itself rebuilt: a list of tuples into a
-  list of arrays, a record's field in a wider record, the array arm of a
-  union (`number[] | string`, an optional `xs?: number[]`);
+  list of arrays, a record's field in a wider record;
+- a tuple that meets the array type inside a union, or through a `??` or a
+  conditional, in a program that builds with a copy there (next paragraph);
 - a tuple spread where it is converted (`[...(t as number[])]`): only its
   elements go on, so no program can tell and nothing refuses, unless the
   elements are copied too.
+
+**Inside a union, only a program that is refused otherwise shares.** A union
+has no identity, so a tuple that enters the array arm of one
+(`number[] | string`, an optional `xs?: number[]`) could be that array too,
+and so could the left of a `??` or an arm of a conditional whose other side
+is an array:
+
+```ts
+const rot = c ? undefined : makeQuat(q); // [number, number, number, number] | undefined
+const r: number[] = rot ?? other;        // other: number[]
+```
+
+A program is compiled with copies there first. If that builds, it is the
+program, and what those copies did they still do: the conversions that stop
+at run time (`mk() ?? []` in a `return`, `c ? t : []`: "not representable in
+the target union", GH #658), and the bigint `BigInt(t.length)` below. Only a
+program refused so is compiled again with those tuples shared, and used if
+nothing in it is refused then. Otherwise it is refused with the diagnostics
+of the first time. In that second compilation:
+
+- everything this entry says of a shared tuple holds, the stops after a
+  length change among them;
+- S125 also counts a search of a dynamic list and assert's strict pair as
+  identity tests (GH #672), and an identity test on a copy as one on what it
+  was made of. Elsewhere a program keeps the answer it gives, which can be
+  wrong;
+- a conditional or `??` with a `[]` beside the tuple still stops as above
+  where the slot is not an annotated variable, a field, an argument or the
+  annotated return of a function that is not async, and in some nested ones;
+- a program that leaves out an operand with effects (below) stays refused.
+
+A program with a JavaScript file in it is never compiled a second time.
 
 Through dynamic code it holds the same way: where S115 hands a typed slot
 the value a view stands for, the view of a tuple also fits a slot of its
@@ -15564,7 +15599,7 @@ Three stops carry another entry's error:
 
 **A program that now compiles can reach an older silent gap.** S125 used to
 refuse every program that could tell a tuple from its copy. One that is no
-longer refused is compiled whole, and where it also keeps the value of a
+longer refused, by either compilation, is compiled whole, and where it also keeps the value of a
 `() => void` function that returns something, that value reads as
 `undefined` (GH #686), as it does without the tuple:
 
@@ -15599,7 +15634,10 @@ grew or shrank; the copies that stay, and S125's refusal of each);
 `wasm-tuple-length.test.ts` (the length inside larger expressions, with
 calls that change it in between); `wasm-tuple-length-order.test.ts` (the
 operands around a length); `wasm-tuple-lost-operands.test.ts` (each operand
-that is left out).
+that is left out); `wasm-tuple-arms.test.ts` (unions, `??` and conditionals,
+the refusals that stay, and a library); `wasm-nullish-wider-default.test.ts`
+and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
+`??` gives); corpus 3278.
 
 ## S165 — A generic function in an `any` or `unknown` field of an object literal is one instance over dynamic values, in a program that holds every such function or none *(wasm and wasm-native)*
 
