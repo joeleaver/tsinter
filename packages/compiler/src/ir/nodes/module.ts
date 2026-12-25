@@ -64,6 +64,11 @@ export interface IrModule {
    * that returned (thenables/void-results.ts), a root too. Absent where no
    * promise can adopt it. */
   dynamicGiven?: string;
+  /** SEMANTICS.md S172: the void check (frontend/lowering/void-loss) passed
+   * this module, on the ground that a dynamic function called through a
+   * `=> void` type gives undefined. That call ends the program by name where
+   * it gives anything else, as an exprStmt marked `checked` does. */
+  checksVoid?: true;
   /** The helper that calls a `() => void` dynamic code passed an argument,
    * which a promise's `resolve` settles it with (thenables/dropped-
    * arguments.ts), a root too. Absent where the module has no such one. */

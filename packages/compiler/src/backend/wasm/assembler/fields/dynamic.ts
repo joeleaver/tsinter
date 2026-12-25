@@ -183,6 +183,8 @@ export class AssemblerDynamicState extends AssemblerHostState {
   viewRequestG: number | null = null;
   readonly dynFnDirects = new Map<string, { type: number; thunk: number } | null>();
   readonly dynFnBoxes = new Map<string, number>();
+  /** The check of a dropped dynamic void result (dyn/fn-boundary.ts). */
+  voidGivenFn: number | null = null;
   readonly dynFnAdapters = new Map<string, { fn: number; env: number }>();
   readonly viewSigIds = new Map<string, number>();
   /* ── classes ────────────────────────────────────────────────────────────

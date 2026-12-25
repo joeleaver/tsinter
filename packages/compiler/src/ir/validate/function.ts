@@ -28,6 +28,7 @@ import { checkOperatorExprs } from "./expr-operators.js";
 import { checkRecordDynUnionExprs } from "./expr-records-dyn-unions.js";
 import { alwaysReturns } from "./helpers.js";
 import type { IrValidationError } from "./module.js";
+import { voidChecksOk } from "./module.js";
 import { checkStoreStmts } from "./stmt-stores.js";
 
 export function validateFunction(
@@ -402,6 +403,9 @@ export function validateFunction(
       }
       case "exprStmt":
         checkExpr(s.expr);
+        if (s.checked === true && !(voidChecksOk && (s.expr.type.kind === "dyn" || s.expr.type.kind === "jsval"))) {
+          err("a checked expression statement needs a dynamic value and a module that checks voids", s.loc);
+        }
         break;
       case "if":
         checkExpr(s.cond);

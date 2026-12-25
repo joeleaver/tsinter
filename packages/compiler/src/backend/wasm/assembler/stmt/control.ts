@@ -20,6 +20,10 @@ export const stmtControlPart = {
     switch (s.kind) {
       case "exprStmt":
         this.walkExpr(s.expr);
+        if (s.checked === true) {
+          code.call(this.voidGivenCheck());
+          return;
+        }
         // A refused expression's `unreachable` placeholder is
         // stack-polymorphic, so the drop stays valid on the survey path.
         if (s.expr.type.kind !== "void") code.drop();

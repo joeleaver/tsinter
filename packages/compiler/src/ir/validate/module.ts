@@ -35,9 +35,13 @@ export let hostImports = new Map<string, NonNullable<IrModule["wasmLib"]>["impor
  * value whose write guards its receiver); the C emission point cannot. */
 export let seqIfOk = false;
 
+/** SEMANTICS.md S172: whether an exprStmt may be `checked`. */
+export let voidChecksOk = false;
+
 export function validateModule(mod: IrModule): IrValidationError[] {
   hostImports = new Map((mod.wasmLib?.imports ?? []).map((i) => [`${i.module}.${i.name}`, i]));
   seqIfOk = mod.undefSlots === true;
+  voidChecksOk = mod.checksVoid === true;
   const errors: IrValidationError[] = [];
   const functionsByName = new Map<string, IrFunction>();
   for (const fn of mod.functions) {
