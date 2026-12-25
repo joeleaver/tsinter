@@ -63,6 +63,27 @@ export function noteDynWrite(cx: WidthCx, recv: IrExpr | null, method?: string, 
   cx.dynWrites.push({ fn: cx.curFn, top: cx.curTop, recv, anc: cx.stack.map((e) => e[0]), ...(method !== undefined ? { method } : {}), ...(key !== undefined ? { key } : {}) });
 }
 
+/** `a` and `b`, dynamic values, are compared by a search of a dynamic list
+ * or by assert's strict pair (GH #672). A program that lowers without its
+ * tuples shared in unions (tuple-arms.ts) keeps the answer it gives, right
+ * wherever the list never holds what a copy was made of; one that is refused
+ * without it has none to keep, and there the test counts as `===` does. */
+export function noteDynSearch(cx: WidthCx, a: IrExpr, b: IrExpr): void {
+  if (!cx.L.tupleArms.share || !mayBeComposite(cx, a) || !mayBeComposite(cx, b)) return;
+  cx.dynIdentity = true;
+  cx.dynIdentityOps.push({ e: a, fn: cx.curFn }, { e: b, fn: cx.curFn });
+}
+
+/** May dynamic value `e` be a composite? A typed value entering the dynamic
+ * world (a marshal, a view, a box) says by its type. */
+function mayBeComposite(cx: WidthCx, e: IrExpr): boolean {
+  if (e.kind === "dynFromJsval" || e.kind === "jsMarshal" || e.kind === "dynFrom") return mayBeComposite(cx, e.value);
+  if (e.kind === "call" && /^%(view|jsin\.union)\.\d+$/.test(e.callee) && e.args[0]) return mayBeComposite(cx, e.args[0]);
+  if (e.kind === "jsOp" && (e.op === "undefLit" || e.op === "nullLit")) return false;
+  const may = (t: IrType): boolean => t.kind === "union" ? (cx.L.unions.get(t.unionId)?.arms ?? []).some(may) : isDynType(t) || isComposite(t);
+  return may(e.type);
+}
+
 /** The reference-holding types a value of type `t` is or contains (a
  * deep copy copies every one of them), and the function types inside
  * it (boxed with a copying thunk). */
