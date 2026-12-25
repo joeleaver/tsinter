@@ -1,0 +1,4 @@
+# a kept default (S164) must not move where the WeakSet's error is caught
+call run
+call two
+call run

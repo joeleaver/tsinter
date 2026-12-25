@@ -337,6 +337,43 @@ export function emissionGates(mod: IrModule): Set<string> {
   }
 }
 
+/** What an emission of `mod` decides beside its functions' own code, as one
+ * text; null where it refuses the module. It holds the gates, the types with a
+ * slot for something (init-gates.ts NOT_GATES), the functions that may throw,
+ * the calls left in each function once promises were resolved, callbacks
+ * inlined and resumable functions split, and how often each function tests for
+ * a pending exception. That last is counted while the module is emitted, which
+ * a library's is not here: its exports and imports are made after the
+ * lowering. The other four hold for a library too. */
+export function emissionChoices(mod: IrModule, library: boolean): string | null {
+  const refuse: Refuse = (kind, loc) => {
+    throw new WasmUnsupportedError(kind, loc);
+  };
+  try {
+    const asm = newAssembler(mod, refuse, { bytesDyn: null, marks: null });
+    if (!library) asm.run();
+    const calls = asm.mod.functions.map((f) => [f.name, countCalls(f.body)]);
+    return JSON.stringify(
+      [gatesOf(asm), asm.integrityLive, asm.extrasLive, asm.copyOriginLive, asm.mayThrow, asm.mayThrowMethods, asm.bytesDyn.made, asm.bytesB.marks.needed, calls, asm.pendingChecks],
+      (_key, v: unknown) => (v instanceof Set || v instanceof Map ? [...(v as Iterable<unknown>)].map((e) => JSON.stringify(e)).sort() : v),
+    );
+  } catch (e) {
+    if (e instanceof WasmUnsupportedError) return null;
+    throw e;
+  } finally {
+    resetEmission();
+  }
+}
+
+/** The calls and constructions in `v`, of every kind. */
+function countCalls(v: unknown): number {
+  if (v === null || typeof v !== "object") return 0;
+  if (Array.isArray(v)) return v.reduce((n: number, x) => n + countCalls(x), 0);
+  let n = "kind" in v && /call|new|invoke|intrinsic/i.test(String(v.kind)) ? 1 : 0;
+  for (const [key, x] of Object.entries(v)) if (key !== "loc" && key !== "type") n += countCalls(x);
+  return n;
+}
+
 /** Every distinct construct this module needs from the wasm backend, in
  * first-encountered order — the work queue behind one program. Nothing
  * throws and nothing is assembled: this answers "what would it take to
@@ -364,6 +401,9 @@ export class Assembler extends AssemblerHelperState {
   sureNumbers: SureNumbers | null = null;
   /** The same of isQuietNumber, made at the first negation that asks. */
   quietNumbers: SureNumbers | null = null;
+  /** How many times each function tests for a pending exception after a call
+   * (emitPendingCheck), for emissionChoices. */
+  readonly pendingChecks = new Map<string, number>();
   libRandomFunc: number | null = null;
   libWriteFunc: number | null = null;
   fn!: FnState;
