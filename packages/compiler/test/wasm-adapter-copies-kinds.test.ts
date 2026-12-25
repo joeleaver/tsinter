@@ -127,6 +127,7 @@ export {};`,
   results("AK-21-method-handed-on", "const via = (f: (n: number) => AnyShape): AnyShape => f(1);\nconsole.log(via(api.get) === via(api.get));"),
   results("AK-22-called-by-map", "console.log(new Set([1, 2].map(api.get)).size);"),
   results("AK-23-includes-in-a-generic", "const has = <T,>(l: T[], x: T): boolean => l.includes(x);\nconsole.log(has([api.get(1)], api.get(2)));"),
+  results("AK-24-called-under-another-type", "const f = api.get as (n: number) => unknown;\nconsole.log(f(1) === f(2));"),
   args("AK-30-tuple-kept", "const seen: [number, readonly Name[]][] = [];", "seen.push([1, names]); return new Set(seen.map((s) => s[1])).size;"),
   args("AK-31-record-kept", "const seen: { names: readonly Name[] }[] = [];", "seen.push({ names }); return seen.findIndex((s) => s.names === names);"),
   args("AK-32-map-value-kept", "const seen = new Map<number, readonly Name[]>();", "const n = seen.size; seen.set(n, names); return seen.get(0) === names ? 1 : 0;"),
@@ -146,6 +147,32 @@ export {};`,
     stops: STOPS,
   },
   args("AK-37-list-of-lists", "const seen: (readonly Name[])[] = [];", "seen.push([names, names][seen.length]!); return new Set(seen).size;"),
+  // ── a copy that would not equal its original ──────────────────────
+  {
+    id: "AK-40-lengthened-pair",
+    src: `${NAME}
+interface Api { count(pair: [string, string]): number }
+const api: Api = { count: (pair: readonly Name[]) => pair.length };
+const pair: [string, string] = ["a", "b"];
+const list: string[] = pair;
+list.push("c");
+console.log("start");
+console.log(api.count(pair));
+export {};`,
+    stops: STOPS,
+  },
+  {
+    id: "AK-41-array-with-a-hole",
+    src: `${NAME}
+interface Api { all(names: string[]): number }
+const api: Api = { all: (names: readonly Name[]) => { let n = 0; names.forEach(() => { n++; }); return n; } };
+const names: string[] = [];
+names[2] = "p";
+console.log("start");
+console.log(api.all(names));
+export {};`,
+    stops: { stdout: "start\n", text: /a copy for a method's argument or result/ },
+  },
 ];
 
 defineWidthRows("GH #1055 a copy beside its original", ROWS);
