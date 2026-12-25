@@ -8,8 +8,8 @@ import { check, type Row } from "./two-lane-rows.js";
 
 const SHARED: Row[] = [
   {
-    // The keyed write is a stop with the tuple copied too: `read` copies a
-    // Parts in both lowerings (S125).
+    // Keyed writes that stop for a key their type does not name, with the
+    // tuple copied too: `read` copies a Parts in both lowerings (S125).
     id: "beside-a-keyed-write-stop",
     src: `interface Parts { a: number[]; b?: number[]; c?: number[] }
 const fill = (p: Parts): Parts => { for (const [key, each] of [["b", 3], ["c", 2]] as const) p[key] = [each]; return p; };
@@ -17,8 +17,10 @@ const read = (text: string): Parts => JSON.parse(text) as Parts;
 const own: number[] = [0, 1]; const h: [number, number] = [1, 2];
 const turn = (t?: [number, number]): number => { const r = t ?? own; r[0] = r[0]! + 5; return r[0]!; };
 console.log(turn(h), turn(), h, own, read('{"a":[1]}'));
-console.log(fill({ a: [1] }));`,
-    fence: { text: /a keyed write to another field of a record the program copies \(S125\)/, stdout: "6 5 [ 6, 2 ] [ 5, 1 ] { a: [ 1 ] }\n" },
+console.log(fill({ a: [1] }));
+const as = <K extends string>(v: string): K => v as K;
+const p = fill({ a: [1] }); p[as<"b">("c")] = [4]; console.log(p);`,
+    fence: { text: /a keyed write to another field of a record the program copies \(S125\)/, stdout: "6 5 [ 6, 2 ] [ 5, 1 ] { a: [ 1 ] }\n{ a: [ 1 ], b: [ 3 ], c: [ 2 ] }\n" },
   },
   {
     id: "a-tuple-or-a-default-array",

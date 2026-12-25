@@ -1,6 +1,6 @@
-// `p[key] = [each]` is a stop with the tuple copied and with it shared:
-// `read` copies such a record in both. The tuple is shared then, and only
-// the write itself stops (SEMANTICS.md S125).
+// `p[key] = [each]` stops for a key its type does not name, with the tuple
+// copied and with it shared: `read` copies such a record in both. The tuple
+// is shared then, and the keys the type names are written (SEMANTICS.md S125).
 import * as pw from "pw";
 
 interface Parts { a: number[]; b?: number[]; c?: number[] }
@@ -20,5 +20,7 @@ export function run(): void {
   pw.note_f64(read('{"a":[1]}').a.length);
 }
 export function write(): void {
-  pw.note_f64(fill({ a: [1] }).a.length);
+  const p = fill({ a: [1] });
+  pw.note_f64(p.b![0]!);
+  pw.note_f64(p.c![0]!);
 }

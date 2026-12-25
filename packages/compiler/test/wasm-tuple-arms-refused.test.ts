@@ -100,7 +100,7 @@ console.log(l.has(z));`,
   },
   {
     // Only the second lowering gets to the copy of a Parts beside the tuple,
-    // which makes `p[key] = [each]` a stop (S125).
+    // which gives `p[key] = [each]` its stop for other keys (S125).
     id: "a-keyed-write-stop-of-its-own",
     src: `interface Parts { a: number[]; b?: number[]; c?: number[] }
 const fill = (p: Parts): Parts => { for (const [key, each] of [["b", 3], ["c", 2]] as const) p[key] = [each]; return p; };

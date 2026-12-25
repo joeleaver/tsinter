@@ -1,6 +1,6 @@
 // Only the lowering that shares the tuple gets as far as the copy of a
-// `Parts` beside it, which makes `p[key] = [each]` a stop: the program
-// stays refused.
+// `Parts` beside it, which gives `p[key] = [each]` its stop for other keys:
+// the program stays refused.
 import * as pw from "pw";
 
 interface Parts { a: number[]; b?: number[]; c?: number[] }

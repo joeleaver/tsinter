@@ -18,7 +18,6 @@ const fill = (p: Parts): Parts => {
   return p;
 };
 '''
-STOP = "tsinter: unsupported: a keyed write to another field of a record the program copies (S125)"
 
 row("p7-shared-tuple-import", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// SEMANTICS.md S164: `r ?? own` is refused with a copy of the tuple and
 // built with the tuple shared, also where the library calls its host.
@@ -49,9 +48,9 @@ import * as pw from "pw";
 '''}, "call run\n", profile(["log","report"], {"run": RUN}),
  refuse="SC4024 the profile's imports.pw does not declare 'note_f64'")
 
-row("p7-shared-tuple-key-stop", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// `p[key] = [each]` is a stop with the tuple copied and with it shared:
-// `read` copies such a record in both. The tuple is shared then, and only
-// the write itself stops (SEMANTICS.md S125).
+row("p7-shared-tuple-key-stop", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// `p[key] = [each]` stops for a key its type does not name, with the tuple
+// copied and with it shared: `read` copies such a record in both. The tuple
+// is shared then, and the keys the type names are written (SEMANTICS.md S125).
 import * as pw from "pw";
 
 ''' + FILL + SHARED + '''const read = (text: string): Parts => JSON.parse(text) as Parts;
@@ -60,10 +59,11 @@ export function run(): void {
   pw.note_f64(read('{"a":[1]}').a.length);
 }
 export function write(): void {
-  pw.note_f64(fill({ a: [1] }).a.length);
+  const p = fill({ a: [1] });
+  pw.note_f64(p.b![0]!);
+  pw.note_f64(p.c![0]!);
 }
-'''}, "call run\ncall write\n", profile(["note_f64","report"], {"run": RUN, "write": RUN}),
- expect=f'note_f64 21\nnote_f64 1\nreport 2 "{STOP}"\nwrite trapped\nerror "{STOP}"\n')
+'''}, "call run\ncall write\n", profile(["note_f64","report"], {"run": RUN, "write": RUN}))
 
 NEW = '''const own: number[] = [0, 0, 0, 1];
 const turn = (r: [number, number, number, number] | undefined, text: string): number => {
@@ -72,8 +72,8 @@ const turn = (r: [number, number, number, number] | undefined, text: string): nu
 };
 '''
 row("p7-refuse-new-key-stop", {"pw.d.ts": dts(["note_f64","report"]), "main.ts": '''// Only the lowering that shares the tuple gets as far as the copy of a
-// `Parts` beside it, which makes `p[key] = [each]` a stop: the program
-// stays refused.
+// `Parts` beside it, which gives `p[key] = [each]` its stop for other keys:
+// the program stays refused.
 import * as pw from "pw";
 
 ''' + FILL + NEW % ("Parts", "a") + '''export function run(): void {
