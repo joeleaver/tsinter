@@ -7,8 +7,38 @@ import { resolve } from "node:path";
 import * as ts from "../ts7/adapter.js";
 import { appendDynamicImportModules } from "../lowering/modules/files.js";
 import { typeShapingDiffers } from "../package-options.js";
-import type { LoadResult } from "./load-result.js";
+import type { CheckWorld, LoadResult } from "./load-result.js";
 import type { CheckerErrors } from "./checker-errors.js";
+
+/** One option set's errors, each site keyed `file:pos`, and the sites that
+ * hold only in the order the file's own tsconfig lists the declarations.
+ *
+ * Overloads and merged interfaces declared across files resolve by load
+ * order, and the world loads its own files first. So files with errors there
+ * are checked again in the order their tsconfig gives tsc, and that answer
+ * stands. A file clean in the first order is not asked again: what compiled
+ * keeps compiling. */
+function worldErrors(
+  world: CheckWorld,
+  configOf: (file: string | undefined) => string | null,
+  errorsOf: CheckerErrors["errorsOf"],
+): { errors: ts.Diagnostic[]; orderSites: string[] } {
+  const first = errorsOf(world.program).filter((d) => world.owns(d.fileName));
+  const errors: ts.Diagnostic[] = [];
+  const orderSites: string[] = [];
+  for (const config of new Set(first.map((d) => configOf(d.fileName)))) {
+    const under = (d: ts.Diagnostic): boolean => world.owns(d.fileName) && configOf(d.fileName) === config;
+    const before = first.filter(under);
+    const again = config === null ? null : world.inOrderOf(config);
+    const now = again === null ? before : errorsOf(again).filter(under);
+    errors.push(...now);
+    const left = new Set(now.map(siteOf));
+    orderSites.push(...before.map(siteOf).filter((s) => !left.has(s)));
+  }
+  return { errors, orderSites };
+}
+
+const siteOf = (d: ts.Diagnostic): string => `${d.fileName}:${d.pos}`;
 
 /** Reports the type errors that gate the build, and answers the
  * lowering-program errors refuseTypeShapingSites judges once the module
@@ -35,20 +65,24 @@ export function runTscGate(load: LoadResult, checkerErrors: CheckerErrors, diags
   // program error in a file whose TYPE-SHAPING knobs differ from the
   // lowering's marks a site whose static types do not hold: it refuses by
   // name if Node evaluates that file (checked after the module order).
+  // So does one at a site that holds only in its own tsconfig's
+  // declaration order: the lowering program loads them in the entry's.
   const shapingSites: ts.Diagnostic[] = [];
   const pkg = load.packageChecks;
   if (pkg !== undefined) {
     const own = new Set<string>();
+    const orderOnly = new Set<string>();
     for (const w of pkg.worlds()) {
-      for (const d of errorsOf(w.program)) {
-        if (!w.owns(d.fileName)) continue;
-        own.add(`${d.fileName}:${d.pos}`);
+      const { errors, orderSites } = worldErrors(w, pkg.configOf, errorsOf);
+      for (const s of orderSites) orderOnly.add(s);
+      for (const d of errors) {
+        own.add(siteOf(d));
         diags.push(toPassthrough(d));
       }
     }
     for (const d of tscErrors) {
-      if (d.fileName === undefined || own.has(`${d.fileName}:${d.pos}`)) continue;
-      if (typeShapingDiffers(pkg.setOf(d.fileName), pkg.loweringSet)) shapingSites.push(d);
+      if (d.fileName === undefined || own.has(siteOf(d))) continue;
+      if (orderOnly.has(siteOf(d)) || typeShapingDiffers(pkg.setOf(d.fileName), pkg.loweringSet)) shapingSites.push(d);
     }
   } else if (tscErrors.length > 0) {
     for (const d of errorsOf(load.projectWorld())) diags.push(toPassthrough(d));

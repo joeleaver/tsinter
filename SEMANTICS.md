@@ -12867,6 +12867,17 @@ reaches a file under another option set, the project is mixed:
 - The check-only programs share the entry's included `.d.ts` files and
   the forced `skipLibCheck` beside `@types/node`; scriptc's fetch-init
   names join each one whose own lib has no `dom`.
+- Overloads and merged interfaces declared across files resolve by load
+  order. A set's program loads that set's own files first and the other
+  included `.d.ts` files after them. If files under one tsconfig have errors
+  there, they are checked again with the declarations in the order that
+  tsconfig gives tsc (its `files`, then its `include` matches; `references`
+  add none), and that answer stands. Included `.d.ts` files it does not list
+  come first, so the ones it lists win, as in its own tsc. Files without
+  errors in the first order are not checked again, so a program that only
+  the first order accepts still compiles. The lowering program loads the
+  declarations in the entry's order. A site that holds only in its own
+  tsconfig's order, and not in the entry's, refuses by name (SC0006).
 
 **Legacy decorators.** In a file whose own tsconfig enables
 `experimentalDecorators`, Node under the loader runs TypeScript's legacy

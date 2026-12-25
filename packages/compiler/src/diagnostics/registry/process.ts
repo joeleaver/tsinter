@@ -85,11 +85,12 @@ export function packageTypingDiag(lowered: ScrDiagnostic): ScrDiagnostic {
     code: "SC0006",
     message:
       "this code type-checks under its own package's tsconfig, but tsinter lowers the whole " +
-      `program under the entry's type-shaping options, where it does not: ${lowered.message}`,
+      `program under the entry's type-shaping options and declaration order, where it does not: ${lowered.message}`,
     loc: lowered.loc,
     hint:
       "the package's tsconfig relaxes an option that changes types (strictNullChecks, strictFunctionTypes, " +
-      "strictBindCallApply, useUnknownInCatchVariables, strictBuiltinIteratorReturn); SEMANTICS.md S136",
+      "strictBindCallApply, useUnknownInCatchVariables, strictBuiltinIteratorReturn), or lists declaration files " +
+      "in another order than the entry's; SEMANTICS.md S136",
   };
 }
 

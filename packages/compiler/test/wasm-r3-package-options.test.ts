@@ -14,6 +14,19 @@ const cfg = (compilerOptions: Record<string, unknown>): string => JSON.stringify
 const STRICT_APP = cfg({ strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, noUnusedLocals: true });
 const LAX_LIB = cfg({ strict: true });
 
+/* Declarations spread over two files (issue #1004). For overloads tsc tries
+ * the later file's first, and ReturnType of the merged interface answers the
+ * later file's too. */
+const listing = (files: string[], options: Record<string, unknown> = {}): string =>
+  JSON.stringify({ compilerOptions: { strict: true, skipLibCheck: true, ...options }, files });
+const OTHER = { noUnusedLocals: true };
+const GENERAL = "declare function ask<K extends string>(q: { kind: K }): { index: number };";
+const SPECIAL = 'declare function ask(q: { kind: "one" }): { surface: number };';
+const ASK_LIB = 'export const answer = (): number => ask({ kind: "one" }).surface;';
+const ASK_MAIN = 'import { answer } from "./lib/lib.ts";\nconsole.log(typeof answer);';
+const IGENERAL = "interface Ask { (q: string): { index: number } }";
+const ISPECIAL = "interface Ask { (q: number): { surface: number } }";
+
 const RUNS: Row[] = [
   {
     id: "R3-01 a library valid under its own looser tsconfig compiles inside a stricter app",
@@ -120,6 +133,109 @@ const m: Mode = "fast";
 console.log(m);`,
     },
   },
+  {
+    id: "R3-21 overloads across declaration files resolve in the order the library's tsconfig lists them",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "main.ts"]),
+      "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], OTHER),
+      "general.d.ts": GENERAL,
+      "lib/special.d.ts": SPECIAL,
+      "lib/lib.ts": ASK_LIB,
+      "main.ts": ASK_MAIN,
+    },
+  },
+  {
+    id: "R3-22 a declaration file only the entry's tsconfig includes does not win over the library's own",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": cfg({ strict: true }),
+      "lib/tsconfig.json": cfg({ strict: true, ...OTHER }),
+      "general.d.ts": GENERAL,
+      "lib/special.d.ts": SPECIAL,
+      "lib/lib.ts": ASK_LIB,
+      "main.ts": ASK_MAIN,
+    },
+  },
+  {
+    id: "R3-23 an interface merged across declaration files, with a value of the type it gives",
+    files: {
+      "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "main.ts"]),
+      "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], OTHER),
+      "general.d.ts": IGENERAL,
+      "lib/special.d.ts": ISPECIAL,
+      "lib/lib.ts": "const r: ReturnType<Ask> = { surface: 7 };\nexport const answer = (): number => r.surface;",
+      "main.ts": 'import { answer } from "./lib/lib.ts";\nconsole.log(answer());',
+    },
+  },
+  {
+    id: "R3-24 the entry's own files are checked in the order its tsconfig lists the declarations",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": listing(["lib/special.d.ts", "general.d.ts", "main.ts"]),
+      "lib/tsconfig.json": listing(["lib.ts"], OTHER),
+      "general.d.ts": ISPECIAL,
+      "lib/special.d.ts": IGENERAL,
+      "lib/lib.ts": "export const one = 1;",
+      "main.ts": 'import { one } from "./lib/lib.ts";\nconst r: ReturnType<Ask> = { surface: 5 };\nconsole.log(one, r.surface);',
+    },
+  },
+  {
+    id: "R3-25 modules checked in the order the library's tsconfig lists them still run in import order",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "main.ts"]),
+      "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "a.ts", "lib.ts"], OTHER),
+      "general.d.ts": IGENERAL,
+      "lib/special.d.ts": ISPECIAL,
+      "lib/a.ts": 'console.log("a");\nexport {};',
+      "lib/b.ts": 'console.log("b");\nexport const b = 1;',
+      "lib/lib.ts": `import { b } from "./b.ts";
+import "./a.ts";
+console.log("lib");
+const r: ReturnType<Ask> = { surface: b };
+export const answer = (): number => r.surface;`,
+      "main.ts": 'import { answer } from "./lib/lib.ts";\nconsole.log("main", answer());',
+    },
+  },
+  {
+    id: "R3-26 a library's types package installed beside it is found in the listed order too",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "main.ts"]),
+      "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], { ...OTHER, types: ["pk"] }),
+      "lib/node_modules/pk/package.json": '{"name":"pk","types":"index.d.ts"}',
+      "lib/node_modules/pk/index.d.ts": "type FromPk = number;",
+      "general.d.ts": GENERAL,
+      "lib/special.d.ts": SPECIAL,
+      "lib/lib.ts": ASK_LIB.replace("number", "FromPk"),
+      "main.ts": ASK_MAIN,
+    },
+  },
+  {
+    id: "R3-27 a library its own tsc refuses, valid with its own declarations first, still compiles",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": listing(["lib/special.d.ts", "general.d.ts", "main.ts"]),
+      "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], OTHER),
+      "general.d.ts": IGENERAL,
+      "lib/special.d.ts": ISPECIAL,
+      "lib/lib.ts": "const r: ReturnType<Ask> = { index: 7 };\nexport const answer = (): number => r.index;",
+      "main.ts": 'import { answer } from "./lib/lib.ts";\nconsole.log(answer());',
+    },
+  },
+  {
+    id: "R3-28 a var the library and the entry declare differently: the library's own still types its files",
+    nodeTypes: false,
+    files: {
+      "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "main.ts"]),
+      "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], OTHER),
+      "general.d.ts": "declare var X: { a: number };",
+      "lib/special.d.ts": "declare var X: { b: number };",
+      "lib/lib.ts": "export const answer = (): number => X.b;",
+      "main.ts": ASK_MAIN,
+    },
+  },
 ];
 
 const LEGACY = cfg({ strict: true, experimentalDecorators: true, emitDecoratorMetadata: true });
@@ -137,7 +253,7 @@ const legacyRow = (id: string, cls: string, where: "entry" | "lib"): Row =>
         },
       };
 
-const REFUSES: { row: Row; expected: string }[] = [
+const REFUSES: { row: Row; expected: string; absent?: string }[] = [
   {
     row: {
       id: "R3-10 the app's own errors still gate under its own knobs",
@@ -268,6 +384,37 @@ console.log(f());`,
     },
     expected: "Unreachable code detected.",
   },
+  {
+    row: {
+      id: "R3-29 a site that holds only in the library's declaration order, not the entry's, refuses by name (SC0006)",
+      nodeTypes: false,
+      files: {
+        "tsconfig.json": listing(["lib/special.d.ts", "general.d.ts", "main.ts"]),
+        "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], OTHER),
+        "general.d.ts": GENERAL,
+        "lib/special.d.ts": SPECIAL,
+        "lib/lib.ts": ASK_LIB,
+        "main.ts": ASK_MAIN,
+      },
+    },
+    expected: "SC0006 this code type-checks under its own package's tsconfig",
+  },
+  {
+    row: {
+      id: "R3-30 a library's true error is reported without the ones only the load order made",
+      nodeTypes: false,
+      files: {
+        "tsconfig.json": listing(["general.d.ts", "lib/special.d.ts", "main.ts"]),
+        "lib/tsconfig.json": listing(["../general.d.ts", "special.d.ts", "lib.ts"], OTHER),
+        "general.d.ts": GENERAL,
+        "lib/special.d.ts": SPECIAL,
+        "lib/lib.ts": `${ASK_LIB}\nexport const bad = (): string => ask({ kind: "one" }).surface;`,
+        "main.ts": ASK_MAIN,
+      },
+    },
+    expected: "Type 'number' is not assignable to type 'string'.",
+    absent: "Property 'surface' does not exist",
+  },
 ];
 
 for (const backend of ["wasm", "wasm-native"] as const) {
@@ -276,7 +423,7 @@ for (const backend of ["wasm", "wasm-native"] as const) {
       await checkRow(scratch, row, backend);
     }, 600_000);
     test.for(REFUSES.map((r) => [r.row.id, r] as const))("%s", async ([, r]) => {
-      await checkRefuses(scratch, r.row, r.expected, undefined, backend);
+      await checkRefuses(scratch, r.row, r.expected, r.absent, backend);
     }, 600_000);
   });
 }
