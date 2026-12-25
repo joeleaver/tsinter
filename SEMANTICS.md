@@ -8469,9 +8469,18 @@ with SC1090).
   (`frontend/lowering/record-order/undecided.ts`); if one is optional when the lowering is over, the program is
   lowered again with that field optional from the start (`record-order/late-rounds.ts`), so a record that a
   function builds with `first: undefined` has the key, as in Node, wherever the first `{ first?: X }` stands. A
-  further lowering that would refuse the program, or stop it at a new place, is dropped for the one before,
-  and only there the gap stays: such a record has no key `first` (no program is known to do so). Records with
-  accessors, and tuples, keep no key order and take no further lowering;
+  further lowering that would refuse the program, or stop it at a new place, is dropped for the one before.
+  Records with accessors, and tuples, keep no key order and take no further lowering;
+- **records the runtime makes store no keys (GH #1066):** the results of `Promise.allSettled` and of a generator's
+  `next`, `return` and `throw`, and the records of the standard library and of Node's modules. While their field
+  is not optional it always shows, as in Node. Two things follow:
+  - a `?` that comes late is not made known early for a shape such a record may have, so the program stays as it
+    was: `value: undefined` of a settled promise shows, and a record of the same shape that the program builds
+    itself may lose the key as above. What counts as such a maker is anything not proven to store its keys
+    (`record-order/makers.ts`);
+  - where the program reads a type with the `?` for that shape first (`{ status: 'fulfilled'; value?: string }`
+    above an `allSettled` whose promise gives undefined), the key `value` is lost from the runtime's record
+    (`{ status: 'fulfilled' }`, Node `{ status: 'fulfilled', value: undefined }`);
 - (c) is closed the same way, for literals AND writes: a field required in its own type but undefined-armed,
   of a shape a checked conversion builds, becomes optional only after the program was lowered, and is known in
   the next lowering, so the literal `{ a: undefined, b: 2 }` and the write `z.a = undefined` give it a key;
@@ -16409,9 +16418,10 @@ one shape, which gets the `?` when the second type is first compiled, often
 the call's own result type. Code compiled before that took `first` for a key
 of every record, and a record holding `undefined` there would lose it. The
 program is lowered again with the field optional from the start, as any program
-is (S091 (b), GH #1066). If a field is still late after that, the result with
-the closed slot is not used and the program is refused; the hint says "the key
-'first' of a record could be lost or out of place".
+is (S091 (b), GH #1066). If a field is still late after that, or the runtime may
+make records of its shape (S091), the result with the closed slot is not used
+and the program is refused; the hint says "the key 'first' of a record could be
+lost or out of place".
 
 `choice(name): Field { return { kind, name }; }` shows that `names` is not
 there. Refused are, among others: a function that gives an `any` where the call

@@ -27,6 +27,7 @@ import {
 } from "./ir.js";
 import { dispatch } from "./key-walk.js";
 import { testable, undefTest, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
+import { storesKeys } from "./makers.js";
 import { noteUndecided } from "./undecided.js";
 import { addKey, materializeHelper } from "./writes.js";
 
@@ -50,6 +51,7 @@ function spelledOrder(fields: Field[], names: string[]): number[] {
  * it. */
 export function orderNoteLiteral(L: Lowerer, lit: IrExpr, shapeId: string, names: string[], maybeUndef: string[], loc: SrcLoc): IrExpr {
   for (const name of maybeUndef) noteUndecided(L, shapeId, name, loc);
+  storesKeys(lit, shapeId);
   const shape = orderedShape(L, shapeId);
   if (shape === null) return lit;
   const fields = orderFields(shape);

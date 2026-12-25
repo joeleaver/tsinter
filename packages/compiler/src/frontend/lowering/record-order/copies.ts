@@ -8,6 +8,7 @@ import { NUMS, emptyOrder, num, ref, isUndef, not, bin, at, ifThen, decl, ret, o
 import { canKeepOrder, noteContestedOrder, noteOrderFlow } from "./live.js";
 import { orderNoteSpread } from "./literals.js";
 import { testable, orderedShape, orderFields, fastPresent, lift } from "./shape.js";
+import { storesKeys } from "./makers.js";
 import { noteUndecided, typeMayBeUndef } from "./undecided.js";
 import { materializeHelper } from "./writes.js";
 
@@ -140,6 +141,7 @@ export function orderNoteCopy(L: Lowerer, copy: IrExpr, toId: string, src: IrExp
   const left = sf.filter((f) => taken?.has(f.name) !== true);
   const shared = left.map((f) => tf.findIndex((g) => g.name === f.name)).filter((i) => i >= 0);
   const sameOrder = shared.every((v, k) => k === 0 || v > shared[k - 1]!);
+  storesKeys(copy, toId);
   noteUndecided(L, fromId, null, loc);
   for (const f of left) if (f.optional === true || typeMayBeUndef(L, f.type)) noteUndecided(L, toId, f.name, loc);
   if (orderedShape(L, toId) === null) {

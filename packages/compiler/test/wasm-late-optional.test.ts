@@ -13,6 +13,10 @@ import { describe, expect, test, vi } from "vitest";
 import { compile } from "../src/index.js";
 import { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import type { LowerResult } from "../src/frontend/lowering/lower-api.js";
+import { LateRounds, type LatePass } from "../src/frontend/lowering/record-order/late-rounds.js";
+import { unnotedShapes } from "../src/frontend/lowering/record-order/makers.js";
+import { noteUndecided } from "../src/frontend/lowering/record-order/undecided.js";
+import type { IrRecordShape, IrStmt, IrType } from "../src/ir/nodes.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const DOOR = `interface Door { id: string; lock: string | undefined }
@@ -85,8 +89,51 @@ const NEVER = door("never", `function make(): Door { return { id: "a", lock: und
 /** A slot that holds the `any` value itself (S128) was right before too. */
 const HELD = door("held-any", `function conv(d: any): Door { return d; }\nconst d = conv({ id: "a", lock: undefined }); console.log(d.id, Object.keys(d).length);`, `for (const id of ["z"]) { const s: Saved = { id }; console.log(s.id); }`);
 
+/** Records the runtime makes: they store no keys, so a late `?` of their shape
+ * is not made known early, and the key that holds undefined shows as it did
+ * (record-order/makers.ts). */
+const settled = (id: string, use: string, top = ""): Row => row(id, `type Ok = { status: "fulfilled"; value: string | undefined };
+async function f(x: boolean): Promise<string | undefined> { return x ? "a" : undefined; }
+${top}async function main() {
+  const rs = await Promise.allSettled([f(true), f(false)]);
+  ${use}
+  for (const n of ["fulfilled"] as const) { const q: { status: "fulfilled"; value?: string } = { status: n }; console.log(q.status); }
+}
+main();`);
+const STEP = `function* g(): Generator<string, string | undefined, unknown> { yield "a"; return undefined; }
+const it = g();`;
+const STEP_LAST = `for (const d of [true] as const) { const q: { done: boolean; value?: string } = { done: d }; console.log(q.done); }`;
+const RUNTIME: Row[] = [
+  settled("settled", `console.log(rs);`),
+  settled("settled-keys", `for (const r of rs) if (r.status === "fulfilled") console.log("value" in r, Object.entries(r));`),
+  settled("settled-held", `const box: { last: Ok | null } = { last: null }; for (const r of rs) if (r.status === "fulfilled") box.last = r; console.log(box);`),
+  settled("settled-list", `const all = new Map<string, Ok[]>(); for (const r of rs) if (r.status === "fulfilled") all.set("k", [r]); console.log(all);`),
+  settled("settled-and-literal", `console.log(rs, mk("x"));`, `function mk(value: string): Ok { return { status: "fulfilled", value }; }\n`),
+  row("generator-result", `${STEP} for (let i = 0; i < 3; i++) { const r = it.next(); console.log(r, Object.keys(r).join()); }\n${STEP_LAST}`),
+];
+/** What such a record holds, and a copy of it, are the program's own. */
+const BESIDE: Row[] = [
+  row("settled-inner", `type In = { k: number; first: string | undefined };
+async function g(): Promise<In> { return { k: 1, first: undefined }; }
+async function main() {
+  const rs = await Promise.allSettled([g()]); console.log(rs);
+  for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.log(q); }
+}
+main();`),
+  row("settled-copy", `async function f(): Promise<string | undefined> { return undefined; }
+async function main() {
+  for (const r of await Promise.allSettled([f()])) if (r.status === "fulfilled") { const c = { ...r, z: 1 }; console.log(c, Object.keys(c).join()); }
+  for (const status of ["fulfilled"] as const) { const q: { status: "fulfilled"; value?: string; z: number } = { status, z: 1 }; console.log(q); }
+}
+main();`),
+  row("yielded", `type In = { k: number; first: string | undefined };
+function* g(): Generator<In> { yield { k: 1, first: undefined }; }
+for (const v of g()) console.log(v, Object.keys(v).join());
+for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.log(q); }`),
+];
+
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  test.each([...LATE, EARLY, NEVER, HELD].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
+  test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
 });
 
 interface Built {
@@ -96,12 +143,15 @@ interface Built {
   bytes: Buffer;
 }
 
-/** `change` alters what a lowering with known fields gives. */
-async function build(src: string, change = (r: LowerResult): LowerResult => r): Promise<Built> {
+/** `change` alters what a lowering with known fields gives; `see` is shown each
+ * lowering without them. */
+async function build(src: string, change = (r: LowerResult): LowerResult => r, see = (_l: Lowerer, _r: LowerResult): void => {}): Promise<Built> {
   const real = Lowerer.prototype.run;
   const run = vi.spyOn(Lowerer.prototype, "run").mockImplementation(function (this: Lowerer) {
     const r = real.call(this);
-    return this.optionalLive.size > 0 ? change(r) : r;
+    if (this.optionalLive.size > 0) return change(r);
+    see(this, r);
+    return r;
   });
   const dir = await mkdtemp(join(tmpdir(), "tsinter-late-optional-"));
   try {
@@ -127,6 +177,12 @@ describe("the lowerings", () => {
   test("two late fields are found together", async () => {
     expect((await build(LATE.at(-1)!.src)).passes).toEqual([0, 2]);
   });
+  test.each(RUNTIME)("a late field of a record the runtime makes takes none: $id", async ({ src }) => {
+    expect((await build(src)).passes).toEqual([0]);
+  });
+  test.each(BESIDE)("what is beside such a record takes one: $id", async ({ src }) => {
+    expect((await build(src)).passes).toEqual([0, 1]);
+  });
   // Whatever the lowering with the known field cannot build, the program that
   // built without it still builds, and to the same module.
   test("a further lowering that is refused, or stops at a new place, is dropped", async () => {
@@ -137,5 +193,80 @@ describe("the lowerings", () => {
     expect(stops.passes).toEqual([0, 1]);
     expect(stops.bytes.equals(refused.bytes)).toBe(true);
     expect((await build(src)).bytes.equals(refused.bytes)).toBe(false);
+  });
+  // (known-optional names a shape by its structure, so the pass that knows the
+  // field can meet a maker the one before had not.)
+  test("a further lowering in which the runtime makes such a record is dropped", async () => {
+    const src = LATE[1]!.src;
+    const kept = await build(src, (r) => ({ ...r, module: null }));
+    const made = await build(src, (r) => {
+      const shape = r.module!.records!.find((s) => s.fields.map((f) => f.name).join() === "id,lock")!;
+      const main = r.module!.functions[0]!;
+      const loc = main.loc;
+      const lit = { kind: "exprStmt", expr: { kind: "recordLit", fields: [], type: { kind: "record", shapeId: shape.id }, loc }, loc } as IrStmt;
+      return { ...r, module: { ...r.module!, functions: [{ ...main, body: [...main.body, lit] }, ...r.module!.functions.slice(1)] } };
+    });
+    expect(made.passes).toEqual([0, 1]);
+    expect(made.bytes.equals(kept.bytes)).toBe(true);
+  });
+  // The rule for a maker of records that nobody has listed: any IR node that
+  // makers.ts does not know, wherever the shape is in its type.
+  test("a shape that an unknown node may make is not made known early", async () => {
+    const src = LATE[1]!.src;
+    const loc = { file: "main.ts", start: 0, end: 0 };
+    const wrap: [string, (t: IrType) => IrType][] = [
+      ["itself", (t) => t],
+      ["array", (elem) => ({ kind: "array", elem })],
+      ["map of promises", (inner) => ({ kind: "map", key: { kind: "string" }, value: { kind: "promise", inner } })],
+      ["result of a function", (ret) => ({ kind: "func", params: [], ret })],
+    ];
+    const shapes = async (node: (t: IrType) => unknown): Promise<number> => {
+      let found = -1;
+      await build(src, (r) => r, (l, r) => {
+        const shape = l.shapes.shapes.find((s) => s.fields.map((f) => f.name).join() === "id,lock")!;
+        const body = [...r.module!.functions[0]!.body, { kind: "exprStmt", expr: node({ kind: "record", shapeId: shape.id }), loc } as IrStmt];
+        const mod = { ...r.module!, functions: [{ ...r.module!.functions[0]!, body }, ...r.module!.functions.slice(1)] };
+        found = unnotedShapes(l, mod, new Map([[shape.id, new Set(["lock"])]])).size;
+      });
+      return found;
+    };
+    for (const [name, of] of wrap) {
+      expect(await shapes((t) => ({ kind: "varRef", localId: "x", type: of(t), loc })), name).toBe(0);
+      expect(await shapes((t) => ({ kind: "notKnown", type: of(t), loc })), name).toBe(1);
+      expect(await shapes((t) => ({ kind: "libCall", fn: "not.known", args: [{ kind: "varRef", localId: "x", type: of(t), loc }], type: { kind: "void" }, loc })), name).toBe(1);
+      expect(await shapes((t) => ({ kind: "arrIntrinsic", method: "notKnown", receiver: { kind: "varRef", localId: "x", type: of(t), loc }, args: [], type: { kind: "void" }, loc })), name).toBe(1);
+    }
+    // A literal the lowering made without noting its keys.
+    const undef = { kind: "unitLit", unit: "undefined", type: { kind: "undefinedT" }, loc };
+    expect(await shapes((type) => ({ kind: "recordLit", fields: [{ name: "lock", value: { kind: "strLit", value: "x", type: { kind: "string" }, loc } }], type, loc }))).toBe(0);
+    expect(await shapes((type) => ({ kind: "recordLit", fields: [], type, loc }))).toBe(1);
+    expect(await shapes((type) => ({ kind: "recordLit", fields: [{ name: "lock", value: undef }], type, loc }))).toBe(1);
+  });
+  // Each round finds a field no round before it had; the last allowed pass is
+  // the one that is kept.
+  test("the rounds end", () => {
+    const pass = (i: number, live: ReadonlySet<string>): LatePass => {
+      const shape: IrRecordShape = { id: "r0", fields: [{ name: `f${i}`, type: { kind: "undefinedT" } }, { name: "k", type: { kind: "f64" } }] };
+      const table = { get: () => shape, settled: () => shape };
+      const emit = { shapes: table, unions: { get: () => undefined, settled: () => undefined }, optionalLive: live } as unknown as Lowerer;
+      noteUndecided(emit, "r0", `f${i}`, { file: "main.ts", start: 0, end: 0 });
+      shape.fields[0]!.optional = true;
+      return { emit, result: { module: { functions: [], entry: "main" }, diagnostics: [], runtimeFences: [] } as unknown as LowerResult };
+    };
+    const rounds = new LateRounds();
+    let before: LatePass | null = null;
+    let made = 0;
+    for (;;) {
+      const now = pass(made++, rounds.live);
+      const then = rounds.next(now, before);
+      if (then !== "again") {
+        expect(then).toBe(now);
+        break;
+      }
+      expect(rounds.live.size).toBe(made);
+      before = now;
+      if (made > 20) break;
+    }
+    expect(made).toBe(9);
   });
 });

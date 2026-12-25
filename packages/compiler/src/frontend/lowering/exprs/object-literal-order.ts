@@ -12,6 +12,7 @@ import { canKeepOrder, noteContestedOrder, noteNeedsOrder, noteOrderFlow, noteSp
 import { orderNoteLiteral, orderNoteSpread, type SpreadPart, withoutSnapshots } from "../record-order/literals.js";
 import { orderFields, orderedShape } from "../record-order/shape.js";
 import { noteUndecided, typeMayBeUndef, valueMayBeUndef } from "../record-order/undecided.js";
+import { storesKeys } from "../record-order/makers.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
 import { isIteratorLiteralMember } from "./object-literal-iterator.js";
 import { propNameText } from "./object-literal-keys.js";
@@ -156,6 +157,8 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
     contributors.push({ name, maybe: false });
     spell(name, mayBeUndef(name));
   }
+  // (every member and every source is noted above)
+  storesKeys(lowered, shapeId);
   const accessors = shapeHasAccessorSlots(shape);
   // JavaScript's accessor literals keep no record storage (SEMANTICS.md), and
   // an accessor record without spreads answers its shape's order (S041).
