@@ -16408,10 +16408,13 @@ instance, a cast) is refused. From dynamic code it ends the program by name
 - a listener that takes the interface, read back as a value
   (`emitter.listeners("x")`).
 
-Two more stops do not depend on another function, and Node goes on there too:
+Three more stops do not depend on another function, and Node goes on there too:
 
 - a callback typed at the constraint, called through a type with other fields
   (`f: (x: Base) => string` given a function of an `Item`; S122);
+- a callback whose parameter the function has as `any`, given a value of
+  another type than the call names (`on(cb: (x: any) => void) { cb("s"); }`
+  called as `on<number>(...)`; SC1100);
 - `delete` on a typed record that dynamic code shares (SC1090).
 
 The stores are the stops S115 has for every typed record with a function field,

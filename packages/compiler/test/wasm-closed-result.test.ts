@@ -9,8 +9,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { STRING, type IrType } from "../src/ir/nodes.js";
+import { DYN, STRING, type IrType } from "../src/ir/nodes.js";
 import { ReturnedLiterals, sameResult } from "../src/frontend/types/closed-result.js";
+import type { TypeMapperCtx } from "../src/frontend/types/mapper-ctx.js";
 import { mapType } from "../src/frontend/types/map-type.js";
 import { loadProgram } from "../src/frontend/program.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
@@ -215,8 +216,14 @@ export {};
         try {
           const checker = load.program.getTypeChecker();
           const [fn, to] = load.entry.statements.filter(ts.isVariableStatement).slice(-2).map((v) => v.declarationList.declarations[0]!);
-          const ctx = { checker, shapes: new ShapeRegistry(), unions: new UnionRegistry(), classNamer: () => "C" };
-          return use(ReturnedLiterals.of(fn!.initializer as ts.FunctionExpression, ctx), mapType(checker.getTypeAtLocation(to!.name), ctx)!);
+          const ctx: TypeMapperCtx = {
+            checker, shapes: new ShapeRegistry(), unions: new UnionRegistry(), classNamer: () => "C",
+            isStdlibFile: (sf) => load.program.isSourceFileDefaultLibrary(sf), isNpmFile: () => false,
+          };
+          // The type mapper leaves a bare `any` to the lowerer, which reads it as DYN.
+          const read = target === "any" ? DYN : mapType(checker.getTypeAtLocation(to!.name), ctx);
+          if (read === null) throw new Error(`no compiled type for ${target}`);
+          return use(ReturnedLiterals.of(fn!.initializer as ts.FunctionExpression, ctx), read);
         } finally {
           load.dispose();
         }
