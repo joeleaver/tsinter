@@ -9,13 +9,15 @@ import {
   npmStaticOffenders,
   npmStaticPackageOfPath,
 } from "../frontend/npm-static.js";
-import { EntryLoadError, checkPreflight, clearImportEdgeMemo, loadProgram } from "../frontend/program.js";
+import { EntryLoadError, checkPreflight, clearImportEdgeMemo, loadProgram, mayHaveWrittenTypes, preflightWrittenTypes } from "../frontend/program.js";
 import { lowerToIr } from "../frontend/lowering/lower-entry.js";
+import { WrittenLets } from "../frontend/lowering/stmts/written-lets.js";
 import { type LowerOptions, type LowerResult } from "../frontend/lowering/lower-api.js";
 import type { NpmStaticStatus } from "../coverage/report.js";
 import { SourceWorld } from "../frontend/world/source-world.js";
 import { emitsAlike } from "./ambient-union-build.js";
 import { detectAutoPackages, byEvaluationOrder } from "./auto-packages.js";
+import type { WrittenTypesBuild } from "./written-types-build.js";
 import { diagKey, sc0001Keys, packagesNamedByDiag } from "./npm-attribution.js";
 
 /* ── the frontend, one pipeline shape ───────────────────────────────────
@@ -46,11 +48,13 @@ interface Frontend {
 /** The one frontend, two npm postures: `undefined`/explicit package
  * lists and `"auto"` (--npm-static). */
 /** runFrontend, with an entry the checker's program does not contain
- * answered as the SC0005 gate instead of a thrown error. */
-export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] | "auto"): Frontend | ScrDiagnostic {
+ * answered as the SC0005 gate instead of a thrown error. `types`: are
+ * variables held as the types the code writes to them (written-types-build.ts)?
+ * Without it, no. */
+export function frontendOrGate(entryPath: string, npmStatic?: readonly string[] | "auto", types?: WrittenTypesBuild): Frontend | ScrDiagnostic {
   const world = new SourceWorld();
   try {
-    return runFrontend(entryPath, npmStatic, world);
+    return runFrontend(entryPath, npmStatic, world, types);
   } catch (e) {
     if (!(e instanceof EntryLoadError)) throw e;
     return entryLoadDiag(entryPath, world.exists(entryPath));
@@ -64,10 +68,11 @@ export function runFrontend(
   entryPath: string,
   npmStatic?: readonly string[] | "auto",
   world: SourceWorld = new SourceWorld(),
+  types?: WrittenTypesBuild,
 ): Frontend {
   return world.run(() => {
     try {
-      return enteredFrontend(world, runFrontendLoads(entryPath, npmStatic));
+      return enteredFrontend(world, runFrontendLoads(entryPath, npmStatic, types));
     } finally {
       // The reloads are over: the memo's file texts need not outlive them.
       clearImportEdgeMemo();
@@ -93,7 +98,7 @@ function enteredFrontend(world: SourceWorld, fe: Frontend): Frontend {
  * of --npm-static is a build-time refusal, never a working --dynamic
  * fallback), so auto runs its transitive pass and its minified exemption
  * (SEMANTICS.md S133 (m)). */
-function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "auto"): Frontend {
+function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "auto", types?: WrittenTypesBuild): Frontend {
   const statuses: NpmStaticStatus[] = [];
   const judged = new Set<string>();
   let requested: string[] = [];
@@ -277,6 +282,13 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
     if (effective.has(p)) statuses.push({ package: p, status: "static" });
   }
 
+  // Which program is lowered is settled last: the packages above are judged
+  // the same way in both builds.
+  if (types !== undefined && preflight.length === 0 && mayHaveWrittenTypes(load)) {
+    if (types.on) preflight = preflightWrittenTypes(load);
+    else types.possible = true;
+  }
+
   const finalLoad = load;
   return {
     preflight,
@@ -294,7 +306,12 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
           (sf) => [sf.fileName, sf.text],
         ),
       ),
-    lower: (opts) => lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitsAlike, startupCrash: finalLoad.startupCrash ?? null }),
+    lower: (opts) => {
+      const writtenLets = new WrittenLets(types?.on === true);
+      const lowered = lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitsAlike, writtenLets, startupCrash: finalLoad.startupCrash ?? null });
+      if (types !== undefined && writtenLets.found) types.possible = true;
+      return lowered;
+    },
     npmStatic: statuses,
     dispose: finalLoad.dispose,
   };

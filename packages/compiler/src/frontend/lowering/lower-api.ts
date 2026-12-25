@@ -5,6 +5,7 @@
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
+import type { WrittenLets } from "./stmts/written-lets.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -169,6 +170,9 @@ export interface LowerOptions {
   genericValues?: boolean;
   /** GH #1001: false for a module whose ambient unions do not cross. */
   ambientUnions?: boolean;
+  /** GH #1047 (stmts/written-lets.ts): is a `let` without a type held as the
+   * type of its writes? Told whether it could be; left out, it is not. */
+  writtenLets?: WrittenLets;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? */
   emitsAlike?: (baseline: IrModule, crossed: IrModule) => boolean;
@@ -219,6 +223,8 @@ export interface LowererMode {
   /** Whether this lowering shares a tuple a union arm or a `??` puts into an
    * array slot (tuple-arms.ts); left out, it is a copy. */
   tupleArms?: TupleArms;
+  /** LowerOptions.writtenLets. */
+  writtenLets?: WrittenLets;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

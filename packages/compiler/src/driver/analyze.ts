@@ -3,15 +3,30 @@
 import { provenanceSources } from "../frontend/provenance-registry.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
 import { frontendOrGate } from "./frontend.js";
+import type { WrittenTypesBuild } from "./written-types-build.js";
 import { checkBackendOption } from "./backend-option.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
  * Unlike compile(), lowering diagnostics are data here, not failure. */
 export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeResult {
   checkBackendOption(opts.backend);
+  // The report is of the program a build lowers (written-types-build.ts).
+  const types: WrittenTypesBuild = { on: false, possible: false };
+  const first = analyzeOnce(entryPath, opts, types);
+  if (first.coverage.diagnostics.length === 0 || !types.possible) return first;
+  try {
+    const typed = analyzeOnce(entryPath, opts, { on: true, possible: false });
+    if (typed.coverage.diagnostics.length === 0) return typed;
+  } catch {
+    // Whatever it died of, the report is the first's.
+  }
+  return first;
+}
+
+function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenTypesBuild): AnalyzeResult {
   // Both WasmGC lanes (the only ones since N4) lower the same way;
   // `opts.backend` names which of the two the caller means.
-  const fe = frontendOrGate(entryPath, opts.npmStatic);
+  const fe = frontendOrGate(entryPath, opts.npmStatic, types);
   if (!("preflight" in fe)) {
     return {
       coverage: {

@@ -27,18 +27,23 @@
 import { lowerAgain } from "../lib-host.js";
 import { AmbientUnions, crossedIfWhole } from "./ambient-union-rounds.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
+import type { WrittenLets } from "./stmts/written-lets.js";
 import { TupleArms } from "./tuple-arms.js";
 
 /** What is on in one lowering, for every pass of it (LowererMode). */
 export interface LowerSettings {
   readonly ambientUnions: AmbientUnions;
   readonly tupleArms: TupleArms;
+  /** LowerOptions.writtenLets, the same in every lowering of a build. */
+  readonly writtenLets?: WrittenLets;
 }
 
-/** `lower` lowers the program afresh with the settings given; `hasJs`: does
+/** `lowerWith` lowers the program afresh with the settings given; `hasJs`: does
  * it hold JavaScript? There a refusal is a stop at run time, so 2 does not
  * say that the program was refused, and tuples are never shared. */
-export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lower: (settings: LowerSettings) => LowerResult): LowerResult {
+export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lowerWith: (settings: LowerSettings) => LowerResult): LowerResult {
+  const { writtenLets } = options;
+  const lower = (settings: LowerSettings): LowerResult => lowerWith(writtenLets === undefined ? settings : { ...settings, writtenLets });
   const off = new AmbientUnions(false);
   const copies = new TupleArms(false);
   const plain = lower({ ambientUnions: off, tupleArms: copies });

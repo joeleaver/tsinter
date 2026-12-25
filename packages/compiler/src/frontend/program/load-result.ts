@@ -51,9 +51,14 @@ export interface LoadResult {
      * on. Only then does tsc type `const a = []` and `let x = null` by what
      * the code stores in them; without it they are `never[]` and `null`, and
      * the stores are errors no package's own check has. Undefined when some
-     * file outside node_modules has the option off in its own set. Preflight takes it when the first
-     * lowering program refuses with SC0006. */
+     * file outside node_modules has the option off in its own set, and once
+     * the load has it. Preflight takes it when the first lowering program
+     * refuses with SC0006, and a build that is refused later is built again
+     * with it (preflightWrittenTypes). */
     typedByWrites: (() => Pick<LoadResult, "program" | "entry" | "projectWorld">) | undefined;
+    /** Every error the lowering program alone has refuses, whether files were
+     * checked again or not (runTscGate). */
+    strict?: boolean;
   };
 }
 

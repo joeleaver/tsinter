@@ -10340,6 +10340,23 @@ changes for it. **Tested by:** corpus `3142-evolving-array-ts`,
 `packages/compiler/test/wasm-iterable-params.test.ts` (EVOLVE-01..16;
 EVOLVE-16 pins the fence).
 
+**Amendment (GH #1047, wasm and wasm-native, TypeScript sources).** A `let`
+without a type that starts as `null`, `undefined` or nothing is declared
+`any` too, and tsc types each read by the writes before it. Such a binding is
+a dynamic value, also where every read has a static type. When the build is
+refused, the program is built again with the binding held as an annotated one
+would be (`let x: Box | null = null`): the one type written to it, with
+`null` and `undefined` where it can have them. That holds for a `let` in a
+function or block where every write is a plain `x = value` in the same
+function, the values have one static type apart from `null` and `undefined`,
+no read is `any`, and nothing is read from an assignment itself
+(`(x = box).layers`). This entry then applies to the binding as to an
+annotated one. If that build is refused too, the first one's
+diagnostics are the answer. A program that builds with the dynamic value
+keeps it, with this entry's fences: `x.layers = []` ends it by name where
+`layers` is a typed array. **Tested by:**
+`packages/compiler/test/wasm-r3-written-types.test.ts`.
+
 ## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where a native process does (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
 
 The wasm-native lane (`backend: "wasm-native"`, native-runner phase N0) is
@@ -12899,12 +12916,20 @@ reaches a file under another option set, the project is mixed:
   unused-label and unreachable-code knobs, and the decorator mode.
   `noUncheckedIndexedAccess` off is the setting every tsconfig-less program
   lowers under. `noImplicitAny` does change types in one case: with it off,
-  `const a = []` is `never[]` and `let x = null` is `null`, where tsc
-  otherwise types them by what the code stores in them. So when this program
-  would refuse with SC0006 (below) and the own set of every source file
-  outside `node_modules` has `noImplicitAny` on, a second one with it on is
-  lowered instead, under the same rules. A project that is not refused keeps
-  the first.
+  `const a = []` is `never[]`, `let x = null` is `null`, and `let x;` and a
+  class property with neither a type nor a value are `any`, where tsc
+  otherwise types them by what the code stores in them. So when the build is
+  refused and the own set of every source file outside `node_modules` has
+  `noImplicitAny` on, a second program with it on is lowered instead. A
+  refusal with SC0006 (below) takes it at once, under the same rules. After
+  a later refusal (the lowering, a library's profile, the backend) the
+  project is built again with it, if it has such a variable; there every
+  error the second program alone gives refuses, as if files had been checked
+  again (below). If that build is refused too, the first one's diagnostics
+  are the answer. A project that is not refused keeps the first program, also
+  where such a variable is then a dynamic value. (Such a `let` can be one in
+  the second program too, and with one tsconfig: S115's amendment for
+  GH #1047.)
 - Each distinct option set gets its own check-only program in the same
   tsgo server, rooted at the files of that set. A file's errors come from
   its own set's program only, so every package is gated by its own knobs.
@@ -12962,8 +12987,9 @@ Running legacy decorators waits until a workload executes one (Joe,
 - `useDefineForClassFields` stays unread (S130).
 - Where some file's set has `noImplicitAny` off, a push into `const a = []`
   or a write to `let x = null` is an error of the lowering program alone, and
-  refuses (SC0006) once files were checked again. Giving the variable a type
-  avoids it.
+  refuses (SC0006) once files were checked again. Where none was, the
+  variable is a dynamic value, and code that needs its type refuses. Giving
+  the variable a type avoids both.
 - The second program has the entry's `lib` and `types`. Where a parameter
   gets its type only from a package's own, that program reports an implicit
   `any` there, and refuses (SC0006) naming the parameter.
@@ -12980,7 +13006,9 @@ Running legacy decorators waits until a workload executes one (Joe,
   `[]` and `false`. The fix is to lower with the type the file was checked
   with. Until then, declaring the name the same way in every file avoids it.
 
-**Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts`.
+**Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts` and
+`packages/compiler/test/wasm-r3-written-types.test.ts` (variables typed by their
+writes).
 Its running rows compile synthetic multi-package trees whose packages
 differ in strictness and match Node on both WasmGC lanes. Its refusing
 rows pin each package's own errors, SC0006, and each legacy decorator kind

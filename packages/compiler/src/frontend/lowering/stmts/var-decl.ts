@@ -14,6 +14,7 @@ import { bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingG
 import { deadUnmappableBinding, nullishGenericBindingUnitOf } from "../calls/nullish-bindings.js";
 import { implicitLocalFnInfoOf, implicitLocalFnNodeOf } from "../calls/implicit-instances.js";
 import { evolvedArrayType } from "./evolving-array.js";
+import { writtenLetType } from "./written-lets.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "../lower-mixins.js";
 import { genericIfaceBindingKeepsClass } from "../classes/generics.js";
 import { streamClassAliasDecl } from "../stream/module-calls.js";
@@ -304,7 +305,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
       // Undefined-armed unions (`let x: string | undefined;`) are readable
       // immediately (the type covers the unassigned state), so they
       // initialize to the interned undefined arm like an omitted optional.
-      let type = L.irTypeOf(decl.name);
+      let type = writtenLetType(L, decl) ?? L.irTypeOf(decl.name);
       // `var v: void;` / `let x: undefined;` — a unit-only binding rides
       // the unit-only union (its undefined arm is the unassigned state,
       // which is also the only state).
@@ -415,6 +416,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
       }
     }
     if (evolved !== null) type = evolved;
+    type = writtenLetType(L, decl) ?? type;
     // A JS binding holding an OOB-SAFE indexed read (`elem | undefined` —
     // the --npm-static last-element probe) where the checker spells the
     // bare element: the binding adopts the union — the idiom's next line

@@ -40,6 +40,7 @@ import { mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
+import { WrittenLets } from "./stmts/written-lets.js";
 import type { GenericTwinValues } from "./calls/generic-twins.js";
 import type { ArmFailures } from "./arm-failures.js";
 import { nsPathPrefix } from "./namespaces/collect.js";
@@ -101,6 +102,8 @@ export class Lowerer extends LowererTypeState {
   readonly emitterStaticRetry = new Set<string>();
   /** LowererMode.tupleArms. */
   readonly tupleArms: TupleArms;
+  /** LowererMode.writtenLets. */
+  readonly writtenLets: WrittenLets;
   /** LowererMode.generics, and the generic functions this pass gave an
    * `any` slot, by declaration (calls/generic-any-value.ts). */
   readonly generics: GenericLowering;
@@ -240,6 +243,7 @@ export class Lowerer extends LowererTypeState {
     this.generics = mode.generics ?? new GenericLowering(false);
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
+    this.writtenLets = mode.writtenLets ?? new WrittenLets(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();
     if (mode.restKeys) adoptRestKeys(this, mode.restKeys);
