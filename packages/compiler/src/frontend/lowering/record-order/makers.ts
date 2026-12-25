@@ -7,10 +7,10 @@
  * does a checked conversion (the emitter's dyn/check-order.ts). The records
  * the runtime makes itself do not: Promise.allSettled's, an iterator's
  * results, those of the standard library and of Node's modules; nor does the
- * rest of a class instance (class-rest.ts). While their
- * field is not optional nothing asks, and the key shows. So a field that gets
- * its `?` late is not made optional from the start where such a record may
- * have the shape: the program stays as it was.
+ * rest of a class instance (class-rest.ts). While their field is not optional
+ * nothing asks, and the key shows. So a field that gets its `?` late is not
+ * made optional from the start where such a record may have the shape: the
+ * program stays as it was.
  *
  * The rule must hold for makers nobody thought of. It does not list them: it
  * lists the IR nodes that only carry records about, or are known to note their
