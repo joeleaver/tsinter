@@ -10,9 +10,9 @@
  * But that read is a new use of `d`, and a program that is right today can be
  * refused for it (S125 counts the uses of a variable it lets a slot copy). So
  * the program is lowered as before first. Where that dropped a default this
- * file could keep, and it is the plain lowering (lowering-choice.ts, 2), it is
- * lowered that way once more with the defaults kept, and the second one is
- * used only if it is as whole as the first on every count of
+ * file could keep, and its module is the only one the build could end in
+ * (onlyModule), it is lowered that way once more with the defaults kept, and
+ * the second one is used only if it is as whole as the first on every count of
  * ambient-union-rounds.ts, its code is the same but for those `??`s and the
  * variables they read (keep-default-agreement.ts), and the emitter makes the
  * same of that code (driver/kept-defaults-build.ts emittedAlike).
@@ -123,6 +123,23 @@ function plainDefault(L: Lowerer, e: ts.Expression): ts.Expression | null {
   return ambient ? null : x;
 }
 
+/** Is the module of `chosen` the only one its build can end in, that or none?
+ * Only such a one can be compared with a second here. Another is no measure:
+ * should it fail anywhere after the lowering, the build goes on to a different
+ * one, and most of those failures cannot be seen from here.
+ *
+ *  - With the crossing, the build starts again without it
+ *    (driver/ambient-union-build.ts). That lowering is asked here anew.
+ *  - With generic functions in `any` slots (GH #870), the build takes the
+ *    program without them: an executable's is `withoutGenericValues`, and a
+ *    library's is lowered again, and asked here anew.
+ *
+ * (Shared tuples have no such second module. They are left out because a tuple
+ * enters its slot another way there, and tuple-arms.ts refuseLostDefault
+ * refuses such a `??`.) */
+const onlyModule = (chosen: LowerResult): boolean =>
+  chosen.module !== null && chosen.ambientUnions !== true && chosen.withoutGenericValues === undefined && chosen.refusedAs === undefined;
+
 /** The lowering `choose` makes, or the same one with its lost defaults kept,
  * where that is as whole. `lower` lowers the program afresh. */
 export function chooseKeepingDefaults(
@@ -134,16 +151,14 @@ export function chooseKeepingDefaults(
   const chosen = choose((settings) => lower({ ...settings, keptDefaults: lost }));
   // (Coverage only reports what is refused, and no refusal is new here.)
   if (!lost.found || options.keptDefaults === false || options.coverage === true) return chosen;
-  // Only the plain lowering: neither the crossing nor shared tuples.
-  if (chosen.module === null || chosen.ambientUnions === true || chosen.refusedAs !== undefined) return chosen;
+  if (!onlyModule(chosen)) return chosen;
   // No code but the `??`s may differ, in the lowering or in what the emitter
   // makes of it. (`[]`: no gate is the kept defaults' own.)
   const emitted = options.emittedAlike ?? ((): boolean => true);
   const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
   const kept = keptIfWhole(alike, chosen, () => {
     const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(true) });
-    const sameValues = (again.withoutGenericValues === undefined) === (chosen.withoutGenericValues === undefined);
-    return again.keptDefaults === true && sameValues && passValidBeside(again, chosen) ? again : null;
+    return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, chosen) ? again : null;
   });
   if (kept === null || kept.module === null) return chosen;
   // (No crossing: nothing for the emitter to hold to a baseline.)

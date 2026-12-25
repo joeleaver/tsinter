@@ -129,6 +129,21 @@ function h(t: T): void { const g = (): number[] => (t as T | undefined) ?? d; co
   "a-stream-and-no-closure-made": `${BAD_READ}function h(on: boolean): void { if (!on) return; ${KEEPS_D} } function pull(): void { try { r.read(); } finally { h(false); console.log("released"); } } ${OUTER}`,
 };
 
+/** An `any` slot takes a generic function (GH #870), whose awaited left the
+ * emitter refuses without the default. */
+const GENERIC = `const d0 = [0]; const get = async (i: number): Promise<T> => l[i]!; const o: { a: any; b: number } = { a: <X>(x: X): number => { const f = async (): Promise<number[]> => { const z: number[] = ((await get(0)) as T | undefined) ?? d0; await null; return z; }; f(); return 1; }, b: 1 }; console.log(o.b);`;
+/** The build of these goes on to the program without the generic function,
+ * which is right. With the default kept the emitter would refuse nothing, and
+ * the build never came to it. */
+const GENERIC_REFUSED: Record<string, string> = {
+  "a-generic-function-and-a-weak-set": `${MAY_THROW["a-weak-set"]!} ${GENERIC}`,
+  "a-generic-function-and-a-stream": `${MAY_THROW["a-stream-and-no-closure-made"]!} ${GENERIC}`,
+};
+/** The first module builds, and is the program: no second is tried. */
+const GENERIC_BUILDS: Record<string, string> = {
+  "a-generic-function-that-builds": `type T = [number, number]; const l: T[] = [[1, 2]]; const d = [0]; const o: { a: any; b: number } = { a: <X>(x: X): X => x, b: 1 }; const z: number[] = (l[0] as T | undefined) ?? d; console.log(z === d, z.length, o.b, o.a(4));`,
+};
+
 /** What stays as it was. */
 const SAME: Record<string, string> = {
   // Read once more, `d` could not be copied into `w` (S125).
@@ -191,7 +206,7 @@ const LOST: Row[] = [
 const rows = (kind: string, programs: Record<string, string>): Row[] => Object.entries(programs).map(([name, src]) => ({ id: `${kind}-${name}`, src }));
 
 describe.each(["wasm", "wasm-native"] as const)("a default behind a tuple's cast (%s)", (backend) => {
-  for (const row of [...rows("absent", ABSENT), ...rows("present", PRESENT), ...rows("kept", KEPT), ...rows("same", SAME), ...rows("may-throw", MAY_THROW), ...rows("once", ONCE)]) {
+  for (const row of [...rows("absent", ABSENT), ...rows("present", PRESENT), ...rows("kept", KEPT), ...rows("same", SAME), ...rows("may-throw", MAY_THROW), ...rows("generic", { ...GENERIC_REFUSED, ...GENERIC_BUILDS }), ...rows("once", ONCE)]) {
     test(row.id, { timeout: 120_000 }, () => check(row, backend));
   }
   for (const row of LOST) test(row.id, { timeout: 120_000 }, () => check(row, backend));
@@ -214,10 +229,10 @@ async function built(src: string): Promise<{ bytes: string }> {
   if (!res.ok) throw new Error(res.diagnostics.map((x) => `${x.code} ${x.message}`).join("\n"));
   return { bytes: readFileSync(res.binaryPath!).toString("base64") };
 }
-async function without(src: string): Promise<string> {
-  Object.assign(build, { never: true, first: null });
+async function without(src: string, first: typeof build.first = null): Promise<string> {
+  Object.assign(build, { never: true, first, emitted: 0 });
   const { bytes } = await built(src);
-  Object.assign(build, { never: false, lowerings: 0, emitted: 0 });
+  Object.assign(build, { never: false, first: null, lowerings: 0, emitted: 0 });
   return bytes;
 }
 
@@ -252,6 +267,29 @@ describe("the second lowering", () => {
     expect((await built(src)).bytes).toBe(before);
     expect(build.lowerings).toBe(1);
   });
+  test.each([
+    ...Object.entries(GENERIC_REFUSED).map(([name, src]) => [name, src, 2] as const),
+    ...Object.entries(GENERIC_BUILDS).map(([name, src]) => [name, src, 1] as const),
+  ])("is not made beside a generic function's: %s", { timeout: 120_000 }, async (_name, src, emitted) => {
+    const before = await without(src);
+    expect((await built(src)).bytes).toBe(before);
+    expect([build.lowerings, build.emitted]).toEqual([1, emitted]);
+  });
+  // The crossing of an ambient union (GH #1001) is built first. Where that
+  // fails, the program without it is the one a second lowering is held to.
+  test("is held to the program without the crossing where that one fails", { timeout: 120_000 }, async () => {
+    const crossing = "declare function amb(x: number): { n: number } | number; (globalThis as unknown as Record<string, unknown>).amb = (x: number): number => x; const a = amb(3); console.log(typeof a === \"number\" ? a : a.n);";
+    for (const [name, src, kept] of [["a-weak-set", MAY_THROW["a-weak-set"]!, false], ["an-element", ABSENT["an-element"]!, true]] as const) {
+      const program = `${src} ${crossing}`;
+      const crossed = await without(program);
+      expect((await built(program)).bytes, name).toBe(crossed);
+      const before = await without(program, "refused");
+      expect(before, name).not.toBe(crossed);
+      build.first = "refused";
+      expect((await built(program)).bytes === before, name).toBe(!kept);
+      expect(build.emitted, name).toBe(2);
+    }
+  });
   test("is not made for a coverage report", () => {
     const entry = join(scratch, "covered.ts");
     writeFileSync(entry, ABSENT["an-element"]! + "\n");
@@ -270,6 +308,24 @@ describe("the second lowering", () => {
     await expect(built(ONCE["no-such-default"]!)).rejects.toThrow("a test's");
     expect([build.lowerings, build.emitted]).toEqual([1, 1]);
   });
+});
+
+/** The library row of the same name in tests/library-wasm, which that suite
+ * holds to Node: its first module is refused for the generic function, and it
+ * is lowered again without. The bytes are the ones without a kept default. */
+test("a library with a profile and a generic function stays as it was", { timeout: 120_000 }, async () => {
+  const row = join(import.meta.dirname, "../../../tests/library-wasm/keep-default-generic");
+  const bytes = async (name: string): Promise<Buffer> => {
+    const res = await compile(join(row, "main.ts"), { backend: "wasm", outPath: join(scratch, `${name}.wasm`), outDir: scratch, library: { profilePath: join(row, "profile.json") } });
+    if (!res.ok) throw new Error(res.diagnostics.map((x) => `${x.code} ${x.message}`).join("\n"));
+    return readFileSync(res.binaryPath!);
+  };
+  build.never = true;
+  const before = await bytes("profile-without");
+  Object.assign(build, { never: false, lowerings: 0, emitted: 0 });
+  expect((await bytes("profile")).equals(before)).toBe(true);
+  // With the generic function, without it, and that with the default kept.
+  expect([build.lowerings, build.emitted]).toEqual([3, 2]);
 });
 
 describe("a library", () => {

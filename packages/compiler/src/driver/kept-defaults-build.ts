@@ -16,8 +16,9 @@ import type { CompileResult } from "./options.js";
  * `??`s and the variables these read (keep-default-agreement.ts). Still, a
  * variable checked for initialization makes its function one that may throw,
  * and a test for a pending exception after a call of that one can raise what
- * is raised a step later without it (GH #1051). A module the emitter refuses
- * is no program whose answer could change. */
+ * is raised a step later without it (GH #1051). `without` is the only module
+ * the build could end in (keep-default.ts onlyModule), so where the emitter
+ * refuses it there is no program whose answer could change. */
 export function emittedAlike(without: IrModule, kept: IrModule, library: boolean): boolean {
   const before = emissionChoices(without, library);
   return before === null || before === emissionChoices(kept, library);
