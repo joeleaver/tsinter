@@ -74,6 +74,7 @@ export function lowerToIr(
   moduleOrder: ts.SourceFile[],
   options: LowerOptions = {},
 ): LowerResult {
+  const holdsJs = (): boolean => ((options.dynamic ?? false) ? programHasJsSource(program, moduleOrder) : programHasJsFile(program, moduleOrder));
   // The inadmissible cycles of the modules only a dynamic import() reaches:
   // the first lowering adds those modules to the shared moduleOrder, once,
   // and a second one gets the same diagnostics.
@@ -89,14 +90,14 @@ export function lowerToIr(
   // a program without JavaScript. This is the one place for a second
   // lowering of a refused program: another rule joins this one here.
   if (base.module === null) {
-    if (programHasJsSource(program, moduleOrder)) return base;
+    if (holdsJs()) return base;
     return withClosedSlots(program, base, (g) => lowerKept(program, entry, moduleOrder, options, cycles, g)) ?? base;
   }
   if (options.genericValues === false || without.sites.size === 0) return base;
   // A program with JavaScript in it stays as it is too: there a refusal is a
   // stop at run time, in a module that builds, so `base` does not say that
   // the program was refused.
-  if ((options.dynamic ?? false) ? programHasJsSource(program, moduleOrder) : programHasJsFile(program, moduleOrder)) return base;
+  if (holdsJs()) return base;
   // Then with them, where a slot could take one. That lowering is used only
   // as a whole (calls/generic-lowering.ts).
   const values = new GenericLowering(true);

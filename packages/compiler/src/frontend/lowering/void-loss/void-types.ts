@@ -43,3 +43,42 @@ export const holdsAny = (checker: ts.TypeChecker, t: ts.Type): boolean =>
 
 export const holdsTypeParameter = (checker: ts.TypeChecker, t: ts.Type): boolean =>
   within(checker, t, (p) => (p.flags & ts.TypeFlags.TypeParameter) !== 0);
+
+/** Whether `at` answers yes for a pair of types that meet where a value of
+ * type `from` is used as a `to`: the two themselves, their members, type
+ * arguments and properties, and, unlike `within`, what their functions
+ * give and take (a parameter's value goes the other way). */
+export function meets(checker: ts.TypeChecker, from: ts.Type, to: ts.Type, at: (from: ts.Type, to: ts.Type) => boolean): boolean {
+  const seen = new Map<ts.Type, Set<ts.Type>>();
+  const paramsOf = (s: ts.Signature): ts.Type[] => s.getParameters().map((p) => checker.getTypeOfSymbol(p));
+  const go = (a: ts.Type, b: ts.Type): boolean => {
+    if (at(a, b)) return true;
+    const had = seen.get(a) ?? new Set<ts.Type>();
+    if (had.has(b)) return false;
+    seen.set(a, had.add(b));
+    // `T` is all of `number | undefined`, not each member of it.
+    if (((a.flags | b.flags) & (ts.TypeFlags.Any | ts.TypeFlags.TypeParameter)) !== 0) return false;
+    const as = partsOf(a), bs = partsOf(b);
+    if (as.length > 1 || bs.length > 1) return as.some((x) => bs.some((y) => go(x, y)));
+    if ((a.flags & b.flags & ts.TypeFlags.Object) === 0) return false;
+    for (const s of checker.getCallSignatures(a)) {
+      for (const t of checker.getCallSignatures(b)) {
+        if (go(checker.getReturnTypeOfSignature(s), checker.getReturnTypeOfSignature(t))) return true;
+        const given = paramsOf(t);
+        if (paramsOf(s).some((p, i) => given[i] !== undefined && go(given[i], p))) return true;
+      }
+    }
+    const args = checker.getTypeArguments(b as ts.TypeReference);
+    if (checker.getTypeArguments(a as ts.TypeReference).some((x, i) => args[i] !== undefined && go(x, args[i]))) return true;
+    if (checker.isArrayLikeType(b)) return false;
+    const values = checker.getIndexInfosOfType(b).map((i) => i.valueType);
+    if (checker.getIndexInfosOfType(a).some((i) => values.some((v) => go(i.valueType, v)))) return true;
+    return checker.getPropertiesOfType(b).some((p) => {
+      const decl = checker.valueDeclarationOf(p);
+      if (decl !== undefined && decl.getSourceFile().isDeclarationFile) return false;
+      const own = checker.getPropertyOfType(a, p.name);
+      return own !== undefined && go(checker.getTypeOfSymbol(own), checker.getTypeOfSymbol(p));
+    });
+  };
+  return go(from, to);
+}

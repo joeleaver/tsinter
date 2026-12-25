@@ -1,13 +1,13 @@
 /* The void check's reading of the source: the places where TypeScript lets
  * a value other than undefined into a type the compiler takes for void.
  * TypeScript has few such doors: a function that returns something where
- * `=> void` is expected (L1), an `any` (L3, and L4 into a type parameter
- * that is void in some instance), a value cast to `never` (G2), a type
+ * `=> void` is expected (L1), an `any`, also one a function gives (L3, and
+ * L4 into a type parameter that is void in some instance), a value cast to `never` (G2), a type
  * predicate (G3) and a constructor's `return` (G7). */
 import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
 import type { SrcLoc } from "../../../ir/nodes.js";
-import { holdsAny, holdsTypeParameter, holdsVoid, isVoidish } from "./void-types.js";
+import { holdsAny, holdsTypeParameter, holdsVoid, isVoidish, meets } from "./void-types.js";
 
 /** `rule`: the kind of loss, by the names SEMANTICS.md S172 gives them. */
 export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "G2" | "G3" | "G4" | "G5" | "G7" | "G8"; loc: SrcLoc; reason: string }
@@ -142,13 +142,27 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     }
   };
 
+  /** A function (or a value that holds one) of type `from` where a `to` is
+   * expected: an `any` it gives, or gives a callback, is a value in a place
+   * of `to`'s type, though no expression of that place holds it. */
+  const checkFunctionType = (node: ts.Node, from: ts.Type, to: ts.Type): void => {
+    const anyInto = (holds: typeof holdsVoid): boolean =>
+      meets(checker, from, to, (a, b) => (a.flags & ts.TypeFlags.Any) !== 0 && (b.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) === 0 && holds(checker, b));
+    if (anyInto(holdsVoid)) lose("L3", node, `an 'any' this function gives would be lost in a place of type '${checker.typeToString(to)}'`);
+    else if (anyInto(holdsTypeParameter)) intoParameter.push(node);
+  };
+
   /** An `any`, or a value cast to `never`, in a place of another type. */
   const checkValue = (e: ts.Expression): void => {
     if (thrownAway.has(e)) return;
     const never = forged(e);
-    if (!never && !holdsAny(checker, checker.getTypeAtLocation(e))) return;
+    const given = checker.getTypeAtLocation(e);
     const place = checker.getContextualType(e);
     if (place === undefined || (place.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return;
+    if (!never && !holdsAny(checker, given)) {
+      if (!excused.has(locKey(locOf(e)))) checkFunctionType(e, given, place);
+      return;
+    }
     if (holdsVoid(checker, place)) lose(never ? "G2" : "L3", e, `${never ? "a value cast to 'never'" : "an 'any'"} would be lost in a place of type '${checker.typeToString(place)}'`);
     else if (holdsTypeParameter(checker, place)) intoParameter.push(e);
   };
@@ -159,6 +173,7 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const from = checker.getTypeAtLocation(e.expression);
     if (holdsVoid(checker, to) && !holdsVoid(checker, from)) lose("L3", e, `a value cast to '${checker.typeToString(to)}' would be lost`);
     else if (holdsAny(checker, from) && holdsTypeParameter(checker, to)) intoParameter.push(e);
+    else checkFunctionType(e, from, to);
   };
 
   /** Whether a use of one of the program's generics makes a type parameter
@@ -172,6 +187,14 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const decl = signature === undefined ? undefined : checker.signatureDeclaration(signature);
     if (signature === undefined || decl === undefined || decl.getSourceFile().isDeclarationFile || !("typeParameters" in decl) || decl.typeParameters === undefined) return;
     const types = [checker.getReturnTypeOfSignature(signature), ...signature.getParameters().map((p) => checker.getTypeOfSymbol(p))];
+    const written = checker.getSignatureFromDeclaration(decl);
+    const [asWritten, asCalled] = [written, signature].map((s) => (s === undefined ? [] : [checker.getReturnTypeOfSignature(s), ...s.getParameters().map((p) => checker.getTypeOfSymbol(p))]));
+    // (either way round: `meets` turns a callback's parameters)
+    const parameterIsVoid = (a: ts.Type, b: ts.Type): boolean =>
+      [[a, b], [b, a]].some(([p, is]) => (p!.flags & ts.TypeFlags.TypeParameter) !== 0 && holdsVoid(checker, is!));
+    if (asWritten!.some((t, i) => asCalled![i] !== undefined && meets(checker, t, asCalled![i], parameterIsVoid))) voidInstance = true;
+    // One the call says nothing of is its default, or its constraint.
+    if ((decl.typeParameters as readonly ts.TypeParameterDeclaration[] | undefined)?.some((p) => [p.defaultType, p.constraint].some((t) => t !== undefined && holdsVoid(checker, checker.getTypeFromTypeNode(t))))) voidInstance = true;
     if (types.some((t) => holdsVoid(checker, t) || signaturesOf(t).some((s) => holdsVoid(checker, checker.getReturnTypeOfSignature(s))))) voidInstance = true;
   };
   const ownClass = (node: ts.NewExpression): boolean => {
