@@ -16197,7 +16197,8 @@ unless every field it can read is known to be kept, or known not to exist
 
 - The slot keeps what the function itself gives. An `any` stays one, and each
   call checks the whole of it against the type it reads
-  (`s.parse<Item>(text).label`); so does a function read from an `any`.
+  (`s.parse<Item>(text).label`); so does a function read from an `any`. The
+  object it gives then has its type's key order (S041).
 - A typed value is kept if its type has the field, also inside arrays, tuples,
   sets, maps, promises, unions and function types. Two different types of any
   other form are refused (a class instance read as a record, an iterator).
