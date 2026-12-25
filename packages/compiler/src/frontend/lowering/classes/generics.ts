@@ -12,6 +12,7 @@ import { isGenericCallableMemberType } from "../../types/record-type.js";
 import { typeKey } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import type { ClassInfo } from "./class-info.js";
+import type { ClassInstance } from "../record-identity.js";
 import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubclassOf, upcastTo } from "./hierarchy.js";
 
 /** mapType's generic-class hook: the INSTANTIATION a concrete type
@@ -83,7 +84,7 @@ import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubc
     if (gci.instances.size >= MAX_GENERIC_INSTANCES) return familyT;
     const ordinal = gci.instances.size;
     const name = `${gci.family.def.name}%${ordinal}`;
-    const entry: { name: string; info: ClassInfo | null; poisoned?: boolean } = { name, info: null };
+    const entry: { name: string; args: readonly IrType[]; info: ClassInfo | null; poisoned?: boolean } = { name, args: mapped, info: null };
     gci.instances.set(key, entry);
     const bindings = new Map<ts.Symbol, IrType>();
     gci.typeParams.forEach((tp, i) => bindings.set(tp, mapped[i]!));
@@ -114,6 +115,18 @@ import { genericOverrideBelow, exactInstanceClassOf, findGenericMethodOn, isSubc
     L.genericClassInstances.push(info);
     L.onLateClassCollected?.(info);
     return { kind: "object", className: name };
+  }
+
+/** What each generic instance's class name stands for (record-identity.ts).
+   * Beyond the cap the family's own name stands for any further instance. */
+  export function genericInstanceTable(L: Lowerer): Map<string, ClassInstance | null> {
+    const out = new Map<string, ClassInstance | null>();
+    for (const [decl, gci] of L.genericClassByDecl) {
+      const declaration = `${decl.getSourceFile().fileName}\0${decl.getStart()}`;
+      for (const { name, args } of gci.instances.values()) out.set(name, { declaration, args });
+      if (gci.instances.size >= MAX_GENERIC_INSTANCES) out.set(gci.family.def.name, null);
+    }
+    return out;
   }
 
 /** Runs a member-lowering thunk under an INSTANTIATION's type-parameter

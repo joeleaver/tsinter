@@ -125,6 +125,36 @@ console.log(turn(undefined, '{"d":[1]}'), readA('{"a":[1]}'), fill<B>({ d: [1] }
     refusesWith: NULLISH,
   },
   {
+    // The two records differ only in the type argument of a generic class.
+    id: "a-keyed-write-stop-of-another-generic-class-instance",
+    src: `class Box<T> { constructor(public v: T) {} }
+interface A { d: Box<number>; b?: number[]; c?: number[] }
+interface B { d: Box<string>; b?: number[]; c?: number[] }
+const as = <K extends string>(v: string): K => v as K;
+const put = <T extends { b?: number[]; c?: number[] }>(p: T, k: string): T => { p[as<"b">(k)] = [7]; return p; };
+const cutA = (w: A): { d: Box<number> } => w;
+const own: number[] = [0, 1];
+const turn = (r: [number, number] | undefined, w: B): number => { const x: { r: number[]; p: { d: Box<string> } } = { r: r ?? own, p: w }; return x.r.length + x.p.d.v.length; };
+console.log(turn(undefined, { d: new Box<string>("x") }), cutA({ d: new Box<number>(1) }).d.v);
+console.log(put<A>({ d: new Box<number>(1) }, "b").b, put<B>({ d: new Box<string>("x") }, "c").c);`,
+    refuses: /SC1090/,
+    refusesWith: NULLISH,
+  },
+  {
+    // Two classes of one name, each local to its block of the namespace.
+    id: "a-keyed-write-stop-of-a-namesake-class",
+    src: `namespace N { class Box { v = 1 } export interface A { d: Box; b?: number[]; c?: number[] } export const mkA = (): A => ({ d: new Box() }); export const cutA = (w: A): { d: Box } => w; }
+namespace N {
+  class Box { v = 1 } export interface B { d: Box; b?: number[]; c?: number[] } export const mkB = (): B => ({ d: new Box() });
+  export const turn = (r: [number, number] | undefined, w: B, own: number[]): number => { const x: { r: number[]; p: { d: Box } } = { r: r ?? own, p: w }; return x.r.length + x.p.d.v; };
+}
+const as = <K extends string>(v: string): K => v as K;
+const put = <T extends { b?: number[]; c?: number[] }>(p: T, k: string): T => { p[as<"b">(k)] = [7]; return p; };
+console.log(N.turn(undefined, N.mkB(), [0, 1]), N.cutA(N.mkA()).d.v, put<N.A>(N.mkA(), "b").b, put<N.B>(N.mkB(), "c").c);`,
+    refuses: /SC1090/,
+    refusesWith: NULLISH,
+  },
+  {
     // There a refusal is a stop at run time, so nothing is lowered again.
     id: "a-program-with-javascript-in-it",
     src: `import { one } from "./one.js";

@@ -15563,7 +15563,9 @@ program refused so is compiled again with those tuples shared, and used if
 nothing in it is refused then and it has no stop that the first did not have.
 A keyed write into a copied record (S125) is the same stop when it is at the
 same place and writes to the same type of record: one that is new, also for
-one more instance of a generic function, keeps the program refused.
+one more instance of a generic function, keeps the program refused. Records
+that hold instances of a generic class with other type arguments
+(`Box<number>`, `Box<string>`) are of other types.
 Otherwise it is refused with the diagnostics of the first time. This holds
 for a library too, whose calls of its declared host imports are no reason
 against the second compilation (GH #1045). In that second compilation:

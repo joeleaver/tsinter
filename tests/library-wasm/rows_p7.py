@@ -105,6 +105,49 @@ export function write(): void {
 '''}, "call run\n", profile(["note_f64","report"], {"run": RUN, "write": RUN}),
  refuse="SC1090 '??' where the default changes the result type")
 
+BOX = '''class Box<T> { constructor(public v: T) {} }
+const as = <K extends string>(v: string): K => v as K;
+const put = <T extends { b?: number[]; c?: number[] }>(p: T, k: string): T => { p[as<"b">(k)] = [7]; return p; };
+'''
+row("p7-refuse-new-key-stop-generic-class", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// `A` and `B` differ only in the type argument of a generic class. `A` is
+// copied in both lowerings, `B` only in the one that shares the tuple: the
+// stop for `B` is new.
+import * as pw from "pw";
+
+interface A { d: Box<number>; b?: number[]; c?: number[] }
+interface B { d: Box<string>; b?: number[]; c?: number[] }
+''' + BOX + '''const cutA = (w: A): { d: Box<number> } => w;
+const own: number[] = [0, 1];
+const turn = (r: [number, number] | undefined, w: B): number => {
+  const x: { r: number[]; p: { d: Box<string> } } = { r: r ?? own, p: w };
+  return x.r.length + x.p.d.v.length;
+};
+export function run(): void {
+  pw.note_f64(turn(undefined, { d: new Box<string>("x") }));
+  pw.note_f64(cutA({ d: new Box<number>(1) }).d.v);
+  pw.log(String(put<A>({ d: new Box<number>(1) }, "b").b));
+  pw.log(String(put<B>({ d: new Box<string>("x") }, "c").c));
+}
+'''}, "call run\n", profile(["log","note_f64","report"], {"run": RUN}),
+ refuse="SC1090 '??' where the default changes the result type")
+
+row("p7-shared-tuple-key-stop-generic-class", {"pw.d.ts": dts(["log","note_f64","report"]), "main.ts": '''// The same generic class's instances, in records that are copied in both
+// lowerings: neither stop is new, and the tuple is shared.
+import * as pw from "pw";
+
+interface A { d: Box<number>; b?: number[]; c?: number[] }
+interface B { d: Box<Box<string>[]>; b?: number[]; c?: number[] }
+''' + BOX + '''const cutA = (w: A): { d: Box<number> } => w;
+const cutB = (w: B): { d: Box<Box<string>[]> } => w;
+''' + SHARED + '''export function run(): void {
+  pw.note_f64(turn([1, 2, 3, 4]) + turn());
+  pw.note_f64(cutA({ d: new Box<number>(1) }).d.v);
+  pw.log(cutB({ d: new Box([new Box("x")]) }).d.v[0]!.v);
+  pw.log(String(put<A>({ d: new Box<number>(1) }, "b").b));
+  pw.log(String(put<B>({ d: new Box([new Box("x")]) }, "b").b));
+}
+'''}, "call run\n", profile(["log","note_f64","report"], {"run": RUN}))
+
 row("p7-function-in-two-slots", {"pw.d.ts": dts(["note_bool","report"]), "main.ts": '''// One generic function in an `any` slot and in a typed one is one function:
 // the round that makes it so is kept in a library that calls its host.
 import * as pw from "pw";

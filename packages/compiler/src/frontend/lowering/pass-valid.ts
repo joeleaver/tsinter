@@ -1,24 +1,22 @@
 /* Is a lowering one to keep while another could be tried? The arm rounds,
  * the rest-key rounds, the generic-values lowering (lower-entry.ts) and the
  * one that shares tuples (tuple-arms.ts) ask. */
-import type { IrModule, IrRecordShape, IrUnionDef, SrcLoc } from "../../ir/nodes.js";
+import type { IrModule, SrcLoc } from "../../ir/nodes.js";
 import { validateModule } from "../../ir/validate/module.js";
 import { libHost } from "../lib-host.js";
 import type { LowerResult } from "./lower-api.js";
-import { structuresOf } from "./shape-agreement.js";
+import { recordIdentities, type LoweredTypes } from "./record-identity.js";
 
 /** The stops a lowering put in place of keyed writes into copied records
- * (exprs/other-key.ts settleOtherKeys). */
-export interface StoreStops {
+ * (exprs/other-key.ts settleOtherKeys), and what the ids in its types mean,
+ * also where it has no module. */
+export interface StoreStops extends LoweredTypes {
   /** The functions that only stop the program there. Writes of one file
    * share one. */
   readonly names: ReadonlySet<string>;
   /** Each write, with the record type it writes to: a generic function's
    * write is one per instance, and only some may stop. */
   readonly writes: readonly { readonly loc: SrcLoc; readonly shapeId: string }[];
-  /** What the shape ids mean, also where the lowering has no module. */
-  readonly records: readonly IrRecordShape[];
-  readonly unions: readonly IrUnionDef[];
 }
 
 /** Did `r` lower, to a module that validates without the stops it put in
@@ -44,12 +42,12 @@ export function passValidBeside(r: LowerResult, base: LowerResult): boolean {
 const valid = (module: IrModule): boolean => validateModule(module, libHost()?.imports()).length === 0;
 
 /** Is each write of `stops` one of `base`: the same place, and the same type
- * of record? Shape ids differ between lowerings. */
+ * of record (record-identity.ts)? */
 function stopsWithin(stops: StoreStops, base: StoreStops | undefined): boolean {
   if (base === undefined) return false;
-  const [mine, theirs] = structuresOf(stops, base);
-  const keys = (s: StoreStops, of: ReadonlyMap<string, string>): string[] =>
-    s.writes.map(({ loc, shapeId }) => `${loc.file}\0${loc.start}\0${loc.end}\0${of.get(shapeId)}`);
+  const [mine, theirs] = recordIdentities(stops, base);
+  const keys = (s: StoreStops, of: (shapeId: string) => string): string[] =>
+    s.writes.map(({ loc, shapeId }) => `${loc.file}\0${loc.start}\0${loc.end}\0${of(shapeId)}`);
   const known = new Set(keys(base, theirs));
   return keys(stops, mine).every((k) => known.has(k));
 }

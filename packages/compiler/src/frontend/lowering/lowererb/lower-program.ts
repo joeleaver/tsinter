@@ -21,6 +21,7 @@ import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
+import { genericInstanceTable } from "../classes/generics.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
 import { lowerEmitOverrideSpec } from "../events/emit-overrides.js";
 import { analyzeModuleTdz } from "../module-tdz-analysis.js";
@@ -363,7 +364,7 @@ export const lwLowerProgramPart = {
       module,
       diagnostics: this.diags,
       runtimeFences: this.runtimeFences.all(),
-      ...(this.storeStops.writes.length > 0 ? { storeStops: { ...this.storeStops, records: this.shapes.shapes, unions: this.unions.unions } } : {}),
+      ...(this.storeStops.writes.length > 0 ? { storeStops: { ...this.storeStops, records: this.shapes.shapes, unions: this.unions.unions, instances: genericInstanceTable(this) } } : {}),
       stats: this.stats,
       ...(this.statsByFile.size > 0 ? { statsByFile: this.statsByFile } : {}),
       ...(this.provenanceElided.length > 0 ? { provenanceElided: this.provenanceElided } : {}),
