@@ -10948,9 +10948,12 @@ module without one, a value stored under a computed key into a declared field
 then reads as present and `undefined`, where Node has no key. Where only the
 crossing of an ambient union (S115, GH #1001) brings such a conversion, the
 flags are kept, but they do not count until a use of such a global begins at
-run time: until the program reads one, defined, in a use that crosses. A
-use of a name nothing defined throws, and begins none. Until then every
-observer answers as in a module without the flags (Joe's decision, GH #1042,
+run time: until the program reads one in a use that crosses. A bare name
+nothing defined throws there, and begins none; `globalThis.g` begins one
+whether or not `g` is defined. A use that needs no crossing begins none
+either: a cast to one arm (`(g as { n: number }).n`), or a member the live
+value answers (`.length` of a `number[] | string`). Until then every observer
+answers as in a module without the flags (Joe's decision, GH #1042,
 2026-12-25): a key that is really missing counts as present, so
 `rec[k] = JSON.parse('{"a":1}')` prints `{ a: 1, b: undefined }` where Node
 prints `{ a: 1 }`, and the same in `in`, `Object.hasOwn`, `Object.keys`,
