@@ -237,12 +237,15 @@ export class Ts7Host {
     options: Ts7CompilerOptions,
     /** Internal: true when the program owns this host and dispose() closes it. */
     programOwnsHost = false,
+    /** Where the synthesized tsconfig sits (its "types" resolve from there);
+     * the first root's directory unless named. */
+    configDir?: string,
   ): Ts7Program {
     if (this.closed) throw new Error("Ts7Host is closed");
     const roots = rootNames.map((r) => resolve(r));
     const first = roots[0];
     if (first === undefined) throw new Error("ts7 createProgram: no root files");
-    const configPath = join(dirname(first), `__scriptc-ts7-${nextConfigId++}.tsconfig.json`);
+    const configPath = join(configDir ?? dirname(first), `__scriptc-ts7-${nextConfigId++}.tsconfig.json`);
     this.addVirtualFile(
       configPath,
       JSON.stringify({ compilerOptions: serializeOptions(options), files: roots, include: [] }),
