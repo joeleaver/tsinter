@@ -11,7 +11,7 @@ import {
 } from "../frontend/npm-static.js";
 import { EntryLoadError, checkPreflight, clearImportEdgeMemo, loadProgram, mayHaveWrittenTypes, preflightWrittenTypes } from "../frontend/program.js";
 import { lowerToIr } from "../frontend/lowering/lower-entry.js";
-import { WrittenLets } from "../frontend/lowering/stmts/written-lets.js";
+import { mayTypeLets } from "../frontend/lowering/stmts/written-lets.js";
 import { type LowerOptions, type LowerResult } from "../frontend/lowering/lower-api.js";
 import type { NpmStaticStatus } from "../coverage/report.js";
 import { SourceWorld } from "../frontend/world/source-world.js";
@@ -284,12 +284,11 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
 
   // Which program is lowered is settled last: the packages above are judged
   // the same way in both builds.
-  if (types !== undefined && preflight.length === 0 && mayHaveWrittenTypes(load)) {
-    if (types.on) preflight = preflightWrittenTypes(load);
-    else types.possible = true;
-  }
+  const passed = preflight.length === 0;
+  if (types?.on === true && passed && mayHaveWrittenTypes(load)) preflight = preflightWrittenTypes(load);
 
   const finalLoad = load;
+  let lowered = false;
   return {
     preflight,
     entryExports: () => entryFunctionExports(finalLoad.entry, finalLoad.program.getTypeChecker()),
@@ -307,12 +306,18 @@ function runFrontendLoads(entryPath: string, npmStatic?: readonly string[] | "au
         ),
       ),
     lower: (opts) => {
-      const writtenLets = new WrittenLets(types?.on === true);
-      const lowered = lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitsAlike, writtenLets, startupCrash: finalLoad.startupCrash ?? null });
-      if (types !== undefined && writtenLets.found) types.possible = true;
-      return lowered;
+      lowered = true;
+      return lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, emitsAlike, writtenLets: types?.on === true, startupCrash: finalLoad.startupCrash ?? null });
     },
     npmStatic: statuses,
-    dispose: finalLoad.dispose,
+    dispose: () => {
+      try {
+        // Only now, after the last lowering: a build without the written
+        // types must not notice that others are possible.
+        if (lowered && types !== undefined && !types.on) types.possible = (passed && mayHaveWrittenTypes(finalLoad)) || mayTypeLets(finalLoad.program);
+      } finally {
+        finalLoad.dispose();
+      }
+    },
   };
 }

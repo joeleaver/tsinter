@@ -1,10 +1,14 @@
 /* analyze(): the frontend's verdict on a program, without a build. */
 
+import { emitWasmModule } from "../backend/wasm/emitter.js";
+import { translateForNativeRunner } from "../backend/wasm-native.js";
+import type { LowerResult } from "../frontend/lowering/lower-api.js";
 import { provenanceSources } from "../frontend/provenance-registry.js";
 import type { AnalyzeResult, AnalyzeOptions } from "./options.js";
 import { frontendOrGate } from "./frontend.js";
 import type { WrittenTypesBuild } from "./written-types-build.js";
 import { checkBackendOption } from "./backend-option.js";
+import { validateModule } from "../ir/validate/module.js";
 
 /** Analysis without codegen: how much of the program compiles statically.
  * Unlike compile(), lowering diagnostics are data here, not failure. */
@@ -13,22 +17,47 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
   // The report is of the program a build lowers (written-types-build.ts).
   const types: WrittenTypesBuild = { on: false, possible: false };
   const first = analyzeOnce(entryPath, opts, types);
-  if (first.coverage.diagnostics.length === 0 || !types.possible) return first;
+  if (!types.possible || builds(first, opts)) return first.report;
   try {
     const typed = analyzeOnce(entryPath, opts, { on: true, possible: false });
-    if (typed.coverage.diagnostics.length === 0) return typed;
+    if (builds(typed, opts)) return typed.report;
   } catch {
     // Whatever it died of, the report is the first's.
   }
-  return first;
+  return first.report;
 }
 
-function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenTypesBuild): AnalyzeResult {
+interface Analysis {
+  report: AnalyzeResult;
+  /** What it lowered to; null where preflight stopped it. */
+  lowered: LowerResult | null;
+}
+
+/** Does a build of the analyzed program succeed? Asked only where that decides
+ * which program the build is of, since the answer takes the backend. */
+function builds({ report, lowered }: Analysis, opts: AnalyzeOptions): boolean {
+  if (report.coverage.diagnostics.length > 0 || lowered === null) return false;
+  // A crossing the backend refuses is lowered again without it, which this
+  // does not do (ambient-union-build.ts): the report is the first program's.
+  if (lowered.ambientUnions === true) return true;
+  return [lowered, lowered.withoutGenericValues].some((l) => {
+    if (l === undefined || l.module === null || validateModule(l.module).length > 0) return false;
+    try {
+      const bytes = emitWasmModule(l.module, report.sourceTexts);
+      if (opts.backend !== "wasm") translateForNativeRunner(bytes);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenTypesBuild): Analysis {
   // Both WasmGC lanes (the only ones since N4) lower the same way;
   // `opts.backend` names which of the two the caller means.
   const fe = frontendOrGate(entryPath, opts.npmStatic, types);
   if (!("preflight" in fe)) {
-    return {
+    return { lowered: null, report: {
       coverage: {
         file: entryPath,
         dynamic: opts.dynamic ?? false,
@@ -37,7 +66,7 @@ function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenType
         preflightFailed: true,
       },
       sourceTexts: new Map(),
-    };
+    } };
   }
   try {
     const emptyStats = { statementsTotal: 0, statementsFailed: 0, statementsIsland: 0, functionsSkipped: 0 };
@@ -53,7 +82,7 @@ function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenType
     // compile() fails on every preflight diagnostic exactly as before.
     const IMPORT_FENCES = new Set(["SC1010", "SC1012", "SC1013", "SC1014", "SC1015"]);
     if (preflight.some((d) => !IMPORT_FENCES.has(d.code))) {
-      return {
+      return { lowered: null, report: {
         coverage: {
           file: entryPath,
           dynamic: opts.dynamic ?? false,
@@ -63,7 +92,7 @@ function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenType
           preflightFailed: true,
         },
         sourceTexts: fe.sourceTexts(),
-      };
+      } };
     }
     // Coverage is whole-program by design: builds stop at what the entry
     // reaches, but the analysis additionally lowers the unreached remainder
@@ -74,7 +103,7 @@ function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenType
       coverage: true,
     });
     const provenance = provenanceSources();
-    return {
+    return { lowered, report: {
       coverage: {
         file: entryPath,
         dynamic: opts.dynamic ?? false,
@@ -96,7 +125,7 @@ function analyzeOnce(entryPath: string, opts: AnalyzeOptions, types: WrittenType
         preflightFailed: false,
       },
       sourceTexts: fe.sourceTexts(),
-    };
+    } };
   } finally {
     fe.dispose();
   }

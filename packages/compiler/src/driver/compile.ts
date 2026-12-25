@@ -33,11 +33,12 @@ export async function compile(entryPath: string, options: CompileOptions): Promi
   // N4 (native): an unset backend is wasm-native, the native build; a
   // library build is the WasmGC library mode's, which emits for `wasm`.
   const opts: CompileOptions = { ...options, backend: options.backend ?? (options.library !== undefined ? "wasm" : "wasm-native") };
-  if (opts.library !== undefined) return buildWrittenTypes((types) => compileWasmLibrary(entryPath, opts, opts.library!, types));
-  return buildWrittenTypes((types) => buildAmbientUnions((unions) => compileExecutable(entryPath, opts, unions, types)));
+  if (opts.library !== undefined) return buildWrittenTypes(opts, (types, to) => compileWasmLibrary(entryPath, to, opts.library!, types));
+  return buildWrittenTypes(opts, (types, to) => buildAmbientUnions((unions) => compileExecutable(entryPath, to, unions, types)));
 }
 
-async function compileExecutable(entryPath: string, opts: CompileOptions, unions: AmbientUnionBuild, types: WrittenTypesBuild): Promise<CompileResult> {
+/** One executable build, without compile()'s second one (exported for tests). */
+export async function compileExecutable(entryPath: string, opts: CompileOptions, unions: AmbientUnionBuild, types: WrittenTypesBuild): Promise<CompileResult> {
   const fe = frontendOrGate(entryPath, opts.npmStatic, types);
   if (!("preflight" in fe)) return { ok: false, diagnostics: [fe], sourceTexts: new Map() };
   let lowered: LowerResult;

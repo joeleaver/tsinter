@@ -3,11 +3,13 @@
  * options. A build refused with such a variable as a dynamic value is built
  * again with the types written (src/driver/written-types-build.ts).
  * Running rows match Node on both WasmGC lanes. */
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
+import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
+import { compileExecutable } from "../src/driver/compile.js";
 import { buildWrittenTypes, type WrittenTypesBuild } from "../src/driver/written-types-build.js";
-import type { CompileResult } from "../src/driver/options.js";
+import type { CompileOptions, CompileResult } from "../src/driver/options.js";
 import { analyze, compile } from "../src/index.js";
 import { checkFenced, checkRefuses, checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
 
@@ -272,22 +274,53 @@ test("R3W-13 the coverage report is of the program the build lowers", () => {
   expect(refused).toContain("reading 'layers' from a value of type 'never'");
 }, 600_000);
 
+test("R3W-25 the coverage report too where the backend refused the first program", async () => {
+  // A dynamic value cannot hold the promise: only the backend finds out.
+  const { dir, entry } = write({ id: "R3W-25", files: { "tsconfig.json": cfg({}), "main.ts": `interface Box { layers: string[] }
+const box: Box = { layers: ["a"] };
+async function f(): Promise<Uint8Array> { return new Uint8Array([1]); }
+const run = (): void => {
+  let x = null;
+  x = f();
+  void x;
+  let y = null;
+  y = box;
+  y.layers = [];
+  console.log(y, box);
+};
+run();` } }, "cov");
+  const build = async (on: boolean): Promise<CompileResult> => {
+    const opts: CompileOptions = { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" };
+    return on ? compile(entry, opts) : buildAmbientUnions((unions) => compileExecutable(entry, opts, unions, { on: false, possible: false }));
+  };
+  const first = await build(false);
+  expect(first.ok ? "built" : first.diagnostics[0]!.message).toContain("dynFrom:promise:adapt");
+  expect((await build(true)).ok).toBe(true);
+  // Statements with a dynamic value are counted: the first program has 3.
+  expect(analyze(entry).coverage).toMatchObject({ diagnostics: [], stats: { statementsIsland: 0 } });
+}, 600_000);
+
 describe("R3W-14 which build is the answer", () => {
   const no = (message: string, irPath?: string): CompileResult => ({
     ok: false, diagnostics: [{ code: "SC1090", message, loc: { file: "f", start: 0, end: 0 } }], sourceTexts: new Map(), ...(irPath !== undefined ? { irPath } : {}),
   });
   const yes: CompileResult = { ok: true, binaryPath: "b", cPath: "c", backend: "wasm" };
-  /** Builds with these answers, the first saying whether the other is possible. */
-  const run = async (possible: boolean, first: () => CompileResult, second: () => CompileResult): Promise<{ asked: boolean[]; result: CompileResult }> => {
+  /** Builds with these answers, the first saying whether the other is
+   * possible. Each is given the options it builds with. */
+  const run = async (possible: boolean, first: (o: CompileOptions) => CompileResult, second: (o: CompileOptions) => CompileResult, opts: CompileOptions = { outPath: join(scratch, "b"), outDir: scratch }): Promise<{ asked: boolean[]; result: CompileResult }> => {
     const asked: boolean[] = [];
-    const result = await buildWrittenTypes(async (types: WrittenTypesBuild) => {
+    const result = await buildWrittenTypes(opts, async (types: WrittenTypesBuild, to: CompileOptions) => {
       asked.push(types.on);
-      if (types.on) return second();
+      if (types.on) return second(to);
       types.possible = possible;
-      return first();
+      return first(to);
     });
     return { asked, result };
   };
+  /** Every file under `dir`, with its text. */
+  const under = (dir: string): Record<string, string> =>
+    Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => [relative(dir, join(e.parentPath, e.name)), readFileSync(join(e.parentPath, e.name), "utf8")]));
+  const says = (r: CompileResult): string => (r.ok ? "built" : r.diagnostics.map((d) => d.message).join());
 
   test("one that succeeds is the only one", async () => {
     expect(await run(true, () => yes, () => no("second"))).toEqual({ asked: [false], result: yes });
@@ -295,15 +328,34 @@ describe("R3W-14 which build is the answer", () => {
   test("a refused one is built once where no variable has such a type", async () => {
     expect((await run(false, () => no("first"), () => yes)).asked).toEqual([false]);
   });
-  test("a refused one is built again, and taken if it succeeds", async () => {
-    expect(await run(true, () => no("first"), () => yes)).toEqual({ asked: [false, true], result: yes });
+
+  /** A build that writes `text` to every file a build can write. */
+  const writes = (o: CompileOptions, text: string): { binaryPath: string; cPath: string; irPath: string } => {
+    const at = { binaryPath: o.outPath, cPath: join(o.outDir, "p.c"), irPath: join(o.outDir, "p.ir.json") };
+    for (const f of [...Object.values(at), join(o.outDir, "p.wasm"), `${o.outPath}.lib.json`]) writeFileSync(f, text);
+    return at;
+  };
+  const place = (name: string): CompileOptions => {
+    const dir = join(scratch, name);
+    mkdirSync(join(dir, "o"), { recursive: true });
+    return { outDir: join(dir, "o"), outPath: join(dir, "bin", "prog") };
+  };
+  test("a refused one is built again, and taken with all its files if it succeeds", async () => {
+    const opts = place("taken");
+    const { asked, result } = await run(true, () => no("first"), (o) => ({ ok: true, backend: "wasm-native", ...writes(o, "second") }), opts);
+    expect(asked).toEqual([false, true]);
+    expect(result).toEqual({ ok: true, backend: "wasm-native", binaryPath: opts.outPath, cPath: join(opts.outDir, "p.c"), irPath: join(opts.outDir, "p.ir.json") });
+    expect(under(join(opts.outDir, ".."))).toEqual({ "o/p.c": "second", "o/p.ir.json": "second", "o/p.wasm": "second", "bin/prog": "second", "bin/prog.lib.json": "second" });
   });
-  test("refused or thrown the second time, the first is the answer, its IR included", async () => {
-    const ir = join(scratch, "kept.ir.json");
-    for (const end of [(): CompileResult => no("second", ir), (): CompileResult => { throw new Error("second"); }]) {
-      const { result } = await run(true, () => { writeFileSync(ir, "first"); return no("first", ir); }, () => { writeFileSync(ir, "second"); return end(); });
-      expect(result).toEqual(no("first", ir));
-      expect(readFileSync(ir, "utf8")).toBe("first");
+  test("refused or thrown the second time, the first is the answer and its files the only ones", async () => {
+    for (const [name, end] of [["refused", (): CompileResult => no("second")], ["thrown", (): CompileResult => { throw new Error("second"); }]] as const) {
+      const opts = place(name);
+      const ir = join(opts.outDir, "p.ir.json");
+      const { asked, result } = await run(true, () => { writeFileSync(ir, "first"); return no("first", ir); }, (o) => { writes(o, "second"); return end(); }, opts);
+      expect(asked).toEqual([false, true]);
+      expect(says(result)).toBe("first");
+      expect(result).toMatchObject({ irPath: ir });
+      expect(under(join(opts.outDir, ".."))).toEqual({ "o/p.ir.json": "first" });
     }
   });
 });

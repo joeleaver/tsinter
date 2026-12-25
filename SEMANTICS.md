@@ -10354,8 +10354,14 @@ no read is `any`, and nothing is read from an assignment itself
 annotated one. If that build is refused too, the first one's
 diagnostics are the answer. A program that builds with the dynamic value
 keeps it, with this entry's fences: `x.layers = []` ends it by name where
-`layers` is a typed array. **Tested by:**
-`packages/compiler/test/wasm-r3-written-types.test.ts`.
+`layers` is a typed array. The type of the binding never decides the key
+order of a record shape (S041): that stays with the first type the rest of
+the program maps to it. Where the binding's type would come first (a read of
+it in a loop, before the write) and a type with the same fields in another
+order follows, the program is refused, as by the first build.
+**Tested by:**
+`packages/compiler/test/wasm-r3-written-types.test.ts` and
+`packages/compiler/test/wasm-r3-written-types-first.test.ts`.
 
 ## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where a native process does (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
 
@@ -13005,6 +13011,14 @@ Running legacy decorators waits until a workload executes one (Joe,
   `Object.keys(r)` is `["index"]` and `"index" in r` is `true`, where Node has
   `[]` and `false`. The fix is to lower with the type the file was checked
   with. Until then, declaring the name the same way in every file avoids it.
+- **Wrong output, no report (#426).** A class field of type `number` or
+  `boolean` that is read before its first assignment gives `0` or `false`,
+  where Node gives `undefined`: the slot has no unset state. This is so with
+  one tsconfig too. The second program types a field without a type
+  (`count;`) by the constructor's writes, so a mixed project with such a
+  field, whose base class's constructor calls a method that reads it, builds
+  and prints the wrong value where the first program refuses. Reading the
+  field only after its assignment avoids it.
 
 **Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts` and
 `packages/compiler/test/wasm-r3-written-types.test.ts` (variables typed by their

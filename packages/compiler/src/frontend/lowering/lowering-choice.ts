@@ -27,7 +27,6 @@
 import { lowerAgain } from "../lib-host.js";
 import { AmbientUnions, crossedIfWhole } from "./ambient-union-rounds.js";
 import type { LowerOptions, LowerResult } from "./lower-api.js";
-import type { WrittenLets } from "./stmts/written-lets.js";
 import { TupleArms } from "./tuple-arms.js";
 
 /** What is on in one lowering, for every pass of it (LowererMode). */
@@ -35,7 +34,7 @@ export interface LowerSettings {
   readonly ambientUnions: AmbientUnions;
   readonly tupleArms: TupleArms;
   /** LowerOptions.writtenLets, the same in every lowering of a build. */
-  readonly writtenLets?: WrittenLets;
+  readonly writtenLets?: boolean;
 }
 
 /** `lowerWith` lowers the program afresh with the settings given; `hasJs`: does
