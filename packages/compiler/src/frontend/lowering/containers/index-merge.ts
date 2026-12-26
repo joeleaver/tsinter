@@ -19,7 +19,7 @@ import {
   shapeHasReservedFields,
   typeEquals,
 } from "../../../ir/nodes.js";
-import { not } from "../record-order/ir.js";
+import { not, whenHeld } from "../record-order/ir.js";
 import { orderedFieldStmts } from "../record-order/key-walk.js";
 import { fastPresent, orderFields, orderedShape } from "../record-order/shape.js";
 import { noteUndecided } from "../record-order/undecided.js";
@@ -192,6 +192,9 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
       params.push({ localId: sid, name: `s${ci}`, type: fromT });
       locals.push({ id: sid, name: `s${ci}`, type: fromT, mutable: false });
       const sRef = ref(sid, fromT);
+      // (a missing source gives no keys)
+      const copy: IrStmt[] = [];
+      body.push(whenHeld(sRef, copy, loc));
       // A FIXED-shape source: its own keys, in its own order (the shape's,
       // or the record's where the shape keeps one per record, keys its type
       // does not declare (GH #307) included), each keyed-writing through its
@@ -214,7 +217,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
           const has = fastPresent(L, ff, sRef, plan.shapeId, loc);
           return has === null ? each(ff) : [{ kind: "if", cond: has, then: each(ff), else_: null, loc }];
         });
-        body.push(...orderedFieldStmts(L, sRef, plan.shapeId, fast, each, contributorLocal(ci), loc));
+        copy.push(...orderedFieldStmts(L, sRef, plan.shapeId, fast, each, contributorLocal(ci), loc));
         return;
       }
       const fIv = from.indexValue!;
@@ -249,7 +252,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
       noteUndecided(L, plan.shapeId, null, loc);
       if (orderedShape(L, plan.shapeId) !== null) {
         // GH #227: a hybrid source contributes its own keys in its own order.
-        body.push(...orderedFieldStmts(L, sRef, plan.shapeId, srcDeclared, (f) => {
+        copy.push(...orderedFieldStmts(L, sRef, plan.shapeId, srcDeclared, (f) => {
           const w0 = srcEach.get(f.name);
           return w0 === undefined ? [] : [w0];
         }, contributorLocal(ci), loc, (key) => [{
@@ -262,7 +265,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
         }]));
         return;
       }
-      body.push(...srcDeclared);
+      copy.push(...srcDeclared);
       // Then the source overflow, in JS own-key order.
       const ks = `ks.${ci}`;
       const iv = `i.${ci}`;
@@ -272,7 +275,7 @@ export function indexMergeArgs(contributors: IndexMergeContributor[]): IrExpr[] 
         { id: iv, name: `i${n}`, type: F64, mutable: true },
         { id: kv, name: `k${n}`, type: STRING, mutable: false },
       );
-      body.push(
+      copy.push(
         { kind: "varDecl", localId: ks, init: { kind: "recordOvfKeys", obj: sRef, shapeId: plan.shapeId, type: ksT, loc }, loc },
         {
           kind: "for",

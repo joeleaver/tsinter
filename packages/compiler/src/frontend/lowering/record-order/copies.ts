@@ -3,7 +3,7 @@
  * width copy's order note. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { BOOL, type IrExpr, type IrRecordShape, type IrType, type SrcLoc } from "../../../ir/nodes.js";
+import { BOOL, type IrExpr, type IrRecordShape, type IrStmt, type IrType, type SrcLoc } from "../../../ir/nodes.js";
 import { NUMS, emptyOrder, num, ref, isUndef, not, bin, at, ifThen, decl, ret, ordOf } from "./ir.js";
 import { canKeepOrder, noteContestedOrder, noteOrderFlow } from "./live.js";
 import { orderNoteSpread } from "./literals.js";
@@ -41,17 +41,18 @@ export function forgetSpreadSnapshots(L: Lowerer, lit: ts.ObjectLiteralExpressio
 }
 
 /** `%ord.<n>(o) -> number[]`: a copy of `o`'s own keys as an order vector —
- * its stored order, or the fast path's materialized (any record shape). */
+ * its stored order, or the fast path's materialized (any record shape). A
+ * missing source has no keys. */
 function snapshotHelper(L: Lowerer, shape: IrRecordShape, loc: SrcLoc): string {
   const recT: IrType = { kind: "record", shapeId: shape.id };
-  const n = orderFields(shape).length;
+  const none = (o: IrExpr): IrStmt => ifThen(isUndef(o, loc), [ret(emptyOrder(orderFields(shape).length, loc), loc)], loc);
   return lift(L, `ord.snap:${shape.id}`, [{ id: "o.0", type: recT }], [{ id: "a.0", type: NUMS }], NUMS, loc, () => {
     const o = ref("o.0", recT, loc);
     const a = ref("a.0", NUMS, loc);
     const mat: IrExpr = { kind: "call", callee: materializeHelper(L, shape, loc), args: [o], type: NUMS, loc };
-    if (orderedShape(L, shape.id) === null) return [ret(mat, loc)];
-    void n;
+    if (orderedShape(L, shape.id) === null) return [none(o), ret(mat, loc)];
     return [
+      none(o),
       decl("a.0", ordOf(o, shape.id, loc), loc),
       ifThen(not(isUndef(a, loc), loc), [ret({ kind: "arrIntrinsic", method: "slice", receiver: a, args: [num(0, loc)], type: NUMS, loc }, loc)], loc),
       ret(mat, loc),
@@ -101,8 +102,8 @@ export function conditionalSpreadTest(L: Lowerer, node: object, cond: IrExpr, wh
 }
 
 /** Does the record `o` have the own key `f` (which may hold undefined)? Its
- * order says so, else the fast path's rule; null for a key every record of
- * the shape has. */
+ * order says so, else the fast path's rule; a missing record has none. Null
+ * for a key every record of the shape has. */
 export function hasOwnField(L: Lowerer, o: IrExpr, shapeId: string, name: string, loc: SrcLoc): IrExpr | null {
   const shape = L.shapes.get(shapeId)!;
   const fields = orderFields(shape);
@@ -112,9 +113,11 @@ export function hasOwnField(L: Lowerer, o: IrExpr, shapeId: string, name: string
   const fast = fastPresent(L, fields[i]!, r, shapeId, loc);
   if (fast === null) return null;
   const a = ref("a.0", NUMS, loc);
+  const none = ifThen(isUndef(r, loc), [ret({ kind: "boolLit", value: false, type: BOOL, loc }, loc)], loc);
   const helper = lift(L, `ord.has:${shapeId}:${i}`, [{ id: "o.0", type: recT }], [{ id: "a.0", type: NUMS }], BOOL, loc, () => (orderedShape(L, shapeId) === null
-    ? [ret(fast, loc)]
+    ? [none, ret(fast, loc)]
     : [
+        none,
         decl("a.0", ordOf(r, shapeId, loc), loc),
         ifThen(isUndef(a, loc), [ret(fast, loc)], loc),
         ret(bin("===", at(a, num(i, loc), loc), num(1, loc), loc), loc),
