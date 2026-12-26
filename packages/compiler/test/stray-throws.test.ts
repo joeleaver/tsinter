@@ -1,9 +1,9 @@
 /* GH #1051, SEMANTICS.md S175: a program whose stream hooks may throw a value
  * that is no Error is built without the shared checks (stray-throws.ts), so
  * that the function which ran the hook goes on, as in Node. Such a module is
- * the one that was built before those checks existed: switched off for every
- * module, they leave the same bytes. (What the analysis counts then is held by
- * runtime-throws.test.ts.) */
+ * the one that switching the checks off for every module gives, byte for byte.
+ * (What the analysis counts then is held by runtime-throws.test.ts.) Before
+ * the checks existed it was the same but for emitWarning's own code. */
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
