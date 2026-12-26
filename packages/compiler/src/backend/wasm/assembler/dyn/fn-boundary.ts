@@ -425,6 +425,7 @@ export const dynFnBoundaryPart = {
       }
       c.end();
     }
+    if (!this.emitBuiltinFnBox(c, key, ORIG, loc)) return this.walkerDead(idx);
     this.dyn.boxFn(
       c,
       (x) => x.localGet(0),
@@ -442,6 +443,42 @@ export const dynFnBoundaryPart = {
     );
     this.mb.setBody(idx, [{ kind: "ref", nullable: true, typeIndex: EQ_HEAP }], c.bytes());
     return idx;
+  },
+
+  /** GH #1105: in the box builder of signature `key`, a built-in's function
+   * (IrFunction.builtin; local `orig`, under the adapters) boxes at its OWN
+   * signature, so a call converts and counts arguments as Node's function
+   * does, and reports its own name, length and text. False when a box has
+   * no lowering. */
+  emitBuiltinFnBox(c: Code, key: string, orig: number, loc: SrcLoc | undefined): boolean {
+    for (const fn of this.mod.functions) {
+      if (fn.builtin === undefined) continue;
+      const t: IrType & { kind: "func" } = { kind: "func", params: fn.params.map((p) => p.type), ret: fn.returnType };
+      const clos = this.fnClosPair(fn).clos;
+      const own = typeKey(t) === key ? null : this.dynFnBox(t, loc);
+      if (own === null && typeKey(t) !== key) return false;
+      c.localGet(orig);
+      c.globalGet(this.closInternGlobal(fn.name, clos));
+      c.refEq();
+      c.ifVoid();
+      c.localGet(orig);
+      c.refCast(clos);
+      if (own === null) c.localSet(0);
+      this.pushStrLitInto(c, fn.builtin.name);
+      if (own === null) c.localSet(1);
+      this.pushStrLitInto(c, `function ${fn.builtin.name}() { [native code] }`);
+      if (own === null) c.localSet(2);
+      c.i32Const(2); // FN_PROTO: no prototype property
+      if (own === null) c.localSet(3);
+      c.i32Const(fn.builtin.length);
+      if (own === null) c.localSet(4);
+      else {
+        c.call(own);
+        c.return_();
+      }
+      c.end();
+    }
+    return true;
   },
 
   /** The per-TARGET adapter (C's sc_dfa_N) plus the env struct that owns
@@ -551,6 +588,7 @@ declare module "../../emitter.js" {
     primitiveCtorClosures: (typeof dynFnBoundaryPart)["primitiveCtorClosures"];
     emitPrimitiveCtorUnbox: (typeof dynFnBoundaryPart)["emitPrimitiveCtorUnbox"];
     dynFnBox: (typeof dynFnBoundaryPart)["dynFnBox"];
+    emitBuiltinFnBox: (typeof dynFnBoundaryPart)["emitBuiltinFnBox"];
     dynFnAdapter: (typeof dynFnBoundaryPart)["dynFnAdapter"];
     emitDynFnAdapterBody: (typeof dynFnBoundaryPart)["emitDynFnAdapterBody"];
   }

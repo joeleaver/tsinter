@@ -10,6 +10,7 @@ import { MATH_CONSTANTS, STATIC_MATH_FNS } from "../surfaces/math-number.js";
 import { lowerMathSpread, type MathSpreadName } from "./math-spread.js";
 import { locOf } from "../../program.js";
 import { own } from "../own.js";
+import { mathFnValue, mathMethodOf } from "../builtins/math-values.js";
 import { afterArgs } from "../exprs/operands.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
 
@@ -91,10 +92,23 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
     return finish(L.jsvalIn(L.lowerExpr(access.expression), access.expression), entry);
   }
 
+/** `sqrt(x)` through a const that is `Math.sqrt` for good (mathMethodOf):
+   * the operation itself, as the direct call. Null for any other callee, a
+   * spread, or another argument count than the method's own (those go
+   * through the value). */
+  export function lowerKnownMathCall(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+    if (call.questionDotToken) return null;
+    const name = mathMethodOf(L, call.expression);
+    const entry = name === null ? undefined : own(STATIC_MATH_FNS, name);
+    if (name === null || entry === undefined || entry.variadic === true || call.arguments.length !== entry.arity) return null;
+    if (call.arguments.some((a) => ts.isSpreadElement(a))) return null;
+    return staticMathOf(L, name, entry.fn, lowerMathArgs(L, name, call), loc);
+  }
+
 /** `Math.PI` / `Math.E` and the other value properties: each folds to its
    * number (MATH_CONSTANTS -- the same bits on every engine), on every lane.
-   * Math methods referenced without a call are rejected specifically (no
-   * value form exists). Null for non-Math receivers (the property chain
+   * A method read without a call is its function value
+   * (builtins/math-values.ts); the variadic ones refuse by name. Null for non-Math receivers (the property chain
    * keeps trying). */
   export function lowerMathProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
     const member = L.stdlibGlobalMember(expr, "Math");
@@ -103,6 +117,8 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
     const value = own(MATH_CONSTANTS, member);
     if (value !== undefined) return { kind: "numLit", value, type: F64, loc };
     if (own(STATIC_MATH_FNS, member) !== undefined) {
+      const fn = mathFnValue(L, member, loc);
+      if (fn !== null) return fn;
       L.unsupported("SC1090", expr, `Math methods as values (call '${member}' directly)`);
     }
     return null; // declared-but-untabled members fall through generically
