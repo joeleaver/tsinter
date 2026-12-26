@@ -14,25 +14,9 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const processEmitWarningPart = {
-  /** `process.emitWarning`'s FULL arm — INC-26 P3 (design §3.2/§3D, R-10,
-   * B-7). DISPATCH IS SYNCHRONOUS, A REPORTED FALLBACK FROM THE NODE-
-   * EXACT nextTick DEFERRAL brief §3D/A-2 designed (STOP AND REPORT,
-   * their own words, applied here): the eager `this.nextTick` touch
-   * (`emitWarningReachable`, this file's own prescan) is BUILT and
-   * WIRED, proven safe/inert by construction (E-1) — but ACTUALLY
-   * enqueuing a deferred action needs a wasm CLOSURE VALUE
-   * (`NextTickBuilder.enqueue`'s one parameter), and every existing
-   * closure in this tier is either a FRONTEND-adapted user callback or a
-   * null placeholder; nothing in this file already constructs an
-   * emitter-INTERNAL closure with no user-level callback backing it, and
-   * building that mechanism from zero (a fresh function ref + a captured
-   * environment struct, verified against `closPairFor`'s own call
-   * convention) was judged higher-risk than shipping a measured,
-   * synchronous WRONG-ORDER fallback under S078's own escape hatch. 2215
-   * cannot discriminate this axis (R-9: it prints from an 'exit'
-   * listener with the emits last in the turn) — ONLY a forced-host order
-   * row can, and none exists yet. FLAGGED FOR THE FREEZE/REVIEW, not
-   * decided silently. */
+  /** `process.emitWarning(...)`: checks the arguments in Node's order, builds
+   * the warning and puts it in the queue. The listeners and the report run on
+   * a later tick, as in Node (processb/warning.ts). */
   emitProcessEmitWarning(code: Code, argsExpr: IrExpr): void {
     const dynRefT = this.dyn.dynRef();
     const dynT = this.dyn.dynT();
