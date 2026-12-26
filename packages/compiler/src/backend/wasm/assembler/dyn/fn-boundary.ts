@@ -527,6 +527,7 @@ export const dynFnBoundaryPart = {
     c.structGet(env, 1);
     c.refCast(dyn.dynT());
     c.localSet(d);
+    this.emitVouchedAdapter(c, typeKey(t), () => c.localGet(d));
     c.f64Const(0);
     c.call(this.vecs.newLen(this.dynVecInfo()));
     c.localSet(a);

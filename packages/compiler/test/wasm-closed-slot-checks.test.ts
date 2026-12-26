@@ -55,7 +55,24 @@ const later = (body: string, after = "new Promise<void>(() => {})"): string => `
 const thenable = (body: string, before = "", after?: string): string => program(`${before}${later(body, after)}const done = (async (): Promise<unknown> => { const v: unknown = await later(); return v; })();`);
 
 const RESOLVED = "new Promise<void>((resolve) => { resolve(); })";
+const TAKER = `const g: any = (v: unknown): void => { console.log("given", v); };\nconst f: (v: void) => void = g;\n`;
+const TYPED_TAKER = `const g = (v?: unknown): void => { console.log("given", v); };\nconst f: (v: void) => void = g;\n`;
+/** Calls of `f` that give it nothing. */
+const GIVES_NOTHING = `f();
+const one: { go?: () => void } = { go: f };
+one.go?.();
+for (const each of [f, f]) each();
+const seen: any = f;
+seen();
+queueMicrotask(f);
+process.nextTick(f);
+setTimeout(f, 1);
+const done = Promise.resolve().then(f).finally(f);`;
 const MATCH: Row[] = [
+  { id: "taker", src: program(`${TAKER}${GIVES_NOTHING}`) },
+  { id: "taker-typed", src: program(`${TYPED_TAKER}${GIVES_NOTHING}`) },
+  { id: "taker-result", src: program(`const g: any = (v: unknown): number => { console.log("given", v); return 3; };\nconst f: (v: void) => number = g;\nconst done = f() + 1;`) },
+  { id: "taker-event", src: `${EVENTS}${program(`${TAKER}em.on("x", f);\nem.emit("x");\nem.off("x", f);\nem.emit("x");\nconst done = 1;`)}` },
   { id: "tuple", src: `${API}type Pair = readonly [string, string] & { readonly both?: readonly [string | null, string | null] };
 const list: (readonly [string, string])[] = [["a", "b"], ["c", "d"]];
 const sides = Object.assign(list, { first: list.map((p) => p[0]) });
@@ -129,6 +146,7 @@ const GUARDS: [string, Row[]][] = [
   ]],
 ];
 
+const LOST_TAKER = /a function whose parameter is typed void was called where an argument may be lost/;
 const LOST = /the 'resolve' of a promise of nothing was called where an argument may be lost/;
 const stops = (id: string, body: string, stdout = "team\n"): Row => ({ id, src: program(body), fence: { text: LOST, stdout } });
 const late = (id: string, src: string): Row => ({ id, src, fence: { text: LOST, stdout: "team\n" } });
@@ -241,7 +259,23 @@ const REACTION: Row[] = [
   reaction("new", thenable("new B();\nif (done) new A(done);", "class A { constructor(f: (v: void) => unknown) { const g = f as unknown as () => unknown; [5].forEach(g); } }\nclass B extends A { constructor() { super(() => 1); } }\n")),
   // Dynamic code waits for the thenable: its callback has no parameter here.
   { id: "dynamic", src: program(`${later("if (done) [5].map(done as unknown as (n: number) => unknown);")}const a: any = later();
-const done = new Promise<unknown>((ok) => { a.then((v: unknown) => { ok(v); }); });`), fence: { text: /a callback for a promise of nothing was called where an argument may be lost/, stdout: "team\n" } },
+const done = new Promise<unknown>((ok) => { a.then((v: unknown) => { ok(v); }); });`), fence: { text: LOST_TAKER, stdout: "team\n" } },
+];
+
+/** What stands for a function with a parameter in a `(v: void) => T` of the
+ * program has none, and asks its caller as `resolve` does. */
+const taker = (id: string, call: string, made = TAKER): Row => ({ id, src: program(`${made}${call}\nconst done = 1;`), fence: { text: LOST_TAKER, stdout: "team\n" } });
+const TAKERS: Row[] = [
+  taker("array", "[5].forEach(f as unknown as (n: number) => void);"),
+  taker("array-plain", "[5].forEach(f as () => void);"),
+  taker("record", "const r: { k: (n: number) => void } = { k: f as unknown as (n: number) => void };\nr.k(5);"),
+  taker("sort", "[3, 1].sort(f as never);"),
+  taker("executor", "new Promise<number>(f as never);"),
+  taker("then", "Promise.resolve(5).then(f as unknown as (n: number) => void);"),
+  { ...taker("after-call", "f();\n[5].forEach(f as () => void);"), fence: { text: LOST_TAKER, stdout: "team\ngiven undefined\n" } },
+  taker("result", "[5].forEach(f as unknown as (n: number) => void);", "const g: any = (v: unknown): number => { console.log(\"given\", v); return 3; };\nconst f: (v: void) => number = g;\n"),
+  taker("typed", "[5].forEach(f as () => void);", TYPED_TAKER),
+  taker("typed-then", "Promise.resolve(5).then(f as unknown as (n: number) => void);", TYPED_TAKER),
 ];
 
 const other = (id: string, body: string): Row => guard(id, program(body));
@@ -268,7 +302,7 @@ const MEMBER: Row[] = [
   guard("generic-element", `${API}const t: [<T>(x: T) => T, number] = [<T>(x: T): T => x, 1];\nconst out: object = Object.assign({}, t);\nconsole.log(out);\nexport {};`),
 ];
 
-const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER]];
+const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["takers", TAKERS], ["other", OTHER], ["member", MEMBER]];
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
   for (const [kind, rows] of SUITES) test.each(rows.map((r) => ({ ...r, id: `checks-${kind}-${r.id}` })))("$id", (r) => check(r, backend));
 });

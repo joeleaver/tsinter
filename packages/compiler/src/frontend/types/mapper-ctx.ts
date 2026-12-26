@@ -138,6 +138,10 @@ export interface TypeMapperCtx {
    * (sole-literal.ts): they have a closed slot. Only in the lowering that
    * follows a refusal (lowering/sole-literal-gate.ts). */
   soleLiterals?: SoleLiteralIndex;
+  /** With closed slots: the types (typeKey) of the functions without a
+   * parameter that a type of the program gives one, of type void (IrModule.
+   * voidTakers). */
+  voidTakers?: Set<string>;
   /** Unit U2 (dyn-arm.ts): the dynamic type a function literal's result
    * takes on the dynamic arm (its signature's declaration), or null. Every
    * mapping of the literal's function type agrees with its lowered ABI. */

@@ -19,7 +19,10 @@
  * or the lowering, known here or not, stops.
  *
  * The callback a dynamic function becomes for a thenable of nothing has no
- * parameter either, and asks the same (`vouched`; thenables/island.ts).
+ * parameter either, and asks the same (`vouched`; thenables/island.ts). So
+ * does what stands for a function in a `(v: void) => T` of the program
+ * (IrModule.voidTakers): the adapter of a dynamic one (dynFnAdapter), and of
+ * a typed one that has a parameter (void-loss/void-takers.ts).
  *
  * The one that lifts a promise's mark (settlerFor's `lifts`) has an
  * environment type of its own there: a thenable's reaction adapts it, and
@@ -36,7 +39,7 @@ import type { WExpr } from "../../smb/wir.js";
 import { EQ_HEAP, EQ_REF, PROM_KIND_ADOPTING } from "../consts/layout.js";
 
 const LOST = "the 'resolve' of a promise of nothing was called where an argument may be lost (SEMANTICS.md S172)";
-const LOST_CALLBACK = "a callback for a promise of nothing was called where an argument may be lost (SEMANTICS.md S172)";
+const LOST_CALLBACK = "a function whose parameter is typed void was called where an argument may be lost (SEMANTICS.md S172)";
 
 /** Is `e` undefined, whatever runs? */
 function isUndefined(e: WExpr): boolean {
@@ -48,7 +51,10 @@ export const promiseVoidResolvePart = {
   emitVoidResolve(e: Extract<WExpr, { kind: "voidResolve" }>): void {
     const code = this.fn.code;
     if (e.op === "vouched") {
-      if (this.mod.checksVoid === true) this.emitUnlessVouched(code, () => this.walkExpr(e.fn), (c) => this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, LOST_CALLBACK), "SC1090"));
+      if (this.mod.checksVoid === true) this.emitUnlessVouched(code, () => {
+        this.walkExpr(e.fn);
+        code.call(this.universalUnwrapFn());
+      }, (c) => this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, LOST_CALLBACK), "SC1090"));
       return;
     }
     const { env } = this.settlerEnvFor(null, 1);
@@ -94,11 +100,12 @@ export const promiseVoidResolvePart = {
   vouchesFor(e: Extract<WExpr, { kind: "callValue" }>): boolean {
     if (this.mod.checksVoid !== true || e.complete !== true || !e.args.every((a) => isUndefined(a as WExpr))) return false;
     // (Nothing makes one of these out of a `resolve`'s undefined.)
-    if (["f64", "string", "bool"].includes(e.type.kind)) return false;
+    if (this.mod.voidTakers === undefined && ["f64", "string", "bool"].includes(e.type.kind)) return false;
     return this.makesVoidResolve();
   },
 
   makesVoidResolve(): boolean {
+    if (this.mod.voidTakers !== undefined) return true;
     if (this.makesVoidResolveField !== null) return this.makesVoidResolveField;
     const visit = (node: unknown): boolean => {
       if (Array.isArray(node)) return node.some(visit);
@@ -137,6 +144,17 @@ export const promiseVoidResolvePart = {
   emitUnvouch(c: Code): void {
     c.refNull(EQ_HEAP);
     c.globalSet(this.vouchedGlobal());
+  },
+
+  /** The start of the adapter of the dynamic function `pushFn` pushes, for the type `key`. */
+  emitVouchedAdapter(c: Code, key: string, pushFn: () => void): void {
+    if (this.mod.checksVoid !== true || this.mod.voidTakers?.has(key) !== true) return;
+    // (As the call names it: the unwrap goes on from a box to its closure.)
+    const pushUnder = (): void => {
+      pushFn();
+      c.call(this.universalUnwrapFn());
+    };
+    this.emitUnlessVouched(c, pushUnder, (x) => this.emitFenceFatal(x, (y) => this.pushStrLitInto(y, LOST_CALLBACK), "SC1090"));
   },
 
   /** The start of a `resolve`: goes on where its call vouches for it.
@@ -185,6 +203,7 @@ declare module "../../emitter.js" {
     vouchedGlobal: (typeof promiseVoidResolvePart)["vouchedGlobal"];
     vouchFn: (typeof promiseVoidResolvePart)["vouchFn"];
     emitUnvouch: (typeof promiseVoidResolvePart)["emitUnvouch"];
+    emitVouchedAdapter: (typeof promiseVoidResolvePart)["emitVouchedAdapter"];
     emitVouchedOnly: (typeof promiseVoidResolvePart)["emitVouchedOnly"];
     emitUnlessVouched: (typeof promiseVoidResolvePart)["emitUnlessVouched"];
   }

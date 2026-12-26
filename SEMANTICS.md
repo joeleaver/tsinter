@@ -16318,7 +16318,7 @@ one Node does not throw away itself:
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
 
-In such a program three cases show only when it runs, and end it by name
+In such a program four cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
 
 - a dynamic function called through a `=> void` type (L5), unless it returns
@@ -16326,7 +16326,10 @@ In such a program three cases show only when it runs, and end it by name
 - a dynamic value returned from a void function (L6), unless it is undefined;
 - a call of a `Promise<void>`'s `resolve` that may lose an argument, also one
   of undefined: `[5].forEach(resolve)`, `emitter.once("x", resolve)`,
-  `new Promise<number>(resolve)`.
+  `new Promise<number>(resolve)`;
+- the same call of what stands for a dynamic function, or for one of the
+  program that has a parameter, in a `(v: void) => T` the program writes
+  (`const f: (v: void) => void = g`, then `[5].forEach(f as () => void)`).
 
 The compiled `resolve` has no parameter, so it cannot see what it is given,
 and it does not trust its callers. It settles its promise only where the call
@@ -16342,6 +16345,16 @@ program, whoever makes it, also where nothing would be lost:
 already resolved ignores the call, as in Node. The function a thenable's
 `then` gets for a promise of nothing is such a `resolve` too, and one that
 dynamic code gives that `then` stops the same way.
+
+A function in a `(v: void) => T` asks its caller in the same way, also where
+it would not have used the argument. It goes by the compiled type, which is
+that of a `() => T`: once the program writes one of the two for a function,
+the other asks too, so a dynamic function in a `() => void` that the runtime
+calls (`process.on("exit", f)`) then ends the program. A function type
+without a void parameter in the program is not asked, and drops the argument
+as everywhere in tsinter; nor is one with a further parameter
+(`(a: number, v: void) => void`), nor one only TypeScript's or Node's library
+writes.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no

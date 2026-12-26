@@ -72,6 +72,11 @@ export interface IrModule {
    * call of such a `resolve` but a callValue marked `complete` that passes
    * nothing or undefined. */
   checksVoid?: true;
+  /** The types (typeKey) of functions without a parameter for which the
+   * program writes one of type void: `(v: void) => T`. Where checksVoid is
+   * set, what the compiler makes to put another function there asks its
+   * caller too (backend/wasm/assembler/promise/void-resolve.ts). */
+  voidTakers?: ReadonlySet<string>;
   /** The helper that calls a `() => void` dynamic code passed an argument,
    * which a promise's `resolve` settles it with (thenables/dropped-
    * arguments.ts), a root too. Absent where the module has no such one. */
