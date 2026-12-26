@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, test } from "vitest";
 import { SHARED_CHECKS } from "../src/backend/shared/runtime-throws.js";
 import { compile } from "../src/index.js";
+import { runCrash } from "./top10-paperclip-rows.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 const LANES = ["wasm", "wasm-native"] as const;
@@ -85,6 +86,31 @@ if (process.argv.length > 9) new Readable({ read() { throw "plain"; } });
   test.each(LANES)("a refused key is caught where it is added (%s)", (lane) => check({ id: "weak-set-in-place", src: `${WEAK}try { ws.add(bad); console.log("ran on"); } catch { console.log("caught"); }` }, lane), 60_000);
   test.each(LANES)("its other calls go unchecked too (%s)", (lane) => check({ id: "weak-set-unchecked", src: `${WEAK}try { add(); } catch { console.log("caught"); }`,
     gap: { issue: "SEMANTICS.md S175", stdout: "", raises: /Invalid value used in weak set/ } }, lane), 60_000);
+  // Nothing would notice an error that emitWarning left pending in a listener,
+  // before some later call or the end. So it raises none for a bad code.
+  const WARN = `${IMPORT}if (process.argv.length > 9) new Readable({ read() { throw "plain"; } });
+function bad(): void { process.emitWarning("m", { type: "T", code: 5 } as any); }
+const r = new Readable({ read() {} }); r.on("data", () => {}); r.on("pause", () => { bad(); });
+`;
+  test.each(LANES)("a bad code is not left pending (%s)", (lane) => check({ id: "warning-pending", dynamic: true, src: `${WARN}try { r.pause(); } catch {}
+try { JSON.parse("1"); } catch { console.log("too late"); }
+console.log("next");
+process.exit(0);` }, lane), 60_000);
+  test.each(LANES)("nor said when the program exits (%s)", (lane) => check({ id: "warning-exit", dynamic: true, src: `${WARN}try { r.pause(); } catch {}
+process.on("exit", (c) => { console.log("exit", c); });
+process.exit(0);` }, lane), 60_000);
+  // The report ends the program instead, before any listener, and also where
+  // the settings ask for no report.
+  test.each(LANES.flatMap((lane) => [
+    { lane, id: "at the end", then: "" },
+    { lane, id: "before a timer", then: `setTimeout(() => { console.log("timer"); }, 1);` },
+    { lane, id: "before a listener", then: `process.on("warning", () => { console.log("listener"); });` },
+    { lane, id: "with warnings off", then: `process.on("warning", () => { console.log("listener"); });`, env: { NODE_NO_WARNINGS: "1" } },
+  ]))("a bad code nobody catches ends the program $id ($lane)", async ({ lane, id, then, env }) => {
+    const src = `${WARN}${then}\nconsole.log("start");\nr.pause();\n`;
+    const { node, got } = await runCrash(dir, { id: `warning-ends-${id.replaceAll(" ", "-")}`, files: { "main.ts": src }, env }, lane);
+    for (const out of [node, got]) expect({ stdout: out.stdout, exitCode: out.exitCode }).toEqual({ stdout: "start\n", exitCode: 1 });
+  }, 60_000);
   test.each([...ranOn, ...HOOKS])("no shared check in the module: $id", async (row) => {
     expect(await bytes(row, true)).toBe(await bytes(row, false));
   }, 60_000);
