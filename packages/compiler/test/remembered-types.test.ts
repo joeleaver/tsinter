@@ -396,16 +396,20 @@ const api: Api = { over, given(p: readonly string[], at: { api: Api | null }) { 
 type TA = Api; type Holds = { api: Api }; console.log(api.v); export {};
 `;
 
-test("an interface with the other closed slots is walked once in a pass, and maps the same again", () => {
+test("an interface with the other closed slots is remembered once its slots are decided, and maps the same again", () => {
   for (const check of [false, true]) {
     const { l, alias } = load(MEMBERS, check, "kept");
     const before = fieldsOf(l, alias("TA"));
     for (const name of ["over", "given", "kept"]) expect(before[name], name).toMatchObject({ kind: "func", sole: expect.any(String) });
     const holds = l.mapTypeOf(alias("Holds"));
-    const walks = walked(l, () => {
+    const again = (): void => {
       expect(fieldsOf(l, alias("TA"))).toEqual(before);
       expect(l.mapTypeOf(alias("Holds"))).toEqual(holds);
-    });
+    };
+    // The first answer came while the slot of `given`, whose parameter holds
+    // the interface, was being decided: it is not remembered, the next one is.
+    again();
+    const walks = walked(l, again);
     if (check) expect(walks).toBeGreaterThan(0);
     else expect(walks).toBe(0);
   }
