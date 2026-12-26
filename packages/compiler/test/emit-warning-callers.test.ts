@@ -131,8 +131,9 @@ const AFTER: Record<string, string> = {
 };
 
 describe.each(BACKENDS)("with every runtime call checked, %s", (backend) => {
+  const before = SHARED_CHECKS.on;
   beforeEach(() => { SHARED_CHECKS.on = true; });
-  afterEach(() => { SHARED_CHECKS.on = false; });
+  afterEach(() => { SHARED_CHECKS.on = before; });
 
   const row = async (id: string, body: string): Promise<void> => {
     await check({ id: id.replace(/\W+/g, "-"), dynamic: true, src: STREAM + body + END }, backend);
