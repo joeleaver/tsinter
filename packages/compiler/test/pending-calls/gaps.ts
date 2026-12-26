@@ -329,8 +329,6 @@ const GAPS: readonly Gaps[] = [
       "dyn.arrOf: dyn.viewCall0 > (through a reference)", "dyn.arrOf: dyn.viewCall1 > (through a reference)",
       "dyn.isError: dyn.viewCall0 > (through a reference)", "dyn.isError: dyn.viewCall1 > (through a reference)",
       "dyn.objOf: dyn.viewCall0 > (through a reference)", "dyn.objOf: dyn.viewCall1 > (through a reference)",
-      "proc.warnTakesArgument: dyn.viewCall0 > (through a reference)",
-      "proc.warnTakesArgument: dyn.viewCall1 > (through a reference)",
     ],
     then: "another call that can raise",
   },
