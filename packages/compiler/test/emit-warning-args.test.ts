@@ -42,7 +42,7 @@ const CHANGED: Record<string, string> = {
   "options-type-empty": `process.emitWarning("m", { type: "", code: "C" })`,
   "options-code-undefined": `process.emitWarning("m", { type: "T", code: undefined })`,
   "options-code-function": `process.emitWarning("m", { type: "T", code: ctor } as any)`,
-  "options-detail-number": `process.emitWarning("m", { type: "T", detail: 5 } as any)`,
+  "options-type-undefined-detail-number": `process.emitWarning("m", { type: undefined, detail: 5 } as any)`,
   "error-type-undefined": `process.emitWarning(typeError(), undefined)`,
   "error-type-undefined-code": `process.emitWarning(typeError(), undefined, "C")`,
   "error-code-undefined": `process.emitWarning(typeError(), "T", undefined)`,

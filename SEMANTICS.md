@@ -16338,15 +16338,10 @@ in Node. The settings that change it otherwise are not read (GH #1082):
 `--diagnostic-dir` alone redirects nothing in Node either, and
 `--pending-deprecation` changes nothing for a program's own warnings.
 
-Node ignores a code or detail given beside an Error. Here it is ignored only
-while the Error certainly has an own one to show in its place: a string,
-number, bigint, boolean, null or undefined, on an Error whose prototype the
-program didn't change. Otherwise the argument is written onto the Error,
-because a value it inherits in Node (from `Object.prototype`, or through
-`e.__proto__ = …`, or a getter of its class) is not seen. Once that has
-happened to any Error, a value found on one may be such an argument, or a copy
-of it. So from then on every argument given beside an Error is written, even
-over an own code or detail:
+Node ignores a code or detail given beside an Error. Here each is written onto
+the Error, over its own one, as an assignment would, whatever its kind: an
+option that is `undefined` too, and a code for which the call then throws. So
+the program sees it there, and the report shows it:
 
 ```ts
 process.emitWarning(new Error("m"), "T", "C");
@@ -16355,9 +16350,22 @@ process.emitWarning(new Error("m"), "T", "C");
 const e: any = new Error("m");
 e.code = "OWN";
 process.emitWarning(e, "T", "D");
-// Node:     (node:1) [OWN] Error: m
-// tsinter:  (node:1) [D] Error: m, because of the warning before it
+// Node:     (node:1) [OWN] Error: m, and e.code stays "OWN"
+// tsinter:  (node:1) [D] Error: m, and e.code is "D"
 ```
+
+The argument stands in for a value that Node shows and tsinter doesn't see or
+reads wrongly: one inherited from `Object.prototype`, through
+`e.__proto__ = …` or from a getter of its class, or a copy of such a one.
+Nothing is written when the type is an explicit `undefined`, or an option that
+is there and no string.
+
+In the same way a `detail` that is no string is written onto the warning made
+from a text, where Node drops it. A `'warning'` listener sees it; the report is
+the same.
+
+The report of an Error with a `toString` of its own shows name and message;
+Node calls it.
 
 **Tested by:** `packages/compiler/test/emit-warning-options.test.ts` (the
 settings that are read, and a redirected report) and
