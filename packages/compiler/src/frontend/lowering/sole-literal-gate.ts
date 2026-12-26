@@ -21,6 +21,13 @@ export interface ClosedSlotSites {
   /** Is `d` of the access to a generic member itself, or of the type of such
    * a value, which nothing but the rule lowers? */
   refuses(d: ScrDiagnostic): boolean;
+  /** Does the program need the kept members (types/kept-member.ts)? `plain`
+   * is what the plain lowering refuses, `leftOut` the literals' members it
+   * left out where something may miss them (GenericLowering.leftOut). Where
+   * one of either is a kept member's, the program does not build at the level
+   * "member" either: the member has no slot there too. Where none is, it may,
+   * and has to keep its code. */
+  needsKept(plain: readonly ScrDiagnostic[], leftOut: ReadonlySet<ts.Node>): boolean;
 }
 
 export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[], level: ClosedLevel): ClosedSlotSites {
@@ -29,16 +36,19 @@ export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile,
   const functions: ts.Node[] = covered.map((fn) => (ts.isMethodDeclaration(fn) || ts.isFunctionDeclaration(fn) ? fn : fn.parent));
   const accesses: ts.Node[] = [];
   const generic = new Set<ts.Node>();
+  const keptCalls: ts.CallExpression[] = [];
   if (covered.length > 0) {
     for (const sf of files) {
       walkPreorder(sf, (n) => {
         if (!ts.isPropertyAccessExpression(n)) return;
         const member = checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(n.expression)), n.name.text);
-        const isGeneric = member !== undefined && index.implementationOf(member) !== null;
+        const isKept = member !== undefined && index.own.keptBy(member) !== null;
+        const isGeneric = isKept || (member !== undefined && index.implementationOf(member) !== null);
         if (member === undefined || !(isGeneric || index.own.of(member) !== null)) return;
         const access = ts.isCallExpression(n.parent) && n.parent.expression === n ? n.parent : n;
         accesses.push(access);
         if (isGeneric) generic.add(access);
+        if (isKept && access !== n) keptCalls.push(access as ts.CallExpression);
       });
     }
   }
@@ -71,13 +81,27 @@ export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile,
       const of = [...(ts.isPropertyAccessExpression(read) ? [read.expression] : []), ...(call === null ? [] : call.arguments)];
       return of.some((e) => blocked(checker.getTypeAtLocation(e)));
     });
+  /** Is `d` the refusal of the call `c` itself: at all of it, or its callee? */
+  const refusesCall = (d: ScrDiagnostic, c: ts.CallExpression): boolean =>
+    d.code === NO_CALL && liesIn(d, c) && d.loc.start === c.getStart() && (d.loc.end === c.end || d.loc.end === c.expression.end);
+  const keptProps = [...index.own.members.values()].filter((m) => m.form === "kept").map((m) => propertyOf(m.fn));
   return {
+    needsKept: (plain, leftOut) => keptProps.some((p) => leftOut.has(p)) || plain.some((d) => keptCalls.some((c) => refusesCall(d, c))),
     more: index.own.members.size > 0,
     holds: (d) => [...functions, ...accesses].some((s) => liesIn(d, s)) || ofBlocked(d),
     refuses: (d) => [...generic].some((s) => liesIn(d, s) && s.getStart() === d.loc.start) || (overloaded && d.code === NO_TYPE && nodesAt(files, d).some((n) => typesAt(n).some(has))),
   };
 }
 
+/** The property of an object literal whose value is the function `fn`. */
+function propertyOf(fn: ts.Node): ts.Node {
+  let n = fn;
+  while (!ts.isObjectLiteralExpression(n.parent)) n = n.parent;
+  return n;
+}
+
+/** "... is not supported yet". */
+const NO_CALL = "SC1090";
 /** "values of type 'T' cannot be compiled". */
 const NO_TYPE = "SC2009";
 

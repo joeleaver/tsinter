@@ -22,6 +22,9 @@ export class GenericLowering {
    * own, that something may miss? Or has a function no instance over dynamic
    * values? */
   lost = false;
+  /** The members of object literals that made it `lost`, in the code the
+   * program reaches. */
+  readonly leftOut = new Set<ts.Node>();
   /** The classes whose instances something takes with every own property
    * they have: prints, copies, or hands to dynamic code, which may list
    * them. A field that holds a generic function has no slot in an instance
@@ -40,6 +43,13 @@ export class GenericLowering {
   /** `lost`, or an instance taken whole lacks a field. */
   losesAny(): boolean {
     return this.answer ?? (this.lost || [...this.takenWhole].some(lacksField));
+  }
+
+  /** An object lacks the generic function `prop` writes, where something may
+   * miss it. */
+  leaveOut(prop: ts.Node): void {
+    this.lost = true;
+    if (this.answer === null) this.leftOut.add(prop);
   }
 
   /** Keeps the answer for the code the program reaches: coverage goes on to

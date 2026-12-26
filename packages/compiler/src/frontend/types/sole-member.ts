@@ -1,6 +1,6 @@
-/* Two more kinds of interface member that a CLOSED slot can hold
- * (sole-literal.ts, SEMANTICS.md S173), beside the generic ones. Neither is
- * generic, and exactly one object literal of the program implements each:
+/* Three more kinds of interface member that a CLOSED slot can hold
+ * (sole-literal.ts, SEMANTICS.md S173), beside the generic ones with a plain
+ * function. Exactly one object literal of the program implements each:
  *
  *   overloaded  two or more method signatures, given as `get m() { return f; }`
  *               `m: f` or `{ f }`, where `f` is a top-level overloaded function. No
@@ -10,6 +10,8 @@
  *               and do not convert into them (`readonly [string, string]`
  *               where the function takes a `readonly string[]`). The slot has
  *               the function's parameters, so a call passes them directly.
+ *   kept        a generic one, whose function keeps the interface's type
+ *               parameters (kept-member.ts).
  *
  * Which members are given is known only once the types are compiled:
  * `SoleMembers.slotOf` decides, once for each member. */
@@ -17,6 +19,7 @@ import * as ts from "../ts7/adapter.js";
 import type { IrType } from "../../ir/nodes.js";
 import { typeEquals } from "../../ir/nodes.js";
 import type { IsStdlibFile } from "./fresh-literal-slot.js";
+import { keptSlot } from "./kept-member.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { mapType } from "./map-type.js";
 import { foreignDtsDecl } from "./program-dts.js";
@@ -26,7 +29,8 @@ type FuncT = IrType & { kind: "func" };
 
 export type SoleMember =
   | { readonly form: "overloaded"; readonly fn: ts.FunctionDeclaration; readonly getter: boolean }
-  | { readonly form: "given"; readonly fn: SoleFn };
+  | { readonly form: "given"; readonly fn: SoleFn }
+  | { readonly form: "kept"; readonly fn: SoleFn };
 
 /** The name of a closed slot's one function, as a func type's `sole`. */
 export function soleName(fn: ts.Node): string {
@@ -150,6 +154,28 @@ export class SoleMembers {
     return fns.size === 1 && fn !== undefined ? fn : null;
   }
 
+  /** The function of a kept member, or null. */
+  keptBy(member: ts.Symbol): SoleFn | null {
+    const m = this.of(member);
+    return m?.form === "kept" ? m.fn : null;
+  }
+
+  /** The kept member whose function is `sole`. */
+  keptNamed(sole: string): { readonly fn: SoleFn; readonly member: ts.Symbol } | undefined {
+    for (const [d, m] of this.members) {
+      if (m.form !== "kept" || soleName(m.fn) !== sole) continue;
+      const member = this.checker.getSymbolAtLocation((d as ts.MethodSignature).name);
+      if (member !== undefined) return { fn: m.fn, member };
+    }
+    return undefined;
+  }
+
+  /** The closed slot of a kept member, or null. */
+  keptSlotOf(member: ts.Symbol): FuncT | null {
+    const fn = this.keptBy(member);
+    return fn === null || this.ctx === null ? null : keptSlot(fn, this.ctx);
+  }
+
   /** The closed slot of a given member, or null where it has none: its
    * parameters convert (or are the same), or the results differ. */
   slotOf(member: ts.Symbol): FuncT | null {
@@ -194,7 +220,8 @@ export class SoleMembers {
     const { checker } = this;
     const member = index < 0 ? undefined : checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(call.expression.expression)), call.expression.name.text);
     const m = member === undefined ? null : this.of(member);
-    if (m === null || (m.form === "given" && this.slotOf(member!) === null)) return undefined;
+    // (A kept member's function has the interface's own types.)
+    if (m === null || m.form === "kept" || (m.form === "given" && this.slotOf(member!) === null)) return undefined;
     const p = checker.getSignatureFromDeclaration(m.fn)?.getParameters()[index];
     return p === undefined ? undefined : checker.getTypeOfSymbol(p);
   }

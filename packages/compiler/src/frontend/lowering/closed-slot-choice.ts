@@ -39,6 +39,9 @@ export class ClosedSlots {
   /** A field that became optional after code took its key for one that every
    * record has. Set when the lowering is over. */
   late: LateField | null = null;
+  /** The generic members of literals left out where something may miss them
+   * (GenericLowering.leftOut). Set when the lowering is over. */
+  leftOut: ReadonlySet<ts.Node> = new Set();
   /** What the type mapping dropped from the function types (S172, V1). */
   readonly voidParameters = new VoidParameters();
   /** The overloaded and given members, as the last pass found them. */
@@ -77,10 +80,14 @@ export class ClosedSlotChoice {
   }
 
   /** The levels that may do something for the program, in the order they are
-   * tried: "member" only where it covers a member that "generic" does not. */
-  static levels(program: ts.Program, plain: LowerResult, copies: TupleArms): ClosedSlotChoice[] {
-    const all = (["generic", "member"] as const).map((level) => new ClosedSlotChoice(program, plain, copies, level));
-    return all.filter((c) => c.level === "generic" || c.sites.more);
+   * tried: the second only where it covers a member that "generic" does not,
+   * and "kept" for "member" only where `leftOut` or a refusal says that
+   * "member" does not build the program. */
+  static levels(program: ts.Program, plain: LowerResult, copies: TupleArms, leftOut: ReadonlySet<ts.Node>): ClosedSlotChoice[] {
+    const at = (level: ClosedLevel): ClosedSlotChoice => new ClosedSlotChoice(program, plain, copies, level);
+    const kept = at("kept");
+    const last = kept.sites.needsKept(plain.diagnostics, leftOut) ? kept : at("member");
+    return last.sites.more ? [at("generic"), last] : [at("generic")];
   }
 
   /** Takes in what a lowering without closed slots refuses. */

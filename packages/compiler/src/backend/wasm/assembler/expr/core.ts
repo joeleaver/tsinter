@@ -144,6 +144,18 @@ export const exprCorePart = {
         return;
       }
 
+      case "closureCapture": {
+        const fn = this.funcByName.get(e.fnName);
+        const local = fn?.locals.find((l) => l.id === fn.captures?.[e.index]?.localId);
+        if (fn === undefined || local === undefined) throw new Error(`capture ${e.index} of unknown function "${e.fnName}"`);
+        const env = this.envTypeFor(fn);
+        this.walkExpr(e.closure);
+        code.refCast(env);
+        code.structGet(env, this.envCaptureField(fn, e.index));
+        code.structGet(this.boxTypeForLocal(local), 0);
+        return;
+      }
+
       case "callValue": {
         const ct = e.callee.type;
         if (ct.kind !== "func") throw new Error("callValue on a non-func callee");

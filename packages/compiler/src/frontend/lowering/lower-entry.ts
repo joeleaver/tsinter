@@ -90,7 +90,7 @@ export function lowerToIr(
     options,
     () => hasJs(program, moduleOrder, options),
     (settings) => lowerValues(program, entry, moduleOrder, options, cycles, settings),
-    (plain, copies) => ClosedSlotChoice.levels(program, plain, copies),
+    (plain, copies, leftOut) => ClosedSlotChoice.levels(program, plain, copies, leftOut),
   );
 }
 
@@ -108,6 +108,7 @@ function lowerValues(
   // program that has none lowers.
   const without = new GenericLowering(false);
   const base = lowerKept(program, entry, moduleOrder, options, cycles, without, settings);
+  settings.closedSlots.leftOut = without.leftOut;
   // A program refused without them stays refused, with these diagnostics:
   // built with them, it could reach a silent wrong answer (GH #1009). This is
   // the one place that says so.

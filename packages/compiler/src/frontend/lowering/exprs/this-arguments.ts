@@ -3,6 +3,7 @@
  * explicit `this` parameter. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
+import { isKeptInstance } from "../calls/kept-member.js";
 
 /** True when every invocation of `fn` is a call tsc arity-checks against
  * `fn`'s OWN parameter list, so the call's argument count IS the declared
@@ -19,9 +20,12 @@ import type { Lowerer } from "../lowerer.js";
  *    or generic-constraint type may declare more parameters);
  *  - a constructor whose class is used as a value (a construct-signature
  *    slot may declare more parameters).
+ * A generic interface member's one function is static too, where its calls
+ * are known: one with another count is refused (calls/kept-member.ts).
  * Accessors are always static (a get passes none, a set exactly one). */
 export function argumentsCountIsStatic(L: Lowerer, fn: ts.FunctionLikeDeclaration): boolean {
   if (ts.isGetAccessorDeclaration(fn) || ts.isSetAccessorDeclaration(fn)) return true;
+  if (isKeptInstance(L, fn)) return true;
   // OVERLOADS: callers are checked against the overload signatures, not
   // the implementation's parameter list — `f(1, 2)` through a two-parameter
   // overload reaches a one-parameter implementation.

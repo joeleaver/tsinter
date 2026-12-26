@@ -246,6 +246,7 @@ export function validateFunction(
       case "call":
       case "hostCall":
       case "closure":
+      case "closureCapture":
       case "callValue":
       case "selfRef":
       case "new":

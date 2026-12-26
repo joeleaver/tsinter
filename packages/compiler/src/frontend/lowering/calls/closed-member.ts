@@ -145,6 +145,8 @@ function valueKept(L: Lowerer, e: ts.Expression, slot: IrType): boolean {
   }
   // The type it is built as (exprs/object-literal-target.ts, array-literal.ts).
   const context = freshLiteralSlotType(L.checker, L.isStdlibFile, lit, L.typeCtx.soleLiterals?.own) ?? L.checker.getContextualType(lit) ?? L.typeOf(lit);
-  const own = L.mapTypeOf(L.checker.getNonNullableType(context));
+  // (A call that infers a kept member's types has the bare type parameter as
+  // the context: the literal is built as its own type.)
+  const own = L.mapTypeOf(L.checker.getNonNullableType(context)) ?? L.mapTypeOf(L.typeOf(lit));
   return own !== null && keeps(L, own, slot) && builtAs(L, lit, own);
 }

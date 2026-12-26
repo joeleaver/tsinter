@@ -5,8 +5,8 @@
  *   shared    a tuple in a union arm or under a `??` is the array it enters
  *             (tuple-arms.ts, S164)
  *   closed    an interface member one literal implements has a slot
- *             (closed-slot-choice.ts, S173), at the level "generic" or at
- *             "member", which covers more members
+ *             (closed-slot-choice.ts, S173), at the level "generic", or at
+ *             "member" or "kept", which cover more members
  *
  * In this order, each lowering with its generic function values settled:
  *
@@ -16,7 +16,8 @@
  *   4. shared              where 2 is refused
  *   5. all three           where 1 to 4 are, on 1's terms
  *   6. closed and shared   where 1 to 4 are
- *   7. and 8.             5 and 6 at the level "member", where 1 to 6 are
+ *   7. and 8.             5 and 6 at the level "member", or at "kept" where 2 says
+ *                        that "member" cannot build it, where 1 to 6 are
  *
  * The BASELINE is the program without the crossing: 2, or 4 where 2 is refused
  * and 4 is whole, or 6 (8) where all before 5 (7) are refused and it is whole. It is lowered
@@ -31,7 +32,7 @@
  * where every refusal is one they can lift, or one that sharing or the
  * crossing lifts (ClosedSlotChoice.mayBuild), asked for each level. Where 2 is refused at a covered
  * member itself, no lowering without them builds (nor one at "generic",
- * where only "member" covers it): 1, 3 and 4 are then left
+ * where only "member" or "kept" covers it): 1, 3 and 4 are then left
  * out, or lowered only to see what they lift.
  *
  * Where 2 is refused, its diagnostics are the program's: a shared or closed
@@ -58,17 +59,19 @@ export interface LowerSettings {
  * it hold JavaScript? There a refusal is a stop at run time, so 2 does not
  * say that the program was refused, and tuples are never shared nor slots
  * closed. `slotsOf`: what closed slots can do for the program that 2, given
- * with what it found of its tuples, refused, by level. */
+ * with what it found of its tuples and left out of its literals, refused, by
+ * level. */
 export function chooseLowering(
   options: LowerOptions,
   hasJs: () => boolean,
   lower: (settings: LowerSettings) => LowerResult,
-  slotsOf: (plain: LowerResult, copies: TupleArms) => ClosedSlotChoice[],
+  slotsOf: (plain: LowerResult, copies: TupleArms, leftOut: ClosedSlots["leftOut"]) => ClosedSlotChoice[],
 ): LowerResult {
   const off = new AmbientUnions(false);
   const copies = new TupleArms(false);
-  const plain = lower({ ambientUnions: off, tupleArms: copies, closedSlots: new ClosedSlots("none") });
-  const slots = plain.module === null && !hasJs() ? slotsOf(plain, copies) : [];
+  const none = new ClosedSlots("none");
+  const plain = lower({ ambientUnions: off, tupleArms: copies, closedSlots: none });
+  const slots = plain.module === null && !hasJs() ? slotsOf(plain, copies, none.leftOut) : [];
   /** 3 or 4; null where that is not whole. */
   const shared = (ambientUnions: AmbientUnions): LowerResult | null => {
     const tupleArms = new TupleArms(true);
