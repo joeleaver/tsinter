@@ -39,6 +39,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { IrType } from "../../ir/nodes.js";
+import { noteContextRead } from "../types/remembered-types.js";
 import { ClassInfo } from "./classes/class-info.js";
 import { builtinStreamInfoOf } from "./classes/builtin-bases.js";
 import { exactClassOfReceiver } from "./classes/statics.js";
@@ -490,6 +491,31 @@ function instantiateMixinCall(L: Lowerer, call: ts.CallExpression, shape: MixinF
   return info;
 }
 
+/** May the class `decl` declares be another one elsewhere: a class inside a
+ * function (a mixin's: one per call) or a generic class (one per
+ * instantiation)? */
+function followsContext(decl: ts.Node): boolean {
+  if ((decl as ts.ClassLikeDeclaration).typeParameters !== undefined) return true;
+  for (let p: ts.Node | undefined = decl.parent; p !== undefined && !ts.isSourceFile(p); p = p.parent) if (ts.isFunctionLike(p)) return true;
+  return false;
+}
+
+function classFollowsContext(L: Lowerer, t: ts.Type): boolean {
+  const sym = t.getSymbol();
+  const decl = sym === undefined ? undefined : L.checker.valueDeclarationOf(sym);
+  return decl !== undefined && (ts.isClassDeclaration(decl) || ts.isClassExpression(decl)) && followsContext(decl);
+}
+
+/** The instantiation being collected or lowered, when `decl` is its class
+ * node (TypeMapperCtx.mixinClassInstance). Every class is asked about, so
+ * only one that may answer differently elsewhere is reported to
+ * types/remembered-types.ts. */
+export function mixinClassInstanceType(L: Lowerer, decl: ts.ClassLikeDeclaration): IrType | null {
+  const here = L.mixinTypeContext !== null && L.mixinTypeContext.classNode === decl;
+  if (here || followsContext(decl)) noteContextRead();
+  return here ? { kind: "object", className: L.mixinTypeContext!.className } : null;
+}
+
 /** MIXIN instance intersections — `Tagged.C & Derived`, the checker's
  * type for values built THROUGH a mixin result (`new Thing1(...)` — the
  * inner class node is one shared AST, so its bare reference cannot name a
@@ -507,6 +533,9 @@ function instantiateMixinCall(L: Lowerer, call: ts.CallExpression, shape: MixinF
  * any body lowers in BOTH passes, so discovery and emit answer alike. */
 export function mixinIntersectionInstanceType(L: Lowerer, widened: ts.Type): IrType | null {
   const parts = widened.isIntersectionType() ? widened.getTypes() : null;
+  // Which instantiations there are grows as they register: also where no
+  // part's class has one yet.
+  if (parts?.some((p) => classFollowsContext(L, p))) noteContextRead();
   if (!parts || L.mixinInstancesByClassNode.size === 0) return null;
   const mixinParts: ts.ClassLikeDeclaration[] = [];
   const plainParts: string[] = [];

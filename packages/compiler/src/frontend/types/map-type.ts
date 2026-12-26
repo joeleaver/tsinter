@@ -24,6 +24,7 @@ import {
 } from "./record-groups.js";
 import { type RecordShapeParts, mapRecordTypeWalk, mapRecordTypeInner } from "./record-type.js";
 import { ShapeRegistry, UnionRegistry } from "./registries.js";
+import { contextReadCount, forgetRememberedTypes, rememberedType, rememberType } from "./remembered-types.js";
 import { mapCallableOrRecordType } from "./map-type-callable.js";
 import { mapNodeHandleType, mapNodeStreamType } from "./map-type-node.js";
 import { mapPrimitiveType } from "./map-type-primitive.js";
@@ -135,31 +136,46 @@ function describeRecordStack(ctx: TypeMapperCtx): string {
 }
 
 export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
-  if (mapTypeDepth === 0) {
-    const known = mapTypeExhausted.get(type);
-    if (known !== undefined) throw new MapTypeBudgetError(known);
-    mapTypeSteps = 0;
-    mapRecordMemo.clear();
-    recursiveGroupsOn = process.env.TSINTER_RECURSIVE_GROUPS !== "off";
-    mapTypeBudgetTripped = false;
-    mapRecordStack.length = 0;
-    let answer: IrType | null;
-    try {
-      answer = mapTypeStep(type, ctx);
-    } catch (e) {
-      if (e instanceof MapTypeBudgetError) mapTypeExhausted.set(type, e.path);
-      throw e;
-    }
-    // A budget error something below swallowed still refuses by name: the
-    // answer it left behind is a truncated walk's.
-    if (mapTypeBudgetTripped) {
-      const path = "the mapping was cut short";
-      mapTypeExhausted.set(type, path);
-      throw new MapTypeBudgetError(path);
-    }
-    return answer;
+  // Inside another type's mapping: never remembered (remembered-types.ts).
+  if (mapTypeDepth !== 0) return mapTypeStep(type, ctx);
+  const known = mapTypeExhausted.get(type);
+  if (known !== undefined) throw new MapTypeBudgetError(known);
+  const remembered = rememberedType(type, ctx, () => mapTopLevelType(type, ctx));
+  if (remembered !== undefined) return remembered;
+  const reads = contextReadCount();
+  const backRefs = mapRecordBackRefs;
+  const depthCuts = mapTypeDepthCuts;
+  const answer = mapTopLevelType(type, ctx);
+  // Kept only where the walk read the type alone. A recursive type's first
+  // walk registers its knots; the next one finds them, and is kept.
+  if (answer !== null && contextReadCount() === reads && mapRecordBackRefs === backRefs && mapTypeDepthCuts === depthCuts) {
+    rememberType(type, ctx, answer);
   }
-  return mapTypeStep(type, ctx);
+  return answer;
+}
+
+/** One top-level request, with a step budget and a record memo of its own. */
+function mapTopLevelType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+  mapTypeSteps = 0;
+  mapRecordMemo.clear();
+  recursiveGroupsOn = process.env.TSINTER_RECURSIVE_GROUPS !== "off";
+  mapTypeBudgetTripped = false;
+  mapRecordStack.length = 0;
+  let answer: IrType | null;
+  try {
+    answer = mapTypeStep(type, ctx);
+  } catch (e) {
+    if (e instanceof MapTypeBudgetError) mapTypeExhausted.set(type, e.path);
+    throw e;
+  }
+  // A budget error something below swallowed still refuses by name: the
+  // answer it left behind is a truncated walk's.
+  if (mapTypeBudgetTripped) {
+    const path = "the mapping was cut short";
+    mapTypeExhausted.set(type, path);
+    throw new MapTypeBudgetError(path);
+  }
+  return answer;
 }
 
 export function mapTypeStep(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
@@ -170,6 +186,9 @@ export function mapTypeStep(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
     mapTypeBudgetTripped = true;
     if (!first) throw new MapTypeBudgetError("the mapping was cut short");
     const path = describeRecordStack(ctx);
+    // Types that reach these records refuse from now on, those that mapped
+    // before included.
+    forgetRememberedTypes();
     for (const t of mapRecordStack) if (!mapRecordExhausted.has(t)) mapRecordExhausted.set(t, path);
     throw new MapTypeBudgetError(path);
   }
