@@ -2,7 +2,8 @@
  * does it, and a `Promise<void>`'s `resolve` ends the program when the
  * runtime calls it (SEMANTICS.md S172, void-loss.ts). So such a callback is
  * wrapped in an adapter that makes the call itself, and says that nothing is
- * left out. Any other function is the callback as before. */
+ * left out. That is every callback that is no function literal: one that
+ * asks can be under an adapter or in an `any`, where nothing shows it here. */
 import { type IrExpr, type IrFunction, type IrLocal, type IrModule, type IrType, VOID } from "../../../ir/nodes.js";
 import { eachNode } from "../thenables/settle-points.js";
 
@@ -25,7 +26,7 @@ export function timersPassNothing(mod: IrModule): void {
   if (loc !== undefined) mod.functions.push(...adapter(loc));
 }
 
-/** `(f) => f`, or `() => { f(); }` for a `resolve`. */
+/** `(f) => () => { f(); }`. */
 function adapter(loc: IrFunction["loc"]): IrFunction[] {
   const local: IrLocal = { id: "f.0", name: "f", type: JOB, mutable: false, boxed: true };
   const f: IrExpr = { kind: "varRef", localId: local.id, type: JOB, loc };
@@ -37,7 +38,7 @@ function adapter(loc: IrFunction["loc"]): IrFunction[] {
       returnType: VOID,
       captures: [{ localId: local.id, name: local.name, type: JOB }],
       locals: [local],
-      body: [{ kind: "exprStmt", expr: { kind: "callValue", callee: f, args: [], complete: true, type: VOID, loc }, loc }],
+      body: [{ kind: "exprStmt", expr: { kind: "callValue", callee: f, args: [], complete: true, keepThis: true, type: VOID, loc }, loc }],
       loc,
       synthesized: true,
       adapterOf: local.id,
@@ -48,8 +49,7 @@ function adapter(loc: IrFunction["loc"]): IrFunction[] {
       returnType: JOB,
       locals: [local],
       body: [
-        { kind: "if", cond: { kind: "voidResolve", op: "is", fn: f, type: { kind: "bool" }, loc }, then: [{ kind: "return", value: { kind: "closure", fnName: impl, captures: [local.id], type: JOB, loc }, loc }], else_: null, loc },
-        { kind: "return", value: f, loc },
+        { kind: "return", value: { kind: "closure", fnName: impl, captures: [local.id], type: JOB, loc }, loc },
       ],
       loc,
       synthesized: true,

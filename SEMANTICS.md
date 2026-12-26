@@ -16317,6 +16317,18 @@ one Node does not throw away itself:
   argument (`[5].forEach(f)` behind a type that hides the parameter).
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
+- **V1:** a type with a void parameter, `(v: void) => T`, whatever function is
+  put there: tsinter drops the parameter, so a caller through that type passes
+  nothing on. The message names the type, its place and what to write instead:
+  `() => T`, or `unknown` where another parameter follows. A type of a library's
+  declarations counts too, and the message says so. Two types keep their void
+  parameter, each only in its own place and not where another one borrows its
+  type (`typeof resolve`, `[resolve]`): the `resolve` of a promise, which
+  asks when it is called (below), and the callback of a `then`, the standard
+  library's or that of a literal written as a `PromiseLike`. What the program
+  gives a thenable's `then` has to be a function without parameters, written
+  there, declared by name or bound to a `const`; a real promise's `then` takes
+  any.
 
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
@@ -16343,13 +16355,23 @@ already resolved ignores the call, as in Node. The function a thenable's
 `then` gets for a promise of nothing is such a `resolve` too, and one that
 dynamic code gives that `then` stops the same way.
 
-**Known gaps:** an argument is still lost silently where a function goes into
-a type with a void parameter that the program writes, `const f: (v: void) =>
-void = g`, or comes from an `any` into a type without parameters, `const k: ()
-=> unknown = a; [5].map(k)`, a promise's `resolve` included (GH #1095). So is
-one given to a function held as a type with fewer parameters (GH #1088), one
-given to a function that destructuring writes into `resolve` (GH #767), and
-the value of `n.then(undefined, f)` used as a `Promise<void>` (GH #1091).
+**What the check promises:** a closed slot adds no silent loss of its own.
+Where develop loses a value silently in the same code without a closed slot,
+a program with one still loses it, and prints what the other prints. Three
+such losses are known:
+
+- **GH #1088:** an argument given to a function held as a type with fewer
+  parameters: `const k: () => void = g; [5].forEach(k)`, where `g` is
+  `(v?: unknown) => void`.
+- **GH #767:** the same after destructuring writes such a function into a
+  promise's `resolve`: `({ resolve } = { resolve: g })`.
+- **GH #1091:** a `then` without a callback for success passes its promise's
+  value on, so a real `Promise<void>` can hold one:
+  `const q: Promise<void> = Promise.resolve(5).then(undefined, () => {})`.
+
+`packages/compiler/test/wasm-void-twins.test.ts` holds that line: a program of
+its that loses a value has to lose the same one without a closed slot, and be
+marked with the issue.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no
@@ -16360,6 +16382,7 @@ program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
+`packages/compiler/test/wasm-void-twins.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`.
 
 ## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*

@@ -303,6 +303,9 @@ export class Lowerer extends LowererTypeState {
     // (types/sole-literal.ts), in the lowering that has closed slots.
     if (mode.closedSlots?.on === true) {
       (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry]);
+      const { voidParameters } = mode.closedSlots;
+      voidParameters.startIn({ checker: this.checker, isLibrary: this.isStdlibFile });
+      (this.typeCtx as { droppedVoid?: TypeMapperCtx["droppedVoid"] }).droppedVoid = (...dropped) => voidParameters.drop(...dropped);
     }
     // Where a `() => void` function's result is kept for a promise to
     // adopt (thenables/void-places.ts). Built before anything maps a type.

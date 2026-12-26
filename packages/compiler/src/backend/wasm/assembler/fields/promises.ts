@@ -48,7 +48,6 @@ export class AssemblerPromiseState extends AssemblerDynamicState {
    * the function that sets it. */
   makesVoidResolveField: boolean | null = null;
   vouchedG: number | null = null;
-  vouchFnField: number | null = null;
   readonly jsExitScalarFns = new Map<string, number>();
   jsExitArrField: number | null = null;
   /* ── Promise.all / Promise.race ─────────────────────────────────────────

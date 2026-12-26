@@ -25,7 +25,8 @@ import { passValidBeside } from "./pass-valid.js";
 import type { LateField } from "./record-order/undecided.js";
 import { closedSlotSites, INHERITED } from "./sole-literal-gate.js";
 import { atKey, newStops, type TupleArms } from "./tuple-arms.js";
-import { voidLoss, type VoidLoss } from "./void-loss/void-loss.js";
+import { blockedByVoidLiteral, voidLoss, type VoidLoss } from "./void-loss/void-loss.js";
+import { VoidParameters } from "./void-loss/void-parameters.js";
 
 /** Closed slots, in one lowering (LowererMode.closedSlots). */
 export class ClosedSlots {
@@ -36,6 +37,8 @@ export class ClosedSlots {
   /** A field that became optional after code took its key for one that every
    * record has. Set when the lowering is over. */
   late: LateField | null = null;
+  /** What the type mapping dropped from the function types (S172, V1). */
+  readonly voidParameters = new VoidParameters();
 
   /** `on`: does a covered member have a slot? */
   constructor(readonly on: boolean) {}
@@ -84,14 +87,16 @@ export class ClosedSlotChoice {
     if (result.module === null || closedSlots.lost || tupleArms.lost || !passValidBeside(result, base)) return false;
     // (A stop in covered code is in code that is lowered only now.)
     if ((tupleArms.acted || ambientUnions.on) && !newStops(result, base).every((d) => this.sites.holds(d))) return false;
-    this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module) ?? lateReason(closedSlots.late));
+    this.loss = this.hintOf(voidLoss(this.files, this.program.getTypeChecker(), result.module, closedSlots.voidParameters) ?? lateReason(closedSlots.late));
     return this.loss === null;
   }
 
   /** The program refused every way: the plain lowering, which names the
-   * `loss` too. */
+   * `loss` too, or the function literal that kept a covered member from
+   * being lowered. */
   refused(): LowerResult {
-    const { plain, loss } = this;
+    const { plain } = this;
+    const loss = this.loss ?? (this.needed ? this.hintOf(blockedByVoidLiteral(this.files, this.program.getTypeChecker())) : null);
     if (loss === null) return plain;
     return { ...plain, diagnostics: plain.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: d.hint === undefined ? loss : `${d.hint}; ${loss}` } : d)) };
   }

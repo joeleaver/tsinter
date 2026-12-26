@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { emitWasmModule } from "../src/backend/wasm/emitter.js";
 import { lowerToIr } from "../src/frontend/lowering/lower-entry.js";
 import { voidLoss, voidLosses } from "../src/frontend/lowering/void-loss/void-loss.js";
+import { VoidParameters } from "../src/frontend/lowering/void-loss/void-parameters.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import { checkPreflight, loadProgram } from "../src/frontend/program.js";
 import { deserializeModule, serializeModule } from "../src/ir/serialize.js";
@@ -50,7 +51,7 @@ async function lowered<T>(id: string, src: string, use: (files: Parameters<typeo
 const rulesOf = (id: string, src: string): Promise<string[]> =>
   lowered(id, src, (files, checker, mod) => {
     const rules = [...new Set(voidLosses(files, checker, mod).map((l) => l.rule))].sort();
-    const first = voidLoss(files, checker, mod);
+    const first = voidLoss(files, checker, mod, new VoidParameters());
     expect(first === null).toBe(rules.length === 0);
     if (first !== null) {
       expect(first.loc.file).toBe(files.at(-1)!.fileName);
@@ -132,7 +133,7 @@ const STOP = "a dynamic function called where nothing is expected back ('=> void
 async function flagged(id: string, src: string): Promise<{ wasm: string; entry: string }> {
   return lowered(id, src, async (files, checker, mod, entry) => {
     const before = Buffer.from(emitWasmModule(deserializeModule(serializeModule(mod))));
-    expect(voidLoss(files, checker, mod)).toBeNull();
+    expect(voidLoss(files, checker, mod, new VoidParameters())).toBeNull();
     expect(mod.checksVoid).toBe(true);
     const kept = deserializeModule(serializeModule(mod));
     expect(kept).toEqual(mod);

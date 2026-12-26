@@ -245,15 +245,19 @@ export const dynFnBoundaryPart = {
       c.return_();
       c.end();
     }
-    // SEMANTICS.md S172: the caller's argument count is here, so a call
-    // with none vouches for a `resolve`.
+    // SEMANTICS.md S172: a call with no argument vouches for a `resolve`
+    // where its list has the name (promise/void-resolve.ts).
     const vouches = this.vouchesByCount(t);
     if (vouches) {
       c.localGet(n);
       c.i32Eqz();
+      c.localGet(1);
+      c.globalGet(this.vouchedGlobal());
+      c.refEq();
+      c.i32And();
       c.ifVoid();
       c.localGet(cl);
-      c.call(this.vouchFn());
+      c.globalSet(this.vouchedGlobal());
       c.end();
     }
     c.localGet(cl); // arg0: the closure itself (selfRef, env)
@@ -538,6 +542,8 @@ export const dynFnBoundaryPart = {
       c.call(from);
       c.call(dyn.arrPush());
     }
+    // (Where it is vouched for itself, its list is all JavaScript passes.)
+    this.emitHandsOn(c, () => c.localGet(a));
     // The box's kind is FUNC by construction (the dynCheck that minted
     // this adapter tested it), so the not-a-function arm below is
     // unreachable — C spells its `what` "value" for the same reason.
