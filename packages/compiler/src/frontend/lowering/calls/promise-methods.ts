@@ -350,6 +350,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
           kind: "callValue",
           callee: { kind: "varRef", localId: cbLocal.id, type: cb.type, loc },
           args: handlerArgs,
+          ...(inner.kind === "void" ? { complete: true as const } : {}),
           type: cb.type.ret,
           loc,
         };

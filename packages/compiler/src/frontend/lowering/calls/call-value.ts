@@ -93,7 +93,7 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
     const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
     const spelled = v8Callee(expr.expression);
     const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
-    return { kind: "callValue", callee: checked, args, type: callee.type.ret, loc };
+    return { kind: "callValue", callee: checked, args, complete: true, type: callee.type.ret, loc };
   }
   // A SPREAD argument on a func-typed callee — the rest-forwarding
   // idiom (`(...args) => from(...args)`): the runtime-arity lane boxes
@@ -127,7 +127,7 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
   // V8 prints it (a callee it does not print meets the named fence).
   const spelled = v8Callee(expr.expression);
   const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
-  return { kind: "callValue", callee: checked, args, type: callee.type.ret, loc };
+  return { kind: "callValue", callee: checked, args, complete: true, type: callee.type.ret, loc };
 }
 
 /** The parameter shapes a call through a SPELLED-REST func value

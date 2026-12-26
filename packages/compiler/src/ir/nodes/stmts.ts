@@ -22,8 +22,11 @@ export type IrStmt =
    * resolves a promise with the dropped value here, one of nothing in the
    * types (thenables/settle-points.ts). `checked`: `expr` is dynamic, and
    * anything but undefined in it ends the program by name (SEMANTICS.md
-   * S172; only in a module with IrModule.checksVoid). */
-  | { kind: "exprStmt"; expr: IrExpr; gives?: true; resolves?: true; checked?: true; loc: SrcLoc }
+   * S172; only in a module with IrModule.checksVoid). `drops`: `expr` is a
+   * thenable's `then`, called by the job that resolves a promise with it,
+   * and JavaScript throws its result away (thenables/settle.ts sets it, and
+   * only the void check reads it). */
+  | { kind: "exprStmt"; expr: IrExpr; gives?: true; resolves?: true; checked?: true; drops?: "job"; loc: SrcLoc }
   | { kind: "if"; cond: IrExpr; then: IrStmt[]; else_: IrStmt[] | null; loc: SrcLoc }
   /** `labels` (here and on doWhile/for/forOf/switch/block): the JS label
    * names of the enclosing `lbl:` statements, outermost first — the targets

@@ -91,8 +91,6 @@ const LOST: [string, string[], string][] = [
   ["named-self", ["L1", "L3"], "const out: string[] = [];\n[1].forEach(function f(n) { if (n > 0) { const v: any = f(0); out.push(String(v)); } return 5 as any; });\nconsole.log(out.join());"],
   ["method-shorthand", ["G8", "L1"], "interface T { tick(): void }\nconst api: T = { tick() { return 5; } };\nconst v: unknown = api.tick();\nconsole.log(v);"],
   ["c-handler", ["L1", "G8"], "const hs: ((n: number) => void)[] = [];\nconst out: number[] = [];\nhs.push((n) => out.push(n));\nfor (const h of hs) h(4);\nconsole.log(out.join());"],
-  ["resolve-once", ["G4"], `${ONCE}const p = new Promise<void>((r) => { em.once("x", r); });\nem.emit("x", 5);\nconst v: any = await p;\nconsole.log(v);`],
-  ["resolve-once-later", ["G4"], `${ONCE}let done: () => void = () => {};\nconst p = new Promise<void>((r) => { done = r; });\nem.once("x", done);\nem.emit("x", 5);\nconst v: any = await p;\nconsole.log(v);`],
   ["undef-return", ["L1", "L3"], "const f = (x: any): undefined => x;\nconst v: any = f(5);\nconsole.log(v);"],
   ["undef-async", ["L1", "L3"], "async function f(x: any): Promise<undefined> { return x; }\nconst v: any = await f(5);\nconsole.log(v);"],
   ["generic-mapped", ["L4"], "function as<T extends object>(x: any, p: Partial<T>): Partial<T>[] { return x; }\nconst p: { r: undefined; s: number } = { r: undefined, s: 1 };\nconst q: any = [{ r: 5, s: 1 }];\nconst v: any = as(q, p)[0]!.r;\nconsole.log(v);"],

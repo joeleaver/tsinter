@@ -198,9 +198,12 @@ export type IrExprClass =
    * is one" (an adapter of one is). Where it holds: `promise` is its
    * promise, and `with` resolves that with what `executor` (asyncDelegate's
    * contract) settles it with, unless it was resolved before; the executor
-   * is then not evaluated. Void. (frontend/lowering/thenables/
+   * is then not evaluated. Void. `vouched`: where IrModule.checksVoid is
+   * set, ends the program by name unless the running call of `fn` says that
+   * it leaves no argument out (callValue's `complete`); void, and only the
+   * first thing `fn` does. (frontend/lowering/thenables/
    * dropped-arguments.ts, backend/wasm/assembler/promise/void-resolve.ts) */
-  | { kind: "voidResolve"; op: "is" | "promise" | "with"; fn: IrExpr; executor?: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "voidResolve"; op: "is" | "promise" | "with" | "vouched"; fn: IrExpr; executor?: IrExpr; type: IrType; loc: SrcLoc }
   | { kind: "typedDefined"; value: IrExpr; set: number; keep: number; word?: number; guarded?: true; type: IrType; loc: SrcLoc }
   /** Array-extending interfaces (frontend/lowering/array-extras/): the
    * EXTRAS TABLE of the array or tuple `value` (borrowed), the dynamic

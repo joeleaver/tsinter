@@ -11,7 +11,7 @@ import type { Lowerer } from "../lowerer.js";
 import { BOOL, DYN, type IrExpr, type IrStmt, type IrType, JSVAL, NULL_T, type SrcLoc, typeEquals, typeKey, UNDEFINED_T, VOID } from "../../../ir/nodes.js";
 import { type ThenableSlot, thenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { defineHelper, type HelperFn, type VarRef } from "./helper-fn.js";
-import { undefinedLit, whenArm, wrapArm } from "./settle.js";
+import { asksResolves, undefinedLit, whenArm, wrapArm } from "./settle.js";
 import { boxed, boxedPromise, dynamicThen, giveLate, typeofIs, whereLate } from "./late-given.js";
 import { alwaysThen, hiddenThens, mayHaveThen, storesThen, whenThen } from "./stored-then.js";
 
@@ -88,7 +88,8 @@ function recordOf(slot: ThenableSlot, then: IrExpr, loc: SrcLoc): IrExpr {
 }
 
 /** A PromiseLike<T> as a void thenable: its `then` gets a reaction that
- * drops the value, which the promise is resolved with all the same. */
+ * drops the value, which the promise is resolved with all the same (where
+ * the void check runs, the call says nothing of that, and `resolve` stops). */
 function withoutValue(L: Lowerer, fn: HelperFn, slot: ThenableSlot, own: ThenableSlot, v: IrExpr): IrExpr {
   const { loc } = v;
   const then = fn.local("then", own.then);
@@ -102,7 +103,7 @@ function withoutValue(L: Lowerer, fn: HelperFn, slot: ThenableSlot, own: Thenabl
         callThen(inner.ref(then), own, wrapArm(L, inner.closure([inner.ref(cb)], reaction, (job, value) => [
           ...(value === undefined ? [] : [{ kind: "exprStmt", expr: value, resolves: true, loc } as const]),
           { kind: "return", value: { kind: "callValue", callee: job.ref(cb), args: [], type: reaction.ret, loc }, loc },
-        ]), own.done), failed!),
+        ], asksResolves(L) && reaction.params.length === 0 ? inner.ref(cb) : undefined), own.done), failed!),
       ];
     }),
     callThen(inner.ref(then), own, wrapArm(L, undefinedLit(loc), own.done), failed!),

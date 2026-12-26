@@ -43,6 +43,12 @@ export class AssemblerPromiseState extends AssemblerDynamicState {
 
   readonly adoptAsFns = new Map<string, number | null>();
   typedResolverKeysField: Set<string> | null = null;
+  /** promise/void-resolve.ts (SEMANTICS.md S172): whether the module makes a
+   * `resolve` without a parameter; the global that says which one may settle;
+   * the function that sets it. */
+  makesVoidResolveField: boolean | null = null;
+  vouchedG: number | null = null;
+  vouchFnField: number | null = null;
   readonly jsExitScalarFns = new Map<string, number>();
   jsExitArrField: number | null = null;
   /* ── Promise.all / Promise.race ─────────────────────────────────────────
