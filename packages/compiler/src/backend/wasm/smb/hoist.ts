@@ -376,6 +376,8 @@ export const smbHoistPart = {
         const { callee, split } = this.splitDynCallee(node, rewritten, out);
         op.set(callee);
         Object.assign(copy, split);
+      } else if (i < last && node.kind === "arrayLit" && node.spreads?.includes(i) === true) {
+        op.set(this.spreadToTemp(rewritten, out));
       } else if (i < last) {
         // Something after this one suspends, so its value has to be taken
         // before the suspension — unless taking it twice is the same thing.
@@ -396,6 +398,16 @@ export const smbHoistPart = {
     }
     if (anyNode(copy, (rec) => rec === VOID_DONE)) this.decline("fn:async:hoist-void");
     return copy as unknown as T;
+  },
+
+  /** An array literal's spread that a later element suspends after. JS reads
+   * the source out at the spread's own place, so the temp holds a copy: the
+   * array itself can change before the resumption (`[...xs, await p()]`
+   * where p pushes to xs). */
+  spreadToTemp(this: FunctionLowering, source: IrExpr, out: IrStmt[]): IrExpr {
+    // A suspension must be the root of its own statement, not of a spread.
+    const settled = hasSuspension(source) ? this.toTemp(source, out) : source;
+    return this.toTemp({ kind: "arrayLit", elems: [settled], spreads: [0], type: settled.type, loc: settled.loc }, out);
   },
 
   /** The first operand of a `jsOp` one of whose later operands suspends,
@@ -455,6 +467,7 @@ declare module "./function-lowering.js" {
     hoistRoot: (typeof smbHoistPart)["hoistRoot"];
     hoistValue: (typeof smbHoistPart)["hoistValue"];
     hoistParts: (typeof smbHoistPart)["hoistParts"];
+    spreadToTemp: (typeof smbHoistPart)["spreadToTemp"];
     splitDynCallee: (typeof smbHoistPart)["splitDynCallee"];
     toTemp: (typeof smbHoistPart)["toTemp"];
   }

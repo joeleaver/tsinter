@@ -103,11 +103,35 @@ console.log(Math.max(...set, set.add(99).size), Math.max(...f64, (f64[0] = 9)), 
 t(() => Math.max(0, ...m[id]!)); t(() => Math.max(...m[id]!, 0)); t(() => Math.min(...xs, ...m[id]!)); t(() => Math.min(...m.foo!, ...xs));
 t(() => Math.hypot(...m[id]!)); t(() => Math.hypot(1, ...aa[3]!)); t(() => Math.hypot(...aa[3]!, 1)); t(() => Math.max(...g(), 1));
 t(() => Math.max(...g())); t(() => Math.max(0, ...xs, ...g())); const o = { h: g }; t(() => Math.max(...o.h(), 1)); t(() => Math.max(...(xs.length > 5 ? xs : g()), 1)); t(() => Math.max(...(xs.push(2), g()), 1)); t(() => Math.max(...(m.a ?? m.b)!, 1));
-const mt: Record<string, [number, number]> = {}; const ms: Record<string, Set<number>> = {}; const mf: Record<string, Float64Array> = {};
-t(() => Math.max(0, ...mt[id]!)); t(() => Math.hypot(...ms[id]!)); t(() => Math.max(...mf[id]!, 1)); t(() => Math.max(...ms[id]!, 1));
+const mt: Record<string, [number, number]> = {}; const ms: Record<string, Set<number>> = {}; const af: Float64Array[] = [];
+t(() => Math.max(0, ...mt[id]!)); t(() => Math.hypot(...ms[id]!)); t(() => Math.max(...af[3]!, 1)); t(() => Math.max(...ms[id]!, 1));
 const seen: string[] = []; const see = (k: string): number => { seen.push(k); return 0; };
 const v: any = { valueOf() { seen.push("valueOf"); return 1; } };
 t(() => Math.max(see("a"), ...m[id]!, see("b"))); t(() => Math.max(v, see("c"), ...m[id]!)); console.log(seen.join());`,
+  },
+  {
+    id: "array-literal-suspension", // the array the mixed calls are lowered to
+    src: `const xs = [3, 4]; const push = async (v: number): Promise<number> => { await null; xs.push(v); return v; };
+const own = async (): Promise<number[]> => { await null; return xs; }; const names = ["a"];
+function* gen(): Generator<number, void, number> { const l = [...xs, yield 1, ...xs]; console.log(l); }
+async function main(): Promise<void> {
+  console.log([...xs, await push(1)], [0, ...xs, await push(2), ...xs, await push(5), ...xs]);
+  console.log([...(await own()), await push(6)], [...names, await (async () => { names.push("b"); return "c"; })(), ...names]);
+  const g = gen(); g.next(0); xs.length = 2; g.next(7);
+}
+void main();`,
+  },
+  {
+    id: "suspension",
+    src: `const xs = [3, 4]; const push = async (v: number): Promise<number> => { await null; xs.push(v); return v; };
+const own = async (): Promise<number[]> => { await null; return xs; }; const o: any = { valueOf: () => xs.push(0) };
+function* gen(): Generator<number, void, number> { yield 1; console.log(Math.hypot(...xs, yield 2), Math.max(...xs, yield 3, yield 4)); }
+async function main(): Promise<void> {
+  console.log(Math.max(...xs, await push(70)), Math.min(...xs, await push(-1), ...xs, await push(-2)), Math.hypot(...xs, await push(8), ...xs));
+  console.log(Math.max(...(await own()), await push(99)), Math.max(o, ...xs, await push(300), ...xs), xs.length);
+  const g = gen(); g.next(0); xs.length = 2; g.next(0); xs.push(1000); g.next(12); xs.push(9000); g.next(5); g.next(6); console.log(xs);
+}
+void main();`,
   },
   {
     id: "contexts",
