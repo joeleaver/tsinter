@@ -5,6 +5,7 @@ import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { DYN, IrFunction, IrParam, IrStmt, IrType, typeEquals } from "../../../ir/nodes.js";
 import { isJsSourceFile, isNodeEsmFile, locOf } from "../../program.js";
+import { soleName } from "../../types/sole-member.js";
 import { PoisonError } from "../lower-errors.js";
 import { lexThisEntry, newFnCtx } from "../fn-ctx.js";
 import { declSymbolOf } from "../modules/file-init.js";
@@ -439,6 +440,8 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration): IrFunct
       };
       if (sig.isAsync) fn.async = true;
       if (sig.generator !== undefined) fn.generator = sig.generator;
+      // (An overloaded interface member's closed slot holds it: S173.)
+      if (L.typeCtx.soleLiterals?.own.isBody(soleName(decl)) === true) fn.sole = soleName(decl);
       return fn;
     } catch (e) {
       // A poison OUTSIDE the per-statement catches (a parameter DEFAULT

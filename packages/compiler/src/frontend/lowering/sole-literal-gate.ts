@@ -16,7 +16,7 @@ export interface ClosedSlotSites {
   readonly more: boolean;
   /** Does `d` lie in code whose lowering the rule changes: the one function
    * of a covered member, or an access to the member, with its arguments? Or
-   * is it of a value whose type an overloaded member kept from compiling? */
+   * is it of a value that an overloaded member kept from compiling? */
   holds(d: ScrDiagnostic): boolean;
   /** Is `d` of the access to a generic member itself, or of the type of such
    * a value, which nothing but the rule lowers? */
@@ -43,19 +43,38 @@ export function closedSlotSites(checker: ts.TypeChecker, isStdlib: IsStdlibFile,
     }
   }
   const overloaded = [...index.own.members.values()].some((m) => m.form === "overloaded");
-  const holdsOne = (t: ts.Type): boolean => checker.getPropertiesOfType(checker.getNonNullableType(t)).some((m) => index.own.of(m)?.form === "overloaded");
-  /** Is `d` of a value whose type has an overloaded member, or (`access`) of
-   * reading or calling any member of one? */
-  const ofOne = (d: ScrDiagnostic, access: boolean): boolean =>
+  const has = (t: ts.Type): boolean => checker.getPropertiesOfType(checker.getNonNullableType(t)).some((m) => index.own.of(m)?.form === "overloaded");
+  /** Is `t` such an overloaded function, or a type with one in it that keeps
+   * it from compiling: a member, an element, a parameter, a result? */
+  const blocked = (type: ts.Type, depth = 0): boolean => {
+    const t = checker.getNonNullableType(type);
+    const inner = (types: readonly ts.Type[]): boolean => depth < 3 && types.some((x) => blocked(x, depth + 1));
+    if (t.isUnionType()) return inner(t.getTypes());
+    if ((t.flags & ts.TypeFlags.Object) === 0) return false;
+    const calls = checker.getCallSignatures(t);
+    if (index.own.bodyOf(calls) !== null || has(t)) return true;
+    if (inner(calls.flatMap((s) => [checker.getReturnTypeOfSignature(s), ...s.getParameters().map((p) => checker.getTypeOfSymbol(p))]))) return true;
+    if (checker.isArrayType(t) || checker.isTupleType(t)) return inner(checker.getTypeArguments(t as ts.TypeReference));
+    return inner(checker.getPropertiesOfType(t).filter((m) => checker.declarationsOf(m).some((d) => files.includes(d.getSourceFile()))).map((m) => checker.getTypeOfSymbol(m)));
+  };
+  const typesAt = (n: ts.Node): ts.Type[] => {
+    const context = ts.isObjectLiteralExpression(n) || ts.isArrayLiteralExpression(n) ? checker.getContextualType(n) : undefined;
+    return [checker.getTypeAtLocation(n), ...(context === undefined ? [] : [context])];
+  };
+  /** Is `d` of a value whose type is blocked, or of a read of a member of
+   * one, or of a call with one? */
+  const ofBlocked = (d: ScrDiagnostic): boolean =>
     overloaded && nodesAt(files, d).some((n) => {
-      if (holdsOne(checker.getTypeAtLocation(n))) return true;
-      const read = ts.isCallExpression(n) ? n.expression : n;
-      return access && ts.isPropertyAccessExpression(read) && holdsOne(checker.getTypeAtLocation(read.expression));
+      if (typesAt(n).some((t) => blocked(t))) return true;
+      const call = ts.isCallExpression(n) ? n : ts.isCallExpression(n.parent) && n.parent.expression === n ? n.parent : null;
+      const read = call === null ? n : call.expression;
+      const of = [...(ts.isPropertyAccessExpression(read) ? [read.expression] : []), ...(call === null ? [] : call.arguments)];
+      return of.some((e) => blocked(checker.getTypeAtLocation(e)));
     });
   return {
     more: index.own.members.size > 0,
-    holds: (d) => [...functions, ...accesses].some((s) => liesIn(d, s)) || ofOne(d, true),
-    refuses: (d) => [...generic].some((s) => liesIn(d, s) && s.getStart() === d.loc.start) || (d.code === NO_TYPE && ofOne(d, false)),
+    holds: (d) => [...functions, ...accesses].some((s) => liesIn(d, s)) || ofBlocked(d),
+    refuses: (d) => [...generic].some((s) => liesIn(d, s) && s.getStart() === d.loc.start) || (overloaded && d.code === NO_TYPE && nodesAt(files, d).some((n) => typesAt(n).some(has))),
   };
 }
 

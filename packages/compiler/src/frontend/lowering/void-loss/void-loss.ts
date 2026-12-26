@@ -11,6 +11,7 @@
 import type * as ts from "../../ts7/adapter.js";
 import type { IrModule } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";
+import type { SoleMembers } from "../../types/sole-member.js";
 import { irLosses } from "./ir-losses.js";
 import { timersPassNothing } from "./passes-nothing.js";
 import { sourceLosses, type VoidLoss } from "./source-losses.js";
@@ -20,12 +21,14 @@ export type { VoidLoss } from "./source-losses.js";
 
 /** Every loss the check finds, those of the source first. */
 export function voidLosses(files: readonly ts.SourceFile[], checker: ts.TypeChecker, mod: IrModule): VoidLoss[] {
-  const source = sourceLosses(files, checker);
+  const source = sourceLosses(files, checker, null);
   return [...source.losses, ...irLosses(mod, source).losses];
 }
 
 /** The first place where the program loses a value to a void type, or null.
- * `files` are all of the program's own source files, reached or not.
+ * `files` are all of the program's own source files, reached or not;
+ * `members`, the interface members whose functions give the arguments of
+ * their calls a type of their own (types/sole-member.ts).
  *
  * Null rests on three checks made when the program runs, and turns them on in
  * `mod` (IrModule.checksVoid, exprStmt's `checked`). A dynamic function
@@ -35,8 +38,8 @@ export function voidLosses(files: readonly ts.SourceFile[], checker: ts.TypeChec
  * JavaScript passes it nothing (callValue's `complete`; backend/wasm/
  * assembler/promise/void-resolve.ts): whoever drops an argument need not
  * know, so none can be forgotten. */
-export function voidLoss(files: readonly ts.SourceFile[], checker: ts.TypeChecker, mod: IrModule, parameters: VoidParameters): VoidLoss | null {
-  const source = sourceLosses(files, checker);
+export function voidLoss(files: readonly ts.SourceFile[], checker: ts.TypeChecker, mod: IrModule, parameters: VoidParameters, members: SoleMembers | null): VoidLoss | null {
+  const source = sourceLosses(files, checker, members);
   const { losses, checks } = irLosses(mod, source);
   const loss = parameterLoss((lose) => parameters.losses(files, lose)) ?? source.losses[0] ?? losses[0];
   if (loss !== undefined) return loss;

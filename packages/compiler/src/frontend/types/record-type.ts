@@ -443,7 +443,9 @@ export function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType
         if (slot !== null) fields.push({ name: p.name, type: slot });
         continue;
       }
-      let pt = mapType(fieldTs, ctx);
+      // (A member whose one function takes parameters of its own types:
+      // sole-member.ts.)
+      let pt = (indexValue === undefined ? ctx.soleLiterals?.own.slotOf(p) : null) ?? mapType(fieldTs, ctx);
       // tsgo PANICS computing `readonly []` through the symbol-type query
       // (the TupleType conversion — the facade's panic fence answers
       // `any`), which would absorb the whole shape into the dynamic tier.

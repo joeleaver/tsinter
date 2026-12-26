@@ -302,6 +302,8 @@ export class Lowerer extends LowererTypeState {
     if (mode.closedSlots !== undefined && mode.closedSlots.level !== "none") {
       const { voidParameters, level } = mode.closedSlots;
       (this.typeCtx as { soleLiterals?: SoleLiteralIndex }).soleLiterals = buildSoleLiteralIndex(this.checker, this.isStdlibFile, this.moduleOrder.length > 0 ? this.moduleOrder : [entry], level);
+      this.typeCtx.soleLiterals!.own.ctx = this.typeCtx;
+      mode.closedSlots.members = this.typeCtx.soleLiterals!.own;
       (this.typeCtx as { converts?: TypeMapperCtx["converts"] }).converts = (from, to) => this.coercibleValue(from, to);
       voidParameters.startIn({ checker: this.checker, isLibrary: this.isStdlibFile });
       (this.typeCtx as { droppedVoid?: TypeMapperCtx["droppedVoid"] }).droppedVoid = (...dropped) => voidParameters.drop(...dropped);

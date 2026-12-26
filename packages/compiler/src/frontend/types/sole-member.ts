@@ -3,7 +3,7 @@
  * generic, and exactly one object literal of the program implements each:
  *
  *   overloaded  two or more method signatures, given as `get m() { return f; }`
- *               or `m: f`, where `f` is a top-level overloaded function. No
+ *               `m: f` or `{ f }`, where `f` is a top-level overloaded function. No
  *               slot type holds a function of several signatures; this one is
  *               that of the function's body, the only one that is compiled.
  *   given       one signature, whose parameters are not the function's own
@@ -65,11 +65,11 @@ function readsItsCall(fn: ts.Node): boolean {
 }
 
 /** The top-level overloaded function that `e` names, or null. */
-function overloadedFunction(checker: ts.TypeChecker, e: ts.Expression): ts.FunctionDeclaration | null {
-  let x = e;
+function overloadedFunction(checker: ts.TypeChecker, e: ts.Expression | ts.ShorthandPropertyAssignment): ts.FunctionDeclaration | null {
+  let x: ts.Node = e;
   while (ts.isParenthesizedExpression(x)) x = x.expression;
-  if (!ts.isIdentifier(x)) return null;
-  let symbol = checker.getSymbolAtLocation(x);
+  if (!ts.isIdentifier(x) && !ts.isShorthandPropertyAssignment(x)) return null;
+  let symbol = ts.isIdentifier(x) ? checker.getSymbolAtLocation(x) : checker.getShorthandAssignmentValueSymbol(x);
   if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) symbol = checker.getAliasedSymbol(symbol);
   if (symbol === undefined) return null;
   const decls = checker.declarationsOf(symbol);
@@ -86,8 +86,8 @@ export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLit
   const member = checker.getSymbolAtLocation((d as ts.MethodSignature).name);
   if (member === undefined) return null;
   if (checker.declarationsOf(member).length > 1) {
-    if (ts.isPropertyAssignment(prop)) {
-      const fn = overloadedFunction(checker, prop.initializer);
+    if (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) {
+      const fn = overloadedFunction(checker, ts.isPropertyAssignment(prop) ? prop.initializer : prop);
       return fn === null ? null : { form: "overloaded", fn, getter: false };
     }
     if (!ts.isGetAccessorDeclaration(prop) || prop.body?.statements.length !== 1) return null;
@@ -107,14 +107,19 @@ export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLit
 export class SoleMembers {
   /** Every signature of an overloaded member and of its function. */
   private readonly overloads = new Map<ts.Node, ts.FunctionDeclaration>();
-  private readonly bodies = new Set<ts.Node>();
+  private readonly bodies = new Set<string>();
+  /** The names of all the functions (soleName). */
+  readonly names: ReadonlySet<string>;
+  /** What maps the types; set before anything asks for a slot. */
+  ctx: TypeMapperCtx | null = null;
   /** What `slotOf` decided. */
   private readonly slots = new Map<ts.Node, FuncT | null>();
 
   constructor(private readonly checker: ts.TypeChecker, readonly members: ReadonlyMap<ts.Node, SoleMember>) {
+    this.names = new Set([...members.values()].map((m) => soleName(m.fn)));
     for (const [d, m] of members) {
       if (m.form !== "overloaded") continue;
-      this.bodies.add(m.fn);
+      this.bodies.add(soleName(m.fn));
       for (const of of [(d as ts.MethodSignature).name, m.fn.name!]) {
         const symbol = checker.getSymbolAtLocation(of);
         for (const s of symbol === undefined ? [] : checker.declarationsOf(symbol)) this.overloads.set(s, m.fn);
@@ -132,9 +137,9 @@ export class SoleMembers {
     return m?.form === "overloaded" && m.getter;
   }
 
-  /** Is `fn` the body of a function an overloaded member holds? */
-  isBody(fn: ts.Node): boolean {
-    return this.bodies.has(fn);
+  /** Does `name` name the body of a function an overloaded member holds? */
+  isBody(name: string): boolean {
+    return this.bodies.has(name);
   }
 
   /** The function whose overloads `signatures` are, all of them. */
@@ -147,21 +152,34 @@ export class SoleMembers {
 
   /** The closed slot of a given member, or null where it has none: its
    * parameters convert (or are the same), or the results differ. */
-  slotOf(member: ts.Symbol, ctx: TypeMapperCtx): FuncT | null {
+  slotOf(member: ts.Symbol): FuncT | null {
     const m = this.of(member);
-    if (m?.form !== "given" || (member.flags & ts.SymbolFlags.Optional) !== 0) return null;
+    const { ctx } = this;
+    if (ctx === null || m?.form !== "given" || (member.flags & ts.SymbolFlags.Optional) !== 0) return null;
     const d = this.checker.declarationsOf(member)[0]!;
     const decided = this.slots.get(d);
     if (decided !== undefined) return decided;
     // (A parameter's type may hold the interface: asked again, it has none.)
     this.slots.set(d, null);
-    const asked = mapType(this.checker.getTypeOfSymbol(member), ctx);
-    const own = mapType(this.checker.getTypeAtLocation(m.fn), ctx);
-    if (asked?.kind !== "func" || own?.kind !== "func" || asked.rest === true || own.rest === true || !typeEquals(asked.ret, own.ret)) return null;
-    if (own.params.length < asked.params.length || asked.params.every((p, i) => ctx.converts?.(p, own.params[i]!) !== false)) return null;
-    const slot: FuncT = { ...own, sole: soleName(m.fn) };
+    let slot: FuncT | null = null;
+    let settled = false;
+    try {
+      slot = this.decide(member, m.fn, ctx);
+      settled = true;
+    } finally {
+      // (The mapping of a recursive type starts over by throwing.)
+      if (!settled) this.slots.delete(d);
+    }
     this.slots.set(d, slot);
     return slot;
+  }
+
+  private decide(member: ts.Symbol, fn: SoleFn, ctx: TypeMapperCtx): FuncT | null {
+    const asked = mapType(this.checker.getTypeOfSymbol(member), ctx);
+    const own = mapType(this.checker.getTypeAtLocation(fn), ctx);
+    if (asked?.kind !== "func" || own?.kind !== "func" || asked.rest === true || own.rest === true || !typeEquals(asked.ret, own.ret)) return null;
+    if (own.params.length < asked.params.length || asked.params.every((p, i) => ctx.converts?.(p, own.params[i]!) !== false)) return null;
+    return { ...own, sole: soleName(fn) };
   }
 
   /** The type that the implementation gives the argument `e` of a call of
@@ -176,7 +194,7 @@ export class SoleMembers {
     const { checker } = this;
     const member = index < 0 ? undefined : checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(call.expression.expression)), call.expression.name.text);
     const m = member === undefined ? null : this.of(member);
-    if (m === null || (m.form === "given" && (this.slots.get(checker.declarationsOf(member!)[0]!) ?? null) === null)) return undefined;
+    if (m === null || (m.form === "given" && this.slotOf(member!) === null)) return undefined;
     const p = checker.getSignatureFromDeclaration(m.fn)?.getParameters()[index];
     return p === undefined ? undefined : checker.getTypeOfSymbol(p);
   }
