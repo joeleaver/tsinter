@@ -35,45 +35,6 @@ export function undefDestrCheck(read: IrExpr, msg: string | null, loc: SrcLoc): 
   };
 }
 
-/** The same for a pattern inside another that begins with its rest
- * (`{ s: { ...r } }`): no member read before the rest throws. V8's text names
- * neither the key nor the source here, only the default a missing one took.
- *
- * Not where a throw would do something else than in Node, and the program may
- * be right without it (SEMANTICS.md S119):
- * - in a generator's parameters. They are bound at the first `next()` here and
- *   at the call in Node: a throw would miss the `try` around the call, and
- *   come for a generator nobody runs;
- * - in the head of a loop over a generator. A throw does not close the
- *   generator here (S040), a `break` in the body does. */
-export function nestedRestCheck(pattern: ts.ObjectBindingPattern, read: IrExpr, out: IrStmt[]): void {
-  const parent = pattern.parent;
-  if (!ts.isBindingElement(parent) || !mayHoldSlotUndef(read) || throwsElsewhere(parent)) return;
-  const dflt = parent.initializer === undefined ? null : renderDestrSource(parent.initializer);
-  out.push(undefDestrCheck(read, dflt === null ? "Cannot read properties of undefined" : `Cannot destructure '${dflt}' as it is undefined.`, locOf(pattern)));
-}
-
-/** The loop over a generator whose head is being lowered. */
-const generatorLoops = new Set<ts.Node>();
-
-/** Runs `bind`, which lowers the head of `loop`, a loop over a generator. */
-export function inGeneratorLoopHead<T>(loop: ts.ForOfStatement, bind: () => T): T {
-  generatorLoops.add(loop);
-  try {
-    return bind();
-  } finally {
-    generatorLoops.delete(loop);
-  }
-}
-
-function throwsElsewhere(element: ts.BindingElement): boolean {
-  let at: ts.Node = element;
-  while (ts.isBindingElement(at) || ts.isObjectBindingPattern(at) || ts.isArrayBindingPattern(at)) at = at.parent;
-  if (ts.isParameter(at)) return (at.parent as ts.FunctionLikeDeclaration).asteriskToken !== undefined;
-  // (declaration, its list, the loop)
-  return ts.isVariableDeclaration(at) && generatorLoops.has(at.parent.parent);
-}
-
 /** undefDestrCheck in expression position (a destructuring assignment is
  * an expression): an interned helper over the source. */
 export function undefDestrGuard(L: Lowerer, init: IrExpr, msg: string | null, loc: SrcLoc): IrExpr {

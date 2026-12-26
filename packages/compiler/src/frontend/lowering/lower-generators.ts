@@ -6,7 +6,6 @@
  * record genResultRecord builds — one shape per channel pair, shared with
  * mapType's IteratorResult alias mapping so unannotated `const r =
  * g.next()` binds and reads flow. */
-import { inGeneratorLoopHead } from "./stmts/destructure-nullish.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { BOOL, DYN, F64, IrExpr, IrStmt, IrType, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals } from "../../ir/nodes.js";
@@ -294,7 +293,7 @@ export function lowerForOfGenerator(
     // The loop head (protocolForOfHead): an identifier receives each value
     // itself; var bindings, destructuring patterns and pre-declared
     // targets bind from a hidden per-pass local.
-    const { valueLocal: x, binds } = inGeneratorLoopHead(stmt, () => protocolForOfHead(L, stmt, genT.yieldT));
+    const { valueLocal: x, binds } = protocolForOfHead(L, stmt, genT.yieldT);
     const head: IrStmt[] = [
       {
         kind: "varDecl",

@@ -3485,6 +3485,9 @@ not call it.
   class, `Iterator<T>` or record iterable it is a build error (SC1090)
   instead. The same applies when a generator is closed from outside while
   paused at a `yield` inside its own loop: the loop's iterator is not closed.
+  A `throw` the runtime makes counts too: `Object.assign` into a missing
+  record of an index-signature type throws Node's TypeError, and in a loop over
+  a generator the `finally` then does not run (GH #TBD-B).
 - **Every exit, `break` included**, over an iterator that is a class instance
   (not over `any`), when the compiler sees no `return()` method in the class
   the source gives it: the class `[Symbol.iterator]()` is declared to return
@@ -8478,11 +8481,7 @@ with SC1090).
   through `structuredClone`, `JSON.parse` or `Object.freeze`, `for (const k in d)` over a parameter, a write
   through a class field (`this.d.lock = undefined`), a captured variable that changes, some object rests. The
   rows `STAYS` of `wasm-late-optional.test.ts` hold seven programs to this answer.
-  An object rest that comes first in a nested pattern (`const { s: { ...r } } = w`) throws Node's TypeError
-  where the record is missing, before it copies keys. Not in a generator's parameters, which are bound at the first
-  `next()` and not at the call, and not in the head of a loop over a generator, which a throw does not close
-  (S040): there the rest of a missing record reads `undefined` (S119). Should the proof be wrong, asking a missing
-  record for its key order stops by name (`IrModule.lateOptional`).
+  Should the proof be wrong, asking a missing record for its key order stops by name (`IrModule.lateOptional`).
   Records with accessors, and tuples, keep no key order and take no further lowering;
 - **records the runtime makes store no keys (GH #1066):** the results of `Promise.allSettled` and of a generator's
   `next`, `return` and `throw`, and the records of the standard library and of Node's modules. Nor does the rest
@@ -10856,7 +10855,9 @@ tail (`ss[1]?.trim().length`), through `!` too (`ps[0]?.b!.c`: `!` erases
 and does not end a chain; parentheses do). A spread of a record slot
 holding `undefined` copies nothing (`{ ...r }` is `{}`; its fields are
 missing keys, (i)), and destructuring one throws V8's text (`const { x } =
-r`, `({ x } = r)`, `.for` in a `for…of` head).
+r`, `({ x } = r)`, `.for` in a `for…of` head). One form does not: a nested pattern that begins with its
+rest (`const { s: { ...r } } = w`) over a missing `w.s` goes on, or in some programs ends at (i)'s named stop,
+where Node throws a catchable TypeError (GH #TBD-A).
 
 (a) **Where Node's text names something this tier does not spell.** A
 member read, an index read (`a[i]` with a run-time index included, the
