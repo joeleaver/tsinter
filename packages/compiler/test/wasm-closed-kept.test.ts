@@ -1,8 +1,13 @@
 /* A generic interface member whose one function keeps the interface's own
  * type parameters (SEMANTICS.md S173; types/kept-member.ts,
- * calls/kept-member.ts). Nothing but the level "member" compiles a program
+ * calls/kept-member.ts). Nothing but the level "kept" compiles a program
  * that calls one. */
-import { describe, test } from "vitest";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test, vi } from "vitest";
+import { ClosedSlotChoice } from "../src/frontend/lowering/closed-slot-choice.js";
+import { compile } from "../src/index.js";
 import { check, type Row } from "./two-lane-rows.js";
 
 /** `save` keeps texts, as a game's save file does. */
@@ -285,3 +290,36 @@ for (const backend of ["wasm", "wasm-native"] as const) {
     for (const row of [...MATCH, ...STOPS, ...REFUSES]) test.concurrent(row.id, () => check(row, backend), 120_000);
   });
 }
+
+/** Such a member has a slot only where the program would not build without
+ * one, so a program that builds beside one keeps its code. */
+describe("the level", () => {
+  const OVER = `function f(n: string): { a: string };
+function f(n: string, m: string): { b: string };
+function f(n: string, m?: string): { a: string } | { b: string } { return m !== undefined ? { b: n + m } : { a: n }; }
+interface Over { get(n: string): { a: string }; get(n: string, m: string): { b: string } }
+const over: Over = { get get() { return f; } };
+console.log(over.get("a").a);
+interface Echo { n: number; of<T>(value: T): T }
+const echo: Echo = { n: 1, of(value) { return value; } };
+`;
+  test.each<[string, string, string[]]>([
+    ["not called, and nothing can tell", "console.log(echo.n);", ["generic", "member"]],
+    ["called", "console.log(echo.of(1));", ["generic", "kept"]],
+    ["listed", "console.log(Object.keys(echo));", ["generic", "kept"]],
+    ["passed on", "const n = (e: Echo): number => e.n;\nconsole.log(n(echo));", ["generic", "kept"]],
+  ])("%s", async (_, src, levels) => {
+    const dir = await mkdtemp(join(tmpdir(), "tsinter-kept-"));
+    const spy = vi.spyOn(ClosedSlotChoice, "levels");
+    try {
+      await writeFile(join(dir, "main.ts"), `${OVER}${src}\nexport {};\n`);
+      const res = await compile(join(dir, "main.ts"), { backend: "wasm", outPath: join(dir, "main.wasm"), outDir: dir });
+      expect(res.ok ? [] : res.diagnostics.map((d) => d.message)).toEqual([]);
+      const first = spy.mock.results[0]!.value as ClosedSlotChoice[];
+      expect(first.map((c) => c.level)).toEqual(levels);
+    } finally {
+      spy.mockRestore();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+});

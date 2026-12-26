@@ -18,9 +18,11 @@
  * member is keyed by its declaration, so a mapped type over the interface
  * (`Readonly<Api>`) has the slot too.
  *
- * There are two levels (SlotLevel). "generic" covers the generic members
- * alone, "member" also the overloaded, the given and the kept ones (sole-member.ts):
- * it is tried last, so a program that "generic" builds keeps its code. */
+ * There are three levels (SlotLevel). "generic" covers the generic members
+ * alone, "member" also the overloaded and the given ones, "kept" the kept
+ * ones too (sole-member.ts). One of the last two is tried, after "generic",
+ * so a program that "generic" builds keeps its code; "kept" only where the
+ * program needs it, so one that "member" builds keeps its code as well. */
 import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
@@ -34,7 +36,7 @@ import { isGenericCallableMemberType } from "./record-type.js";
 import { inPlainInterface, memberDeclaration, memberOf, type SoleMember, SoleMembers, soleName } from "./sole-member.js";
 
 /** Which interface members have a closed slot (see the file comment). */
-export type SlotLevel = "none" | "generic" | "member";
+export type SlotLevel = "none" | "generic" | "member" | "kept";
 export type ClosedLevel = Exclude<SlotLevel, "none">;
 
 /** An object literal's property whose value is a function written there. */
@@ -45,8 +47,8 @@ export interface SoleLiteralIndex {
   readonly members: ReadonlyMap<ts.Node, SoleFn>;
   /** The function that implements `member`, or null: not covered. */
   implementationOf(member: ts.Symbol): SoleFn | null;
-  /** The overloaded, the given and the kept members; none at the level
-   * "generic". */
+  /** The overloaded, the given and the kept members, as far as the level
+   * covers them. */
   readonly own: SoleMembers;
 }
 
@@ -132,7 +134,7 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdli
   const candidates = (t: ts.Type): { d: ts.Node; name: string; own: boolean }[] =>
     checker.getPropertiesOfType(t).flatMap((m) => {
       const generic = coverable(checker, isStdlib, m);
-      const d = generic ?? (level === "member" ? memberDeclaration(checker, isStdlib, m) : null);
+      const d = generic ?? (level !== "generic" ? memberDeclaration(checker, isStdlib, m) : null);
       return d === null ? [] : [{ d, name: m.name, own: generic === null }];
     });
   for (const sf of files) {
@@ -159,7 +161,7 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdli
           else if (own) note(foundOwn, d, memberOf(checker, d, p, plainFunction(checker, p)));
           else {
             note(found, d, plainFunction(checker, p));
-            if (level === "member") note(foundOwn, d, keptMember(checker, d, p));
+            if (level === "kept") note(foundOwn, d, keptMember(checker, d, p));
           }
         }
       }

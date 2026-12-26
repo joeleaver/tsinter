@@ -16558,7 +16558,10 @@ declares, both compiled, or return object literals as "What a call reads" says.
 **How often a program is compiled.** At most eight times: plain, with the
 crossing, with shared tuples and with both; then twice with the slots of the
 generic members, and twice with these too. A program that builds plain is
-compiled at most twice, as before.
+compiled at most twice, as before. A function that keeps the interface's type
+parameters has a slot only if the program calls one, or if something could
+notice that its object lacks it (lists, copies or passes on the object). A
+program without either keeps its code.
 
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
