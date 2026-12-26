@@ -18,6 +18,9 @@
  * and an adapter only hands the call on. So any other caller, of the runtime
  * or the lowering, known here or not, stops.
  *
+ * The callback a dynamic function becomes for a thenable of nothing has no
+ * parameter either, and asks the same (`vouched`; thenables/island.ts).
+ *
  * The one that lifts a promise's mark (settlerFor's `lifts`) has an
  * environment type of its own there: a thenable's reaction adapts it, and
  * what resolves it is not the program's `resolve`, which the mark shuts out.
@@ -33,6 +36,7 @@ import type { WExpr } from "../../smb/wir.js";
 import { EQ_HEAP, EQ_REF, PROM_KIND_ADOPTING } from "../consts/layout.js";
 
 const LOST = "the 'resolve' of a promise of nothing was called where an argument may be lost (SEMANTICS.md S172)";
+const LOST_CALLBACK = "a callback for a promise of nothing was called where an argument may be lost (SEMANTICS.md S172)";
 
 /** Is `e` undefined, whatever runs? */
 function isUndefined(e: WExpr): boolean {
@@ -43,6 +47,10 @@ function isUndefined(e: WExpr): boolean {
 export const promiseVoidResolvePart = {
   emitVoidResolve(e: Extract<WExpr, { kind: "voidResolve" }>): void {
     const code = this.fn.code;
+    if (e.op === "vouched") {
+      if (this.mod.checksVoid === true) this.emitUnlessVouched(code, () => this.walkExpr(e.fn), (c) => this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, LOST_CALLBACK), "SC1090"));
+      return;
+    }
     const { env } = this.settlerEnvFor(null, 1);
     this.walkExpr(e.fn);
     code.call(this.universalUnwrapFn());
@@ -82,7 +90,7 @@ export const promiseVoidResolvePart = {
     return lifts && state === 1 && param === null && this.mod.checksVoid === true;
   },
 
-  /** Whether the call `e` vouches for a `resolve`: see above. */
+  /** Whether the call `e` vouches for its function: see above. */
   vouchesFor(e: Extract<WExpr, { kind: "callValue" }>): boolean {
     if (this.mod.checksVoid !== true || e.complete !== true || !e.args.every((a) => isUndefined(a as WExpr))) return false;
     // (Nothing makes one of these out of a `resolve`'s undefined.)
@@ -96,7 +104,7 @@ export const promiseVoidResolvePart = {
       if (Array.isArray(node)) return node.some(visit);
       if (node === null || typeof node !== "object") return false;
       const rec = node as Record<string, unknown>;
-      if (rec["kind"] === "promiseWithResolvers") return true;
+      if (rec["kind"] === "promiseWithResolvers" || (rec["kind"] === "voidResolve" && rec["op"] === "vouched")) return true;
       const executor = (rec["executor"] as IrExpr | undefined)?.type;
       const resolve = executor?.kind === "func" ? executor.params[0] : undefined;
       if (resolve?.kind === "func" && resolve.params.length === 0) return true;
@@ -105,7 +113,7 @@ export const promiseVoidResolvePart = {
     return (this.makesVoidResolveField = this.mod.functions.some((f) => visit(f.body)));
   },
 
-  /** The `resolve` the running call vouches for, or null. */
+  /** The function the running call vouches for, or null. */
   vouchedGlobal(): number {
     return (this.vouchedG ??= this.mb.addGlobal(EQ_REF, true, (w) => {
       w.u8(0xd0);
@@ -113,7 +121,7 @@ export const promiseVoidResolvePart = {
     }));
   },
 
-  /** %w.async.vouch(f): names the `resolve` that `f` is, under its adapters. */
+  /** %w.async.vouch(f): names the function that `f` is, under its adapters. */
   vouchFn(): number {
     if (this.vouchFnField !== null) return this.vouchFnField;
     const idx = this.mb.declareFunc(this.mb.funcType([EQ_REF], []), "%w.async.vouch");
@@ -121,15 +129,7 @@ export const promiseVoidResolvePart = {
     const c = new Code();
     c.localGet(0);
     c.call(this.universalUnwrapFn());
-    c.localTee(0);
-    c.refTest(this.settlerEnvFor(null, 1).env);
-    c.localGet(0);
-    c.refTest(this.settlerEnvFor(null, 1, true).env);
-    c.i32Or();
-    c.ifVoid();
-    c.localGet(0);
     c.globalSet(this.vouchedGlobal());
-    c.end();
     this.mb.setBody(idx, [], c.bytes());
     return idx;
   },
@@ -144,26 +144,34 @@ export const promiseVoidResolvePart = {
    * whatever the argument; ends the program anywhere else. */
   emitVouchedOnly(c: Code, pushPromise: () => void, lifts: boolean): void {
     const { promT } = this.proms;
-    c.localGet(0);
+    this.emitUnlessVouched(c, () => c.localGet(0), () => {
+      pushPromise();
+      c.structGet(promT, PROM_STATE);
+      if (!lifts) {
+        pushPromise();
+        c.structGet(promT, PROM_KIND);
+        c.i32Const(PROM_KIND_ADOPTING);
+        c.i32Eq();
+        c.i32Or();
+      }
+      c.i32Eqz();
+      c.ifVoid();
+      this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, LOST), "SC1090");
+      c.end();
+      c.return_();
+    });
+  },
+
+  /** Takes the running call's word for the function `pushFn` pushes, or runs
+   * `otherwise` where it gave none. */
+  emitUnlessVouched(c: Code, pushFn: () => void, otherwise: (c: Code) => void): void {
+    pushFn();
     c.globalGet(this.vouchedGlobal());
     c.refEq();
     c.ifVoid();
     this.emitUnvouch(c);
     c.else_();
-    pushPromise();
-    c.structGet(promT, PROM_STATE);
-    if (!lifts) {
-      pushPromise();
-      c.structGet(promT, PROM_KIND);
-      c.i32Const(PROM_KIND_ADOPTING);
-      c.i32Eq();
-      c.i32Or();
-    }
-    c.i32Eqz();
-    c.ifVoid();
-    this.emitFenceFatal(c, (x) => this.pushStrLitInto(x, LOST), "SC1090");
-    c.end();
-    c.return_();
+    otherwise(c);
     c.end();
   },
 } satisfies ThisType<Assembler> & PartMethods;
@@ -178,5 +186,6 @@ declare module "../../emitter.js" {
     vouchFn: (typeof promiseVoidResolvePart)["vouchFn"];
     emitUnvouch: (typeof promiseVoidResolvePart)["emitUnvouch"];
     emitVouchedOnly: (typeof promiseVoidResolvePart)["emitVouchedOnly"];
+    emitUnlessVouched: (typeof promiseVoidResolvePart)["emitUnlessVouched"];
   }
 }

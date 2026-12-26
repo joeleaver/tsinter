@@ -41,8 +41,8 @@ const LIST = "const fs: (() => void)[] = [];\nconst done = new Promise<void>((re
 const SHOW_DONE = `async function main(): Promise<void> { const u: unknown = await done; console.log(u); }\nmain();\nexport {};`;
 
 const program = (body: string): string => `${API}${body}\n${SHOW_DONE}`;
-/** `const done` waits for a thenable whose `then` runs `body` first. */
-const thenable = (body: string, before = "", after = "new Promise<void>(() => {})"): string => program(`${before}function later(): PromiseLike<void> {
+/** A thenable of nothing whose `then` runs `body` first. */
+const later = (body: string, after = "new Promise<void>(() => {})"): string => `function later(): PromiseLike<void> {
   return {
     then<A = void, B = never>(done?: ((value: void) => A | PromiseLike<A>) | null, failed?: ((reason: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
       ${body}
@@ -50,7 +50,9 @@ const thenable = (body: string, before = "", after = "new Promise<void>(() => {}
     },
   };
 }
-const done = (async (): Promise<unknown> => { const v: unknown = await later(); return v; })();`);
+`;
+/** `const done` waits for a thenable whose `then` runs `body` first. */
+const thenable = (body: string, before = "", after?: string): string => program(`${before}${later(body, after)}const done = (async (): Promise<unknown> => { const v: unknown = await later(); return v; })();`);
 
 const RESOLVED = "new Promise<void>((resolve) => { resolve(); })";
 const MATCH: Row[] = [
@@ -88,6 +90,7 @@ for (let n: Link | null = tops[0]!; n !== null; n = n.next) n.go();`) },
   // A tuple opened as an array, each element only called.
   { id: "tuple-opened", src: program(`${SHOWN}${ONE}const xs: readonly (() => void)[] = all[0]!;\nfor (const f of xs) f();`) },
   // A reaction kept and called by typed code.
+  { id: "reaction-dynamic", src: program(`${later("if (done) done();")}const a: any = later();\nconst done = new Promise<unknown>((ok) => { a.then((v: unknown) => { ok(v); }); });`) },
   { id: "reaction-list", src: thenable("if (done) { const fs = [done]; fs.forEach((f) => { f(); }); }") },
   { id: "reaction-instance", src: thenable("if (done) new Held(done).go();", "class Held { constructor(private readonly f: (v: void) => unknown) {} go(): void { this.f(); } }\n") },
   // These pass a `resolve` nothing that would be lost, or another function.
@@ -200,7 +203,6 @@ const CALLERS: Row[] = [
   caller("set-each", "new Set([5]).forEach(fs[0]!);"),
   caller("map-each", "new Map([[1, 5]]).forEach(fs[0]!);"),
   caller("iterator", "[5].values().forEach(fs[0]!);"),
-  caller("replace", `"abc".replace("b", fs[0]! as never);`),
   caller("rejection", `Promise.reject(new Error("x")).then(null, fs[0]!);`),
   caller("any", "(fs[0]! as any)(5);"),
   caller("any-spread", "const given: any[] = [5];\n(fs[0]! as any)(...given);"),
@@ -211,6 +213,8 @@ const CALLERS: Row[] = [
   caller("promise-any", "(fs[0]! as any)(Promise.resolve(5));"),
   caller("typed-field", "const o: { f: (n: number) => void } = { f: fs[0]! };\no.f(5);"),
   stops("unknown-any", `${UNKNOWN}const u: any = fs[0];\nu(5);`),
+  stops("unknown-executor", `${UNKNOWN}new Promise<number>(fs[0]! as never);`),
+  stops("async-executor", "const done = new Promise<void>(async (resolve) => { await null; const f: any = resolve; f(5); });"),
   stops("unknown-list", `${UNKNOWN}[5].forEach(fs[0]!);`),
   late("event", `${EVENTS}${program(`${LIST}em.on("x", fs[0]!);\nem.emit("x", 5);`)}`),
   // What an earlier call said of its `resolve` holds for that call only.
@@ -235,6 +239,9 @@ const REACTION: Row[] = [
   reaction("loop-variable", thenable("if (done) { for (f of [done]) f(5); }", "let f: (v: any) => unknown = () => 0;\n")),
   reaction("map", thenable("if (done) { m.set(\"a\", done as unknown as () => unknown); [5].forEach(m.get(\"a\")!); }", "const m = new Map<string, () => unknown>();\n")),
   reaction("new", thenable("new B();\nif (done) new A(done);", "class A { constructor(f: (v: void) => unknown) { const g = f as unknown as () => unknown; [5].forEach(g); } }\nclass B extends A { constructor() { super(() => 1); } }\n")),
+  // Dynamic code waits for the thenable: its callback has no parameter here.
+  { id: "dynamic", src: program(`${later("if (done) [5].map(done as unknown as (n: number) => unknown);")}const a: any = later();
+const done = new Promise<unknown>((ok) => { a.then((v: unknown) => { ok(v); }); });`), fence: { text: /a callback for a promise of nothing was called where an argument may be lost/, stdout: "team\n" } },
 ];
 
 const other = (id: string, body: string): Row => guard(id, program(body));

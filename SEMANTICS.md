@@ -16340,7 +16340,8 @@ program, whoever makes it, also where nothing would be lost:
 `server.listen(0, resolve)`, `[undefined].forEach(resolve)`,
 `Promise.try(resolve)`, or a promise typed `any` given to it. A promise that is
 already resolved ignores the call, as in Node. The function a thenable's
-`then` gets for a promise of nothing is such a `resolve` too.
+`then` gets for a promise of nothing is such a `resolve` too, and one that
+dynamic code gives that `then` stops the same way.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no

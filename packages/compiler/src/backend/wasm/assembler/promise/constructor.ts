@@ -243,6 +243,10 @@ export const promiseConstructorPart = {
     code.localGet(ec);
     code.structGet(closPair.clos, 0);
     code.callRef(closPair.fn);
+    // `new Promise` throws away what the executor gives. (Only a module with
+    // the void check: in any other, one that gives something makes a module
+    // that does not load, and that is for a change of its own.)
+    if (this.mod.checksVoid === true && ex.ret.kind !== "void") code.drop();
     this.releaseScratch(closRef, ec);
 
     // The executor's own exception: it rejects the promise and STOPS

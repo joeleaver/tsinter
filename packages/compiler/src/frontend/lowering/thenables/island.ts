@@ -15,7 +15,7 @@ import { canMarshalTypedFuncIntoIsland } from "../../../ir/nodes/island.js";
 import { type ThenableSlot, thenableSlot, thenableSlotOf } from "../../types/thenable-slot.js";
 import { fenceStmt } from "../island-views/shared.js";
 import { defineHelper, type HelperFn } from "./helper-fn.js";
-import { undefinedLit, wrapArm } from "./settle.js";
+import { asksResolves, undefinedLit, wrapArm } from "./settle.js";
 
 type FuncT = IrType & { kind: "func" };
 type UnionT = IrType & { kind: "union" };
@@ -92,7 +92,9 @@ function callback(L: Lowerer, fn: HelperFn, slot: ThenableSlot, which: "done" | 
     { kind: "varDecl", localId: local.id, init: wrapArm(L, undefinedLit(loc), into), loc },
     when(typeofIs(given, "function"), [set(fn.closure([given], t, (_, ...args) => {
       const result: IrExpr = { kind: "jsOp", op: "callFn", args: [given, ...args], type: JSVAL, loc };
-      return [{ kind: "return", value: thenableExit(L, result, t.ret)!, loc }];
+      // Without a parameter it would lose what the thenable gives it.
+      const asks: IrStmt[] = asksResolves(L) && args.length === 0 ? [{ kind: "exprStmt", expr: { kind: "voidResolve", op: "vouched", fn: { kind: "selfRef", type: t, loc }, type: VOID, loc }, loc }] : [];
+      return [...asks, { kind: "return", value: thenableExit(L, result, t.ret)!, loc }];
     }))], [
       when(isNull, [set({ kind: "unitLit", unit: "null", type: NULL_T, loc })], [
         when(typeofIs(given, "undefined", true), [fenceStmt("Calling the 'then' of a typed PromiseLike with a callback that is neither a function, null nor undefined is not supported yet", loc)]),
