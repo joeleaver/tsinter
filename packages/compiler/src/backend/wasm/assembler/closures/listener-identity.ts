@@ -83,6 +83,7 @@ export const closuresListenerIdentityPart = {
     c.structGet(base, 1);
     c.refCast(prefix.clos);
     c.localSet(orig);
+    this.emitHandsOn(c, () => c.localGet(orig));
     c.localGet(orig); // arg0: self (the original's own closure-call convention)
     for (let i = 0; i < k; i++) c.localGet(1 + i);
     c.localGet(orig);

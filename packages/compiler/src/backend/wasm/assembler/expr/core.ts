@@ -218,7 +218,7 @@ export const exprCorePart = {
         const vouches = this.vouchesFor(e);
         if (vouches) {
           code.localGet(c);
-          code.call(this.vouchFn());
+          code.globalSet(this.vouchedGlobal());
         }
         code.localGet(c);
         code.structGet(pair.clos, 0);

@@ -99,4 +99,7 @@ export interface EventsDeps {
   thisPush: () => number;
   thisPop: () => number;
   callFn: () => number;
+  /** The argument list on the stack holds all Node passes a listener
+   * (promise/void-resolve.ts). */
+  vouchArgs: (c: Code) => void;
 }
