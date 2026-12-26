@@ -89,6 +89,9 @@ export interface FnState {
    * unwind branches to (a catch block, or a finally's exception entry).
    * Empty ⇒ the unwind returns a dummy out of the function. */
   tryStack: number[];
+  /** How many `try` bodies with a `catch` enclose the current point: past
+   * 0, a throw here reaches a handler of this function. */
+  catches: number;
   /** Enclosing finally regions' PENDING-RETURN entries, innermost last: a
    * `return` inside try/catch parks its value in pretLocal and branches
    * to the innermost entry instead of returning (emit-stmts.ts's

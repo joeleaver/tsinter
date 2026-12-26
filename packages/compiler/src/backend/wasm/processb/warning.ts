@@ -4,7 +4,7 @@
  *
  * Installed on ProcessBuilder.prototype by installPart (process.ts). */
 import { Code } from "../code.js";
-import type { ValType } from "../module.js";
+import { I32, type ValType } from "../module.js";
 import type { ProcessBuilder } from "../process.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -241,6 +241,7 @@ export const processWarningPart = {
       const c = new Code();
       const N = 0;
       const W = 1;
+      const PENDING = 2;
       c.globalGet(this.pendingWarnHeadG());
       c.localSet(N);
       c.localGet(N);
@@ -263,11 +264,25 @@ export const processWarningPart = {
       // bootstrap 'warning' listener is registered at bootstrap, so
       // ordinary EventEmitter registration order puts it ahead of every
       // user listener.
+      const { kindG } = this.deps.excCell();
+      c.globalGet(kindG);
+      c.localSet(PENDING);
       c.localGet(W);
       c.call(this.deps.defaultReportHelper());
+      // The report can run code of the Error's own (a getter). As with any
+      // listener that throws, those after it don't run.
+      c.localGet(PENDING);
+      c.i32Eqz();
+      c.globalGet(kindG);
+      c.i32Const(0);
+      c.i32Ne();
+      c.i32And();
+      c.ifVoid();
+      c.return_();
+      c.end();
       c.localGet(W);
       c.call(this.dispatchWarning());
-      this.mb.setBody(idx, [this.pendingWarnNodeRef(), this.deps.dynRef()], c.bytes());
+      this.mb.setBody(idx, [this.pendingWarnNodeRef(), this.deps.dynRef(), I32], c.bytes());
     });
   },
 } satisfies ThisType<ProcessBuilder> & PartMethods;
