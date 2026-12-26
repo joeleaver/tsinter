@@ -140,6 +140,7 @@ export const buildersAsyncPart = {
       },
       excKind: () => this.exc().kindG,
       reportUncaught: () => this.reportUncaughtHelper(),
+      beforeCallback: (c) => this.emitHeard(c, 1),
       checkpoint: (c) => this.emitCheckpoint(c),
       // INC-26 P1 (design §4.3(b)): a no-op unless `needsExitDrain` (the
       // static prescan) is true for this module — never `this.proc`'s own
@@ -217,6 +218,7 @@ export const buildersAsyncPart = {
       voidClos: () => this.closPairFor([], []),
       excKind: () => this.exc().kindG,
       reportUncaught: () => this.reportUncaughtHelper(),
+      beforeCallback: (c) => this.emitHeard(c, 1),
     });
     return this.nextTickField;
   },

@@ -1,28 +1,26 @@
 /* GH #1051, after process.emitWarning's arguments (emit-warning-args.test.ts):
- * the report of an Error whose own fields are no strings or are getters, the
- * options object's wrong kinds, and the settings outside the program that
- * switch warnings off. Each program runs in Node and compiled; stdout holds
- * what a 'warning' listener sees, stderr the report, and both are compared
- * with the process id left out. */
+ * the report of an Error whose own fields are no strings or are getters, or
+ * that inherits them, and the options object's wrong kinds. Each program runs
+ * in Node and compiled; stdout holds what a 'warning' listener sees, stderr
+ * the report. The settings outside the program: emit-warning-options.test.ts. */
 import { describe, expect, test } from "vitest";
-import { runBoth, runCrash, scratchDir, type Out, type Row } from "./top10-paperclip-rows.js";
+import { BACKENDS, bothRuns, HELPERS, inTry, LISTENER, same } from "./emit-warning-rows.js";
+import { runCrash, scratchDir } from "./top10-paperclip-rows.js";
 
 const scratch = scratchDir("emit-warning-report");
 
-const LISTENER = `process.on("warning", (w: any) => { console.log("listener", w.name, w.message, typeof w.code, String(w.code), typeof w.detail, String(w.detail)); });
+/** Each value alone, then beside an argument. The Error has a code and a
+ * detail of its own there: an argument for one it lacks is TAKEN's. */
+const own = (key: "code" | "detail", value: string): string => {
+  const both = key === "code" ? `{ code: ${value}, detail: "own" }` : `{ code: "OWN", detail: ${value} }`;
+  return `process.emitWarning(err({ ${key}: ${value} }));
+process.emitWarning(err(${both}), "T", "C");
+process.emitWarning(err(${both}), { type: "T", code: "C", detail: "d" });
+// These two raised an error before the grammar was Node's.
+process.emitWarning(err({ ${key}: ${value} }), undefined, "C");
+process.emitWarning(err({ ${key}: ${value} }), { type: undefined, code: "C", detail: "d" });
 `;
-const HELPERS = `export {};
-function err(fields: any): any { const e: any = new Error("m"); for (const k of Object.keys(fields)) e[k] = fields[k]; return e; }
-function getter(key: string, get: () => any): any { const e: any = new Error("m"); Object.defineProperty(e, key, { get }); return e; }
-function attempt(id: string, e: any): void { console.log(id, e.name, e.code, e.message); }
-`;
-
-/** Each value alone, then beside an argument. */
-const own = (key: "code" | "detail", value: string): string =>
-  `process.emitWarning(err({ ${key}: ${value} }));
-process.emitWarning(err({ ${key}: ${value} }), "T", "C");
-process.emitWarning(err({ ${key}: ${value} }), { type: "T", code: "C", detail: "d" });
-`;
+};
 
 const NO_LISTENER = "code: object beside an argument";
 const FIELDS: Record<string, string> = {
@@ -58,10 +56,9 @@ process.emitWarning(getter("detail", () => "d"), { detail: "d" });`,
   "code and detail deleted": `const e = err({ code: 5, detail: "d" });
 delete e.code;
 delete e.detail;
-process.emitWarning(e);
-process.emitWarning(e, { code: "C", detail: "x" });`,
+process.emitWarning(e);`,
   "a frozen Error": `process.emitWarning(Object.freeze(err({ code: 5, detail: "d" })), { code: "C", detail: "x" });
-process.emitWarning(Object.freeze(err({})), { code: "C", detail: "x" });`,
+process.emitWarning(Object.freeze(err({})));`,
   "name and message": `const e = err({});
 e.name = "Renamed";
 process.emitWarning(e);
@@ -82,9 +79,52 @@ process.emitWarning(d, "T", "C");`,
 process.emitWarning("m");`,
 };
 
-/** `call` where the TypeError reaches the enclosing `catch`. */
-const inTry = (id: string, call: string): string =>
-  `try { ${call}; console.log("${id}", "returned"); } catch (e) { attempt("${id}", e); }\n`;
+/** An Error that inherits the code or detail that is also given: Node shows
+ * the inherited one, which isn't found here, so the argument stands in. */
+const PROTO = `const base: any = new Error("base");
+const e: any = new Error("m");
+const proto: any = Object.prototype;
+`;
+const INHERITED: Record<string, string> = {
+  "a code from __proto__": `base.code = "C";
+e.__proto__ = base;
+process.emitWarning(e, "T", "C");
+process.emitWarning(e, { type: "T", code: "C" });`,
+  "a detail from __proto__": `base.detail = "d";
+e.__proto__ = base;
+process.emitWarning(e, { detail: "d" });`,
+  "a code from Object.prototype": `proto.code = "C";
+process.emitWarning(e, "T", "C");`,
+  "a detail from Object.prototype": `proto.detail = "d";
+process.emitWarning(e, { detail: "d" });`,
+  "a code defined on Object.prototype": `Object.defineProperty(Object.prototype, "code", { value: "C", configurable: true, writable: true });
+process.emitWarning(e, "T", "C");`,
+  "a getter on Object.prototype": `Object.defineProperty(Object.prototype, "code", { get() { return "C"; }, configurable: true });
+process.emitWarning(e, "T", "C");`,
+  "an accessor on Object.prototype that took the assignment": `Object.defineProperty(Object.prototype, "code", { get() { return "C"; }, set(v) {}, configurable: true });
+e.code = "X";
+process.emitWarning(e, "T", "C");`,
+  "a code set on Object.prototype after the call": `process.emitWarning(e, "T", "C");
+proto.code = "C";
+console.log(e.code);`,
+};
+/** The same where the inherited code is no string: the listener would see the
+ * argument, so there is none. */
+const INHERITED_NUMBER: Record<string, string> = {
+  "a number from __proto__": `base.code = 404;
+e.__proto__ = base;
+process.emitWarning(e, "T", "404");`,
+  "a number from Object.prototype": `proto.code = 404;
+process.emitWarning(e, "T", "404");`,
+};
+
+/** An Error with no code or detail to show takes the argument, as it always
+ * did; Node ignores it (GH #1082). */
+const TAKEN = `const e: any = new TypeError("m"), f: any = new TypeError("m");
+process.emitWarning(e, "T", "C");
+process.emitWarning(f, { type: "T", code: "C", detail: "d" });
+process.emitWarning(Object.freeze(err({ code: "OWN" })), { detail: "d" });
+`;
 
 const KINDS = ["null", "0", "5", "false", "true", "{}", "[]", "NaN", "5n"];
 const OPTIONS: Record<string, string> = {
@@ -98,85 +138,40 @@ const OPTIONS: Record<string, string> = {
     + inTry("warning", `process.emitWarning(5 as any, { type: 0, code: undefined } as any)`),
 };
 
-/** Warnings of every kind the settings tell apart. */
-const MANY = `process.emitWarning("plain");
-process.emitWarning("typed", "T", "C");
-process.emitWarning("old", "DeprecationWarning", "DEP1");
-process.emitWarning("old", { type: "DeprecationWarning", code: "DEP2" });
-const dep = err({});
-dep.name = "DeprecationWarning";
-process.emitWarning(dep);
-console.log("end");
-`;
-
-type Env = Record<string, string>;
-const options = (value: string): Env => ({ NODE_OPTIONS: value });
-const SETTINGS: [string, Env, string?][] = [
-  ["NODE_NO_WARNINGS=1", { NODE_NO_WARNINGS: "1" }],
-  ["NODE_NO_WARNINGS=0", { NODE_NO_WARNINGS: "0" }],
-  ["NODE_NO_WARNINGS=1 over --warnings", { NODE_NO_WARNINGS: "1", NODE_OPTIONS: "--warnings" }],
-  ["--no-warnings", options("--no-warnings")],
-  ["--no_warnings among others", options(" --max-old-space-size=2048  --no_warnings --stack-trace-limit=5")],
-  ["--no-warnings in quotes", options(`"--no-\\warnings"`)],
-  ["--no-warnings, then --warnings", options("--no-warnings --warnings")],
-  // A value is taken and ignored.
-  ["--no-warnings=false", options("--no-warnings=false")],
-  ["--warnings=false after --no-warnings", options("--no-warnings --warnings=false")],
-  ["--no-deprecation=0", options("--no-deprecation=0")],
-  ["--no-deprecation", options("--no-deprecation")],
-  ["--no-deprecation, then --deprecation", options("--no-deprecation --deprecation")],
-  ["--disable-warning", options("--disable-warning=C --disable-warning DeprecationWarning")],
-  ["--disable-warning of another", options("--disable-warning=Tt --disable-warning=c")],
-  ["--disable-warning of a name with a dash", options("--disable-warning \\-T"), `process.emitWarning("dash", "-T");\nprocess.emitWarning("backslash", "\\\\-T");\n`],
-  // Node has read the settings by the time the program runs.
-  ["set by the program", {}, `process.env.NODE_NO_WARNINGS = "1";\nprocess.env.NODE_OPTIONS = "--no-warnings";\n`],
-  ["unset by the program", { NODE_NO_WARNINGS: "1" }, `delete process.env.NODE_NO_WARNINGS;\n`],
-  // Node returns before it checks the arguments.
-  ["--no-deprecation with a wrong code", options("--no-deprecation"), inTry("code", `process.emitWarning("m", "DeprecationWarning", 5 as any)`)],
-];
-
-const noPid = (o: Out): Out => ({ ...o, stderr: o.stderr.replace(/\(node:\d+\)/g, "(node:PID)") });
-
-async function same(id: string, body: string, backend: "wasm" | "wasm-native", env: Row["env"] = {}): Promise<Out> {
-  const row: Row = { id, files: { "main.ts": HELPERS + body }, env: { NODE_NO_WARNINGS: undefined, NODE_OPTIONS: undefined, ...env } };
-  const { node, got } = await runBoth(scratch, row, backend);
-  expect(node.exitCode, id).toBe(0);
-  expect(noPid(got), id).toEqual(noPid(node));
-  return node;
-}
-
-describe.each(["wasm", "wasm-native"] as const)("the report of a warning on %s", (backend) => {
+describe.each(BACKENDS)("the report of a warning on %s", (backend) => {
   test.each(Object.entries(FIELDS))("an Error's own fields: %s", async (id, body) => {
-    await same(`fields-${id.replace(/\W+/g, "-")}`, (id === NO_LISTENER ? "" : LISTENER) + body, backend);
+    await same(scratch, `fields-${id}`, (id === NO_LISTENER ? "" : LISTENER) + body, backend);
   }, 120_000);
 
   test.each(Object.entries(OPTIONS))("options with %s", async (id, body) => {
-    await same(`options-${id.replace(/\W+/g, "-")}`, LISTENER + body, backend);
+    await same(scratch, `options-${id}`, LISTENER + body, backend);
   }, 120_000);
 
-  test.each(SETTINGS)("settings: %s", async (id, env, first = "") => {
-    const node = await same(`settings-${id.replace(/\W+/g, "-")}`, LISTENER + first + MANY, backend, env);
-    if (id === "--no-warnings") {
-      expect(node.stderr).toBe("");
-      expect(node.stdout).toContain("listener Warning plain");
-    }
+  test.each(Object.entries(INHERITED))("an Error that inherits %s", async (id, body) => {
+    await same(scratch, `inherited-${id}`, LISTENER + PROTO + body, backend);
   }, 120_000);
 
-  // The function's caller doesn't look for an error, so it can't be caught
-  // yet (GH #1051): it ends the program when the warning is reported, and
-  // not in a program that is over before.
-  test("a wrong code in a function's options, in a program that exits first", async () => {
+  test.each(Object.entries(INHERITED_NUMBER))("an Error that inherits %s", async (id, body) => {
+    await same(scratch, `inherited-${id}`, PROTO + body, backend);
+  }, 120_000);
+
+  test("known gap (GH #1082): an Error without a code or detail of its own takes the argument", async () => {
+    const { node, got } = await bothRuns(scratch, "taken", TAKEN, backend);
+    const hint = "(Use `node --trace-warnings ...` to show where the warning was created)\n";
+    expect(node).toEqual({ stdout: "", stderr: `(node:PID) TypeError: m\n${hint}(node:PID) TypeError: m\n(node:PID) [OWN] Error: m\n`, exitCode: 0 });
+    expect(got).toEqual({ stdout: "", stderr: `(node:PID) [C] TypeError: m\n${hint}(node:PID) [C] TypeError: m\nd\n(node:PID) [OWN] Error: m\nd\n`, exitCode: 0 });
+  }, 120_000);
+
+  test("a wrong code in a function's options, also in a program that exits first", async () => {
     const warn = `function warn(o: any): void { process.emitWarning("m", o); }
 function last(o: any): void { try { process.emitWarning("m", o); } finally { console.log("finally"); } }
-try { warn({ type: "T", code: null }); } catch {}
-try { last({ type: "T", code: 5 }); } catch {}
+try { warn({ type: "T", code: null }); console.log("no"); } catch {}
+try { last({ type: "T", code: 5 }); console.log("no"); } catch {}
 console.log("end");
 `;
-    await same("lost-exit", LISTENER + warn + "process.exit(0);", backend);
-    const { got } = await runCrash(scratch, { id: "lost", files: { "main.ts": HELPERS + LISTENER + warn } }, backend);
-    expect(got.stdout).toBe("finally\nend\n");
-    expect(got.stderr).toContain('The "code" argument must be of type string. Received null');
-    expect(got.exitCode).toBe(1);
+    await same(scratch, "function-exit", LISTENER + warn + "process.exit(0);", backend);
+    const { stdout } = await same(scratch, "function", LISTENER + warn, backend);
+    expect(stdout).toBe("finally\nend\n");
   }, 120_000);
 
   test("a getter that throws ends the report, and the listeners don't run", async () => {

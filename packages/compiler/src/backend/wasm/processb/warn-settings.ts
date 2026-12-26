@@ -11,6 +11,7 @@ import { Code } from "../code.js";
 import { I32 } from "../module.js";
 import { LEN } from "../vec/layout.js";
 import { HOST_NUM_KIND_ENV_PAIR_COUNT, HOST_STR_KIND_ENV_KEY, HOST_STR_KIND_ENV_VALUE } from "../abi.js";
+import { NODE_OPTIONS_WITH_VALUE } from "./node-options.js";
 import type { ProcessBuilder } from "../process.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -60,11 +61,38 @@ export const processWarnSettingsPart = {
     });
   },
 
-  /** `%w.proc.nodeOptions()`: NODE_OPTIONS split as Node splits it
-   * (ParseNodeOptionsEnvVar): at spaces outside double quotes, the quotes
-   * dropped, a backslash inside them taking the next character as it is. In
-   * an option's name `_` counts as `-`. Node refuses to start on a value it
-   * can't split, so none reaches a program. */
+  /** `%w.proc.takesValue(option) -> i32`: is the next word its value? */
+  takesValue(): number {
+    return this.cached("takesValue", [this.strRef()], [I32], (idx) => {
+      const c = new Code();
+      for (const option of NODE_OPTIONS_WITH_VALUE) {
+        c.localGet(0);
+        this.deps.pushStrLit(c, option);
+        c.call(this.deps.strEq());
+        c.ifVoid();
+        c.i32Const(1);
+        c.return_();
+        c.end();
+      }
+      c.i32Const(0);
+      this.mb.setBody(idx, [], c.bytes());
+    });
+  },
+
+  /** `%w.proc.nodeOptions()`: the options in NODE_OPTIONS that Node takes,
+   * each one string: `--name`, or `--name=value` also where the value was the
+   * next word.
+   *
+   * The words are split as in Node's ParseNodeOptionsEnvVar: at spaces outside
+   * double quotes, the quotes dropped, a backslash inside them taking the next
+   * character as it is. They are read as in its OptionsParser::Parse
+   * (src/node_options-inl.h):
+   * - in an option's name `_` counts as `-`;
+   * - an option that takes a value and has no "=" uses up the next word, in
+   *   which a leading `\-` stands for a dash;
+   * - the first other word that doesn't start with a dash, or is only one,
+   *   ends it: whatever follows is ignored, without an error.
+   * Where Node refuses to start, no answer has to be matched. */
   nodeOptions(): number {
     return this.cached("nodeOptions", [], [this.deps.stringVecRef()], (idx) => {
       this.nodeOptionsGlobal ??= this.initNullVecGlobal();
@@ -72,28 +100,92 @@ export const processWarnSettingsPart = {
       const strT = this.strType();
       const c = new Code();
       const S = 0; // the variable
-      const BUF = 1; // the option being read, N characters so far
-      const TOK = 2;
+      const BUF = 1; // the word being read, N characters so far
+      const TOK = 2; // the word
       const I = 3;
       const N = 4;
       const CH = 5;
       const QUOTED = 6;
       const NAME = 7; // still in an option's name
-      const flush = (): void => {
+      const OPTION = 8; // an option whose value is the next word
+      /** Pushes i32: does the word have more than `len` characters, and
+       * `ch` at `at`? */
+      const longerWith = (len: number, at: number, ch: string): void => {
         c.localGet(N);
-        c.ifVoid();
+        c.i32Const(len);
+        c.i32GtS();
+        c.ifResult(I32);
+        c.localGet(TOK);
+        c.i32Const(at);
+        c.arrayGetU(strT);
+        c.i32Const(ch.charCodeAt(0));
+        c.i32Eq();
+        c.else_();
+        c.i32Const(0);
+        c.end();
+      };
+      /** Local TOK = the characters read so far, from `from` on. */
+      const wordFrom = (from: number): void => {
         c.localGet(N);
+        c.i32Const(from);
+        c.i32Sub();
         c.arrayNewDefault(strT);
         c.localSet(TOK);
         c.localGet(TOK);
         c.i32Const(0);
         c.localGet(BUF);
-        c.i32Const(0);
+        c.i32Const(from);
         c.localGet(N);
+        c.i32Const(from);
+        c.i32Sub();
         c.arrayCopy(strT, strT);
+      };
+      const push = (): void => {
         c.globalGet(g);
         c.localGet(TOK);
         c.call(this.deps.stringVecPushOne());
+      };
+      const flush = (): void => {
+        c.localGet(N);
+        c.ifVoid();
+        wordFrom(0);
+        c.localGet(OPTION);
+        c.refIsNull();
+        c.i32Eqz();
+        c.ifVoid();
+        longerWith(1, 0, "\\");
+        longerWith(1, 1, "-");
+        c.i32And();
+        c.ifVoid();
+        wordFrom(1);
+        c.end();
+        c.localGet(OPTION);
+        this.deps.pushStrLit(c, "=");
+        c.call(this.deps.concat());
+        c.localGet(TOK);
+        c.call(this.deps.concat());
+        c.localSet(TOK);
+        push();
+        c.refNull(strT);
+        c.localSet(OPTION);
+        c.else_();
+        longerWith(1, 0, "-");
+        c.ifVoid();
+        c.localGet(TOK);
+        c.call(this.takesValue());
+        c.ifVoid();
+        c.localGet(TOK);
+        c.localSet(OPTION);
+        c.else_();
+        push();
+        c.end();
+        c.else_();
+        // Node reads no further.
+        c.localGet(S);
+        c.arrayLen();
+        c.localSet(I);
+        c.end();
+        c.end();
         c.i32Const(0);
         c.localSet(N);
         c.end();
@@ -198,7 +290,7 @@ export const processWarnSettingsPart = {
       c.end();
       c.end();
       c.globalGet(g);
-      this.mb.setBody(idx, [this.strRef(), this.strRef(), this.strRef(), I32, I32, I32, I32, I32], c.bytes());
+      this.mb.setBody(idx, [this.strRef(), this.strRef(), this.strRef(), I32, I32, I32, I32, I32, this.strRef()], c.bytes());
     });
   },
 
@@ -214,7 +306,10 @@ export const processWarnSettingsPart = {
     c.structGet(this.deps.stringVecInfo().struct, LEN);
     c.i32GeS();
     c.brIf(1);
-    this.nodeOptionAt(c, () => c.localGet(i));
+    c.call(this.nodeOptions());
+    c.localGet(i);
+    c.f64ConvertI32S();
+    c.call(this.deps.stringVecGet());
     c.localSet(tok);
     each();
     c.localGet(i);
@@ -224,13 +319,6 @@ export const processWarnSettingsPart = {
     c.br(0);
     c.end();
     c.end();
-  },
-
-  nodeOptionAt(c: Code, pushIndex: () => void): void {
-    c.call(this.nodeOptions());
-    pushIndex();
-    c.f64ConvertI32S();
-    c.call(this.deps.stringVecGet());
   },
 
   /** `%w.proc.optionIs(tok, name) -> i32`: is `tok` the option `name`, which
@@ -342,66 +430,27 @@ export const processWarnSettingsPart = {
   },
 
   /** `%w.proc.warnDisabled(s) -> i32`: does `--disable-warning` name `s`, a
-   * warning's code or name? Its value follows "=" or is the next option,
-   * where a leading dash is written `\-`. */
+   * warning's code or name? */
   warnDisabled(): number {
     return this.cached("warnDisabled", [this.strRef()], [I32], (idx) => {
       const c = new Code();
       const TOK = 1;
       const I = 2;
-      const WITH = 3;
-      const NEXT = 4;
-      const hit = (): void => {
+      this.deps.pushStrLit(c, "--disable-warning=");
+      c.localGet(0);
+      c.call(this.deps.concat());
+      c.localSet(0);
+      this.eachNodeOption(c, TOK, I, () => {
+        c.localGet(TOK);
+        c.localGet(0);
+        c.call(this.deps.strEq());
         c.ifVoid();
         c.i32Const(1);
         c.return_();
         c.end();
-      };
-      this.deps.pushStrLit(c, "--disable-warning=");
-      c.localGet(0);
-      c.call(this.deps.concat());
-      c.localSet(WITH);
-      c.localGet(0);
-      c.localSet(NEXT);
-      c.localGet(0);
-      c.arrayLen();
-      c.ifVoid();
-      c.localGet(0);
-      c.i32Const(0);
-      c.arrayGetU(this.strType());
-      c.i32Const("-".charCodeAt(0));
-      c.i32Eq();
-      c.ifVoid();
-      this.deps.pushStrLit(c, "\\");
-      c.localGet(0);
-      c.call(this.deps.concat());
-      c.localSet(NEXT);
-      c.end();
-      c.end();
-      this.eachNodeOption(c, TOK, I, () => {
-        c.localGet(TOK);
-        c.localGet(WITH);
-        c.call(this.deps.strEq());
-        hit();
-        c.localGet(I);
-        c.ifVoid();
-        c.localGet(TOK);
-        c.localGet(NEXT);
-        c.call(this.deps.strEq());
-        c.ifVoid();
-        this.nodeOptionAt(c, () => {
-          c.localGet(I);
-          c.i32Const(1);
-          c.i32Sub();
-        });
-        this.deps.pushStrLit(c, "--disable-warning");
-        c.call(this.deps.strEq());
-        hit();
-        c.end();
-        c.end();
       });
       c.i32Const(0);
-      this.mb.setBody(idx, [this.strRef(), I32, this.strRef(), this.strRef()], c.bytes());
+      this.mb.setBody(idx, [this.strRef(), I32], c.bytes());
     });
   },
 } satisfies ThisType<ProcessBuilder> & PartMethods;
@@ -409,9 +458,9 @@ export const processWarnSettingsPart = {
 declare module "../process.js" {
   interface ProcessBuilder {
     envAtStart: (typeof processWarnSettingsPart)["envAtStart"];
+    takesValue: (typeof processWarnSettingsPart)["takesValue"];
     nodeOptions: (typeof processWarnSettingsPart)["nodeOptions"];
     eachNodeOption: (typeof processWarnSettingsPart)["eachNodeOption"];
-    nodeOptionAt: (typeof processWarnSettingsPart)["nodeOptionAt"];
     optionIs: (typeof processWarnSettingsPart)["optionIs"];
     warnFlags: (typeof processWarnSettingsPart)["warnFlags"];
     warnDisabled: (typeof processWarnSettingsPart)["warnDisabled"];

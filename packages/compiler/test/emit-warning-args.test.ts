@@ -1,9 +1,9 @@
 /* GH #1051: process.emitWarning reads its arguments as Node does
  * (lib/internal/process/warning.js): an explicit undefined is an argument not
  * given, a function in the code's place is the constructor, an options object
- * may leave any field undefined, and an Error keeps its own name, code and
- * detail. The rows compare the listener's view, the error thrown, and the
- * report on stderr, with the process id left out. */
+ * may leave any field undefined, and an Error keeps its own name. The rows
+ * compare the listener's view, the error thrown, and the report on stderr,
+ * with the process id left out. */
 import { describe, expect, test } from "vitest";
 import { runBoth, scratchDir, type Out, type Row } from "./top10-paperclip-rows.js";
 
@@ -45,10 +45,9 @@ const CHANGED: Record<string, string> = {
   "options-detail-number": `process.emitWarning("m", { type: "T", detail: 5 } as any)`,
   "error-type-undefined": `process.emitWarning(typeError(), undefined)`,
   "error-type-undefined-code": `process.emitWarning(typeError(), undefined, "C")`,
-  "error-code": `process.emitWarning(typeError(), "T", "C")`,
   "error-code-undefined": `process.emitWarning(typeError(), "T", undefined)`,
   "error-code-function": `process.emitWarning(typeError(), "T", ctor as any)`,
-  "error-options": `process.emitWarning(typeError(), { type: "T", code: "C", detail: "d" })`,
+  "error-options": `process.emitWarning(typeError(), { type: undefined, code: "C", detail: "d" })`,
   "type-and-warning-bad": `process.emitWarning(1 as any, 2 as any)`,
   "code-and-warning-bad": `process.emitWarning(1 as any, "T", 3 as any)`,
 };

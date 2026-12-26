@@ -134,12 +134,14 @@ export const exprChainsAsyncPart = {
         if (retag !== null) {
           code.refNull(retag.clos);
           code.localGet(u);
+          const check = this.checkOfFunction(e.retag!);
+          this.emitBeforeCallee(check);
           code.call(retag.index);
           // The helper's stranded-arm throw is unreachable here BY
           // CONSTRUCTION (truthiness ruled unit arms out), but the
           // name-based may-throw answer doesn't know that — the check
           // keeps the contract uniform and no-ops at runtime.
-          if (this.mayThrow.has(e.retag!)) this.emitPendingCheck();
+          this.emitCalleeCheck(check);
         } else {
           code.localGet(u);
           code.refCast(narrow!);

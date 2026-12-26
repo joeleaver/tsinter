@@ -112,6 +112,8 @@ export const walkFunctionPart = {
       chainBinds: new Map(),
       tryStack: [],
       catches: 0,
+      heard: null,
+      unwinding: false,
       finallyStack: [],
       pretLocal: null,
       topStmtIndex: -1,
@@ -142,6 +144,16 @@ export const walkFunctionPart = {
         c.i32Sub();
         c.globalSet(depthG);
       };
+    }
+    // Every other return says that no error left the function.
+    if (this.checkedBefore !== null) {
+      const state = this.fn;
+      const outer = state.code.returnHook;
+      state.code.returnHook = (c) => {
+        outer?.(c);
+        if (!state.unwinding) this.emitUnwound(c, 0);
+      };
+      this.emitTakeHeard();
     }
     // Prologue 1: re-box captured params.
     for (const init of boxedParamInits) {

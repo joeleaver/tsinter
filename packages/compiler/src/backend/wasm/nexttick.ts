@@ -135,6 +135,9 @@ export interface NextTickDeps {
    * then traps; never returns. GATE FIX C5's shared reporter (emitter.ts)
    * — timers.ts's identical dep. */
   reportUncaught: () => number;
+  /** Right before the callback is called: nobody above it is left to handle
+   * its error, which is reported (errors/unwound.ts, emitHeard). */
+  beforeCallback: (c: Code) => void;
 }
 
 /* ntT's fields. Exactly one of CB/RAW is non-null per entry — the C
@@ -357,6 +360,7 @@ export class NextTickBuilder {
       c.localGet(CB);
       c.localGet(CB);
       c.structGet(pair.clos, 0);
+      this.deps.beforeCallback(c);
       c.callRef(pair.fn);
       c.end();
       c.globalGet(this.deps.excKind());

@@ -32,6 +32,7 @@ export const timersPumpPart = {
     c.localGet(L);
     c.structGet(structT, field);
     c.structGet(pair.clos, 0);
+    this.deps.beforeCallback(c);
     c.callRef(pair.fn);
   },
 

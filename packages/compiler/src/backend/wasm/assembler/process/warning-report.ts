@@ -8,7 +8,7 @@ import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
 import { WARN_NO_DEPRECATION, WARN_REPORT_OFF } from "../../processb/warn-settings.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
-import { F64, I32, type ValType } from "../../module.js";
+import { I32 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -70,66 +70,56 @@ export const processWarningReportPart = {
     c.end();
   },
 
-  /** `%w.proc.warnTakesArgument(error, key, converted) -> i32`: does the
-   * `code` or `detail` given to emitWarning replace the Error's own?
+  /** `%w.proc.warnTakesArgument(error, key, converted) -> i32`: is the
+   * `code` or `detail` given to emitWarning written onto the Error?
    *
-   * Never in Node. Here it does for an own value that can't be shown without
-   * running the program's code or a conversion that may stop: a getter, a
-   * member the Error's class declares (its encoding has none of them, S138),
-   * and, where the report converts the value (`converted`: the code), any
-   * object, array or function. Every primitive stays the Error's own. */
+   * Never in Node. Here it is, unless the Error certainly has a value of its
+   * own that is shown in the argument's place: an own primitive. Everything
+   * else could be a value that Node shows and this tier doesn't see, and the
+   * argument is what may stand in for it:
+   * - nothing own: Node finds an inherited one, from Object.prototype or a
+   *   `__proto__` that was set, or one that only Node's errors have;
+   * - a getter and, where the report converts the value (`converted`: the
+   *   code), an object, array or function: showing it runs the program's code
+   *   or a conversion that may stop;
+   * - an own primitive under a prototype the program changed: in Node a
+   *   setter there may have taken the assignment. */
   warnTakesArgument(): number {
     if (this.warnTakesArgumentFunc !== null) return this.warnTakesArgumentFunc;
     const dyn = this.dyn;
     const dynRefT = dyn.dynRef();
-    const errRefT: ValType = { kind: "ref", nullable: true, typeIndex: this.exc().errT };
     const idx = this.mb.declareFunc(this.mb.funcType([dynRefT, this.strRef, I32], [I32]), "%w.proc.warnTakesArgument");
     this.warnTakesArgumentFunc = idx;
     const c = new Code();
     const KEY = 1;
     const CONVERTED = 2;
     const OWN = 3;
-    const ERR = 4;
-    const KIND = 5;
+    /** Pushes the object's own member, null when it has none. */
+    const own = (pushObject: () => void, pushKey: () => void): void => {
+      dyn.objPayload(c, pushObject);
+      pushKey();
+      c.call(dyn.objGetRaw());
+    };
     const yesIf = (): void => {
       c.ifVoid();
       c.i32Const(1);
       c.return_();
       c.end();
     };
-    this.warnMemberInto(c, 0, (x) => x.localGet(KEY), OWN);
-    c.localGet(OWN);
+    own(() => c.localGet(0), () => c.localGet(KEY));
+    c.localTee(OWN);
     c.refIsNull();
-    c.ifVoid();
-    if (this.mod.errViews !== undefined) {
-      dyn.objPayload(c, (x) => x.localGet(0));
-      c.localGet(KEY);
-      c.call(dyn.errViewKind());
-      c.localTee(KIND);
-      c.f64Const(0);
-      c.f64Ne();
-      c.localGet(KIND);
-      c.f64Const(2); // the class's own field, not there yet: absent in Node too
-      c.f64Ne();
-      c.i32And();
-      yesIf();
-    }
-    if (this.errProtoNames().size > 0) {
-      dyn.objPayload(c, (x) => x.localGet(0));
-      c.call(dyn.errLinkOf());
-      c.localTee(ERR);
+    yesIf();
+    own(() => c.localGet(0), () => this.pushStrLitInto(c, "__proto__"));
+    c.refIsNull();
+    c.i32Eqz();
+    yesIf();
+    if (dyn.objModelLive) {
+      own(() => c.call(dyn.om.objectProto()), () => c.localGet(KEY));
       c.refIsNull();
       c.i32Eqz();
-      c.ifVoid();
-      c.localGet(ERR);
-      c.localGet(KEY);
-      c.call(this.errProtoDeclares());
       yesIf();
-      c.end();
     }
-    c.i32Const(0);
-    c.return_();
-    c.end();
     if (dyn.accessorsLive) {
       c.localGet(OWN);
       dyn.isAccessorCell(c);
@@ -141,7 +131,7 @@ export const processWarningReportPart = {
     c.call(dyn.kindIsPrim());
     c.i32Eqz();
     c.i32And();
-    this.mb.setBody(idx, [dynRefT, errRefT, F64], c.bytes());
+    this.mb.setBody(idx, [dynRefT], c.bytes());
     return idx;
   },
 
@@ -231,8 +221,8 @@ export const processWarningReportPart = {
       c.end();
     };
 
-    // Not a warning but the message of emitWarning's own TypeError, which its
-    // caller couldn't have received (emit-warning.ts).
+    // Not a warning but the message of emitWarning's own TypeError, which
+    // nobody was certain to hear (emit-warning.ts).
     this.warnIsStr(c, W);
     c.ifVoid();
     this.emitSetCellError(

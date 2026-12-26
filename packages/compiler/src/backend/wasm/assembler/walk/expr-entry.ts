@@ -159,8 +159,10 @@ export const walkExprEntryPart = {
       this.walkValue(read.args[0]!);
       code.localTee(recv);
       this.walkValue(read.args[1]!);
+      const check = this.checkOfFunction(read.callee);
+      this.emitBeforeCallee(check);
       code.call(index);
-      if (this.mayThrow.has(read.callee)) this.emitPendingCheck();
+      this.emitCalleeCheck(check);
       return;
     }
     throw new Error(`emitter bug: recvThis over a ${read.kind} callee`);

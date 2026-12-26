@@ -100,9 +100,11 @@ export const exprCorePart = {
           code.globalGet(this.dyn.undefinedGlobal());
           code.call(this.dyn.thisPush());
         }
+        const check = this.checkOfFunction(e.callee);
+        this.emitBeforeCallee(check);
         code.call(index);
         if (plainThis) code.call(this.dyn.thisPop());
-        if (this.mayThrow.has(e.callee)) this.emitPendingCheck();
+        this.emitCalleeCheck(check);
         return;
       }
 
@@ -197,8 +199,9 @@ export const exprCorePart = {
           this.walkExpr({ ...arg0, value: { kind: "%wasm.scratch", index: d, type: DYN, loc: arg0.value.loc } as unknown as IrExpr });
           code.localGet(c);
           code.structGet(pair.clos, 0);
+          this.emitBeforeCallee(this.checkOfValue());
           code.callRef(pair.fn);
-          if (this.mayThrowIndirect) this.emitPendingCheck();
+          this.emitCalleeCheck(this.checkOfValue());
           this.close();
           this.releaseScratch(dynRef, d);
           this.releaseScratch(closRef, c);
@@ -217,13 +220,14 @@ export const exprCorePart = {
         }
         code.localGet(c);
         code.structGet(pair.clos, 0);
+        this.emitBeforeCallee(this.checkOfValue());
         code.callRef(pair.fn);
         if (plainThis) code.call(this.dyn.thisPop());
         this.releaseScratch(closRef, c);
         // The indirect callee is unknown; one closure target that may
         // throw makes every callValue a check site (may-throw.ts's
         // `indirect` answer, the native rule).
-        if (this.mayThrowIndirect) this.emitPendingCheck();
+        this.emitCalleeCheck(this.checkOfValue());
         return;
       }
 

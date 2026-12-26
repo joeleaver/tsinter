@@ -12,6 +12,7 @@ import { I32, type ValType } from "../../module.js";
 import type { WFunction } from "../../smb/wir.js";
 import { valKey } from "../code-helpers.js";
 import { EQ_HEAP } from "../consts/layout.js";
+import type { CalleeCheck } from "../errors/unwound.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -82,17 +83,21 @@ export const classesLayoutPart = {
     return idx;
   },
 
-  /** Can constructing through a class value throw? The dynamic class is
+  /** How is constructing through a class value checked? The dynamic class is
    * any descendant of the static one, so the answer covers the whole
    * subtree — may-throw.ts's newValue arm takes the same wide cover. */
-  newValueMayThrow(className: string): boolean {
+  checkOfNewValue(className: string): CalleeCheck {
     // The STATIC class's meta, not meta.root: a classval holds that class
     // or a descendant, so its own subtree is exactly the cover needed.
     const staticMeta = this.classes.meta(className);
-    if (staticMeta === undefined) return true;
-    const walk = (m: typeof staticMeta): boolean =>
-      this.mayThrow.has(`%${m.def.name}.constructor`) || m.children.some(walk);
-    return walk(staticMeta);
+    if (staticMeta === undefined) return "pending";
+    const found = new Set<CalleeCheck>();
+    const walk = (m: typeof staticMeta): void => {
+      found.add(this.checkOfFunction(`%${m.def.name}.constructor`));
+      m.children.forEach(walk);
+    };
+    walk(staticMeta);
+    return found.has("pending") ? "pending" : found.has("unwound") ? "unwound" : "none";
   },
 
   /** The class object global, filled on first evaluation. */
@@ -363,7 +368,7 @@ declare module "../../emitter.js" {
     classValInfo: (typeof classesLayoutPart)["classValInfo"];
     noClassRef: (typeof classesLayoutPart)["noClassRef"];
     ctorThunk: (typeof classesLayoutPart)["ctorThunk"];
-    newValueMayThrow: (typeof classesLayoutPart)["newValueMayThrow"];
+    checkOfNewValue: (typeof classesLayoutPart)["checkOfNewValue"];
     emitClassObj: (typeof classesLayoutPart)["emitClassObj"];
     vtSlotPair: (typeof classesLayoutPart)["vtSlotPair"];
     vtSlotEntry: (typeof classesLayoutPart)["vtSlotEntry"];

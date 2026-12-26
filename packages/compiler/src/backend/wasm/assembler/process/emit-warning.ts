@@ -111,14 +111,13 @@ export const processEmitWarningPart = {
     };
     const refuse = (name: string, local: number, expected?: string): void => {
       setRefusal(name, local, expected);
-      this.emitUnwind();
+      this.pushHeard();
+      code.globalSet(this.unwoundG());
+      this.emitUnwind(true);
     };
-    /** Does an error raised here reach a handler, or end the program? The
-     * callers of a function that isn't known to throw don't look for one
-     * (GH #1051, still open), and it would be lost. */
-    const heard = this.fn.catches > 0 || this.fn.fn.name === this.mod.entry || this.mayThrow.has(this.fn.fn.name);
-    // The message of a wrong `code` whose error would be lost: it is raised
-    // when the warning is reported (warning-report.ts).
+    // The message of a wrong `code` whose error would be lost, since nobody
+    // is certain to hear it (errors/unwound.ts): it is raised when the
+    // warning is reported (warning-report.ts).
     const LATE = this.acquireScratch(dynRefT);
     code.refNull(dynT);
     code.localSet(LATE);
@@ -165,6 +164,11 @@ export const processEmitWarningPart = {
     dynKindIs(POS1, DK.STR);
     const pos1IsStr = this.acquireScratch(I32);
     code.localSet(pos1IsStr);
+    // May the code and detail given be written onto an Error (below)? Never
+    // where the type is missing or of a wrong kind.
+    const ONTO_ERROR = this.acquireScratch(I32);
+    code.localGet(pos1IsStr);
+    code.localSet(ONTO_ERROR);
 
     // With --no-deprecation Node returns here, before it checks anything.
     const noDeprecation = (): void => {
@@ -209,19 +213,26 @@ export const processEmitWarningPart = {
       this.pushStrLit("type");
       code.call(this.dyn.objGet());
       code.localSet(OTYPE);
+      code.localGet(OTYPE);
+      code.refIsNull();
+      dynKindIs(OTYPE, DK.STR);
+      code.i32Or();
+      code.localSet(ONTO_ERROR);
       // A type that is falsy counts as "Warning", whatever its kind.
       truthy(OTYPE);
       this.openIf();
-      if (heard) mustBeString("type", OTYPE);
-      else {
-        dynKindIs(OTYPE, DK.STR);
-        code.i32Eqz();
-        this.openIf();
-        setRefusal("type", OTYPE);
-        code.call(this.reportUncaughtHelper());
-        code.unreachable();
-        this.close();
-      }
+      dynKindIs(OTYPE, DK.STR);
+      code.i32Eqz();
+      this.openIf();
+      this.pushHeard();
+      this.openIf();
+      refuse("type", OTYPE);
+      this.close();
+      // Nobody hears it: it ends the program here.
+      setRefusal("type", OTYPE);
+      code.call(this.reportUncaughtHelper());
+      code.unreachable();
+      this.close();
       code.localGet(OTYPE);
       code.structGet(dynT, DYN_REF);
       emitFlatCast(code, this.strType);
@@ -249,17 +260,18 @@ export const processEmitWarningPart = {
       code.refIsNull();
       code.i32Eqz();
       this.openIf();
-      if (heard) mustBeString("code", CODE);
-      else {
-        dynKindIs(CODE, DK.STR);
-        code.i32Eqz();
-        this.openIf();
-        this.dyn.boxStr(code, (c) => pushRefusal(c, "code", CODE));
-        code.localSet(LATE);
-        code.refNull(dynT);
-        code.localSet(CODE);
-        this.close();
-      }
+      dynKindIs(CODE, DK.STR);
+      code.i32Eqz();
+      this.openIf();
+      this.pushHeard();
+      this.openIf();
+      refuse("code", CODE);
+      this.close();
+      this.dyn.boxStr(code, (c) => pushRefusal(c, "code", CODE));
+      code.localSet(LATE);
+      code.refNull(dynT);
+      code.localSet(CODE);
+      this.close();
       this.close();
       this.releaseScratch(objRefT, OBJPAY);
     }
@@ -367,9 +379,11 @@ export const processEmitWarningPart = {
     this.close();
     code.localSet(WARNDYN);
 
-    // An Error keeps its own code and detail, except one that only running
-    // the program's code, or a conversion this tier may not have, could show:
-    // the argument then stands in for it (warnTakesArgument).
+    // Node ignores the code and detail given beside an Error. Here they are
+    // written onto it where its own can't be shown for certain
+    // (warnTakesArgument), but only by the calls that always did so. The
+    // others, with an explicit undefined or a falsy value as the type, used
+    // to raise an error: nothing right depends on them, and they do as Node.
     for (const [key, given] of [["code", CODE], ["detail", DETAIL]] as const) {
       code.localGet(given);
       code.refIsNull();
@@ -383,6 +397,8 @@ export const processEmitWarningPart = {
       this.pushStrLit(key);
       code.i32Const(key === "code" ? 1 : 0);
       code.call(this.warnTakesArgument());
+      code.localGet(ONTO_ERROR);
+      code.i32And();
       this.close();
       this.openIf();
       this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
@@ -426,6 +442,7 @@ export const processEmitWarningPart = {
     this.releaseScratch(dynRefT, DETAIL);
     this.releaseScratch(dynRefT, CODE);
     this.releaseScratch(this.strRef, TYPE);
+    this.releaseScratch(I32, ONTO_ERROR);
     this.releaseScratch(I32, pos1IsStr);
     this.releaseScratch(I32, pos1IsObj);
     this.releaseScratch(I32, isPos0Err);

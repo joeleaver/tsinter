@@ -63,6 +63,10 @@ export class AssemblerCoreState extends AssemblerConstructed {
    * dispatch cannot name its callee, so the pending check keys on the
    * METHOD (the native lanes' mayThrowMethods, ported). */
   readonly mayThrowMethods = new Set<string>();
+  /** `%w.unwound` (errors/unwound.ts), null until first used. */
+  unwoundGlobal: number | null = null;
+  /** `%w.heard` (errors/unwound.ts), null until first used. */
+  heardGlobal: number | null = null;
   /* ── the exception protocol (pending-flag unwind, the native model) ────
    * One cell of three mutable globals: a kind tag (0 = nothing pending)
    * plus the payload in the f64 or the any-ref slot. `throw` fills the

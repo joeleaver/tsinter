@@ -19,6 +19,9 @@ export interface TimerDeps {
    * the same one `_start`'s post-entry check calls — S007's macrotask
    * half gets the identical treatment as its synchronous half. */
   reportUncaught: () => number;
+  /** Right before the callback is called: nobody above it is left to handle
+   * its error, which is reported (errors/unwound.ts, emitHeard). */
+  beforeCallback: (c: Code) => void;
   /** One microtask checkpoint — drain, then the unhandled-rejection
    * report — emitted inline. A module with no promise surface emits
    * nothing here, which is what keeps a timer-only program free of the

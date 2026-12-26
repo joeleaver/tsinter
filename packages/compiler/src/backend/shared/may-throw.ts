@@ -64,8 +64,9 @@ export function presentLocals(fn: { body: unknown; locals: readonly { id: string
  * not exceptions, so most intrinsics never contribute. The module evaluator's
  * internal await and throwing library calls are the exceptions: both can
  * surface a catchable rejection/error and seed the fixpoint like a `throw`.
- * `copied`: what libFnThrows asks (the wasm backend's mayThrowView). */
-export function computeMayThrow(mod: IrModule, copied = false): { fns: Set<string>; indirect: boolean } {
+ * `copied`: what libFnThrows asks (the wasm backend's mayThrowView).
+ * `except`: runtime calls to take as not throwing. */
+export function computeMayThrow(mod: IrModule, copied = false, except: ReadonlySet<IrLibFn> = new Set()): { fns: Set<string>; indirect: boolean } {
   interface Facts {
     throws: boolean;
     callees: string[];
@@ -250,7 +251,7 @@ export function computeMayThrow(mod: IrModule, copied = false): { fns: Set<strin
         case "libCall":
           // Throwing runtime calls (fs.*, json.parse) count exactly like a
           // `throw` statement (the table in runtime-throws.ts).
-          if (libFnThrows(rec["fn"] as IrLibFn, copied)) f.throws = true;
+          if (!except.has(rec["fn"] as IrLibFn) && libFnThrows(rec["fn"] as IrLibFn, copied)) f.throws = true;
           break;
         case "mapIntrinsic":
         case "setIntrinsic":

@@ -80,6 +80,7 @@ test("nexttick.ts: enqueueRaw + drain emit a VALID module and dispatch the bare 
       }
       return reportUncaughtStub;
     },
+    beforeCallback: () => {},
   });
 
   // The exception cell stub: always 0 (never "an uncaught throw"), so the

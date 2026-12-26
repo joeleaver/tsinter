@@ -48,8 +48,9 @@ export const libRunPart = {
       const c = new Code();
       c.refNull(this.fnClosPair(entryFn).clos);
       c.call(entry);
-      if (this.mayThrow.has(this.mod.entry)) {
-        c.globalGet(this.exc().kindG);
+      const check = this.checkOfFunction(this.mod.entry);
+      if (check !== "none") {
+        this.pushThrown(c, check);
         c.ifVoid();
         c.call(this.reportUncaughtHelper());
         c.end();
@@ -151,6 +152,11 @@ export const libRunPart = {
       enter(c, ex.name, true);
       c.refNull(this.fnClosPair(fn).clos);
       for (const l of argLocals) c.localGet(l);
+      const check = this.checkOfFunction(ex.fnName);
+      if (check !== "none") {
+        this.emitUnwound(c, 0);
+        this.emitHeard(c, 1);
+      }
       c.call(fidx);
       let resLocal = -1;
       if (ex.result !== null) {
@@ -158,8 +164,8 @@ export const libRunPart = {
         extraLocals.push(this.mapTypeSoft(fn.returnType));
         c.localSet(resLocal);
       }
-      if (this.mayThrow.has(ex.fnName)) {
-        c.globalGet(this.exc().kindG);
+      if (check !== "none") {
+        this.pushThrown(c, check);
         c.ifVoid();
         c.call(this.reportUncaughtHelper());
         c.end();
