@@ -16,6 +16,7 @@ import {
   WS_CORKED,
   WS_WRITING,
   WS_ENDING,
+  WS_ERRORED,
   WS_ENDED,
   WS_FINISHED,
   WS_END_CLOS,
@@ -433,6 +434,13 @@ export const sbWritableOpsPart = {
         c.localGet(ST);
         c.localGet(CB);
         c.structSet(this.stateT(), WS_END_CLOS);
+        c.end();
+        // Node's end() on an errored stream ends nothing: a later write still
+        // waits for errorBuffer and is no write after the end.
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ERRORED);
+        c.ifVoid();
+        c.return_();
         c.end();
         c.localGet(ST);
         c.i32Const(1);

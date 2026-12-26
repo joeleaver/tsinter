@@ -11,6 +11,7 @@ import {
   RS_DESTROY_CLOS,
   RS_DESTROY_THUNK,
   RS_DESTROY_DONE,
+  WS_ERRORED,
   RS_ERROR_ABORT_SILENT,
 } from "./state.js";
 import { OP_ERROR, OP_CLOSE, OP_FIRE_DISCARDED } from "./layout.js";
@@ -176,8 +177,16 @@ export const sbDestroyPart = {
         // here calls it), and discard the queue STRUCTURALLY now
         // (synchronous — nothing may reach `_write` for a discarded
         // entry even one turn later).
+        // Not after a failed write: its afterWriteCore, due or running,
+        // answers the whole queue before 'error' and 'close' (Node's
+        // onwriteError calls errorBuffer, destroyed or not).
+        c.localGet(ST);
+        c.structGet(this.stateT(), WS_ERRORED);
+        c.i32Eqz();
+        c.ifVoid();
         c.localGet(ROOT);
         c.call(this.discardQueueCore());
+        c.end();
         // GATE FIX C4 v2 (BLOCKING, measured: c-destroy-cbfate.ts — Node's
         // real order is "cb one" THEN "cb two", the genuinely in-flight
         // entry's OWN eventual completion callback BEFORE the discarded

@@ -410,45 +410,13 @@ export const RS_SIDES = 58; // i32: FIN_SIDE_R/W/RW
  * happened (mirrors Node's own always-schedule-never-sync eos()
  * contract, probe01/probe12). */
 export const FIN_HEAD = 59; // ref $w.rs.finEntry, nullable
-/** FIX ROUND (P2-1, gate finding) — a TRANSIENT, per-write bit: did the
- * write that JUST landed (inside THIS `write()` call, via `doWriteCore`)
- * error SYNCHRONOUSLY? Node's real `write()` return-value formula
- * reflects `state.errored`/`state.writable` becoming false the INSTANT
- * a synchronous `_write` callback errors (measured directly: `const ret
- * = w.write('x')` over a synchronously-erroring `_write` gives `ret ===
- * false` and `w.errored` a real Error, both readable immediately after
- * `write()` returns — well before `destroy()`'s own deferred `destroyed
- * = true` / 'error' / 'close'). `writeCore`'s own formula (GATE FIX C3's
- * `WS_LENGTH < WS_HWM`, otherwise unchanged) needs this ONE extra
- * signal to match — nothing else.
- *
- * DELIBERATELY NOT `RS_ERROR` (set early): Node's `state.errored` really
- * IS synchronous, and stamping RS_ERROR early would be the CLOSER port —
- * but RS_ERROR already has readers (checkWaiterCore's consumer-settle
- * path, opError's own dispatch, finComputeErr) built and gate-tested
- * against the LATE (deferred-destroy) stamp; moving its own timing would
- * be an unaudited-sibling hazard across all of them for a fix this
- * narrow. This flag is a proxy for `state.errored`'s role in `write()`'s
- * return formula ONLY — no other reader may ever consult it. If some
- * FUTURE divergence traces to a reader genuinely needing early
- * errored-state, that is the signal for a full RS_ERROR-timing audit,
- * not for widening this flag's use.
- *
- * RESET DISCIPLINE: `writeCore`'s own entry resets this to false before
- * dispatching (never carried across calls — a stale true would force
- * every SUBSEQUENT healthy write's return to false, a spurious-pause/
- * hang-class bug of exactly the kind this whole round is about).
- * `writeDoneLandingCore` sets it true, unconditionally, whenever `err`
- * is non-null — BEFORE the WS_SYNC-gated defer decision, so it is
- * visible the instant `doWriteCore()` returns back into `writeCore`,
- * regardless of whether the callback landed synchronously or not (an
- * async-landing error is caught by the SAME check just as correctly —
- * `writeCore` has already returned its OWN answer for THAT call by
- * then, so the flag is simply unread until the NEXT `write()` resets
- * it). No claim exercises write-after-a-sync-error-without-destroy (a
- * synchronous error always routes to `destroyErrCore` on the SAME
- * stream), so this pass does not pin that combination separately. */
-export const WS_SYNC_ERRORED = 60; // i32 bool, transient
+/** A write has failed (Node's kErrored for the writable side): set the moment
+ * its callback reports the error, never reset. Until the stream is destroyed
+ * for it, write() answers false and its request waits in WS_HEAD, reaching no
+ * `_write`; afterWriteCore then answers all that wait, in one round.
+ * RS_ERROR is set only by the destroy: its readers (checkWaiterCore's
+ * consumer settle among them) rely on that. */
+export const WS_ERRORED = 60; // i32 bool
 /** STAGE D P4 (rider #72): set by `destroyAbortedCore` right before the
  * synthesized AbortError it builds reaches `opError` — Node's real
  * async-iterator break-destroy stores that AbortError as the stream's

@@ -5,7 +5,7 @@
 import type { ByteWriter } from "../bytes.js";
 import { Code } from "../code.js";
 import { I32, type ValType } from "../module.js";
-import { RS_DESTROYED, WS_LENGTH, WS_SYNC, WS_NEED_DRAIN, WS_SYNC_ERRORED } from "./state.js";
+import { RS_DESTROYED, WS_LENGTH, WS_SYNC, WS_NEED_DRAIN, WS_ERRORED } from "./state.js";
 import { WCT_ROOT, WCT_ERR, WCT_CB_CLOS, WCT_NEXT } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -129,7 +129,7 @@ export const sbWriteCompletionPart = {
    * `afterWriteCore()` directly, ungated by WS_SYNC, exactly as before
    * this whole fix round — a dyn-typed `write(chunk, enc, cb)` override
    * may have the SAME q9/q10-class teardown-order bug the typed write
-   * path had before the WS_SYNC_ERRORED fix; out of this round's
+   * path had before the WS_ERRORED fix; out of this round's
    * authorized scope, reported not silently patched. NAMED SIBLING, NOT
    * FIXED HERE: `identityTransformThunk` (PassThrough's own default
    * `_transform`, below) already pushed synchronously before this
@@ -283,7 +283,7 @@ export const sbWriteCompletionPart = {
   /** `(root, err, data, isTransform: i32) -> void` — PUBLIC: the shared
    * landing `doneClosFor`'s "write"/"transform" kinds call instead of
    * `afterWriteCore` directly (assembler/stream/done-clos.ts). This section's own header
-   * has the full measured mechanism story — the WS_SYNC_ERRORED flag,
+   * has the full measured mechanism story — the WS_ERRORED flag,
    * the push/completion split, and (afterWriteCore's own header) the
    * queue-continuation/completion-tail split. */
   writeDoneLandingCore(): number {
@@ -296,18 +296,15 @@ export const sbWriteCompletionPart = {
         c.localGet(ROOT);
         c.call(this.stateEnsure());
         c.localSet(ST);
-        // FIX ROUND (P2-1): mark WS_SYNC_ERRORED IMMEDIATELY, before the
-        // WS_SYNC-gated defer decision below — visible to writeCore's own
-        // return-value formula the instant doWriteCore() returns, exactly
-        // mirroring Node's own state.errored (WS_SYNC_ERRORED's own
-        // header has the full measured story).
+        // At once, as Node's onwrite sets kErrored, not on the deferred tick:
+        // write() reads it as soon as doWriteCore() returns.
         c.localGet(ERR);
         c.refIsNull();
         c.i32Eqz();
         c.ifVoid();
         c.localGet(ST);
         c.i32Const(1);
-        c.structSet(this.stateT(), WS_SYNC_ERRORED);
+        c.structSet(this.stateT(), WS_ERRORED);
         c.end();
         // FIX ROUND CONTINUATION (P2-1, probe08): the push half of a
         // transform's completion is NEVER deferred — Node's own
