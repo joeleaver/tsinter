@@ -214,6 +214,9 @@
  * suspends it gets a temp of its own (hoist.ts splitDynCallee), or the
  * emitter would read it after the resumption.
  *
+ * An array literal's spread is read out where it stands, so before a later
+ * suspension its temp is a copy of the source (hoist.ts spreadToTemp).
+ *
  * The positions it accepts are the ones whose evaluation order is STATIC.
  * HOIST_SLOTS and STMT_HOIST_SLOTS are the register — one entry per node
  * kind, operands in JS order (nodes.ts documents that order for the
