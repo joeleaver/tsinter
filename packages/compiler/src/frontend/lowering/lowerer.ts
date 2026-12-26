@@ -32,12 +32,13 @@ import { buildSoleClassIndex, TestedInterfaces, type SoleClassIndex } from "../t
 import { buildProtoLiteralIndex, type ProtoLiteralIndex } from "../types/proto-literal.js";
 import { withMapperHook } from "../types/record-groups.js";
 import { type TypeMapperCtx } from "../types/mapper-ctx.js";
+import { rememberTypes } from "../types/remembered-types.js";
 import { buildDualMemberIndex, type DualMemberIndex } from "../types/dual-members.js";
 import { programHoldsBigint } from "./big-widen.js";
 import { fieldArmParamType } from "./island-views/field-arm.js";
 import { collectDynArmSyms, dynArmResultType } from "./dyn-arm.js";
 import { registerBuiltinEmitterClass, registerBuiltinStreamClasses } from "./classes/builtin-bases.js";
-import { mixinIntersectionInstanceType } from "./lower-mixins.js";
+import { mixinClassInstanceType, mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { GenericLowering } from "./calls/generic-lowering.js";
 import { AmbientUnions } from "./ambient-union-rounds.js";
 import { TupleArms } from "./tuple-arms.js";
@@ -265,10 +266,7 @@ export class Lowerer extends LowererTypeState {
         ? { resolveTypeParamTs: (t: ts.Type) => withMapperHook(() => this.typeParamTsResolver!(t)) }
         : {}),
       genericClassInstance: (decl, ref) => withMapperHook(() => this.genericClassInstanceType(decl, ref)),
-      mixinClassInstance: (decl) =>
-        this.mixinTypeContext && this.mixinTypeContext.classNode === decl
-          ? { kind: "object", className: this.mixinTypeContext.className }
-          : null,
+      mixinClassInstance: (decl) => mixinClassInstanceType(this, decl),
       mixinIntersectionInstance: (widened) => withMapperHook(() => mixinIntersectionInstanceType(this, widened)),
       isStdlibFile: this.isStdlibFile,
       isNpmFile: this.isNpmFile,
@@ -319,6 +317,9 @@ export class Lowerer extends LowererTypeState {
       (this.typeCtx as { es5EmptyDyn?: boolean }).es5EmptyDyn = true;
       (this.typeCtx as { es5DynSymbol?: (s: ts.Symbol) => boolean }).es5DynSymbol = (s) => ctors.has(s);
     }
+    // The context is complete: from here on, what a type maps to is
+    // remembered.
+    rememberTypes(this.typeCtx);
     // Symbol keys (objmodel/keys.ts): a program string LITERAL spelled with
     // the reserved U+D800 '@@' prefix refuses by name, wherever it appears
     // in the whole program — a key, a value later used as one, a JSON text.
