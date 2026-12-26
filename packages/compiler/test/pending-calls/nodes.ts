@@ -17,10 +17,14 @@ export interface WrittenFunction {
 
 export interface Written { bytes: Uint8Array; kindG: number | null; functions: WrittenFunction[] }
 
+/** Told of each check that is about to be written, with the name of the node
+ * it stands in (null: in none). True leaves the check out. */
+export type LeaveOut = (node: string | null) => boolean;
+
 /** Runs `work`, and answers the modules that were finished while it ran. */
-export async function recordNodes(work: () => Promise<unknown>): Promise<Written[]> {
+export async function recordNodes(work: () => Promise<unknown>, leaveOut?: LeaveOut): Promise<Written[]> {
   const proto = Assembler.prototype;
-  const { walkFunction, walkExpr, walkExprValue, walkStmt, finish } = proto;
+  const { walkFunction, walkExpr, walkExprValue, walkStmt, emitPendingCheck, finish } = proto;
   const written: Written[] = [];
   const of = new WeakMap<Assembler, WrittenFunction[]>();
   let now: WrittenFunction | null = null;
@@ -54,6 +58,9 @@ export async function recordNodes(work: () => Promise<unknown>): Promise<Written
     else inNode(this, e, () => walkExprValue.call(this, e));
   };
   proto.walkStmt = function (this: Assembler, s) { inNode(this, s, () => walkStmt.call(this, s)); };
+  proto.emitPendingCheck = function (this: Assembler) {
+    if (leaveOut?.(now === null || current < 0 ? null : nodeName(now.nodes[current]!)) !== true) emitPendingCheck.call(this);
+  };
   proto.finish = function (this: Assembler) {
     const bytes = finish.call(this);
     written.push({ bytes, kindG: this.excField?.kindG ?? null, functions: of.get(this) ?? [] });
@@ -62,7 +69,7 @@ export async function recordNodes(work: () => Promise<unknown>): Promise<Written
   try {
     await work();
   } finally {
-    Object.assign(proto, { walkFunction, walkExpr, walkExprValue, walkStmt, finish });
+    Object.assign(proto, { walkFunction, walkExpr, walkExprValue, walkStmt, emitPendingCheck, finish });
   }
   return written;
 }

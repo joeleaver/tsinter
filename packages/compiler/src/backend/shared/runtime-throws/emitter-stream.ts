@@ -1,7 +1,7 @@
 /* The runtime calls of IrLibFnEmitterStream (ir/nodes/lib-fn/emitter-stream.ts): can each leave an
  * exception pending? The entries: ./entry.ts. The whole table: ../runtime-throws.ts. */
 import type { IrLibFnEmitterStream } from "../../../ir/nodes/lib-fn/emitter-stream.js";
-import { THROWS, THROWS_COPIED, cannot, fault, unsure, type RuntimeThrow } from "./entry.js";
+import { THROWS, THROWS_COPIED, cannot, fault, faultNotInNode, unsure, type RuntimeThrow } from "./entry.js";
 
 const UNREAD = unsure("callers don't know", "no program of the corpus uses it, so it was not read");
 
@@ -103,9 +103,9 @@ export const EMITTER_STREAM_THROWS = {
   "writable.end": fault("callers know", "a final callback that throws something other than an Error"),
   "writable.cork": cannot("adds one to the cork count in the stream's state"),
   "writable.uncork": unsure("callers know", "a throw in the write callback is reported as uncaught at once, as far as read"),
-  "stream.destroy": fault("callers know", "a destroy callback that throws something other than an Error"),
-  "stream.destroyAborted": fault("callers know", "a destroy callback that throws something other than an Error"),
-  "stream.destroyErr": fault("callers know", "a destroy callback that throws something other than an Error"),
+  "stream.destroy": faultNotInNode("callers know", "a destroy callback that throws something other than an Error; Node passes it to a later 'error' event"),
+  "stream.destroyAborted": faultNotInNode("callers know", "a destroy callback that throws something other than an Error; Node passes it to a later 'error' event"),
+  "stream.destroyErr": faultNotInNode("callers know", "a destroy callback that throws something other than an Error; Node passes it to a later 'error' event"),
   "stream.prop": cannot("answers from the fields and buffered bytes of the stream's state"),
   "stream.errored": cannot("reads the error field of the stream's state"),
   "stream.setRead": cannot("only stores the read callback in the stream's state"),

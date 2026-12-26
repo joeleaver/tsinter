@@ -5,7 +5,9 @@
  * With the nodes of the program that wrote the body (nodes.ts), it also
  * follows each runtime call whose exception is still open: a call is open from
  * where it is made until the cell is tested, and the test has to come before
- * the node that made the call ends or another node begins. */
+ * the node that made the call ends, another node begins, or the node makes
+ * another call that can raise. A call in between that can't raise is not
+ * reported, whatever else it does. */
 import { CELL, type Op, type Test } from "./ops.js";
 
 /** Which of the two can hold, as bits. No bit: this point is never reached. */

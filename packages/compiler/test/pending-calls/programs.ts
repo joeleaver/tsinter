@@ -8,18 +8,20 @@ import type { Program } from "./follow.js";
 
 const CORPUS_DIR = join(import.meta.dirname, "../../../../tests/corpus");
 
-/** These show the gaps (known.ts), so they are also read with the shared
+/** These show the gaps (gaps.ts), so they are also read with the shared
  * checks on. */
 const GAPS = [
   "1373-union-array-arms.ts", "1400-typedarray-basics.ts", "1554-caught-into-unknown.ts",
   "1686-stream-readable-paused.ts", "1687-stream-readable-flow-control.ts", "1692-stream-pipe.ts",
   "1694-stream-destroy.ts", "1699-stream-callback-shapes.ts", "1701-mustcall-exit-report/main.cjs",
-  "1747-stream-for-await-js.cjs", "1814-stream-pipeline.cjs", "2213-async-local-storage.cjs",
-  "2380-buffer-module-named-import.ts", "2563-stream-promises-pipeline.ts", "2628-stream-push-encodings.cjs",
-  "2630-stream-consumers-errors.ts", "2644-http-client-url-argument.ts", "2645-https-client-url-argument.ts",
-  "2672-http-request-response-callback.ts", "2743-http-option-carry.ts", "3014-typed-array-record-result.ts",
-  "3176-symbol-key-print-copy.ts", "3201-delete-dyn-key-symbol.ts", "3206-dyn-number-hint-symbol-bigint.ts",
+  "1747-stream-for-await-js.cjs", "1812-stream-super-options-forwarding.cjs", "1814-stream-pipeline.cjs",
+  "2283-structured-clone.cjs", "2380-buffer-module-named-import.ts", "2563-stream-promises-pipeline.ts",
+  "2628-stream-push-encodings.cjs", "2630-stream-consumers-errors.ts", "2644-http-client-url-argument.ts",
+  "2645-https-client-url-argument.ts", "2672-http-request-response-callback.ts", "2743-http-option-carry.ts",
+  "3014-typed-array-record-result.ts", "3176-symbol-key-print-copy.ts", "3201-delete-dyn-key-symbol.ts",
+  "3206-dyn-number-hint-symbol-bigint.ts", "3223-isarray-readonly-reads.ts",
   "3262-conversion-fn-in-a-union-list.ts", "3267-thrown-typed-value-async.ts", "3270-compound-element-assign.ts",
+  "3272-matchall-in-any.ts",
 ];
 const CORPUS = [
   "1110-math-members.ts", "1111-math-random.ts", "1120-web-globals-encoders.ts", "1350-path-normalize-join.ts",
@@ -43,18 +45,19 @@ const CORPUS = [
   "1742-stream-extends-duplex-transform.ts", "1743-stream-extends-vt-dispatch.ts", "1751-options-record-stance.ts",
   "1780-http-res-surface.ts", "1791-searchparams-core.ts", "1793-searchparams-iteration.ts",
   "1794-searchparams-url-live.ts", "1796-dyn-handle-body.cjs", "1797-dyn-handle-socket.cjs",
-  "1801-immediate-handle.ts", "1803-timeout-refresh.ts", "1812-stream-super-options-forwarding.cjs",
-  "1972-decorators-throwing.ts", "1980-primitive-proto-statics.ts", "1981-date-utc.ts",
-  "1983-array-tuple-surfaces.ts", "2093-timers-promises.ts", "2094-diagnostics-channel.ts", "2096-os-type.ts",
-  "2100-stream-default-hwm.ts", "2140-uri-component-codecs.ts", "2160-dc-tracing-channel.cjs", "2191-uri-encoders.ts",
-  "2211-dc-trace-promise.cjs", "2214-dc-bind-store.cjs", "2215-process-emit-warning-exit.cjs",
-  "2281-domexception-atob-btoa.cjs", "2282-queue-microtask.cjs", "2283-structured-clone.cjs", "2285-iferror-dyn.cjs",
+  "1801-immediate-handle.ts", "1803-timeout-refresh.ts", "1972-decorators-throwing.ts",
+  "1980-primitive-proto-statics.ts", "1981-date-utc.ts", "1983-array-tuple-surfaces.ts", "2093-timers-promises.ts",
+  "2094-diagnostics-channel.ts", "2096-os-type.ts", "2100-stream-default-hwm.ts", "2140-uri-component-codecs.ts",
+  "2160-dc-tracing-channel.cjs", "2191-uri-encoders.ts", "2211-dc-trace-promise.cjs",
+  "2213-async-local-storage.cjs", "2214-dc-bind-store.cjs", "2215-process-emit-warning-exit.cjs",
+  "2281-domexception-atob-btoa.cjs", "2282-queue-microtask.cjs", "2285-iferror-dyn.cjs",
   "2286-dyn-object-walks.cjs", "2312-stream-underscore-assign.ts", "2314-process-introspection.ts",
-  "2330-tls-server-runtime-options.cjs", "2367-regexp-escape.ts", "240-stdout-write.ts", "2446-performance-global.ts",
-  "2462-qs-stringify.ts", "2463-qs-escape-unescape.ts", "2485-inspect-circular-refs.ts", "2557-tls-ca-store.ts",
-  "2562-intl-numberformat-en-us.ts", "2565-stream-promises-js.cjs", "2570-buffer-arg-validation.cjs",
-  "2573-fs-url-arg-ladders.cjs", "2574-emitter-max-listeners-ladders.cjs", "2586-object-assign-spread.js",
-  "2595-fs-arg-ladders.cjs", "2596-net-arg-ladders.cjs", "2597-dgram-send-ladders.cjs", "2598-tls-arg-ladders.cjs",
+  "2330-tls-server-runtime-options.cjs", "2367-regexp-escape.ts", "240-stdout-write.ts",
+  "2446-performance-global.ts", "2462-qs-stringify.ts", "2463-qs-escape-unescape.ts",
+  "2485-inspect-circular-refs.ts", "2557-tls-ca-store.ts", "2562-intl-numberformat-en-us.ts",
+  "2565-stream-promises-js.cjs", "2570-buffer-arg-validation.cjs", "2573-fs-url-arg-ladders.cjs",
+  "2574-emitter-max-listeners-ladders.cjs", "2586-object-assign-spread.js", "2595-fs-arg-ladders.cjs",
+  "2596-net-arg-ladders.cjs", "2597-dgram-send-ladders.cjs", "2598-tls-arg-ladders.cjs",
   "2599-stream-arg-ladders.cjs", "2621-ee-override-error-throw.ts", "2625-bytes-views.ts",
   "2639-http-dyn-req-pause.cjs", "2640-net-dyn-socket-compat.cjs", "2656-top-level-await-cycle-order/main.ts",
   "2665-top-level-await-unhandled-listener-liveness.ts", "2693-deep-equal-cycle-period.ts",
@@ -63,12 +66,11 @@ const CORPUS = [
   "2735-rejection-events.cjs", "2758-math-static-raw.ts", "2771-date-local-zones.ts",
   "2782-promise-catch-any-reason.js", "2949-fs-bigint-stats.ts", "2950-bigint-any-arith/main.ts",
   "2951-fs-filehandle.ts", "2990-ambient-global-reads.ts", "3035-float64array-buffer.ts",
-  "3122-record-define-sloppy/main.ts", "3218-destructuring-default-any.ts", "3223-isarray-readonly-reads.ts",
-  "3260-conversion-fn-own-properties.ts", "3261-conversion-fn-prototype-object.ts", "3272-matchall-in-any.ts",
-  "3279-math-spread-args.ts", "957-builtins-namespace.ts",
+  "3122-record-define-sloppy/main.ts", "3218-destructuring-default-any.ts", "3260-conversion-fn-own-properties.ts",
+  "3261-conversion-fn-prototype-object.ts", "3279-math-spread-args.ts", "957-builtins-namespace.ts",
 ];
 
-/** Two gaps and calls that no corpus program has. */
+/** Two gaps and calls, or raises of a call, that no corpus program has. */
 const OWN: Record<string, string> = {
   "emit-warning-instance": `process.on("warning", (w: Error) => { console.log("warning", w.name, w.message); });
 class O { type = "T"; }
@@ -92,6 +94,17 @@ try { console.log("ran on", o.v); } catch { console.log("caught"); }
 for (const x of l) { try { x.m(); } catch { console.log("caught"); } }`,
 };
 const OWN_CALLS: Record<string, string> = {
+  "destroy-throws-when-iteration-stops": `import { Readable } from "node:stream";
+async function main(): Promise<void> {
+  const r = new Readable({ read() { this.push("x"); }, destroy() { throw "plain"; } });
+  r.on("error", (e) => { console.log("error", String(e)); });
+  try { for await (const c of r) { console.log(String(c)); break; } } catch (e) { console.log("caught", String(e)); }
+}
+main();`,
+  "dom-exception-beside-a-view": `class V { a = 1; get g(): number { throw new Error("get"); } }
+const o: any = new V();
+o.a = 2;
+console.log(new DOMException("m", "AbortError").name, o.a);`,
   "set-exit-code": `process.exitCode = 4;
 console.log("end");`,
 };

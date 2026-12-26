@@ -60,3 +60,19 @@ export const UNREACHED = [
   "url.parse", "url.parseBase", "url.canParse", "url.canParseBase", "url.username", "url.password", "url.port",
   "url.origin", "url.pathToFileURL", "url.hash",
 ];
+
+/** Calls that some program makes, but that raise in none of them, though the
+ * table does not declare them unable to throw. That is no proof that they
+ * can't. One that a program shows raising comes off the list; so does one that
+ * is declared `cannot`, which needs a reading of its own first: here nothing
+ * would contradict it. */
+export const NEVER_SEEN_RAISING = [
+  "dc.unsubscribe", "dc.publish", "dc.chanUnsubscribe", "dc.chanBindStore", "fsp.lchmodChk", "date.parseGetTime",
+  "stream.finished", "sp.finished", "readable.resume", "writable.uncork", "island.caughtToJsval",
+  "net.serverOnConnection", "dgram.createSocket", "http.createServer", "http.createServerEmpty",
+  "http.serverRequireHost", "http.resStatusGet", "http.resStatusSet", "http.resStatusMsgGet",
+  "http.resStatusMsgSet", "http.resWriteHeadReason", "http.resGetHeader", "http.resHasHeader", "http.resOnFinish",
+  "http.reqUrl", "http.reqHeader", "http.reqOnData", "http.reqOnEnd", "http.reqStatusCode", "http.reqResume",
+  "http.reqRawHeaders", "http.reqStatusMessage", "tls.pemDyn", "tlsca.root", "http.serverOnRequest",
+  "http.clientOnError", "http.clientOnTimeout", "http.clientOnClose",
+];

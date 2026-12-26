@@ -1,14 +1,19 @@
 /* GH #1051: follows the calls that programs make into the runtime, in their
  * finished modules, and holds the table of runtime calls to what it finds
  * (src/backend/shared/runtime-throws.ts):
- *   - a call declared `cannot` never gets to a place that raises;
+ *   - a call declared `cannot` never gets to a place that raises, in the forms
+ *     in which these programs make it;
  *   - after a call that can raise, every path tests for the exception before
- *     anything else of the program runs, but for the known gaps.
+ *     the next node of the program or the next call that can raise, but for
+ *     the known gaps (gaps.ts), each by kind and by what raises.
  *
- * What it can't see: a call no program here makes (unreached.ts); which
- * function a call by reference reaches (every one of its type is taken); that
- * a raise lies on a path never taken (known.ts, HARMLESS, by reading); a gap
- * inside the runtime's own functions; the host, taken to raise nothing.
+ * What it can't see: a call no program here makes, or whose raise none shows
+ * (unreached.ts); which function a call by reference reaches (every one of its
+ * type is taken); that a raise lies on a path never taken (known.ts, by
+ * reading); a second raise in a function that is already known to raise there;
+ * a gap in the runtime's own functions, or in what the compiler writes outside
+ * any node (a function's front); the imports, the host's and in library mode
+ * the program's own, taken to raise nothing.
  *
  * The wasm lane only: wasm-native translates the same module. */
 import { rmSync } from "node:fs";
@@ -18,19 +23,21 @@ import { cannot } from "../src/backend/shared/runtime-throws/entry.js";
 import { Code } from "../src/backend/wasm/code.js";
 import { Assembler } from "../src/backend/wasm/emitter.js";
 import { addTo, followProgram, usedHarmless, type Findings, type Program } from "./pending-calls/follow.js";
-import { against, judge } from "./pending-calls/judge.js";
-import { HARMLESS, UNCHECKED, UNCHECKED_SHARED } from "./pending-calls/known.js";
+import { KNOWN_GAPS, KNOWN_GAPS_SHARED } from "./pending-calls/gaps.js";
+import { against, beyondHarmless, judge } from "./pending-calls/judge.js";
+import { HARMLESS } from "./pending-calls/known.js";
+import type { LeaveOut } from "./pending-calls/nodes.js";
 import { CELL, readBody } from "./pending-calls/ops.js";
 import { GAP_PROGRAMS, ownProgram, PROGRAMS, scratch } from "./pending-calls/programs.js";
-import { UNREACHED } from "./pending-calls/unreached.js";
+import { NEVER_SEEN_RAISING, UNREACHED } from "./pending-calls/unreached.js";
 import { KEEPS, NONE, PENDING, walk, type NodeMark } from "./pending-calls/walk.js";
 
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 afterEach(() => { SHARED_CHECKS.on = false; });
 
-async function follow(programs: readonly Program[]): Promise<Findings> {
+async function follow(programs: readonly Program[], leaveOut?: LeaveOut): Promise<Findings> {
   const all: Findings = new Map();
-  for (const p of programs) addTo(all, await followProgram(p), p.name);
+  for (const p of programs) addTo(all, await followProgram(p, leaveOut), p.name);
   return all;
 }
 
@@ -39,11 +46,10 @@ describe("the programs' modules", () => {
     const v = judge(await follow(PROGRAMS), RUNTIME_THROWS);
     expect.soft(v.wrong).toEqual([]);
     expect.soft(v.undecided).toEqual([]);
-    expect.soft(against(v.declared, UNCHECKED.declared)).toEqual([]);
-    expect.soft(against(v.throws, UNCHECKED.throws)).toEqual([]);
-    expect.soft(against(v.nodes, UNCHECKED.nodes)).toEqual([]);
+    expect.soft(against(v.gaps, KNOWN_GAPS)).toEqual([]);
     expect.soft(v.unreached).toEqual(UNREACHED);
-    expect.soft(HARMLESS.map((h) => `${h.from} > ${h.to}`).filter((h) => !usedHarmless.has(h)), "in HARMLESS for nothing").toEqual([]);
+    expect.soft(v.neverSeenRaising).toEqual(NEVER_SEEN_RAISING);
+    expect.soft(beyondHarmless(usedHarmless, HARMLESS)).toEqual({ hidden: [], idle: [] });
   }, 600_000);
 
   test("a call that no program makes is not declared unable to throw", () => {
@@ -56,9 +62,7 @@ describe("the programs' modules", () => {
     const v = judge(await follow(GAP_PROGRAMS), RUNTIME_THROWS);
     expect.soft(v.wrong).toEqual([]);
     expect.soft(v.undecided).toEqual([]);
-    expect.soft(against(v.declared, UNCHECKED_SHARED.declared)).toEqual([]);
-    expect.soft(against(v.throws, UNCHECKED_SHARED.throws)).toEqual([]);
-    expect.soft(against(v.nodes, UNCHECKED_SHARED.nodes)).toEqual([]);
+    expect.soft(against(v.gaps, KNOWN_GAPS_SHARED)).toEqual([]);
   }, 600_000);
 });
 
@@ -69,7 +73,7 @@ try { console.log(read("{")); } catch { console.log("caught"); }`);
   test("none: nothing is said of the call", async () => {
     const v = judge(await follow([program()]), RUNTIME_THROWS);
     expect(v.wrong).toEqual([]);
-    expect([...v.throws.keys()]).toEqual([]);
+    expect([...v.gaps.keys()]).toEqual([]);
   });
 
   test("a call wrongly declared unable to throw", async () => {
@@ -88,27 +92,77 @@ try { go(); } catch { console.log("caught"); }`);
     expect(v.undecided).toEqual([expect.stringMatching(/^readable\.pause is declared unable to throw, but perhaps: pauses: go: .*through a reference/)]);
   });
 
-  test("a check left out", async () => {
-    const { emitPendingCheck, walkExprNode } = Assembler.prototype;
-    let inside = false;
-    let left = 0;
-    Assembler.prototype.walkExprNode = function (this: Assembler, e) {
-      const outer = inside;
-      inside = e.kind === "libCall" && e.fn === "json.parse";
-      walkExprNode.call(this, e);
-      inside = outer;
-    };
-    Assembler.prototype.emitPendingCheck = function (this: Assembler) {
-      if (inside) left++;
-      else emitPendingCheck.call(this);
-    };
-    try {
-      const v = judge(await follow([program()]), RUNTIME_THROWS);
-      expect(left).toBeGreaterThan(0);
-      expect(against(v.throws, [])).toEqual([expect.stringMatching(/^json\.parse goes on without a check: parses: read: .*; then /)]);
-    } finally {
-      Object.assign(Assembler.prototype, { emitPendingCheck, walkExprNode });
+  /** The gaps that nobody knows of, with some checks left out. */
+  async function newGaps(programs: Program[], leaveOut: LeaveOut): Promise<{ found: Findings; gaps: string[] }> {
+    const found = await follow(programs, leaveOut);
+    return { found, gaps: [...judge(found, RUNTIME_THROWS).gaps.keys()].filter((g) => !KNOWN_GAPS.has(g)) };
+  }
+
+  const KINDS = `import { Readable } from "node:stream";
+const o: any = JSON.parse('{"a":1}');
+class K { n: number; constructor(s: string) { this.n = JSON.parse(s).a.b; } get g(): number { return o.a.b.c; } m(): number { return o.a.b.c; } }
+class L extends K { m(): number { return o.x.y; } }
+function read(s: string): number { return o.x.y; }
+const l: K[] = [new K("{}"), new L("{}")];
+const fs: ((s: string) => number)[] = [read, (s) => o.b.c];
+const all = (): void => {
+  console.log(read("a"), fs[0]!("b"), l[1]!.m(), l[0]!.g, o.f(1), o.a < o.b, o.a - o.b, \`\${o}\`);
+  o.k = 1;
+  o[o.a] = 2;
+};
+try { all(); } catch { console.log("caught"); }`;
+  test("the checks of one kind of node left out, of each kind in turn", async () => {
+    const p = ownProgram(scratch, "kinds", KINDS);
+    const written = new Set<string>();
+    const whole = await newGaps([p], (node) => { if (node !== null) written.add(node); return false; });
+    expect(whole.gaps).toEqual([]);
+    expect([...written]).toEqual(expect.arrayContaining(["call", "new", "callValue", "virtualCall", "json.parse", "jsOp lt", "jsOp sub"]));
+    for (const kind of written) {
+      const { gaps } = await newGaps([p], (node) => node === kind);
+      expect.soft(gaps.filter((g) => g.startsWith(`${kind}: `)), kind).not.toEqual([]);
     }
+  }, 60_000);
+
+  test("all checks left out: every kind that can raise and had one is reported", async () => {
+    const written = new Set<string>();
+    const { found, gaps } = await newGaps(GAP_PROGRAMS, (node) => { if (node !== null) written.add(node); return node !== null; });
+    expect(written.size).toBeGreaterThan(100);
+    const silent = [...written].filter((kind) => {
+      const { yes, maybe } = found.get(kind)!.raises;
+      return (yes ?? maybe) !== undefined && !gaps.some((g) => g.startsWith(`${kind}: `));
+    });
+    expect(silent).toEqual([]);
+  }, 600_000);
+
+  test("a new raise behind a call that is taken as harmless", async () => {
+    const p = ownProgram(scratch, "socket", `import { connect } from "node:net";
+const s = connect(1, "127.0.0.1");
+s.on("error", () => { console.log("error"); });
+s.write("a");
+s.end();`);
+    const { finish } = Assembler.prototype;
+    let changed = 0;
+    Assembler.prototype.finish = function (this: Assembler) {
+      // if (true) kind = 1, before all else
+      const raise = new Code();
+      raise.i32Const(1);
+      raise.ifVoid();
+      raise.i32Const(1);
+      raise.globalSet(this.exc().kindG);
+      raise.end();
+      for (const f of this.mb["funcs"]) if (f.name === "%w.net.onwrite" && f.body !== null) { f.body.code = new Uint8Array([...raise.bytes(), ...f.body.code]); changed++; }
+      return finish.call(this);
+    };
+    usedHarmless.clear();
+    try {
+      await followProgram(p);
+    } finally {
+      Assembler.prototype.finish = finish;
+    }
+    expect(changed).toBe(1);
+    expect(beyondHarmless(usedHarmless, HARMLESS).hidden).toEqual(expect.arrayContaining([
+      "%w.net.doWrite > %w.net.onwrite: net.onwrite", "%w.net.writeOrBuffer > %w.net._writeGeneric: net._writeGeneric > net.onwrite",
+    ]));
   });
 });
 
