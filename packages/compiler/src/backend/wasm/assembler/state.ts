@@ -1,8 +1,7 @@
 /* The types of the Assembler's own state: per-function state, record
  * representations, the allSettled plan, a dyn walker under construction
  * and the Function-eval thunk's scratch. */
-import type { OrderAsk } from "../../../frontend/lowering/record-order/held.js";
-import type { IrExpr, IrLocal, IrRecordShape, IrType } from "../../../ir/nodes.js";
+import type { IrExpr, IrLocal, IrRecordShape, IrType, OrderAsk } from "../../../ir/nodes.js";
 import type { MapInfo } from "../maps.js";
 import { Code } from "../code.js";
 import type { ValType } from "../module.js";

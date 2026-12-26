@@ -98,31 +98,42 @@ function asWhole(now: LowerResult, before: LowerResult): boolean {
 }
 
 /** The names of the fields given to `now` whose shapes it may ask while the
- * record is missing, where `before` did not; null: all of them. */
+ * record is missing, where `before` did not; null: all of them, for an ask
+ * that none of them accounts for. */
 function unprovenFields(now: LatePass, before: LatePass): string[] | null {
   const given = now.emit.shapes.knownOptional?.given;
   if (given === undefined || now.result.module === null || before.result.module === null) return [];
   const [n, b] = [heldRecords(now.result.module), heldRecords(before.result.module)];
   if (!sameOrder(n, b)) return null;
-  const at = (a: Held["asks"][number]): string => `${a.place}\0${a.field}`;
-  const known = new Set(b.asks.filter((a) => a.what === "member").map(at));
   const names = new ShapeNames(completeTypes(now.emit));
+  // A place can ask more than once: `before` answers for as many as it has.
+  const known = new Map<string, number>();
+  const at = (a: Held["asks"][number], of: ShapeNames): string => `${a.what}\0${a.place}\0${a.field}\0${of.of(a.shapeId)}`;
+  const old = new ShapeNames(completeTypes(before.emit));
+  for (const a of b.asks) known.set(at(a, old), (known.get(at(a, old)) ?? 0) + 1);
   const out = new Set<string>();
   for (const a of n.asks) {
-    if (a.what === "member" && known.has(at(a))) continue;
-    if (a.shapeId === "") return null;
-    for (const f of given.get(a.shapeId) ?? []) out.add(optionalFieldKey(names.of(a.shapeId)!, f));
+    const left = known.get(at(a, names)) ?? 0;
+    known.set(at(a, names), left - 1);
+    const fields = given.get(a.shapeId);
+    // (a stop `before` has for a given shape is a new one all the same: it
+    // had no such key to lose)
+    if (left > 0 && (a.what === "member" || fields === undefined)) continue;
+    if (fields === undefined) return null;
+    for (const f of fields) out.add(optionalFieldKey(names.of(a.shapeId)!, f));
   }
   return [...out];
 }
 
-/** Do the places both have throw, call and ask in one order? */
+/** Does each function do what it did, in one order? (What only `now` asks is
+ * unprovenFields' to judge.) */
 function sameOrder(now: Held, before: Held): boolean {
   for (const [fn, list] of now.effects) {
-    const was = new Set(before.effects.get(fn) ?? []);
-    const is = new Set(list);
-    const a = [...is].filter((x) => was.has(x));
-    if ([...was].filter((x) => is.has(x)).some((x, i) => x !== a[i])) return false;
+    const was = before.effects.get(fn) ?? [];
+    const [is, had] = [new Set(list), new Set(was)];
+    if (list.some((x) => !had.has(x) && !x.startsWith("ask"))) return false;
+    const both = was.filter((x) => is.has(x));
+    if (list.filter((x) => had.has(x)).some((x, i) => x !== both[i])) return false;
   }
   return true;
 }

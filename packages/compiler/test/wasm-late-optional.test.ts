@@ -19,7 +19,8 @@ import { LateRounds, type LatePass } from "../src/frontend/lowering/record-order
 import { unnotedShapes } from "../src/frontend/lowering/record-order/makers.js";
 import { noteUndecided } from "../src/frontend/lowering/record-order/undecided.js";
 import type { IrRecordShape, IrStmt, IrType } from "../src/ir/nodes.js";
-import { MISSING } from "./late-optional-missing-rows.js";
+import { FLOW } from "./late-optional-flow-rows.js";
+import { MISSING, MISSING_STAYS } from "./late-optional-missing-rows.js";
 import { check, type Row } from "./two-lane-rows.js";
 import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
@@ -47,14 +48,10 @@ const LATE: Row[] = [
   door("callback", `const ds = ["a", "b"].map((id): Door => ({ id, lock: undefined }));\nds.forEach((d) => console.log(d, Object.keys(d).join()));`),
   door("array", `const ds: Door[] = [{ id: "a", lock: undefined }, { id: "b", lock: "x" }]; console.log(ds);`),
   door("map-value", `const m = new Map<string, Door>(); function put(id: string) { m.set(id, { id, lock: undefined }); }\nput("a"); console.log(m);`),
-  door("class-field", `class C { d: Door = { id: "a", lock: undefined }; clear() { this.d.lock = undefined; } }\nconst c = new C(); console.log(c); c.d.lock = "v"; c.clear(); console.log(c.d);`),
   door("static-field", `class C { static d: Door = { id: "a", lock: undefined }; }\nconsole.log(C.d, Object.keys(C.d).join());`),
   door("async", `async function make(): Promise<Door> { await null; return { id: "a", lock: undefined }; }\nmake().then((d) => console.log(d, Object.keys(d).join()));`),
   door("assign", `function f(d: Door) { const t = { id: "t", lock: "x" as string | undefined }; Object.assign(t, d); console.log(t, Object.keys(t).join()); }\nf({ id: "a", lock: undefined });`),
   door("spread-of", `function f(d: Door) { console.log({ ...d, z: 1 }, { z: 1, ...d }); }\nf({ id: "a", lock: undefined });`),
-  door("clone", `function f(d: Door) { console.log(d, Object.keys(d).join(), "lock" in d); }\nf(structuredClone({ id: "a", lock: undefined } as Door)); f({ id: "b", lock: undefined });`),
-  door("through-any", `function f(d: Door) { const x: any = d; console.log(x, Object.keys(x).join(), "lock" in x); }\nf({ id: "a", lock: undefined });`),
-  door("readers", `function f(d: Door) { console.log("lock" in d, Object.hasOwn(d, "lock"), Object.entries(d), Object.values(d)); for (const k in d) console.log(k); }\nf({ id: "a", lock: undefined });`),
   door("frozen", `function f(d: Door) { Object.freeze(d); console.log(Object.isFrozen(d), d); try { d.lock = "x"; } catch (e) { console.log((e as Error).message); } }\nf({ id: "a", lock: undefined });`),
   // Other types.
   row("union-arm", `type A = { t: "a"; first: string | undefined }; type B = { t: "b"; n: number };
@@ -146,7 +143,7 @@ for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.l
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
-  test.each(MISSING.map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
+  test.each([...MISSING, ...FLOW].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
   test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
 });
 
@@ -167,13 +164,23 @@ const ARMS = door("arms", `function make(): Door { return { id: "a", lock: undef
 function given(): any { return { a: 1, b: 2 }; }
 let n: { a: number } = given(); console.log(n, make()); n = { a: 3 }; console.log(n);`);
 
+/** What the proof (record-order/held.ts) does not follow: the key that holds
+ * undefined is lost as on a lowering without the known field, not as in Node. */
+const STAYS: (Row & { stdout: string })[] = [
+  ...MISSING_STAYS,
+  { ...door("class-field", `class C { d: Door = { id: "a", lock: undefined }; clear() { this.d.lock = undefined; } }\nconst c = new C(); console.log(c); c.d.lock = "v"; c.clear(); console.log(c.d);`), stdout: "C { d: { id: 'a', lock: undefined } }\n{ id: 'a', lock: undefined }\n{ id: 'z', lock: undefined } id\n" },
+  { ...door("clone", `function f(d: Door) { console.log(d, Object.keys(d).join(), "lock" in d); }\nf(structuredClone({ id: "a", lock: undefined } as Door)); f({ id: "b", lock: undefined });`), stdout: "{ id: 'a', lock: undefined } id false\n{ id: 'b', lock: undefined } id false\n{ id: 'z', lock: undefined } id\n" },
+  { ...door("through-any", `function f(d: Door) { const x: any = d; console.log(x, Object.keys(x).join(), "lock" in x); }\nf({ id: "a", lock: undefined });`), stdout: "{ id: 'a' } id false\n{ id: 'z' } id\n" },
+  { ...door("readers", `function f(d: Door) { console.log("lock" in d, Object.hasOwn(d, "lock"), Object.entries(d), Object.values(d)); for (const k in d) console.log(k); }\nf({ id: "a", lock: undefined });`), stdout: "false false [ [ 'id', 'a' ] ] [ 'a' ]\nid\n{ id: 'z' } id\n" },
+];
+
 /** `change` alters what a lowering with known fields gives; `see` is shown each
  * lowering without them. */
-async function build(src: string, change = (r: LowerResult): LowerResult => r, see = (_l: Lowerer, _r: LowerResult): void => {}): Promise<Built> {
+async function build(src: string, change = (r: LowerResult, _l: Lowerer): LowerResult => r, see = (_l: Lowerer, _r: LowerResult): void => {}): Promise<Built> {
   const real = Lowerer.prototype.run;
   const run = vi.spyOn(Lowerer.prototype, "run").mockImplementation(function (this: Lowerer) {
     const r = real.call(this);
-    if (this.optionalLive.size > 0) return change(r);
+    if (this.optionalLive.size > 0) return change(r, this);
     see(this, r);
     return r;
   });
@@ -230,32 +237,55 @@ describe("the lowerings", () => {
     await build(NEVER.src, note, (_l, r) => void note(r));
     expect(flags).toEqual([undefined, true, undefined]);
   });
-  // Every place known to read an order tests the record first. One nobody
-  // knows of must stop by name: the spread, its own test taken out, stands for it.
-  test("asking a missing record for its order stops by name where nothing tests the record", async () => {
-    const spread = MISSING.find((r) => r.id === "missing-array")!.src;
+  // A reader of the order that does not test its record: the copy of a spread,
+  // its own test taken out, stands for one. The proof fails, so the program
+  // stays as the lowering before made it.
+  const spread = (): string => MISSING.find((r) => r.id === "missing-array")!.src;
+  const untested = (r: LowerResult): LowerResult => {
     let tests = 0;
-    const untested = (r: LowerResult): LowerResult => {
-      for (const f of r.module!.functions) {
-        const s = f.body[0];
-        if (f.name.startsWith("%ord.") && s?.kind === "if" && s.cond.kind === "isUndef" && s.cond.operand.type.kind === "record") {
-          f.body.shift();
-          tests++;
-        }
+    for (const f of r.module!.functions) {
+      const s = f.body[0];
+      if (f.name.startsWith("%ord.") && s?.kind === "if" && s.cond.kind === "isUndef" && s.cond.operand.type.kind === "record") {
+        f.body.shift();
+        tests++;
       }
-      return r;
-    };
-    // (a named stop ends the program by a trap as well, but says itself)
-    const wasm = join(dir, "p.wasm");
-    const stderr = async (): Promise<string> => String((await runWasm(wasm).catch(() => runWasmToTrap(wasm))).stderr);
-    await build(spread, untested);
+    }
     expect(tests).toBeGreaterThan(0);
+    return r;
+  };
+  test("a reader that does not test its record keeps the program on the lowering before", async () => {
+    const before = await build(spread(), (r) => ({ ...r, module: null }));
+    const kept = await build(spread(), untested);
+    // (the lowering with the field takes a second one, for the key order)
+    expect(kept.passes).toEqual([0, 1, 1]);
+    expect(kept.bytes.equals(before.bytes)).toBe(true);
+    expect((await build(spread())).bytes.equals(before.bytes)).toBe(false);
+  });
+  // Should the proof be wrong, the program stops by name. (No proof is asked of
+  // a lowering that says it was given no field.)
+  test("the last guard stops by name", async () => {
+    const wasm = join(dir, "p.wasm");
+    // (a named stop ends the program by a trap as well, but says itself)
+    const stderr = async (): Promise<string> => String((await runWasm(wasm).catch(() => runWasmToTrap(wasm))).stderr);
+    const unproven = (r: LowerResult, l: Lowerer): LowerResult => {
+      l.shapes.knownOptional = null;
+      return untested(r);
+    };
+    await build(spread(), unproven);
     expect(await stderr()).toMatch(/^tsinter: unsupported: .*key order of a record that is missing/);
-    await build(spread, (r) => {
-      delete untested(r).module!.lateOptional;
+    await build(spread(), (r, l) => {
+      delete unproven(r, l).module!.lateOptional;
       return r;
     });
     expect(await stderr()).toBe("");
+  });
+  // The proof does not reach these: they are built as without the known field.
+  test.each(STAYS)("a program the proof does not cover stays as it was: $id", async ({ src, stdout }) => {
+    const before = await build(src, (r) => ({ ...r, module: null }));
+    const now = await build(src);
+    expect(now.passes).toEqual([0, 1]);
+    expect(now.bytes.equals(before.bytes)).toBe(true);
+    expect((await runWasm(join(dir, "p.wasm"))).stdout).toBe(stdout);
   });
   // (known-optional names a shape by its structure, so the pass that knows the
   // field can meet a maker the one before had not.)

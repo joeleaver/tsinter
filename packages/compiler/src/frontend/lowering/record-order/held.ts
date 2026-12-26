@@ -14,14 +14,7 @@
  * and the program stays as it was without the field.
  *
  * An ask of a helper's own parameter is a demand on the helper's callers. */
-import { typeEquals, type IrExpr, type IrFunction, type IrModule, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
-
-/** The IR nodes that ask a record (their `obj`) for its order slots. The
- * emitter gives the slot to no other node (OrderSlot, backend
- * assembler/state.ts), so a new one does not compile until it is listed, and
- * is then checked like these. */
-export const ORDER_ASKS = { recordOrder: true, recordOrderSet: true } as const;
-export type OrderAsk = keyof typeof ORDER_ASKS;
+import { MAY_THROW_LIB_FNS, typeEquals, type IrExpr, type IrFunction, type IrLibFn, type IrModule, type IrStmt, type SrcLoc } from "../../../ir/nodes.js";
 
 /** Something that ends in a throw or a stop where a record is missing. */
 export interface Ask {
@@ -37,24 +30,24 @@ export interface Ask {
 export interface Held {
   /** The asks not proven to meet a record. */
   asks: Ask[];
-  /** By the place of a function: where it throws, calls or asks, in the
-   * order it does. */
+  /** By function: where it throws, calls or asks, in the order it does. */
   effects: Map<string, string[]>;
 }
 
 type Node = { kind: string; loc?: SrcLoc } & Record<string, unknown>;
+/** The locals that hold a record; `!p` for a parameter known to hold none. */
 type State = Set<string>;
 interface Seen { ask: Omit<Ask, "place">; param: number; place: string }
+/** What a function does that the program can tell: `param` as in Seen. */
+interface Effect { what: string; param: number; place: string }
 interface Call { callee: string; caller: string; args: { held: boolean; param: number }[]; place: string }
 interface Facts {
   asks: Seen[];
   /** Every value it returns is held. */
   givesHeld: boolean;
-  /** It has a `throw` of its own. */
-  throws: boolean;
   /** No call of it returns. */
   ends: boolean;
-  effects: string[];
+  effects: Effect[];
 }
 
 const placeOf = (loc: SrcLoc | undefined): string => `${loc?.file}\0${loc?.start}`;
@@ -78,6 +71,10 @@ function eachNode(v: unknown, f: (n: Node) => void): void {
   }
 }
 
+/** Runtime functions that build a printed text, ask for a mark or make an
+ * error no one has thrown: the program can't tell when they run. */
+const isQuiet = (n: Node): boolean => n.kind === "libCall" && /^(insp\.|undef\.fieldAbsent$|error\.new$)/.test(n["fn"] as string) && !MAY_THROW_LIB_FNS.has(n["fn"] as IrLibFn);
+
 /** The locals `v` assigns or declares. */
 function assigned(v: unknown): Set<string> {
   const out = new Set<string>();
@@ -86,6 +83,13 @@ function assigned(v: unknown): Set<string> {
     for (const k of ["localId", "catchLocalId"]) if (typeof n[k] === "string") out.add(n[k] as string);
   });
   return out;
+}
+
+function ofOnePlace(f: IrFunction): boolean {
+  const place = placeOf(f.loc);
+  let one = true;
+  eachNode(f.body, (n) => (one &&= n.loc === undefined || placeOf(n.loc) === place));
+  return one;
 }
 
 const breaks = (v: unknown): boolean => {
@@ -118,6 +122,12 @@ export function heldRecords(mod: IrModule): Held {
   const facts = new Map<string, Facts | null>();
   const callers = new Map<string, Call[]>();
 
+  // Only the compiler's own helpers hand an ask on to their callers. (Code of
+  // the program can have such a name, a module's or a method's, but a helper
+  // is all of one place.)
+  const helpers = new Set(mod.functions.filter((f) => f.name.startsWith("%") && !otherwise.has(f.name) && ofOnePlace(f)).map((f) => f.name));
+  const isHelper = (name: string): boolean => helpers.has(name);
+
   const factsOf = (name: string): Facts | null => {
     const known = facts.get(name);
     if (known !== undefined) return known; // (null: being read, a recursion)
@@ -130,17 +140,17 @@ export function heldRecords(mod: IrModule): Held {
   };
 
   const readFunction = (fn: IrFunction): Facts => {
-    const out: Facts = { asks: [], givesHeld: true, throws: false, ends: false, effects: [] };
+    const out: Facts = { asks: [], givesHeld: true, ends: false, effects: [] };
     let returns = false;
     // A boxed local can change in another function.
     const steady = new Map(fn.locals.map((l) => [l.id, l.boxed !== true || !l.mutable] as const));
     const follows = (id: string): boolean => steady.get(id) ?? constGlobals.has(id);
-    // Only the compiler's own helpers hand an ask on to their callers.
-    const handsOn = fn.name.startsWith("%") && !otherwise.has(fn.name);
+    const handsOn = isHelper(fn.name);
     const changed = assigned(fn.body);
     const params = new Map(fn.params.map((p, i) => [p.localId, handsOn && !changed.has(p.localId) ? i : -1] as const));
     const paramOf = (e: unknown): number => ((e as Node).kind === "varRef" ? params.get((e as Node)["localId"] as string) ?? -1 : -1);
-    const effect = (n: Node, what: string): void => void out.effects.push(`${what}\0${placeOf(n.loc)}`);
+    const effect = (n: Node, what = `${n.kind} ${[n["callee"], n["fn"], n["method"]].find((x) => typeof x === "string") ?? ""}`, param = -1): void =>
+      void out.effects.push({ what, param, place: placeOf(n.loc) });
     const without = (s: State, ids: ReadonlySet<string>): void => ids.forEach((id) => s.delete(id));
 
     /** Whoever comes past a use of `e` that fails on undefined has it. */
@@ -153,22 +163,25 @@ export function heldRecords(mod: IrModule): Held {
     const ask = (n: Node, obj: Node, held: boolean, what: Ask["what"], shapeId: string, field: string, s: State): void => {
       if (!held) {
         out.asks.push({ ask: { what, shapeId, field }, param: paramOf(obj), place: placeOf(n.loc) });
-        if (what === "member") effect(n, "ask");
+        if (what === "member") effect(n, `ask ${field}`, paramOf(obj));
       }
       gain(obj, s);
     };
     /** The parts of a node whose order of evaluation is not known here: each
      * on its own, and nothing learned from them. */
     const apart = (v: unknown, s: State): void => {
+      without(s, assigned(v));
+      each(v, s);
+    };
+    const each = (v: unknown, s: State): void => {
       if (v === null || typeof v !== "object") return;
       if (!Array.isArray(v) && typeof (v as Node).kind === "string" && "loc" in v) {
-        without(s, assigned(v));
         const t = new Set(s);
         if (isStmt(v as Node)) stmt(v as Node, t);
         else expr(v as Node, t);
         return;
       }
-      for (const x of Array.isArray(v) ? v : parts(v)) apart(x, s);
+      for (const x of Array.isArray(v) ? v : parts(v)) each(x, s);
     };
     const set = (id: string, held: boolean, s: State): void => {
       if (held && follows(id)) s.add(id);
@@ -180,9 +193,10 @@ export function heldRecords(mod: IrModule): Held {
       const n = e as Node;
       if (n.kind === "isUndef") {
         const held = expr(n["operand"], s);
-        const no = new Set(s);
+        const [yes, no] = [new Set(s), new Set(s)];
         if (!held) gain(n["operand"], no);
-        return { yes: new Set(s), no };
+        if (paramOf(n["operand"]) >= 0) yes.add(`!${(n["operand"] as Node)["localId"]}`);
+        return { yes, no };
       }
       if (n.kind === "unary" && n["op"] === "!") {
         const { yes, no } = cond(n["operand"], s);
@@ -208,7 +222,7 @@ export function heldRecords(mod: IrModule): Held {
       switch (n.kind) {
         case "varRef": return s.has(n["localId"] as string) || n["localId"] === "this.0";
         case "new":
-          effect(n, "new");
+          effect(n);
           apart(parts(n), s);
           return true;
         case "closure": case "arrayLit":
@@ -256,32 +270,25 @@ export function heldRecords(mod: IrModule): Held {
           if (n["spreadCopy"] !== true) ask(n, obj, held, "member", n["shapeId"] as string, n["field"] as string, s);
           return false;
         }
+        case "recordOrder": {
+          const obj = n["obj"] as Node;
+          ask(n, obj, expr(obj, s), "order", n["shapeId"] as string, "", s);
+          return false;
+        }
         case "call": {
           const callee = n["callee"] as string;
           const args = (n["args"] as Node[]).map((a) => ({ held: expr(a, s), param: paramOf(a) }));
           if (!callers.has(callee)) callers.set(callee, []);
           callers.get(callee)!.push({ callee, caller: fn.name, args, place: placeOf(n.loc) });
           const f = fns.get(callee);
-          const known = callee.startsWith("%") ? factsOf(callee) : null;
-          if (known?.throws === true) {
-            // A helper that throws where its record is missing, or always.
-            const missing = args.findIndex((a, i) => !a.held && f!.params[i]?.type.kind === "record");
-            if (known.ends || missing >= 0) {
-              const t = f!.params[missing]?.type;
-              out.asks.push({ ask: { what: "member", shapeId: t?.kind === "record" ? t.shapeId : "", field: "" }, param: args[missing]?.param ?? -1, place: placeOf(n.loc) });
-              effect(n, "ask");
-            }
-          } else if (known === null) effect(n, "call");
+          const known = isHelper(callee) ? factsOf(callee) : null;
+          if (known === null) effect(n);
+          for (const x of known?.effects ?? []) if (x.param < 0 || !args[x.param]!.held) effect(n, x.what, x.param < 0 ? -1 : args[x.param]!.param);
           if (f === undefined || f.async === true || f.generator !== undefined || (n["type"] as Node).kind !== "record") return false;
           return typeEquals(f.returnType, n["type"] as never) && factsOf(callee)?.givesHeld === true;
         }
         default:
-          if (Object.hasOwn(ORDER_ASKS, n.kind)) {
-            const obj = n["obj"] as Node;
-            ask(n, obj, expr(obj, s), "order", n["shapeId"] as string, "", s);
-            return false;
-          }
-          if (/^(callValue|virtualCall|libCall|awaitExpr|yieldExpr)$/.test(n.kind)) effect(n, n.kind);
+          if (/^(callValue|virtualCall|libCall|awaitExpr|yieldExpr)$/.test(n.kind) && !isQuiet(n)) effect(n);
           apart(parts(n), s);
           return false;
       }
@@ -306,7 +313,7 @@ export function heldRecords(mod: IrModule): Held {
         case "exprStmt": {
           const e = n["expr"] as Node;
           expr(e, s);
-          return e.kind === "call" && facts.get(e["callee"] as string)?.ends === true;
+          return e.kind === "call" && factsOf(e["callee"] as string)?.ends === true;
         }
         case "if": {
           const { yes, no } = cond(n["cond"], s);
@@ -330,14 +337,17 @@ export function heldRecords(mod: IrModule): Held {
           without(t, assigned([n["cond"], n["update"], n["body"]]));
           const yes = n["cond"] === null ? t : cond(n["cond"], t).yes;
           stmts(n["body"] as Node[], new Set(yes));
-          if (n["update"] !== null) stmt(n["update"] as Node, new Set(t));
+          without(t, assigned(n["body"]));
+          if (n["update"] !== null) stmt(n["update"] as Node, t);
         });
         case "forOf": return loop(n, s, () => {
           expr(n["iterable"], s);
+          without(s, assigned(n));
           stmts(n["body"] as Node[], new Set(s));
         });
         case "switch": return loop(n, s, () => {
           expr(n["disc"], s);
+          without(s, assigned(n["cases"]));
           for (const c of n["cases"] as { test: Node | null; body: Node[] }[]) {
             if (c.test !== null) expr(c.test, new Set(s));
             stmts(c.body, new Set(s));
@@ -353,66 +363,68 @@ export function heldRecords(mod: IrModule): Held {
         case "return":
           returns = true;
           if (n["value"] === null || !expr(n["value"], s)) out.givesHeld = false;
+          apart(n["park"], s);
           return true;
-        case "throw":
+        case "throw": {
           expr(n["value"], s);
-          out.throws = true;
-          // (a helper's is counted where it is called)
-          if (!fn.name.startsWith("%")) {
-            out.asks.push({ ask: { what: "member", shapeId: "", field: "" }, param: -1, place: placeOf(n.loc) });
-            effect(n, "ask");
-          }
+          // (not reached where a parameter known to be missing is there)
+          const param = fn.params.findIndex((p) => s.has(`!${p.localId}`));
+          out.asks.push({ ask: { what: "member", shapeId: "", field: "" }, param, place: placeOf(n.loc) });
+          effect(n, "ask", param);
           return true;
+        }
         case "rethrow": case "break": case "continue": return true;
-        case "runtimeFence": return true;
-        case "recordSet": {
+        case "runtimeFence":
+          apart(parts(n), s);
+          return n["underClassUnions"] === undefined && n["underSharedArm"] === undefined;
+        case "recordSet": case "recordOrderSet": {
           const obj = n["obj"] as Node;
-          const held = expr(obj, new Set(s));
-          apart([obj, n["value"]], s);
-          ask(n, obj, held, "member", n["shapeId"] as string, n["field"] as string, s);
+          const held = expr(obj, s);
+          // The value runs before the write fails, and can set the local.
+          expr(n["value"], s);
+          if (n.kind === "recordSet") ask(n, obj, held, "member", n["shapeId"] as string, n["field"] as string, s);
+          else ask(n, obj, held, "order", n["shapeId"] as string, "", s);
+          without(s, assigned(n["value"]));
           return false;
         }
         default:
-          if (Object.hasOwn(ORDER_ASKS, n.kind)) {
-            const obj = n["obj"] as Node;
-            const held = expr(obj, s);
-            ask(n, obj, held, "order", n["shapeId"] as string, "", s);
-          }
           apart(parts(n), s);
           return false;
       }
     };
     const ended = stmts(fn.body as unknown as Node[], new Set());
     if (!ended || !returns) out.givesHeld = false;
-    out.ends = ended && !returns;
+    out.ends = ended && !returns && fn.async !== true && fn.generator === undefined;
     return out;
   };
 
   for (const f of mod.functions) factsOf(f.name);
+  /** The places outside the helpers that come to an ask of `fn` whose record
+   * is its parameter `param`; -1: come to it whatever they give. */
+  const comeFrom = (fn: string, param: number, place: string, met: Set<string>): string[] => {
+    if (!isHelper(fn)) return [place];
+    if (met.has(`${fn}\0${param}`)) return [];
+    met.add(`${fn}\0${param}`);
+    return (callers.get(fn) ?? []).flatMap((c) => {
+      const arg = param < 0 ? undefined : c.args[param];
+      return arg?.held === true ? [] : comeFrom(c.caller, arg?.param ?? -1, c.place, met);
+    });
+  };
   const asks: Ask[] = [];
   for (const [name, f] of facts) {
-    for (const a of f!.asks) {
-      const met = new Set<string>();
-      const from = (fn: string, param: number, place: string): void => {
-        if (param < 0) {
-          asks.push({ ...a.ask, place });
-          return;
-        }
-        if (met.has(`${fn}\0${param}`)) return;
-        met.add(`${fn}\0${param}`);
-        for (const c of callers.get(fn) ?? []) {
-          const arg = c.args[param] ?? { held: false, param: -1 };
-          if (!arg.held) from(c.caller, arg.param, c.place);
-        }
-      };
-      from(name, a.param, a.place);
+    const known = new Map<number, string[]>();
+    for (const { ask, param, place } of f!.asks) {
+      if (!known.has(param)) known.set(param, comeFrom(name, param, place, new Set()));
+      for (const at of isHelper(name) ? known.get(param)! : [place]) asks.push({ ...ask, place: at });
     }
   }
   const effects = new Map<string, string[]>();
   for (const f of mod.functions) {
-    if (f.name.startsWith("%ord.")) continue;
-    const at = placeOf(f.loc);
-    effects.set(at, [...(effects.get(at) ?? []), ...facts.get(f.name)!.effects]);
+    // (a helper's are where it is called)
+    if (isHelper(f.name)) continue;
+    // (a pass numbers its functions as it makes them)
+    const at = `${placeOf(f.loc)}\0${f.name.replace(/\d+$/, "")}`;
+    effects.set(at, [...new Set([...(effects.get(at) ?? []), ...facts.get(f.name)!.effects.map((x) => `${x.what}\0${x.place}`)])]);
   }
   return { asks, effects };
 }

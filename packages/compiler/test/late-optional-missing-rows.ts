@@ -12,7 +12,9 @@ const LAST = `for (const k of [9]) { const o: O = { k }; console.log(o, Object.k
 const SHOW = `const show = (n: S) => console.log(n, Object.keys(n).join(), JSON.stringify(n));\n`;
 /** Runs `f`; says what it threw. */
 const TRY = `const attempt = (f: () => unknown) => { try { console.log(f()); } catch (e) { console.log(e instanceof TypeError, (e as Error).message); } };\n`;
-const missing = (id: string, body: string, head = ""): Row => ({ id: `missing-${id}`, src: `${head}${TYPES}${SHOW}${TRY}${body}\n${LAST}\nexport {};` });
+const missing = (id: string, body: string, head = "", last = LAST): Row => ({ id: `missing-${id}`, src: `${head}${TYPES}${SHOW}${TRY}${body}\n${last}\nexport {};` });
+/** The same, showing no keys: for a program that stays as it was. */
+const QUIET = `for (const k of [9]) { const o: O = { k }; console.log(typeof o, o.k); }`;
 
 /** The missing record is a source of keys: it has none. */
 const SOURCES: Row[] = [
@@ -45,7 +47,7 @@ for (const i of [0, 1]) {
   attempt(() => { old["k"] = 3; return 3; });
   attempt(() => { old.first = value("w"); return 4; });
 }
-console.log(xs);`),
+console.log(xs);`, "", QUIET),
   { id: "missing-keyed-write", src: `interface A { a: string | undefined; b: string | undefined }
 const as: A[] = [{ a: "x", b: undefined }];
 ${TRY}const put = (o: A, k: string) => { o[k as keyof A] = "q"; return o; };
@@ -64,28 +66,95 @@ console.log(isDeepStrictEqual(one, { k: 1, first: undefined } as S), isDeepStric
 
 /** The questions that ask a missing record for its keys: what they threw
  * without the `?`, or undefined's own answer. */
-const QUESTIONS: Row[] = [
-  missing("questions", `const xs: S[] = [{ k: 1, first: undefined }];
+const QUESTIONS = missing("questions", `const xs: S[] = [{ k: 1, first: undefined }];
 for (const i of [0, 1]) {
   const old = xs[i]!;
   attempt(() => "first" in old); attempt(() => Object.hasOwn(old, "first")); attempt(() => Object.keys(old).join());
   attempt(() => Object.entries(old).length); attempt(() => { let s = ""; for (const k in old) s += k; return s; });
   attempt(() => { const { k, ...r } = old; return r; }); attempt(() => structuredClone(old)); attempt(() => Object.isFrozen(old));
   console.log(old, [old], JSON.stringify({ old }));
-}`),
-];
+}`);
 
 /** What the test before a source must not hide: a missing target is an error
  * in Node whatever the source is, a missing one too. */
-const TARGETS: Row[] = [
-  missing("assign-target", `const xs: S[] = [{ k: 1, first: undefined }];
+const TARGET = missing("assign-target", `const xs: S[] = [{ k: 1, first: undefined }];
 for (const i of [0, 1]) for (const j of [0, 1]) attempt(() => { Object.assign(xs[i]!, xs[j]!); return [i, j]; });
-show(xs[0]!);`),
-];
+show(xs[0]!);`);
 
 /** `k in r` where `k` no longer holds the literal its type names. */
 const OTHER_KEY = missing("other-key", `const xs: S[] = [{ k: 1, first: undefined }];
 let key: "k" = "k"; const set = (s: string) => { key = s as "k"; }; set("first");
 for (const i of [0, 1]) { const old = xs[i]!; try { console.log(key in old); } catch (e) { console.log(e instanceof TypeError); } }`);
 
-export const MISSING: Row[] = [...SOURCES, ...TARGETS, ...WRITES, { ...DEEP, nodeTypes: true }, ...QUESTIONS, OTHER_KEY];
+/** A nested pattern that takes the rest first reads no field that would throw:
+ * Node's TypeError comes before the keys are copied. */
+const nested = (id: string, body: string): Row => missing(`nested-${id}`, `interface W { s: S; n: number }
+const xs: S[] = [{ k: 1, first: "a" }]; const ws: W[] = [{ s: xs[0]!, n: 1 }, { s: xs[1]!, n: 2 }];
+${body}`, "", QUIET);
+const NESTED: Row[] = [
+  nested("rest", `const name = (w: W): string => { try { const { s: { ...r } } = w; return r.first ?? "none"; } catch (e) { return String(e instanceof TypeError); } };
+for (const w of ws) console.log(name(w));`),
+  nested("parameter", `const name = ({ s: { ...r } }: W): string => r.first ?? "none"; for (const w of ws) { let o = "none"; try { o = name(w); } catch {} console.log(o); }`),
+  nested("array", `const name = (l: S[]): string => { try { const [{ ...r }] = l; return r.first ?? "none"; } catch { return "threw"; } }; console.log(name(xs), name([]));`),
+  nested("second", `const name = (l: S[]): string => { try { const [, { ...r }] = l; return r.first ?? "none"; } catch { return "threw"; } }; console.log(name(xs), name([...xs, ...xs]));`),
+  nested("map", `const m = new Map<string, S>([["a", xs[0]!], ["b", xs[1]!]]); const out: string[] = []; try { for (const [id, { ...r }] of m) out.push(id + (r.first ?? "")); } catch { out.push("threw"); } console.log(out.join());`),
+  nested("class", `class C { s: S; constructor(s: S) { this.s = s; } } for (const i of [0, 1]) { let o = "threw"; try { const { s: { ...r } } = new C(xs[i]!); o = r.first ?? "none"; } catch {} console.log(o); }`),
+];
+
+/** The two walkers of the emitter that ask for the order themselves test the
+ * record for null first, and the conversion of a dynamic value asks for the
+ * order of the record it has just made (RecordThere, assembler/state.ts). The
+ * `?` is there from the start, so nothing but those reasons protects them. */
+export const REASONS: Row[] = [
+  { id: "reason-json", src: `interface O { k: number; first?: string | undefined }
+const xs: O[] = [{ first: undefined, k: 1 }, { first: "a", k: 2 }]; console.log(JSON.stringify([xs[0]!, xs[5]!, xs[1]!]));
+export {};` },
+  { id: "reason-box", src: `interface O { k: number; first?: string | undefined }
+const xs: O[] = [{ first: undefined, k: 1 }]; const get: any = (i: number): O => xs[i]!;
+for (const i of [0, 5]) { const a = get(i); console.log(a); }
+export {};` },
+  { id: "reason-checked", src: `interface I { k: number; [x: string]: number }
+function load(t: string): I { return JSON.parse(t) as I; }
+for (const t of ['{"b":1,"k":2,"a":3}', '{"k":4}']) { const o = load(t); console.log(o, Object.keys(o).join()); o.k = 9; console.log(JSON.stringify(o)); }
+export {};` },
+];
+
+export const MISSING: Row[] = [...SOURCES, ...WRITES, { ...DEEP, nodeTypes: true }, ...NESTED, ...REASONS];
+/** The proof does not reach these: they answer as without the known field
+ * (wasm-late-optional.test.ts, STAYS). What throws in Node throws here too. */
+export const MISSING_STAYS: (Row & { stdout: string })[] = [
+  { ...TARGET, stdout: [
+    "[ 0, 0 ]",
+    "[ 0, 1 ]",
+    "true Cannot convert undefined or null to object",
+    "true Cannot convert undefined or null to object",
+    "{ k: 1, first: undefined } k {\"k\":1}",
+    "{ k: 9, first: undefined } k",
+  ].join("\n") + "\n" },
+  { ...QUESTIONS, stdout: [
+    "false",
+    "false",
+    "k",
+    "1",
+    "k",
+    "{ first: undefined }",
+    "{ k: 1 }",
+    "false",
+    "{ k: 1, first: undefined } [ { k: 1, first: undefined } ] {\"old\":{\"k\":1}}",
+    "true Cannot use 'in' operator to search for 'first' in undefined",
+    "true Cannot convert undefined or null to object",
+    "true Cannot convert undefined or null to object",
+    "true Cannot convert undefined or null to object",
+    "",
+    "true Cannot destructure property 'k' of 'old' as it is undefined.",
+    "undefined",
+    "true",
+    "undefined [ undefined ] {}",
+    "{ k: 9, first: undefined } k",
+  ].join("\n") + "\n" },
+  { ...OTHER_KEY, stdout: [
+    "false",
+    "true",
+    "{ k: 9, first: undefined } k",
+  ].join("\n") + "\n" },
+];

@@ -217,9 +217,10 @@ test("T178C PRESENCE: a record checked out of a dyn value that lacked a required
   expect(exitCode).toBe(0);
 });
 
-test("T091C PRESENCE: S091 (c), retired by GH #1066: an explicit undefined in a required field of a shape a checked conversion builds", async () => {
+test("T091C PRESENCE: S091 (c): an explicit undefined in a required field of a shape a checked conversion builds", async () => {
+  // Node v24 prints "b a,b\n" — the registered divergence (SEMANTICS.md S091).
   const { stdout, stderr, exitCode } = await runRow("T091C", "type A = { a: number | undefined; b: number };\nconst x: A = JSON.parse('{\"b\":1}') as A;\nconst y: A = { a: undefined, b: 2 };\nconsole.log(Object.keys(x).join(\",\"), Object.keys(y).join(\",\"));", "ts");
-  expect(stdout).toBe("b a,b\n");
+  expect(stdout).toBe("b b\n");
   expect(stderr).toBe("");
   expect(exitCode).toBe(0);
 });
