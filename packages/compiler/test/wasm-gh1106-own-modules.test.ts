@@ -68,7 +68,7 @@ console.log(f(p), v[0] + v[1], use(new Mine(4)), first<Pt>([p]).y, m.get("a")!.x
   row("OM-06 blocks for one module in two of the program's files", `/// <reference path="./types/more.d.ts" />\n` + TYPES + `const p: Pt = { x: 1, y: 2, z: 3 };\nconsole.log(p.x + p.z!, JSON.stringify(p));\n`, {
     "types/more.d.ts": `declare module "@x/geo" { export interface Pt { z?: number } }\n`,
   }),
-  row("OM-07 an enum of the block as a type", `import type { Side } from "@x/geo";\ninterface Turn { side: Side; by: number }\nconst t: Turn = { side: 1, by: 2 };\nconst s: Side = t.side;\nconsole.log(s + t.by, JSON.stringify(t));\n`),
+  row("OM-07 a constant of such a type that nothing reads", `import type * as M from "@x/geo";\nconst vec: typeof M.vec = ${VEC};\nconsole.log("a");\n`),
   row("OM-08 a dynamic value whose member is of another type", TYPES + `const a: any = { x: "q", y: 2 };\nconst p: Pt = a;\nconsole.log(p.x, p.y);\n`),
 ];
 
@@ -98,19 +98,25 @@ const REFUSED: Row[] = [
     "tsconfig.json": `{"compilerOptions":{"strict":true,"paths":{"@x/geo":["./impl.ts"]}}}`,
   }),
   { id: "OM-25 a pattern", nodeTypes: false, files: { "css.d.ts": `declare module "*.css" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./css.d.ts" />\nimport type { Pt } from "a.css";\n` + POINT } },
-  { id: "OM-26 a Node module's name", nodeTypes: false, files: { "c.d.ts": `declare module "cluster" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./c.d.ts" />\nimport type { Pt } from "cluster";\n` + POINT } },
+  // Not one the compiler's own declarations name: those are never the program's.
+  { id: "OM-26 a Node module's name", nodeTypes: false, files: { "c.d.ts": `declare module "wasi" { export interface Pt { x: number; y: number } }\n`, "main.ts": `/// <reference path="./c.d.ts" />\nimport type { Pt } from "wasi";\n` + POINT } },
   row("OM-27 an installed package of that name", TYPES + POINT, {
     "node_modules/@x/geo/package.json": `{"name":"@x/geo","main":"i.js"}`,
     "node_modules/@x/geo/i.js": `exports.mk = (x, y) => ({ x, y });`,
   }),
   row("OM-28 the program's own package name", TYPES + POINT, { "package.json": `{"name":"@x/geo","type":"module","exports":"./main.ts"}` }),
   row("OM-29 a declaration file beside JavaScript", TYPES + POINT, { "geo.js": "export {};" }),
+  row("OM-34 a second block for the module, beside JavaScript", `/// <reference path="./impl.d.ts" />\n` + TYPES + POINT, {
+    "impl.d.ts": `declare module "@x/geo" { export const version: string }\n`,
+    "impl.js": "export {};",
+  }),
   row("OM-30 a block that augments a module", `/// <reference path="./aug.d.ts" />\n` + TYPES + POINT, { "aug.d.ts": `export {};\ndeclare module "@x/geo" { interface Pt { z?: number } }\n` }),
 ];
 
-/* Built before too, and next to the form that is decided from the source. */
+/* Built before too; most are next to the form that is decided from the
+ * source. */
 const KEPT: Row[] = [
-  row("OM-40 a constant of such a type that nothing reads", `import type * as M from "@x/geo";\nconst vec: typeof M.vec = ${VEC};\nconsole.log("a");\n`),
+  row("OM-40 an enum of the block as a type", `import type { Side } from "@x/geo";\ninterface Turn { side: Side; by: number }\nconst t: Turn = { side: 1, by: 2 };\nconst s: Side = t.side;\nconsole.log(s + t.by, JSON.stringify(t));\n`),
   row("OM-41 the empty object type", `import type * as M from "@x/geo";\nexport const none: typeof M.none = {};\nconsole.log(JSON.stringify(none));\n`),
   row("OM-42 a module only its types are imported from", `import type { Q } from "./t.ts";\nconst q: Q = { a: 1 };\nconsole.log(q.a);\n`, {
     "t.ts": REF + `import type * as M from "@x/geo";\nexport const vec: typeof M.vec = ${VEC};\nexport interface Q { a: number }\n`,
