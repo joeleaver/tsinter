@@ -4960,37 +4960,84 @@ Board #87 carries the full observer rule and the full measured record;
 not registered as an S-entry here since disposition is not this
 rider's call.
 
-## S049 — Concurrent for-await over one Readable TRAPS; Node chains via its shared cached iterator *(wasm tier traps; the C lane's throw went with that lane at N4)*
+**Amendment (#928): the iterator's watcher is modelled now.** The P4
+amendment's `normalCompletion` and `RS_ERROR_ABORT_SILENT` flags and its
+"settles via" column are history. Each loop has a record of its own
+(`$w.rs.loop`, `streamb/for-await.ts`) with what Node's iterator keeps in
+its closure: its 'error' listener on the stream, how its `eos()` watcher
+says it ends, and its unanswered read. Measured against Node
+v24.18.1 on both lanes, for Readable, PassThrough, Transform and Duplex:
 
-Node caches ONE async iterator per stream, so two concurrent `for
-await` loops over the same Readable chain/interleave and both
-complete (measured — the increment's task brief wrongly said "throws";
-corrected during pass 2). This tier parks exactly one for-await
-continuation (RS_WAITER, a single slot) and builds no chaining: a
-second concurrent `nextChunkDyn` while one is parked TRAPS (exit 1
-per S007's uncaught-is-a-trap bridge) at the park site. The original pass-2 form
-silently OVERWROTE the slot — the first loop's promise was abandoned
-unsettled and the program printed truncated output with exit 0, the
-silent-wrong-output class rule 1 forbids — replaced with the loud
-trap in the gate's fix round. The C reference lane's `next_waiter`
-model THREW on the same shape until N4: also loud, differently shaped, its
-own Node divergence (board #69's list). No claimed corpus program
-runs concurrent iteration.
+- An error is handled from the loop's first read on, also while the body
+  runs, and also when `destroy(err)` came earlier in the same turn (the
+  crash described just above, board #87).
+- A loop on a Readable that will emit 'close' ends after 'error' and
+  'close', no longer before them.
+- A loop that starts on a stream already destroyed ends without waiting
+  for `_destroy` to call back if the stream is a Duplex, Transform or
+  PassThrough or has `autoDestroy` or `emitClose` off, as before #928:
+  with the error given to `destroy(err)`, or normally. On any other
+  Readable it waits for 'close', and a `_destroy` that never calls back
+  leaves it waiting.
+- A stream with `autoDestroy: false` that fails by itself (`push()` after
+  the end, an error from `_read`, `_write` or `_final`) emits 'error' at
+  once in Node and stays open. This tier destroys it and emits 'error' when
+  `_destroy` has called back, with or without a loop. Its loops still get
+  the chunks that are buffered and then throw the stream's own error, not
+  one that `_destroy` made of it. A loop that waits when the stream fails
+  throws after the 'error' listeners have run; one that asks for its next
+  chunk after the failure throws at once, so perhaps before them. The error
+  is handled if a loop or a listener was there at the moment Node emits it.
+- Several loops over one stream each hear of its end or error, in the
+  order they started, and one loop's end changes nothing for the others
+  (S049 has the one case left out).
+- `listenerCount('error')` counts the loops' listeners, but not where the
+  event's name is computed at run time (Node counts them there too).
+  `removeAllListeners` takes them in both cases.
+- Chunks still buffered when the program destroys the stream are dropped
+  (board #88, finding R1 above).
+- A loop that ends by itself also runs the iterator's cleanup: a Duplex
+  whose writable half is still open is destroyed with an AbortError.
+- An error nobody handles still ends the program: before a loop that
+  starts in a later turn, on another stream, and after a loop over a
+  stream with `autoDestroy: false`.
 
-**Rationale:** shared-iterator chaining is real scheduling machinery
-with no claim payoff; between silent truncation and a loud trap, the
-trap is the only shape consistent with rule 1. A synthesized throw
-mimicking the C lane was rejected: it would imitate Node-style
-failure for a case where Node does not fail, dressing the divergence
-as program behavior rather than a tier refusal.
+Pinned by `wasm-gh928-destroy-in-for-await.test.ts`,
+`wasm-gh928-two-loops.test.ts` and
+`wasm-gh928-destroyed-at-start.test.ts`.
 
-**Tested by:** corpus-unpinnable in the byte-exact contract (Node
-exits 0 with MORE output; this tier exits 1 — no fixture can match
-both), so the loud-trap behavior is pinned by the gate's fix-round
-probe (two concurrent loops → trap, exit 1, no silent truncation);
-the measurement of record is that probe plus Node's chaining output,
-restated above. The nextChunkDynCore park-site comment cites this
-entry.
+## S049 — Two for-await loops that wait for a chunk of one Readable at the same time TRAP; Node wakes both *(wasm and wasm-native)*
+
+In Node every `for await` over a Readable makes an iterator of its own.
+Several loops over one stream work here as they do there (S048's #928
+amendment), except where two loops wait at the same time and a 'readable'
+event decides what each gets. The second loop's read TRAPS there, at the
+park site in `nextChunkDynCore` (exit 1 per S007's uncaught-is-a-trap
+bridge), as every second waiting loop did before #928:
+
+- The stream may still deliver a chunk: it is not destroyed, and not
+  ended with an empty buffer.
+- A Duplex, Transform or PassThrough whose readable half is finished,
+  after `end()` and before 'finish', if one of the two loops started before
+  the readable half had finished and the other after. Example:
+  `p.write("1"); p.end();` and two loops in the same turn.
+
+**Rationale:** in the first case both loops wake in Node at the next
+'readable' event, and the first one's `read()` takes everything that
+arrived until then, joined. This tier hands a waiting loop each chunk while
+it is pushed, so with two chunks pushed in one turn the second loop would
+get the one that belongs to the first. In the second case 'finish' wakes
+only the later loop, unless a 'readable' event comes first and wakes both,
+so the order of the two depends on it. Either would be wrong output with
+exit 0, which rule 1 forbids. Lifting the trap takes a 'readable' event
+that is scheduled as Node's is.
+
+Loops that wait only for the end of an ended or destroyed stream all
+complete.
+
+**Tested by:** the CONCURRENT rows in `wasm-stream-forawait.test.ts`
+(both complete on an ended stream; the trap in both cases), and
+`wasm-gh928-two-loops.test.ts`.
 
 ## S050 — A second simultaneous `pipe()` destination TRAPS; Node fans out to every destination *(wasm tier)*
 

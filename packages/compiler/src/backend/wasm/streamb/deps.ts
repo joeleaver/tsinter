@@ -20,6 +20,9 @@ export interface StreamDeps {
    * upcasts are free. */
   rootRef: () => ValType;
   rootStruct: () => number;
+  /** Does the program run a for-await loop over a stream? Without one,
+   * nothing of streamb/for-await.ts is emitted. */
+  hasLoop: () => boolean;
   bytesRef: () => ValType;
   strRef: () => ValType;
   /** %w.bytes.length — (bytes) -> f64. */

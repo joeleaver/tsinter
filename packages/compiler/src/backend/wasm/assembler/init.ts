@@ -109,7 +109,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "fetchModule", "fetchEvents", "fetchBlocked", "eventModule", "pipeModule", "evPollFunc",
   "netCallFunc", "tlsModule", "caSetModule", "dgramModule", "tlsCallFunc", "randomFunc",
   "sleepFunc", "sigCallFunc", "watchCallFunc", "stdinCallFunc", "fetchCallFunc", "tzCallFunc",
-  "needsExitDrain", "usesExitCode", "needsUnhandledRejectionDispatch",
+  "needsExitDrain", "hasStreamLoop", "usesExitCode", "needsUnhandledRejectionDispatch",
   "needsRejectionHandledDispatch", "needsListenerLoopTerm", "alsLive", "domexLive", "objModelLive", "fnAdaptersLive",
   "globalBoxLive", "objCreateLive", "nullProtoLive", "accessorsLive", "tplLive", "typedDynLive",
   "bytesDyn",
@@ -412,6 +412,7 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   // own comment on why this must not be a runtime flag): true iff
   // process.exit/onExit/offExit is reached anywhere in the module.
   asm.needsExitDrain = asm.exitFunc !== null || exitListenerSurfaceReachable(mod);
+  asm.hasStreamLoop = libCallWhere(mod, (fn) => fn === "readable.loopStart");
   asm.usesExitCode = libCallWhere(mod, (fn) => fn === "process.setExitCode" || fn === "process.clearExitCode");
   asm.needsUnhandledRejectionDispatch = unhandledRejectionReachable(mod);
   asm.needsRejectionHandledDispatch = rejectionHandledReachable(mod);

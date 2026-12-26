@@ -6,6 +6,7 @@
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, FN_CLOS } from "../../dynb/layout.js";
 import { EQ_HEAP, EQ_REF } from "../consts/layout.js";
+import { F64 } from "../../module.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -226,9 +227,11 @@ export const libcallEventsDynPart = {
         this.walkExpr(e.args[0]!);
         code.localTee(recv);
         if (allArg.value) {
+          this.emitDropLoopErrorListeners(recv);
           code.call(this.events.removeAllWhole());
         } else {
           this.walkExpr(e.args[1]!);
+          this.emitDropLoopErrorListenersIfNamed(recv);
           code.call(this.events.removeAllNamed());
         }
         this.emitPendingCheck(); // a removeListener meta handler may have thrown
@@ -279,10 +282,68 @@ export const libcallEventsDynPart = {
         return false;
     }
   },
+
+  /** The emitter in local `recv`, if it is a stream: `each` runs with the
+   * stream on the stack. Its for-await loops have 'error' listeners that are
+   * in no listener list (streamb/state.ts's RS_LOOP_LISTENERS). Emits
+   * nothing in a program without such a loop. */
+  emitIfStream(recv: number, each: () => void): void {
+    const code = this.fn.code;
+    const stream = this.hasStreamLoop ? this.classes.info("%Readable", undefined, true) : null;
+    if (stream === null) return;
+    code.localGet(recv);
+    code.refTest(stream.struct);
+    this.openIf();
+    code.localGet(recv);
+    code.refCast(stream.struct);
+    each();
+    this.close();
+  },
+
+  /** removeAllListeners on the emitter in local `recv`: drop its for-await
+   * loops' 'error' listeners too. */
+  emitDropLoopErrorListeners(recv: number): void {
+    this.emitIfStream(recv, () => this.fn.code.call(this.stream.loopsDropErrorListeners()));
+  },
+
+  /** `[name] -> [name]` — the same, for a name known only at run time. */
+  emitDropLoopErrorListenersIfNamed(recv: number): void {
+    if (!this.hasStreamLoop) return;
+    const code = this.fn.code;
+    const name = this.acquireScratch(this.strRef);
+    code.localTee(name);
+    code.localGet(name);
+    this.pushStrLitInto(code, "error");
+    code.call(this.strEqHelper());
+    this.openIf();
+    this.emitDropLoopErrorListeners(recv);
+    this.close();
+    this.releaseScratch(this.strRef, name);
+  },
+
+  /** `[count] -> [count]` — listenerCount('error') on the emitter in local
+   * `recv`: add its for-await loops' listeners. */
+  emitAddLoopErrorListeners(recv: number): void {
+    const code = this.fn.code;
+    const count = this.acquireScratch(F64);
+    code.localSet(count);
+    this.emitIfStream(recv, () => {
+      code.call(this.stream.loopErrorListeners());
+      code.localGet(count);
+      code.f64Add();
+      code.localSet(count);
+    });
+    code.localGet(count);
+    this.releaseScratch(F64, count);
+  },
 } satisfies ThisType<Assembler> & PartMethods;
 
 declare module "../../emitter.js" {
   interface Assembler {
     emitEmitterDynCall: (typeof libcallEventsDynPart)["emitEmitterDynCall"];
+    emitIfStream: (typeof libcallEventsDynPart)["emitIfStream"];
+    emitDropLoopErrorListeners: (typeof libcallEventsDynPart)["emitDropLoopErrorListeners"];
+    emitDropLoopErrorListenersIfNamed: (typeof libcallEventsDynPart)["emitDropLoopErrorListenersIfNamed"];
+    emitAddLoopErrorListeners: (typeof libcallEventsDynPart)["emitAddLoopErrorListeners"];
   }
 }

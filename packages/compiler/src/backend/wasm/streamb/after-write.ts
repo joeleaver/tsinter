@@ -20,7 +20,7 @@ import {
   WS_DISCARDED,
   WS_DESTROY_SYNC,
 } from "./state.js";
-import { WREQ_BYTES, WREQ_CB_CLOS, WREQ_NEXT, OP_FINISH, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
+import { WREQ_BYTES, WREQ_CB_CLOS, WREQ_NEXT, OP_FINISH, OP_FIRE_DISCARDED, BYTES_LEN, FAIL_IN_FINAL } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -272,7 +272,7 @@ export const sbAfterWritePart = {
         c.call(this.opFireDiscarded());
         c.localGet(ROOT);
         c.localGet(ERR);
-        c.call(this.destroyErrCore());
+        this.emitErrorOrDestroy(c, "now");
         c.return_();
         c.end();
         c.end();
@@ -417,6 +417,7 @@ export const sbAfterWritePart = {
         c.refNull(this.errType());
         c.call(this.finalDoneCore());
         c.else_();
+        this.emitFailBits(c, ST, 0, FAIL_IN_FINAL);
         // call_ref wants [args..., funcref] — the closure itself, `this`,
         // THEN the funcref last.
         c.localGet(ST);
@@ -451,6 +452,7 @@ export const sbAfterWritePart = {
         c.localGet(ERR);
         c.call(this.finalDoneCore());
         c.end();
+        this.emitFailBits(c, ST, FAIL_IN_FINAL, 0);
         c.end();
         this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
       },
@@ -478,7 +480,7 @@ export const sbAfterWritePart = {
         c.ifVoid();
         c.localGet(ROOT);
         c.localGet(ERR);
-        c.call(this.destroyErrCore());
+        this.emitErrorOrDestroy(c, { finalOf: ST });
         c.return_();
         c.end();
         c.localGet(ST);

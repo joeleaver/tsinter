@@ -147,7 +147,7 @@ export const sbWritePart = {
           (cc) => this.deps.lit(cc, "write after end"),
           "ERR_STREAM_WRITE_AFTER_END",
         );
-        c.call(this.destroyErrCore());
+        this.emitErrorOrDestroy(c, "tick");
         c.i32Const(0);
         c.else_();
         // GATE FIX F1/F2 (bug c, BLOCKING, lifted verbatim from Node's

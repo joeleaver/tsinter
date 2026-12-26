@@ -355,8 +355,8 @@ test("S049 regression guard: two SEQUENTIAL loops (first drains fully, second re
   expect(stderr).toBe("");
 });
 
-test("S049 regression guard: two CONCURRENT loops on the SAME stream still trap loudly (unaffected by rider #72's own destroy path)", async () => {
-  const path = await build("concurrent-still-traps.ts", [
+test("two CONCURRENT loops on a stream that has ended both complete, as in Node", async () => {
+  const path = await build("concurrent-ended.ts", [
     "import { Readable } from 'node:stream';",
     "async function main(): Promise<void> {",
     "  const r = new Readable({ read() {} });",
@@ -368,8 +368,38 @@ test("S049 regression guard: two CONCURRENT loops on the SAME stream still trap 
     "}",
     "main();",
   ]);
+  const { stdout, stderr } = await runWasm(path);
+  expect(stdout).toBe(["A: abc", "both done", ""].join("\n"));
+  expect(stderr).toBe("");
+});
+
+test("S049: two CONCURRENT loops that both wait for a chunk still trap loudly", async () => {
+  const path = await build("concurrent-still-traps.ts", [
+    "import { Readable } from 'node:stream';",
+    "async function main(): Promise<void> {",
+    "  const r = new Readable({ read() {} });",
+    "  setTimeout(() => { r.push('a'); r.push('b'); r.push(null); }, 1);",
+    "  async function loopA(): Promise<void> { for await (const chunk of r) console.log('A:', chunk.toString()); }",
+    "  async function loopB(): Promise<void> { for await (const chunk of r) console.log('B:', chunk.toString()); }",
+    "  console.log('start');",
+    "  await Promise.all([loopA(), loopB()]);",
+    "  console.log('both done');",
+    "}",
+    "main();",
+  ]);
   const { stdout } = await runWasmToTrap(path);
-  expect(stdout).toBe(["A: abc", ""].join("\n"));
+  expect(stdout).toBe(["start", ""].join("\n"));
+});
+
+test("S049: two CONCURRENT loops on a PassThrough between end() and 'finish' still trap loudly", async () => {
+  const path = await build("concurrent-finish-traps.ts", [
+    "import { PassThrough } from 'node:stream';",
+    "const p = new PassThrough(); p.write('1'); p.end();",
+    "async function loop(n: string): Promise<void> { for await (const chunk of p) console.log(n, chunk.toString()); console.log(n, 'done'); }",
+    "loop('a'); loop('b');",
+  ]);
+  const { stdout } = await runWasmToTrap(path);
+  expect(stdout).toBe(["a 1", ""].join("\n"));
 });
 
 test("destroy-idempotence: the body's own explicit destroy() before throwing leaves the synthetic finally's destroy a no-op (matching Node: 'close' fires exactly once)", async () => {
@@ -477,10 +507,10 @@ test("cell a2: destroy() while a for-await loop is ALREADY PARKED also rejects E
 });
 
 test("an attached 'error' listener DOES fire with the synthesized AbortError after break — Node does not suppress emission, only the unhandled-crash fallback", async () => {
-  // The other half of RS_ERROR_ABORT_SILENT's own justification: Node's
+  // The other half of RS_LOOP_LISTENERS (streamb/state.ts): Node's
   // real behavior is "emit normally to a REAL listener; only skip the
   // no-listener crash", not "never emit at all". Confirms the built
-  // destroyAbortedCore->destroyErrCore->opError path still dispatches to
+  // loopCloseCore->destroyErrCore->opError path still dispatches to
   // hasErrorListeners() correctly (unchanged, existing machinery) even
   // though the crash-fallback for THIS error is suppressed when no
   // listener exists (the companion pin, shape A, covers that half).

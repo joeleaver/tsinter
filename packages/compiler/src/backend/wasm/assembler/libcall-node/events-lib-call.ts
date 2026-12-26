@@ -187,7 +187,16 @@ export const libcallEventsPart = {
         const nameArgC = e.args[1]!;
         if (nameArgC.kind === "strLit" && nameArgC.value === "error") {
           this.walkExpr(e.args[0]!);
-          code.call(this.events.errCountOf());
+          const recvValC = this.mapType(e.args[0]!.type, e.loc);
+          if (recvValC !== null && this.hasStreamLoop) {
+            const recvC = this.acquireScratch(recvValC);
+            code.localTee(recvC);
+            code.call(this.events.errCountOf());
+            this.emitAddLoopErrorListeners(recvC);
+            this.releaseScratch(recvValC, recvC);
+          } else {
+            code.call(this.events.errCountOf());
+          }
           return true;
         }
         this.walkExpr(e.args[0]!);
@@ -367,6 +376,7 @@ export const libcallEventsPart = {
         this.walkExpr(e.args[0]!);
         code.localTee(recv);
         if (allArg.value) {
+          this.emitDropLoopErrorListeners(recv);
           // The whole-emitter wipe clears BOTH families — Node's
           // `_events = Object.create(null)` takes 'error' with it too.
           // NAMED GAP: errRemoveAll does not fire 'removeListener' for
@@ -380,9 +390,11 @@ export const libcallEventsPart = {
           code.localGet(recv);
           code.call(this.events.errRemoveAll());
         } else if (nameArgRa.kind === "strLit" && nameArgRa.value === "error") {
+          this.emitDropLoopErrorListeners(recv);
           code.call(this.events.errRemoveAll());
         } else {
           this.walkExpr(e.args[1]!); // name
+          if (nameArgRa.kind !== "strLit") this.emitDropLoopErrorListenersIfNamed(recv);
           code.call(this.events.removeAllNamed());
           this.emitPendingCheck(); // a removeListener meta handler may have thrown
         }

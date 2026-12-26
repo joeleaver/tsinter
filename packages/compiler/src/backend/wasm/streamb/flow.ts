@@ -212,14 +212,7 @@ export const sbFlowPart = {
   },
 
   /* ── PASS 2: for-await (readable.nextChunkDyn) ────────────────────────
-   * See RS_WAITER's own header for the single-slot/no-concurrency-guard
-   * rationale (measured against Node directly: it does NOT throw). ONE
-   * shared decision function (`checkWaiterCore`) serves both
-   * `nextChunkDyn`'s own creation path and every state transition that
-   * could newly answer an already-parked waiter (pushCore's tail, opEnd,
-   * destroyErrCore) — settling is idempotent (it no-ops once RS_WAITER
-   * is null), so calling it defensively from all four costs nothing on
-   * the paths where nothing changed. */
+   * The loops themselves are in for-await.ts. */
 
   /** Pushes ONE dyn-boxed value for `chunkLocal` — a STRING box under
    * RS_ENCODING (matching for-await's checked-dynamic chunk contract,

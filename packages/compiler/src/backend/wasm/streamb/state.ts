@@ -97,19 +97,12 @@ export const RS_DEC_PENDING = 22; // bytesRef, nullable
  * active on the same stream (unverified by any of this stage's six
  * claims in combination — named, not asserted equivalent). */
 export const RS_PUSH_ENC = 23; // i32 encTag, ENC_NAMES' index
-/** The one parked `nextChunkDyn` continuation (for-await), or null.
- * Single slot: a for-await loop only ever has ONE outstanding call at a
- * time by construction (lowerForAwaitReadable awaits each call before
- * the next). TWO CONCURRENT for-await loops over the SAME stream TRAP
- * LOUDLY at the second park (S049, the gate's fix round — the earlier
- * silent-overwrite form abandoned the first promise unsettled and the
- * program exited 0 with truncated output, the exact silent-wrong-output
- * class rule 1 forbids). Node neither traps nor throws here: it shares
- * ONE cached async iterator and the two loops chain/interleave —
- * machinery this tier doesn't build, so the loud trap is the honest
- * refusal shape. Unreachable by any of the stream claims (verified:
- * none run concurrent iteration). */
-export const RS_WAITER = 24; // promRef, nullable
+/** The for-await loops over this stream, in the order they started: the
+ * first record of a list (LP_* in layout.ts), or null. A loop's record is
+ * what the closure of one of Node's `createAsyncIterator` calls holds, so
+ * nothing about one loop is kept anywhere else. It is on the list from the
+ * loop's first read to its clean-up. */
+export const RS_LOOPS = 24; // ref $w.rs.loop, nullable
 /** 0 = no active stream/consumers subscriber; 1 = text, 2 = buffer, 3 =
  * json (the SC_KIND_* constants below). ONE subscriber at a time — none
  * of the six claims layer two on the same instance. */
@@ -408,8 +401,8 @@ export const WS_DUPLEX_SHAPED = 57; // i32 bool
 export const RS_SIDES = 58; // i32: FIN_SIDE_R/W/RW
 /** The watcher LIST head — every `stream.finished`/`finishedDyn`/
  * `sp.finished` registration on this instance appends one
- * `$w.rs.finEntry` node here (a real list, not a single slot like
- * RS_WAITER: a pipeline's own middle stage gets TWO independent
+ * `$w.rs.finEntry` node here (a list, not a single slot:
+ * a pipeline's own middle stage gets TWO independent
  * registrations — one writable-only from being piped into, one
  * readable-only from piping out, Node's real pairwise `pipe()` +
  * `eos()` composition — so P1 builds the list even though its own two
@@ -461,27 +454,23 @@ export const FIN_HEAD = 59; // ref $w.rs.finEntry, nullable
  * synchronous error always routes to `destroyErrCore` on the SAME
  * stream), so this pass does not pin that combination separately. */
 export const WS_SYNC_ERRORED = 60; // i32 bool, transient
-/** STAGE D P4 (rider #72): set by `destroyAbortedCore` right before the
- * synthesized AbortError it builds reaches `opError` — Node's real
- * async-iterator break-destroy stores that AbortError as the stream's
- * OWN error (measured: `stream.errored` reads it immediately, and an
- * attached 'error' listener DOES fire) but NEVER crashes the process
- * merely because nothing was watching at that instant (measured: a bare
- * `break` with no listener/consumer/waiter attached completes silently
- * — no uncaught-error crash at any point until something LATER actually
- * observes the error). Node's own mechanism is an internal `eos()`
- * listener the async generator registers as a side effect of its own
- * setup, permanently counting as "handled" — this tier does not model
- * that listener, so this flag reproduces its ONE externally-observable
- * consequence (opError's unhandled-crash fallback never fires for THIS
- * error) directly. RESET DISCIPLINE: single-use, exactly like
- * RS_CHECKING_WAITER's reentrancy guard — `opError` reads it into a
- * local and clears it to false in the SAME pass, before making its
- * handled/unhandled decision, so a stream destroyed a SECOND time (via
- * this same path or a plain error) never accidentally inherits a stale
- * suppression (destroy is idempotent past the first call regardless,
- * per destroyErrCore's own RS_DESTROYED gate, so in practice this only
- * ever fires once per stream — the explicit clear is defensive, not
- * load-bearing, and documented as such). */
-export const RS_ERROR_ABORT_SILENT = 61; // i32 bool, transient
-export const WS_FIELD_COUNT = 62;
+/** Node's `state.closed`: `_destroy` has called back. True from before the
+ * 'error' and 'close' events are emitted. A starting loop reads it. */
+export const RS_CLOSED = 61; // i32 bool
+/** How many 'error' listeners for-await loops have on the stream now. Node
+ * leaves a loop's listener on after the loop has destroyed the stream, when
+ * the loop's record is gone, so the number is kept here. While it is not 0,
+ * an 'error' event is handled. */
+export const RS_LOOP_LISTENERS = 62; // i32
+/** Node's `state.errored`: the first error the stream was given, set when
+ * `destroy(err)` is called or a write fails, before `_destroy` runs.
+ * RS_ERROR is what `_destroy` called back with, so it comes later and may be
+ * another error or none; `stream.errored` answers RS_ERROR. Only for-await
+ * loops read this one, and it is only kept in a program with such a loop. */
+export const RS_ERRORED = 63; // errRef, nullable
+/** FAIL_* bits: the stream failed by itself with `autoDestroy: false`. Node
+ * emits 'error' then and leaves the stream open; this tier destroys it, and
+ * the for-await loops ask here for what Node's stream would be.
+ * Only kept in a program with such a loop. */
+export const RS_FAILED = 64; // i32
+export const WS_FIELD_COUNT = 65;

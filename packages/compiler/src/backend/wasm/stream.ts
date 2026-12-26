@@ -84,8 +84,8 @@
  * shape, and that method is private to StreamBuilder — reusing it beats
  * re-deriving it behind a file boundary. Pass plan: P1 finished/eos
  * (stream.finished/finishedDyn, sp.finished — a per-stream watcher LIST,
- * RS_WAITER's single-slot precedent generalized since finished()/eos()
- * allow concurrent registrations Node itself supports); P2 pipeline
+ * since finished()/eos() allow concurrent registrations Node itself
+ * supports); P2 pipeline
  * (stream.pipeline/pipelineDyn, sp.pipeline — pairwise pipe() composition
  * + cross-stage destroy propagation, the largest new machine of the
  * stage); P3 rides lower-assert.ts's contract into a new assert.ts file
@@ -101,6 +101,9 @@ import { sbEncodingPart } from "./streamb/encoding.js";
 import { sbPushPart } from "./streamb/push.js";
 import { sbReadPart } from "./streamb/read.js";
 import { sbFlowPart } from "./streamb/flow.js";
+import { sbLoopListPart } from "./streamb/loop-list.js";
+import { sbForAwaitPart } from "./streamb/for-await.js";
+import { sbLoopFailPart } from "./streamb/loop-fail.js";
 import { sbConsumersPart } from "./streamb/consumers.js";
 import { sbFromArrayPart } from "./streamb/from-array.js";
 import { sbPipePart } from "./streamb/pipe.js";
@@ -127,6 +130,7 @@ export class StreamBuilder {
   finalThunkSigField: number | null = null;
   destroyThunkSigField: number | null = null;
   finEntryTField: number | null = null;
+  loopTField: number | null = null;
   voidClosFnField: number | null = null;
   pipeClosTField: number | null = null;
   tickQueue: { head: number; tail: number } | null = null;
@@ -153,6 +157,9 @@ installPart(StreamBuilder, sbEncodingPart);
 installPart(StreamBuilder, sbPushPart);
 installPart(StreamBuilder, sbReadPart);
 installPart(StreamBuilder, sbFlowPart);
+installPart(StreamBuilder, sbLoopListPart);
+installPart(StreamBuilder, sbForAwaitPart);
+installPart(StreamBuilder, sbLoopFailPart);
 installPart(StreamBuilder, sbConsumersPart);
 installPart(StreamBuilder, sbFromArrayPart);
 installPart(StreamBuilder, sbPipePart);

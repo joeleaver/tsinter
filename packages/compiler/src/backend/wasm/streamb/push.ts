@@ -123,7 +123,7 @@ export const sbPushPart = {
         (cc) => this.deps.lit(cc, "stream.unshift() after end event"),
         "ERR_STREAM_UNSHIFT_AFTER_END_EVENT",
       );
-      c.call(this.destroyErrCore());
+      this.emitErrorOrDestroy(c, "now");
       c.i32Const(0);
       c.return_();
       c.end();
@@ -145,7 +145,7 @@ export const sbPushPart = {
         (cc) => this.deps.lit(cc, "stream.push() after EOF"),
         "ERR_STREAM_PUSH_AFTER_EOF",
       );
-      c.call(this.destroyErrCore());
+      this.emitErrorOrDestroy(c, "now");
       c.i32Const(0);
       c.return_();
       c.end();
@@ -266,8 +266,7 @@ export const sbPushPart = {
       // own readCore call (which mutates RS_LENGTH etc) cannot perturb
       // push()'s own return value.
       c.localSet(RET);
-      c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
+      this.emitCheckWaiters(c, ROOT);
       c.localGet(RET);
       this.mb.setBody(idx, [this.stateRef(), I32, this.deps.dynArrRef(), this.deps.bytesRef(), I32], c.bytes());
       return idx;
@@ -460,8 +459,7 @@ export const sbPushPart = {
       c.end();
       // GATE FIX (1747's mandatory dig — found by source reading, not
       // instrumentation): `pushCore`'s own tail settles a parked
-      // for-await waiter (checkWaiterCore's own header lists "pushCore's
-      // tail, opEnd, destroyErrCore" as its three non-creation triggers)
+      // for-await waiter (as do the ticks that end a loop, loopsDoneCore)
       // but `pushNullCore` — a DIFFERENT function, EOF's own push —
       // never did. A waiter parked BEFORE any real data ever arrives,
       // then answered by push(null) with nothing else to drive a
@@ -484,8 +482,7 @@ export const sbPushPart = {
       // newly answer it. checkWaiterCore's own idempotent no-op-when-
       // nothing-parked guard makes this safe to call unconditionally,
       // matching every one of its other four call sites.
-      c.localGet(ROOT);
-      c.call(this.checkWaiterCore());
+      this.emitCheckWaiters(c, ROOT);
       c.i32Const(0);
       this.mb.setBody(idx, [this.stateRef(), this.deps.bytesRef()], c.bytes());
       return idx;

@@ -24,6 +24,8 @@ import {
   OP_FIRE_DISCARDED,
   OP_AUTO_END,
   OP_FIN,
+  OP_LOOP,
+  OP_FAILED,
 } from "./layout.js";
 import type { StreamBuilder } from "../stream.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
@@ -71,7 +73,7 @@ export const sbTickPart = {
       c.i32Const(0); // encoding (off)
       c.refNull(this.deps.bytesStructType()); // dec_pending
       c.i32Const(0); // push_enc (utf8)
-      c.refNull(this.promType()); // waiter
+      c.refNull(this.loopT()); // loops
       c.i32Const(0); // consumer_kind
       c.refNull(this.promType()); // consumer_promise
       c.refNull(this.deps.bytesStructType()); // consumer_acc
@@ -108,7 +110,10 @@ export const sbTickPart = {
       c.i32Const(FIN_SIDE_UNSET); // rs_sides — the sentinel (FIN_SIDE_UNSET's own header): every real construction path MUST overwrite this explicitly; finComputeErr refuses by name if it ever observes UNSET
       c.refNull(this.finEntryT()); // fin_head — the finished()/eos() watcher list, empty at construction
       c.i32Const(0); // ws_sync_errored — FIX ROUND (P2-1): reset false at construction; write()'s own entry resets it again per-call (its own header)
-      c.i32Const(0); // rs_error_abort_silent — STAGE D P4: reset false at construction; destroyAbortedCore sets it, opError clears it (RS_ERROR_ABORT_SILENT's own header)
+      c.i32Const(0); // rs_closed
+      c.i32Const(0); // rs_loop_listeners
+      c.refNull(this.errType()); // rs_errored
+      c.i32Const(0); // rs_failed
       c.structNew(this.stateT());
       c.localSet(N);
       c.localGet(R);
@@ -314,10 +319,30 @@ export const sbTickPart = {
         c.localGet(ROOT);
         c.call(this.opFin());
         c.else_();
+        c.localGet(OP);
+        c.i32Const(OP_LOOP);
+        c.i32Eq();
+        c.ifVoid();
+        if (this.deps.hasLoop()) {
+          c.localGet(ROOT);
+          c.call(this.loopTickCore());
+        } else c.unreachable(); // only a loop schedules one
+        c.else_();
+        if (this.deps.hasLoop()) {
+          c.localGet(OP);
+          c.i32Const(OP_FAILED);
+          c.i32Eq();
+          c.ifVoid();
+          c.localGet(ROOT);
+          c.call(this.failedCore());
+          c.else_();
+        }
         // OP_PRIME_READ, exhaustive: the op codes are this file's own
         // closed enum, never a runtime-supplied value.
         c.localGet(ROOT);
         c.call(this.opPrimeRead());
+        if (this.deps.hasLoop()) c.end();
+        c.end();
         c.end();
         c.end();
         c.end();
