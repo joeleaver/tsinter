@@ -5,8 +5,9 @@
  * there. Where no value other than undefined ever becomes void, every void
  * is undefined in Node too, and no read of one can be wrong. So this looks
  * for the places where a value becomes void, not for the reads: in the
- * source (source-losses.ts) and in the module (ir-losses.ts). What it does
- * not know, it calls a loss. */
+ * source (source-losses.ts) and in the module (ir-losses.ts). What these two
+ * do not know, they call a loss. Known ways past them, which lose a value
+ * without closed slots too, are GH #767, #1088 and #1091 (S172). */
 import type * as ts from "../../ts7/adapter.js";
 import type { IrModule } from "../../../ir/nodes.js";
 import { locOf } from "../../program.js";

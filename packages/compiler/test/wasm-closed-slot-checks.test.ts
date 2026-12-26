@@ -20,7 +20,8 @@
  * comment names the condition that alone refuses the program: without it
  * the program builds. STOPS rows build and end by name: without the stop in
  * `resolve` each prints undefined where Node prints a value, or goes on.
- * OTHER and MEMBER rows are ways out that other rules refuse too. */
+ * OTHER and MEMBER rows are ways out that other rules refuse too. The one
+ * program without such a member is the HINT row. */
 import { describe, test } from "vitest";
 import { check, type Row } from "./two-lane-rows.js";
 
@@ -57,6 +58,7 @@ const later = (body: string, after = "new Promise<void>(() => {})"): string => `
 /** `const done` waits for a thenable whose `then` runs `body` first. */
 const thenable = (body: string, before = "", after?: string): string => program(`${before}${later(body, after)}const done = (async (): Promise<unknown> => { const v: unknown = await later(); return v; })();`);
 
+const PLAIN = "const plain = (go: () => void): void => { go(); };\n";
 const RESOLVED = "new Promise<void>((resolve) => { resolve(); })";
 const MATCH: Row[] = [
   { id: "tuple", src: `${API}type Pair = readonly [string, string] & { readonly both?: readonly [string | null, string | null] };
@@ -108,6 +110,9 @@ for (let n: Link | null = tops[0]!; n !== null; n = n.next) n.go();`) },
   ].map(([id, call, before = ""]) => ({ id: `void-then-${id}`, src: program(`${before}${later("", RESOLVED)}const done = (async (): Promise<void> => { await later(); console.log("waited"); await later(); })();\nlater().${call};`) })),
   { id: "void-resolve-bound", src: program("const done = new Promise<void>((resolve) => { const r = resolve; r(); });") },
   { id: "void-resolvers", src: program("const w: PromiseWithResolvers<void> = Promise.withResolvers<void>();\nconst done = w.promise;\nw.resolve();") },
+  // The library's own type of an executor holds `resolve`'s, in its place.
+  { id: "void-executor-type", src: program(`${PLAIN}const ex: ConstructorParameters<typeof Promise<void>>[0] = plain;\nconst done = new Promise<void>(ex);`) },
+  { id: "void-executor-choice", src: program(`${PLAIN}const slow = (go: () => void): void => { setTimeout(go, 1); };\nconst done = new Promise<void>(api ? plain : slow);`) },
   // These pass a `resolve` nothing that would be lost, or another function.
   { id: "given-nothing", src: program(`${LIST}setTimeout(fs[0]!, 1);`) },
   { id: "given-nothing-then", src: program(`${LIST}Promise.resolve().then(fs[0]!);`) },
@@ -183,6 +188,11 @@ const GUARDS: [string, Row[]][] = [
     callback("let", "let g = (): void => {};", "g", UNSEEN),
     callback("optional", `const g = ${G};`, "g", UNSEEN),
     callback("declared", `function g(v?: unknown): void { console.log("given", v); }`, "g", UNSEEN),
+    // One declaration takes nothing, and another one shows that it does.
+    callback("overloaded", `function g(): void;\nfunction g(v: unknown): void;\nfunction g(v?: unknown): void { console.log("given", v); }`, "g", UNSEEN),
+    // No first parameter of `then`, nor of the library's `Promise`.
+    voids("second", `const inner: PromiseLike<void> = { then(cb?: any): any { if (cb) cb(5); return inner; } };\nconst g = ${G};\nconst t: PromiseLike<void> = { then(done?: any, failed?: any, more: () => void = g): any { inner.then(more); return inner; } };\nt.then(() => {});`, UNSEEN),
+    voids("own-class", `${later("if (done) { const k = done as unknown as () => unknown; [5].map(k); }")}class Mine { constructor(run: (go: () => void) => void) { const g = ${G}; run(g); } }\nnew Mine((go) => { later().then(go); });`, UNSEEN),
     // (No callback can read its arguments, whatever it is given to.)
     callback("arguments", "function g(): void { console.log(arguments.length); }", "g"),
     callback("rest", "", "(...rest) => { console.log(rest.length); }", /drop the parameter/),
@@ -273,6 +283,9 @@ const CALLERS: Row[] = [
   caller("null", "[null].forEach(fs[0]!);"),
   caller("promise-any", "(fs[0]! as any)(Promise.resolve(5));"),
   caller("typed-field", "const o: { f: (n: number) => void } = { f: fs[0]! };\no.f(5);"),
+  // The function between has no parameter, and calls it with an empty list.
+  caller("any-adapter", "const k: () => unknown = fs[0] as any;\n[5].map(k);"),
+  caller("bound-adapter", "const k: () => unknown = (fs[0] as any).bind(null) as any;\n[5].map(k);"),
   stops("unknown-any", `${UNKNOWN}const u: any = fs[0];\nu(5);`),
   stops("unknown-executor", `${UNKNOWN}new Promise<number>(fs[0]! as never);`),
   stops("async-executor", "const done = new Promise<void>(async (resolve) => { await null; const f: any = resolve; f(5); });"),
@@ -329,7 +342,13 @@ const MEMBER: Row[] = [
   guard("generic-element", `${API}const t: [<T>(x: T) => T, number] = [<T>(x: T): T => x, 1];\nconst out: object = Object.assign({}, t);\nconsole.log(out);\nexport {};`),
 ];
 
-const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER]];
+/* The hint about a void parameter is for a program whose generic member could
+ * compile without it. This one has no such member. */
+const HINT: Row[] = [
+  { id: "none", src: `const ready: Promise<void> = Promise.resolve();\nready.then((v) => { console.log("ready"); });\nconsole.log(new Intl.Segmenter("en"));\nexport {};`, refuses: /SC/, refusesHint: /^(?![\s\S]*the generic member could compile)/ },
+];
+
+const SUITES: [string, Row[]][] = [["match", MATCH], ...GUARDS.map(([name, rows]): [string, Row[]] => [`guard-${name}`, rows]), ["stops", STOPS], ["callers", CALLERS], ["reaction", REACTION], ["other", OTHER], ["member", MEMBER], ["hint", HINT]];
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
   for (const [kind, rows] of SUITES) test.each(rows.map((r) => ({ ...r, id: `checks-${kind}-${r.id}` })))("$id", (r) => check(r, backend));
 });

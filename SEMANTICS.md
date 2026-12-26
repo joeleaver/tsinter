@@ -16328,7 +16328,7 @@ one Node does not throw away itself:
   library's or that of a literal written as a `PromiseLike`. What the program
   gives a thenable's `then` has to be a function without parameters, written
   there, declared by name or bound to a `const`; a real promise's `then` takes
-  any, since a `Promise<void>` that gets through these checks holds undefined.
+  any.
 
 In such a program three cases show only when it runs, and end it by name
 (S122, SC1090). Node goes on there, also where nothing reads the value:
@@ -16355,6 +16355,24 @@ already resolved ignores the call, as in Node. The function a thenable's
 `then` gets for a promise of nothing is such a `resolve` too, and one that
 dynamic code gives that `then` stops the same way.
 
+**What the check promises:** a closed slot adds no silent loss of its own.
+Where develop loses a value silently in the same code without a closed slot,
+a program with one still loses it, and prints what the other prints. Three
+such losses are known:
+
+- **GH #1088:** an argument given to a function held as a type with fewer
+  parameters: `const k: () => void = g; [5].forEach(k)`, where `g` is
+  `(v?: unknown) => void`.
+- **GH #767:** the same after destructuring writes such a function into a
+  promise's `resolve`: `({ resolve } = { resolve: g })`.
+- **GH #1091:** a `then` without a callback for success passes its promise's
+  value on, so a real `Promise<void>` can hold one:
+  `const q: Promise<void> = Promise.resolve(5).then(undefined, () => {})`.
+
+`packages/compiler/test/wasm-void-twins.test.ts` holds that line: a program of
+its that loses a value has to lose the same one without a closed slot, and be
+marked with the issue.
+
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no
 Node answer exists to compare with. Programs that the first compilation
@@ -16364,6 +16382,7 @@ program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
+`packages/compiler/test/wasm-void-twins.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`.
 
 ## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*

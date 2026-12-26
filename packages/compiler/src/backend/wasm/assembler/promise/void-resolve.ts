@@ -142,6 +142,9 @@ export const promiseVoidResolvePart = {
     }));
   },
 
+  /** Takes the name off. After a call, that is for an adapter that took the
+   * name over for the function it wraps and threw before calling it; no
+   * program is known that does. */
   emitUnvouch(c: Code): void {
     c.refNull(EQ_HEAP);
     c.globalSet(this.vouchedGlobal());

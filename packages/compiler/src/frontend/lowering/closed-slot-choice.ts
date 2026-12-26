@@ -92,10 +92,11 @@ export class ClosedSlotChoice {
   }
 
   /** The program refused every way: the plain lowering, which names the
-   * `loss` too. */
+   * `loss` too, or the function literal that kept a covered member from
+   * being lowered. */
   refused(): LowerResult {
     const { plain } = this;
-    const loss = this.loss ?? this.hintOf(blockedByVoidLiteral(this.files, this.program.getTypeChecker()));
+    const loss = this.loss ?? (this.needed ? this.hintOf(blockedByVoidLiteral(this.files, this.program.getTypeChecker())) : null);
     if (loss === null) return plain;
     return { ...plain, diagnostics: plain.diagnostics.map((d, i) => (i === 0 ? { ...d, hint: d.hint === undefined ? loss : `${d.hint}; ${loss}` } : d)) };
   }

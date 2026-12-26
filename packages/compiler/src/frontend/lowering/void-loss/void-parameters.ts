@@ -5,18 +5,22 @@
  * whatever functions enter the type. The mapping is the only place that
  * drops them, and tells `VoidParameters` of each.
  *
- * Two types keep theirs, since no function in them loses a value:
+ * Two types keep theirs:
  *   - the `resolve` of a promise. The compiled one asks its caller when the
  *     program runs (backend/wasm/assembler/promise/void-resolve.ts);
  *   - the callback a thenable's `then` takes. The compiler's own asks too,
  *     and one of the program's is let in only where it is seen to take
- *     nothing.
+ *     nothing. A real promise's `then` takes any.
  * Which types these are, their declarations say, not their names: the
  * standard library's, and the `then` of a literal written as a PromiseLike.
  * It holds for the parameter itself, not for its type elsewhere: a place
  * that borrows the type (`typeof resolve`, `Parameters<...>`) could hold any
  * function. The mapping says whether it met the type in its parameter, and
- * `misplaced` looks at every expression that has the type or goes into it. */
+ * `misplaced` looks at every expression that has the type or goes into it.
+ *
+ * Two ways past this are known, and lose the value without closed slots too:
+ * destructuring that writes a function into `resolve` (GH #767), and a real
+ * `Promise<void>` that holds a value (GH #1091, `ofPromise`). */
 import * as ts from "../../ts7/adapter.js";
 import { isOpen, isVoidish } from "./void-types.js";
 
@@ -204,7 +208,9 @@ function misplaced(files: readonly ts.SourceFile[], world: World, lose: Lose): v
     });
   };
   /** The callback of a real promise's `then`: it gets what the promise
-   * holds, and the rest of this check sees to it that this is undefined. */
+   * holds. That can be a value: `n.then(undefined, f)` passes on what the
+   * `Promise<number>` `n` holds, and may be typed Promise<void> (GH #1091).
+   * The callback loses it as it does without closed slots. */
   const ofPromise = (e: ts.Expression): boolean => {
     let arg: ts.Node = e;
     while (ts.isParenthesizedExpression(arg.parent) || ts.isNonNullExpression(arg.parent) || ts.isSatisfiesExpression(arg.parent) || ts.isConditionalExpression(arg.parent) || ts.isBinaryExpression(arg.parent)) arg = arg.parent;
