@@ -7,13 +7,17 @@
  * dyn, num, str, regexp. */
 
 export type IrLibFnMathNumStr =
-  /** `Math.max(...xs)` / `Math.min(...xs)` over one spread number[]:
-   * the JS fold exactly — any NaN element poisons the result, ±0 order by
+  /** `Math.max(...xs)` / `Math.min(...xs)` over one number[] (a spread
+   * source, or the argument list built with its spreads read out): the JS fold exactly — any NaN element poisons the result, ±0 order by
    * the JS comparison (max prefers +0, min prefers -0), and the empty
    * array yields -Infinity / +Infinity like the zero-argument calls.
    * Borrows the array; never throws. */
   | "math.maxArr"
   | "math.minArr"
+  /** `Math.hypot(...xs)` over one such number[]: V8's math.tq MathHypot at
+   * the array's length (none answers 0, one its absolute value); an
+   * undefined element is NaN. Borrows the array; never throws. */
+  | "math.hypotArr"
   /** `fs.readdirSync(path, { withFileTypes: true })` — Dirent rows over
    * one readdir pass (a scandir snapshot; DT_UNKNOWN falls back
    * to lstat, Node's getDirents rule). The result type is the call site's

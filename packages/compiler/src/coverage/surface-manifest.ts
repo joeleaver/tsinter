@@ -216,11 +216,9 @@ function projectSurface(compilerVersion: string, prober: SurfaceProber): Surface
       kind: "stdlib",
       name: `Math.${name}`,
       status: "static",
-      // Untabled shapes may have their own special-cased lowerings
-      // (Math.min/max over one array spread), so no claim is made about them.
       note:
         stat!.variadic === true
-          ? "compiles statically at any plain (non-spread) arity"
+          ? "compiles statically at any arity, spreads of number arrays included"
           : `compiles statically at arity ${stat!.arity}`,
     });
   }
