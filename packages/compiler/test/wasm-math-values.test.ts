@@ -31,7 +31,7 @@ const back: (x: number) => number = u;
 const wide: (x: number, y: string) => number = sqrt;
 const same = (f: (x: number) => number): boolean => f === Math.sqrt;
 console.log(sqrt === Math.sqrt, m.sqrt === sqrt, ops.sqrt === sqrt, u === sqrt, back === sqrt, wide === sqrt, same(sqrt), same(fl), same(u));
-console.log(ops, new Set([sqrt, Math.sqrt, back]).size, [Math.floor, Math.sqrt].indexOf(sqrt));
+console.log(new Set([sqrt, Math.sqrt, back]).size, [Math.floor, Math.sqrt].indexOf(sqrt));
 console.log(sqrt(25), m.floor(2.5), ops.sqrt(9), back(16), wide(4, "x"), typeof sqrt, sqrt);
 const s = Math.sqrt;
 const a: any = s;
@@ -86,10 +86,167 @@ const root = Math.sqrt;
 console.log(early());
 `,
   },
-  { id: "MATHV-07 control: the array callbacks", src: `console.log([1, 4].map(Math.sqrt), [1, 5, 2].reduce(Math.max as any));\n` },
-  { id: "MATHV-08 a variadic method is refused by name", src: `const hypot = Math.hypot;\nconsole.log(hypot(3, 4));\n`, refuses: /SC1090/, refusesText: /Math methods as values/ },
+  { id: "MATHV-07 control: the array callbacks", src: `console.log([1, 4].map(Math.sqrt), [1, 5, 2].map(Math.max as unknown as (x: number, i: number) => number), [3, 4].reduce(Math.imul));\n` },
+  {
+    id: "MATHV-08 max, min and hypot through a const that is only called",
+    src: `const hypot = Math.hypot, max = Math.max;
+const min = (Math.min);
+const h2 = hypot;
+const xs = [3, 4, 12], none: number[] = [];
+const log: string[] = [];
+const num = (n: string, v: number): any => ({ valueOf() { log.push("value " + n); return v; } });
+const at = (n: string, v: number): number => { log.push("eval " + n); return v; };
+console.log(hypot(), hypot(-3), hypot(3, 4), hypot(1, 2, 3, 4), h2(5, 12), (h2)(3, 4));
+console.log(max(), max(1), max(1, 5, 2), max(NaN, 1), min(), min(4), min(4, -0, 0) === 0, 1 / min(0, -0));
+console.log(hypot(...xs), hypot(1, ...xs, 2), max(...xs), max(...none), min(20, ...xs), h2(...xs));
+console.log(hypot(num("a", 3), at("b", 4)), max("7" as any, true as any, null as any), min(undefined as any, 1), log.join());
+function inner(k: number): number {
+  const local = Math.hypot;
+  const again = local;
+  const close = (x: number): number => again(x, k) + local(x);
+  return close(3);
+}
+class V { constructor(readonly x: number, readonly y: number) {} len(): number { return hypot(this.x, this.y); } }
+console.log(inner(4), new V(6, 8).len());
+const unused = Math.hypot;
+`,
+  },
+  {
+    id: "MATHV-09 max and hypot between modules",
+    src: `import { hypot, h as g, top } from "./m.js";
+import * as m from "./m.js";
+import least from "./least.js";
+import { again } from "./re.js";
+const mine = m.hypot;
+console.log(hypot(3, 4), g(5, 12), top(1, 9, 3), m.hypot(6, 8), m.top(2, 1), mine(9, 12), least(4, 2), again(8, 15), m.sqrt(16), m.sqrt === Math.sqrt);
+type F = typeof hypot;
+const own: F = (...values: number[]): number => values.length;
+console.log(own(1, 2, 3));
+`,
+    files: {
+      "m.ts": "export const hypot = Math.hypot;\nexport { hypot as h };\nexport const top = Math.max;\nexport const sqrt = Math.sqrt;\n",
+      "least.ts": "const least = Math.min;\nexport default least;\n",
+      "re.ts": 'export { h as again } from "./m.js";\n',
+    },
+  },
+  {
+    id: "MATHV-10 max called before the const holds it",
+    src: `const text = (f: () => number): string => { try { return String(f()); } catch (e) { return (e as Error).name + ": " + (e as Error).message; } };
+let args = 0;
+const arg = (): number => ++args;
+function early(): number { return top(arg(), 5); }
+console.log(text(early), args);
+const top = Math.max;
+const alias = top;
+console.log(text(early), args, alias(1, 2));
+function local(before: boolean): number {
+  if (before) return hoisted();
+  const least = Math.min;
+  function hoisted(): number { return least(arg(), 7); }
+  return hoisted();
+}
+function closure(): string {
+  const f = (): number => big(1, arg());
+  const a = text(f);
+  const big = Math.max;
+  return a + " / " + text(f);
+}
+function loop(): string {
+  const out: string[] = [];
+  for (let i = 0; i < 2; i++) {
+    const f = (): number => root(i + 4) + big(i, 1);
+    out.push(text(f));
+    const root = Math.sqrt;
+    const big = Math.max;
+    out.push(text(f));
+  }
+  return out.join(" / ");
+}
+console.log(text(() => local(true)), text(() => local(false)), args);
+console.log(closure(), args);
+console.log(loop());
+{
+  const block = Math.hypot;
+  const f = (): number => block(3, 4);
+  console.log(f());
+}
+`,
+  },
+  {
+    id: "MATHV-11 an import cycle: read before their module ran",
+    src: `import { run } from "./a.js";
+import { hypot } from "./b.js";
+console.log(run(), hypot(3, 4));
+`,
+    files: {
+      "a.ts": `import { hypot, sqrt, viaB } from "./b.js";
+export function run(): number { return hypot(3, 4) + sqrt(16); }
+export const text = (f: () => number): string => { try { return String(f()); } catch (e) { return (e as Error).message; } };
+export const aDone = 1;
+console.log("a", viaB, run());
+`,
+      "b.ts": `import { run } from "./a.js";
+let seen = "";
+try { seen = String(run()); } catch (e) { seen = (e as Error).message; }
+export const hypot = Math.hypot;
+try { seen += " / " + String(run()); } catch (e) { seen += " / " + (e as Error).message; }
+export const sqrt = Math.sqrt;
+export const viaB = seen;
+`,
+    },
+  },
+  {
+    id: "MATHV-12 holders, spread and the Function methods",
+    src: `const sqrt = Math.sqrt, pow = Math.pow;
+const byName = new Map<string, (x: number) => number>([["sqrt", sqrt], ["floor", Math.floor]]);
+byName.set("sign", Math.sign);
+const table: Record<string, (x: number) => number> = { sqrt, cbrt: Math.cbrt };
+class Op { constructor(readonly f: (x: number) => number) {} run(x: number): number { return this.f(x); } }
+let current: ((x: number) => number) | undefined = undefined;
+current = Math.abs;
+const list = [Math.floor, Math.ceil, sqrt];
+const pair: [number, number] = [2, 5];
+console.log(byName.get("sqrt")!(16), byName.get("floor")!(1.5), byName.get("sign")!(-3), byName.get("sqrt") === Math.sqrt);
+console.log(table["sqrt"]!(9), table["cbrt"]!(27), new Op(Math.trunc).run(-1.5), current(-4), current === Math.abs);
+console.log(list.map((f) => f(2.25)).join(), list.includes(Math.ceil), list.indexOf(Math.sqrt));
+console.log(pow(...pair), sqrt?.(25));
+`,
+  },
+  {
+    id: "MATHV-13 slots with other parameters",
+    src: `const opt: (x: number, y?: number) => number = Math.sqrt;
+const none: (x: number, y: number, z: number) => number = Math.pow;
+const each = (f: (x: number, i: number, all: number[]) => number): number[] => [4, 9].map(f);
+const wide: (x: number) => number | string = Math.floor;
+const quiet: (x: number) => void = Math.floor;
+quiet(1);
+console.log(opt(16), opt(16, 2), none(2, 3, 4), each(Math.sqrt), each(Math.pow), wide(1.5));
+`,
+  },
+  { id: "MATHV-14 a variadic method passed on", src: `const run = (f: (...xs: number[]) => number): number => f(3, 4);\nconst hypot = Math.hypot;\nconsole.log(hypot(3, 4), run(hypot));\n`, refuses: /^SC1090$/, refusesText: /Math methods as values \(call 'hypot' directly\)/ },
+];
+
+/** Each keeps the refusal of the value: the whole program calls and uses it. */
+const REFUSED: [string, string, Record<string, string>?][] = [
+  ["itself, passed on", "const run = (f: (...xs: number[]) => number): number => f(3, 4);\nconsole.log(run(Math.hypot));"],
+  ["in an object", "const ops = { max: Math.max };\nconsole.log(ops.max(1, 2));"],
+  ["a const in an object", "const max = Math.max;\nconst ops = { max };\nconsole.log(ops.max(1, 2), max(1, 2));"],
+  ["a let", "let max = Math.max;\nconsole.log(max(1, 2));"],
+  ["an annotated const", "const max: (a: number, b: number) => number = Math.max;\nconsole.log(max(1, 2));"],
+  ["compared", "const max = Math.max;\nconsole.log(max === Math.max, max(1, 2));"],
+  ["printed", "const max = Math.max;\nconsole.log(max(1, 2), max);"],
+  ["its name and length", "const max = Math.max;\nconsole.log(max(1, 2), max.name, max.length);"],
+  ["call", "const max = Math.max;\nconsole.log(max.call(null, 1, 2));"],
+  ["an optional call", "const max = Math.max;\nconsole.log(max?.(1, 2));"],
+  ["a const of the const, passed on", "const run = (f: (...xs: number[]) => number): number => f(3, 4);\nconst max = Math.max;\nconst m2 = max;\nconsole.log(max(1, 2), run(m2));"],
+  ["passed on by another module", 'import { max } from "./m.js";\nconst run = (f: (...xs: number[]) => number): number => f(3, 4);\nconsole.log(run(max));', { "m.ts": "export const max = Math.max;\nconsole.log(max(1, 2));\n" }],
+  ["its module taken whole", 'import * as m from "./m.js";\nconst { max } = m;\nconsole.log(max(1, 2));', { "m.ts": "export const max = Math.max;\n" }],
 ];
 
 describe.each(["wasm", "wasm-native"] as const)("Math methods as values on %s", (backend) => {
   it.each(ROWS)("$id", (row) => check(row, backend), 120_000);
+});
+
+describe("max, min and hypot stay refused as values", () => {
+  it.each(REFUSED.map(([what, src, files], i) => ({ what, row: { id: `MATHV-R${i} ${what}`, src, files, refuses: /^SC1090$/, refusesText: /^Math methods as values \(call '(max|hypot)' directly\)/ } satisfies Row })))("$what", ({ row }) => check(row, "wasm"), 120_000);
 });

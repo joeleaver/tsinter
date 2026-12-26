@@ -7,6 +7,7 @@ import type { Lowerer } from "./lowerer.js";
 import { BOOL } from "../../ir/nodes.js";
 import type { IrGlobal } from "../../ir/nodes.js";
 import { boundIdentifiersOf } from "./fn-ctx.js";
+import { calledMathConst } from "./builtins/math-consts.js";
 import { ModuleTdz, isAmbient, isStaticMember, isUnit, type TdzBinding } from "./module-tdz.js";
 
 /** A hot cluster's reference facts (cycle mode). */
@@ -389,10 +390,10 @@ export function analyzeFile(
       flagId = `%g.${tag}%tdzc.${c.name}`;
     } else if (c.flagOnly === true) {
       flagId = `%g.${tag}%tdzf.${c.name}`;
-    } else if (c.global === null && L.genericFnsBySymbol.has(sym)) {
+    } else if (c.global === null && (L.genericFnsBySymbol.has(sym) || (ts.isVariableDeclaration(c.declNode) && calledMathConst(L, c.declNode) !== null))) {
       // A function binding with no storage: a generic or implicit-any
-      // binding, its alias, or a called-only rest arrow
-      // (bindingRestFnNodeOf). Calls resolve statically to the compiled
+      // binding, its alias, a called-only rest arrow (bindingRestFnNodeOf),
+      // or a called-only variadic Math method (builtins/math-consts.ts). Calls resolve statically to the compiled
       // function, so no read exists for the IR pass to guard; Node still
       // throws its TDZ ReferenceError on an early call. A flag of its own,
       // set after the declarator (withModuleTdzFlags); owedChecks places

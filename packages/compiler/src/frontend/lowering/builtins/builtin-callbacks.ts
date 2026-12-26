@@ -2,7 +2,7 @@
  * `[a, b, c].every(Number.isFinite)`, `rect.map(Math.fround)`,
  * `strs.map(parseInt)`.
  *
- * The built-in has no function value of its own here. At a callback
+ * No function value is made for the built-in here. At a callback
  * argument of a stdlib array iteration method, the read lowers to a
  * generated wrapper whose parameters are the callback slot's own
  * (value, index, array — accumulator first for reduce), cut to the
@@ -16,9 +16,11 @@
  * Only that position: the callee is the stdlib, which never observes the
  * function's identity, `.name` or `.length`, so the wrapper being a fresh
  * function per signature cannot be seen. Every other value use (stored,
- * compared, passed to user code) keeps its existing named refusal, and so
- * do JavaScript sources (their stdlib globals are identity tokens). One
- * wrapper per (built-in, signature) per program. */
+ * compared, passed to user code) is not this file's: a fixed-arity Math
+ * method has a function value (math-values.ts), the others keep their
+ * named refusal. JavaScript sources never come here either (their stdlib
+ * globals are identity tokens). One wrapper per (built-in, signature) per
+ * program. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
 import { locOf, isJsSourceFile } from "../../program.js";

@@ -13,13 +13,15 @@
  *    adapter of the function (IrFunction.adapterOf), so every identity
  *    question, and a box made from it, answers for the function.
  *
- * The variadic max, min and hypot are still refused as values. */
+ * The variadic max, min and hypot have no value: a const the program only
+ * calls needs none (builtins/math-consts.ts), any other use is refused. */
 import * as ts from "../../ts7/adapter.js";
 import type { Lowerer } from "../lowerer.js";
-import { DYN, F64, type IrExpr, type IrType, type SrcLoc, funcOf } from "../../../ir/nodes.js";
+import { DYN, F64, type IrExpr, type IrStmt, type IrType, type SrcLoc, funcOf } from "../../../ir/nodes.js";
 import { adapterFactory } from "../fn-adapter-factory.js";
 import { mathConvert, staticMathOf } from "../island/method-calls.js";
 import { own } from "../own.js";
+import { calledMathConst, isModuleConst, mathConstCheck, plainConstNamed, runsAfterConst } from "./math-consts.js";
 import { STATIC_MATH_FNS } from "../surfaces/math-number.js";
 
 type FuncT = IrType & { kind: "func" };
@@ -57,21 +59,31 @@ export function mathFnValue(L: Lowerer, name: string, loc: SrcLoc): IrExpr | nul
   return { kind: "call", callee: view, args: [{ kind: "closure", fnName, captures: [], type: fnT, loc }], type: viewT, loc };
 }
 
-/** The Math method an identifier names for good: a `const` without a type
- * of its own, initialized with `Math.<name>` or with another such const,
- * through imports. A call through it is the direct call
- * (calls/call-value.ts); the module-TDZ pass owes the read its check. */
-export function mathMethodOf(L: Lowerer, callee: ts.Expression, depth = 0): string | null {
+/** The Math method a callee names for good: a `const` without a type of
+ * its own, initialized with `Math.<name>` or with another such const,
+ * through imports. A call through it is the direct call (calls/call-value.ts).
+ * The const may not be initialized yet: at the top of a module the
+ * module-TDZ pass owes the read its check, a variadic method's const has
+ * its own (`check`), and any other early call goes through the value. */
+export function mathMethodOf(L: Lowerer, callee: ts.Expression, loc: SrcLoc): { name: string; check: IrStmt[] } | null {
   let e = callee;
   while (ts.isParenthesizedExpression(e)) e = e.expression;
-  if (ts.isPropertyAccessExpression(e)) {
-    const name = depth === 0 || e.questionDotToken ? null : L.stdlibGlobalMember(e, "Math");
-    return name !== null && own(STATIC_MATH_FNS, name) !== undefined ? name : null;
+  const d = plainConstNamed(L, e);
+  if (d === null) return null;
+  const called = calledMathConst(L, d);
+  if (called !== null) return { name: called, check: mathConstCheck(L, d, e, loc) };
+  if (!isModuleConst(d) && !runsAfterConst(d, e)) return null;
+  const name = initMethodOf(L, d.initializer);
+  return name === null || own(STATIC_MATH_FNS, name)?.variadic === true ? null : { name, check: [] };
+}
+
+function initMethodOf(L: Lowerer, init: ts.Expression, depth = 0): string | null {
+  let e = init;
+  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
+    const name = L.stdlibGlobalMember(e, "Math");
+    if (name !== null) return own(STATIC_MATH_FNS, name) !== undefined ? name : null;
   }
-  if (!ts.isIdentifier(e) || depth > 8) return null;
-  const sym = L.resolveValueSymbol(e);
-  const d = sym !== null ? L.checker.valueDeclarationOf(sym) : undefined;
-  if (d === undefined || !ts.isVariableDeclaration(d) || !ts.isIdentifier(d.name) || d.type !== undefined || d.initializer === undefined) return null;
-  if ((ts.getCombinedNodeFlags(d) & ts.NodeFlags.Const) === 0) return null;
-  return mathMethodOf(L, d.initializer, depth + 1);
+  const d = depth > 8 ? null : plainConstNamed(L, e);
+  return d === null ? null : initMethodOf(L, d.initializer, depth + 1);
 }

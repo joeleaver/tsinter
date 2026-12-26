@@ -10,6 +10,7 @@ import { MATH_CONSTANTS, STATIC_MATH_FNS } from "../surfaces/math-number.js";
 import { lowerMathSpread, type MathSpreadName } from "./math-spread.js";
 import { locOf } from "../../program.js";
 import { own } from "../own.js";
+import { mathValueBlame } from "../builtins/math-consts.js";
 import { mathFnValue, mathMethodOf } from "../builtins/math-values.js";
 import { afterArgs } from "../exprs/operands.js";
 import { holdLengths, isLengthConstant } from "../tuple-length.js";
@@ -93,23 +94,29 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
   }
 
 /** `sqrt(x)` through a const that is `Math.sqrt` for good (mathMethodOf):
-   * the operation itself, as the direct call. Null for any other callee, a
-   * spread, or another argument count than the method's own (those go
-   * through the value). */
+   * the operation itself, as the direct call. Null for any other callee, and
+   * for a fixed-arity method called with a spread or another argument count
+   * than its own (those go through the value). */
   export function lowerKnownMathCall(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrExpr | null {
     if (call.questionDotToken) return null;
-    const name = mathMethodOf(L, call.expression);
-    const entry = name === null ? undefined : own(STATIC_MATH_FNS, name);
-    if (name === null || entry === undefined || entry.variadic === true || call.arguments.length !== entry.arity) return null;
-    if (call.arguments.some((a) => ts.isSpreadElement(a))) return null;
-    return staticMathOf(L, name, entry.fn, lowerMathArgs(L, name, call), loc);
+    const method = mathMethodOf(L, call.expression, loc);
+    const entry = method === null ? undefined : own(STATIC_MATH_FNS, method.name);
+    if (method === null || entry === undefined) return null;
+    const { name, check } = method;
+    const spread = call.arguments.some((a) => ts.isSpreadElement(a));
+    if (entry.variadic !== true && (spread || call.arguments.length !== entry.arity)) return null;
+    const result = spread
+      ? lowerMathSpread(L, call, name as MathSpreadName, loc)
+      : staticMathOf(L, name, entry.fn, lowerMathArgs(L, name, call), loc);
+    return check.length === 0 ? result : { kind: "seqExpr", stmts: check, result, type: result.type, loc };
   }
 
 /** `Math.PI` / `Math.E` and the other value properties: each folds to its
    * number (MATH_CONSTANTS -- the same bits on every engine), on every lane.
    * A method read without a call is its function value
-   * (builtins/math-values.ts); the variadic ones refuse by name. Null for non-Math receivers (the property chain
-   * keeps trying). */
+   * (builtins/math-values.ts); the variadic ones refuse by name, at the use
+   * that needs the value (builtins/math-consts.ts). Null for non-Math
+   * receivers (the property chain keeps trying). */
   export function lowerMathProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
     const member = L.stdlibGlobalMember(expr, "Math");
     if (member === null) return null;
@@ -119,7 +126,7 @@ import { holdLengths, isLengthConstant } from "../tuple-length.js";
     if (own(STATIC_MATH_FNS, member) !== undefined) {
       const fn = mathFnValue(L, member, loc);
       if (fn !== null) return fn;
-      L.unsupported("SC1090", expr, `Math methods as values (call '${member}' directly)`);
+      L.unsupported("SC1090", mathValueBlame(L, expr), `Math methods as values (call '${member}' directly)`);
     }
     return null; // declared-but-untabled members fall through generically
   }

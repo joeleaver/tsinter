@@ -21,16 +21,16 @@ stdlib.ts:9:13 - error SC1090: process methods as values (call 'cwd' directly) a
      |             ^~~~~~~~~~~
   10 | const p = process;
 
-stdlib.ts:12:13 - error SC1090: Math methods as values (call 'floor' directly) are not supported yet
+stdlib.ts:12:11 - error SC1090: Math methods as values (call 'max' directly) are not supported yet
 
   11 | const env = process.env;
-  12 | const flo = Math.floor;
-     |             ^~~~~~~~~~
+  12 | let top = Math.max;
+     |           ^~~~~~~~
   13 | const upper = "abc".toUpperCase;
 
 stdlib.ts:13:15 - error SC1090: string methods as values (call 'toUpperCase' directly) are not supported yet
 
-  12 | const flo = Math.floor;
+  12 | let top = Math.max;
   13 | const upper = "abc".toUpperCase;
      |               ^~~~~~~~~~~~~~~~~
   14 | const fix = (1.5).toFixed;
