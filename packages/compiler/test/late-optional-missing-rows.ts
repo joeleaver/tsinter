@@ -86,10 +86,36 @@ const OTHER_KEY = missing("other-key", `const xs: S[] = [{ k: 1, first: undefine
 let key: "k" = "k"; const set = (s: string) => { key = s as "k"; }; set("first");
 for (const i of [0, 1]) { const old = xs[i]!; try { console.log(key in old); } catch (e) { console.log(e instanceof TypeError); } }`);
 
-/** A loop over a generator, left by the error of a nested rest of a missing
- * record, inside the loop or in a function it calls. A throw does not close a
- * generator here (S040): a check that threw where Node does would lose the
- * `finally`, which runs here as the loop is left by its `break`. */
+/** A late field and a nested rest of a missing record, where not throwing gives
+ * Node's output: the further lowering must not change it. */
+const nested = (id: string, body: string): Row => missing(`nested-${id}`, `interface W { s: S; n: number }
+const xs: S[] = [{ k: 1, first: "a" }]; const ws: W[] = [{ s: xs[0]!, n: 1 }, { s: xs[1]!, n: 2 }];
+${body}`, "", QUIET);
+/** How much a generator gives, one that throws at the call giving nothing. */
+const COUNT = `function* none(): Generator<string> {}
+const count = (make: () => Generator<string>): number => { let it = none(); try { it = make(); } catch {} let n = 0; for (const v of it) n += v.length; return n; };
+`;
+const NESTED: Row[] = [
+  nested("parameter", `const name = ({ s: { ...r } }: W): string => r.first ?? "none"; for (const w of ws) { let o = "none"; try { o = name(w); } catch {} console.log(o); }`),
+  nested("generator", `${COUNT}function* f({ s: { ...r } }: W): Generator<string> { if (r.first === "a") yield r.first; }
+const e = function* ({ s: { ...r } }: W): Generator<string> { if (r.first === "a") yield r.first; };
+class C { *#m({ s: { ...r } }: W): Generator<string> { if (r.first === "a") yield r.first; } run(w: W): Generator<string> { return this.#m(w); } }
+for (const w of ws) console.log(count(() => f(w)), count(() => e(w)), count(() => new C().run(w)));`),
+  nested("generator-inner", `${COUNT}function* a([{ ...r }]: S[]): Generator<string> { if (r.first === "a") yield r.first; }
+function* d({ w: { s: { ...r } } = ws[1]! }: { w?: W }): Generator<string> { if (r.first === "a") yield r.first; }
+console.log(count(() => a(xs)), count(() => a([xs[1]!])), count(() => d({ w: ws[0]! })), count(() => d({})));`),
+  nested("generator-loop", `function* g(): Generator<W> { try { yield* ws; } finally { console.log("closed"); } }
+function* p(): Generator<[number, S]> { try { for (const w of ws) yield [w.n, w.s]; } finally { console.log("closed"); } }
+class C { *[Symbol.iterator](): Generator<W> { try { yield* ws; } finally { console.log("closed"); } } }
+let n = 0; try { for (const { s: { ...r } } of g()) { if (r.first !== "a") break; n++; } } catch {} console.log(n);
+try { for (const [i, { ...r }] of p()) { if (r.first !== "a") break; n += i; } } catch {} console.log(n);
+try { for (const { s: { ...r } } of new C()) { if (r.first !== "a") break; n++; } } catch {} console.log(n);`),
+];
+
+/** A nested rest of a missing record inside a loop over a generator, or in a
+ * function called there. Node leaves the loop by the error and closes the
+ * generator. A throw does not close it here (S040), so a check that threw
+ * would lose the `finally`: the loop goes on to its `break` or its end. */
 const closes = (id: string, loop: string, head = "", second = ""): Row => ({ id: `missing-closes-${id}`, src: `interface S { k: number${second && "; z: number"} } interface W { s: S } const xs: S[] = [{ k: 1${second} }];
 function* g(): Generator<W> { try { yield { s: xs[4]! }; } finally { console.log('closed'); } }
 ${head}const f = (): void => { try { for (const x of g()) { ${loop} } } catch { } };
@@ -123,7 +149,7 @@ for (const t of ['{"b":1,"k":2,"a":3}', '{"k":4}']) { const o = load(t); console
 export {};` },
 ];
 
-export const MISSING: Row[] = [...SOURCES, ...WRITES, { ...DEEP, nodeTypes: true }, ...CLOSES, ...REASONS];
+export const MISSING: Row[] = [...SOURCES, ...WRITES, { ...DEEP, nodeTypes: true }, ...NESTED, ...CLOSES, ...REASONS];
 /** The proof does not reach these: they answer as without the known field
  * (wasm-late-optional.test.ts, STAYS). What throws in Node throws here too. */
 export const MISSING_STAYS: (Row & { stdout: string })[] = [

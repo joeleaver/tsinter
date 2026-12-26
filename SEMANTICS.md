@@ -3486,8 +3486,9 @@ not call it.
   instead. The same applies when a generator is closed from outside while
   paused at a `yield` inside its own loop: the loop's iterator is not closed.
   A `throw` the runtime makes counts too: `Object.assign` into a missing
-  record of an index-signature type throws Node's TypeError, and in a loop over
-  a generator the `finally` then does not run (GH #TBD-B).
+  record of an index-signature type, or a write by key to a missing record
+  (`r["k"] = 5`), throws Node's TypeError, and in a loop over a generator the
+  `finally` then does not run (GH #TBD-B).
 - **Every exit, `break` included**, over an iterator that is a class instance
   (not over `any`), when the compiler sees no `return()` method in the class
   the source gives it: the class `[Symbol.iterator]()` is declared to return
@@ -10855,9 +10856,9 @@ tail (`ss[1]?.trim().length`), through `!` too (`ps[0]?.b!.c`: `!` erases
 and does not end a chain; parentheses do). A spread of a record slot
 holding `undefined` copies nothing (`{ ...r }` is `{}`; its fields are
 missing keys, (i)), and destructuring one throws V8's text (`const { x } =
-r`, `({ x } = r)`, `.for` in a `for…of` head). One form does not: a nested pattern that begins with its
-rest (`const { s: { ...r } } = w`) over a missing `w.s` goes on, or in some programs ends at (i)'s named stop,
-where Node throws a catchable TypeError (GH #TBD-A).
+r`, `({ x } = r)`, `.for` in a `for…of` head). Two forms do not: a nested pattern that is empty or begins with
+its rest (`const { s: {} } = w`, `const { s: { ...r } } = w`) over a missing `w.s` goes on, or in some programs ends
+at (i)'s named stop, where Node throws a catchable TypeError (GH #TBD-A).
 
 (a) **Where Node's text names something this tier does not spell.** A
 member read, an index read (`a[i]` with a run-time index included, the
