@@ -44,7 +44,5 @@ export * from "./nodes/island.js";
 export * from "./nodes/dyn.js";
 // moduleUsesSymbol, moduleUsesBigint, moduleHasDynValues, moduleHasJsvalValues
 export * from "./nodes/module-scans.js";
-// MAY_THROW_LIB_FNS
-export * from "./nodes/lib-may-throw.js";
 
 export type { CheckedNarrowing } from "./checked-narrowing.js";
