@@ -98,7 +98,6 @@ export const sbTickPart = {
       c.refNull(EQ_HEAP); // rs_destroy_clos
       c.refNull(this.destroyThunkSig()); // rs_destroy_thunk
       c.refNull(this.wReqT()); // ws_discarded
-      c.refNull(EQ_HEAP); // rs_thrown
       c.refNull(this.deps.rootStruct()); // rs_pipe_dest
       c.refNull(EQ_HEAP); // rs_pipe_ondata
       c.refNull(EQ_HEAP); // rs_pipe_ondrain
@@ -330,6 +329,7 @@ export const sbTickPart = {
         c.end();
         c.end();
         c.end();
+        c.call(this.deps.raiseCarried());
         this.mb.setBody(idx, [this.tickRef(), this.deps.rootRef(), I32], c.bytes());
       },
     );

@@ -221,6 +221,15 @@ export const scalarStringsPart = {
       c.call(this.concatHelper());
       c.localSet(R);
     };
+    if (this.carriedErrors()) {
+      this.emitIsCarried(c, (x) => x.localGet(E));
+      c.ifVoid();
+      c.localGet(E);
+      c.call(this.dyn.fromError());
+      c.call(this.dyn.toStr());
+      c.return_();
+      c.end();
+    }
     c.localGet(E);
     c.structGet(exc.errT, 1);
     c.localSet(N);

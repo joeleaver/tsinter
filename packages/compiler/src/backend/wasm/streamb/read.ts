@@ -193,9 +193,8 @@ export const sbReadPart = {
       c.structGet(this.stateT(), RS_READ_THUNK);
       c.callRef(this.readThunkSig());
       // try { this._read(hwm) } catch (err) { errorOrDestroy(this, err) }
-      // — D2's fix. `tryCatchAsError` catches ONLY an Error-shaped OBJ
-      // throw (this tier's `RS_ERROR` slot has no other shape to hold);
-      // anything else is held for the 'error' tick (held-throw.ts).
+      // — D2's fix. A value that is no Error is carried inside one
+      // (assembler/stream/carried-error.ts).
       this.deps.tryCatchAsError(c);
       c.localSet(ERR);
       c.localGet(ERR);
@@ -206,10 +205,11 @@ export const sbReadPart = {
       c.localGet(ERR);
       c.call(this.destroyErrCore());
       c.end();
-      c.localGet(ROOT);
-      c.call(this.holdThrownCore());
+      c.globalGet(this.deps.excKind());
       c.ifVoid();
-      this.emitDestroyAfterThrown(c, ROOT);
+      c.call(this.deps.carryThrown());
+      c.localSet(ERR);
+      this.emitErrorOrDestroy(c, ROOT, ERR);
       c.end();
       c.localGet(ST);
       c.i32Const(0);

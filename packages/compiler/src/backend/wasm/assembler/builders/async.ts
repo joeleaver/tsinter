@@ -423,7 +423,9 @@ export const buildersAsyncPart = {
       undefinedDynGlobal: () => this.dyn.undefinedGlobal(),
       promRef: () => this.proms.promRef(),
       promMint: () => this.proms.mint(),
-      promSettle: () => this.proms.settle(),
+      promSettle: () => this.settleCarriedHelper(),
+      carryThrown: () => this.carryThrownHelper(),
+      raiseCarried: () => this.raiseCarriedHelper(),
       excTag: { f64: EXC_F64, bool: EXC_BOOL, str: EXC_STR, ref: EXC_REF, obj: EXC_OBJ },
       errPreOf: (c, pushErr) => {
         // The SAME generic vtable read setUncaughtError's inline body

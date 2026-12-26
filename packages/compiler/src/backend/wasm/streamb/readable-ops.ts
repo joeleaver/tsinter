@@ -297,26 +297,6 @@ export const sbReadableOpsPart = {
       c.localGet(ROOT);
       c.call(this.stateEnsure());
       c.localSet(ST);
-      this.emitHeldThrownTick(c, ST, (x) => {
-        x.localGet(ROOT);
-        x.call(this.deps.hasErrorListeners());
-        x.localGet(ST);
-        x.structGet(this.stateT(), RS_WAITER);
-        x.refIsNull();
-        x.i32Eqz();
-        x.i32Or();
-        x.localGet(ST);
-        x.structGet(this.stateT(), RS_CONSUMER_KIND);
-        x.i32Or();
-        x.localGet(ST);
-        x.structGet(this.stateT(), FIN_HEAD);
-        x.refIsNull();
-        x.i32Eqz();
-        x.i32Or();
-        x.localGet(ST);
-        x.structGet(this.stateT(), RS_ERROR_ABORT_SILENT);
-        x.i32Or();
-      });
       // RS_ERROR_EMITTED dropped (the gate round's dead-field instruction
       // — nothing in this file's own scope reads it back; Node's real
       // `errorEmitted` only gates the far-side 'data'/'error' re-entrancy

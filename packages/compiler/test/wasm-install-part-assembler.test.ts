@@ -115,6 +115,7 @@ import { structuredClonePart } from "../src/backend/wasm/assembler/structured-cl
 import { islandShimsPart } from "../src/backend/wasm/assembler/island/shims.js";
 import { islandEnginePart } from "../src/backend/wasm/assembler/island/engine.js";
 import { islandSitesPart } from "../src/backend/wasm/assembler/island/sites.js";
+import { streamCarriedErrorPart } from "../src/backend/wasm/assembler/stream/carried-error.js";
 import { streamReadThunksPart } from "../src/backend/wasm/assembler/stream/read-thunks.js";
 import { streamDoneClosPart } from "../src/backend/wasm/assembler/stream/done-clos.js";
 import { streamWriteThunksPart } from "../src/backend/wasm/assembler/stream/write-thunks.js";
@@ -315,6 +316,7 @@ describe("the Assembler's parts", () => {
     ["islandShimsPart", islandShimsPart],
     ["islandEnginePart", islandEnginePart],
     ["islandSitesPart", islandSitesPart],
+    ["streamCarriedErrorPart", streamCarriedErrorPart],
     ["streamReadThunksPart", streamReadThunksPart],
     ["streamDoneClosPart", streamDoneClosPart],
     ["streamWriteThunksPart", streamWriteThunksPart],

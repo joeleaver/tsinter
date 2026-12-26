@@ -11,6 +11,7 @@ import {
   RS_DESTROY_CLOS,
   RS_DESTROY_THUNK,
   RS_DESTROY_DONE,
+  RS_AUTO_DESTROY,
   WS_ERRORED,
   RS_ERROR_ABORT_SILENT,
 } from "./state.js";
@@ -111,15 +112,46 @@ export const sbDestroyPart = {
     c.localGet(NEWERR);
     c.call(this.destroyErrDefaultCore());
     c.end();
-    c.localGet(ROOT);
-    c.call(this.holdThrownCore());
+    c.globalGet(this.deps.excKind());
     c.ifVoid();
     c.localGet(ROOT);
-    c.refNull(this.errType());
+    c.call(this.deps.carryThrown()); // null for a false value: no error
     c.call(this.destroyErrDefaultCore());
     c.end();
     c.end();
     this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
+  },
+
+  /** Node's errorOrDestroy with the local `err`, a carried value or null (a
+   * false value was thrown: no 'error'). A stream that doesn't destroy itself
+   * only emits. */
+  emitErrorOrDestroy(c: Code, root: number, err: number): void {
+    const field = (slot: number): void => {
+      c.localGet(root);
+      c.call(this.stateEnsure());
+      c.structGet(this.stateT(), slot);
+    };
+    field(RS_AUTO_DESTROY);
+    c.ifVoid();
+    c.localGet(root);
+    c.localGet(err);
+    c.call(this.destroyErrCore());
+    c.else_();
+    c.localGet(err);
+    c.refIsNull();
+    field(RS_DESTROYED);
+    c.i32Or();
+    c.i32Eqz();
+    c.ifVoid();
+    c.localGet(root);
+    c.call(this.stateEnsure());
+    c.localGet(err);
+    c.structSet(this.stateT(), RS_ERROR);
+    c.localGet(root);
+    c.i32Const(OP_ERROR);
+    c.call(this.scheduleTick());
+    c.end();
+    c.end();
   },
 
   /** `(root, err: errRef|null) -> void` — the NO-USER-`_destroy`-OVERRIDE
@@ -292,6 +324,7 @@ declare module "../stream.js" {
   interface StreamBuilder {
     destroyErrCore: (typeof sbDestroyPart)["destroyErrCore"];
     buildDestroyErrCore: (typeof sbDestroyPart)["buildDestroyErrCore"];
+    emitErrorOrDestroy: (typeof sbDestroyPart)["emitErrorOrDestroy"];
     destroyErrDefaultCore: (typeof sbDestroyPart)["destroyErrDefaultCore"];
     destroyCore: (typeof sbDestroyPart)["destroyCore"];
     destroyAbortedCore: (typeof sbDestroyPart)["destroyAbortedCore"];

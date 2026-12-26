@@ -205,7 +205,6 @@ export const sbTypesPart = {
       { storage: EQ_REF, mutable: true }, // RS_DESTROY_CLOS
       { storage: destroyThunkRef, mutable: true }, // RS_DESTROY_THUNK
       { storage: this.wReqRef(), mutable: true }, // WS_DISCARDED
-      { storage: EQ_REF, mutable: true }, // RS_THROWN
       { storage: this.deps.rootRef(), mutable: true }, // RS_PIPE_DEST
       { storage: EQ_REF, mutable: true }, // RS_PIPE_ONDATA
       { storage: EQ_REF, mutable: true }, // RS_PIPE_ONDRAIN

@@ -18,7 +18,6 @@ import {
   WS_FINAL_CLOS,
   WS_FINAL_THUNK,
   WS_DISCARDED,
-  RS_THROWN,
   WS_ERRORED,
 } from "./state.js";
 import { WREQ_BYTES, WREQ_CB_CLOS, WREQ_NEXT, OP_FINISH, OP_FIRE_DISCARDED, BYTES_LEN } from "./layout.js";
@@ -481,13 +480,13 @@ export const sbAfterWritePart = {
         c.localGet(ERR);
         c.call(this.finalDoneCore());
         c.end();
-        c.localGet(ROOT);
-        c.call(this.holdThrownCore());
+        c.globalGet(this.deps.excKind());
         c.ifVoid();
+        c.call(this.deps.carryThrown());
+        c.localSet(ERR);
         // Node's callFinal: a false value is no error, and the stream
         // finishes, unless the callback ran before the throw.
-        c.localGet(ST);
-        c.structGet(this.stateT(), RS_THROWN);
+        c.localGet(ERR);
         c.refIsNull();
         c.localGet(ST);
         c.structGet(this.stateT(), WS_PREFINISHED);
@@ -498,7 +497,7 @@ export const sbAfterWritePart = {
         c.refNull(this.errType());
         c.call(this.finalDoneCore());
         c.else_();
-        this.emitDestroyAfterThrown(c, ROOT);
+        this.emitErrorOrDestroy(c, ROOT, ERR);
         c.end();
         c.end();
         c.end();
