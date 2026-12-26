@@ -231,8 +231,8 @@ describe("the lowerings", () => {
     expect(flags).toEqual([undefined, true, undefined]);
   });
   // Every place known to read an order tests the record first. One nobody
-  // knows of must not trap: the spread, its own test taken out, stands for it.
-  test("the order of a missing record reads as none where nothing tests the record", async () => {
+  // knows of must stop by name: the spread, its own test taken out, stands for it.
+  test("asking a missing record for its order stops by name where nothing tests the record", async () => {
     const spread = MISSING.find((r) => r.id === "missing-array")!.src;
     let tests = 0;
     const untested = (r: LowerResult): LowerResult => {
@@ -245,17 +245,17 @@ describe("the lowerings", () => {
       }
       return r;
     };
-    // (an uncaught error ends the program by a trap as well, but says itself)
+    // (a named stop ends the program by a trap as well, but says itself)
     const wasm = join(dir, "p.wasm");
     const stderr = async (): Promise<string> => String((await runWasm(wasm).catch(() => runWasmToTrap(wasm))).stderr);
     await build(spread, untested);
     expect(tests).toBeGreaterThan(0);
-    expect(await stderr()).toContain("TypeError");
+    expect(await stderr()).toMatch(/^tsinter: unsupported: .*key order of a record that is missing/);
     await build(spread, (r) => {
       delete untested(r).module!.lateOptional;
       return r;
     });
-    expect(await stderr()).not.toContain("TypeError");
+    expect(await stderr()).toBe("");
   });
   // (known-optional names a shape by its structure, so the pass that knows the
   // field can meet a maker the one before had not.)

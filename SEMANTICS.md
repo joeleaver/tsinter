@@ -8472,8 +8472,8 @@ with SC1090).
   further lowering that would refuse the program, or stop it by name at a new place, is dropped for the one
   before. A record that is missing at run time (S119: `m[id]!`, `xs[i]!`) has no keys to store or list, so
   knowing the field early ends no program there: as a source of a spread or of `Object.assign` it gives no
-  keys, a write to it throws Node's TypeError, and anything else that asks for its key order is told there is
-  none (`IrModule.lateOptional`).
+  keys, a write to it throws Node's TypeError, and the other key surfaces answer as they do without the order.
+  A place that asked for its key order untested would stop by name (`IrModule.lateOptional`).
   Records with accessors, and tuples, keep no key order and take no further lowering;
 - **records the runtime makes store no keys (GH #1066):** the results of `Promise.allSettled` and of a generator's
   `next`, `return` and `throw`, and the records of the standard library and of Node's modules. Nor does the rest

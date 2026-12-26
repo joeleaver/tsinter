@@ -12,6 +12,8 @@ import { emitRecordFieldGet, emitRecordFieldInit, emitRecordNewDefault, recordAl
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
+const MISSING_ORDER_STOP = "reading the key order of a record that is missing (undefined) is not supported yet (SEMANTICS.md S091)";
+
 export const exprCollectionsPart = {
   /** walkExprValue's arms for string equality, comparison and
    * concatenation, arrays, maps, sets and records: a segment of its
@@ -478,22 +480,21 @@ export const exprCollectionsPart = {
         this.walkExpr(e.obj);
         const slot = info.order + (e.hi === true ? 1 : 0);
         if (this.lateOptional && !this.recvProven(e.obj as WExpr)) {
+          // Every place known to ask tests the record first. A missing one
+          // is not on the fast path: that would give it its type's keys.
           const rt = this.mapType(e.obj.type, e.loc);
-          const ot = this.mapType(e.type, e.loc);
-          if (rt === null || ot === null) {
+          if (rt === null) {
             code.unreachable();
             return;
           }
           const o = this.acquireScratch(rt);
           code.localTee(o);
           code.refIsNull();
-          this.openIfResult(ot);
-          if (e.hi === true) code.f64Const(0);
-          else this.emitSlotUndef(e.type, e.loc);
-          code.else_();
+          this.openIf();
+          this.emitFenceFatal(code, (c) => this.pushStrLitInto(c, MISSING_ORDER_STOP));
+          this.close();
           code.localGet(o);
           code.structGet(info.struct, slot);
-          this.close();
           this.releaseScratch(rt, o);
           return;
         }

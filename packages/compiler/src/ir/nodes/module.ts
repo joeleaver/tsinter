@@ -95,8 +95,8 @@ export interface IrModule {
   /** GH #1066 (lowering/record-order/late-rounds.ts): lowered with fields
    * known as optional earlier than the program reads their `?`. Its records
    * keep key orders that the code had not read before, so a `recordOrder` of
-   * a missing record answers the array slot's undefined ("no order kept", and
-   * 0 with `hi`) and what follows does as it did without the order. */
+   * a missing record, which no code should ask for, stops by name and does
+   * not trap. */
   lateOptional?: true;
   /** GH #171 (SEMANTICS.md S122): lowered with every narrowing the emitter
    * checks (class-unions.ts checksNarrowing) kept, never dropped by a fold

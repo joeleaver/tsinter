@@ -40,7 +40,7 @@ export class AssemblerConstructed {
   /** S119 (i): a value here can reach typed storage from dynamic code, so
    * a record may lack a key. A wholly typed module pays nothing. */
   readonly undefMarksLive!: boolean;
-  /** IrModule.lateOptional: the key order of a missing record reads as none. */
+  /** IrModule.lateOptional: asking a missing record for its key order stops by name. */
   readonly lateOptional!: boolean;
   /** Strings unit S3: whether this module can build a slice view
    * (hasStrView — slices.ts). */
