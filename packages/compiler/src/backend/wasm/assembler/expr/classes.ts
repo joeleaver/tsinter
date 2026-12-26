@@ -49,10 +49,8 @@ export const exprClassesPart = {
         code.refNull(this.fnClosPair(ctor.fn).clos);
         code.localGet(o);
         for (const a of e.args) this.walkExpr(a);
-        const check = this.checkOfFunction(ctor.name);
-        this.emitBeforeCallee(check);
         code.call(ctor.index);
-        this.emitCalleeCheck(check);
+        if (this.mayThrow.has(ctor.name)) this.emitPendingCheck();
         code.localGet(o);
         this.releaseScratch(objRef, o);
         return;
@@ -151,14 +149,12 @@ export const exprClassesPart = {
         for (const a of e.args) this.walkExpr(a);
         code.localGet(o);
         code.structGet(cv.objT, CLASSOBJ_CTOR);
-        const check = this.checkOfNewValue(ct.className);
-        this.emitBeforeCallee(check);
         code.callRef(cv.thunk.fn);
         code.refCast(resultInfo.struct);
         this.releaseScratch(objRef, o);
         // The dynamic constructor is unknown here, so may-throw.ts covers
         // the whole subtree and the check keys on any of them throwing.
-        this.emitCalleeCheck(check);
+        if (this.newValueMayThrow(ct.className)) this.emitPendingCheck();
         return;
       }
 
@@ -254,11 +250,9 @@ export const exprClassesPart = {
         code.structGet(info.struct, CLASS_VT);
         code.refCast(vtt);
         code.structGet(vtt, VTT_SLOT0 + slotIndex);
-        const check = this.checkOfMethod(e.method);
-        this.emitBeforeCallee(check);
         code.callRef(pair.fn);
         this.releaseScratch(recvRef, r);
-        this.emitCalleeCheck(check);
+        if (this.mayThrowMethods.has(e.method)) this.emitPendingCheck();
         return;
       }
 

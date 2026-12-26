@@ -236,9 +236,7 @@ export const promiseConstructorPart = {
     for (const s of settlers) this.pushSettler(s.fn, s.param, s.state, pr);
     code.localGet(ec);
     code.structGet(closPair.clos, 0);
-    this.emitHeard(code, 1);
     code.callRef(closPair.fn);
-    this.emitHeard(code, 0);
     this.releaseScratch(closRef, ec);
 
     // The executor's own exception: it rejects the promise and STOPS

@@ -129,8 +129,7 @@ export const moduleRunPart = {
       } else if (entryFn.returnType.kind === "promise") {
         throw new Error("emitter bug: a promise-returning entry with no root global");
       }
-      const check = this.checkOfFunction(this.mod.entry);
-      if (check !== "none") {
+      if (this.mayThrow.has(this.mod.entry)) {
         // An exception that unwound out of %main is UNCAUGHT: Node's
         // observables are exit 1 plus a stderr report, and the trap
         // bridge reports exactly that exit (stderr skipped on nonzero
@@ -144,7 +143,7 @@ export const moduleRunPart = {
         // trap" shape for the throw side (fd 2 only — S007's stderr
         // exemption on a nonzero exit means this is never a differential
         // requirement, only a loudness one CLAUDE.md already asks for).
-        this.pushThrown(c, check);
+        c.globalGet(this.exc().kindG);
         c.ifVoid();
         c.call(this.reportUncaughtHelper());
         c.end();

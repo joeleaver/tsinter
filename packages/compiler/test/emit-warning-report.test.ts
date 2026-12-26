@@ -1,6 +1,6 @@
 /* GH #1051, after process.emitWarning's arguments (emit-warning-args.test.ts):
  * the report of an Error whose own fields are no strings or are getters, or
- * that inherits them, and the options object's wrong kinds. Each program runs
+ * that inherits them or is warned about twice, and the options object's wrong kinds. Each program runs
  * in Node and compiled; stdout holds what a 'warning' listener sees, stderr
  * the report. The settings outside the program: emit-warning-options.test.ts. */
 import { describe, expect, test } from "vitest";
@@ -108,6 +108,64 @@ process.emitWarning(e, "T", "C");`,
 proto.code = "C";
 console.log(e.code);`,
 };
+/** One Error warned about more than once, or one that takes over what another
+ * shows. An argument written onto it earlier is not its own value. */
+const GETTER = `class D extends Error { get code(): string { return "B"; } }
+class Sub extends D {}
+class Detailed extends Error { get detail(): string { return "B"; } }
+const d: any = new D("m");
+`;
+const AGAIN: Record<string, string> = {
+  "a getter of its class": `process.emitWarning(d, "T", "A");
+process.emitWarning(d, "T", "B");`,
+  "an inherited getter": `const s: any = new Sub("m");
+process.emitWarning(s, "T", "A");
+process.emitWarning(s, "T", "B");`,
+  "a getter for the detail": `const s: any = new Detailed("m");
+process.emitWarning(s, { detail: "A" });
+process.emitWarning(s, { detail: "B" });`,
+  "options, other types": `for (const code of ["A", "B"]) process.emitWarning(d, { type: "Type" + code, code });`,
+  "another tick": `process.emitWarning(d, "T", "B");
+setTimeout(() => { process.emitWarning(d, "T", "A"); process.emitWarning(d, { code: "B" }); }, 1);`,
+  "a code from __proto__": `const e: any = new Error("m"), base: any = new Error("base");
+base.code = "B";
+e.__proto__ = base;
+process.emitWarning(e, "T", "A");
+process.emitWarning(e, "T", "B");`,
+  "the field deleted": `const e: any = new Error("m"), base: any = new Error("base");
+base.code = "B";
+e.__proto__ = base;
+process.emitWarning(e, "T", "A");
+delete e.code;
+process.emitWarning(e, "T", "B");`,
+  "the field set by the program": `const e: any = new Error("m");
+process.emitWarning(e, "T", "A");
+e.code = "B";
+process.emitWarning(e, "T", "B");`,
+  "the field set by a listener": `const e: any = err({ code: "B" });
+process.on("warning", (w: any) => { w.code = "C"; });
+process.emitWarning(e, "T", "B");
+setTimeout(() => process.emitWarning(e, "T", "C"), 1);`,
+  "frozen in between": `const e: any = new Error("m"), base: any = new Error("base");
+base.code = "B";
+e.__proto__ = base;
+process.emitWarning(e, "T", "A");
+Object.freeze(e);
+process.emitWarning(e, "T", "B");`,
+  "each code once": `const seen = new Set<string>();
+const once = (code: string): void => { if (seen.has(code)) return; seen.add(code); process.emitWarning(d, "DeprecationWarning", code); };
+for (const code of ["A", "A", "B", "A", "B"]) once(code);`,
+  // What the program reads there is the argument, on another Error too.
+  "its code copied to another Error": `const f: any = new Error("f");
+process.emitWarning(d, "T", "A");
+const text: string = d.code;
+f.code = text;
+process.emitWarning(f, "T", "B");
+process.emitWarning(d, "T", "B");`,
+  "a detail of its own beside an inherited code": `const e: any = err({ detail: "own" }), proto: any = Object.prototype;
+proto.code = "C";
+process.emitWarning(e, { code: "C", detail: "d" });`,
+};
 /** The same where the inherited code is no string: the listener would see the
  * argument, so there is none. */
 const INHERITED_NUMBER: Record<string, string> = {
@@ -149,6 +207,10 @@ describe.each(BACKENDS)("the report of a warning on %s", (backend) => {
 
   test.each(Object.entries(INHERITED))("an Error that inherits %s", async (id, body) => {
     await same(scratch, `inherited-${id}`, LISTENER + PROTO + body, backend);
+  }, 120_000);
+
+  test.each(Object.entries(AGAIN))("an Error warned about again: %s", async (id, body) => {
+    await same(scratch, `again-${id}`, GETTER + body, backend);
   }, 120_000);
 
   test.each(Object.entries(INHERITED_NUMBER))("an Error that inherits %s", async (id, body) => {

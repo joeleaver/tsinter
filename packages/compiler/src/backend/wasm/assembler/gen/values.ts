@@ -174,11 +174,9 @@ export const genValuesPart = {
     code.structGet(info.struct, info.idx.frame); // the ONE explicit arg: frame base
     code.localGet(c);
     code.structGet(pair.clos, 0);
-    // What the body doesn't catch goes to whoever resumes it.
-    this.emitBeforeCallee("pending");
     code.callRef(pair.fn);
     this.releaseScratch(closRef, c);
-    this.emitCalleeCheck("pending");
+    this.emitPendingCheck();
 
     const outRef = this.unions.baseRef();
     const v = dropRead === undefined ? -1 : this.emitParkedOrOut(g, info, outRef, dropRead);

@@ -302,10 +302,7 @@ export const stmtStoresThrowPart = {
         this.fn.tryStack.push(hasCatch ? catchPos : excPos);
         const retEntry = { pos: retPos, used: false };
         if (hasFinally) this.fn.finallyStack.push(retEntry);
-        const handled = this.checkedBefore !== null && s.catchBody !== null && this.handlesAll(s.catchBody);
-        if (handled) this.fn.catches++;
         this.walkBody(s.tryBody);
-        if (handled) this.fn.catches--;
         this.fn.tryStack.pop();
         this.brTo(hasFinally ? normPos : endPos, false);
 
@@ -352,7 +349,6 @@ export const stmtStoresThrowPart = {
           const fS = this.acquireScratch(F64);
           const rS = this.acquireScratch(ANY_REF);
           const pS = this.acquireScratch(I32);
-          const uS = this.checkedBefore === null ? -1 : this.acquireScratch(I32);
           code.globalGet(exc.kindG);
           code.localSet(kS);
           code.globalGet(exc.f64G);
@@ -361,10 +357,6 @@ export const stmtStoresThrowPart = {
           code.localSet(rS);
           code.globalGet(exc.preG);
           code.localSet(pS);
-          if (uS >= 0) {
-            code.globalGet(this.unwoundG());
-            code.localSet(uS);
-          }
           this.emitCellClear();
           this.walkBody(s.finallyBody!);
           code.localGet(fS);
@@ -379,12 +371,7 @@ export const stmtStoresThrowPart = {
           this.releaseScratch(F64, fS);
           this.releaseScratch(ANY_REF, rS);
           this.releaseScratch(I32, pS);
-          if (uS >= 0) {
-            code.localGet(uS);
-            code.globalSet(this.unwoundG());
-            this.releaseScratch(I32, uS);
-          }
-          this.emitUnwind(true);
+          this.emitUnwind();
 
           this.close(); // end $finret — the pending-return copy
           if (retEntry.used) {

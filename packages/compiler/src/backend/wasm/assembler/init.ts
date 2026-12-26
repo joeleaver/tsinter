@@ -5,9 +5,7 @@
  * defined; the statements run in the order they always did, each `this`
  * written `asm`. */
 import { ITER_PROBE, type IrType, moduleUsesBigint, moduleUsesSymbol, type IrWasmLib } from "../../../ir/nodes.js";
-import type { IrLibFn } from "../../../ir/nodes.js";
 import { computeMayThrow } from "../../shared/may-throw.js";
-import { SHARED_CHECKS, SWITCHED_ALONE } from "../../shared/runtime-throws.js";
 import {
   IMPORT_CHDIR,
   IMPORT_CP_CALL,
@@ -117,7 +115,7 @@ export const ASSEMBLER_INIT_FIELDS = [
   "bytesDyn",
   "bytesCtorLive", "urlDynLive", "regexIslandLive", "inspHiddenLive",
   "dynValuesLive", "builtinObjLive", "viewsLive", "viewIntegLive", "viewInhLive", "iterCursorsLive", "cursorGlobal",
-  "i32Plan", "mayThrow", "mayThrowIndirect", "checkedBefore", "asyncEntry",
+  "i32Plan", "mayThrow", "mayThrowIndirect", "asyncEntry",
 ] as const;
 
 /** An Assembler under construction: the fields in ASSEMBLER_INIT_FIELDS
@@ -595,9 +593,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   const mt = computeMayThrow(asIrModule(view.mod), view.copied);
   asm.mayThrow = mt.fns;
   asm.mayThrowIndirect = mt.indirect;
-  asm.checkedBefore = SHARED_CHECKS.on || !libCallWhere(mod, (fn) => SWITCHED_ALONE.has(fn as IrLibFn))
-    ? null
-    : { ...computeMayThrow(asIrModule(view.mod), view.copied, SWITCHED_ALONE), methods: new Set() };
   // GH #133: the functions whose own body reads the ambient receiver
   // (`this` in a plain JavaScript function, libCall dyn.this). A direct
   // call of one is a plain call — `this` undefined — so it brackets the
@@ -624,7 +619,6 @@ export function initAssembler(asm: AssemblerInit, mod: WModule, guess: EmissionG
   for (const cls of mod.classes ?? []) {
     for (const m of cls.methods ?? []) {
       if (asm.mayThrow.has(`%${cls.name}.${m}`)) asm.mayThrowMethods.add(m);
-      if (asm.checkedBefore?.fns.has(`%${cls.name}.${m}`)) asm.checkedBefore.methods.add(m);
     }
   }
   // Top-level await: the lowering turned the entry into a spawn wrapper,

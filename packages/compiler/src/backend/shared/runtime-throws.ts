@@ -49,12 +49,6 @@ export const RUNTIME_THROWS = joined<IrLibFn>()([
  * Only a test sets it. */
 export const SHARED_CHECKS: { on: boolean } = { on: false };
 
-/** Calls that became THROWS before the others could. A call that is not yet
- * checked may have left an exception pending where these add a check, so the
- * callers that check because of these alone do so in another way
- * (wasm/assembler/errors/unwound.ts). */
-export const SWITCHED_ALONE: ReadonlySet<IrLibFn> = new Set<IrLibFn>(["process.emitWarning"]);
-
 /** Do the callers of a function that makes this call have to check? `copied`:
  * see THROWS_NET. */
 export function libFnThrows(fn: IrLibFn, copied: boolean): boolean {

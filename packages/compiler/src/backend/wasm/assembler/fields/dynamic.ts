@@ -268,6 +268,7 @@ export class AssemblerDynamicState extends AssemblerHostState {
   defaultWarningReportFunc: number | null = null;
   warnIsDeprecationFunc: number | null = null;
   warnTakesArgumentFunc: number | null = null;
+  warnWroteOntoErrorGlobal: number | null = null;
   /** Pooled string literals (perf unit P1): one lazily built array per
    * distinct literal VALUE, held in a module global, so a literal
    * evaluated in a loop allocates once and equal literals share a

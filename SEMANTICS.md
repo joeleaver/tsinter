@@ -16323,7 +16323,7 @@ console.log(m.x);                        // Node: 1    tsinter: undefined
 **Tested by:** `packages/compiler/test/wasm-gh968-missing-members.test.ts`,
 which pins tsinter's answers with Node's beside them.
 
-## S174 — process.emitWarning: the warning settings that are not read, a code or detail given beside an Error, and who receives its TypeError *(wasm and wasm-native)*
+## S174 — process.emitWarning: the warning settings that are not read, and a code or detail given beside an Error *(wasm and wasm-native)*
 
 `NODE_NO_WARNINGS=1`, and `--no-warnings`, `--no-deprecation` and
 `--disable-warning` in `NODE_OPTIONS`, switch the report of a warning off as
@@ -16339,26 +16339,26 @@ in Node. The settings that change it otherwise are not read (GH #1082):
 `--pending-deprecation` changes nothing for a program's own warnings.
 
 Node ignores a code or detail given beside an Error. Here it is ignored only
-if the Error has an own one that is shown in its place: a string, number,
-bigint, boolean, null or undefined, on an Error whose prototype the program
-didn't change. Otherwise the argument is written onto the Error, because a
-value it inherits in Node (from `Object.prototype`, or through
-`e.__proto__ = …`) is not seen:
+while the Error certainly has an own one to show in its place: a string,
+number, bigint, boolean, null or undefined, on an Error whose prototype the
+program didn't change. Otherwise the argument is written onto the Error,
+because a value it inherits in Node (from `Object.prototype`, or through
+`e.__proto__ = …`, or a getter of its class) is not seen. Once that has
+happened to any Error, a value found on one may be such an argument, or a copy
+of it. So from then on every argument given beside an Error is written, even
+over an own code or detail:
 
 ```ts
 process.emitWarning(new Error("m"), "T", "C");
 // Node:     (node:1) Error: m
 // tsinter:  (node:1) [C] Error: m
+const e: any = new Error("m");
+e.code = "OWN";
+process.emitWarning(e, "T", "D");
+// Node:     (node:1) [OWN] Error: m
+// tsinter:  (node:1) [D] Error: m, because of the warning before it
 ```
 
-A `code` of a wrong kind in the options object throws Node's TypeError, and
-the program can catch it. The exception is a callback that a runtime call runs
-without handing an error on, such as the comparator of `sort` or a stream's
-`'pause'` listener (GH #1051): unless that callback itself catches the error,
-it ends the program when the warning would be reported.
-
 **Tested by:** `packages/compiler/test/emit-warning-options.test.ts` (the
-settings that are read, and a redirected report),
-`packages/compiler/test/emit-warning-report.test.ts` (the Errors) and
-`packages/compiler/test/emit-warning-callers.test.ts` (who receives the
-TypeError).
+settings that are read, and a redirected report) and
+`packages/compiler/test/emit-warning-report.test.ts` (the Errors).

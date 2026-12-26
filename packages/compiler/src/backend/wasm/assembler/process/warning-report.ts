@@ -23,6 +23,18 @@ export const processWarningReportPart = {
     return this.warnHintPrintedGlobal;
   },
 
+  /** Set once an argument is written onto an Error, which Node never does.
+   * From then on a value found on one may be such an argument: on the same
+   * Error, or copied by the program from it to another. So every argument is
+   * written, and what an Error shows is the last one given. */
+  warnWroteOntoErrorG(): number {
+    this.warnWroteOntoErrorGlobal ??= this.mb.addGlobal(I32, true, (w) => {
+      w.u8(0x41);
+      w.sleb(0);
+    });
+    return this.warnWroteOntoErrorGlobal;
+  },
+
   /** Local `dst` = the raw member `key` of the warning in local `warning`,
    * an accessor still its cell, or null when there is none. */
   warnMemberInto(c: Code, warning: number, pushKey: (c: Code) => void, dst: number): void {
@@ -83,7 +95,9 @@ export const processWarningReportPart = {
    *   code), an object, array or function: showing it runs the program's code
    *   or a conversion that may stop;
    * - an own primitive under a prototype the program changed: in Node a
-   *   setter there may have taken the assignment. */
+   *   setter there may have taken the assignment;
+   * - any value once an argument has been written onto some Error
+   *   (warnWroteOntoErrorG). */
   warnTakesArgument(): number {
     if (this.warnTakesArgumentFunc !== null) return this.warnTakesArgumentFunc;
     const dyn = this.dyn;
@@ -106,6 +120,8 @@ export const processWarningReportPart = {
       c.return_();
       c.end();
     };
+    c.globalGet(this.warnWroteOntoErrorG());
+    yesIf();
     own(() => c.localGet(0), () => c.localGet(KEY));
     c.localTee(OWN);
     c.refIsNull();
@@ -221,23 +237,6 @@ export const processWarningReportPart = {
       c.end();
     };
 
-    // Not a warning but the message of emitWarning's own TypeError, which
-    // nobody was certain to hear (emit-warning.ts).
-    this.warnIsStr(c, W);
-    c.ifVoid();
-    this.emitSetCellError(
-      c,
-      "%TypeError",
-      "TypeError",
-      (x) => {
-        x.localGet(W);
-        x.structGet(dynT, DYN_REF);
-        emitFlatCast(x, this.strType);
-      },
-      "ERR_INVALID_ARG_TYPE",
-    );
-    c.return_();
-    c.end();
     c.call(this.proc.warnFlags());
     c.i32Const(WARN_REPORT_OFF);
     c.i32And();
@@ -345,6 +344,7 @@ export const processWarningReportPart = {
 declare module "../../emitter.js" {
   interface Assembler {
     warnHintPrintedG: (typeof processWarningReportPart)["warnHintPrintedG"];
+    warnWroteOntoErrorG: (typeof processWarningReportPart)["warnWroteOntoErrorG"];
     warnMemberInto: (typeof processWarningReportPart)["warnMemberInto"];
     warnIsDeprecation: (typeof processWarningReportPart)["warnIsDeprecation"];
     warnIsStr: (typeof processWarningReportPart)["warnIsStr"];

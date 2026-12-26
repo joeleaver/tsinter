@@ -1,12 +1,10 @@
 /* GH #1051: process.emitWarning's own TypeError reaches the callers of the
- * function that made the call, however that function was called, and nothing
- * else does: an exception that some runtime call left pending unseen (the
- * calls not yet checked in backend/shared/runtime-throws/) stays unseen where
- * develop didn't look for it. Nor does emitWarning leave one behind itself,
- * in a listener whose caller doesn't look
- * (backend/wasm/assembler/errors/unwound.ts). */
-import { describe, expect, test } from "vitest";
-import { SWITCHED_ALONE } from "../src/backend/shared/runtime-throws.js";
+ * function that made the call, however that function was called. The second
+ * part holds only with every runtime call checked (SHARED_CHECKS): an error
+ * raised in a listener reaches the runtime call that ran it, and none is left
+ * pending to come out somewhere else. */
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { SHARED_CHECKS } from "../src/backend/shared/runtime-throws.js";
 import { BACKENDS, HELPERS, inTry, same } from "./emit-warning-rows.js";
 import { runCrash, scratchDir } from "./top10-paperclip-rows.js";
 import { check } from "./two-lane-rows.js";
@@ -39,11 +37,6 @@ const CALLS: [string, string][] = [
   ["closure", "fns[0]!()"], ["arrow", "fns[1]!()"], ["forEach", "[1].forEach(() => warn())"], ["map", "[1].map(() => through())"],
   ["generator", "[...gen()]"],
 ];
-
-test("only what is switched by itself has a check of its own", () => {
-  // Another call added here needs rows of its own in this file.
-  expect([...SWITCHED_ALONE]).toEqual(["process.emitWarning"]);
-});
 
 describe.each(BACKENDS)("the callers of a function that calls process.emitWarning, %s", (backend) => {
   test("catch its error", async () => {
@@ -78,49 +71,81 @@ process.nextTick(() => report("tick"));
       expect(out.exitCode).toBe(1);
     }
   }, 120_000);
+});
 
-  // The runtime's r.pause() doesn't check for its listener's error (GH #1051):
-  // raised there it would surface later, in a program that is over before the
-  // warning is reported. The last two raise it in a try or in
-  // another function, but it leaves the listener all the same.
-  const LISTENERS: Record<string, string> = {
-    "listener-direct": "bad();",
-    "listener-catch": "try { bad(); } catch {}",
-    "listener-throws-on": "try { bad(); } catch (e) { throw e; }",
-    "listener-generator": "for (const _ of gen()) {}",
-  };
-  test.each(Object.entries(LISTENERS))("no error stays behind: %s", async (id, body) => {
-    await check({ id, dynamic: true, src: `import { Readable } from "node:stream";
+const STREAM = `import { Readable } from "node:stream";
+import { EventEmitter } from "node:events";
 function bad(): void { process.emitWarning("m", { type: "T", code: 5 } as any); }
+function quiet(): void { process.emitWarning("m"); } // the program is over before the report
 function* gen(): Generator<number> { yield 1; bad(); }
+function* throwing(): Generator<number> { throw new Error("g"); }
+const u: any = undefined;
+const five: any = 5;
+const minus: number = -1;
+const thrower: any = { toString() { throw new Error("text"); } };
 const r = new Readable({ read() {} });
 r.on("data", () => {});
-r.on("pause", () => { ${body} });
-function pause(): void { try { r.pause(); } catch {} }
-pause();
+`;
+/** Nothing is pending any more: a call that checks finds nothing. */
+const END = `
 try { JSON.parse("1"); } catch { console.log("too late"); }
 console.log("next");
-process.exit(0);` }, backend);
+process.exit(0);`;
+const pauses = (body: string): string => `r.on("pause", () => { ${body} });\n`;
+const PAUSE = `try { r.pause(); console.log("ran on"); } catch (x: any) { console.log("caught", x.name); }`;
+
+/** What the listener does with emitWarning's error, or raises in its place. */
+const LISTENERS: Record<string, string> = {
+  "raises it": "bad();",
+  "catches it": "try { bad(); } catch {}",
+  "throws it on": "try { bad(); } catch (e) { throw e; }",
+  "raises it in a generator": "for (const _ of gen()) {}",
+  "reads a member of undefined": "try { bad(); } catch { console.log(u.x); }",
+  "makes bytes of a negative length": "try { bad(); } catch { new Uint8Array(minus); }",
+  "calls a number": "try { bad(); } catch { five(); }",
+  "calls a missing method": "try { bad(); } catch { thrower.nope(); }",
+  "converts to text": "try { bad(); } catch { console.log(String(thrower)); }",
+  "fills a template": "try { bad(); } catch { console.log(`${thrower}`); }",
+  "resumes a generator": "try { bad(); } catch { throwing().next(); }",
+  "replaces all without the flag": `try { bad(); } catch { console.log("abc".replaceAll(/b/, "")); }`,
+  "stringifies a cycle": "try { bad(); } catch { const c: any = {}; c.c = c; console.log(JSON.stringify(c)); }",
+  "repeats a negative number of times": `try { bad(); } catch { console.log("x".repeat(minus)); }`,
+  "raises it through a finally": "try { bad(); } catch { try { five(); } finally { console.log(\"finally\"); } }",
+};
+
+/** A runtime call that threw before the listener runs. */
+const EARLIER: Record<string, string> = {
+  "JSON.parse": `try { JSON.parse("{"); } catch { console.log("bad json"); }\n${PAUSE}`,
+  "JSON.parse, in its catch": `try { JSON.parse("{"); } catch { ${PAUSE} }`,
+  "an emitter's error": `try { new EventEmitter().emit("error", new Error("x")); } catch { console.log("emitted"); }\n${PAUSE}`,
+  "decodeURIComponent": `try { decodeURIComponent("%"); } catch { console.log("bad uri"); }\n${PAUSE}`,
+  "a function's own": `function f(): void { try { JSON.parse("{"); } catch {} ${PAUSE} }\nf();`,
+};
+
+/** A caught listener's error, then a function that warns. */
+const AFTER: Record<string, string> = {
+  "a call": "function warn(): void { try { r.pause(); } catch {} quiet(); console.log(\"warned\"); }\nwarn();",
+  "a method": "class A { go(): void { try { r.pause(); } catch {} quiet(); console.log(\"warned\"); } }\nclass B extends A {}\nconst a: A[] = [new B()];\na[0]!.go();",
+  "a constructor": "class A { constructor() { try { r.pause(); } catch {} quiet(); console.log(\"warned\"); } }\nnew A();",
+  "the top level": "try { r.pause(); } catch {}\nquiet();\nconsole.log(\"warned\");",
+};
+
+describe.each(BACKENDS)("with every runtime call checked, %s", (backend) => {
+  beforeEach(() => { SHARED_CHECKS.on = true; });
+  afterEach(() => { SHARED_CHECKS.on = false; });
+
+  const row = async (id: string, body: string): Promise<void> => {
+    await check({ id: id.replace(/\W+/g, "-"), dynamic: true, src: STREAM + body + END }, backend);
+  };
+  test.each(Object.entries(LISTENERS))("a listener that %s", async (id, body) => {
+    await row(`listener-${id}`, pauses(body) + PAUSE);
   }, 120_000);
 
-  // Node catches the listener's error in the empty catch, here it stays
-  // pending until something looks (GH #1051). Looking after warn() would end
-  // a program that runs to its end.
-  const SHAPES: Record<string, string> = {
-    "stale-call": "function warn(): void { try { r.pause(); } catch {} quiet(); console.log(\"warned\"); }\nwarn();",
-    "stale-method": "class A { go(): void { try { r.pause(); } catch {} quiet(); console.log(\"warned\"); } }\nclass B extends A {}\nconst a: A[] = [new B()];\na[0]!.go();",
-    "stale-constructor": "class A { constructor() { try { r.pause(); } catch {} quiet(); console.log(\"warned\"); } }\nnew A();",
-    "stale-before": "try { r.pause(); } catch {}\nquiet();\nconsole.log(\"warned\");",
-  };
-  test.each(Object.entries(SHAPES))("don't see another call's: %s", async (id, body) => {
-    await check({ id, dynamic: true, gap: { issue: "#1051", stdout: "warned\nnext\ntoo late\n" }, src: `import { Readable } from "node:stream";
-function quiet(): void { process.emitWarning("m"); } // the program is over before the report
-const r = new Readable({ read() {} });
-r.on("data", () => {});
-r.on("pause", () => { throw new Error("no pause"); });
-${body}
-console.log("next");
-try { JSON.parse("1"); } catch { console.log("too late"); }
-process.exit(0);` }, backend);
+  test.each(Object.entries(EARLIER))("a listener's error after one of %s", async (id, body) => {
+    await row(`earlier-${id}`, pauses("bad();") + body);
+  }, 120_000);
+
+  test.each(Object.entries(AFTER))("no older error comes out after %s", async (id, body) => {
+    await row(`after-${id}`, pauses("throw new Error(\"no pause\");") + body);
   }, 120_000);
 });

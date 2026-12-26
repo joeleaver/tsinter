@@ -95,11 +95,8 @@ export const errorsExceptionsPart = {
   /** The unwind at a point where an exception is pending: branch to the
    * innermost handler of THIS function, or return a dummy value the
    * caller never reads (its pending check fires before any use). The
-   * caller owns the surrounding condition; `throw` unwinds directly.
-   * `keepUnwound`: `%w.unwound` already says whether the function's callers
-   * are to learn of it that way (errors/unwound.ts); else they are not. */
-  emitUnwind(keepUnwound = false): void {
-    if (!keepUnwound) this.emitUnwound(this.fn.code, 0);
+   * caller owns the surrounding condition; `throw` unwinds directly. */
+  emitUnwind(): void {
     const target = this.fn.tryStack[this.fn.tryStack.length - 1];
     if (target !== undefined) {
       this.brTo(target, false);
@@ -114,9 +111,7 @@ export const errorsExceptionsPart = {
       else if (soft.kind === "i64") code.i64Const(0n);
       else code.i32Const(0);
     }
-    this.fn.unwinding = true;
     code.return_();
-    this.fn.unwinding = false;
   },
 
   /** The emitter contract for exceptions (the native backends' rule,

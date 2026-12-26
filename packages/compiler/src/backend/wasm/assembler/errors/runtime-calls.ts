@@ -20,13 +20,7 @@ export const errorsRuntimeCallsPart = {
     const code = this.fn.code;
     const outer = code.nodeFrom;
     code.nodeFrom = code.openCalls.length;
-    const tells = this.tellsHeard(e);
-    if (tells) {
-      this.pushHeard();
-      code.globalSet(this.heardG());
-    }
     this.walkExprNode(e);
-    if (tells) this.emitHeard(code, 0);
     this.closeNode(e, code, outer);
   },
 

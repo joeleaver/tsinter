@@ -99,28 +99,23 @@ export const processEmitWarningPart = {
       this.close();
     };
 
-    /** Node's TypeError for the argument `name`, whose value is in `local`. */
-    const pushRefusal = (c: Code, name: string, local: number, expected = "of type string"): void => {
-      this.pushStrLitInto(c, `The "${name}" argument must be ${expected}. Received `);
-      c.localGet(local);
-      c.call(this.dyn.specificType());
-      c.call(this.concatHelper());
+    /** Throws Node's TypeError for the argument `name`, whose value is in
+     * `local`. */
+    const refuse = (name: string, local: number, expected = "of type string"): void => {
+      this.emitSetCellError(
+        code,
+        "%TypeError",
+        "TypeError",
+        (c) => {
+          this.pushStrLitInto(c, `The "${name}" argument must be ${expected}. Received `);
+          c.localGet(local);
+          c.call(this.dyn.specificType());
+          c.call(this.concatHelper());
+        },
+        "ERR_INVALID_ARG_TYPE",
+      );
+      this.emitUnwind();
     };
-    const setRefusal = (name: string, local: number, expected?: string): void => {
-      this.emitSetCellError(code, "%TypeError", "TypeError", (c) => pushRefusal(c, name, local, expected), "ERR_INVALID_ARG_TYPE");
-    };
-    const refuse = (name: string, local: number, expected?: string): void => {
-      setRefusal(name, local, expected);
-      this.pushHeard();
-      code.globalSet(this.unwoundG());
-      this.emitUnwind(true);
-    };
-    // The message of a wrong `code` whose error would be lost, since nobody
-    // is certain to hear it (errors/unwound.ts): it is raised when the
-    // warning is reported (warning-report.ts).
-    const LATE = this.acquireScratch(dynRefT);
-    code.refNull(dynT);
-    code.localSet(LATE);
     const mustBeString = (name: string, local: number): void => {
       dynKindIs(local, DK.STR);
       code.i32Eqz();
@@ -221,18 +216,7 @@ export const processEmitWarningPart = {
       // A type that is falsy counts as "Warning", whatever its kind.
       truthy(OTYPE);
       this.openIf();
-      dynKindIs(OTYPE, DK.STR);
-      code.i32Eqz();
-      this.openIf();
-      this.pushHeard();
-      this.openIf();
-      refuse("type", OTYPE);
-      this.close();
-      // Nobody hears it: it ends the program here.
-      setRefusal("type", OTYPE);
-      code.call(this.reportUncaughtHelper());
-      code.unreachable();
-      this.close();
+      mustBeString("type", OTYPE);
       code.localGet(OTYPE);
       code.structGet(dynT, DYN_REF);
       emitFlatCast(code, this.strType);
@@ -260,18 +244,7 @@ export const processEmitWarningPart = {
       code.refIsNull();
       code.i32Eqz();
       this.openIf();
-      dynKindIs(CODE, DK.STR);
-      code.i32Eqz();
-      this.openIf();
-      this.pushHeard();
-      this.openIf();
-      refuse("code", CODE);
-      this.close();
-      this.dyn.boxStr(code, (c) => pushRefusal(c, "code", CODE));
-      code.localSet(LATE);
-      code.refNull(dynT);
-      code.localSet(CODE);
-      this.close();
+      mustBeString("code", CODE);
       this.close();
       this.releaseScratch(objRefT, OBJPAY);
     }
@@ -384,6 +357,10 @@ export const processEmitWarningPart = {
     // (warnTakesArgument), but only by the calls that always did so. The
     // others, with an explicit undefined or a falsy value as the type, used
     // to raise an error: nothing right depends on them, and they do as Node.
+    const ONTO = this.acquireScratch(I32); // is one of them written onto an Error?
+    const TAKES = this.acquireScratch(I32);
+    code.i32Const(0);
+    code.localSet(ONTO);
     for (const [key, given] of [["code", CODE], ["detail", DETAIL]] as const) {
       code.localGet(given);
       code.refIsNull();
@@ -399,6 +376,11 @@ export const processEmitWarningPart = {
       code.call(this.warnTakesArgument());
       code.localGet(ONTO_ERROR);
       code.i32And();
+      code.localTee(TAKES);
+      code.localGet(ONTO);
+      code.i32Or();
+      code.localSet(ONTO);
+      code.localGet(TAKES);
       this.close();
       this.openIf();
       this.dyn.objPayload(code, (c) => c.localGet(WARNDYN));
@@ -408,6 +390,13 @@ export const processEmitWarningPart = {
       this.close();
       this.close();
     }
+    code.localGet(ONTO);
+    this.openIf();
+    code.i32Const(1);
+    code.globalSet(this.warnWroteOntoErrorG());
+    this.close();
+    this.releaseScratch(I32, TAKES);
+    this.releaseScratch(I32, ONTO);
 
     // DEFER via the tier's OWN nextTick queue (L5, DECISIONS.md
     // 416a45a1): `enqueueWarning` appends to `%w.proc`'s own pending
@@ -417,13 +406,6 @@ export const processEmitWarningPart = {
     // each. The eager `this.nextTick` touch (`emitWarningReachable`,
     // this file's own prescan) already guarantees the queue exists by
     // the time any checkpoint is emitted.
-    code.localGet(LATE);
-    code.refIsNull();
-    code.i32Eqz();
-    this.openIf();
-    code.localGet(LATE);
-    code.call(this.proc.enqueueWarning());
-    code.else_();
     // With --no-deprecation a DeprecationWarning is not emitted at all.
     code.localGet(WARNDYN);
     code.call(this.warnIsDeprecation());
@@ -435,9 +417,7 @@ export const processEmitWarningPart = {
     code.call(this.proc.enqueueWarning());
     this.close();
     this.close();
-    this.close();
 
-    this.releaseScratch(dynRefT, LATE);
     this.releaseScratch(dynRefT, WARNDYN);
     this.releaseScratch(dynRefT, DETAIL);
     this.releaseScratch(dynRefT, CODE);

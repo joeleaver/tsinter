@@ -70,7 +70,6 @@ export const promiseMicrotaskPart = {
     c.localGet(USERCLOS); // arg0: the user closure itself
     c.localGet(USERCLOS);
     c.structGet(userPair.clos, 0);
-    this.emitHeard(c, 1);
     c.callRef(userPair.fn);
     // drain's invariant: never return with the cell set. Print + trap
     // (S007's own reporter) instead of the normal catchable unwind. NOT

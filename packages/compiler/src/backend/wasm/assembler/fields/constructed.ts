@@ -269,8 +269,5 @@ export class AssemblerConstructed {
   readonly bytesCtorLive!: boolean;
   readonly mayThrow!: Set<string>;
   readonly mayThrowIndirect!: boolean;
-  /** mayThrow, mayThrowMethods and mayThrowIndirect without the runtime calls
-   * of SWITCHED_ALONE; null in a module without any (errors/unwound.ts). */
-  readonly checkedBefore!: { fns: Set<string>; methods: Set<string>; indirect: boolean } | null;
   readonly asyncEntry!: boolean;
 }
