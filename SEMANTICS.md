@@ -16543,17 +16543,21 @@ declares, both compiled, or return object literals as "What a call reads" says.
 - Refused is a call whose types are not known where it is written: in generic
   code, unless another call has the same types; as `save["get"](...)`; or for a
   `T` without a value (`undefined`, `void`). So are `save.get?.(...)`, a result
-  that depends on the one key a call names (`T[K]`, where the fields differ in
-  type), and a function with a class or another generic function in it.
+  that depends on the key a call names (`T[K]`, also where all fields have one
+  type), and a function with a class or another generic function in it, or with
+  fewer parameters than the interface's member.
 - `arguments.length` is the number of parameters: where the function uses
-  `arguments`, a call that leaves one out is refused.
+  `arguments`, a call that leaves one out is refused. So is any other use of
+  `arguments`, and one in a nested arrow or a parameter's default.
 - Called from dynamic code (`const a: any = save; a.get("x", 1)`) the member
   ends the program by name (S122, SC1090), and no `catch` sees it: nothing says
   which types such a call has. Node goes on.
 - A cast to `T` in the function is checked, as in any generic function:
   `JSON.parse(text) as T` ends the program by name (SC1100) where the text
   holds something else than the call's type, and a key that the type does not
-  have is dropped (S115). Node gives the value back as it is.
+  have is dropped (S115). Node gives the value back as it is. A record passed
+  or read as a type that names its fields in another order lists them in that
+  type's order, as in any generic function (S091).
 
 **How often a program is compiled.** At most eight times: plain, with the
 crossing, with shared tuples and with both; then twice with the slots of the
