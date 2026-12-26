@@ -16,7 +16,9 @@
  *   record there. What the finished module holds of a shape with two orders is
  *   checked (`recordsByFirstType`): one that cannot have the slot, a record
  *   nobody marked, or one the library builds in another order than the
- *   shape's, and the build is refused.
+ *   shape's, and the build is refused. A shape with accessors never has the
+ *   slot. With one order only, its records answer that one whichever type is
+ *   first, as they do in a build without the rule.
  *
  * The check reads the module that is kept and the registry it was lowered
  * with, whatever passes came before: nothing has to be carried from one to
@@ -63,17 +65,6 @@ export function classCopyDecided(copy: IrExpr, info: ClassInfo, to: IrRecordShap
   return printed.join("\0") === own.join("\0") ? orderDecided(copy) : copy;
 }
 
-const accessorLiterals = new WeakMap<object, Set<string>>();
-
-/** An accessor record's literal spells its members in another order than its
- * type, whose order it answers (S041). */
-export function noteAccessorOrder(L: Lowerer, shapeId: string): void {
-  if (!L.writtenLets) return;
-  let s = accessorLiterals.get(L);
-  if (s === undefined) accessorLiterals.set(L, (s = new Set()));
-  s.add(shapeId);
-}
-
 /** The shapes (orderShapeKey) whose records are to keep their own order, as
  * far as `L` has mapped types; none in a build without the rule. */
 export function ownOrderShapes(L: Lowerer): ReadonlySet<string> {
@@ -89,7 +80,6 @@ export function recordsByFirstType(L: Lowerer, module: IrModule): boolean {
   if (orders === null) return false;
   const contested = new Set<string>();
   for (const { id } of module.records ?? []) {
-    if (accessorLiterals.get(L)?.has(id) === true) return true;
     if (!orders.contested(id)) continue;
     const shape = L.shapes.get(id);
     if (shape === undefined || !keepsOwnOrder(L, shape)) return true;

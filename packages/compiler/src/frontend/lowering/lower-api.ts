@@ -5,6 +5,7 @@
 import type { GenericLowering } from "./calls/generic-lowering.js";
 import type { AmbientUnions, WholeProgram } from "./ambient-union-rounds.js";
 import type { TupleArms } from "./tuple-arms.js";
+import type { KeptDefaults } from "./keep-default.js";
 import type { RestKeys } from "./rest-keys.js";
 import * as ts from "../ts7/adapter.js";
 import type { ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
@@ -125,9 +126,14 @@ export interface LowerResult {
    * (ambient-union-rounds.ts). One that fails after the lowering is built
    * again without it (LowerOptions.ambientUnions). */
   ambientUnions?: boolean;
-  /** In a program with a use such a crossing would take: what this lowering
-   * is compared with the other one by (ambient-union-rounds.ts). */
+  /** In a program with a use such a crossing would take, or a default that
+   * could be kept: what this lowering is compared with the other one by
+   * (ambient-union-rounds.ts). */
   wholeProgram?: WholeProgram;
+  /** GH #1026: the module keeps a default a `??` would lose
+   * (keep-default.ts). One that fails after the lowering is built again
+   * without (LowerOptions.keptDefaults). */
+  keptDefaults?: boolean;
   /** Set on the module of a program that is refused with its tuples as
    * copies and was lowered again with them shared (tuple-arms.ts): the
    * first lowering's diagnostics, for a module refused after the lowering. */
@@ -172,10 +178,15 @@ export interface LowerOptions {
   /** GH #1047 (stmts/written-lets.ts): is a `let` without a type held as the
    * type of its writes? Left out, it is not. */
   writtenLets?: boolean;
+  /** GH #1026: false for a module that loses such defaults. */
+  keptDefaults?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
    * those it makes for a module as a whole (ambient-union-rounds.ts)? Null
    * where it does not; else the gates only `crossed` has on, which may be. */
   emitterGrowth?: (baseline: IrModule, crossed: IrModule) => readonly string[] | null;
+  /** GH #1026: does the backend decide the same for the module with the kept
+   * defaults as for the one without (keep-default.ts)? */
+  emittedAlike?: (without: IrModule, kept: IrModule, library: boolean) => boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -225,6 +236,9 @@ export interface LowererMode {
   tupleArms?: TupleArms;
   /** LowerOptions.writtenLets. */
   writtenLets?: boolean;
+  /** GH #1026 (keep-default.ts): does a `??` that would lose its default
+   * keep it where it can? Left out, no. */
+  keptDefaults?: KeptDefaults;
   /** LIBRARY mode's exports (LowerOptions.libRoots): functions called from
    * outside the program, whose throws reach a caller no walk can see
    * (ir/thrown-unseen.ts). */

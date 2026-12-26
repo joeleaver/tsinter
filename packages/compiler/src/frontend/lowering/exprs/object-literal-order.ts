@@ -7,7 +7,7 @@ import { type IrExpr, type IrRecordShape, type IrType, UNDEFINED_T, isUnitType, 
 import { isJsSourceFile, locOf } from "../../program.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
 import { accessorMemberOrder } from "../accessor-members.js";
-import { noteAccessorOrder, orderDecided } from "../record-order/any-order.js";
+import { orderDecided } from "../record-order/any-order.js";
 import { spreadSnapshots } from "../record-order/copies.js";
 import { canKeepOrder, noteContestedOrder, noteNeedsOrder, noteOrderFlow, noteSpreadRead, orderShapeKey } from "../record-order/live.js";
 import { orderNoteLiteral, orderNoteSpread, type SpreadPart, withoutSnapshots } from "../record-order/literals.js";
@@ -160,12 +160,9 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
   const accessors = shapeHasAccessorSlots(shape);
   // JavaScript's accessor literals keep no record storage (SEMANTICS.md), and
   // an accessor record without spreads answers its shape's order (S041).
+  if (accessors && (!spreads || isJsSourceFile(expr.getSourceFile()))) return lowered;
   const keys = accessors ? accessorMemberOrder(shape) : orderFields(shape).map((f) => f.name);
   const exact = shape.indexValue === undefined && inShapeOrder(L, contributors, keys);
-  if (accessors && (!spreads || isJsSourceFile(expr.getSourceFile()))) {
-    if (!exact) noteAccessorOrder(L, shapeId);
-    return lowered;
-  }
 
   if (orderedShape(L, shapeId) === null) {
     if (exact) return lowered;

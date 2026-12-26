@@ -22,7 +22,7 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import type { CompileOptions, CompileResult } from "./options.js";
-import { type Placement, placeFiles } from "./place-files.js";
+import { type Placement, PlacementError, placeFiles } from "./place-files.js";
 
 /** What a build says of itself while it runs. */
 export interface WrittenTypesBuild {
@@ -35,23 +35,27 @@ export interface WrittenTypesBuild {
 
 /** The build without the written types, or, where that is refused, the one
  * with them if it succeeds. `build` writes where the options it is given say. */
-export async function buildWrittenTypes(opts: CompileOptions, build: (types: WrittenTypesBuild, opts: CompileOptions) => Promise<CompileResult>): Promise<CompileResult> {
+export async function buildWrittenTypes(entryPath: string, opts: CompileOptions, build: (types: WrittenTypesBuild, opts: CompileOptions) => Promise<CompileResult>): Promise<CompileResult> {
   const types: WrittenTypesBuild = { on: false, possible: false };
   const built = await build(types, opts);
   if (built.ok || !types.possible) return built;
   // The program was refused, and that is its answer whatever goes wrong here:
-  // the second build may die, and there may be no room for its files.
+  // the second build may die. Where only its files cannot be put in place, that
+  // is said too, since the program itself is not what is wrong then.
   try {
-    return (await buildElsewhere(opts, build)) ?? built;
-  } catch {
-    return built;
+    return (await buildElsewhere(opts, [entryPath, ...built.sourceTexts.keys()], build)) ?? built;
+  } catch (e) {
+    if (!(e instanceof PlacementError)) return built;
+    const message = `the program builds with its variables typed by what is written to them, but nothing was written: ${e.message} (written-types:place)`;
+    return { ...built, diagnostics: [...built.diagnostics, { code: "SC3001", message, loc: { file: entryPath, start: 0, end: 0 } }] };
   }
 }
 
 /** The build with the written types, its files put in place, or null where it
  * is refused. It runs elsewhere, so that nothing of it is left if it is not
- * taken. */
-async function buildElsewhere(opts: CompileOptions, build: (types: WrittenTypesBuild, opts: CompileOptions) => Promise<CompileResult>): Promise<CompileResult | null> {
+ * taken. The executable is last in `dirs`: named like a file it is made from,
+ * it is what stays, as in a build that runs in place. */
+async function buildElsewhere(opts: CompileOptions, sources: readonly string[], build: (types: WrittenTypesBuild, opts: CompileOptions) => Promise<CompileResult>): Promise<CompileResult | null> {
   const stage = await mkdtemp(join(tmpdir(), "tsinter-build-"));
   try {
     const dirs: [from: string, to: string][] = [[join(stage, "out"), opts.outDir], [join(stage, "bin"), dirname(opts.outPath)]];
@@ -61,7 +65,7 @@ async function buildElsewhere(opts: CompileOptions, build: (types: WrittenTypesB
     if (!typed.ok) return null;
     const files: Placement[] = [];
     for (const [from, to] of dirs) for (const name of await readdir(from)) files.push({ from: join(from, name), to: join(to, name) });
-    await placeFiles(files);
+    await placeFiles(files, sources);
     const placed = (path: string): string => {
       if (path === outPath) return opts.outPath;
       const [from, to] = dirs.find(([dir]) => dirname(path) === dir)!;

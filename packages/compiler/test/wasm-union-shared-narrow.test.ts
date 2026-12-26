@@ -89,11 +89,11 @@ const OWN: Record<string, string> = {
  * of it as what it is not. S164 names the one for a tuple read whole after
  * its array changed length. */
 const STOPS: Row[] = [
-  { id: "stop-longer-array", src: `${PAIR}const liar = (x: U): x is P => x.length > 1; const f = (x: U): number => liar(x) ? x[0] + x[1] : 0; console.log(f(unit), f(a), f(other)); console.log(f(plain));`, fence: { text: /./, stdout: "3 3 7\n" } },
-  { id: "stop-base-object", src: `${CLASS}const liar = (u: U): u is D => typeof u !== "string"; const f = (u: U): number => liar(u) ? u.y : 0; console.log(f(d), f(b), f(d2)); console.log(f(b0));`, fence: { text: /./, stdout: "2 2 2\n" } },
-  { id: "stop-sibling-object", src: `${CLASS}const liar = (u: U): u is D => typeof u !== "string"; const f = (u: U): number => liar(u) ? u.y : 0; console.log(f(b)); console.log(f(e));`, fence: { text: /./, stdout: "2\n" } },
-  { id: "stop-two-arms", src: `${PAIR_TEXT}const isS = (x: U): x is S => true; const show = (s: S): string => typeof s === "string" ? s : "p" + s[0]; const f = (x: U): string => isS(x) ? show(x) : "no"; console.log(f(a), f("q")); console.log(f(plain));`, fence: { text: /./, stdout: "p1 q\n" } },
-  { id: "stop-read-whole-when-grown", src: `${PAIR}a.push(9); const f = (x: U): string => { if (!isUnit(x)) return "no"; const [p, q] = x; return p + "," + q; }; console.log(f(plain)); console.log(f(a));`, fence: { text: /./, stdout: "no\n" } },
+  { id: "stop-longer-array", src: `${PAIR}const liar = (x: U): x is P => x.length > 1; const f = (x: U): number => liar(x) ? x[0] + x[1] : 0; console.log(f(unit), f(a), f(other)); console.log(f(plain));`, fence: { text: /a value narrowed to one member of a union holds another member/, stdout: "3 3 7\n" } },
+  { id: "stop-base-object", src: `${CLASS}const liar = (u: U): u is D => typeof u !== "string"; const f = (u: U): number => liar(u) ? u.y : 0; console.log(f(d), f(b), f(d2)); console.log(f(b0));`, fence: { text: /a value narrowed to one member of a union holds another member/, stdout: "2 2 2\n" } },
+  { id: "stop-sibling-object", src: `${CLASS}const liar = (u: U): u is D => typeof u !== "string"; const f = (u: U): number => liar(u) ? u.y : 0; console.log(f(b)); console.log(f(e));`, fence: { text: /a value narrowed to one member of a union holds another member/, stdout: "2\n" } },
+  { id: "stop-two-arms", src: `${PAIR_TEXT}const isS = (x: U): x is S => true; const show = (s: S): string => typeof s === "string" ? s : "p" + s[0]; const f = (x: U): string => isS(x) ? show(x) : "no"; console.log(f(a), f("q")); console.log(f(plain));`, fence: { text: /a 'number\[\]' value is not representable in the target union/, stdout: "p1 q\n" } },
+  { id: "stop-read-whole-when-grown", src: `${PAIR}a.push(9); const f = (x: U): string => { if (!isUnit(x)) return "no"; const [p, q] = x; return p + "," + q; }; console.log(f(plain)); console.log(f(a));`, fence: { text: /reading a whole tuple of 2 elements whose length an array alias changed/, stdout: "no\n" } },
 ];
 
 /** A program compiled a second time to share its tuple, while an ambient

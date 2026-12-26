@@ -33,16 +33,14 @@ import { TupleArms } from "./tuple-arms.js";
 export interface LowerSettings {
   readonly ambientUnions: AmbientUnions;
   readonly tupleArms: TupleArms;
-  /** LowerOptions.writtenLets, the same in every lowering of a build. */
+  /** LowerOptions.writtenLets, which lowerToIr adds to every lowering. */
   readonly writtenLets?: boolean;
 }
 
-/** `lowerWith` lowers the program afresh with the settings given; `hasJs`: does
+/** `lower` lowers the program afresh with the settings given; `hasJs`: does
  * it hold JavaScript? There a refusal is a stop at run time, so 2 does not
  * say that the program was refused, and tuples are never shared. */
-export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lowerWith: (settings: LowerSettings) => LowerResult): LowerResult {
-  const { writtenLets } = options;
-  const lower = (settings: LowerSettings): LowerResult => lowerWith(writtenLets === undefined ? settings : { ...settings, writtenLets });
+export function chooseLowering(options: LowerOptions, hasJs: () => boolean, lower: (settings: LowerSettings) => LowerResult): LowerResult {
   const off = new AmbientUnions(false);
   const copies = new TupleArms(false);
   const plain = lower({ ambientUnions: off, tupleArms: copies });

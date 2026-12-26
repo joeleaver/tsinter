@@ -6,8 +6,8 @@
 import { lstatSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
-import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
 import { compileExecutable } from "../src/driver/compile.js";
+import { buildProgram } from "../src/driver/kept-defaults-build.js";
 import { buildWrittenTypes, type WrittenTypesBuild } from "../src/driver/written-types-build.js";
 import type { CompileOptions, CompileResult } from "../src/driver/options.js";
 import { analyze, compile } from "../src/index.js";
@@ -322,7 +322,7 @@ const run = (): void => {
 run();` } }, "cov");
   const build = async (on: boolean): Promise<CompileResult> => {
     const opts: CompileOptions = { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" };
-    return on ? compile(entry, opts) : buildAmbientUnions((unions) => compileExecutable(entry, opts, unions, { on: false, possible: false }));
+    return on ? compile(entry, opts) : buildProgram((added) => compileExecutable(entry, opts, added, { on: false, possible: false }));
   };
   const first = await build(false);
   expect(first.ok ? "built" : first.diagnostics[0]!.message).toContain("dynFrom:promise:adapt");
@@ -340,7 +340,7 @@ describe("R3W-14 which build is the answer", () => {
    * possible. Each is given the options it builds with. */
   const run = async (possible: boolean, first: (o: CompileOptions) => CompileResult, second: (o: CompileOptions) => CompileResult, opts: CompileOptions = { outPath: join(scratch, "b"), outDir: scratch }): Promise<{ asked: boolean[]; result: CompileResult }> => {
     const asked: boolean[] = [];
-    const result = await buildWrittenTypes(opts, async (types: WrittenTypesBuild, to: CompileOptions) => {
+    const result = await buildWrittenTypes(join(scratch, "main.ts"), opts, async (types: WrittenTypesBuild, to: CompileOptions) => {
       asked.push(types.on);
       if (types.on) return second(to);
       types.possible = possible;
@@ -404,7 +404,7 @@ describe("R3W-14 which build is the answer", () => {
     mkdirSync(opts.outPath, { recursive: true });
     const { asked, result } = await run(true, () => no("first"), (o) => ({ ok: true, backend: "wasm-native", ...writes(o, "second") }), opts);
     expect(asked).toEqual([false, true]);
-    expect(says(result)).toBe("first");
+    expect(says(result)).toMatch(/^first,the program builds with its variables typed .* but nothing was written: .*prog is no regular file \(written-types:place\)$/);
     expect(under(join(opts.outDir, ".."))).toEqual({ "o/p.c": "before" });
   });
   test("an output path that is a link keeps being one, and what it links to is written", async () => {

@@ -3575,8 +3575,18 @@ ordinary `tsinter build --backend c|llvm` binaries. All three lanes
 agree with each other and diverge from Node identically, both directions.
 
 **Amendment (GH #1047).** A program built again with its variables typed by
-their writes (S115's amendment) does not have this divergence: there a shape
-with several orders lets each record answer its own, or the build is refused.
+their writes (S115's amendment) does not have this divergence between types:
+there a shape that types spell in several orders lets each record answer its
+own, or the build is refused. Two old wrong answers stay there, the same as in
+any build:
+
+- a literal with a get or set accessor whose own spelling is not its type's,
+  where no type spells the shape another way: `type G = { get a(): number; b:
+  number }` and `const mk = (): G => ({ b: 2, get a() { return 1; } })` print
+  `{ a: [Getter], b: 2 }` (Node `{ b: 2, a: [Getter] }`), and `Object.keys`
+  and `JSON.stringify` list `a` first too. (A shape with an accessor cannot
+  store an order; without accessors such a literal answers its spelling.)
+- the explicit undefined of a field whose `?` is met late (S091).
 
 **The IteratorResult record is the generator-relevant instance of this
 general rule, not a special case of it.** `genResultRecord`'s shape
@@ -8451,7 +8461,7 @@ widened-literal, index-signature and checked-conversion cells with Node's answer
 cells pinned with Node's output beside them).
 
 **Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) and (b) close on the
-wasm and wasm-native lanes.** A record whose shape has an optional field (no index signature, no tuple)
+wasm and wasm-native lanes, but where the shape's `?` is met late (below).** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
 (`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
@@ -8496,7 +8506,14 @@ with SC1090).
   built, since a literal or a write that leaves such a field undefined gives the record an order;
 - `in` over a receiver that is not a re-readable read (`"w" in get()`) answers by the key rule, so an
   explicit undefined there answers `false`;
-- index-signature records keep every cell of this entry.
+- index-signature records keep every cell of this entry;
+- a `?` met late: a field counts as optional once the compiler has met a type that spells it with `?`. A
+  literal compiled before that, of a type of the same shape that spells the field `| undefined`, stores no
+  order, and its explicit undefined is then no own key. With `type R = { k: number; first: Y | undefined }`
+  and `type O = { k: number; first?: Y }`, where the first use of `O` comes after `const r: R = { k: 1,
+  first: undefined }`, `Object.keys(r)` can be `[ 'k' ]` and `"first" in r` false (Node `[ 'k', 'first' ]`
+  and true). A variable without a type can be that first use of `O` in a build that types it by its writes
+  (S115's amendment for GH #1047), as an annotated one is in any build.
 
 **Tested by:** `packages/compiler/test/wasm-gh132-optional-key-order.test.ts` and
 `wasm-gh143-optional-undefined-any.test.ts` (Node-differential, wasm and wasm-native);
@@ -10262,8 +10279,9 @@ Node's ReferenceError while the name is not defined and stops by name once it
 is, as before the crossing. (A record, array or tuple alone has no such
 choice: what its use's code refuses, the build refuses.) In a program refused
 without the crossing because of a tuple S164 can share, the first is the one
-that shares it, and the second shares it too. **Tested by:** AGV-09..41, 43 and
-45 (same file); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
+that shares it, and the second shares it too. **Tested by:** AGV-09..39 and
+45 (same file); AGV-40, 41, 43 and 48..55
+(`packages/compiler/test/ambient-union-missing-keys.test.ts`); AUT-01..10 (`packages/compiler/test/ambient-union-tuple-arms.test.ts`); the library rows `p5-ambient-union-results`,
 `p5-ambient-union-made`, `p5-ambient-union-never`,
 `p5-ambient-union-baseline` and `p5-ambient-union-kept`.
 
@@ -10360,18 +10378,41 @@ no read is `any`, and nothing is read from an assignment itself
 annotated one. If that build is refused too, the first one's
 diagnostics are the answer. A program that builds with the dynamic value
 keeps it, with this entry's fences: `x.layers = []` ends it by name where
-`layers` is a typed array. In the build with the binding typed, no record's
-keys and no choice of a union's arm follow from which type came first
-(S041), for the binding's type could be that one: a shape that types spell in
-several orders gives each of its records the order it was built in, and an arm
-whose values fit another is tried before it. What cannot do that is refused,
-as by the first build: such a shape with an accessor, or built by the library
-in another order; a class instance copied into one, or the rest of one, in
-another order; a dynamic value checked into a union two of whose arms can
-both take it.
+`layers` is a typed array. In the build with the binding typed, no order of a
+record's keys and no choice of a union's arm follow from which type came first
+(S041), for the binding's type could be that one. A shape that types spell in
+several orders gives each of its records the order it was built in. A dynamic
+value that fits two arms of a union it is checked into goes to the arm whose
+copy keeps all the other's would, if no value of just the other's type fits
+that arm (`{ a: number; b: number }` before `{ a: number }`). What cannot do
+that is refused, as by the first build:
+
+- a shape spelled in several orders that has an accessor, or that the library
+  builds in another order; a class instance copied into one, or the rest of
+  one, in another order;
+- a dynamic value checked into a union with two arms that one value can fit
+  and neither of which goes first by that rule: two arrays of different
+  elements, or records with such members, for `[]` fits both; a tuple beside
+  an array of its elements; two records each with an optional member the other
+  lacks (`{ k: string; a?: number } | { k: string; b?: number }`, also with
+  different literal tags, which the check does not compare), or with a member
+  the other does not ask for (`{ a: number } | { b: number }`: a value can
+  have both);
+- a `??` that loses its default where S164 could keep it, and does not.
+
+One answer of a record's keys can still follow from the binding's type, as it
+does from an annotated one: whether an explicit undefined is a key, where the
+binding's type is the first to spell the field with `?` (S091).
+
+The files of that build replace what was there all at once, after it has
+succeeded. If one cannot be replaced (a folder has its name, it is a source
+file of the program, it has a second name as a hard link, its folder cannot be
+written), nothing is written, and the first build's diagnostics say so in an
+added line (`written-types:place`).
 **Tested by:**
-`packages/compiler/test/wasm-r3-written-types.test.ts` and
-`packages/compiler/test/wasm-r3-written-types-first.test.ts`.
+`packages/compiler/test/wasm-r3-written-types.test.ts`,
+`wasm-r3-written-types-first.test.ts`, `arm-tries.test.ts`,
+`place-files.test.ts` and `wasm-keep-default-written.test.ts`.
 
 ## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where a native process does (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
 
@@ -10914,6 +10955,9 @@ that holds undefined once the program has made a hole in a typed array
 that holds a real `undefined` in any dynamic array once it has made a
 typed hole anywhere: the cost of a typed array having no hole mark.
 
+(A `??` that used to lose its default keeps it now where S164 says so: a
+default with holes is then read, and stops here, where undefined went by.)
+
 (c) **`sort` moves a hole as `undefined`.** Node's sort leaves holes after
 the undefineds it moves to the end; here both are the element's undefined at
 the same place, which every observer that cannot tell them apart reads
@@ -10977,16 +11021,27 @@ module without one, a value stored under a computed key into a declared field
 (`rec[k] = JSON.parse('{"a":1}')`) can still lack a required key: the field
 then reads as present and `undefined`, where Node has no key. Where only the
 crossing of an ambient union (S115, GH #1001) brings such a conversion, the
-flags are kept, but with both set the field reads as present, not fenced,
-until a use of the global has crossed. So a key that is really missing then
-counts as present in printing, `in`, `Object.hasOwn`, `Object.keys`,
-`Object.entries`, `for…in`, `Object.assign` and a conversion to `any`, as in a
-module without the flags; and `"b" in o` can answer `false`, then `true` for
-the same record once the program has stored an explicit `undefined`. One gap remains there (GH #1042): an
-`undefined` stored under a computed key (`s[k] = undefined`) sets no flag, so
-once such a value has been stored, that field counts as a missing key and
-prints as `{}`, silently. **Tested by:** AGV-40, 41 and 43
-(`packages/compiler/test/ambient-global-own-views.test.ts`).
+flags are kept, but they do not count until a use of such a global begins at
+run time: until the program reads one in a use that crosses. A bare name
+nothing defined throws there, and begins none; `globalThis.g` begins one
+whether or not `g` is defined. A use that needs no crossing begins none
+either: a cast to one arm (`(g as { n: number }).n`), or a member the live
+value answers (`.length` of a `number[] | string`). Until then every observer
+answers as in a module without the flags (Joe's decision, GH #1042,
+2026-12-25). That holds in a program that never uses the global, for what is
+read before a later use, after a use that needs no crossing, and in a program
+that only builds because of something newer than the crossing: a key that is really missing counts as present, so
+`rec[k] = JSON.parse('{"a":1}')` prints `{ a: 1, b: undefined }` where Node
+prints `{ a: 1 }`, and the same in `in`, `Object.hasOwn`, `Object.keys`,
+`values`, `entries`, for-in and a conversion to `any` (a spread, a rest or a
+`structuredClone` in the program keeps the flags on its own account). From
+then on the flags count, for records written before it too: `"b" in o` can
+answer `true`, then `false`, for the same record. One gap remains wherever
+the flags count: an `undefined` stored under a computed key
+(`s[k] = undefined`) sets no flag, so in a program where some record lacks a
+key that field counts as a missing key and prints as `{}`, silently.
+**Tested by:** AGV-40, 41, 43 and 48..55
+(`packages/compiler/test/ambient-union-missing-keys.test.ts`).
 
 (j) **`fs.existsSync` of a non-path** answers `false`, as Node does (a slot
 holding `undefined`, a dynamic non-string; a dynamic Buffer, typed array or
@@ -15733,14 +15788,14 @@ Two things are different:
 first two since this entry; before it S125 refused those programs.
 
 - `assert.deepStrictEqual` and `notDeepStrictEqual` still go by the arm (GH
-  #1025): through a type that names both, a tuple and its array differ, though
+  #1064): through a type that names both, a tuple and its array differ, though
   they are one object. So do two objects with equal contents under two arms,
   and two record types (`A | B`) need no tuple for that.
-- `(t as T | undefined) ?? d`, where a call has cleared the narrowed tuple `t`
-  and the result goes into an array, is undefined and not `d` (GH #1026). So it
-  is without a tuple wherever `d` has another type than `T`: `(s as string |
-  undefined) ?? 5`. It takes no cleared variable either: `(list[0] as string |
-  undefined) ?? 5` is undefined past the end of a `string[]`.
+- `(s as string | undefined) ?? 5`, where a call has cleared the narrowed `s`,
+  is undefined and not 5 (GH #1026), and so is `(list[0] as string |
+  undefined) ?? 5` past the end of a `string[]`: wherever the cast hides an
+  undefined and the default has another type than the left. With a tuple on the
+  left most such defaults are kept (below).
 - Deep equality matches a Map's object keys by reference and not by content:
   two Maps with the keys `{ a: 1 }` and `{ a: 1 }`, two objects, differ here
   and are equal in Node. It needs no tuple and no union. A program
@@ -15758,7 +15813,62 @@ const a: number[] = t;
 f(t, a);                                   // Node: passes, tsinter: throws
 ```
 
-A program with a JavaScript file in it is never compiled a second time.
+A program with a JavaScript file in it is never compiled a second time to
+share a tuple.
+
+**A default behind a cast to a tuple is kept.** The type of a tuple does not
+say that a value read past the end of a list, or cleared by a call, is
+undefined, and a cast can:
+
+```ts
+type T = [number, number];
+const list: T[] = [];
+const d = [0];
+const z: number[] = (list[0] as T | undefined) ?? d; // d, as in Node
+```
+
+`z` is `d` itself (GH #1026). This holds where the value enters an array the
+tuple can be, or a union with that tuple in it, and the default is `null`,
+another literal, or the name of a variable or parameter. The program is
+compiled without that first and, where it has such a `??`, once more with it.
+The second is used only if it builds and compiles nothing another way but such
+a `??` and the variable it reads: the rest of the code must be the same, the
+same functions must be able to throw, and each function must have as many
+tests for a pending exception (that number is not compared in a library). Where
+the emitter refuses the first, there is no program to compare these last two
+with, and the second is used without them. (Not in the build with variables
+typed by their writes, S115's amendment for GH #1047, which is tried after
+all of these are refused: there such a default is kept on every one of these
+terms, or the build is refused.) Else the default is lost as before. One such case is a closure that keeps the default of a
+variable declared after it: that variable is then checked for initialization
+at each read, and a function that could throw nothing before can throw for the
+check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
+or a narrowed variable, where the value enters nothing of a known type (a
+template, `any`), and in a program that is compiled again to share its tuples,
+for an ambient union (S115), or for a generic function in an `any` slot
+(S165).
+
+Where the default was lost, later code met undefined, and code behind a test
+of the result (`if (z)`) did not run. Now it meets the default and runs. **It
+does what the same code does with the default written alone, `z = d`: known
+stops and known wrong answers included, in that code or later.** So a program whose left is undefined, and whose output was
+right all the same, can now
+
+- stop in that code: `z.map(f)` where `d` has holes (S119 (b)), a tuple whose
+  length changed read whole (below), a cast of the result back to the tuple
+  (S122);
+- stop later, for what that code did: `if (z) z[3] = 1` makes a hole, and
+  printing `[undefined]` anywhere after it stops (S119 (b)); `if (z)
+  a.push(9)` changes the length of the tuple that shares `a`;
+- print a wrong answer: `if (z) assert.deepStrictEqual(z, ["a"])` passes where
+  `d` is a regular expression's match (GH #1038), and throws for a tuple and
+  an array of equal contents in a union (GH #1064); a `??` in that code can
+  lose its own default, where its left is no tuple (the rest of GH #1026).
+
+A program that was refused without the default, for an `await` on the left of
+such a `??`, can build now. It has the known gaps of any program that builds,
+also with a value on the left: an exception from a call that has no test of its
+own (GH #1051) can surface in a later `try`, as it does with `z = d`.
 
 Through dynamic code it holds the same way: where S115 hands a typed slot
 the value a view stands for, the view of a tuple also fits a slot of its
@@ -15903,6 +16013,8 @@ that is left out); `wasm-tuple-arms.test.ts` (unions and `??`),
 `wasm-tuple-arms-refused.test.ts` (the refusals that stay, and a library);
 `wasm-union-shared-arms.test.ts` (one object under two arms, compared);
 `wasm-union-shared-narrow.test.ts` (the same, narrowed);
+`wasm-keep-default.test.ts` (a default behind a cast to a tuple, and the
+second compilation);
 `wasm-nullish-wider-default.test.ts`
 and `wasm-s125-dyn-identity.test.ts` (writes to and identity tests on what a
 `??` gives); corpus 3278.

@@ -8,10 +8,11 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import type * as WrittenLetsModule from "../src/frontend/lowering/stmts/written-lets.js";
-import { buildAmbientUnions } from "../src/driver/ambient-union-build.js";
 import { compileExecutable } from "../src/driver/compile.js";
+import { buildProgram } from "../src/driver/kept-defaults-build.js";
 import { compile } from "../src/index.js";
 import { checkRow, type Row, scratchDir } from "./top10-paperclip-rows.js";
+import { runWasm } from "./wasm-host.js";
 
 const rule = vi.hoisted(() => ({ absent: false }));
 vi.mock("../src/frontend/lowering/stmts/written-lets.js", async (original) => {
@@ -124,6 +125,7 @@ const DECLARED: [name: string, code: string][] = [
   ["Derived", "class Derived extends Base { d = 2; }"],
   ["gen(", "const gen = (b: Base) => { const { n, ...r } = b; return r; };"],
   ["pair(", "const pair = <A, B>(a: A, b: B): { a: A; b: B } => ({ a, b });"],
+  ["OUT", "export const OUT: { get a(): number; b: number; c: string } = { c: \"c\", b: 2, get a(): number { return 1; } };"],
   ["copy(", "function copy<T extends P>(v: T): P { return { ...v, a: 9 }; }"],
 ];
 
@@ -161,11 +163,10 @@ const REFUSES: [string, string][] = [
   console.log(p);
   x = mk();
   console.log(x.a);`],
-  ["an accessor literal in another order than its type", `LET
-  type GP = { get a(): number; b: number };
-  const p: GP = { b: 2, get a(): number { return 1; } };
-  console.log(p);
-  x = p;
+  ["a frozen literal with an accessor in another order than its type", `LET
+  const g: { get a(): number; b: number } = Object.freeze({ b: 2, get a(): number { return 1; } });
+  console.log(g);
+  x = g;
   console.log(x.a);`],
   ["records the library builds", `LET
   type S = { value: number; status: "fulfilled" };
@@ -174,6 +175,38 @@ const REFUSES: [string, string][] = [
   void all();
   x = { value: 3, status: "fulfilled" } as S;
   console.log(x.value);`],
+  ["an exported literal with an accessor in another order than its type", `LET
+  console.log(OUT);
+  x = OUT;
+  console.log(x.a);`],
+  ["an empty list that fits two arms", `LET
+  type A = { t: "a"; l: string[]; by?: string };
+  type B = { t: "b"; l: number[]; speed?: number };
+  console.log(x);
+  console.log(JSON.parse('{"t":"a","l":[],"by":"joe"}') as A | B);
+  x = { t: "b", l: [1] } as B;
+  console.log(x.l);`],
+  ["a list that fits a tuple's arm and an array's", `LET
+  type A = { p: [number, number]; a?: string };
+  type B = { p: number[]; b?: string };
+  console.log(x);
+  console.log(JSON.parse('[{"p":[1,2],"a":"q"},{"p":[1,2],"b":"z"}]') as (A | B)[]);
+  x = { p: [1] } as B;
+  console.log(x.p);`],
+  ["a value with the members of both arms", `LET
+  type A = { k: string; a: number };
+  type B = { k: string; b: number };
+  console.log(x);
+  console.log(JSON.parse('{"k":"z","a":1,"b":2}') as A | B);
+  x = { k: "z", b: 3 } as B;
+  console.log(x.b);`],
+  ["an empty object that fits two arms of optional members", `LET
+  type A = { a?: number };
+  type B = { b?: string };
+  const l: { a: A | B } = { a: JSON.parse('{"b":"s"}') as A | B };
+  console.log(l);
+  x = { b: "t" } as B;
+  console.log(x.b);`],
   ["a dynamic value that fits two arms", `LET
   type A = { k: string; a?: number };
   type B = { k: string; b?: number };
@@ -222,6 +255,30 @@ const FURTHER: [string, string][] = [
   for (const u of l) console.log("b" in u, u);
   x = { k: "z", a: 1, b: 3 } as B;
   console.log(x.b);`],
+];
+
+/** Accessors in the one order the program's types spell. */
+const ACCESSORS: [string, string][] = [
+  ["a literal with an accessor in its type's order", `LET
+  type GP = { get a(): number; b: number };
+  let n = 1;
+  const mk = (): GP => ({ get a(): number { return n; }, b: 2 });
+  const p: GP = Object.freeze(mk());
+  n = 5;
+  console.log(p, p.a, Object.keys(p), JSON.stringify(p));
+  x = p;
+  console.log(x.a);`],
+];
+/** A literal with an accessor prints in its type's order, not its own, when
+ * nothing else spells another. So it does in a build without the rule: this
+ * wrong answer is an old one (SEMANTICS.md S041). */
+const OLD_ACCESSORS: [string, string][] = [
+  ["a returned literal", `LET
+  type GP = { get a(): number; b: number };
+  const mk = (): GP => ({ b: 2, get a(): number { return 1; } });
+  console.log(mk());
+  x = 1;
+  console.log(x);`],
 ];
 
 const rows = (tag: string, before: string, bodies = BODIES): Row[] =>
@@ -282,7 +339,7 @@ const second = (tag: string, bodies: [string, string][]): (readonly [string, Row
   numbered(bodies.flatMap((b) => rows(tag, DECLARED.filter(([name]) => b[1].includes(name)).map(([, code]) => `${code}\n`).join("") + REFUSED, [b])).filter((r) => "lib/l.ts" in r.files)).map((r) => [r.id, r] as const);
 
 describe("in the second build each record keeps its own order, whichever type came first", () => {
-  test.for([...second("R3W-24", DECIDES), ...second("R3W-26", BUILDS), ...second("R3W-27", FURTHER)])("%s", async ([, row]) => {
+  test.for([...second("R3W-24", DECIDES), ...second("R3W-26", BUILDS), ...second("R3W-27", FURTHER), ...second("R3W-32", ACCESSORS)])("%s", async ([, row]) => {
     await checkRow(scratch, row, "wasm");
   }, 600_000);
   test.for([...second("R3W-28", [DECIDES[3]!, BUILDS[0]!, BUILDS[5]!, FURTHER[2]!])])("%s, wasm-native", async ([, row]) => {
@@ -295,8 +352,24 @@ describe("records that cannot keep their own order are refused as by the first b
     expect(((await outcome(row, false)) as string[]).join()).toContain("reading 'layers' from a value of type 'never'");
     // The second build's own reason, which is not shown.
     const dir = join(scratch, `${row.id.split(" ")[0]}-bytes`);
-    const typed = await buildAmbientUnions((unions) => compileExecutable(join(dir, "main.ts"), { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" }, unions, { on: true, possible: false }));
+    const typed = await buildProgram((added) => compileExecutable(join(dir, "main.ts"), { outPath: join(dir, "p.wasm"), outDir: dir, backend: "wasm" }, added, { on: true, possible: false }));
     expect(typed.ok ? "built" : typed.diagnostics.map((d) => d.message).join()).toMatch(/^a variable typed by its writes, whose type decides the key order|armsByChance|packed key order cannot match/);
+  }, 600_000);
+});
+
+describe("R3W-33 a literal with an accessor answers as in a build without the rule", () => {
+  test("a returned literal", async () => {
+    const [[, forced]] = second("R3W-33", OLD_ACCESSORS) as [readonly [string, Row]];
+    const main = forced.files["lib/l.ts"]!.replace(REFUSED, "");
+    const alone: Row = { id: "R3W-33a", nodeTypes: false, files: { "tsconfig.json": cfg({}), "main.ts": `${main}\nrun();` } };
+    const ran = async (row: Row, absent: boolean): Promise<string> => {
+      const bytes = await outcome(row, absent);
+      if (!(bytes instanceof Uint8Array)) throw new Error(bytes.join(" | "));
+      return (await runWasm(join(scratch, `${row.id.split(" ")[0]}-bytes`, "p.wasm"))).stdout;
+    };
+    const old = await ran(alone, true);
+    expect(old).toBe("{ a: [Getter], b: 2 }\n1\n"); // (Node: { b: 2, a: [Getter] })
+    expect(await ran(forced, false)).toBe(`{ layers: [ 'x', 'y' ] }\n${old}`);
   }, 600_000);
 });
 
