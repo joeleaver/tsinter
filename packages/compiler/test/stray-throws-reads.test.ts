@@ -3,14 +3,18 @@
  * stood before those checks existed. stray-throws.test.ts compares it with the
  * module built while the checks are off for all, which can't see a check that
  * is written either way. So the number of times each function reads the
- * exception cell is written down here. The numbers are those of the compiler
- * before the shared checks (387b9b3b4).
+ * exception cell is written down here. The numbers were counted in the modules
+ * that the compiler built before the shared checks existed (387b9b3b4).
  *
- * A number that changes because a check was added for such modules too, in the
- * program's functions or in the stream runtime's: in Node the function that
- * ran the hook goes on, so the check has to ask `checksCalls` (or the stream
- * runtime's `checked`) first. A check that these modules need, because of
- * something else that changed: write the new number down. */
+ * When a number changes, look in the emitter for what reads the cell now, or
+ * no longer does, in the function named:
+ * - A new test after a runtime call or a hook, which ends the function early,
+ *   is a fault: in Node the function that ran the hook goes on. The check has
+ *   to ask `checksCalls` first (in the stream runtime: `deps.checked`). Leave
+ *   the number alone.
+ * - Any other reason is one that the compiler would have had without the
+ *   shared checks too: a stream function split in two, a `try` or a `finally`
+ *   that is built another way. Write the new number down. */
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,8 +27,9 @@ const dir = mkdtempSync(join(tmpdir(), "tsinter-reads-"));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 const GLOBAL_GET = 0x23;
-/** block, loop, if: skipImmediates leaves their type to the reader. */
+/** block, loop, if; else, end: skipImmediates leaves these to the reader. */
 const OPENS = new Set([0x02, 0x03, 0x04]);
+const ENDS = new Set([0x05, 0x0b]);
 
 /** How often each function of the module reads the kind of the pending
  * exception, by name; one that never does is left out. */
@@ -55,6 +60,7 @@ async function reads(src: string, of: (name: string) => boolean): Promise<Record
     while (r.pos < code.length) {
       const op = r.u8();
       if (OPENS.has(op)) readBlockType(r);
+      else if (ENDS.has(op)) continue;
       else if (op !== GLOBAL_GET) skipImmediates(op, r);
       else if (r.uleb() === kindG) found[name] = (found[name] ?? 0) + 1;
     }
@@ -79,7 +85,7 @@ function format(): void { console.log("%j", 1n); console.log("formatted"); }
 function read(): void { s.read(); console.log("read"); }
 function all(): void { add(); set(); pause(); decode(); join(); format(); read(); }
 try { all(); } catch { console.log("caught"); }
-`, (name) => !isRuntime(name))).toEqual({});
+`, (name) => !isRuntime(name))).toEqual({ "%init.0": 3, "%main": 1, all: 1 });
 }, 60_000);
 
 test("the stream runtime's functions", async () => {
@@ -91,5 +97,5 @@ r.on("error", () => {}); w.on("error", () => {}); t.on("error", () => {});
 r.on("data", () => {}); r.on("end", () => {}); w.on("drain", () => {}); w.on("finish", () => {}); w.on("prefinish", () => {});
 r.push("a"); r.unshift("b"); r.setEncoding("utf8"); r.read(); r.pause(); r.resume(); r.pipe(t).pipe(w);
 w.cork(); w.write("a", () => {}); w.uncork(); w.end("b", () => {}); r.destroy(); w.destroy();
-`, (name) => name.startsWith("%w.rs."))).toEqual({});
+`, (name) => name.startsWith("%w.rs."))).toEqual({ "%w.rs.flow": 1, "%w.rs.callRead": 1, "%w.rs.destroyErr": 1, "%w.rs.settleConsumer": 1 });
 }, 60_000);
