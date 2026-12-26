@@ -121,6 +121,13 @@ console.log(make(4).get());` },
 const o = { a: 1 }; seal(o);
 try { o.b = 2; } catch (e) { console.log(String(e)); }
 o.a = 3; console.log(o, Object.getOwnPropertyDescriptor(o, "a").configurable);` },
+  { id: "js-literal-getter", entry: "main.js", src: `const fr = Object.freeze;
+const o = fr({ a: 1, get b() { return 2; } });
+try { o.a = 3; } catch (e) { console.log(String(e)); }
+console.log(o.a, o.b, o);` },
+  { id: "js-frozen-list", src: `import { L, same } from "./lib.js"; console.log(same(L), L.length, L[0]);`,
+    files: { "lib.js": `const fr = Object.freeze;\nexport const L = fr([1, 2]);\nexport const same = (x) => x === L;\n`,
+      "lib.d.ts": "export declare const L: readonly number[];\nexport declare const same: (x: unknown) => boolean;\n", "package.json": '{"type":"module"}' } },
   { id: "js-frozen-global", src: `import { NEVER, same } from "./lib.js";
 console.log(same(NEVER), NEVER.status);`,
     files: { "lib.js": `const fr = Object.freeze;\nexport const NEVER = fr({ status: "aborted" });\nexport const same = (x) => x === NEVER;\n`,
@@ -129,7 +136,7 @@ console.log(same(NEVER), NEVER.status);`,
 const o = { n: 1 }; seal(o); console.log(Object.isSealed(o), check());`,
     files: { "lib.js": `export const seal = Object.seal;\nexport const check = () => { const o = { a: 1 }; seal(o); return Object.isSealed(o); };\n`,
       "lib.d.ts": "export declare const seal: <T>(o: T) => T;\nexport declare const check: () => boolean;\n", "package.json": '{"type":"module"}' } },
-  { id: "keys-fresh", src: `const keys = Object.keys; const a: any = JSON.parse('{"x":1,"y":2}');
+  { id: "keys-any", src: `const keys = Object.keys; const a: any = JSON.parse('{"x":1,"y":2}');
 const ks: string[] = keys(a); ks.push("z"); console.log(ks.join());` },
   // JavaScript code that holds such a constant and never runs changes nothing.
   { id: "js-unreached control", entry: "main.js", src: `const o = { a: 1, f() { return this.a; } }; const p = { k: 2 };
