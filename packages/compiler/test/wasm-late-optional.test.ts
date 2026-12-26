@@ -34,6 +34,18 @@ const LAST = `for (const id of ["z"]) { const s: Saved = { id }; console.log(s, 
 const door = (id: string, body: string, last = LAST): Row => ({ id, src: `${DOOR}${body}\n${last}\nexport {};` });
 const row = (id: string, src: string): Row => ({ id, src: `${src}\nexport {};` });
 
+/** Ten types, each with two fields of the one before: deep equality is a chain
+ * of helpers that each call the next twice (late-optional-held.test.ts counts
+ * what the proof makes of it). */
+const DEEP_TYPES: Row = { nodeTypes: true, id: "deep-types", src: `import { isDeepStrictEqual } from "node:util";
+interface T0 { k: number; first: string | undefined }
+${Array.from({ length: 10 }, (_, i) => `interface T${i + 1} { a: T${i}; b: T${i}; k${i + 1}: number }`).join("\n")}
+function m0(k: number): T0 { return { k, first: undefined }; }
+${Array.from({ length: 10 }, (_, i) => `function m${i + 1}(k: number): T${i + 1} { return { a: m${i}(1), b: m${i}(k), k${i + 1}: 1 }; }`).join("\n")}
+console.log(isDeepStrictEqual(m10(1), m10(1)), isDeepStrictEqual(m10(1), m10(2)), Object.keys(m0(1)).join());
+for (const k of [9]) { const o: { k: number; first?: string } = { k }; console.log(o); }
+export {};` };
+
 const LATE: Row[] = [
   // The forms of the issue.
   door("write", `function open(d: Door): void { d.lock = undefined; }\n${REPORT}const d: Door = { id: "a", lock: "x" }; open(d); report(d);`, ""),
@@ -144,7 +156,7 @@ for (const k of [2]) { const q: { k: number; first?: string } = { k }; console.l
 
 describe.each(["wasm", "wasm-native"] as const)("%s", (backend) => {
   test.each([...MISSING, ...FLOW].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
-  test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
+  test.each([...LATE, ...RUNTIME, ...BESIDE, EARLY, NEVER, HELD, ARMS, DEEP_TYPES].map((r) => ({ ...r, id: `late-optional-${r.id}` })))("$id", (r) => check(r, backend));
 });
 
 interface Built {

@@ -91,6 +91,10 @@ for (const i of [0, 1]) { const old = xs[i]!; try { console.log(key in old); } c
 const nested = (id: string, body: string): Row => missing(`nested-${id}`, `interface W { s: S; n: number }
 const xs: S[] = [{ k: 1, first: "a" }]; const ws: W[] = [{ s: xs[0]!, n: 1 }, { s: xs[1]!, n: 2 }];
 ${body}`, "", QUIET);
+/** How much a generator gives, one that throws at the call giving nothing. */
+const COUNT = `function* none(): Generator<string> {}
+const count = (make: () => Generator<string>): number => { let it = none(); try { it = make(); } catch {} let n = 0; for (const v of it) n += v.length; return n; };
+`;
 const NESTED: Row[] = [
   nested("rest", `const name = (w: W): string => { try { const { s: { ...r } } = w; return r.first ?? "none"; } catch (e) { return String(e instanceof TypeError); } };
 for (const w of ws) console.log(name(w));`),
@@ -99,6 +103,25 @@ for (const w of ws) console.log(name(w));`),
   nested("second", `const name = (l: S[]): string => { try { const [, { ...r }] = l; return r.first ?? "none"; } catch { return "threw"; } }; console.log(name(xs), name([...xs, ...xs]));`),
   nested("map", `const m = new Map<string, S>([["a", xs[0]!], ["b", xs[1]!]]); const out: string[] = []; try { for (const [id, { ...r }] of m) out.push(id + (r.first ?? "")); } catch { out.push("threw"); } console.log(out.join());`),
   nested("class", `class C { s: S; constructor(s: S) { this.s = s; } } for (const i of [0, 1]) { let o = "threw"; try { const { s: { ...r } } = new C(xs[i]!); o = r.first ?? "none"; } catch {} console.log(o); }`),
+  // A generator binds its parameters at the first `next()` here, at the call in
+  // Node: a throw there would miss the `try`, and come for one nobody runs.
+  nested("generator", `${COUNT}function* f({ s: { ...r } }: W): Generator<string> { if (r.first === "a") yield r.first; }
+const e = function* ({ s: { ...r } }: W): Generator<string> { if (r.first === "a") yield r.first; };
+class C { *#m({ s: { ...r } }: W): Generator<string> { if (r.first === "a") yield r.first; } run(w: W): Generator<string> { return this.#m(w); } }
+for (const w of ws) console.log(count(() => f(w)), count(() => e(w)), count(() => new C().run(w)));`),
+  nested("generator-inner", `${COUNT}function* a([{ ...r }]: S[]): Generator<string> { if (r.first === "a") yield r.first; }
+function* d({ w: { s: { ...r } } = ws[1]! }: { w?: W }): Generator<string> { if (r.first === "a") yield r.first; }
+console.log(count(() => a(xs)), count(() => a([xs[1]!])), count(() => d({ w: ws[0]! })), count(() => d({})));`),
+  // A throw in the head of such a loop would leave the generator open.
+  nested("generator-loop", `function* g(): Generator<W> { try { yield* ws; } finally { console.log("closed"); } }
+function* p(): Generator<[number, S]> { try { for (const w of ws) yield [w.n, w.s]; } finally { console.log("closed"); } }
+class C { *[Symbol.iterator](): Generator<W> { try { yield* ws; } finally { console.log("closed"); } } }
+let n = 0; try { for (const { s: { ...r } } of g()) { if (r.first !== "a") break; n++; } } catch {} console.log(n);
+try { for (const [i, { ...r }] of p()) { if (r.first !== "a") break; n += i; } } catch {} console.log(n);
+try { for (const { s: { ...r } } of new C()) { if (r.first !== "a") break; n++; } } catch {} console.log(n);`),
+  // (the body of one, and a function inside its parameters, bind when Node does)
+  nested("generator-body", `function* f(w: W, g = ({ s: { ...r } }: W): string => r.first ?? "none"): Generator<string> { try { yield g(w); } catch { yield "threw"; } const { s: { ...r } } = w; yield r.first ?? "none"; }
+for (const w of ws) { try { for (const v of f(w)) console.log(v); } catch { console.log("threw"); } }`),
 ];
 
 /** The two walkers of the emitter that ask for the order themselves test the

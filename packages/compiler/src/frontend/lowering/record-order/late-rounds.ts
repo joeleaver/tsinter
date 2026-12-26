@@ -104,7 +104,7 @@ function unprovenFields(now: LatePass, before: LatePass): string[] | null {
   const given = now.emit.shapes.knownOptional?.given;
   if (given === undefined || now.result.module === null || before.result.module === null) return [];
   const [n, b] = [heldRecords(now.result.module), heldRecords(before.result.module)];
-  if (!sameOrder(n, b)) return null;
+  if (n === null || b === null || !sameOrder(n, b)) return null;
   const names = new ShapeNames(completeTypes(now.emit));
   // A place can ask more than once: `before` answers for as many as it has.
   const known = new Map<string, number>();
@@ -129,11 +129,10 @@ function unprovenFields(now: LatePass, before: LatePass): string[] | null {
  * unprovenFields' to judge.) */
 function sameOrder(now: Held, before: Held): boolean {
   for (const [fn, list] of now.effects) {
-    const was = before.effects.get(fn) ?? [];
-    const [is, had] = [new Set(list), new Set(was)];
-    if (list.some((x) => !had.has(x) && !x.startsWith("ask"))) return false;
-    const both = was.filter((x) => is.has(x));
-    if (list.filter((x) => had.has(x)).some((x, i) => x !== both[i])) return false;
+    const was = before.effects.get(fn) ?? new Set<string>();
+    if ([...list].some((x) => !was.has(x) && !x.startsWith("ask"))) return false;
+    const both = [...was].filter((x) => list.has(x));
+    if ([...list].filter((x) => was.has(x)).some((x, i) => x !== both[i])) return false;
   }
   return true;
 }

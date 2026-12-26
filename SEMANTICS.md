@@ -8479,8 +8479,10 @@ with SC1090).
   through a class field (`this.d.lock = undefined`), a captured variable that changes, some object rests. The
   rows `STAYS` of `wasm-late-optional.test.ts` hold seven programs to this answer.
   An object rest that comes first in a nested pattern (`const { s: { ...r } } = w`) throws Node's TypeError
-  where the record is missing, before it copies keys. Should the proof be wrong, asking a missing record for its
-  key order stops by name (`IrModule.lateOptional`).
+  where the record is missing, before it copies keys. Not in a generator's parameters, which are bound at the first
+  `next()` and not at the call, and not in the head of a loop over a generator, which a throw does not close
+  (S040): there the rest of a missing record reads `undefined` (S119). Should the proof be wrong, asking a missing
+  record for its key order stops by name (`IrModule.lateOptional`).
   Records with accessors, and tuples, keep no key order and take no further lowering;
 - **records the runtime makes store no keys (GH #1066):** the results of `Promise.allSettled` and of a generator's
   `next`, `return` and `throw`, and the records of the standard library and of Node's modules. Nor does the rest

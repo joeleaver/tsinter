@@ -156,6 +156,27 @@ export const HELD: HeldCase[] = [...STRAIGHT, ...TESTS, ...ORDER, ...LOOPS, ...B
 export interface ThrowCase { id: string; at: number; mod: IrModule }
 const CHECK = (name: string, ...params: string[]): IrFunction => helper(fn(name, params.map((p) => when(undef(x(p)), [thrown()])), params));
 const throws = (id: string, at: number, body: IrStmt[], ...more: IrFunction[]): ThrowCase => ({ id, at, mod: moduleOf(fn("f", body), ...more) });
+
+/** `depth` helpers, each of which calls the next twice; the last calls the
+ * program. `asked` counts how often the place of a call in a helper is read,
+ * which is at least once for each thing the call is noted to do. */
+export function nestedHelpers(depth: number): { mod: IrModule; asked: () => number } {
+  let read = 0;
+  const counted = (n: IrExpr): IrExpr => {
+    const at = n.loc;
+    return Object.defineProperty(n, "loc", { enumerable: true, get: () => (read++, at) });
+  };
+  const next = (i: number): IrStmt[] => [0, 1].map(() => run(counted(call(`%h${i + 1}`, [x("p")]))));
+  const all = Array.from({ length: depth }, (_, i) => helper(fn(`%h${i}`, i === depth - 1 ? [run(call("print", []))] : next(i), ["p"])));
+  return { mod: moduleOf(fn("f", [run(call("%h0", [x()]))]), ...all), asked: () => read };
+}
+/** `count` functions, each of which gives what the next one does. */
+export const callChain = (count: number): IrModule =>
+  moduleOf(fn("f", [set(call("g0", [], R)), ASK()]), ...Array.from({ length: count }, (_, i) => fn(`g${i}`, [ret(i === count - 1 ? made() : call(`g${i + 1}`, [], R))], [], { returnType: R })));
+/** One helper that does `things` different things, called `calls` times. */
+export const wideHelper = (things: number, calls: number): IrModule =>
+  moduleOf(fn("f", Array.from({ length: calls }, () => run(call("%wide", [])))), helper(fn("%wide", Array.from({ length: things }, (_, i) => run(call(`print${i}`, []))))));
+
 export const THROWS: ThrowCase[] = [
   throws("its record is there", 0, [run(call("%check", [made()]))], CHECK("%check", "p")),
   throws("its record may be missing", 1, [run(call("%check", [x()]))], CHECK("%check", "p")),
