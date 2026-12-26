@@ -111,7 +111,6 @@ export const sbPipelinePart = {
         c.localSet(CTX);
         c.localGet(CTX);
         c.call(this.firePipelineFinal());
-        c.call(this.deps.raiseCarried());
         this.mb.setBody(idx, [this.pipelineTickRef(), this.pipelineCtxRef()], c.bytes());
       },
     );

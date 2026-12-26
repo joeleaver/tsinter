@@ -465,26 +465,28 @@ export const sbAfterWritePart = {
         c.localGet(ERR);
         c.call(this.finalDoneCore());
         c.end();
-        c.globalGet(this.deps.excKind());
-        c.ifVoid();
-        c.call(this.deps.carryThrown());
-        c.localSet(ERR);
-        // Node's callFinal: a false value is no error, and the stream
-        // finishes, unless the callback ran before the throw.
-        c.localGet(ERR);
-        c.refIsNull();
-        c.localGet(ST);
-        c.structGet(this.stateT(), WS_PREFINISHED);
-        c.i32Eqz();
-        c.i32And();
-        c.ifVoid();
-        c.localGet(ROOT);
-        c.refNull(this.errType());
-        c.call(this.finalDoneCore());
-        c.else_();
-        this.emitErrorOrDestroy(c, ROOT, ERR);
-        c.end();
-        c.end();
+        if (this.deps.thrownToStreams) {
+          c.globalGet(this.deps.excKind());
+          c.ifVoid();
+          c.call(this.deps.carryThrown());
+          c.localSet(ERR);
+          // Node's callFinal: a false value is no error, and the stream
+          // finishes, unless the callback ran before the throw.
+          c.localGet(ERR);
+          c.refIsNull();
+          c.localGet(ST);
+          c.structGet(this.stateT(), WS_PREFINISHED);
+          c.i32Eqz();
+          c.i32And();
+          c.ifVoid();
+          c.localGet(ROOT);
+          c.refNull(this.errType());
+          c.call(this.finalDoneCore());
+          c.else_();
+          this.emitErrorOrDestroy(c, ROOT, ERR, false);
+          c.end();
+          c.end();
+        }
         c.end();
         this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
       },

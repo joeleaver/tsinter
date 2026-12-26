@@ -48,7 +48,7 @@ next(0);`,
 };
 
 /** A `_write` that goes on after its callback, and makes writes itself. */
-const OWN: Row[] = [["sync", `cb(s === "b" ? ${FAIL} : null);`], ["async", `if (s === "a") setTimeout(cb, 1); else cb(s === "b" ? ${FAIL} : null);`]].map(([when, answer]) => ({
+const OWN: Row[] = [["sync", `cb(s === "b" ? ${FAIL} : null);`], ["async", `if (s === "a") setTimeout(() => { cb(); }, 1); else cb(s === "b" ? ${FAIL} : null);`]].map(([when, answer]) => ({
   id: `goes-on-after-the-callback-${when}`,
   src: `import { Writable } from "node:stream";
 const say = (s: string) => (): void => { console.log(s); };

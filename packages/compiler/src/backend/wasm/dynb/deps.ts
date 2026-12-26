@@ -163,9 +163,6 @@ export interface DynDeps {
    * encoding drops (fields, parameter properties, `this.x = …`)? Such an
    * instance stops when it crosses into a dynamic value. Absent: no class. */
   errStopTest?: (c: Code, pushErr: (c: Code) => void) => void;
-  /** In a module with streams: is this error a carried value
-   * (assembler/stream/carried-error.ts)? */
-  errCarried?: (c: Code, pushErr: (c: Code) => void) => void;
   /** S138: `(err, key) -> i32`, does the error's user class chain declare a
    * prototype method or accessor named `key`? A dynamic read, call or `in`
    * of such a name stops. Absent: no class declares one. */

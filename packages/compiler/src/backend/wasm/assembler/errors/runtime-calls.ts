@@ -19,12 +19,18 @@ import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
 export const errorsRuntimeCallsPart = {
+  /** Is every runtime call of this module checked? Not where a thrown value
+   * must stay pending (thrown-consumers.ts). */
+  sharedChecks(): boolean {
+    return SHARED_CHECKS.on && this.thrownToStreams !== "pending";
+  },
+
   walkExprValue(e: WExpr): void {
     const code = this.fn.code;
     this.checkOpenCalls(code);
     const { nodeFrom, nodeThrows: outerThrows } = code;
     code.nodeFrom = code.openCalls.length;
-    code.nodeThrows = SHARED_CHECKS.on && nodeThrows(e);
+    code.nodeThrows = this.sharedChecks() && nodeThrows(e);
     this.walkExprNode(e);
     this.closeNode(code, nodeFrom, outerThrows);
   },
@@ -34,7 +40,7 @@ export const errorsRuntimeCallsPart = {
     this.checkOpenCalls(code);
     const { nodeFrom, nodeThrows: outerThrows } = code;
     code.nodeFrom = code.openCalls.length;
-    code.nodeThrows = SHARED_CHECKS.on && nodeThrows(s);
+    code.nodeThrows = this.sharedChecks() && nodeThrows(s);
     this.walkStmtNode(s);
     this.closeNode(code, nodeFrom, outerThrows);
   },
@@ -64,6 +70,7 @@ export const errorsRuntimeCallsPart = {
 
 declare module "../../emitter.js" {
   interface Assembler {
+    sharedChecks: (typeof errorsRuntimeCallsPart)["sharedChecks"];
     walkExprValue: (typeof errorsRuntimeCallsPart)["walkExprValue"];
     walkStmt: (typeof errorsRuntimeCallsPart)["walkStmt"];
     closeNode: (typeof errorsRuntimeCallsPart)["closeNode"];

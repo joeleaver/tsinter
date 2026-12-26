@@ -26,6 +26,7 @@ export const NOT_GATES: Readonly<Record<Exclude<InitField, Gate>, string>> = {
   copyOriginLive: "the types whose copies carry a lost `then`: one more has it unset until code of the crossing sets it",
   bytesDyn: "a guess, corrected once the module is built (emitWasmModule)",
   i32Plan: "which numbers are kept as integers: the same values either way",
+  thrownToStreams: "where a value that is no Error goes when a stream's hook throws it, and whether the module's runtime calls are checked: read off the module that is built, and none of the three gives a wrong value",
   mayThrow: "which functions may throw: follows mayThrowIndirect, and is not proven harmless either (GH #1051)",
 };
 

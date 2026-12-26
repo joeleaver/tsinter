@@ -109,7 +109,6 @@ export const buildersDynPart = {
         this.emitSetCellError(c, className, name, pushMessage, null),
       fence: (c, pushMessage, code) => this.emitFenceFatal(c, pushMessage, code ?? null),
       errStopTest: (c, pushErr) => this.emitErrStopTest(c, pushErr),
-      ...(this.carriedErrors() ? { errCarried: (c: Code, pushErr: (c: Code) => void) => this.emitIsCarried(c, pushErr) } : {}),
       ...(this.mod.errViews !== undefined ? { errView: (c: Code, op: "kind" | "get" | "set" | "keys", pushArgs: (c: Code) => void) => this.errViewCall(c, op, pushArgs) } : {}),
       ...(this.errNamePres().length > 0 ? { errNameTest: (c: Code, pushErr: (c: Code) => void) => this.emitErrStopTest(c, pushErr, true) } : {}),
       ...(this.domexLive ? { errIsDomex: (c: Code, pushErr: (c: Code) => void) => this.emitIsDomexOf(c, pushErr) } : {}),

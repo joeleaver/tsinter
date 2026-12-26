@@ -17,6 +17,7 @@ import {
 } from "../../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../../program.js";
 import { ParamShape, isThisParameter } from "../calls/params.js";
+import { readsErrorParam } from "../calls/error-params.js";
 import { DEFAULTED_PARAM_SOURCE, PARAM_SOURCE, paramPatternGuards } from "../stmts/destructure-nullish.js";
 import { predeclareForwardCapture, predeclareForwardFnDecl, predeclareForwardVar } from "../stmts/hoisting.js";
 import { asDynOperand } from "../exprs/unary.js";
@@ -288,7 +289,9 @@ export const lwScopingPart = {
         return;
       }
       const local = this.declareLocal(decl.name, name, shape.type, true);
-      params.push({ localId: local.id, name, type: local.type });
+      const param: IrParam = { localId: local.id, name, type: local.type };
+      if (readsErrorParam(this, decl, local.type)) param.readsError = true;
+      params.push(param);
     });
     return { params, prologue };
   },

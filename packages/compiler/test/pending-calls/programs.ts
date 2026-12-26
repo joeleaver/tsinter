@@ -109,7 +109,7 @@ function go(): boolean { return m.emit("error", new Error("given")); }
 try { console.log("ran on", go()); } catch (e) { console.log("caught", (e as Error).message); }`,
   "destroy-throws-when-iteration-stops": `import { Readable } from "node:stream";
 async function main(): Promise<void> {
-  const r = new Readable({ read() { this.push("x"); }, destroy() { throw "plain"; } });
+  const r = new Readable({ read() { this.push("x"); }, destroy() { throw new Error("plain"); } });
   r.on("error", (e) => { console.log("error", String(e)); });
   try { for await (const c of r) { console.log(String(c)); break; } } catch (e) { console.log("caught", String(e)); }
 }

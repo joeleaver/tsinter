@@ -330,7 +330,7 @@ export const sbTickPart = {
         c.end();
         c.end();
         c.end();
-        c.call(this.deps.raiseCarried());
+        if (this.deps.thrownToStreams) c.call(this.deps.raiseCarried());
         this.mb.setBody(idx, [this.tickRef(), this.deps.rootRef(), I32], c.bytes());
       },
     );

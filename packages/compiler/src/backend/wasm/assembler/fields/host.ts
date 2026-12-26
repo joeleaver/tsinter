@@ -364,5 +364,4 @@ export class AssemblerHostState extends AssemblerCoreState {
   /** A thrown value that is no Error, inside one (assembler/stream/carried-error.ts). */
   carryThrownFunc: number | null = null;
   raiseCarriedFunc: number | null = null;
-  settleCarriedFunc: number | null = null;
 }

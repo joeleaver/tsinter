@@ -88,15 +88,6 @@ export const dynErrorEncodingPart = {
         c.refCast(this.dynT());
         c.return_();
         c.end();
-        // A carried value with a dynamic form was answered just above.
-        if (this.deps.errCarried !== undefined) {
-          this.deps.errCarried(c, (x) => x.localGet(0));
-          c.ifVoid();
-          this.deps.fence(c, (x) =>
-            this.deps.lit(x, "reading a caught value that has no dynamic form is not supported yet (SEMANTICS.md S022)"),
-          );
-          c.end();
-        }
         // SEMANTICS.md S138: an instance of a program's own Error subclass
         // with OWN data (fields, parameter properties, `this.x = …`) would
         // lose it in the encoding, which carries name, message and code

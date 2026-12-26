@@ -112,20 +112,22 @@ export const sbDestroyPart = {
     c.localGet(NEWERR);
     c.call(this.destroyErrDefaultCore());
     c.end();
-    c.globalGet(this.deps.excKind());
-    c.ifVoid();
-    c.localGet(ROOT);
-    c.call(this.deps.carryThrown()); // null for a false value: no error
-    c.call(this.destroyErrDefaultCore());
-    c.end();
+    if (this.deps.thrownToStreams) {
+      c.globalGet(this.deps.excKind());
+      c.ifVoid();
+      c.localGet(ROOT);
+      c.call(this.deps.carryThrown()); // null for a false value: no error
+      c.call(this.destroyErrDefaultCore());
+      c.end();
+    }
     c.end();
     this.mb.setBody(idx, [this.stateRef(), this.deps.errRef()], c.bytes());
   },
 
   /** Node's errorOrDestroy with the local `err`, a carried value or null (a
    * false value was thrown: no 'error'). A stream that doesn't destroy itself
-   * only emits. */
-  emitErrorOrDestroy(c: Code, root: number, err: number): void {
+   * only emits: `now`, or in a tick (Node's `sync`). */
+  emitErrorOrDestroy(c: Code, root: number, err: number, now: boolean): void {
     const field = (slot: number): void => {
       c.localGet(root);
       c.call(this.stateEnsure());
@@ -148,8 +150,13 @@ export const sbDestroyPart = {
     c.localGet(err);
     c.structSet(this.stateT(), RS_ERROR);
     c.localGet(root);
-    c.i32Const(OP_ERROR);
-    c.call(this.scheduleTick());
+    if (now) {
+      c.call(this.opError());
+      c.call(this.deps.raiseCarried());
+    } else {
+      c.i32Const(OP_ERROR);
+      c.call(this.scheduleTick());
+    }
     c.end();
     c.end();
   },

@@ -16370,3 +16370,54 @@ Node calls it.
 **Tested by:** `packages/compiler/test/emit-warning-options.test.ts` (the
 settings that are read, and a redirected report) and
 `packages/compiler/test/emit-warning-report.test.ts` (the Errors).
+
+## S175 — A value that is no Error, thrown by a stream's hook, where the program could read it as an Error: it ends the function that called the hook *(wasm and wasm-native)*
+
+Node destroys the stream with whatever `_read`, `_final` or `_destroy` threw,
+and gives it to the `'error'` listeners. A stream's error and a listener's
+parameter hold an Error only (S051 has the same limit for a completion
+callback's argument), so a string typed as one could only be misread. Such a
+value therefore stays out of the streams of a program in which something could
+read it. The function that called the hook runs on to its end, or to its next
+check for an error, and the value is raised there: as an uncaught exception,
+unless a caller of that function catches it. A `try` written directly around
+the call may miss it:
+
+```ts
+const r = new Readable({ read() { throw "plain"; } });
+r.on("error", (e) => { console.log(e.message); });
+r.read();
+console.log("end");
+// Node:     end, undefined; exit 0
+// tsinter:  end, Uncaught plain; exit 1
+```
+
+Running on needs the runtime calls unchecked, so in such a program the shared
+checks (`errors/runtime-calls.ts`) are off for every call: any error a runtime
+call raises is only noticed where a check is written by hand.
+
+The whole program counts, whichever stream the reader belongs to. It is such a
+program if it gives a stream functions of its own, has a `throw` (or a
+generator's `.throw()`) of something whose type is not an Error class, and has
+a reader. A reader is
+- an `'error'` listener that does anything with its parameter but throw it on,
+  that throws it on inside a `try`, is `async`, or is not a function written or
+  named at the call. A dynamic listener (`(e: any) => …`), for whatever event,
+  is one too;
+- a `destroy` hook or the callback of a `write` or `end` that uses its error;
+- `finished`, `pipeline`, their promise forms, `stream/consumers`, `for await`
+  over a stream, and `errored`;
+- a stream made from dynamic options.
+
+In every other program the value goes where Node's goes: the listeners run, a
+listener that throws it on ends the program with it, and without a listener it
+is reported as uncaught once the running code is done (in the call itself, if
+`_read` threw and the stream has `autoDestroy: false`). An Error that is thrown
+always does.
+
+Node wraps a value that nobody listens for in an Error with the code
+`ERR_UNHANDLED_ERROR`. Here a `catch`, or the report of the uncaught exception,
+gets the value itself.
+
+**Tested by:** `packages/compiler/test/stream-thrown-values.test.ts`. Tracked
+in GH #1094.
