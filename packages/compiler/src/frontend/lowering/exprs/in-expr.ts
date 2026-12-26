@@ -30,7 +30,8 @@ import { OBJECT_PROTO_NAMES, protoMissCall, protoInFenceExpr, dynInRecvGuard } f
 import { foldedStringKeyOf } from "./object-literal-keys.js";
 import { heldFirst } from "./operand-hold.js";
 import { droppableStatic, bindOnce, holdGetterRead, pureReemittable } from "./operands.js";
-import { lowerPrivateIn } from "./private-in.js";
+import { lowerPrivateIn, unionInGuard } from "./private-in.js";
+import { PRIMITIVE_ARMS } from "../lower-class-unions.js";
 import { probeLowerDyn } from "./probes.js";
 import { asDynOperand } from "./unary.js";
 import { undefThrowGuard } from "./undef-guards.js";
@@ -339,14 +340,21 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
     // collapses to runtime TAG tests — tsc's own narrowing then types the
     // branches (the discriminating-`in` idiom). Optional (undefined-armed)
     // fields and tuple/index-signature arms answer per VALUE, not per arm
-    // — those unions keep the fence below.
+    // — those unions keep the fence below. A primitive arm (tsc's
+    // narrowing keeps it out, which a write it does not track can undo)
+    // takes Node's TypeError.
     if (recv.type.kind === "union") {
       const unionId = recv.type.unionId;
       const arms = L.unions.get(unionId)?.arms ?? [];
       const answers: { tag: number; has: boolean }[] = [];
-      let staticAnswers = arms.length > 0;
+      const primitives: { arm: IrType; tag: number }[] = [];
+      let staticAnswers = true;
       for (const arm of arms) {
         const tag = L.armTag(unionId, arm);
+        if (PRIMITIVE_ARMS.has(arm.kind) && tag >= 0) {
+          primitives.push({ arm, tag });
+          continue;
+        }
         if (arm.kind === "object" && tag >= 0) {
           // A program class: its declaration and its subclasses' decide.
           const has = answerClassHasKey(L, arm.className, key);
@@ -373,11 +381,13 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         const acc = shape.fields.some((x) => x.name === `%get:${key}` || x.name === `%set:${key}`);
         answers.push({ tag, has: f !== undefined || acc });
       }
-      if (staticAnswers) {
+      if (staticAnswers && answers.length > 0) {
         const pureRecv = recv.kind === "varRef" || recv.kind === "recordGet" || recv.kind === "fieldGet" || pureRecvNode;
         // Unit U (SEMANTICS.md S119): a slot holding undefined is at no arm,
         // and no object: Node's TypeError.
-        const guarded = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
+        const defined = undefThrowGuard(L, recv, `Cannot use 'in' operator to search for '${key}' in undefined`, loc);
+        const guarded: IrExpr = primitives.length === 0 ? defined
+          : { kind: "call", callee: unionInGuard(L, key, recv.type, primitives, loc), args: [defined], type: recv.type, loc };
         const isTag = (tag: number, negated: boolean, value = guarded): IrExpr => ({
           kind: "unionIsTag",
           unionId,
@@ -390,7 +400,7 @@ import { lowerProtoIn } from "../proto-literal/reads.js";
         const trues = answers.filter((a) => a.has);
         // S015 (lead ruling): arms that do not own an Object.prototype name.
         if (OBJECT_PROTO_NAMES.has(key) && trues.length < answers.length) {
-          if (trues.length === 0) return protoInFenceExpr(L, recv, loc);
+          if (trues.length === 0) return protoInFenceExpr(L, primitives.length === 0 ? recv : guarded, loc);
           L.unsupported("SC1090", expr, "'in' with a key naming an Object.prototype member over a union only some of whose arms own it (SEMANTICS.md S015)");
         }
         if (trues.length === answers.length || trues.length === 0) {
