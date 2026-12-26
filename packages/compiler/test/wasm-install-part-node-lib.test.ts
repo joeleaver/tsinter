@@ -26,6 +26,7 @@ import { sbPipelinePart } from "../src/backend/wasm/streamb/pipeline.js";
 import { sbPropsPart } from "../src/backend/wasm/streamb/props.js";
 import { sbWritePart } from "../src/backend/wasm/streamb/write.js";
 import { sbAfterWritePart } from "../src/backend/wasm/streamb/after-write.js";
+import { sbHeldThrowPart } from "../src/backend/wasm/streamb/held-throw.js";
 import { sbWriteCompletionPart } from "../src/backend/wasm/streamb/write-completion.js";
 import { sbTransformPart } from "../src/backend/wasm/streamb/transform.js";
 import { sbWritableOpsPart } from "../src/backend/wasm/streamb/writable-ops.js";
@@ -171,6 +172,7 @@ describe("the StreamBuilder's parts", () => {
     ["sbPropsPart", sbPropsPart],
     ["sbWritePart", sbWritePart],
     ["sbAfterWritePart", sbAfterWritePart],
+    ["sbHeldThrowPart", sbHeldThrowPart],
     ["sbWriteCompletionPart", sbWriteCompletionPart],
     ["sbTransformPart", sbTransformPart],
     ["sbWritableOpsPart", sbWritableOpsPart],

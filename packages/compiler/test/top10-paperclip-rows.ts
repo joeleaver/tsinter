@@ -42,10 +42,16 @@ export interface Row {
    * statically (a package with shipped declarations types the program by
    * them, SEMANTICS.md S133). */
   npmStatic?: readonly string[] | "auto";
+  /** runCrash's build takes --dynamic. */
+  dynamic?: true;
   /** Environment changes for the run (Node's and the compiled program's
    * alike): a string sets the variable, undefined removes it. */
   env?: Record<string, string | undefined>;
 }
+
+/** The row's environment for the in-process wasm host. */
+const hostEnvOf = (row: Row): { env: [string, string][] } | undefined =>
+  row.env ? { env: Object.entries(row.env).filter((e): e is [string, string] => e[1] !== undefined) } : undefined;
 
 function envOf(row: Row): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
@@ -170,7 +176,7 @@ export async function runBoth(scratch: string, row: Row, backend: "wasm" | "wasm
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   const node = nodeRun(entry, args, envOf(row));
   const got: Out = backend === "wasm"
-    ? await runWasm(res.binaryPath!, row.env ? { env: Object.entries(row.env).filter((e): e is [string, string] => e[1] !== undefined) } : undefined).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }))
+    ? await runWasm(res.binaryPath!, hostEnvOf(row)).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode }))
     : await nativeRun(res.binaryPath!, args, envOf(row));
   return { node, got };
 }
@@ -193,10 +199,10 @@ export async function checkDiffers(scratch: string, row: Row, backend: "wasm" | 
 export async function runCrash(scratch: string, row: Row, backend: "wasm" | "wasm-native"): Promise<{ node: Out; got: Out }> {
   const entry = write(scratch, row, `${backend}-crash`);
   const dir = join(entry, "..");
-  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend });
+  const res = await compile(entry, { outPath: join(dir, backend === "wasm" ? "p.wasm" : "program"), outDir: dir, backend, dynamic: row.dynamic });
   if (!res.ok) throw new Error(`${row.id} refused on ${backend}: ${res.diagnostics.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   const got: Out = backend === "wasm"
-    ? await runWasmToTrap(res.binaryPath!).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 }))
-    : await nativeRun(res.binaryPath!, []);
-  return { node: nodeRun(entry, []), got };
+    ? await runWasmToTrap(res.binaryPath!, hostEnvOf(row)).then((r) => ({ stdout: String(r.stdout), stderr: String(r.stderr), exitCode: 1 }))
+    : await nativeRun(res.binaryPath!, [], envOf(row));
+  return { node: nodeRun(entry, [], envOf(row)), got };
 }
