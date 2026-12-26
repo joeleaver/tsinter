@@ -323,6 +323,18 @@ console.log("end");
     expect(stdout).toBe("finally\nend\n");
   }, 120_000);
 
+  // Node checks the code and leaves the Error alone, so it reads the inherited
+  // 5; here the code is written onto the Error before the call throws.
+  test("a wrong code beside an Error that inherits it, in a program that exits first", async () => {
+    const body = `const proto: any = Object.prototype, e: any = new Error("m");
+proto.code = 5;
+try { process.emitWarning(e, { code: 5 } as any); console.log("no"); } catch {}
+console.log(e.code);
+process.exit(0);`;
+    const { stdout } = await same(scratch, "wrong-code-inherited", body, backend);
+    expect(stdout).toBe("5\n");
+  }, 120_000);
+
   test("a getter that throws ends the report, and the listeners don't run", async () => {
     const body = `process.emitWarning(getter("code", () => { throw new Error("from the getter"); }));
 process.emitWarning("next");
