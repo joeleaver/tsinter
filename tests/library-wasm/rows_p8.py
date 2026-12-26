@@ -27,7 +27,8 @@ export function run(t: number): void {
   pw.note_f64(vec3.dot(p, ray.dir));
 }
 '''
-FILES = {"pw.d.ts": dts(["note_f64", "report"]), "math.d.ts": MATH, "math.ts": IMPL, "main.ts": MAIN}
+# Not math.d.ts: a tsconfig "include" leaves out a .d.ts beside its .ts.
+FILES = {"pw.d.ts": dts(["note_f64", "report"]), "api.d.ts": MATH, "math.ts": IMPL, "main.ts": MAIN}
 EXPORTS = {"run": {"params": [["t", "f64"]]}}
 DRIVE = "call run f64:1.5\ncall run f64:-4\n"
 
