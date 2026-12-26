@@ -64,10 +64,6 @@ import { everyLocalRef } from "../exprs/builtin-tokens.js";
         "with an INLINE handler, and p.finally(cb) compile) — try { await p } catch (e) is the general form";
     } else if (recvIr?.kind === "f64" && member === "toString") {
       hint = "radix-free conversion is a template literal away: `${x}`; toString(radix) runs under --dynamic";
-    } else if (container === "Math" && (member === "min" || member === "max")) {
-      hint =
-        `Math.${member} lowers with any number of plain arguments or ONE number[] spread — ` +
-        `mixed spread/positional lists don't: spread a single array (Math.${member}(...xs))`;
     } else if (
       (member === "index" || member === "input") &&
       recvIr !== null && recvIr !== undefined && L.isMatchSliceType(recvIr) &&

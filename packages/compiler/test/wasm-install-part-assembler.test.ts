@@ -24,6 +24,7 @@ import { numberToStringPart } from "../src/backend/wasm/assembler/scalar/number-
 import { intlNumberFormatPart } from "../src/backend/wasm/assembler/scalar/intl-number-format.js";
 import { toInt32FmodPart } from "../src/backend/wasm/assembler/scalar/to-int32-fmod.js";
 import { mathPart } from "../src/backend/wasm/assembler/scalar/math.js";
+import { hypotArrPart } from "../src/backend/wasm/assembler/scalar/hypot-arr.js";
 import { powPart } from "../src/backend/wasm/assembler/scalar/pow.js";
 import { scalarStringsPart } from "../src/backend/wasm/assembler/scalar/strings.js";
 import { promiseAwaitedPart } from "../src/backend/wasm/assembler/promise/awaited.js";
@@ -224,6 +225,7 @@ describe("the Assembler's parts", () => {
     ["intlNumberFormatPart", intlNumberFormatPart],
     ["toInt32FmodPart", toInt32FmodPart],
     ["mathPart", mathPart],
+    ["hypotArrPart", hypotArrPart],
     ["powPart", powPart],
     ["scalarStringsPart", scalarStringsPart],
     ["promiseAwaitedPart", promiseAwaitedPart],

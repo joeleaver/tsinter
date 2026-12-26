@@ -111,18 +111,18 @@ stdlib-fence.ts:32:15 - error SC2020: 'Error.stack' is part of the standard libr
 
   hint: stack traces are not captured (frames would need runtime bookkeeping); name, message, and toString() are available
 
-stdlib-fence.ts:38:17 - error SC2020: 'Math.min' is part of the standard library types but has no tsinter lowering yet
+stdlib-fence.ts:38:17 - error SC2020: 'Math.atan2' is part of the standard library types but has no tsinter lowering yet
 
-  37 | // corpus; the mixed spread/positional list is the form that stays fenced.)
-  38 | const clamped = Math.min(1, ...[2, 3]);
-     |                 ^~~~~~~~
+  37 | // 3279; a spread into a fixed-arity member is the form that stays fenced.)
+  38 | const clamped = Math.atan2(...([2, 3] as [number, number]));
+     |                 ^~~~~~~~~~
   39 | const entries = [1, 2].entries();
 
-  hint: Math.min lowers with any number of plain arguments or ONE number[] spread — mixed spread/positional lists don't: spread a single array (Math.min(...xs))
+  hint: the type checker sees the full standard library, but only the supported surface compiles (https://github.com/joeleaver/tsinter/blob/develop/docs/src/app/limitations/page.mdx)
 
 stdlib-fence.ts:39:7 - error SC2020: 'ArrayIterator<[number, number]>' is part of the standard library types but has no tsinter lowering yet
 
-  38 | const clamped = Math.min(1, ...[2, 3]);
+  38 | const clamped = Math.atan2(...([2, 3] as [number, number]));
   39 | const entries = [1, 2].entries();
      |       ^~~~~~~
   40 | const arrAt = [1, 2].at(0);
@@ -131,7 +131,7 @@ stdlib-fence.ts:39:7 - error SC2020: 'ArrayIterator<[number, number]>' is part o
 
 stdlib-fence.ts:39:17 - error SC2020: 'number[].entries' is part of the standard library types but has no tsinter lowering yet
 
-  38 | const clamped = Math.min(1, ...[2, 3]);
+  38 | const clamped = Math.atan2(...([2, 3] as [number, number]));
   39 | const entries = [1, 2].entries();
      |                 ^~~~~~~~~~~~~~
   40 | const arrAt = [1, 2].at(0);

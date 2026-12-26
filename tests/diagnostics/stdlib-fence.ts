@@ -33,9 +33,9 @@ const stack = new Error("boom").stack;
 
 // Unlowered members on lowered containers. (Math is wholly static now —
 // SEMANTICS.md S100 — so no Math member is island-only.)
-// (n-ary Math.min/max LOWER now — the variadic battery lives in the
-// corpus; the mixed spread/positional list is the form that stays fenced.)
-const clamped = Math.min(1, ...[2, 3]);
+// (Math.min/max/hypot LOWER at any arity now, spreads included — corpus
+// 3279; a spread into a fixed-arity member is the form that stays fenced.)
+const clamped = Math.atan2(...([2, 3] as [number, number]));
 const entries = [1, 2].entries();
 const arrAt = [1, 2].at(0);
 const norm = "abc".normalize();

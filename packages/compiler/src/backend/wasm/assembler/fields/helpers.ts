@@ -194,6 +194,8 @@ export class AssemblerHelperState extends AssemblerPromiseState {
   jsIsStrLikeFunc: number | null = null;
   ieee754: Ieee754 | null = null;
   f16roundFunc: number | null = null;
+  /** %w.hypotArr (assembler/scalar/hypot-arr.ts). */
+  hypotArrFunc: number | null = null;
   jsPowFunc: number | null = null;
   powCoreFunc: number | null = null;
   strEqFunc: number | null = null;
