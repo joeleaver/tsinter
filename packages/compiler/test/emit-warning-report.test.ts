@@ -1,8 +1,9 @@
 /* GH #1051, after process.emitWarning's arguments (emit-warning-args.test.ts):
- * the report of an Error whose own fields are no strings or are getters, and
- * the options object's wrong kinds. Each program runs in Node and compiled;
- * stdout holds what a 'warning' listener sees, stderr the report, and both
- * are compared with the process id left out. */
+ * the report of an Error whose own fields are no strings or are getters, the
+ * options object's wrong kinds, and the settings outside the program that
+ * switch warnings off. Each program runs in Node and compiled; stdout holds
+ * what a 'warning' listener sees, stderr the report, and both are compared
+ * with the process id left out. */
 import { describe, expect, test } from "vitest";
 import { runBoth, runCrash, scratchDir, type Out, type Row } from "./top10-paperclip-rows.js";
 
@@ -97,13 +98,46 @@ const OPTIONS: Record<string, string> = {
     + inTry("warning", `process.emitWarning(5 as any, { type: 0, code: undefined } as any)`),
 };
 
+/** Warnings of every kind the settings tell apart. */
+const MANY = `process.emitWarning("plain");
+process.emitWarning("typed", "T", "C");
+process.emitWarning("old", "DeprecationWarning", "DEP1");
+process.emitWarning("old", { type: "DeprecationWarning", code: "DEP2" });
+const dep = err({});
+dep.name = "DeprecationWarning";
+process.emitWarning(dep);
+console.log("end");
+`;
+
+type Env = Record<string, string>;
+const options = (value: string): Env => ({ NODE_OPTIONS: value });
+const SETTINGS: [string, Env, string?][] = [
+  ["NODE_NO_WARNINGS=1", { NODE_NO_WARNINGS: "1" }],
+  ["NODE_NO_WARNINGS=0", { NODE_NO_WARNINGS: "0" }],
+  ["NODE_NO_WARNINGS=1 over --warnings", { NODE_NO_WARNINGS: "1", NODE_OPTIONS: "--warnings" }],
+  ["--no-warnings", options("--no-warnings")],
+  ["--no_warnings among others", options(" --max-old-space-size=2048  --no_warnings --stack-trace-limit=5")],
+  ["--no-warnings in quotes", options(`"--no-\\warnings"`)],
+  ["--no-warnings, then --warnings", options("--no-warnings --warnings")],
+  ["--no-deprecation", options("--no-deprecation")],
+  ["--no-deprecation, then --deprecation", options("--no-deprecation --deprecation")],
+  ["--disable-warning", options("--disable-warning=C --disable-warning DeprecationWarning")],
+  ["--disable-warning of another", options("--disable-warning=Tt --disable-warning=c")],
+  // Node has read the settings by the time the program runs.
+  ["set by the program", {}, `process.env.NODE_NO_WARNINGS = "1";\nprocess.env.NODE_OPTIONS = "--no-warnings";\n`],
+  ["unset by the program", { NODE_NO_WARNINGS: "1" }, `delete process.env.NODE_NO_WARNINGS;\n`],
+  // Node returns before it checks the arguments.
+  ["--no-deprecation with a wrong code", options("--no-deprecation"), inTry("code", `process.emitWarning("m", "DeprecationWarning", 5 as any)`)],
+];
+
 const noPid = (o: Out): Out => ({ ...o, stderr: o.stderr.replace(/\(node:\d+\)/g, "(node:PID)") });
 
-async function same(id: string, body: string, backend: "wasm" | "wasm-native"): Promise<void> {
-  const row: Row = { id, files: { "main.ts": HELPERS + body }, env: { NODE_NO_WARNINGS: undefined, NODE_OPTIONS: undefined } };
+async function same(id: string, body: string, backend: "wasm" | "wasm-native", env: Row["env"] = {}): Promise<Out> {
+  const row: Row = { id, files: { "main.ts": HELPERS + body }, env: { NODE_NO_WARNINGS: undefined, NODE_OPTIONS: undefined, ...env } };
   const { node, got } = await runBoth(scratch, row, backend);
   expect(node.exitCode, id).toBe(0);
   expect(noPid(got), id).toEqual(noPid(node));
+  return node;
 }
 
 describe.each(["wasm", "wasm-native"] as const)("the report of a warning on %s", (backend) => {
@@ -113,6 +147,14 @@ describe.each(["wasm", "wasm-native"] as const)("the report of a warning on %s",
 
   test.each(Object.entries(OPTIONS))("options with %s", async (id, body) => {
     await same(`options-${id.replace(/\W+/g, "-")}`, LISTENER + body, backend);
+  }, 120_000);
+
+  test.each(SETTINGS)("settings: %s", async (id, env, first = "") => {
+    const node = await same(`settings-${id.replace(/\W+/g, "-")}`, LISTENER + first + MANY, backend, env);
+    if (id === "--no-warnings") {
+      expect(node.stderr).toBe("");
+      expect(node.stdout).toContain("listener Warning plain");
+    }
   }, 120_000);
 
   // The function's caller doesn't look for an error, so it can't be caught

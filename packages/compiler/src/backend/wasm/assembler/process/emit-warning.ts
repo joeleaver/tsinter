@@ -5,6 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import type { IrExpr } from "../../../../ir/nodes.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
+import { WARN_NO_DEPRECATION } from "../../processb/warn-settings.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { I32, type ValType } from "../../module.js";
@@ -164,6 +165,29 @@ export const processEmitWarningPart = {
     dynKindIs(POS1, DK.STR);
     const pos1IsStr = this.acquireScratch(I32);
     code.localSet(pos1IsStr);
+
+    // With --no-deprecation Node returns here, before it checks anything.
+    const noDeprecation = (): void => {
+      code.call(this.proc.warnFlags());
+      code.i32Const(WARN_NO_DEPRECATION);
+      code.i32And();
+      code.i32Const(0);
+      code.i32Ne();
+    };
+    code.localGet(pos1IsStr);
+    this.openIfResult(I32);
+    code.localGet(POS1);
+    code.structGet(dynT, DYN_REF);
+    emitFlatCast(code, this.strType);
+    this.pushStrLit("DeprecationWarning");
+    code.call(this.strEqHelper());
+    code.else_();
+    code.i32Const(0);
+    this.close();
+    noDeprecation();
+    code.i32And();
+    code.i32Eqz();
+    this.openIf();
 
     // Each of these is false for an absent argument.
     [DK.NULL, DK.BOOL, DK.NUM, DK.ARR, DK.BIGINT, DK.SYMBOL].forEach((kind, i) => {
@@ -384,8 +408,17 @@ export const processEmitWarningPart = {
     code.localGet(LATE);
     code.call(this.proc.enqueueWarning());
     code.else_();
+    // With --no-deprecation a DeprecationWarning is not emitted at all.
+    code.localGet(WARNDYN);
+    code.call(this.warnIsDeprecation());
+    noDeprecation();
+    code.i32And();
+    code.i32Eqz();
+    this.openIf();
     code.localGet(WARNDYN);
     code.call(this.proc.enqueueWarning());
+    this.close();
+    this.close();
     this.close();
 
     this.releaseScratch(dynRefT, LATE);

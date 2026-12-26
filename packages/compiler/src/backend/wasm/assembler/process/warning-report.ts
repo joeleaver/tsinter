@@ -5,6 +5,7 @@
  * Installed on Assembler.prototype by installPart (emitter.ts). */
 import { FD_STDERR, HOST_NUM_KIND_PID } from "../../abi.js";
 import { DK, DYN_KIND, DYN_REF } from "../../dynb/layout.js";
+import { WARN_NO_DEPRECATION, WARN_REPORT_OFF } from "../../processb/warn-settings.js";
 import { emitFlatCast } from "../../stringsb/flat.js";
 import { Code } from "../../code.js";
 import { F64, I32, type ValType } from "../../module.js";
@@ -146,8 +147,8 @@ export const processWarningReportPart = {
 
   /** `%w.proc.defaultWarningReport(warning)`: writes Node's report to
    * stderr, `(node:PID) [CODE] Name: message`, a string `detail` on its own
-   * line and once the hint. The settings that switch warnings off
-   * (NODE_NO_WARNINGS, NODE_OPTIONS) are not read (GH #1051). A code, name or message of another kind is converted
+   * line and once the hint, unless the settings say not to
+   * (warn-settings.ts). A code, name or message of another kind is converted
    * as Node converts it, and a getter read as often and in the order Node
    * reads it; when either throws, the function returns with the error
    * pending. An own `toString`, which Node calls, is not (GH #1051).
@@ -247,11 +248,38 @@ export const processWarningReportPart = {
     );
     c.return_();
     c.end();
-    // Node looks both up among the disabled warnings first; a getter can tell.
-    for (const key of ["code", "name"]) readTested(key, truthy, () => {});
+    c.call(this.proc.warnFlags());
+    c.i32Const(WARN_REPORT_OFF);
+    c.i32And();
+    c.ifVoid();
+    c.return_();
+    c.end();
+    for (const key of ["code", "name"]) {
+      readTested(key, truthy, () => {
+        this.warnIsStr(c, V);
+        c.ifVoid();
+        c.localGet(V);
+        c.structGet(dynT, DYN_REF);
+        emitFlatCast(c, this.strType);
+        c.call(this.proc.warnDisabled());
+        c.ifVoid();
+        c.return_();
+        c.end();
+        c.end();
+      });
+    }
     c.localGet(W);
     c.call(this.warnIsDeprecation());
-    c.localSet(DEPRECATION);
+    c.localTee(DEPRECATION);
+    c.call(this.proc.warnFlags());
+    c.i32Const(WARN_NO_DEPRECATION);
+    c.i32And();
+    c.i32Const(0);
+    c.i32Ne();
+    c.i32And();
+    c.ifVoid();
+    c.return_();
+    c.end();
 
     this.pushStrLitInto(c, "(node:");
     c.localSet(REPORT);
