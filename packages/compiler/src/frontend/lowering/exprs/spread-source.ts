@@ -1,0 +1,35 @@
+/* The spread sources that are no array but have a fixed way of becoming
+ * one: a Set, a typed array, a tuple. */
+import type { Lowerer } from "../lowerer.js";
+import { F64, IrExpr, IrType, SrcLoc, arrayOf, typeEquals } from "../../../ir/nodes.js";
+import { bindOnce } from "./operands.js";
+
+/** The spread source `src` as a fresh array of its elements, or `src`
+ * itself where it is none of these:
+ *  - a Set of `elem` drains in insertion order;
+ *  - a typed array gives its element values (not its bytes) as numbers;
+ *  - a fixed tuple whose elements share one type gives its field reads in
+ *    index order, the source read once. */
+export function spreadSourceArray(L: Lowerer, src: IrExpr, elem: IrType, loc: SrcLoc): IrExpr {
+  if (src.type.kind === "set" && typeEquals(src.type.elem, elem)) {
+    return { kind: "setIntrinsic", method: "toArray", receiver: src, args: [], type: arrayOf(src.type.elem), loc };
+  }
+  if (src.type.kind === "bytes") {
+    return { kind: "bytesIntrinsic", method: "toArray", receiver: src, args: [], type: arrayOf(F64), loc };
+  }
+  if (src.type.kind === "record") {
+    const { shapeId } = src.type;
+    const shape = L.shapes.get(shapeId);
+    const fields = shape?.tuple === true ? [...shape.fields].sort((a, b) => Number(a.name) - Number(b.name)) : [];
+    if (fields.length > 0 && fields.every((f) => typeEquals(f.type, fields[0]!.type))) {
+      const type = arrayOf(fields[0]!.type);
+      return bindOnce(L, src, loc, (r) => ({
+        kind: "arrayLit",
+        elems: fields.map((f): IrExpr => ({ kind: "recordGet", obj: r, shapeId, field: f.name, type: f.type, loc })),
+        type,
+        loc,
+      }));
+    }
+  }
+  return src;
+}

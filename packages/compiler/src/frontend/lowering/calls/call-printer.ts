@@ -14,11 +14,13 @@
  * values, `await` / `yield` operands, `super`, `import.meta`, functions,
  * classes, BigInt literals and holes.
  *
- * Three uses, three entries:
+ * The uses and their entries:
  *   - v8Callee: a callee, as "<x> is not a function / a constructor" names
  *     it (calls print `f(...)`: `o.g()()` reads `o.g(...)`);
  *   - v8Source: a destructured or call-spread source (the same printing,
  *     an optional chain that ended as "(intermediate value)");
+ *   - v8ListSpreadMessage: the whole text for a spread V8 reads out into an
+ *     argument list;
  *   - v8ForOfMessage / v8ArraySpreadMessage: the whole GetIterator text,
  *     whose printer names a call by its callee alone (`g()[0]` reads
  *     `g[0]`) and a head call as "f is not a function or its return value
@@ -86,6 +88,28 @@ export function v8ForOfMessage(e: ts.Expression): string | null {
  * printed. */
 export function v8ArraySpreadMessage(e: ts.Expression): string | null {
   return iteratorMessage(stripErased(e));
+}
+
+/** V8's TypeError for a source of undefined, `e`, spread among a builtin
+ * call's arguments where V8 first builds the argument list as an array (a
+ * spread that is not the last argument, or not the only one: `f(...e, 1)`):
+ * it describes the value, or names the callee of a call that does not end
+ * an optional chain; null where the callee is not printed. */
+export function v8ListSpreadMessage(e: ts.Expression): string | null {
+  const head = listSpreadHead(e);
+  return head === null ? null : `${head} is not iterable (cannot read property Symbol(Symbol.iterator))`;
+}
+
+/** What v8ListSpreadMessage names: a comma's last operand decides; which
+ * operand of a logical operation V8 names where one is a call is not
+ * known here (null). */
+function listSpreadHead(e: ts.Expression): string | null {
+  const n = stripErased(e);
+  if (ts.isCallExpression(n) && !chainGuardedByQuestionDot(n)) return render(n.expression, ".", false);
+  if (!ts.isBinaryExpression(n)) return "undefined";
+  if (n.operatorToken.kind === ts.SyntaxKind.CommaToken) return listSpreadHead(n.right);
+  if (!LOGICAL_OPS.has(n.operatorToken.kind)) return "undefined";
+  return listSpreadHead(n.left) === "undefined" && listSpreadHead(n.right) === "undefined" ? "undefined" : null;
 }
 
 /** GetIterator's TypeError over `n` (wrappers stripped): a call not ending
