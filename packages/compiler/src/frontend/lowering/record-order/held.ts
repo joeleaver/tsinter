@@ -23,7 +23,9 @@
  * helper repeats that list at its place, and every ask of a helper is one at
  * each place that comes to it. Those products are held to STEPS for each node
  * of the module: past that there is no proof. */
-import { isEffect } from "./effects.js";
+import type { RuntimeFacts } from "../lower-api.js";
+import { undefStores } from "./absent-marks.js";
+import { isEffect, type Around } from "./effects.js";
 import { Assigned, eachNode, parts, State, type Node } from "./held-state.js";
 import { typeEquals, type IrExpr, type IrFunction, type IrModule, type IrStmt } from "../../../ir/nodes.js";
 
@@ -44,6 +46,10 @@ export interface Held {
   /** By function: where it does something the program can tell (effects.ts),
    * in the order it does. */
   effects: ReadonlyMap<string, ReadonlySet<string>>;
+  /** Null: no `undef.fieldAbsent` of the module can stop it (S119 (i)), and
+   * none is among the effects. Else the places that note a missing key or an
+   * explicit undefined; it stops once both were noted. */
+  notes: ReadonlySet<string> | null;
 }
 
 interface Seen { ask: Omit<Ask, "place">; param: number; place: string }
@@ -120,15 +126,18 @@ function calleesFirst(fns: ReadonlyMap<string, IrFunction>, isHelper: (name: str
   return out;
 }
 
+const NOTHING_KNOWN: RuntimeFacts = { throws: () => true, checksCanNote: () => true };
+
 /** What `mod` asks of records that may be missing; null: too much to follow
- * for a module of its size. `throws`: can the runtime call a node makes throw
- * (LowerOptions.runtimeFacts)? */
-export function heldRecords(mod: IrModule, throws: (n: Node) => boolean = () => true): Held | null {
+ * for a module of its size. `known`: LowerOptions.runtimeFacts. */
+export function heldRecords(mod: IrModule, known: RuntimeFacts = NOTHING_KNOWN): Held | null {
   const fns = new Map(mod.functions.map((f) => [f.name, f] as const));
   const otherwise = reachedOtherwise(mod, new Set(fns.keys()));
   const constGlobals = new Set((mod.globals ?? []).filter((g) => !g.mutable).map((g) => g.id));
   const facts = new Map<string, Facts>();
   const callers = new Map<string, Call[]>();
+  /** The copies of records that may be missing. */
+  const lacking: Node[] = [];
 
   // Only the compiler's own helpers hand an ask on to their callers. (Code of
   // the program can have such a name, a module's or a method's, but a helper
@@ -156,7 +165,11 @@ export function heldRecords(mod: IrModule, throws: (n: Node) => boolean = () => 
     // A helper's callers see what it does, and to which parameter; elsewhere
     // what is done at each place counts.
     const done = new Set<string>();
-    const checked = new Set(fn.locals.filter((l) => l.tdz === true).map((l) => l.id));
+    const around: Around = {
+      own: handsOn ? new Set(fn.locals.map((l) => l.id).filter((id) => !params.has(id))) : null,
+      checked: new Set(fn.locals.filter((l) => l.tdz === true).map((l) => l.id)),
+      throws: known.throws,
+    };
     const effect = (n: Node, what = `${n.kind} ${[n["callee"], n["fn"], n["method"]].find((x) => typeof x === "string") ?? ""}`, param = -1): void => {
       const place = placeOf(n.loc);
       const key = `${what}\0${handsOn ? param : place}`;
@@ -228,7 +241,7 @@ export function heldRecords(mod: IrModule, throws: (n: Node) => boolean = () => 
     /** Evaluates `e`; is its value surely not undefined? */
     const expr = (e: unknown, s: State): boolean => {
       const n = e as Node;
-      if (!OWN.has(n.kind) && isEffect(n, handsOn, checked, throws)) effect(n);
+      if (!OWN.has(n.kind) && isEffect(n, around)) effect(n);
       switch (n.kind) {
         case "varRef": return s.has(n["localId"] as string) || n["localId"] === "this.0";
         case "new":
@@ -277,7 +290,9 @@ export function heldRecords(mod: IrModule, throws: (n: Node) => boolean = () => 
         case "recordGet": {
           const obj = n["obj"] as Node;
           const held = expr(obj, s);
-          if (n["spreadCopy"] !== true) ask(n, obj, held, "member", n["shapeId"] as string, n["field"] as string, s);
+          if (n["spreadCopy"] === true) {
+            if (!held) lacking.push(n);
+          } else ask(n, obj, held, "member", n["shapeId"] as string, n["field"] as string, s);
           return false;
         }
         case "recordOrder": {
@@ -314,7 +329,7 @@ export function heldRecords(mod: IrModule, throws: (n: Node) => boolean = () => 
     };
 
     const stmt = (n: Node, s: State): boolean => {
-      if (!OWN.has(n.kind) && isEffect(n, handsOn, checked, throws)) effect(n);
+      if (!OWN.has(n.kind) && isEffect(n, around)) effect(n);
       switch (n.kind) {
         case "varDecl": case "assign": {
           const v = n["init"] ?? n["value"];
@@ -448,6 +463,9 @@ export function heldRecords(mod: IrModule, throws: (n: Node) => boolean = () => 
       for (const p of at) asks.push({ ...ask, place: p });
     }
   }
+  const stored = undefStores(mod, otherwise);
+  const stops = known.checksCanNote(mod) || (lacking.length > 0 && stored.length > 0);
+  const notes = stops ? new Set([...lacking, ...stored].map((n) => `${n.kind}\0${placeOf(n.loc)}`)) : null;
   const effects = new Map<string, Set<string>>();
   for (const f of mod.functions) {
     // (a helper's are where it is called)
@@ -455,9 +473,9 @@ export function heldRecords(mod: IrModule, throws: (n: Node) => boolean = () => 
     // (a pass numbers its functions as it makes them)
     const at = `${placeOf(f.loc)}\0${f.name.replace(/\d+$/, "")}`;
     if (!effects.has(at)) effects.set(at, new Set());
-    for (const x of facts.get(f.name)!.effects) effects.get(at)!.add(`${x.what}\0${x.place}`);
+    for (const x of facts.get(f.name)!.effects) if (stops || x.what !== "libCall undef.fieldAbsent") effects.get(at)!.add(`${x.what}\0${x.place}`);
   }
-  return { asks, effects };
+  return { asks, effects, notes };
 }
 
 /** The nodes whose effect is noted where they are read. */

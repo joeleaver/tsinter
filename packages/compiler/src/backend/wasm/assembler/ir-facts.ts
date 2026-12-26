@@ -2,7 +2,7 @@
  * undefined-ness, canonical bools, records a dynamic value can fill,
  * self-capturing initializers, reserved symbol keys, identity keys, the
  * object model's nodes, zone-free date literals and JavaScript sources. */
-import { type IrType, type SrcLoc, isPrimitiveMapKey } from "../../../ir/nodes.js";
+import { type IrType, type SrcLoc, isPrimitiveMapKey, isUnitType } from "../../../ir/nodes.js";
 import type { WExpr, WModule } from "../smb/wir.js";
 
 /** Unit U: can this expression's value be its slot kind's undefined? False
@@ -81,6 +81,36 @@ export function moduleCanLackKey(mod: { functions: unknown }): boolean {
   };
   visit(mod.functions);
   return found;
+}
+
+/** S119 (i): can a check of a dynamic value note a missing key, or an explicit
+ * undefined? Only one of a record does (dyn/check.ts), so of the kinds
+ * moduleCanLackKey lists a boxed function counts only if a parameter could be
+ * one. Once the marks are live, a written key and a dropped generator result
+ * check as well. (Copies of missing records are not looked at.) */
+export function moduleChecksCanNote(mod: { functions: unknown }): boolean {
+  const flat = (t: IrType): boolean =>
+    /^(f64|string|bool|dyn|jsval|bigint|symbol|bytes)$/.test(t.kind) || isUnitType(t) || (t.kind === "array" && flat(t.elem));
+  const left: unknown[] = [mod.functions];
+  const seen = new Set<unknown>();
+  let marks = false;
+  let others = false;
+  while (left.length > 0) {
+    const v = left.pop();
+    if (v === null || typeof v !== "object" || seen.has(v)) continue;
+    seen.add(v);
+    const n = v as { kind?: unknown; type?: IrType; value?: { type?: IrType }; dropRead?: unknown };
+    if ((n.kind === "dynCheck" || n.kind === "jsExit") && !(n.type !== undefined && flat(n.type))) return true;
+    const boxed = n.kind === "dynFrom" ? n.value?.type : undefined;
+    if (boxed?.kind === "func") {
+      if (!boxed.params.every(flat)) return true;
+      marks = true;
+    }
+    if (n.kind === "recordGet" && (n as { spreadCopy?: true }).spreadCopy === true) marks = true;
+    if (n.kind === "recordKeySet" || (n.dropRead !== undefined && n.dropRead !== null)) others = true;
+    for (const x of Object.values(v)) left.push(x);
+  }
+  return marks && others;
 }
 
 /** Does `init` build a closure that captures `localId`, the binding it is

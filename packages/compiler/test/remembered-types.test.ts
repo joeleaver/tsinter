@@ -12,6 +12,7 @@ import { ClosedSlots } from "../src/frontend/lowering/closed-slot-choice.js";
 import { Lowerer } from "../src/frontend/lowering/lowerer.js";
 import { mapType, MapTypeBudgetError } from "../src/frontend/types/map-type.js";
 import { contextReadCount, forgetRememberedTypes } from "../src/frontend/types/remembered-types.js";
+import type { SlotLevel } from "../src/frontend/types/sole-literal.js";
 import { withSourceWorld } from "../src/frontend/world/source-world.js";
 import * as ad from "../src/frontend/ts7/adapter.js";
 import { options7 } from "./ts7/harness.js";
@@ -40,8 +41,8 @@ const test = (name: string, body: () => void): void => plainTest(name, () => wit
 interface Loaded { l: Lowerer; main: ad.SourceFile; slots: ClosedSlots; alias(name: string): ad.Type }
 
 /** A lowering of `text`, before it lowers anything; `check` turns the
- * checking mode on, `closed` the closed slots (SEMANTICS.md S173). */
-function load(text: string, check = false, closed = false): Loaded {
+ * checking mode on, `closed` the closed slots of a level (SEMANTICS.md S173). */
+function load(text: string, check = false, closed: SlotLevel = "none"): Loaded {
   set(CHECK, check ? "1" : undefined);
   const dir = mkdtempSync(join(tmpdir(), "remembered-types-"));
   dirs.push(dir);
@@ -324,7 +325,7 @@ console.log(same(api).version); export {};
 
 test("an interface with a closed slot is walked once in a pass, whatever is being lowered", () => {
   for (const check of [false, true]) {
-    const { l, main, alias } = load(SLOT, check, true);
+    const { l, main, alias } = load(SLOT, check, "generic");
     const before = fieldsOf(l, alias("TA"));
     expect(before["choice"]).toMatchObject({ kind: "func", sole: expect.any(String) });
     const holds = l.mapTypeOf(alias("Holds"));
@@ -351,7 +352,7 @@ test("an interface with a closed slot is walked once in a pass, whatever is bein
 });
 
 test("a pass without closed slots has its own answer", () => {
-  const { l, main, alias } = load(SLOT, false, true);
+  const { l, main, alias } = load(SLOT, false, "generic");
   expect(Object.keys(fieldsOf(l, alias("TA")))).toEqual(["choice", "version"]);
   const plain = new Lowerer(l.program, main, [main], false, { sharedDynamic: true });
   expect(Object.keys(fieldsOf(plain, alias("TA")))).toEqual(["version"]);
@@ -371,7 +372,7 @@ for (const [name, result, returned, early] of [
 interface Api { get<T extends Point>(k: string): ${result}; v: number }
 const api: Api = { get(k: string) { return ${returned}; }, v: 1 };
 type TA = Api; console.log(new Point().x, api.v); export {};
-`, false, true);
+`, false, "generic");
     const given = (): string[] | string | undefined => {
       const slot = fieldsOf(l, alias("TA"))["get"];
       if (slot?.kind !== "func") return undefined;
@@ -386,12 +387,47 @@ type TA = Api; console.log(new Point().x, api.v); export {};
   });
 }
 
+// The overloaded, given and kept members (types/sole-member.ts). `given` has a
+// slot because a pair does not enter the function's list.
+const MEMBERS = `interface Api { over(a: string): string; over(a: number): string; given(p: readonly [string, string], at: { api: Api | null }): number; kept<T>(x: T): T; v: number }
+function over(a: string): string; function over(a: number): string;
+function over(a: string | number): string { return String(a); }
+const api: Api = { over, given(p: readonly string[], at: { api: Api | null }) { return p.length; }, kept(x) { return x; }, v: 1 };
+type TA = Api; type Holds = { api: Api }; console.log(api.v); export {};
+`;
+
+test("an interface with the other closed slots is walked once in a pass, and maps the same again", () => {
+  for (const check of [false, true]) {
+    const { l, alias } = load(MEMBERS, check, "kept");
+    const before = fieldsOf(l, alias("TA"));
+    for (const name of ["over", "given", "kept"]) expect(before[name], name).toMatchObject({ kind: "func", sole: expect.any(String) });
+    const holds = l.mapTypeOf(alias("Holds"));
+    const walks = walked(l, () => {
+      expect(fieldsOf(l, alias("TA"))).toEqual(before);
+      expect(l.mapTypeOf(alias("Holds"))).toEqual(holds);
+    });
+    if (check) expect(walks).toBeGreaterThan(0);
+    else expect(walks).toBe(0);
+  }
+});
+
+// While it decides whether `given` has a slot, the interface inside the
+// parameters maps without one. No program is known that asks for the slot
+// before the interface has been mapped.
+test("what maps while a given member's slot is being decided is asked about again", () => {
+  const { l, alias } = load(MEMBERS, false, "kept");
+  const member = l.checker.getPropertyOfType(alias("TA"), "given")!;
+  const slot = l.typeCtx.soleLiterals!.own.slotOf(member);
+  expect(slot).toMatchObject({ kind: "func", sole: expect.any(String) });
+  expect(walked(l, () => l.mapTypeOf(l.checker.getTypeOfSymbol(member)))).toBeGreaterThan(0);
+});
+
 // A void parameter that the mapping drops goes on a list (SEMANTICS.md S172,
 // V1), which a remembered answer does not write: the first question has, and
 // every pass asks its own.
 test("a dropped void parameter is on the list of every pass, though its type is walked once", () => {
   for (const pass of [1, 2]) {
-    const { l, main, slots, alias } = load("type F = (v: void) => void; type Holder = { g: (w: void) => number }; console.log(1); export {};\n", false, true);
+    const { l, main, slots, alias } = load("type F = (v: void) => void; type Holder = { g: (w: void) => number }; console.log(1); export {};\n", false, "generic");
     const told = (): string[] => {
       const reasons: string[] = [];
       slots.voidParameters.losses([main], (_at, reason) => reasons.push(reason));

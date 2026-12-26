@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import ts from "typescript5";
 import { describe, expect, test } from "vitest";
 import { heldRecords } from "../src/frontend/lowering/record-order/held.js";
-import { callChain, HELD, nestedHelpers, THROWS, wideHelper } from "./late-optional-held-cases.js";
+import { callChain, EFFECTS, HELD, nestedHelpers, THROWS, wideHelper } from "./late-optional-held-cases.js";
 
 describe("is the record there?", () => {
   test.each(HELD.map((c) => [c.proven ? "proven" : "not proven", c.id, c] as const))("%s: %s", (_p, _id, c) => {
@@ -15,6 +15,14 @@ describe("is the record there?", () => {
   });
   test.each(THROWS.map((c) => [c.id, c] as const))("what a helper throws, where it is called: %s", (_id, c) => {
     expect(heldRecords(c.mod)!.asks.filter((a) => a.field === "").length).toBe(c.at);
+  });
+  test.each(EFFECTS.map((c) => [c.told ? "told" : "not told", c.id, c] as const))("what the program can tell runs: %s: %s", (_t, _id, c) => {
+    const { effects } = heldRecords(c.mod, { throws: () => c.throws, checksCanNote: () => c.checksCanNote })!;
+    expect([...effects.values()].some((e) => e.size > 0)).toBe(c.told);
+  });
+  test("a printed value counts where the table of throws is not given", () => {
+    const c = EFFECTS.find((c) => c.id === "a printed value")!;
+    expect([...heldRecords(c.mod)!.effects.values()].map((e) => e.size)).toEqual([1]);
   });
   // Deep equality of nested types is such a chain. Handing on all that a
   // helper does, twice per level, would be 2^16 things here.

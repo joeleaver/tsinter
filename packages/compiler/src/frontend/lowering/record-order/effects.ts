@@ -9,7 +9,8 @@
  * but not the program. */
 import { typeEquals, type IrExpr, type IrStmt, type IrType } from "../../../ir/nodes.js";
 import type { Node } from "./held-state.js";
-import { NUMS } from "./ir.js";
+import type { RuntimeFacts } from "../lower-api.js";
+import { NUMS, STRS } from "./ir.js";
 
 const QUIET: ReadonlySet<string> = new Set<IrExpr["kind"] | IrStmt["kind"]>([
   // Values, and what tests or joins them. (varRef: but for `reads` below.)
@@ -22,24 +23,36 @@ const QUIET: ReadonlySet<string> = new Set<IrExpr["kind"] | IrStmt["kind"]>([
 
 /** Runtime calls that build a printed text, or make an error no one has
  * thrown: the program can't tell when they run, if they cannot throw (one
- * that prints a dynamic value runs its getters). `undef.fieldAbsent` is none
- * of them: the table of throws rightly says that it does not throw, but it can
- * end the program by name (S119 (i)). */
-const quietCall = (n: Node, throws: (n: Node) => boolean): boolean => /^(insp\.|error\.new$)/.test(n["fn"] as string) && !throws(n);
+ * that prints a dynamic value runs its getters). `undef.fieldAbsent` asks for
+ * a mark: the table of throws rightly says that it does not throw, but it can
+ * end the program by name, so it counts here. held.ts leaves it out for a
+ * module where it cannot. */
+const quietCall = (n: Node, at: Around): boolean => /^(insp\.|error\.new$)/.test(n["fn"] as string) && !at.throws(n);
 
-const isNums = (v: unknown): boolean => typeEquals((v as { type: IrType }).type, NUMS);
+const isA = (v: unknown, t: IrType): boolean => typeEquals((v as { type: IrType }).type, t);
 
-/** What a helper of the compiler does to a number[]: the key orders and marks
- * it keeps are such arrays, and always there. */
-const ofOrder = (n: Node): boolean =>
-  (n.kind === "arrIntrinsic" && /^(length|push|slice)$/.test(n["method"] as string) && isNums(n["receiver"])) ||
-  ((n.kind === "arrayGet" || n.kind === "arraySet") && isNums(n["arr"]));
+/** What a helper of the compiler does to the key orders and marks it keeps,
+ * which are number[]s, and to the lists of keys it made: they are there. */
+const ofOrder = (n: Node, own: ReadonlySet<string>): boolean => {
+  if (n.kind === "arrIntrinsic") return /^(length|push|pop|slice)$/.test(n["method"] as string) && isA(n["receiver"], NUMS);
+  if (n.kind !== "arrayGet" && n.kind !== "arraySet") return false;
+  const arr = n["arr"] as Node;
+  return isA(arr, NUMS) || (n.kind === "arrayGet" && isA(arr, STRS) && arr.kind === "varRef" && own.has(arr["localId"] as string));
+};
 
-/** Can the program tell that `n` itself runs, beside its parts? `inHelper`: it
- * is code of a helper of the compiler; `checked`: the locals whose reads throw
- * before they are initialized; `throws`: heldRecords'. */
-export function isEffect(n: Node, inHelper: boolean, checked: ReadonlySet<string>, throws: (n: Node) => boolean): boolean {
-  if (typeof n["undefRecv"] === "string" || (n.kind === "varRef" && checked.has(n["localId"] as string))) return true;
-  if (n.kind === "libCall") return !quietCall(n, throws);
-  return !QUIET.has(n.kind) && !(inHelper && ofOrder(n));
+/** What decides beside the node. */
+export interface Around {
+  /** The code is a helper's of the compiler: its variables but for the
+   * parameters. Null: the program's code. */
+  readonly own: ReadonlySet<string> | null;
+  /** The locals whose reads throw before they are initialized. */
+  readonly checked: ReadonlySet<string>;
+  readonly throws: RuntimeFacts["throws"];
+}
+
+/** Can the program tell that `n` itself runs, beside its parts? */
+export function isEffect(n: Node, at: Around): boolean {
+  if (typeof n["undefRecv"] === "string" || (n.kind === "varRef" && at.checked.has(n["localId"] as string))) return true;
+  if (n.kind === "libCall") return !quietCall(n, at);
+  return !QUIET.has(n.kind) && !(at.own !== null && ofOrder(n, at.own));
 }

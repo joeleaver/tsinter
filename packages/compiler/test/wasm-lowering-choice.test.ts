@@ -405,7 +405,7 @@ describe("the lowerings", () => {
     const seconds: boolean[][] = [];
     const kept = chooseKeepingDefaults(
       {},
-      (lower) => lower({ ambientUnions: new AmbientUnions(crossing === true), tupleArms: new TupleArms(slots), closedSlots: new ClosedSlots(slots) }),
+      (lower) => lower({ ambientUnions: new AmbientUnions(crossing === true), tupleArms: new TupleArms(slots), closedSlots: new ClosedSlots(slots ? "generic" : "none") }),
       ({ ambientUnions, tupleArms, closedSlots, keptDefaults }: KeepingSettings) => {
         // The plain lowering met the `??`, before or beside the refusals.
         keptDefaults.found = true;

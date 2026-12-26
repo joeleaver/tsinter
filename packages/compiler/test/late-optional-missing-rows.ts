@@ -36,6 +36,21 @@ const s = new Store(); show(s.set("a", 1)); show(s.set("a", 2));`),
 for (const i of [0, 1]) { const t: S = { k: 5, first: "t" }; show(Object.assign(t, xs[i]!)); show(t); }`),
 ];
 
+/** Right without the field. Known early, it would bring asks whether `k` is a
+ * missing key, and in a program that has met both a missing key and an
+ * explicit undefined such an ask stops it by name (S119 (i)). */
+const NOTED = `const ns: number[] = [1];
+const xs: S[] = [{ k: ns[5]!, first: "f" }];
+`;
+const MARKS: Row[] = [
+  missing("marks-copy", `${NOTED}for (const i of [7, 0]) { const old = xs[i]!; const c = { ...old, first: "s" }; console.log(c.k, c.first); }`, "", QUIET),
+  missing("marks-copy-typed", `${NOTED}const f = (n: S): number => { const s: S = { ...n, first: "s" }; return s.k; };
+for (const i of [7]) { const old = xs[i]!; const g: S = { ...old, first: "g" }; console.log(g.first); }
+console.log(f(xs[0]!));`, "", QUIET),
+  missing("marks-write", `${NOTED}for (const i of [7]) { const old = xs[i]!; const g: S = { ...old, first: "g" }; console.log(g.first); }
+const s = xs[0]!; s.first = undefined; s.k = 4; console.log(s.k); s.first = "x"; console.log(s.first, Object.keys(s).join());`, "", QUIET),
+];
+
 /** Node throws a TypeError for these, after the value has run. */
 const WRITES: Row[] = [
   missing("element-write", `const xs: S[] = [{ k: 1, first: "a" }];
@@ -149,7 +164,7 @@ for (const t of ['{"b":1,"k":2,"a":3}', '{"k":4}']) { const o = load(t); console
 export {};` },
 ];
 
-export const MISSING: Row[] = [...SOURCES, ...WRITES, { ...DEEP, nodeTypes: true }, ...NESTED, ...CLOSES, ...REASONS];
+export const MISSING: Row[] = [...SOURCES, ...MARKS, ...WRITES, { ...DEEP, nodeTypes: true }, ...NESTED, ...CLOSES, ...REASONS];
 /** The proof does not reach these: they answer as without the known field
  * (wasm-late-optional.test.ts, STAYS). What throws in Node throws here too. */
 export const MISSING_STAYS: (Row & { stdout: string })[] = [

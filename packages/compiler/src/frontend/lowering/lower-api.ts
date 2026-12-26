@@ -196,9 +196,10 @@ export interface RuntimeFacts {
   /** Can the runtime call that this node makes throw
    * (backend/shared/runtime-throws.ts nodeThrows)? */
   readonly throws: (node: { kind: string }) => boolean;
-  /** Can a record of the module lack a key its type requires, so that asking
-   * for one can end the program by name (S119 (i))? */
-  readonly canLackKey: (mod: IrModule) => boolean;
+  /** Can a check of a dynamic value note both that a record lacks a key its
+   * type requires and that a field holds an explicit undefined, so that asking
+   * for a key can end the program by name (S119 (i))? */
+  readonly checksCanNote: (mod: IrModule) => boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */

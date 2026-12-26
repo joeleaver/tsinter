@@ -177,6 +177,55 @@ export const callChain = (count: number): IrModule =>
 export const wideHelper = (things: number, calls: number): IrModule =>
   moduleOf(fn("f", Array.from({ length: calls }, () => run(call("%wide", [])))), helper(fn("%wide", Array.from({ length: things }, (_, i) => run(call(`print${i}`, []))))));
 
+/** What `f` does that the program can tell, for one node beside values:
+ * `told` or not. `throws` and `checksCanNote`: LowerOptions.runtimeFacts. */
+export interface EffectCase { id: string; told: boolean; throws: boolean; checksCanNote: boolean; mod: IrModule }
+const NUMS: IrType = { kind: "array", elem: F64 };
+const STRS: IrType = { kind: "array", elem: { kind: "string" } };
+const strs = (id: string): IrExpr => e({ kind: "varRef", localId: id, type: STRS });
+const nums = (): IrExpr => e({ kind: "varRef", localId: "ns", type: NUMS });
+const effect = (id: string, told: boolean, body: IrStmt[], more: { throws?: true; checksCanNote?: true; inHelper?: true; locals?: IrLocal[] } = {}): EffectCase => {
+  const locals = [local("x"), local("xs", { type: { kind: "array", elem: R } }), ...(more.locals ?? [])];
+  const mod = more.inHelper === true
+    ? moduleOf(fn("f", [run(call("%h", [made()]))]), helper(fn("%h", body, ["p"], { locals: [...locals, local("p")] })))
+    : moduleOf(fn("f", body, [], { locals }));
+  return { id, told, throws: more.throws === true, checksCanNote: more.checksCanNote === true, mod };
+};
+const copyOf = (o: IrExpr): IrStmt => run(e({ kind: "recordGet", obj: o, shapeId: "r0", field: "k", spreadCopy: true }));
+const store = (value: IrExpr): IrStmt => run(e({ kind: "recordLit", fields: [{ name: "k", value }], type: R }));
+const lib = (name: string): IrStmt => run(e({ kind: "libCall", fn: name, args: [] }));
+export const EFFECTS: EffectCase[] = [
+  effect("values", false, [set(made()), run(e({ kind: "bin", op: "+", left: x(), right: flag() })), when(flag(), [ret()])]),
+  // None of these is in the table of runtime throws.
+  effect("a generator resumed", true, [run(e({ kind: "genResume", gen: flag() }))]),
+  effect("a for-of", true, [s({ kind: "forOf", localId: "i", iterable: flag(), body: [] })]),
+  effect("a checked cast", true, [run(e({ kind: "dynCheck", operand: flag() }))]),
+  effect("JSON.stringify", true, [run(e({ kind: "jsonStringify", value: flag() }))]),
+  effect("an await of a union", true, [run(e({ kind: "awaitUnionExpr", operand: flag() }))]),
+  effect("an array's method", true, [run(e({ kind: "arrIntrinsic", method: "length", receiver: e({ kind: "varRef", localId: "xs", type: { kind: "array", elem: R } }), args: [] }))]),
+  effect("a map's method", true, [run(e({ kind: "mapIntrinsic", method: "get", receiver: flag(), args: [] }))]),
+  effect("a set's method", true, [run(e({ kind: "setIntrinsic", method: "has", receiver: flag(), args: [] }))]),
+  effect("a function taken from a slot", true, [run(e({ kind: "closureCapture", closure: flag(), index: 0 }))]),
+  effect("a field of a record that may be missing", true, [run(field(x()))]),
+  effect("a node nobody has listed", true, [run(e({ kind: "notKnown" }))]),
+  effect("a variable read before it may be initialized", true, [run(x())], { locals: [local("x", { tdz: true } as Partial<IrLocal>)] }),
+  effect("a numbers array of the program", true, [run(e({ kind: "arrayGet", arr: nums(), index: flag() }))]),
+  effect("a helper's key order", false, [run(e({ kind: "arrayGet", arr: nums(), index: flag() }))], { inHelper: true }),
+  effect("a list of keys a helper made", false, [run(e({ kind: "arrayGet", arr: strs("ks"), index: flag() }))], { inHelper: true, locals: [local("ks", { type: STRS })] }),
+  effect("a list a helper was given", true, [run(e({ kind: "arrayGet", arr: strs("p"), index: flag() }))], { inHelper: true }),
+  // Runtime calls: by the table, but for the one that stops by name.
+  effect("a printed value", false, [lib("insp.f64")]),
+  effect("a printed value whose getters run", true, [lib("insp.dyn")], { throws: true }),
+  effect("is the key missing, where one can be", true, [lib("undef.fieldAbsent")], { checksCanNote: true }),
+  effect("is the key missing, beside a copy of a record that may be", false, [copyOf(x()), lib("undef.fieldAbsent")]),
+  effect("... and a stored undefined", true, [copyOf(x()), store(some()), lib("undef.fieldAbsent")]),
+  effect("... that a variable holds", true, [set(some(), "v"), copyOf(x()), store(e({ kind: "varRef", localId: "v" })), lib("undef.fieldAbsent")], { locals: [local("v")] }),
+  effect("... that surely is a value", false, [set(e({ kind: "numLit", value: 1 }), "v"), copyOf(x()), store(e({ kind: "varRef", localId: "v" })), lib("undef.fieldAbsent")], { locals: [local("v")] }),
+  effect("a stored undefined beside a copy of a record that is there", false, [set(made()), copyOf(x()), store(e({ kind: "varRef", localId: "q" })), run(made()), lib("undef.fieldAbsent")]),
+  effect("is the key missing, where none can be", false, [lib("undef.fieldAbsent")]),
+  effect("any other runtime call", true, [lib("math.max")]),
+];
+
 export const THROWS: ThrowCase[] = [
   throws("its record is there", 0, [run(call("%check", [made()]))], CHECK("%check", "p")),
   throws("its record may be missing", 1, [run(call("%check", [x()]))], CHECK("%check", "p")),

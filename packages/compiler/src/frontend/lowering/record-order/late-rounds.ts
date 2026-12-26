@@ -105,11 +105,11 @@ function asWhole(now: LowerResult, before: LowerResult): boolean {
 function unprovenFields(now: LatePass, before: LatePass, facts: RuntimeFacts | undefined): string[] | null {
   const given = now.emit.shapes.knownOptional?.given;
   if (given === undefined || now.result.module === null || before.result.module === null) return [];
-  const [n, b] = [heldRecords(now.result.module, facts?.throws), heldRecords(before.result.module, facts?.throws)];
+  const [n, b] = [heldRecords(now.result.module, facts), heldRecords(before.result.module, facts)];
   if (n === null || b === null || !sameOrder(n, b)) return null;
-  // With such a gap in the module, `undef.fieldAbsent` can stop it by name at
-  // places both have (S119 (i)).
-  if (facts === undefined || (facts.canLackKey(now.result.module) && !facts.canLackKey(before.result.module))) return null;
+  // `undef.fieldAbsent` stops by what the program noted before it, so a new
+  // note can make one stop that both have (S119 (i)).
+  if (n.notes !== null && (b.notes === null || [...n.notes].some((x) => !b.notes!.has(x)))) return null;
   const names = new ShapeNames(completeTypes(now.emit));
   // A place can ask more than once: `before` answers for as many as it has.
   const known = new Map<string, number>();
