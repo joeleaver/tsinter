@@ -19,6 +19,7 @@ import { lateGivenPass } from "../thenables/late-given.js";
 import { noteSettledTypes, settlePointPass } from "../thenables/settle-points.js";
 import { voidResultsPass } from "../thenables/void-results.js";
 import { tupleOpenPass } from "../tuple-open-pass.js";
+import { settleAdapterCopies } from "../adapter-copy-judge.js";
 import { widthCopyPass } from "../width-copies.js";
 import { declSymbolOf } from "../modules/file-init.js";
 import { analyzeClassDecoration } from "../classes/decorators.js";
@@ -148,6 +149,9 @@ export const lwLowerProgramPart = {
     // Lambdas lifted while lowering any of the above (plus synthetic
     // array-HOF loop functions, which ride the same list), and the
     // implicit-any instances lowered eagerly at their first call sites.
+    // GH #1055: the function adapters that convert by copying, before any
+    // pass reads the bodies.
+    settleAdapterCopies(this, [...functions, ...this.liftedFns, ...this.implicitFns]);
     // Unit H: typed composites cross into the island as VIEWS, and every
     // composite exit not proven fresh refuses (SEMANTICS.md S115).
     // GH #191: the error-mirror helpers (class-views.ts).

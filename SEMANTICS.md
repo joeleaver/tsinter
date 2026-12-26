@@ -12365,6 +12365,66 @@ a host import's result (never fresh: the host may keep it).
   name, as any observable copy does.
   **Tested by:** S125-P01 to S125-P17 in
   `packages/compiler/test/wasm-s125-m.test.ts` (both lanes).
+**Amendment (Q) — a method called through an interface (2026-12-25, GH
+#1055).** No new divergence: some calls that stopped by name (S122, `…
+function invoked through a … slot`) now run as in Node. A function whose
+parameters or result differ from its slot's by a copy (`(names: readonly
+(string | Kind)[]) => …` behind `(names: readonly string[]) => …`, such an
+array in a record's field, a pair into an array, a wider record behind a
+narrower one, a result that is a union of records behind a record of the
+field they share) is called with the argument copied, and its result copied
+back, where the program never gets to use both a copy and its original, or
+two copies of one original. That is judged by following the value through
+the source, not by its type, and every place not named here is a stop:
+  - **the places.** A copied record: a field the type names is read (not
+    written, not called), itself followed where the field is copied too, by
+    `.` or an object pattern of plain names. A copied array: its `length`, an
+    element by a number, `for…of`, an array pattern, a spread into an array
+    literal or an argument list, `at`, `includes`, `indexOf`, `lastIndexOf`, `join`,
+    `slice`, and `map`, `filter`, `forEach`, `some`, `every`, `find`,
+    `findIndex`, `findLast`, `findLastIndex`, `flatMap`, `reduce` and
+    `reduceRight` with a callback written there or named by a constant, that
+    takes no parameter for the array and names no `arguments`. Either: a test
+    whether there is a value (`if`, `!`, `?:`, `&&`, a comparison with `null`
+    or `undefined`), a default (`??`, `||`), `(…)` and `!`, and a `const` or
+    `let` that is not exported, followed on. A name that may hold one of
+    several parts (`const side = first ? q.a : q.b`) is followed for each of
+    them, as they may be copied differently, and one that is not only read
+    is a stop;
+  - **an argument** is copied where every function the program puts behind
+    the slot is known, is neither async nor a generator, and its source only
+    puts the parameter in those places, outside any function that may run
+    after the call; and nothing the call can run writes to a type the
+    original may have, or one linked to it by plain copies;
+  - **a result** is copied where every call through the slot stands in the
+    source, no value holding the method goes where its calls cannot be seen,
+    and the result either has its field or `length` read at once, before
+    anything else runs, or, where each function behind the slot builds it in
+    its `return` (with everything copied inside it), stands in those places at
+    any time;
+  - so a copy that is stored, passed on, returned, captured, compared,
+    listed, printed, cast, or asked for a key (`in`, `Object.keys`, an object
+    rest or spread) keeps the stop, whatever it is asked. The key order of a
+    copy, and the `index` and `input` a copied `match()` result loses, which a
+    plain call's copy can print, are therefore never seen on these;
+  - a refusal is not the build's: the call keeps its stop by name, whose
+    text says that the types convert `only by a copy the program could tell
+    from the object JavaScript shares`. A program that never makes the call
+    runs. An adapter that does not convert changes nothing else in the
+    program, and one that does refuses no other copy.
+  Still stopping by name, too: a piece with a class, function, `unknown` or
+  `any` part to convert, an index signature, a member an accessor may
+  satisfy, a field the source's type does not name, a type that contains
+  itself, an array of values that are copied themselves, a tuple with an
+  optional element or one something may have lengthened (S164), and an array
+  holding a hole (S119), which stops as it is copied.
+  **Tested by:** AC-01 to AC-62 in
+  `packages/compiler/test/wasm-adapter-copies.test.ts`, AC-70 to AC-108 in
+  `packages/compiler/test/wasm-adapter-copies-uses.test.ts` and AK-01 to AK-59
+  in `packages/compiler/test/wasm-adapter-copies-kinds.test.ts` and AN-01 to
+  AN-23 in `packages/compiler/test/wasm-adapter-copies-nested.test.ts` (both lanes);
+  every place by syntax kind, operator and array method in
+  `packages/compiler/test/adapter-copy-places.test.ts`.
 **Tested by:** `packages/compiler/test/wasm-s125-share.test.ts` (S125-*,
 both lanes); `packages/compiler/test/wasm-s125-frozen.test.ts` (S125-Z-*,
 both lanes); `packages/compiler/test/wasm-s125-fstw-options.test.ts` (S125-O-*,

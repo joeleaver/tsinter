@@ -26,6 +26,7 @@ import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
 import type { Lowerer } from "../lowerer.js";
+import { AdapterCopier, adapterPieces, planAdapter } from "../adapter-copies.js";
 import { noteDropped } from "../thenables/dropped-arguments.js";
 import type { PartMethods } from "../../../partial-class/install-part.js";
 
@@ -160,8 +161,10 @@ export const lwFnAdaptersPart = {
    * and converts the result back (a void slot drops the result; a void
    * result wraps as the slot union's undefined arm). Rest signatures on
    * either side decline (the pack shapes don't line up mechanically).
-   * Null when any piece is outside coercibleValue — the exactness fences
-   * stay.
+   * A piece outside coercibleValue stops the program by name where the slot
+   * is called, unless every such piece converts by a copy nothing in the
+   * program could tell from the original (planned here, decided and built
+   * once the program is lowered: adapter-copies.ts, S125).
    *
    * BOARD #85 (landed): this always mints a new closure value (but for
    * undefined, fn-adapter-factory.ts) — sound
@@ -247,46 +250,56 @@ export const lwFnAdaptersPart = {
       message: `${why} [SC1090 at a call through a function-typed slot]`,
       loc,
     });
+    const aRef = (i: number): IrExpr => ({ kind: "varRef", localId: `a.${i}`, type: toT.params[i]!, loc });
+    // A transparent adapter: the wrapped function runs with the
+    // adapter's own receiver (a dynamic method call through the box binds
+    // it), never the plain-call bracket's undefined.
+    const callWith = (args: IrExpr[]): IrExpr => noteDropped({
+      kind: "callValue",
+      callee: { kind: "varRef", localId: "f.0", type: fromT, loc },
+      args,
+      type: fromT.ret,
+      keepThis: true,
+      loc,
+    }, toT.params.length === 0 ? undefined : aRef(0));
+    // JS: a missing argument is undefined.
+    const missing = (i: number): IrExpr | null => (i >= toT.params.length ? absentArg(this, fromT.params[i]!, loc) : null);
+    const slot = `a '${this.fmt(fromT)}' function invoked through a '${this.fmt(toT)}' slot`;
+    const noLowering = "the assignment type-checks, but the call has no exact lowering";
+    const pieces = strandParams || strandRet ? adapterPieces(this, fromT, toT) : null;
+    // Every stranded piece converts by a copy: the program stops only if it
+    // could tell one from the object JavaScript shares.
+    const copies = pieces !== null && pieces.stuck.length === 0 && pieces.ret !== "stuck";
+    const byCopy = `only by a copy the program could tell from the object JavaScript shares, SEMANTICS.md S125 — ${noLowering}`;
+    // What a void function's result is in a dynamic slot.
+    const undef: IrExpr | null = voidRet === "dyn" ? dynUndefinedExpr(loc)
+      : voidRet === "jsval" ? { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }
+      : null;
     let body: IrStmt[];
     if (strandParams) {
-      body = [
-        strandThrow(
-          `a '${this.fmt(fromT)}' function invoked through a '${this.fmt(toT)}' slot (the parameter types cannot convert — the assignment type-checks, but the call has no exact lowering)`,
-        ),
-      ];
+      const { stuck, copied } = pieces!;
+      const why = copies ? `the parameter types convert ${byCopy}`
+        : stuck.length === 0 ? `the result cannot convert to '${this.fmt(toT.ret)}' — ${noLowering}`
+        : copied ? `parameter ${stuck[0]! + 1} cannot convert from '${this.fmt(toT.params[stuck[0]!]!)}' to '${this.fmt(fromT.params[stuck[0]!]!)}' — ${noLowering}`
+        : `the parameter types cannot convert — ${noLowering}`;
+      body = [strandThrow(`${slot} (${why})`)];
     } else {
-      const args = fromT.params.map((pt, i) => {
-        if (i >= toT.params.length) return absentArg(this, pt, loc); // JS: a missing argument is undefined
-        const aRef: IrExpr = { kind: "varRef", localId: `a.${i}`, type: toT.params[i]!, loc };
-        const converted = this.coerceToExpected(aRef, pt);
+      const call = callWith(fromT.params.map((pt, i) => {
+        const absent = missing(i);
+        if (absent !== null) return absent;
+        const converted = this.coerceToExpected(aRef(i), pt);
         if (!typeEquals(converted.type, pt)) throw new Error("lowerer bug: probed fn-adapter param stopped coercing");
         return converted;
-      });
-      // A transparent adapter: the wrapped function runs with the
-      // adapter's own receiver (a dynamic method call through the box binds
-      // it), never the plain-call bracket's undefined.
-      const call = noteDropped({
-        kind: "callValue",
-        callee: { kind: "varRef", localId: "f.0", type: fromT, loc },
-        args,
-        type: fromT.ret,
-        keepThis: true,
-        loc,
-      }, toT.params.length === 0 ? undefined : { kind: "varRef", localId: "a.0", type: toT.params[0]!, loc });
+      }));
       if (toT.ret.kind === "void") {
         body = [
           { kind: "exprStmt", expr: call, gives: true, loc },
           { kind: "return", value: null, loc },
         ];
-      } else if (voidRet === "dyn") {
+      } else if (undef !== null) {
         body = [
           { kind: "exprStmt", expr: call, gives: true, loc },
-          { kind: "return", value: dynUndefinedExpr(loc), loc },
-        ];
-      } else if (voidRet === "jsval") {
-        body = [
-          { kind: "exprStmt", expr: call, gives: true, loc },
-          { kind: "return", value: { kind: "jsOp", op: "undefLit", args: [], type: JSVAL, loc }, loc },
+          { kind: "return", value: undef, loc },
         ];
       } else if (voidRet === "strand") {
         body = [
@@ -299,7 +312,7 @@ export const lwFnAdaptersPart = {
         body = [
           { kind: "exprStmt", expr: call, loc },
           strandThrow(
-            `a '${this.fmt(fromT)}' function invoked through a '${this.fmt(toT)}' slot (the result cannot convert to '${this.fmt(toT.ret)}' — the assignment type-checks, but the call has no exact lowering)`,
+            `${slot} (the result ${copies ? `converts to '${this.fmt(toT.ret)}' ${byCopy}` : `cannot convert to '${this.fmt(toT.ret)}' — ${noLowering}`})`,
           ),
         ];
       } else {
@@ -307,6 +320,21 @@ export const lwFnAdaptersPart = {
         if (!typeEquals(result.type, toT.ret)) throw new Error("lowerer bug: probed fn-adapter return stopped coercing");
         body = [{ kind: "return", value: result, loc }];
       }
+    }
+    if (copies) {
+      planAdapter(this, {
+        impl,
+        factory: name,
+        fromT,
+        toT,
+        build: () => {
+          const copier = new AdapterCopier(this, name, loc);
+          const wide = callWith(fromT.params.map((pt, i) => missing(i) ?? copier.convert(aRef(i), pt)));
+          return toT.ret.kind === "void" || undef !== null
+            ? [{ kind: "exprStmt", expr: wide, gives: true, loc }, { kind: "return", value: undef, loc }]
+            : [{ kind: "return", value: copier.convert(wide, toT.ret), loc }];
+        },
+      });
     }
     this.liftedFns.push({
       name: impl,

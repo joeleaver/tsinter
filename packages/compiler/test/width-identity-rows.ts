@@ -1,7 +1,7 @@
 /* Shared harness of the width-identity rows (wasm-width-identity*.test.ts):
  * an exact row equals Node (spawned at test time) on the wasm and
  * wasm-native lanes; a `refused` row compiles to SC1090 naming S125 on
- * both. The helpers are wasm-undef-observers.test.ts's. */
+ * both, and a `stops` row builds and stops by name on both. The helpers are wasm-undef-observers.test.ts's. */
 import { execFile, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, test } from "vitest";
 import { compile } from "../src/index.js";
-import { runWasm } from "./wasm-host.js";
+import { runWasm, runWasmToTrap } from "./wasm-host.js";
 
 const run = promisify(execFile);
 const scratch = mkdtempSync(join(tmpdir(), "tsinter-width-identity-"));
@@ -37,9 +37,9 @@ async function build(id: string, file: string, backend: "wasm" | "wasm-native"):
   return { ok: true, path: res.binaryPath! };
 }
 
-async function wasmRun(path: string): Promise<Out> {
-  const r = await runWasm(path);
-  return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: r.exitCode };
+async function wasmRun(path: string, stops: boolean): Promise<Out> {
+  const r = await (stops ? runWasmToTrap : runWasm)(path);
+  return { stdout: String(r.stdout), stderr: String(r.stderr), exitCode: stops ? 1 : r.exitCode };
 }
 
 async function nativeRun(path: string): Promise<Out> {
@@ -61,6 +61,9 @@ export interface Row {
    * diagnostics ("some": at least one). Absent: the row
    * compiles and equals Node. */
   refused?: number | "some";
+  /** The program builds, and stops by name while it runs (SEMANTICS.md
+   * S122) where Node goes on: what it printed until then, and the message. */
+  stops?: { stdout: string; text: RegExp };
 }
 
 async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
@@ -80,8 +83,15 @@ async function check(row: Row, backend: "wasm" | "wasm-native"): Promise<void> {
   }
   if (!built.ok) throw new Error(`${row.id} refused on ${backend}: ${built.diags.map((d) => `${d.code} ${d.message}`).join(" | ")}`);
   const node = nodeRun(file);
-  expect(node.exitCode).toBe(0);
-  const got = backend === "wasm" ? await wasmRun(built.path) : await nativeRun(built.path);
+  expect(node.exitCode, node.stderr).toBe(0);
+  const got = backend === "wasm" ? await wasmRun(built.path, row.stops !== undefined) : await nativeRun(built.path);
+  if (row.stops !== undefined) {
+    expect(node.stdout.startsWith(row.stops.stdout) && node.stdout !== row.stops.stdout, node.stdout).toBe(true);
+    expect({ stdout: got.stdout, exitCode: got.exitCode }, got.stderr).toEqual({ stdout: row.stops.stdout, exitCode: 1 });
+    expect(got.stderr).toMatch(/^tsinter: unsupported: /);
+    expect(got.stderr).toMatch(row.stops.text);
+    return;
+  }
   expect(got).toEqual(node);
 }
 /** Runs `rows` on both lanes against Node. */
