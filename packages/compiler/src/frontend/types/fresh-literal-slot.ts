@@ -21,9 +21,12 @@
  * literal at the slot would not match the instance's parameter; such a
  * call keeps the width copy (or its refusal by name). It nests: a
  * literal inside such a literal (`hits: Object.freeze([])`) takes the
- * member's type from the outer slot. Everywhere else the literal keeps its
- * checker contextual type. */
+ * member's type from the outer slot. An argument of an interface member
+ * with a closed slot takes the type the member's function gives it, the same
+ * way (sole-member.ts). Everywhere else the literal keeps its checker
+ * contextual type. */
 import * as ts from "../ts7/adapter.js";
+import type { SoleMembers } from "./sole-member.js";
 
 /** Skips parentheses upward from `e`. */
 function outerOf(e: ts.Node): ts.Node {
@@ -93,19 +96,23 @@ function literalFits(checker: ts.TypeChecker, lit: ts.ObjectLiteralExpression | 
 /** The type of the slot `e` (a fresh literal or an identity-typed call)
  * flows into when the identity rule applies somewhere on its way out,
  * else undefined (the caller keeps its own contextual lookup). */
-function identitySlot(checker: ts.TypeChecker, isStdlib: IsStdlibFile, e: ts.Expression, depth: number): ts.Type | undefined {
+function identitySlot(checker: ts.TypeChecker, isStdlib: IsStdlibFile, e: ts.Expression, depth: number, own: SoleMembers | undefined): ts.Type | undefined {
   if (depth > 8) return undefined;
   const outer = outerOf(e);
   const parent = outer.parent;
   if (parent !== undefined && ts.isCallExpression(parent) && parent.expression !== outer) {
     const index = parent.arguments.indexOf(outer as ts.Expression);
-    if (index < 0 || !identityParam(checker, isStdlib, parent, index)) return undefined;
-    const callSlot = identitySlot(checker, isStdlib, parent, depth + 1) ?? checker.getContextualType(parent);
+    if (index < 0) return undefined;
+    if (!identityParam(checker, isStdlib, parent, index)) {
+      const given = own?.argumentType(outer);
+      return given === undefined ? undefined : soleObjectPart(given);
+    }
+    const callSlot = identitySlot(checker, isStdlib, parent, depth + 1, own) ?? checker.getContextualType(parent);
     return callSlot === undefined ? undefined : soleObjectPart(callSlot);
   }
   if (parent !== undefined && ts.isPropertyAssignment(parent) && parent.initializer === outer && ts.isObjectLiteralExpression(parent.parent)) {
     const lit = parent.parent;
-    const litSlot = identitySlot(checker, isStdlib, lit, depth + 1);
+    const litSlot = identitySlot(checker, isStdlib, lit, depth + 1, own);
     if (litSlot === undefined || !literalFits(checker, lit, litSlot)) return undefined;
     const name = ts.isIdentifier(parent.name) || ts.isStringLiteral(parent.name) || ts.isNumericLiteral(parent.name) ? parent.name.text : null;
     const member = name === null ? undefined : checker.getPropertyOfType(litSlot, name);
@@ -120,7 +127,8 @@ export function freshLiteralSlotType(
   checker: ts.TypeChecker,
   isStdlib: IsStdlibFile,
   lit: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression,
+  own?: SoleMembers,
 ): ts.Type | undefined {
-  const slot = identitySlot(checker, isStdlib, lit, 0);
+  const slot = identitySlot(checker, isStdlib, lit, 0, own);
   return slot !== undefined && literalFits(checker, lit, slot) ? slot : undefined;
 }

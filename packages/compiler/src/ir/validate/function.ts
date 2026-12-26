@@ -31,6 +31,9 @@ import type { IrValidationError } from "./module.js";
 import { voidChecksOk } from "./module.js";
 import { checkStoreStmts } from "./stmt-stores.js";
 
+/** What a closed slot's function type may be the type of. */
+const GIVES_SOLE: ReadonlySet<IrExpr["kind"]> = new Set(["closure", "recordGet", "varRef", "call", "callValue"]);
+
 export function validateFunction(
   fn: IrFunction,
   functions: Map<string, IrFunction>,
@@ -184,9 +187,10 @@ export function validateFunction(
   function checkExpr(e: IrExpr): void {
     if (e.kind === "asyncDelegate" && (e !== returned || fn.async !== true)) err("asyncDelegate must be the whole value of an async function's return", e.loc);
     // A closed slot's function (SEMANTICS.md S173) comes from its own closure,
-    // a field that has the slot, or a local that holds a copy of one: no
-    // conversion, check or call makes one.
-    if (e.type.kind === "func" && e.type.sole !== undefined && e.kind !== "closure" && e.kind !== "recordGet" && e.kind !== "varRef") {
+    // a field that has the slot, a local that holds a copy of one, or a call
+    // of a function with that result (the getter of an overloaded member),
+    // whose own `return` is held to the same: no conversion or check makes one.
+    if (e.type.kind === "func" && e.type.sole !== undefined && !GIVES_SOLE.has(e.kind)) {
       err(`${e.kind} gives a closed slot's function type`, e.loc);
     }
     switch (e.kind) {

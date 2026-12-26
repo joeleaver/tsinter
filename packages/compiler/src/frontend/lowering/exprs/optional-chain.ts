@@ -6,7 +6,7 @@ import { BOOL, DYN, IrExpr, IrType, JSVAL, STRING, SrcLoc, UNDEFINED_T, VOID, is
 import { locOf } from "../../program.js";
 import { calleeNameOf } from "../calls/call-printer.js";
 import { mayHoldSlotUndef, isUndefExpr } from "./undef-values.js";
-import { callThroughValue, valueCallArgs } from "../calls/call-value.js";
+import { callThroughValue, callFunc } from "../calls/call-value.js";
 import { dynUndefinedExpr } from "../binding-types.js";
 
 /** One optional-chain STEP: `a?.b`, `a?.m(...)`, `a?.[i]` (the token on
@@ -173,8 +173,7 @@ function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: S
     return { kind: "jsOp", op: "callFn", spelling: calleeNameOf(L, expr.expression), args: [callee, ...args], type: JSVAL, loc };
   }
   if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
-  const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-  return { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc };
+  return callFunc(L, expr, callee, callee.type, loc);
 }
 
 /** The optional call `expr` past its test, as the chain being lowered around

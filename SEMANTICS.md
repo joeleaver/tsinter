@@ -16481,6 +16481,53 @@ named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).
 
+**Two more kinds of member** (`frontend/types/sole-member.ts`) have a closed
+slot where the program is refused with the slots above too. Like a generic
+member they are required, declared in one interface that is not generic, and
+given by exactly one object literal of the program. Neither is generic, and
+the function may not be async or a generator, use its own `this` or
+`arguments`, or have rest parameters:
+
+- **An overloaded member** (`blueprint(name: string): One; blueprint(comp:
+  string, row: string): Row`), given as `get blueprint() { return f; }`,
+  `blueprint: f` or `{ blueprint }`, where `f` is an overloaded function declared at the top of a
+  file. A getter must be that one `return`. The slot has the type of `f`'s
+  body, the only function there is, and so has `f` read as a value.
+- **A member whose function has parameters of its own**: the interface says
+  `readonly [string, string]` where the function takes a `readonly string[]`,
+  and one does not convert into the other. Without a slot such a call stops by
+  name. A program that builds keeps that stop: only a refusal elsewhere, which
+  this rule lifts, brings the slot. Both results must compile to one type.
+
+A call of either passes the function the very objects it names:
+
+- an object or array literal written in the call is built as the function's
+  parameter, and a function literal has the result type the *function* gives
+  it (an `unknown` keeps what an interface's `void` would drop, also the
+  promise of an async function);
+- any other object, also one inside such a literal, must have the type of the
+  function's parameter already. Where a copy would be needed (`const d: Decl =
+  ...; api.put(d)`), or for an `any`, a spread, or more arguments than the
+  function takes, the program is refused, also where S125 would copy.
+
+TypeScript does not check the body of an overloaded function against its
+overloads. A call reads the result as its overload's type, which must be the
+function's result type or one arm of it, else the program is refused. A value
+of another arm ends the program by name at the call (S122, SC1090), and no
+`catch` sees it; Node goes on. An `undefined` is passed on, as in Node.
+"Another arm" goes by the type, not by the fields: for an overload that says
+`P { a }`, a value of the arm `Q { a, b }` ends the program too, though it has
+every field of `P`.
+
+Read as a value, such a member is that function (`api.blueprint === f`). Read
+as a function of another type it is refused. So are, as before: a second
+literal or a class that implements the interface, and an optional member.
+
+**How often a program is compiled.** At most eight times: plain, with the
+crossing, with shared tuples and with both; then twice with the slots of the
+generic members, and twice with these too. A program that builds plain is
+compiled at most twice, as before.
+
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
 (S122, SC1090), where Node goes on:
@@ -16523,5 +16570,6 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-lowering-choice.test.ts`,
 `packages/compiler/test/wasm-sole-literal-any.test.ts`,
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
-`packages/compiler/test/wasm-closed-result.test.ts`; the library row
+`packages/compiler/test/wasm-closed-result.test.ts`,
+`packages/compiler/test/wasm-closed-member.test.ts`; the library row
 `p5-ambient-union-closed-slot`.

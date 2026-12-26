@@ -25,6 +25,7 @@ import { walkPreorder } from "../ts7/ast.js";
 import { funcOf, VOID, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
 import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
+import type { SoleMembers } from "./sole-member.js";
 
 /** Which data members are dual (see the file comment). */
 export interface DualMemberIndex {
@@ -50,7 +51,9 @@ function objectParts(t: ts.Type): ts.Type[] {
  * stays plain: its key comes and goes, which the dual layout (the key
  * always present) does not model, so an accessor there keeps the
  * object-literal refusal. */
-function declaredDataMember(checker: ts.TypeChecker, p: ts.Symbol): readonly ts.Node[] | null {
+function declaredDataMember(checker: ts.TypeChecker, p: ts.Symbol, own: SoleMembers | null): readonly ts.Node[] | null {
+  // (An overloaded member that a closed slot holds: sole-member.ts.)
+  if (own?.readsGetter(p) === true) return checker.declarationsOf(p);
   if ((p.flags & (ts.SymbolFlags.GetAccessor | ts.SymbolFlags.SetAccessor | ts.SymbolFlags.Optional)) !== 0) return null;
   const decls = checker.declarationsOf(p);
   if (decls.length === 0 || !decls.every((d) => ts.isPropertySignature(d))) return null;
@@ -58,7 +61,7 @@ function declaredDataMember(checker: ts.TypeChecker, p: ts.Symbol): readonly ts.
 }
 
 /** Builds the index over the program's source files. */
-export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[]): DualMemberIndex {
+export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[], own: SoleMembers | null): DualMemberIndex {
   const dual = new Set<ts.Node>();
   for (const sf of files) {
     if (sf.isDeclarationFile || isJsSourceFile(sf)) continue;
@@ -71,7 +74,7 @@ export function buildDualMemberIndex(checker: ts.TypeChecker, isStdlib: IsStdlib
       for (const part of objectParts(target)) {
         for (const name of names) {
           const member = checker.getPropertyOfType(part, name);
-          const decls = member === undefined ? null : declaredDataMember(checker, member);
+          const decls = member === undefined ? null : declaredDataMember(checker, member, own);
           for (const d of decls ?? []) dual.add(d);
         }
       }

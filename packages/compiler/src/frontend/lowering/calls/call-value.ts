@@ -13,6 +13,8 @@ import {
 import { isJsSourceFile } from "../../program.js";
 import { undefIterGuard } from "../exprs/undef-guards.js";
 import { slotTakesAbsent } from "../fn-value-arity.js";
+import { isMemberSlot, memberArgs, memberResult } from "./closed-member.js";
+import { closedCallResult } from "./closed-slot.js";
 import { omittedArgFor, type ParamShape } from "./params.js";
 import { lowerPrimitiveProtoCall } from "./proto-methods.js";
 import { lowerSpreadArgsCall, spreadNeedsRuntimeArity } from "./spread-args.js";
@@ -90,10 +92,7 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
   // A spread landing on a fixed position, or into an island rest, takes
   // the runtime-arity lane below.
   if (spellsRest(callee.type) && !spreadNeedsRuntimeArity(valueCallShapes(L, callee.type), expr.arguments)) {
-    const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-    const spelled = v8Callee(expr.expression);
-    const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
-    return { kind: "callValue", callee: checked, args, complete: true, type: callee.type.ret, loc };
+    return callFunc(L, expr, callee, callee.type, loc, true);
   }
   // A SPREAD argument on a func-typed callee — the rest-forwarding
   // idiom (`(...args) => from(...args)`): the runtime-arity lane boxes
@@ -121,13 +120,23 @@ export function callThroughValue(L: Lowerer, expr: ts.CallExpression, callee: Ir
     const boxed: IrExpr = { kind: "dynFrom", value: callee, type: DYN, loc };
     return { kind: "dynCall", callee: boxed, calleeName, args, type: DYN, loc };
   }
-  const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-  // Unit U (S119 (a)): a function-typed value holding undefined, called —
-  // Node's catchable `TypeError: <f> is not a function`, the callee as
-  // V8 prints it (a callee it does not print meets the named fence).
-  const spelled = v8Callee(expr.expression);
-  const checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
-  return { kind: "callValue", callee: checked, args, complete: true, type: callee.type.ret, loc };
+  return callFunc(L, expr, callee, callee.type, loc, true);
+}
+
+/** The call `expr` of `callee`, a function value of type `t`. `guarded`:
+ * unit U (S119 (a)), a function-typed value holding undefined, called, is
+ * Node's catchable `TypeError: <f> is not a function`, the callee as V8
+ * prints it (a callee it does not print meets the named fence). */
+export function callFunc(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, t: IrType & { kind: "func" }, loc: SrcLoc, guarded = false): IrExpr {
+  const args = valueCallArgs(L, t, expr.arguments, loc, expr);
+  let checked = callee;
+  if (guarded) {
+    const spelled = v8Callee(expr.expression);
+    checked = undefIterGuard(L, callee, spelled === null ? null : `${spelled} is not a function`, loc);
+  }
+  const out: IrExpr = { kind: "callValue", callee: checked, args, complete: true, type: t.ret, loc };
+  if (t.sole === undefined) return out;
+  return isMemberSlot(L, t) ? memberResult(L, expr, out) : closedCallResult(L, expr, out);
 }
 
 /** The parameter shapes a call through a SPELLED-REST func value
@@ -151,13 +160,14 @@ function valueCallShapes(L: Lowerer, t: IrType & { kind: "func" }): ParamShape[]
  * dyn undefined for a checked-dynamic slot, the engine undefined for an
  * island slot); a missing parameter with no absent value is a call form
  * this surface does not model, refused by name. */
-export function valueCallArgs(
+function valueCallArgs(
   L: Lowerer,
   t: IrType & { kind: "func" },
   argNodes: readonly ts.Expression[],
   loc: SrcLoc,
   blame: ts.Node,
 ): IrExpr[] {
+  if (isMemberSlot(L, t)) return memberArgs(L, t, argNodes, loc, blame);
   if (spellsRest(t)) return L.completeArgs(argNodes, valueCallShapes(L, t), loc, blame);
   const params = t.params;
   const args = argNodes.map((a, i) => L.lowerExprExpecting(a, params[i]));

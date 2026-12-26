@@ -100,7 +100,9 @@ import { ownResult } from "../island-views/forwarded.js";
       // declared in USER code: stdlib callback slots (flatMap's
       // `U | readonly U[]`, sort comparators) have intrinsic lowerings
       // that inspect the INFERRED type, so they must not widen.
-      const ctxType = L.checker.getContextualType(node);
+      // (The argument of an interface member with a closed slot has the
+      // type its function gives it: sole-member.ts.)
+      const ctxType = L.typeCtx.soleLiterals?.own.argumentType(node) ?? L.checker.getContextualType(node);
       const ctxSigs = ctxType
         ? L.checker.getCallSignatures(L.checker.getNonNullableType(ctxType))
         : [];

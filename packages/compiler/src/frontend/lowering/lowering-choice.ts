@@ -4,8 +4,9 @@
  *   crossing  the ambient unions cross (ambient-union-rounds.ts, GH #1001)
  *   shared    a tuple in a union arm or under a `??` is the array it enters
  *             (tuple-arms.ts, S164)
- *   closed    a generic interface member one literal implements has a slot
- *             (closed-slot-choice.ts, S173)
+ *   closed    an interface member one literal implements has a slot
+ *             (closed-slot-choice.ts, S173), at the level "generic" or at
+ *             "member", which covers more members
  *
  * In this order, each lowering with its generic function values settled:
  *
@@ -15,19 +16,22 @@
  *   4. shared              where 2 is refused
  *   5. all three           where 1 to 4 are, on 1's terms
  *   6. closed and shared   where 1 to 4 are
+ *   7. and 8.             5 and 6 at the level "member", where 1 to 6 are
  *
  * The BASELINE is the program without the crossing: 2, or 4 where 2 is refused
- * and 4 is whole, or 6 where 1 to 4 are refused and 6 is whole. It is lowered
+ * and 4 is whole, or 6 (8) where all before 5 (7) are refused and it is whole. It is lowered
  * first, so a program without such an ambient union is lowered as if there
  * were no crossing. Against 4, 1 always loses: it copies the tuples 4 shares.
  * So it is not lowered there, and 3 is next. Where the baseline is refused, a
- * lowering with the crossing only has to be whole by itself.
+ * lowering with the crossing only has to be whole by itself. At most eight
+ * lowerings are made, and a program that 2 builds needs none of 3 to 8.
  *
  * Closed slots come last because they change the code of a program that
  * builds, and rest on checks that refuse more (S172). They are tried only
  * where every refusal is one they can lift, or one that sharing or the
- * crossing lifts (ClosedSlotChoice.mayBuild). Where 2 is refused at a covered
- * member itself, no lowering without them builds: 1, 3 and 4 are then left
+ * crossing lifts (ClosedSlotChoice.mayBuild), asked for each level. Where 2 is refused at a covered
+ * member itself, no lowering without them builds (nor one at "generic",
+ * where only "member" covers it): 1, 3 and 4 are then left
  * out, or lowered only to see what they lift.
  *
  * Where 2 is refused, its diagnostics are the program's: a shared or closed
@@ -54,54 +58,63 @@ export interface LowerSettings {
  * it hold JavaScript? There a refusal is a stop at run time, so 2 does not
  * say that the program was refused, and tuples are never shared nor slots
  * closed. `slotsOf`: what closed slots can do for the program that 2, given
- * with what it found of its tuples, refused. */
+ * with what it found of its tuples, refused, by level. */
 export function chooseLowering(
   options: LowerOptions,
   hasJs: () => boolean,
   lower: (settings: LowerSettings) => LowerResult,
-  slotsOf: (plain: LowerResult, copies: TupleArms) => ClosedSlotChoice,
+  slotsOf: (plain: LowerResult, copies: TupleArms) => ClosedSlotChoice[],
 ): LowerResult {
   const off = new AmbientUnions(false);
   const copies = new TupleArms(false);
-  const plain = lower({ ambientUnions: off, tupleArms: copies, closedSlots: new ClosedSlots(false) });
-  const slots = plain.module === null && !hasJs() ? slotsOf(plain, copies) : null;
+  const plain = lower({ ambientUnions: off, tupleArms: copies, closedSlots: new ClosedSlots("none") });
+  const slots = plain.module === null && !hasJs() ? slotsOf(plain, copies) : [];
   /** 3 or 4; null where that is not whole. */
   const shared = (ambientUnions: AmbientUnions): LowerResult | null => {
     const tupleArms = new TupleArms(true);
-    const result = lower({ ambientUnions, tupleArms, closedSlots: new ClosedSlots(false) });
-    slots?.note(result, tupleArms, ambientUnions.on);
+    const result = lower({ ambientUnions, tupleArms, closedSlots: new ClosedSlots("none") });
+    for (const s of slots) s.note(result, tupleArms, ambientUnions.on);
     return tupleArms.isWhole(result, plain) ? { ...result, refusedAs: plain.diagnostics } : null;
   };
   const mayCross = (): boolean => options.ambientUnions !== false && off.used;
   /** Is a lowering without closed slots worth it: could it build, or show
    * what closed slots with the same crossing need to know? */
-  const worth = (crossing: boolean): boolean => slots === null || !slots.needed || !slots.mayBuild(crossing);
+  const worth = (crossing: boolean): boolean => !slots.some((s) => s.needed && s.mayBuild(crossing));
 
-  const baseline = (slots !== null && copies.found && worth(false) ? lowerAgain(() => shared(off)) : null) ?? plain;
+  const baseline = (slots.length > 0 && copies.found && worth(false) ? lowerAgain(() => shared(off)) : null) ?? plain;
   if (mayCross() && worth(true)) {
     // The code only the crossing compiles can hold a tuple to share too.
     const crossedCopies = new TupleArms(false);
     const alone = (): LowerResult => {
-      const result = lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies, closedSlots: new ClosedSlots(false) });
-      slots?.note(result, crossedCopies, true);
+      const result = lower({ ambientUnions: new AmbientUnions(true), tupleArms: crossedCopies, closedSlots: new ClosedSlots("none") });
+      for (const s of slots) s.note(result, crossedCopies, true);
       return result;
     };
     const crossed = (baseline === plain ? crossedIfWhole(options, baseline, alone) : null)
-      ?? (slots !== null && (copies.found || crossedCopies.found) ? crossedIfWhole(options, baseline, () => shared(new AmbientUnions(true))) : null);
+      ?? (slots.length > 0 && (copies.found || crossedCopies.found) ? crossedIfWhole(options, baseline, () => shared(new AmbientUnions(true))) : null);
     if (crossed !== null) return crossed;
   }
-  if (slots === null || baseline !== plain) return baseline;
+  if (slots.length === 0 || baseline !== plain) return baseline;
 
-  /** 5 or 6; null where that is not whole. `base`: what it is judged by. */
-  const closed = (ambientUnions: AmbientUnions, base: LowerResult): LowerResult | null => {
-    const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(true) };
-    const result = lower(settings);
-    return slots.isWhole(result, settings, base) ? { ...result, refusedAs: plain.diagnostics } : null;
-  };
-  const uncrossed = (slots.mayBuild(false) ? lowerAgain(() => closed(off, plain)) : null) ?? plain;
-  // (Code only closed slots compile can hold the first use that would cross.)
-  // A value lost to void without the crossing is lost with it.
-  const crossed = mayCross() && slots.mayBuild(true) && slots.loss === null
-    ? crossedIfWhole(options, uncrossed, () => closed(new AmbientUnions(true), uncrossed)) : null;
-  return crossed ?? (uncrossed === plain ? slots.refused() : uncrossed);
+  for (const level of slots) {
+    const closed = withSlots(level);
+    if (closed !== null) return closed;
+  }
+  return (slots.find((s) => s.loss !== null) ?? slots.find((s) => s.needed) ?? slots[0]!).refused();
+
+  /** 5 and 6, or 7 and 8: the one to keep, or null where neither is whole. */
+  function withSlots(level: ClosedSlotChoice): LowerResult | null {
+    /** `base`: what the lowering is judged by. */
+    const closed = (ambientUnions: AmbientUnions, base: LowerResult): LowerResult | null => {
+      const settings = { ambientUnions, tupleArms: new TupleArms(true), closedSlots: new ClosedSlots(level.level) };
+      const result = lower(settings);
+      return level.isWhole(result, settings, base) ? { ...result, refusedAs: plain.diagnostics } : null;
+    };
+    const uncrossed = level.mayBuild(false) ? lowerAgain(() => closed(off, plain)) : null;
+    // (Code only closed slots compile can hold the first use that would cross.)
+    // A value lost to void without the crossing is lost with it.
+    const crossed = mayCross() && level.mayBuild(true) && level.loss === null
+      ? crossedIfWhole(options, uncrossed ?? plain, () => closed(new AmbientUnions(true), uncrossed ?? plain)) : null;
+    return crossed ?? uncrossed;
+  }
 }
