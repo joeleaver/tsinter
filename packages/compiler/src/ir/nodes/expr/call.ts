@@ -27,6 +27,11 @@ export type IrExprCall =
    * A closure over a compiler adapter (the target's `adapterOf`) has the
    * identity of the function it wraps. */
   | { kind: "closure"; fnName: string; captures: string[]; type: IrType; loc: SrcLoc }
+  /** The captured variable `index` of `closure`, read from outside. The
+   * closure's type is a closed slot's (`sole`), so it was made over the one
+   * function with that mark, `fnName`. A kept member's closure holds its
+   * instances this way (frontend/lowering/calls/kept-member.ts). */
+  | { kind: "closureCapture"; closure: IrExpr; fnName: string; index: number; type: IrType; loc: SrcLoc }
   /** Indirect call of a func-typed value. Args follow `call`'s convention
    * (callee owns its params, callers pass +1). The callee expression is an
    * ordinary owned temp, released at statement end. */

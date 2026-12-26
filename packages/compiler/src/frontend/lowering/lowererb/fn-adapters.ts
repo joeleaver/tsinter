@@ -22,6 +22,7 @@ import {
   hidesRest,
 } from "../../../ir/nodes.js";
 import { adapterFactory } from "../fn-adapter-factory.js";
+import { isMemberSlot } from "../calls/closed-member.js";
 import { restPackAdapter } from "../rest-pack-adapter.js";
 import { absentArg, cleanFuncAdaptable, surplusParamsAbsent } from "../fn-value-arity.js";
 import { dynUndefinedExpr, isPrimitiveArgType } from "../binding-types.js";
@@ -103,6 +104,13 @@ export const lwFnAdaptersPart = {
     // the `defaultFallback(cfg) { return { login, id, scopes } }` shape,
     // whose slot returns a package ('any') type.
     if (dst.kind === "jsval") {
+      // A promise that dynamic code shares by reference: an async function
+      // for the callback of an interface member with a closed slot, whose
+      // function calls the result `unknown` (S173). Only in a lowering with
+      // such slots: elsewhere the call of the callback stays a stop.
+      if (src.kind === "promise" && (this.typeCtx.soleLiterals?.own.members.size ?? 0) > 0) {
+        return src.inner.kind === "void" || src.inner.kind === "dyn" || src.inner.kind === "jsval";
+      }
       return (
         src.kind !== "jsval" &&
         (isUnitType(src) ||
@@ -188,6 +196,9 @@ export const lwFnAdaptersPart = {
   funcCoerceAdapter(fromT: IrType & { kind: "func" }, toT: IrType & { kind: "func" }, loc: SrcLoc): string | null {
     // A closed slot takes its own function alone, under no adapter (S173).
     if (toT.sole !== undefined) return null;
+    // Nor is an overloaded or a given member's read as another function: its
+    // parameters do not convert, so each call of that would be a stop.
+    if (isMemberSlot(this, fromT)) return null;
     // A TYPED rest (restAbi "array", GH #725) packs the slot's surplus
     // parameters into its own rest array: no dynamic crossing.
     if (fromT.restAbi === "array" && toT.rest !== true) return restPackAdapter(this, fromT, toT, loc, false);

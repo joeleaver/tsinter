@@ -16,17 +16,28 @@
  * Built only for the lowering that runs after a refusal
  * (lowering/sole-literal-gate.ts), once, before anything maps a type. A
  * member is keyed by its declaration, so a mapped type over the interface
- * (`Readonly<Api>`) has the slot too. */
+ * (`Readonly<Api>`) has the slot too.
+ *
+ * There are three levels (SlotLevel). "generic" covers the generic members
+ * alone, "member" also the overloaded and the given ones, "kept" the kept
+ * ones too (sole-member.ts). One of the last two is tried, after "generic",
+ * so a program that "generic" builds keeps its code; "kept" only where the
+ * program needs it, so one that "member" builds keeps its code as well. */
 import * as ts from "../ts7/adapter.js";
 import { walkPreorder } from "../ts7/ast.js";
 import { DYN, JSVAL, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
 import { ReturnedLiterals, slotPartType } from "./closed-result.js";
 import { freshLiteralSlotType, type IsStdlibFile } from "./fresh-literal-slot.js";
+import { keepsTypes } from "./kept-member.js";
 import { mapType } from "./map-type.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
-import { foreignDtsDecl } from "./program-dts.js";
 import { isGenericCallableMemberType } from "./record-type.js";
+import { inPlainInterface, memberDeclaration, memberOf, type SoleMember, SoleMembers, soleName } from "./sole-member.js";
+
+/** Which interface members have a closed slot (see the file comment). */
+export type SlotLevel = "none" | "generic" | "member" | "kept";
+export type ClosedLevel = Exclude<SlotLevel, "none">;
 
 /** An object literal's property whose value is a function written there. */
 export type SoleFn = ts.MethodDeclaration | ts.ArrowFunction | ts.FunctionExpression;
@@ -36,6 +47,9 @@ export interface SoleLiteralIndex {
   readonly members: ReadonlyMap<ts.Node, SoleFn>;
   /** The function that implements `member`, or null: not covered. */
   implementationOf(member: ts.Symbol): SoleFn | null;
+  /** The overloaded, the given and the kept members, as far as the level
+   * covers them. */
+  readonly own: SoleMembers;
 }
 
 /** The object types `t` may stand for: union and intersection parts. */
@@ -51,9 +65,7 @@ function coverable(checker: ts.TypeChecker, isStdlib: IsStdlibFile, member: ts.S
   const decls = checker.declarationsOf(member);
   const d = decls[0];
   if (d === undefined || decls.length !== 1 || (d.kind !== ts.SyntaxKind.MethodSignature && !ts.isPropertySignature(d))) return null;
-  const owner = d.parent;
-  if (owner === undefined || !ts.isInterfaceDeclaration(owner) || (owner.typeParameters?.length ?? 0) > 0) return null;
-  if (foreignDtsDecl(d, isStdlib)) return null;
+  if (!inPlainInterface(d, isStdlib)) return null;
   const t = checker.getTypeOfSymbol(member);
   // (An optional member's type has undefined in it, and so no signature.)
   return checker.getCallSignatures(t).length === 1 && isGenericCallableMemberType(t, checker) ? d : null;
@@ -69,9 +81,9 @@ function inGenericCode(n: ts.Node): boolean {
   return false;
 }
 
-/** The function `prop` writes, if the rule can use it: not generic (by its
- * own type parameters or the interface's), not async, not a generator. */
-function plainFunction(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLike): SoleFn | null {
+/** The function `prop` writes, if the rules can use it: not async, not a
+ * generator, with one signature. */
+function writtenFunction(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLike): SoleFn | null {
   let fn: ts.Node = prop;
   if (ts.isPropertyAssignment(prop)) {
     fn = prop.initializer;
@@ -80,9 +92,21 @@ function plainFunction(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLik
   if (!ts.isMethodDeclaration(fn) && !ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return null;
   if (fn.asteriskToken !== undefined) return null;
   if ((fn.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return null;
-  const sigs = checker.getCallSignatures(checker.getTypeAtLocation(fn));
-  if (sigs.length !== 1 || sigs[0]!.getTypeParameters().length > 0) return null;
-  return inGenericCode(fn) ? null : fn;
+  return checker.getCallSignatures(checker.getTypeAtLocation(fn)).length !== 1 || inGenericCode(fn) ? null : fn;
+}
+
+/** `writtenFunction`, where it is not generic: by its own type parameters or
+ * the interface's. */
+function plainFunction(checker: ts.TypeChecker, prop: ts.ObjectLiteralElementLike): SoleFn | null {
+  const fn = writtenFunction(checker, prop);
+  return fn === null || checker.getCallSignatures(checker.getTypeAtLocation(fn))[0]!.getTypeParameters().length > 0 ? null : fn;
+}
+
+/** The kept member (kept-member.ts) that `prop` makes of the generic one
+ * declared at `d`, or null. */
+function keptMember(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLiteralElementLike): SoleMember | null {
+  const fn = writtenFunction(checker, prop);
+  return fn !== null && keepsTypes(checker, d, fn) ? { form: "kept", fn } : null;
 }
 
 /** The name a literal's member spells; null for a spread, undefined for a
@@ -93,23 +117,33 @@ function spelledName(p: ts.ObjectLiteralElementLike): string | null | undefined 
   return n !== undefined && (ts.isIdentifier(n) || ts.isStringLiteral(n) || ts.isNumericLiteral(n)) ? n.text : undefined;
 }
 
-export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[]): SoleLiteralIndex {
+export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[], level: ClosedLevel): SoleLiteralIndex {
   // Each coverable member something implements: its one function, or null
   // when the rule cannot use what implements it, or two things do.
   const found = new Map<ts.Node, SoleFn | null>();
-  const note = (d: ts.Node, fn: SoleFn | null): void => {
-    found.set(d, found.has(d) ? null : fn);
+  const foundOwn = new Map<ts.Node, SoleMember | null>();
+  const note = <T>(into: Map<ts.Node, T | null>, d: ts.Node, given: T | null): void => {
+    into.set(d, into.has(d) ? null : given);
   };
+  /** No form can cover the member declared at `d`. */
+  const unusable = (d: ts.Node): void => {
+    found.set(d, null);
+    foundOwn.set(d, null);
+  };
+  /** The members of `t` that a form may cover, by their declarations. */
+  const candidates = (t: ts.Type): { d: ts.Node; name: string; own: boolean }[] =>
+    checker.getPropertiesOfType(t).flatMap((m) => {
+      const generic = coverable(checker, isStdlib, m);
+      const d = generic ?? (level !== "generic" ? memberDeclaration(checker, isStdlib, m) : null);
+      return d === null ? [] : [{ d, name: m.name, own: generic === null }];
+    });
   for (const sf of files) {
     if (sf.isDeclarationFile || isJsSourceFile(sf)) continue;
     walkPreorder(sf, (n) => {
       if (ts.isClassDeclaration(n) || ts.isClassExpression(n)) {
         for (const clause of n.heritageClauses ?? []) {
           for (const base of clause.types) {
-            for (const m of checker.getPropertiesOfType(checker.getTypeAtLocation(base))) {
-              const d = coverable(checker, isStdlib, m);
-              if (d !== null) found.set(d, null);
-            }
+            for (const { d } of candidates(checker.getTypeAtLocation(base))) unusable(d);
           }
         }
         return;
@@ -117,27 +151,31 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdli
       if (!ts.isObjectLiteralExpression(n)) return;
       const target = freshLiteralSlotType(checker, isStdlib, n) ?? checker.getContextualType(n);
       if (target === undefined) return;
-      const members = new Map<ts.Node, string>();
-      for (const part of objectParts(target)) {
-        for (const m of checker.getPropertiesOfType(part)) {
-          const d = coverable(checker, isStdlib, m);
-          if (d !== null) members.set(d, m.name);
-        }
-      }
+      const members = new Map(objectParts(target).flatMap(candidates).map((c) => [c.d, c]));
       if (members.size === 0) return;
       for (const p of n.properties) {
         const name = spelledName(p);
-        for (const [d, member] of members) {
-          if (name === undefined) found.set(d, null);
-          else if (name === member) note(d, plainFunction(checker, p));
+        for (const { d, name: member, own } of members.values()) {
+          if (name === undefined) unusable(d);
+          else if (name !== member) continue;
+          else if (own) note(foundOwn, d, memberOf(checker, d, p, plainFunction(checker, p)));
+          else {
+            note(found, d, plainFunction(checker, p));
+            if (level === "kept") note(foundOwn, d, keptMember(checker, d, p));
+          }
         }
       }
     });
   }
   const members = new Map<ts.Node, SoleFn>();
   for (const [d, fn] of found) if (fn !== null) members.set(d, fn);
+  // (A literal of two interfaces: the generic member's slot is the one.)
+  const generic = new Set<ts.Node>(members.values());
+  const own = new Map<ts.Node, SoleMember>();
+  for (const [d, m] of foundOwn) if (m !== null && !generic.has(m.fn)) own.set(d, m);
   return {
     members,
+    own: new SoleMembers(checker, own),
     implementationOf(member) {
       const decls = members.size === 0 ? [] : checker.declarationsOf(member);
       // The literal's own type declares the member at the property itself:
@@ -145,11 +183,6 @@ export function buildSoleLiteralIndex(checker: ts.TypeChecker, isStdlib: IsStdli
       return decls.length === 1 ? (members.get(decls[0]!) ?? null) : null;
     },
   };
-}
-
-/** The name of the one function `fn`, as a func type's `sole`. */
-export function soleName(fn: SoleFn): string {
-  return `${fn.getSourceFile().fileName}:${fn.pos}`;
 }
 
 /** The closed slot's type for the interface member `member`, or null when it

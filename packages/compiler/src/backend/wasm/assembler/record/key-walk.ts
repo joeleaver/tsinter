@@ -7,7 +7,7 @@ import { type IrRecordShape, recordOrderFields, type SrcLoc } from "../../../../
 import type { VecInfo } from "../../arrays.js";
 import { Code } from "../../code.js";
 import { I32 } from "../../module.js";
-import type { PlainRecordInfo, WalkerCtx } from "../state.js";
+import type { PlainRecordInfo, RecordThere, WalkerCtx } from "../state.js";
 import type { Assembler } from "../../emitter.js";
 import type { PartMethods } from "../../../../partial-class/install-part.js";
 
@@ -101,6 +101,8 @@ export const recordKeyWalkPart = {
     info: PlainRecordInfo,
     shape: IrRecordShape,
     loc: SrcLoc | undefined,
+    /** Why the record in local 0 is there. */
+    there: RecordThere,
     fast: () => boolean,
     one: (f: IrRecordShape["fields"][number]) => boolean,
     /** GH #227: a hybrid's added keys — `one()` emits the key held in
@@ -186,7 +188,7 @@ export const recordKeyWalkPart = {
     const k = this.wlocal(w, I32);
     const n = this.wlocal(w, I32);
     c.localGet(0);
-    c.structGet(info.struct, info.order);
+    c.structGet(info.struct, info.order.of(there));
     c.localTee(ord);
     c.refIsNull();
     c.ifVoid();

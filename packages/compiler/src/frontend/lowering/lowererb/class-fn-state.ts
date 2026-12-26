@@ -16,6 +16,7 @@ import { ClassInfo, GenericClassInfo } from "../classes/class-info.js";
 import { MixinFnShape } from "../lower-mixins.js";
 import { FnSig } from "../calls/params.js";
 import { GenericFnInfo, GenericInstance } from "../calls/generic-instances.js";
+import type { KeptMember } from "../calls/kept-member.js";
 import type { EmitSpecCtx, EmitSpecRequest } from "../events/emit-overrides.js";
 import type { ExpandoMember } from "../lower-expando.js";
 import type { FnCtx } from "../fn-ctx.js";
@@ -42,6 +43,9 @@ export class LowererClassFnState extends LowererModuleState {
   /** Monomorphization worklist: instances queued by call sites, drained in
    * run() (processing an instance body can queue more). */
   readonly instantiationQueue: { info: GenericFnInfo; inst: GenericInstance }[] = [];
+  /** The kept members met so far, by the mark of their closed slot
+   * (calls/kept-member.ts). */
+  readonly keptMembers = new Map<string, KeptMember>();
   /** Non-null while an instance body lowers: type-parameter symbol →
    * concrete IR type, consulted inside mapType's recursion. */
   typeParamBindings: Map<ts.Symbol, IrType> | null = null;

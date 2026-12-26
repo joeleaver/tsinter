@@ -163,7 +163,7 @@ export function chooseKeepingDefaults(
   const emitted = options.emittedAlike ?? ((): boolean => true);
   const alike: LowerOptions = { ...options, emitterGrowth: (a, b) => (sameBesideDefaults(a, b) && emitted(a, b, options.libRoots !== undefined) ? [] : null) };
   const kept = keptIfWhole(alike, chosen, () => {
-    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots(false), keptDefaults: new KeptDefaults(true) });
+    const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), closedSlots: new ClosedSlots("none"), keptDefaults: new KeptDefaults(true) });
     return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, chosen) ? again : null;
   });
   if (kept === null || kept.module === null) return chosen;

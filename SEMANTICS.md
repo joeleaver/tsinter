@@ -3485,6 +3485,10 @@ not call it.
   class, `Iterator<T>` or record iterable it is a build error (SC1090)
   instead. The same applies when a generator is closed from outside while
   paused at a `yield` inside its own loop: the loop's iterator is not closed.
+  A `throw` the runtime makes counts too: `Object.assign` into a missing
+  record of an index-signature type, or a write by key to a missing record
+  (`r["k"] = 5`), throws Node's TypeError, and in a loop over a generator the
+  `finally` then does not run (GH #1101).
 - **Every exit, `break` included**, over an iterator that is a class instance
   (not over `any`), when the compiler sees no `return()` method in the class
   the source gives it: the class `[Symbol.iterator]()` is declared to return
@@ -8447,8 +8451,7 @@ widened-literal, index-signature and checked-conversion cells with Node's answer
 cells pinned with Node's output beside them).
 
 **Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) closes on the wasm and
-wasm-native lanes, and (b) where the compiler reads the type with the `?` before the code that builds, writes
-or lists the record (see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
+wasm-native lanes, and (b) and (c) in part (GH #1066; see "What stays").** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
 (`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
@@ -8464,15 +8467,39 @@ to that crossing (a class instance or a record with accessors does not cross the
 with SC1090).
 
 **What stays, precisely (wasm and wasm-native):**
-- (b) stays, silently, where the type with the `?` is first compiled later than that code (GH #1066):
+- (b) is closed only in part where the type with the `?` is first compiled later than that code (GH #1066):
   `{ first: X | undefined }` and `{ first?: X }` are one shape, and the `?` joins it when the second type is
-  first compiled. A record that a function builds with `first: undefined` stores no order if the program's
-  first `{ first?: X }` is the type of a local inside a later loop or function, and `first` is then no key
-  (Node: a key). The same holds for a spread, a write, a rest object and a copy. A lowering with closed slots
-  is not used then (S173);
-- (c) unchanged, for literals AND writes: a field required in its own type but undefined-armed, of a shape
-  a checked conversion builds, becomes optional only after the program was lowered, so neither the literal
-  `{ a: undefined, b: 2 }` nor the write `z.a = undefined` gives it a key (`[ 'b' ]`, Node `[ 'a', 'b' ]`);
+  first compiled. Whatever makes, writes or lists records notes the fields it took for keys of every record
+  (`frontend/lowering/record-order/undecided.ts`); if one is optional when the lowering is over, the program is
+  lowered again with that field optional from the start (`record-order/late-rounds.ts`), so a record that a
+  function builds with `first: undefined` has the key, as in Node, wherever the first `{ first?: X }` stands. A
+  further lowering is used only where it can take nothing from the program: not if it would refuse the program or
+  stop it by name at a new place, and only if a flow analysis of the finished module (`record-order/held.ts`)
+  proves that each record asked for its key order is there, and that the program throws and calls at the same
+  places in the same order as before. A record can be missing at run time (S119: `m[id]!`, `xs[i]!`). Where the
+  proof fails, the program is compiled as without it and **the key is still lost**, where Node keeps it. That
+  happens in ordinary forms, mostly where a record goes through code the analysis does not follow: into `any`,
+  through `structuredClone`, `JSON.parse` or `Object.freeze`, `for (const k in d)` over a parameter, a write
+  through a class field (`this.d.lock = undefined`), a captured variable that changes, some object rests. The
+  rows `STAYS` of `wasm-late-optional.test.ts` hold seven programs to this answer.
+  Should the proof be wrong, asking a missing record for its key order stops by name (`IrModule.lateOptional`).
+  Records with accessors, and tuples, keep no key order and take no further lowering;
+- **records the runtime makes store no keys (GH #1066):** the results of `Promise.allSettled` and of a generator's
+  `next`, `return` and `throw`, and the records of the standard library and of Node's modules. Nor does the rest
+  of a class instance (`const { z, ...o } = new C()`). While their field is not optional it always shows, as in
+  Node. Two things follow:
+  - a `?` that comes late is not made known early for a shape such a record may have, so the program stays as it
+    was: `value: undefined` of a settled promise shows, and a record of the same shape that the program builds
+    itself may lose the key as above. What counts as such a maker is anything not proven to store its keys
+    (`record-order/makers.ts`);
+  - where the program reads a type with the `?` for that shape first (`{ status: 'fulfilled'; value?: string }`
+    above an `allSettled` whose promise gives undefined), the key `value` is lost from the runtime's record
+    (`{ status: 'fulfilled' }`, Node `{ status: 'fulfilled', value: undefined }`);
+- (c) is closed only where the same proof holds, for literals AND writes: a field required in its own type but
+  undefined-armed, of a shape a checked conversion builds, becomes optional only after the program was lowered.
+  Known in the next lowering, it has a key for the literal `{ a: undefined, b: 2 }` and the write
+  `z.a = undefined`; where that lowering is dropped, as for the row in `wasm-silent-batch.test.ts`, it has none
+  (`[ 'b' ]`, Node `[ 'a', 'b' ]`);
 - (d) closes for printing these records (Joe, 2026-11-10): every explicit undefined the program writes,
   spells or copies (a spread, a rest object, a width copy — a source field holding undefined, required or
   not, that lands in an optional field) gives the record an order, so printing on the fast path uses the
@@ -10831,7 +10858,9 @@ tail (`ss[1]?.trim().length`), through `!` too (`ps[0]?.b!.c`: `!` erases
 and does not end a chain; parentheses do). A spread of a record slot
 holding `undefined` copies nothing (`{ ...r }` is `{}`; its fields are
 missing keys, (i)), and destructuring one throws V8's text (`const { x } =
-r`, `({ x } = r)`, `.for` in a `for…of` head).
+r`, `({ x } = r)`, `.for` in a `for…of` head). Two forms do not: a nested pattern that is empty or begins with
+its rest (`const { s: {} } = w`, `const { s: { ...r } } = w`) over a missing `w.s` goes on, or in some programs ends
+at (i)'s named stop, where Node throws a catchable TypeError (GH #1100).
 
 (a) **Where Node's text names something this tier does not spell.** A
 member read, an index read (`a[i]` with a run-time index included, the
@@ -16468,7 +16497,7 @@ The member must be required, have one signature, and be declared once, in an
 interface of the program that is not generic. The function must be written in
 the literal, and be neither async nor a generator, nor stand in generic code
 or in a class expression. Everything else is refused as before, among it a
-function that is generic too, rest parameters, an interface with an index
+function with type parameters of its own, rest parameters, an interface with an index
 signature, `a["get"]`, and reading the member as a value.
 
 **Which programs.** Only a program that is refused without the rule, with
@@ -16518,15 +16547,13 @@ other:
 **A `?` that comes late.** `{ first: X | undefined }` and `{ first?: X }` are
 one shape, which gets the `?` when the second type is first compiled, often
 the call's own result type. Code compiled before that took `first` for a key
-of every record, and a record holding `undefined` there would lose it: a known
-gap in programs without a generic member (S091 (b), GH #1066). With a closed
-slot the program is refused instead: whatever makes, writes or lists records
-notes the fields it took that way (`frontend/lowering/record-order/undecided.ts`),
-and if one is optional in the end, the result is not used. The hint says "the
-key 'first' of a record could be lost or out of place". This refuses more than
-goes wrong: a variable counts as possibly undefined, and so does a record that
-nothing lists. Naming the type with the `?` above the literal, as the type of a
-value, lets such a program compile.
+of every record, and a record holding `undefined` there would lose it. The
+program is lowered again with the field optional from the start, as any program
+is, where that is proven safe (S091 (b), GH #1066). If a field is still late
+after that, the result with the closed slot is not used and the program is
+refused; the hint says "the key 'first' of a record could be lost or out of
+place". Naming the type with the `?` above the literal, as the type of a value,
+lets such a program compile.
 
 `choice(name): Field { return { kind, name }; }` shows that `names` is not
 there. Refused are, among others: a function that gives an `any` where the call
@@ -16540,6 +16567,94 @@ program cannot tell (S125); else it is refused. An argument the program first
 named by a type that leaves a field out, where the function's parameter has
 that field as optional (`const n: Base = item; s.show(n)`), reads `undefined`
 without a word, as with a plain method: a known gap (GH #1030).
+
+**Three more kinds of member** (`frontend/types/sole-member.ts`) have a closed
+slot where the program is refused with the slots above too. Like a generic
+member they are required, declared in one interface that is not generic, and
+given by exactly one object literal of the program. The first two are not
+generic, and their function may not be async or a generator, use its own `this` or
+`arguments`, or have rest parameters:
+
+- **An overloaded member** (`blueprint(name: string): One; blueprint(comp:
+  string, row: string): Row`), given as `get blueprint() { return f; }`,
+  `blueprint: f` or `{ blueprint }`, where `f` is an overloaded function declared at the top of a
+  file. A getter must be that one `return`. The slot has the type of `f`'s
+  body, the only function there is, and so has `f` read as a value.
+- **A member whose function has parameters of its own**: the interface says
+  `readonly [string, string]` where the function takes a `readonly string[]`,
+  and one does not convert into the other. Without a slot such a call stops by
+  name. A program that builds keeps that stop: only a refusal elsewhere, which
+  this rule lifts, brings the slot. Both results must compile to one type.
+
+A call of either passes the function the very objects it names:
+
+- an object or array literal written in the call is built as the function's
+  parameter, and a function literal has the result type the *function* gives
+  it (an `unknown` keeps what an interface's `void` would drop, also the
+  promise of an async function);
+- any other object, also one inside such a literal, must have the type of the
+  function's parameter already. Where a copy would be needed (`const d: Decl =
+  ...; api.put(d)`), or for an `any`, a spread, or more arguments than the
+  function takes, the program is refused, also where S125 would copy.
+
+TypeScript does not check the body of an overloaded function against its
+overloads. A call reads the result as its overload's type, which must be the
+function's result type or one arm of it, else the program is refused. A value
+of another arm ends the program by name at the call (S122, SC1090), and no
+`catch` sees it; Node goes on. An `undefined` is passed on, as in Node.
+"Another arm" goes by the type, not by the fields: for an overload that says
+`P { a }`, a value of the arm `Q { a, b }` ends the program too, though it has
+every field of `P`.
+
+Read as a value, such a member is that function (`api.blueprint === f`). Read
+as a function of another type it is refused. So are, as before: a second
+literal or a class that implements the interface, and an optional member.
+
+**A function that keeps the interface's type parameters**
+(`frontend/types/kept-member.ts`, `frontend/lowering/calls/kept-member.ts`):
+
+```ts
+interface Save { get<T>(name: string, fallback: T): T }
+const save: Save = { get(name, fallback) { return find(name) ?? fallback; } };
+```
+
+The literal writes no type parameters, so TypeScript gives the function the
+interface's. It has a closed slot under the same conditions as the two kinds
+above, and is compiled once for each set of types that the program's calls
+have. The object's field holds all of these over the same variables, and a
+call takes its own, so every object still runs its own function and an
+argument or a result is the very object it is in Node. A call passes its
+arguments as above. The function must give the result type the interface
+declares, both compiled, or return object literals as "What a call reads" says.
+
+- Refused is a call whose types are not known where it is written: in generic
+  code, unless another call has the same types; as `save["get"](...)`; or for a
+  `T` without a value (`undefined`, `void`). So are `save.get?.(...)`, a result
+  that depends on the key a call names (`T[K]`, also where all fields have one
+  type), and a function with a class or another generic function in it, or with
+  fewer parameters than the interface's member.
+- `arguments.length` is the number of parameters: where the function uses
+  `arguments`, a call that leaves one out is refused. So is any other use of
+  `arguments`, and one in a nested arrow or a parameter's default.
+- Called from dynamic code (`const a: any = save; a.get("x", 1)`) the member
+  ends the program by name (S122, SC1090), and no `catch` sees it: nothing says
+  which types such a call has. Node goes on.
+- A cast to `T` in the function is checked, as in any generic function:
+  `JSON.parse(text) as T` ends the program by name (SC1100) where the text
+  holds something else than the call's type, and a key that the type does not
+  have is dropped (S115). Node gives the value back as it is. A record passed
+  or read as a type that names its fields in another order lists them in that
+  type's order, as in any generic function (S091).
+
+**How often a program is compiled.** At most eight times: plain, with the
+crossing, with shared tuples and with both; then twice with the slots of the
+generic members, and twice with these too. A program that builds plain is
+compiled at most twice, as before, and once more where a `??` lost its default
+(S164). Each of these may be repeated with fields known as optional early
+(S091 (b)), which is not counted here. A function that keeps the interface's type
+parameters has a slot only if the program calls one, or if something could
+notice that its object lacks it (lists, copies or passes on the object). A
+program without either keeps its code.
 
 **Another function** in the slot (an object of the same shape, a class
 instance, a cast) is refused. From dynamic code it ends the program by name
@@ -16583,5 +16698,7 @@ The third is GH #1030, above.
 `packages/compiler/test/wasm-lowering-choice.test.ts`,
 `packages/compiler/test/wasm-sole-literal-any.test.ts`,
 `packages/compiler/test/wasm-closed-slot-checks.test.ts`,
-`packages/compiler/test/wasm-closed-result.test.ts`; the library row
+`packages/compiler/test/wasm-closed-result.test.ts`,
+`packages/compiler/test/wasm-closed-member.test.ts`,
+`packages/compiler/test/wasm-closed-kept.test.ts`; the library row
 `p5-ambient-union-closed-slot`.

@@ -89,7 +89,15 @@ const CTX_READS: Record<keyof TypeMapperCtx, Reads> = {
   // is one. But a type nothing maps YET only leaves the slot out or narrows
   // its result, and the record around it has a type all the same: that
   // reports (closed-result.ts slotPartType).
+  //
+  // Its overloaded, given and kept members (sole-member.ts): the lists are the
+  // index's. Whether a given one has a slot is decided once in the pass, with
+  // the pass's own context, and every later answer goes by that; the answer it
+  // gives while it is deciding is another one, and reports (slotOf).
   soleLiterals: "reports",
+  // Reads what the pass knows so far (coercibleValue), but only the decision
+  // above asks it, once for each member: no answer hangs on a second one.
+  converts: "reports",
   // Answers nothing: it tells the lowering's own list of a void parameter the
   // mapping dropped (void-loss/void-parameters.ts), a side effect which a
   // remembered answer skips. None is lost: what it tells hangs on the question

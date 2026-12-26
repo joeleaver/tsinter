@@ -136,7 +136,7 @@ export function irLosses(mod: IrModule, source: Pick<SourceLosses, "excused" | "
         case "strIntrinsic": case "regexLit": case "templateStrings": case "tplStringsDyn": case "regexIntrinsic":
         case "arrayLit": case "arrayNewLen": case "arrayGet": case "arrIntrinsic": case "bytesNew": case "bytesIntrinsic":
         case "mapNew": case "mapIntrinsic": case "setNew": case "setIntrinsic": case "call": case "hostCall":
-        case "closure": case "callValue": case "selfRef": case "yieldExpr": case "genResume": case "awaitUnionExpr":
+        case "closure": case "closureCapture": case "callValue": case "selfRef": case "yieldExpr": case "genResume": case "awaitUnionExpr":
         case "newPromise": case "asyncDelegate": case "promiseWithResolvers": case "tupleOpen": case "tupleLength":
         case "lengthHeld": case "tupleCheck": case "new": case "classRef": case "newValue": case "instanceOfValue":
         case "upcast": case "downcast": case "instanceOf": case "virtualCall": case "typedIntegrity": case "typedLevel":

@@ -2,6 +2,7 @@
  * definitions the type mapper builds and the backend emits. */
 import * as ts from "../ts7/adapter.js";
 import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../../ir/nodes.js";
+import type { KnownOptional } from "./known-optional.js";
 import { canKeepOrder, orderShapeKey } from "../lowering/record-order/live.js";
 
 /** The frontend's record-shape interner. Records are monomorphic structural
@@ -16,6 +17,9 @@ export class ShapeRegistry {
    * #633, found by a previous lowering pass: LowererMode.orderLive). Set
    * before the first type maps. */
   orderLive: ReadonlySet<string> = new Set();
+  /** The fields a previous pass found to become optional late
+   * (types/known-optional.ts). Set before the first type maps. */
+  knownOptional: KnownOptional | null = null;
   /** The shapes whose one order (declaredOrder) is the order a spread
    * literal creates its keys in (GH #633): first construction wins, so a
    * record of the shape built in another order cannot answer by it
@@ -129,6 +133,8 @@ export class ShapeRegistry {
       if ((literalKeys === true && !this.byKey.has(key)) || this.keepsOrder(shape)) shape.literalKeys = true;
       this.pendingRec.delete(id);
       if (!this.byKey.has(key)) this.byKey.set(key, id);
+      this.knownOptional?.completed();
+      this.knownOptional?.add(shape);
     }
     return id;
   }
@@ -165,6 +171,7 @@ export class ShapeRegistry {
       this.byKey.set(key, id);
       this.byId.set(id, shape);
       this.shapes.push(shape);
+      this.knownOptional?.add(shape);
     }
     return id;
   }
@@ -200,6 +207,7 @@ export class ShapeRegistry {
   keepLiveOrders(): void {
     for (const shape of this.shapes) {
       if (!this.pendingRec.has(shape.id) && shape.tuple !== true && this.keepsOrder(shape)) shape.literalKeys = true;
+      if (!this.pendingRec.has(shape.id)) this.knownOptional?.add(shape);
     }
   }
 
@@ -237,6 +245,8 @@ export class UnionRegistry {
    * folding one-level unfoldings in). */
   private readonly recIds = new Map<ts.Type, string>();
   private readonly pendingRec = new Set<string>();
+  /** Told when a recursive union is complete (types/known-optional.ts). */
+  knownOptional: KnownOptional | null = null;
 
   /** The union id a back-reference to an in-progress union resolves to:
    * reuses the type's persistent recursive id or mints a PLACEHOLDER
@@ -279,6 +289,7 @@ export class UnionRegistry {
       this.pendingRec.delete(id);
       const key = JSON.stringify(arms.map(typeKey));
       if (!this.byKey.has(key)) this.byKey.set(key, id);
+      this.knownOptional?.completed();
     }
     return id;
   }
@@ -300,6 +311,11 @@ export class UnionRegistry {
 
   get(unionId: string): IrUnionDef | undefined {
     return this.byId.get(unionId);
+  }
+
+  /** The union, or undefined while its arms are not known. */
+  settled(unionId: string): IrUnionDef | undefined {
+    return this.pendingRec.has(unionId) ? undefined : this.byId.get(unionId);
   }
 
   /** ShapeRegistry.adopt's twin: the union ids of `from`, for a further

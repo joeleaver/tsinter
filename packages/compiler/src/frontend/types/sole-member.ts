@@ -1,0 +1,233 @@
+/* Three more kinds of interface member that a CLOSED slot can hold
+ * (sole-literal.ts, SEMANTICS.md S173), beside the generic ones with a plain
+ * function. Exactly one object literal of the program implements each:
+ *
+ *   overloaded  two or more method signatures, given as `get m() { return f; }`
+ *               `m: f` or `{ f }`, where `f` is a top-level overloaded function. No
+ *               slot type holds a function of several signatures; this one is
+ *               that of the function's body, the only one that is compiled.
+ *   given       one signature, whose parameters are not the function's own
+ *               and do not convert into them (`readonly [string, string]`
+ *               where the function takes a `readonly string[]`). The slot has
+ *               the function's parameters, so a call passes them directly.
+ *   kept        a generic one, whose function keeps the interface's type
+ *               parameters (kept-member.ts).
+ *
+ * Which members are given is known only once the types are compiled:
+ * `SoleMembers.slotOf` decides, once for each member. */
+import * as ts from "../ts7/adapter.js";
+import type { IrType } from "../../ir/nodes.js";
+import { typeEquals } from "../../ir/nodes.js";
+import type { IsStdlibFile } from "./fresh-literal-slot.js";
+import { keptSlot } from "./kept-member.js";
+import type { TypeMapperCtx } from "./mapper-ctx.js";
+import { mapType } from "./map-type.js";
+import { foreignDtsDecl } from "./program-dts.js";
+import { noteContextRead } from "./remembered-types.js";
+import type { SoleFn } from "./sole-literal.js";
+
+type FuncT = IrType & { kind: "func" };
+
+export type SoleMember =
+  | { readonly form: "overloaded"; readonly fn: ts.FunctionDeclaration; readonly getter: boolean }
+  | { readonly form: "given"; readonly fn: SoleFn }
+  | { readonly form: "kept"; readonly fn: SoleFn };
+
+/** The name of a closed slot's one function, as a func type's `sole`. */
+export function soleName(fn: ts.Node): string {
+  return `${fn.getSourceFile().fileName}:${fn.pos}`;
+}
+
+/** Is `d` a member of a program interface that is not generic? */
+export function inPlainInterface(d: ts.Node, isStdlib: IsStdlibFile): boolean {
+  const owner = d.parent;
+  return owner !== undefined && ts.isInterfaceDeclaration(owner) && (owner.typeParameters?.length ?? 0) === 0 && !foreignDtsDecl(d, isStdlib);
+}
+
+/** The declaration that stands for `member`, if one of the two forms can
+ * cover it: its only one, or the first of its overloads. */
+export function memberDeclaration(checker: ts.TypeChecker, isStdlib: IsStdlibFile, member: ts.Symbol): ts.Node | null {
+  if ((member.flags & ts.SymbolFlags.Optional) !== 0) return null;
+  const decls = checker.declarationsOf(member);
+  const first = decls[0];
+  if (first === undefined || !decls.every((d) => d.parent === first.parent) || !inPlainInterface(first, isStdlib)) return null;
+  if (decls.length === 1 ? first.kind !== ts.SyntaxKind.MethodSignature && !ts.isPropertySignature(first) : !decls.every((d) => d.kind === ts.SyntaxKind.MethodSignature)) return null;
+  const sigs = checker.getCallSignatures(checker.getTypeOfSymbol(member));
+  return sigs.length === decls.length && sigs.every((s) => s.getTypeParameters().length === 0) ? first : null;
+}
+
+/** Does `fn` read the `this` or the `arguments` of its own call? */
+function readsItsCall(fn: ts.Node): boolean {
+  let found = false;
+  const visit = (n: ts.Node): void => {
+    if (found || ts.isTypeNode(n)) return;
+    if (n.kind === ts.SyntaxKind.ThisKeyword || (ts.isIdentifier(n) && n.text === "arguments")) found = true;
+    else if ((ts.isFunctionLike(n) && !ts.isArrowFunction(n)) || ts.isClassDeclaration(n) || ts.isClassExpression(n)) return;
+    else ts.forEachChild(n, visit);
+  };
+  ts.forEachChild(fn, visit);
+  return found;
+}
+
+/** The top-level overloaded function that `e` names, or null. */
+function overloadedFunction(checker: ts.TypeChecker, e: ts.Expression | ts.ShorthandPropertyAssignment): ts.FunctionDeclaration | null {
+  let x: ts.Node = e;
+  while (ts.isParenthesizedExpression(x)) x = x.expression;
+  if (!ts.isIdentifier(x) && !ts.isShorthandPropertyAssignment(x)) return null;
+  let symbol = ts.isIdentifier(x) ? checker.getSymbolAtLocation(x) : checker.getShorthandAssignmentValueSymbol(x);
+  if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) symbol = checker.getAliasedSymbol(symbol);
+  if (symbol === undefined) return null;
+  const decls = checker.declarationsOf(symbol);
+  const bodies = decls.filter((d): d is ts.FunctionDeclaration => ts.isFunctionDeclaration(d) && d.body !== undefined);
+  const fn = bodies[0];
+  if (decls.length < 3 || bodies.length !== 1 || fn === undefined || !decls.every((d) => ts.isFunctionDeclaration(d) && ts.isSourceFile(d.parent) && d.typeParameters === undefined)) return null;
+  if (fn.asteriskToken !== undefined || (fn.modifiers ?? []).some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) return null;
+  return readsItsCall(fn) ? null : fn;
+}
+
+/** The implementation `prop` gives the member declared at `d`. `plain`: the
+ * function it writes, where a closed slot can hold that. */
+export function memberOf(checker: ts.TypeChecker, d: ts.Node, prop: ts.ObjectLiteralElementLike, plain: SoleFn | null): SoleMember | null {
+  const member = checker.getSymbolAtLocation((d as ts.MethodSignature).name);
+  if (member === undefined) return null;
+  if (checker.declarationsOf(member).length > 1) {
+    if (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) {
+      const fn = overloadedFunction(checker, ts.isPropertyAssignment(prop) ? prop.initializer : prop);
+      return fn === null ? null : { form: "overloaded", fn, getter: false };
+    }
+    if (!ts.isGetAccessorDeclaration(prop) || prop.body?.statements.length !== 1) return null;
+    const only = prop.body.statements[0]!;
+    const fn = ts.isReturnStatement(only) && only.expression !== undefined ? overloadedFunction(checker, only.expression) : null;
+    return fn === null ? null : { form: "overloaded", fn, getter: true };
+  }
+  if (plain === null || readsItsCall(plain)) return null;
+  // (Parameters typed by the interface are the interface's.)
+  const [asked, own] = [checker.getTypeOfSymbol(member), checker.getTypeAtLocation(plain)].map((t) => checker.getCallSignatures(t)[0]?.getParameters() ?? []);
+  const differs = own!.some((p, i) => asked![i] !== undefined && checker.getTypeOfSymbol(p) !== checker.getTypeOfSymbol(asked![i]));
+  return differs ? { form: "given", fn: plain } : null;
+}
+
+/** The overloaded and the given members, by the declaration that stands for
+ * each. */
+export class SoleMembers {
+  /** Every signature of an overloaded member and of its function. */
+  private readonly overloads = new Map<ts.Node, ts.FunctionDeclaration>();
+  private readonly bodies = new Set<string>();
+  /** The names of all the functions (soleName). */
+  readonly names: ReadonlySet<string>;
+  /** What maps the types; set before anything asks for a slot. */
+  ctx: TypeMapperCtx | null = null;
+  /** What `slotOf` decided. */
+  private readonly slots = new Map<ts.Node, FuncT | null>();
+  /** The members it is deciding. */
+  private readonly deciding = new Set<ts.Node>();
+
+  constructor(private readonly checker: ts.TypeChecker, readonly members: ReadonlyMap<ts.Node, SoleMember>) {
+    this.names = new Set([...members.values()].map((m) => soleName(m.fn)));
+    for (const [d, m] of members) {
+      if (m.form !== "overloaded") continue;
+      this.bodies.add(soleName(m.fn));
+      for (const of of [(d as ts.MethodSignature).name, m.fn.name!]) {
+        const symbol = checker.getSymbolAtLocation(of);
+        for (const s of symbol === undefined ? [] : checker.declarationsOf(symbol)) this.overloads.set(s, m.fn);
+      }
+    }
+  }
+
+  of(member: ts.Symbol): SoleMember | null {
+    return this.members.size === 0 ? null : (this.members.get(this.checker.declarationsOf(member)[0]!) ?? null);
+  }
+
+  /** Does a getter answer the overloaded member declared at `d`? */
+  readsGetter(member: ts.Symbol): boolean {
+    const m = this.of(member);
+    return m?.form === "overloaded" && m.getter;
+  }
+
+  /** Does `name` name the body of a function an overloaded member holds? */
+  isBody(name: string): boolean {
+    return this.bodies.has(name);
+  }
+
+  /** The function whose overloads `signatures` are, all of them. */
+  bodyOf(signatures: readonly ts.Signature[]): ts.FunctionDeclaration | null {
+    if (this.overloads.size === 0) return null;
+    const fns = new Set(signatures.map((s) => this.overloads.get(this.checker.signatureDeclaration(s)!)));
+    const [fn] = fns;
+    return fns.size === 1 && fn !== undefined ? fn : null;
+  }
+
+  /** The function of a kept member, or null. */
+  keptBy(member: ts.Symbol): SoleFn | null {
+    const m = this.of(member);
+    return m?.form === "kept" ? m.fn : null;
+  }
+
+  /** The kept member whose function is `sole`. */
+  keptNamed(sole: string): { readonly fn: SoleFn; readonly member: ts.Symbol } | undefined {
+    for (const [d, m] of this.members) {
+      if (m.form !== "kept" || soleName(m.fn) !== sole) continue;
+      const member = this.checker.getSymbolAtLocation((d as ts.MethodSignature).name);
+      if (member !== undefined) return { fn: m.fn, member };
+    }
+    return undefined;
+  }
+
+  /** The closed slot of a kept member, or null. */
+  keptSlotOf(member: ts.Symbol): FuncT | null {
+    const fn = this.keptBy(member);
+    return fn === null || this.ctx === null ? null : keptSlot(fn, this.ctx);
+  }
+
+  /** The closed slot of a given member, or null where it has none: its
+   * parameters convert (or are the same), or the results differ. */
+  slotOf(member: ts.Symbol): FuncT | null {
+    const m = this.of(member);
+    const { ctx } = this;
+    if (ctx === null || m?.form !== "given" || (member.flags & ts.SymbolFlags.Optional) !== 0) return null;
+    const d = this.checker.declarationsOf(member)[0]!;
+    // (A parameter's type may hold the interface: asked again, it has none.
+    // That is no answer to remember, a later question gets the slot.)
+    if (this.deciding.has(d)) {
+      noteContextRead();
+      return null;
+    }
+    const decided = this.slots.get(d);
+    if (decided !== undefined) return decided;
+    this.deciding.add(d);
+    try {
+      const slot = this.decide(member, m.fn, ctx);
+      this.slots.set(d, slot);
+      return slot;
+    } finally {
+      // (The mapping of a recursive type starts over by throwing.)
+      this.deciding.delete(d);
+    }
+  }
+
+  private decide(member: ts.Symbol, fn: SoleFn, ctx: TypeMapperCtx): FuncT | null {
+    const asked = mapType(this.checker.getTypeOfSymbol(member), ctx);
+    const own = mapType(this.checker.getTypeAtLocation(fn), ctx);
+    if (asked?.kind !== "func" || own?.kind !== "func" || asked.rest === true || own.rest === true || !typeEquals(asked.ret, own.ret)) return null;
+    if (own.params.length < asked.params.length || asked.params.every((p, i) => ctx.converts?.(p, own.params[i]!) !== false)) return null;
+    return { ...own, sole: soleName(fn) };
+  }
+
+  /** The type that the implementation gives the argument `e` of a call of
+   * one of these members, or undefined: `e` is no such argument. */
+  argumentType(e: ts.Node): ts.Type | undefined {
+    if (this.members.size === 0) return undefined;
+    let arg = e;
+    while (ts.isParenthesizedExpression(arg.parent)) arg = arg.parent;
+    const call = arg.parent;
+    if (!ts.isCallExpression(call) || !ts.isPropertyAccessExpression(call.expression)) return undefined;
+    const index = call.arguments.indexOf(arg as ts.Expression);
+    const { checker } = this;
+    const member = index < 0 ? undefined : checker.getPropertyOfType(checker.getNonNullableType(checker.getTypeAtLocation(call.expression.expression)), call.expression.name.text);
+    const m = member === undefined ? null : this.of(member);
+    // (A kept member's function has the interface's own types.)
+    if (m === null || m.form === "kept" || (m.form === "given" && this.slotOf(member!) === null)) return undefined;
+    const p = checker.getSignatureFromDeclaration(m.fn)?.getParameters()[index];
+    return p === undefined ? undefined : checker.getTypeOfSymbol(p);
+  }
+}

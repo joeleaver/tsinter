@@ -185,6 +185,20 @@ export interface LowerOptions {
   /** GH #1026: does the backend decide the same for the module with the kept
    * defaults as for the one without (keep-default.ts)? */
   emittedAlike?: (without: IrModule, kept: IrModule, library: boolean) => boolean;
+  /** GH #1066: what the backend knows of a program lowered again for its late
+   * fields (record-order/late-rounds.ts). Without it nothing is known, and
+   * more such programs stay as they were. */
+  runtimeFacts?: RuntimeFacts;
+}
+
+/** Facts of the backend's about finished code. */
+export interface RuntimeFacts {
+  /** Can the runtime call that this node makes throw
+   * (backend/shared/runtime-throws.ts nodeThrows)? */
+  readonly throws: (node: { kind: string }) => boolean;
+  /** Can a record of the module lack a key its type requires, so that asking
+   * for one can end the program by name (S119 (i))? */
+  readonly canLackKey: (mod: IrModule) => boolean;
 }
 
 /** The Lowerer's pass configuration (see lowerToIr). */
@@ -232,8 +246,8 @@ export interface LowererMode {
   /** Whether this lowering shares a tuple a union arm or a `??` puts into an
    * array slot (tuple-arms.ts); left out, it is a copy. */
   tupleArms?: TupleArms;
-  /** Whether a generic interface member one literal implements has a slot
-   * (closed-slot-choice.ts); left out, it has none. */
+  /** Which interface members that one literal implements have a closed slot
+   * (closed-slot-choice.ts); left out, none. */
   closedSlots?: ClosedSlots;
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
@@ -273,6 +287,12 @@ export interface LowererMode {
   /** The record shapes (record-order/live.ts orderShapeKey) a previous
    * pass found to need each record's own key order. */
   orderLive?: ReadonlySet<string>;
+  /** The fields (types/known-optional.ts optionalFieldKey) that got their `?`
+   * in a previous pass only after code had taken them for keys of every
+   * record (record-order/undecided.ts): optional from the start in this one. */
+  optionalLive?: ReadonlySet<string>;
+  /** A pass before this one, in any arm round, was given such fields. */
+  lateOptional?: boolean;
   /** GH #307 (rest-keys.ts): the pass whose object rests asked for slots
    * for a subclass's keys, and the slots; this pass lowers with them. */
   restKeys?: RestKeys | null;

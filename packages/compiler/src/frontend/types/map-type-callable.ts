@@ -6,6 +6,7 @@ import { isJsSourceFile } from "../program.js";
 import { mapGenericUtilityAlias, mapHybridCallableIntersection } from "./generic-forms.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
 import { soleClassInterfaceType } from "./sole-class.js";
+import { soleName } from "./sole-member.js";
 import { bodyReadsArgumentsLocal, withUndefinedArm } from "./type-queries.js";
 import { isMappingRoot, mapType, mapTypeStep, mapRecordType } from "./map-type.js";
 
@@ -50,8 +51,11 @@ export function mapCallableOrRecordType(
   // carrying properties) is the implementation's dynamic value, as a
   // non-callable one is below; its calls and tagged templates call it.
   if (callSigs.length > 0 && declaredInterfaceOverDynamic(widened, ctx)) return JSVAL;
-  if (callSigs.length === 1) {
-    const sig = callSigs[0]!;
+  // An overloaded function that a closed slot holds is its body
+  // (sole-member.ts).
+  const body = callSigs.length > 1 ? (ctx.soleLiterals?.own.bodyOf(callSigs) ?? null) : null;
+  const sig = body !== null ? checker.getSignatureFromDeclaration(body) : callSigs.length === 1 ? callSigs[0]! : undefined;
+  if (sig !== undefined) {
     if (sig.getTypeParameters().length) return null;
     // A SYNTHESIZED rest param (tsc's JS inference for a function body
     // reading `arguments` — `(...args: any[]) => any` whose args symbol
@@ -136,7 +140,8 @@ export function mapCallableOrRecordType(
     const armDecl = ctx.dynArmResultType !== undefined ? checker.signatureDeclaration(sig) : undefined;
     const armRet = armDecl !== undefined && ret.kind !== "void" ? ctx.dynArmResultType!(armDecl) : null;
     if (armRet !== null) ret = armRet;
-    return restAbi !== undefined ? { kind: "func", params, ret, rest: true, restAbi } : funcOf(params, ret);
+    if (restAbi !== undefined) return body !== null ? null : { kind: "func", params, ret, rest: true, restAbi };
+    return body !== null ? { kind: "func", params, ret, sole: soleName(body) } : funcOf(params, ret);
   }
   // Records: object types whose members are all data properties (shorthand
   // methods in type position count — they're func-typed fields) with

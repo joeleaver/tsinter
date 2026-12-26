@@ -130,7 +130,7 @@ export function lowerPlainMember(
         );
       }
       L.keysLeftOut.add(shape.id);
-      if (!isUnseenLoss(L, expr)) L.generics.lost = true;
+      if (!isUnseenLoss(L, expr)) L.generics.leaveOut(prop);
       return;
     }
   }

@@ -70,7 +70,7 @@ function choose(says: Record<string, "builds" | "throws" | "stops">, sees: { amb
         name,
       } as unknown as LowerResult;
     // No interface member that closed slots could cover.
-    }, (plain) => ({ needed: false, loss: null, note: () => {}, mayBuild: () => false, refused: () => plain }) as unknown as ClosedSlotChoice);
+    }, (plain) => [{ needed: false, loss: null, note: () => {}, mayBuild: () => false, refused: () => plain } as unknown as ClosedSlotChoice]);
   } finally {
     setLibHost(null);
   }

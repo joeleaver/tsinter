@@ -245,5 +245,6 @@ export type IrExprDyn =
    * SEMANTICS.md S091 key rule (lowering/record-order/). With `hi`, the
    * fast path's high-water mark instead (f64: 0 unknown, else 2 + the
    * highest field number holding a non-index key, or 1 for none).
-   * `undefSlots` modules only. Borrowed; never throws. */
+   * `undefSlots` modules only. Borrowed; never throws. The record must be
+   * there: a missing one traps, or stops by name in a `lateOptional` module. */
   | { kind: "recordOrder"; obj: IrExpr; shapeId: string; hi?: true; type: IrType; loc: SrcLoc };
