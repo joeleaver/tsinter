@@ -10,7 +10,7 @@ import type { SrcLoc } from "../../../ir/nodes.js";
 import { holdsAny, holdsOpen, holdsVoid, isVoidish, isOpen, meets } from "./void-types.js";
 
 /** `rule`: the kind of loss, by the names SEMANTICS.md S172 gives them. */
-export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "G2" | "G3" | "G4" | "G5" | "G7" | "G8"; loc: SrcLoc; reason: string }
+export interface VoidLoss { rule: "L1" | "L2" | "L3" | "L4" | "L7" | "G2" | "G3" | "G5" | "G7" | "G8"; loc: SrcLoc; reason: string }
 
 export const locKey = (loc: SrcLoc): string => `${loc.file}:${loc.start}:${loc.end}`;
 

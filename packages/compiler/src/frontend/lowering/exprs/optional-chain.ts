@@ -174,7 +174,7 @@ function guardedCall(L: Lowerer, expr: ts.CallExpression, callee: IrExpr, loc: S
   }
   if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
   const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-  return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+  return { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc };
 }
 
 /** The optional call `expr` past its test, as the chain being lowered around

@@ -56,7 +56,7 @@ export const dynFnBoundaryPart = {
    * signature with no rest list and at most DIRECT_MAX parameters; null
    * for any other. */
   dynFnDirect(t: IrType & { kind: "func" }, loc: SrcLoc | undefined): { type: number; thunk: number } | null {
-    if (t.rest === true || t.params.length > DIRECT_MAX || this.resolvesWithArg(t) !== undefined) return null;
+    if (t.rest === true || t.params.length > DIRECT_MAX || this.resolvesWithArg(t) !== undefined || this.vouchesByCount(t)) return null;
     const key = typeKey(t);
     const hit = this.dynFnDirects.get(key);
     if (hit !== undefined) return hit;
@@ -245,11 +245,23 @@ export const dynFnBoundaryPart = {
       c.return_();
       c.end();
     }
+    // SEMANTICS.md S172: the caller's argument count is here, so a call
+    // with none vouches for a `resolve`.
+    const vouches = this.vouchesByCount(t);
+    if (vouches) {
+      c.localGet(n);
+      c.i32Eqz();
+      c.ifVoid();
+      c.localGet(cl);
+      c.call(this.vouchFn());
+      c.end();
+    }
     c.localGet(cl); // arg0: the closure itself (selfRef, env)
     for (const slot of slots) c.localGet(slot);
     c.localGet(cl);
     c.structGet(pair.clos, 0);
     c.callRef(pair.fn);
+    if (vouches) this.emitUnvouch(c);
     if (t.ret.kind === "void") {
       this.emitWalkerPending(c, dynRef);
       c.globalGet(dyn.undefinedGlobal());
@@ -291,6 +303,12 @@ export const dynFnBoundaryPart = {
    * dynamicResolve), where `t` is that. */
   resolvesWithArg(t: IrType & { kind: "func" }): string | undefined {
     return t.params.length === 0 && t.rest !== true && t.ret.kind === "void" ? this.mod.dynamicResolve : undefined;
+  },
+
+  /** Whether a dynamic call through `t` may be one of a `resolve`, which it
+   * vouches for where it has no argument (promise/void-resolve.ts). */
+  vouchesByCount(t: IrType & { kind: "func" }): boolean {
+    return this.mod.checksVoid === true && t.params.length === 0 && t.rest !== true && this.makesVoidResolve();
   },
 
   /** S020's approximation of `f.length` for a box with no known
@@ -509,6 +527,7 @@ export const dynFnBoundaryPart = {
     c.structGet(env, 1);
     c.refCast(dyn.dynT());
     c.localSet(d);
+    this.emitVouchedAdapter(c, typeKey(t), () => c.localGet(d));
     c.f64Const(0);
     c.call(this.vecs.newLen(this.dynVecInfo()));
     c.localSet(a);
@@ -568,6 +587,7 @@ declare module "../../emitter.js" {
     dynFnSigId: (typeof dynFnBoundaryPart)["dynFnSigId"];
     dynFnThunk: (typeof dynFnBoundaryPart)["dynFnThunk"];
     resolvesWithArg: (typeof dynFnBoundaryPart)["resolvesWithArg"];
+    vouchesByCount: (typeof dynFnBoundaryPart)["vouchesByCount"];
     dynFnDirect: (typeof dynFnBoundaryPart)["dynFnDirect"];
     emitDynFnThunkBody: (typeof dynFnBoundaryPart)["emitDynFnThunkBody"];
     declaredArity: (typeof dynFnBoundaryPart)["declaredArity"];

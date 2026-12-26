@@ -66,9 +66,17 @@ export interface IrModule {
   dynamicGiven?: string;
   /** SEMANTICS.md S172: the void check (frontend/lowering/void-loss) passed
    * this module, on the ground that a dynamic function called through a
-   * `=> void` type gives undefined. That call ends the program by name where
-   * it gives anything else, as an exprStmt marked `checked` does. */
+   * `=> void` type gives undefined, and that a `Promise<void>`'s `resolve`
+   * gets nothing. Such a call ends the program by name where the function
+   * gives anything else, as an exprStmt marked `checked` does; so does every
+   * call of such a `resolve` but a callValue marked `complete` that passes
+   * nothing or undefined. */
   checksVoid?: true;
+  /** The types (typeKey) of functions without a parameter for which the
+   * program writes one of type void: `(v: void) => T`. Where checksVoid is
+   * set, what the compiler makes to put another function there asks its
+   * caller too (backend/wasm/assembler/promise/void-resolve.ts). */
+  voidTakers?: ReadonlySet<string>;
   /** The helper that calls a `() => void` dynamic code passed an argument,
    * which a promise's `resolve` settles it with (thenables/dropped-
    * arguments.ts), a root too. Absent where the module has no such one. */
@@ -250,6 +258,10 @@ export interface IrFunction {
    * removal, a box in an `any`). Calls are unaffected. Never set on a
    * function the program wrote, whatever it captures. */
   adapterOf?: string;
+  /** One of the compiler's own helper functions (frontend/lowering/
+   * thenables/helper-fn.ts). Its `loc` is the code it was first needed for,
+   * which can be all of a function of the program: it is not that function. */
+  synthesized?: true;
   /** The function is the one a closed slot holds (the func type's `sole`,
    * types.ts): a closure over it has that type, and no other closure has. */
   sole?: string;

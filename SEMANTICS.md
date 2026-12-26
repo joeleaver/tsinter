@@ -8124,7 +8124,7 @@ did. The `resolve` of a `Promise<void>` takes no argument here, and is called th
 thenable it settles its promise as Node does, waiting for it, and rejects with Node's TypeError when
 given its own promise. Given any other value it fulfils with undefined where Node fulfils with the
 value, which only code reading the promise through `any` can see: a known bug (#767), not a chosen
-difference; a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
+difference (a program built through closed slots stops by name there, S172); a second call, or one after `reject`, is ignored. (Corpus 3230-3234; rows in
 `wasm-thenable-stops.test.ts` and `wasm-void-places.test.ts`.)
 
 **A promise resolved WITH another promise — RETIRED (board #170; every lane).** This entry used to
@@ -16306,22 +16306,55 @@ one Node does not throw away itself:
   written there or converted. `null` counts, and so does an async function's
   promise. Braces fix it: `(x) => { list.push(x); }`. A literal written as the
   argument of `forEach`, a timer function, `queueMicrotask`,
-  `process.nextTick` or `new Promise` is no loss.
+  `process.nextTick` or `new Promise` is no loss, and neither is what a
+  thenable's `then` returns: the job that calls it throws that away.
 - **L3, L4, G2:** an `any`, also one a function gives, or a value cast to
   `never` (`null!`), in a place typed void, or in a type parameter that is
   void in some use (written, inferred or by default).
 - **L7:** a promise of a value used as a `Promise<void>`.
 - **G3:** a type predicate to void, undefined or never.
-- **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
-  parameter, where it is called with an argument
-  (`emitter.once("x", resolve)`).
+- **G5:** a function with a void parameter, where it is called with an
+  argument (`[5].forEach(f)` behind a type that hides the parameter).
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
 
-In such a program two cases show only when it runs, and end it by name
-(S122, SC1090) unless the value is undefined: a dynamic function called
-through a `=> void` type (L5), and a dynamic value returned from a void
-function (L6). Node goes on there, also where nothing reads the value.
+In such a program four cases show only when it runs, and end it by name
+(S122, SC1090). Node goes on there, also where nothing reads the value:
+
+- a dynamic function called through a `=> void` type (L5), unless it returns
+  undefined;
+- a dynamic value returned from a void function (L6), unless it is undefined;
+- a call of a `Promise<void>`'s `resolve` that may lose an argument, also one
+  of undefined: `[5].forEach(resolve)`, `emitter.once("x", resolve)`,
+  `new Promise<number>(resolve)`;
+- the same call of what stands for a dynamic function, or for one of the
+  program that has a parameter, in a `(v: void) => T` the program writes
+  (`const f: (v: void) => void = g`, then `[5].forEach(f as () => void)`).
+
+The compiled `resolve` has no parameter, so it cannot see what it is given,
+and it does not trust its callers. It settles its promise only where the call
+says that JavaScript passes nothing or undefined
+(`backend/wasm/assembler/promise/void-resolve.ts`): `resolve()` and
+`resolve(undefined)` in the program, also through a variable, a field, a list
+or `any`; an event without a payload; a timer, `queueMicrotask` and `process.nextTick` without further
+arguments; and a promise of nothing that settles. A call with a typed promise
+or thenable of nothing makes the promise follow it. Every other call ends the
+program, whoever makes it, also where nothing would be lost:
+`server.listen(0, resolve)`, `[undefined].forEach(resolve)`,
+`Promise.try(resolve)`, or a promise typed `any` given to it. A promise that is
+already resolved ignores the call, as in Node. The function a thenable's
+`then` gets for a promise of nothing is such a `resolve` too, and one that
+dynamic code gives that `then` stops the same way.
+
+A function in a `(v: void) => T` asks its caller in the same way, also where
+it would not have used the argument. It goes by the compiled type, which is
+that of a `() => T`: once the program writes one of the two for a function,
+the other asks too, so a dynamic function in a `() => void` that the runtime
+calls (`process.on("exit", f)`) then ends the program. A function type
+without a void parameter in the program is not asked, and drops the argument
+as everywhere in tsinter; nor is one with a further parameter
+(`(a: number, v: void) => void`), nor one only TypeScript's or Node's library
+writes.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no
@@ -16331,6 +16364,7 @@ builds are not looked at, nor those that build through shared tuples alone
 program needs a closed slot and shared tuples, the check above holds.
 
 **Tested by:** `packages/compiler/test/wasm-void-loss.test.ts`,
+`packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`.
 
 ## S173 — A generic method declared by an interface compiles where one object literal implements it; another function there is refused or ends the program *(wasm and wasm-native)*
@@ -16368,7 +16402,8 @@ with those two rules. A program with a JavaScript file is not compiled with
 closed slots. Shared tuples are always on beside them, with every condition of
 S164. A program that uses an ambient union is compiled with closed slots
 twice, without the crossing and with it, and S115 says when the second counts.
-The result is used only if it has no other generic member left out and no
+The result is used only if it has no other generic member left out (the array
+methods of a tuple do not count: no tuple's record has them) and no
 generic function in an `any`, no stop at run time outside such a member that
 the first compilation does not have (where it shares a tuple or crosses), and
 loses no value to a void type (S172) and no key to a late `?` (below); if it
@@ -16469,5 +16504,6 @@ The third is GH #1030, above.
 **Tested by:** `packages/compiler/test/wasm-sole-literal.test.ts`,
 `packages/compiler/test/wasm-lowering-choice.test.ts`,
 `packages/compiler/test/wasm-sole-literal-any.test.ts`,
+`packages/compiler/test/wasm-closed-slot-checks.test.ts`,
 `packages/compiler/test/wasm-closed-result.test.ts`; the library row
 `p5-ambient-union-closed-slot`.

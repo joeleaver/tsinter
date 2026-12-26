@@ -1,7 +1,7 @@
 /* mapTypeInner's callable and record mapper (map-type.ts). */
 import { declaredInterfaceOverDynamic, declaredPickOverDynamic } from "../declared-dynamic.js";
 import * as ts from "../ts7/adapter.js";
-import { type IrType, CHILD_T, DYN, funcOf, JSVAL, VOID } from "../../ir/nodes.js";
+import { type IrType, CHILD_T, DYN, funcOf, JSVAL, typeKey, VOID } from "../../ir/nodes.js";
 import { isJsSourceFile } from "../program.js";
 import { mapGenericUtilityAlias, mapHybridCallableIntersection } from "./generic-forms.js";
 import type { TypeMapperCtx } from "./mapper-ctx.js";
@@ -73,6 +73,7 @@ export function mapCallableOrRecordType(
       }
     }
     const params: IrType[] = [];
+    let takesVoid = false;
     let restAbi: "array" | "jsval" | undefined;
     const sigParams = sig.getParameters();
     for (const p of sigParams) {
@@ -121,7 +122,10 @@ export function mapCallableOrRecordType(
       if (!pt) return null;
       // `(value: void) => void` (Promise<void>'s resolve) is callable with
       // no arguments — a void param is dropped, not a mapping failure.
-      if (pt.kind === "void") continue;
+      if (pt.kind === "void") {
+        takesVoid ||= decl !== undefined && ts.isParameter(decl) && decl.type !== undefined && !ctx.isStdlibFile(decl.getSourceFile());
+        continue;
+      }
       params.push(pt);
     }
     const retT = checker.getReturnTypeOfSignature(sig);
@@ -133,6 +137,7 @@ export function mapCallableOrRecordType(
     const armDecl = ctx.dynArmResultType !== undefined ? checker.signatureDeclaration(sig) : undefined;
     const armRet = armDecl !== undefined && ret.kind !== "void" ? ctx.dynArmResultType!(armDecl) : null;
     if (armRet !== null) ret = armRet;
+    if (takesVoid && params.length === 0) ctx.voidTakers?.add(typeKey(funcOf(params, ret)));
     return restAbi !== undefined ? { kind: "func", params, ret, rest: true, restAbi } : funcOf(params, ret);
   }
   // Records: object types whose members are all data properties (shorthand

@@ -131,7 +131,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     if (callee) {
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
       const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-      return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+      return { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc };
     }
   }
   // Namespace-qualified calls (`N.f(1)`, `A.B.g()`, calls through
@@ -184,7 +184,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
       const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-      return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+      return { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc };
     }
     // An AMBIENT namespace callee (`M.f()` where only `declare
     // namespace M` exists): Node evaluates the callee first and throws
@@ -236,7 +236,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
     if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
     const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-    return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+    return { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc };
   }
   // A member a module added to its computed whole export after the
   // replacement (`pc.createColors(true)` — Lowerer.computedExportExpando):
@@ -251,7 +251,7 @@ export function lowerMemberFnCall(L: Lowerer, expr: ts.CallExpression, loc: SrcL
       if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
       if (callee.type.kind !== "func") L.badType(expr.expression, L.typeOf(expr.expression));
       const args = valueCallArgs(L, callee.type, expr.arguments, loc, expr);
-      return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+      return { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc };
     }
   }
   return undefined;

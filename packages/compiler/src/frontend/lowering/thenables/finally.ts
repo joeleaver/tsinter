@@ -22,7 +22,7 @@ function callAndWait(L: Lowerer, fn: HelperFn, cb: VarRef): IrStmt[] {
   const { loc } = fn;
   if (cb.type.kind !== "func") throw new Error("finally: a callback that is no function");
   const ret = cb.type.ret;
-  const call: IrExpr = { kind: "callValue", callee: cb, args: [], type: ret, loc };
+  const call: IrExpr = { kind: "callValue", callee: cb, args: [], complete: true, type: ret, loc };
   const returned = fn.local("returned", BOOL);
   returned.mutable = true;
   const e = fn.local("e", CAUGHT);

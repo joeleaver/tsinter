@@ -51,6 +51,7 @@ export class HelperFn {
       locals: inner.locals,
       body: stmts,
       loc: this.loc,
+      synthesized: true,
       ...(original === undefined ? {} : { adapterOf: original.localId }),
     });
     return { kind: "closure", fnName, captures: ids, type, loc: this.loc };
@@ -80,6 +81,7 @@ export function defineHelper(
     locals: fn.locals,
     body: stmts,
     loc,
+    synthesized: true,
     ...(sig.async ? { async: true as const } : {}),
   });
   return name;
