@@ -3488,7 +3488,7 @@ not call it.
   A `throw` the runtime makes counts too: `Object.assign` into a missing
   record of an index-signature type, or a write by key to a missing record
   (`r["k"] = 5`), throws Node's TypeError, and in a loop over a generator the
-  `finally` then does not run (GH #TBD-B).
+  `finally` then does not run (GH #1101).
 - **Every exit, `break` included**, over an iterator that is a class instance
   (not over `any`), when the compiler sees no `return()` method in the class
   the source gives it: the class `[Symbol.iterator]()` is declared to return
@@ -10858,7 +10858,7 @@ holding `undefined` copies nothing (`{ ...r }` is `{}`; its fields are
 missing keys, (i)), and destructuring one throws V8's text (`const { x } =
 r`, `({ x } = r)`, `.for` in a `for…of` head). Two forms do not: a nested pattern that is empty or begins with
 its rest (`const { s: {} } = w`, `const { s: { ...r } } = w`) over a missing `w.s` goes on, or in some programs ends
-at (i)'s named stop, where Node throws a catchable TypeError (GH #TBD-A).
+at (i)'s named stop, where Node throws a catchable TypeError (GH #1100).
 
 (a) **Where Node's text names something this tier does not spell.** A
 member read, an index read (`a[i]` with a run-time index included, the
