@@ -30,7 +30,7 @@ import { valueCallArgs } from "./call-value.js";
     if (callee.type.kind === "record") callee = L.hybridCallUnwrap(callee);
     if (callee.type.kind !== "func") L.badType(access, L.typeOf(access));
     const args = valueCallArgs(L, callee.type, call.arguments, locOf(call), call);
-    const out: IrExpr = { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
+    const out: IrExpr = { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc: locOf(call) };
     return callee.type.sole === undefined ? out : closedCallResult(L, call, out);
   }
 
@@ -128,7 +128,7 @@ import { valueCallArgs } from "./call-value.js";
             }
             const callee: IrExpr = { kind: "call", callee: helper, args: [read], type: fnT, loc };
             const args = valueCallArgs(L, fnT, call.arguments, loc, call);
-            return { kind: "callValue", callee, args, type: fnT.ret, loc };
+            return { kind: "callValue", callee, args, complete: true, type: fnT.ret, loc };
           }
         }
       }
@@ -137,7 +137,7 @@ import { valueCallArgs } from "./call-value.js";
         const callee = target ? L.fieldGetExpr(target, locOf(access), access) : null;
         if (callee?.type.kind === "func") {
           const args = valueCallArgs(L, callee.type, call.arguments, locOf(call), call);
-          return { kind: "callValue", callee, args, type: callee.type.ret, loc: locOf(call) };
+          return { kind: "callValue", callee, args, complete: true, type: callee.type.ret, loc: locOf(call) };
         }
         if (callee?.type.kind === "dyn") {
           if (call.arguments.some((a) => ts.isSpreadElement(a))) {

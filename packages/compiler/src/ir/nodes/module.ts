@@ -257,7 +257,7 @@ export interface IrFunction {
   /** The reaction a thenable's `then` gets for a promise of nothing
    * (thenables/settle.ts). It has no parameter. JavaScript's own is the
    * promise's `resolve`, so a value this one is called with is lost: the
-   * void check looks where it goes (SEMANTICS.md S172, G5). */
+   * void check follows it (void-loss/reactions.ts, SEMANTICS.md S172, G5). */
   losesValue?: true;
   /** The function is the one a closed slot holds (the func type's `sole`,
    * types.ts): a closure over it has that type, and no other closure has. */

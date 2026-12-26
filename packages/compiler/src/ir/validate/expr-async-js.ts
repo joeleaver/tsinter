@@ -243,7 +243,8 @@ export function checkAsyncJsExprs(cx: CheckCx, e: IrExpr): void {
         break;
       case "voidResolve": {
         checkExpr(e.fn);
-        if (e.fn.type.kind !== "func" || e.fn.type.params.length !== 0 || e.fn.type.ret.kind !== "void") err(`voidResolve of a ${e.fn.type.kind}, not a () => void`, e.loc);
+        // (An adapter of a `resolve` can give something: only `is` asks one.)
+        if (e.fn.type.kind !== "func" || e.fn.type.params.length !== 0 || (e.fn.type.ret.kind !== "void" && e.op !== "is")) err(`voidResolve of a ${e.fn.type.kind}, not a () => void`, e.loc);
         const type = e.op === "is" ? "bool" : e.op === "promise" ? "promise" : "void";
         if (e.type.kind !== type) err(`voidResolve ${e.op} of type ${e.type.kind}`, e.loc);
         if ((e.op === "with") !== (e.executor !== undefined)) err(`voidResolve ${e.op}: only \`with\` has an executor`, e.loc);

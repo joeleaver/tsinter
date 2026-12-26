@@ -16315,9 +16315,8 @@ one Node does not throw away itself:
 - **G3:** a type predicate to void, undefined or never.
 - **G4, G5:** a `Promise<void>`'s `resolve`, or a function with a void
   parameter, where it is called with an argument
-  (`emitter.once("x", resolve)`). A thenable's `then` gets such a function
-  for a promise of nothing; in a program that awaits one, a cast or a type
-  that hides a function's void parameter is a loss too.
+  (`emitter.once("x", resolve)`, or `[5].forEach(resolve)` behind a type
+  that hides the parameter).
 - **G7, G8:** a constructor's returned value, and any other returned value
   whose type says there is none.
 
@@ -16325,14 +16324,31 @@ one Node does not throw away itself:
 functions only call theirs, or put it into a field of an object literal that
 is only read to be called, no other function of that type is suspected
 (`void-loss/resolvers.ts`). Where a `resolve` goes anywhere else (an argument,
-a variable, an array, a class field, a computed key, dynamic code), where an
-awaited thenable makes the promise, or with `Promise.withResolvers`, every
-function of its type that goes into dynamic code is refused as if it were one.
+a variable, an array, a tuple opened as an array, a class field, a computed
+key, dynamic code), where an awaited thenable makes the promise, or with
+`Promise.withResolvers`, every function of its type that goes into dynamic
+code is refused as if it were one.
 
-In such a program two cases show only when it runs, and end it by name
-(S122, SC1090) unless the value is undefined: a dynamic function called
-through a `=> void` type (L5), and a dynamic value returned from a void
-function (L6). Node goes on there, also where nothing reads the value.
+The function a thenable's `then` gets for a promise of nothing is followed
+through the compiled program too (`void-loss/reactions.ts`), since a cast to
+`never`, an overload or a loop's variable can hide a call from the source's
+types. It may be called without an argument, and be kept in variables,
+fields, lists, maps and closures. A function that may be one is refused where
+it gets a type with a parameter, or goes to `forEach`, `sort`, a timer,
+`new Promise`, a library function or dynamic code. This refuses more than
+goes wrong: where such a place gets a function of the same type from a
+parameter or a list, the check cannot tell the two apart.
+
+In such a program three cases show only when it runs, and end it by name
+(S122, SC1090). Node goes on there, also where nothing reads the value:
+
+- a dynamic function called through a `=> void` type (L5), unless it returns
+  undefined;
+- a dynamic value returned from a void function (L6), unless it is undefined;
+- a `resolve` out of a list, a map or a class field that `forEach`, a promise's
+  `then` or the like calls with an argument (G4), also with undefined:
+  `[5].forEach(list[0])`. Where the check sees that it is a `resolve`, the
+  program is refused instead.
 
 **Outside this:** a host function declared `void` (library mode) whose host
 returns something. The import has no result, so nothing arrives, and no

@@ -3,8 +3,7 @@
  * TypeScript has few such doors: a function that returns something where
  * `=> void` is expected (L1), an `any`, also one a function gives (L3, and
  * L4 into a type parameter that is void in some instance), a value cast to `never` (G2), a type
- * predicate (G3) and a constructor's `return` (G7). A type that hides a
- * function's void parameter (G5) is noted apart, in `hidden`. */
+ * predicate (G3) and a constructor's `return` (G7). */
 import * as ts from "../../ts7/adapter.js";
 import { locOf } from "../../program.js";
 import type { SrcLoc } from "../../../ir/nodes.js";
@@ -21,10 +20,6 @@ export interface SourceLosses {
   excused: Set<string>;
   /** Every function the program writes, with the parameters it declares. */
   declared: Map<string, number>;
-  /** The places where a function with a void parameter becomes one whose
-   * callers may give that parameter a value. Losses only in a module that
-   * has a function known to lose it (ir-losses.ts). */
-  hidden: VoidLoss[];
 }
 
 /** Library functions that throw their callback's result away. */
@@ -36,12 +31,6 @@ const LIBRARY_FILE = /[\\/]@types[\\/]node[\\/]|(^|[\\/])lib\.[\w.]+\.d\.ts$|[\\
 function unwrapped(e: ts.Expression): ts.Expression {
   while (ts.isParenthesizedExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
   return e;
-}
-
-/** `e` without the casts around it (`f as unknown`). */
-function uncast(e: ts.Expression): ts.Expression {
-  const x = unwrapped(e);
-  return ts.isAsExpression(x) || ts.isTypeAssertion(x) || ts.isNonNullExpression(x) ? uncast(x.expression) : x;
 }
 
 /** The expressions whose value is `e`'s. */
@@ -80,7 +69,6 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
   const declared = new Map<string, number>();
   const ownMembers = new Set<string>();
   const intoParameter: ts.Node[] = [];
-  const hidden: VoidLoss[] = [];
   /** What the excused literals return: thrown away, so in no place. */
   const thrownAway = new Set<ts.Node>();
   let voidInstance = false;
@@ -164,13 +152,6 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     else if (anyInto(holdsOpen)) intoParameter.push(node);
   };
 
-  /** Whether a function of type `from` has a void parameter that `to` gives a value. */
-  const checkParameters = (node: ts.Node, from: ts.Type, to: ts.Type): void => {
-    if (meets(checker, from, to, (a, b, argument) => argument && isVoidish(b) && !isVoidish(a))) {
-      hidden.push({ rule: "G5", loc: locOf(node), reason: `an argument would be lost: a function whose parameter's type is void is used as '${checker.typeToString(to)}'` });
-    }
-  };
-
   /** An `any`, or a value cast to `never`, in a place of another type. */
   const checkValue = (e: ts.Expression): void => {
     if (thrownAway.has(e)) return;
@@ -178,7 +159,6 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const given = checker.getTypeAtLocation(e);
     const place = checker.getContextualType(e);
     if (place === undefined || (place.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) return;
-    checkParameters(e, given, place);
     if (!never && !holdsAny(checker, given)) {
       if (!excused.has(locKey(locOf(e)))) checkFunctionType(e, given, place);
       return;
@@ -191,7 +171,6 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     const to = checker.getTypeFromTypeNode(e.type);
     if ((to.flags & ts.TypeFlags.Never) !== 0) return;
     const from = checker.getTypeAtLocation(e.expression);
-    checkParameters(e, checker.getTypeAtLocation(uncast(e.expression)), to);
     if (holdsVoid(checker, to) && !holdsVoid(checker, from)) lose("L3", e, `a value cast to '${checker.typeToString(to)}' would be lost`);
     else if (holdsAny(checker, from) && holdsOpen(checker, to)) intoParameter.push(e);
     else checkFunctionType(e, from, to);
@@ -260,5 +239,5 @@ export function sourceLosses(files: readonly ts.SourceFile[], checker: ts.TypeCh
     return true;
   });
   if (voidInstance) for (const e of intoParameter) lose("L4", e, "an 'any' goes into a type parameter that is void in some use");
-  return { losses, excused, declared, hidden };
+  return { losses, excused, declared };
 }

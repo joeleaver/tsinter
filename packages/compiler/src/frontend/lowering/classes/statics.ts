@@ -398,7 +398,7 @@ import { findStaticOn, findGenericStaticOn, staticShadowBelow } from "./hierarch
       if (found.field.type.kind !== "func") return null;
       const callee: IrExpr = { kind: "varRef", localId: found.field.globalId, type: found.field.type, loc };
       const args = valueCallArgs(L, found.field.type, call.arguments, loc, call);
-      return { kind: "callValue", callee, args, type: found.field.type.ret, loc };
+      return { kind: "callValue", callee, args, complete: true, type: found.field.type.ret, loc };
     }
     const fnName = `%${found.declarer.def.name}.static:${access.name.text}`;
     L.noteEdge(fnName);

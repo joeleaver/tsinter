@@ -17,64 +17,17 @@
  * the program's own typed calls, which source-losses.ts looks at. Anything
  * else, and whatever this file does not know, answers no. */
 import { type IrExpr, type IrFunction, type IrModule, type IrType, typeKey } from "../../../ir/nodes.js";
+import { eachEdge, handsOn, holderOf, isGuard, isKnownSource, type Node, unguarded } from "./handed-on.js";
+import { leavesOut } from "./reactions.js";
+import type { Answer, Sources } from "./sources.js";
 
 /** The type of a `Promise<void>`'s `resolve`. */
 export const RESOLVE = typeKey({ kind: "func", params: [], ret: { kind: "void" } });
 
-type Node = Record<string, unknown> & { kind: string };
 type NewPromise = IrExpr & { kind: "newPromise" };
 
 /** A field of a record type that holds a `resolve`. */
 interface Slot { shapeId: string; field: string }
-
-/** The nodes that hand a value on whole, or ask of it something that is no
- * field's value: what comes out has a type that says what it holds. Every
- * other kind may read a record's fields itself, so none may get one that
- * holds a `resolve`; a new kind is among those until it is put here. */
-const WHOLE: ReadonlySet<string> = new Set([
-  "varDecl", "assign", "assignExpr", "exprStmt", "seqExpr", "block", "if", "while", "doWhile", "forOf", "return",
-  "arrayLit", "arrayGet", "arraySet", "arrIntrinsic", "arrHasUndef", "mapNew", "mapIntrinsic", "setNew", "setIntrinsic",
-  "recordLit", "recordGet", "recordSet", "recordOrder", "recordOrderSet", "recordOvfKeys", "fieldGet", "fieldSet",
-  "new", "newValue", "upcast", "downcast", "instanceOf", "instanceOfValue",
-  "call", "callValue", "virtualCall", "newPromise", "awaitExpr", "awaitUnionExpr", "yieldExpr",
-  "tupleOpen", "tupleLength", "tupleCheck", "typedLevel", "typedDefined",
-  "unionWrap", "unionNarrow", "unionIsTag", "isUndef", "toBool", "ternary", "logical", "nullish", "orDefault", "optChain",
-] satisfies (IrExpr["kind"] | IrModule["functions"][number]["body"][number]["kind"])[]);
-
-const isNode = (v: unknown): v is Node => typeof v === "object" && v !== null && "kind" in v;
-
-/** The nodes directly under `n`, each with the property it is under. */
-function under(n: Node): [child: Node, key: string][] {
-  const out: [Node, string][] = [];
-  const add = (v: unknown, key: string): void => {
-    if (isNode(v)) out.push([v, key]);
-    else if (Array.isArray(v)) for (const x of v) add(x, key);
-    else if (typeof v === "object" && v !== null) for (const k of Object.keys(v)) add((v as Record<string, unknown>)[k], k);
-  };
-  for (const key of Object.keys(n)) if (key !== "type" && key !== "loc") add(n[key], key);
-  return out;
-}
-
-/** `n` is a check that a function is there before it is called, which throws
- * or answers its one argument (exprs/undef-guards.ts undefIterGuard). */
-const isGuard = (n: Node | null): boolean => n?.kind === "call" && (n["callee"] as string).startsWith("%undef.iter.");
-
-/** What `n` is without such checks around it. */
-function unguarded(n: Node): Node {
-  return isGuard(n) ? unguarded((n["args"] as Node[])[0]!) : n;
-}
-
-/** Every node of `fn`, and every edge to one (a node can be shared). */
-function eachEdge(fn: IrFunction, visit: (child: Node, parent: Node | null, key: string) => void): void {
-  const seen = new Set<Node>();
-  const go = (n: Node, parent: Node | null, key: string): void => {
-    visit(n, parent, key);
-    if (seen.has(n)) return;
-    seen.add(n);
-    for (const [child, k] of under(n)) go(child, n, k);
-  };
-  for (const s of fn.body) go(s as unknown as Node, null, "body");
-}
 
 /** Whether every `resolve` of `promises`, all of `Promise<void>`, is only
  * ever called by the program's typed code. */
@@ -101,11 +54,14 @@ export function followedResolves(mod: IrModule, promises: readonly NewPromise[])
           ok &&= store && target !== undefined && inner !== undefined && onlyCalled(target, inner.localId, store);
         });
       } else if (n.kind === "varRef" && n["localId"] === id) {
-        if (parent?.kind === "callValue" && key === "callee") return;
+        if (parent?.kind === "callValue" && key === "callee") {
+          ok &&= !leavesOut(fn, parent as unknown as IrExpr & { kind: "callValue" });
+          return;
+        }
         const slot = store && parent?.kind === "recordLit" ? slotOf(parent, node) : null;
         if (slot === null) ok = false;
         else slots.push(slot);
-      } else if (n.kind !== "varDecl" && Object.values(n).some((v) => v === id || (Array.isArray(v) && v.includes(id)))) ok = false;
+      } else if (n.kind !== "varDecl" && n.kind !== "forOf" && Object.values(n).some((v) => v === id || (Array.isArray(v) && v.includes(id)))) ok = false;
     });
     return ok;
   };
@@ -121,24 +77,53 @@ export function followedResolves(mod: IrModule, promises: readonly NewPromise[])
   if (slots.length === 0) return true;
 
   const shapes = new Set(slots.map((s) => s.shapeId));
-  const holds = holderOf(mod, shapes);
+  const holds = holderOf(mod, (t) => t.kind === "record" && shapes.has(t.shapeId));
   // An error, of any class, can come back as a caught value, which is dynamic.
   if (holds({ kind: "object", className: "%Error" })) return false;
 
+  /** Whether the variable a tuple is opened into, a constant, is only looped
+   * over by code that calls each element. */
+  const onlyLooped = (fn: IrFunction, opened: Node): boolean => {
+    const id = opened["localId"] as string;
+    const everywhere = (mod.globals ?? []).some((g) => g.id === id && !g.mutable);
+    if (!everywhere && !fn.locals.some((l) => l.id === id && !l.mutable)) return false;
+    return (everywhere ? mod.functions : [fn]).every((at) => {
+      let ok = true;
+      eachEdge(at, (node, parent) => {
+        const n = unguarded(node);
+        if (isGuard(parent) || n === opened) return;
+        if (n.kind === "varRef" && n["localId"] === id) ok &&= parent?.kind === "isUndef" || (parent?.kind === "forOf" && onlyCalled(at, parent["localId"] as string, false));
+        else if (Object.values(n).some((v) => v === id || (Array.isArray(v) && v.includes(id)))) ok = false;
+      });
+      return ok;
+    });
+  };
+
   const isSlot = (shapeId: unknown, field: unknown): boolean => slots.some((s) => s.shapeId === shapeId && s.field === field);
+  const takes = handsOn(mod, holds);
   return mod.functions.every((fn) => {
     const constant = new Set(fn.locals.filter((l) => !l.mutable).map((l) => l.id));
+    const loops = new Set<Node>();
     let ok = true;
     eachEdge(fn, (n, parent, key) => {
       if (!ok || parent === null) return;
+      if ((parent.kind === "varDecl" || parent.kind === "assign") && n.kind === "tupleOpen" && holds((n["tuple"] as IrExpr).type) && onlyLooped(fn, parent)) loops.add(n);
       const read = isGuard(parent) ? null : unguarded(n);
-      if (read?.kind === "recordGet" && isSlot(read["shapeId"], read["field"]) && !(parent.kind === "callValue" && key === "callee")) {
+      if (read?.kind === "recordGet" && isSlot(read["shapeId"], read["field"]) && !(parent.kind === "callValue" && key === "callee" && !leavesOut(fn, parent as unknown as IrExpr & { kind: "callValue" }))) {
         const id = parent["localId"] as string;
         ok = parent.kind === "varDecl" && constant.has(id) && onlyCalled(fn, id, false);
-      } else if ("type" in n && (!WHOLE.has(parent.kind) || key === "park")) ok = !holds(n["type"] as IrType);
+      } else if ("type" in n && holds(n["type"] as IrType)) ok = isKnownSource(n) && (takes(parent, key) || loops.has(parent));
     });
     return ok;
   });
+}
+
+/** Whether `f`, a function in `fn`, may be the `resolve` of one of
+ * `promises`. */
+export function mayBeResolve(promises: readonly NewPromise[], sources: Sources): (fn: IrFunction, f: IrExpr) => Answer {
+  const executors = new Set(promises.map((p) => (p.executor.kind === "closure" ? p.executor.fnName : "")));
+  return (fn, f) =>
+    sources.mayBe(fn, f as unknown as Node, (of, n) => (n.kind === "varRef" && executors.has(of.name) && of.params[0]?.localId === n["localId"] ? "yes" : undefined));
 }
 
 /** The slot of the record literal `lit` that `value` fills, or null. */
@@ -147,56 +132,4 @@ function slotOf(lit: Node, value: Node): Slot | null {
   const at = fields.filter((f) => (f.value as unknown) === value);
   if (type.kind !== "record" || at.length !== 1 || at[0]!.overflow === true || at[0]!.drop === true) return null;
   return { shapeId: type.shapeId, field: at[0]!.name };
-}
-
-/** Whether a value of a type may hold a record of one of `shapes`, or a
- * function of that type take or give one. An instance may be one of a
- * subclass. */
-function holderOf(mod: IrModule, shapes: ReadonlySet<string>): (t: IrType) => boolean {
-  const records = new Map((mod.records ?? []).map((r) => [r.id, r]));
-  const unions = new Map((mod.unions ?? []).map((u) => [u.id, u]));
-  const classes = new Map((mod.classes ?? []).map((c) => [c.name, c]));
-  const below = new Map<string, string[]>();
-  for (const c of classes.values()) if (c.base !== undefined) below.set(c.base, [...(below.get(c.base) ?? []), c.name]);
-  const answers = new Map<string, boolean>();
-
-  const parts = (t: IrType): (IrType | undefined)[] => {
-    switch (t.kind) {
-      case "record":
-        return [...(records.get(t.shapeId)?.fields ?? []).map((f) => f.type), records.get(t.shapeId)?.indexValue];
-      case "union":
-        return [...(unions.get(t.unionId)?.arms ?? [])];
-      case "object":
-      case "classval":
-        return [...(classes.get(t.className)?.fields ?? []).map((f) => f.type), ...(below.get(t.className) ?? []).map((className): IrType => ({ kind: "object", className }))];
-      case "array":
-      case "set":
-        return [t.elem];
-      case "map":
-        return [t.key, t.value];
-      case "promise":
-        return [t.inner];
-      case "generator":
-        return [t.yieldT, t.retT, t.nextT];
-      case "func":
-        return [...t.params, t.ret];
-      default:
-        return [];
-    }
-  };
-  return (type) => {
-    const known = answers.get(typeKey(type));
-    if (known !== undefined) return known;
-    const seen = new Set<string>();
-    const search = (t: IrType): boolean => {
-      if (t.kind === "record" && shapes.has(t.shapeId)) return true;
-      const key = typeKey(t);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return parts(t).some((p) => p !== undefined && search(p));
-    };
-    const answer = search(type);
-    answers.set(typeKey(type), answer);
-    return answer;
-  };
 }
