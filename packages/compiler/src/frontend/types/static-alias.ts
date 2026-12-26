@@ -12,7 +12,8 @@
  * Recognized: a `const` statement at the top level of a module, whose
  * initializer is `Object.<member>` of the library's own `Object` (type
  * annotation and casts allowed), a destructuring of that `Object`, or an
- * earlier such constant; and any import or re-export of it. A constant
+ * earlier such constant; and any import or re-export of it, as a
+ * default export too. A constant
  * inside a function, a block or a namespace is not: code that never runs
  * may hold one today without harm, and stays as it is.
  *
@@ -37,7 +38,10 @@ export interface StaticAlias {
   readonly decl: ts.VariableDeclaration;
 }
 
-/** The program's constants of this kind. */
+/** The program's constants of this kind. A use is recognized by the symbol
+ * it resolves to, never by its spelling: an import may give the constant any
+ * name (`import anyName from` a default export included), and a parameter or
+ * another module's constant may have the same one. */
 export interface StaticAliasIndex {
   /** What a called expression stands for, when it names such a constant. */
   ofCallee(callee: ts.Expression): StaticAlias | null;
@@ -76,36 +80,15 @@ function patternMembers(pattern: ts.ObjectBindingPattern, owner: string): { name
   return out.length > 0 ? out : null;
 }
 
-/** Every name the constants go by in `files`: their own, and those imports
- * and re-exports give them. */
-function namesOf(files: readonly ts.SourceFile[], own: Iterable<string>): Set<string> {
-  const names = new Set(own);
-  const renames: [string, string][] = [];
-  for (const sf of files) {
-    for (const st of sf.statements) {
-      const clause = ts.isImportDeclaration(st) ? st.importClause?.namedBindings : ts.isExportDeclaration(st) ? st.exportClause : undefined;
-      if (clause === undefined || !(ts.isNamedImports(clause) || ts.isNamedExports(clause))) continue;
-      for (const s of clause.elements) if (s.propertyName !== undefined) renames.push([s.propertyName.text, s.name.text]);
-    }
-  }
-  for (let size = -1; size !== names.size; ) {
-    size = names.size;
-    for (const [from, to] of renames) if (names.has(from)) names.add(to);
-  }
-  return names;
-}
-
 /** Scans the top-level constants of the modules that run. */
 export function buildStaticAliasIndex(checker: ts.TypeChecker, isStdlib: IsStdlibFile, files: readonly ts.SourceFile[]): StaticAliasIndex {
   const bySymbol = new Map<ts.Symbol, StaticAlias>();
   const decls = new Set<ts.VariableDeclaration>();
-  const own = new Set<string>();
   const bind = (name: ts.Identifier, alias: StaticAlias): void => {
     const symbol = checker.getSymbolAtLocation(name);
     if (symbol === undefined) return;
     bySymbol.set(symbol, alias);
     decls.add(alias.decl);
-    own.add(name.text);
   };
   const symbolOf = (id: ts.Identifier): ts.Symbol | undefined => {
     const s = checker.getSymbolAtLocation(id);
@@ -135,22 +118,20 @@ export function buildStaticAliasIndex(checker: ts.TypeChecker, isStdlib: IsStdli
       }
     }
   }
-  let names = namesOf(bySymbol.size === 0 ? [] : files, own);
   for (let size = -1; bySymbol.size !== size && bySymbol.size > 0; ) {
     size = bySymbol.size;
     for (const { decl, name, from } of second) {
-      if (decls.has(decl) || !names.has(from.text)) continue;
+      if (decls.has(decl)) continue;
       const symbol = symbolOf(from);
       const target = symbol === undefined ? undefined : bySymbol.get(symbol);
       if (target !== undefined) bind(name, { owner: target.owner, member: target.member, decl });
     }
-    if (bySymbol.size !== size) names = namesOf(files, own);
   }
   return {
     ofCallee: (callee) => {
-      if (names.size === 0) return null;
+      if (bySymbol.size === 0) return null;
       const id = strip(callee);
-      if (!ts.isIdentifier(id) || !names.has(id.text)) return null;
+      if (!ts.isIdentifier(id)) return null;
       const symbol = symbolOf(id);
       return (symbol === undefined ? undefined : bySymbol.get(symbol)) ?? null;
     },

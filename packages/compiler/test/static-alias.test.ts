@@ -42,6 +42,22 @@ import { again } from "./mid.ts";
 const o = { n: 1 }, q = { n: 1 };
 sl(o); console.log(Object.isSealed(o), Object.isFrozen(o)); fz(o); again(q); console.log(Object.isFrozen(o), Object.isFrozen(q));`,
     files: { "lib.ts": "const seal = Object.seal;\nexport { seal as sl };\nexport const { freeze } = Object;\n", "mid.ts": 'export { freeze as again } from "./lib.ts";\n' } },
+  // A use goes by the symbol it resolves to, not by its name.
+  { id: "default-import", src: `import f from "./lib.ts"; import anyName, { default as third } from "./lib.ts"; import { hop } from "./mid.ts"; import again from "./mid.ts";
+const all = [{ n: 1 }, { n: 1 }, { n: 1 }, { n: 1 }, { n: 1 }];
+f(all[0]); anyName(all[1]); third(all[2]); hop(all[3]); again(all[4]); console.log(all.map((o) => Object.isFrozen(o)).join());`,
+    files: { "lib.ts": "const f = Object.freeze;\nexport default f;\n", "mid.ts": 'export { default as hop, default } from "./lib.ts";\n' } },
+  { id: "default-import-chain", src: `import x from "./lib.ts"; const mine = x; const { isFrozen: x2 } = Object;
+const o = { n: 1 }; mine(o); console.log(x2(o));`, files: { "lib.ts": "const f = Object.freeze;\nexport { f as default };\n" } },
+  { id: "same-name", src: `import { a } from "./a.ts"; import { b } from "./b.ts"; import { c } from "./c.ts";
+const f = Object.preventExtensions; const o = { n: 1 }; f(o);
+for (const x of [a(), b(), c(), o]) console.log(x.n, Object.isExtensible(x), Object.isSealed(x), Object.isFrozen(x));`,
+    files: { "a.ts": "const f = Object.freeze;\nexport const a = () => { const o = { n: 1 }; f(o); return o; };\n",
+      "b.ts": "const f = Object.seal;\nexport const b = () => { const o = { n: 1 }; f(o); return o; };\n",
+      "c.ts": "const f = (o: { n: number }) => { o.n++; };\nexport const c = () => { const o = { n: 1 }; f(o); return o; };\n" } },
+  { id: "own-module-object control", src: `import { t } from "./lib.ts"; console.log(t());`,
+    files: { "lib.ts": "const Object = { freeze(o: { n: number }) { o.n++; return o; } };\nconst fr = Object.freeze;\nexport const t = () => { const o = { n: 1 }; fr(o); return o.n; };\n" } },
+  { id: "never-called", src: `const f = Object.freeze, { seal } = Object; export const g = Object.keys; console.log("x");` },
   { id: "primitives", src: `const fr = Object.freeze, isF = Object.isFrozen, e = Object.isExtensible;
 console.log(fr(3), fr("a"), isF(3), e("a"), fr(null), fr(undefined));` },
   { id: "containers", src: `const fr = Object.freeze; const a = [1, 2]; const m = new Map([["k", 1]]); fr(a); fr(m);
@@ -65,6 +81,12 @@ go(); console.log(Object.isFrozen(o));` },
 try { new C(); } catch (e) { console.log(String(e)); }
 const { seal } = Object;
 console.log(Object.isSealed(new C()));` },
+  { id: "tdz-default", src: `import "./a.ts";`,
+    files: { "a.ts": `import { go } from "./b.ts";\nconst f = Object.freeze;\nexport default f;\ngo("late");\n`,
+      "b.ts": `import anyName from "./a.ts";\nexport function go(at: string) { const o = { n: 1 }; try { anyName(o); } catch (e) { console.log(String(e)); } console.log(at, Object.isFrozen(o)); }\ngo("early");\n` } },
+  { id: "tdz-default-window", src: `import "./a.ts";`,
+    files: { "a.ts": `import { go } from "./b.ts";\nconst f = Object.freeze;\ngo("between");\nexport default f;\ngo("late");\n`,
+      "b.ts": `import anyName from "./a.ts";\nexport function go(at: string) { const o = { n: 1 }; try { anyName(o); } catch (e) { console.log(String(e)); } console.log(at, Object.isFrozen(o)); }\n` } },
   { id: "tdz-class-statement", src: `class K { static n = 1; }
 function go() { fr(K); }
 try { go(); } catch (e) { console.log(String(e)); }
@@ -73,7 +95,12 @@ go(); console.log(Object.isFrozen(K));` },
   // The passes that recognize the call.
   { id: "class-facts", src: `class K { static n = 1; } class Q { static n = 1; }
 const fr = Object.freeze, isF = Object.isFrozen;
-console.log(isF(K), isF(K.prototype)); fr(K); fr(K.prototype); console.log(Object.isFrozen(K), isF(K.prototype), isF(fr(Q)));` },
+console.log(isF(K), isF(K.prototype)); fr(K); fr(K.prototype); console.log(Object.isFrozen(K), isF(K.prototype), fr(Q) === Q);` },
+  // A query over a call's own result is refused, spelled either way.
+  { id: "refused-class-nested", src: `class Q { static n = 1; }
+const fr = Object.freeze, isF = Object.isFrozen; console.log(isF(fr(Q)));`, refuses: /SC1090/, refusesText: /a class value that could hold a subclass/ },
+  { id: "refused-class-nested-direct control", src: `class Q { static n = 1; }
+console.log(Object.isFrozen(Object.freeze(Q)));`, refuses: /SC1090/, refusesText: /a class value that could hold a subclass/ },
   { id: "class-facts-write", src: `class K { static n = 1; }
 const fr = Object.freeze; fr(K); K.n = 2; console.log(K.n);`, refuses: /SC1090/, refusesText: /assigning the static 'n' of 'K'/ },
   { id: "literal-slot", src: `const fr: <T>(o: T) => T = Object.freeze;
@@ -97,7 +124,13 @@ o.a = 3; console.log(o, Object.getOwnPropertyDescriptor(o, "a").configurable);` 
   { id: "js-frozen-global", src: `import { NEVER, same } from "./lib.js";
 console.log(same(NEVER), NEVER.status);`,
     files: { "lib.js": `const fr = Object.freeze;\nexport const NEVER = fr({ status: "aborted" });\nexport const same = (x) => x === NEVER;\n`,
-      "lib.d.ts": "export declare const NEVER: { status: string };\nexport declare const same: (x: unknown) => boolean;\n" } },
+      "lib.d.ts": "export declare const NEVER: { status: string };\nexport declare const same: (x: unknown) => boolean;\n", "package.json": '{"type":"module"}' } },
+  { id: "js-declared", src: `import { seal, check } from "./lib.js";
+const o = { n: 1 }; seal(o); console.log(Object.isSealed(o), check());`,
+    files: { "lib.js": `export const seal = Object.seal;\nexport const check = () => { const o = { a: 1 }; seal(o); return Object.isSealed(o); };\n`,
+      "lib.d.ts": "export declare const seal: <T>(o: T) => T;\nexport declare const check: () => boolean;\n", "package.json": '{"type":"module"}' } },
+  { id: "keys-fresh", src: `const keys = Object.keys; const a: any = JSON.parse('{"x":1,"y":2}');
+const ks: string[] = keys(a); ks.push("z"); console.log(ks.join());` },
   // JavaScript code that holds such a constant and never runs changes nothing.
   { id: "js-unreached control", entry: "main.js", src: `const o = { a: 1, f() { return this.a; } }; const p = { k: 2 };
 function never() { const fr = Object.freeze; fr(o); fr(p); return fr; }
@@ -117,7 +150,8 @@ const fr = Object.freeze; console.log("a"); fr(K);`, fence: { text: /on the clas
     ["typeof", `const f = Object.seal; console.log(typeof f);`, /as a value through 'f'/],
     ["name", `const f = Object.isFrozen; console.log(f.name, f.length);`, /no tsinter lowering/],
     ["in-record", `const f = Object.isFrozen; const r = { f }; console.log(r.f({ n: 1 }));`, /as a value through 'f'|binding form/],
-    ["default-export", `import f from "./lib.ts"; const o = { n: 1 }; f(o); console.log(Object.isFrozen(o));`, /as a value/, { "lib.ts": "const f = Object.freeze;\nexport default f;\n" }],
+    ["passed-any", `const f = Object.seal; const show = (x: any) => typeof x; console.log(show(f));`, /as a value through 'f'/],
+    ["default-passed", `import f from "./lib.ts"; console.log(typeof f);`, /as a value through 'f'/, { "lib.ts": "const g = Object.freeze;\nexport default g;\n" }],
     ["namespace-import", `import * as m from "./lib.ts"; const o = { n: 1 }; m.f(o); console.log(Object.isFrozen(o));`, /as a value/, { "lib.ts": "export const f = Object.freeze;\n" }],
     ["optional-call", `const f = Object.freeze; f?.({ n: 1 });`, /as a value through 'f'/],
     ["dot-call", `const f = Object.freeze; f.call(null, { n: 1 });`, /Function\.prototype\.call/],
