@@ -7,6 +7,7 @@ import { type IrExpr, type IrRecordShape, type IrType, UNDEFINED_T, isUnitType, 
 import { isJsSourceFile, locOf } from "../../program.js";
 import { esOwnKeyOrder } from "../../types/type-queries.js";
 import { accessorMemberOrder } from "../accessor-members.js";
+import { orderDecided } from "../record-order/any-order.js";
 import { spreadSnapshots } from "../record-order/copies.js";
 import { canKeepOrder, noteContestedOrder, noteNeedsOrder, noteOrderFlow, noteSpreadRead, orderShapeKey } from "../record-order/live.js";
 import { orderNoteLiteral, orderNoteSpread, type SpreadPart, withoutSnapshots } from "../record-order/literals.js";
@@ -180,6 +181,7 @@ export function withLiteralOrder(L: Lowerer, expr: ts.ObjectLiteralExpression, l
     noteNeedsOrder(L, shape);
     return lowered;
   }
+  orderDecided(lowered);
   if (!spreads) {
     const names = contributors.flatMap((c) => ("name" in c ? [c.name] : []));
     return orderNoteLiteral(L, lowered, shapeId, names, maybeUndef, lowered.loc);

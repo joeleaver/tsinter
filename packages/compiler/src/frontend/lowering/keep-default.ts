@@ -18,8 +18,15 @@
  * same of that code (driver/kept-defaults-build.ts emittedAlike).
  * A failure after the lowering goes back to the first too
  * (driver/kept-defaults-build.ts). A program without such a `??` is lowered
- * once, as before. */
+ * once, as before.
+ *
+ * The build with the variables typed by their writes (GH #1047,
+ * driver/written-types-build.ts) is for a program the build before refused, so
+ * no program is right without the default there. It keeps the default on the
+ * same terms or is refused: it never drops one this file could keep. */
 import * as ts from "../ts7/adapter.js";
+import { type ScrDiagnostic } from "../../diagnostics/registry/diagnostic.js";
+import { unsupportedDiag } from "../../diagnostics/registry/unsupported.js";
 import { type IrExpr, type IrType, typeEquals } from "../../ir/nodes.js";
 import { locOf } from "../program.js";
 import { AmbientUnions, keptIfWhole } from "./ambient-union-rounds.js";
@@ -126,7 +133,10 @@ function plainDefault(L: Lowerer, e: ts.Expression): ts.Expression | null {
 /** Is the module of `chosen` the only one its build can end in, that or none?
  * Only such a one can be compared with a second here. Another is no measure:
  * should it fail anywhere after the lowering, the build goes on to a different
- * one, and most of those failures cannot be seen from here.
+ * one, and most of those failures cannot be seen from here. (The build with
+ * written types, GH #1047, is no such one. It starts only once every module of
+ * this build is refused, those with a default kept among them, and has its own
+ * comparison.)
  *
  *  - With the crossing, the build starts again without it
  *    (driver/ambient-union-build.ts). That lowering is asked here anew.
@@ -140,18 +150,35 @@ function plainDefault(L: Lowerer, e: ts.Expression): ts.Expression | null {
 const onlyModule = (chosen: LowerResult): boolean =>
   chosen.module !== null && chosen.ambientUnions !== true && chosen.withoutGenericValues === undefined && chosen.refusedAs === undefined;
 
+/** The refusal of a build with written types that would drop a default. The
+ * diagnostics of the build before it are what is shown. */
+const dropsDefault = (entry: ts.SourceFile): ScrDiagnostic =>
+  unsupportedDiag("SC1090", { file: entry.fileName, start: 0, end: 0 }, "a variable typed by its writes, in a program where a `??` loses its default,");
+
 /** The lowering `choose` makes, or the same one with its lost defaults kept,
  * where that is as whole. `lower` lowers the program afresh. */
 export function chooseKeepingDefaults(
   options: LowerOptions,
   choose: (lower: (settings: LowerSettings) => LowerResult) => LowerResult,
   lower: (settings: KeepingSettings) => LowerResult,
+  entry: ts.SourceFile,
 ): LowerResult {
   const lost = new KeptDefaults(false);
   const chosen = choose((settings) => lower({ ...settings, keptDefaults: lost }));
-  // (Coverage only reports what is refused, and no refusal is new here.)
-  if (!lost.found || options.keptDefaults === false || options.coverage === true) return chosen;
-  if (!onlyModule(chosen)) return chosen;
+  if (!lost.found) return chosen;
+  const written = options.writtenLets === true;
+  // (Coverage only reports what is refused, and nothing is refused here but
+  // with written types.)
+  const kept = options.keptDefaults === false || (options.coverage === true && !written) ? null : keptBeside(options, chosen, lower);
+  if (kept !== null || !written || chosen.module === null) return kept ?? chosen;
+  // (With the crossing on the build goes on to the program without it.)
+  return { ...chosen, module: null, diagnostics: [dropsDefault(entry)] };
+}
+
+/** The lowering of `chosen` with its lost defaults kept, or null where that is
+ * not as whole. */
+function keptBeside(options: LowerOptions, chosen: LowerResult, lower: (settings: KeepingSettings) => LowerResult): LowerResult | null {
+  if (!onlyModule(chosen)) return null;
   // No code but the `??`s may differ, in the lowering or in what the emitter
   // makes of it. (`[]`: no gate is the kept defaults' own.)
   const emitted = options.emittedAlike ?? ((): boolean => true);
@@ -160,7 +187,7 @@ export function chooseKeepingDefaults(
     const again = lower({ ambientUnions: new AmbientUnions(false), tupleArms: new TupleArms(false), keptDefaults: new KeptDefaults(true) });
     return again.keptDefaults === true && onlyModule(again) && passValidBeside(again, chosen) ? again : null;
   });
-  if (kept === null || kept.module === null) return chosen;
+  if (kept === null || kept.module === null) return null;
   // (No crossing: nothing for the emitter to hold to a baseline.)
   const module = { ...kept.module };
   delete module.crossingOnly;

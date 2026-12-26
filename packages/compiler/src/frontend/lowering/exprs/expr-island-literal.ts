@@ -32,6 +32,7 @@ import { holdOperands } from "./operand-hold.js";
 import { afterArgs, holdsNarrowing, onlyRunsGetters } from "./operands.js";
 import { literalComputedKey } from "./object-literal-keys.js";
 import { writesGenericMember } from "./object-literal-generic.js";
+import { isWrittenLiteral } from "../stmts/written-lets.js";
 import { conditionalSpreadOf } from "./object-literal-members.js";
 
 /** A literal with a generic function member and a getter: the member needs
@@ -195,6 +196,8 @@ export function islandLiteralClaims(
   // (In a literal an `any` slot takes, the checker gives a member no
   // contextual type: anySlot knows the slot.)
   if (mapped?.kind !== "jsval" && !(genericElements(L, expr) && anySlot(L, expr))) return false;
+  // (A `let` typed by its writes is `any` to the checker only.)
+  if (isWrittenLiteral(L, expr)) return false;
   // The one-world lanes without the engine: a literal whose own type
   // is a static composite the island cannot hold (a class instance,
   // a Map/Set, a RegExp, an accessor inside) builds statically, as

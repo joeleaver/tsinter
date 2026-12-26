@@ -72,6 +72,7 @@ import { lwMembersPart } from "./lowererb/members.js";
 import { lwBuiltinNamespacesPart } from "./lowererb/builtin-namespaces.js";
 import { lwStdlibPart } from "./lowererb/stdlib.js";
 import { LowererTypeState } from "./lowererb/type-state.js";
+import { KeyOrders } from "../types/key-orders.js";
 import { adoptRestKeys } from "./rest-keys.js";
 import { stdlibFilesOf } from "./stdlib-files.js";
 import { buildVoidPlaces } from "./thenables/void-places.js";
@@ -103,6 +104,8 @@ export class Lowerer extends LowererTypeState {
   readonly emitterStaticRetry = new Set<string>();
   /** LowererMode.tupleArms. */
   readonly tupleArms: TupleArms;
+  /** LowererMode.writtenLets. */
+  readonly writtenLets: boolean;
   /** LowererMode.keptDefaults, the `??` whose default each value lost (null
    * for one that lost several), and whether this pass kept one. */
   readonly keptDefaults: KeptDefaults;
@@ -247,6 +250,8 @@ export class Lowerer extends LowererTypeState {
     this.generics = mode.generics ?? new GenericLowering(false);
     this.ambientUnions = mode.ambientUnions ?? new AmbientUnions(false);
     this.tupleArms = mode.tupleArms ?? new TupleArms(false);
+    this.writtenLets = mode.writtenLets === true;
+    if (this.writtenLets) this.shapes.keyOrders = new KeyOrders();
     this.keptDefaults = mode.keptDefaults ?? new KeptDefaults(false);
     this.externalFns = new Set(mode.externalFns ?? []);
     this.checker = program.getTypeChecker();

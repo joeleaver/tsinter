@@ -175,6 +175,9 @@ export interface LowerOptions {
   genericValues?: boolean;
   /** GH #1001: false for a module whose ambient unions do not cross. */
   ambientUnions?: boolean;
+  /** GH #1047 (stmts/written-lets.ts): is a `let` without a type held as the
+   * type of its writes? Left out, it is not. */
+  writtenLets?: boolean;
   /** GH #1026: false for a module that loses such defaults. */
   keptDefaults?: boolean;
   /** GH #1001: does the backend make the same choices for both modules, of
@@ -231,6 +234,8 @@ export interface LowererMode {
   /** Whether this lowering shares a tuple a union arm or a `??` puts into an
    * array slot (tuple-arms.ts); left out, it is a copy. */
   tupleArms?: TupleArms;
+  /** LowerOptions.writtenLets. */
+  writtenLets?: boolean;
   /** GH #1026 (keep-default.ts): does a `??` that would lose its default
    * keep it where it can? Left out, no. */
   keptDefaults?: KeptDefaults;

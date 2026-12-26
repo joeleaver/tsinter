@@ -33,6 +33,8 @@ import { TupleArms } from "./tuple-arms.js";
 export interface LowerSettings {
   readonly ambientUnions: AmbientUnions;
   readonly tupleArms: TupleArms;
+  /** LowerOptions.writtenLets, which lowerToIr adds to every lowering. */
+  readonly writtenLets?: boolean;
 }
 
 /** `lower` lowers the program afresh with the settings given; `hasJs`: does

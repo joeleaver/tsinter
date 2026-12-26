@@ -221,6 +221,12 @@ export interface IrUnionDef {
    * an arm's index here is its runtime tag. Never void/func/union; the
    * unit kinds (undefinedT/nullT) are payload-less arms. */
   arms: IrType[];
+  /** The arms (indices) in the order a dynamic value checked into the union
+   * tries them, where that is not the order of `arms` (GH #1047,
+   * lowering/arm-tries.ts). */
+  tryArms?: number[];
+  /** No order is right for every value: such a check has no lowering. */
+  armsByChance?: true;
 }
 
 export interface IrFunction {

@@ -383,7 +383,7 @@ function mapRecursiveGroup(root: ts.Type, ctx: TypeMapperCtx): boolean {
       parts.push([k, inner]);
     }
     if (contextResolutions !== resolutionsAtEntry) return false;
-    for (const [k, inner] of parts) shapes.finalizeRecursive(k, inner.fields, inner.indexValue, inner.declaredOrder, undefined, inner.literalKeys);
+    for (const [k, inner] of parts) shapes.finalizeRecursive(k, inner.fields, inner.indexValue, inner.declaredOrder, undefined, inner.literalKeys, undefined, inner.by);
     done = true;
     return true;
   } finally {

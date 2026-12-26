@@ -421,9 +421,8 @@ import { lowerArrayAssignInto, destructAssignPiece, lowerAssignTargetInto } from
         }
         const left = shape.fields.filter((f) => !consumed.has(f.name));
         const declared = left.filter((f) => f.added !== true);
-        const restShapeId = L.shapes.intern(
+        const restShapeId = L.shapes.internProgram(
           declared.map((f) => shapeFieldCopy(f)),
-          false,
           undefined,
           shape.declaredOrder?.filter((n) => declared.some((f) => f.name === n) || (!consumed.has(n) && !left.some((f) => f.name === n))),
         );

@@ -62,7 +62,7 @@ export const TYPE_SHAPING = [
  * permissive value in a mixed project's lowering program. noImplicitAny is
  * the exception: with it off, `const a = []` is `never[]` and `let x = null`
  * is `null`, where tsc otherwise types them by what is stored in them. A
- * project refused for that is lowered with it on (LoadResult.packageChecks.
+ * refused project is lowered with it on (LoadResult.packageChecks.
  * typedByWrites). noImplicitThis can make `this` in an object literal's
  * method `any`, which the lowering refuses either way; exactOptional-
  * PropertyTypes changes assignability only; noUncheckedIndexedAccess off is

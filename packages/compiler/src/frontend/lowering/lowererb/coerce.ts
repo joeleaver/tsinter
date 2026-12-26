@@ -582,6 +582,7 @@ export const lwCoercePart = {
       {
         const def = this.unions.get(expected.unionId);
         if (def) {
+          let hit: IrExpr | null = null;
           for (let i = 0; i < def.arms.length; i++) {
             const arm = def.arms[i]!;
             const boundaryArm =
@@ -589,10 +590,14 @@ export const lwCoercePart = {
               (arm.kind === "array" && arm.elem.kind === "jsval");
             if (!boundaryArm) continue;
             const w = this.widthCoerce(expr, arm);
-            if (w) {
-              return { kind: "unionWrap", unionId: expected.unionId, tag: i, value: w, type: expected, loc: expr.loc };
-            }
+            if (!w) continue;
+            // GH #1047: which of two is first is the mapping order's doing
+            // (arm-tries.ts), so where that may decide nothing, neither is.
+            if (hit !== null) return expr;
+            hit = { kind: "unionWrap", unionId: expected.unionId, tag: i, value: w, type: expected, loc: expr.loc };
+            if (!this.writtenLets) return hit;
           }
+          if (hit !== null) return hit;
         }
       }
       // A checker-approved value the union CANNOT represent: a unit

@@ -189,11 +189,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
       );
       if (accessorNames.size > 0) {
         const narrowed = shape.fields.filter((f) => !accessorNames.has(f.name));
-        const narrowedId = L.shapes.intern(
-          narrowed.map((f) => shapeFieldCopy(f)),
-          false,
-          shape.indexValue,
-        );
+        const narrowedId = L.shapes.internProgram(narrowed.map((f) => shapeFieldCopy(f)), shape.indexValue);
         type = { kind: "record", shapeId: narrowedId };
         shape = L.shapes.get(narrowedId)!;
       L.keysLeftOut.add(narrowedId);
@@ -331,11 +327,7 @@ function lowerObjectLiteralCore(L: Lowerer, expr: ts.ObjectLiteralExpression): I
     // through `as`: the cast smuggles a narrower literal past freshness).
     if (droppedNames.size > 0) {
       const narrowed = shape.fields.filter((f) => !droppedNames.has(f.name));
-      const narrowedId = L.shapes.intern(
-        narrowed.map((f) => shapeFieldCopy(f)),
-        false,
-        shape.indexValue,
-      );
+      const narrowedId = L.shapes.internProgram(narrowed.map((f) => shapeFieldCopy(f)), shape.indexValue);
       type = { kind: "record", shapeId: narrowedId };
       shape = L.shapes.get(narrowedId)!;
       L.keysLeftOut.add(narrowedId);

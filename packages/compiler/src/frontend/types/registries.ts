@@ -3,6 +3,7 @@
 import * as ts from "../ts7/adapter.js";
 import { type IrRecordShape, type IrType, type IrUnionDef, typeKey } from "../../ir/nodes.js";
 import { canKeepOrder, orderShapeKey } from "../lowering/record-order/live.js";
+import type { BuiltBy, KeyOrders } from "./key-orders.js";
 
 /** The frontend's record-shape interner. Records are monomorphic structural
  * shapes: fields sorted by name form the canonical identity, and two types
@@ -21,6 +22,10 @@ export class ShapeRegistry {
    * record of the shape built in another order cannot answer by it
    * (record-order/live.ts noteContestedOrder). */
   readonly spreadOrdered = new Set<string>();
+  /** Every key order each shape was mapped with, in a build where the first
+   * one may decide nothing (key-orders.ts); null in any other. Set before the
+   * first type maps. */
+  keyOrders: KeyOrders | null = null;
   /** All interned shapes in first-seen (`r0`, `r1`, ...) order. */
   readonly shapes: IrRecordShape[] = [];
   /** ts.Types currently being mapped — a BACK-REFERENCE to one of these is
@@ -113,9 +118,10 @@ export class ShapeRegistry {
    * registers the structural key (first writer wins — the key may already
    * belong to a structurally identical shape; the recursive id stays
    * authoritative for its own checker type either way). */
-  finalizeRecursive(t: ts.Type, fields: { name: string; type: IrType; optional?: true; internal?: true }[], indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
+  finalizeRecursive(t: ts.Type, fields: { name: string; type: IrType; optional?: true; internal?: true }[], indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true, by: BuiltBy = "program"): string {
     const id = this.recIds.get(t);
     if (id === undefined) throw new Error("shape registry bug: finalizeRecursive without a placeholder");
+    this.keyOrders?.note(id, { fields, declaredOrder, memberOrder }, by, literalKeys === true);
     if (this.pendingRec.has(id)) {
       const shape = this.byId.get(id)!;
       shape.fields = fields;
@@ -140,8 +146,11 @@ export class ShapeRegistry {
    * a JSON array, an object a JSON object). A string index signature's
    * value type (`indexValue`) is part of the identity too: the same
    * declared fields with and without an overflow portion — or with
-   * differently-typed ones — are different structs. */
-  intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true): string {
+   * differently-typed ones — are different structs.
+   *
+   * `by` says who builds the shape's records (key-orders.ts): the library or
+   * the compiler, unless the caller knows better. */
+  intern(fields: { name: string; type: IrType; optional?: true; internal?: true }[], tuple = false, indexValue?: IrType, declaredOrder?: string[], memberOrder?: string[], literalKeys?: true, spreadOrder?: true, by: BuiltBy = "library"): string {
     const key = this.keyOf(fields, tuple, indexValue);
     let id = this.byKey.get(key);
     if (id !== undefined) this.mergeOptional(id, fields);
@@ -166,7 +175,13 @@ export class ShapeRegistry {
       this.byId.set(id, shape);
       this.shapes.push(shape);
     }
+    if (!tuple) this.keyOrders?.note(id, { fields, declaredOrder, memberOrder }, by, literalKeys === true);
     return id;
+  }
+
+  /** `intern` for records the program builds, each in an order of its own. */
+  internProgram(fields: IrRecordShape["fields"], indexValue?: IrType, declaredOrder?: string[]): string {
+    return this.intern(fields, false, indexValue, declaredOrder, undefined, undefined, undefined, "program");
   }
 
   get(shapeId: string): IrRecordShape | undefined {
@@ -190,6 +205,7 @@ export class ShapeRegistry {
     for (const [t, id] of from.recIds) this.recIds.set(t, id);
     for (const id of from.pendingRec) this.pendingRec.add(id);
     for (const id of from.spreadOrdered) this.spreadOrdered.add(id);
+    if (from.keyOrders !== null) this.keyOrders?.adopt(from.keyOrders);
   }
 
   /** Gives the order slot to every settled shape `orderLive` names. A shape

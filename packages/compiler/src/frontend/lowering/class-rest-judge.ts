@@ -11,6 +11,7 @@ import type { ClassInfo } from "./classes/class-info.js";
 import type { Lowerer } from "./lowerer.js";
 import { PoisonError } from "./lower-errors.js";
 import { orderNoteLiteral } from "./record-order/literals.js";
+import { sameDecision } from "./record-order/any-order.js";
 import { type AddedField, addedFields, completeLiteral, mayLackField, noteRestKey, noteRestSeen, restSeen, slotTakes, subclassesOf } from "./rest-keys.js";
 import { destBinding } from "./width-copy-fresh.js";
 import { tkey } from "./width-copy-tables.js";
@@ -128,7 +129,7 @@ function widenRest(L: Lowerer, lit: RestLit, rest: ClassRest, built: string, sub
     completeLiteral(L, l);
     return orderNoteLiteral(L, l, shapeId, [...names], [...names], loc);
   };
-  const base: RestLit = { ...lit };
+  const base: RestLit = sameDecision(lit, { ...lit });
   const lits = [base];
   let choice: IrExpr;
   try {

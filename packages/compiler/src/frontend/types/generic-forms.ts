@@ -215,7 +215,7 @@ export function mapGenericUtilityAlias(widened: ts.Type, ctx: TypeMapperCtx): Ir
   }
   // Fields inherit the source shape's canonical (name-sorted) order — and
   // its declaration order (mapped types preserve property order in TS).
-  return { kind: "record", shapeId: shapes.intern(fields, false, undefined, shape.declaredOrder) };
+  return { kind: "record", shapeId: shapes.internProgram(fields, undefined, shape.declaredOrder) };
 }
 
 /** The chalk-shape recognizer behind mapType's hybrid branch: an
@@ -264,5 +264,5 @@ export function mapHybridCallableIntersection(widened: ts.Type, ctx: TypeMapperC
   }
   if (fields.length === 1) return null; // no properties — it is just F
   fields.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { kind: "record", shapeId: shapes.intern(fields, false, undefined, declaredOrder) };
+  return { kind: "record", shapeId: shapes.internProgram(fields, undefined, declaredOrder) };
 }

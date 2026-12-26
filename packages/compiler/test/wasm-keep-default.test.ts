@@ -25,13 +25,13 @@ const build = vi.hoisted(() => ({
 
 vi.mock("../src/frontend/lowering/keep-default.js", async (original) => {
   const real = await original<typeof import("../src/frontend/lowering/keep-default.js")>();
-  const chooseKeepingDefaults: typeof real.chooseKeepingDefaults = (options, choose, lower) =>
+  const chooseKeepingDefaults: typeof real.chooseKeepingDefaults = (options, choose, lower, entry) =>
     real.chooseKeepingDefaults(build.never ? { ...options, keptDefaults: false } : options, choose, (settings) => {
       const second = ++build.lowerings === 2;
       const lowered = lower(settings);
       if (second && lowered.module !== null) build.alter?.(lowered.module.functions);
       return lowered;
-    });
+    }, entry);
   return { ...real, chooseKeepingDefaults };
 });
 

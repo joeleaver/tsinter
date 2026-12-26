@@ -3574,6 +3574,20 @@ oracle, since it drifts silently if `abi.ts` changes); C and LLVM via
 ordinary `tsinter build --backend c|llvm` binaries. All three lanes
 agree with each other and diverge from Node identically, both directions.
 
+**Amendment (GH #1047).** A program built again with its variables typed by
+their writes (S115's amendment) does not have this divergence between types:
+there a shape that types spell in several orders lets each record answer its
+own, or the build is refused. Two old wrong answers stay there, the same as in
+any build:
+
+- a literal with a get or set accessor whose own spelling is not its type's,
+  where no type spells the shape another way: `type G = { get a(): number; b:
+  number }` and `const mk = (): G => ({ b: 2, get a() { return 1; } })` print
+  `{ a: [Getter], b: 2 }` (Node `{ b: 2, a: [Getter] }`), and `Object.keys`
+  and `JSON.stringify` list `a` first too. (A shape with an accessor cannot
+  store an order; without accessors such a literal answers its spelling.)
+- the explicit undefined of a field whose `?` is met late (S091).
+
 **The IteratorResult record is the generator-relevant instance of this
 general rule, not a special case of it.** `genResultRecord`'s shape
 (`{done: bool, value: V}`, this increment's `declaredOrder: ["value",
@@ -8447,7 +8461,7 @@ widened-literal, index-signature and checked-conversion cells with Node's answer
 cells pinned with Node's output beside them).
 
 **Amendment (GH #132 and GH #143): a plain declared record keeps its own keys, so (a) and (b) close on the
-wasm and wasm-native lanes.** A record whose shape has an optional field (no index signature, no tuple)
+wasm and wasm-native lanes, but where the shape's `?` is met late (below).** A record whose shape has an optional field (no index signature, no tuple)
 carries an own-key ORDER once a write or a literal would part it from the rules above
 (`frontend/lowering/record-order/`, S041's GH #132 amendment): an explicit `undefined` stored into an
 optional field — written, spelled in an object literal (decided at run time, so `{ a: 1, w: arr[5] }`
@@ -8492,7 +8506,14 @@ with SC1090).
   built, since a literal or a write that leaves such a field undefined gives the record an order;
 - `in` over a receiver that is not a re-readable read (`"w" in get()`) answers by the key rule, so an
   explicit undefined there answers `false`;
-- index-signature records keep every cell of this entry.
+- index-signature records keep every cell of this entry;
+- a `?` met late: a field counts as optional once the compiler has met a type that spells it with `?`. A
+  literal compiled before that, of a type of the same shape that spells the field `| undefined`, stores no
+  order, and its explicit undefined is then no own key. With `type R = { k: number; first: Y | undefined }`
+  and `type O = { k: number; first?: Y }`, where the first use of `O` comes after `const r: R = { k: 1,
+  first: undefined }`, `Object.keys(r)` can be `[ 'k' ]` and `"first" in r` false (Node `[ 'k', 'first' ]`
+  and true). A variable without a type can be that first use of `O` in a build that types it by its writes
+  (S115's amendment for GH #1047), as an annotated one is in any build.
 
 **Tested by:** `packages/compiler/test/wasm-gh132-optional-key-order.test.ts` and
 `wasm-gh143-optional-undefined-any.test.ts` (Node-differential, wasm and wasm-native);
@@ -10344,6 +10365,60 @@ changes for it. **Tested by:** corpus `3142-evolving-array-ts`,
 `3143-evolving-array-flows`;
 `packages/compiler/test/wasm-iterable-params.test.ts` (EVOLVE-01..16;
 EVOLVE-16 pins the fence).
+
+**Amendment (GH #1047, wasm and wasm-native, TypeScript sources).** A `let`
+without a type that starts as `null`, `undefined` or nothing is declared
+`any` too, and tsc types each read by the writes before it. Such a binding is
+a dynamic value, also where every read has a static type. When the build is
+refused, the program is built again with the binding held as an annotated one
+would be (`let x: Box | null = null`): the one type written to it, with
+`null` and `undefined` where it can have them. That holds for a `let` in a
+function or block where every write is a plain `x = value` in the same
+function, the values have one static type apart from `null` and `undefined`,
+no read is `any`, and nothing is read from an assignment itself
+(`(x = box).layers`). This entry then applies to the binding as to an
+annotated one. If that build is refused too, the first one's
+diagnostics are the answer. A program that builds with the dynamic value
+keeps it, with this entry's fences: `x.layers = []` ends it by name where
+`layers` is a typed array. In the build with the binding typed, no order of a
+record's keys and no choice of a union's arm follow from which type came first
+(S041), for the binding's type could be that one. A shape that types spell in
+several orders gives each of its records the order it was built in. A dynamic
+value that fits two arms of a union it is checked into goes to the arm whose
+copy keeps all the other's would, if no value of just the other's type fits
+that arm (`{ a: number; b: number }` before `{ a: number }`). What cannot do
+that is refused, as by the first build:
+
+- a shape spelled in several orders that has an accessor, or that the library
+  builds in another order; a class instance copied into one, or the rest of
+  one, in another order;
+- a dynamic value checked into a union with two arms that one value can fit
+  and neither of which goes first by that rule: two arrays of different
+  elements, or records with such members, for `[]` fits both; a tuple beside
+  an array of its elements; two records each with an optional member the other
+  lacks (`{ k: string; a?: number } | { k: string; b?: number }`, also with
+  different literal tags, which the check does not compare), or with a member
+  the other does not ask for (`{ a: number } | { b: number }`: a value can
+  have both);
+- a `??` that loses its default where S164 could keep it, and does not.
+
+One answer of a record's keys can still follow from the binding's type, as it
+does from an annotated one: whether an explicit undefined is a key, where the
+binding's type is the first to spell the field with `?` (S091).
+And a program that builds only this way has the wrong answers the same code has
+with the type annotated: a shape with an accessor and one recorded order shows
+that order (S041), and a `??` default S164 does not try to keep (`?? [7]` behind
+a cast to a tuple) is lost (GH #1026).
+
+The files of that build replace what was there all at once, after it has
+succeeded. If one cannot be replaced (a folder has its name, it is a source
+file of the program, it has a second name as a hard link, its folder cannot be
+written), nothing is written, and the first build's diagnostics say so in an
+added line (`written-types:place`).
+**Tested by:**
+`packages/compiler/test/wasm-r3-written-types.test.ts`,
+`wasm-r3-written-types-first.test.ts`, `arm-tries.test.ts`,
+`place-files.test.ts` and `wasm-keep-default-written.test.ts`.
 
 ## S117 — The wasm-native lane runs the wasm module natively; it parts from Node where a native process does (argv, execPath, versions, a real clock), in its stack depth, its heap limit and the text of a trap, and where its own host answers for the event sources (its TLS engine and trust store, its fetch client) *(wasm-native lane)*
 
@@ -12934,12 +13009,20 @@ reaches a file under another option set, the project is mixed:
   unused-label and unreachable-code knobs, and the decorator mode.
   `noUncheckedIndexedAccess` off is the setting every tsconfig-less program
   lowers under. `noImplicitAny` does change types in one case: with it off,
-  `const a = []` is `never[]` and `let x = null` is `null`, where tsc
-  otherwise types them by what the code stores in them. So when this program
-  would refuse with SC0006 (below) and the own set of every source file
-  outside `node_modules` has `noImplicitAny` on, a second one with it on is
-  lowered instead, under the same rules. A project that is not refused keeps
-  the first.
+  `const a = []` is `never[]`, `let x = null` is `null`, and `let x;` and a
+  class property with neither a type nor a value are `any`, where tsc
+  otherwise types them by what the code stores in them. So when the build is
+  refused and the own set of every source file outside `node_modules` has
+  `noImplicitAny` on, a second program with it on is lowered instead. A
+  refusal with SC0006 (below) takes it at once, under the same rules. After
+  a later refusal (the lowering, a library's profile, the backend) the
+  project is built again with it, if it has such a variable; there every
+  error the second program alone gives refuses, as if files had been checked
+  again (below). If that build is refused too, the first one's diagnostics
+  are the answer. A project that is not refused keeps the first program, also
+  where such a variable is then a dynamic value. (Such a `let` can be one in
+  the second program too, and with one tsconfig: S115's amendment for
+  GH #1047.)
 - Each distinct option set gets its own check-only program in the same
   tsgo server, rooted at the files of that set. A file's errors come from
   its own set's program only, so every package is gated by its own knobs.
@@ -12997,8 +13080,9 @@ Running legacy decorators waits until a workload executes one (Joe,
 - `useDefineForClassFields` stays unread (S130).
 - Where some file's set has `noImplicitAny` off, a push into `const a = []`
   or a write to `let x = null` is an error of the lowering program alone, and
-  refuses (SC0006) once files were checked again. Giving the variable a type
-  avoids it.
+  refuses (SC0006) once files were checked again. Where none was, the
+  variable is a dynamic value, and code that needs its type refuses. Giving
+  the variable a type avoids both.
 - The second program has the entry's `lib` and `types`. Where a parameter
   gets its type only from a package's own, that program reports an implicit
   `any` there, and refuses (SC0006) naming the parameter.
@@ -13014,8 +13098,18 @@ Running legacy decorators waits until a workload executes one (Joe,
   `Object.keys(r)` is `["index"]` and `"index" in r` is `true`, where Node has
   `[]` and `false`. The fix is to lower with the type the file was checked
   with. Until then, declaring the name the same way in every file avoids it.
+- **Wrong output, no report (#426).** A class field of type `number` or
+  `boolean` that is read before its first assignment gives `0` or `false`,
+  where Node gives `undefined`: the slot has no unset state. This is so with
+  one tsconfig too. The second program types a field without a type
+  (`count;`) by the constructor's writes, so a mixed project with such a
+  field, whose base class's constructor calls a method that reads it, builds
+  and prints the wrong value where the first program refuses. Reading the
+  field only after its assignment avoids it.
 
-**Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts`.
+**Tested by:** `packages/compiler/test/wasm-r3-package-options.test.ts` and
+`packages/compiler/test/wasm-r3-written-types.test.ts` (variables typed by their
+writes).
 Its running rows compile synthetic multi-package trees whose packages
 differ in strictness and match Node on both WasmGC lanes. Its refusing
 rows pin each package's own errors, SC0006, and each legacy decorator kind
@@ -15748,7 +15842,10 @@ a `??` and the variable it reads: the rest of the code must be the same, the
 same functions must be able to throw, and each function must have as many
 tests for a pending exception (that number is not compared in a library). Where
 the emitter refuses the first, there is no program to compare these last two
-with, and the second is used without them. Else the default is lost as before. One such case is a closure that keeps the default of a
+with, and the second is used without them. (Not in the build with variables
+typed by their writes, S115's amendment for GH #1047, which is tried after
+all of these are refused: there such a default is kept on every one of these
+terms, or the build is refused.) Else the default is lost as before. One such case is a closure that keeps the default of a
 variable declared after it: that variable is then checked for initialization
 at each read, and a function that could throw nothing before can throw for the
 check. The default is lost too where it is an expression (`?? [0]`, `?? f()`)
