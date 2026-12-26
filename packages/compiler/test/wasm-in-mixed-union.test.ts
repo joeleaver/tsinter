@@ -247,8 +247,134 @@ console.log(f({}), f({ b: 1 }), f(1));`,
   },
 ];
 
+const TOKENS = `${CATCH}
+interface Num { v: number }
+interface Str { v: string }
+interface Op { op: string }
+interface End { end: true }
+type Tok = Num | Str | Op | End;
+const toks: Tok[] = [{ op: "+" }, { v: 1 }, { end: true }, { v: "a" }];
+let n = 0;
+`;
+
+/** The receiver is a field of a value that is computed: evaluated once,
+ * whichever arms have the key and whether the union has a primitive. */
+const onceRows: Row[] = [
+  {
+    id: "field of a call, null in the union",
+    src: `${TOKENS}
+function next(): { tok: Tok | null } { return { tok: n < 4 ? toks[n++]! : (n++, null) }; }
+for (let i = 0; i < 5; i++) attempt(() => "v" in next().tok!);
+console.log(n);`,
+  },
+  {
+    id: "field of a call, no primitive",
+    src: `${TOKENS}
+function next(): { tok: Tok } { return { tok: toks[n++]! }; }
+for (let i = 0; i < 4; i++) console.log("v" in next().tok, n);`,
+  },
+  {
+    id: "index with ++, both unions",
+    src: `${TOKENS}
+const some: { tok: Tok | null }[] = [...toks.map((tok) => ({ tok })), { tok: null }];
+const all: { tok: Tok }[] = toks.map((tok) => ({ tok }));
+let i = 0;
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some[i++]!.tok!); console.log(i); }
+i = 0;
+for (let k = 0; k < 4; k++) console.log("v" in all[i++]!.tok, i);`,
+  },
+  {
+    id: "pop, both unions",
+    src: `${TOKENS}
+const some: { tok: Tok | null }[] = [{ tok: null }, ...toks.map((tok) => ({ tok }))];
+const all: { tok: Tok }[] = toks.map((tok) => ({ tok }));
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some.pop()!.tok!); console.log(some.length); }
+for (let k = 0; k < 4; k++) console.log("v" in all.pop()!.tok, all.length);`,
+  },
+  {
+    id: "class field, both unions",
+    src: `${TOKENS}
+class Some { constructor(public tok: Tok | undefined) {} }
+class All { constructor(public tok: Tok) {} }
+function some(): Some { console.log("some"); return new Some(toks[n++]); }
+function all(): All { console.log("all"); return new All(toks[n++]!); }
+for (let k = 0; k < 5; k++) { attempt(() => "v" in some().tok!); console.log(n); }
+n = 0;
+for (let k = 0; k < 4; k++) console.log("v" in all().tok, n);`,
+  },
+  {
+    id: "cast receiver, both unions",
+    src: `${TOKENS}
+type Loose = Tok | string;
+const words: Loose[] = [...toks, "word"];
+function some(): { tok: Loose } { return { tok: words[n++]! }; }
+function all(): { tok: Tok } { return { tok: toks[n++]! }; }
+for (let k = 0; k < 5; k++) { attempt(() => "v" in (some().tok as Tok)); console.log(n); }
+n = 0;
+for (let k = 0; k < 4; k++) console.log("v" in (all().tok as Tok), n);`,
+  },
+  {
+    id: "getter with a side effect on the way, both unions",
+    src: `${TOKENS}
+class Some { get cur(): { tok: Tok | null } { return { tok: toks[n++] ?? null }; } }
+class All { get cur(): { tok: Tok } { return { tok: toks[n++]! }; } }
+const some = new Some();
+const all = new All();
+for (let k = 0; k < 4; k++) { attempt(() => "v" in some.cur.tok!); console.log(n); }
+n = 0;
+for (let k = 0; k < 4; k++) console.log("v" in all.cur.tok, n);`,
+  },
+  {
+    id: "getter that answers the field itself, both unions",
+    src: `${TOKENS}
+interface Some { tok: Tok | null }
+interface All { tok: Tok }
+const some: Some = { get tok(): Tok | null { return toks[n++] ?? null; } };
+const all: All = { get tok(): Tok { return toks[n++]!; } };
+const plain: [Some, All] = [{ tok: toks[3]! }, { tok: toks[1]! }];
+for (let k = 0; k < 4; k++) { attempt(() => "v" in some.tok!); console.log(n); }
+n = 0;
+for (let k = 0; k < 4; k++) console.log("v" in all.tok, n);
+attempt(() => "v" in plain[0].tok!);
+console.log("v" in plain[1].tok);`,
+  },
+  {
+    id: "arms that all answer alike, and a receiver that throws",
+    src: `${TOKENS}
+function next(): { tok: Num | Str } { n++; return { tok: { v: n } }; }
+function some(): { tok: Num | Str | null } { n++; return { tok: n > 6 ? null : { v: n } }; }
+console.log("v" in next().tok, n);
+console.log("zz" in next().tok, n);
+for (let k = 0; k < 3; k++) { attempt(() => "v" in some().tok!); attempt(() => "zz" in some().tok!); console.log(n); }
+function bad(): { tok: Tok } { n++; throw new RangeError("bad " + n); }
+attempt(() => "v" in bad().tok);
+console.log(n);`,
+  },
+  {
+    id: "record receiver, a field it always has",
+    src: `${TOKENS}
+interface Rec { id: number; name: string; more?: string }
+const lax = JSON.parse('{"name":"lax"}') as Rec; // reads of a key ask whether it is missing
+console.log("id" in lax, "name" in lax);
+function next(): { rec: Rec; pair: [number, string] } { n++; return { rec: { id: n, name: "r" }, pair: [n, "p"] }; }
+console.log("id" in next().rec, n);
+console.log("name" in next().rec, n);
+console.log("more" in next().rec, n);
+console.log("zz" in (next().rec as object as Rec), n);
+console.log("0" in next().pair, n);
+const none: { rec: Rec }[] = [];
+attempt(() => "id" in none[n]!.rec);`,
+  },
+];
+
 describe.each(["wasm", "wasm-native"] as const)("in over a union with a primitive arm (%s)", (lane) => {
   test.each(rows)("$id", async (row) => {
+    await check(row, lane);
+  }, 120_000);
+});
+
+describe.each(["wasm", "wasm-native"] as const)("in over a field of a computed value (%s)", (lane) => {
+  test.each(onceRows)("$id", async (row) => {
     await check(row, lane);
   }, 120_000);
 });
